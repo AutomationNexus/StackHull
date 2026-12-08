@@ -390,3 +390,19 @@ def test_transcode_capacity_never_mutates_the_tree(tmp_path, monkeypatch):
     assert res.status == "warn" and res.data["level"] == "critical"
     assert sorted((p.relative_to(tmp_path).as_posix(), p.is_dir())
                   for p in tmp_path.rglob("*")) == snapshot  # fmt: skip
+
+
+def test_capacity_sentence_without_plex_says_so_plainly(tmp_path, monkeypatch):
+    monkeypatch.setattr(pf, "_free", lambda _p: (8400, 10000))  # 16 % used
+    res = pf.check_transcode_capacity(_capacity_ctx(tmp_path, Host(ROOT)))
+    assert res.summary == ("the default Plex transcode directory (Plex is not installed) shares the "
+                           "config_root and data_root filesystem, 16% full")
+
+
+def test_capacity_sentence_with_plex_installed(tmp_path, monkeypatch):
+    monkeypatch.setattr(pf, "_free", lambda _p: (8400, 10000))
+    ctx = _capacity_ctx(tmp_path, Host(ROOT))
+    (tmp_path / "config" / "Plex").mkdir()
+    res = pf.check_transcode_capacity(ctx)
+    assert res.summary == ("the Plex transcode directory shares the config_root and data_root "
+                           "filesystem, 16% full")
