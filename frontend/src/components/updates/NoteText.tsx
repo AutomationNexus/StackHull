@@ -2,10 +2,11 @@ import { Fragment, type ReactNode } from 'react'
 import { safeHref } from '../../lib/safeHref'
 
 /* Release notes are rendered as React elements from a small Markdown subset (paragraphs, `#` headings, `-`/`*`
-   bullets, **bold**, *em* or _em_, `code`, `[text](url)`) — never as HTML (no `dangerouslySetInnerHTML`): raw HTML in a
-   note stays literal text. A terminal escape or other control character is dropped, and only an http(s) URL
-   becomes a link (`safeHref`); any other markdown link stays as its source text. The same renderer shows
-   Stackhull's own notes (Self-update) and an app's notes read from its GitHub releases (WP-250). */
+   bullets, **bold**, *em* or _em_, `code`, `[text](url)`) — never as HTML (no raw-HTML injection API; the repo
+   hygiene test bans it): raw HTML in a note stays literal text. A terminal escape or other control character is
+   dropped, and only an http(s) URL becomes a link (`safeHref`); any other markdown link stays as its source text.
+   The same renderer shows Stackhull's own notes (Self-update) and an app's notes read from its GitHub releases
+   (WP-250). */
 
 export type Note = { version: string; text: string }
 
