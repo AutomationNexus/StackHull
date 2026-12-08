@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { ErrorBoundary, isChunkLoadError } from './ErrorBoundary'
+import { isChunkLoadError } from './chunkLoadError'
+import { ErrorBoundary } from './ErrorBoundary'
 
 function Boom(): never {
   throw new Error('render exploded')

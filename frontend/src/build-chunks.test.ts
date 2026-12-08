@@ -42,7 +42,7 @@ describe('check:chunks on a fixture dist', () => {
     const r = run('--dist', fixture(GOOD, page('index-AAA.js')))
     expect(r.code).toBe(0)
     expect(r.out).toContain('xterm is in: Shell-BBB.js')
-    expect(r.out).toContain('check-chunks: OK (first-load budget 298200 B)')
+    expect(r.out).toContain('check-chunks: OK (first-load budget 336000 B)')
   })
 
   test('prints the budget actually in effect when one is given', () => {

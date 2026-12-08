@@ -6,21 +6,9 @@
 import { Component, createRef, type ErrorInfo, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Button } from './ui/Button'
+import { isChunkLoadError } from './chunkLoadError'
 
 type State = { error: Error | null; id: string }
-
-/** The three browsers' wording for a failed dynamic `import()` of a module, webpack's `ChunkLoadError`, and Vite's own
- *  `Unable to preload CSS for <url>`: its preload helper checks a lazy chunk's stylesheet before the `import()`, so a
- *  stale Shell tab (the one chunk with a CSS file) rejects with that message even when the JS file is gone too. */
-const CHUNK_ERROR = /ChunkLoadError|failed to fetch dynamically imported module|error loading dynamically imported module|importing a module script failed|unable to preload css for/i
-
-/** True when `e` is a failed dynamic import: the page's code is gone or unreachable, not broken. */
-export function isChunkLoadError(e: unknown): boolean {
-  if (typeof e === 'string') return CHUNK_ERROR.test(e)
-  if (typeof e !== 'object' || e === null) return false
-  const { name, message } = e as { name?: unknown; message?: unknown }
-  return CHUNK_ERROR.test(`${typeof name === 'string' ? name : ''}: ${typeof message === 'string' ? message : ''}`)
-}
 
 /** The short, stable id an operator can quote; `randomUUID` when the browser has it, random hex otherwise. */
 function newId(): string {
