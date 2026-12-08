@@ -60,22 +60,30 @@ jobs:
       - name: install from TestPyPI in a clean venv
         run: |
           wheel=$(ls dist/*.whl | head -1)
-          version=${wheel##*/stackhull-}
+          name=${wheel##*/}
+          version=${name##stackhull-}
           version=${version%%-*}
           echo "verifying stackhull==$version from TestPyPI"
           python -m venv /tmp/verify
-          installed=""
+          fetched=""
+          # Only stackhull itself comes from TestPyPI. Resolving the whole dependency tree against
+          # both indexes lets a shadow copy there win on version (TestPyPI hosts an unrelated
+          # fastapi sdist that cannot build), so fetch ours with --no-deps and install that wheel
+          # with the default index, which resolves the dependencies from PyPI.
           for attempt in 1 2 3 4 5 6; do
-            if /tmp/verify/bin/pip install --disable-pip-version-check -q --no-cache-dir \
-              --index-url https://test.pypi.org/simple/ \
-              --extra-index-url https://pypi.org/simple/ \
-              "stackhull==$version"; then
-              installed=1
+            if /tmp/verify/bin/pip download --disable-pip-version-check -q --no-cache-dir \
+              --index-url https://test.pypi.org/simple/ --no-deps \
+              "stackhull==$version" -d /tmp/fetched; then
+              fetched=1
               break
             fi
-            echo "TestPyPI is not serving $version yet (attempt $attempt/6); retrying in 20s"
-            sleep 20
+            echo "TestPyPI is not serving $version yet (attempt $attempt/6); retrying in 30s"
+            sleep 30
           done
-          test -n "$installed"
+          test -n "$fetched"
+          test -f "/tmp/fetched/$name"
+          # TestPyPI must serve exactly the wheel this run built
+          cmp <(sha256sum < "dist/$name") <(sha256sum < "/tmp/fetched/$name")
+          /tmp/verify/bin/pip install --disable-pip-version-check -q --no-cache-dir "/tmp/fetched/$name"
           /tmp/verify/bin/stackhull --version
           /tmp/verify/bin/cs --version
