@@ -51,7 +51,8 @@ jobs:
 
   github-release:
     name: GitHub release
-    needs: build
+    # only once the wheel is on PyPI, so a release page never points at a version pip cannot install
+    needs: [build, publish]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -60,7 +61,10 @@ jobs:
         with:
           name: dist
           path: dist/
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*
-          generate_release_notes: true
+      # the runner's own gh CLI, so the repo allows no third-party action beyond the pinned PyPI publisher
+      - name: create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" dist/* --verify-tag --generate-notes --title "$TAG"
