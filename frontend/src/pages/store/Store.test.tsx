@@ -78,7 +78,7 @@ test('the custom group lists the saved definitions next to the Custom app entry'
     'GET /api/custom-apps': res([custom('custom-demo', false), custom('custom-live', true)]),
   })
   renderAt(<Store />, '/store')
-  const group = await screen.findByRole('region', { name: 'custom' })
+  const group = await screen.findByRole('region', { name: 'Custom apps' })
   expect(within(group).getByRole('link', { name: 'Custom app' })).toHaveAttribute('href', '/store/custom/new')
   expect(await within(group).findByRole('link', { name: 'Edit custom-demo' })).toHaveAttribute('href', '/store/custom/custom-demo')
   expect(within(group).getByRole('button', { name: 'Install custom-demo' })).toBeInTheDocument()
@@ -120,7 +120,7 @@ test('the search hides non-matching cards and keeps the section headings of matc
   expect(within(dash).queryByRole('button', { name: 'Install homarr' })).toBeNull()
   expect(screen.queryByRole('region', { name: 'media' })).toBeNull()
   // the custom group keeps its "Custom app" entry, its non-matching cards go
-  const group = screen.getByRole('region', { name: 'custom' })
+  const group = screen.getByRole('region', { name: 'Custom apps' })
   expect(within(group).getByRole('link', { name: 'Custom app' })).toBeInTheDocument()
   expect(within(group).queryByRole('button', { name: 'Install custom-demo' })).toBeNull()
   await userEvent.clear(screen.getByRole('searchbox', { name: 'Search apps' }))
@@ -192,7 +192,7 @@ test('an installed custom app carries the installed badge; the lists load before
     'GET /api/custom-apps': res([custom('custom-live', true), custom('custom-demo', false)]),
   })
   renderAt(<Store />, '/store')
-  expect(screen.getByRole('region', { name: 'custom' })).toHaveAttribute('aria-busy', 'true')
+  expect(screen.getByRole('region', { name: 'Custom apps' })).toHaveAttribute('aria-busy', 'true')
   const live = (await screen.findByRole('button', { name: 'Delete custom-live' })).closest('li') as HTMLElement
   expect(within(live).getByText('installed')).toBeInTheDocument()
   const demo = screen.getByRole('button', { name: 'Delete custom-demo' }).closest('li') as HTMLElement
