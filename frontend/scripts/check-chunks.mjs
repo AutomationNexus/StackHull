@@ -17,8 +17,13 @@ import { gzipSync } from 'node:zlib'
  * no modulepreload): 586,920 B. Measured after: 271,001 B, the entry chunk (260,114 B: Login, the router, the
  * shell and the shared UI) plus the shared Button chunk it preloads (10,887 B). The budget is the after value
  * + 10 %, rounded up. Raise it deliberately, in a PR that says why the first load grew.
+ *
+ * Raised once, for React 19.3 (react-dom 19.2.7 -> 19.3.1): the first load went from 275,897 B to 305,376 B with
+ * no app module added to it. By sourcemap attribution react-dom alone grew 28,419 B (177,993 -> 206,412 B) and
+ * react-router + react another 1,183 B; the bundler also folded the Button chunk into the entry chunk (same
+ * modules). The budget is again that measurement + 10 %, rounded up.
  */
-export const FIRST_LOAD_BUDGET_BYTES = 298_200
+export const FIRST_LOAD_BUDGET_BYTES = 336_000
 
 const kb = (n) => `${(n / 1000).toFixed(2)} kB`
 
