@@ -464,3 +464,17 @@ def test_list_tags_bearer_token_fetched_once_for_all_pages(store):
     assert got.tags == ["1", "2"]
     assert sum(1 for c in t.calls if c["url"].startswith("https://auth.example.com")) == 1
     assert t.calls[-1]["headers"]["Authorization"] == f"Bearer {TOKEN}"
+
+
+def test_list_tags_default_cap_reaches_the_newest_lexical_tags(store):
+    """A 30-page lexical listing (older cap was 10 pages) still yields its last, newest page whole."""
+    t = FakeTransport()
+    pages = 30
+    queue = []
+    for i in range(pages):
+        link = f'</v2/team/app/tags/list?n=1000&last={i + 1}>; rel="next"' if i < pages - 1 else None
+        queue.append(tags_page([f"version-{i}.0.0"], link))
+    t.add("GET", TAGS_URL, *queue)
+    got = make_client(store, transport=t).list_tags("reg.example.com/team/app")
+    assert got.truncated is False and got.tags[-1] == f"version-{pages - 1}.0.0"
+    assert len(t.calls) == pages
