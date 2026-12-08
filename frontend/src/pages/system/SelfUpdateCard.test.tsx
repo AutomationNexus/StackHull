@@ -93,14 +93,16 @@ test('a failed toggle shows the error inline', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('the update window is not set')
 })
 
-test('release notes are plain text: HTML and ESC are inert, only https URLs link, warnings are highlighted', async () => {
+test('release notes are text-only: HTML and ESC are inert, a tiny markdown subset renders, only https URLs link', async () => {
   const text = '<img src=x onerror=alert(1)> **bold** \u001b[31mred\nWarning: back up first\nsee https://example.com/notes and http://example.com/no'
   stubFetch({ [GET]: res(upd({ preview: { state: 'ready', reason: null, notes: [{ version: '1.1.0', text }] } })) })
   const { container } = render(<SelfUpdate />)
   const notes = await screen.findByRole('region', { name: 'Release notes' })
   expect(notes.querySelector('img')).toBeNull()
   expect(container.innerHTML).not.toContain('\u001b')
-  expect(within(notes).getByText(/<img src=x onerror=alert\(1\)> \*\*bold\*\* \[31mred/)).toBeInTheDocument()
+  expect(notes.textContent).toContain('<img src=x onerror=alert(1)> bold [31mred')
+  expect(within(notes).getByText('bold').tagName).toBe('STRONG')
+  expect(notes.textContent).not.toContain('**bold**')
   const links = within(notes).getAllByRole('link')
   expect(links).toHaveLength(1)
   expect(links[0]).toHaveAttribute('href', 'https://example.com/notes')

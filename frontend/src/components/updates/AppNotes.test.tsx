@@ -22,7 +22,7 @@ test('nothing leaves the host until the button is pressed, then the notes read i
   expect(f).not.toHaveBeenCalled()
   await userEvent.click(screen.getByRole('button', { name: 'Read release notes' }))
   expect(await screen.findByText('4.0.1 → 4.0.2', { exact: false })).toBeInTheDocument()
-  expect(screen.getByText('- more')).toBeInTheDocument()
+  expect(screen.getByRole('listitem')).toHaveTextContent('more') // the bullet renders as a list item now
   // The move's warning is the summary's to show, so it is not repeated inside the disclosure.
   expect(screen.queryByRole('alert')).toBeNull()
 })
@@ -35,7 +35,7 @@ test('older notes kept over a failed read say when they were read and why', asyn
   expect(banner).toHaveAttribute('data-tone', 'warn')
   expect(banner).toHaveAttribute('role', 'status')
   expect(banner).toHaveTextContent("The newer read from GitHub failed (the GitHub API's rate limit is reached; try again later)")
-  expect(screen.getByText('- more')).toBeInTheDocument()
+  expect(screen.getByRole('listitem')).toHaveTextContent('more') // the bullet renders as a list item now
   expect(screen.queryByRole('alert')).toBeNull()  // a kept answer is a caution, not a failure
 })
 
@@ -50,7 +50,7 @@ test('kept notes that do not cover the move still say the newer read failed, and
   expect(await screen.findByText('no published note covers this move')).toBeInTheDocument()
   expect(screen.getByText(/so this is from the notes read 2026-11-25 09:00 UTC\.$/)).toHaveAttribute('data-tone', 'warn')
   await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
-  expect(await screen.findByText('- more')).toBeInTheDocument()
+  expect(screen.getByRole('listitem')).toHaveTextContent('more')
   expect(sent(f, REFRESH)).toBeDefined()
 })
 
@@ -58,7 +58,7 @@ test('fresh notes carry no older-notes mark', async () => {
   stubFetch({ [NOTES]: ready({ read_at: '2026-11-25T09:00:00Z', stale: null }) })
   render(<AppNotes app="sonarr" container="main" />)
   await userEvent.click(screen.getByRole('button', { name: 'Read release notes' }))
-  expect(await screen.findByText('- more')).toBeInTheDocument()
+  expect(screen.getByRole('listitem')).toHaveTextContent('more')
   expect(screen.queryByText(/Older notes/)).toBeNull()
 })
 

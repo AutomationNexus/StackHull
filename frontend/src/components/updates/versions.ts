@@ -72,6 +72,26 @@ export const isUnverified = (r: Row) => r.bump === 'track_manual' || r.notice?.e
 /** WP-349: the row carries an offer above the container's tested ceiling (or was refused as one). */
 export const isUntested = (r: Row) => !!(r.untested_tag || r.notice?.error_class === 'untested_requires_allow')
 
+/** The check result as words (`up_to_date` is a state name, not something to show an operator). */
+export function resultLabel(result: string | null): string {
+  if (!result) return 'no result'
+  if (result === 'up_to_date') return 'up to date'
+  if (result === 'available') return 'update available'
+  if (result.startsWith('error')) return 'check failed'
+  return result.replace(/_/g, ' ')
+}
+
+/** The row's result badge text, or `null` when it would contradict a version offer ("up to date" next to "v1 → v2"). */
+export function resultBadge(r: Row): string | null {
+  return r.last_result === 'up_to_date' && r.available_tag ? null : resultLabel(r.last_result)
+}
+
+/** An update is pending for the container: a newer digest that was not rolled back (the server's own definition,
+    `updates/apply.py`), or a version offer that is not the held one. */
+export const hasPending = (r: Row) =>
+  (r.available_digest != null && r.available_digest !== r.held_digest) ||
+  (!!r.available_tag && r.available_tag !== r.held_tag)
+
 const offered = (r: Row) => !!(r.available_digest || r.available_tag)
 
 /** Apply is per app: a container whose only version offer is the untested tag moves only with `allow_untested`.

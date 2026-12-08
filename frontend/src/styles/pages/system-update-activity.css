@@ -39,3 +39,6 @@
 .activity .panel .actions { justify-content: center; margin-top: var(--sp-3); }
 .mig-part { margin-top: var(--sp-4); }
 .mig-part > p { margin: var(--sp-1) 0; }
+.su-note-text ul { margin: 0; padding-left: var(--sp-4); }
+.su-note-text li { overflow-wrap: anywhere; }
+.su-note-text code { font-family: var(--font-mono); font-size: 0.95em; }
