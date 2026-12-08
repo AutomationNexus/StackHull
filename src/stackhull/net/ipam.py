@@ -20,7 +20,8 @@ ULA_WARNING = (
 
 _RFC1918 = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 _NAT66_ROOT = ipaddress.ip_network("2001:db8::/32")
-# WP-345a: every pooled nat66 /80 comes from this fixed /48 (the old random pick spread over 2001:db8::/32)
+# WP-345a: every stack/sidecar nat66 /80 comes from this fixed /48. The core network's /80 is NOT pooled: it is a
+# random /48-then-/80 anywhere in ``_NAT66_ROOT`` (2001:db8::/32), so it usually lies outside this /48 by design.
 _NAT66_POOL = ipaddress.ip_network("2001:db8::/48")
 ULA_ROOT = ipaddress.ip_network("fd00::/8")  # RFC 4193 locally assigned: new `ula` subnets and adoption share it
 _GUA_ROOT = ipaddress.ip_network("2000::/3")

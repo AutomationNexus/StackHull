@@ -36,7 +36,7 @@ Apps reach each other by name (`http://sonarr:8989`); nothing needs a host port 
 
 | Mode | What it is |
 |---|---|
-| `nat66` (default) | A generated `/80` carved from the fixed documentation pool `2001:db8::/48`, masqueraded to the host's address. Containers treat it as global, so they prefer IPv6 for dual-stack destinations. Needs Docker's `ip6tables`. |
+| `nat66` (default) | A generated `/80` inside the documentation range `2001:db8::/32`: each per-stack and sidecar network is carved from the fixed pool `2001:db8::/48`, while the core network's `/80` sits in a random `/48` of the `/32` (so it is usually outside that pool). It is masqueraded to the host's address. Containers treat it as global, so they prefer IPv6 for dual-stack destinations. Needs Docker's `ip6tables`. |
 | `ula` | A `/80` carved from one persisted ULA `/48` (`network.ula_pool`), so every ULA network shares that prefix; masqueraded. Containers then prefer IPv4 (shown as a note). Needs `ip6tables`. |
 | `routed` | A delegated global prefix you supply; Docker admits only published ports. The prefix must route to the host. |
 | `off` | IPv4 only. |
