@@ -43,6 +43,18 @@ class Gate:
         health_gate(self.ctx, self.app, timeout=timeout, clock=lambda: self.now, sleep=self.sleep)
 
 
+def with_fake_sidecars(app, **fakes):
+    """A copy of ``app`` carrying fake sidecars; the loaded manifest itself is never written.
+
+    ``Registry.load`` hands out the same ``AppManifest`` for the same app.yml text for the whole session (the
+    session-scoped parse cache in tests/conftest.py), and ``frozen`` stops field assignment but not a write into the
+    ``sidecars`` dict. An in-place fake there would poison every later load of that text in this process: a test that
+    shares the app.yml text then fails building the registry (``AttributeError: 'SimpleNamespace' object has no
+    attribute 'cap_add'``).
+    """
+    return app.model_copy(update={"sidecars": {**app.sidecars, **fakes}})
+
+
 @pytest.fixture
 def web(tmp_path):
     server, port = serve()
@@ -273,9 +285,9 @@ def test_a_sidecar_probe_failure_names_the_sidecar(web):
     gate, _ = web
     gate.add()
     gate.add("cs-web-redis")
-    gate.app.sidecars["redis"] = SimpleNamespace(
+    gate.app = with_fake_sidecars(gate.app, redis=SimpleNamespace(
         health=SimpleNamespace(probe=lambda: DockerProbe(container="redis"))
-    )  # WP-29 adds the real field
+    ))  # WP-29 adds the real field
     result = probe_once(gate.app, gate.rt)
     assert not result.ok and result.detail.startswith("sidecar redis:")
 
@@ -296,13 +308,26 @@ def test_a_nonessential_sidecar_that_is_down_does_not_fail_the_app(web):
     gate, _ = web
     gate.add()
     gate.add("cs-web-exporter", status="restarting")
-    gate.app.sidecars["exporter"] = SimpleNamespace(
+    gate.app = with_fake_sidecars(gate.app, exporter=SimpleNamespace(
         health=SimpleNamespace(probe=lambda: DockerProbe(container="exporter")), essential=False
-    )  # its own probe is not judged either (qBittorrent's exporter has one)
+    ))  # its own probe is not judged either (qBittorrent's exporter has one)
     assert probe_once(gate.app, gate.rt).ok
     gate.add("cs-web-redis", status="exited")  # an essential one still fails it
     result = probe_once(gate.app, gate.rt)
     assert not result.ok and result.detail == "container cs-web-redis is exited"
+
+
+def test_a_fake_sidecar_is_a_copy_and_never_poisons_the_session_parse_cache(tmp_path):
+    """The session parse cache serves one ``AppManifest`` per app.yml text; faking a sidecar must copy it.
+
+    An in-place write into ``sidecars`` leaks into every later test that loads the same text: that test failed with
+    ``AttributeError: 'SimpleNamespace' object has no attribute 'cap_add'`` while building its registry.
+    """
+    gate = Gate(tmp_path, port=4444)
+    faked = with_fake_sidecars(gate.app, redis=SimpleNamespace(health=None))
+    assert set(faked.sidecars) == {"redis"}
+    assert gate.app.sidecars == {}  # the loaded manifest is untouched ...
+    assert Registry.load(tmp_path).get("web").sidecars == {}  # ... and so is every later load of the same text
 
 
 def test_http_get_sends_the_host_header_it_is_given(tmp_path):
