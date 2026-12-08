@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { Sidebar } from '../../components/shell/Sidebar'
@@ -104,4 +104,18 @@ test('a parked switch shows its banner on the list with a link to the new app', 
   expect(await screen.findByText(/betterdesk is parked until 2026-12-01/)).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Open rustdesk' })).toHaveAttribute('href', '/apps/rustdesk')
   expect(screen.getAllByRole('status')).toHaveLength(1) // the finalized one is not shown
+})
+
+test('an app with a pending update offer shows an "Update available" badge; the others do not', async () => {
+  stubFetch({
+    'GET /api/apps?installed=true': res({
+      apps: [app('plex', 'Plex', 'running', { update_available: true }), app('radarr', 'Radarr', 'running')],
+    }),
+  })
+  renderAt(<InstalledApps />, '/apps')
+  await screen.findByRole('link', { name: 'Plex details' })
+  const plex = screen.getByRole('link', { name: 'Plex details' }).closest('li') as HTMLElement
+  const radarr = screen.getByRole('link', { name: 'Radarr details' }).closest('li') as HTMLElement
+  expect(within(plex).getByText('Update available')).toBeInTheDocument()
+  expect(within(radarr).queryByText('Update available')).toBeNull()
 })

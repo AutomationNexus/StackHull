@@ -14,7 +14,7 @@ import { Toolbar } from '../../components/ui/Toolbar'
 import { fieldErrors, HOLD_NOTE, shortDigest } from '../../components/updates/digest'
 import { MajorDialog } from '../../components/updates/MajorDialog'
 import { OfferSummary } from '../../components/updates/OfferSummary'
-import { applyBody, appOnlyUntested, confirmKind, tagsErrorText, untestedContainers, type ConfirmKind } from '../../components/updates/versions'
+import { applyBody, appOnlyUntested, confirmKind, resultBadge, tagsErrorText, untestedContainers, type ConfirmKind } from '../../components/updates/versions'
 import { when } from '../dashboard/format'
 
 type Row = Schemas['UpdateOut']
@@ -182,11 +182,12 @@ function UpdateRow({ r, running, confirmAs, onlyUntested, untested, showUnhold, 
   const info = tagsErrorText(r.tags_error)
   const canApply = !!(r.available_digest || offer || r.untested_tag)
   const name = `${r.app} ${r.container}`
+  const badge = resultBadge(r)
   return (
     <li className="nu-row" aria-label={name} data-available={canApply ? true : undefined}>
       <div className="nu-head">
         <strong className="nu-name">{`${r.app} / ${r.container}`}</strong>
-        <Badge tone={canApply ? 'info' : undefined}>{r.last_result ?? 'no result'}</Badge>
+        {badge && <Badge tone={canApply ? 'info' : undefined}>{badge}</Badge>}
         <Badge tone={r.auto_update_effective ? 'ok' : undefined} dot>{`auto-update ${r.auto_update_effective ? 'on' : 'off'}`}</Badge>
         <Badge tone={r.profile === 'safe' ? 'ok' : undefined}>{PROFILE_LABEL[r.profile] ?? r.profile}</Badge>
         <Button size="sm" className="nu-end" disabled={running || !canApply}

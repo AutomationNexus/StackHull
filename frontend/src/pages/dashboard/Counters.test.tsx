@@ -59,3 +59,17 @@ test('no expiry, no certificate and no figures each read as themselves', () => {
   expect(screen.getByText('No expiry known')).toBeInTheDocument()
   expect(screen.getByText('waiting for figures')).toBeInTheDocument()
 })
+
+test('a version offer counts as an available update, alone or beside a digest offer', () => {
+  render(<MemoryRouter><Counters
+    apps={apps([])}
+    updates={q([
+      { available_tag: 'v2.38.4', available_digest: null, held_digest: null, held_tag: null },
+      { available_tag: 'v1.1', available_digest: 'sha256:a', held_digest: null, held_tag: null },
+      { available_tag: null, available_digest: null, held_digest: null, held_tag: null },
+    ] as unknown as Schemas['UpdateOut'][])}
+    certs={q<Schemas['CertOut'][]>([])}
+    info={info({ jobs_running: 0, jobs_interrupted: 0 })} /></MemoryRouter>)
+  expect(screen.getByText('2 available')).toBeInTheDocument()
+  expect(screen.getByText('3 images checked')).toBeInTheDocument()
+})

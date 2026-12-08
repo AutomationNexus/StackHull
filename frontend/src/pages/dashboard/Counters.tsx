@@ -4,6 +4,7 @@
 import { Link } from 'react-router'
 import type { Schemas } from '../../api/client'
 import { Badge } from '../../components/ui/Badge'
+import { hasPending } from '../../components/updates/versions'
 import { StatTile } from '../../components/ui/StatTile'
 import type { SystemInfoState } from '../../hooks/useSystemInfo'
 import { certLevel, soonest } from './cert'
@@ -26,9 +27,7 @@ export function Counters({ apps, updates, certs, info }: {
   const unhealthy = list.filter((a) => a.state === 'partial').length
 
   // The server's own pending definition (updates/apply.py): a newer digest that was not rolled back.
-  const pending = (updates.data ?? []).filter(
-    (u) => u.available_digest !== null && u.available_digest !== u.held_digest,
-  ).length
+  const pending = (updates.data ?? []).filter(hasPending).length
   const checked = updates.data?.length ?? 0
 
   const cert = soonest(certs.data)

@@ -192,7 +192,7 @@ test('Check now and Apply all sit in the update actions toolbar', async () => {
 const offer = (over = {}) => row({ current_tag: '4.0.1', available_tag: '4.0.2', available_version: '4.0.2', bump: 'patch', ...over })
 
 test('a version offer reads current to available; patch is quiet and minor is blue (WP-249)', async () => {
-  stubFetch(routes([offer(), offer({ app: 'radarr', bump: 'minor', available_version: '4.1.0' })]))
+  stubFetch(routes([offer(), offer({ app: 'radarr', bump: 'minor', available_tag: '4.1.0', available_version: '4.1.0' })]))
   open()
   const li = await screen.findByLabelText('sonarr main')
   expect(li).toHaveTextContent('4.0.1 → 4.0.2')
@@ -486,4 +486,19 @@ test('Apply all shows the held warning', async () => {
   open()
   await userEvent.click(await screen.findByRole('button', { name: 'Apply all' }))
   expect(await screen.findByText('Warning: a migration is not finalized.')).toBeInTheDocument()
+})
+
+test('a version offer shows no "up to date" badge and keeps the v of both tags; a digest state reads as words', async () => {
+  stubFetch(routes([
+    offer({ current_tag: 'v2.38.3', available_tag: 'v2.38.4', available_version: '2.38.4', available_digest: null, last_result: 'up_to_date' }),
+    row({ app: 'radarr', available_digest: null, last_result: 'up_to_date' }),
+  ]))
+  open()
+  const li = await screen.findByLabelText('sonarr main')
+  expect(li).toHaveTextContent('v2.38.3 → v2.38.4')
+  expect(within(li).queryByText('up to date')).toBeNull()
+  expect(within(li).queryByText('up_to_date')).toBeNull()
+  const radarr = screen.getByLabelText('radarr main')
+  expect(within(radarr).getByText('up to date')).toBeInTheDocument()
+  expect(within(radarr).queryByText('up_to_date')).toBeNull()
 })
