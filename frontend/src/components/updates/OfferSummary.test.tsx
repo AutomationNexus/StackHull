@@ -130,3 +130,8 @@ test('a row with nothing to say is not a summary and renders no digest line (WP-
   render(<OfferSummary r={r} />)
   expect(screen.queryByText(/digest/)).toBeNull()
 })
+
+test('both tags are shown verbatim, the target keeps its leading v', () => {
+  render(<OfferSummary r={row({ current_tag: 'v2.38.3', available_tag: 'v2.38.4', available_version: '2.38.4' })} />)
+  expect(screen.getByText(/v2\.38\.3 → v2\.38\.4/)).toBeInTheDocument()
+})

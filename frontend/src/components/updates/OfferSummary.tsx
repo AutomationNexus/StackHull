@@ -22,7 +22,7 @@ export function OfferSummary({ r, label }: { r: Row; label?: string }) {
       {offer && (
         <p className="nu-version">
           {label && <strong>{`${label}: `}</strong>}
-          {`${r.current_tag} → ${r.available_version ?? offer} `}
+          {`${r.current_tag} → ${offer} `}
           {bump && <Badge tone={bumpTone(r.bump ?? null)}>{bump}</Badge>}
           {r.bump === 'track_manual' && <Badge>manual only</Badge>}
         </p>

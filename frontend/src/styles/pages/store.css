@@ -11,9 +11,14 @@
 .store-panel-actions { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .store-grid { margin: 0; }
 .store-card { min-width: 0; }
-.store-card-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
-.store-card-head strong { min-width: 0; overflow-wrap: anywhere; }
-.store-card-head .badge { margin-left: auto; }
+/* The icon and name stay together and wrap only between words (`overflow-wrap: break-word` splits a word only
+   when it alone is wider than the card); the badges are a second group that drops to its own line when the
+   card is too narrow for both. */
+.store-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
+.store-card-id { display: flex; align-items: center; gap: var(--sp-2); flex: 1 1 auto; min-width: 0; max-width: 100%; }
+.store-card-id > :not(strong) { flex: none; }
+.store-card-id strong { min-width: 0; overflow-wrap: break-word; }
+.store-card-badges { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-left: auto; }
 .store-card .actions { gap: var(--sp-1); margin-top: auto; padding-top: var(--sp-2); }
 
 /* A router link that reads as a small secondary button (Custom app, Edit). */
@@ -46,3 +51,4 @@
   margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-3); overflow: auto; font-family: var(--font-mono);
   font-size: var(--fs-sm); background: var(--bg-inset); border: 1px solid var(--edge); border-radius: var(--r-sm);
 }
+.store-card-badges:empty { display: none; }

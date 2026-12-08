@@ -14,6 +14,7 @@ import { RemoveDialog } from '../../components/RemoveDialog'
 import { StackInstallDialog } from '../../components/StackInstallDialog'
 import { StackPlanBanner } from '../../components/StackPlanBanner'
 import { StackRollup } from '../../components/StackRollup'
+import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Field'
 import { PageHeader } from '../../components/ui/PageHeader'
@@ -119,6 +120,8 @@ function Tiles({ list, onRemove }: { list: Tile[]; onRemove: (a: Tile) => void }
             <AppIcon id={a.id} name={a.name} hasIcon={a.has_icon} />
             <Link to={`/apps/${a.id}`} aria-label={`${a.name} details`}>{a.name}</Link>
             <State app={a} />
+            {/* the apps list already says whether any container has a pending version or digest offer (WP-24) */}
+            {a.update_available && <Badge tone="info">Update available</Badge>}
             {a.publish_legacy && (
               // text, never colour alone: the name says which app and what is open (WP-324); the detail link is the way in
               <span className="badge" data-tone="warn" role="note" aria-label={`Legacy ports open: ${a.name}`}>Legacy ports</span>

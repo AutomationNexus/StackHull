@@ -39,7 +39,7 @@ test('the panels carry the stack titles and blurbs in the order /api/stacks give
   expect(titles.filter((t) => t === 'Media servers' || t === 'Management')).toEqual(['Media servers', 'Management'])
   expect(within(screen.getByRole('region', { name: 'Management' })).getByText('Management blurb.')).toBeInTheDocument()
   const picker = screen.getByRole('combobox', { name: 'Filter by stack' })
-  expect([...picker.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['All stacks', 'Media servers', 'Management', 'custom'])
+  expect([...picker.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['All stacks', 'Media servers', 'Management', 'Custom'])
 })
 
 test('the stack filter narrows the panels by stack title', async () => {

@@ -85,7 +85,7 @@ export function Store() {
   const groupOptions = [
     { value: '', label: 'All stacks' },
     ...inStackOrder(grouped, stackList).map(([g]) => ({ value: g, label: stackTitle(g, stackList) })),
-    { value: 'custom', label: 'custom' },
+    { value: 'custom', label: 'Custom' },
   ]
   const chosen = apps.data?.apps.find((a) => a.id === preview?.app)
   const member = memberships(switchGroups.data?.groups, apps.data?.apps)
@@ -145,8 +145,27 @@ export function Store() {
         </EmptyState>
       )}
 
+      {!apps.data && !apps.error && <Panel title="Apps" loading>{null}</Panel>}
+      {groups.map(([g, list]) => {
+        const info = stackList?.find((x) => x.id === g)
+        return (
+          <StackPanel key={g} title={stackTitle(g, stackList)} blurb={info?.blurb} count={list.length}
+            onInstallStack={info?.members.some((m) => !m.installed) ? () => setInstalling(g) : undefined}>
+            {list.map((a) => (
+              <Card key={a.id} icon={<AppIcon id={a.id} name={a.name} hasIcon={a.has_icon} />} name={a.name}
+                installed={a.installed} badges={<Badges a={a} />} note={a.install_note}>
+                {!a.installed && !member.get(a.id)?.holder && (
+                  <Button size="sm" onClick={() => void ask(a.id)}>{`Install ${a.name}`}</Button>
+                )}
+                {!a.installed && <Held m={member.get(a.id)} id={a.id} name={a.name} onSwitch={(from) => setSwitching({ to: a.id, from, name: a.name })} />}
+              </Card>
+            ))}
+          </StackPanel>
+        )
+      })}
+
       {showCustom && (
-        <Panel title="custom" loading={!custom.data && !custom.error}
+        <Panel title="Custom apps" loading={!custom.data && !custom.error}
           actions={(
             <span className="store-panel-actions">
               {custom.data && <Badge>{mine.length}</Badge>}
@@ -167,25 +186,6 @@ export function Store() {
           )}
         </Panel>
       )}
-
-      {!apps.data && !apps.error && <Panel title="Apps" loading>{null}</Panel>}
-      {groups.map(([g, list]) => {
-        const info = stackList?.find((x) => x.id === g)
-        return (
-          <StackPanel key={g} title={stackTitle(g, stackList)} blurb={info?.blurb} count={list.length}
-            onInstallStack={info?.members.some((m) => !m.installed) ? () => setInstalling(g) : undefined}>
-            {list.map((a) => (
-              <Card key={a.id} icon={<AppIcon id={a.id} name={a.name} hasIcon={a.has_icon} />} name={a.name}
-                installed={a.installed} badges={<Badges a={a} />} note={a.install_note}>
-                {!a.installed && !member.get(a.id)?.holder && (
-                  <Button size="sm" onClick={() => void ask(a.id)}>{`Install ${a.name}`}</Button>
-                )}
-                {!a.installed && <Held m={member.get(a.id)} id={a.id} name={a.name} onSwitch={(from) => setSwitching({ to: a.id, from, name: a.name })} />}
-              </Card>
-            ))}
-          </StackPanel>
-        )
-      })}
     </div>
   )
 }
@@ -260,10 +260,14 @@ function Card({ icon, name, installed, badges, note, children }: {
   return (
     <li className="tile store-card">
       <div className="store-card-head">
-        {icon}
-        <strong>{name}</strong>
-        {installed && <Badge tone="ok">installed</Badge>}
-        {badges}
+        <div className="store-card-id">
+          {icon}
+          <strong>{name}</strong>
+        </div>
+        <div className="store-card-badges">
+          {installed && <Badge tone="ok">installed</Badge>}
+          {badges}
+        </div>
       </div>
       {note && <p className="muted">{note}</p>}
       <div className="actions row">{children}</div>
