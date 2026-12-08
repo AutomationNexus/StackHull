@@ -49,8 +49,12 @@ MANIFEST_TYPES = (
 MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 MAX_ERROR_BYTES = 64 * 1024
 MAX_REDIRECTS = 3
+# Registries list tags lexically, so a cut listing drops the NEWEST names (``version-2.x`` sorts after ``version-1.x``):
+# 100 pages of 1000 covers the largest linuxserver repos (thousands of build tags) with room to spare.
+MAX_TAG_PAGES = 100
 REQUEST_TIMEOUT = 15.0
 LOOKUP_TIMEOUT = 60.0
+LIST_TIMEOUT = 180.0  # a paged tag listing is many requests; each is still capped by REQUEST_TIMEOUT
 HEAD_CONNECT_TIMEOUT = 10.0
 HEAD_TOTAL_TIMEOUT = 30.0
 _DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -377,14 +381,14 @@ class RegistryClient:
                 raise RegistryError("protocol", "manifest response has no content type")
         return ResolvedDigest(image, tag, self._checked(digest, media), media)
 
-    def list_tags(self, repo: str, *, max_pages: int = 10, page_size: int = 1000) -> TagList:
+    def list_tags(self, repo: str, *, max_pages: int = MAX_TAG_PAGES, page_size: int = 1000) -> TagList:
         """List the tags of ``repo`` (``[host/]path``) with ``GET /v2/<repo>/tags/list``.
 
         Follows the ``Link: <...>; rel="next"`` header for at most ``max_pages`` pages; a next
         link to another origin is refused. Raises ``RegistryError`` like ``head_manifest``.
         """
         ref = parse_image_ref(repo)
-        self._deadline = self._clock() + LOOKUP_TIMEOUT
+        self._deadline = self._clock() + LIST_TIMEOUT
         self._timeout = REQUEST_TIMEOUT
         self._loopback = is_loopback_host(ref.host)
         self._auth = {}
