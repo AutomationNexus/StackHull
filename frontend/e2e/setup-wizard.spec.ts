@@ -15,10 +15,18 @@ test('@fake-only the first-run wizard, token to dashboard', async ({ page }) => 
 
   // the informational step between the account and storage: it never blocks, so Continue is all it takes
   await expect(page.getByRole('heading', { level: 2, name: 'This machine' })).toBeVisible()
+  // StorageStep prefills the default roots from the preflight it runs on mount. A fill racing that answer can
+  // land between fill's select-all and its insert, gluing the default onto the temp path
+  // (`/srv/stackhull/config/tmp/...`, seen on CI), so wait for the prefill before typing over it.
+  const mountCheck = page.waitForResponse((r) => r.url().endsWith('/api/system/setup/preflight'))
   await page.getByRole('button', { name: 'Continue' }).click()
+  await mountCheck
+  await expect(page.getByLabel('Config root')).not.toHaveValue('')
 
   await page.getByLabel('Config root').fill(tempRoot('wizard-roots/config'))
   await page.getByLabel('Data root').fill(tempRoot('wizard-roots/data'))
+  await expect(page.getByLabel('Config root')).toHaveValue(tempRoot('wizard-roots/config'))
+  await expect(page.getByLabel('Data root')).toHaveValue(tempRoot('wizard-roots/data'))
   await page.getByRole('button', { name: 'Check' }).click()
   await expect(page.getByText('hardlink', { exact: false }).first()).toBeVisible()
   await page.getByRole('button', { name: 'Continue' }).click()
