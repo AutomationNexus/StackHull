@@ -1,5 +1,11 @@
 # Stackhull
 
+[![CI](https://github.com/AutomationNexus/Stackhull/actions/workflows/ci.yml/badge.svg)](https://github.com/AutomationNexus/Stackhull/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/stackhull)](https://pypi.org/project/stackhull/)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab)](https://github.com/AutomationNexus/Stackhull/blob/main/pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-0e7490.svg)](LICENSE)
+[![Docs](https://img.shields.io/badge/docs-automationnexus.github.io-157a8e)](https://automationnexus.github.io/Stackhull/)
+
 > **v1 operators: migrate, do not upgrade in place.** v1 is the `cognitivesystems` package
 > (0.1.x); Stackhull is a different PyPI package (`stackhull`), installed into its own venv by
 > `install.sh`, so the two never replace each other. Follow the migration guide
