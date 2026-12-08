@@ -1,0 +1,66 @@
+id: jellyfin
+name: Jellyfin
+group: media
+manifest_version: 1
+containers:
+  main:
+    # The official image. Its tags are `12.4.20261026-211555` (major.minor.build date-time, the long form of the floating
+    # `12.4`), so the series is the strict long form and pins the 12.x major; `latest`, `12.4` and the architecture
+    # suffixed tags never match it. The upstream release tag is `v12.4`, which `{tag}`/`{version}` cannot build from
+    # the image tag, so there is no `release_notes` template; `notes.repo` reads the releases instead (WP-269)
+    image: docker.io/jellyfin/jellyfin
+    tag: 12.4.20261026-211555
+    update:
+      ceiling: "12.4"
+      scheme: semver
+      series: '^12\.\d+\.\d{8}-\d{6}$'
+      notes:
+        repo: jellyfin/jellyfin
+    runs_as: uid
+    web_port: 8096
+    # UDP 7359 is Jellyfin's client auto-discovery listener (always bound). UDP 1900 (SSDP, DLNA) is a multicast bind
+    # with address reuse like Plex's and is not counted (WP-89); it is not published either: discovery on the LAN is
+    # not offered, a client is pointed at the address (WP-269)
+    listens: [7359]
+    mounts:
+      - { kind: config, subpath: config, target: /config }
+      - { kind: config, subpath: cache, target: /cache }
+      - { kind: data, target: /homeserver/data }
+exposure: { default: domain, allowed: [internal, lan, domain] }
+# Clients (apps, TVs) log in at /Users/AuthenticateByName themselves, so the CS sign-in must not stand in front of
+# them for good: the default is its own login, as Plex has. The CS sign-in stays allowed for the window WP-261i opens
+# at install; bypassed in it are only what a client needs to find and log in to the server (its discovery, and the
+# login/session calls). The content APIs stay behind the CS sign-in until the policy flips to `app`, which is the
+# window's point; /Startup and /web (the admin UI) always stay behind it. The login_check probes the container
+# directly, never through the edge (WP-269)
+auth: { default: app, allowed: [app, sso+bypass], bypass_paths: [/System/Info/Public, /Users] }
+own_login: true
+# WP-261i: CS sets the login up itself (the hook claims the first-run wizard with CS's admin password), so it starts
+# behind the CS sign-in and moves to its own login once login_check confirms it works (lifecycle/login_policy.py).
+# There is no first_visitor_admin: the wizard is closed by the hook, nobody else gets to make the admin
+login_policy: true
+# 401 without a token, once the wizard is closed
+login_check: { path: /Items, expect: [401] }
+# copied from Plex: `gpu` (hardware transcoding) and `vpn`. Not `certs`: Plex serves its own TLS from a PFX, Jellyfin
+# stays on plain HTTP behind the edge
+capabilities: [gpu, vpn]
+health: { http: { container: main, port: 8096, path: /health, expect: [200] }, timeout: 300 }  # 503 for ~45 s at start
+provides:
+  # Jellyfin takes a key only as `Authorization: MediaBrowser Token="<key>"` (X-Emby-Token, Bearer and ?api_key= all 401),
+  # hence `value` rather than `scheme`
+  - capability: media-server
+    port: 8096
+    path: /System/Info
+    auth: { header: Authorization, value: 'MediaBrowser Token="{secret}"', secret: api_key }
+secrets:
+  - { name: admin_password, kind: password, harvest: preseed, rotatable: false, label: Jellyfin admin password }
+  - { name: api_key, kind: api_key, harvest: readback, label: Jellyfin API key }
+checklist:
+  - id: api-key
+    title: "Jellyfin: the first-run wizard was already done with another admin. Make an API key named Stackhull under Dashboard > Advanced > API Keys and enter it as the api_key credential"
+    unless_secret: api_key
+  - { id: hw-transcode, title: "Jellyfin: turn on hardware transcoding under Dashboard > Playback if you gave it a GPU" }
+snapshot:
+  exclude: [cache, config/log, config/metadata]
+  sqlite: [config/data/jellyfin.db]
+auto_update: { default: true }

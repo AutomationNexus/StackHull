@@ -1,0 +1,34 @@
+entryPoints:
+  ping:
+    address: :8082
+    http:
+      middlewares:
+      - cs-ping-allow@file
+  web:
+    address: :80
+    forwardedHeaders:
+      trustedIPs:
+      - 172.30.0.0/24
+      - 2001:db8:30::/64
+  websecure:
+    address: :443
+    forwardedHeaders:
+      trustedIPs:
+      - 172.30.0.0/24
+      - 2001:db8:30::/64
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+log:
+  level: ERROR
+metrics:
+  prometheus:
+    addRoutersLabels: false
+    addServicesLabels: true
+    entryPoint: ping
+ping:
+  entryPoint: ping
+providers:
+  file:
+    directory: /etc/traefik/dynamic
+    watch: true

@@ -1,0 +1,19 @@
+/* Backups (WP-54b): only what the shared blocks in components.css do not already cover — the encryption
+   facts block, the set id next to its badge, and the inline "turn encryption off" confirmation.
+   Tokens only; no new colour or spacing values. See docs/design-system.md. */
+
+.backups-enc { display: grid; gap: var(--sp-3); }
+.backups-enc .kv { margin: 0; }
+.backups-enc .actions { margin: 0; }
+
+.backups-id { font-family: var(--font-mono); font-size: var(--fs-sm); }
+.backups-id + .badge { margin-left: var(--sp-2); }
+
+/* The confirm is an inline alertdialog, so it sits in the panel instead of covering the page. */
+.backups-confirm {
+  display: grid; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--edge-strong); border-left: 3px solid var(--status-warn);
+  border-radius: var(--r-sm); background: var(--status-warn-tint);
+}
+.backups-confirm p { margin: 0; font-size: var(--fs-sm); }
+.backups-confirm .actions { margin: 0; }

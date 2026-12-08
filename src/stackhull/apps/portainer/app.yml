@@ -1,0 +1,48 @@
+id: portainer
+name: Portainer
+group: manage
+manifest_version: 1
+containers:
+  main:
+    image: docker.io/portainer/portainer-ce
+    tag: 2.45.4-alpine
+    update:
+      ceiling: "2.45"
+      scheme: semver
+      series: '^\d+\.\d+\.\d+-alpine$'
+      release_notes: https://github.com/portainer/portainer/releases/tag/{version}
+      notes:
+        repo: portainer/portainer
+    runs_as: image
+    web_port: 9000
+    # Portainer CE also serves HTTPS on 9443 and its Edge-agent tunnel on 8000 (gluetun's control
+    # server port: on a VPN gluetun's listeners move; ADR-077). CS publishes and routes neither.
+    # On the shared VPN its web port moves off 9000 (vpn_shared below), which heimdall and snappymail hold.
+    listens: [8000, 9443]
+    command: [--admin-password-file, /credentials/portainer.pass]
+    mounts:
+      - { kind: config, target: /data }
+      # the directory, never the single file: an atomic rewrite replaces the inode
+      - { kind: files, target: /credentials }
+    docker_socket: true
+capabilities: [vpn]
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: app }
+own_login: true
+login_check: { path: /api/endpoints, expect: [401] }
+health: { http: { container: main, port: 9000, path: /api/system/status, expect: [200] }, timeout: 120 }
+secrets:
+  # Portainer reads the file only when it creates the first admin, so rotating is refused
+  - { name: admin_password, kind: password, harvest: preseed, rotatable: false }
+checklist:
+  - id: docker-control
+    title: Portainer controls all of Docker. CS overwrites changes made to CS stacks on the next redeploy.
+  - id: v1-admin
+    title: >-
+      On an adopted host the v1 admin is kept. If the imported password does not log in, use
+      Enter current value (the v1 file held a hash, so the password may be that hash string).
+auto_update: { default: true }
+v1: { container_names: [Portainer] }
+# heimdall's and snappymail's php-fpm keep 9000 on the shared VPN, so portainer's web server moves: Portainer reads
+# its address from the --bind flag only (default :9000), so the flag is appended to its command (WP-89)
+vpn_shared: { ports: { 9000: 9010 }, args: [--bind, ":9010"] }

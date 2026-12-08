@@ -1,0 +1,25 @@
+{
+  "_header": {
+    "captured_from": "synthetic: modelled on LINKS section 5, not captured from the pinned images (WP-26 gate item)",
+    "image_digests": {
+      "prowlarr": "synthetic",
+      "qbittorrent": "synthetic",
+      "sonarr": "synthetic"
+    }
+  },
+  "body": {
+    "activeDirectory": "/homeserver/data/media/tv",
+    "activeProfileId": 4,
+    "activeProfileName": "HD-1080p",
+    "apiKey": "<apiKey>",
+    "baseUrl": "",
+    "enableSeasonFolders": true,
+    "hostname": "sonarr",
+    "id": "<id>",
+    "is4k": false,
+    "isDefault": true,
+    "name": "Sonarr (CS)",
+    "port": 8989,
+    "useSsl": false
+  }
+}

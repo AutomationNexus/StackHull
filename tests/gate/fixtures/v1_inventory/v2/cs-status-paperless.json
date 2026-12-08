@@ -1,0 +1,96 @@
+{
+  "id": "paperless",
+  "name": "Paperless",
+  "group": "files",
+  "requires": [],
+  "installed": true,
+  "has_icon": true,
+  "capabilities": [],
+  "manifest_version": 1,
+  "deployment": {
+    "rev": 1,
+    "status": "active",
+    "images": {
+      "main": {
+        "repo": "ghcr.io/paperless-ngx/paperless-ngx",
+        "tag": "latest",
+        "digest": "sha256:55dfd6c0826c462531984c3584d6eb6e79d69f48b70010f111dc71e42ad3be24"
+      },
+      "gotenberg": {
+        "repo": "docker.io/gotenberg/gotenberg",
+        "tag": "latest",
+        "digest": "sha256:924b0654d2de9fa1b5cc97d232f35f82f86d8be87f2277859244d80784761416"
+      },
+      "redis": {
+        "repo": "docker.io/library/redis",
+        "tag": "latest",
+        "digest": "sha256:56a16143eee1fb63feb706c41bd680ea028a059f5a2e09ec9d710c2e89ace9a0"
+      },
+      "tika": {
+        "repo": "docker.io/apache/tika",
+        "tag": "latest",
+        "digest": "sha256:2857dd84c9226e63c830c41455851bf12388bfba0998b0ed432948afc599d52b"
+      }
+    },
+    "created_at": "2026-10-20T09:00:00Z"
+  },
+  "containers": [
+    {
+      "name": "cs-paperless",
+      "state": "running",
+      "health": "unhealthy",
+      "started_at": "2026-10-20T09:01:00Z"
+    },
+    {
+      "name": "cs-paperless-gotenberg",
+      "state": "running",
+      "health": null,
+      "started_at": "2026-10-20T09:01:00Z"
+    },
+    {
+      "name": "cs-paperless-redis",
+      "state": "running",
+      "health": null,
+      "started_at": "2026-10-20T09:01:00Z"
+    },
+    {
+      "name": "cs-paperless-tika",
+      "state": "running",
+      "health": null,
+      "started_at": "2026-10-20T09:01:00Z"
+    }
+  ],
+  "last_job": {
+    "id": 41,
+    "kind": "app.install",
+    "status": "succeeded",
+    "finished_at": "2026-10-20T09:02:00Z"
+  },
+  "binds": [
+    {
+      "container": "cs-paperless",
+      "container_port": 8000,
+      "proto": "tcp",
+      "family": "v4",
+      "host_ip": "0.0.0.0",
+      "host_port": 8000
+    },
+    {
+      "container": "cs-paperless",
+      "container_port": 8000,
+      "proto": "tcp",
+      "family": "v6",
+      "host_ip": "::",
+      "host_port": 8000
+    }
+  ],
+  "addresses": [
+    {
+      "container": "cs-paperless",
+      "network": "cognitivesystems",
+      "family": "v4",
+      "address": "172.30.0.30"
+    }
+  ],
+  "vpn_namespace_stale": false
+}

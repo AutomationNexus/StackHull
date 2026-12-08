@@ -1,0 +1,9 @@
+usage: cs custom edit [-h] --file DEF [--acknowledge ID] id
+
+positional arguments:
+  id                the custom app's id, custom-<slug>
+
+options:
+  -h, --help        show this help message and exit
+  --file DEF        the definition, YAML or JSON
+  --acknowledge ID  acknowledge one triggered guardrail; repeat once per guardrail

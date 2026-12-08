@@ -1,0 +1,75 @@
+id: audiobookshelf
+name: Audiobookshelf
+group: media
+manifest_version: 1
+containers:
+  main:
+    # advplyr's own image (GPL-3.0): tags carry no v, the release notes do. Pinned: the hooks use the REST API of 2.38
+    # (WP-270 smoke): POST /init, POST /login and the /api/api-keys and /api/libraries calls
+    image: ghcr.io/advplyr/audiobookshelf
+    tag: 2.38.0
+    update:
+      ceiling: "2.38"
+      scheme: semver
+      series: '^\d+\.\d+\.\d+$'
+      release_notes: https://github.com/advplyr/audiobookshelf/releases/tag/v{version}
+      notes:
+        repo: advplyr/audiobookshelf
+    # the image starts as root by default, but it runs as any uid (WP-270 smoke: uid 911 binds :80 and writes
+    # /config and /metadata), so no `image` fallback is needed
+    runs_as: uid
+    web_port: 80
+    mounts:
+      - { kind: config, subpath: config, target: /config }
+      - { kind: config, subpath: metadata, target: /metadata }
+      # read-write: Audiobookshelf makes a library's folder itself, downloads podcast episodes into it and writes cover
+      # and metadata files next to the books
+      - { kind: data, target: /homeserver/data }
+exposure: { default: domain, allowed: [internal, lan, domain] }
+# Audiobookshelf has its own login, so that is the default (the hook makes the root account at install) and the
+# mobile apps sign in to it directly. The CS login stays allowed as the opt-in (the login-policy precedent,
+# D38/WP-261i: `login_policy` below), with the paths the mobile apps use bypassing it (each one is answered by
+# Audiobookshelf's own login or token: WP-270 smoke)
+auth:
+  default: app
+  allowed: [app, sso+bypass]
+  bypass_paths:
+    - /api  # 401 without a token; every REST call of the apps, covers included
+    - /login  # POST: the apps' sign-in (400 with no credentials, 401 with a wrong password)
+    - /logout
+    - /auth/refresh  # POST: the apps renew their token here (401 without a valid refresh token)
+    - /status  # the apps read isInit and the login methods before they sign in
+    - /ping
+    - /socket.io  # the apps' live sync: the socket does nothing until its `auth` event carries a valid token
+    - /hls  # a stream id from an authenticated play session is the only way to a file; the player sends no cookie
+    - /public/session  # the direct-play track of a play session, by session id
+own_login: true
+# The hook claims the first (root) account right after the start (post_install), so this is not first_visitor_admin: the
+# window between the first start and the claim is covered by the transitional CS login (SSO) on a domain, and the
+# claim comes straight after the health gate.
+# WP-261i: CS sets the login up itself; it starts behind the CS sign-in and moves to its own
+# login once login_check confirms it works (lifecycle/login_policy.py)
+login_policy: true
+# WP-270: GET /api/libraries answers 401 both before and after the first account exists, so no declared path tells the
+# two apart. Only /status does (`isInit`), so the hook reads that and signs in with CS's password
+login_check: hook
+health: { http: { container: main, port: 80, path: /healthcheck, expect: [200] }, timeout: 120 }
+secrets:
+  # the account is made once, at the claim: a rotation would leave Credentials showing a password Audiobookshelf does not
+  # know
+  - { name: admin_password, kind: password, harvest: preseed, rotatable: false }
+  # shown once by POST /api/api-keys, so it cannot be read back: the hook makes it and stores it at once. A lost key is
+  # replaced by a new one (the stale Stackhull key is deleted)
+  - { name: api_key, kind: api_key, harvest: none }
+# shown while CS holds no admin password for an app that already has its root account (the normal install stores one):
+# the operator signs in themselves or puts the password back under Credentials
+checklist:
+  - id: admin-password
+    title: "Audiobookshelf: sign in as admin (or add the admin password under Credentials) so Stackhull can manage it"
+    unless_secret: admin_password
+# audiobooks and podcasts are the two libraries the hook creates (media/audiobooks, media/podcasts); the layout job makes
+# the folders with the data tree's ownership and mode
+media: { libraries: [audiobooks, podcasts] }
+# the metadata folder holds the covers and per-item data; its cache and the HLS stream scratch are rebuilt on demand
+snapshot: { exclude: [metadata/cache, metadata/streams], sqlite: [config/absdatabase.sqlite] }
+auto_update: { default: true }

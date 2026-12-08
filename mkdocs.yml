@@ -1,0 +1,91 @@
+site_name: Stackhull
+site_description: Install and run self-hosted apps on one Linux host with Docker.
+site_url: https://automationnexus.github.io/Stackhull/
+repo_url: https://github.com/AutomationNexus/Stackhull
+repo_name: AutomationNexus/Stackhull
+edit_uri: edit/main/docs/
+copyright: Stackhull contributors, MIT licensed.
+
+docs_dir: docs
+strict: true
+
+exclude_docs: |
+  announce.md
+
+theme:
+  name: material
+  logo: assets/favicon.svg
+  favicon: assets/favicon.svg
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - content.code.copy
+    - content.action.edit
+    - search.highlight
+    - search.suggest
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+
+extra_css:
+  - stylesheets/extra.css
+
+nav:
+  - Home: index.md
+  - Why Stackhull: comparison.md
+  - Getting started:
+      - Install: install.md
+      - Migrating from v1: migration-from-v1.md
+      - Adopting from CognitiveSystems 1.x: adopting-from-cognitivesystems.md
+  - Running it:
+      - The command line: cli.md
+      - Apps: apps.md
+      - App packs: app-packs.md
+      - Capabilities and links: capabilities.md
+      - Updates and backups: updates-and-backups.md
+      - Storage: storage.md
+      - Networking: networking.md
+      - Certificates and the edge: certificates.md
+      - Security: security.md
+      - Troubleshooting: troubleshooting.md
+  - Operator guides:
+      - Switching apps: operator/switch.md
+      - DNS: operator/dns.md
+      - External routes: operator/external-routes.md
+      - Mail and Exchange: operator/mail-exchange.md
+  - Development:
+      - Testing: development/testing.md
+      - Update ceilings: development/ceilings.md
+      - Design system: design-system.md
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.smartsymbols
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+plugins:
+  - search

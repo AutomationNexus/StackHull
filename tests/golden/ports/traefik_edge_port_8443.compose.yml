@@ -1,0 +1,74 @@
+name: cs-traefik
+networks:
+  cs-observe:
+    external: true
+    name: cs-observe
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  traefik:
+    command:
+    - --configFile=/etc/traefik/static.yml
+    container_name: cs-traefik
+    image: docker.io/library/traefik@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: traefik
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:953f43a79492375967a11a579268da0ba2c2cd9f398cfa2bd6e1a011b62b1857
+      io.stackhull.rev: '1'
+      io.stackhull.service: traefik
+      io.stackhull.tag: v3.7.19
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      cs-observe:
+        aliases:
+        - traefik
+      stackhull:
+        aliases:
+        - traefik
+    pids_limit: 1024
+    ports:
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '80'
+      target: 80
+    - host_ip: '::'
+      protocol: tcp
+      published: '80'
+      target: 80
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '8443'
+      target: 443
+    - host_ip: '::'
+      protocol: tcp
+      published: '8443'
+      target: 443
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /var/lib/stackhull/traefik
+      target: /etc/traefik
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /var/lib/stackhull/certs
+      target: /certs
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

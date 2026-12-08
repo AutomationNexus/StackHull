@@ -1,0 +1,39 @@
+id: byparr
+name: Byparr
+group: downloads
+manifest_version: 1
+containers:
+  main:
+    image: ghcr.io/thephaseless/byparr
+    tag: 3.1.1
+    update:
+      ceiling: "3.1"
+      scheme: semver
+      series: '^\d+\.\d+\.\d+$'
+      release_notes: https://github.com/ThePhaseless/Byparr/releases/tag/v{version}
+      notes:
+        repo: ThePhaseless/Byparr
+    runs_as: uid
+    web_port: 8191
+    shm_size: 2gb
+    # the image HEALTHCHECK runs every 15 min and its first check precedes the app's start, so the container stays
+    # `starting` long past the health gate (M4 gate run 8 pre-check); the /health probe below is the signal (ADR-053)
+    image_healthcheck: disable
+    env:
+      LOG_LEVEL: info
+      LOG_HTML: "false"
+      CAPTCHA_SOLVER: none
+    mounts:
+      - { kind: config, subpath: screenshots, target: /app/screenshots }
+capabilities: [vpn]
+exposure: { default: internal, allowed: [internal] }
+health: { http: { container: main, port: 8191, path: /health, expect: [200] }, timeout: 120 }
+provides:
+  - { capability: cf-solver, port: 8191 }
+auto_update: { default: true }
+v1: { container_names: [Byparr] }
+# on the shared VPN trawl keeps 8191 and flaresolverr takes 8195 (ADR-077)
+vpn_shared: { ports: { 8191: 8196 }, env: { PORT: "8196" } }
+
+# switchable group (D27): the solvers coexist, so the group is not exclusive
+switch: { group: cf-solver, exclusive: false, from: { flaresolverr: {} } }

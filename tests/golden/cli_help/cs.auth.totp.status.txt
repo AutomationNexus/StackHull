@@ -1,0 +1,5 @@
+usage: cs auth totp status [-h] [--json]
+
+options:
+  -h, --help  show this help message and exit
+  --json      print the API answer as JSON

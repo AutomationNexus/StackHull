@@ -1,0 +1,35 @@
+[
+  {
+    "id": 1,
+    "consumer": "sonarr",
+    "provider": "qbittorrent",
+    "capability": "download-client",
+    "mode": "auto",
+    "status": "exists-unmanaged",
+    "writes": 0,
+    "error": null,
+    "hint": "a hand-made entry with the same name exists; adopt it or rename it"
+  },
+  {
+    "id": 2,
+    "consumer": "prowlarr",
+    "provider": "sonarr",
+    "capability": "indexer-sync",
+    "mode": "auto",
+    "status": "ok",
+    "writes": 1,
+    "error": null,
+    "hint": null
+  },
+  {
+    "id": 3,
+    "consumer": "sonarr",
+    "provider": "prowlarr",
+    "capability": "indexer",
+    "mode": "off",
+    "status": "inactive",
+    "writes": 0,
+    "error": null,
+    "hint": null
+  }
+]

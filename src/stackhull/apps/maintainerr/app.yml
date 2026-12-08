@@ -1,0 +1,35 @@
+id: maintainerr
+name: Maintainerr
+group: arr
+manifest_version: 1
+containers:
+  main:
+    image: ghcr.io/maintainerr/maintainerr
+    tag: 3.33.0
+    update:
+      ceiling: "3.33"
+      scheme: semver
+      series: '^3\.\d+\.\d+$'
+      release_notes: https://github.com/Maintainerr/Maintainerr/releases/tag/v{version}
+      notes:
+        repo: Maintainerr/Maintainerr
+    runs_as: uid
+    web_port: 6246
+    mounts:
+      - { kind: config, subpath: config, target: /opt/data }
+capabilities: [vpn]
+# no login of its own: a LAN port would skip the CS sign-in, so it is internal-only or on the domain
+exposure: { default: domain, allowed: [internal, domain] }
+auth: { default: sso }
+own_login: false
+health: { tcp: { container: main, port: 6246 }, timeout: 120 }
+consumes:
+  - { capability: media-server, need: optional, cardinality: one, prefer: [plex] }  # Plex only (WP-269)
+  - { capability: media-stats, need: optional, cardinality: one, prefer: [tautulli] }  # WP-299: Tautulli's URL and key
+  - { capability: arr:tv, need: optional, cardinality: one }
+  - { capability: arr:movies, need: optional, cardinality: one }
+checklist:
+  - { id: integrations, title: "Maintainerr: connect Seerr in its settings" }
+snapshot: { exclude: [config/logs], sqlite: [config/maintainerr.sqlite] }  # relative to the app config root
+auto_update: { default: true }
+v1: { container_names: [Maintainerr] }

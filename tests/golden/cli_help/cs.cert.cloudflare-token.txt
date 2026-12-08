@@ -1,0 +1,5 @@
+usage: cs cert cloudflare-token [-h] [--name NAME]
+
+options:
+  -h, --help   show this help message and exit
+  --name NAME  store a token for this named certificate

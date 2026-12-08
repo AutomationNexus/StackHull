@@ -1,0 +1,9 @@
+usage: cs schedule [-h] {list,run} ...
+
+positional arguments:
+  {list,run}
+    list      show each schedule's trigger, next run and live job
+    run       run a schedule's action now; the next natural run stays
+
+options:
+  -h, --help  show this help message and exit

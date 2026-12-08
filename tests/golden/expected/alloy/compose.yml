@@ -1,0 +1,108 @@
+name: cs-alloy
+networks:
+  cs-observe:
+    external: true
+    name: cs-observe
+services:
+  alloy:
+    command:
+    - run
+    - /etc/alloy/config.alloy
+    - --server.http.listen-addr=0.0.0.0:12345
+    - --storage.path=/data
+    - --disable-reporting
+    container_name: cs-alloy
+    depends_on:
+      alloy-dockerapi:
+        condition: service_started
+    environment:
+      DOCKER_HOST: unix:///run/cs-dockerapi/docker.sock
+    image: docker.io/grafana/alloy@sha256:9e4c1a7d3b0f6285e1d4a7c0b3f6e9a2d5c8b1e4f7a0d3c6b9e2a5d8c1f4b7e0
+    labels:
+      io.stackhull.app: alloy
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:9202c2cdb8aa5e484bc09773380e0ac9f12df6aace7c17f3cee1500504bbb9e1
+      io.stackhull.rev: '1'
+      io.stackhull.service: alloy
+      io.stackhull.tag: v1.22.0
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      cs-observe:
+        aliases:
+        - alloy
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/cs/config/Alloy/data
+      target: /data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /var/lib/stackhull/stacks/alloy/files
+      target: /etc/alloy
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind
+    - read_only: true
+      source: dockerapi
+      target: /run/cs-dockerapi
+      type: volume
+  alloy-dockerapi:
+    cap_drop:
+    - ALL
+    command:
+    - -allowGET=^(?:/v[0-9]+\.[0-9]+)?(?:/_ping|/containers/json|/networks|/containers/[0-9a-f]{64}/(?:json|logs))(\?[A-Za-z0-9%=&._~:+,-]*)?$$
+    - -proxysocketendpoint=/run/cs-dockerapi/docker.sock
+    - -proxysocketendpointfilemode=438
+    container_name: cs-alloy-dockerapi
+    image: docker.io/wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
+    labels:
+      io.stackhull.app: alloy
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:9202c2cdb8aa5e484bc09773380e0ac9f12df6aace7c17f3cee1500504bbb9e1
+      io.stackhull.rev: '1'
+      io.stackhull.service: alloy-dockerapi
+      io.stackhull.tag: 1.14.0
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    mem_limit: 64m
+    network_mode: none
+    pids_limit: 256
+    read_only: true
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 0:0
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /var/run/docker.sock
+      target: /var/run/docker.sock
+      type: bind
+    - source: dockerapi
+      target: /run/cs-dockerapi
+      type: volume
+volumes:
+  dockerapi:
+    name: cs-alloy-dockerapi

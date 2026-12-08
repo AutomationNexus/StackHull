@@ -1,0 +1,57 @@
+"""Phase 4: the weekly update digest -- counts, the week guard, the event and the activity row."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+import test_api_updates as base
+from test_api_updates_versions import offer, put_row
+
+from stackhull import notify
+from stackhull.core import activity
+from stackhull.lifecycle import records
+from stackhull.updates import digest
+
+api = base.api  # the fixture, shared
+
+
+@pytest.fixture
+def sunk(monkeypatch):
+    got: list = []
+    monkeypatch.setattr(notify, "SINKS", [lambda event, data: got.append((event, data))])
+    return got
+
+
+def test_counts_split_safe_from_manual_and_skip_quiet_apps(api):
+    put_row(api.rt)
+    offer(api.rt)
+    assert digest.counts(api.rt) == {"available": 1, "safe": 1, "manual": 0}
+    records.set_update_profile(api.rt.db, "a", "manual")
+    assert digest.counts(api.rt) == {"available": 0, "safe": 0, "manual": 0}
+    records.set_update_profile(api.rt.db, "a", "notify")  # announced, but the schedule would not take it
+    assert digest.counts(api.rt) == {"available": 1, "safe": 0, "manual": 1}
+
+
+def test_a_digest_is_owed_once_a_week(api, monkeypatch):
+    assert digest.due(api.rt) is True  # never sent
+    digest.send(api.rt, actor="scheduler")
+    assert digest.due(api.rt) is False
+    monkeypatch.setattr(digest, "_last_digest", lambda rt: datetime.now(UTC) - timedelta(days=8))
+    assert digest.due(api.rt) is True
+
+
+def test_send_emits_the_event_and_records_the_counts(api, sunk):
+    put_row(api.rt)
+    offer(api.rt)
+    assert digest.send(api.rt, actor="scheduler") == {"available": 1, "safe": 1, "manual": 0}
+    (event, data), = sunk
+    assert event == "update_digest" and data["available"] == 1 and data["safe"] == 1
+    rows = activity.list_recent(api.rt.db, action="updates.digest")
+    assert len(rows) == 1 and rows[0].detail == {"available": 1, "safe": 1, "manual": 0}
+
+
+def test_nothing_available_sends_nothing_but_still_records(api, sunk):
+    assert digest.send(api.rt, actor="scheduler") == {"available": 0, "safe": 0, "manual": 0}
+    assert sunk == []
+    assert len(activity.list_recent(api.rt.db, action="updates.digest")) == 1

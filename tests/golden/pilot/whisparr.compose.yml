@@ -1,0 +1,63 @@
+name: cs-whisparr
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  whisparr:
+    container_name: cs-whisparr
+    environment:
+      PGID: '911'
+      PUID: '911'
+      UMASK: '002'
+      WHISPARR__AUTH__APIKEY: ${CS_SECRET__API_KEY:?missing}
+    image: ghcr.io/hotio/whisparr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: whisparr
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:057080934bda850cc7915653cbbd9e44036f3a6f9be31ec953d2971be9cf4a14
+      io.stackhull.rev: '1'
+      io.stackhull.service: whisparr
+      io.stackhull.tag: v2-2.3.0-release.455
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - whisparr
+    pids_limit: 1024
+    ports:
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '6969'
+      target: 6969
+    - host_ip: '::'
+      protocol: tcp
+      published: '6969'
+      target: 6969
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Whisparr/config
+      target: /config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/data
+      target: /homeserver/data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

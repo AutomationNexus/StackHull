@@ -1,0 +1,9 @@
+usage: cs stalwart [-h] {upgrade,exchange} ...
+
+positional arguments:
+  {upgrade,exchange}
+    upgrade           upgrade Stalwart 0.15.5 to 1.2.x (snapshot first; rollback by restore)
+    exchange          Stalwart's Exchange (ActiveSync) service: status, enable or disable
+
+options:
+  -h, --help          show this help message and exit

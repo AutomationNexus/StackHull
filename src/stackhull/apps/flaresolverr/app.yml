@@ -1,0 +1,33 @@
+id: flaresolverr
+name: FlareSolverr
+group: downloads
+manifest_version: 1
+containers:
+  main:
+    image: ghcr.io/flaresolverr/flaresolverr
+    tag: v3.5.2
+    update:
+      ceiling: "3.5"
+      scheme: semver
+      series: '^v\d+\.\d+\.\d+$'
+      release_notes: https://github.com/FlareSolverr/FlareSolverr/releases/tag/{tag}
+      notes:
+        repo: FlareSolverr/FlareSolverr
+    runs_as: image
+    web_port: 8191
+    env:
+      LOG_LEVEL: info
+      LOG_HTML: "false"
+      CAPTCHA_SOLVER: none
+capabilities: [vpn]
+exposure: { default: internal, allowed: [internal] }
+health: { http: { container: main, port: 8191, path: /health, expect: [200] }, timeout: 120 }
+provides:
+  - { capability: cf-solver, port: 8191 }
+auto_update: { default: true }
+v1: { container_names: [FlareSolverr] }
+# on the shared VPN trawl keeps 8191 (ADR-077)
+vpn_shared: { ports: { 8191: 8195 }, env: { PORT: "8195" } }
+
+# switchable group (D27): the solvers coexist, so the group is not exclusive
+switch: { group: cf-solver, exclusive: false, from: { byparr: {} } }

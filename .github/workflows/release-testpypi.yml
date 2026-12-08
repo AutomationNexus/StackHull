@@ -1,0 +1,81 @@
+name: Release (TestPyPI)
+
+# Manual dry run of the release pipeline: builds the wheel and publishes it to TestPyPI through
+# Trusted Publishing (no secrets, no tokens). Use it to prove the trusted-publisher registration
+# and the wheel's installability before a real tag. The build job mirrors release.yml.
+#
+# TestPyPI refuses to overwrite an existing version. The publish step passes skip_existing so a
+# re-run for an already-published version is a no-op rather than a failure.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-testpypi
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: python -m pip install build
+      - run: python -m build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    name: publish to TestPyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/stackhull
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1, pinned
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          skip-existing: true
+      - name: install from TestPyPI in a clean venv
+        run: |
+          wheel=$(ls dist/*.whl | head -1)
+          version=${wheel##*/stackhull-}
+          version=${version%%-*}
+          echo "verifying stackhull==$version from TestPyPI"
+          python -m venv /tmp/verify
+          installed=""
+          for attempt in 1 2 3 4 5 6; do
+            if /tmp/verify/bin/pip install --disable-pip-version-check -q --no-cache-dir \
+              --index-url https://test.pypi.org/simple/ \
+              --extra-index-url https://pypi.org/simple/ \
+              "stackhull==$version"; then
+              installed=1
+              break
+            fi
+            echo "TestPyPI is not serving $version yet (attempt $attempt/6); retrying in 20s"
+            sleep 20
+          done
+          test -n "$installed"
+          /tmp/verify/bin/stackhull --version
+          /tmp/verify/bin/cs --version

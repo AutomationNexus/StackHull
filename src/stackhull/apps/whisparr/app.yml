@@ -1,0 +1,41 @@
+id: whisparr
+name: Whisparr
+group: arr
+manifest_version: 1
+containers:
+  main:
+    image: ghcr.io/hotio/whisparr
+    # v2.3.0-release.455 (2026-11-18) is the first stable release with qBittorrent 5.2.x support (#1084), which
+    # ADR-055 waited for; it replaces the v2-develop pin. Not parseable as a version series (hotio's `v2-` prefix),
+    # so it has no update block and is checked by digest only.
+    tag: v2-2.3.0-release.455
+    runs_as: lsio
+    web_port: 6969
+    mounts:
+      - { kind: config, subpath: config, target: /config }
+      - { kind: data, target: /homeserver/data }
+# WP-267: no metrics exporter, exportarr has no whisparr subcommand (its v2.3.0 ships sonarr, radarr, lidarr, prowlarr,
+# readarr, bazarr and sabnzbd), so Whisparr provides no metrics capability
+capabilities: [vpn]
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: app, bypass_paths: [/api] }
+own_login: true
+# WP-261i: CS sets the login up itself; it starts behind the CS sign-in and moves to its own
+# login once login_check confirms it works (lifecycle/login_policy.py)
+login_policy: true
+login_check: { path: /, expect: ["3xx"], location: /login }
+health: { http: { container: main, port: 6969, path: /ping }, timeout: 120 }
+provides:
+  - capability: arr:adult
+    port: 6969
+    path: /api/v3/system/status
+    auth: { header: X-Api-Key, secret: api_key }
+consumes:
+  - { capability: torrent-client, need: optional, cardinality: one }
+  - { capability: usenet-client, need: optional, cardinality: one }
+secrets:
+  - { name: api_key, kind: api_key, harvest: preseed, env: WHISPARR__AUTH__APIKEY }
+  - { name: ui_password, kind: password, harvest: preseed }
+snapshot: { exclude: [config/logs, "config/logs.db*", config/MediaCover, config/Backups], sqlite: [config/whisparr.db] }
+auto_update: { default: true }
+v1: { container_names: [Whisparr] }

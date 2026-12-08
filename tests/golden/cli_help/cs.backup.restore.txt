@@ -1,0 +1,13 @@
+usage: cs backup restore [-h] [--app APP] [--manager] [--dry-run] [--yes] [--key-file KEY_FILE] [--no-wait] set
+
+positional arguments:
+  set                  the backup set id (the manager restore also takes a set directory)
+
+options:
+  -h, --help           show this help message and exit
+  --app APP            restore this app's config (a job; the app is stopped and started)
+  --manager            restore cs.db, secrets, stacks, traefik, certs (offline)
+  --dry-run            check the set and report; change nothing
+  --yes                do not ask for confirmation
+  --key-file KEY_FILE  file holding the recovery key of an encrypted set (with --manager)
+  --no-wait            print the job id and return

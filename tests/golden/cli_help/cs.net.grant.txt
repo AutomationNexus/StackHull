@@ -1,0 +1,10 @@
+usage: cs net grant [-h] [--for DUR] [--json] tool app
+
+positional arguments:
+  tool        the installed app that gets access (a browser, an admin tool)
+  app         an installed app whose network becomes reachable
+
+options:
+  -h, --help  show this help message and exit
+  --for DUR   how long: 15m, 1h, 2h (1m..24h)
+  --json

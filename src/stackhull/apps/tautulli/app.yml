@@ -1,0 +1,43 @@
+id: tautulli
+name: Tautulli
+group: media
+manifest_version: 1
+containers:
+  main:
+    image: lscr.io/linuxserver/tautulli
+    tag: v2.19.1-ls254
+    update:
+      ceiling: "2.19"
+      scheme: lsio
+      series: '^v\d+\.\d+\.\d+-ls\d+$'
+      release_notes: https://github.com/linuxserver/docker-tautulli/releases/tag/{tag}
+      notes:
+        repo: linuxserver/docker-tautulli
+    runs_as: lsio
+    web_port: 8181
+    mounts:
+      - { kind: config, subpath: config, target: /config }
+      - { kind: config, subpath: JBOPS, target: /config/JBOPS }
+capabilities: [vpn]
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: app, bypass_paths: [/api] }  # its own login + API key guard /api; mobile apps call it (v1 left it open)
+own_login: true
+# WP-261i: CS sets the login up itself; it starts behind the CS sign-in and moves to its own
+# login once login_check confirms it works (lifecycle/login_policy.py)
+login_policy: true
+login_check: { path: /home, expect: ["3xx"], location: /auth/ }  # anonymous /home: 303 to /auth/logout?redirect_uri=/home
+health: { http: { container: main, port: 8181, path: /status, expect: [200] }, timeout: 120 }
+provides:
+  # NO path (as SABnzbd's usenet-client, WP-265): Tautulli takes its key as the ``apikey`` query parameter, never as a
+  # header, so a consumer is handed the URL and the api_key secret and builds the query itself
+  - { capability: media-stats, port: 8181 }
+consumes:
+  - { capability: media-server, need: optional, cardinality: one, prefer: [plex] }  # Plex only (WP-269)
+secrets:
+  - { name: api_key, kind: api_key, harvest: readback }
+  - { name: admin_password, kind: password, harvest: preseed }
+checklist:
+  - { id: jbops, title: "Tautulli: clone JBOPS into the JBOPS folder if you use its scripts", url: "https://github.com/blacktwin/JBOPS" }
+snapshot: { exclude: [config/logs, config/cache, config/backups, config/newsletters], sqlite: [config/tautulli.db] }  # relative to the app config root
+auto_update: { default: true }
+v1: { container_names: [Tautulli] }

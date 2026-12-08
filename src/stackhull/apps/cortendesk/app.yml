@@ -1,0 +1,84 @@
+id: cortendesk
+name: CortenDesk
+group: remote
+manifest_version: 1
+containers:
+  main:
+    image: ghcr.io/marcpope/cortendesk
+    # one image runs the console, the ID server (hbbs) and the relay (hbbr)
+    # pinned 2026-12-07 to 1.24.0, validated on the VM gate
+    tag: 1.24.0
+    update:
+      ceiling: "1.24"
+      scheme: semver
+      series: '^\d+\.\d+\.\d+$'
+      blocks:
+        - { from_below: "2.0.0", reason: "CortenDesk 2.0 is a new major line (still in beta); take it by hand after reviewing the key and peer database layout" }
+      release_notes: https://github.com/marcpope/cortendesk/releases/tag/v{version}
+      notes:
+        repo: marcpope/cortendesk
+    # the entrypoint starts as root, chowns /data to its own www-data and drops privileges per process
+    runs_as: image
+    web_port: 8080
+    # /data holds the console database, the app key and rustdesk/ (the server key pair and the peer database)
+    mounts:
+      - { kind: config, target: /data }
+    ports:
+      # 21118/21119 (web-socket signal and relay) stay unpublished: the image's nginx bridges them over loopback
+      - { container: 21115, default_host: 21115, forward: required, probe: tcp }
+      - { container: 21116, default_host: 21116, forward: required, probe: tcp }
+      - { container: 21116, proto: udp, default_host: 21116, forward: required, probe: none }
+      - { container: 21117, default_host: 21117, forward: required, probe: tcp }
+    env:
+      # the address browsers and clients reach: the relay address handed to clients derives from it
+      APP_URL: "https://{{ app.fqdn }}"
+      # clients are pointed at the group's shared name, so a switch between servers keeps them connected
+      CORTENDESK_ID_SERVER: "{{ app.group_fqdn ~ ':21116' if app.group_fqdn else '' }}"
+      CORTENDESK_RELAY_SERVER: "{{ app.group_fqdn ~ ':21117' if app.group_fqdn else '' }}"
+      CORTENDESK_ADMIN_USER: admin
+      CORTENDESK_UPDATE_CHECK: "false"
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: app }
+own_login: true
+login_check: { path: /, expect: ["3xx"], location: /login }
+health: { http: { container: main, port: 8080, path: /health/live, expect: [200] }, timeout: 180 }
+secrets:
+  # read only when the console database is first created; a switch never carries the console database
+  - { name: admin_password, kind: password, harvest: preseed, env: CORTENDESK_ADMIN_PASSWORD, rotatable: false }
+checklist:
+  - id: third-party-image
+    title: >-
+      CortenDesk is a third-party image from a single maintainer (ghcr.io/marcpope/cortendesk, AGPL-3.0). CS pins
+      it to an exact version and digest, but trusting that image is your decision.
+  - id: forward-ports
+    title: >-
+      Clients connect straight to the host ports: forward 21115-21117 TCP and 21116 UDP, and point the remote-desktop
+      group's DNS name at the host as a DNS-only record. Without a domain the ID and relay addresses are empty
+      and clients need the host address by hand. Ports 21118 and 21119 stay closed.
+# the console database and the server's peer database sit in different directories of /data, which one
+# config-relative glob cannot declare, so a backup stops the app briefly (ADR-020)
+snapshot: { stop: true }
+auto_update: { default: true }
+vpn_unsupported: "Remote RustDesk clients connect straight to its ports 21115-21117; behind a VPN its replies would leave through the tunnel."
+
+# switchable group (D27): one remote desktop server at a time
+switch:
+  group: remote-desktop
+  exclusive: true
+  from:
+    betterdesk:
+      carries: [server key pair]
+      drops: [device list (devices re-register), console accounts, address book, audit logs]
+      files:
+        # keep the key so configured clients trust the server again; the mode is preserved (0600 / 0644) and the
+        # owner comes from the target. BetterDesk's db_v2.sqlite3 is NOT carried (D29 amended): it also holds
+        # console users' password hashes, TOTP secrets and API tokens, and CortenDesk keeps its own peer table.
+        - { src: server/id_ed25519, dst: rustdesk/id_ed25519, required: true }
+        - { src: server/id_ed25519.pub, dst: rustdesk/id_ed25519.pub, required: true }
+    rustdesk:
+      carries: [server key pair]
+      drops: [device list (devices re-register)]
+      files:
+        # RustDesk Server keeps the pair in its config dir's server/ directory; its peer database is NOT carried (D29)
+        - { src: server/id_ed25519, dst: rustdesk/id_ed25519, required: true }
+        - { src: server/id_ed25519.pub, dst: rustdesk/id_ed25519.pub, required: true }

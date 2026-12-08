@@ -1,0 +1,10 @@
+usage: cs network detach [-h] [--yes] [--no-wait] app network
+
+positional arguments:
+  app
+  network
+
+options:
+  -h, --help  show this help message and exit
+  --yes       apply; without it only the preview is printed
+  --no-wait   print the job id and return

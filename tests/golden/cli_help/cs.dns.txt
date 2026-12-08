@@ -1,0 +1,19 @@
+usage: cs dns [-h] {status,plan,pending,apply,reject,manual,import,accept,backups,restore,run,verify} ...
+
+positional arguments:
+  {status,plan,pending,apply,reject,manual,import,accept,backups,restore,run,verify}
+    status              mode, token, facts, the last run and the review count
+    plan                the last run's plan
+    pending             the review queue
+    apply               approve review items (writes the zone)
+    reject              reject review items (not queued again unless they change)
+    manual              manual records: ls, add, set, rm
+    import              read the zone: queue exact-match adopts, suggest manual rows (no write)
+    accept              create manual rows from import suggestions
+    backups             the zone backups
+    restore             restore the Stackhull records of a backup
+    run                 queue a reconcile now
+    verify              check the Cloudflare token and the zone
+
+options:
+  -h, --help            show this help message and exit

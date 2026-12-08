@@ -1,0 +1,6 @@
+usage: cs custom preview [-h] --file DEF [--json]
+
+options:
+  -h, --help  show this help message and exit
+  --file DEF  the definition, YAML or JSON
+  --json

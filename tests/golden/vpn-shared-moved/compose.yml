@@ -1,0 +1,50 @@
+name: cs-vpn
+networks:
+  cs-paperless-vpn:
+    external: true
+    name: cs-paperless-vpn
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  vpn-gluetun:
+    cap_add:
+    - NET_ADMIN
+    container_name: cs-vpn-gluetun
+    devices:
+    - /dev/net/tun:/dev/net/tun
+    environment:
+      DNS_SERVER: 'on'
+      FIREWALL_OUTBOUND_SUBNETS: 172.30.0.0/24,2001:db8:30::/64,192.168.1.0/24
+      HTTPPROXY: 'off'
+      HTTP_CONTROL_SERVER_ADDRESS: 127.0.0.1:8000
+      SERVER_COUNTRIES: Sweden
+      SHADOWSOCKS: 'off'
+      VPN_SERVICE_PROVIDER: mullvad
+      VPN_TYPE: wireguard
+      WIREGUARD_ADDRESSES: 10.64.0.2/32
+      WIREGUARD_PRIVATE_KEY: ${CS_SECRET__VPN_WIREGUARD_PRIVATE_KEY:?missing}
+    image: docker.io/qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027
+    labels:
+      io.stackhull.app: vpn
+      io.stackhull.managed: 'true'
+      io.stackhull.render-hash: sha256:37f81f18813b01066d06a7b0744cc9a967f2c1f4c0359a5152361c4cf3f57450
+      io.stackhull.rev: '1'
+      io.stackhull.service: vpn-gluetun
+      io.stackhull.tag: v3.41.3
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      cs-paperless-vpn: {}
+      stackhull:
+        aliases:
+        - paperless
+        - qbittorrent
+        - vaultwarden
+    pids_limit: 512
+    restart: unless-stopped
+    sysctls:
+      net.ipv6.conf.all.disable_ipv6: '1'

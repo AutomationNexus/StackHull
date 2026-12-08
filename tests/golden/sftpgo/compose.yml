@@ -1,0 +1,82 @@
+name: cs-sftpgo
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  sftpgo:
+    container_name: cs-sftpgo
+    environment:
+      SFTPGO_COMMON__DEFENDER__BAN_TIME: '30'
+      SFTPGO_COMMON__DEFENDER__BAN_TIME_INCREMENT: '50'
+      SFTPGO_COMMON__DEFENDER__ENABLED: 'true'
+      SFTPGO_COMMON__DEFENDER__OBSERVATION_TIME: '30'
+      SFTPGO_COMMON__DEFENDER__THRESHOLD: '15'
+      SFTPGO_DATA_PROVIDER__CREATE_DEFAULT_ADMIN: 'true'
+      SFTPGO_DEFAULT_ADMIN_PASSWORD: ${CS_SECRET__ADMIN_PASSWORD:?missing}
+      SFTPGO_DEFAULT_ADMIN_USERNAME: admin
+      SFTPGO_HTTPD__BINDINGS__0__PORT: '1111'
+      SFTPGO_SFTPD__BINDINGS__0__PORT: '2222'
+    image: drakkan/sftpgo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: sftpgo
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:e1ad816c7f858141f37d183d3edf58aa0b88054d909b99e85a6194fd6d18a8e7
+      io.stackhull.rev: '1'
+      io.stackhull.service: sftpgo
+      io.stackhull.tag: edge-alpine-slim
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - sftpgo
+    pids_limit: 1024
+    ports:
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '2222'
+      target: 2222
+    - host_ip: '::'
+      protocol: tcp
+      published: '2222'
+      target: 2222
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/SFTPGo/var/lib/sftpgo
+      target: /var/lib/sftpgo
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/SFTPGo/srv/sftpgo
+      target: /srv/sftpgo
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /var/lib/stackhull/certs/default
+      target: /opt/certs
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/data
+      target: /homeserver/data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

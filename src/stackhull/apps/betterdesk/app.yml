@@ -1,0 +1,152 @@
+id: betterdesk
+name: BetterDesk
+group: remote
+manifest_version: 1
+containers:
+  main:
+    image: ghcr.io/unitronix/betterdesk-console
+    # the console and the server (sidecar below) are released together and share one series: always give both
+    # the same pin and move them together
+    tag: 3.6.20
+    update:
+      ceiling: "3.6"
+      scheme: semver
+      series: '^\d+\.\d+\.\d+$'
+      release_notes: https://github.com/UNITRONIX/BetterDesk/releases/tag/v{version}
+      notes:
+        repo: UNITRONIX/BetterDesk
+    runs_as: uid
+    web_port: 5000
+    mounts:
+      - { kind: config, subpath: server, target: /opt/rustdesk }
+      - { kind: config, subpath: console, target: /app/data }
+    env:
+      PORT: "5000"
+      BETTERDESK_API_URL: http://betterdesk-server:21114/api
+      RUSTDESK_PATH: /opt/rustdesk
+      DATA_DIR: /app/data
+      DB_PATH: /opt/rustdesk/db_v2.sqlite3
+      PUB_KEY_PATH: /opt/rustdesk/id_ed25519.pub
+      API_KEY_PATH: /opt/rustdesk/.api_key
+      WS_HBBS_HOST: betterdesk-server
+      WS_HBBS_PORT: "21116"
+      WS_HBBR_HOST: betterdesk-server
+      WS_HBBR_PORT: "21117"
+      ENCRYPTED_ONLY: "1"
+      BETTERDESK_API_PORT: "21114"
+      NAT_SERVICE_PORT: "21115"
+      TCP_UDP_SERVICE_PORT: "21116"
+      MAP_TCP_UDP_SERVICE_PORT: "21116"
+      RELAY_SERVICE_PORT: "21117"
+      MAP_RELAY_SERVICE_PORT: "21117"
+      WS_SIGNAL_PORT: "21118"
+      MAP_WS_SIGNAL_PORT: "21118"
+      WS_RELAY_PORT: "21119"
+      MAP_WS_RELAY_PORT: "21119"
+      CLIENT_API_PORT: "21121"
+      MAP_CLIENT_API_PORT: "21121"
+      CDAP_PORT: "21122"
+      MAP_CDAP_PORT: "21122"
+      WEB_CONSOLE_PORT: "5000"
+      MAP_WEB_CONSOLE_PORT: "5000"
+      NODE_ENV: production
+      SERVER_BACKEND: betterdesk
+      DOCKER: "true"
+      ADMIN_USERNAME: admin
+sidecars:
+  server:
+    image: ghcr.io/unitronix/betterdesk-server
+    tag: 3.6.20
+    update:
+      ceiling: "3.6"
+      scheme: semver
+      series: '^\d+\.\d+\.\d+$'
+      release_notes: https://github.com/UNITRONIX/BetterDesk/releases/tag/v{version}
+      notes:
+        repo: UNITRONIX/BetterDesk
+    runs_as: uid
+    command: [/usr/local/bin/betterdesk-server, -mode, all, -key-file, /opt/rustdesk/id_ed25519]
+    # the image HEALTHCHECK curls :21121, the console's client-API proxy, which this container never serves;
+    # the :21114 probe below is the health signal (ADR-053)
+    image_healthcheck: disable
+    mounts:
+      - { kind: config, subpath: server, target: /opt/rustdesk }
+    ports:
+      - { container: 21115, default_host: 21115, forward: required, probe: tcp }
+      - { container: 21116, default_host: 21116, forward: required, probe: tcp }
+      - { container: 21116, proto: udp, default_host: 21116, forward: required, probe: none }
+      - { container: 21117, default_host: 21117, forward: required, probe: tcp }
+      - { container: 21118, default_host: 21118, forward: required, probe: tcp }
+      - { container: 21119, default_host: 21119, forward: required, probe: tcp }
+      - { container: 21122, default_host: 21122, forward: required, probe: tcp }
+    env:
+      ENCRYPTED_ONLY: "1"
+      RELAY_SERVERS: "{{ app.fqdn }}"
+      BETTERDESK_API_PORT: "21114"
+      NAT_SERVICE_PORT: "21115"
+      TCP_UDP_SERVICE_PORT: "21116"
+      MAP_TCP_UDP_SERVICE_PORT: "21116"
+      RELAY_SERVICE_PORT: "21117"
+      MAP_RELAY_SERVICE_PORT: "21117"
+      WS_SIGNAL_PORT: "21118"
+      MAP_WS_SIGNAL_PORT: "21118"
+      WS_RELAY_PORT: "21119"
+      MAP_WS_RELAY_PORT: "21119"
+      CLIENT_API_PORT: "21121"
+      MAP_CLIENT_API_PORT: "21121"
+      CDAP_PORT: "21122"
+      MAP_CDAP_PORT: "21122"
+      WEB_CONSOLE_PORT: "5000"
+      MAP_WEB_CONSOLE_PORT: "5000"
+      NODE_ENV: production
+      SERVER_BACKEND: betterdesk
+      DOCKER: "true"
+      ADMIN_USERNAME: admin
+    health: { http: { container: server, port: 21114, path: /api/health, expect: [200] } }
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: app }
+own_login: true
+login_check: { path: /, expect: ["3xx"], location: /login }
+health: { http: { container: main, port: 5000, path: /, expect: [200, "3xx"] }, timeout: 180 }
+secrets:
+  # both containers read it on first start; the server's admin API runs unauthenticated when it is empty
+  - { name: admin_password, kind: password, harvest: preseed, env: ADMIN_PASSWORD, containers: [main, server], rotatable: false }
+checklist:
+  - id: forward-ports
+    title: >-
+      Clients connect straight to the host ports: forward 21115-21119 and 21122 TCP and 21116 UDP,
+      and point the app's DNS name (RELAY_SERVERS) at the host as a DNS-only record. Without a
+      domain RELAY_SERVERS is empty and clients need the host address by hand.
+# the console and the server keep SQLite files in two config subdirectories, which one
+# config-relative glob cannot declare, so a backup stops the app briefly (ADR-020)
+snapshot: { stop: true }
+auto_update: { default: true }
+v1:
+  container_names: [BetterDesk_console]
+  sidecars: { server: [BetterDesk_server] }
+# operator decision 2026-11-04 (ADR-077): betterdesk stays outside the VPN
+vpn_unsupported: "Remote RustDesk clients connect straight to its ports 21115-21119; behind a VPN its replies would leave through the tunnel."
+
+# switchable group (D27): one remote desktop server at a time
+switch:
+  group: remote-desktop
+  exclusive: true
+  from:
+    cortendesk:
+      carries: [server key pair]
+      drops: [device list (devices re-register), console accounts, address book, audit logs]
+      files:
+        # keep the key so configured clients trust the server again; the mode is preserved and the owner comes from
+        # the target. The server reads it with -key-file /opt/rustdesk/id_ed25519, and /opt/rustdesk is the config
+        # mount's server/ subpath. CortenDesk keeps the pair under rustdesk/ in its data directory; its peer and
+        # console databases are NOT carried (D29)
+        - { src: rustdesk/id_ed25519, dst: server/id_ed25519, required: true }
+        - { src: rustdesk/id_ed25519.pub, dst: server/id_ed25519.pub, required: true }
+    rustdesk:
+      carries: [server key pair]
+      drops: [device list (devices re-register)]
+      files:
+        # RustDesk Server keeps the pair in its config dir's server/ directory (/root in its containers); its peer
+        # database is NOT carried (D29)
+        - { src: server/id_ed25519, dst: server/id_ed25519, required: true }
+        - { src: server/id_ed25519.pub, dst: server/id_ed25519.pub, required: true }

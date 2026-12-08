@@ -1,0 +1,14 @@
+id: appinsecure
+name: appinsecure
+group: manage
+manifest_version: 1
+containers:
+  main:
+    image: example.com/appinsecure
+    tag: "1"
+    runs_as: image
+    web_port: 8080
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: sso }
+routes: { http: { port: 8443, backend_scheme: https, tls_verify: false, host: secure } }
+health: { tcp: { container: main, port: 8080 } }

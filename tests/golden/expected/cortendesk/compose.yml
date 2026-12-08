@@ -1,0 +1,83 @@
+name: cs-cortendesk
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  cortendesk:
+    container_name: cs-cortendesk
+    environment:
+      APP_URL: https://cortendesk.example.com
+      CORTENDESK_ADMIN_PASSWORD: ${CS_SECRET__ADMIN_PASSWORD:?missing}
+      CORTENDESK_ADMIN_USER: admin
+      CORTENDESK_ID_SERVER: desk.example.com:21116
+      CORTENDESK_RELAY_SERVER: desk.example.com:21117
+      CORTENDESK_UPDATE_CHECK: 'false'
+    image: ghcr.io/marcpope/cortendesk@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+    labels:
+      io.stackhull.app: cortendesk
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:c718e76ff9177bfbf87487329fff1b169240e0e195382bd5cf81966d5f8c9804
+      io.stackhull.rev: '1'
+      io.stackhull.service: cortendesk
+      io.stackhull.tag: 1.24.0
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - cortendesk
+    pids_limit: 1024
+    ports:
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '21115'
+      target: 21115
+    - host_ip: '::'
+      protocol: tcp
+      published: '21115'
+      target: 21115
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '21116'
+      target: 21116
+    - host_ip: '::'
+      protocol: tcp
+      published: '21116'
+      target: 21116
+    - host_ip: 0.0.0.0
+      protocol: udp
+      published: '21116'
+      target: 21116
+    - host_ip: '::'
+      protocol: udp
+      published: '21116'
+      target: 21116
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '21117'
+      target: 21117
+    - host_ip: '::'
+      protocol: tcp
+      published: '21117'
+      target: 21117
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/cs/config/CortenDesk
+      target: /data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

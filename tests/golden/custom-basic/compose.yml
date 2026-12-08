@@ -1,0 +1,64 @@
+name: cs-custom-basic
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  custom-basic:
+    container_name: cs-custom-basic
+    environment:
+      API_KEY: ${CS_SECRET__API_KEY:?missing}
+      MODE: fast
+    image: example/basic@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: custom-basic
+      io.stackhull.custom: 'true'
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:2b826983be28b8b1b215f5e5aad8b463a52d863838e3b19ddd569768848f992d
+      io.stackhull.rev: '1'
+      io.stackhull.service: custom-basic
+      io.stackhull.tag: '1.2'
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - custom-basic
+    pids_limit: 1024
+    ports:
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '8080'
+      target: 8080
+    - host_ip: '::'
+      protocol: tcp
+      published: '8080'
+      target: 8080
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '19000'
+      target: 9000
+    - host_ip: '::'
+      protocol: tcp
+      published: '19000'
+      target: 9000
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/custom-basic
+      target: /config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

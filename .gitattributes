@@ -1,0 +1,12 @@
+# Ensure shell scripts always use LF line endings on all platforms
+*.sh    text eol=lf
+*.py    text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.md    text eol=lf
+*.json  text eol=lf
+.githooks/** text eol=lf
+tests/golden/** text eol=lf
+tests/gate/** text eol=lf
+*.j2    text eol=lf
+*.lock text eol=lf

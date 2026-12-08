@@ -1,0 +1,324 @@
+"""WP-198: the DNS reconcile against an in-memory Cloudflare zone behind the WP-196 opener seam."""
+
+from __future__ import annotations
+
+import json
+import logging
+from types import SimpleNamespace
+
+import pytest
+from _dns_helpers import PANEL, TOKEN, V4, Z, Zone, contents, go, proven, setup, tag
+from _forward_helpers import A6, Host, widen
+
+from stackhull.core.jobs import JobEvent
+from stackhull.core.scheduler import Interval
+from stackhull.dns import reconcile, store
+from stackhull.dns.cloudflare import TOKEN_SECRET, CloudflareClient
+
+
+@pytest.fixture(autouse=True)
+def _wide(monkeypatch):
+    widen(monkeypatch)
+
+
+@pytest.fixture
+def rt(bundled):
+    return setup(bundled)
+
+
+def test_off_mode_makes_no_call_at_all(rt):
+    rt.store.update("dns", {"mode": "off"}, actor="operator")
+    zone, fetched = Zone(), []
+    res = go(rt, zone, fetch=lambda url: fetched.append(url) or "")
+    assert res.status == "skipped" and zone.calls == [] and fetched == []
+
+
+def test_no_domain_or_no_token_skips(rt):
+    assert reconcile.run(rt).reason == "no token"
+    rt.store.update("edge", {"domain": None}, actor="operator")
+    assert reconcile.run(rt).reason == "no domain"
+
+
+def test_review_mode_writes_nothing_and_queues(rt):
+    rt.store.update("dns", {"mode": "review"}, actor="operator")
+    zone = Zone()
+    res = go(rt, zone)
+    assert zone.writes() == [] and res.applied == 0 and res.backup_id is None
+    queued = store.list_pending(rt.db)
+    assert sorted(p.action for p in queued) == ["create", "create"] and res.queued == 2
+    assert all("review mode" in p.reason for p in queued)
+
+
+def test_auto_writes_cs_records_with_a_backup_first_and_never_touches_foreign(rt):
+    zone = Zone()
+    zone.add("f1", "TXT", Z, "google-site-verification=abc")
+    zone.add("f2", "A", PANEL, "198.51.100.9")  # a foreign A where Stackhull wants one: adopt, in review
+    seen = []
+    zone.on_write = lambda: seen.append(len(store.list_backups(rt.db)))
+    res = go(rt, zone)
+    assert seen and seen[0] == 1  # the backup exists before the first write
+    assert all(not path.endswith(("/f1", "/f2")) for _, path, _ in zone.writes())
+    assert zone.records["f2"]["content"] == "198.51.100.9" and zone.records["f2"]["comment"] is None
+    assert [(m, b["type"]) for m, _, b in zone.writes()] == [("POST", "AAAA")]
+    assert zone.records["n1"]["comment"] == tag("panel") and zone.records["n1"]["proxied"] is False
+    assert [p.action for p in store.list_pending(rt.db)] == ["adopt"] and res.status == "ok"
+    backup = store.get_backup(rt.db, res.backup_id)
+    assert backup.reason == "pre-apply" and backup.record_count == 2
+
+
+def test_second_run_is_a_no_op(rt):
+    zone = Zone()
+    assert go(rt, zone).applied == 2
+    assert contents(zone) == [("A", V4), ("AAAA", A6)]
+    before = len(zone.writes())
+    res = go(rt, zone)
+    assert len(zone.writes()) == before and res.applied == 0 and res.backup_id is None and res.queued == 0
+
+
+def test_write_cap_sends_the_whole_run_to_review(rt):
+    rt.store.update("dns", {"write_cap": 1}, actor="operator")
+    zone = Zone()
+    res = go(rt, zone)
+    assert zone.writes() == [] and res.queued == 2
+    assert all("over write cap" in p.reason for p in store.list_pending(rt.db))
+
+
+def test_stale_v4_holds_a_records(rt):
+    store.add_manual(rt.db, name="nas", kind="host", v6_suffix="::1", v4_mode="nat")
+    go(rt, Zone())  # caches the public v4
+    zone = Zone()
+
+    def down(url):
+        raise OSError("down")
+
+    go(rt, zone, fetch=down)
+    assert all(b["type"] == "AAAA" for _, _, b in zone.writes())
+    held = [json.loads(p.record_json)["record"] for p in store.list_pending(rt.db) if p.action == "create"]
+    assert [(r["type"], r["name"]) for r in held] == [("A", f"nas.{Z}")]
+    assert "stale" in store.list_pending(rt.db)[0].reason
+
+
+def test_a_v6_prefix_change_updates_every_aaaa_in_one_run(rt):
+    for n, name in enumerate(("nas", "nvr", "cam")):
+        store.add_manual(rt.db, name=name, kind="host", v6_suffix=f"::{n + 1}")
+    zone = Zone()
+    go(rt, zone)
+    assert len([r for r in zone.records.values() if r["type"] == "AAAA"]) == 4
+    rt.host = Host(v6=["2001:db8:5::10"])
+    calls = len(zone.calls)
+    res = go(rt, zone)
+    patches = [c for c in zone.calls[calls:] if c[0] == "PATCH"]
+    assert len(patches) == 4 and res.queued == 0 and res.status == "ok"
+    assert sorted(r["content"] for r in zone.records.values() if r["type"] == "AAAA") == [
+        "2001:db8:5::1", "2001:db8:5::10", "2001:db8:5::2", "2001:db8:5::3"]
+
+
+def test_a_per_item_failure_continues(rt):
+    zone = Zone()
+    zone.fail.add(("POST", PANEL))
+    store.add_manual(rt.db, name="nas", kind="host", v6_suffix="::1")
+    res = go(rt, zone)
+    assert res.failed == 2 and res.applied == 1 and res.status == "partial"
+    assert contents(zone, f"nas.{Z}") == [("AAAA", "2001:db8::1")]
+
+
+def stale_cs(zone):
+    zone.add("old1", "A", f"old.{Z}", V4, tag("app:gone"))
+
+
+def test_apply_pending_deletes_an_unchanged_record_and_skips_a_changed_one(rt):
+    zone = Zone()
+    stale_cs(zone)
+    zone.add("old2", "A", f"older.{Z}", V4, tag("app:gone2"))
+    go(rt, zone)
+    pend = {json.loads(p.record_json)["record"]["name"]: p for p in store.list_pending(rt.db)}
+    assert set(pend) == {f"old.{Z}", f"older.{Z}"} and {p.action for p in pend.values()} == {"delete"}
+    zone.records["old2"]["content"] = "192.0.2.99"  # someone edited it after the review was queued
+    client = CloudflareClient(TOKEN, opener=zone, backoff=0)
+    ids = [json.loads(p.record_json)["item"] for p in pend.values()]
+    res = reconcile.apply_pending(rt, ids, client=client)
+    assert res.applied == 1 and res.skipped == 1 and res.backup_id is not None
+    assert "old1" not in zone.records and "old2" in zone.records
+    assert [json.loads(p.record_json)["record"]["name"] for p in store.list_pending(rt.db)] == [f"older.{Z}"]
+
+
+def test_apply_pending_adopts_a_foreign_record(rt):
+    zone = Zone()
+    zone.add("f2", "A", PANEL, "198.51.100.9")
+    go(rt, zone)
+    [p] = store.list_pending(rt.db)
+    res = reconcile.apply_pending(rt, [p.id], client=CloudflareClient(TOKEN, opener=zone, backoff=0))
+    assert res.applied == 1
+    assert (zone.records["f2"]["content"], zone.records["f2"]["comment"]) == (V4, tag("panel"))
+    assert go(rt, zone).applied == 0 and store.list_pending(rt.db) == []
+
+
+def test_apply_pending_runs_deletes_before_creates(rt):
+    zone = Zone()
+    zone.add("c1", "CNAME", PANEL, f"elsewhere.{Z}", tag("app:old"))
+    go(rt, zone)
+    pend = store.list_pending(rt.db)
+    assert {p.action for p in pend} == {"create", "delete"}
+    res = reconcile.apply_pending(rt, [p.id for p in pend], client=CloudflareClient(TOKEN, opener=zone, backoff=0))
+    assert res.failed == 0 and res.applied == len(pend)
+    assert zone.writes()[0][0] == "DELETE" and "c1" not in zone.records
+
+
+def test_apply_pending_skips_an_unreadable_row_and_applies_the_rest(rt):
+    zone = Zone()
+    stale_cs(zone)
+    go(rt, zone)
+    [p] = store.list_pending(rt.db)
+    bad = store.queue_pending(rt.db, action="delete", record_json="{not json", reason="x", live_id="old1")
+    assert bad
+    bad_id = next(q.id for q in store.list_pending(rt.db) if q.id != p.id)
+    res = reconcile.apply_pending(rt, [p.id, bad_id], client=CloudflareClient(TOKEN, opener=zone, backoff=0))
+    assert (res.applied, res.skipped) == (1, 1) and "old1" not in zone.records
+
+
+def test_apply_pending_reports_busy_instead_of_waiting_forever(rt, monkeypatch):
+    monkeypatch.setattr(reconcile, "LOCK_WAIT_S", 0.01)
+    assert reconcile._LOCK.acquire(timeout=1)
+    try:
+        res = reconcile.apply_pending(rt, ["1"], client=CloudflareClient(TOKEN, opener=Zone(), backoff=0))
+    finally:
+        reconcile._LOCK.release()
+    assert res.status == "skipped" and "in progress" in res.reason
+
+
+def test_queue_sync_drops_resolved_items(rt):
+    zone = Zone()
+    stale_cs(zone)
+    go(rt, zone)
+    assert [p.action for p in store.list_pending(rt.db)] == ["delete"]
+    first = store.list_pending(rt.db)[0].id
+    go(rt, zone)
+    assert [p.id for p in store.list_pending(rt.db)] == [first]  # a re-plan keeps the row
+    zone.records.pop("old1")  # removed by hand
+    res = go(rt, zone)
+    assert store.list_pending(rt.db) == [] and res.dropped == 1
+
+
+def test_unknown_a_keeps_the_live_a_and_a_triggered_run_counts_no_miss(rt):
+    zone = Zone()
+    zone.add("c1", "A", PANEL, V4, tag("panel"))
+    zone.add("c2", "AAAA", PANEL, A6, tag("panel"))
+    res = go(rt, zone, ok=False, count=False)  # no proof yet and an inconclusive probe: A unknown
+    assert res.plan.kept == 1 and contents(zone) == [("A", V4), ("AAAA", A6)] and store.list_pending(rt.db) == []
+    assert store.get_state(rt.db, "nat4_fails:443/tcp") in (None, "0")
+    go(rt, zone, ok=False)
+    assert store.get_state(rt.db, "nat4_fails:443/tcp") == "1"
+
+
+def test_nothing_secret_reaches_logs_activity_or_state(rt, monkeypatch, caplog):
+    rt.secrets.set(TOKEN_SECRET, TOKEN, kind="token")
+    zone = Zone()
+    zone.add("f2", "A", PANEL, "198.51.100.9")
+    zone.fail.add(("POST", PANEL))
+    real = CloudflareClient
+    monkeypatch.setattr(reconcile, "CloudflareClient", lambda token: real(token, opener=zone, backoff=0))
+    lines = []
+    with caplog.at_level(logging.DEBUG):
+        reconcile.run(rt, prober=proven(rt), fetch=lambda url: f"ip={V4}\n", log_line=lines.append)
+        stale_cs(zone)
+        reconcile.run(rt, prober=proven(rt), fetch=lambda url: f"ip={V4}\n", log_line=lines.append)
+        ids = [p.id for p in store.list_pending(rt.db)]
+        reconcile.apply_pending(rt, ids, log_line=lines.append)
+    rows = [r["detail_json"] for r in rt.db.connection().execute("SELECT detail_json FROM activity WHERE action LIKE 'dns.%'")]
+    text = "\n".join([caplog.text, *lines, *rows, store.get_state(rt.db, "last_plan"), store.get_state(rt.db, "last_run")])
+    assert len(rows) == 3 and lines
+    for secret in (TOKEN, Z, V4, A6, "198.51.100.9", "2001:db8"):
+        assert secret not in text, secret
+    assert "cs.<zone>" in text or "old.<zone>" in text
+
+
+# -- job, schedule, triggers ---------------------------------------------------------------------------------
+
+
+def test_schedule_is_six_hours_offset_after_the_forward_check(rt):
+    got = {}
+    reconcile.register_schedule(SimpleNamespace(register=lambda name, trig, act: got.update(name=name, trig=trig, act=act)))
+    assert got["name"] == "dns.reconcile" and got["trig"] == Interval(6 * 3600, jitter=300, offset=1800)
+    rt.store.update("dns", {"mode": "off"}, actor="operator")
+    assert got["act"](rt) is None  # off: no job
+
+
+def test_interval_offset_delays_only_the_first_run():
+    from datetime import datetime
+
+    from stackhull.core.scheduler import Scheduler
+
+    s = Scheduler(SimpleNamespace(settings=None))
+    now = datetime(2026, 6, 1, 12, 0).astimezone()
+    trig = Interval(600, offset=60)
+    assert s._compute(trig, now, first=True) - now.timestamp() == 660
+    assert s._compute(trig, now) - now.timestamp() == 600
+
+
+def test_trigger_listener_follows_the_mode_and_the_kinds():
+    submitted = []
+    kinds = {1: "app.install", 2: "net.forward_check", 3: "cert.issue", 4: "app.restart"}
+    runner = SimpleNamespace(get=lambda j: SimpleNamespace(kind=kinds[j]),
+                             submit=lambda kind, params, actor: submitted.append((kind, params, actor)))
+    rt = SimpleNamespace(runner=runner, settings=SimpleNamespace(dns=SimpleNamespace(mode="auto")))
+    listen = reconcile._after(rt)
+    for j in kinds:
+        listen(JobEvent(j, "status", {"status": "succeeded"}))
+    listen(JobEvent(1, "status", {"status": "failed"}))
+    assert submitted == [("dns.reconcile", {"source": "trigger"}, "system")] * 3
+    rt.settings.dns.mode = "off"
+    listen(JobEvent(1, "status", {"status": "succeeded"}))
+    assert len(submitted) == 3
+    assert {"app.install", "app.remove", "app.redeploy", "edge.apply", "edge.set_app", "net.forward_check", "cert.issue"} == set(
+        reconcile.TRIGGERS)
+
+
+def test_the_kind_is_registered_single_flight():
+    from stackhull.core import jobs
+
+    assert jobs._KINDS["dns.reconcile"].single_flight is True
+
+
+def test_a_trigger_during_a_reconcile_marks_it_dirty_and_reruns_once():
+    from stackhull.core.jobs import JobConflict
+
+    submitted, busy = [], [True]
+    kinds = {1: "app.install", 9: "dns.reconcile"}
+
+    def submit(kind, params, actor):
+        if busy[0]:
+            raise JobConflict("dns.reconcile is already queued or running")
+        submitted.append(kind)
+
+    runner = SimpleNamespace(get=lambda j: SimpleNamespace(kind=kinds[j]), submit=submit)
+    rt = SimpleNamespace(runner=runner, settings=SimpleNamespace(dns=SimpleNamespace(mode="auto")))
+    listen = reconcile._after(rt)
+    listen(JobEvent(1, "status", {"status": "succeeded"}))  # lands while a reconcile runs: dirty
+    assert submitted == []
+    busy[0] = False
+    listen(JobEvent(9, "status", {"status": "succeeded"}))
+    assert submitted == ["dns.reconcile"]
+    listen(JobEvent(9, "status", {"status": "failed"}))  # the flag was cleared: no second re-run
+    assert submitted == ["dns.reconcile"]
+
+
+def test_a_review_queue_failure_still_ends_failed_with_an_activity_row(rt, monkeypatch):
+    def boom(*a):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(reconcile, "sync_queue", boom)
+    res = go(rt, Zone())
+    assert res.status == "failed" and res.reason.startswith("review queue:") and res.applied == 2
+    rows = rt.db.connection().execute("SELECT action FROM activity WHERE action = 'dns.reconciled'").fetchall()
+    assert len(rows) == 1
+
+
+def test_a_backup_failure_writes_nothing_and_ends_failed(rt, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(reconcile, "_backup", boom)
+    zone = Zone()
+    res = go(rt, zone)
+    assert res.status == "failed" and zone.writes() == []
+    assert rt.db.connection().execute("SELECT COUNT(*) FROM activity WHERE action = 'dns.reconciled'").fetchone()[0] == 1

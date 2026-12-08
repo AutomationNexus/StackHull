@@ -1,0 +1,7 @@
+usage: cs _selfupdate-finish [-h] ts
+
+positional arguments:
+  ts
+
+options:
+  -h, --help  show this help message and exit

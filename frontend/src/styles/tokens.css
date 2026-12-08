@@ -1,0 +1,13 @@
+/* Component-layer tokens only (contract: docs/design-system.md).
+
+   The primitive and semantic layers — color, type, spacing, radius, motion, control metrics, the
+   reduced-motion rule — live in tokens.shared.css. Change a shared value there and
+   re-vendor; never redefine a shared token here.
+
+   The design spec, the contrast table and the accent names are in docs/design-system.md (ADR-087/089). */
+@import './tokens.shared.css';
+
+:root {
+  /* App-shell geometry: this dashboard's own layout, deliberately not org-wide. */
+  --topbar-h: 48px; --sidebar-w: 224px; --rail-w: 56px;
+}

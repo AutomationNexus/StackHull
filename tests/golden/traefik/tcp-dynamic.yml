@@ -1,0 +1,38 @@
+tcp:
+  routers:
+    apptcp-tcp-imaps:
+      entryPoints:
+      - imaps
+      rule: HostSNI(`mail.example.com`)
+      service: apptcp-tcp-imaps
+      tls:
+        passthrough: true
+    apptcp-tcp-submission:
+      entryPoints:
+      - submission
+      rule: HostSNI(`mail.example.com`)
+      service: apptcp-tcp-submission
+      tls: {}
+    apptcponly-tcp-sftp:
+      entryPoints:
+      - sftp
+      rule: HostSNI(`*`)
+      service: apptcponly-tcp-sftp
+  serversTransports:
+    apptcp-tcp-imaps:
+      proxyProtocol:
+        version: 2
+  services:
+    apptcp-tcp-imaps:
+      loadBalancer:
+        servers:
+        - address: apptcp:993
+        serversTransport: apptcp-tcp-imaps@file
+    apptcp-tcp-submission:
+      loadBalancer:
+        servers:
+        - address: apptcp:587
+    apptcponly-tcp-sftp:
+      loadBalancer:
+        servers:
+        - address: apptcponly:2022

@@ -1,0 +1,89 @@
+id: paperless
+name: Paperless
+group: files
+manifest_version: 1
+containers:
+  main:
+    image: ghcr.io/paperless-ngx/paperless-ngx
+    tag: 3.5.1
+    update:
+      ceiling: "3.5"
+      scheme: semver
+      series: '^\d+\.\d+\.\d+$'
+      blocks:
+        - { from_below: "4.0.0", reason: "a new major Paperless needs a reviewed migration (and a matching Gotenberg and Tika)" }
+      release_notes: https://github.com/paperless-ngx/paperless-ngx/releases/tag/v{version}
+      notes:
+        repo: paperless-ngx/paperless-ngx
+    runs_as: uid
+    web_port: 8000
+    env:
+      PAPERLESS_REDIS: redis://paperless-redis:6379
+      PAPERLESS_TIKA_ENABLED: "1"
+      PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://paperless-gotenberg:3000
+      PAPERLESS_TIKA_ENDPOINT: http://paperless-tika:9998
+      PAPERLESS_URL: "{{ app.url }}"
+      PAPERLESS_ADMIN_USER: admin
+      PAPERLESS_EMAIL_TASK_CRON: "*/1 * * * *"
+    mounts:
+      - { kind: config, subpath: data, target: /usr/src/paperless/data }
+      - { kind: config, subpath: media, target: /usr/src/paperless/media }
+      - { kind: config, subpath: export, target: /usr/src/paperless/export }
+      - { kind: config, subpath: consume, target: /usr/src/paperless/consume }
+sidecars:
+  gotenberg:
+    image: docker.io/gotenberg/gotenberg
+    tag: 8.7.0
+    update:
+      ceiling: "8.7"
+      scheme: semver
+      series: '^\d+\.\d+\.\d+$'
+      blocks:
+        - { from_below: "9.0.0", reason: "a new Gotenberg major can change flags the Paperless pairing relies on; take it by hand" }
+    runs_as: uid
+    auto_update: false
+    command: [gotenberg, --chromium-disable-javascript=true, "--chromium-allow-list=file:///tmp/.*"]
+    health: { http: { container: gotenberg, port: 3000, path: /health, expect: [200] } }
+  tika:
+    image: docker.io/apache/tika
+    tag: 4.2.0
+    update:
+      ceiling: "4.2"
+      scheme: semver
+      series: '^\d+\.\d+\.\d+$'
+      blocks:
+        - { from_below: "4.0.0", reason: "never offered to a deployment below Tika 4" }
+    runs_as: uid
+    health: { tcp: { container: tika, port: 9998 } }
+  redis:
+    image: docker.io/library/redis
+    tag: 7.4.12
+    update:
+      ceiling: "7.4"
+      scheme: semver
+      series: '^\d+\.\d+\.\d+$'
+      blocks:
+        - { from_below: "8.0.0", reason: "a new Redis major is never auto-offered; the task queue pairing is verified on 7" }
+    runs_as: uid
+    command: [redis-server, --save, "", --appendonly, "no"]  # the task queue only, never persisted (ADR-031)
+    health: { tcp: { container: redis, port: 6379 } }
+capabilities: [vpn]
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: app }
+own_login: true
+# Paperless builds Django's ALLOWED_HOSTS from PAPERLESS_URL plus ``localhost`` (the image's own healthcheck
+# target), and anything else is a 400 on every route, so CS probes it with Host: localhost:8000 (WP-281)
+login_check: { path: /, expect: ["3xx"], location: /accounts/login/, host: localhost:8000 }
+health: { http: { container: main, port: 8000, path: /, expect: [200, "3xx"], host: localhost:8000 }, timeout: 300 }
+secrets:
+  - { name: secret_key, kind: token, harvest: preseed, env: PAPERLESS_SECRET_KEY, rotatable: true }
+  # Paperless creates the admin user only when it does not exist yet, so a rotation would not reach it
+  - { name: admin_password, kind: password, harvest: preseed, env: PAPERLESS_ADMIN_PASSWORD, rotatable: false }
+snapshot: { sqlite: [data/db.sqlite3] }
+auto_update: { default: true }
+v1:
+  container_names: [Paperless_webserver]
+  sidecars: { gotenberg: [Paperless_gotenberg], tika: [Paperless_tika] }
+# on the shared VPN portainer keeps 8000 (its Edge tunnel); the image's webserver reads PAPERLESS_PORT, and its
+# HEALTHCHECK curls a hard-coded localhost:8000, so that is dropped there and CS's own probe follows (ADR-077)
+vpn_shared: { ports: { 8000: 8010 }, env: { PAPERLESS_PORT: "8010" }, image_healthcheck: disable }

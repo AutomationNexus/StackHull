@@ -1,0 +1,62 @@
+id: adguard
+name: AdGuard
+group: network
+manifest_version: 1
+containers:
+  main:
+    image: docker.io/adguard/adguardhome
+    tag: v1.0.2
+    update:
+      ceiling: "1.0"  # 1.0.x validated on the VM gate 2026-12-07
+      scheme: semver
+      series: '^v\d+\.\d+\.\d+$'
+      release_notes: https://github.com/AdguardTeam/AdGuardHome/releases/tag/{tag}
+      notes:
+        repo: AdguardTeam/AdGuardHome
+    runs_as: image
+    web_port: 3000
+    mounts:
+      # conf first: it is ctx.paths.config_dir (the hooks read AdGuardHome.yaml there)
+      - { kind: config, subpath: conf, target: /opt/adguardhome/conf }
+      - { kind: config, subpath: work, target: /opt/adguardhome/work }
+      # rendered only while adguard is in certs.consumers (WP-22); DoT/DoQ read current/ there (WP-170)
+      - { kind: certs, target: /opt/certs }
+    ports:
+      # DNS is opt-in: nothing is published until the operator binds it (checklist dns-bind)
+      - { container: 53, proto: tcp, default_host: null }
+      - { container: 53, proto: udp, default_host: null }
+      # DoT (tcp) and DoQ (udp) are opt-in too (checklist dot-doq, WP-170)
+      - { container: 853, proto: tcp, default_host: null, forward: required, probe: tls }
+      - { container: 853, proto: udp, default_host: null, forward: required, probe: quic }
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: app }
+own_login: true
+login_check: { path: /, expect: ["3xx"], location: login.html }
+# verify_ports stays empty: the swap handshakes 853 on every renewal and attach, which would fail while CS does
+# not own AdGuard's TLS (a v1 setup, no certificate yet); the hooks check AdGuard's own TLS status instead
+capabilities: [certs]
+certs: { pfx: false, verify_ports: [] }
+health: { tcp: { container: main, port: 3000 }, timeout: 120 }
+secrets:
+  - { name: admin_password, kind: password, harvest: preseed, rotatable: false }
+checklist:
+  - id: dns-bind
+    title: >-
+      To serve DNS to the LAN, bind 53/udp and 53/tcp. systemd-resolved's stub listener holds
+      127.0.0.53:53, so bind a specific host IP or set DNSStubListener=no.
+  - id: dot-doq
+    title: >-
+      DoT/DoQ: forward 853 tcp and udp (see the forward notice). A fresh DNS-01 install turns on the
+      wildcard certificate (with the nested *.adguard.<domain>), the consumer entry and the
+      853/tcp+udp binds once a ClientID is allowed; under http-01 or an adopted v1, by hand. The
+      DNS records follow the bind.
+  - id: dot-doq-clients
+    title: >-
+      DoT/DoQ clients use <clientid>.adguard.<domain> (Android Private DNS), tls:// or
+      quic://<clientid>.adguard.<domain>; DoH is https://adguard.<domain>/dns-query/<clientid>. With AdGuard's
+      allowed clients empty, anyone reaching 853 can use it.
+auto_update: { default: true }
+v1: { container_names: [AdGuard] }
+# operator decision 2026-11-04 (WP-86): the in-namespace 53 clash with gluetun's DNS was avoidable; DNS
+# availability is the reason. custom.py's VPN_DNS keeps the 53 reason: for a custom app that clash is real
+vpn_unsupported: "It is the DNS server for your LAN and DoH clients: behind the VPN, a tunnel drop or a gluetun restart would stop name resolution for every device"

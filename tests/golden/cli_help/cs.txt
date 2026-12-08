@@ -1,0 +1,50 @@
+usage: cs [-h] [--version] {setup,serve,doctor,forwards,auth,install,remove,restart,start,stop,redeploy,list,status,logs,app,custom,pack,credentials,cert,network,net,routes,dns,vpn,update,updates,backup,links,notify,schedule,settings,migrate,adopt,stalwart,switch,uninstall,self-update,selftest} ...
+
+Stackhull
+
+positional arguments:
+  {setup,serve,doctor,forwards,auth,install,remove,restart,start,stop,redeploy,list,status,logs,app,custom,pack,credentials,cert,network,net,routes,dns,vpn,update,updates,backup,links,notify,schedule,settings,migrate,adopt,stalwart,switch,uninstall,self-update,selftest}
+    setup               choose paths and network, create the layout and network
+    serve               run the API and web panel (loopback, plus the bridge gateway once it exists)
+    doctor              run the host and network checks
+    forwards            port forwards Stackhull cannot confirm on its own
+    auth                the admin login's second factor
+    install             install an app
+    remove              remove an app
+    restart             restart an app
+    start               start an app
+    stop                stop an app
+    redeploy            redeploy an app
+    list                list apps
+    status              system or app status
+    logs                show an app's container logs
+    app                 app operations: generation upgrades, settings, takeover undo and legacy ports
+    custom              custom apps: list, show, preview, add, edit and remove definitions
+    pack                app packs: add, list, trust and remove
+    credentials         an app's secrets: list, reveal, rotate, re-harvest, set and verify
+    cert                certificates: add, remove, assign, issue, renew and verify
+    network             static IPs, host binds and ports (through the local API)
+    net                 Stack networks: move every app onto its own stack network
+    routes              external routes: edge hostnames for backends that are not Stackhull apps
+    dns                 DNS records: status, plan, review, manual rows, import, restore
+    vpn                 VPN checks: prove every VPN app is tunnelled and leak-free
+    update              check for newer images, update an app or every app, or roll one back
+    updates             version offers: list, skip, hold, unhold or apply one
+    backup              back up the manager and the apps' config
+    links               how the installed apps are wired together
+    notify              notification channels and events
+    schedule            scheduled automations: list them, run one now
+    settings            show settings
+    migrate             plan, apply, roll back or finalize the move from a v1 install
+    adopt               take over a cognitivesystems 1.x install in place (state, config and unit)
+    stalwart            the Stalwart mail server: upgrade 0.15.5 to 1.2.x (alias of `app upgrade`); Exchange on/off
+    switch              switch an app for another of its group; list, roll back or finalize switches
+    uninstall           remove the program; keep state, config and apps unless purged
+    self-update         install a newer stackhull into a new venv and swap to it, rolling back on failure
+    selftest            check the install: imports, manifests, migrations on a copy of cs.db, settings
+    _selfupdate-finish  ==SUPPRESS==
+    _install-unit       ==SUPPRESS==
+
+options:
+  -h, --help            show this help message and exit
+  --version             show program's version number and exit

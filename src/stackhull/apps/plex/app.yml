@@ -1,0 +1,59 @@
+id: plex
+name: Plex
+group: media
+manifest_version: 1
+containers:
+  main:
+    image: lscr.io/linuxserver/plex
+    tag: 1.43.6.11212-fa660d0cd-ls336
+    update:
+      ceiling: "1.43"
+      scheme: lsio
+      series: '^\d+\.\d+\.\d+\.\d+-[0-9a-f]+-ls\d+$'
+      release_notes: https://github.com/linuxserver/docker-plex/releases/tag/{tag}
+      notes:
+        repo: linuxserver/docker-plex
+    runs_as: lsio
+    web_port: 32400
+    # Plex's other default listeners: Companion 8324, DLNA 32469, the internal 127.0.0.1:32401 and its Tuner
+    # Service 32600 (TCP), and GDM discovery 32410/32412-32414 (UDP). SSDP 1900 and mDNS 5353 are multicast
+    # binds with address reuse, so they share a namespace and are not counted (WP-89)
+    listens: [8324, 32401, 32410, 32412, 32413, 32414, 32469, 32600]
+    env:
+      VERSION: docker
+      MAP_SERVICE_PORT: "{{ ports.get('32400/tcp') or '32400' }}"
+    mounts:
+      - { kind: config, subpath: library, target: /config }
+      - { kind: config, subpath: transcode, target: /transcode }
+      - { kind: data, target: /homeserver/data }
+      - { kind: certs, target: /ssl }
+    ports:
+      - { container: 32400, proto: tcp, default_host: 64209, forward: optional, probe: tcp }
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: app, allowed: [app] }
+own_login: true
+capabilities: [certs, gpu, vpn]
+certs: { pfx: true, verify_ports: [32400] }
+health: { http: { container: main, port: 32400, path: /identity, expect: [200] }, timeout: 300 }
+provides:
+  - { capability: media-server, port: 32400, path: /identity, auth: { header: X-Plex-Token, secret: token } }
+secrets:
+  - { name: claim, kind: token, harvest: none, env: PLEX_CLAIM, one_shot: true, unless_secret: token, label: Plex claim token }
+  - { name: token, kind: token, harvest: readback, label: Plex token }
+checklist:
+  - { id: claim, title: "Plex: claim the server", url: "https://www.plex.tv/claim", unless_secret: token }
+  - { id: remote-access, title: "Plex: enable remote access in the Plex settings if you want it" }
+snapshot:
+  exclude:
+    - "library/Library/Application Support/Plex Media Server/Cache/**"
+    - "library/Library/Application Support/Plex Media Server/Codecs/**"
+    - "library/Library/Application Support/Plex Media Server/Crash Reports/**"
+    - "library/Library/Application Support/Plex Media Server/Logs/**"
+    - "library/Library/Application Support/Plex Media Server/Media/**"
+    - "library/Library/Application Support/Plex Media Server/Metadata/**"
+    - "library/Library/Application Support/Plex Media Server/Plug-in Support/Databases/*.db-2*"
+    - "transcode/**"
+  sqlite:
+    - "library/Library/Application Support/Plex Media Server/Plug-in Support/Databases/*.db"
+auto_update: { default: true }
+v1: { container_names: [Plex] }

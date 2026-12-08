@@ -1,0 +1,13 @@
+usage: cs custom [-h] {list,show,preview,add,edit,rm} ...
+
+positional arguments:
+  {list,show,preview,add,edit,rm}
+    list                list the custom apps
+    show                show one custom app (secret values are never shown)
+    preview             render a definition file's compose; writes nothing
+    add                 add a custom app from a definition file
+    edit                replace a custom app's definition; prints the compose diff first
+    rm                  delete a custom app's definition and its secrets
+
+options:
+  -h, --help            show this help message and exit

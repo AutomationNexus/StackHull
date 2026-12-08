@@ -1,0 +1,174 @@
+name: cs-immich
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  immich:
+    container_name: cs-immich
+    depends_on:
+      immich-database:
+        condition: service_started
+      immich-ml:
+        condition: service_started
+      immich-redis:
+        condition: service_started
+    environment:
+      DB_DATABASE_NAME: immich
+      DB_HOSTNAME: immich-database
+      DB_PASSWORD: ${CS_SECRET__DB_PASSWORD:?missing}
+      DB_USERNAME: immich
+      IMMICH_MACHINE_LEARNING_URL: http://immich-ml:3003
+      IMMICH_MEDIA_LOCATION: /homeserver/data/immich
+      REDIS_HOSTNAME: immich-redis
+    image: ghcr.io/immich-app/immich-server@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: immich
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:77e4b75cfc121353ad7cd10eecf4989a229f30e53ecb864740dbfee5750eeb17
+      io.stackhull.rev: '1'
+      io.stackhull.service: immich
+      io.stackhull.tag: v3.4.2
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - immich
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/data
+      target: /homeserver/data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind
+  immich-database:
+    container_name: cs-immich-database
+    environment:
+      POSTGRES_DB: immich
+      POSTGRES_INITDB_ARGS: --data-checksums
+      POSTGRES_PASSWORD: ${CS_SECRET__DB_PASSWORD:?missing}
+      POSTGRES_USER: immich
+    image: ghcr.io/immich-app/postgres@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: immich
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:77e4b75cfc121353ad7cd10eecf4989a229f30e53ecb864740dbfee5750eeb17
+      io.stackhull.rev: '1'
+      io.stackhull.service: immich-database
+      io.stackhull.tag: 14-vectorchord0.4.3-pgvectors0.2.0
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - immich-database
+    pids_limit: 1024
+    restart: unless-stopped
+    shm_size: 128mb
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Immich/postgres
+      target: /var/lib/postgresql/data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind
+  immich-ml:
+    cap_drop:
+    - ALL
+    container_name: cs-immich-ml
+    image: ghcr.io/immich-app/immich-machine-learning@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: immich
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:77e4b75cfc121353ad7cd10eecf4989a229f30e53ecb864740dbfee5750eeb17
+      io.stackhull.rev: '1'
+      io.stackhull.service: immich-ml
+      io.stackhull.tag: v3.4.2
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - immich-ml
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Immich/ml-cache
+      target: /cache
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind
+  immich-redis:
+    cap_drop:
+    - ALL
+    container_name: cs-immich-redis
+    image: docker.io/valkey/valkey@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: immich
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:77e4b75cfc121353ad7cd10eecf4989a229f30e53ecb864740dbfee5750eeb17
+      io.stackhull.rev: '1'
+      io.stackhull.service: immich-redis
+      io.stackhull.tag: 9.2.1
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - immich-redis
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

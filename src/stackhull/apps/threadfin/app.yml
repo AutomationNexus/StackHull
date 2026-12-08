@@ -1,0 +1,31 @@
+id: threadfin
+name: Threadfin
+group: media
+manifest_version: 1
+containers:
+  main:
+    image: fyb3roptik/threadfin
+    tag: 1.2.37
+    update:
+      ceiling: "1.2"
+      scheme: semver
+      series: '^\d+\.\d+\.\d+$'
+      release_notes: https://github.com/Threadfin/Threadfin/releases/tag/{version}
+      notes:
+        repo: Threadfin/Threadfin
+    runs_as: uid
+    web_port: 34400
+    mounts:
+      - { kind: config, subpath: conf, target: /home/threadfin/conf }
+      - { kind: config, subpath: temp, target: /tmp/threadfin }
+capabilities: [vpn]
+# no login of its own: a LAN port would skip the CS sign-in, so it is internal-only or on the domain
+exposure: { default: domain, allowed: [internal, domain] }
+auth: { default: sso }
+own_login: false
+health: { tcp: { container: main, port: 34400 }, timeout: 120 }
+checklist:
+  - { id: dvr, title: "Plex: add Threadfin (http://threadfin:34400) as a DVR tuner" }
+snapshot: { exclude: [temp] }
+auto_update: { default: true }
+v1: { container_names: [Threadfin] }

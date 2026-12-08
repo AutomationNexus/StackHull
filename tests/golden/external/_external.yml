@@ -1,0 +1,46 @@
+http:
+  routers:
+    ext-nas:
+      entryPoints:
+      - websecure
+      middlewares:
+      - cs-strip@file
+      priority: 100
+      rule: Host(`nas.example.com`)
+      service: ext-nas@file
+      tls: {}
+    ext-pve:
+      entryPoints:
+      - websecure
+      middlewares:
+      - cs-sso@file
+      priority: 100
+      rule: Host(`pve.example.com`)
+      service: ext-pve@file
+      tls: {}
+    ext-router:
+      entryPoints:
+      - websecure
+      middlewares:
+      - cs-sso@file
+      priority: 100
+      rule: Host(`router.example.com`)
+      service: ext-router@file
+      tls: {}
+  serversTransports:
+    ext-router:
+      insecureSkipVerify: true
+  services:
+    ext-nas:
+      loadBalancer:
+        servers:
+        - url: http://nas.example.com:5000
+    ext-pve:
+      loadBalancer:
+        servers:
+        - url: https://[2001:db8::5]:8006
+    ext-router:
+      loadBalancer:
+        servers:
+        - url: https://192.0.2.1:8443
+        serversTransport: ext-router@file

@@ -1,0 +1,259 @@
+"""The certificate issue job, its coalescing, the daily check and the uncovered-host hook (ARCH 14).
+
+``cert.issue`` declares only ``cert:<name>``: two issues of one certificate would share lego's data
+dir and the DNS-01 TXT record (M3 gate run 3). Lego can take minutes, so the body takes ``edge`` (plus
+``app:traefik``, as ``edge.apply`` does) only around the edge apply and the store swap. An issue the
+hook or the daily check queued carries ``when_due`` and ends without lego when the issue that ran
+before it already covers every name.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from stackhull.certs.lego import LegoRequest, clean_certificates, run_lego
+from stackhull.certs.preflight import dns_preflight
+from stackhull.certs import swap, tlsa_keys
+from stackhull.certs.store import DEFAULT, CertStore, all_names, covers, parse_bundle, repair_status, serving
+from stackhull.core.db import now_iso
+from stackhull.core.jobs import JobCancelled, JobContext, register_kind
+from stackhull.core.locks import acquire
+from stackhull.core.redaction import redact
+from stackhull.lifecycle import edge, records
+from stackhull.lifecycle.health import health_gate
+from stackhull.notify import emit
+
+log = logging.getLogger(__name__)
+
+RENEW_DAYS = 30
+BACKOFF = timedelta(hours=24)
+LOCK_WAIT = 300
+LAST_CHECK: dict[str, str] = {}  # in memory: the status route shows when the daily check last ran
+_QUEUE = threading.Lock()
+
+
+class CertJobError(RuntimeError):
+    """The issue job cannot continue; the message is short and safe to store."""
+
+
+def required_names(rt: Any, name: str = DEFAULT) -> tuple[str, ...]:
+    """Return the names certificate ``name`` must cover (see ``CertStore.names``)."""
+    return CertStore(rt).names(name)
+
+
+def needs_issue(rt: Any, name: str = DEFAULT, now: datetime | None = None) -> str | None:
+    """Return why certificate ``name`` must be (re)issued, or None when it is fine."""
+    s = rt.settings
+    spec = CertStore(rt).spec(name)
+    if name == DEFAULT and not s.edge.domain:
+        return None  # it follows edge.domain; without one there is nothing to ask for
+    if not spec.base_domain:
+        return f"{name} has no base domain"
+    store = CertStore(rt)
+    row = store.row(name)
+    if store.active(name) is None or row is None:
+        return "no certificate is referenced"
+    left = datetime.fromisoformat(row["not_after"].replace("Z", "+00:00")) - (now or datetime.now(UTC))
+    if left < timedelta(days=RENEW_DAYS):
+        return f"{max(left.days, 0)} days remain"
+    names = required_names(rt, name)
+    if not names:
+        return f"{name} has no names to issue"  # a named certificate with no app is never issued
+    if missing := [n for n in names if not covers(json.loads(row["domains_json"]), n)]:
+        return f"{', '.join(missing)} not covered"
+    if bool(row["staging"]) != s.certs.staging:
+        return "the staging setting changed"
+    return None
+
+
+def in_backoff(rt: Any, name: str = DEFAULT, now: datetime | None = None) -> bool:
+    """Return True within 24 h of a failed attempt (a manual issue ignores this).
+
+    A failed attempt is a ``failed`` row, or (WP-189) an ``active`` one that kept serving its valid
+    version and carries the attempt's ``last_error``; a successful issue clears ``last_error``.
+    """
+    row = CertStore(rt).row(name)
+    if not row or not row["last_attempt_at"] or (row["status"] != "failed" and not row["last_error"]):
+        return False
+    at = datetime.fromisoformat(row["last_attempt_at"].replace("Z", "+00:00"))
+    return (now or datetime.now(UTC)) - at < BACKOFF
+
+
+def queue_issue(rt: Any, name: str = DEFAULT, actor: str = "operator", when_due: bool = False) -> int:
+    """Queue ``cert.issue`` or return a queued job's id that does at least as much.
+
+    ``when_due`` (the hook, the daily check) lets the job end early when nothing is due by the time
+    it holds ``cert:<name>``; a manual issue never reuses such a job, so it always runs lego.
+    """
+    with _QUEUE:
+        rows = rt.db.connection().execute(
+            "SELECT id, params_json FROM jobs WHERE kind='cert.issue' AND status='queued'")
+        for row in rows:
+            params = json.loads(row["params_json"])
+            if params.get("name", DEFAULT) == name and (when_due or not params.get("when_due")):
+                return row["id"]
+        params = {"name": name, "when_due": True} if when_due else {"name": name}
+        return rt.runner.submit("cert.issue", params, actor=actor)
+
+
+def daily_check(rt: Any) -> int | None:
+    """Queue every certificate that is due, in sorted name order, each under its own lock."""
+    LAST_CHECK["at"] = now_iso()
+    for name in repair_status(rt.db):  # WP-189: a valid, served version is active even after a failed attempt
+        log.info("certificate %s serves a valid version; status restored to active", name)
+    queued = None
+    for name in all_names(rt):
+        if not required_names(rt, name) or in_backoff(rt, name) or needs_issue(rt, name) is None:
+            continue
+        queued = queue_issue(rt, name, "scheduler", when_due=True) or queued
+    return queued
+
+
+def on_edge_applied(rt: Any) -> None:
+    """Post-apply hook (daemon only): every certificate that misses an installed host queues an issue."""
+    runner = getattr(rt, "runner", None)
+    if runner is None or not runner.accepting or not rt.settings.certs.challenge:
+        return
+    store = CertStore(rt)
+    for name in sorted(r["name"] for r in store.rows()):  # deterministic: a deadlock is not a style issue
+        row = store.row(name)
+        if in_backoff(rt, name) or not row or row["version"] <= 0:
+            continue  # the first certificate is the operator's choice (wizard, settings, daily check)
+        if any(not covers(json.loads(row["domains_json"]), n) for n in required_names(rt, name)):
+            queue_issue(rt, name, "system", when_due=True)
+
+
+class _Uncancellable:
+    """A context whose steps only log: the store swap always runs to the end."""
+
+    def __init__(self, ctx: JobContext) -> None:
+        self._ctx = ctx
+
+    def __getattr__(self, attr: str) -> Any:
+        return getattr(self._ctx, attr)
+
+    def check_cancel(self) -> None:
+        """Never cancels."""
+
+    def step(self, name: str) -> None:
+        """Log the step without a cancellation point."""
+        self._ctx.log(f"-- {name}")
+
+
+def _locked(ctx: JobContext) -> Any:
+    return acquire("edge", f"app:{edge.TRAEFIK}", timeout=LOCK_WAIT, owner=f"job:{ctx.job_id}",
+                   paths=ctx.runtime.paths)  # fmt: skip
+
+
+def _record_failure(ctx: JobContext, name: str, exc: Exception) -> None:
+    """Record the failure and leave the notify seam; a row still serving a valid version stays active (WP-189).
+
+    Any earlier version stays referenced either way. Only a row with no valid version becomes ``failed``;
+    ``last_error`` and ``last_attempt_at`` are written in both cases, so the status route, ``cs cert
+    status`` and the backoff (``in_backoff``) see the failure.
+    """
+    error = redact(f"{type(exc).__name__}: {exc}")[:500]
+    with ctx.runtime.db.transaction() as conn:
+        row = conn.execute("SELECT * FROM certs WHERE name=?", (name,)).fetchone()
+        status = "active" if serving(dict(row) if row else None) else "failed"
+        conn.execute(
+            "INSERT INTO certs(name, status, last_error, last_attempt_at, updated_at) VALUES (?,?,?,?,?)"
+            " ON CONFLICT(name) DO UPDATE SET status=excluded.status, last_error=excluded.last_error,"
+            " last_attempt_at=excluded.last_attempt_at, updated_at=excluded.updated_at",
+            (name, status, error, now_iso(), now_iso()),
+        )  # fmt: skip
+    ctx.emitted.add("cert_failed")  # WP-33: this event replaces the generic job_failed
+    try:
+        emit("cert_failed", job_id=ctx.job_id, name=name)  # the WP-33 notify seam
+    except Exception:
+        log.exception("cert_failed sink failed")
+
+
+def issue(ctx: JobContext, params: dict[str, Any]) -> None:
+    """Edge, DNS preflight, lego, then store/point/activate (WP-22 turns the last into ``swap.run``)."""
+    name = params.get("name", DEFAULT)
+    if params.get("when_due"):  # the issue that held cert:<name> before this one may have done the work
+        why = needs_issue(ctx.runtime, name)
+        if why is None:
+            ctx.log(f"{name} already covers every name and is not due; nothing to issue")
+            return
+        ctx.log(f"due: {why}")
+    try:
+        _issue(ctx, name)
+    except JobCancelled:
+        raise
+    except Exception as exc:
+        _record_failure(ctx, name, exc)
+        raise
+
+
+def _issue(ctx: JobContext, name: str) -> None:
+    rt = ctx.runtime
+    store = CertStore(rt)
+    s = rt.settings
+    spec = store.spec(name)
+    if name == DEFAULT and not s.edge.domain:
+        raise CertJobError("edge.domain is not set")
+    names = required_names(rt, name)
+    if not names:
+        raise CertJobError(f"certificate {name} has no names to issue")
+    ctx.step("prepare the edge")
+    with _locked(ctx):
+        edge.apply_edge(ctx, hooks=False)  # a hook here would queue this very job again
+    if (rec := records.get_app(rt.db, edge.TRAEFIK)) is not None and rec.installed:
+        health_gate(ctx, rt.registry.get(edge.TRAEFIK))
+    ctx.step("check DNS")
+    results = dns_preflight(rt, names)
+    for r in results:
+        ctx.log(f"{r.status}: {r.summary}")
+    if failed := [r.summary for r in results if r.status == "fail"]:
+        raise CertJobError("DNS preflight failed: " + " ".join(failed))
+    ctx.step("request the certificate")
+    try:  # WP-201: None is lego's own fresh key (no TLSA in play); a hold fails before any ACME order
+        choice = tlsa_keys.issue_key(rt, name)
+    except tlsa_keys.TlsaHold as hold:
+        raise CertJobError(str(hold)) from None
+    key = tlsa_keys.key_for(rt, name, choice) if choice else None
+    if choice and key is None:
+        raise CertJobError(f"the {choice} TLSA key of certificate {name} is not readable")
+    if choice:
+        ctx.log(f"TLSA is in use: the {choice} key is reused through a CSR")
+    try:
+        csr = tlsa_keys.build_csr(key, names) if key is not None else None
+    except ValueError as exc:
+        raise CertJobError(f"the CSR for certificate {name} could not be built: {exc}") from None
+    req = LegoRequest(names, s.certs.email, spec.challenge, s.certs.staging, s.network.name,
+                      ctx.job_id, name, provider_ref=spec.provider_ref, csr=csr)  # fmt: skip
+    try:
+        out = run_lego(rt, req)
+        key_bytes = tlsa_keys.key_pem(key) if key is not None else out.key
+        info = parse_bundle(out.fullchain, key_bytes, names)
+        row = store.row(name)
+        if store.active(name) is not None and row is not None and row["serial"] == info.serial:
+            raise CertJobError("lego issued no new certificate")
+        ctx.step("store the certificate")  # the last cancellation point
+        with swap.locked(ctx):
+            n = swap.run(_Uncancellable(ctx), name, out.fullchain, key_bytes, names)
+    finally:
+        clean_certificates(rt, name)  # lego's copy of the key never lingers
+    if choice == "next":
+        try:
+            tlsa_keys.rotate(rt, name)  # the next key is current now: a fresh next key gets its own pin
+        except OSError as exc:  # the swap stands; the next DNS run sees the stale next key and replaces it
+            ctx.log(f"the fresh next TLSA key could not be stored ({type(exc).__name__}); the next DNS run retries")
+    ctx.log(f"issued {name} v{n}, valid until {info.not_after}")
+
+
+def register_schedule(scheduler: Any) -> None:
+    """Schedule the daily check (a few minutes of jitter)."""
+    from stackhull.core.scheduler import Daily
+
+    scheduler.register("certs.check", Daily("05:10", jitter=600), daily_check)
+
+
+edge.POST_APPLY.append(on_edge_applied)
+register_kind("cert.issue", issue, locks=lambda params, rt: [f"cert:{params.get('name', DEFAULT)}"])

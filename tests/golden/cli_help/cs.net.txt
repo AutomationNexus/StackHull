@@ -1,0 +1,11 @@
+usage: cs net [-h] {segment,grant,grants,revoke} ...
+
+positional arguments:
+  {segment,grant,grants,revoke}
+    segment             run (or resume) the migration to per-stack Docker networks
+    grant               give an installed tool temporary access to an app's whole stack network
+    grants              the active timed grants and their countdown
+    revoke              revoke a grant by id, or by tool and app
+
+options:
+  -h, --help            show this help message and exit

@@ -1,0 +1,216 @@
+"""Rotate or re-harvest one app secret (WP-34a2, LINKS section 3).
+
+A rotation never stores the new value before the app proves healthy with it: the hook gets it as a
+pending value and the stack is written from an overlay of the store. On a failed gate the old value
+goes back the same way. The reset value of an operator travels in memory only (never in job params).
+"""
+
+from __future__ import annotations
+
+import secrets as _secrets
+import threading
+import time
+from typing import Any
+
+from stackhull.core import redaction
+from stackhull.core.jobs import JobContext, register_kind
+from stackhull.core.secrets import Secret, SecretNotFound, api_key_conforms, generated_value
+from stackhull.lifecycle import alloc, records, stackfiles
+from stackhull.lifecycle.health import health_gate
+from stackhull.lifecycle.hookctx import run_phase
+from stackhull.lifecycle.redeploy import (
+    LifecycleError, _alloc_lock, _app_lock, _compose, _need_installed, _prepare, refuse_pending_join, stop_app,
+)  # fmt: skip
+
+_PENDING: dict[str, tuple[str, float]] = {}  # one-time token -> (an operator's reset value, when held)
+_GUARD = threading.Lock()
+_TTL = 3600.0  # a value whose job never ran (cancelled while queued) is dropped after this long
+
+
+def hold(value: str) -> str:
+    """Keep an operator's value in memory for one job; return the token the job params carry."""
+    token, now = _secrets.token_hex(8), time.monotonic()
+    with _GUARD:
+        for t in [t for t, (_, at) in _PENDING.items() if now - at > _TTL]:
+            del _PENDING[t]
+        _PENDING[token] = (value, now)
+    return token
+
+
+def drop(token: str) -> None:
+    """Forget a held value (its job was never queued)."""
+    with _GUARD:
+        _PENDING.pop(token, None)
+
+
+def _take(token: str) -> str:
+    with _GUARD:
+        if token not in _PENDING:
+            raise LifecycleError("the new value was lost (the daemon restarted); set it again")
+        return _PENDING.pop(token)[0]
+
+
+class _Shielded:
+    """A job context whose steps are not cancellation points: the restore must run to the end."""
+
+    def __init__(self, ctx: Any) -> None:
+        self._ctx = ctx
+
+    def step(self, name: str) -> None:
+        """Log the step only."""
+        self._ctx.log(f"-- {name}")
+
+    def check_cancel(self) -> None:
+        """Never cancel."""
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._ctx, name)
+
+
+class Overlay:
+    """The secret store with some values replaced; writes stay in ``pending`` until committed."""
+
+    def __init__(self, store: Any, pending: dict[str, tuple[str, str]]) -> None:
+        self._store, self.pending = store, dict(pending)  # name -> (value, kind)
+
+    def get(self, name: str) -> Any:
+        """Return the pending secret, else the stored one."""
+        if name in self.pending:
+            return Secret(name, self.pending[name][0])
+        return self._store.get(name)
+
+    def exists(self, name: str) -> bool:
+        """Say whether the secret is pending or stored."""
+        return name in self.pending or self._store.exists(name)
+
+    def set(self, name: str, value: str, *, kind: str, owner_app: str | None = None, **_: Any) -> None:
+        """Hold a value (a derived hash) until the commit."""
+        self.pending[name] = (value, kind)
+
+
+def spec_of(m: Any, name: str) -> Any:
+    """Return the manifest's secret ``name`` or raise ``KeyError``."""
+    for s in m.secrets:
+        if s.name == name:
+            return s
+    raise KeyError(name)
+
+
+def rotatable(spec: Any) -> bool:
+    """Say whether Stackhull can rotate ``spec`` itself (a generated, non-derived, non-install-input secret)."""
+    return spec.rotatable and spec.harvest == "preseed" and spec.kind != "derived" and not spec.one_shot
+
+
+def _apply(ctx: JobContext, m: Any, name: str, value: str, plan: alloc.Plan) -> tuple[Overlay, int | None]:
+    """Run the hook, re-render with ``value`` pending, start and gate the stopped app.
+
+    Return the overlay to commit and the deployment ``_prepare`` inserted (``None``: the active render was reused).
+    """
+    rt = ctx.runtime
+    app = records.get_app(rt.db, m.id)
+    overlay = Overlay(rt.secrets, {f"{m.id}.{name}": (value, spec_of(m, name).kind)})
+    res = run_phase(ctx, m.id, "harvest", mode="redeploy", stage="rotate", pending=(name, value))
+    if not res.ok:
+        raise LifecycleError(f"{m.id} harvest hook {res.status}: {res.message}")
+    ctx.step("render")
+    _sw, dep_id = _prepare(ctx, m, app, records.active_deployment(rt.db, m.id), plan, secrets=overlay)
+    ctx.step("up")
+    _compose(ctx, "up", rt.docker.compose_up, m.id)
+    ctx.step("health gate")
+    health_gate(ctx, m)
+    return overlay, dep_id
+
+
+def rotate_secret(ctx: JobContext, app_id: str, name: str, token: str | None = None) -> None:
+    """Replace ``name`` with a generated value (or the held reset value) and prove the app still starts."""
+    rt = ctx.runtime
+    held = _take(token) if token else None  # first, so the plaintext never outlives the job
+    m = _need_installed(rt, app_id)
+    refuse_pending_join(rt, app_id, "a rotation")  # its render and up would run it on a tunnel it is not in
+    try:
+        spec = spec_of(m, name)
+    except KeyError:
+        raise LifecycleError(f"{app_id} has no secret {name}") from None
+    if not rotatable(spec):
+        raise LifecycleError(f"{app_id}.{name} cannot be rotated")
+    full = f"{app_id}.{name}"
+    if held is not None and spec.format == "api_key_alnum" and not api_key_conforms(held):
+        raise LifecycleError(
+            f"{full}: the program that reads this API key parses it strictly; it must be 20-32 letters or digits"
+        )
+    new = held if held is not None else generated_value(spec.kind, 24)  # 32 chars, as before; 32 hex for an api_key
+    redaction.register_secret_value(new)
+    try:
+        old = rt.secrets.get(full).reveal()
+    except SecretNotFound:
+        old = None
+    ctx.check_cancel()  # the last point where cancelling leaves the app untouched
+    rec = records.get_app(rt.db, app_id)
+    try:
+        plan = alloc.allocate_app(rt, m, rec.options, rec.exposure)
+    except alloc.AllocationError as exc:
+        raise LifecycleError(str(exc)) from None
+    stop_app(ctx, app_id)
+    try:
+        overlay, dep_id = _apply(ctx, m, name, new, plan)
+    except BaseException as exc:
+        if old is None:
+            raise LifecycleError(
+                f"{app_id}: rotation failed ({exc}) and there was no earlier value; the app is stopped"
+            ) from exc
+        ctx.log(f"rotation failed ({type(exc).__name__}); putting the old value back")
+        try:
+            _apply(_Shielded(ctx), m, name, old, plan)  # a cancel must not strand the app half-changed
+        except Exception as back:
+            raise LifecycleError(
+                f"{app_id}: rotation failed and the old value could not be restored, the app is stopped: {back}"
+            ) from exc
+        raise
+    for sname, (value, kind) in overlay.pending.items():
+        rt.secrets.set(sname, value, kind=kind, owner_app=app_id, source="rotated", in_use=True)
+    ctx.step("store")
+    if dep_id is None:  # the render was reused: the active deployment's baseline now predates the new .env
+        active = records.active_deployment(rt.db, app_id)
+        if active is not None:
+            stackfiles.harvest(rt, app_id, active.id, ctx=ctx)
+    from stackhull.links import reconcile
+
+    reconcile.on_secret_rotated(rt, app_id, name)
+
+
+def reharvest(ctx: JobContext, app_id: str, name: str) -> None:
+    """Read a ``readback`` secret from the running app again; links re-sync when it changed."""
+    rt = ctx.runtime
+    m = _need_installed(rt, app_id)
+    spec = spec_of(m, name)
+    if spec.harvest != "readback":
+        raise LifecycleError(f"{app_id}.{name} is not read back from the app")
+    full = f"{app_id}.{name}"
+    before = rt.secrets.get(full).reveal() if rt.secrets.exists(full) else None
+    ctx.step("harvest (readback)")
+    res = run_phase(ctx, app_id, "harvest", mode="redeploy", stage="readback")
+    if not res.ok:
+        raise LifecycleError(f"{app_id} harvest hook {res.status}: {res.message}")
+    if rt.secrets.exists(full) and rt.secrets.get(full).reveal() != before:
+        from stackhull.links import reconcile
+
+        reconcile.on_secret_rotated(rt, app_id, name)
+        ctx.log(f"{name} changed; links will re-sync")
+    else:
+        ctx.log(f"{name} is unchanged")
+
+
+def store_current(rt: Any, m: Any, name: str, value: str, audit: Any = None) -> None:
+    """Store the value the app already uses (``current``), run ``audit``, then re-sync the links that carry it."""
+    spec = spec_of(m, name)
+    rt.secrets.set(f"{m.id}.{name}", value, kind=spec.kind, owner_app=m.id, source="operator", in_use=True)
+    if audit:
+        audit()
+    from stackhull.links import reconcile
+
+    reconcile.on_secret_rotated(rt, m.id, name)
+
+
+register_kind("secret.rotate", lambda ctx, p: rotate_secret(ctx, p["app"], p["secret"], p.get("pending")),
+              locks=_alloc_lock)
+register_kind("secret.reharvest", lambda ctx, p: reharvest(ctx, p["app"], p["secret"]), locks=_app_lock)

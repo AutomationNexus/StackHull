@@ -1,0 +1,52 @@
+name: cs-vaultwarden
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  vaultwarden:
+    container_name: cs-vaultwarden
+    environment:
+      ADMIN_TOKEN: ${CS_SECRET__ADMIN_TOKEN_HASH:?missing}
+      DOMAIN: https://vaultwarden.example.com
+      ENABLE_WEBSOCKET: 'true'
+      INVITATIONS_ALLOWED: 'false'
+      PUSH_ENABLED: 'false'
+      ROCKET_PORT: '8080'
+      SIGNUPS_ALLOWED: 'false'
+    image: vaultwarden/server@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: vaultwarden
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:91f2e8c7e32810d3cdf121bb387617393ab897ba23a80202236fcc8cf98b5867
+      io.stackhull.rev: '1'
+      io.stackhull.service: vaultwarden
+      io.stackhull.tag: 1.37.5
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - vaultwarden
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Vaultwarden/data
+      target: /data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

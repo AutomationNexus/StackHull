@@ -1,0 +1,9 @@
+usage: cs forwards [-h] {list,confirm} ...
+
+positional arguments:
+  {list,confirm}
+    list          every forward with its state and reason
+    confirm       mark forwards confirmed (you checked them at your router)
+
+options:
+  -h, --help      show this help message and exit

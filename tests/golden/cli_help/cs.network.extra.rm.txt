@@ -1,0 +1,10 @@
+usage: cs network extra rm [-h] [--detach] [--yes] [--no-wait] name
+
+positional arguments:
+  name
+
+options:
+  -h, --help  show this help message and exit
+  --detach    redeploy the attached apps without it first
+  --yes       apply; without it only the preview is printed
+  --no-wait   print the job id and return

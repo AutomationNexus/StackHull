@@ -1,0 +1,44 @@
+id: stash
+name: Stash
+group: media
+manifest_version: 1
+containers:
+  main:
+    image: stashapp/stash
+    tag: v0.32.0
+    update:
+      ceiling: "0.32"
+      scheme: semver
+      series: '^v\d+\.\d+\.\d+$'
+      release_notes: https://github.com/stashapp/stash/releases/tag/{tag}
+      notes:
+        repo: stashapp/stash
+    runs_as: image
+    web_port: 9999
+    env:
+      STASH_STASH: /homeserver/data/media/
+      STASH_GENERATED: /generated/
+      STASH_METADATA: /metadata/
+      STASH_CACHE: /cache/
+    mounts:
+      - { kind: config, subpath: config, target: /root/.stash }
+      - { kind: config, subpath: metadata, target: /metadata }
+      - { kind: config, subpath: cache, target: /cache }
+      - { kind: config, subpath: blobs, target: /blobs }
+      - { kind: config, subpath: generated, target: /generated }
+      - { kind: data, target: /homeserver/data, read_only: true }
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: app }
+own_login: true
+# WP-261i: CS sets the login up itself; it starts behind the CS sign-in and moves to its own
+# login once login_check confirms it works (lifecycle/login_policy.py)
+login_policy: true
+login_check: { path: /, expect: ["3xx"], location: /login }
+capabilities: [gpu, vpn]
+health: { http: { container: main, port: 9999, path: /healthz, expect: [200] }, timeout: 120 }
+secrets:
+  - { name: admin_password, kind: password, harvest: preseed, rotatable: false }
+  - { name: admin_password_hash, kind: derived, from: admin_password, algo: bcrypt }
+snapshot: { exclude: [cache, generated], sqlite: [config/stash-go.sqlite] }
+auto_update: { default: true }
+v1: { container_names: [Stash] }

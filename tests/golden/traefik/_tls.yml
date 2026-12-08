@@ -1,0 +1,12 @@
+tls:
+  certificates:
+  - certFile: /certs/default/v3/fullchain.pem
+    keyFile: /certs/default/v3/privkey.pem
+  options:
+    default:
+      minVersion: VersionTLS12
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /certs/default/v3/fullchain.pem
+        keyFile: /certs/default/v3/privkey.pem

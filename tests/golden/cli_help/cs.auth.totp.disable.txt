@@ -1,0 +1,5 @@
+usage: cs auth totp disable [-h] [--yes]
+
+options:
+  -h, --help  show this help message and exit
+  --yes       do not ask for confirmation

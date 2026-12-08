@@ -1,0 +1,29 @@
+[
+  {
+    "id": "crossseed",
+    "alias": "crossseed",
+    "port": 2468,
+    "path": "/api/webhook",
+    "header": "X-Api-Key",
+    "scheme": null,
+    "fields": {
+      "infoHash": "$5"
+    },
+    "require": []
+  },
+  {
+    "id": "sinkbox",
+    "alias": "sinkbox",
+    "port": 2470,
+    "path": "/api/webhook",
+    "header": "X-Api-Key",
+    "scheme": null,
+    "fields": {
+      "source_path": "$1",
+      "category": "$2"
+    },
+    "require": [
+      "$2"
+    ]
+  }
+]

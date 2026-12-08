@@ -1,0 +1,41 @@
+/* System, Self-update and Migration, and Activity (WP-59b): only what the shared blocks in components.css
+   do not already cover. Tokens only; no new colour or spacing values. See docs/design-system.md. */
+
+/* Panels stack with the page's rhythm. */
+:is(.self-update, .migration, .activity) > .panel { margin-bottom: var(--sp-4); }
+
+/* Self-update: versions read as code; the in-progress banner sits inside its value cell. */
+.self-update .mono { font-family: var(--font-mono); font-size: var(--fs-sm); }
+.self-update .warn-text { color: var(--status-warn-text); }
+.self-update dd p[role="status"] { margin: 0; }
+.self-update .su-result { margin: 0 0 var(--sp-1); }
+/* The notes renderer is shared (WP-250: Self-update and an app's own notes), so these rules are global. */
+.su-note-text p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1em; }
+.su-note-warn { color: var(--status-warn-text); background: var(--status-warn-tint); border-left: 3px solid var(--status-warn); padding-left: var(--sp-1); }
+/* WP-249: a breaking change or a required migration reads red; red is never used for a bump class alone. */
+.su-note-alert { color: var(--status-fail-text); background: var(--status-fail-tint); border-left: 3px solid var(--status-fail); padding-left: var(--sp-1); }
+
+/* Migration: the step list's dot follows each step's state; paths wrap and read as code. */
+.mig-steps li[data-status="done"]::before { background: var(--status-ok); }
+.mig-steps li[data-status="running"]::before { background: var(--status-info); }
+.mig-steps li[data-status="failed"]::before { background: var(--status-fail); }
+.mig-steps li[data-status="failed"] { border-color: color-mix(in srgb, var(--status-fail) 35%, transparent); }
+.migration .panel-body h3 { margin: var(--sp-4) 0 var(--sp-1); font-size: var(--fs-sm); color: var(--fg-muted); }
+.migration .checks li[data-status="fail"] { border-color: color-mix(in srgb, var(--status-fail) 35%, transparent); }
+.mig-age { margin: 0; font-size: var(--fs-sm); color: var(--fg-muted); }
+.mig-paths { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); font-family: var(--font-mono); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.mig-kept { margin-top: var(--sp-4); }
+
+/* Activity: the filters fill the toolbar row; the log is a compact table with the action as code. */
+.activity .toolbar { display: block; }
+/* A grid, so the five inputs and Apply share one row from 1024 px and fall into even columns below it,
+   never a ragged 4 + 2 (WP-61). */
+.activity .filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); margin: 0; align-items: end; }
+.activity .filters input { width: 100%; min-width: 0; }
+.activity .filters > button { justify-self: start; }
+.activity-count { font-size: var(--fs-xs); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.activity-empty { margin: 0; color: var(--fg-muted); }
+.activity .table code { font-size: var(--fs-sm); }
+.activity .panel .actions { justify-content: center; margin-top: var(--sp-3); }
+.mig-part { margin-top: var(--sp-4); }
+.mig-part > p { margin: var(--sp-1) 0; }

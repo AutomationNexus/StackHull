@@ -1,0 +1,9 @@
+usage: cs cert renew [-h] [--all] [--force] [name]
+
+positional arguments:
+  name
+
+options:
+  -h, --help  show this help message and exit
+  --all       queue every due certificate
+  --force     issue even when not due

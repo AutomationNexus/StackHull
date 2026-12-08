@@ -1,0 +1,58 @@
+# Testing
+
+## The normal gate
+
+```
+PYTHONPATH=./src python -m pytest tests/ -q --no-cov -n auto -p no:cacheprovider
+python -m ruff check src tests
+git diff --check
+```
+
+CI runs the same suite. `tests/unit/test_gate_m5.py` is known to flake under a parallel full run; rerun that
+file alone to confirm before chasing it.
+
+## Real-Docker network tests (`tests/realdocker/`)
+
+The network guarantees of the per-stack segmentation (Docker network isolation, live joins and their loss on
+recreate, default routes, per-net DNS aliases, the gluetun port filter) cannot be asserted against fake Docker.
+`tests/realdocker/` asserts them against a live daemon; CI has none, so the normal gate collects those tests
+and skips them.
+
+They run on Linux only (WSL Ubuntu is the reference host: Docker Engine ≥ 28, Compose ≥ 2.40), against the
+local default daemon only (`DOCKER_HOST` unset or exactly `unix:///var/run/docker.sock`, `docker context show`
+= `default`), and serially:
+
+```
+DOCKER_REAL=1 PYTHONPATH=./src python -m pytest tests/realdocker -q --no-cov -p no:cacheprovider
+```
+
+Never add `-n`: under pytest-xdist the tests skip themselves, because each lab's teardown sweeps every `csrd-`
+object on the daemon and would remove another worker's lab mid-test. For the same reason, never run two copies of
+the suite against one daemon at once.
+
+Without `DOCKER_REAL=1` the suite skips itself (a plain skip; `-rs` shows why). With `DOCKER_REAL=1` set, a host
+the guard refuses (not Linux, no daemon, a remote `DOCKER_HOST`, too old an engine, xdist) is a **failure**, not an
+all-skipped green run.
+
+Or `tools/real-docker-tests.sh`: on Linux it runs in place, from Windows Git Bash it hands over to WSL (set
+`CSRD_PYTHON` to a Linux Python with the project's dev dependencies, default `~/csrd-venv/bin/python`; extra
+arguments go to pytest). It passes `-rs`, lists any `csrd-` leftovers, and exits non-zero when pytest failed, when
+no test passed at all, or when anything was left behind.
+
+Two tests are strict expected failures that record open findings, and come out with their fixes:
+`test_live_join_keeps_the_home_default_route` and `test_live_rules_reads_the_real_listing`.
+`test_core_with_more_ports_than_one_multiport_rule` skips when the daemon reports more published ports than one multiport rule can carry (`port_filter.MULTIPORT_MAX`).
+
+Every object the suite creates is prefixed `csrd-`, labelled `io.csrd.test=wp296`, and lives on the
+`10.220.0.0/16` / `fd00:220::/48` pool, outside this app's own subnets; the session preflight refuses to start
+while any `csrd-` object is left over and asserts none is left at the end. It never touches another network, container or volume on the daemon. The VPN
+test starts the same gluetun image the catalog pins, with a tunnel that can never handshake: the firewall is
+built before the connect, which is the state the filter is asserted in.
+
+What it exercises from the product: `lifecycle/stack_net.py`'s live joins (`reapply` with its `connect` /
+`disconnect`, through the real `docker.controller.Docker`; only its ledger and link lookups are stubbed), and
+`render/port_filter.py` (the rendered post-rules file run by the pinned gluetun, and `live_rules`, the doctor's
+parser, fed the real `iptables -S` output). The rest (isolation, default routes, per-net DNS aliases, edge reach)
+asserts Docker's own behaviour that the design relies on. It does not exercise `render/compose.py` or the doctor's
+checks end to end. Run it after any change to `lifecycle/stack_net.py` or `render/port_filter.py`, and after a
+gluetun or Docker Engine upgrade.

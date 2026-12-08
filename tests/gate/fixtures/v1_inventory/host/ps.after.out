@@ -1,0 +1,13 @@
+492a7842fa46ca9bf1b73016c5089cc39b1c805050ef5890bc1e3bb858771f2e|Sonarr|lscr.io/linuxserver/sonarr:4.0.9|2026-09-05 10:11:12 +0000 UTC|running|Up 3 days (healthy)|0.0.0.0:8989->8989/tcp, [::]:8989->8989/tcp
+e0c4f976f91573a3cdd61ea20f3f0a338fa236dd06e85324e698a767bedc85dd|Radarr|lscr.io/linuxserver/radarr:5.9.1|2026-09-07 10:11:12 +0000 UTC|running|Up About an hour (healthy)|0.0.0.0:7878->7878/tcp, [::]:7878->7878/tcp
+9faaadcfd80909bd51f2806dd88c79a38a511ad204367c14a9049df68c30c513|Gluetun|qmcgaw/gluetun:v3.39|2026-09-09 10:11:12 +0000 UTC|running|Up 3 days (healthy)|0.0.0.0:6881->6881/tcp, [::]:6881->6881/tcp, 0.0.0.0:6881->6881/udp, [::]:6881->6881/udp, 0.0.0.0:8080->8080/tcp, [::]:8080->8080/tcp
+500f599295534c10dad93394dc1f9c1a318b7cd108c5183202f755a0411f222a|Qbittorrent|lscr.io/linuxserver/qbittorrent:4.6.7|2026-09-07 10:11:12 +0000 UTC|running|Up About a minute|
+941c5948787f35c13bd1ea0b893f7ebddc437b24b26ee65a5aa71334ac601ceb|Paperless_webserver|ghcr.io/paperless-ngx/paperless-ngx:2.11|2026-09-07 10:11:12 +0000 UTC|running|Up 2 weeks (healthy)|0.0.0.0:8000->8000/tcp, [::]:8000->8000/tcp
+d44dac4a3ce432ccce727f62187dcfa47c40b4c582b710bdbe8fd2736cfcc7a3|Paperless_tika|apache/tika:2.9.2|2026-09-04 10:11:12 +0000 UTC|running|Up 2 weeks|
+256ebf7aa650c497baed6bd5fe05c5c5e92e8a192a5e918ab123f1fc32e89095|Paperless_gotenberg|gotenberg/gotenberg:8|2026-09-02 10:11:12 +0000 UTC|running|Up 2 weeks|
+2476b2090be8bc15c9d39b03093465291fb62c26a61ee624795ca9e7dbb5e52d|Traefik|traefik:v3.1|2026-09-04 10:11:12 +0000 UTC|running|Up 2 weeks|203.0.113.10:443->443/tcp, [3fff:a:b:c::10]:443->443/tcp, 0.0.0.0:80->80/tcp, [::]:80->80/tcp
+1efc975683d1b8b4b2b61f4a1150c20635d935ca2e00913284e2b669af091be2|Rarrnomore|ghcr.io/example/rarrnomore:1.2|2026-09-05 10:11:12 +0000 UTC|exited|Exited (0) 3 weeks ago|
+f1f94eef5b8f0a0a90fb87d40dcec282460d3a508f005c990ddc1767597f54c1|Redis|redis:7-alpine|2026-09-09 10:11:12 +0000 UTC|running|Up 2 weeks|
+513fb78e205874b7067cfba562cf1c07ff0df222bacb6ba9ca4ef8682e21056c|Traefik_cert_dumper|ldez/traefik-certs-dumper:v2.8.3|2026-09-01 10:11:12 +0000 UTC|running|Up 2 weeks|
+6d7a00bcdc254d4189dd5c984dbaba69adc63ed6d8a71f5cc71f5c0e4b5f6624|Oldtool|ghcr.io/example/oldtool:0.3|2026-09-02 10:11:12 +0000 UTC|created|Created|0.0.0.0:9100->9100/tcp, [::]:9100->9100/tcp
+5be20d6c284b7370a3846199c4297494534f590851f06fd324b6c5695c3a97f8|scratchpad|alpine:3.20|2026-09-02 10:11:12 +0000 UTC|running|Up 5 hours|

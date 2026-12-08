@@ -1,0 +1,62 @@
+{
+  "_header": {
+    "captured_from": "synthetic: modelled on LINKS section 5, not captured from the pinned images (WP-26 gate item)",
+    "image_digests": {
+      "prowlarr": "synthetic",
+      "qbittorrent": "synthetic",
+      "sonarr": "synthetic"
+    }
+  },
+  "body": {
+    "configContract": "QBittorrentSettings",
+    "enable": true,
+    "fields": [
+      {
+        "name": "host",
+        "privacy": "normal",
+        "value": "qbittorrent"
+      },
+      {
+        "name": "port",
+        "privacy": "normal",
+        "value": 8080
+      },
+      {
+        "name": "useSsl",
+        "privacy": "normal",
+        "value": false
+      },
+      {
+        "name": "username",
+        "privacy": "normal",
+        "value": "qbittorrent-webui_username-value"
+      },
+      {
+        "name": "password",
+        "privacy": "password",
+        "value": "<password>"
+      },
+      {
+        "name": "movieCategory",
+        "privacy": "normal",
+        "value": "radarr"
+      },
+      {
+        "name": "movieImportedCategory",
+        "privacy": "normal",
+        "value": null
+      },
+      {
+        "name": "recentMoviePriority",
+        "privacy": "normal",
+        "value": 0
+      }
+    ],
+    "id": 1,
+    "implementation": "QBittorrent",
+    "implementationName": "qBittorrent",
+    "name": "Qbittorrent (CS)",
+    "priority": 1,
+    "protocol": "torrent"
+  }
+}

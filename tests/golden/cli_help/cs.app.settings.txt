@@ -1,0 +1,17 @@
+usage: cs app settings [-h] [--set KEY=VALUE] [--reset KEY] [--env NAME=VALUE] [--secret] [--unset-env NAME] [--exposure {internal,lan,domain}] [--yes-risk] [--no-wait] [--json] app
+
+positional arguments:
+  app
+
+options:
+  -h, --help            show this help message and exit
+  --set KEY=VALUE       set a setting
+  --reset KEY           put a setting back to its default
+  --env NAME=VALUE      add or change an extra environment variable (NAME=- reads the value from one stdin line)
+  --secret              store the --env values of this call as secrets (write-only)
+  --unset-env NAME      remove an extra variable
+  --exposure {internal,lan,domain}
+                        move the app to internal, a LAN port or its domain (DNS, certificates, ports and the login follow; the app restarts once)
+  --yes-risk            accept the warning when the move lands where it is risky (a LAN port, or a domain with no Stackhull sign-in in front of the app's own login); required when not on a terminal
+  --no-wait             print the job id and return
+  --json

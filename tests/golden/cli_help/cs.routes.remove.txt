@@ -1,0 +1,7 @@
+usage: cs routes remove [-h] host
+
+positional arguments:
+  host
+
+options:
+  -h, --help  show this help message and exit

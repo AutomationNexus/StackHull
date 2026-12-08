@@ -1,0 +1,20 @@
+http:
+  routers:
+    app-appinsecure:
+      entryPoints:
+      - websecure
+      middlewares:
+      - cs-sso@file
+      priority: 100
+      rule: Host(`secure.example.com`)
+      service: app-appinsecure@file
+      tls: {}
+  serversTransports:
+    app-appinsecure:
+      insecureSkipVerify: true
+  services:
+    app-appinsecure:
+      loadBalancer:
+        servers:
+        - url: https://appinsecure:8443
+        serversTransport: app-appinsecure@file

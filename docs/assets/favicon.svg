@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Stackhull">
+  <!-- The Brand mark as a standalone file: an SVG favicon cannot read the page's tokens, so the Glacier
+       accent gradient and the white dots carry their own values (#5fc4d6 -> #157a8e). -->
+  <defs>
+    <linearGradient id="favicon-glacier" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5fc4d6" />
+      <stop offset="1" stop-color="#157a8e" />
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="9" fill="url(#favicon-glacier)" />
+  <circle cx="16" cy="16.5" r="6" fill="none" stroke="#ffffff" stroke-width="2.2" />
+  <circle cx="16" cy="7" r="2.3" fill="#ffffff" />
+  <circle cx="24.5" cy="21.5" r="2.3" fill="#ffffff" />
+  <circle cx="7.5" cy="21.5" r="2.3" fill="#ffffff" />
+</svg>

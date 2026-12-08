@@ -1,0 +1,18 @@
+id: stalwartlike
+name: Stalwartlike
+group: manage
+manifest_version: 1
+containers:
+  main:
+    image: example.com/stalwartlike
+    tag: "1"
+    runs_as: image
+    web_port: 8443
+    mounts:
+      - { kind: certs, target: /certs }
+capabilities: [certs]
+certs: { pfx: false, verify_ports: [8443] }
+exposure: { default: domain, allowed: [domain, lan] }
+health: { tcp: { container: main, port: 8443 } }
+own_login: true
+auth: { default: app, allowed: [app] }

@@ -1,0 +1,135 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import type { Auth } from '../auth/context'
+import { AuthContext } from '../auth/context'
+import { NAV } from '../nav'
+import { SystemInfoProvider } from '../hooks/useSystemInfo'
+import { attentionDoc, manyItems } from '../test/attention'
+import { auth } from '../test/render'
+import { res, stubFetch } from '../test/helpers'
+import { AppShell } from './AppShell'
+
+beforeEach(() => {
+  localStorage.clear()
+  stubFetch({}) // the shell's system-info poll answers 404: the shell must render anyway
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  localStorage.clear()
+  delete document.documentElement.dataset.theme
+})
+
+function mount(over: Partial<Auth> = {}) {
+  return renderShell(auth(over))
+}
+
+function renderShell(value: Auth) {
+  return render(
+    <AuthContext.Provider value={value}>
+      <SystemInfoProvider>
+        <MemoryRouter initialEntries={['/']}>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route index element={<p>home page</p>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </SystemInfoProvider>
+    </AuthContext.Provider>,
+  )
+}
+
+describe('the shell', () => {
+  test('renders the Main navigation landmark, the page and the log-out control', () => {
+    mount()
+    const nav = screen.getByRole('navigation', { name: 'Main' })
+    expect(within(nav).getAllByRole('link')).toHaveLength(NAV.length)
+    expect(screen.getByText('home page')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Log out' })).toBeInTheDocument()
+    expect(document.querySelector('.app')).toHaveAttribute('data-nav', 'full')
+  })
+
+  test('log out hands back to the auth context', async () => {
+    const value = auth()
+    renderShell(value)
+    await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
+    expect(value.logout).toHaveBeenCalledTimes(1)
+  })
+
+  test('the rail toggle switches, persists and survives a remount', async () => {
+    const first = mount()
+    expect(document.querySelector('.app')).toHaveAttribute('data-nav', 'full')
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+    expect(document.querySelector('.app')).toHaveAttribute('data-nav', 'rail')
+    expect(localStorage.getItem('cs.nav')).toBe('rail')
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute('aria-expanded', 'false')
+
+    first.unmount()
+    mount()
+    expect(document.querySelector('.app')).toHaveAttribute('data-nav', 'rail')
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument()
+  })
+
+  test('the theme switch sets data-theme on the root and persists', async () => {
+    mount()
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    await userEvent.click(screen.getByRole('button', { name: 'Switch theme' }))
+    expect(document.documentElement.dataset.theme).toBe('light')
+    expect(localStorage.getItem('cs.theme')).toBe('light')
+    await userEvent.click(screen.getByRole('button', { name: 'Switch theme' }))
+    expect(document.documentElement.dataset.theme).toBe('dark')
+  })
+
+  test('a storage that throws on read still renders the defaults', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('storage blocked')
+    })
+    mount()
+    expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Log out' })).toBeInTheDocument()
+    expect(document.querySelector('.app')).toHaveAttribute('data-nav', 'full')
+    expect(document.documentElement.dataset.theme).toBe('dark')
+  })
+
+  test('a storage that throws on write still toggles in memory', async () => {
+    mount()
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('storage blocked')
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+    expect(document.querySelector('.app')).toHaveAttribute('data-nav', 'rail')
+    await userEvent.click(screen.getByRole('button', { name: 'Switch theme' }))
+    expect(document.documentElement.dataset.theme).toBe('light')
+  })
+
+  test('every shell control is reachable by keyboard, in a sensible order', async () => {
+    mount()
+    const order: string[] = []
+    for (let i = 0; i < 40 && !order.includes('Log out'); i++) {
+      await userEvent.tab()
+      const el = document.activeElement as HTMLElement
+      order.push(el.getAttribute('aria-label') ?? el.textContent ?? '')
+    }
+    // every control is reached, and the order runs sidebar → nav → topbar → user menu
+    expect(order).toEqual(expect.arrayContaining(['Collapse sidebar', 'Dashboard', 'Jobs: 0 running', 'Recent events', 'Switch theme', 'Log out']))
+    const at = (name: string) => order.indexOf(name)
+    expect(at('Collapse sidebar')).toBe(0)
+    expect(at('Dashboard')).toBeGreaterThan(at('Collapse sidebar'))
+    expect(at('Jobs: 0 running')).toBeGreaterThan(at('Dashboard'))
+    expect(at('Recent events')).toBeGreaterThan(at('Jobs: 0 running'))
+    expect(at('Switch theme')).toBeGreaterThan(at('Recent events'))
+    expect(at('Log out')).toBeGreaterThan(at('Switch theme'))
+  })
+
+  // WP-333: the shell owns the one attention poller; the sidebar badge is its first reader.
+  test('the shell asks for the attention list once and shows the badge on the Needs attention link', async () => {
+    const f = stubFetch({ 'GET /api/system/attention': res(attentionDoc([...manyItems(2, 'critical'), ...manyItems(3, 'info')])) })
+    mount()
+    expect(await screen.findByRole('link', { name: 'Needs attention, 2 need attention' })).toHaveAttribute('href', '/attention')
+    expect(f.mock.calls.filter((c) => c[0] === '/api/system/attention')).toHaveLength(1)
+  })
+})

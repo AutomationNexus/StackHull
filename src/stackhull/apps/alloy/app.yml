@@ -1,0 +1,49 @@
+id: alloy
+name: Alloy
+group: observe
+manifest_version: 1
+containers:
+  main:
+    # the log shipper of the Observe stack (Apache-2.0); upstream tags carry a v
+    image: docker.io/grafana/alloy
+    tag: v1.22.0
+    update:
+      ceiling: "1.22"
+      scheme: semver
+      series: '^v1\.\d+\.\d+$'
+      release_notes: https://github.com/grafana/alloy/releases/tag/{tag}
+      notes:
+        repo: grafana/alloy
+    runs_as: uid
+    # ADR-093: on the private cs-observe network; off the CS network unless exposed by domain
+    link_networks: [observe]
+    on_default_network: false
+    web_port: 12345
+    # one of two bundled apps that read the Docker API (ADR-091; Homepage is the other, stats only): through the
+    # GET-only socket proxy CS renders beside it, never the host socket. It lists the CS containers and follows
+    # their logs; DOCKER_HOST is set by CS
+    docker_api: read
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/data
+      - --disable-reporting
+    mounts:
+      # where Alloy keeps how far it has read each log (positions). Not under /var/lib/alloy: the image makes that
+      # directory 0770 for its own uid, so the CS uid cannot even reach a mount below it
+      - { kind: config, subpath: data, target: /data }
+      # config.alloy (a template; the log-store link hook rewrites it), read-only
+      - { kind: files, target: /etc/alloy }
+# its status page lists every discovered target and the config, and it has no login of its own: reachable only inside CS
+# or behind CS SSO, never as an open LAN port
+exposure: { default: internal, allowed: [internal, domain] }
+auth: { default: sso, allowed: [sso] }
+health: { http: { container: main, port: 12345, path: /-/ready, expect: [200] }, timeout: 120 }
+provides:
+  - { capability: metrics, port: 12345, path: /metrics }
+consumes:
+  - { capability: log-store, need: required, cardinality: one }
+# read positions are not worth restoring: a restored one would replay or skip lines
+snapshot: { exclude: [data] }
+auto_update: { default: true }

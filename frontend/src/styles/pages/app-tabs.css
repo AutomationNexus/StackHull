@@ -1,0 +1,70 @@
+/* App detail tabs, their fields and the shared app dialogs (WP-57b): only what the shared blocks in
+   components.css do not already cover. That means the Settings panels and field groups, the host-port
+   table, the log and shell toolbars, the terminal frame, the job meter, and the install, remove,
+   guardrail and phrase dialog bodies. Tokens only; no new colour or spacing values. See docs/design-system.md. */
+
+/* Settings: the form is a column of Panels, so it drops the legacy `.content form` card. */
+.app-settings { display: grid; gap: var(--sp-4); }
+.content form.app-settings-form, .app-dialog form {
+  display: grid; gap: var(--sp-4); padding: 0; margin: 0; background: none; border: 0; border-radius: 0;
+}
+.app-settings-form > .actions { margin: 0; }
+.pending-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+
+.field-group { display: grid; gap: var(--sp-2); margin: 0; padding: var(--sp-3); border: 1px solid var(--edge); border-radius: var(--r-sm); background: var(--bg-inset); }
+.field-group > legend { padding: 0 var(--sp-1); font-weight: var(--fw-semibold); }
+.field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 var(--sp-4); }
+.choices { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
+.choices label { display: inline-flex; align-items: center; gap: var(--sp-1); }
+/* The Address control (WP-261j): a radio and its label on one line, the meaning under both. */
+.address-options { display: grid; gap: var(--sp-2); }
+.address-option { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--sp-2); align-items: baseline; }
+.address-option > input { align-self: center; }
+.address-option > .field-help { grid-column: 2; margin-top: 0; }
+.confirm-box { display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--status-warn); border-radius: var(--r-sm); background: var(--status-warn-tint); }
+.confirm-box p { margin: 0; }
+.confirm-box .actions { margin: 0; }
+/* Ports an option publishes or stops publishing, and the grandfathered-ports notice (WP-324): text lists, tokens only. */
+.address-option > .port-facts, .address-option > .port-note { grid-column: 2; }
+.port-facts .field-help, .port-note { margin: 0; }
+.port-list { margin: 0; padding-left: var(--sp-4); font-family: var(--font-mono); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.legacy-ports { display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--status-warn); border-radius: var(--r-sm); background: var(--bg-inset); }
+.legacy-ports h3, .legacy-ports p { margin: 0; }
+.legacy-ports .actions { margin: 0; }
+.tile > .badge { align-self: flex-start; }
+.field-grid > .port-forwarding { grid-column: 1 / -1; }
+.port-forwarding .field-help { margin: var(--sp-1) 0 0; }
+.gpu-field .field-help, .install-settings .field-help { margin-top: 0; }
+.install-settings { display: grid; gap: var(--sp-3); margin-top: var(--sp-2); }
+
+/* Network: the host-port table's inputs fill their cells. */
+.sub-head { margin: var(--sp-4) 0 var(--sp-2); font-size: var(--fs-md); }
+.binds { overflow-x: auto; margin-bottom: var(--sp-2); }
+.binds input { width: 100%; min-width: 72px; }
+.diff { padding: var(--sp-3); border-radius: var(--r-sm); background: var(--bg-log); color: var(--fg-log); font-family: var(--font-mono); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Logs and Shell toolbars: a labelled control inline with its select. */
+.inline-field { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--fg-muted); }
+.inline-field select { width: auto; }
+.app-logs, .app-shell-tab { display: grid; gap: var(--sp-3); }
+.app-logs .logview { max-height: 60vh; }
+.app-shell-tab > p, .app-logs > p { margin: 0; }
+
+/* The terminal well: xterm draws inside it with the log tokens (Shell.tsx reads them). */
+.term-frame { min-height: 320px; padding: var(--sp-2); border: 1px solid var(--edge); border-radius: var(--r-sm); background: var(--bg-log); overflow: hidden; }
+.shell-clock { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+
+/* JobView: the badge and percentage sit in the head; the meter replaces the legacy job bar. */
+.job .meter { display: block; margin: 0 0 var(--sp-2); }
+.job-head .muted { font-variant-numeric: tabular-nums; }
+
+/* The app dialogs (install, remove, guardrails, phrase); ReauthDialog is not one of them. */
+.app-dialog .kv { margin: 0; }
+.app-dialog code { font-family: var(--font-mono); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.app-dialog ul { margin: 0; padding-left: var(--sp-5); }
+.app-dialog .actions { justify-content: flex-end; margin: var(--sp-2) 0 0; }
+.dialog-secret, .phrase-field { display: grid; gap: var(--sp-1); }
+.app-dialog .guardrails { display: grid; gap: var(--sp-3); padding: 0; list-style: none; }
+.guardrails > li { padding: var(--sp-3); border: 1px solid var(--edge); border-radius: var(--r-sm); background: var(--bg-inset); }
+.guardrails p { margin: var(--sp-1) 0 0; }
+.guardrails [role="note"] { color: var(--status-warn-text); }

@@ -1,0 +1,9 @@
+usage: cs stop [-h] [--no-wait] [--yes] app
+
+positional arguments:
+  app
+
+options:
+  -h, --help  show this help message and exit
+  --no-wait   print the job id and return
+  --yes       confirm the stop; required when not on a terminal

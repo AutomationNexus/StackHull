@@ -1,0 +1,126 @@
+name: cs-restartpolicy
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  restartpolicy:
+    container_name: cs-restartpolicy
+    depends_on:
+      restartpolicy-plain:
+        condition: service_started
+      restartpolicy-worker:
+        condition: service_started
+    image: example.com/restartpolicy@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: restartpolicy
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:b82c0cfd40516a14b5ad8aee71586fad4f1e97f4e50bf7109b4b8f0b14240d92
+      io.stackhull.rev: '1'
+      io.stackhull.service: restartpolicy
+      io.stackhull.tag: '1'
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - restartpolicy
+    pids_limit: 1024
+    restart: 'no'
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/data
+      target: /data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/RestartPolicy
+      target: /config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind
+  restartpolicy-plain:
+    cap_drop:
+    - ALL
+    container_name: cs-restartpolicy-plain
+    image: example.com/restartpolicy-plain@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: restartpolicy
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:b82c0cfd40516a14b5ad8aee71586fad4f1e97f4e50bf7109b4b8f0b14240d92
+      io.stackhull.rev: '1'
+      io.stackhull.service: restartpolicy-plain
+      io.stackhull.tag: '1'
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - restartpolicy-plain
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind
+  restartpolicy-worker:
+    cap_drop:
+    - ALL
+    container_name: cs-restartpolicy-worker
+    image: example.com/restartpolicy-worker@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: restartpolicy
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:b82c0cfd40516a14b5ad8aee71586fad4f1e97f4e50bf7109b4b8f0b14240d92
+      io.stackhull.rev: '1'
+      io.stackhull.service: restartpolicy-worker
+      io.stackhull.tag: '1'
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - restartpolicy-worker
+    pids_limit: 1024
+    restart: 'no'
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/RestartPolicy
+      target: /state
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

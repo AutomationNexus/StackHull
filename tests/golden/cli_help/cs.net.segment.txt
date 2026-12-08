@@ -1,0 +1,6 @@
+usage: cs net segment [-h] [--retry] [--no-wait]
+
+options:
+  -h, --help  show this help message and exit
+  --retry     retry apps a previous run rolled back or failed
+  --no-wait   print the job id and return

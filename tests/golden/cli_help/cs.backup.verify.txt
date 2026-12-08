@@ -1,0 +1,9 @@
+usage: cs backup verify [-h] [--key-file KEY_FILE] [--no-wait] set
+
+positional arguments:
+  set                  the backup set id
+
+options:
+  -h, --help           show this help message and exit
+  --key-file KEY_FILE  file holding the recovery key of an encrypted set
+  --no-wait            print the job id and return

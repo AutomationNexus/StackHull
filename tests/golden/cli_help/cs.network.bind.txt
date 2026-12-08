@@ -1,0 +1,16 @@
+usage: cs network bind [-h] [--container CONTAINER] [--host-port HOST_PORT] [--family {v4,v6,both}] [--host-ip-v4 HOST_IP_V4] [--host-ip-v6 HOST_IP_V6] [--remove] [--yes] [--no-wait] app CONTAINER_PORT/PROTO
+
+positional arguments:
+  app
+  CONTAINER_PORT/PROTO
+
+options:
+  -h, --help            show this help message and exit
+  --container CONTAINER
+  --host-port HOST_PORT
+  --family {v4,v6,both}
+  --host-ip-v4 HOST_IP_V4
+  --host-ip-v6 HOST_IP_V6
+  --remove              drop the override (back to the manifest default)
+  --yes                 apply; without it only the preview is printed
+  --no-wait             print the job id and return

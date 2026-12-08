@@ -1,0 +1,85 @@
+"""The hourly health sweep behind ``health_failed`` (ARCH section 17).
+
+It reuses the WP-08 probe for every installed app, emits after 2 consecutive failures and once
+per failure episode, and only reports: it never restarts anything. An app whose main container
+is stopped is skipped and its episode ends: with ``restart: unless-stopped`` a crash restarts the
+container, so ``exited`` means the operator stopped it (the WP-22a rule).
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from stackhull.core.jobs import JobContext, register_kind
+from stackhull.core.locks import LockBusy, acquire
+from stackhull.core.scheduler import Interval
+from stackhull.lifecycle import health, records
+from stackhull.notify import emit
+
+log = logging.getLogger(__name__)
+
+KIND = "health.sweep"
+FAILS_TO_ALERT = 2
+STOPPED = ("exited", "created")  # not "dead": that is a failure
+_fails: dict[str, int] = {}
+_alerted: set[str] = set()
+
+
+def _probe(rt: Any, app_id: str) -> health.ProbeResult | None:
+    """Probe one app; ``None`` when it should be skipped (busy, unknown, or the probe itself broke)."""
+    try:
+        manifest = rt.registry.get(app_id)
+        main = health.container_name(app_id, manifest.health.probe().container)
+        info = rt.docker.inspect_container(main)
+        if info is not None and (info.get("State") or {}).get("Status") in STOPPED:
+            return health.ProbeResult(True, "stopped by the operator", main)
+        with acquire(f"app:{app_id}", timeout=0, owner=KIND, paths=rt.paths):  # an update or install is running
+            return health.probe_once(manifest, rt)
+    except LockBusy:
+        return None
+    except Exception:
+        log.exception("health sweep: probing %s failed", app_id)
+        return None
+
+
+def sweep(rt: Any, ctx: JobContext | None = None) -> list[str]:
+    """Probe every installed app once; return the apps that raised ``health_failed`` now."""
+    installed = records.installed_apps(rt.db)
+    for gone in set(_fails) - set(installed):
+        _fails.pop(gone, None)
+        _alerted.discard(gone)
+    raised = []
+    for app_id in installed:
+        if ctx is not None:
+            ctx.step(f"probe {app_id}")
+        result = _probe(rt, app_id)
+        if result is None:
+            continue
+        if result.ok:
+            _fails.pop(app_id, None)
+            _alerted.discard(app_id)
+            continue
+        _fails[app_id] = _fails.get(app_id, 0) + 1
+        if _fails[app_id] >= FAILS_TO_ALERT and app_id not in _alerted:
+            _alerted.add(app_id)
+            raised.append(app_id)
+            try:
+                emit("health_failed", app=app_id, container=result.container)
+            except Exception:
+                log.exception("health_failed sink failed")
+    return raised
+
+
+def _job(ctx: JobContext, params: dict[str, Any]) -> None:
+    raised = sweep(ctx.runtime, ctx)
+    ctx.log(f"health sweep done, {len(raised)} new failure(s)")
+
+
+def register_schedule(scheduler: Any) -> None:
+    """Schedule the sweep hourly; the actor is ``scheduler``."""
+    scheduler.register(KIND, Interval(3600, jitter=300),
+                       lambda rt: rt.runner.submit(KIND, {}, actor="scheduler"))  # fmt: skip
+
+
+register_kind(KIND, _job, locks=lambda params, rt: [], single_flight=True)

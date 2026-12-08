@@ -1,0 +1,12 @@
+usage: cs notify channels add [-h] --kind {ntfy,discord,telegram,smtp} [--config KEY=VALUE] [--event EVENT] [--secret NAME=-|NAME] [--disabled] id
+
+positional arguments:
+  id
+
+options:
+  -h, --help            show this help message and exit
+  --kind {ntfy,discord,telegram,smtp}
+  --config KEY=VALUE    a config field
+  --event EVENT         an event to send; repeat for each
+  --secret NAME=-|NAME  a secret field; NAME=- reads one stdin line (per flag, in order), NAME alone asks on a terminal
+  --disabled            add it disabled

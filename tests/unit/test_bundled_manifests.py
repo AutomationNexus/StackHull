@@ -1,0 +1,89 @@
+"""The real bundled manifest set."""
+
+from __future__ import annotations
+
+from stackhull.apps.registry import Registry
+from stackhull.apps.switch import GROUPS, members
+from stackhull.links.capabilities import Capability
+
+# Capabilities whose first provider ships in a later WP: {capability: "WP-nn"}. Empty: Loki (WP-259) shipped the last.
+_PROVIDERS_PENDING: dict[Capability, str] = {}
+
+
+def test_every_bundled_manifest_validates():
+    reg = Registry.load()
+    ids = [m.id for m in reg.all()]
+    assert "heimdall" in ids
+    heimdall = reg.get("heimdall")
+    assert heimdall.manifest_version == 1
+    assert heimdall.health.http is not None
+
+
+def test_every_consumes_has_bundled_provider():
+    reg = Registry.load()
+    missing = {
+        (m.id, c.capability.value)
+        for m in reg.all()
+        for c in m.consumes
+        if not reg.providers_of(c.capability) and c.capability not in _PROVIDERS_PENDING
+    }
+    assert not missing, f"consumes without a bundled provider: {sorted(missing)}"
+
+
+def test_pending_providers_not_stale():
+    reg = Registry.load()
+    stale = [
+        f"{cap.value} ({wp})"
+        for cap, wp in _PROVIDERS_PENDING.items()
+        if reg.providers_of(cap)
+    ]
+    assert not stale, f"remove from _PROVIDERS_PENDING: {stale}"
+
+
+def test_prefer_entries_provide_the_capability():
+    reg = Registry.load()
+    bundled = {m.id for m in reg.all()}
+    for m in reg.all():
+        for c in m.consumes:
+            for app in c.prefer or ():
+                if app in bundled:
+                    assert app in reg.providers_of(c.capability), (m.id, app)
+                else:
+                    assert c.capability in _PROVIDERS_PENDING, (m.id, app)
+
+
+def test_the_media_stack_is_complete():
+    reg = Registry.load()
+    media = {m.id for m in reg.all() if m.group == "media"}
+    assert media == {"audiobookshelf", "jellyfin", "plex", "stash", "tautulli", "threadfin", "wizarr"}
+
+
+def test_the_own_login_pack_declares_logins():
+    """ADR-009: the pack's apps have their own login, so ``app`` is allowed and ``login_check`` is declared."""
+    reg = Registry.load()
+    pack = ("stalwart", "paperless", "code-server", "snappymail", "vaultwarden", "sftpgo")
+    for app_id in pack:
+        m = reg.get(app_id)
+        assert m.own_login is True, app_id
+        assert "app" in m.auth_allowed and m.login_check is not None, app_id
+    for app_id in ("snappymail", "vaultwarden", "sftpgo"):  # no explicit ``auth.allowed``: the ADR-009 default
+        assert reg.get(app_id).auth_allowed == ("sso", "app"), app_id  # WP-244: one SSO mode
+
+
+def test_every_bundled_switch_group_is_known():
+    for m in Registry.load().all():
+        if m.switch is not None:
+            assert m.switch.group in GROUPS, m.id
+
+
+def test_the_remote_desktop_group_lists_every_member_with_key_pair_only_recipes():
+    reg = Registry.load()
+    assert set(members(reg, "remote-desktop")) == {"betterdesk", "cortendesk", "rustdesk"}
+    # D29 amended 2026-11-21: every recipe carries the server key pair, required, and never a peer database
+    for target in ("cortendesk", "rustdesk"):
+        for source, r in reg.get(target).switch.from_.items():
+            assert r.hook is False, (source, target)
+            assert [f.src.rsplit("/", 1)[-1] for f in r.files] == ["id_ed25519", "id_ed25519.pub"], (source, target)
+            assert all(f.required and f.kind == "file" for f in r.files), (source, target)
+    assert set(reg.get("rustdesk").switch.from_) == {"betterdesk", "cortendesk"}
+    assert set(reg.get("cortendesk").switch.from_) == {"betterdesk", "rustdesk"}

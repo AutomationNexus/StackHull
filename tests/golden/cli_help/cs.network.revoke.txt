@@ -1,0 +1,8 @@
+usage: cs network revoke [-h] [--json] ID|TOOL APP [ID|TOOL APP ...]
+
+positional arguments:
+  ID|TOOL APP
+
+options:
+  -h, --help   show this help message and exit
+  --json

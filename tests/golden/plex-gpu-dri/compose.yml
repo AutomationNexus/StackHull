@@ -1,0 +1,82 @@
+name: cs-plex
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  plex:
+    container_name: cs-plex
+    devices:
+    - /dev/dri:/dev/dri
+    environment:
+      MAP_SERVICE_PORT: '64209'
+      PGID: '911'
+      PLEX_CLAIM: ${CS_SECRET__CLAIM:-}
+      PUID: '911'
+      UMASK: '002'
+      VERSION: docker
+    group_add:
+    - '44'
+    - '105'
+    image: lscr.io/linuxserver/plex@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: plex
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:7411b227b39d93395526e0b186d0bdffc8de474482004f09a4c11415ec83db6d
+      io.stackhull.rev: '1'
+      io.stackhull.service: plex
+      io.stackhull.tag: 1.43.6.11212-fa660d0cd-ls336
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - plex
+    pids_limit: 1024
+    ports:
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '64209'
+      target: 32400
+    - host_ip: '::'
+      protocol: tcp
+      published: '64209'
+      target: 32400
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Plex/library
+      target: /config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Plex/transcode
+      target: /transcode
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/data
+      target: /homeserver/data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /var/lib/stackhull/certs/default
+      target: /ssl
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

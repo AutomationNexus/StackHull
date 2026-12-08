@@ -1,0 +1,45 @@
+name: cs-custom-guarded
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  custom-guarded:
+    cap_add:
+    - NET_ADMIN
+    - SYS_TIME
+    container_name: cs-custom-guarded
+    image: example/guarded@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: custom-guarded
+      io.stackhull.custom: 'true'
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:cad1056fdaf78ff1df9c2495fdc86b75125f9ffce8c3c532d5f26c2b4f6c4a0c
+      io.stackhull.rev: '1'
+      io.stackhull.service: custom-guarded
+      io.stackhull.tag: latest
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - custom-guarded
+    privileged: true
+    restart: unless-stopped
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/other
+      target: /other
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

@@ -1,0 +1,13 @@
+usage: cs self-update [-h] [--version VERSION] [--wheel WHEEL] [--find-links FIND_LINKS] [--check] [--yes] [--rollback] [--confirm] [--notes]
+
+options:
+  -h, --help            show this help message and exit
+  --version VERSION     the release to install (default: the exact newer release --check shows)
+  --wheel WHEEL         install this local wheel (the host only; with --find-links for its dependencies)
+  --find-links FIND_LINKS
+                        a directory of wheels to resolve the locked dependencies from
+  --check               report the versions, the exact target, its release notes and the rollback; change nothing
+  --yes                 do not ask for confirmation
+  --rollback            return to the version the last update replaced (restores its database if it was migrated)
+  --confirm             confirm --rollback without asking
+  --notes               show the release notes since the last update; mark them read

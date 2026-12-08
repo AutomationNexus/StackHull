@@ -1,0 +1,76 @@
+id: better-ccflare
+name: Better-ccflare
+group: network
+manifest_version: 1
+containers:
+  main:
+    # a load-balancing proxy for Claude/Codex accounts (MIT); upstream tags carry no v
+    image: ghcr.io/tombii/better-ccflare
+    tag: 3.6.23
+    update:
+      ceiling: "3.6"
+      scheme: semver
+      series: '^3\.\d+\.\d+$'
+      release_notes: https://github.com/tombii/better-ccflare/releases/tag/{tag}
+      notes:
+        repo: tombii/better-ccflare
+    runs_as: uid
+    web_port: 8080
+    # the image's own HEALTHCHECK curls /health, which is 503 until an account exists, so Docker marks every
+    # fresh install unhealthy and the health gate fails on that; the /api/accounts probe below is the signal
+    # (WP-282, found on the gate VM after WP-279; ADR-053)
+    image_healthcheck: disable
+    # --smol is its low-memory mode; the image's own default command is --serve --port 8080
+    command: [--smol, --serve, --port, "8080"]
+    env:
+      NODE_ENV: production
+      XDG_CONFIG_HOME: /data
+      BETTER_CCFLARE_DB_PATH: /data/better-ccflare.db
+      # the image's /app/logs belongs to its own uid 1000, not the CS app uid; upstream rotates the file at 10 MB
+      BETTER_CCFLARE_LOG_DIR: /data/logs
+    mounts:
+      - { kind: config, target: /data }
+routes: { http: { host: ccflare } }
+exposure: { default: domain, allowed: [internal, lan, domain] }
+# its dashboard has its own login: /api/accounts answers 401 while that login is on (WP-244), so the Login switch
+# may take CS SSO off the dashboard; the guard switches it back when the app's own login is found off
+own_login: true
+# WP-261i: CS sets the login up itself; it starts behind the CS sign-in and moves to its own
+# login once login_check confirms it works (lifecycle/login_policy.py)
+login_policy: true
+login_check: { path: /api/accounts, expect: [401] }
+# the login is its btr- API keys and there is none on a fresh install: at 3.6.11 /api/accounts answers 200 with zero
+# keys and 401 once one exists (WP-261f smoke), and the first key can be made by anyone who reaches the app, so the
+# first visitor takes control. CS preseeds none; the doctor check apps.ccflare_api_keys warns until one exists
+first_visitor_admin: true
+# by default the dashboard and /api sit behind CS SSO; /v1 (the proxy API) and /health stay open to clients, which
+# authenticate with better-ccflare's own btr- API keys (Path /v1 and PathPrefix /v1/ only: /v1x is not opened)
+auth: { default: app, bypass_paths: [/v1, /health] }
+# /health reports 503 while there are zero accounts, which is every fresh install (the first visit adds one), so
+# liveness is /api/accounts: 200 with zero keys, 401 once one exists (WP-279, found on the gate VM)
+health: { http: { container: main, port: 8080, path: /api/accounts, expect: [200, 401] }, timeout: 120 }
+settings:
+  - { key: lb_strategy, env: LB_STRATEGY, type: enum, default: session-affinity, label: Load-balancing strategy,
+      choices: [session, session-affinity, session-drain-soonest, session-drain-soonest-strict],
+      help: How requests are spread over the accounts. }
+  - { key: session_duration_ms, env: SESSION_DURATION_MS, type: int, default: 18000000, min: 60000,
+      label: Session duration (ms), help: How long a client sticks to one account. }
+  - { key: show_combos, env: BETTER_CCFLARE_SHOW_COMBOS, type: bool, default: true, label: Show combos in the dashboard }
+  - { key: disable_combo_session_fallback, env: CCFLARE_DISABLE_COMBO_SESSION_FALLBACK, type: bool, default: true,
+      label: Disable combo session fallback, help: "Legacy. Once set in its config file, the file wins." }
+  - { key: retry_attempts, env: RETRY_ATTEMPTS, type: int, default: 3, min: 0, max: 10, label: Retry attempts }
+  - { key: retry_delay_ms, env: RETRY_DELAY_MS, type: int, default: 1000, min: 0, label: Retry delay (ms) }
+  - { key: retry_backoff, env: RETRY_BACKOFF, type: string, max_length: 8, label: Retry backoff factor,
+      help: A number such as 2 or 1.5. Empty keeps the upstream default. }
+  - { key: store_payloads, env: STORE_PAYLOADS, type: bool, label: Store request payloads, help: Upstream default is on. }
+  - { key: data_retention_days, env: DATA_RETENTION_DAYS, type: int, min: 0, label: Payload retention (days) }
+  - { key: request_retention_days, env: REQUEST_RETENTION_DAYS, type: int, min: 0, label: Request metadata retention (days) }
+  - { key: log_level, env: LOG_LEVEL, type: enum, choices: [DEBUG, INFO, WARN, ERROR], label: Log level }
+  - { key: log_format, env: LOG_FORMAT, type: enum, choices: [pretty, json], label: Log format }
+  - { key: night_window, env: NIGHT_WINDOW, type: string, label: Night window, help: "HH:MM-HH:MM." }
+  - { key: night_tz, env: NIGHT_TZ, type: string, label: Night time zone, help: An IANA zone such as Europe/Berlin. }
+  - { key: health_detail, env: HEALTH_DETAIL_ENABLED, type: bool, label: Account detail on /health,
+      help: "Per-account status on /health?detail=1. /health is open to clients, so leave it off unless you need it." }
+settings_extra_env: { enabled: true, container: main }
+snapshot: { sqlite: [better-ccflare.db], exclude: [logs] }
+auto_update: { default: true }

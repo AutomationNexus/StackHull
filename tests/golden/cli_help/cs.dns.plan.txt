@@ -1,0 +1,6 @@
+usage: cs dns plan [-h] [--json] [--fresh]
+
+options:
+  -h, --help  show this help message and exit
+  --json      print the API answer as JSON
+  --fresh     compute a new plan now (no write)

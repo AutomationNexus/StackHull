@@ -1,0 +1,30 @@
+id: heimdall
+name: Heimdall
+group: manage
+manifest_version: 1
+containers:
+  main:
+    image: lscr.io/linuxserver/heimdall
+    tag: v2.8.5-ls376
+    update:
+      ceiling: "2.8"
+      scheme: lsio
+      series: '^v\d+\.\d+\.\d+-ls\d+$'
+      release_notes: https://github.com/linuxserver/docker-heimdall/releases/tag/{tag}
+      notes:
+        repo: linuxserver/docker-heimdall
+    runs_as: lsio
+    web_port: 80
+    # the LinuxServer nginx base also serves HTTPS on 443, and php-fpm listens on 127.0.0.1:9000 (nginx's
+    # fastcgi_pass). Both are set in files, not env, so they cannot move: one loopback per namespace (WP-89)
+    listens: [443, 9000]
+    mounts:
+      - { kind: config, subpath: config, target: /config }
+capabilities: [vpn]
+# no login of its own: a LAN port would skip the CS sign-in, so it is internal-only or on the domain
+exposure: { default: domain, allowed: [internal, domain] }
+auth: { default: sso }
+health: { http: { container: main, port: 80, path: /, expect: [200, "3xx"] }, timeout: 120 }
+snapshot: { sqlite: [config/www/app.sqlite] }
+auto_update: { default: true }
+v1: { container_names: [Heimdall] }

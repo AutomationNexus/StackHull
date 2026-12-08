@@ -1,0 +1,42 @@
+/* App stacks (WP-255): the roll-up line, the Store panel's blurb, the dashboard's "By stack" rows, and the checklist
+   shared by the install dialog and the setup wizard. Only what the shared blocks in components.css and the page
+   sheets do not already cover. Tokens only; no new colour or spacing values. See docs/design-system.md. */
+
+/* The roll-up line ("3 of 10 installed · 2 running · ..."): small, with figures in tabular digits. The dots repeat the
+   link tones and are decorative: every figure has its word. */
+.stack-rollup { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.stack-rollup .dot { margin-inline-end: var(--sp-1); vertical-align: middle; }
+.stack-links { white-space: nowrap; }
+
+/* A stack's one-line description above its tiles in the Store. */
+.stack-blurb { margin: 0 0 var(--sp-3); }
+
+/* The dashboard's "By stack" view: one compact row per stack, the title and the dots of its installed apps beside the
+   roll-up; below 800 px the three stack up so nothing scrolls sideways. */
+.stack-rows { display: grid; gap: 0; margin: 0; padding: 0; }
+.stack-rows > li {
+  display: grid; grid-template-columns: minmax(120px, 200px) auto minmax(0, 1fr); align-items: center;
+  gap: var(--sp-1) var(--sp-4); min-height: var(--h-row); padding: var(--sp-2) 0; border-bottom: 1px solid var(--edge);
+}
+.stack-rows > li:last-child { border-bottom: 0; }
+.stack-rows .stack-rollup { margin: 0; }
+.stack-dots { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+@media (max-width: 800px) {
+  .stack-rows > li { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* The checklist of one stack (install dialog, wizard step): a long name or note wraps inside its cell, and a rival
+   desk server's "only one at a time" note takes the whole row so it never squeezes the grid. */
+.app-picker label { min-width: 0; overflow-wrap: anywhere; }
+.app-picker label:has(> small[role="note"]) { grid-column: 1 / -1; }
+
+/* WP-262: a not-installed row is its label (the app's name alone) plus, beside it, where the app will live (a small
+   muted Domain / LAN / Internal), or "Needs a domain" and the link that fixes it. A LAN port with no login takes its
+   own line under the name, in the warning text colour, and the row then takes the whole grid row so the line is not
+   squeezed into one column. */
+.app-picker .app-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-2); min-width: 0; }
+.app-picker .app-row:has(> .app-row-warn, > label > small[role="note"]) { grid-column: 1 / -1; }
+.app-row .app-where { font-size: var(--fs-xs); }
+.app-row .app-row-warn { flex: 1 0 100%; margin: 0 0 var(--sp-2); padding-inline-start: calc(14px + var(--sp-2)); font-size: var(--fs-sm); color: var(--status-warn-text); }
+.stack-dialog fieldset { margin: 0; }
+.stack-dialog > form > p { margin: 0; }

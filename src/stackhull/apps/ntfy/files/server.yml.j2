@@ -1,0 +1,34 @@
+# Managed by Stackhull: rewritten at every install and redeploy, so a hand edit is lost.
+{#- Two renders share this file. The install's first render has no ``token`` (the pre_install hook makes it, after
+    that render) and reads the admin hash through secret(): deny-all with the admin login alone, no ``cs-bot``, no
+    access rule and no token, which is safe to start. The hook renders it again with ``admin_hash``, ``bot_hash`` and
+    ``token`` (all checked there: bcrypt-shaped values and a ``tk_`` token hold nothing a YAML string would need
+    escaped), and from then on the hook owns the file. ``cs-bot`` never holds the admin hash: ``bot_hash`` matches no
+    password, so that account is reachable only through its token.
+
+    ``behind-proxy`` trusts the ``X-Forwarded-For`` header, which only Traefik may set: it is written for a ``domain``
+    install alone (the hook passes ``exposure``). A ``lan`` install publishes port 80 straight to ntfy, where any LAN
+    client could set that header (the rate limit's identity), and the first render, which has no ``exposure``, leaves
+    it out too. -#}
+{%- set hash = admin_hash if admin_hash is defined else secret('admin_password_hash') %}
+listen-http: ":80"
+{%- if exposure is defined and exposure == "domain" %}
+behind-proxy: true
+{%- endif %}
+cache-file: /var/cache/ntfy/cache.db
+auth-file: /var/lib/ntfy/user.db
+auth-default-access: deny-all
+enable-login: true
+require-login: true
+metrics-listen-http: ":9091"
+auth-users:
+  - "admin:{{ hash }}:admin"
+{%- if bot_hash is defined %}
+  - "cs-bot:{{ bot_hash }}:user"
+auth-access:
+  - "cs-bot:cs-*:wo"
+{%- endif %}
+{%- if bot_hash is defined and token is defined %}
+auth-tokens:
+  - "cs-bot:{{ token }}:stackhull"
+{%- endif %}

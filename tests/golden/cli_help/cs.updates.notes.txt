@@ -1,0 +1,11 @@
+usage: cs updates notes [-h] [--container CONTAINER] [--refresh] [--json] app
+
+positional arguments:
+  app
+
+options:
+  -h, --help            show this help message and exit
+  --container CONTAINER
+                        the container (default main)
+  --refresh             ask GitHub again instead of the six-hour cache
+  --json                print the API answer as JSON

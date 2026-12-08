@@ -1,0 +1,16 @@
+http:
+  routers:
+    app-appsso:
+      entryPoints:
+      - websecure
+      middlewares:
+      - cs-sso@file
+      priority: 100
+      rule: Host(`appsso.example.com`)
+      service: app-appsso@file
+      tls: {}
+  services:
+    app-appsso:
+      loadBalancer:
+        servers:
+        - url: http://appsso:8080

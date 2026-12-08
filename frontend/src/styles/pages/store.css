@@ -1,0 +1,48 @@
+/* Store and custom app form (WP-57c, store filters M3): only what the shared blocks in components.css
+   do not already cover — the filter row and its count, the per-group count, the app cards, a link
+   styled as a small button, the form's field grid and rows, and the preview beside the form at
+   1440 px (below it when narrower). Tokens only; no new colour or spacing values. See docs/design-system.md. */
+
+/* Store: the filter row (search, group, count, Clear filters); the grid lives inside a Panel, so no
+   outer margin. The count is a figure, so it uses tabular digits like every other figure. */
+.store .toolbar { margin: 0; }
+.store .toolbar > input[type="search"] { width: min(360px, 100%); min-width: 0; }
+.store-count { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.store-panel-actions { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.store-grid { margin: 0; }
+.store-card { min-width: 0; }
+.store-card-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.store-card-head strong { min-width: 0; overflow-wrap: anywhere; }
+.store-card-head .badge { margin-left: auto; }
+.store-card .actions { gap: var(--sp-1); margin-top: auto; padding-top: var(--sp-2); }
+
+/* A router link that reads as a small secondary button (Custom app, Edit). */
+:is(.store, .custom-app) a.btn {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 24px; padding: 0 var(--sp-2);
+  font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: 1; white-space: nowrap; color: var(--fg);
+  background: var(--glass-1); border: 1px solid var(--edge-strong); border-radius: var(--r-sm);
+  transition: background var(--motion);
+}
+:is(.store, .custom-app) a.btn:hover { background: var(--glass-2); text-decoration: none; }
+
+/* Custom app form: preview under the form, beside it from 1440 px. */
+.custom-app-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+@media (min-width: 1440px) {
+  .custom-app-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .custom-app-preview { position: sticky; top: calc(var(--topbar-h) + var(--sp-4)); }
+}
+.ca-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 var(--sp-4); }
+.ca-fields > .field-error { grid-column: 1 / -1; }
+.ca-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0;
+  border-bottom: 1px solid var(--edge);
+}
+.ca-row > :is(input, select) { flex: 1 1 160px; width: auto; margin: 0; }
+.ca-row > .field-error { flex-basis: 100%; margin: 0; }
+.custom-app .panel-body > button:last-child { margin-top: var(--sp-2); }
+.custom-app fieldset.bare { border: 0; padding: 0; margin: 0; }
+.custom-app .actions { margin-top: 0; }
+.custom-app-preview pre {
+  margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-3); overflow: auto; font-family: var(--font-mono);
+  font-size: var(--fs-sm); background: var(--bg-inset); border: 1px solid var(--edge); border-radius: var(--r-sm);
+}

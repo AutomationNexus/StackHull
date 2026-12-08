@@ -1,0 +1,48 @@
+# Root credentials file — copy from .env.example, never commit real values
+.env
+
+# Test render artefacts — tests render under $CS_TMP (defaults to /tmp/cs-*,
+# outside the repo). Nothing test-related is written into the tree.
+
+# Python build / packaging artefacts (byte-compile, ruff cache, wheel builds)
+__pycache__/
+*.pyc
+.ruff_cache/
+.pytest_cache/
+.coverage
+build/
+dist/
+dist-gate/
+*.egg-info/
+.venv/
+venv/
+# CLI render output (stackhull render --out default)
+render-out/
+
+# Built dashboard SPA copied into the package at publish time (the committed
+# placeholder web/static/index.html is replaced by the real Vite build in CI).
+src/stackhull/web/static/assets/
+
+# Personal/machine-local AI state stays untracked
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Other AI tool configs — not used in this repo; block if ever introduced accidentally
+AGENTS.md
+.cursor/
+.mcp.json
+.cursorrules
+.aider*
+.windsurf/
+.copilot/
+.continuedev/
+.codeium/
+
+# Editor
+*.swp
+*.log
+.vscode/
+.idea/
+
+# Docs site build output (mkdocs)
+site/

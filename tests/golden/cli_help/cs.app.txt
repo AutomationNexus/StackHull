@@ -1,0 +1,12 @@
+usage: cs app [-h] {upgrade,settings,takeover-undo,close-ports,legacy-ports} ...
+
+positional arguments:
+  {upgrade,settings,takeover-undo,close-ports,legacy-ports}
+    upgrade             show or run the one-way generation upgrade of an app (snapshot first; rollback for 7 days, then finalize)
+    settings            list or change an app's settings and extra environment variables
+    takeover-undo       undo an install's external route takeover (7 days): remove the app, keep its data, restore the route
+    close-ports         stop publishing an internal app's legacy host ports (they keep publishing after the update until you close them or move the app)
+    legacy-ports        list the internal apps that still publish legacy host ports (read-only)
+
+options:
+  -h, --help            show this help message and exit

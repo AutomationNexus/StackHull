@@ -1,0 +1,283 @@
+"""``cs dns``: DNS management through the local API (WP-199): status, plan, review, manual rows, import, restore.
+
+The human output masks nothing (the operator's own terminal) and never prints the token (no answer carries it).
+"""
+
+from __future__ import annotations
+
+import argparse
+import ipaddress
+from typing import Any
+
+from stackhull.cli.client import LocalClient
+from stackhull.cli.output import say, say_json, warn
+
+_P = "/api/dns"
+EXIT_TIMEOUT = 3  # the call outlived the client's wait; the server may still be working
+_EXIT3 = "exit 3: no answer in time; the server may still be applying (check `cs dns status`)"
+_RESTORE_TIMEOUT = 300.0
+_READS = ("status", "plan", "pending", "backups", "verify", "import")
+
+
+def _rec(r: dict[str, Any] | None) -> str:
+    if not r:
+        return "-"
+    prio = f" {r['priority']}" if r.get("priority") is not None else ""
+    return f"{r['type']} {r['name']}{prio} {r['content']}"
+
+
+def _run_line(r: dict[str, Any]) -> str:
+    line = f"{r['status']}: {r['applied']} applied, {r['failed']} failed, {r['skipped']} skipped"
+    if r.get("backup_id"):
+        line += f" (backup {r['backup_id']})"
+    return line + (f" - {r['reason']}" if r.get("reason") else "")
+
+
+def _manual_line(m: dict[str, Any]) -> str:
+    if m["kind"] == "host":
+        v4 = m["v4_fixed"] if m["v4_mode"] == "fixed" else m["v4_mode"]
+        what = f"v6 {m['v6_suffix'] or '-'} v4 {v4}" + (f" lan {m['lan_addr']}" if m["lan_addr"] else "")
+    else:
+        what = (f"{m['priority']} " if m["priority"] is not None else "") + str(m["value"])
+    return f"{m['id']:>4} {m['name']:<24} {m['kind']:<6} {what}" + ("" if m["enabled"] else " (disabled)")
+
+
+def _status(r: dict[str, Any]) -> None:
+    f = r["facts"]
+    v4 = f["public_v4"]
+    say(f"mode: {r['mode']}  domain: {'set' if r['domain_set'] else 'not set'}  zone: "
+        f"{'known' if r['zone_known'] else 'unknown'}  {'token stored' if r['cloudflare_configured'] else 'no token stored'}")  # fmt: skip
+    say(f"public IPv4: {v4['value'] or '-'} ({'fresh' if v4['fresh'] else 'stale' if v4['stale'] else 'unknown'}"
+        f"{', at ' + v4['at'] if v4['at'] else ''})")  # fmt: skip
+    say(f"host IPv6: {f['host_v6'] or '-'}")
+    for n in f["nat4"]:
+        say(f"  v4 forward {n['port']}/{n['proto']}: {n['state']}")
+    last = r["last_run"]
+    if last:
+        counts = ", ".join(f"{k} {v}" for k, v in last["counts"].items())
+        say(f"last run: {last['status']} at {last['at'] or '-'}" + (f" ({counts})" if counts else "")
+            + (f" - {last['reason']}" if last["reason"] else ""))  # fmt: skip
+    else:
+        say("last run: never")
+    say(f"pending review: {r['pending']}")
+
+
+def _plan(r: dict[str, Any]) -> None:
+    say(f"plan ({'fresh' if r['fresh'] else 'last run'}{', at ' + r['at'] if r['at'] else ''})")
+    for i in r["items"]:
+        say(f"  {i['class']:<7} {i['action']:<8} {_rec(i['record'])}  ({i['reason']})")
+    if not r["items"]:
+        say("  no items" + ("" if r["fresh"] else " (run `cs dns plan --fresh` for a new plan)"))
+    for n in r.get("notes") or []:
+        say(f"  note: {n}")
+
+
+def _import(r: dict[str, Any]) -> None:
+    owners = ", ".join(f"{k} {v}" for k, v in sorted(r["counts"].get("owner", {}).items()))
+    say(f"{len(r['records'])} live records ({owners or 'none'}); {r['queued']} adopt(s) queued for review")
+    for i in r["adopt"]:
+        say(f"  adopt {_rec(i['record'])}")
+    if r["suggestions"]:
+        say("suggested manual rows (accept with `cs dns accept <id...>`):")
+    for s in r["suggestions"]:
+        if s["kind"] == "host":
+            v4 = s["v4_fixed"] if s["v4_mode"] == "fixed" else s["v4_mode"]
+            what = f"v6 {s['v6_suffix'] or '-'} v4 {v4}"
+        else:
+            what = (f"{s['priority']} " if s.get("priority") is not None else "") + str(s["value"])
+        say(f"  {s['id']} {s['name']} {s['kind']} {what}" + (f"  ({s['note']})" if s.get("note") else ""))
+    for n in r["notes"]:
+        say(f"note: {n}")
+
+
+def _manual_body(a: Any, *, create: bool) -> dict[str, Any]:
+    body: dict[str, Any] = {}
+    if create:
+        body.update(name=a.name, kind=a.kind)
+    elif a.rename is not None:
+        body["name"] = a.rename
+    if not create and a.kind is not None:
+        body["kind"] = a.kind
+    if a.v4 is not None:
+        if a.v4 in ("nat", "none"):
+            body.update(v4_mode=a.v4, v4_fixed=None)
+        else:
+            body.update(v4_mode="fixed", v4_fixed=a.v4)
+    for k, v in (("v6_suffix", a.v6_suffix), ("lan_addr", a.lan), ("value", a.value), ("priority", a.priority),
+                 ("enabled", a.enabled)):  # fmt: skip
+        if v is not None:
+            body[k] = v
+    return body
+
+
+def _manual(client: LocalClient, a: Any) -> int:
+    if a.manual_action == "ls":
+        rows = client.get(f"{_P}/manual")
+        if a.json:
+            say_json(rows)
+            return 0
+        for m in rows:
+            say(_manual_line(m))
+        if not rows:
+            say("no manual rows")
+        return 0
+    if a.manual_action == "rm":
+        client.call("DELETE", f"{_P}/manual/{a.id}")
+        say(f"removed manual row {a.id}")
+        return 0
+    if a.manual_action == "add":
+        say(f"added {_manual_line(client.post(f'{_P}/manual', _manual_body(a, create=True)))}")
+        return 0
+    body = _manual_body(a, create=False)
+    if not body:
+        warn("nothing to change: give --kind, --v6-suffix, --v4, --lan, --value, --priority, --enable or --disable")
+        return 2
+    say(f"updated {_manual_line(client.put(f'{_P}/manual/{a.id}', body))}")
+    return 0
+
+
+def _long_call(client: LocalClient, path: str, body: dict[str, Any], timeout: float) -> Any:
+    """POST a long write; on a client-side timeout, say so, show the last run if known, and return None."""
+    try:
+        return client.post(path, body, timeout=timeout)
+    except TimeoutError:
+        warn(f"no answer within {timeout:.0f}s; the server may still be applying; run `cs dns status`")
+        try:
+            last = client.get(f"{_P}/status")["last_run"]
+        except Exception:  # noqa: BLE001 - best effort: the status read must not mask the timeout
+            last = None
+        if last:
+            say(f"last run: {last['status']} at {last['at'] or '-'}")
+        return None
+
+
+def dns(client: LocalClient, a: Any) -> int:
+    """``cs dns <action>``; every read takes ``--json``."""
+    act = a.action
+    if act == "manual":
+        return _manual(client, a)
+    if act in _READS:
+        path = {"status": "/status", "plan": "/plan?fresh=true" if getattr(a, "fresh", False) else "/plan",
+                "pending": "/pending", "backups": "/backups", "verify": "/token/verify"}.get(act)  # fmt: skip
+        r = client.post(f"{_P}/import") if act == "import" else client.get(f"{_P}{path}")
+        if a.json:
+            say_json(r)
+        elif act == "status":
+            _status(r)
+        elif act == "plan":
+            _plan(r)
+        elif act == "import":
+            _import(r)
+        elif act == "pending":
+            for p in r:
+                say(f"{p['id']:>4} {p['action']:<14} {_rec(p['record'])}  ({p['reason']})")
+            if not r:
+                say("nothing pending")
+        elif act == "backups":
+            for b in r:
+                say(f"{b['id']:>4} {b['taken_at']}  {b['reason']:<12} {b['record_count']} records")
+            if not r:
+                say("no backups")
+        else:
+            say(f"the token is {'valid' if r['valid'] else 'not valid'}; zone: {'found' if r['zone_found'] else 'not found'}")
+        return 0
+    if act == "apply":
+        ids = [int(i) for i in a.ids] if not a.all else [p["id"] for p in client.get(f"{_P}/pending")]
+        if not ids:
+            warn("nothing to approve: give queue ids (see `cs dns pending`) or --all")
+            return 2
+        r = _long_call(client, f"{_P}/pending/apply", {"ids": ids}, min(600, 30 + 3 * len(ids)))
+        if r is None:
+            return EXIT_TIMEOUT
+        say(_run_line(r))
+        return 0 if r["status"] in ("ok",) else 1
+    if act == "reject":
+        r = client.post(f"{_P}/pending/reject", {"ids": [int(i) for i in a.ids]})
+        say(f"rejected {r['rejected']} item(s); they come back only if their content changes")
+        return 0
+    if act == "accept":
+        rows = client.post(f"{_P}/import/accept", {"ids": a.ids})
+        for m in rows:
+            say(f"added {_manual_line(m)}")
+        if rows:
+            say("the next run queues the adopt of the matching record for review")
+        else:
+            warn("no suggestion matched (run `cs dns import` again)")
+        return 0
+    if act == "restore":
+        r = _long_call(client, f"{_P}/backups/{int(a.id)}/restore", {"force": a.force}, _RESTORE_TIMEOUT)
+        if r is None:
+            return EXIT_TIMEOUT
+        say(_run_line(r))
+        return 0 if r["status"] == "ok" else 1
+    r = client.post(f"{_P}/run")
+    say(f"queued dns.reconcile as job {r['job_id']}")
+    return 0
+
+
+def _v4(text: str) -> str:
+    if text in ("nat", "none"):
+        return text
+    try:
+        return str(ipaddress.IPv4Address(text))
+    except ValueError:
+        raise argparse.ArgumentTypeError("nat, none or an IPv4 address") from None
+
+
+def _row_opts(p: argparse.ArgumentParser, *, create: bool) -> None:
+    kinds = ("host", "cname", "txt", "mx", "srv", "caa")
+    p.add_argument("--kind", choices=kinds, default="host" if create else None, help="the row kind (default host)")
+    p.add_argument("--v6-suffix", dest="v6_suffix", metavar="IID", help="host: the IPv6 interface id, e.g. ::1")
+    p.add_argument("--v4", type=_v4, metavar="nat|none|IPV4", help="host: the A record (nat = the public IPv4)")
+    p.add_argument("--lan", metavar="ADDR", help="host: the LAN address (for the LAN rewrites)")
+    p.add_argument("--value", help="the value (srv: '<weight> <port> <target>'; caa: '<flags> <tag> \"<value>\"')")
+    p.add_argument("--priority", type=int, help="mx/srv priority")
+    p.add_argument("--enable", dest="enabled", action="store_const", const=True, help="publish the row")
+    p.add_argument("--disable", dest="enabled", action="store_const", const=False, help="keep it, publish nothing")
+
+
+def register(sub: argparse._SubParsersAction) -> None:
+    """Add the ``cs dns`` parser and its actions."""
+    s = sub.add_parser("dns", help="DNS records: status, plan, review, manual rows, import, restore")
+    act = s.add_subparsers(dest="action", required=True)
+
+    def read(name: str, help_: str) -> argparse.ArgumentParser:
+        p = act.add_parser(name, help=help_)
+        p.add_argument("--json", action="store_true", help="print the API answer as JSON")
+        return p
+
+    read("status", "mode, token, facts, the last run and the review count")
+    read("plan", "the last run's plan").add_argument("--fresh", action="store_true",
+                                                      help="compute a new plan now (no write)")  # fmt: skip
+    read("pending", "the review queue")
+    ap = act.add_parser("apply", help="approve review items (writes the zone)",
+                        epilog=_EXIT3)
+    ap.add_argument("ids", nargs="*", metavar="id", help="queue ids, as `cs dns pending` shows them")
+    ap.add_argument("--all", action="store_true", help="approve everything pending")
+    rj = act.add_parser("reject", help="reject review items (not queued again unless they change)")
+    rj.add_argument("ids", nargs="+", metavar="id")
+    m = act.add_parser("manual", help="manual records: ls, add, set, rm")
+    mact = m.add_subparsers(dest="manual_action", required=True)
+    mact.add_parser("ls", help="the manual rows").add_argument("--json", action="store_true",
+                                                               help="print the API answer as JSON")  # fmt: skip
+    add = mact.add_parser("add", help="add a row: <name> relative to the zone, @ for the apex")
+    add.add_argument("name")
+    _row_opts(add, create=True)
+    st = mact.add_parser("set", help="change a row")
+    st.add_argument("id", type=int)
+    st.add_argument("--name", dest="rename", help="a new name")
+    _row_opts(st, create=False)
+    rm = mact.add_parser("rm", help="remove a row")
+    rm.add_argument("id", type=int)
+    read("import", "read the zone: queue exact-match adopts, suggest manual rows (no write)")
+    acc = act.add_parser("accept", help="create manual rows from import suggestions")
+    acc.add_argument("ids", nargs="+", metavar="id")
+    read("backups", "the zone backups")
+    rs = act.add_parser("restore", help="restore the Stackhull records of a backup", epilog=_EXIT3)
+    rs.add_argument("id", type=int)
+    rs.add_argument("--force", action="store_true", help="go past the write cap")
+    act.add_parser("run", help="queue a reconcile now")
+    read("verify", "check the Cloudflare token and the zone")
+
+
+CLIENT_HANDLERS = {"dns": dns}

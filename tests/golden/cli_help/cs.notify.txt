@@ -1,0 +1,9 @@
+usage: cs notify [-h] {events,channels} ...
+
+positional arguments:
+  {events,channels}
+    events           list the events a channel can subscribe to
+    channels         list, show, add, edit, remove and test channels
+
+options:
+  -h, --help         show this help message and exit

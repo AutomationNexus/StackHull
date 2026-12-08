@@ -1,0 +1,10 @@
+usage: cs routes add [-h] [--no-tls-verify] [--auth {sso,none}] host backend-url
+
+positional arguments:
+  host               one DNS label, served under edge.domain
+  backend-url        http(s)://host[:port] (no path)
+
+options:
+  -h, --help         show this help message and exit
+  --no-tls-verify    accept the https backend's certificate without checking it
+  --auth {sso,none}  sso (default): the Stackhull login first; none: no Stackhull login

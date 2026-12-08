@@ -1,0 +1,65 @@
+name: cs-wg-easy
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  wg-easy:
+    cap_add:
+    - NET_ADMIN
+    container_name: cs-wg-easy
+    environment:
+      DISABLE_IPV6: 'true'
+      INIT_ENABLED: 'true'
+      INIT_HOST: wg-easy.example.com
+      INIT_PASSWORD: ${CS_SECRET__PASSWORD:?missing}
+      INIT_PORT: '5369'
+      INIT_USERNAME: admin
+      INSECURE: 'true'
+    image: ghcr.io/wg-easy/wg-easy@sha256:e2dfccdb3838283f157292a7a94307ab53252af2bf7f55d5c29e8f7a52c38aaf
+    labels:
+      io.stackhull.app: wg-easy
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:e62caaa2888d36868efc38c8a8be17406c6ac49dd51c2e6595791e21b9f73815
+      io.stackhull.rev: '1'
+      io.stackhull.service: wg-easy
+      io.stackhull.tag: 15.5.0
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - wg-easy
+    pids_limit: 1024
+    ports:
+    - host_ip: 0.0.0.0
+      protocol: udp
+      published: '5369'
+      target: 5369
+    - host_ip: '::'
+      protocol: udp
+      published: '5369'
+      target: 5369
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: '1'
+      net.ipv4.ip_forward: '1'
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/cs/config/WG-Easy
+      target: /etc/wireguard
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

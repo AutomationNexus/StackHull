@@ -1,0 +1,515 @@
+"""The operator app packs (SECURITY S20): validation, trust, install/remove, registry and hooks."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import stat
+import sys
+import zipfile
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from _lifecycle_helpers import write_app
+
+from stackhull.apps import packs
+from stackhull.apps.manifest import parse_manifest
+from stackhull.apps.packs import (
+    TRUST,
+    PackError,
+    PackInfo,
+    PackManifest,
+    PackState,
+    apply_packs,
+    check_packs,
+    install,
+    load_packs,
+    pack_digest,
+    read_trust,
+    remove_pack,
+    unpack,
+    write_trust,
+)
+from stackhull.apps.registry import Registry, RegistryError
+from stackhull.core.checks import CheckContext
+from stackhull.lifecycle.hooks import HookLoader, HookLoadError
+
+UID = os.getuid() if hasattr(os, "getuid") else 0
+POSIX = pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes")
+HOOKS = "def pre_install(ctx):\n    return 1\n"
+
+
+def pack_yaml(pack_id="demo", *, apps=("foo",), version="1.0.0", min_manager=None, extra=""):
+    """Return a minimal valid ``pack.yml`` text."""
+    lines = [f"id: {pack_id}", "name: Demo", f'version: "{version}"', "description: A demo pack",
+             "apps: [" + ", ".join(apps) + "]"]  # fmt: skip
+    if min_manager is not None:
+        lines.append(f'min_manager: "{min_manager}"')
+    return "\n".join(lines) + "\n" + extra
+
+
+def record_trust(root: Path, pack_id: str) -> None:
+    """Record the current tree digest of ``root/<pack_id>`` in the trust file."""
+    write_trust(root, {**read_trust(root), pack_id: pack_digest(root / pack_id)})
+
+
+def build_pack(root: Path, pack_id="demo", apps=("foo",), *, text=None, trust=True, hooks=None) -> Path:
+    """Write ``root/<pack_id>`` with an ``apps/`` subtree; trust it unless ``trust`` is False."""
+    root.mkdir(parents=True, exist_ok=True)
+    pack = root / pack_id
+    (pack / "apps").mkdir(parents=True)
+    for app_id in apps:
+        write_app(pack / "apps", app_id)
+    for app_id, body in (hooks or {}).items():
+        (pack / "apps" / app_id / "hooks.py").write_text(body, encoding="utf-8")
+    (pack / "pack.yml").write_text(text if text is not None else pack_yaml(pack_id, apps=apps), encoding="utf-8")
+    if trust:
+        record_trust(root, pack_id)
+    return pack
+
+
+@pytest.fixture
+def no_safety(monkeypatch):
+    """Skip the POSIX ownership/mode walk so load logic also runs on Windows (the walk has its own tests)."""
+    monkeypatch.setattr(packs, "_chain", lambda *args, **kwargs: None)
+    monkeypatch.setattr(packs, "_tree", lambda *args, **kwargs: None)
+
+
+def test_pack_manifest_validation():
+    good = PackManifest.model_validate({"id": "demo", "version": "0.2.2", "apps": ["foo"]})
+    assert good.id == "demo" and good.name == "" and good.min_manager is None
+    bad = [
+        {"id": "Bad", "version": "1", "apps": ["foo"]},
+        {"id": "custom", "version": "1", "apps": ["foo"]},
+        {"id": "demo", "version": "1 0", "apps": ["foo"]},
+        {"id": "demo", "version": "", "apps": ["foo"]},
+        {"id": "demo", "version": "1", "apps": []},
+        {"id": "demo", "version": "1", "apps": ["foo", "foo"]},
+        {"id": "demo", "version": "1", "apps": ["custom"]},
+        {"id": "demo", "version": "1", "apps": ["foo"], "unknown": True},
+    ]
+    for data in bad:
+        with pytest.raises(ValidationError):
+            PackManifest.model_validate(data)
+
+
+def test_missing_root_is_not_configured(tmp_path):
+    state = load_packs(tmp_path / "absent", bundled_ids=set())
+    assert state == PackState() and state.dir is None
+
+
+def test_digest_is_deterministic_and_ignores_pycache(tmp_path):
+    pack = build_pack(tmp_path, trust=False)
+    first = pack_digest(pack)
+    assert first == pack_digest(pack)
+    (pack / "__pycache__").mkdir()
+    (pack / "__pycache__" / "cached.pyc").write_bytes(b"x")
+    assert pack_digest(pack) == first
+    (pack / "apps" / "foo" / "app.yml").write_text("changed", encoding="utf-8")
+    assert pack_digest(pack) != first
+
+
+@POSIX
+@pytest.mark.linux
+def test_digest_refuses_a_symlink(tmp_path):
+    pack = build_pack(tmp_path, trust=False)
+    (pack / "link").symlink_to(pack / "pack.yml")
+    with pytest.raises(PackError, match="symlink"):
+        pack_digest(pack)
+
+
+def test_trust_file_roundtrip_and_corrupt(tmp_path):
+    root = tmp_path / "packs"
+    root.mkdir()
+    assert read_trust(root) == {}
+    (root / TRUST).write_text("{not json", encoding="utf-8")
+    assert read_trust(root) == {}
+    write_trust(root, {"demo": "abc"})
+    assert read_trust(root) == {"demo": "abc"}
+    assert (root / TRUST).read_text(encoding="utf-8") == '{\n  "demo": "abc"\n}\n'
+
+
+@pytest.mark.linux
+def test_trust_file_is_recorded_with_mode_0600(tmp_path):
+    root = tmp_path / "packs"
+    root.mkdir()
+    write_trust(root, {"demo": "abc"})
+    assert stat.S_IMODE((root / TRUST).stat().st_mode) == 0o600
+
+
+def test_untrusted_and_changed_hash_are_refused(tmp_path, no_safety):
+    root = tmp_path / "packs"
+    build_pack(root, trust=False)
+    state = load_packs(root, bundled_ids=set())
+    assert state.manifests == {} and state.packs == ()
+    assert any("not trusted" in p and "cs pack trust demo" in p for p in state.problems)
+
+    write_trust(root, {"demo": "0" * 64})
+    state = load_packs(root, bundled_ids=set())
+    assert state.manifests == {} and any("not trusted" in p for p in state.problems)
+
+    record_trust(root, "demo")
+    state = load_packs(root, bundled_ids=set())
+    assert set(state.manifests) == {"foo"} and state.problems == ()
+    assert state.packs[0].id == "demo" and state.packs[0].sha256 == pack_digest(root / "demo")
+
+
+def test_pack_id_must_equal_its_directory_name(tmp_path, no_safety):
+    root = tmp_path / "packs"
+    build_pack(root, "demo", text=pack_yaml("other"))
+    state = load_packs(root, bundled_ids=set())
+    assert state.manifests == {} and any("must equal its directory name" in p for p in state.problems)
+
+
+def test_missing_apps_dir_is_refused(tmp_path, no_safety):
+    root = tmp_path / "packs"
+    pack = root / "demo"
+    pack.mkdir(parents=True)
+    (pack / "pack.yml").write_text(pack_yaml("demo"), encoding="utf-8")
+    record_trust(root, "demo")
+    state = load_packs(root, bundled_ids=set())
+    assert state.manifests == {} and any("apps/ is missing" in p for p in state.problems)
+
+
+def test_extra_app_dir_is_refused(tmp_path, no_safety):
+    root = tmp_path / "packs"
+    pack = build_pack(root, trust=False)
+    (pack / "apps" / "bar").mkdir()
+    record_trust(root, "demo")
+    state = load_packs(root, bundled_ids=set())
+    assert state.manifests == {} and any("bar" in p and "not declared" in p for p in state.problems)
+
+
+def test_generations_are_refused(tmp_path, no_safety):
+    root = tmp_path / "packs"
+    pack = build_pack(root, trust=False)
+    (pack / "apps" / "foo" / "app.g1.yml").write_text("id: foo\n", encoding="utf-8")
+    record_trust(root, "demo")
+    state = load_packs(root, bundled_ids=set())
+    assert state.manifests == {} and any("generations" in p for p in state.problems)
+
+
+def test_app_group_custom_is_refused(tmp_path, no_safety):
+    root = tmp_path / "packs"
+    pack = build_pack(root, trust=False)
+    text = (pack / "apps" / "foo" / "app.yml").read_text(encoding="utf-8").replace("group: manage", "group: custom")
+    (pack / "apps" / "foo" / "app.yml").write_text(text, encoding="utf-8")
+    record_trust(root, "demo")
+    state = load_packs(root, bundled_ids=set())
+    assert state.manifests == {} and any("group custom is reserved" in p for p in state.problems)
+
+
+def test_min_manager_too_new_or_unparsable(tmp_path, no_safety, monkeypatch):
+    monkeypatch.setattr(packs, "__version__", "1.0.0")
+    root = tmp_path / "packs"
+    build_pack(root, "demo", text=pack_yaml("demo", min_manager="2.0"))
+    state = load_packs(root, bundled_ids=set())
+    assert state.manifests == {} and any("newer manager" in p for p in state.problems)
+
+    build_pack(root, "old", text=pack_yaml("old", min_manager="0.9.0"))
+    state = load_packs(root, bundled_ids=set())
+    assert set(state.manifests) == {"foo"}
+    assert any(problem.startswith("demo:") or "demo" in problem for problem in state.problems)
+
+    build_pack(root, "odd", text=pack_yaml("odd", min_manager="v1"))
+    state = load_packs(root, bundled_ids=set())
+    assert any("dotted numeric" in p for p in state.problems)
+
+
+@POSIX
+@pytest.mark.linux
+def test_load_refuses_group_writable_tree(tmp_path):
+    root = tmp_path / "packs"
+    build_pack(root)
+    (root / "demo" / "apps" / "foo" / "app.yml").chmod(0o666)
+    state = load_packs(root, bundled_ids=set(), root_uid=UID, top=tmp_path)
+    assert state.manifests == {} and any("writable" in p for p in state.problems)
+
+
+@POSIX
+@pytest.mark.linux
+def test_load_refuses_a_symlink_in_the_tree(tmp_path):
+    root = tmp_path / "packs"
+    build_pack(root)
+    (root / "demo" / "evil").symlink_to(tmp_path / "outside")
+    state = load_packs(root, bundled_ids=set(), root_uid=UID, top=tmp_path)
+    assert state.manifests == {} and any("symlink" in p for p in state.problems)
+
+
+@POSIX
+@pytest.mark.linux
+def test_load_refuses_a_foreign_owner(tmp_path):
+    root = tmp_path / "packs"
+    build_pack(root)
+    state = load_packs(root, bundled_ids=set(), root_uid=UID + 1, top=tmp_path)
+    assert state.manifests == {} and any("not owned by root" in p for p in state.problems)
+
+
+def test_app_id_colliding_with_bundled_is_refused(tmp_path, no_safety):
+    root = tmp_path / "packs"
+    build_pack(root, apps=("traefik",))
+    state = load_packs(root, bundled_ids={"traefik"})
+    assert state.manifests == {} and any("traefik" in p and "bundled" in p for p in state.problems)
+
+
+def test_app_id_colliding_with_another_pack_is_refused(tmp_path, no_safety):
+    root = tmp_path / "packs"
+    build_pack(root, "a", apps=("shared",))
+    build_pack(root, "b", apps=("shared",))
+    state = load_packs(root, bundled_ids=set())
+    assert set(state.manifests) == {"shared"}
+    assert any("another app pack" in p for p in state.problems)
+
+
+def test_install_copies_digest_and_trust(tmp_path):
+    src = tmp_path / "src" / "demo"
+    (src / "apps").mkdir(parents=True)
+    write_app(src / "apps", "foo")
+    (src / "pack.yml").write_text(pack_yaml("demo"), encoding="utf-8")
+
+    root = tmp_path / "packs"
+    manifest, digest, dest = install(src, root, reserved_ids=set())
+    assert manifest.id == "demo" and dest == root / "demo"
+    assert (dest / "apps" / "foo" / "app.yml").is_file()
+    assert digest == pack_digest(src) == pack_digest(dest)
+    assert read_trust(root) == {"demo": digest}
+    with pytest.raises(PackError, match="already exists"):
+        install(src, root, reserved_ids=set())
+
+
+def test_install_refuses_a_reserved_id(tmp_path):
+    src = tmp_path / "src" / "demo"
+    (src / "apps").mkdir(parents=True)
+    write_app(src / "apps", "foo")
+    (src / "pack.yml").write_text(pack_yaml("demo"), encoding="utf-8")
+    with pytest.raises(PackError, match="bundled"):
+        install(src, tmp_path / "packs", reserved_ids={"foo"})
+
+
+@POSIX
+@pytest.mark.linux
+def test_install_normalizes_modes(tmp_path):
+    src = tmp_path / "src" / "demo"
+    (src / "apps" / "foo").mkdir(parents=True)
+    write_app(src / "apps", "foo")
+    (src / "pack.yml").write_text(pack_yaml("demo"), encoding="utf-8")
+    (src / "apps" / "foo" / "app.yml").chmod(0o600)
+    _manifest, _digest, dest = install(src, tmp_path / "packs", reserved_ids=set())
+    assert stat.S_IMODE((dest / "apps" / "foo" / "app.yml").stat().st_mode) == 0o644
+    assert stat.S_IMODE((dest / "apps" / "foo").stat().st_mode) == 0o755
+
+
+@POSIX
+@pytest.mark.linux
+def test_install_refuses_a_symlink_in_the_source(tmp_path):
+    src = tmp_path / "src" / "demo"
+    (src / "apps").mkdir(parents=True)
+    write_app(src / "apps", "foo")
+    (src / "pack.yml").write_text(pack_yaml("demo"), encoding="utf-8")
+    (src / "evil").symlink_to(tmp_path / "outside")
+    with pytest.raises(PackError, match="symlink"):
+        install(src, tmp_path / "packs", reserved_ids=set())
+
+
+def test_install_refuses_an_oversized_source(tmp_path, monkeypatch):
+    monkeypatch.setattr(packs, "MAX_BYTES", 16)
+    src = tmp_path / "src" / "demo"
+    (src / "apps").mkdir(parents=True)
+    write_app(src / "apps", "foo")
+    (src / "pack.yml").write_text(pack_yaml("demo"), encoding="utf-8")
+    with pytest.raises(PackError, match="larger than"):
+        install(src, tmp_path / "packs", reserved_ids=set())
+
+
+def test_remove_pack_removes_dir_and_trust(tmp_path):
+    src = tmp_path / "src" / "demo"
+    (src / "apps").mkdir(parents=True)
+    write_app(src / "apps", "foo")
+    (src / "pack.yml").write_text(pack_yaml("demo"), encoding="utf-8")
+    root = tmp_path / "packs"
+    _manifest, digest, _dest = install(src, root, reserved_ids=set())
+
+    info = remove_pack(root, "demo")
+    assert isinstance(info, PackInfo)
+    assert info.id == "demo" and info.version == "1.0.0" and info.sha256 == digest
+    assert not (root / "demo").exists() and read_trust(root) == {}
+
+
+def test_remove_pack_refuses_a_traversal_id_or_missing_dir(tmp_path):
+    root = tmp_path / "packs"
+    root.mkdir()
+    for bad in ("../evil", "Bad", "no/slash"):
+        with pytest.raises(PackError):
+            remove_pack(root, bad)
+    with pytest.raises(PackError, match="not a pack directory"):
+        remove_pack(root, "missing")
+    (root / "notpack").mkdir()
+    with pytest.raises(PackError, match="cannot read"):
+        remove_pack(root, "notpack")
+
+
+@POSIX
+@pytest.mark.linux
+def test_remove_pack_refuses_a_symlink_outside_root(tmp_path):
+    root = tmp_path / "packs"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "pack.yml").write_text(pack_yaml("evil"), encoding="utf-8")
+    (root / "evil").symlink_to(outside)
+    with pytest.raises(PackError, match="not a pack directory"):
+        remove_pack(root, "evil")
+
+
+def test_apply_packs_drops_all_on_a_cross_reference_error(tmp_path):
+    apps_dir = tmp_path / "apps"
+    write_app(apps_dir, "pk", requires=("ghost",))
+    manifest = parse_manifest((apps_dir / "pk" / "app.yml").read_text(encoding="utf-8"), "pk/app.yml")
+    info = PackInfo("demo", "Demo", "1.0.0", "", ("pk",), "x", str(tmp_path / "packs"))
+    state = PackState(dir=str(tmp_path / "packs"), packs=(info,), manifests={"pk": manifest},
+                      dirs={"pk": apps_dir / "pk"})  # fmt: skip
+
+    registry = Registry([])
+    returned, updated = apply_packs(registry, state)
+    assert returned is registry
+    assert updated.manifests == {} and updated.dirs == {} and updated.packs == ()
+    assert len(updated.problems) == 1 and "refused" in updated.problems[0] and "ghost" in updated.problems[0]
+
+
+def test_apply_packs_without_manifests_is_a_noop():
+    registry = Registry([])
+    state = PackState(dir="/p")
+    assert apply_packs(registry, state) == (registry, state)
+
+
+def test_check_packs_states():
+    def ctx(state):
+        return CheckContext(settings=None, docker=None, paths=None, listen_port=0, host=None, packs=state)
+
+    assert check_packs(ctx(None)) is None
+    assert check_packs(ctx(PackState())) is None
+    assert check_packs(ctx(PackState(dir="/p"))) is None
+
+    info = PackInfo("demo", "Demo", "1.0.0", "", ("foo",), "x", "/p")
+    ok = check_packs(ctx(PackState(dir="/p", packs=(info,))))
+    assert ok is not None and ok.status == "ok" and "demo 1.0.0" in ok.summary
+
+    failed = check_packs(ctx(PackState(dir="/p", problems=("demo: broken",))))
+    assert failed is not None and failed.status == "fail"
+    assert "demo: broken" in failed.summary and failed.hint == "Run: cs pack list"
+
+
+def test_unpack_returns_a_directory_unchanged(tmp_path):
+    src = tmp_path / "dir"
+    src.mkdir()
+    assert unpack(src, tmp_path / "into") == src
+
+
+def test_unpack_zip_with_one_top_level_dir_returns_it(tmp_path):
+    archive = tmp_path / "pack.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("demo/pack.yml", pack_yaml("demo"))
+        zf.writestr("demo/apps/foo/app.yml", "id: foo\n")
+    got = unpack(archive, tmp_path / "into")
+    assert got.name == "demo" and (got / "pack.yml").is_file()
+
+
+def test_unpack_zip_with_top_level_entries_returns_the_extraction_dir(tmp_path):
+    archive = tmp_path / "pack.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("pack.yml", pack_yaml("demo"))
+        zf.writestr("apps/foo/app.yml", "id: foo\n")
+    got = unpack(archive, tmp_path / "into")
+    assert (got / "pack.yml").is_file() and (got / "apps" / "foo").is_dir()
+
+
+def test_unpack_refuses_zip_slip(tmp_path):
+    archive = tmp_path / "pack.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("../evil", "x")
+    with pytest.raises(PackError, match="escapes"):
+        unpack(archive, tmp_path / "into")
+    assert not (tmp_path / "evil").exists()
+
+
+def test_unpack_refuses_an_absolute_member(tmp_path):
+    archive = tmp_path / "pack.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("/evil", "x")
+    with pytest.raises(PackError, match="absolute"):
+        unpack(archive, tmp_path / "into")
+
+
+def test_unpack_refuses_a_symlink_member(tmp_path):
+    archive = tmp_path / "pack.zip"
+    info = zipfile.ZipInfo("link")
+    info.external_attr = (0o120777 << 16)
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr(info, "target")
+    with pytest.raises(PackError, match="symlink"):
+        unpack(archive, tmp_path / "into")
+
+
+def test_hook_loader_accepts_a_trusted_pack(tmp_path, no_safety):
+    root = tmp_path / "packs"
+    pack = build_pack(root, hooks={"foo": HOOKS})
+    state = load_packs(root, bundled_ids=set())
+    assert set(state.manifests) == {"foo"}
+
+    registry = Registry([]).with_packs(state.manifests, state.dirs)
+    assert registry.source_of("foo") == "pack"
+    assert registry.app_root("foo") == pack / "apps"
+    assert HookLoader(registry).function("foo", "pre_install") is not None
+
+
+def test_hook_loader_still_refuses_a_fixture_and_a_custom_app(tmp_path, no_safety):
+    root = tmp_path / "packs"
+    pack = build_pack(root, hooks={"foo": HOOKS})
+    state = load_packs(root, bundled_ids=set())
+    fixture_registry = Registry([state.manifests["foo"]], fixtures={"foo": state.dirs["foo"]})
+    with pytest.raises(HookLoadError, match="only bundled"):
+        HookLoader(fixture_registry).module("foo")
+
+    custom_text = (pack / "apps" / "foo" / "app.yml").read_text(encoding="utf-8").replace(
+        "group: manage", "group: custom")
+    custom_manifest = parse_manifest(custom_text, "foo/app.yml")
+    custom_root = tmp_path / "customroot"
+    (custom_root / "foo").mkdir(parents=True)
+    (custom_root / "foo" / "hooks.py").write_text(HOOKS, encoding="utf-8")
+    with pytest.raises(HookLoadError, match="only bundled"):
+        HookLoader(Registry([custom_manifest]), root=custom_root).module("foo")
+
+
+def test_registry_set_packs_refuses_a_shadow_and_swaps_in_pack_apps(tmp_path):
+    base_dir = tmp_path / "base"
+    write_app(base_dir, "foo")
+    bundled = parse_manifest((base_dir / "foo" / "app.yml").read_text(encoding="utf-8"), "foo/app.yml")
+    registry = Registry([bundled])
+    with pytest.raises(RegistryError, match="taken"):
+        registry.set_packs({"foo": bundled}, {"foo": base_dir / "foo"})
+    assert registry.source_of("foo") == "bundled" and registry.get("foo") is bundled
+
+    pack_root = tmp_path / "packs"
+    (pack_root / "apps").mkdir(parents=True)
+    write_app(pack_root / "apps", "pk")
+    pack_manifest = parse_manifest((pack_root / "apps" / "pk" / "app.yml").read_text(encoding="utf-8"),
+                                   "pk/app.yml")  # fmt: skip
+    registry.set_packs({"pk": pack_manifest}, {"pk": pack_root / "apps" / "pk"})
+    assert registry.source_of("pk") == "pack"
+    assert registry.app_root("pk") == pack_root / "apps"
+    assert registry.get("foo") is bundled
+
+
+def test_registry_icon_file_reads_a_pack_icon(tmp_path, no_safety):
+    root = tmp_path / "packs"
+    pack = build_pack(root)
+    icon = pack / "apps" / "foo" / "icon.svg"
+    icon.write_text("<svg/>", encoding="utf-8")
+    record_trust(root, "demo")
+    state = load_packs(root, bundled_ids=set())
+    registry = Registry([]).with_packs(state.manifests, state.dirs)
+    found = registry.icon_file("foo")
+    assert found is not None and found[1] == "svg"
+    assert hashlib.sha256(Path(found[0]).read_bytes()).hexdigest() == hashlib.sha256(b"<svg/>").hexdigest()

@@ -1,0 +1,18 @@
+id: nocertports
+name: Nocertports
+group: manage
+manifest_version: 1
+containers:
+  main:
+    image: example.com/nocertports
+    tag: "1"
+    runs_as: image
+    web_port: 9000
+    mounts:
+      - { kind: certs, target: /certs }
+capabilities: [certs]
+certs: { pfx: false, verify_ports: [] }
+exposure: { default: domain, allowed: [domain, lan] }
+health: { tcp: { container: main, port: 9000 } }
+own_login: true
+auth: { default: app, allowed: [app] }

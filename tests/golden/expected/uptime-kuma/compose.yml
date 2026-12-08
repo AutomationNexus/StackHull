@@ -1,0 +1,52 @@
+name: cs-uptime-kuma
+networks:
+  cs-observe:
+    external: true
+    name: cs-observe
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  uptime-kuma:
+    container_name: cs-uptime-kuma
+    environment:
+      UPTIME_KUMA_DB_TYPE: sqlite
+    image: docker.io/louislam/uptime-kuma@sha256:3b8d6f1a9c2e5047d8b1f3a6c9e2d5047b8a1c4f7e0d3b6a9c2f5e8b1d4a7c03
+    labels:
+      io.stackhull.app: uptime-kuma
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:e1d80dddd2335e830fde1a73820dc90e973b31ec6269f7511f82e9c4455ab5dc
+      io.stackhull.rev: '1'
+      io.stackhull.service: uptime-kuma
+      io.stackhull.tag: 2.5.13
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      cs-observe:
+        aliases:
+        - uptime-kuma
+      stackhull:
+        aliases:
+        - uptime-kuma
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/cs/config/UptimeKuma
+      target: /app/data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

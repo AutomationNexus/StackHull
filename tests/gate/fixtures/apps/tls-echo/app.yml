@@ -1,0 +1,20 @@
+id: tls-echo
+name: TlsEcho
+group: manage
+manifest_version: 1
+containers:
+  main:
+    image: 127.0.0.1:5000/cs-gate/tls-echo
+    tag: gate
+    runs_as: uid
+    mounts:
+      - { kind: config, target: /config }
+      - { kind: certs, target: /certs }
+    ports:
+      - { container: 8443, proto: tcp, default_host: 18443 }
+exposure: { default: internal, allowed: [internal] }
+health: { http: { container: main, port: 8080, path: /health, expect: [200] }, timeout: 60 }
+auto_update: { default: false }
+capabilities: [certs]
+certs: { pfx: false, verify_ports: [8443] }
+snapshot: { exclude: ["cache/**"], sqlite: [app.db] }

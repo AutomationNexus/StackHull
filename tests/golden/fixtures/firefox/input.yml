@@ -1,0 +1,14 @@
+settings:
+  paths: {config_root: /srv/cs/config, data_root: /srv/cs/data}
+  media: {puid: 911, pgid: 911, umask: "002"}
+  network:
+    name: stackhull
+    v4_subnet: 172.30.0.0/24
+    v4_gateway: 172.30.0.1
+    v6_subnet: 2001:db8:30::/64
+    v6_gateway: 2001:db8:30::1
+  edge: {domain: example.com}
+rev: 1
+adopted_v1: false
+digests:
+  main: sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb

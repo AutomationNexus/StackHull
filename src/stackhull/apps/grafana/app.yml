@@ -1,0 +1,54 @@
+id: grafana
+name: Grafana
+group: observe
+manifest_version: 1
+containers:
+  main:
+    # the dashboard UI of the Observe stack (AGPL-3.0, run unmodified); upstream tags carry no v
+    image: docker.io/grafana/grafana
+    tag: 13.3.2
+    update:
+      ceiling: "13.3"
+      scheme: semver
+      series: '^13\.\d+\.\d+$'
+      release_notes: https://github.com/grafana/grafana/releases/tag/v{version}
+      notes:
+        repo: grafana/grafana
+    runs_as: uid
+    # ADR-093: on the private cs-observe network
+    link_networks: [observe]
+    web_port: 3000
+    env:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SERVER_ROOT_URL: "{{ app.url }}"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      # no plugin downloads at start: the image works offline and nothing unreviewed is installed
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    mounts:
+      - { kind: config, subpath: data, target: /var/lib/grafana }
+      # datasources/cs-<provider>.yml, written by the metrics-store and log-store link hooks, and dashboards/ (the CS
+      # overview, shipped with CS), read-only
+      - { kind: files, target: /etc/grafana/provisioning }
+exposure: { default: domain, allowed: [internal, lan, domain] }
+# Grafana's own login is on: /api/user answers 401 until a session or basic auth is sent
+auth: { default: app }
+own_login: true
+login_check: { path: /api/user, expect: [401] }
+health: { http: { container: main, port: 3000, path: /api/health, expect: [200] }, timeout: 120 }
+secrets:
+  # Grafana reads the admin password only when it creates its database, so a rotation would not reach the user
+  - { name: admin_password, kind: password, harvest: preseed, env: GF_SECURITY_ADMIN_PASSWORD, rotatable: false }
+consumes:
+  - { capability: metrics-store, need: optional, cardinality: one }
+  - { capability: log-store, need: optional, cardinality: one }
+  # a contact point (cs-<provider>.yml in alerting/) per linked sink; Grafana keeps its own notification policy
+  - { capability: alert-sink, need: optional, cardinality: one }
+checklist:
+  # CS never provisions a policy: a provisioned one takes over the whole policy tree and makes it read-only
+  - id: alert-policy
+    title: "Send alerts to ntfy: with ntfy installed, open Alerting, then Notification policies in Grafana, and set the default contact point to ntfy"
+snapshot: { sqlite: [data/grafana.db] }
+auto_update: { default: true }

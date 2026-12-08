@@ -1,0 +1,15 @@
+usage: cs network attach [-h] [--container CONTAINER] [--gw-priority GW_PRIORITY] [--v4 auto|ADDR] [--v6 auto|ADDR] [--yes] [--no-wait] app network
+
+positional arguments:
+  app
+  network
+
+options:
+  -h, --help            show this help message and exit
+  --container CONTAINER
+  --gw-priority GW_PRIORITY
+                        highest value carries the default route (bridge = 0)
+  --v4 auto|ADDR
+  --v6 auto|ADDR
+  --yes                 apply; without it only the preview is printed
+  --no-wait             print the job id and return

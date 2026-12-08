@@ -1,0 +1,4 @@
+bridge bridge true 172.17.0.0/16 3fff:a:b:d::/64 scratchpad 172.17.0.2/16 3fff:a:b:d:21a:2bff:fe3c:4d5e/64
+cognitivesystems_default bridge true 172.20.0.0/16 3fff:a:b:c::/64 Sonarr 172.20.0.11/16 3fff:a:b:c::11/64 Radarr 172.20.0.12/16 3fff:a:b:c::12/64 Gluetun 172.20.0.20/16  Paperless_webserver 172.20.0.30/16 3fff:a:b:c::30/64 Paperless_tika 172.20.0.31/16  Paperless_gotenberg 172.20.0.32/16  Traefik 172.20.0.2/16 3fff:a:b:c::2/64 Redis 172.20.0.40/16
+host host false
+none null false

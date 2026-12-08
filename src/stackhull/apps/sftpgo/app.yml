@@ -1,0 +1,53 @@
+id: sftpgo
+name: SFTPGo
+group: files
+manifest_version: 1
+containers:
+  main:
+    image: drakkan/sftpgo
+    # stays on edge: the newest stable (v2.7.6) is older than this edge build, so moving to it is a downgrade;
+    # digest-only, no update block (WP-210)
+    tag: edge-alpine-slim
+    # the edge image is rebuilt from main at any time (an untested build by definition), and a tag with no update
+    # block is not shielded by the R5 floating-tag guard, so even the schedule's digest move waits for a manual
+    # update (WP-349 OD3)
+    auto_update: false
+    runs_as: uid
+    web_port: 1111
+    env:
+      SFTPGO_DATA_PROVIDER__CREATE_DEFAULT_ADMIN: "true"
+      SFTPGO_DEFAULT_ADMIN_USERNAME: admin
+      SFTPGO_COMMON__DEFENDER__ENABLED: "true"
+      SFTPGO_COMMON__DEFENDER__BAN_TIME: "30"
+      SFTPGO_COMMON__DEFENDER__BAN_TIME_INCREMENT: "50"
+      SFTPGO_COMMON__DEFENDER__THRESHOLD: "15"
+      SFTPGO_COMMON__DEFENDER__OBSERVATION_TIME: "30"
+      SFTPGO_HTTPD__BINDINGS__0__PORT: "1111"
+      SFTPGO_SFTPD__BINDINGS__0__PORT: "2222"
+    mounts:
+      # var/lib/sftpgo first: it is ctx.paths.config_dir (sftpgo.db lives there)
+      - { kind: config, subpath: var/lib/sftpgo, target: /var/lib/sftpgo }
+      - { kind: config, subpath: srv/sftpgo, target: /srv/sftpgo }
+      - { kind: certs, target: /opt/certs }
+      - { kind: data, target: /homeserver/data }
+    ports:
+      - { container: 2222, proto: tcp, default_host: 2222, forward: required, probe: tcp }
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: app }
+own_login: true
+login_check: { path: /web/admin/users, expect: ["3xx"], location: /web/admin/login }
+capabilities: [certs]
+certs: { pfx: false, verify_ports: [] }
+health: { http: { container: main, port: 1111, path: /healthz, expect: [200] } }
+secrets:
+  # read only while no admin exists, so a rotation would change nothing
+  - { name: admin_password, kind: password, harvest: preseed, env: SFTPGO_DEFAULT_ADMIN_PASSWORD, rotatable: false }
+checklist:
+  - id: ftps-cert
+    title: >-
+      To enable FTPS or WebDAVS, set the certificate to /opt/certs/current/fullchain.pem and the key to
+      /opt/certs/current/privkey.pem in SFTPGo.
+snapshot: { sqlite: [var/lib/sftpgo/sftpgo.db] }
+auto_update: { default: true }
+v1: { container_names: [SFTPGo] }
+vpn_unsupported: "Remote SFTP clients connect straight to it"

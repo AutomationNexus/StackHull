@@ -1,0 +1,17 @@
+usage: cs network [-h] {show,ports,set-ip,bind,attach,detach,extra,grant,grants,revoke} ...
+
+positional arguments:
+  {show,ports,set-ip,bind,attach,detach,extra,grant,grants,revoke}
+    show                static addresses and binds of every app
+    ports               host binds; --check tests one port
+    set-ip              set or clear an app container's static address
+    bind                set or remove an app's host port for a container port
+    attach              attach an app container to an extra network (besides the bridge)
+    detach              detach an app from an extra network
+    extra               extra networks: list, add, rm
+    grant               give an installed tool temporary access to an app's whole stack network
+    grants              the active timed grants and their countdown
+    revoke              revoke a grant by id, or by tool and app
+
+options:
+  -h, --help            show this help message and exit

@@ -1,0 +1,87 @@
+name: cs-plex
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  plex:
+    container_name: cs-plex
+    deploy:
+      resources:
+        reservations:
+          devices:
+          - capabilities:
+            - gpu
+            count: all
+            driver: nvidia
+    environment:
+      MAP_SERVICE_PORT: '64209'
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+      NVIDIA_VISIBLE_DEVICES: all
+      PGID: '911'
+      PLEX_CLAIM: ${CS_SECRET__CLAIM:-}
+      PUID: '911'
+      UMASK: '002'
+      VERSION: docker
+    image: lscr.io/linuxserver/plex@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: plex
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:8f93b28a7b7da79767c573a7320c39f6bfb338cfb8ef0f5bf146c6fcc1e6b42f
+      io.stackhull.rev: '1'
+      io.stackhull.service: plex
+      io.stackhull.tag: 1.43.6.11212-fa660d0cd-ls336
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - plex
+    pids_limit: 1024
+    ports:
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '64209'
+      target: 32400
+    - host_ip: '::'
+      protocol: tcp
+      published: '64209'
+      target: 32400
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Plex/library
+      target: /config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Plex/transcode
+      target: /transcode
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/data
+      target: /homeserver/data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /var/lib/stackhull/certs/default
+      target: /ssl
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

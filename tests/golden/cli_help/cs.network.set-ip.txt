@@ -1,0 +1,12 @@
+usage: cs network set-ip [-h] [--container CONTAINER] [--v4 auto|ADDR|none] [--v6 auto|ADDR|none] [--yes] [--no-wait] app
+
+positional arguments:
+  app
+
+options:
+  -h, --help            show this help message and exit
+  --container CONTAINER
+  --v4 auto|ADDR|none
+  --v6 auto|ADDR|none
+  --yes                 apply; without it only the preview is printed
+  --no-wait             print the job id and return

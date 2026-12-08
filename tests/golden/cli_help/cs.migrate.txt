@@ -1,0 +1,17 @@
+usage: cs migrate [-h] (--dry-run | --apply | --rollback | --finalize | --status) [--json] [--v1-state V1_STATE] [--confirm PHRASE] [--yes] [--report-id REPORT_ID] [--move-panel-port] [--mounts FILE]
+
+options:
+  -h, --help            show this help message and exit
+  --dry-run             report only; change nothing
+  --apply               migrate (needs --confirm or the typed phrase)
+  --rollback            bring v1 back until finalize
+  --finalize            remove v1 for good; rollback ends
+  --status              show the migration run
+  --json
+  --v1-state V1_STATE   the v1 state.json (default: discover it)
+  --confirm PHRASE      the typed phrase of apply, rollback or finalize
+  --yes                 refused: the phrase is always typed
+  --report-id REPORT_ID
+                        apply this stored dry-run report (default: the newest)
+  --move-panel-port     finalize: write port = 8800 to cs.toml
+  --mounts FILE         dry-run: the confirmed mount declarations and foreign guards (YAML)

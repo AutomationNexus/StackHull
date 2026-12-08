@@ -1,0 +1,43 @@
+id: autobrr
+name: Autobrr
+group: downloads
+manifest_version: 1
+containers:
+  main:
+    # pinned: the download-client API is /api/downloaders since v1.86.0 and the hooks use it (v1.89.0, WP-38b)
+    image: ghcr.io/autobrr/autobrr
+    tag: v1.92.0
+    update:
+      ceiling: "1.92"
+      scheme: semver
+      series: '^v\d+\.\d+\.\d+$'
+      release_notes: https://github.com/autobrr/autobrr/releases/tag/{tag}
+      notes:
+        repo: autobrr/autobrr
+    runs_as: uid
+    web_port: 7474
+    mounts:
+      - { kind: config, subpath: config, target: /config }
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: app }
+own_login: true
+# 401 without a session, before and after onboarding (ADR-048: the harvest closes onboarding at install)
+login_check: { path: /api/auth/validate, expect: [401, 403] }
+capabilities: [vpn]
+health: { http: { container: main, port: 7474, path: /api/healthz/liveness, expect: [200] }, timeout: 120 }
+consumes:
+  - { capability: torrent-client, need: optional, cardinality: many }
+  - { capability: "arr:tv", need: optional, cardinality: many }
+  - { capability: "arr:movies", need: optional, cardinality: many }
+  - { capability: "arr:adult", need: optional, cardinality: many }
+secrets:
+  - { name: admin_password, kind: password, harvest: preseed }
+  # the hook captures it from the 201 of POST /api/keys: autobrr stores only the hash, so it cannot be read back
+  - { name: api_key, kind: api_key, harvest: none }
+checklist:
+  - id: api-key
+    title: "Autobrr: create an API key (Settings, API) with the downloaders:write scope, then save it as this app's API key"
+    unless_secret: api_key
+snapshot: { sqlite: [config/autobrr.db] }
+auto_update: { default: true }
+v1: { container_names: [Autobrr] }

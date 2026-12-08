@@ -1,0 +1,8 @@
+usage: cs uninstall [-h] [--purge-state] [--purge-apps] [--confirm PHRASE] [--yes]
+
+options:
+  -h, --help        show this help message and exit
+  --purge-state     also remove the state dir and /etc/stackhull
+  --purge-apps      also take every app down and remove its named volumes
+  --confirm PHRASE  the typed phrase of a purge (repeatable)
+  --yes             skip the plain prompt; never satisfies a purge phrase

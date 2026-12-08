@@ -1,0 +1,13 @@
+usage: cs switch <from> <to> [--preview] [--keep-days N] [--yes] | ls | show <id> | rollback <id> | finalize <id> | alias rm <group> <label>
+
+positional arguments:
+  ARG               <from> <to>, or ls, show <id>, rollback <id>, finalize <id>, alias rm <group> <label>
+
+options:
+  -h, --help        show this help message and exit
+  --preview         show what the switch does and change nothing
+  --keep-days N     days the old app stays parked (default 7)
+  --yes             do not ask (never accepted for finalize)
+  --confirm PHRASE  the typed phrase for finalize: FINALIZE <parked app>
+  --no-wait         print the job id and return
+  --json

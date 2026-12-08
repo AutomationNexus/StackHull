@@ -1,0 +1,62 @@
+name: cs-better-ccflare
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  better-ccflare:
+    command:
+    - --smol
+    - --serve
+    - --port
+    - '8080'
+    container_name: cs-better-ccflare
+    environment:
+      BETTER_CCFLARE_DB_PATH: /data/better-ccflare.db
+      BETTER_CCFLARE_LOG_DIR: /data/logs
+      BETTER_CCFLARE_SHOW_COMBOS: 'true'
+      CCFLARE_DISABLE_COMBO_SESSION_FALLBACK: 'true'
+      LB_STRATEGY: session-affinity
+      NODE_ENV: production
+      RETRY_ATTEMPTS: '3'
+      RETRY_DELAY_MS: '1000'
+      SESSION_DURATION_MS: '18000000'
+      XDG_CONFIG_HOME: /data
+    healthcheck:
+      disable: true
+    image: ghcr.io/tombii/better-ccflare@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+    labels:
+      io.stackhull.app: better-ccflare
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:9603b2b5ff7ee7a6fb4f5a6d5f9dfff5d479b53ee72703e90cc8d506c3aa877b
+      io.stackhull.rev: '1'
+      io.stackhull.service: better-ccflare
+      io.stackhull.tag: 3.6.23
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - better-ccflare
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/cs/config/Better-ccflare
+      target: /data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

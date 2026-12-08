@@ -1,0 +1,77 @@
+"""Doctor check ``apps.stalwart_exchange``: Stalwart's role permissions are current on a 1.2 host (WP-348b).
+
+Notes
+-----
+A Stalwart 1.2 host whose role-permission step never ran (no ``cs-role-permissions`` marker in its config mount) or
+failed recently (``cs-role-permissions-failed``) has roles that deny Exchange and the 1.2 mail-rule objects. The check
+reads the two marker files and the running container's tag label only (no Stalwart login, nothing sent), so it never
+tells the operator to turn Exchange on: it names the retry (`cs redeploy stalwart`) and the manual fix.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from stackhull.apps.generations import installed_generation
+from stackhull.apps.registry import RegistryError
+from stackhull.core.checks import CheckContext, CheckResult, register_check
+from stackhull.lifecycle import records
+from stackhull.render.compose import config_dir
+
+CHECK = "apps.stalwart_exchange"
+APP = "stalwart"
+MARK, FAIL = "cs-role-permissions", "cs-role-permissions-failed"
+STEP = (1, 2)
+LABEL = "io.stackhull.tag"
+FIX = ("run `cs redeploy stalwart` to retry the automatic step; if it keeps failing, add the permissions by hand "
+       "(Stalwart admin UI, Roles: see docs/operator/mail-exchange.md)")
+
+
+def _ver(text: str) -> tuple[int, ...] | None:
+    try:
+        return tuple(int(x) for x in text.strip().lstrip("v").split("."))
+    except ValueError:
+        return None
+
+
+def _read(root: Path, name: str) -> str | None:
+    try:
+        return (root / name).read_text(encoding="ascii")
+    except (OSError, ValueError):
+        return None
+
+
+def check_stalwart_exchange(ctx: CheckContext) -> CheckResult | None:
+    """Warn on a 1.2 Stalwart whose role-permission step is missing or failed; skip anything else."""
+    if ctx.db is None or ctx.settings is None or ctx.registry is None:
+        return None
+    app = records.get_app(ctx.db, APP)
+    gen = installed_generation(ctx.db, APP)
+    if app is None or not app.installed or gen < 1:
+        return None
+    try:
+        root = Path(config_dir(ctx.registry.get_generation(APP, gen), ctx.settings.paths.config_root, app.options))
+    except (RegistryError, KeyError, TypeError):
+        return None
+    failed = _read(root, FAIL)
+    if failed and failed.split():
+        n = failed.split()[-1]
+        return CheckResult(CHECK, "warn", f"Stalwart's role-permission step failed ({n} attempt(s)): Exchange and the "
+                           "new mail-rule objects stay unavailable", FIX, {"attempts": n})
+    tag = None
+    try:
+        info = ctx.docker.inspect_container("cs-stalwart") if ctx.docker is not None else None
+        tag = (((info or {}).get("Config") or {}).get("Labels") or {}).get(LABEL)
+    except Exception:  # noqa: BLE001 - a daemon that cannot answer is not a stale-roles finding
+        return None
+    running = _ver(tag or "")
+    if running is not None and running < (*STEP, 0):
+        return CheckResult(CHECK, "ok", "Stalwart runs a release before 1.2: no role-permission step is due")
+    marker = _read(root, MARK)
+    if marker is None or (_ver(marker) or ()) < STEP:
+        return CheckResult(CHECK, "warn", "Stalwart 1.2 runs with stale role permissions (the migration step never "
+                           "ran): Exchange and the new mail-rule objects are unavailable", FIX, {"marker": False})
+    return CheckResult(CHECK, "ok", "Stalwart's role permissions are current")
+
+
+register_check(CHECK, check_stalwart_exchange, order=69, phases=["doctor"])

@@ -1,0 +1,9 @@
+usage: cs backup export [-h] [--out OUT] [--yes] set
+
+positional arguments:
+  set         the backup set id
+
+options:
+  -h, --help  show this help message and exit
+  --out OUT   write here (default: <set>.tar)
+  --yes       overwrite an existing file

@@ -1,0 +1,49 @@
+name: cs-firefox
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  firefox:
+    container_name: cs-firefox
+    environment:
+      PGID: '911'
+      PUID: '911'
+      UMASK: '002'
+    image: lscr.io/linuxserver/firefox@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+    labels:
+      io.stackhull.app: firefox
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:6251991bf1ca26a2e2e13efdfe9036302018eb7116743babdef486fcfaff20b7
+      io.stackhull.rev: '1'
+      io.stackhull.service: firefox
+      io.stackhull.tag: 1161.0.1
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    mem_limit: 2048m
+    networks:
+      stackhull:
+        aliases:
+        - firefox
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    shm_size: 1gb
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/cs/config/Firefox/config
+      target: /config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

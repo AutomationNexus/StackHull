@@ -1,0 +1,451 @@
+{
+ "containers": [
+  {
+   "health": "healthy",
+   "id": "34c2c6cccd1e9d5513c0d27cde21c86ac6014857929a0e02f31e5b7ddede07ae",
+   "image": "docker.io/library/traefik@sha256:cb54dc3f82065ea80d91160c24cced1fea95c776676051a35c82cba4f1e04ff6",
+   "image_id": "sha256:e9b49dd85125d6ad750a2e2820ec4fd10849199b75eb74e8408587d72b78bd3d",
+   "labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.project": "cs-traefik",
+    "com.docker.compose.service": "traefik",
+    "com.docker.compose.version": "2.29.7"
+   },
+   "mounts": [
+    "/etc/traefik"
+   ],
+   "name": "cs-traefik",
+   "network_mode": "cognitivesystems",
+   "networks": {
+    "cognitivesystems": {
+     "ipv4": "172.30.0.2",
+     "ipv6": "2001:db8:42::2"
+    }
+   },
+   "ports": [
+    {
+     "container_port": 443,
+     "host_ip": "",
+     "host_port": 443,
+     "proto": "tcp"
+    },
+    {
+     "container_port": 80,
+     "host_ip": "",
+     "host_port": 80,
+     "proto": "tcp"
+    }
+   ],
+   "restart": "unless-stopped",
+   "state": "running"
+  },
+  {
+   "health": "healthy",
+   "id": "4c6462b5f47159b87e9dc551e98e34a1cc72d9bdf9bbee0199b4c9ee1550d383",
+   "image": "lscr.io/linuxserver/sonarr@sha256:95715e99190a2296cf5c25f488040aaabfd4cc8ab2e7d6979a04e7a3ab7901bd",
+   "image_id": "sha256:ecc139c761f8bfe75af48da675bad1abc4cb10b463e0aae01694d25be97901e1",
+   "labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.project": "cs-sonarr",
+    "com.docker.compose.service": "sonarr",
+    "com.docker.compose.version": "2.29.7"
+   },
+   "mounts": [
+    "/config",
+    "/data"
+   ],
+   "name": "cs-sonarr",
+   "network_mode": "cognitivesystems",
+   "networks": {
+    "cognitivesystems": {
+     "ipv4": "172.30.0.11",
+     "ipv6": "2001:db8:42::11"
+    }
+   },
+   "ports": [
+    {
+     "container_port": 8989,
+     "host_ip": "",
+     "host_port": 8989,
+     "proto": "tcp"
+    }
+   ],
+   "restart": "unless-stopped",
+   "state": "running"
+  },
+  {
+   "health": "healthy",
+   "id": "d36d6bcc1cf8a7a66a9981c4b32737ce02d56206002cdba0bedb91f7ae9eb55f",
+   "image": "qmcgaw/gluetun@sha256:a4abb449b32bdcfeee84c299c56995fad7046006e98bd95294f8b7aced3b763e",
+   "image_id": "sha256:293cef9756b1b0753dbdc8411ac4414481797095143c102d041ab675d9f4ff7e",
+   "labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.project": "cs-qbittorrent",
+    "com.docker.compose.service": "qbittorrent-gluetun",
+    "com.docker.compose.version": "2.29.7"
+   },
+   "mounts": [
+    "/gluetun"
+   ],
+   "name": "cs-qbittorrent-gluetun",
+   "network_mode": "cognitivesystems",
+   "networks": {
+    "cognitivesystems": {
+     "ipv4": "172.30.0.20",
+     "ipv6": "2001:db8:42::20"
+    }
+   },
+   "ports": [
+    {
+     "container_port": 6881,
+     "host_ip": "",
+     "host_port": 6881,
+     "proto": "tcp"
+    },
+    {
+     "container_port": 6881,
+     "host_ip": "",
+     "host_port": 6881,
+     "proto": "udp"
+    },
+    {
+     "container_port": 8080,
+     "host_ip": "",
+     "host_port": 8080,
+     "proto": "tcp"
+    }
+   ],
+   "restart": "unless-stopped",
+   "state": "running"
+  },
+  {
+   "health": null,
+   "id": "46999563677108fc5d92538e9b43210acef368204d72e20fb40bafb5e462a5b1",
+   "image": "lscr.io/linuxserver/qbittorrent@sha256:61f965f60ea30aab624f0133d69a2c61ff9e9324fa1275ee4264fd91bc2b6fc9",
+   "image_id": "sha256:4f447b65ae655473dfb0e2eca13108ac356fdffb9f036832ba277497fef088df",
+   "labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.project": "cs-qbittorrent",
+    "com.docker.compose.service": "qbittorrent",
+    "com.docker.compose.version": "2.29.7"
+   },
+   "mounts": [
+    "/config",
+    "/data"
+   ],
+   "name": "cs-qbittorrent",
+   "network_mode": "container:d36d6bcc1cf8a7a66a9981c4b32737ce02d56206002cdba0bedb91f7ae9eb55f",
+   "networks": {},
+   "ports": [],
+   "restart": "unless-stopped",
+   "state": "running"
+  },
+  {
+   "health": "unhealthy",
+   "id": "4b2d279f54726bb3802712b1c40f0c3443a2458e3e5617b424e50d5d55de3cdd",
+   "image": "ghcr.io/paperless-ngx/paperless-ngx@sha256:55dfd6c0826c462531984c3584d6eb6e79d69f48b70010f111dc71e42ad3be24",
+   "image_id": "sha256:1ef29e44fb0d0cb8cd9876f8f955ba3d2df494bbe3979163981930d593aeb8c5",
+   "labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.project": "cs-paperless",
+    "com.docker.compose.service": "paperless",
+    "com.docker.compose.version": "2.29.7"
+   },
+   "mounts": [
+    "/usr/src/paperless/data",
+    "/usr/src/paperless/media"
+   ],
+   "name": "cs-paperless",
+   "network_mode": "cognitivesystems",
+   "networks": {
+    "cognitivesystems": {
+     "ipv4": "172.30.0.30",
+     "ipv6": "2001:db8:42::30"
+    }
+   },
+   "ports": [
+    {
+     "container_port": 8000,
+     "host_ip": "",
+     "host_port": 8000,
+     "proto": "tcp"
+    }
+   ],
+   "restart": "unless-stopped",
+   "state": "running"
+  },
+  {
+   "health": null,
+   "id": "5ca773eb52c972cc3fac6b3333e7bff2802949503eca8cebc5feca87fd1169c7",
+   "image": "docker.io/apache/tika@sha256:2857dd84c9226e63c830c41455851bf12388bfba0998b0ed432948afc599d52b",
+   "image_id": "sha256:c815d08d5c641d96d8d9ffbd28855f208e0501633470496db285b75c796da149",
+   "labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.project": "cs-paperless",
+    "com.docker.compose.service": "paperless-tika",
+    "com.docker.compose.version": "2.29.7"
+   },
+   "mounts": [],
+   "name": "cs-paperless-tika",
+   "network_mode": "cognitivesystems",
+   "networks": {
+    "cognitivesystems": {
+     "ipv4": "172.30.0.31",
+     "ipv6": null
+    }
+   },
+   "ports": [],
+   "restart": "unless-stopped",
+   "state": "running"
+  },
+  {
+   "health": null,
+   "id": "9e4d210e38e8663e3a8b1de42c57729eb3daca0b52112f5e3c5902f03030b5c5",
+   "image": "docker.io/gotenberg/gotenberg@sha256:924b0654d2de9fa1b5cc97d232f35f82f86d8be87f2277859244d80784761416",
+   "image_id": "sha256:a745abc004949f7285c7143aff416e58855141e59fe0e9c0214c9792082087be",
+   "labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.project": "cs-paperless",
+    "com.docker.compose.service": "paperless-gotenberg",
+    "com.docker.compose.version": "2.29.7"
+   },
+   "mounts": [],
+   "name": "cs-paperless-gotenberg",
+   "network_mode": "cognitivesystems",
+   "networks": {
+    "cognitivesystems": {
+     "ipv4": "172.30.0.32",
+     "ipv6": null
+    }
+   },
+   "ports": [],
+   "restart": "unless-stopped",
+   "state": "running"
+  },
+  {
+   "health": null,
+   "id": "1a9b5efa4457cf0c5a9320c0a3aef2cb07967e08798ad7d2de61fd2fa9ccf9fe",
+   "image": "docker.io/library/redis@sha256:56a16143eee1fb63feb706c41bd680ea028a059f5a2e09ec9d710c2e89ace9a0",
+   "image_id": "sha256:9c7121e8daf941f4a717f48688191ac5dadcf45c0f98754090e09c9da7dd4319",
+   "labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.project": "cs-paperless",
+    "com.docker.compose.service": "paperless-redis",
+    "com.docker.compose.version": "2.29.7"
+   },
+   "mounts": [
+    "/data"
+   ],
+   "name": "cs-paperless-redis",
+   "network_mode": "cognitivesystems",
+   "networks": {
+    "cognitivesystems": {
+     "ipv4": "172.30.0.33",
+     "ipv6": null
+    }
+   },
+   "ports": [],
+   "restart": "unless-stopped",
+   "state": "running"
+  },
+  {
+   "health": "healthy",
+   "id": "8ec6222388093dd1f993a86f4cd94f05cbbf4653e435285bcbd70a203e50786c",
+   "image": "lscr.io/linuxserver/prowlarr@sha256:8103ca8fe2fd83db035105b473226b5c05cd97acf4dd1fe9162d82b1e8fc5fc7",
+   "image_id": "sha256:22b67fcb7ebfb2e086efe7896412e7bc756a2dc72d241d339e26c287c2113d1e",
+   "labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.project": "cs-prowlarr",
+    "com.docker.compose.service": "prowlarr",
+    "com.docker.compose.version": "2.29.7"
+   },
+   "mounts": [
+    "/config"
+   ],
+   "name": "cs-prowlarr",
+   "network_mode": "cognitivesystems",
+   "networks": {
+    "cognitivesystems": {
+     "ipv4": "172.30.0.14",
+     "ipv6": "2001:db8:42::14"
+    }
+   },
+   "ports": [
+    {
+     "container_port": 9696,
+     "host_ip": "",
+     "host_port": 9696,
+     "proto": "tcp"
+    }
+   ],
+   "restart": "unless-stopped",
+   "state": "running"
+  }
+ ],
+ "host": {
+  "compose": "v2.29.7",
+  "docker": "27.3.1",
+  "gpus": [],
+  "kernel": "6.1.0-25-amd64",
+  "mem_total_mb": 15990,
+  "nproc": 8,
+  "os": "Debian GNU/Linux 12 (bookworm)"
+ },
+ "images": [
+  {
+   "id": "sha256:e9b49dd85125d6ad750a2e2820ec4fd10849199b75eb74e8408587d72b78bd3d",
+   "repo_digests": [
+    "docker.io/library/traefik@sha256:cb54dc3f82065ea80d91160c24cced1fea95c776676051a35c82cba4f1e04ff6"
+   ],
+   "repo_tags": []
+  },
+  {
+   "id": "sha256:ecc139c761f8bfe75af48da675bad1abc4cb10b463e0aae01694d25be97901e1",
+   "repo_digests": [
+    "lscr.io/linuxserver/sonarr@sha256:95715e99190a2296cf5c25f488040aaabfd4cc8ab2e7d6979a04e7a3ab7901bd"
+   ],
+   "repo_tags": []
+  },
+  {
+   "id": "sha256:293cef9756b1b0753dbdc8411ac4414481797095143c102d041ab675d9f4ff7e",
+   "repo_digests": [
+    "qmcgaw/gluetun@sha256:a4abb449b32bdcfeee84c299c56995fad7046006e98bd95294f8b7aced3b763e"
+   ],
+   "repo_tags": []
+  },
+  {
+   "id": "sha256:4f447b65ae655473dfb0e2eca13108ac356fdffb9f036832ba277497fef088df",
+   "repo_digests": [
+    "lscr.io/linuxserver/qbittorrent@sha256:61f965f60ea30aab624f0133d69a2c61ff9e9324fa1275ee4264fd91bc2b6fc9"
+   ],
+   "repo_tags": []
+  },
+  {
+   "id": "sha256:1ef29e44fb0d0cb8cd9876f8f955ba3d2df494bbe3979163981930d593aeb8c5",
+   "repo_digests": [
+    "ghcr.io/paperless-ngx/paperless-ngx@sha256:55dfd6c0826c462531984c3584d6eb6e79d69f48b70010f111dc71e42ad3be24"
+   ],
+   "repo_tags": []
+  },
+  {
+   "id": "sha256:c815d08d5c641d96d8d9ffbd28855f208e0501633470496db285b75c796da149",
+   "repo_digests": [
+    "docker.io/apache/tika@sha256:2857dd84c9226e63c830c41455851bf12388bfba0998b0ed432948afc599d52b"
+   ],
+   "repo_tags": []
+  },
+  {
+   "id": "sha256:a745abc004949f7285c7143aff416e58855141e59fe0e9c0214c9792082087be",
+   "repo_digests": [
+    "docker.io/gotenberg/gotenberg@sha256:924b0654d2de9fa1b5cc97d232f35f82f86d8be87f2277859244d80784761416"
+   ],
+   "repo_tags": []
+  },
+  {
+   "id": "sha256:9c7121e8daf941f4a717f48688191ac5dadcf45c0f98754090e09c9da7dd4319",
+   "repo_digests": [
+    "docker.io/library/redis@sha256:56a16143eee1fb63feb706c41bd680ea028a059f5a2e09ec9d710c2e89ace9a0"
+   ],
+   "repo_tags": []
+  },
+  {
+   "id": "sha256:22b67fcb7ebfb2e086efe7896412e7bc756a2dc72d241d339e26c287c2113d1e",
+   "repo_digests": [
+    "lscr.io/linuxserver/prowlarr@sha256:8103ca8fe2fd83db035105b473226b5c05cd97acf4dd1fe9162d82b1e8fc5fc7"
+   ],
+   "repo_tags": []
+  }
+ ],
+ "networks": [
+  {
+   "containers": [
+    {
+     "ipv4": "172.30.0.2/24",
+     "ipv6": "2001:db8:42::2/64",
+     "name": "cs-traefik"
+    },
+    {
+     "ipv4": "172.30.0.11/24",
+     "ipv6": "2001:db8:42::11/64",
+     "name": "cs-sonarr"
+    },
+    {
+     "ipv4": "172.30.0.20/24",
+     "ipv6": "2001:db8:42::20/64",
+     "name": "cs-qbittorrent-gluetun"
+    },
+    {
+     "ipv4": "172.30.0.30/24",
+     "ipv6": "2001:db8:42::30/64",
+     "name": "cs-paperless"
+    },
+    {
+     "ipv4": "172.30.0.31/24",
+     "ipv6": null,
+     "name": "cs-paperless-tika"
+    },
+    {
+     "ipv4": "172.30.0.32/24",
+     "ipv6": null,
+     "name": "cs-paperless-gotenberg"
+    },
+    {
+     "ipv4": "172.30.0.33/24",
+     "ipv6": null,
+     "name": "cs-paperless-redis"
+    },
+    {
+     "ipv4": "172.30.0.14/24",
+     "ipv6": "2001:db8:42::14/64",
+     "name": "cs-prowlarr"
+    }
+   ],
+   "driver": "bridge",
+   "ipv6": true,
+   "name": "cognitivesystems",
+   "subnets": [
+    "172.30.0.0/24",
+    "2001:db8:42::/64"
+   ]
+  }
+ ],
+ "ps": [],
+ "schema": 1,
+ "tls": [
+  {
+   "check": "tls.1",
+   "days_left": 61,
+   "error": null,
+   "host": "sonarr.example.com",
+   "issuer": "CN=Example Issuing CA,O=Example CA,C=US",
+   "not_after": "2026-12-24T10:00:00Z",
+   "port": 443,
+   "sans": [
+    "sonarr.example.com"
+   ],
+   "serial": "5b58868cd9e1cc742dce8e10651c2b22",
+   "sni": null,
+   "subject_cn": "sonarr.example.com",
+   "verified": true,
+   "verify_error": null
+  },
+  {
+   "check": "tls.2",
+   "days_left": 89,
+   "error": null,
+   "host": "paperless.example.com",
+   "issuer": "CN=Example Staging CA,O=Example CA,C=US",
+   "not_after": "2026-12-24T10:00:00Z",
+   "port": 443,
+   "sans": [
+    "*.example.com",
+    "example.com"
+   ],
+   "serial": "4d1143da8097eabf1cb522be76626983",
+   "sni": null,
+   "subject_cn": "*.example.com",
+   "verified": false,
+   "verify_error": "untrusted issuer"
+  }
+ ]
+}

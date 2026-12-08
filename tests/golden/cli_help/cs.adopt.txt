@@ -1,0 +1,12 @@
+usage: cs adopt [-h] [--dry-run | --apply | --resume | --rollback | --purge-old] [--json] [--confirm PHRASE] [--yes]
+
+options:
+  -h, --help        show this help message and exit
+  --dry-run         show the plan and blockers; change nothing (default)
+  --apply           run the adoption (typed phrase)
+  --resume          finish an interrupted adoption
+  --rollback        undo the newest adoption (typed phrase)
+  --purge-old       remove the predecessor unit and /opt tree after a verified adoption (typed phrase)
+  --json            print the plan as JSON (with --dry-run)
+  --confirm PHRASE  the typed phrase (repeatable)
+  --yes             refused for apply/rollback/purge: they need the phrase

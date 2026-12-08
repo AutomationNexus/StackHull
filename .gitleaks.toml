@@ -1,0 +1,25 @@
+# gitleaks config for Stackhull. The default rule set runs everywhere; the allowlists below only
+# silence the synthetic values the test suite plants (fake tokens, dummy keys, example PEM blocks).
+title = "Stackhull"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Interpreter caches are never committed; scan what git tracks."
+paths = ['''__pycache__/''']
+
+[[allowlists]]
+description = "Dummy API keys and tokens the tests plant; the high-confidence rules stay on."
+ruleIDs = ["generic-api-key"]
+paths = ['''^tests/''']
+
+[[allowlists]]
+description = "The fake GitHub token in the attention test."
+ruleIDs = ["github-pat"]
+paths = ['''^tests/unit/test_attention\.py$''']
+
+[[allowlists]]
+description = "A documented example API key in the retired release notes (present in local history only)."
+ruleIDs = ["generic-api-key"]
+regexes = ['''a1b2c3d4e5f6''']

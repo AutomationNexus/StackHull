@@ -1,0 +1,13 @@
+usage: cs notify channels [-h] {list,show,add,edit,rm,test} ...
+
+positional arguments:
+  {list,show,add,edit,rm,test}
+    list                list the channels (secret values are never shown)
+    show                show one channel (secret values are never shown)
+    add                 add a channel
+    edit                change a channel; an option not given keeps its stored value
+    rm                  delete a channel and its secrets
+    test                send one test message; exits 1 when it fails
+
+options:
+  -h, --help            show this help message and exit

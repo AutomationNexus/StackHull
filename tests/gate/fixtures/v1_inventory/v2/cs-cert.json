@@ -1,0 +1,20 @@
+[
+  {
+    "name": "default",
+    "names": [
+      "example.com",
+      "*.example.com"
+    ],
+    "challenge": "dns-01",
+    "issuer": "CN=Example Issuing CA,O=Example CA,C=US",
+    "staging": false,
+    "serial": "53a005e1a6f718eb533f103bb0c68080",
+    "not_after": "2026-12-24T10:00:00Z",
+    "days_left": 61,
+    "version": 1,
+    "status": "active",
+    "last_error": null,
+    "needs_issue": false,
+    "reason": null
+  }
+]

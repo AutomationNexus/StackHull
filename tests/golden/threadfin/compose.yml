@@ -1,0 +1,50 @@
+name: cs-threadfin
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  threadfin:
+    container_name: cs-threadfin
+    image: fyb3roptik/threadfin@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: threadfin
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:28fb6a7e00bcadd34761588d11cc6983ebc133e070e8e56c17c20236e9dbab0e
+      io.stackhull.rev: '1'
+      io.stackhull.service: threadfin
+      io.stackhull.tag: 1.2.37
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - threadfin
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Threadfin/conf
+      target: /home/threadfin/conf
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Threadfin/temp
+      target: /tmp/threadfin
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

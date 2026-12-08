@@ -1,0 +1,8 @@
+usage: cs cert verify [-h] [--json] [name]
+
+positional arguments:
+  name
+
+options:
+  -h, --help  show this help message and exit
+  --json

@@ -1,0 +1,43 @@
+name: cs-snappymail
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  snappymail:
+    container_name: cs-snappymail
+    image: djmaze/snappymail@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: snappymail
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:9b30a93f9c5baa26a029c0428ac398235a7d8b3200e780c3d71d2881d6ba3239
+      io.stackhull.rev: '1'
+      io.stackhull.service: snappymail
+      io.stackhull.tag: v3.2.1
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - snappymail
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/SnappyMail
+      target: /var/lib/snappymail
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

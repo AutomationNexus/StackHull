@@ -1,0 +1,15 @@
+id: apptcponly
+name: apptcponly
+group: manage
+manifest_version: 1
+containers:
+  main:
+    image: example.com/apptcponly
+    tag: "1"
+    runs_as: image
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: sso }
+health: { tcp: { container: main, port: 2022 } }
+routes:
+  tcp:
+    - { entrypoint: sftp, port: 2022, tls: none, host_sni: "*" }

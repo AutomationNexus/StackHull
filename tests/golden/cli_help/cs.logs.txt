@@ -1,0 +1,9 @@
+usage: cs logs [-h] [--tail TAIL] [-f] app
+
+positional arguments:
+  app
+
+options:
+  -h, --help    show this help message and exit
+  --tail TAIL
+  -f, --follow

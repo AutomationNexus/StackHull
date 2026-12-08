@@ -1,0 +1,38 @@
+id: bazarr
+name: Bazarr
+group: arr
+manifest_version: 1
+containers:
+  main:
+    image: lscr.io/linuxserver/bazarr
+    tag: v1.6.2-ls375
+    update:
+      ceiling: "1.6"
+      scheme: lsio
+      series: '^v\d+\.\d+\.\d+-ls\d+$'
+      release_notes: https://github.com/linuxserver/docker-bazarr/releases/tag/{tag}
+      notes:
+        repo: linuxserver/docker-bazarr
+    runs_as: lsio
+    web_port: 6767
+    mounts:
+      - { kind: config, subpath: config, target: /config }
+      - { kind: data, target: /homeserver/data }
+capabilities: [vpn]
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: app, bypass_paths: [/api] }
+own_login: true
+# WP-261i: CS sets the login up itself; it starts behind the CS sign-in and moves to its own
+# login once login_check confirms it works (lifecycle/login_policy.py)
+login_policy: true
+login_check: hook
+health: { http: { container: main, port: 6767, path: /, expect: [200, "3xx"] }, timeout: 120 }
+consumes:
+  - { capability: arr:tv, need: optional, cardinality: one }
+  - { capability: arr:movies, need: optional, cardinality: one }
+secrets:
+  - { name: api_key, kind: api_key, harvest: readback }
+  - { name: admin_password, kind: password, harvest: preseed }
+snapshot: { exclude: [config/log, config/backup, config/cache], sqlite: [config/db/bazarr.db] }
+auto_update: { default: true }
+v1: { container_names: [Bazarr] }

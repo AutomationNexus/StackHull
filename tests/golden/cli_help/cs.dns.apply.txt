@@ -1,0 +1,10 @@
+usage: cs dns apply [-h] [--all] [id ...]
+
+positional arguments:
+  id          queue ids, as `cs dns pending` shows them
+
+options:
+  -h, --help  show this help message and exit
+  --all       approve everything pending
+
+exit 3: no answer in time; the server may still be applying (check `cs dns status`)

@@ -1,0 +1,10 @@
+usage: cs network extra [-h] {list,add,rm} ...
+
+positional arguments:
+  {list,add,rm}
+    list         the extra networks, their apps and warnings
+    add          create an extra network
+    rm           delete an extra network
+
+options:
+  -h, --help     show this help message and exit

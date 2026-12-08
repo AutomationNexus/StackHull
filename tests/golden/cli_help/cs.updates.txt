@@ -1,0 +1,13 @@
+usage: cs updates [-h] {ls,skip,hold,unhold,notes,apply} ...
+
+positional arguments:
+  {ls,skip,hold,unhold,notes,apply}
+    ls                  show each container's running version, the offer and why it is blocked
+    skip                stop offering this version
+    hold                never apply this version on a schedule
+    unhold              clear the app's hold
+    notes               read the app's own release notes for the offered update
+    apply               update one app to its offered version now
+
+options:
+  -h, --help            show this help message and exit

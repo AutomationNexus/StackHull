@@ -1,0 +1,72 @@
+id: lidarr
+name: Lidarr
+group: arr
+manifest_version: 1
+containers:
+  main:
+    image: lscr.io/linuxserver/lidarr
+    # semver, not lsio: lsio's build counter restarted (3.1.6.5079-ls51 is newer than the old line's 0.8.1.2135-ls55),
+    # so ranking by -lsNNN would offer a downgrade; versions still rank by the numeric part
+    tag: 3.1.6.5079-ls51
+    update:
+      ceiling: "3.1"
+      scheme: semver
+      series: '^\d+\.\d+\.\d+\.\d+-ls\d+$'
+      release_notes: https://github.com/linuxserver/docker-lidarr/releases/tag/{tag}
+      notes:
+        repo: linuxserver/docker-lidarr
+    runs_as: lsio
+    web_port: 8686
+    mounts:
+      - { kind: config, subpath: config, target: /config }
+      - { kind: data, target: /homeserver/data }
+# WP-267: a metrics exporter beside the app. It is a sidecar on the CS network (how it reaches lidarr:8686, through the
+# gluetun alias when Lidarr is VPN-routed) and on cs-observe (how Prometheus reaches it), in BOTH VPN states: it is
+# never in the VPN namespace and never on cs-lidarr-vpn (ADR-093 amendment). It has no web route and no host port
+sidecars:
+  exporter:
+    image: ghcr.io/onedr0p/exportarr
+    tag: v2.3.0
+    update:
+      ceiling: "2.3"
+      scheme: semver
+      series: '^v2\.\d+\.\d+$'
+      release_notes: https://github.com/onedr0p/exportarr/releases/tag/{tag}
+      notes:
+        repo: onedr0p/exportarr
+    runs_as: uid
+    command: [lidarr]
+    link_networks: [observe]
+    # WP-273a (audit L3): verified read-only in the WSL smoke: it starts and serves as 911:911 (exportarr's
+    # /metrics call needs a live app; it answers the same without read_only)
+    read_only: true
+    # WP-275 (D47): metrics only; a dead exporter never fails the app, its update or its other links
+    essential: false
+    env:
+      URL: "http://lidarr:8686"
+      PORT: "9707"
+capabilities: [vpn]
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: app, allowed: [app, sso+bypass], bypass_paths: [/api, /ping] }
+own_login: true
+# WP-261i: CS sets the login up itself; it starts behind the CS sign-in and moves to its own
+# login once login_check confirms it works (lifecycle/login_policy.py)
+login_policy: true
+login_check: { path: /, expect: ["3xx"], location: /login }
+health: { http: { container: main, port: 8686, path: /ping }, timeout: 120 }
+provides:
+  - capability: arr:music
+    port: 8686
+    path: /api/v1/system/status
+    auth: { header: X-Api-Key, secret: api_key }
+  - { capability: metrics, container: exporter, port: 9707, path: /metrics, scrape_interval: 60 }
+consumes:
+  - { capability: torrent-client, need: optional, cardinality: one }
+  - { capability: usenet-client, need: optional, cardinality: one }
+  - { capability: media-server, need: optional, cardinality: many }
+secrets:
+  - { name: api_key, kind: api_key, harvest: preseed, env: LIDARR__AUTH__APIKEY, container_env: { exporter: APIKEY }, format: api_key_alnum }
+  - { name: ui_password, kind: password, harvest: preseed }
+media: { categories: [lidarr], libraries: [music] }
+snapshot: { exclude: [config/logs, "config/logs.db*", config/MediaCover, config/Backups], sqlite: [config/lidarr.db] }
+auto_update: { default: true }

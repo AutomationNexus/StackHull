@@ -1,0 +1,62 @@
+name: cs-bazarr
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  bazarr:
+    container_name: cs-bazarr
+    environment:
+      PGID: '911'
+      PUID: '911'
+      UMASK: '002'
+    image: lscr.io/linuxserver/bazarr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: bazarr
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:0d0b2f613283508b25d6fb447ac0fcf9dc0a63ca019e0f12e8e0191eecb90977
+      io.stackhull.rev: '1'
+      io.stackhull.service: bazarr
+      io.stackhull.tag: v1.6.2-ls375
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - bazarr
+    pids_limit: 1024
+    ports:
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '6767'
+      target: 6767
+    - host_ip: '::'
+      protocol: tcp
+      published: '6767'
+      target: 6767
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Bazarr/config
+      target: /config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/data
+      target: /homeserver/data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

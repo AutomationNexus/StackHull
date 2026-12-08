@@ -1,0 +1,57 @@
+/* Settings, Storage and Network (WP-58a), plus the shared settings row every settings page places:
+   label and help on the left, the control on the right, stacked on a narrow screen. Also the compact
+   list rows, the check rows and the save bar. Tokens only; no new colour or spacing values. See UI.md. */
+
+/* The shared Setting row (components/settings/Setting.tsx) and any Field laid out the same way. */
+.setting-row { padding: var(--sp-2) 0; border-top: 1px solid var(--edge); }
+.setting-row:first-child { border-top: 0; }
+.setting-row > .field {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 320px); grid-template-areas: "label control" "help control";
+  gap: 2px var(--sp-6); align-items: center; margin: 0;
+}
+.setting-row > .field > label { grid-area: label; font-size: var(--fs-base); }
+.setting-row > .field > :is(input, select) { grid-area: control; margin: 0; }
+.setting-row > .field > .field-help { grid-area: help; }
+.setting-row > .field > .field-error { grid-column: 1 / -1; }
+.setting-row[data-locked] > .field > label { color: var(--fg-muted); }
+.setting-note { margin: var(--sp-2) 0 0; padding-top: var(--sp-2); border-top: 1px solid var(--edge); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+
+/* One save bar per form: the outcome on the left, the button on the right. */
+.save-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2) var(--sp-3); margin-top: var(--sp-3); }
+.save-bar > p { margin: 0 auto 0 0; }
+
+/* Compact rows: name, details, then the row's own buttons at the end. */
+.compact-rows { display: grid; margin: 0; padding: 0; list-style: none; }
+.compact-rows > li {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2);
+  min-height: var(--h-row); padding: var(--sp-1) 0; border-bottom: 1px solid var(--edge); overflow-wrap: anywhere;
+}
+.compact-rows > li:last-child { border-bottom: 0; }
+.compact-rows > li[data-editing] { border-left: 3px solid var(--accent-text); padding-left: var(--sp-2); }
+.compact-rows .row-name { font-weight: var(--fw-medium); }
+.compact-rows .row-detail { font-size: var(--fs-sm); font-family: var(--font-mono); }
+.compact-rows .row-warn { flex-basis: 100%; font-size: var(--fs-sm); color: var(--status-warn-text); }
+.compact-rows .row-actions { display: flex; gap: var(--sp-1); margin-left: auto; }
+.compact-rows > li > .btn:last-child { margin-left: auto; }
+
+/* Check rows: a StatusDot beside the id, the status word and the message. */
+.check-rows { display: grid; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.check-rows > li { display: flex; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.hardlinks { display: flex; align-items: baseline; gap: var(--sp-2); margin: var(--sp-3) 0 0; font-weight: var(--fw-medium); }
+
+/* Storage: the two media lists side by side, each with its add row. */
+.media-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-4); }
+.media-list { margin: 0; }
+.add-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); }
+.add-row > label { margin: 0; font-size: var(--fs-sm); }
+.add-row > input { flex: 1 1 140px; width: auto; margin: 0; }
+.ownership-preview { margin-top: var(--sp-3); }
+.ownership-preview > p { margin: 0 0 var(--sp-2); }
+
+/* Network: the change preview below the form. */
+.change-preview pre { margin: 0 0 var(--sp-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.change-preview .actions { margin-top: var(--sp-2); }
+
+@media (max-width: 640px) {
+  .setting-row > .field { grid-template-columns: minmax(0, 1fr); grid-template-areas: "label" "control" "help"; }
+}

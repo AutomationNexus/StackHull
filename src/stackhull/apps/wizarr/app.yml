@@ -1,0 +1,36 @@
+id: wizarr
+name: Wizarr
+group: media
+manifest_version: 1
+containers:
+  main:
+    image: ghcr.io/wizarrrr/wizarr
+    tag: v2026.12.0
+    update:
+      ceiling: "2026.12"
+      scheme: calver
+      series: '^v\d{4}\.\d+\.\d+$'
+      release_notes: https://github.com/wizarrrr/wizarr/releases/tag/{tag}
+      notes:
+        repo: wizarrrr/wizarr
+    runs_as: uid
+    web_port: 5690
+    env:
+      # uv writes its cache under $HOME; as 911 the image's HOME is "/", which 911 cannot write (WP-38a)
+      HOME: /tmp
+    mounts:
+      - { kind: config, subpath: database, target: /data/database }
+      - { kind: config, subpath: wizard_steps, target: /data/wizard_steps }
+capabilities: [vpn]
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: app, allowed: [app] }
+own_login: true
+first_visitor_admin: true  # Wizarr's /setup/ makes the first visitor its admin when none exists, and CS preseeds none
+health: { http: { container: main, port: 5690, path: /, expect: [200, "3xx"] }, timeout: 120 }
+consumes:
+  - { capability: media-server, need: optional, cardinality: one, prefer: [plex] }  # Plex only (WP-269)
+checklist:
+  - { id: plex-setup, title: "Wizarr: connect Plex in the setup wizard straight after install; with Jellyfin as the server, add its address and API key by hand there" }
+snapshot: { sqlite: [database/database.db] }  # relative to the app config root
+auto_update: { default: true }
+v1: { container_names: [Wizarr] }

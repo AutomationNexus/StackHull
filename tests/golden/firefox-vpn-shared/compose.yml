@@ -1,0 +1,49 @@
+name: cs-firefox
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  firefox:
+    container_name: cs-firefox
+    environment:
+      CUSTOM_HTTPS_PORT: '3011'
+      CUSTOM_PORT: '3010'
+      CUSTOM_WS_PORT: '8092'
+      PGID: '911'
+      PUID: '911'
+      UMASK: '002'
+    image: lscr.io/linuxserver/firefox@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: firefox
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:14d190487fcad680af7b6ce0c44e78aca5f952ab3a9f088c02d2fd76a1038fb6
+      io.stackhull.rev: '1'
+      io.stackhull.service: firefox
+      io.stackhull.tag: 1161.0.1
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    mem_limit: 2048m
+    network_mode: container:cs-vpn-gluetun
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    shm_size: 1gb
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Firefox/config
+      target: /config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

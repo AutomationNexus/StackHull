@@ -1,0 +1,8 @@
+usage: cs stalwart exchange [-h] [--no-wait] {status,enable,disable}
+
+positional arguments:
+  {status,enable,disable}
+
+options:
+  -h, --help            show this help message and exit
+  --no-wait             print the job id and return

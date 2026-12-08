@@ -1,0 +1,19 @@
+{
+  "_header": {
+    "captured_from": "synthetic: modelled on LINKS section 5, not captured from the pinned images (WP-26 gate item)",
+    "image_digests": {
+      "prowlarr": "synthetic",
+      "qbittorrent": "synthetic",
+      "sonarr": "synthetic"
+    }
+  },
+  "body": {
+    "pms_identifier": "<machineIdentifier>",
+    "pms_ip": "plex",
+    "pms_is_remote": "0",
+    "pms_port": "32400",
+    "pms_ssl": "0",
+    "pms_token": "<token>",
+    "pms_url": "http://plex:32400"
+  }
+}

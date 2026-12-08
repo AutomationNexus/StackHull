@@ -1,0 +1,10 @@
+usage: cs backup encryption [-h] {status,on,off} ...
+
+positional arguments:
+  {status,on,off}
+    status         the setting, the key id and whether the recovery key was saved
+    on             encrypt new sets from now on (prints the recovery key the first time)
+    off            write plain sets from now on; the key is kept (ADR-050)
+
+options:
+  -h, --help       show this help message and exit

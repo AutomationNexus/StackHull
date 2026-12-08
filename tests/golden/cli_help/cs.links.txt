@@ -1,0 +1,9 @@
+usage: cs links [-h] {list,sync} ...
+
+positional arguments:
+  {list,sync}
+    list       the links, with their mode and status
+    sync       reconcile the links now and report the writes
+
+options:
+  -h, --help   show this help message and exit

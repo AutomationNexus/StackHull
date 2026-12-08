@@ -1,0 +1,18 @@
+22 1 8:1 / / rw,relatime shared:1 - ext4 synthetic-root rw,errors=remount-ro
+30 22 0:40 / /mnt/nas rw,relatime shared:5 - nfs4 nas.example.com:/export rw,vers=4.2
+32 30 0:42 / /mnt/nas/backups rw,relatime shared:7 - ext4 synthetic-backup rw
+33 22 0:43 / /mnt/usb rw,relatime shared:8 - vfat synthetic-usb rw
+34 22 0:44 / /mnt/disk rw,relatime shared:9 - ext4 synthetic-root rw
+35 22 0:45 / /mnt/disks rw,relatime shared:10 - xfs synthetic-root rw
+36 22 0:46 /srv/media /mnt/bind rw,relatime shared:11 - ext4 synthetic-root rw
+37 22 0:47 / /mnt/my\040library rw,relatime shared:12 - xfs synthetic-lvm rw
+38 22 0:48 / /mnt/ipv6 rw,relatime shared:13 - nfs4 [2001:db8::20]:/export rw,vers=4.2
+39 22 0:49 / /mnt/fuse rw,nosuid,nodev shared:14 - fuse.sshfs operator@backup.example.com:/srv rw
+this line is not a mount record at all
+40 22 0:nope / /mnt/bad rw - ext4 synthetic-root rw
+41 22 99:99 / rw - ext4 synthetic-root rw
+42 22 0:50 / /mnt/toolong rw
+43 22 0:51 / /mnt/emptysep rw -
+45 22 0:53 / /mnt/shorttail rw - ext4
+46 x 0:54 / /mnt/badparent rw - ext4 synthetic-root rw
+44 22 0:52 / /mnt/trunc

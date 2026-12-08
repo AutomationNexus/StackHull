@@ -1,0 +1,105 @@
+name: cs-homepage
+networks:
+  cs-observe:
+    external: true
+    name: cs-observe
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  homepage:
+    container_name: cs-homepage
+    depends_on:
+      homepage-dockerapi:
+        condition: service_started
+    environment:
+      DOCKER_HOST: unix:///run/cs-dockerapi/docker.sock
+      HOMEPAGE_ALLOWED_HOSTS: homepage.example.com,homepage.example.com:443,homepage:3000
+      PGID: '911'
+      PUID: '911'
+    image: ghcr.io/gethomepage/homepage@sha256:5b1f8c2e9d4a7063b8e5c1a9d6f3b0e7c4a1d8f5b2e9c6a3d0f7b4e1c8a5d296
+    labels:
+      io.stackhull.app: homepage
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:bd5d53c3fc7582661b77c8e7da8fd1e13b54b7637ffba692ede36d0185b02272
+      io.stackhull.rev: '1'
+      io.stackhull.service: homepage
+      io.stackhull.tag: v2.9.1
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      cs-observe:
+        aliases:
+        - homepage
+      stackhull:
+        aliases:
+        - homepage
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/cs/config/Homepage/config
+      target: /app/config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind
+    - read_only: true
+      source: dockerapi
+      target: /run/cs-dockerapi
+      type: volume
+  homepage-dockerapi:
+    cap_drop:
+    - ALL
+    command:
+    - -allowGET=^(?:/v[0-9]+\.[0-9]+)?(?:/_ping|/containers/json|/networks|/containers/[0-9a-f]{64}/(?:stats))(\?[A-Za-z0-9%=&._~:+,-]*)?$$
+    - -proxysocketendpoint=/run/cs-dockerapi/docker.sock
+    - -proxysocketendpointfilemode=438
+    container_name: cs-homepage-dockerapi
+    image: docker.io/wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
+    labels:
+      io.stackhull.app: homepage
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:bd5d53c3fc7582661b77c8e7da8fd1e13b54b7637ffba692ede36d0185b02272
+      io.stackhull.rev: '1'
+      io.stackhull.service: homepage-dockerapi
+      io.stackhull.tag: 1.14.0
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    mem_limit: 64m
+    network_mode: none
+    pids_limit: 256
+    read_only: true
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 0:0
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /var/run/docker.sock
+      target: /var/run/docker.sock
+      type: bind
+    - source: dockerapi
+      target: /run/cs-dockerapi
+      type: volume
+volumes:
+  dockerapi:
+    name: cs-homepage-dockerapi

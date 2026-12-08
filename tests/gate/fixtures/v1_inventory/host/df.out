@@ -1,0 +1,7 @@
+Filesystem                     1024-blocks      Used  Available Capacity Mounted on
+tmpfs                              3272436      2440    3269996       1% /run
+/dev/mapper/invhost01--vg-root   102687672  48211524   49216880      50% /
+/dev/sda2                          1992552    187112    1684200      10% /boot
+203.0.113.50:/export/media      7812500000 512000000 7300500000       7% /mnt/media
+nas.ops.test:/volume1/backup    3906250000 120000000 3786250000       4% /mnt/backup
+[3fff:a:b:e::50]:/export/photos  976562500  12000000  964562500       2% /mnt/photos

@@ -1,0 +1,18 @@
+id: linkvalue
+name: Linkvalue
+group: manage
+manifest_version: 1
+containers:
+  main:
+    image: example.com/linkvalue
+    tag: "1"
+    runs_as: image
+    web_port: 8083
+exposure: { default: lan, allowed: [lan] }
+health: { docker: { container: main } }
+provides:
+  - capability: "arr:tv"
+    path: /Items
+    auth: { header: Authorization, secret: api_key, value: 'MediaBrowser Token="{secret}"' }
+secrets:
+  - { name: api_key, kind: api_key, harvest: preseed }

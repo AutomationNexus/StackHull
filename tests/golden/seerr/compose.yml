@@ -1,0 +1,44 @@
+name: cs-seerr
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  seerr:
+    container_name: cs-seerr
+    image: ghcr.io/seerr-team/seerr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: seerr
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:e1039d94caa2c0d8639606143ab5a8297ef6836794801e5d481471b027326bd0
+      io.stackhull.rev: '1'
+      io.stackhull.service: seerr
+      io.stackhull.tag: v3.5.2
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - seerr
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Seerr/config
+      target: /app/config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

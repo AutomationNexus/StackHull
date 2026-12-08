@@ -1,0 +1,22 @@
+id: tuned
+name: Tuned
+group: manage
+manifest_version: 1
+containers:
+  main:
+    image: ghcr.io/example/tuned
+    tag: "1"
+    runs_as: image
+    web_port: 8080
+    env:
+      FIXED: "yes"
+exposure: { default: internal, allowed: [internal, lan] }
+health: { tcp: { container: main, port: 8080 }, timeout: 30 }
+secrets:
+  - { name: api_key, kind: api_key, harvest: none, env: TUNED_API_KEY }
+settings:
+  - { key: strategy, env: LB_STRATEGY, type: enum, choices: [round_robin, session], default: session, label: Strategy }
+  - { key: retries, env: RETRIES, type: int, min: 0, max: 10, label: Retries }
+  - { key: debug, env: DEBUG_ON, type: bool, default: false, label: Debug }
+  - { key: note, env: NOTE, type: string, max_length: 20, label: Note, help: Free text }
+settings_extra_env: { enabled: true }

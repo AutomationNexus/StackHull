@@ -1,0 +1,8 @@
+usage: cs updates ls [-h] [--json] [app]
+
+positional arguments:
+  app         only this app
+
+options:
+  -h, --help  show this help message and exit
+  --json      print the API answer as JSON

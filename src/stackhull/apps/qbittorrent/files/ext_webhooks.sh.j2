@@ -1,0 +1,33 @@
+#!/bin/sh
+# Managed by Stackhull: qBittorrent's "run on torrent finished" program. Rendered from the linked webhook
+# sinks; edits are overwritten. Always exits 0, and never prints a key.
+set -u
+{%- set sinks = sinks | default([]) %}
+if [ "$#" -ne 6 ]; then
+  echo "usage: ext_webhooks.sh <F> <L> <N> <T> <I> <Z>" >&2
+  exit 0
+fi
+[ -r /scripts/webhooks.env ] && . /scripts/webhooks.env
+{% for s in sinks %}
+{%- set key = "CS_SINK_" ~ (s.id | upper | replace("-", "_")) ~ "_KEY" %}
+{%- set require = s.require | default([]) %}
+{%- if require %}
+if [ -n "{{ require | join('" ] && [ -n "') }}" ]; then
+{%- endif %}
+{%- filter indent(2 if require else 0) %}
+curl --silent --show-error --fail --max-time 30 \
+{%- if s.header %}
+  --header "{{ s.header }}: {% if s.scheme %}{{ s.scheme }} {% endif %}${{ "{" }}{{ key }}:-}" \
+{%- endif %}
+{%- for name, value in (s.fields | default({})).items() %}
+  --data-urlencode "{{ name }}={{ value }}" \
+{%- endfor %}
+  "http://{{ s.alias }}:{{ s.port }}{{ s.path }}" >/dev/null || echo "cs-webhook: {{ s.id }} failed" >&2
+{%- endfilter %}
+{%- if require %}
+else
+  echo "cs-webhook: {{ s.id }} skipped (missing required field)" >&2
+fi
+{%- endif %}
+{% endfor %}
+exit 0

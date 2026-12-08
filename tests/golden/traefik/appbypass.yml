@@ -1,0 +1,25 @@
+http:
+  routers:
+    app-appbypass:
+      entryPoints:
+      - websecure
+      middlewares:
+      - cs-sso@file
+      priority: 100
+      rule: Host(`appbypass.example.com`)
+      service: app-appbypass@file
+      tls: {}
+    app-appbypass-bypass:
+      entryPoints:
+      - websecure
+      middlewares:
+      - cs-strip@file
+      priority: 200
+      rule: Host(`appbypass.example.com`) && (Path(`/api`) || PathPrefix(`/api/`) || Path(`/hook`) || PathPrefix(`/hook/`))
+      service: app-appbypass@file
+      tls: {}
+  services:
+    app-appbypass:
+      loadBalancer:
+        servers:
+        - url: http://appbypass:8080

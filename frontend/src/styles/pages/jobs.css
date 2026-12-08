@@ -1,0 +1,18 @@
+/* Jobs (WP-330b): the filtered list and one job's page. Shared tokens only; the table and the log pane
+   are the shared components. */
+.jobs-page > .panel, .jobs-page > .job { margin-bottom: var(--sp-4); }
+.jobs-page .toolbar { display: block; }
+.jobs-page .filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); margin: 0; align-items: end; }
+.jobs-page .filters :is(input, select) { width: 100%; min-width: 0; }
+.jobs-page .filters > button { justify-self: start; }
+.jobs-count { font-size: var(--fs-xs); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.jobs-page .table code { font-size: var(--fs-sm); }
+.jobs-page .panel .actions { justify-content: center; margin-top: var(--sp-3); }
+.jobs-page .alert { margin: 0 0 var(--sp-4); }
+
+/* A long error stays on one line in the table; the whole text is the cell's tooltip and the detail page's row. */
+.job-error { display: inline-block; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.job-error-full { overflow-wrap: anywhere; white-space: pre-wrap; }
+
+.jobs-back { margin: 0 0 var(--sp-3); }
+.jobs-back a { display: inline-flex; align-items: center; gap: var(--sp-1); }

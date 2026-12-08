@@ -1,0 +1,127 @@
+name: cs-rustdesk
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  rustdesk:
+    command:
+    - hbbs
+    container_name: cs-rustdesk
+    depends_on:
+      rustdesk-relay:
+        condition: service_started
+    environment:
+      KEY: _
+    image: rustdesk/rustdesk-server@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+    labels:
+      io.stackhull.app: rustdesk
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:a54a41172f84b62aac9b588b31e10a747ee953dc560a8341b11a4ab6e897c9e2
+      io.stackhull.rev: '1'
+      io.stackhull.service: rustdesk
+      io.stackhull.tag: 1.1.16
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - rustdesk
+    pids_limit: 1024
+    ports:
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '21115'
+      target: 21115
+    - host_ip: '::'
+      protocol: tcp
+      published: '21115'
+      target: 21115
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '21116'
+      target: 21116
+    - host_ip: '::'
+      protocol: tcp
+      published: '21116'
+      target: 21116
+    - host_ip: 0.0.0.0
+      protocol: udp
+      published: '21116'
+      target: 21116
+    - host_ip: '::'
+      protocol: udp
+      published: '21116'
+      target: 21116
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/cs/config/RustDeskServer/server
+      target: /root
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind
+  rustdesk-relay:
+    cap_drop:
+    - ALL
+    command:
+    - hbbr
+    container_name: cs-rustdesk-relay
+    environment:
+      KEY: _
+    image: rustdesk/rustdesk-server@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+    labels:
+      io.stackhull.app: rustdesk
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:a54a41172f84b62aac9b588b31e10a747ee953dc560a8341b11a4ab6e897c9e2
+      io.stackhull.rev: '1'
+      io.stackhull.service: rustdesk-relay
+      io.stackhull.tag: 1.1.16
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - rustdesk-relay
+    pids_limit: 1024
+    ports:
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '21117'
+      target: 21117
+    - host_ip: '::'
+      protocol: tcp
+      published: '21117'
+      target: 21117
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/cs/config/RustDeskServer/server
+      target: /root
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

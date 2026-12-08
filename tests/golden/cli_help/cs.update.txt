@@ -1,0 +1,15 @@
+usage: cs update [-h] [--check] [--all] [--safe] [--rollback] [--dry-run] [--yes] [--no-wait] [--json] [app]
+
+positional arguments:
+  app         the app to update or roll back (with --check: only this app)
+
+options:
+  -h, --help  show this help message and exit
+  --check     HEAD every container's image and list the results
+  --all       update every app that has one, respecting the toggles
+  --safe      with --all: only safe version offers (patch/minor at or below the tested ceiling)
+  --rollback  restore the app's stack, config and images from before its last update
+  --dry-run   show what would happen; change nothing
+  --yes       do not ask for confirmation
+  --no-wait   print the job id(s) and return
+  --json

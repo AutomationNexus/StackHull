@@ -1,0 +1,39 @@
+id: loki
+name: Loki
+group: observe
+manifest_version: 1
+containers:
+  main:
+    # the log store of the Observe stack (AGPL-3.0, run unmodified); upstream tags carry no v
+    image: docker.io/grafana/loki
+    tag: 3.7.11
+    update:
+      ceiling: "3.7"
+      scheme: semver
+      series: '^3\.\d+\.\d+$'
+      release_notes: https://github.com/grafana/loki/releases/tag/v{version}
+      notes:
+        repo: grafana/loki
+    runs_as: uid
+    # ADR-093: on the private cs-observe network only, never on the CS network
+    link_networks: [observe]
+    on_default_network: false
+    web_port: 3100
+    # the config is a CS-managed file (loki.yml) and retention is fixed in it: a setting only reaches an env var and
+    # `command` takes no template (the option is a follow-up, see WP-259)
+    command:
+      - -config.file=/etc/loki/loki.yml
+    mounts:
+      # chunks, the TSDB index, the compactor's working directory and the write-ahead log
+      - { kind: config, subpath: data, target: /loki }
+      # loki.yml (a template rendered at install), read-only
+      - { kind: files, target: /etc/loki }
+# Loki has no authentication: it is reachable only by apps on the CS network, never as a LAN port or behind a hostname
+exposure: { default: internal, allowed: [internal] }
+health: { http: { container: main, port: 3100, path: /ready, expect: [200] }, timeout: 120 }
+provides:
+  - { capability: log-store, port: 3100, path: / }
+  - { capability: metrics, port: 3100, path: /metrics }
+# the chunks and the index are rebuilt by shipping logs again, and a copy would hold every line an app printed
+snapshot: { exclude: [data] }
+auto_update: { default: true }

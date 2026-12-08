@@ -1,0 +1,42 @@
+id: goldenfix
+name: GoldenFix
+group: manage
+manifest_version: 2
+containers:
+  main:
+    image: ghcr.io/example/goldenfix
+    tag: "1.2"
+    runs_as: lsio
+    web_port: 8080
+    env:
+      GREETING: "hello from {{ app.name }}"
+      PRICE: "cost $5 ${HOME}"
+      PUBLIC_URL: "{{ app.url }}"
+    mounts:
+      - { kind: config, subpath: config, target: /config }
+      - { kind: data, target: /data }
+      - { kind: files, subpath: conf, target: /conf }
+      - { kind: files, target: /scripts }
+    mounts_from:
+      - { app: goldenprov, subpath: BT_backup, target: /backup }
+    devices: [/dev/dri]
+    extra_hosts:
+      - { name: host.example, target: gateway }
+      - { name: prov.example, target: goldenprov }
+sidecars:
+  worker:
+    image: ghcr.io/example/goldenfix-worker
+    runs_as: uid
+    mounts:
+      - { kind: config, target: /state, read_only: true }
+  redis:
+    image: docker.io/library/redis
+    tag: "7"
+    runs_as: image
+exposure: { default: lan, allowed: [internal, lan] }
+auth: { default: sso }
+health: { tcp: { container: main, port: 8080 }, timeout: 60 }
+secrets:
+  - { name: api_key, kind: api_key, harvest: none, env: GOLDEN_API_KEY, containers: [main] }
+  - { name: db_pass, kind: password, harvest: none, env: GOLDEN_DB_PASS, containers: [main, worker] }
+  - { name: token, kind: token, harvest: none }

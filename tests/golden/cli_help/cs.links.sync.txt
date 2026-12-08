@@ -1,0 +1,9 @@
+usage: cs links sync [-h] [--force-secrets] [--json] [app]
+
+positional arguments:
+  app              only the links of this app
+
+options:
+  -h, --help       show this help message and exit
+  --force-secrets  rewrite masked secrets too
+  --json

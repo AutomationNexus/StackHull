@@ -1,0 +1,5 @@
+tcp   LISTEN 0      4096         0.0.0.0:5000       0.0.0.0:*    users:(("repo-srv",pid=1300,fd=7))
+tcp   LISTEN 0      4096      192.0.2.10:3000       0.0.0.0:*    users:(("metricsd",pid=1400,fd=5))
+tcp   LISTEN 0      4096                [::]:8080             [::]:*    users:(("webd",pid=1200,fd=9))
+tcp   LISTEN 0      4096  [2001:db8::5]:9000          [::]:*    users:(("v6only",pid=1500,fd=4))
+udp   UNCONN 0      0            0.0.0.0:5353       0.0.0.0:*    users:(("mdnsd",pid=1600,fd=6))

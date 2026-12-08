@@ -1,0 +1,2 @@
+// Managed by Stackhull: rewritten when the link syncs, reset when it is unlinked.
+// No log-store is linked: nothing reads a container log until one is.

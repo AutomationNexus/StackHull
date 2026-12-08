@@ -1,0 +1,9 @@
+usage: cs app takeover-undo [-h] [--yes] [--no-wait] app
+
+positional arguments:
+  app
+
+options:
+  -h, --help  show this help message and exit
+  --yes       confirm; required when not on a terminal
+  --no-wait   print the job id and return

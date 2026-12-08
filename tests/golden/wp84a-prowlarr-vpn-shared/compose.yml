@@ -1,0 +1,95 @@
+name: cs-prowlarr
+networks:
+  cs-observe:
+    external: true
+    name: cs-observe
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  prowlarr:
+    container_name: cs-prowlarr
+    depends_on:
+      prowlarr-exporter:
+        condition: service_started
+    environment:
+      PGID: '911'
+      PROWLARR__AUTH__APIKEY: ${CS_SECRET__API_KEY:?missing}
+      PUID: '911'
+      UMASK: '002'
+    image: lscr.io/linuxserver/prowlarr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: prowlarr
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:2b1927f3ff32bbc64e9669e229900cf0bdb23ea8acfb358f8cec2f7947701e7d
+      io.stackhull.rev: '1'
+      io.stackhull.service: prowlarr
+      io.stackhull.tag: 3.1.0.5799-ls171
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    network_mode: container:cs-vpn-gluetun
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Prowlarr/config
+      target: /config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind
+  prowlarr-exporter:
+    cap_drop:
+    - ALL
+    command:
+    - prowlarr
+    container_name: cs-prowlarr-exporter
+    environment:
+      APIKEY: ${CS_SECRET__API_KEY:?missing}
+      PORT: '9707'
+      URL: http://prowlarr:9696
+    image: ghcr.io/onedr0p/exportarr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: prowlarr
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:2b1927f3ff32bbc64e9669e229900cf0bdb23ea8acfb358f8cec2f7947701e7d
+      io.stackhull.rev: '1'
+      io.stackhull.service: prowlarr-exporter
+      io.stackhull.tag: v2.3.0
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      cs-observe:
+        aliases:
+        - prowlarr-exporter
+      stackhull:
+        aliases:
+        - prowlarr-exporter
+    pids_limit: 1024
+    read_only: true
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

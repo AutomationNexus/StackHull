@@ -1,0 +1,10 @@
+# Managed by Stackhull: rewritten at every install and redeploy, so a hand edit is lost.
+listen-http: ":80"
+cache-file: /var/cache/ntfy/cache.db
+auth-file: /var/lib/ntfy/user.db
+auth-default-access: deny-all
+enable-login: true
+require-login: true
+metrics-listen-http: ":9091"
+auth-users:
+  - "admin:<secret:admin_password_hash>:admin"

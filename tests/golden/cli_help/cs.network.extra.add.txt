@@ -1,0 +1,18 @@
+usage: cs network extra add [-h] --driver {macvlan,ipvlan,bridge} [--parent PARENT] [--ipvlan-mode {l2,l3}] [--v4-subnet V4_SUBNET] [--v4-gateway V4_GATEWAY] [--v4-ip-range V4_IP_RANGE] [--v6-subnet V6_SUBNET] [--v6-gateway V6_GATEWAY] [--v6-ip-range V6_IP_RANGE] [--yes] [--no-wait] name
+
+positional arguments:
+  name
+
+options:
+  -h, --help            show this help message and exit
+  --driver {macvlan,ipvlan,bridge}
+  --parent PARENT
+  --ipvlan-mode {l2,l3}
+  --v4-subnet V4_SUBNET
+  --v4-gateway V4_GATEWAY
+  --v4-ip-range V4_IP_RANGE
+  --v6-subnet V6_SUBNET
+  --v6-gateway V6_GATEWAY
+  --v6-ip-range V6_IP_RANGE
+  --yes                 apply; without it only the preview is printed
+  --no-wait             print the job id and return

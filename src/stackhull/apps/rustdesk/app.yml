@@ -1,0 +1,93 @@
+id: rustdesk
+name: RustDeskServer
+group: remote
+manifest_version: 1
+containers:
+  main:
+    # the plain upstream server (AGPL-3.0), no web console: this container runs the ID server (hbbs), the
+    # sidecar below the relay (hbbr). Both are the one image and always move together.
+    image: rustdesk/rustdesk-server
+    # pinned 2026-11-21 to 1.1.16, index digest sha256:8ecdab65deb7c84652a626380e31d11a8f1fbafd97916d57f95c20628f943c00
+    tag: 1.1.16
+    update:
+      ceiling: "1.1"
+      scheme: semver
+      series: '^\d+\.\d+\.\d+$'
+      release_notes: https://github.com/rustdesk/rustdesk-server/releases/tag/{version}
+      notes:
+        repo: rustdesk/rustdesk-server
+    # the image has no user and no entrypoint: both binaries run as root with /root as the working directory
+    runs_as: image
+    command: [hbbs]
+    # /root holds the server key pair (id_ed25519, id_ed25519.pub) and the peer database
+    mounts:
+      - { kind: config, subpath: server, target: /root }
+    ports:
+      # 21118/21119 (web-client signal and relay) stay unpublished: there is no web client
+      - { container: 21115, default_host: 21115, forward: required, probe: tcp }
+      - { container: 21116, default_host: 21116, forward: required, probe: tcp }
+      - { container: 21116, proto: udp, default_host: 21116, forward: required, probe: none }
+    env:
+      # KEY=_ accepts encrypted connections only (the same as `-k _`). No relay option is set: `-r`/RELAY-SERVERS is
+      # not an expressible env name here and not templatable in `command`, and without it clients use the ID
+      # server's own address (the group's shared name, set on each client) as the relay, which is this host
+      KEY: _
+sidecars:
+  relay:
+    image: rustdesk/rustdesk-server
+    tag: 1.1.16
+    update:
+      ceiling: "1.1"
+      scheme: semver
+      series: '^\d+\.\d+\.\d+$'
+      release_notes: https://github.com/rustdesk/rustdesk-server/releases/tag/{version}
+      notes:
+        repo: rustdesk/rustdesk-server
+    runs_as: image
+    command: [hbbr]
+    mounts:
+      - { kind: config, subpath: server, target: /root }
+    ports:
+      - { container: 21117, default_host: 21117, forward: required, probe: tcp }
+    env:
+      KEY: _
+    health: { tcp: { container: relay, port: 21117 } }
+# no web console: the app is reached on its ports only, so it gets no HTTP route; the group name still resolves
+exposure: { default: lan, allowed: [internal, lan] }
+auth: { default: app, allowed: [app] }
+# the free server has no web UI and no login at all (clients authenticate with its key pair); own_login is true only
+# because auth `app` needs it to validate. The manifest validator should let an app with no web UI declare that
+# instead (ROADMAP follow-up, WP-261f). Do not change behaviour here
+own_login: true
+health: { tcp: { container: main, port: 21116 }, timeout: 120 }
+checklist:
+  - id: forward-ports
+    title: >-
+      Clients connect straight to the host ports: forward 21115-21117 TCP and 21116 UDP, and point the group's DNS
+      name at the host as a DNS-only record. Ports 21118 and 21119 stay closed.
+# the peer database is a live SQLite file, so a backup stops the app briefly (ADR-020)
+snapshot: { stop: true }
+auto_update: { default: true }
+vpn_unsupported: "Remote RustDesk clients connect straight to its ports 21115-21117; behind a VPN its replies would leave through the tunnel."
+
+# switchable group (D27): one remote desktop server at a time
+switch:
+  group: remote-desktop
+  exclusive: true
+  from:
+    betterdesk:
+      carries: [server key pair]
+      drops: [device list (devices re-register), console accounts, address book, audit logs]
+      files:
+        # keep the key so configured clients trust the server again; the mode is preserved and the owner comes
+        # from the target. BetterDesk's db_v2.sqlite3 is NOT carried (D29 amended): it also holds console users'
+        # password hashes, TOTP secrets and API tokens.
+        - { src: server/id_ed25519, dst: server/id_ed25519, required: true }
+        - { src: server/id_ed25519.pub, dst: server/id_ed25519.pub, required: true }
+    cortendesk:
+      carries: [server key pair]
+      drops: [device list (devices re-register), console accounts, address book, audit logs]
+      files:
+        # CortenDesk keeps the pair under rustdesk/ in its data directory; its peer database stays behind (D29)
+        - { src: rustdesk/id_ed25519, dst: server/id_ed25519, required: true }
+        - { src: rustdesk/id_ed25519.pub, dst: server/id_ed25519.pub, required: true }

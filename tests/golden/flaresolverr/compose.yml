@@ -1,0 +1,41 @@
+name: cs-flaresolverr
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  flaresolverr:
+    container_name: cs-flaresolverr
+    environment:
+      CAPTCHA_SOLVER: none
+      LOG_HTML: 'false'
+      LOG_LEVEL: info
+    image: ghcr.io/flaresolverr/flaresolverr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: flaresolverr
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:41e7eb7cef5dad981d1d8f4450b8536056ff56cd7826cef4643e7d2592dabaa3
+      io.stackhull.rev: '1'
+      io.stackhull.service: flaresolverr
+      io.stackhull.tag: v3.5.2
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - flaresolverr
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

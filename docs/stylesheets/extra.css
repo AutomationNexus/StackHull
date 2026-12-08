@@ -1,0 +1,24 @@
+/* Glacier accent over Material's default themes. The values mirror the dashboard's shared
+   tokens (frontend/src/styles/tokens.shared.css): dark accent-text #5fc4d6 / accent-fill
+   #157a8e, light accent-text #0a5f73 / accent-fill #0e7490. */
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #0e5a6b;
+  --md-primary-fg-color--light: #157a8e;
+  --md-primary-fg-color--dark: #0a4553;
+  --md-primary-bg-color: #ffffff;
+  --md-accent-fg-color: #5fc4d6;
+  --md-typeset-a-color: #6ccbd9;
+  --md-default-bg-color: #0b0f17;
+  --md-default-bg-color--light: #121826;
+  --md-code-bg-color: #151c2b;
+}
+
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #0e7490;
+  --md-primary-fg-color--light: #157a8e;
+  --md-primary-fg-color--dark: #0a5f73;
+  --md-primary-bg-color: #ffffff;
+  --md-accent-fg-color: #0a5f73;
+  --md-typeset-a-color: #0a5f73;
+}

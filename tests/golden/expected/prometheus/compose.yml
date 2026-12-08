@@ -1,0 +1,54 @@
+name: cs-prometheus
+networks:
+  cs-observe:
+    external: true
+    name: cs-observe
+services:
+  prometheus:
+    command:
+    - --config.file=/etc/prometheus/prometheus.yml
+    - --storage.tsdb.path=/prometheus
+    - --storage.tsdb.retention.time=15d
+    container_name: cs-prometheus
+    image: docker.io/prom/prometheus@sha256:3ccd15422f6eb15817d61b1253f128303754aa389f27461794f562fe5566c60f
+    labels:
+      io.stackhull.app: prometheus
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:8eccf6b9ffcb37d8a9875d05a30db3e7bd56b38d10626980417d405558d05fe1
+      io.stackhull.rev: '1'
+      io.stackhull.service: prometheus
+      io.stackhull.tag: v3.16.0
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      cs-observe:
+        aliases:
+        - prometheus
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/cs/config/Prometheus/data
+      target: /prometheus
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /var/lib/stackhull/stacks/prometheus/files
+      target: /etc/prometheus
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

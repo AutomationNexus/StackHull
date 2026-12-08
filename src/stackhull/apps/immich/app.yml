@@ -1,0 +1,116 @@
+id: immich
+name: Immich
+group: files
+manifest_version: 1
+containers:
+  main:
+    # the server and its machine learning are separate images that upstream pairs by version: `ml` follows this one
+    # (WP-271), so an update of the server moves it in the same transaction and the two never drift
+    image: ghcr.io/immich-app/immich-server
+    tag: v3.4.2
+    update:
+      ceiling: "3.4"
+      scheme: semver
+      series: '^v\d+\.\d+\.\d+$'
+      blocks:
+        - { from_below: "4.0.0", reason: "a new Immich major needs a reviewed migration and a matching database, Redis and machine learning" }
+      release_notes: https://github.com/immich-app/immich/releases/tag/v{version}
+      notes:
+        repo: immich-app/immich
+    runs_as: uid
+    web_port: 2283
+    env:
+      DB_HOSTNAME: immich-database
+      DB_USERNAME: immich
+      DB_DATABASE_NAME: immich
+      REDIS_HOSTNAME: immich-redis
+      IMMICH_MACHINE_LEARNING_URL: http://immich-ml:3003
+      # photos stay out of CS backups: the data root is mounted, the media folder under it
+      IMMICH_MEDIA_LOCATION: /homeserver/data/immich
+    mounts:
+      - { kind: data, target: /homeserver/data }
+sidecars:
+  database:
+    # the tag cannot be parsed as a version, so it is pinned by tag: a digest check only, never an automatic move
+    image: ghcr.io/immich-app/postgres
+    tag: 14-vectorchord0.4.3-pgvectors0.2.0
+    # the image entrypoint starts as root, takes the data dir and drops to postgres; the CS-owned dir is 911:911
+    runs_as: image
+    auto_update: false
+    # WP-273a (audit L3): its root entrypoint chowns the data dir and drops to postgres with setuid, so it keeps the
+    # image's capabilities (the WSL smoke with cap_drop ALL: "chmod: Operation not permitted", then exit 1)
+    hardened: false
+    shm_size: 128mb
+    env:
+      POSTGRES_USER: immich
+      POSTGRES_DB: immich
+      POSTGRES_INITDB_ARGS: --data-checksums
+    mounts:
+      - { kind: config, subpath: postgres, target: /var/lib/postgresql/data }
+    health: { tcp: { container: database, port: 5432 } }
+  redis:
+    image: docker.io/valkey/valkey
+    tag: 9.2.1
+    update:
+      ceiling: "9.2"
+      scheme: semver
+      series: '^9\.\d+\.\d+$'
+      blocks:
+        - { from_below: "10.0.0", reason: "a new Valkey major is never auto-offered; the queue pairing is verified on 9" }
+    runs_as: uid
+    health: { tcp: { container: redis, port: 6379 } }
+  ml:
+    # the same release as the server (upstream pairs them): `follows` moves it with main and never on its own offer
+    image: ghcr.io/immich-app/immich-machine-learning
+    tag: v3.4.2
+    update:
+      ceiling: "3.4"
+      scheme: semver
+      series: '^v\d+\.\d+\.\d+$'
+    follows: main
+    # the image is root by default and only writes its model cache; CS runs it as the media user like every app
+    runs_as: uid
+    auto_update: false
+    mounts:
+      - { kind: config, subpath: ml-cache, target: /cache }
+# Immich has no bypass path: its API holds the unauthenticated first-run claim (POST /api/auth/admin-sign-up), so the
+# install window is pure `sso` and nothing is reachable without the CS sign-in until the hook has claimed the admin and
+# login_check passes (the hook reaches Immich over the CS network, not through Traefik). Under `sso` the Immich mobile
+# app cannot connect; `app` (Immich's own login, the default once the install settles) is the mode for mobile use
+# (WP-271 review)
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: app, allowed: [app, sso] }
+own_login: true
+# WP-261i: CS sets the admin up itself (the hook claims it at install), so the app starts behind the CS sign-in and
+# moves to its own login once login_check confirms it (lifecycle/login_policy.py)
+login_policy: true
+# 401 without a session proves Immich enforces its own login, but it answers 401 whether or not an admin exists, so
+# only a hook can tell "off" (no admin yet) from "on" (CS's own admin signs in) — it never claims the login without
+# proving CS holds the admin (WP-271 review)
+login_check: hook
+health: { http: { container: main, port: 2283, path: /api/server/ping, expect: [200] }, timeout: 300 }
+secrets:
+  # one value, a different name on each side: DB_PASSWORD for the server, POSTGRES_PASSWORD for Postgres
+  - name: db_password
+    kind: password
+    harvest: preseed
+    env: DB_PASSWORD
+    containers: [main, database]
+    env_by_container: { database: POSTGRES_PASSWORD }
+    # Postgres reads it only when it creates the data dir, so a rotation would not reach the database
+    rotatable: false
+  # the admin CS creates at install, with the fixed address below; a rotation would not reach Immich's own table
+  - { name: admin_password, kind: password, harvest: preseed, rotatable: false }
+  # created once by the hook, after the sign-up and the login; shown under Credentials
+  - { name: api_key, kind: api_key, harvest: none }
+# shown while CS holds no admin password for a server that already has its admin (a fresh install stores one): the
+# operator signs in themselves or puts the password back under Credentials, and the CS sign-in stays in front until then
+checklist:
+  - id: admin-password
+    title: "Immich: sign in as admin (or add the admin password under Credentials) so Stackhull can manage it"
+    unless_secret: admin_password
+snapshot: { stop: true, exclude: [ml-cache] }
+auto_update: { default: true }
+install_note: "Immich needs about 2 GB of RAM, more while it indexes photos; machine learning is heavy on small hosts."
+# the machine learning container is the heavy one; CS's gpu option only reaches main (compose `_gpu`), so none is
+# declared rather than a switch that would do nothing (WP-271 records the choice)

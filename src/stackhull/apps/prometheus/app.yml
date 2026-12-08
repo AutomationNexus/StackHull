@@ -1,0 +1,42 @@
+id: prometheus
+name: Prometheus
+group: observe
+manifest_version: 1
+containers:
+  main:
+    # the metrics store of the Observe stack (Apache-2.0); upstream tags carry a v
+    image: docker.io/prom/prometheus
+    tag: v3.16.0
+    update:
+      ceiling: "3.16"
+      scheme: semver
+      series: '^v3\.\d+\.\d+$'
+      release_notes: https://github.com/prometheus/prometheus/releases/tag/{tag}
+      notes:
+        repo: prometheus/prometheus
+    runs_as: uid
+    # ADR-093: on the private cs-observe network; off the CS network unless exposed by domain
+    link_networks: [observe]
+    on_default_network: false
+    web_port: 9090
+    # no --web.enable-lifecycle and no --web.enable-admin-api: nothing can change it over HTTP. Retention is fixed:
+    # a setting only reaches an env var and `command` takes no template (the option is a follow-up, see WP-258)
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    mounts:
+      - { kind: config, subpath: data, target: /prometheus }
+      # prometheus.yml (a template) and scrape/<provider>.yml (written by the metrics link hook), read-only
+      - { kind: files, target: /etc/prometheus }
+# no login of its own: reachable only inside CS or behind CS SSO, never as an open LAN port
+exposure: { default: internal, allowed: [internal, domain] }
+auth: { default: sso, allowed: [sso] }
+health: { http: { container: main, port: 9090, path: /-/ready, expect: [200] }, timeout: 120 }
+provides:
+  - { capability: metrics-store, port: 9090, path: / }
+consumes:
+  - { capability: metrics, need: optional, cardinality: many }
+# the time series database is rebuilt by scraping; a backup would only copy hundreds of megabytes
+snapshot: { exclude: [data] }
+auto_update: { default: true }

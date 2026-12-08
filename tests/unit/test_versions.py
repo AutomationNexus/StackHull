@@ -1,0 +1,120 @@
+import pytest
+
+from stackhull.updates.versions import bump, newest, parse, parse_bound
+
+SEMVER = r"^v?\d+\.\d+\.\d+$"
+
+
+def test_semver_with_and_without_v():
+    assert parse("6.13.9", "semver", SEMVER).parts == (6, 13, 9)
+    assert parse("v6.13.9", "semver", SEMVER).parts == (6, 13, 9)
+
+
+def test_semver_four_parts():
+    assert parse("1.2.3.400", "semver", r"^\d+\.\d+\.\d+\.\d+$").parts == (1, 2, 3, 400)
+
+
+def test_series_outside_is_none():
+    assert parse("6.13.9-alpine", "semver", SEMVER) is None
+
+
+@pytest.mark.parametrize(
+    ("tag", "series", "parts", "build"),
+    [
+        ("4.0.20.3014-ls5", r"^\d+\.\d+\.\d+\.\d+-ls\d+$", (4, 0, 20, 3014), 5),
+        ("v1.6.2-ls373", r"^v\d+\.\d+\.\d+-ls\d+$", (1, 6, 2), 373),
+        ("1.43.5.11079-b3b13e506-ls333", r"^\d+\.\d+\.\d+\.\d+-[0-9a-f]+-ls\d+$", (1, 43, 5, 11079), 333),
+    ],
+)
+def test_lsio(tag, series, parts, build):
+    v = parse(tag, "lsio", series)
+    assert (v.parts, v.build) == (parts, build)
+
+
+def test_semver_scheme_with_suffix_series():
+    v = parse("5.3.0-libtorrentv1", "semver", r"^\d+\.\d+\.\d+-libtorrentv1$")
+    assert v.parts == (5, 3, 0)
+    assert parse("5.3.1-libtorrentv2", "semver", r"^\d+\.\d+\.\d+-libtorrentv1$") is None
+
+
+def test_calver_and_build():
+    assert parse("v2026.10.1", "calver", r"^v?\d{4}\.\d+\.\d+$").parts == (2026, 10, 1)
+    assert parse("2026.10", "calver", r"^\d{4}\.\d+$").parts == (2026, 10)
+    assert parse("0.4.7", "build", r"^0\.\d+\.\d+$").parts == (0, 4, 7)
+    assert parse("1.4.7", "build", r".*") is None
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        "latest", "edge", "develop", "dev", "nightly", "beta", "rc", "alpha", "testing", "preview",
+        "1.2.3-rc1", "1.2.3rc1", "1.2.3-BETA.2", "1.2.3-alpha", "1.2.3-nightly", "1.2.3-dev",
+        "sha-abcdef1", "sha256-" + "a" * 64, "pr-12", "amd64-1.2.3", "arm64v8-1.2.3",
+        "1.2.3-linux-amd64", "linux-1.2.3", "abcdef1234567", "0123456789abcdef",
+    ],
+)
+def test_always_excluded(tag):
+    assert parse(tag, "semver", r".*") is None
+
+
+def test_floating_tags_are_not_releases_or_candidates():
+    assert parse("6", "semver", r".*") is None
+    assert parse("6.13", "semver", r".*") is None
+    cur = parse("6.13.9", "semver", SEMVER)
+    assert newest(["6", "6.13", "6.13.9"], cur, "semver", r"^v?\d+(\.\d+)*$") is None
+
+
+def test_fewer_parts_than_the_pin_is_floating():
+    cur = parse("1.43.5.11079", "semver", r"^\d+\.\d+\.\d+\.\d+$")
+    assert newest(["1.99.0"], cur, "semver", r"^\d+\.\d+\.\d+(\.\d+)?$") is None
+
+
+def test_newest_picks_highest_and_never_lower():
+    tags = ["6.13.8", "6.13.9", "6.13.10", "6.14.0", "latest", "6.9.99", "rc", "7.0.0-rc1"]
+    assert newest(tags, "6.13.9", "semver", SEMVER).tag == "6.14.0"
+    assert newest(["6.13.8", "6.13.9"], "6.13.9", "semver", SEMVER) is None
+    assert newest(["5.0.0"], "6.13.9", "semver", SEMVER) is None
+    assert newest(tags, "not-a-version", "semver", SEMVER) is None
+
+
+def test_numeric_not_lexical_order():
+    assert newest(["1.9.0", "1.10.0"], "1.8.0", "semver", SEMVER).tag == "1.10.0"
+
+
+def test_lsio_build_tiebreak():
+    series = r"^v\d+\.\d+\.\d+-ls\d+$"
+    got = newest(["v1.6.2-ls372", "v1.6.2-ls374", "v1.6.2-ls373"], "v1.6.2-ls373", "lsio", series)
+    assert got.tag == "v1.6.2-ls374"
+    assert newest(["v1.6.2-ls372"], "v1.6.2-ls373", "lsio", series) is None
+    assert newest(["v1.6.3-ls1", "v1.6.2-ls999"], "v1.6.2-ls373", "lsio", series).tag == "v1.6.3-ls1"
+
+
+def test_bump_classes():
+    def v(t):
+        return parse(t, "semver", SEMVER)
+
+    assert bump(v("1.2.3"), v("1.2.4")) == "patch"
+    assert bump(v("1.2.3"), v("1.3.0")) == "minor"
+    assert bump(v("1.2.3"), v("2.0.0")) == "major"
+    assert bump(v("1.2.3"), v("2.0.0"), "any_minor") == "minor"
+    assert bump(v("1.2.3"), v("1.2.4"), "any_minor") == "minor"
+
+
+def test_lsio_build_only_is_patch():
+    a = parse("v1.6.2-ls1", "lsio", r".*")
+    b = parse("v1.6.2-ls2", "lsio", r".*")
+    assert bump(a, b) == "patch"
+
+
+def test_calver_bump_with_any_minor():
+    a = parse("v2026.10.1", "calver", r".*")
+    b = parse("v2027.1.1", "calver", r".*")
+    assert bump(a, b) == "major"
+    assert bump(a, b, "any_minor") == "minor"
+
+
+def test_parse_bound():
+    assert parse_bound("15.0.0", "semver").parts == (15, 0, 0)
+    assert parse_bound("1.6.2", "lsio").parts == (1, 6, 2)
+    assert parse_bound("v1.6.2-ls3", "lsio").build == 3
+    assert parse_bound("abc", "semver") is None

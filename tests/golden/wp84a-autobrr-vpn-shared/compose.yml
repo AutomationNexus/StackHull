@@ -1,0 +1,41 @@
+name: cs-autobrr
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  autobrr:
+    container_name: cs-autobrr
+    image: ghcr.io/autobrr/autobrr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: autobrr
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:025dcaf691ca4f460fc2cd545cd7f64df61c7def17ef92917b7e83b837147589
+      io.stackhull.rev: '1'
+      io.stackhull.service: autobrr
+      io.stackhull.tag: v1.92.0
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    network_mode: container:cs-vpn-gluetun
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Autobrr/config
+      target: /config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

@@ -1,0 +1,22 @@
+/* Settings, Domain & certs (WP-62c): only what the shared blocks in components.css do not already cover —
+   the certificate rows, their facts and errors, the add form's grid and the URL cell. Tokens only; no new
+   colour or spacing values. See docs/design-system.md. */
+
+.cert-list { display: grid; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.cert-row {
+  display: grid; gap: var(--sp-1); padding: var(--sp-3);
+  border: 1px solid var(--edge); border-radius: var(--r-sm); background: var(--bg-inset);
+}
+.cert-row[data-status="failed"] { border-left: 3px solid var(--status-fail); }
+.cert-row p { margin: 0; }
+.cert-row .actions { margin-top: var(--sp-2); }
+.cert-row .checks { margin: var(--sp-2) 0 0; }
+
+.cert-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.cert-name { font-size: var(--fs-md); }
+.cert-names, .cert-url { font-family: var(--font-mono); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.cert-facts { font-size: var(--fs-sm); }
+.cert-error { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+
+.cert-add-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 var(--sp-4); }
+.cert-add .actions { margin-top: var(--sp-3); }

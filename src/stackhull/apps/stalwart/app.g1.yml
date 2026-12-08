@@ -1,0 +1,57 @@
+id: stalwart
+name: Stalwart
+group: mail
+manifest_version: 1
+generation: 1
+containers:
+  main:
+    image: stalwartlabs/stalwart
+    tag: v1.2.4
+    update:
+      ceiling: "1.2"
+      scheme: semver
+      series: '^v\d+\.\d+\.\d+$'
+      blocks:
+        - { from_below: "2.0.0", reason: "a major release: Stalwart needs a reviewed upgrade path first" }
+    runs_as: image
+    # the image's own user is uid/gid 2000; CS creates and owns the g1 store dirs as 2000:2000 so a fresh
+    # install writes /var/lib/stalwart//LOG without a manual chown (a 1.6.1 gate bug)
+    owner: "2000:2000"
+    web_port: 8080
+    mounts:
+      - { kind: certs, target: /opt/certs }
+      - { kind: config, subpath: g1/etc, target: /etc/stalwart }
+      - { kind: config, subpath: g1/data, target: /var/lib/stalwart }
+exposure: { default: domain, allowed: [domain] }
+auth: { default: app, allowed: [app] }
+own_login: true
+login_check: { path: /jmap/session, expect: [401] }
+capabilities: [certs]
+certs: { pfx: false, verify_ports: [465, 993] }
+health: { http: { container: main, port: 8080, path: /healthz/ready, expect: [200] }, timeout: 300 }
+provides:
+  - { capability: mail-server, port: 143 }
+routes:
+  http:
+    port: 8080
+    additional_hosts: [mail, autodiscover, autoconfig, mta-sts]
+  tcp:
+    - { entrypoint: smtp, port: 25, tls: none, proxy_protocol: 2, host_sni: "*", forward: required, probe: tcp }
+    - { entrypoint: smtps, port: 465, tls: passthrough, proxy_protocol: 2, host_sni: "*", forward: required, probe: tcp }
+    - { entrypoint: imaps, port: 993, tls: passthrough, proxy_protocol: 2, host_sni: "*", forward: required, probe: tcp }
+secrets:
+  - { name: admin_password, kind: password, harvest: preseed, rotatable: true }
+checklist:
+  - id: dns-records
+    title: >-
+      CS publishes the mail DNS records when DNS management is on (Settings, DNS); otherwise create
+      them by hand: A/AAAA for mail, CNAMEs for autodiscover, autoconfig and mta-sts, plus MX, SPF,
+      DKIM, DMARC, TLS-RPT, MTA-STS and SRV _autodiscover._tcp (0 1 443 mail.<domain>).
+  - id: exchange-clients
+    title: >-
+      Exchange (ActiveSync) is switched on for fresh installs; a host that was upgraded keeps it off
+      until you enable it. Outlook and phone clients find it through the autodiscover SRV record and
+      the mail host name.
+snapshot: { stop: true }
+auto_update: { default: false }
+vpn_unsupported: "Mail needs a clean sending IP; VPN providers block port 25"

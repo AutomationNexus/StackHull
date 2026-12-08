@@ -1,0 +1,6 @@
+usage: cs cert issue [-h] [--name NAME] [--wait]
+
+options:
+  -h, --help   show this help message and exit
+  --name NAME
+  --wait       follow the job to its end

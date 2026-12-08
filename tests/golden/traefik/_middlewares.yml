@@ -1,0 +1,22 @@
+http:
+  middlewares:
+    cs-https-redirect:
+      redirectScheme:
+        scheme: https
+    cs-ping-allow:
+      ipAllowList:
+        sourceRange:
+        - 127.0.0.1/32
+        - ::1/128
+    cs-sso:
+      forwardAuth:
+        address: http://172.30.0.1:8800/api/auth/verify
+        authResponseHeaders:
+        - Cookie
+        trustForwardHeader: false
+    cs-strip:
+      forwardAuth:
+        address: http://172.30.0.1:8800/api/auth/verify?mode=strip
+        authResponseHeaders:
+        - Cookie
+        trustForwardHeader: false

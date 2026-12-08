@@ -1,0 +1,11 @@
+usage: cs routes [-h] {list,add,set,remove} ...
+
+positional arguments:
+  {list,add,set,remove}
+    list                the external routes
+    add                 route <host>.<edge.domain> to a backend URL
+    set                 change an external route
+    remove              remove an external route
+
+options:
+  -h, --help            show this help message and exit

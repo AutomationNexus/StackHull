@@ -1,0 +1,52 @@
+id: vaultwarden
+name: Vaultwarden
+group: security
+manifest_version: 1
+containers:
+  main:
+    image: vaultwarden/server
+    tag: 1.37.5
+    update:
+      ceiling: "1.37"
+      scheme: semver
+      series: '^\d+\.\d+\.\d+$'
+      release_notes: https://github.com/dani-garcia/vaultwarden/releases/tag/{version}
+      notes:
+        repo: dani-garcia/vaultwarden
+    runs_as: uid
+    web_port: 8080
+    env:
+      SIGNUPS_ALLOWED: "false"
+      INVITATIONS_ALLOWED: "false"
+      ROCKET_PORT: "8080"
+      DOMAIN: "{{ app.url }}"
+      ENABLE_WEBSOCKET: "true"
+      PUSH_ENABLED: "false"
+    mounts:
+      - { kind: config, subpath: data, target: /data }
+capabilities: [vpn]
+# the web vault needs a secure context (https) and a LAN port is plain http, so with no domain it does not fall back to lan
+exposure: { default: domain, allowed: [internal, lan, domain], needs_https: true }
+auth: { default: app }
+own_login: true
+login_check: { path: /api/accounts/profile, expect: [401] }
+health: { http: { container: main, port: 8080, path: /alive, expect: [200] } }
+secrets:
+  - { name: admin_token, kind: password, harvest: preseed, rotatable: true }
+  # Vaultwarden's own `hash --preset owasp` parameters (m=19456, t=2, p=1), made in process (ADR-009)
+  - { name: admin_token_hash, kind: derived, from: admin_token, algo: argon2id, env: ADMIN_TOKEN }
+checklist:
+  # WP-261f: SIGNUPS_ALLOWED is "false" above, so /#/signup refuses a new address until the admin page has invited it
+  - id: first-user
+    title: >-
+      Vaultwarden: make your first account. Signups are off, so open /admin, enter the admin token under Credentials,
+      invite your own email under Users, then sign up with that email at /#/signup.
+  - id: admin-config-json
+    title: >-
+      If you saved settings on Vaultwarden's admin page, data/config.json overrides ADMIN_TOKEN, and a
+      rotation in CS will not take effect until that key is removed there.
+snapshot: { sqlite: [data/db.sqlite3] }
+auto_update: { default: true }
+v1: { container_names: [Vaultwarden] }
+# on the shared VPN qbittorrent keeps 8080 (ADR-077)
+vpn_shared: { ports: { 8080: 8090 }, env: { ROCKET_PORT: "8090" } }

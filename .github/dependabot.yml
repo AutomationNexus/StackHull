@@ -1,0 +1,49 @@
+version: 2
+# One grouped minor/patch PR per ecosystem each week; majors are held back
+# until they have been tested deliberately (the 1.0.0 pin set is gated on a
+# real host). Security updates do not depend on this file.
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      pip-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # Upgrading ruff inherits new default rule families; test a bump
+      # deliberately instead of letting it redden CI with no commit.
+      - dependency-name: ruff
+      # 1.46.x breaks every request (otel-api regression); cap stays until
+      # that is verified fixed upstream.
+      - dependency-name: opentelemetry-api
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      npm-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      actions-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      # Action majors (checkout v4 -> v7 etc.) are deliberate upgrades, not
+      # weekly noise; security fixes still arrive as security updates.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]

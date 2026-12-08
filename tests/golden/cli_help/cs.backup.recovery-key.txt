@@ -1,0 +1,5 @@
+usage: cs backup recovery-key [-h] [--ack]
+
+options:
+  -h, --help  show this help message and exit
+  --ack       record that you saved it, which stops the doctor warning

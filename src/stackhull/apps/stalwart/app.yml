@@ -1,0 +1,52 @@
+id: stalwart
+name: Stalwart
+group: mail
+manifest_version: 1
+containers:
+  main:
+    image: stalwartlabs/stalwart
+    tag: v0.15.5
+    update:
+      ceiling: "0.15"
+      scheme: semver
+      series: '^v\d+\.\d+\.\d+$'
+      notes:
+        repo: stalwartlabs/mail-server
+      blocks:
+        - { from_below: "0.16.0", reason: "a one-way storage migration: use `cs app upgrade stalwart`" }
+    runs_as: uid
+    web_port: 8080
+    mounts:
+      - { kind: certs, target: /opt/certs }
+      - { kind: config, target: /opt/stalwart }
+exposure: { default: domain, allowed: [domain] }
+auth: { default: app, allowed: [app] }
+own_login: true
+login_check: { path: /api/principal, expect: [401] }
+capabilities: [certs]
+certs: { pfx: false, verify_ports: [465, 993] }
+health: { http: { container: main, port: 8080, path: /healthz/ready, expect: [200] }, timeout: 300,
+          extra: [{ check: proxy_roundtrip, entrypoint: imaps }] }
+provides:
+  - { capability: mail-server, port: 143 }
+routes:
+  http:
+    port: 8080
+    additional_hosts: [mail, autodiscover, autoconfig, mta-sts]
+  tcp:
+    - { entrypoint: smtp, port: 25, tls: none, proxy_protocol: 2, host_sni: "*", forward: required, probe: tcp }
+    - { entrypoint: smtps, port: 465, tls: passthrough, proxy_protocol: 2, host_sni: "*", forward: required, probe: tcp }
+    - { entrypoint: imaps, port: 993, tls: passthrough, proxy_protocol: 2, host_sni: "*", forward: required, probe: tcp }
+secrets:
+  - { name: admin_password, kind: password, harvest: preseed, rotatable: true }
+  - { name: admin_password_hash, kind: derived, from: admin_password, algo: argon2id, env: CS_FALLBACK_ADMIN_HASH }
+checklist:
+  - id: dns-records
+    title: >-
+      CS publishes the mail DNS records when DNS management is on (Settings, DNS); otherwise create
+      them by hand: A/AAAA for mail, CNAMEs for autodiscover, autoconfig and mta-sts, plus MX, SPF,
+      DKIM, DMARC, TLS-RPT and MTA-STS for your domain.
+snapshot: { stop: true }
+auto_update: { default: false }
+v1: { container_names: [Stalwart] }
+vpn_unsupported: "Mail needs a clean sending IP; VPN providers block port 25"

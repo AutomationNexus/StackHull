@@ -1,0 +1,16 @@
+usage: cs cert [-h] {add,rm,assign,assignments,issue,status,cloudflare-token,renew,verify} ...
+
+positional arguments:
+  {add,rm,assign,assignments,issue,status,cloudflare-token,renew,verify}
+    add                 add a pending named certificate
+    rm                  remove an unassigned named certificate
+    assign              assign an app to a certificate (default un-assigns)
+    assignments         list app certificate assignments
+    issue               queue a certificate issue
+    status              show the certificates
+    cloudflare-token    store the Cloudflare API token read from stdin
+    renew               queue an issue when one is due (--force: always) and wait
+    verify              handshake the edge and each consumer against the current leaf
+
+options:
+  -h, --help            show this help message and exit

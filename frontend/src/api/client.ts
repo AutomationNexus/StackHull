@@ -1,0 +1,145 @@
+import type { components } from './types'
+
+export type Schemas = components['schemas']
+
+/** The server's one error body (WP-11): callers branch on `code`, never on `message`. */
+export class ApiError extends Error {
+  readonly status: number
+  readonly code: string
+  readonly detail: Record<string, unknown> | null
+  /** Seconds from `Retry-After` (429). */
+  readonly retryAfter: number | null
+
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    detail: Record<string, unknown> | null = null,
+    retryAfter: number | null = null,
+  ) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+    this.detail = detail
+    this.retryAfter = retryAfter
+  }
+}
+
+/** `public`: login/setup (no session yet). `inline`: the caller shows 401/403 itself. */
+export type Mode = 'normal' | 'public' | 'inline'
+
+export interface Options {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+  body?: unknown
+  mode?: Mode
+  /** Aborts the request; it rejects with a `DOMException` named `AbortError`, never an `ApiError`. */
+  signal?: AbortSignal
+}
+
+/** True for the rejection `fetch` (and therefore `api()`) uses when a signal aborted the request. */
+export function isAbortError(e: unknown): boolean {
+  return typeof e === 'object' && e !== null && (e as { name?: unknown }).name === 'AbortError'
+}
+
+/** The daemon-side id an unexpected failure carries (`detail.error_id`, WP-317); plain hex only. */
+const ERROR_ID = /^[0-9a-f]{6,32}$/
+
+export function errorIdOf(e: unknown): string | null {
+  if (!(e instanceof ApiError)) return null
+  const id = e.detail?.error_id
+  return typeof id === 'string' && ERROR_ID.test(id) ? id : null
+}
+
+/** The message a banner shows: the API's own text, with ` (Error id: ...)` when one can be matched to a log. */
+export function describeError(e: unknown): string {
+  if (!(e instanceof ApiError)) return 'Request failed'
+  const id = errorIdOf(e)
+  return id ? `${e.message} (Error id: ${id})` : e.message
+}
+
+export interface Handlers {
+  onUnauthorized: () => void
+  /** Resolves true after a successful re-auth, false when the operator cancelled. */
+  requestReauth: () => Promise<boolean>
+}
+
+let handlers: Handlers = { onUnauthorized: () => {}, requestReauth: async () => false }
+
+export function configureClient(h: Handlers): void {
+  handlers = h
+}
+
+/** An in-app path only: one leading `/`, no `//`, no backslash, no whitespace. */
+export function safeNext(next: string | null | undefined): string {
+  if (!next || !next.startsWith('/') || next.includes('//') || /[\s\\]/.test(next)) return '/'
+  return next
+}
+
+export function loginUrl(from: string): string {
+  return `/login?next=${encodeURIComponent(safeNext(from))}`
+}
+
+/** Read on every call: the cookie changes with each login, so it is never cached. */
+function csrfCookie(): string | null {
+  const hit = document.cookie.split('; ').find((c) => c.startsWith('cs_csrf='))
+  return hit ? decodeURIComponent(hit.slice('cs_csrf='.length)) : null
+}
+
+async function send(path: string, o: Options): Promise<Response> {
+  const headers: Record<string, string> = {}
+  if (o.body !== undefined) headers['Content-Type'] = 'application/json'
+  if ((o.method ?? 'GET') !== 'GET' && o.mode !== 'public') {
+    let token = csrfCookie()
+    if (!token) {
+      await fetch('/api/auth/session', { credentials: 'same-origin' }).catch(() => undefined)
+      token = csrfCookie()
+    }
+    if (token) headers['X-CSRF-Token'] = token
+  }
+  return fetch(path, {
+    method: o.method ?? 'GET',
+    headers,
+    credentials: 'same-origin',
+    signal: o.signal,
+    body: o.body === undefined ? undefined : JSON.stringify(o.body),
+  })
+}
+
+async function toError(res: Response): Promise<ApiError> {
+  const body = (await res.json().catch(() => null)) as {
+    code?: string
+    message?: string
+    detail?: Record<string, unknown> | null
+  } | null
+  const wait = Number(res.headers.get('Retry-After'))
+  return new ApiError(
+    res.status,
+    body?.code ?? 'internal',
+    body?.message ?? `request failed (${res.status})`,
+    body?.detail ?? null,
+    Number.isFinite(wait) && wait > 0 ? wait : null,
+  )
+}
+
+export async function api<T>(path: string, o: Options = {}, retried = false): Promise<T> {
+  // An aborted signal rejects here (DOMException `AbortError`) and is passed on untouched: it is not an
+  // API failure, so it never becomes an `ApiError` and never triggers the login redirect.
+  const res = await send(path, o)
+  if (res.ok) return (res.status === 204 ? undefined : await res.json()) as T
+  const err = await toError(res)
+  if ((o.mode ?? 'normal') === 'normal') {
+    if (err.status === 401) {
+      handlers.onUnauthorized()
+    } else if (err.code === 'reauth_required' && !retried) {
+      if (!(await handlers.requestReauth())) {
+        throw new ApiError(403, 'reauth_cancelled', 'Re-authentication was cancelled')
+      }
+      return api<T>(path, o, true)
+    }
+  }
+  throw err
+}
+
+export const post = <T>(path: string, body?: unknown, mode?: Mode) =>
+  api<T>(path, { method: 'POST', body, mode })

@@ -1,0 +1,18 @@
+{
+  "_header": {
+    "captured_from": "synthetic: modelled on LINKS section 5, not captured from the pinned images (WP-26 gate item)",
+    "image_digests": {
+      "prowlarr": "synthetic",
+      "qbittorrent": "synthetic",
+      "sonarr": "synthetic"
+    }
+  },
+  "body": {
+    "api_key": "<apiKey>",
+    "external_url": "",
+    "name": "Radarr (CS)",
+    "tags": "",
+    "type": "radarr",
+    "url": "http://radarr:7878"
+  }
+}

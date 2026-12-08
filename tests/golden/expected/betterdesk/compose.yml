@@ -1,0 +1,216 @@
+name: cs-betterdesk
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  betterdesk:
+    container_name: cs-betterdesk
+    depends_on:
+      betterdesk-server:
+        condition: service_started
+    environment:
+      ADMIN_PASSWORD: ${CS_SECRET__ADMIN_PASSWORD:?missing}
+      ADMIN_USERNAME: admin
+      API_KEY_PATH: /opt/rustdesk/.api_key
+      BETTERDESK_API_PORT: '21114'
+      BETTERDESK_API_URL: http://betterdesk-server:21114/api
+      CDAP_PORT: '21122'
+      CLIENT_API_PORT: '21121'
+      DATA_DIR: /app/data
+      DB_PATH: /opt/rustdesk/db_v2.sqlite3
+      DOCKER: 'true'
+      ENCRYPTED_ONLY: '1'
+      MAP_CDAP_PORT: '21122'
+      MAP_CLIENT_API_PORT: '21121'
+      MAP_RELAY_SERVICE_PORT: '21117'
+      MAP_TCP_UDP_SERVICE_PORT: '21116'
+      MAP_WEB_CONSOLE_PORT: '5000'
+      MAP_WS_RELAY_PORT: '21119'
+      MAP_WS_SIGNAL_PORT: '21118'
+      NAT_SERVICE_PORT: '21115'
+      NODE_ENV: production
+      PORT: '5000'
+      PUB_KEY_PATH: /opt/rustdesk/id_ed25519.pub
+      RELAY_SERVICE_PORT: '21117'
+      RUSTDESK_PATH: /opt/rustdesk
+      SERVER_BACKEND: betterdesk
+      TCP_UDP_SERVICE_PORT: '21116'
+      WEB_CONSOLE_PORT: '5000'
+      WS_HBBR_HOST: betterdesk-server
+      WS_HBBR_PORT: '21117'
+      WS_HBBS_HOST: betterdesk-server
+      WS_HBBS_PORT: '21116'
+      WS_RELAY_PORT: '21119'
+      WS_SIGNAL_PORT: '21118'
+    image: ghcr.io/unitronix/betterdesk-console@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+    labels:
+      io.stackhull.app: betterdesk
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:3a5388626bd08f03c0edbfef13263b9e902a476830d558b100623ce9c5d9f242
+      io.stackhull.rev: '1'
+      io.stackhull.service: betterdesk
+      io.stackhull.tag: 3.6.20
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - betterdesk
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/cs/config/BetterDesk/server
+      target: /opt/rustdesk
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/cs/config/BetterDesk/console
+      target: /app/data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind
+  betterdesk-server:
+    cap_drop:
+    - ALL
+    command:
+    - /usr/local/bin/betterdesk-server
+    - -mode
+    - all
+    - -key-file
+    - /opt/rustdesk/id_ed25519
+    container_name: cs-betterdesk-server
+    environment:
+      ADMIN_PASSWORD: ${CS_SECRET__ADMIN_PASSWORD:?missing}
+      ADMIN_USERNAME: admin
+      BETTERDESK_API_PORT: '21114'
+      CDAP_PORT: '21122'
+      CLIENT_API_PORT: '21121'
+      DOCKER: 'true'
+      ENCRYPTED_ONLY: '1'
+      MAP_CDAP_PORT: '21122'
+      MAP_CLIENT_API_PORT: '21121'
+      MAP_RELAY_SERVICE_PORT: '21117'
+      MAP_TCP_UDP_SERVICE_PORT: '21116'
+      MAP_WEB_CONSOLE_PORT: '5000'
+      MAP_WS_RELAY_PORT: '21119'
+      MAP_WS_SIGNAL_PORT: '21118'
+      NAT_SERVICE_PORT: '21115'
+      NODE_ENV: production
+      RELAY_SERVERS: betterdesk.example.com
+      RELAY_SERVICE_PORT: '21117'
+      SERVER_BACKEND: betterdesk
+      TCP_UDP_SERVICE_PORT: '21116'
+      WEB_CONSOLE_PORT: '5000'
+      WS_RELAY_PORT: '21119'
+      WS_SIGNAL_PORT: '21118'
+    healthcheck:
+      disable: true
+    image: ghcr.io/unitronix/betterdesk-server@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+    labels:
+      io.stackhull.app: betterdesk
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:3a5388626bd08f03c0edbfef13263b9e902a476830d558b100623ce9c5d9f242
+      io.stackhull.rev: '1'
+      io.stackhull.service: betterdesk-server
+      io.stackhull.tag: 3.6.20
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - betterdesk-server
+    pids_limit: 1024
+    ports:
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '21115'
+      target: 21115
+    - host_ip: '::'
+      protocol: tcp
+      published: '21115'
+      target: 21115
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '21116'
+      target: 21116
+    - host_ip: '::'
+      protocol: tcp
+      published: '21116'
+      target: 21116
+    - host_ip: 0.0.0.0
+      protocol: udp
+      published: '21116'
+      target: 21116
+    - host_ip: '::'
+      protocol: udp
+      published: '21116'
+      target: 21116
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '21117'
+      target: 21117
+    - host_ip: '::'
+      protocol: tcp
+      published: '21117'
+      target: 21117
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '21118'
+      target: 21118
+    - host_ip: '::'
+      protocol: tcp
+      published: '21118'
+      target: 21118
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '21119'
+      target: 21119
+    - host_ip: '::'
+      protocol: tcp
+      published: '21119'
+      target: 21119
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '21122'
+      target: 21122
+    - host_ip: '::'
+      protocol: tcp
+      published: '21122'
+      target: 21122
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/cs/config/BetterDesk/server
+      target: /opt/rustdesk
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

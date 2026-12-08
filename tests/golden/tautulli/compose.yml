@@ -1,0 +1,53 @@
+name: cs-tautulli
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  tautulli:
+    container_name: cs-tautulli
+    environment:
+      PGID: '911'
+      PUID: '911'
+      UMASK: '002'
+    image: lscr.io/linuxserver/tautulli@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: tautulli
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:ee33d730b1d1c543218fc30104ba07979f7eadca2c6079ec8171bd9d4f32b4f4
+      io.stackhull.rev: '1'
+      io.stackhull.service: tautulli
+      io.stackhull.tag: v2.19.1-ls254
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - tautulli
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Tautulli/config
+      target: /config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Tautulli/JBOPS
+      target: /config/JBOPS
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

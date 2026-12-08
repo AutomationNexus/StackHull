@@ -1,0 +1,8 @@
+usage: cs vpn [-h] {verify} ...
+
+positional arguments:
+  {verify}
+    verify    check route, bypass, DNS, public IP and sidecars of every VPN app
+
+options:
+  -h, --help  show this help message and exit

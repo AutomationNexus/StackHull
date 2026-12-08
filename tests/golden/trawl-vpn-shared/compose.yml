@@ -1,0 +1,99 @@
+name: cs-trawl
+networks:
+  cs-trawl-vpn:
+    enable_ipv6: true
+    internal: true
+    ipam:
+      config:
+      - subnet: 10.98.7.0/24
+      - subnet: fd00:1:2:3::/80
+    name: cs-trawl-vpn
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  trawl:
+    container_name: cs-trawl
+    depends_on:
+      trawl-redis:
+        condition: service_started
+    environment:
+      MITM_CA_DIR: /data/proxy-ca
+      MITM_ENABLED: 'true'
+      MITM_HOST: 127.0.0.1
+      MITM_PORT: '8192'
+      PORT: '8191'
+      REDIS_URL: redis://trawl-redis:6379
+    image: ghcr.io/germondai/trawl@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: trawl
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:471a9f5e900a42049bf2d4358b7b473e27c798759311eba03da69f8df8bbce34
+      io.stackhull.rev: '1'
+      io.stackhull.service: trawl
+      io.stackhull.tag: 1.13.0
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    network_mode: container:cs-vpn-gluetun
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    shm_size: 2gb
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Trawl/proxy-ca
+      target: /data/proxy-ca
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind
+  trawl-redis:
+    cap_drop:
+    - ALL
+    command:
+    - redis-server
+    - --save
+    - ''
+    - --appendonly
+    - 'no'
+    container_name: cs-trawl-redis
+    image: docker.io/library/redis@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: trawl
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:471a9f5e900a42049bf2d4358b7b473e27c798759311eba03da69f8df8bbce34
+      io.stackhull.rev: '1'
+      io.stackhull.service: trawl-redis
+      io.stackhull.tag: 7.4.12
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      cs-trawl-vpn:
+        aliases:
+        - trawl-redis
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

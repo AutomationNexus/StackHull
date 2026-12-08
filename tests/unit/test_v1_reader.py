@@ -1,0 +1,402 @@
+"""The v1 reader (WP-16): discovery, state parsing, units, dashboard, layout, acme."""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from v1_fixture import build_v1
+
+from stackhull.docker.fake import FakeDocker
+from stackhull.migrate import v1_reader
+from stackhull.migrate.readonly import ReadOnlyDocker
+from stackhull.migrate.v1_reader import (
+    SECRET_MAP,
+    SecretRow,
+    detect_v1,
+    discover_state,
+    docker_registry_hosts,
+    env_key_names,
+    find_acme,
+    read_acme,
+    read_v1,
+    secret_plan,
+)
+
+
+def codes(snap):
+    return [b["code"] for b in snap.blockers]
+
+
+def test_discovery_order(tmp_path):
+    fx = build_v1(tmp_path, containers=False)
+    flag = tmp_path / "flag.json"
+    flag.write_text("{}", encoding="utf-8")
+    other = tmp_path / "unit-state.json"
+    other.write_text("{}", encoding="utf-8")
+    fx.outputs["systemctl cat cognitivesystems-update.service"] = (
+        0,
+        f"[Service]\nExecStart=/usr/bin/python3 -m cognitivesystems update --state {other} --trigger scheduled\n",
+    )
+    assert discover_state(flag, fx.env) == flag
+    assert discover_state(None, fx.env) == other
+    del fx.outputs["systemctl cat cognitivesystems-update.service"]
+    assert discover_state(None, fx.env) == fx.state_path
+    assert discover_state(tmp_path / "missing.json", fx.env) is None
+    fx.state_path.unlink()
+    assert discover_state(None, fx.env) is None
+
+
+def test_allowlisted_values_and_secret_flags(tmp_path):
+    fx = build_v1(tmp_path, containers=False)
+    snap = read_v1(fx.state_path, fx.env)
+    assert snap.blockers == [] and snap.schema_version == 7
+    assert snap.values["domain"] == "example.com" and snap.values["puid"] == 1000
+    assert snap.values["installed"] == ["Sonarr", "Traefik"]
+    assert snap.values["registries"] == ["registry.example.com"]
+    assert snap.values["update_scheduler"] == {"cadence": "daily"}
+    assert snap.values["site"]["network"]["trusted_proxy_cidrs"] == [
+        "172.30.0.0/24",
+        "2001:db8:30::/80",
+    ]
+    assert snap.secret_flags["cf_dns_token"] is True
+    assert snap.secret_flags["passwords.svc.private/sonarr"] is True
+    assert snap.secret_flags["api_keys.crossseed"] is True
+    assert snap.unknown_keys == []
+    assert not any(
+        c in json.dumps([snap.values, snap.secret_flags]) for c in fx.canaries.all
+    )
+
+
+def test_unknown_key_is_name_only_and_warns(tmp_path):
+    fx = build_v1(tmp_path, containers=False)
+    fx.state["mystery"] = {"inner": "CANARY-X"}
+    fx.rewrite_state()
+    snap = read_v1(fx.state_path, fx.env)
+    assert snap.unknown_keys == ["mystery"]
+    assert snap.secret_flags["mystery.inner"] is True
+    assert any("mystery" in w for w in snap.warnings)
+    assert "CANARY-X" not in repr(snap)
+
+
+def test_schema_mismatch_is_a_blocker(tmp_path):
+    fx = build_v1(tmp_path, schema=6, containers=False)
+    assert "v1_schema" in codes(read_v1(fx.state_path, fx.env))
+
+
+def test_unreadable_state_raises_without_content(tmp_path):
+    bad = tmp_path / "s.json"
+    bad.write_text("{not json CANARY-Z", encoding="utf-8")
+    with pytest.raises(ValueError) as err:
+        read_v1(bad)
+    assert "CANARY-Z" not in str(err.value)
+
+
+@pytest.mark.parametrize("rel", ["mgr", "mgr/sub", ""])
+def test_state_root_collision(tmp_path, rel):
+    fx = build_v1(tmp_path, containers=False)
+    mgr = tmp_path / "v1" / "mgr"
+    state = (
+        mgr / "sub" / "state.json"
+        if rel == "mgr/sub"
+        else (mgr / "state.json" if rel else fx.root)
+    )
+    if rel:
+        state.parent.mkdir(parents=True, exist_ok=True)
+        state.write_text(json.dumps({"schema_version": 7}), encoding="utf-8")
+    else:  # the state root contains the manager dir
+        state = fx.root / "state.json"
+        state.write_text(json.dumps({"schema_version": 7}), encoding="utf-8")
+        mgr.mkdir(exist_ok=True)
+    assert "state_root_collision" in codes(read_v1(state, fx.env))
+
+
+def test_default_path_is_no_collision(tmp_path):
+    fx = build_v1(tmp_path, containers=False)
+    assert "state_root_collision" not in codes(read_v1(fx.state_path, fx.env))
+    real = replace(fx.env, manager_dirs=v1_reader.MANAGER_DIRS)
+    assert "state_root_collision" not in codes(read_v1(fx.state_path, real))
+
+
+def test_env_keys_and_docker_config(tmp_path):
+    fx = build_v1(tmp_path)
+    wd = Path(
+        fx.docker.inspect_container("Sonarr")["Config"]["Labels"][
+            "com.docker.compose.project.working_dir"
+        ]
+    )
+    names = env_key_names(wd)
+    assert names == ["PUID", "TOKEN_SONARR"] and env_key_names(tmp_path / "none") == []
+    assert docker_registry_hosts(fx.env) == (["registry.example.com"], False)
+    cfg = fx.root / "dockercfg.json"
+    cfg.write_text(json.dumps({"auths": {}, "credsStore": "pass"}), encoding="utf-8")
+    assert docker_registry_hosts(fx.env) == ([], True)
+    cfg.unlink()
+    assert docker_registry_hosts(fx.env) == ([], False)
+
+
+def test_acme_reads_certificate_only(tmp_path, monkeypatch):
+    fx = build_v1(tmp_path)
+    decoded = []
+    real = base64.b64decode
+    monkeypatch.setattr(
+        v1_reader.base64,
+        "b64decode",
+        lambda v, *a, **k: decoded.append(v) or real(v, *a, **k),
+    )
+    mounts = fx.docker.inspect_container("Traefik")["Mounts"]
+    path = find_acme(mounts)
+    assert path.name == "lets_encrypt_ssl.json"
+    (cert,) = read_acme(path)
+    assert (
+        cert["main"] == "example.com"
+        and cert["sans"] == ["*.example.com"]
+        and cert["staging"] is False
+    )
+    assert cert["resolver"] == "le" and cert["not_after"].startswith("20")
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    assert decoded == [doc["le"]["Certificates"][0]["certificate"]]
+    assert not any(c in json.dumps(cert) for c in fx.canaries.all)
+
+
+def test_find_acme_in_a_mounted_dir(tmp_path):
+    d = tmp_path / "d"
+    d.mkdir()
+    (d / "acme.json").write_text("{}", encoding="utf-8")
+    assert find_acme([{"Source": str(d)}]) == d / "acme.json"
+    assert find_acme([{"Source": str(tmp_path / "none")}]) is None
+
+
+SS_UNIT = 'LISTEN 0 128 127.0.0.1:8800 0.0.0.0:* users:(("python3",pid=4242,fd=5))\n'
+
+
+def _proc(fx, pid, text):
+    d = fx.root / "proc" / str(pid)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "cgroup").write_text(text, encoding="utf-8")
+
+
+def test_dashboard_unit_process_none(tmp_path):
+    fx = build_v1(tmp_path, containers=False)
+    assert v1_reader.dashboard(fx.env) == {"kind": "none"}
+    fx.outputs["ss -Htlnp"] = (0, SS_UNIT)
+    _proc(fx, 4242, "0::/system.slice/cognitivesystems-web.service\n")
+    assert v1_reader.dashboard(fx.env) == {
+        "kind": "unit",
+        "unit": "cognitivesystems-web.service",
+    }
+    _proc(fx, 4242, "0::/user.slice/session-3.scope\n")
+    assert v1_reader.dashboard(fx.env) == {"kind": "process", "pid": 4242}
+    assert v1_reader.listeners(fx.env) == [(8800, 4242)]
+
+
+def _venv(tmp_path, base, *, cfg=True, version="0.1.5"):
+    v = tmp_path / base
+    (v / "bin").mkdir(parents=True)
+    (v / "bin" / "python").write_text("", encoding="utf-8")
+    (v / "bin" / "cognitivesystems").write_text("", encoding="utf-8")
+    meta = (
+        v
+        / "lib"
+        / "python3.12"
+        / "site-packages"
+        / f"cognitivesystems-{version}.dist-info"
+    )
+    meta.mkdir(parents=True)
+    (meta / "METADATA").write_text(
+        f"Name: cognitivesystems\nVersion: {version}\n", encoding="utf-8"
+    )
+    if cfg:
+        (v / "pyvenv.cfg").write_text("home = /usr\n", encoding="utf-8")
+    return v
+
+
+@pytest.mark.parametrize(
+    "base,cfg,kind",
+    [
+        ("pipx/venvs/cognitivesystems", True, "pipx"),
+        ("opt-venv", True, "venv"),
+        ("plain", False, "other"),
+    ],
+)
+def test_install_layout_kinds(tmp_path, base, cfg, kind):
+    fx = build_v1(tmp_path, containers=False)
+    v = _venv(tmp_path, base, cfg=cfg)
+    fx.outputs["systemctl cat cognitivesystems-update.service"] = (
+        0,
+        f"ExecStart={v / 'bin' / 'python'} -m cognitivesystems update\n",
+    )
+    env = replace(fx.env, bin_dirs=(v / "bin",))
+    lay = v1_reader.install_layout(env)
+    assert lay["kind"] == kind and lay["version"] == "0.1.5"
+    assert lay["links"] == [str(v / "bin" / "cognitivesystems")] and lay["venv"] == str(
+        v
+    )
+
+
+@pytest.mark.skipif(os.name != "posix", reason="symlinks need privileges on Windows")
+def test_install_layout_venv_python_symlinked_to_base_interpreter(tmp_path):
+    # pipx's bin/python links to the system interpreter; resolving it lost the venv (M2 gate dry-run)
+    fx = build_v1(tmp_path, containers=False)
+    v = _venv(tmp_path, "pipx/venvs/cognitivesystems")
+    base = tmp_path / "usr" / "bin" / "python3.13"
+    base.parent.mkdir(parents=True)
+    base.write_text("", encoding="utf-8")
+    (v / "bin" / "python").unlink()
+    (v / "bin" / "python").symlink_to(base)
+    link = tmp_path / "local" / "bin" / "cognitivesystems"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(v / "bin" / "cognitivesystems")
+    fx.outputs["systemctl cat cognitivesystems-update.service"] = (
+        0,
+        f"ExecStart={v / 'bin' / 'python'} -m cognitivesystems update\n",
+    )
+    lay = v1_reader.install_layout(replace(fx.env, bin_dirs=(link.parent,)))
+    assert lay["kind"] == "pipx" and lay["version"] == "0.1.5"
+    assert lay["venv"] == str(v) and lay["links"] == [str(link)]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="symlinks need privileges on Windows")
+def test_install_layout_venv_behind_an_aliased_parent_dir(tmp_path):
+    # ExecStart names the venv through an alias (/home -> /var/home); the shim resolves to the real
+    # path: both must land on one venv or the link is dropped
+    fx = build_v1(tmp_path, containers=False)
+    v = _venv(tmp_path, "real/pipx/venvs/cognitivesystems")
+    (tmp_path / "alias").symlink_to(tmp_path / "real")
+    via = tmp_path / "alias" / "pipx" / "venvs" / "cognitivesystems"
+    link = tmp_path / "local" / "bin" / "cognitivesystems"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(v / "bin" / "cognitivesystems")
+    fx.outputs["systemctl cat cognitivesystems-update.service"] = (
+        0,
+        f"ExecStart={via / 'bin' / 'python'} -m cognitivesystems update\n",
+    )
+    lay = v1_reader.install_layout(replace(fx.env, bin_dirs=(link.parent,)))
+    assert lay["venv"] == os.path.realpath(v) and lay["links"] == [str(link)]
+
+
+def test_install_layout_skips_the_managers_own_install(tmp_path):
+    fx = build_v1(tmp_path, containers=False)
+    v = _venv(tmp_path, "v1/mgr/venv")
+    fx.outputs["systemctl cat cognitivesystems-update.service"] = (
+        0,
+        f"ExecStart={v / 'bin' / 'python'} -m x\n",
+    )
+    assert v1_reader.install_layout(fx.env)["venv"] is None
+
+
+def test_install_layout_falls_back_to_path_lookup(tmp_path):
+    fx = build_v1(tmp_path, containers=False)
+    v = _venv(tmp_path, "viapath")
+    del fx.outputs["systemctl cat cognitivesystems-update.service"]
+    env = replace(fx.env, which=lambda _: str(v / "bin" / "cognitivesystems"))
+    assert v1_reader.install_layout(env)["version"] == "0.1.5"
+
+
+def test_units_listing_finds_a_disabled_timer_through_its_unit_file(tmp_path):
+    """WP-130: host B's disabled, unreferenced timer and its static service are not loaded units."""
+    fx = build_v1(tmp_path, containers=False)
+    fx.outputs["systemctl list-units --all --plain --no-legend cognitivesystems*"] = (
+        0, "cognitivesystems.service loaded active running x\n",
+    )
+    fx.outputs["systemctl list-timers --all --plain --no-legend cognitivesystems*"] = (0, "")
+    fx.outputs["systemctl list-unit-files --plain --no-legend cognitivesystems*"] = (
+        0,
+        "cognitivesystems-update.service static -\ncognitivesystems-update.timer disabled enabled\n"
+        "cognitivesystems.service enabled enabled\ncognitivesystems-job@.service static -\n",
+    )
+    for name, (a, e) in {"cognitivesystems-update.service": ("inactive", "static"),
+                         "cognitivesystems-update.timer": ("inactive", "disabled")}.items():  # fmt: skip
+        fx.outputs[f"systemctl show {name} --property=ActiveState,UnitFileState"] = (
+            0, f"ActiveState={a}\nUnitFileState={e}\n",
+        )
+    units = {u["name"]: (u["active"], u["enabled"]) for u in v1_reader.read_units(fx.env)}
+    assert units == {
+        "cognitivesystems-update.service": ("inactive", "static"),
+        "cognitivesystems-update.timer": ("inactive", "disabled"),
+        "cognitivesystems.service": ("unknown", "unknown"),
+    }  # the template unit file is not a unit
+
+
+def test_units_listing(tmp_path):
+    fx = build_v1(tmp_path, containers=False)
+    fx.outputs["systemctl list-units --all --plain --no-legend cognitivesystems*"] = (
+        0,
+        "cognitivesystems-update.service loaded inactive dead x\n",
+    )
+    fx.outputs["systemctl list-timers --all --plain --no-legend cognitivesystems*"] = (
+        0,
+        "Mon 2026 1h Sun 2026 2h ago cognitivesystems-update.timer cognitivesystems-update.service\n",
+    )
+    fx.outputs[
+        "systemctl show cognitivesystems-update.timer --property=ActiveState,UnitFileState"
+    ] = (0, "ActiveState=active\nUnitFileState=enabled\n")
+    units = v1_reader.read_units(fx.env)
+    assert [u["name"] for u in units] == [
+        "cognitivesystems-update.service",
+        "cognitivesystems-update.timer",
+    ]
+    assert units[1] == {
+        "name": "cognitivesystems-update.timer",
+        "active": "active",
+        "enabled": "enabled",
+    }
+    assert units[0]["active"] == "unknown"
+
+
+def test_detect_v1_three_signals_and_clean_host(tmp_path):
+    fx = build_v1(tmp_path, containers=False)
+    clean = replace(fx.env, run=lambda *a, **k: None, home=tmp_path / "nohome")
+    assert detect_v1(ReadOnlyDocker(FakeDocker()), clean) is None
+    assert detect_v1(None, clean) is None
+    assert (
+        detect_v1(None, replace(clean, home=fx.home)).state_path == fx.state_path
+    )  # default state
+    unit = replace(
+        clean,
+        run=lambda argv, **k: (
+            (0, "ExecStart=/x/python -m a\n") if argv[1] == "cat" else None
+        ),
+    )
+    assert detect_v1(None, unit) is not None  # update unit
+    full = build_v1(tmp_path / "b")
+    got = detect_v1(ReadOnlyDocker(full.docker), replace(clean))
+    assert got is not None and got.project_present is True  # compose project label
+
+
+def test_secret_map_rows():
+    assert [r.new_name for r in SECRET_MAP] == [
+        "cloudflare.dns_token",
+        "crossseed.api_key",
+        "wg-easy.password",
+        "portainer.admin_password",
+        "paperless.admin_password",
+        "code-server.password",
+        "vaultwarden.admin_token",
+        "sftpgo.admin_password",
+    ]
+    rows = (
+        SecretRow(
+            "x.pw",
+            (
+                "passwords.svc.private/x",
+                "passwords.svc.x",
+                "passwords.container_service",
+            ),
+        ),
+    )
+    assert secret_plan(
+        {"passwords.svc.x": True, "passwords.container_service": True}, rows
+    ) == [{"v1_key": "passwords.svc.x", "new_name": "x.pw", "present": True}]
+    assert secret_plan({}, rows)[0] == {
+        "v1_key": "passwords.svc.private/x",
+        "new_name": "x.pw",
+        "present": False,
+    }
+    plan = secret_plan({"cf_dns_token": True})
+    assert len(plan) == 8 and plan[0]["present"] is True and plan[1]["present"] is False
+    assert not any("derived" in r.new_name for r in SECRET_MAP)

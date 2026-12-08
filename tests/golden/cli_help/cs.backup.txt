@@ -1,0 +1,14 @@
+usage: cs backup [-h] {run,list,encryption,recovery-key,restore,verify,export} ...
+
+positional arguments:
+  {run,list,encryption,recovery-key,restore,verify,export}
+    run                 run a backup now
+    list                the backup sets
+    encryption          show or switch the at-rest encryption of new sets (SECURITY S17)
+    recovery-key        print the backup recovery key again
+    restore             restore one app's config, or the manager, from a set
+    verify              restore drill: read every archive of a set back and check it
+    export              download a whole set as one tar, for an off-site copy
+
+options:
+  -h, --help            show this help message and exit

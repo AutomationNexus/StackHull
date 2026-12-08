@@ -1,0 +1,18 @@
+"""The ``cs`` argument parser."""
+
+from __future__ import annotations
+
+import argparse
+
+from stackhull import __version__
+from stackhull.cli import commands
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build the top-level parser with every verb."""
+    p = argparse.ArgumentParser(prog="cs", description="Stackhull")
+    p.add_argument("--version", action="version", version=__version__)
+    sub = p.add_subparsers(dest="command", required=True)
+    commands.register(sub)
+    sub.metavar = "{" + ",".join(n for n in sub.choices if not n.startswith("_")) + "}"
+    return p

@@ -1,0 +1,25 @@
+/* Plain CSS, no framework (WP-13). Order matters: fonts, tokens, element defaults, then components.
+   The design spec (tokens, glass levels, fallbacks, components, contrast) is docs/design-system.md.
+   Fonts and the shared token layer are documented in docs/design-system.md. */
+@import './styles/fonts.css';
+@import './styles/tokens.css';
+@import './styles/base.css';
+@import './styles/components.css';
+@import './styles/pages/shell.css';
+@import './styles/pages/backups.css';
+@import './styles/pages/auth.css';
+@import './styles/pages/certs.css';
+@import './styles/pages/dashboard.css';
+@import './styles/pages/settings-storage-network.css';
+@import './styles/pages/apps.css';
+@import './styles/pages/app-tabs.css';
+@import './styles/pages/store.css';
+@import './styles/pages/stacks.css';
+@import './styles/pages/settings-notify-updates.css';
+@import './styles/pages/system-ops.css';
+@import './styles/pages/wizard.css';
+@import './styles/pages/system-update-activity.css';
+@import './styles/pages/jobs.css';
+@import './styles/pages/logs.css';
+@import './styles/pages/attention.css';
+@import './styles/pages/network-map.css';

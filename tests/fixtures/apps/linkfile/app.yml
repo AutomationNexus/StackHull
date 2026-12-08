@@ -1,0 +1,14 @@
+id: linkfile
+name: Linkfile
+group: manage
+manifest_version: 1
+containers:
+  main:
+    image: example.com/linkfile
+    tag: "1"
+    runs_as: image
+    web_port: 8083
+exposure: { default: lan, allowed: [lan] }
+health: { docker: { container: main } }
+consumes:
+  - { capability: "arr:tv", need: optional }

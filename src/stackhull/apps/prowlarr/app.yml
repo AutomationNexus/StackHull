@@ -1,0 +1,71 @@
+id: prowlarr
+name: Prowlarr
+group: arr
+manifest_version: 1
+containers:
+  main:
+    image: lscr.io/linuxserver/prowlarr
+    tag: 3.1.0.5799-ls171
+    update:
+      ceiling: "3.1"
+      scheme: lsio
+      series: '^\d+\.\d+\.\d+\.\d+-ls\d+$'
+      release_notes: https://github.com/linuxserver/docker-prowlarr/releases/tag/{tag}
+      notes:
+        repo: linuxserver/docker-prowlarr
+    runs_as: lsio
+    web_port: 9696
+    mounts:
+      - { kind: config, subpath: config, target: /config }
+# WP-267: a metrics exporter beside the app. It is a sidecar on the CS network (how it reaches prowlarr:9696, through the
+# gluetun alias when Prowlarr is VPN-routed) and on cs-observe (how Prometheus reaches it), in BOTH VPN states: it is
+# never in the VPN namespace and never on cs-prowlarr-vpn (ADR-093 amendment). It has no web route and no host port
+sidecars:
+  exporter:
+    image: ghcr.io/onedr0p/exportarr
+    tag: v2.3.0
+    update:
+      ceiling: "2.3"
+      scheme: semver
+      series: '^v2\.\d+\.\d+$'
+      release_notes: https://github.com/onedr0p/exportarr/releases/tag/{tag}
+      notes:
+        repo: onedr0p/exportarr
+    runs_as: uid
+    command: [prowlarr]
+    link_networks: [observe]
+    # WP-273a (audit L3): verified read-only in the WSL smoke: it starts and serves as 911:911 (exportarr's
+    # /metrics call needs a live app; it answers the same without read_only)
+    read_only: true
+    # WP-275 (D47): metrics only; a dead exporter never fails the app, its update or its other links
+    essential: false
+    env:
+      URL: "http://prowlarr:9696"
+      PORT: "9707"
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: app, bypass_paths: [/api, /ping] }
+own_login: true
+# WP-261i: CS sets the login up itself; it starts behind the CS sign-in and moves to its own
+# login once login_check confirms it works (lifecycle/login_policy.py)
+login_policy: true
+login_check: { path: /, expect: ["3xx"], location: /login }
+capabilities: [vpn]
+health: { http: { container: main, port: 9696, path: /ping }, timeout: 120 }
+provides:
+  - capability: indexer-manager
+    port: 9696
+    path: /api/v1/system/status
+    auth: { header: X-Api-Key, secret: api_key }
+  - { capability: metrics, container: exporter, port: 9707, path: /metrics, scrape_interval: 60 }
+consumes:
+  - { capability: "arr:tv", need: optional, cardinality: many }
+  - { capability: "arr:movies", need: optional, cardinality: many }
+  - { capability: "arr:adult", need: optional, cardinality: many }
+  - { capability: "arr:music", need: optional, cardinality: many }
+  - { capability: cf-solver, need: optional, cardinality: one, prefer: [flaresolverr, byparr] }
+secrets:
+  - { name: api_key, kind: api_key, harvest: preseed, env: PROWLARR__AUTH__APIKEY, container_env: { exporter: APIKEY }, format: api_key_alnum }
+  - { name: ui_password, kind: password, harvest: preseed }
+snapshot: { exclude: [config/logs, "config/logs.db*", config/Backups], sqlite: [config/prowlarr.db] }
+auto_update: { default: true }
+v1: { container_names: [Prowlarr] }

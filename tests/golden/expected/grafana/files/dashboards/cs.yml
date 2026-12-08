@@ -1,0 +1,12 @@
+# Managed by Stackhull: edits are overwritten. The dashboards are in cs/ and are read-only in the UI (copy one to change it).
+apiVersion: 1
+providers:
+  - name: Stackhull
+    orgId: 1
+    folder: Stackhull
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/provisioning/dashboards/cs

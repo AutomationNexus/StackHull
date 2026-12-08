@@ -1,0 +1,6 @@
+usage: cs vpn verify [-h] [--target HOST:PORT] [--no-wait]
+
+options:
+  -h, --help          show this help message and exit
+  --target HOST:PORT  the bypass probe's target (default: gluetun's own health target)
+  --no-wait           print the job id and return

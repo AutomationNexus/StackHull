@@ -1,0 +1,8 @@
+usage: cs start [-h] [--no-wait] app
+
+positional arguments:
+  app
+
+options:
+  -h, --help  show this help message and exit
+  --no-wait   print the job id and return

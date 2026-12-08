@@ -1,0 +1,18 @@
+{
+ "check": "tls.2",
+ "days_left": 61,
+ "error": null,
+ "host": "paperless.ops.test",
+ "issuer": "CN=Example Issuing CA,O=Example CA,C=US",
+ "not_after": "2026-12-24T10:00:00Z",
+ "port": 443,
+ "sans": [
+  "*.ops.test",
+  "ops.test"
+ ],
+ "serial": "d79696969852654b2c821f6963803113",
+ "sni": null,
+ "subject_cn": "*.ops.test",
+ "verified": true,
+ "verify_error": null
+}

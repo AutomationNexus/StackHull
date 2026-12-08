@@ -1,0 +1,78 @@
+name: cs-stash
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  stash:
+    container_name: cs-stash
+    environment:
+      STASH_CACHE: /cache/
+      STASH_GENERATED: /generated/
+      STASH_METADATA: /metadata/
+      STASH_STASH: /homeserver/data/media/
+    image: stashapp/stash@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: stash
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:d33f5a9e8d0363ecfcfd1088969e727051caa2a6aadb4c2b15d9a6a6bffc04c3
+      io.stackhull.rev: '1'
+      io.stackhull.service: stash
+      io.stackhull.tag: v0.32.0
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - stash
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Stash/config
+      target: /root/.stash
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Stash/metadata
+      target: /metadata
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Stash/cache
+      target: /cache
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Stash/blobs
+      target: /blobs
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Stash/generated
+      target: /generated
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /srv/stackhull/data
+      target: /homeserver/data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

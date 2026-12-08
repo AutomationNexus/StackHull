@@ -1,0 +1,75 @@
+id: sabnzbd
+name: SABnzbd
+group: downloads
+manifest_version: 1
+containers:
+  main:
+    image: lscr.io/linuxserver/sabnzbd
+    tag: 5.1.3-ls284
+    update:
+      ceiling: "5.1"
+      scheme: semver
+      # lsio's own line only: its unstable-* tags carry no version at all
+      series: '^\d+\.\d+\.\d+-ls\d+$'
+      blocks:
+        - { from_below: "6.0.0", reason: "a new major SABnzbd can change sabnzbd.ini and its API; CS hooks verified on 5.1, take it by hand after review" }
+      release_notes: https://github.com/linuxserver/docker-sabnzbd/releases/tag/{tag}
+      notes:
+        repo: linuxserver/docker-sabnzbd
+    runs_as: lsio
+    web_port: 8080
+    mounts:
+      - { kind: config, subpath: config, target: /config }
+      - { kind: data, target: /homeserver/data }
+# WP-267: a metrics exporter beside SABnzbd, on the CS network (reaches sabnzbd:8080) and on cs-observe (Prometheus
+# reaches it). No web route, no host port (ADR-093 amendment)
+sidecars:
+  exporter:
+    image: ghcr.io/onedr0p/exportarr
+    tag: v2.3.0
+    update:
+      ceiling: "2.3"
+      scheme: semver
+      series: '^v2\.\d+\.\d+$'
+      release_notes: https://github.com/onedr0p/exportarr/releases/tag/{tag}
+      notes:
+        repo: onedr0p/exportarr
+    runs_as: uid
+    command: [sabnzbd]
+    link_networks: [observe]
+    # WP-273a (audit L3): verified read-only in the WSL smoke: it starts and serves as 911:911 (exportarr's
+    # /metrics call needs a live app; it answers the same without read_only)
+    read_only: true
+    # WP-275 (D47): metrics only; a dead exporter never fails the app, its update or its other links
+    essential: false
+    env:
+      URL: "http://sabnzbd:8080"
+      PORT: "9707"
+# NO vpn capability (WP-265): SABnzbd listens on 8080 and so does qBittorrent, and on the shared VPN both would sit behind
+# one gluetun and clash on that port. Usenet is a TLS account with a provider, not a swarm, so it needs no tunnel
+exposure: { default: domain, allowed: [internal, lan, domain] }
+# its own login by default (WP-261i): the hook seeds the admin account in sabnzbd.ini before the first start. The login is
+# required from a local address too (the smoke: local_ranges does not skip it), so Traefik's address gets no pass.
+# /api stays reachable for the arrs and the mobile apps: it is guarded by the API key
+auth: { default: app, allowed: [app, sso+bypass], bypass_paths: [/api] }
+own_login: true
+# 303 to /login/ without a session, once the hook has seeded a username and a password (without them SABnzbd lets anyone in)
+login_check: { path: /, expect: ["3xx"], location: /login/ }
+# the version call needs no API key; anything else under /api does
+health: { http: { container: main, port: 8080, path: "/api?mode=version&output=json", expect: [200] }, timeout: 120 }
+provides:
+  # NO path (WP-265): SABnzbd takes its key as the ``apikey`` query parameter, never as a header, and the link test only
+  # sends a GET with the key header when the entry has a path. Each arr proves the connection with its own download-client test
+  - { capability: usenet-client, port: 8080 }
+  - { capability: metrics, container: exporter, port: 9707, path: /metrics, scrape_interval: 60 }
+secrets:
+  # both are written into sabnzbd.ini before the first start (harvest: preseed). SABnzbd owns the API key afterwards: a key
+  # made in its own Config > General is read back at the next configure. Only the password is rotated by CS, because one
+  # hook cannot tell which of two secrets of this app is the one being rotated without overwriting the other
+  - { name: api_key, kind: api_key, harvest: preseed, rotatable: false, container_env: { exporter: APIKEY } }
+  - { name: ui_password, kind: password, harvest: preseed }
+checklist:
+  - id: usenet-provider
+    title: "SABnzbd: add your Usenet provider under Settings > Servers (host, port 563, SSL, username, password, connections). SABnzbd cannot download anything without one"
+snapshot: { exclude: [config/logs], sqlite: [config/admin/history1.db] }
+auto_update: { default: true }

@@ -1,0 +1,15 @@
+id: appown
+name: appown
+group: manage
+manifest_version: 1
+containers:
+  main:
+    image: example.com/appown
+    tag: "1"
+    runs_as: image
+    web_port: 8080
+exposure: { default: domain, allowed: [internal, lan, domain] }
+own_login: true
+login_check: { path: /login, expect: 200 }
+auth: { default: sso, allowed: [sso, app] }
+health: { tcp: { container: main, port: 8080 } }

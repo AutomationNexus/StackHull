@@ -1,0 +1,27 @@
+http:
+  routers:
+    cs-acme:
+      entryPoints:
+      - web
+      priority: 10000
+      rule: PathPrefix(`/.well-known/acme-challenge/`)
+      service: cs-manager@file
+    cs-panel:
+      entryPoints:
+      - websecure
+      rule: Host(`cs.example.com`)
+      service: cs-manager@file
+      tls: {}
+    cs-redirect:
+      entryPoints:
+      - web
+      middlewares:
+      - cs-https-redirect@file
+      priority: 1
+      rule: PathPrefix(`/`)
+      service: noop@internal
+  services:
+    cs-manager:
+      loadBalancer:
+        servers:
+        - url: http://172.30.0.1:8800

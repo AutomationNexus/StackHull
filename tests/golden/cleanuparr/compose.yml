@@ -1,0 +1,44 @@
+name: cs-cleanuparr
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  cleanuparr:
+    container_name: cs-cleanuparr
+    image: ghcr.io/cleanuparr/cleanuparr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: cleanuparr
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:353aaa698ca66e985da1e158cdfc43c86511ee0bf3adaa93673c73aaa387a10e
+      io.stackhull.rev: '1'
+      io.stackhull.service: cleanuparr
+      io.stackhull.tag: 2.11.3
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - cleanuparr
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Cleanuparr/config
+      target: /config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

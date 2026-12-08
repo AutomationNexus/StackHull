@@ -1,0 +1,48 @@
+{
+  "_header": {
+    "captured_from": "synthetic: modelled on LINKS section 5, not captured from the pinned images (WP-26 gate item)",
+    "image_digests": {
+      "prowlarr": "synthetic",
+      "qbittorrent": "synthetic",
+      "sonarr": "synthetic"
+    }
+  },
+  "body": {
+    "configContract": "PlexServerSettings",
+    "fields": [
+      {
+        "name": "host",
+        "privacy": "normal",
+        "value": "plex"
+      },
+      {
+        "name": "port",
+        "privacy": "normal",
+        "value": 32400
+      },
+      {
+        "name": "useSsl",
+        "privacy": "normal",
+        "value": false
+      },
+      {
+        "name": "authToken",
+        "privacy": "password",
+        "value": "<token>"
+      },
+      {
+        "name": "updateLibrary",
+        "privacy": "normal",
+        "value": true
+      }
+    ],
+    "id": 1,
+    "implementation": "PlexServer",
+    "implementationName": "Plex Media Server",
+    "name": "Plex (CS)",
+    "onGrab": false,
+    "onReleaseImport": true,
+    "onRename": true,
+    "onUpgrade": true
+  }
+}

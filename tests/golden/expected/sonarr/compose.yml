@@ -1,0 +1,104 @@
+name: cs-sonarr
+networks:
+  cs-observe:
+    external: true
+    name: cs-observe
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  sonarr:
+    container_name: cs-sonarr
+    depends_on:
+      sonarr-exporter:
+        condition: service_started
+    environment:
+      PGID: '911'
+      PUID: '911'
+      SONARR__AUTH__APIKEY: ${CS_SECRET__API_KEY:?missing}
+      UMASK: '002'
+    image: lscr.io/linuxserver/sonarr@sha256:e5dec634351e8a3a9747f7a894a288749241f65a2b44c6bcda14d0094c66b5f8
+    labels:
+      io.stackhull.app: sonarr
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:9b73f6a0901c3d20e8550830d55136afd4e91ce9d0f9304390c2c9c7812c9249
+      io.stackhull.rev: '1'
+      io.stackhull.service: sonarr
+      io.stackhull.tag: 4.0.20.3014-ls8
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - sonarr
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/cs/config/Sonarr/config
+      target: /config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/cs/data
+      target: /homeserver/data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind
+  sonarr-exporter:
+    cap_drop:
+    - ALL
+    command:
+    - sonarr
+    container_name: cs-sonarr-exporter
+    environment:
+      APIKEY: ${CS_SECRET__API_KEY:?missing}
+      PORT: '9707'
+      URL: http://sonarr:8989
+    image: ghcr.io/onedr0p/exportarr@sha256:7f7bf75ab1f11eef25224670469369f55f10268df06c58ae36432be2efe37e08
+    labels:
+      io.stackhull.app: sonarr
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:9b73f6a0901c3d20e8550830d55136afd4e91ce9d0f9304390c2c9c7812c9249
+      io.stackhull.rev: '1'
+      io.stackhull.service: sonarr-exporter
+      io.stackhull.tag: v2.3.0
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      cs-observe:
+        aliases:
+        - sonarr-exporter
+      stackhull:
+        aliases:
+        - sonarr-exporter
+    pids_limit: 1024
+    read_only: true
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

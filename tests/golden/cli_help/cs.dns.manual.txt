@@ -1,0 +1,11 @@
+usage: cs dns manual [-h] {ls,add,set,rm} ...
+
+positional arguments:
+  {ls,add,set,rm}
+    ls             the manual rows
+    add            add a row: <name> relative to the zone, @ for the apex
+    set            change a row
+    rm             remove a row
+
+options:
+  -h, --help       show this help message and exit

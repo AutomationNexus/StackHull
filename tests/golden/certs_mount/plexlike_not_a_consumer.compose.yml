@@ -1,0 +1,37 @@
+name: cs-plexlike
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  plexlike:
+    container_name: cs-plexlike
+    image: example.com/plexlike@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: plexlike
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:c536a48897c738261b54a81bf59e700119b6807664694d31ba045a0ea129e0d8
+      io.stackhull.rev: '1'
+      io.stackhull.service: plexlike
+      io.stackhull.tag: '1'
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - plexlike
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

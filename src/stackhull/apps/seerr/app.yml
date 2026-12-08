@@ -1,0 +1,36 @@
+id: seerr
+name: Seerr
+group: arr
+manifest_version: 1
+containers:
+  main:
+    image: ghcr.io/seerr-team/seerr
+    tag: v3.5.2
+    update:
+      ceiling: "3.5"
+      scheme: semver
+      series: '^v\d+\.\d+\.\d+$'
+      release_notes: https://github.com/seerr-team/seerr/releases/tag/{tag}
+      notes:
+        repo: seerr-team/seerr
+    runs_as: uid
+    web_port: 5055
+    mounts:
+      - { kind: config, subpath: config, target: /app/config }
+capabilities: [vpn]
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: app, allowed: [app] }
+own_login: true
+first_visitor_admin: true  # with no user yet, the first Plex sign-in becomes Seerr's admin, and CS preseeds none
+health: { http: { container: main, port: 5055, path: /api/v1/status, expect: [200] }, timeout: 120 }
+consumes:
+  - { capability: media-server, need: optional, cardinality: one, prefer: [plex] }  # Plex only (WP-269)
+  - { capability: arr:tv, need: optional, cardinality: one }
+  - { capability: arr:movies, need: optional, cardinality: one }
+secrets:
+  - { name: api_key, kind: api_key, harvest: readback }
+checklist:
+  - { id: plex-signin, title: "Seerr: sign in with Plex and finish setup straight after install; it reads its media server from that sign-in, so with Jellyfin as the server point it at Jellyfin by hand in Seerr's settings" }
+snapshot: { exclude: [config/logs, config/cache], sqlite: [config/db/db.sqlite3] }  # relative to the app config root
+auto_update: { default: true }
+v1: { container_names: [Seerr] }

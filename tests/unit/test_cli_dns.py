@@ -1,0 +1,183 @@
+"""WP-199: ``cs dns`` through the local API (a scripted transport stands in for the daemon)."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from test_cli_client import Fake, jdoc, run_with
+
+from stackhull.cli import build_parser
+
+P = "/api/dns"
+RUN = {"status": "ok", "reason": "", "applied": 1, "failed": 0, "skipped": 0, "backup_id": 7}
+REC = {"type": "A", "name": "cs.example.com", "content": "192.0.2.50", "ttl": 300, "priority": None, "data": None,
+       "owner": "cs", "source": "panel"}  # fmt: skip
+PENDING = [{"id": 3, "action": "create", "item": "abc", "record": REC, "live": None, "reason": "review mode",
+            "created_at": "2026-11-20T00:00:00Z"}]  # fmt: skip
+ROW = {"id": 5, "name": "nas", "kind": "host", "v6_suffix": "::1", "v4_mode": "nat", "v4_fixed": None,
+       "lan_addr": None, "value": None, "priority": None, "enabled": True, "created_at": "x", "updated_at": "x"}  # fmt: skip
+STATUS = {"mode": "review", "domain_set": True, "zone_known": True, "cloudflare_configured": True,
+          "last_run": {"status": "ok", "at": "2026-11-20T00:00:00Z", "reason": "", "counts": {"review": 2}},
+          "facts": {"public_v4": {"value": "192.0.2.50", "fresh": True, "stale": False, "at": "2026-11-20T00:00:00Z"},
+                    "host_v6": "2001:db8::10", "nat4": [{"port": 443, "proto": "tcp", "state": "ok"}]},
+          "pending": 1}  # fmt: skip
+PLAN = {"fresh": True, "at": None, "counts": {}, "notes": ["a note"],
+        "items": [{"id": "abc", "class": "review", "action": "create", "record": REC, "live_id": None,
+                   "reason": "review mode"}]}  # fmt: skip
+IMPORT = {"adopt": [], "queued": 0, "notes": [], "records": [{"id": "a1", **REC, "owner": "foreign"}],
+          "counts": {"owner": {"foreign": 1}, "type": {"A": 1}},
+          "suggestions": [{"id": "0123456789ab", "name": "@", "kind": "host", "v6_suffix": "::1", "v4_mode": "nat",
+                           "v4_fixed": None, "value": None, "priority": None, "note": None, "live_ids": ["a1"]}]}  # fmt: skip
+BACKUPS = [{"id": 7, "taken_at": "2026-11-20T00:00:00Z", "reason": "pre-apply", "record_count": 2}]
+
+
+def bodies(fake, method, path):
+    return [json.loads(b) if b else None for m, p, _, b in fake.calls if (m, p) == (method, path)]
+
+
+def test_the_parser_knows_every_action():
+    p = build_parser()
+    a = p.parse_args(["dns", "manual", "add", "@", "--v6-suffix", "::1", "--v4", "nat"])
+    assert (a.manual_action, a.name, a.kind, a.v6_suffix, a.v4) == ("add", "@", "host", "::1", "nat")
+    for argv in (["status", "--json"], ["plan", "--fresh", "--json"], ["pending", "--json"], ["apply", "--all"],
+                 ["apply", "1", "2"], ["reject", "1"], ["manual", "ls", "--json"], ["manual", "rm", "4"],
+                 ["manual", "set", "4", "--disable"], ["import", "--json"], ["accept", "abc"], ["backups", "--json"],
+                 ["restore", "7", "--force"], ["run"], ["verify", "--json"]):  # fmt: skip
+        p.parse_args(["dns", *argv])
+    with pytest.raises(SystemExit):
+        p.parse_args(["dns", "manual", "add", "nas", "--v4", "not-an-ip"])
+    with pytest.raises(SystemExit):
+        p.parse_args(["dns", "reject"])  # at least one id
+
+
+def test_status_human_and_json(cli, capsys):
+    fake = Fake({("GET", f"{P}/status"): [jdoc(STATUS)]})
+    assert run_with(cli, fake, "dns", "status") == 0
+    out = capsys.readouterr().out
+    assert "mode: review" in out and "  token stored" in out and "****" not in out and "v4 forward 443/tcp: ok" in out
+    assert "pending review: 1" in out and "review 2" in out
+    assert run_with(cli, fake, "dns", "status", "--json") == 0
+    assert json.loads(capsys.readouterr().out) == STATUS
+
+
+def test_plan_fresh_and_pending(cli, capsys):
+    fake = Fake({("GET", f"{P}/plan?fresh=true"): [jdoc(PLAN)], ("GET", f"{P}/pending"): [jdoc(PENDING)]})
+    assert run_with(cli, fake, "dns", "plan", "--fresh") == 0
+    out = capsys.readouterr().out
+    assert "plan (fresh)" in out and "review  create   A cs.example.com 192.0.2.50" in out and "note: a note" in out
+    assert run_with(cli, fake, "dns", "pending") == 0
+    assert "   3 create" in capsys.readouterr().out
+
+
+def test_apply_by_id_all_and_nothing(cli, capsys):
+    fake = Fake({("GET", f"{P}/pending"): [jdoc(PENDING)], ("POST", f"{P}/pending/apply"): [jdoc(RUN)]})
+    assert run_with(cli, fake, "dns", "apply", "3", "4") == 0
+    assert run_with(cli, fake, "dns", "apply", "--all") == 0
+    assert bodies(fake, "POST", f"{P}/pending/apply") == [{"ids": [3, 4]}, {"ids": [3]}]
+    assert "ok: 1 applied, 0 failed, 0 skipped (backup 7)" in capsys.readouterr().out
+    empty = Fake({("GET", f"{P}/pending"): [jdoc([])]})
+    assert run_with(cli, empty, "dns", "apply", "--all") == 2
+    failed = Fake({("POST", f"{P}/pending/apply"): [jdoc({**RUN, "status": "partial"})]})
+    assert run_with(cli, failed, "dns", "apply", "3") == 1
+
+
+def test_reject_and_accept(cli, capsys):
+    fake = Fake({("POST", f"{P}/pending/reject"): [jdoc({"rejected": 1})],
+                 ("POST", f"{P}/import/accept"): [jdoc([{**ROW, "name": "@"}])]})  # fmt: skip
+    assert run_with(cli, fake, "dns", "reject", "3") == 0
+    assert run_with(cli, fake, "dns", "accept", "0123456789ab") == 0
+    assert bodies(fake, "POST", f"{P}/pending/reject") == [{"ids": [3]}]
+    assert bodies(fake, "POST", f"{P}/import/accept") == [{"ids": ["0123456789ab"]}]
+    out = capsys.readouterr().out
+    assert "rejected 1 item(s)" in out and "added    5 @" in out
+
+
+def test_manual_ls_add_set_rm(cli, capsys):
+    fake = Fake({("GET", f"{P}/manual"): [jdoc([ROW])], ("POST", f"{P}/manual"): [jdoc(ROW, 201)],
+                 ("PUT", f"{P}/manual/5"): [jdoc({**ROW, "enabled": False})], ("DELETE", f"{P}/manual/5"): [(204, [])]})  # fmt: skip
+    assert run_with(cli, fake, "dns", "manual", "ls") == 0
+    assert "nas" in capsys.readouterr().out
+    assert run_with(cli, fake, "dns", "manual", "add", "nas", "--kind", "host", "--v6-suffix", "::1", "--v4", "nat") == 0
+    assert run_with(cli, fake, "dns", "manual", "add", "box", "--v4", "198.51.100.7") == 0
+    assert run_with(cli, fake, "dns", "manual", "add", "@", "--kind", "txt", "--value", "v=spf1 -all") == 0
+    assert bodies(fake, "POST", f"{P}/manual") == [
+        {"name": "nas", "kind": "host", "v4_mode": "nat", "v4_fixed": None, "v6_suffix": "::1"},
+        {"name": "box", "kind": "host", "v4_mode": "fixed", "v4_fixed": "198.51.100.7"},
+        {"name": "@", "kind": "txt", "value": "v=spf1 -all"}]  # fmt: skip
+    assert run_with(cli, fake, "dns", "manual", "set", "5", "--disable") == 0
+    assert bodies(fake, "PUT", f"{P}/manual/5") == [{"enabled": False}]
+    assert "(disabled)" in capsys.readouterr().out
+    assert run_with(cli, fake, "dns", "manual", "set", "5") == 2  # nothing to change
+    assert run_with(cli, fake, "dns", "manual", "rm", "5") == 0
+    assert "removed manual row 5" in capsys.readouterr().out
+    assert run_with(cli, fake, "dns", "manual", "ls", "--json") == 0
+    assert json.loads(capsys.readouterr().out) == [ROW]
+
+
+def test_import_backups_restore_run_verify(cli, capsys):
+    fake = Fake({("POST", f"{P}/import"): [jdoc(IMPORT)], ("GET", f"{P}/backups"): [jdoc(BACKUPS)],
+                 ("POST", f"{P}/backups/7/restore"): [jdoc(RUN)], ("POST", f"{P}/run"): [jdoc({"job_id": 42}, 202)],
+                 ("GET", f"{P}/token/verify"): [jdoc({"valid": True, "zone_found": False})]})  # fmt: skip
+    assert run_with(cli, fake, "dns", "import") == 0
+    out = capsys.readouterr().out
+    assert "1 live records (foreign 1)" in out and "0123456789ab @ host v6 ::1 v4 nat" in out
+    assert run_with(cli, fake, "dns", "backups") == 0
+    assert "pre-apply" in capsys.readouterr().out
+    assert run_with(cli, fake, "dns", "restore", "7", "--force") == 0
+    assert bodies(fake, "POST", f"{P}/backups/7/restore") == [{"force": True}]
+    assert run_with(cli, fake, "dns", "run") == 0
+    assert "job 42" in capsys.readouterr().out
+    assert run_with(cli, fake, "dns", "verify") == 0
+    assert "the token is valid; zone: not found" in capsys.readouterr().out
+    assert run_with(cli, fake, "dns", "verify", "--json") == 0
+    assert json.loads(capsys.readouterr().out) == {"valid": True, "zone_found": False}
+
+
+def test_dns_off_names_the_switch_to_review(cli, capsys):
+    """WP-214: while off, verify / plan --fresh / import print the API's hint and fail."""
+    off = {"code": "dns_off", "message": "DNS management is off: switch it to review first (Settings → DNS), "
+           "then try again", "detail": None}  # fmt: skip
+    fake = Fake({("GET", f"{P}/token/verify"): [jdoc(off, 409)], ("GET", f"{P}/plan?fresh=true"): [jdoc(off, 409)],
+                 ("POST", f"{P}/import"): [jdoc(off, 409)]})  # fmt: skip
+    for argv in (["verify"], ["plan", "--fresh"], ["import"]):
+        assert run_with(cli, fake, "dns", *argv) == 1, argv
+        assert "switch it to review first" in capsys.readouterr().err, argv
+
+
+def test_an_api_error_is_reported_not_raised(cli, capsys):
+    fake = Fake({("POST", f"{P}/backups/7/restore"): [jdoc({"code": "conflict", "message": "dns: over the cap",
+                                                             "detail": {}}, 409)]})  # fmt: skip
+    assert run_with(cli, fake, "dns", "restore", "7") != 0
+    assert "over the cap" in capsys.readouterr().err
+
+
+def _timeouts(fake, method, path):
+    return [t for m, p, t in fake.timeouts if (m, p) == (method, path)]
+
+
+def test_apply_scales_the_timeout_with_the_ids_and_caps_it(cli):
+    fake = Fake({("POST", f"{P}/pending/apply"): [jdoc(RUN)]})
+    assert run_with(cli, fake, "dns", "apply", "1", "2") == 0
+    assert run_with(cli, fake, "dns", "apply", *[str(i) for i in range(1, 72)]) == 0
+    assert run_with(cli, fake, "dns", "apply", *[str(i) for i in range(1, 400)]) == 0
+    assert _timeouts(fake, "POST", f"{P}/pending/apply") == [36, 243, 600]
+    assert _timeouts(Fake({("GET", f"{P}/status"): [jdoc(STATUS)]}), "GET", "x") == []
+
+
+def test_restore_waits_300_seconds(cli):
+    fake = Fake({("POST", f"{P}/backups/7/restore"): [jdoc(RUN)]})
+    assert run_with(cli, fake, "dns", "restore", "7") == 0
+    assert _timeouts(fake, "POST", f"{P}/backups/7/restore") == [300.0]
+
+
+@pytest.mark.parametrize("argv, path", [(("apply", "3"), f"{P}/pending/apply"),
+                                        (("restore", "7"), f"{P}/backups/7/restore")])
+def test_a_client_timeout_is_honest_reads_status_and_exits_3(cli, capsys, argv, path):
+    fake = Fake({("POST", path): [(TimeoutError("timed out"), [])], ("GET", f"{P}/status"): [jdoc(STATUS)]})
+    assert run_with(cli, fake, "dns", *argv) == 3
+    cap = capsys.readouterr()
+    assert "may still be applying" in cap.err and "cs dns status" in cap.err
+    assert "internal error" not in cap.err
+    assert "last run: ok at 2026-11-20" in cap.out
+    assert fake.paths("GET") == [f"{P}/status"]

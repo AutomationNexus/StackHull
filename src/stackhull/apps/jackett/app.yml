@@ -1,0 +1,37 @@
+id: jackett
+name: Jackett
+group: arr
+manifest_version: 1
+containers:
+  main:
+    image: lscr.io/linuxserver/jackett
+    # lsio's plain `<version>` tag (same image as v0.25.109-ls42); the build scheme reads 0.x.y
+    tag: 0.25.109
+    update:
+      ceiling: "0.25"
+      scheme: build
+      series: '^0\.\d+\.\d+$'
+      notes:
+        repo: Jackett/Jackett
+    runs_as: lsio
+    web_port: 9117
+    mounts:
+      - { kind: config, subpath: config, target: /config }
+      - { kind: data, target: /homeserver/data }
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: app, bypass_paths: [/api, /dl] }
+own_login: true
+# WP-261i: CS sets the login up itself; it starts behind the CS sign-in and moves to its own
+# login once login_check confirms it works (lifecycle/login_policy.py)
+login_policy: true
+login_check: hook
+capabilities: [vpn]
+health: { http: { container: main, port: 9117, path: /, expect: [200, "3xx"] }, timeout: 120 }
+consumes:
+  - { capability: cf-solver, need: optional, cardinality: one, prefer: [flaresolverr, byparr] }
+secrets:
+  - { name: api_key, kind: api_key, harvest: readback }
+  - { name: admin_password, kind: password, harvest: preseed }
+snapshot: { exclude: [config/Jackett/log.txt] }
+auto_update: { default: true }
+v1: { container_names: [Jackett] }

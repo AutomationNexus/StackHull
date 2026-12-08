@@ -1,0 +1,4 @@
+#!/bin/sh
+# {{ app.id }} on {{ network.name }}, user {{ media.puid }}:{{ media.pgid }}
+export API_TOKEN='{{ secret("token") }}'
+exec app --config {{ paths.config_root }}/GoldenFix --greeting {{ options.greeting }}

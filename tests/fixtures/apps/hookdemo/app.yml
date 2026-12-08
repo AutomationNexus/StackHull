@@ -1,0 +1,21 @@
+id: hookdemo
+name: Hookdemo
+group: manage
+manifest_version: 1
+containers:
+  main:
+    image: example.com/hookdemo
+    tag: "1"
+    runs_as: image
+    web_port: 8080
+exposure: { default: lan, allowed: [lan] }
+health: { tcp: { container: main, port: 8080 } }
+own_login: true
+login_check: hook
+auth: { default: sso, allowed: [sso, app] }
+consumes:
+  - { capability: "arr:tv", need: optional }
+  - { capability: torrent-client, need: optional }
+secrets:
+  - { name: api_key, kind: api_key, harvest: preseed }
+  - { name: admin_password, kind: password, harvest: readback }

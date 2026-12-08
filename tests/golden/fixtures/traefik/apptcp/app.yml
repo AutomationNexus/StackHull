@@ -1,0 +1,17 @@
+id: apptcp
+name: apptcp
+group: manage
+manifest_version: 1
+containers:
+  main:
+    image: example.com/apptcp
+    tag: "1"
+    runs_as: image
+    web_port: 8080
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: sso }
+health: { tcp: { container: main, port: 8080 } }
+routes:
+  tcp:
+    - { entrypoint: imaps, port: 993, tls: passthrough, proxy_protocol: 2, host_sni: mail }
+    - { entrypoint: submission, port: 587, tls: terminate, host_sni: mail }

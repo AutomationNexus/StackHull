@@ -1,0 +1,52 @@
+id: ntfy
+name: ntfy
+group: observe
+manifest_version: 1
+containers:
+  main:
+    # the alert sink of the Observe stack (Apache-2.0 / GPL-2.0); upstream tags carry a v
+    image: docker.io/binwiederhier/ntfy
+    tag: v2.38.3
+    update:
+      ceiling: "2.38"
+      scheme: semver
+      series: '^v2\.\d+\.\d+$'
+      release_notes: https://github.com/binwiederhier/ntfy/releases/tag/{tag}
+      notes:
+        repo: binwiederhier/ntfy
+    runs_as: uid
+    # ADR-093: on the private cs-observe network
+    link_networks: [observe]
+    web_port: 80
+    command: [serve]
+    env:
+      # the public URL (the web app's default server, the links in a notification): empty without a domain. It is an
+      # env var and not a line of server.yml so that a changed domain reaches ntfy through the normal redeploy
+      NTFY_BASE_URL: "{{ app.url }}"
+    mounts:
+      # user.db (the provisioned users and the web app's own), must exist: ntfy exits when its directories are absent
+      - { kind: config, subpath: lib, target: /var/lib/ntfy }
+      # the message cache (cache.db, twelve hours of messages): not worth a backup
+      - { kind: config, subpath: cache, target: /var/cache/ntfy }
+      # server.yml (a template the hook renders in full once the token exists), read-only
+      - { kind: files, target: /etc/ntfy }
+# phones subscribe over the domain; the default says so, and the managed ntfy-local channel needs it
+exposure: { default: domain, allowed: [internal, lan, domain] }
+# ntfy has its own users (deny-all by default, a login on every request); the apps and phones cannot use SSO
+auth: { default: app }
+own_login: true
+login_check: { path: /cs-alerts/auth, expect: [403] }
+health: { http: { container: main, port: 80, path: /v1/health, expect: [200] }, timeout: 120 }
+secrets:
+  - { name: admin_password, kind: password, harvest: preseed, rotatable: false }
+  - { name: admin_password_hash, kind: derived, from: admin_password, algo: bcrypt }
+  # the publish-only token of the cs-bot user (Grafana's contact point and the managed ntfy-local channel). Made by
+  # the pre_install hook: ntfy accepts only tk_ plus 29 characters, which CS's own generator does not make
+  - { name: token, kind: token, rotatable: false, label: Alert publish token }
+provides:
+  - { capability: alert-sink, port: 80, path: /, auth: { header: Authorization, scheme: Bearer, secret: token } }
+  # metrics-listen-http serves it on its own port: the edge routes the web port only, so it is never public
+  - { capability: metrics, port: 9091, path: /metrics }
+# the message cache is not worth a backup; the provisioned users are re-created from server.yml either way
+snapshot: { exclude: [cache], sqlite: [lib/user.db] }
+auto_update: { default: true }

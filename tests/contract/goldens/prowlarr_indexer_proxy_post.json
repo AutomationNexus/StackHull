@@ -1,0 +1,32 @@
+{
+  "_header": {
+    "captured_from": "synthetic: modelled on LINKS section 5, not captured from the pinned images (WP-26 gate item)",
+    "image_digests": {
+      "prowlarr": "synthetic",
+      "qbittorrent": "synthetic",
+      "sonarr": "synthetic"
+    }
+  },
+  "body": {
+    "configContract": "FlareSolverrSettings",
+    "fields": [
+      {
+        "name": "host",
+        "privacy": "normal",
+        "value": "http://flaresolverr:8191/"
+      },
+      {
+        "name": "requestTimeout",
+        "privacy": "normal",
+        "value": 60
+      }
+    ],
+    "id": 1,
+    "implementation": "FlareSolverr",
+    "implementationName": "FlareSolverr",
+    "name": "FlareSolverr (CS)",
+    "tags": [
+      1
+    ]
+  }
+}

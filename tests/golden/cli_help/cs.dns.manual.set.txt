@@ -1,0 +1,17 @@
+usage: cs dns manual set [-h] [--name RENAME] [--kind {host,cname,txt,mx,srv,caa}] [--v6-suffix IID] [--v4 nat|none|IPV4] [--lan ADDR] [--value VALUE] [--priority PRIORITY] [--enable] [--disable] id
+
+positional arguments:
+  id
+
+options:
+  -h, --help            show this help message and exit
+  --name RENAME         a new name
+  --kind {host,cname,txt,mx,srv,caa}
+                        the row kind (default host)
+  --v6-suffix IID       host: the IPv6 interface id, e.g. ::1
+  --v4 nat|none|IPV4    host: the A record (nat = the public IPv4)
+  --lan ADDR            host: the LAN address (for the LAN rewrites)
+  --value VALUE         the value (srv: '<weight> <port> <target>'; caa: '<flags> <tag> "<value>"')
+  --priority PRIORITY   mx/srv priority
+  --enable              publish the row
+  --disable             keep it, publish nothing

@@ -1,0 +1,9 @@
+usage: cs schedule run [-h] [--wait] [--json] name
+
+positional arguments:
+  name        the schedule name, as `cs schedule list` shows it
+
+options:
+  -h, --help  show this help message and exit
+  --wait      follow the job to its end
+  --json      print the API answer as JSON

@@ -1,0 +1,8 @@
+usage: cs backup run [-h] [--app APP] [--pin] [--label LABEL] [--no-wait]
+
+options:
+  -h, --help     show this help message and exit
+  --app APP      only this app (repeatable); default: everything
+  --pin          keep this set out of the retention rotation
+  --label LABEL  a note stored in the set's index
+  --no-wait      print the job id and return

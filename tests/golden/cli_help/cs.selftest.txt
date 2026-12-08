@@ -1,0 +1,5 @@
+usage: cs selftest [-h] [--db-copy DB_COPY]
+
+options:
+  -h, --help         show this help message and exit
+  --db-copy DB_COPY  migrate this disposable copy of cs.db (default: copy the live one, or skip)

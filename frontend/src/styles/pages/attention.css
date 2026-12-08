@@ -1,0 +1,29 @@
+/* "Needs attention" rows, shared by the dashboard panel and the /attention page (WP-333). A severity gutter (icon
+   shape plus the sr-only word carry the meaning; colour only repeats it) and a body of title, detail and meta.
+   Tokens only: the status text colours are the ones the badges and alerts already use, 4.5:1 in both themes. */
+
+/* The `.content` list rules (components.css) are one step more specific than a bare class, so the list and its
+   rows name `ul` and `li` too and win by order. */
+.content ul.attention-list { margin: 0; }
+.content ul.attention-list > li.attention-row {
+  display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: var(--sp-3); align-items: start;
+  padding: var(--sp-2) 0; border-bottom: 1px solid var(--edge);
+}
+.content ul.attention-list > li.attention-row:first-child { padding-top: 0; }
+.content ul.attention-list > li.attention-row:last-child { padding-bottom: 0; border-bottom: 0; }
+
+.attention-sev { margin-top: 1px; color: var(--fg-muted); }
+.attention-row[data-severity="critical"] .attention-sev { color: var(--status-fail-text); }
+.attention-row[data-severity="warning"] .attention-sev { color: var(--status-warn-text); }
+.attention-row[data-severity="info"] .attention-sev { color: var(--status-info-text); }
+
+.attention-body { min-width: 0; display: grid; gap: 2px; }
+.attention-body p { margin: 0; overflow-wrap: anywhere; }
+.attention-title { display: flex; align-items: center; gap: var(--sp-1); font-weight: var(--fw-medium); }
+.attention-kind { width: 14px; height: 14px; flex: none; color: var(--fg-muted); }
+.attention-detail { color: var(--fg-muted); font-size: var(--fs-sm); }
+.attention-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-sm); }
+.attention-meta time { color: var(--fg-muted); }
+
+/* The /attention page: one panel per severity; its alerts sit in the page stack, which already spaces them. */
+.attention-page .alert { margin: 0; }

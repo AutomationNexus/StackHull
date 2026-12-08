@@ -1,0 +1,62 @@
+name: cs-jackett
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  jackett:
+    container_name: cs-jackett
+    environment:
+      PGID: '911'
+      PUID: '911'
+      UMASK: '002'
+    image: lscr.io/linuxserver/jackett@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: jackett
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:b320cf7e0facf22c27614d0e0f130185317150b9dfd5f77b1e3b79bab2d604b3
+      io.stackhull.rev: '1'
+      io.stackhull.service: jackett
+      io.stackhull.tag: 0.25.109
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - jackett
+    pids_limit: 1024
+    ports:
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '9117'
+      target: 9117
+    - host_ip: '::'
+      protocol: tcp
+      published: '9117'
+      target: 9117
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Jackett/config
+      target: /config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/data
+      target: /homeserver/data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

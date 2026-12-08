@@ -1,0 +1,209 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "stackhull"
+description = "Stackhull: self-hosted Docker app deployer with a web panel, app store, edge and backups."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Stackhull contributors" }]
+keywords = ["docker", "compose", "homeserver", "deploy", "self-hosted"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: POSIX :: Linux",
+    "Environment :: Console",
+    "Topic :: System :: Installation/Setup",
+]
+version = "1.0.0"
+dependencies = [
+    "fastapi>=0.115",
+    # 1.46.0 changed get_logger(); fastapi's telemetry (0.165.x) still calls the old signature, so every request 500s
+    "opentelemetry-api<1.46",
+    "uvicorn[standard]>=0.30",
+    "pydantic>=2",
+    "pyyaml>=6",
+    "docker>=7,<8",
+    "jinja2>=3.1,<4",
+    "argon2-cffi>=23.1",
+    "bcrypt>=4",
+    "cryptography>=42",
+]
+
+[project.optional-dependencies]
+# ruff is pinned exactly, not floored (WP-342): the shared CI workflow
+# step in .github/workflows/ci.yml installs a pinned ruff via `ruff==`
+# so a floating pin here lets a new ruff release rewrite what CI enforces
+# without a commit. Moving this pin MUST move together with the lint job's
+# `ruff==` version; the lint job prints `ruff --version`.
+# pyright is pinned exactly for the same reason (its rule set moves between releases).
+dev = [
+    "pytest>=8",
+    "pytest-cov>=5",
+    "pytest-xdist>=3.5",
+    # Selects this shard's slice of tests (CI exports CI_SHARD_INDEX/CI_SHARD_TOTAL).
+    "pytest-split>=0.11,<1.0",
+    "ruff==0.16.2",
+    "pyright==1.1.414",
+    "httpx2>=2.0",
+]
+
+[tool.pytest.ini_options]
+# Coverage is always reported (CI passes --no-cov).
+addopts = "--cov=stackhull --cov-report=term-missing"
+markers = [
+    # WP-296: tests/realdocker/ is collected by the normal gate but skipped unless DOCKER_REAL=1 and a daemon answers
+    "realdocker: needs a real Docker daemon (DOCKER_REAL=1, Engine >= 28, Compose >= 2.40); see docs/development/testing.md",
+    "no_auto_live_join_locks: opt out of tests/unit/conftest.py wrapping reapply_app in real network + app locks",
+]
+
+[tool.coverage.run]
+source = ["stackhull"]
+# the job runner executes in a worker thread; measure it so no line needs a pragma
+concurrency = ["thread"]
+
+[tool.coverage.report]
+show_missing = true
+
+[tool.ruff.lint]
+# Pin the exact rule set (ruff's historical default E4/E7/E9 + F, plus pydocstyle
+# D) with an explicit `select` rather than `extend-select`, so a newer ruff's
+# expanded default set (RUF/PIE/EXE promoted in 0.16+) can't silently change what
+# CI enforces. Adopting new rule families is a deliberate, separate change.
+#
+# WP-342 (AUDIT R2) widened this with the B (flake8-bugbear), S (flake8-bandit),
+# UP (pyupgrade) and SIM (flake8-simplify) families. Rules that are noisy or
+# false-positive-prone in this code base are listed in `ignore` with a one-line
+# reason each and a follow-up note in the WP-342 handback; the rest of every family
+# stays enforced. `S` overlaps the separate bandit run (`bandit -ll` is retained in
+# CI), so several S rules are ignored here where bandit is the authoritative scan.
+select = ["E4", "E7", "E9", "F", "D", "B", "S", "UP", "SIM"]
+
+ignore = [
+    # FastAPI takes request/body models as call-in-default by framework design;
+    # moving the default to None would change the generated OpenAPI optionality.
+    "B008",  # function-call-in-default-argument
+    # Hardcoded-password heuristics flag non-secret identifiers/values such as
+    # password_hash, token=..., secret= in fakes; reviewed by hand, no real
+    # credentials. These stay off in src because the bandit CI job runs at -ll, which
+    # reports zero findings here and drops the LOW-severity B105/B106/B107 (bandit -ll
+    # covers MEDIUM and above; only -lll narrows to HIGH). Follow-up: restore with
+    # reviewed per-line noqa, or drop -ll / run at bandit's LOW default in the org-level
+    # .github workflow (then these rules are covered again).
+    "S105",  # hardcoded-password-string
+    "S106",  # hardcoded-password-func-arg
+    "S107",  # hardcoded-password-default
+    # Permissions / bind address / temp path are deliberate (0o750/0o755, all-interface
+    # binds, /tmp scratch). bandit -ll covers MEDIUM and above, so the bandit job DOES
+    # report B103/B104/B108; it reports zero findings on src today, so nothing live is
+    # missed by ignoring the equivalent S rules in ruff.
+    "S103",  # bad-file-permissions (0o750/0o755 are intentional)
+    "S104",  # hardcoded-bind-all-interfaces (test/edge servers bind on purpose)
+    "S108",  # hardcoded-temp-file (/tmp is the documented sandbox scratch path)
+    # subprocess / PATH heuristics are false positives on safe calls. Off in src because
+    # bandit -ll (MEDIUM and above) does not report the LOW-severity B603/B607; the
+    # bandit job reports zero findings on src today. Follow-up: reviewed per-line noqa,
+    # or drop -ll / run at bandit's LOW default in the org-level .github workflow.
+    "S603",  # subprocess-without-shell-equals-true (shell=False is the safe default)
+    "S607",  # start-process-with-partial-path (PATH-resolved tools are intended)
+    "S608",  # hardcoded-sql-expression (values are parameterised; identifiers internal)
+    # try/except style: adding logging or re-raising would change behaviour. Off in src
+    # because bandit -ll (MEDIUM and above) does not report the LOW-severity B110/B112;
+    # the bandit job reports zero findings on src today. A follow-up should restore them
+    # with reviewed per-line noqa or drop -ll / run at bandit's LOW default in .github.
+    "S110",  # try-except-pass (deliberate best-effort cleanup)
+    "S112",  # try-except-continue (deliberate per-item resilience)
+    # Non-crypto hash / random / url / xml / jinja uses, none crypto-relevant here.
+    # bandit -ll covers MEDIUM and above, so it DOES report the MEDIUM B303/B310 but
+    # drops the LOW-severity B311; the bandit job reports zero findings on src today, so
+    # nothing live is missed. Follow-up for B311: reviewed per-line noqa, or drop -ll /
+    # run at bandit's LOW default in the org-level .github workflow.
+    "S303",  # suspicious-insecure-hash-usage (MD5 used as a non-crypto cache key)
+    "S310",  # suspicious-url-open-usage (internal https endpoints only)
+    "S311",  # suspicious-non-cryptographic-random-usage (jitter, not crypto)
+    "S314",  # suspicious-xml-element-tree-usage (test fixture only)
+    "S701",  # jinja2-autoescape-false (test fixture only)
+    # SIM rewrites that change behaviour or need broad churn; tracked as WP-342
+    # follow-ups rather than risked in a behaviour-neutral WP.
+    "SIM105",  # suppressible-exception (contextlib.suppress changes exception intent)
+    "SIM115",  # open-file-with-context-handler (file is kept open across statements)
+    "SIM117",  # multiple-with-statements (nested `with` conveys the pairing)
+    "SIM300",  # yoda-conditions (style-only; broad churn on comparisons)
+    "SIM905",  # split-static-string (literal lists read better inline)
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.per-file-ignores]
+# Tests document themselves with one-line summaries by convention; don't gate them
+# (forcing docstrings on the compact SDK-mimicking fake stubs only adds noise).
+# `assert` is the test mechanism, and password-named fixtures are not credentials.
+"tests/**" = ["D", "S101", "S105", "S106"]
+# These src asserts are deliberate type-narrowing / invariant checks. Only
+# apps/manifest.py and render/stack.py carry `# nosec B101`; retention.py and
+# registry_client.py do not, and bandit -ll would not report B101 (LOW) regardless.
+# S101 stays enforced elsewhere in src.
+"src/stackhull/apps/manifest.py" = ["S101"]
+"src/stackhull/core/retention.py" = ["S101"]
+"src/stackhull/docker/registry_client.py" = ["S101"]
+"src/stackhull/render/stack.py" = ["S101"]
+# Deferred to avoid a cross-PR conflict with the open #920 rewrite of this file; drop
+# this entry and let UP017 fix the line once #920 lands on cs-v20-audit.
+"tests/e2e/server.py" = ["UP017"]
+
+[tool.pyright]
+# WP-342: type-check only the shipped package, in basic (not strict) mode, against
+# the package's minimum supported Python (requires-python >= 3.12). The code base is
+# not yet typed (strict typing is out of scope), so the categories that only reflect
+# un-modelled Optional / dynamic flow are turned off below, each with a one-line
+# reason; the undefined-name, syntax and general-type checks stay on as a regression
+# net. Note: pyright basic does NOT report unused imports or locals. The baseline is
+# 0 errors with these settings.
+include = ["src"]
+typeCheckingMode = "basic"
+pythonVersion = "3.12"
+
+reportArgumentType = "none"          # dict/.get()/Optional values flowing into strictly typed params
+reportOptionalMemberAccess = "none"  # attribute access guarded by runtime invariants pyright cannot see
+reportAttributeAccessIssue = "none"  # dynamic attrs and platform-only modules (fcntl) absent from the stub
+reportReturnType = "none"            # mostly Protocol stub bodies (docstring-only ...) in docker/controller.py (31/45)
+reportInvalidTypeForm = "none"       # net/ipam.py module-level type aliases (10) plus pydantic create_model calls in api/routers/settings.py (15); static typing out of scope
+reportOptionalSubscript = "none"     # Optional[...] indexing guarded at runtime
+reportCallIssue = "none"             # pydantic create_model / overload false positives on dynamic construction
+reportOperatorIssue = "none"         # Optional/Unknown flow plus an IPv4/IPv6 mixed-family comparison (ipam.py:469)
+reportOptionalOperand = "none"       # same Optional flow
+reportOptionalIterable = "none"      # Optional iterables guarded at runtime
+reportIndexIssue = "none"            # dynamic __getitem__/__setitem__ on object-typed values
+reportAssignmentType = "none"        # heterogeneous callback/registry tables typed loosely on purpose
+
+[project.scripts]
+cs = "stackhull.cli:main"
+stackhull = "stackhull.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/AutomationNexus/Stackhull"
+Source = "https://github.com/AutomationNexus/Stackhull"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/stackhull"]
+# the hook is the sole provider of web/static/index.html (built SPA, else the placeholder),
+# so keep the committed placeholder out of default selection to avoid a double-add collision
+exclude = ["src/stackhull/web/static/index.html"]
+
+# The dashboard SPA is built from frontend/ and force-included into the wheel at build
+# time by hatch_build.py (the React output is VCS-ignored, never committed). When Node
+# is unavailable (e.g. the editable pytest leg) the hook no-ops and the committed
+# placeholder web/static/index.html ships instead — the JSON API still serves.
+[tool.hatch.build.targets.wheel.hooks.custom]
+path = "hatch_build.py"
+
+[tool.hatch.build.targets.sdist]
+# frontend/ + hatch_build.py travel in the sdist so a wheel built FROM the sdist
+# (pip install <sdist> / --no-binary) can still build the SPA. node_modules/dist are
+# VCS-ignored and excluded automatically.
+include = ["src", "frontend", "hatch_build.py",
+           "README.md", "pyproject.toml"]
+exclude = ["frontend/node_modules", "frontend/dist"]

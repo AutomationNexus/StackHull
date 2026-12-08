@@ -1,0 +1,60 @@
+id: wg-easy
+name: WG-Easy
+group: network
+manifest_version: 1
+containers:
+  main:
+    image: ghcr.io/wg-easy/wg-easy
+    # v14 published only the floating `14` tag; v15 ships exact tags and was validated on the VM gate 2026-12-07
+    tag: "15.5.0"
+    update:
+      ceiling: "15.5"
+      scheme: semver
+      series: '^(\d+\.\d+\.\d+|14)$'  # `14` stays so a host still on the old floating tag matches its own pin
+      blocks:
+        - { from_below: "16.0.0", reason: "a wg-easy major rewrite is expected to change the config and database; review its migration before moving" }
+      release_notes: https://github.com/wg-easy/wg-easy/releases/tag/v{version}
+      notes:
+        repo: wg-easy/wg-easy
+    runs_as: image
+    web_port: 51821
+    # v15 removed the v14 environment: INSECURE lets the UI answer plain HTTP behind the edge's TLS, and the
+    # INIT_* group seeds the first-start only (admin user, client endpoint, WireGuard listen port).
+    # DISABLE_IPV6 keeps the tunnel IPv4-only: v15's IPv6 path runs ip6tables, whose module it can only load with
+    # SYS_MODULE (banned here) plus a /lib/modules bind, so on a host without ip6_tables preloaded wg-quick fails
+    # and the app crash-loops (VM gate 2026-12-07).
+    env:
+      INSECURE: "true"
+      DISABLE_IPV6: "true"
+      INIT_ENABLED: "true"
+      INIT_USERNAME: admin
+      INIT_HOST: "{{ app.fqdn }}"
+      INIT_PORT: "5369"
+    mounts:
+      - { kind: config, target: /etc/wireguard }
+    ports:
+      - { container: 5369, proto: udp, default_host: 5369, forward: required, probe: none }
+    cap_add: [NET_ADMIN]
+    sysctls:
+      net.ipv4.ip_forward: "1"
+      net.ipv4.conf.all.src_valid_mark: "1"
+preflight: { kernel_modules: [wireguard] }
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: app }
+own_login: true
+# v15 answers an unauthenticated /api/session with 401 (403 when the user is disabled)
+login_check: { path: /api/session, expect: [401, 403] }
+health: { http: { container: main, port: 51821, path: /api/auth/methods, expect: [200] }, timeout: 120 }
+secrets:
+  # v15 keeps users in its SQLite database; INIT_PASSWORD seeds the admin on the container's first start
+  - { name: password, kind: password, harvest: preseed, env: INIT_PASSWORD }
+checklist:
+  - id: wg-host-dns
+    title: >-
+      The app host must be a DNS-only record pointing at the host (never proxied). A v14 install moving to v15
+      must first download wg0.json in the v14 UI, then upload it in v15's setup wizard to keep its clients.
+  - id: wg-forward-udp
+    title: Forward UDP 5369 to the host.
+auto_update: { default: true }
+v1: { container_names: [WG-Easy] }
+vpn_unsupported: "It is a VPN server, and Docker rejects its sysctls/NET_ADMIN in a container: namespace"

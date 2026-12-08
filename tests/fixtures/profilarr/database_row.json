@@ -1,0 +1,4 @@
+{"id": 1, "uuid": "db-uuid-1", "name": "Mirror (CS)", "repository_url": "https://git.example.com/org/mirror",
+ "branch": "v2", "enabled": true, "last_synced_at": "2026-01-01T00:00:00Z", "hasPat": true,
+ "conflict_strategy": "override", "auto_pull": true, "local_ops_enabled": true,
+ "git_user_name": "Example Bot", "git_user_email": "bot@example.com"}

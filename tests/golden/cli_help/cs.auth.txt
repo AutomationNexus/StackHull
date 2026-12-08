@@ -1,0 +1,8 @@
+usage: cs auth [-h] {totp} ...
+
+positional arguments:
+  {totp}
+    totp      the authenticator-app second factor
+
+options:
+  -h, --help  show this help message and exit

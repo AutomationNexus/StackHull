@@ -1,0 +1,10 @@
+usage: cs dns restore [-h] [--force] id
+
+positional arguments:
+  id
+
+options:
+  -h, --help  show this help message and exit
+  --force     go past the write cap
+
+exit 3: no answer in time; the server may still be applying (check `cs dns status`)

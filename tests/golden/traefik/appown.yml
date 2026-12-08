@@ -1,0 +1,16 @@
+http:
+  routers:
+    app-appown:
+      entryPoints:
+      - websecure
+      middlewares:
+      - cs-strip@file
+      priority: 100
+      rule: Host(`appown.example.com`)
+      service: app-appown@file
+      tls: {}
+  services:
+    app-appown:
+      loadBalancer:
+        servers:
+        - url: http://appown:8080

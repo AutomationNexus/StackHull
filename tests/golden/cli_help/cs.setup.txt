@@ -1,0 +1,12 @@
+usage: cs setup [-h] [--yes] [--config-root CONFIG_ROOT] [--data-root DATA_ROOT] [--v6-mode {nat66,ula,routed,off}] [--v4-subnet V4_SUBNET] [--v6-subnet V6_SUBNET] [--issue-token] [--reset-admin]
+
+options:
+  -h, --help            show this help message and exit
+  --yes                 do not ask
+  --config-root CONFIG_ROOT
+  --data-root DATA_ROOT
+  --v6-mode {nat66,ula,routed,off}
+  --v4-subnet V4_SUBNET
+  --v6-subnet V6_SUBNET
+  --issue-token         print a one-time token for the first-admin screen
+  --reset-admin         delete the admin and sessions, print a new token

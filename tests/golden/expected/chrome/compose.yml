@@ -1,0 +1,49 @@
+name: cs-chrome
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  chrome:
+    container_name: cs-chrome
+    environment:
+      PGID: '911'
+      PUID: '911'
+      UMASK: '002'
+    image: lscr.io/linuxserver/chrome@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: chrome
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:d16ba5201b730e8206f2706c9ab838d577a0e2186eea6d1702ffbcb5fbd79564
+      io.stackhull.rev: '1'
+      io.stackhull.service: chrome
+      io.stackhull.tag: 158.0.8127.107-1-ls143
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    mem_limit: 2048m
+    networks:
+      stackhull:
+        aliases:
+        - chrome
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    shm_size: 1gb
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/cs/config/Chrome/config
+      target: /config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

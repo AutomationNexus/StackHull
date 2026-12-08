@@ -1,0 +1,45 @@
+name: cs-stalwartlike
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  stalwartlike:
+    container_name: cs-stalwartlike
+    group_add:
+    - '911'
+    image: example.com/stalwartlike@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: stalwartlike
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:4dca0ed1e06ab282476ae75b2c818a5efb0ff85d0b70340d8eb3752a01041506
+      io.stackhull.rev: '1'
+      io.stackhull.service: stalwartlike
+      io.stackhull.tag: '1'
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - stalwartlike
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /var/lib/stackhull/certs/default
+      target: /certs
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

@@ -1,0 +1,163 @@
+name: cs-goldenfix
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  goldenfix:
+    container_name: cs-goldenfix
+    depends_on:
+      goldenfix-redis:
+        condition: service_started
+      goldenfix-worker:
+        condition: service_started
+    devices:
+    - /dev/dri:/dev/dri
+    environment:
+      GOLDEN_API_KEY: ${CS_SECRET__API_KEY:?missing}
+      GOLDEN_DB_PASS: ${CS_SECRET__DB_PASS:?missing}
+      GREETING: hello from GoldenFix
+      PGID: '911'
+      PRICE: cost $$5 $${HOME}
+      PUBLIC_URL: https://goldenfix.example.com
+      PUID: '911'
+      UMASK: '002'
+    extra_hosts:
+    - host.example=172.30.0.1
+    - host.example=2001:db8:30::1
+    - prov.example=172.30.0.20
+    - prov.example=2001:db8:30::20
+    image: ghcr.io/example/goldenfix@sha256:ab7326fa92b75be0ab256072365421a2bccc02b409e11f7deec0627e274edd02
+    labels:
+      io.stackhull.app: goldenfix
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '2'
+      io.stackhull.render-hash: sha256:19508390d8304f683068765bdec4c0f87c01826c76fe9393263d60e15cf89b98
+      io.stackhull.rev: '3'
+      io.stackhull.service: goldenfix
+      io.stackhull.tag: '1.2'
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - goldenfix
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/cs/config/GoldenFix/config
+      target: /config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/cs/data
+      target: /data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /var/lib/stackhull/stacks/goldenfix/files/conf
+      target: /conf
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /var/lib/stackhull/stacks/goldenfix/files
+      target: /scripts
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /srv/cs/config/GoldenProv/BT_backup
+      target: /backup
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind
+  goldenfix-redis:
+    cap_drop:
+    - ALL
+    container_name: cs-goldenfix-redis
+    image: docker.io/library/redis@sha256:a581f4ca34a8edc7ede542b4242fa1ebf17d6e2efcae011701f16432ba42f118
+    labels:
+      io.stackhull.app: goldenfix
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '2'
+      io.stackhull.render-hash: sha256:19508390d8304f683068765bdec4c0f87c01826c76fe9393263d60e15cf89b98
+      io.stackhull.rev: '3'
+      io.stackhull.service: goldenfix-redis
+      io.stackhull.tag: '7'
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - goldenfix-redis
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind
+  goldenfix-worker:
+    cap_drop:
+    - ALL
+    container_name: cs-goldenfix-worker
+    environment:
+      GOLDEN_DB_PASS: ${CS_SECRET__DB_PASS:?missing}
+    image: ghcr.io/example/goldenfix-worker@sha256:f9f233da705c098c41e865fbe6fbab89d35b2ed47ec57e138bd7e69eb35ee6e3
+    labels:
+      io.stackhull.app: goldenfix
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '2'
+      io.stackhull.render-hash: sha256:19508390d8304f683068765bdec4c0f87c01826c76fe9393263d60e15cf89b98
+      io.stackhull.rev: '3'
+      io.stackhull.service: goldenfix-worker
+      io.stackhull.tag: latest
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - goldenfix-worker
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /srv/cs/config/GoldenFix
+      target: /state
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

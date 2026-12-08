@@ -1,0 +1,44 @@
+name: cs-seedbox
+networks:
+  lan:
+    external: true
+    name: lan
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  seedbox:
+    container_name: cs-seedbox
+    image: example.com/seedbox@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: seedbox
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:11b7cfbf9fa1e9c53ede2d5bf392ce9873e4b20fd7e06e2a56eae96d709d16c5
+      io.stackhull.rev: '1'
+      io.stackhull.service: seedbox
+      io.stackhull.tag: '1'
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      lan:
+        gw_priority: 1
+        ipv4_address: 192.0.2.20
+        ipv6_address: 2001:db8:50::20
+      stackhull:
+        aliases:
+        - seedbox
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

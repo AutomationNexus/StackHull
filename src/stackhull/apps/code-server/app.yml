@@ -1,0 +1,33 @@
+id: code-server
+name: Code-Server
+group: manage
+manifest_version: 1
+containers:
+  main:
+    image: lscr.io/linuxserver/code-server
+    tag: 4.149.0-ls381
+    update:
+      ceiling: "4.149"
+      scheme: lsio
+      series: '^\d+\.\d+\.\d+-ls\d+$'
+      release_notes: https://github.com/linuxserver/docker-code-server/releases/tag/{tag}
+      notes:
+        repo: linuxserver/docker-code-server
+    runs_as: lsio
+    web_port: 8443
+    env:
+      DEFAULT_WORKSPACE: /home/workspace
+    mounts:
+      - { kind: config, subpath: config, target: /config }
+      - { kind: config, subpath: workspace, target: /home/workspace }
+      - { kind: config_root, target: /home/workspace/configs }
+capabilities: [vpn]
+exposure: { default: domain, allowed: [internal, lan, domain] }
+auth: { default: app }
+own_login: true
+login_check: { path: /, expect: ["3xx"], location: login }
+health: { http: { container: main, port: 8443, path: /healthz, expect: [200] } }
+secrets:
+  - { name: password, kind: password, harvest: preseed, env: PASSWORD, rotatable: true }
+auto_update: { default: true }
+v1: { container_names: [Code-Server] }

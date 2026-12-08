@@ -1,0 +1,13 @@
+usage: cs app upgrade [-h] [--dry-run | --rollback | --finalize] [--confirm PHRASE] [--yes] [--json] app
+
+positional arguments:
+  app
+
+options:
+  -h, --help        show this help message and exit
+  --dry-run         run the full preflight only; change nothing
+  --rollback        roll the newest upgrade back (while it is possible)
+  --finalize        release the pre-upgrade snapshot: no rollback after this
+  --confirm PHRASE  the typed phrase ("upgrade <app>", "roll back <app>" or "finalize <app>")
+  --yes             refused: the phrase is always typed
+  --json

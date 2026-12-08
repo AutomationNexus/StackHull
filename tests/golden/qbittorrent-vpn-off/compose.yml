@@ -1,0 +1,136 @@
+name: cs-qbittorrent
+networks:
+  cs-observe:
+    external: true
+    name: cs-observe
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  qbittorrent:
+    container_name: cs-qbittorrent
+    depends_on:
+      qbittorrent-exporter:
+        condition: service_started
+    environment:
+      DOCKER_MODS: ghcr.io/vuetorrent/vuetorrent-lsio-mod:2.36.1@sha256:2750543ce2f9868e12bca941482431eb59b5517e89c2538cb2229124aa79d2c2
+      PGID: '911'
+      PUID: '911'
+      TORRENTING_PORT: '42069'
+      UMASK: '002'
+    image: lscr.io/linuxserver/qbittorrent@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: qbittorrent
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:4b989640f35edbd9c89de296a9fe8c5187ea4910a2e04740da6e30d4532ed583
+      io.stackhull.rev: '1'
+      io.stackhull.service: qbittorrent
+      io.stackhull.tag: 5.3.1-libtorrentv1
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - qbittorrent
+    pids_limit: 1024
+    ports:
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '8080'
+      target: 8080
+    - host_ip: '::'
+      protocol: tcp
+      published: '8080'
+      target: 8080
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '42069'
+      target: 42069
+    - host_ip: '::'
+      protocol: tcp
+      published: '42069'
+      target: 42069
+    - host_ip: 0.0.0.0
+      protocol: udp
+      published: '42069'
+      target: 42069
+    - host_ip: '::'
+      protocol: udp
+      published: '42069'
+      target: 42069
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Qbittorrent/config
+      target: /config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/data
+      target: /homeserver/data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /var/lib/stackhull/stacks/qbittorrent/files
+      target: /scripts
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind
+  qbittorrent-exporter:
+    cap_drop:
+    - ALL
+    container_name: cs-qbittorrent-exporter
+    environment:
+      EXPORTER_PORT: '8090'
+      QBITTORRENT_BASE_URL: http://qbittorrent:8080
+      QBITTORRENT_COOKIE_NAME: QBT_SID_8080
+      QBITTORRENT_PASSWORD: ${CS_SECRET__WEBUI_PASSWORD:?missing}
+      QBITTORRENT_USERNAME: ${CS_SECRET__WEBUI_USERNAME:?missing}
+    image: ghcr.io/martabal/qbittorrent-exporter@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: qbittorrent
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:4b989640f35edbd9c89de296a9fe8c5187ea4910a2e04740da6e30d4532ed583
+      io.stackhull.rev: '1'
+      io.stackhull.service: qbittorrent-exporter
+      io.stackhull.tag: v2.0.4
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      cs-observe:
+        aliases:
+        - qbittorrent-exporter
+      stackhull:
+        aliases:
+        - qbittorrent-exporter
+    pids_limit: 1024
+    read_only: true
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

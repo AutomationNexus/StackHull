@@ -1,0 +1,12 @@
+usage: cs notify channels edit [-h] [--config KEY=VALUE] [--event EVENT] [--secret NAME=-|NAME] [--enable | --disable] id
+
+positional arguments:
+  id
+
+options:
+  -h, --help            show this help message and exit
+  --config KEY=VALUE    set a config field (KEY= removes it)
+  --event EVENT         replace the event list; repeat for each
+  --secret NAME=-|NAME  a secret field; NAME=- reads one stdin line (per flag, in order), NAME alone asks on a terminal
+  --enable
+  --disable

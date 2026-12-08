@@ -1,0 +1,17 @@
+{
+ "check": "tls.1",
+ "days_left": 61,
+ "error": null,
+ "host": "sonarr.ops.test",
+ "issuer": "CN=Example Issuing CA,O=Example CA,C=US",
+ "not_after": "2026-12-24T10:00:00Z",
+ "port": 443,
+ "sans": [
+  "sonarr.ops.test"
+ ],
+ "serial": "e33de9aa0e8ae888430e825bf4543718",
+ "sni": null,
+ "subject_cn": "sonarr.ops.test",
+ "verified": true,
+ "verify_error": null
+}

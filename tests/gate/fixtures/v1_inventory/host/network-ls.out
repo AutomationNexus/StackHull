@@ -1,0 +1,5 @@
+NETWORK ID     NAME                       DRIVER    SCOPE
+181bd4f14485   bridge                     bridge    local
+ef193d93fcbf   cognitivesystems_default   bridge    local
+213cc7d76d0e   host                       host      local
+8e9345a310b2   none                       null      local

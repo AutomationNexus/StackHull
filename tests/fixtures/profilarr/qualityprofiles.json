@@ -1,0 +1,3 @@
+[{"id": 11, "name": "Full HD", "upgradeAllowed": false},
+ {"id": 12, "name": "Ultra HD", "upgradeAllowed": false},
+ {"id": 13, "name": "Any", "upgradeAllowed": true}]

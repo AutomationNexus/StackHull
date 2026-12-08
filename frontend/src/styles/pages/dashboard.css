@@ -1,0 +1,35 @@
+/* Dashboard pieces (WP-56): only what the shared classes do not already cover — the counter label
+   link, the apps figures and state line, and the table cell's icon. Tokens only, no new values.
+   `.checks` (the setup checklist) is already styled in base.css. See docs/design-system.md. */
+
+/* The counter row: the tile's label is its link to the page that answers it. */
+.counters .stat-label a { color: inherit; }
+.counters .stat-label a:hover { color: var(--fg); }
+
+/* Apps grid: state word beside its dot, figures in one muted line, actions under them. */
+.app-state { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); }
+.tile .metrics { font-size: var(--fs-xs); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.tile .actions { flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-1); }
+
+/* The apps table: icon and name on one line. */
+.app-cell { display: inline-flex; align-items: center; gap: var(--sp-2); }
+
+/* Host tiles: the sparkline spans the tile under its meter. */
+.stat .spark { width: 100%; }
+
+/* "Needs attention" (WP-333). Quiet, it is one line: the head alone, no rule under it. While the first answer is
+   on its way the panel holds that same height (head plus the panel's own 1 px borders), so a quiet host never
+   sees the page below jump when the answer lands. The head never wraps: the title and the notes link keep their
+   size and the quiet line gives way with an ellipsis (its full text is its title), so a narrow viewport cannot
+   make the quiet head taller than the loading one. */
+.attention-panel { min-height: calc(var(--h-row) + var(--sp-2) + 2px); }
+.attention-panel:is([data-state="loading"], [data-state="quiet"]) > .panel-head { border-bottom: 0; }
+.attention-panel .panel-head h2, .attention-panel .panel-head > a { flex: none; white-space: nowrap; }
+.attention-panel .panel-head .attention-quiet {
+  margin: 0 0 0 var(--sp-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--fs-sm); color: var(--fg-muted);
+}
+.attention-panel .alert { margin: 0 0 var(--sp-3); }
+.attention-panel .attention-error { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+.attention-panel .attention-error .alert { margin: 0; flex: 1 1 16rem; }
+.attention-panel .attention-more { display: inline-block; margin-top: var(--sp-3); font-size: var(--fs-sm); }

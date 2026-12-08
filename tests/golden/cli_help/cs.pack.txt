@@ -1,0 +1,11 @@
+usage: cs pack [-h] {add,list,trust,remove} ...
+
+positional arguments:
+  {add,list,trust,remove}
+    add                 validate a pack, show its hash, confirm, install and trust it
+    list                the packs on disk, loaded or refused, with their problems
+    trust               record a pack's current hash after you reviewed what changed
+    remove              remove a pack; refused while any of its apps is installed
+
+options:
+  -h, --help            show this help message and exit

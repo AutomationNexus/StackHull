@@ -1,0 +1,10 @@
+usage: cs cert add [-h] --domain DOMAIN [--wildcard] [--challenge {http01,dns01_cloudflare}] name
+
+positional arguments:
+  name
+
+options:
+  -h, --help            show this help message and exit
+  --domain DOMAIN
+  --wildcard
+  --challenge {http01,dns01_cloudflare}

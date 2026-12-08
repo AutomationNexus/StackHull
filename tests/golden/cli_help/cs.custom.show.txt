@@ -1,0 +1,8 @@
+usage: cs custom show [-h] [--json] id
+
+positional arguments:
+  id          the custom app's id, custom-<slug>
+
+options:
+  -h, --help  show this help message and exit
+  --json

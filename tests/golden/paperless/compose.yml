@@ -1,0 +1,191 @@
+name: cs-paperless
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  paperless:
+    container_name: cs-paperless
+    depends_on:
+      paperless-gotenberg:
+        condition: service_started
+      paperless-redis:
+        condition: service_started
+      paperless-tika:
+        condition: service_started
+    environment:
+      PAPERLESS_ADMIN_PASSWORD: ${CS_SECRET__ADMIN_PASSWORD:?missing}
+      PAPERLESS_ADMIN_USER: admin
+      PAPERLESS_EMAIL_TASK_CRON: '*/1 * * * *'
+      PAPERLESS_REDIS: redis://paperless-redis:6379
+      PAPERLESS_SECRET_KEY: ${CS_SECRET__SECRET_KEY:?missing}
+      PAPERLESS_TIKA_ENABLED: '1'
+      PAPERLESS_TIKA_ENDPOINT: http://paperless-tika:9998
+      PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://paperless-gotenberg:3000
+      PAPERLESS_URL: https://paperless.example.com
+    image: ghcr.io/paperless-ngx/paperless-ngx@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: paperless
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:c24ee6f814842c060b02659f38558df90590a63f7033833996fdc8896d0c5bf4
+      io.stackhull.rev: '1'
+      io.stackhull.service: paperless
+      io.stackhull.tag: 3.5.1
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - paperless
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Paperless/data
+      target: /usr/src/paperless/data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Paperless/media
+      target: /usr/src/paperless/media
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Paperless/export
+      target: /usr/src/paperless/export
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Paperless/consume
+      target: /usr/src/paperless/consume
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind
+  paperless-gotenberg:
+    cap_drop:
+    - ALL
+    command:
+    - gotenberg
+    - --chromium-disable-javascript=true
+    - --chromium-allow-list=file:///tmp/.*
+    container_name: cs-paperless-gotenberg
+    image: docker.io/gotenberg/gotenberg@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: paperless
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:c24ee6f814842c060b02659f38558df90590a63f7033833996fdc8896d0c5bf4
+      io.stackhull.rev: '1'
+      io.stackhull.service: paperless-gotenberg
+      io.stackhull.tag: 8.7.0
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - paperless-gotenberg
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind
+  paperless-redis:
+    cap_drop:
+    - ALL
+    command:
+    - redis-server
+    - --save
+    - ''
+    - --appendonly
+    - 'no'
+    container_name: cs-paperless-redis
+    image: docker.io/library/redis@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: paperless
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:c24ee6f814842c060b02659f38558df90590a63f7033833996fdc8896d0c5bf4
+      io.stackhull.rev: '1'
+      io.stackhull.service: paperless-redis
+      io.stackhull.tag: 7.4.12
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - paperless-redis
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind
+  paperless-tika:
+    cap_drop:
+    - ALL
+    container_name: cs-paperless-tika
+    image: docker.io/apache/tika@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: paperless
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:c24ee6f814842c060b02659f38558df90590a63f7033833996fdc8896d0c5bf4
+      io.stackhull.rev: '1'
+      io.stackhull.service: paperless-tika
+      io.stackhull.tag: 4.2.0
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - paperless-tika
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

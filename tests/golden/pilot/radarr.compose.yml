@@ -1,0 +1,113 @@
+name: cs-radarr
+networks:
+  cs-observe:
+    external: true
+    name: cs-observe
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  radarr:
+    container_name: cs-radarr
+    depends_on:
+      radarr-exporter:
+        condition: service_started
+    environment:
+      PGID: '911'
+      PUID: '911'
+      RADARR__AUTH__APIKEY: ${CS_SECRET__API_KEY:?missing}
+      UMASK: '002'
+    image: lscr.io/linuxserver/radarr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: radarr
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:2865aff7b848dbceb95e26f111b61760f82a162c0deed8d86b0ad31e051c7e8e
+      io.stackhull.rev: '1'
+      io.stackhull.service: radarr
+      io.stackhull.tag: 7.0.3.10918-ls330
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - radarr
+    pids_limit: 1024
+    ports:
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '7878'
+      target: 7878
+    - host_ip: '::'
+      protocol: tcp
+      published: '7878'
+      target: 7878
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Radarr/config
+      target: /config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/data
+      target: /homeserver/data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind
+  radarr-exporter:
+    cap_drop:
+    - ALL
+    command:
+    - radarr
+    container_name: cs-radarr-exporter
+    environment:
+      APIKEY: ${CS_SECRET__API_KEY:?missing}
+      PORT: '9707'
+      URL: http://radarr:7878
+    image: ghcr.io/onedr0p/exportarr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: radarr
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:2865aff7b848dbceb95e26f111b61760f82a162c0deed8d86b0ad31e051c7e8e
+      io.stackhull.rev: '1'
+      io.stackhull.service: radarr-exporter
+      io.stackhull.tag: v2.3.0
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      cs-observe:
+        aliases:
+        - radarr-exporter
+      stackhull:
+        aliases:
+        - radarr-exporter
+    pids_limit: 1024
+    read_only: true
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

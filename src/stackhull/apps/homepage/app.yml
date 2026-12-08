@@ -1,0 +1,54 @@
+id: homepage
+name: Homepage
+group: manage
+manifest_version: 1
+containers:
+  main:
+    # the start page of the Manage stack, fed by a CS-written configuration (WP-272)
+    image: ghcr.io/gethomepage/homepage
+    tag: v2.9.1
+    update:
+      ceiling: "2.9"
+      scheme: semver
+      series: '^v\d+\.\d+\.\d+$'
+      release_notes: https://github.com/gethomepage/homepage/releases/tag/{tag}
+      notes:
+        repo: gethomepage/homepage
+    # the entrypoint drops to PUID/PGID; CS runs it as the media uid directly (proved in the WP-272 smoke)
+    runs_as: uid
+    # ADR-093: the metrics widget reads Prometheus, which sits only on cs-observe; every other widget's provider is
+    # on the CS network, where Homepage is anyway
+    link_networks: [observe]
+    web_port: 3000
+    # the second app that reads the Docker API (ADR-091), through the GET-only socket proxy CS renders beside it:
+    # the container list and one container's stats only, never the host socket (see the ADR-091 amendment)
+    docker_api: read
+    env:
+      PUID: "{{ media.puid }}"
+      PGID: "{{ media.pgid }}"
+      # any other Host gets a 400: the route host (app.fqdn follows the certificate's base domain, as the edge's rule
+      # does) with the https port, which Traefik forwards as sent, and CS's own probe; with no domain only the probe,
+      # and no LAN host:port (its exposure never allows a LAN port, WP-261i)
+      HOMEPAGE_ALLOWED_HOSTS: "{{ (app.fqdn ~ ',' ~ app.fqdn ~ ':' ~ edge.https_port ~ ',') if app.fqdn else '' }}homepage:3000"
+    mounts:
+      - { kind: config, subpath: config, target: /app/config }
+# no login of its own (SSO fronts it): a LAN port would skip the CS sign-in, so it is internal-only or on the domain
+exposure: { default: domain, allowed: [internal, domain] }
+auth: { default: sso }
+own_login: false
+health:
+  http: { container: main, port: 3000, path: /api/healthcheck, host: homepage:3000, expect: [200] }
+  timeout: 120
+# widgets exist only where a link gives a key; each link adds one and its unlink removes it (hooks.py)
+consumes:
+  - { capability: media-server, need: optional }
+  - { capability: arr:tv, need: optional }
+  - { capability: arr:movies, need: optional }
+  - { capability: arr:music, need: optional }
+  - { capability: indexer-manager, need: optional }
+  - { capability: torrent-client, need: optional }
+  - { capability: usenet-client, need: optional }
+  - { capability: metrics-store, need: optional }
+# its tile is one per installed app, so its configure hook re-runs when the set changes (lifecycle/watchers.py)
+watches_apps: true
+auto_update: { default: true }

@@ -1,0 +1,13 @@
+usage: cs routes set [-h] [--enable] [--disable] [--auth {sso,none}] [--backend URL] [--tls-verify] [--no-tls-verify] host
+
+positional arguments:
+  host
+
+options:
+  -h, --help         show this help message and exit
+  --enable           serve the route
+  --disable          stop serving it
+  --auth {sso,none}
+  --backend URL      a new backend URL
+  --tls-verify       check the https backend's certificate
+  --no-tls-verify    accept the https backend's certificate without checking it

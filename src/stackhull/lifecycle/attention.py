@@ -1,0 +1,402 @@
+"""What needs the operator: one read-only, cached list built from facts Stackhull already stores (WP-332).
+
+Each source is a function ``fn(ctx) -> list[Item]`` registered under a name; ``collect`` runs them one after another,
+turns a raising source into one fixed-text ``source.error`` item, sorts and counts. Nothing here writes a row, a file
+or a container, takes ``network`` or an ``app:*`` lock, or asks the network: every Docker call sits inside the 15 s
+cache. A later WP adds a source by calling ``register(name, fn)`` from its own module; this core is not edited.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from urllib.parse import urlencode
+
+from stackhull.core.db import now_iso
+from stackhull.core.logsetup import warn_limited
+from stackhull.core.hoststats import SystemReader
+from stackhull.core.redaction import redact
+from stackhull.lifecycle import records, stack_net, status
+
+log = logging.getLogger(__name__)
+
+TTL_S = 15.0
+SEVERITIES = ("critical", "warning", "info")
+_clock: Callable[[], float] = time.monotonic  # test seam
+_STALE_BACKUP = timedelta(hours=48)  # twice the daily schedule
+_JOB_WINDOW = timedelta(hours=24)
+
+
+@dataclass(frozen=True)
+class Item:
+    """One thing that needs attention (the API's ``AttentionItem``)."""
+
+    id: str
+    kind: str
+    severity: str
+    title: str
+    detail: str
+    app_id: str | None = None
+    since: str | None = None
+    action: tuple[str, str] | None = None  # (label, path starting with "/")
+
+    def doc(self) -> dict[str, Any]:
+        """Return the JSON shape; text that may carry stored or Docker text passes through ``redact``."""
+        return {"id": self.id, "kind": self.kind, "severity": self.severity, "title": redact(self.title),
+                "detail": redact(self.detail), "app_id": self.app_id, "since": self.since,
+                "action": None if self.action is None else {"label": self.action[0], "to": self.action[1]}}  # fmt: skip
+
+
+@dataclass(frozen=True)
+class Ctx:
+    """What a source gets: the runtime and the time of this build."""
+
+    rt: Any
+    now: datetime
+    memo: dict[str, Any] = field(default_factory=dict)  # facts shared by the sources of one build
+
+
+Source = Callable[[Ctx], list[Item]]
+_SOURCES: dict[str, Source] = {}
+_CACHE: dict[str, Any] = {"at": None, "doc": None}
+_LOCK = threading.Lock()
+_GEN = 0  # bumped by every finished build
+
+
+def register(name: str, fn: Source) -> None:
+    """Register a source; an existing name is replaced."""
+    _SOURCES[name] = fn
+
+
+def _dt(text: Any) -> datetime | None:
+    try:
+        d = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=UTC)
+
+
+def _first_line(text: Any, n: int = 200) -> str:
+    """Redact first (a secret straddling the cut would otherwise survive half-masked), then cut."""
+    return (redact(str(text or "")).strip().splitlines() or [""])[0][:n]
+
+
+def _since(ts: Any) -> str | None:
+    """Return ``ts`` unless it is empty or the daemon's never-started zero time."""
+    return None if not ts or str(ts).startswith("0001-") else str(ts)
+
+
+# -- Docker-backed sources -------------------------------------------------------------------------------------------
+
+
+def _busy(rt: Any) -> set[str]:
+    rows = rt.db.connection().execute(
+        "SELECT DISTINCT app_id FROM jobs WHERE status IN ('queued','running') AND app_id IS NOT NULL")
+    return {r["app_id"] for r in rows}
+
+
+def _app_containers(ctx: Ctx) -> dict[str, list[Any]]:
+    """Return the managed containers by app: one daemon list per build, shared by both app sources."""
+    from stackhull.docker.controller import MANAGED_LABEL  # noqa: PLC0415
+    from stackhull.net.ports import APP_LABEL  # noqa: PLC0415
+
+    if "containers" not in ctx.memo:
+        try:
+            by_app: dict[str, list[Any]] = {}
+            for c in ctx.rt.docker.list_containers({MANAGED_LABEL: "true"}, all=True):
+                if app := (c.labels or {}).get(APP_LABEL):
+                    by_app.setdefault(app, []).append(c)
+            ctx.memo["containers"] = by_app
+        except Exception as exc:  # both sources report the same failure without a second daemon call
+            ctx.memo["containers"] = exc
+    got = ctx.memo["containers"]
+    if isinstance(got, Exception):
+        raise got
+    return got
+
+
+def _app_state(rt: Any, app_id: str, containers: list[Any]) -> tuple[str, list[Any]]:
+    skip: frozenset[str] = frozenset()
+    for m in rt.registry.all():
+        if m.id == app_id:
+            from stackhull.lifecycle import health  # noqa: PLC0415
+
+            skip = health.nonessential(m)
+    rows = [{"Name": c.name, "State": c.state} for c in containers]
+    return status._state(rows, skip), [c for c in containers if c.name not in skip] or containers
+
+
+def _last_stop_time(rt: Any, app_id: str) -> str | None:
+    job = status._last_job(rt.db, app_id)
+    if job and (job["kind"].endswith("stop") or job["status"] == "failed"):
+        return job["finished_at"]
+    return None
+
+
+def _app_sources(ctx: Ctx, want: str) -> list[Item]:
+    rt = ctx.rt
+    by_app = _app_containers(ctx)
+    busy = _busy(rt)
+    out: list[Item] = []
+    for app_id in records.installed_apps(rt.db):
+        if app_id in busy or not records.wants_running(rt.db, app_id):
+            continue
+        state, judged = _app_state(rt, app_id, by_app.get(app_id, []))
+        act = ("Open app", f"/apps/{app_id}")
+        if want == "exited" and state in ("stopped", "absent"):
+            out.append(Item(f"app.exited:{app_id}", "app.exited", "critical", f"{app_id} is not running",
+                            f"{app_id} should be running but its containers are {state}.", app_id,
+                            _last_stop_time(rt, app_id), act))  # fmt: skip
+        elif want == "unhealthy":
+            sick = [c for c in judged if c.state == "running" and c.health == "unhealthy"]
+            if state == "partial" or sick:
+                since = _since((sick or [c for c in judged if c.state != "running"])[0].started_at)
+                detail = "Some containers are down." if state == "partial" else "A container reports unhealthy."
+                out.append(Item(f"app.unhealthy:{app_id}", "app.unhealthy", "warning", f"{app_id} is unhealthy",
+                                detail, app_id, since, act))  # fmt: skip
+    return out
+
+
+def _app_unhealthy(ctx: Ctx) -> list[Item]:
+    return _app_sources(ctx, "unhealthy")
+
+
+def _app_exited(ctx: Ctx) -> list[Item]:
+    return _app_sources(ctx, "exited")
+
+
+def _vpn_namespace(ctx: Ctx) -> list[Item]:
+    from stackhull.lifecycle import shared_vpn  # noqa: PLC0415
+
+    if not shared_vpn.deployed(ctx.rt):  # no member: no daemon inspect at all
+        return []
+    stuck = shared_vpn.stuck_members(ctx.rt) or []
+    return [Item(f"vpn.namespace:{a}", "vpn.namespace", "critical", f"{a} lost the VPN tunnel",
+                 f"{a} is not attached to the live VPN tunnel.", a, None, ("Open VPN settings", "/settings/vpn"))
+            for a in sorted(stuck)]  # fmt: skip
+
+
+# -- database and file sources ---------------------------------------------------------------------------------------
+
+
+def _job_failed(ctx: Ctx) -> list[Item]:
+    conn = ctx.rt.db.connection()
+    cutoff = (ctx.now - _JOB_WINDOW).isoformat(timespec="seconds").replace("+00:00", "Z")
+    groups: dict[tuple[str, str | None], list[Any]] = {}
+    for r in conn.execute("SELECT id, kind, app_id, finished_at, error FROM jobs WHERE status = 'failed'"
+                          " AND finished_at >= ? ORDER BY id", (cutoff,)):  # fmt: skip
+        groups.setdefault((r["kind"], r["app_id"]), []).append(r)
+    out = []
+    for (kind, app_id), rows in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")):
+        later = conn.execute(
+            "SELECT 1 FROM jobs WHERE kind = ? AND app_id IS ? AND status = 'succeeded' AND id > ? LIMIT 1",
+            (kind, app_id, rows[-1]["id"])).fetchone()  # fmt: skip
+        if later:
+            continue
+        err = _first_line(rows[-1]["error"])
+        n = len(rows)
+        detail = f"{n} failed in the last 24 hours" + (f"; latest: {err}" if err else "")
+        query = {"status": "failed", "kind": kind, **({"app_id": app_id} if app_id else {})}  # the Jobs page filters
+        out.append(Item(f"job.failed:{kind}:{app_id or ''}".rstrip(":"), "job.failed", "warning", f"{kind} failed",
+                        detail, app_id, min(r["finished_at"] for r in rows),
+                        ("Open jobs", f"/jobs?{urlencode(query)}")))  # fmt: skip
+    return out
+
+
+def _update_available(ctx: Ctx) -> list[Item]:
+    from stackhull.updates import policy  # noqa: PLC0415
+
+    rt = ctx.rt
+    installed = set(records.installed_apps(rt.db))
+    rows = rt.db.connection().execute(
+        "SELECT DISTINCT app_id FROM updates WHERE available_digest IS NOT NULL OR available_tag IS NOT NULL")
+    apps = {r["app_id"] for r in rows} & installed
+    apps = {a for a in apps if policy.profile_of(rt, a) in policy.ANNOUNCING}  # a manual or pinned app stays quiet
+    if not apps:
+        return []
+    from stackhull.updates import apply  # noqa: PLC0415
+
+    safe = {e["app"] for e in apply.safe_plan(rt)} & apps
+    manual = status._manual_only(rt, apps) - safe
+    detail = (f"{len(apps)} app(s) have an update, {len(safe)} safe to apply"
+              + (f"; {len(manual)} manual only." if manual else "."))
+    return [Item("update.available", "update.available", "info", "App updates available", detail, None, None,
+                 ("Review updates", "/settings/updates"))]  # fmt: skip
+
+
+def _selfupdate_available(ctx: Ctx) -> list[Item]:
+    from stackhull.updates import selfupdate  # noqa: PLC0415
+
+    latest = selfupdate.peek_latest()
+    if not selfupdate.newer(latest):
+        return []
+    return [Item("selfupdate.available", "selfupdate.available", "info", "Stackhull update available",
+                 f"Version {latest} is available.", None, None, ("Open self-update", "/system/self-update"))]  # fmt: skip
+
+
+def _selfupdate_failed(ctx: Ctx) -> list[Item]:
+    from stackhull.updates import selfupdate  # noqa: PLC0415
+
+    rows = selfupdate.all_results(ctx.rt.paths)
+    if not rows or rows[-1].get("state") not in ("failed", "rolled_back"):
+        return []
+    doc = rows[-1]
+    return [Item("selfupdate.failed", "selfupdate.failed", "warning", "The last self-update did not finish",
+                 f"The last self-update ended {doc['state']}.", None, _iso_ts(doc["ts"]),
+                 ("Open self-update", "/system/self-update"))]  # fmt: skip
+
+
+def _iso_ts(ts: Any) -> str:
+    """Return a result file's compact ``YYYYMMDDTHHMMSSZ`` stem in the ISO form the other kinds use."""
+    try:
+        return datetime.strptime(str(ts), "%Y%m%dT%H%M%SZ").strftime("%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return str(ts)
+
+
+def _cert_expiring(ctx: Ctx) -> list[Item]:
+    from stackhull.certs.store import CertStore  # noqa: PLC0415
+
+    out = []
+    for row in CertStore(ctx.rt).rows():
+        until = _dt(row.get("not_after")) if row.get("not_after") else None
+        if until is None or row.get("staging") or (row.get("version") or 0) <= 0:
+            continue
+        left = until - ctx.now
+        if left >= timedelta(days=14):
+            continue
+        crit = left < timedelta(days=3)
+        days = max(left.days, 0)
+        detail = "The certificate has expired." if left <= timedelta(0) else f"Expires in {days} day(s)."
+        if row.get("last_error"):
+            detail += f" Last renewal error: {_first_line(row['last_error'])}"
+        out.append(Item(f"cert.expiring:{row['name']}", "cert.expiring", "critical" if crit else "warning",
+                        f"Certificate {row['name']} is expiring", detail, None, row.get("not_after"),
+                        ("Open domain settings", "/settings/domain")))  # fmt: skip
+    return out
+
+
+def _backup_stale(ctx: Ctx) -> list[Item]:
+    """Whole-host sets only (``scope = 'all'``): a per-app snapshot (app switch, Stalwart upgrade) is not a backup."""
+    rt = ctx.rt
+    if rt.settings.backups.schedule is None:
+        return []
+    conn = rt.db.connection()
+    last = conn.execute("SELECT ts, status FROM backups WHERE scope = 'all' ORDER BY ts DESC LIMIT 1").fetchone()
+    if last is None:
+        return []
+    good = conn.execute("SELECT ts FROM backups WHERE scope = 'all' AND status IN ('ok','partial')"
+                        " ORDER BY ts DESC LIMIT 1").fetchone()  # fmt: skip
+    when = _dt(good["ts"]) if good else None
+    if last["status"] == "failed":
+        detail = "The newest backup failed."
+    elif when and ctx.now - when > _STALE_BACKUP:  # whatever the newest row says (a full disk leaves 'incomplete')
+        detail = "No backup has completed in the last 48 hours."
+    else:
+        return []
+    return [Item("backup.stale", "backup.stale", "warning", "Backups need attention", detail, None,
+                 good["ts"] if good else None, ("Open backups", "/settings/backups"))]  # fmt: skip
+
+
+def _disk_low(ctx: Ctx) -> list[Item]:
+    path = ctx.rt.settings.paths.data_root
+    got = SystemReader().disk(str(path))
+    if not got or got[0] <= 0:
+        return []
+    total, free = got
+    pct = (total - free) * 100 / total
+    if pct < 90:
+        return []
+    return [Item("disk.low:data", "disk.low", "critical" if pct >= 95 else "warning", "Data disk is almost full",
+                 f"The data disk is {pct:.0f}% full.", None, None, ("Open storage", "/settings/storage"))]  # fmt: skip
+
+
+def _net_segment(ctx: Ctx) -> list[Item]:
+    db = ctx.rt.db
+    phase = stack_net.phase(db)
+    if phase in stack_net.NO_PHASE:
+        return []
+    failed = db.connection().execute("SELECT COUNT(*) FROM net_segmentation WHERE status = 'failed'").fetchone()[0]
+    act = ("Open network settings", "/settings/network")
+    if failed or phase == "partial":
+        return [Item("net.segment", "net.segment", "warning", "Network segmentation incomplete",
+                     f"{failed} app(s) failed to move to their stack network." if failed
+                     else "The segmentation job finished partly.", None, None, act)]  # fmt: skip
+    if phase == "pending" and records.installed_apps(db):
+        return [Item("net.segment", "net.segment", "info", "Network segmentation pending",
+                     "Installed apps have not moved to per-stack networks yet.", None, None, act)]
+    return []
+
+
+for _n, _f in (("app.unhealthy", _app_unhealthy), ("app.exited", _app_exited), ("vpn.namespace", _vpn_namespace),
+               ("job.failed", _job_failed), ("update.available", _update_available),
+               ("selfupdate.available", _selfupdate_available), ("selfupdate.failed", _selfupdate_failed),
+               ("cert.expiring", _cert_expiring), ("backup.stale", _backup_stale), ("disk.low", _disk_low),
+               ("net.segment", _net_segment)):  # fmt: skip
+    register(_n, _f)
+
+
+# -- the registry run and the cache ----------------------------------------------------------------------------------
+
+
+def _check(item: Any) -> dict[str, Any]:
+    """Return the item's JSON shape, or raise when it breaks the contract (the source then becomes ``source.error``)."""
+    if not isinstance(item, Item) or item.severity not in SEVERITIES:
+        raise TypeError("bad attention item")
+    if not all(isinstance(x, str) for x in (item.id, item.kind, item.title, item.detail)):
+        raise TypeError("bad attention item text")
+    if not all(x is None or isinstance(x, str) for x in (item.app_id, item.since)):
+        raise TypeError("bad attention item text")
+    if item.action is not None and not (len(item.action) == 2 and all(isinstance(x, str) for x in item.action)
+                                        and item.action[1].startswith("/")):  # fmt: skip
+        raise TypeError("bad attention action")
+    return item.doc()
+
+
+def collect(rt: Any, *, now: datetime | None = None) -> dict[str, Any]:
+    """Run every source once, serially; return ``generated_at``, the sorted ``items`` and the ``counts``."""
+    ctx = Ctx(rt, now or datetime.now(UTC))
+    docs: list[dict[str, Any]] = []
+    for name, fn in list(_SOURCES.items()):
+        try:
+            docs.extend([_check(i) for i in fn(ctx)])  # all of a source's items or none
+        except Exception as exc:  # a source must never take the route down
+            warn_limited(log, f"attention:{name}", "attention source %s failed: %s", name,
+                         redact(f"{type(exc).__name__}: {exc}"))  # fmt: skip
+            docs.append(Item(f"source.error:{name}", "source.error", "info", f"Could not check {name}",
+                             "This check failed; see the manager log.").doc())  # fmt: skip
+    docs.sort(key=lambda d: (SEVERITIES.index(d["severity"]), d["kind"], d["id"]))
+    counts = {s: sum(1 for d in docs if d["severity"] == s) for s in SEVERITIES}
+    return {"generated_at": now_iso(), "items": docs, "counts": counts}
+
+
+def attention(rt: Any) -> dict[str, Any]:
+    """Return the document, at most 15 s old.
+
+    The lock is held while building, so callers queue behind one build. A caller that queued while a build ran gets
+    that build's document (the generation moved) instead of building again; otherwise it serves a fresh cache or
+    rebuilds. The cache time is taken before the build starts.
+    """
+    global _GEN
+    seen = _GEN
+    with _LOCK:
+        if _GEN != seen and _CACHE["doc"] is not None:
+            return _CACHE["doc"]
+        at = _CACHE["at"]
+        if at is None or _clock() - at >= TTL_S:
+            started = _clock()
+            doc = collect(rt)
+            _CACHE.update(doc=doc, at=started)
+            _GEN += 1
+        return _CACHE["doc"]
+
+
+def reset_cache() -> None:
+    """Forget the cached document (tests)."""
+    with _LOCK:
+        _CACHE.update(at=None, doc=None)

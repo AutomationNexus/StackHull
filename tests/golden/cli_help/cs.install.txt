@@ -1,0 +1,15 @@
+usage: cs install [-h] [--yes] [--secret NAME=-|NAME] [--take-over-route HOST] [--import TAR] [--yes-risk] [--no-wait] app
+
+positional arguments:
+  app
+
+options:
+  -h, --help            show this help message and exit
+  --yes                 also install required apps
+  --secret NAME=-|NAME  a one-shot install input (plex claim), never a value: NAME=- reads one stdin line, NAME alone asks on a terminal
+  --take-over-route HOST
+                        take over this external route's host (its label or the full name cs routes list prints): the route is replaced by the app and put back if the install fails
+  --import TAR          seed the app's config dir from this .tar/.tar.gz before its first start
+  --yes-risk, --yes-lan-risk
+                        accept the warning when the app (and any requires installed with it) would be installed with a risk: on a LAN port (no login, the first visitor makes the admin, or it needs https) or on a domain with no Stackhull sign-in in front of it (the first visitor makes the admin); required when not on a terminal. --yes-lan-risk is the old name
+  --no-wait             print the job id and return

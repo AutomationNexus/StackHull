@@ -1,0 +1,24 @@
+{
+  "driver": "bridge",
+  "enable_ipv6": true,
+  "ipam": [
+    {
+      "gateway": "10.89.0.1",
+      "ip_range": "10.89.0.0/25",
+      "subnet": "10.89.0.0/24"
+    },
+    {
+      "gateway": "3fff:0:0:1::1",
+      "ip_range": "3fff:0:0:1::/65",
+      "subnet": "3fff:0:0:1::/64"
+    }
+  ],
+  "labels": {
+    "io.stackhull.managed": "true",
+    "io.stackhull.network": "default"
+  },
+  "name": "stackhull",
+  "options": {
+    "com.docker.network.bridge.gateway_mode_ipv6": "routed"
+  }
+}

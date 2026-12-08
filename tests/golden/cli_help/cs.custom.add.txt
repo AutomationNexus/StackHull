@@ -1,0 +1,6 @@
+usage: cs custom add [-h] --file DEF [--acknowledge ID]
+
+options:
+  -h, --help        show this help message and exit
+  --file DEF        the definition, YAML or JSON
+  --acknowledge ID  acknowledge one triggered guardrail; repeat once per guardrail

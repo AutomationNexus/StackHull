@@ -1,0 +1,42 @@
+name: cs-seedbox
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+  vlan:
+    external: true
+    name: vlan
+services:
+  seedbox:
+    container_name: cs-seedbox
+    image: example.com/seedbox@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: seedbox
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:4e236f689a751c1fd8c769cbe82fcda2971872260d5d4216bee42a509f3cdacf
+      io.stackhull.rev: '1'
+      io.stackhull.service: seedbox
+      io.stackhull.tag: '1'
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - seedbox
+      vlan:
+        ipv4_address: 192.0.2.30
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

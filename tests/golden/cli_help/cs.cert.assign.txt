@@ -1,0 +1,8 @@
+usage: cs cert assign [-h] app name
+
+positional arguments:
+  app
+  name
+
+options:
+  -h, --help  show this help message and exit

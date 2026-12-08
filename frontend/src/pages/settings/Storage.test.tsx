@@ -1,0 +1,121 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { NAV } from '../../nav'
+import { res, sent, stubEventSource, stubFetch } from '../../test/helpers'
+import { renderAt } from '../../test/render'
+import { check } from '../../test/stepProps'
+import { Storage } from './Storage'
+
+beforeEach(() => {
+  document.cookie = 'cs_csrf=tok'
+  stubEventSource()
+})
+afterEach(() => vi.unstubAllGlobals())
+
+const paths = (read_only: string[] = [], reasons: Record<string, string> = {}) => res({
+  values: { config_root: '/srv/cs/config', data_root: '/srv/cs/data', backup_target: null }, read_only, read_only_reasons: reasons,
+})
+const media = (over = {}) => res({
+  values: { puid: 911, pgid: 911, umask: '002', categories: ['tv-sonarr', 'radarr'], libraries: ['movies'], ...over },
+  read_only: [], read_only_reasons: {},
+})
+const routes = (extra = {}) => ({ 'GET /api/settings/paths': paths(), 'GET /api/settings/media': media(), ...extra })
+const doctor = (...checks: unknown[]) => res({ version: 1, checks, summary: { ok: 0, warn: 0, fail: 0 } })
+const open = () => renderAt(<Storage />, '/settings/storage')
+
+test('the nav has a Storage entry', () => {
+  expect(NAV).toContainEqual({ path: '/settings/storage', label: 'Storage', section: 'Settings' })
+})
+
+test('read-only fields are disabled and show the API reason', async () => {
+  stubFetch(routes({ 'GET /api/settings/paths': paths(['config_root', 'data_root', 'backup_target'], {
+    config_root: 'Apps are installed, so this can not change.', data_root: 'Apps are installed, so this can not change.',
+  }) }))
+  open()
+  expect(await screen.findByLabelText('Config root')).toBeDisabled()
+  expect(screen.getAllByText(/Apps are installed, so this can not change/)).toHaveLength(2)
+  expect(screen.getByLabelText('PUID')).toBeEnabled()
+})
+
+test('Save sends only the changed fields to their own group', async () => {
+  const f = stubFetch(routes({ 'PUT /api/settings/paths': res({}), 'PUT /api/settings/media': res({}) }))
+  open()
+  await userEvent.clear(await screen.findByLabelText('Data root'))
+  await userEvent.type(screen.getByLabelText('Data root'), '/mnt/data')
+  await userEvent.clear(screen.getByLabelText('PUID'))
+  await userEvent.type(screen.getByLabelText('PUID'), '1000')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Saved.')).toBeInTheDocument()
+  expect(JSON.parse(sent(f, 'PUT /api/settings/paths')?.body as string)).toEqual({ data_root: '/mnt/data' })
+  expect(JSON.parse(sent(f, 'PUT /api/settings/media')?.body as string)).toEqual({ puid: 1000 })
+})
+
+test('the hardlink badge is OK when both checks pass and shows the remedy when one fails', async () => {
+  const f = stubFetch(routes({ 'POST /api/settings/storage/check': doctor(check('storage.same_device'), check('storage.hardlink')) }))
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Run storage check' }))
+  expect(await screen.findByText('Hardlinks: OK')).toHaveAttribute('data-hardlinks', 'ok')
+  expect(sent(f, 'POST /api/settings/storage/check')?.headers['X-CSRF-Token']).toBe('tok')
+  vi.unstubAllGlobals()
+  stubFetch(routes({ 'POST /api/settings/storage/check': doctor(
+    check('storage.same_device', 'fail', { hint: 'put both on one filesystem' }), check('storage.hardlink', 'warn', { hint: 'run cs setup' })) }))
+  await userEvent.click(screen.getByRole('button', { name: 'Run storage check' }))
+  const badge = await screen.findByText('put both on one filesystem', { selector: 'p' })
+  expect(badge).toHaveAttribute('data-hardlinks', 'fail')
+  expect(screen.queryByText('Hardlinks: OK')).toBeNull()
+})
+
+test('the ownership preview shows the counts and samples; Fix and Re-create run jobs', async () => {
+  const f = stubFetch(routes({
+    'POST /api/settings/storage/ownership/preview': res({
+      roots: [{ root: '/srv/cs/data', entries: 40, wrong: 7, wrong_bytes: 1, samples: ['/srv/cs/data/a'] }],
+      entries: 40, wrong: 7, skipped_mounts: 2, truncated: true,
+    }),
+    'POST /api/settings/storage/ownership': res({ job_id: 5 }, 202),
+    'POST /api/settings/storage/layout': res({ job_id: 6 }, 202),
+  }))
+  open()
+  await userEvent.click(await screen.findByLabelText('Include other mounts'))
+  await userEvent.click(screen.getByRole('button', { name: 'Preview ownership' }))
+  const box = await screen.findByLabelText('Ownership preview')
+  expect(box).toHaveTextContent('7 of 40 entries have the wrong owner; 2 other mounts skipped; the scan stopped at its limit')
+  expect(box).toHaveTextContent('/srv/cs/data: 7 of 40 (e.g. /srv/cs/data/a)')
+  expect(JSON.parse(sent(f, 'POST /api/settings/storage/ownership/preview')?.body as string)).toEqual({ cross_mounts: true })
+  await userEvent.click(screen.getByRole('button', { name: 'Fix ownership' }))
+  await screen.findByRole('region', { name: 'Job 5' })
+  expect(screen.getByRole('button', { name: 'Fix ownership' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Re-create layout' })).toBeDisabled()
+})
+
+test('removing a category shows what was left in place; a new one shows what was created', async () => {
+  const f = stubFetch(routes({
+    'PUT /api/settings/media': res({
+      values: {}, read_only: [], read_only_reasons: {}, created: ['torrents/music'], left_in_place: ['torrents/radarr'],
+    }),
+  }))
+  open()
+  const cats = within(await screen.findByRole('list', { name: 'Categories' }))
+  await userEvent.click(cats.getByRole('button', { name: 'Remove radarr' }))
+  await userEvent.type(screen.getByLabelText('New category'), 'music')
+  await userEvent.click(screen.getByRole('button', { name: 'Add category' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save categories and libraries' }))
+  const status = await screen.findByRole('status')
+  expect(status).toHaveTextContent('Created: torrents/music.')
+  expect(status).toHaveTextContent('Left in place (nothing is deleted): torrents/radarr.')
+  expect(JSON.parse(sent(f, 'PUT /api/settings/media')?.body as string)).toEqual({
+    categories: ['tv-sonarr', 'music'], libraries: ['movies'],
+  })
+})
+
+test('a 422 from the editor shows under it', async () => {
+  stubFetch(routes({
+    'PUT /api/settings/media': res({
+      code: 'validation_error', message: 'invalid media settings',
+      detail: { errors: [{ loc: ['media'], msg: 'not a folder name', type: 'value_error' }] },
+    }, 422),
+  }))
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Save categories and libraries' }))
+  expect(await screen.findByText('not a folder name')).toBeInTheDocument()
+})

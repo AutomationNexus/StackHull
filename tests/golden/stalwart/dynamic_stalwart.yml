@@ -1,0 +1,16 @@
+http:
+  routers:
+    app-stalwart:
+      entryPoints:
+      - websecure
+      middlewares:
+      - cs-strip@file
+      priority: 100
+      rule: Host(`stalwart.example.com`) || Host(`mail.example.com`) || Host(`autodiscover.example.com`) || Host(`autoconfig.example.com`) || Host(`mta-sts.example.com`)
+      service: app-stalwart@file
+      tls: {}
+  services:
+    app-stalwart:
+      loadBalancer:
+        servers:
+        - url: http://stalwart:8080

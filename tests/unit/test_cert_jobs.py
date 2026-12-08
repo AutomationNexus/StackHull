@@ -1,0 +1,391 @@
+"""WP-15a2: the issue job, coalescing, the daily check, backoff and the uncovered-host hook."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from _cert_helpers import add_app, cert_runtime, throwaway_bundle
+
+from stackhull import notify
+from stackhull.certs import jobs, store, swap
+from stackhull.certs.jobs import daily_check, needs_issue, on_edge_applied, queue_issue
+from stackhull.certs.lego import LegoOutput
+from stackhull.certs.store import CertStore
+from stackhull.certs.verify import VerifyResult
+from stackhull.core.checks import CheckResult
+from stackhull.core.jobs import JobRunner
+from stackhull.core.locks import LockBusy, acquire
+from stackhull.docker.fake import FakeDocker
+from stackhull.lifecycle import edge
+
+TOKEN = "cf-test-token-0123456789-abcdef"  # obviously fake  # noqa: S105
+NAMES = ("cs.example.com",)
+
+
+def edge_held(rt) -> bool:
+    """Whether another thread can NOT take the ``edge`` lock right now."""
+    out = []
+
+    def probe():
+        try:
+            with acquire("edge", timeout=0.1, paths=rt.paths):
+                out.append(False)
+        except LockBusy:
+            out.append(True)
+
+    t = threading.Thread(target=probe)
+    t.start()
+    t.join()
+    return out[0]
+
+
+@pytest.fixture
+def rt(life, tmp_path, monkeypatch):
+    rt = cert_runtime(life, tmp_path, monkeypatch)
+    rt.docker = FakeDocker()
+    rt.runner = JobRunner(rt)
+    rt.applies = []
+    monkeypatch.setattr(store, "chown", lambda *a: None)
+    if os.name == "nt":  # symlinks need a privilege here; a file holding the target is enough
+        monkeypatch.setattr(store.os, "symlink", lambda src, dst: Path(dst).write_text(src))
+    monkeypatch.setattr(jobs, "dns_preflight", lambda rt_, names: [CheckResult("certs.dns", "ok", "fine")])
+    monkeypatch.setattr(edge, "apply_edge", lambda ctx, **kw: rt.applies.append((kw, edge_held(rt))))
+    monkeypatch.setattr(store, "apply_edge", lambda ctx: rt.applies.append(({"point": True}, edge_held(rt))))
+    rt.docker.script_lego()
+    # WP-22: step 4 handshakes the edge; these tests have no TLS endpoint (test_certs_swap.py has them)
+    monkeypatch.setattr(swap, "wait_for_leaf", lambda *a, **kw: VerifyResult(True, "x", "x"))
+    yield rt
+    rt.runner.stop(timeout=5)
+
+
+def run(rt):
+    return rt.runner.run_inline("cert.issue", {"name": "default"}, actor="operator")
+
+
+def logtext(rt, job):
+    return "\n".join(rt.runner.read_log(job.id)[0])
+
+
+def current(cs) -> str:
+    link = cs.root / "default" / "current"
+    return link.read_text() if os.name == "nt" else os.readlink(link)
+
+
+def lego_dir(rt) -> Path:
+    return rt.paths.root / "acme" / "lego" / "certificates"
+
+
+def test_issue_stores_points_activates_and_cleans_lego_copy(rt):
+    job = run(rt)
+    cs = CertStore(rt)
+    assert job.status == "succeeded", job.error
+    row = cs.row()
+    assert (row["version"], row["status"], row["staging"]) == (1, "active", 0)
+    assert cs.active() == 1 and current(cs) == "v1"
+    assert not list(lego_dir(rt).glob("default.*"))  # lego's copy of the key is gone
+    acts = [r["action"] for r in rt.db.connection().execute("SELECT action FROM activity")]
+    assert "cert.issued" in acts
+
+
+def test_locks_edge_only_around_apply_and_swap_never_around_lego(rt, monkeypatch):
+    held = []
+    real = jobs.run_lego
+    monkeypatch.setattr(jobs, "run_lego", lambda rt_, req: held.append(edge_held(rt)) or real(rt_, req))
+    assert run(rt).status == "succeeded"
+    assert held == [False]  # lego ran with no lock held
+    assert rt.applies[0] == ({"hooks": False}, True)  # step 1 apply: under the lock, without hooks
+    assert rt.applies[1] == ({"point": True}, True)  # step 4 point: under the lock
+
+
+def test_a_bundle_with_the_active_serial_is_refused_and_cleaned(rt, monkeypatch):
+    assert run(rt).status == "succeeded"
+    d = CertStore(rt).version_dir("default", 1)
+    same = LegoOutput((d / "fullchain.pem").read_bytes(), (d / "privkey.pem").read_bytes())
+    monkeypatch.setattr(jobs, "run_lego", lambda *a: same)
+    job = run(rt)
+    row = CertStore(rt).row()
+    assert job.status == "failed" and "no new certificate" in job.error
+    # WP-189: v1 is valid and still served, so the row stays active and carries the failure
+    assert (row["status"], row["version"]) == ("active", 1) and "no new certificate" in row["last_error"]
+    assert CertStore(rt).versions() == [1]
+    assert not list(lego_dir(rt).glob("default.*"))
+
+
+def test_a_failed_run_keeps_the_old_version_redacts_and_emits_cert_failed(rt):
+    assert run(rt).status == "succeeded"
+    sunk = []
+    notify.SINKS.append(lambda event, data: sunk.append((event, data)))
+    try:
+        rt.docker.script_lego(exit_code=1, stderr_tail=f"boom token={TOKEN}")
+        rt.secrets.set("cloudflare.dns_token", TOKEN, kind="token")
+        job = run(rt)
+    finally:
+        notify.SINKS.clear()
+    row = CertStore(rt).row()
+    assert job.status == "failed" and TOKEN not in (job.error or "") and TOKEN not in logtext(rt, job)
+    assert (row["status"], row["version"]) == ("active", 1) and TOKEN not in row["last_error"]  # WP-189
+    assert row["last_attempt_at"] and len(row["last_error"]) <= 500
+    assert sunk == [("cert_failed", {"job_id": job.id, "name": "default"})]
+    assert not list(lego_dir(rt).glob("default.*"))
+
+
+def test_cert_failed_goes_into_emitted_so_wp33_sends_no_extra_job_failed(rt):
+    seen = []
+    rt.runner.add_listener(lambda e: seen.append(e) if e.type == "status" else None)
+    rt.docker.script_lego(exit_code=1)
+    run(rt)
+    assert "cert_failed" in seen[-1].data["emitted"]
+
+
+def test_a_preflight_fail_ends_the_job_before_lego_runs(rt, monkeypatch):
+    bad = [CheckResult("certs.dns", "fail", "cs.example.com has no record")]
+    monkeypatch.setattr(jobs, "dns_preflight", lambda *a: bad)
+    job = run(rt)
+    assert job.status == "failed" and "no record" in job.error
+    assert not rt.docker.lego_runs
+    row = CertStore(rt).row()
+    assert row["status"] == "failed" and row["version"] == 0 and CertStore(rt).active() is None
+
+
+def test_cancel_before_the_store_step_writes_nothing_and_cleans_up(rt, monkeypatch):
+    real = jobs.run_lego
+
+    def cancelling(rt_, req):
+        out = real(rt_, req)
+        rt.runner.cancel(next(iter(rt.runner._running)))
+        return out
+
+    monkeypatch.setattr(jobs, "run_lego", cancelling)
+    job = run(rt)
+    assert job.status == "cancelled"
+    assert CertStore(rt).versions() == [] and CertStore(rt).row() is None
+    assert not list(lego_dir(rt).glob("default.*"))
+
+
+def test_cancel_during_the_swap_does_not_stop_it(rt, monkeypatch):
+    real = store.CertStore.point
+
+    def point(self, ctx, name, n):
+        rt.runner.cancel(next(iter(rt.runner._running)))
+        ctx.step("inside the swap")  # the proxy: a step without a cancellation point
+        ctx.check_cancel()
+        real(self, ctx, name, n)
+
+    monkeypatch.setattr(store.CertStore, "point", point)
+    job = run(rt)
+    assert job.status == "succeeded" and CertStore(rt).versions() == [1]
+
+
+def test_secrets_stay_out_of_argv_env_job_log_and_activity(rt):
+    rt.secrets.set("cloudflare.dns_token", TOKEN, kind="token")
+    certs = rt.settings.certs.model_copy(update={"challenge": "dns01_cloudflare"})
+    rt.settings = rt.settings.model_copy(update={"certs": certs})
+    job = run(rt)
+    assert job.status == "succeeded", job.error
+    call = rt.docker.lego_runs[0]
+    assert TOKEN not in " ".join(call["argv"]) and TOKEN not in str(call["env"]) and call["token"] == TOKEN
+    rows = str([dict(r) for r in rt.db.connection().execute("SELECT * FROM activity")])
+    phrase = rt.secrets.get(store.PFX_SECRET).reveal()
+    for secret in (TOKEN, phrase):
+        assert secret not in rows and secret not in logtext(rt, job)
+
+
+def test_issues_of_one_certificate_run_one_at_a_time(rt):
+    """M3 gate run 3: two issues shared lego's data dir; one purged the other's certificate."""
+    held, release, out = threading.Event(), threading.Event(), {}
+
+    def holder():
+        with acquire("cert:default", timeout=1, paths=rt.paths):
+            held.set()
+            release.wait(10)
+
+    t = threading.Thread(target=holder)
+    t.start()
+    assert held.wait(2)
+    worker = threading.Thread(target=lambda: out.setdefault("job", run(rt)))
+    worker.start()
+    worker.join(1.5)
+    try:
+        assert worker.is_alive() and not rt.docker.lego_runs  # waiting for cert:default
+    finally:
+        release.set()
+        t.join()
+        worker.join(10)
+    assert out["job"].status == "succeeded" and len(rt.docker.lego_runs) == 1
+    assert "waiting for lock cert:default" in logtext(rt, out["job"])
+
+
+def test_a_due_only_issue_ends_without_lego_when_nothing_is_due(rt):
+    seed(rt, staging=True)
+    job = rt.runner.run_inline("cert.issue", {"name": "default", "when_due": True}, actor="system")
+    assert job.status == "succeeded" and not rt.docker.lego_runs
+    assert "nothing to issue" in logtext(rt, job) and CertStore(rt).versions() == [1]
+    add_app(rt, "appsso")
+    job = rt.runner.run_inline("cert.issue", {"name": "default", "when_due": True}, actor="system")
+    assert job.status == "succeeded" and len(rt.docker.lego_runs) == 1
+    assert "due: appsso.example.com not covered" in logtext(rt, job)
+
+
+def test_a_manual_issue_never_reuses_a_due_only_job(rt):
+    due = queue_issue(rt, when_due=True)
+    assert queue_issue(rt, when_due=True) == due
+    manual = queue_issue(rt)
+    assert manual != due and queue_issue(rt) == manual
+    assert queue_issue(rt, when_due=True) in (due, manual)  # a manual job does at least as much
+
+
+def test_coalescing_reuses_the_queued_job_and_queues_after_it_starts(rt):
+    first = queue_issue(rt)
+    assert queue_issue(rt) == first
+    with rt.db.transaction() as conn:
+        conn.execute("UPDATE jobs SET status='running' WHERE id=?", (first,))
+    second = queue_issue(rt)
+    assert second != first and queue_issue(rt) == second
+
+
+def seed(rt, names=NAMES, days=90, staging=False):
+    crt, key = throwaway_bundle(names, days=days, staging=staging)
+    cs = CertStore(rt)
+    n = cs.write_version("default", crt, key, names)
+    cs.point(SimpleNamespace(), "default", n)
+    cs.activate("default", n)
+
+
+def test_needs_issue_reasons(rt):
+    assert needs_issue(rt) == "no certificate is referenced"
+    seed(rt, days=10)
+    assert "days remain" in needs_issue(rt)
+    seed(rt, staging=True)  # certs.staging defaults to true
+    assert needs_issue(rt) is None
+    assert needs_issue(rt, now=datetime.now(UTC) + timedelta(days=80)) is not None
+    add_app(rt, "appsso")
+    assert "appsso.example.com not covered" in needs_issue(rt)
+    seed(rt, ("cs.example.com", "appsso.example.com"), staging=False)
+    assert needs_issue(rt) == "the staging setting changed"
+    rt.settings = rt.settings.model_copy(update={"edge": rt.settings.edge.model_copy(update={"domain": None})})
+    assert needs_issue(rt) is None
+
+
+def test_the_daily_check_queues_once_and_honours_the_24h_backoff(rt):
+    first = daily_check(rt)
+    assert first is not None and "at" in jobs.LAST_CHECK and daily_check(rt) == first
+    with rt.db.transaction() as conn:
+        conn.execute("UPDATE jobs SET status='failed'")
+        conn.execute("INSERT INTO certs(name, status, last_attempt_at, updated_at) VALUES ('default','failed',?,?)",
+                     (datetime.now(UTC).isoformat(), "x"))
+    assert daily_check(rt) is None
+    assert queue_issue(rt) > first  # a manual issue always runs
+    old = (datetime.now(UTC) - timedelta(hours=25)).isoformat()
+    with rt.db.transaction() as conn:
+        conn.execute("UPDATE certs SET last_attempt_at=?", (old,))
+    assert daily_check(rt) is not None
+
+
+def test_a_wildcard_requires_both_names(rt):
+    certs = rt.settings.certs.model_copy(update={"challenge": "dns01_cloudflare", "wildcard": True})
+    rt.settings = rt.settings.model_copy(update={"certs": certs})
+    assert jobs.required_names(rt) == ("example.com", "*.example.com")
+
+
+@pytest.fixture
+def accepting(monkeypatch):
+    monkeypatch.setattr(JobRunner, "accepting", property(lambda self: True))
+
+
+def queued(rt):
+    return [j.kind for j in rt.runner.list(status="queued")]
+
+
+def test_the_hook_queues_for_an_uncovered_host_only_with_an_active_certificate(rt, accepting):
+    add_app(rt, "appsso")
+    on_edge_applied(rt)
+    assert queued(rt) == []  # no certificate yet: not the hook's job
+    seed(rt, NAMES)
+    on_edge_applied(rt)
+    on_edge_applied(rt)
+    assert queued(rt) == ["cert.issue"]  # and coalesced
+    row = rt.db.connection().execute("SELECT params_json FROM jobs WHERE status='queued'").fetchone()
+    assert json.loads(row["params_json"]) == {"name": "default", "when_due": True}
+
+
+def test_the_hook_stays_quiet_when_a_wildcard_covers_the_host(rt, accepting):
+    seed(rt, ("cs.example.com", "*.example.com"))
+    add_app(rt, "appsso")
+    on_edge_applied(rt)
+    assert queued(rt) == []
+
+
+def test_the_hook_queues_for_an_uncovered_external_route_only_when_it_is_served(rt, accepting):
+    from stackhull.lifecycle import external_routes
+
+    seed(rt, NAMES)
+    external_routes.create_route(rt, "off", "http://192.0.2.10", enabled=False, trigger=False)
+    with rt.db.transaction() as conn:  # a row that no longer validates is not served either
+        conn.execute("INSERT INTO external_routes VALUES ('bad', 'http://127.0.0.1', 1, 'sso', 1, 'operator', 'x', 'x')")
+    on_edge_applied(rt)
+    assert queued(rt) == []
+    external_routes.create_route(rt, "router", "http://192.0.2.10", trigger=False)
+    on_edge_applied(rt)
+    assert queued(rt) == ["cert.issue"]
+
+
+def test_the_hook_is_registered_and_queues_nothing_without_a_daemon(rt):
+    assert on_edge_applied in edge.POST_APPLY
+    seed(rt)
+    add_app(rt, "appsso")
+    on_edge_applied(rt)  # the runner is not accepting: the CLI path queues nothing
+    assert queued(rt) == []
+
+
+def test_the_schedule_registers_the_daily_check(rt):
+    seen = []
+    jobs.register_schedule(SimpleNamespace(register=lambda n, t, fn: seen.append((n, fn))))
+    assert seen == [("certs.check", daily_check)]
+
+
+def test_the_renewal_threshold_is_30_days(rt):
+    seed(rt, staging=True, days=60)
+    row = CertStore(rt).row()
+    not_after = datetime.fromisoformat(row["not_after"].replace("Z", "+00:00"))
+    assert needs_issue(rt, now=not_after - timedelta(days=31)) is None
+    assert needs_issue(rt, now=not_after - timedelta(days=29)) == "29 days remain"
+
+
+# ------------------------------------------------------------------ WP-189: a failure never demotes a valid version
+
+
+def test_a_failure_with_an_expired_version_marks_the_row_failed(rt, monkeypatch):
+    assert run(rt).status == "succeeded"
+    with rt.db.transaction() as conn:
+        conn.execute("UPDATE certs SET not_after='2000-01-01T00:00:00Z'")
+    rt.docker.script_lego(exit_code=1, stderr_tail="boom")
+    assert run(rt).status == "failed"
+    assert CertStore(rt).row()["status"] == "failed"
+
+
+def test_an_active_row_carrying_a_failure_backs_off_and_a_success_clears_it(rt):
+    assert run(rt).status == "succeeded"
+    rt.docker.script_lego(exit_code=1, stderr_tail="boom")
+    assert run(rt).status == "failed"
+    row = CertStore(rt).row()
+    assert row["status"] == "active" and row["last_error"] and jobs.in_backoff(rt)
+    assert not jobs.in_backoff(rt, now=datetime.now(UTC) + timedelta(hours=25))
+    rt.docker.script_lego()
+    assert run(rt).status == "succeeded"
+    row = CertStore(rt).row()
+    assert row["status"] == "active" and row["last_error"] is None and not jobs.in_backoff(rt)
+
+
+def test_the_daily_check_restores_a_row_a_failure_demoted_before_wp189(rt):
+    assert run(rt).status == "succeeded"
+    with rt.db.transaction() as conn:
+        conn.execute("UPDATE certs SET status='failed', last_error='PreflightError: x'")
+    daily_check(rt)
+    row = CertStore(rt).row()
+    assert (row["status"], row["last_error"]) == ("active", "PreflightError: x")

@@ -1,0 +1,27 @@
+id: restartpolicy
+name: RestartPolicy
+group: manage
+manifest_version: 1
+containers:
+  main:
+    image: example.com/restartpolicy
+    tag: "1"
+    runs_as: image
+    web_port: 25000
+    mounts:
+      - { kind: data, target: /data }
+      - { kind: config, target: /config }
+sidecars:
+  worker:
+    image: example.com/restartpolicy-worker
+    tag: "1"
+    runs_as: image
+    mounts:
+      - { kind: config, target: /state }
+  plain:
+    image: example.com/restartpolicy-plain
+    tag: "1"
+    runs_as: image
+exposure: { default: internal, allowed: [internal] }
+auth: { default: sso }
+health: { tcp: { container: main, port: 25000 } }

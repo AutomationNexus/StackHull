@@ -1,0 +1,100 @@
+{
+  "apps": [
+    {
+      "id": "paperless",
+      "name": "Paperless",
+      "group": "files",
+      "installed": true,
+      "state": "running",
+      "url": "https://paperless.example.com",
+      "lan_port": null,
+      "update_available": false,
+      "source": "bundled",
+      "has_icon": true
+    },
+    {
+      "id": "plex",
+      "name": "Plex",
+      "group": "media",
+      "installed": false,
+      "state": "absent",
+      "url": null,
+      "lan_port": null,
+      "update_available": false,
+      "source": "bundled",
+      "has_icon": true
+    },
+    {
+      "id": "prowlarr",
+      "name": "Prowlarr",
+      "group": "arr",
+      "installed": true,
+      "state": "running",
+      "url": "https://prowlarr.example.com",
+      "lan_port": null,
+      "update_available": false,
+      "source": "bundled",
+      "has_icon": true
+    },
+    {
+      "id": "qbittorrent",
+      "name": "Qbittorrent",
+      "group": "downloads",
+      "installed": true,
+      "state": "running",
+      "url": "https://qbittorrent.example.com",
+      "lan_port": null,
+      "update_available": false,
+      "source": "bundled",
+      "has_icon": true
+    },
+    {
+      "id": "radarr",
+      "name": "Radarr",
+      "group": "arr",
+      "installed": false,
+      "state": "absent",
+      "url": null,
+      "lan_port": null,
+      "update_available": false,
+      "source": "bundled",
+      "has_icon": true
+    },
+    {
+      "id": "sonarr",
+      "name": "Sonarr",
+      "group": "arr",
+      "installed": true,
+      "state": "running",
+      "url": "https://sonarr.example.com",
+      "lan_port": null,
+      "update_available": false,
+      "source": "bundled",
+      "has_icon": true
+    },
+    {
+      "id": "traefik",
+      "name": "Traefik",
+      "group": "builtin",
+      "installed": true,
+      "state": "running",
+      "url": null,
+      "lan_port": null,
+      "update_available": false,
+      "source": "bundled",
+      "has_icon": true
+    },
+    {
+      "id": "whoami",
+      "name": "whoami",
+      "group": "custom",
+      "installed": true,
+      "state": "running",
+      "url": "https://whoami.example.com",
+      "lan_port": null,
+      "update_available": false,
+      "source": "custom",
+      "has_icon": false
+    }
+  ]
+}

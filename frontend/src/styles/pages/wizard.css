@@ -1,0 +1,69 @@
+/* Setup wizard (WP-60): a compact stepper — the progress rail beside the current step's panel, whose
+   Back / Continue row is a sticky footer. Outside the WP-52 shell: tokens and primitives only. WP-61
+   deleted the legacy .wizard / .stepper rules from components.css. See docs/design-system.md. */
+
+.setup { min-height: 100vh; width: 100%; max-width: 1040px; margin: 0 auto; padding: var(--sp-8) var(--sp-4); }
+.setup-head { display: flex; align-items: center; gap: var(--sp-4); margin-bottom: var(--sp-5); }
+.setup-head h1 { margin: 0; font-size: var(--fs-lg); }
+.setup-grid { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+
+/* The rail: one row per step; a number (CSS counter, never item text) or the done icon, then the title. */
+.setup-rail { position: sticky; top: var(--sp-4); padding: var(--sp-2); }
+.setup-now { display: none; }
+.setup-steps { list-style: none; counter-reset: step; display: grid; gap: 2px; margin: 0; padding: 0; }
+.setup-steps li {
+  counter-increment: step; display: flex; align-items: center; gap: var(--sp-2); min-height: var(--h-row);
+  padding: 0 var(--sp-2); border-radius: var(--r-sm); font-size: var(--fs-sm); color: var(--fg-muted);
+}
+.setup-steps li::before {
+  content: counter(step); flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+  font-size: var(--fs-xs); font-weight: var(--fw-semibold); border: 1px solid var(--edge-strong);
+}
+.setup-steps li[data-state="done"] { color: var(--fg); }
+.setup-steps li[data-state="done"]::before { content: none; }
+.setup-steps li[data-state="done"] svg { flex: none; width: 20px; height: 20px; color: var(--status-ok-text); }
+.setup-steps li[aria-current="step"] { color: var(--accent-text); font-weight: var(--fw-medium); background: var(--accent-tint); }
+.setup-steps li[aria-current="step"]::before { color: var(--accent-on); background: var(--accent-fill); border-color: transparent; }
+
+/* The step panel: heading, one lead line, the step's form; the footer sticks to the bottom of the view. */
+.setup-step .panel-head h2 { font-size: var(--fs-md); }
+.setup-step .panel-body { padding-bottom: 0; }
+.setup-step .panel-body > :last-child { margin-bottom: 0; }
+.setup-lead { margin: 0 0 var(--sp-3); color: var(--fg-muted); }
+.setup-step h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-base); }
+.setup-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: 0 var(--sp-3); align-items: end; }
+.setup-row > .btn { margin: var(--sp-3) 0; }
+.setup-options { display: grid; gap: var(--sp-2); margin: var(--sp-3) 0; }
+.setup-choice label { margin: var(--sp-2) 0; }
+.setup-choice details { margin-top: var(--sp-2); }
+.setup-step .actions:not(.row) {
+  position: sticky; bottom: 0; z-index: 1; margin: var(--sp-4) calc(-1 * var(--sp-4)) 0; padding: var(--sp-3) var(--sp-4);
+  border-top: 1px solid var(--edge); border-radius: 0 0 var(--r-lg) var(--r-lg);
+  background: var(--glass-3);
+}
+
+/* Install: the plan as a progress list, one row per app with its dot and status word. */
+.setup-plan { list-style: none; display: grid; gap: 2px; margin: var(--sp-2) 0 var(--sp-3); padding: 0; }
+.setup-plan li {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--h-row);
+  padding: 0 var(--sp-3); border-radius: var(--r-sm); background: var(--glass-1); border: 1px solid var(--edge);
+}
+.setup-plan li[data-status="running"] { border-color: color-mix(in srgb, var(--status-info) 40%, transparent); }
+.setup-plan li[data-status="failed"] { border-color: color-mix(in srgb, var(--status-fail) 40%, transparent); }
+.setup-plan .row-name { font-weight: var(--fw-medium); }
+.setup-plan .row-detail { flex-basis: 100%; font-size: var(--fs-xs); padding-bottom: var(--sp-1); }
+
+/* Below 640 px: one column; the rail collapses to "Step n of 8" and the current title, the list stays
+   in the DOM (visually hidden) for assistive tech. */
+@media (max-width: 640px) {
+  .setup { padding: var(--sp-3); }
+  .setup-head { margin-bottom: var(--sp-3); }
+  .setup-head .brand .label { display: none; }
+  .setup-grid { grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+  .setup-rail { position: static; padding: var(--sp-2) var(--sp-3); }
+  .setup-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); margin: 0; }
+  .setup-steps { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .setup-row { grid-template-columns: minmax(0, 1fr); }
+  .setup-row > .btn { justify-self: start; margin-top: 0; }
+  .setup-step .actions:not(.row) > .btn { flex: 1 1 auto; }
+}

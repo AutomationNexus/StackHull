@@ -1,0 +1,1498 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "description": "Stackhull starter view: app status, Traefik traffic, logs and the Observe stack itself. Provisioned and read-only: copy it to change it.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "links": [],
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 11,
+      "panels": [],
+      "title": "Apps",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds_prom}"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 10,
+        "x": 0,
+        "y": 1
+      },
+      "id": 1,
+      "title": "Scrape targets",
+      "type": "stat",
+      "description": "Whether Prometheus can scrape each linked app (up is 1, down is 0). Red means the target is down.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds_prom}"
+          },
+          "editorMode": "code",
+          "expr": "min by (cs_app) (up)",
+          "instant": true,
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "displayName": "${__field.labels.cs_app}",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "color": "red",
+                  "index": 0,
+                  "text": "down"
+                },
+                "1": {
+                  "color": "green",
+                  "index": 1,
+                  "text": "up"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#6E7681",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value_and_name"
+      }
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds_prom}"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 14,
+        "x": 10,
+        "y": 1
+      },
+      "id": 2,
+      "title": "Uptime Kuma monitors",
+      "type": "state-timeline",
+      "description": "One row per Uptime Kuma monitor. Empty until Uptime Kuma is installed, its API key is saved in Stackhull (Credentials, Uptime Kuma, Metrics API key) and Prometheus scrapes it. Add the monitors in Uptime Kuma.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds_prom}"
+          },
+          "editorMode": "code",
+          "expr": "monitor_status",
+          "instant": false,
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "displayName": "${__field.labels.monitor_name}",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "color": "red",
+                  "index": 0,
+                  "text": "Down"
+                },
+                "1": {
+                  "color": "green",
+                  "index": 1,
+                  "text": "Up"
+                },
+                "2": {
+                  "color": "yellow",
+                  "index": 2,
+                  "text": "Pending"
+                },
+                "3": {
+                  "color": "blue",
+                  "index": 3,
+                  "text": "Maintenance"
+                }
+              }
+            }
+          ],
+          "custom": {
+            "fillOpacity": 70,
+            "lineWidth": 0
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "alignValue": "left",
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "mergeValues": true,
+        "rowHeight": 0.9,
+        "showValue": "auto",
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 8
+      },
+      "id": 12,
+      "panels": [],
+      "title": "Traffic (Traefik)",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds_prom}"
+      },
+      "description": "Requests per second by Traefik service (5 minute rate).",
+      "id": 3,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds_prom}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service) (label_replace(rate(traefik_service_requests_total[5m]), \"service\", \"$1\", \"service\", \"(.+)@.+\"))",
+          "instant": false,
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Requests per second",
+      "type": "timeseries",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 10
+          },
+          "displayName": "${__field.labels.service}",
+          "min": 0,
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds_prom}"
+      },
+      "description": "Client (4xx) and server (5xx) error responses per second by Traefik service.",
+      "id": 4,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds_prom}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service) (label_replace(rate(traefik_service_requests_total{code=~\"4..\"}[5m]), \"service\", \"$1\", \"service\", \"(.+)@.+\"))",
+          "instant": false,
+          "range": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds_prom}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service) (label_replace(rate(traefik_service_requests_total{code=~\"5..\"}[5m]), \"service\", \"$1\", \"service\", \"(.+)@.+\"))",
+          "instant": false,
+          "range": true,
+          "refId": "B"
+        }
+      ],
+      "title": "4xx and 5xx rate",
+      "type": "timeseries",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 10
+          },
+          "displayName": "${__field.labels.service}",
+          "min": 0,
+          "unit": "reqps"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.service} 4xx"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.service} 5xx"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds_prom}"
+      },
+      "description": "95th percentile of the request duration by Traefik service (5 minute window).",
+      "id": 5,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds_prom}"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le, service) (label_replace(rate(traefik_service_request_duration_seconds_bucket[5m]), \"service\", \"$1\", \"service\", \"(.+)@.+\")))",
+          "instant": false,
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "p95 latency",
+      "type": "timeseries",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 10
+          },
+          "displayName": "${__field.labels.service}",
+          "min": 0,
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 17
+      },
+      "id": 13,
+      "panels": [],
+      "title": "Logs (Loki)",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "${ds_loki}"
+      },
+      "description": "Log lines Alloy shipped to Loki per app, counted in 5 minute windows.",
+      "id": 6,
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 18
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${ds_loki}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (app) (count_over_time({app=~\".+\"}[5m]))",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ],
+      "title": "Log lines per app",
+      "type": "timeseries",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 60,
+            "drawStyle": "bars",
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            }
+          },
+          "displayName": "${__field.labels.app}",
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "${ds_loki}"
+      },
+      "gridPos": {
+        "h": 12,
+        "w": 24,
+        "x": 0,
+        "y": 25
+      },
+      "id": 7,
+      "title": "Errors and warnings",
+      "type": "logs",
+      "description": "Log lines of the apps picked above that mention error, warn, fatal, panic or exception (any case).",
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${ds_loki}"
+          },
+          "editorMode": "code",
+          "expr": "{app=~\"$app\"} |~ \"(?i)(error|warn|fatal|panic|exception)\"",
+          "queryType": "range",
+          "refId": "A",
+          "maxLines": 200
+        }
+      ],
+      "options": {
+        "dedupStrategy": "none",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showCommonLabels": false,
+        "showLabels": false,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      }
+    },
+    {
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 37
+      },
+      "id": 14,
+      "panels": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds_prom}"
+          },
+          "description": "Series Prometheus holds in memory (TSDB head).",
+          "id": 8,
+          "gridPos": {
+            "h": 7,
+            "w": 8,
+            "x": 0,
+            "y": 38
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${ds_prom}"
+              },
+              "editorMode": "code",
+              "expr": "sum(prometheus_tsdb_head_series)",
+              "instant": false,
+              "range": true,
+              "refId": "A"
+            }
+          ],
+          "title": "Prometheus head series",
+          "type": "timeseries",
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "fillOpacity": 10
+              },
+              "displayName": "head series",
+              "min": 0,
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds_prom}"
+          },
+          "description": "Bytes per second Loki receives from Alloy.",
+          "id": 9,
+          "gridPos": {
+            "h": 7,
+            "w": 8,
+            "x": 8,
+            "y": 38
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${ds_prom}"
+              },
+              "editorMode": "code",
+              "expr": "sum(rate(loki_distributor_bytes_received_total[5m]))",
+              "instant": false,
+              "range": true,
+              "refId": "A"
+            }
+          ],
+          "title": "Loki ingested bytes per second",
+          "type": "timeseries",
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "fillOpacity": 10
+              },
+              "displayName": "ingested",
+              "min": 0,
+              "unit": "Bps"
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds_prom}"
+          },
+          "description": "Log entries Alloy dropped before Loki took them, by reason, and the batches it had to retry. Both stay at 0 while shipping works.",
+          "id": 10,
+          "gridPos": {
+            "h": 7,
+            "w": 8,
+            "x": 16,
+            "y": 38
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${ds_prom}"
+              },
+              "editorMode": "code",
+              "expr": "sum by (reason) (rate(loki_write_dropped_entries_total[5m]))",
+              "instant": false,
+              "range": true,
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${ds_prom}"
+              },
+              "editorMode": "code",
+              "expr": "sum(rate(loki_write_batch_retries_total[5m]))",
+              "instant": false,
+              "range": true,
+              "refId": "B"
+            }
+          ],
+          "title": "Alloy drops and retries",
+          "type": "timeseries",
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "fillOpacity": 10
+              },
+              "displayName": "${__field.labels.reason}",
+              "min": 0,
+              "unit": "short"
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "A"
+                },
+                "properties": [
+                  {
+                    "id": "displayName",
+                    "value": "dropped: ${__field.labels.reason}"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "displayName",
+                    "value": "batch retries"
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        }
+      ],
+      "title": "Observe stack",
+      "type": "row"
+    },
+  {
+    "collapsed": false,
+    "gridPos": {
+      "h": 1,
+      "w": 24,
+      "x": 0,
+      "y": 39
+    },
+    "id": 15,
+    "panels": [],
+    "title": "Arr and downloads",
+    "type": "row"
+  },
+  {
+    "datasource": {
+      "type": "prometheus",
+      "uid": "${ds_prom}"
+    },
+    "description": "Episodes (Sonarr), movies (Radarr) and albums (Lidarr) with no file. These are what the download client is asked for next.",
+    "fieldConfig": {
+      "defaults": {
+        "color": {
+          "mode": "palette-classic"
+        },
+        "displayName": "${__field.labels.cs_app}",
+        "unit": "short"
+      },
+      "overrides": []
+    },
+    "gridPos": {
+      "h": 7,
+      "w": 8,
+      "x": 0,
+      "y": 40
+    },
+    "id": 16,
+    "options": {
+      "colorMode": "value",
+      "graphMode": "none",
+      "justifyMode": "auto",
+      "orientation": "auto",
+      "reduceOptions": {
+        "calcs": [
+          "lastNotNull"
+        ],
+        "fields": "",
+        "values": false
+      },
+      "textMode": "value_and_name"
+    },
+    "targets": [
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds_prom}"
+        },
+        "editorMode": "code",
+        "expr": "sum by (cs_app) (sonarr_episode_missing_total)",
+        "instant": true,
+        "range": false,
+        "refId": "A"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds_prom}"
+        },
+        "editorMode": "code",
+        "expr": "sum by (cs_app) (radarr_movie_missing_total)",
+        "instant": true,
+        "range": false,
+        "refId": "B"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds_prom}"
+        },
+        "editorMode": "code",
+        "expr": "sum by (cs_app) (lidarr_albums_missing_total)",
+        "instant": true,
+        "range": false,
+        "refId": "C"
+      }
+    ],
+    "title": "Missing media",
+    "type": "stat"
+  },
+  {
+    "datasource": {
+      "type": "prometheus",
+      "uid": "${ds_prom}"
+    },
+    "description": "Monitored items whose file is below its quality profile's cutoff: upgrade candidates.",
+    "fieldConfig": {
+      "defaults": {
+        "color": {
+          "mode": "palette-classic"
+        },
+        "displayName": "${__field.labels.cs_app}",
+        "unit": "short"
+      },
+      "overrides": []
+    },
+    "gridPos": {
+      "h": 7,
+      "w": 8,
+      "x": 8,
+      "y": 40
+    },
+    "id": 17,
+    "options": {
+      "colorMode": "value",
+      "graphMode": "none",
+      "justifyMode": "auto",
+      "orientation": "auto",
+      "reduceOptions": {
+        "calcs": [
+          "lastNotNull"
+        ],
+        "fields": "",
+        "values": false
+      },
+      "textMode": "value_and_name"
+    },
+    "targets": [
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds_prom}"
+        },
+        "editorMode": "code",
+        "expr": "sum by (cs_app) (sonarr_episode_cutoff_unmet_total)",
+        "instant": true,
+        "range": false,
+        "refId": "A"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds_prom}"
+        },
+        "editorMode": "code",
+        "expr": "sum by (cs_app) (radarr_movie_cutoff_unmet_total)",
+        "instant": true,
+        "range": false,
+        "refId": "B"
+      }
+    ],
+    "title": "Cutoff unmet",
+    "type": "stat"
+  },
+  {
+    "datasource": {
+      "type": "prometheus",
+      "uid": "${ds_prom}"
+    },
+    "description": "Health issues each Arr reports on its own system page (a failed indexer, a download client that is down, a missing root folder). Any non-zero value is worth opening the app for.",
+    "fieldConfig": {
+      "defaults": {
+        "color": {
+          "mode": "thresholds"
+        },
+        "displayName": "${__field.labels.cs_app}",
+        "unit": "short",
+        "thresholds": {
+          "mode": "absolute",
+          "steps": [
+            {
+              "color": "green",
+              "value": null
+            },
+            {
+              "color": "orange",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "overrides": []
+    },
+    "gridPos": {
+      "h": 7,
+      "w": 8,
+      "x": 16,
+      "y": 40
+    },
+    "id": 18,
+    "options": {
+      "colorMode": "background",
+      "graphMode": "none",
+      "justifyMode": "auto",
+      "orientation": "auto",
+      "reduceOptions": {
+        "calcs": [
+          "lastNotNull"
+        ],
+        "fields": "",
+        "values": false
+      },
+      "textMode": "value_and_name"
+    },
+    "targets": [
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds_prom}"
+        },
+        "editorMode": "code",
+        "expr": "sum by (cs_app) (sonarr_system_health_issues) or sum by (cs_app) (radarr_system_health_issues) or sum by (cs_app) (lidarr_system_health_issues) or sum by (cs_app) (prowlarr_system_health_issues)",
+        "instant": true,
+        "range": false,
+        "refId": "A"
+      }
+    ],
+    "title": "App health warnings",
+    "type": "stat"
+  },
+  {
+    "datasource": {
+      "type": "prometheus",
+      "uid": "${ds_prom}"
+    },
+    "description": "Bytes per second SABnzbd is pulling from its Usenet providers.",
+    "fieldConfig": {
+      "defaults": {
+        "custom": {
+          "fillOpacity": 10
+        },
+        "displayName": "${__field.labels.cs_app}",
+        "min": 0,
+        "unit": "Bps"
+      },
+      "overrides": []
+    },
+    "gridPos": {
+      "h": 7,
+      "w": 8,
+      "x": 0,
+      "y": 47
+    },
+    "id": 19,
+    "options": {
+      "legend": {
+        "displayMode": "list",
+        "placement": "bottom",
+        "showLegend": true
+      },
+      "tooltip": {
+        "mode": "multi",
+        "sort": "desc"
+      }
+    },
+    "targets": [
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds_prom}"
+        },
+        "editorMode": "code",
+        "expr": "sum by (cs_app) (sabnzbd_speed_bps)",
+        "instant": false,
+        "range": true,
+        "refId": "A"
+      }
+    ],
+    "title": "SABnzbd download speed",
+    "type": "timeseries"
+  },
+  {
+    "datasource": {
+      "type": "prometheus",
+      "uid": "${ds_prom}"
+    },
+    "description": "Jobs waiting in SABnzbd's queue.",
+    "fieldConfig": {
+      "defaults": {
+        "custom": {
+          "fillOpacity": 10
+        },
+        "displayName": "${__field.labels.cs_app}",
+        "min": 0,
+        "unit": "short"
+      },
+      "overrides": []
+    },
+    "gridPos": {
+      "h": 7,
+      "w": 8,
+      "x": 8,
+      "y": 47
+    },
+    "id": 20,
+    "options": {
+      "legend": {
+        "displayMode": "list",
+        "placement": "bottom",
+        "showLegend": true
+      },
+      "tooltip": {
+        "mode": "multi",
+        "sort": "desc"
+      }
+    },
+    "targets": [
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds_prom}"
+        },
+        "editorMode": "code",
+        "expr": "sum by (cs_app) (sabnzbd_queue_length)",
+        "instant": false,
+        "range": true,
+        "refId": "A"
+      }
+    ],
+    "title": "SABnzbd queue",
+    "type": "timeseries"
+  },
+  {
+    "datasource": {
+      "type": "prometheus",
+      "uid": "${ds_prom}"
+    },
+    "description": "Bytes per second qBittorrent is downloading, from its own global transfer stats.",
+    "fieldConfig": {
+      "defaults": {
+        "custom": {
+          "fillOpacity": 10
+        },
+        "displayName": "${__field.labels.cs_app}",
+        "min": 0,
+        "unit": "Bps"
+      },
+      "overrides": []
+    },
+    "gridPos": {
+      "h": 7,
+      "w": 8,
+      "x": 16,
+      "y": 47
+    },
+    "id": 21,
+    "options": {
+      "legend": {
+        "displayMode": "list",
+        "placement": "bottom",
+        "showLegend": true
+      },
+      "tooltip": {
+        "mode": "multi",
+        "sort": "desc"
+      }
+    },
+    "targets": [
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds_prom}"
+        },
+        "editorMode": "code",
+        "expr": "sum by (cs_app) (qbittorrent_global_download_speed_bytes)",
+        "instant": false,
+        "range": true,
+        "refId": "A"
+      }
+    ],
+    "title": "qBittorrent download speed",
+    "type": "timeseries"
+  },
+  {
+    "datasource": {
+      "type": "prometheus",
+      "uid": "${ds_prom}"
+    },
+    "description": "Prowlarr history events per second (searches and grabs through its indexers). exportarr's Prowlarr collector exposes no failed-query counter, so this is the activity signal available; a drop to zero while the Arrs keep searching means Prowlarr is not answering.",
+    "fieldConfig": {
+      "defaults": {
+        "custom": {
+          "fillOpacity": 10
+        },
+        "displayName": "${__field.labels.cs_app}",
+        "min": 0,
+        "unit": "short"
+      },
+      "overrides": []
+    },
+    "gridPos": {
+      "h": 7,
+      "w": 12,
+      "x": 0,
+      "y": 54
+    },
+    "id": 22,
+    "options": {
+      "legend": {
+        "displayMode": "list",
+        "placement": "bottom",
+        "showLegend": true
+      },
+      "tooltip": {
+        "mode": "multi",
+        "sort": "desc"
+      }
+    },
+    "targets": [
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds_prom}"
+        },
+        "editorMode": "code",
+        "expr": "sum by (cs_app) (rate(prowlarr_history_total[5m]))",
+        "instant": false,
+        "range": true,
+        "refId": "A"
+      }
+    ],
+    "title": "Prowlarr history",
+    "type": "timeseries"
+  },
+  {
+    "datasource": {
+      "type": "prometheus",
+      "uid": "${ds_prom}"
+    },
+    "description": "History events per second for Sonarr, Radarr and Lidarr (grabs, imports, upgrades): the throughput of the whole download pipeline.",
+    "fieldConfig": {
+      "defaults": {
+        "custom": {
+          "fillOpacity": 10
+        },
+        "displayName": "${__field.labels.cs_app}",
+        "min": 0,
+        "unit": "short"
+      },
+      "overrides": []
+    },
+    "gridPos": {
+      "h": 7,
+      "w": 12,
+      "x": 12,
+      "y": 54
+    },
+    "id": 23,
+    "options": {
+      "legend": {
+        "displayMode": "list",
+        "placement": "bottom",
+        "showLegend": true
+      },
+      "tooltip": {
+        "mode": "multi",
+        "sort": "desc"
+      }
+    },
+    "targets": [
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds_prom}"
+        },
+        "editorMode": "code",
+        "expr": "sum by (cs_app) (rate(sonarr_history_total[5m])) or sum by (cs_app) (rate(radarr_history_total[5m])) or sum by (cs_app) (rate(lidarr_history_total[5m]))",
+        "instant": false,
+        "range": true,
+        "refId": "A"
+      }
+    ],
+    "title": "Arr history",
+    "type": "timeseries"
+  },
+  {
+    "collapsed": false,
+    "gridPos": {
+      "h": 1,
+      "w": 24,
+      "x": 0,
+      "y": 61
+    },
+    "id": 24,
+    "panels": [],
+    "title": "Stackhull daemon",
+    "type": "row"
+  },
+  {
+    "datasource": {
+      "type": "prometheus",
+      "uid": "${ds_prom}"
+    },
+    "description": "SQLite connections owned by live daemon threads, and the daemon's open file descriptors (a leak shows as a climbing line).",
+    "fieldConfig": {
+      "defaults": {
+        "custom": {
+          "fillOpacity": 10
+        },
+        "min": 0,
+        "unit": "short"
+      },
+      "overrides": []
+    },
+    "gridPos": {
+      "h": 7,
+      "w": 6,
+      "x": 0,
+      "y": 62
+    },
+    "id": 25,
+    "options": {
+      "legend": {
+        "displayMode": "list",
+        "placement": "bottom",
+        "showLegend": true
+      },
+      "tooltip": {
+        "mode": "multi",
+        "sort": "desc"
+      }
+    },
+    "targets": [
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds_prom}"
+        },
+        "editorMode": "code",
+        "expr": "cs_db_connections{cs_app=\"cs-daemon\"}",
+        "instant": false,
+        "legendFormat": "DB connections",
+        "range": true,
+        "refId": "A"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds_prom}"
+        },
+        "editorMode": "code",
+        "expr": "cs_process_open_fds{cs_app=\"cs-daemon\"}",
+        "instant": false,
+        "legendFormat": "Open fds",
+        "range": true,
+        "refId": "B"
+      }
+    ],
+    "title": "DB connections and open fds",
+    "type": "timeseries"
+  },
+  {
+    "datasource": {
+      "type": "prometheus",
+      "uid": "${ds_prom}"
+    },
+    "description": "Jobs waiting for a worker and jobs in progress.",
+    "fieldConfig": {
+      "defaults": {
+        "custom": {
+          "fillOpacity": 10
+        },
+        "min": 0,
+        "unit": "short"
+      },
+      "overrides": []
+    },
+    "gridPos": {
+      "h": 7,
+      "w": 6,
+      "x": 6,
+      "y": 62
+    },
+    "id": 26,
+    "options": {
+      "legend": {
+        "displayMode": "list",
+        "placement": "bottom",
+        "showLegend": true
+      },
+      "tooltip": {
+        "mode": "multi",
+        "sort": "desc"
+      }
+    },
+    "targets": [
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds_prom}"
+        },
+        "editorMode": "code",
+        "expr": "cs_jobs{cs_app=\"cs-daemon\",status=\"queued\"}",
+        "instant": false,
+        "legendFormat": "queued",
+        "range": true,
+        "refId": "A"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds_prom}"
+        },
+        "editorMode": "code",
+        "expr": "cs_jobs{cs_app=\"cs-daemon\",status=\"running\"}",
+        "instant": false,
+        "legendFormat": "running",
+        "range": true,
+        "refId": "B"
+      }
+    ],
+    "title": "Jobs queued and running",
+    "type": "timeseries"
+  },
+  {
+    "datasource": {
+      "type": "prometheus",
+      "uid": "${ds_prom}"
+    },
+    "description": "Seconds the oldest queued job has waited; 0 when nothing is queued.",
+    "fieldConfig": {
+      "defaults": {
+        "custom": {
+          "fillOpacity": 10
+        },
+        "min": 0,
+        "unit": "s"
+      },
+      "overrides": []
+    },
+    "gridPos": {
+      "h": 7,
+      "w": 6,
+      "x": 12,
+      "y": 62
+    },
+    "id": 27,
+    "options": {
+      "legend": {
+        "displayMode": "list",
+        "placement": "bottom",
+        "showLegend": true
+      },
+      "tooltip": {
+        "mode": "multi",
+        "sort": "desc"
+      }
+    },
+    "targets": [
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds_prom}"
+        },
+        "editorMode": "code",
+        "expr": "cs_jobs_oldest_queued_seconds{cs_app=\"cs-daemon\"}",
+        "instant": false,
+        "legendFormat": "oldest queued",
+        "range": true,
+        "refId": "A"
+      }
+    ],
+    "title": "Oldest queued job age",
+    "type": "timeseries"
+  },
+  {
+    "datasource": {
+      "type": "prometheus",
+      "uid": "${ds_prom}"
+    },
+    "description": "Seconds the most overdue schedule is late; small values are normal.",
+    "fieldConfig": {
+      "defaults": {
+        "custom": {
+          "fillOpacity": 10
+        },
+        "min": 0,
+        "unit": "s"
+      },
+      "overrides": []
+    },
+    "gridPos": {
+      "h": 7,
+      "w": 6,
+      "x": 18,
+      "y": 62
+    },
+    "id": 28,
+    "options": {
+      "legend": {
+        "displayMode": "list",
+        "placement": "bottom",
+        "showLegend": true
+      },
+      "tooltip": {
+        "mode": "multi",
+        "sort": "desc"
+      }
+    },
+    "targets": [
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds_prom}"
+        },
+        "editorMode": "code",
+        "expr": "cs_scheduler_lag_seconds{cs_app=\"cs-daemon\"}",
+        "instant": false,
+        "legendFormat": "lag",
+        "range": true,
+        "refId": "A"
+      }
+    ],
+    "title": "Scheduler lag",
+    "type": "timeseries"
+  }
+  ],
+  "refresh": "1m",
+  "schemaVersion": 42,
+  "tags": [
+    "stackhull"
+  ],
+  "templating": {
+    "list": [
+      {
+        "current": {
+          "text": "Prometheus",
+          "value": "cs-prometheus"
+        },
+        "label": "Metrics",
+        "name": "ds_prom",
+        "options": [],
+        "query": "prometheus",
+        "refresh": 1,
+        "regex": "",
+        "type": "datasource"
+      },
+      {
+        "current": {
+          "text": "Loki",
+          "value": "cs-loki"
+        },
+        "label": "Logs",
+        "name": "ds_loki",
+        "options": [],
+        "query": "loki",
+        "refresh": 1,
+        "regex": "",
+        "type": "datasource"
+      },
+      {
+        "allValue": ".+",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "loki",
+          "uid": "${ds_loki}"
+        },
+        "definition": "label_values(app)",
+        "includeAll": true,
+        "label": "App",
+        "multi": true,
+        "name": "app",
+        "options": [],
+        "query": {
+          "label": "app",
+          "refId": "LokiVariableQueryEditor-VariableQuery",
+          "stream": "",
+          "type": 1
+        },
+        "refresh": 2,
+        "regex": "",
+        "sort": 1,
+        "type": "query"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Stackhull overview",
+  "uid": "cs-overview",
+  "version": 1
+}

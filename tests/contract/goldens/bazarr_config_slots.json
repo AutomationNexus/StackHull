@@ -1,0 +1,30 @@
+{
+  "_header": {
+    "captured_from": "synthetic: modelled on LINKS section 5, not captured from the pinned images (WP-26 gate item)",
+    "image_digests": {
+      "prowlarr": "synthetic",
+      "qbittorrent": "synthetic",
+      "sonarr": "synthetic"
+    }
+  },
+  "body": {
+    "general": {
+      "use_radarr": true,
+      "use_sonarr": true
+    },
+    "radarr": {
+      "apikey": "<apiKey>",
+      "base_url": "",
+      "ip": "radarr",
+      "port": 7878,
+      "ssl": false
+    },
+    "sonarr": {
+      "apikey": "<apiKey>",
+      "base_url": "",
+      "ip": "sonarr",
+      "port": 8989,
+      "ssl": false
+    }
+  }
+}

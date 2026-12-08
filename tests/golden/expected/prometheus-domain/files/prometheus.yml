@@ -1,0 +1,11 @@
+# Managed by Stackhull: edits are overwritten. Targets of linked apps are in scrape/<app>.yml.
+global:
+  scrape_interval: 30s
+scrape_config_files:
+  - /etc/prometheus/scrape/*.yml
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+        labels:
+          cs_app: prometheus

@@ -1,0 +1,131 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { stubFetch, res, sent } from '../test/helpers'
+import { ApiError, api, configureClient, describeError, errorIdOf, loginUrl, post, safeNext } from './client'
+
+const onUnauthorized = vi.fn()
+const requestReauth = vi.fn()
+
+beforeEach(() => {
+  document.cookie = 'cs_csrf=tok1'
+  configureClient({ onUnauthorized, requestReauth })
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.clearAllMocks()
+  document.cookie = 'cs_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT'
+})
+
+test.each(['POST', 'PUT', 'PATCH', 'DELETE'] as const)('%s sends the current CSRF cookie', async (method) => {
+  const f = stubFetch({ [`${method} /api/x`]: res({ ok: 1 }) })
+  await api('/api/x', { method, body: { a: 1 } })
+  expect(sent(f, `${method} /api/x`)?.headers['X-CSRF-Token']).toBe('tok1')
+  document.cookie = 'cs_csrf=tok2'
+  await api('/api/x', { method })
+  expect(f.mock.calls[1][1]?.headers).toMatchObject({ 'X-CSRF-Token': 'tok2' })
+})
+
+test('GET sends no CSRF header and uses the same-origin cookie jar', async () => {
+  const f = stubFetch({ 'GET /api/x': res({}) })
+  await api('/api/x')
+  expect(sent(f, 'GET /api/x')?.headers).not.toHaveProperty('X-CSRF-Token')
+  expect(sent(f, 'GET /api/x')?.credentials).toBe('same-origin')
+})
+
+test('a missing cookie refreshes the session once before sending', async () => {
+  document.cookie = 'cs_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT'
+  const f = stubFetch({
+    'GET /api/auth/session': () => {
+      document.cookie = 'cs_csrf=fresh'
+      return res({ username: 'a', reauth_valid_until: null })
+    },
+    'POST /api/x': res({}),
+  })
+  await post('/api/x')
+  expect(f.mock.calls.map((c) => c[0])).toEqual(['/api/auth/session', '/api/x'])
+  expect(sent(f, 'POST /api/x')?.headers['X-CSRF-Token']).toBe('fresh')
+})
+
+test('401 signals the login page; the error is still thrown', async () => {
+  stubFetch({ 'GET /api/x': res({ code: 'unauthorized', message: 'no' }, 401) })
+  await expect(api('/api/x')).rejects.toMatchObject({ status: 401, code: 'unauthorized' })
+  expect(onUnauthorized).toHaveBeenCalledOnce()
+})
+
+test('inline and public modes leave 401 to the caller', async () => {
+  stubFetch({ 'POST /api/auth/login': res({ code: 'unauthorized', message: 'bad' }, 401) })
+  await expect(post('/api/auth/login', {}, 'public')).rejects.toBeInstanceOf(ApiError)
+  expect(onUnauthorized).not.toHaveBeenCalled()
+})
+
+test('next is an in-app path only', () => {
+  expect(safeNext('/apps/x?y=1')).toBe('/apps/x?y=1')
+  for (const bad of ['//evil', 'https://evil.example', '/\\evil', '/a//b', '/\t/evil', '', null]) {
+    expect(safeNext(bad)).toBe('/')
+  }
+  expect(loginUrl('//evil')).toBe('/login?next=%2F')
+  expect(loginUrl('/store')).toBe('/login?next=%2Fstore')
+})
+
+test('reauth_required opens the dialog and retries exactly once', async () => {
+  requestReauth.mockResolvedValue(true)
+  const f = stubFetch({
+    'POST /api/x': res({ code: 'reauth_required', message: 'again' }, 403),
+  })
+  await expect(post('/api/x')).rejects.toMatchObject({ code: 'reauth_required' })
+  expect(requestReauth).toHaveBeenCalledOnce()
+  expect(f.mock.calls.filter((c) => c[0] === '/api/x')).toHaveLength(2)
+})
+
+test('after reauth the retry succeeds', async () => {
+  requestReauth.mockResolvedValue(true)
+  let n = 0
+  stubFetch({ 'POST /api/x': () => (n++ ? res({ done: true }) : res({ code: 'reauth_required', message: '' }, 403)) })
+  await expect(post('/api/x')).resolves.toEqual({ done: true })
+})
+
+test('Cancel rejects with reauth_cancelled and does not retry', async () => {
+  requestReauth.mockResolvedValue(false)
+  const f = stubFetch({ 'POST /api/x': res({ code: 'reauth_required', message: '' }, 403) })
+  await expect(post('/api/x')).rejects.toMatchObject({ code: 'reauth_cancelled' })
+  expect(f).toHaveBeenCalledOnce()
+})
+
+test('errors carry status, code, message and Retry-After', async () => {
+  stubFetch({ 'POST /api/x': res({ code: 'rate_limited', message: 'slow' }, 429, { 'Retry-After': '120' }) })
+  await expect(post('/api/x', undefined, 'public')).rejects.toMatchObject({
+    status: 429, code: 'rate_limited', message: 'slow', retryAfter: 120,
+  })
+})
+
+test('errorIdOf reads only a plain-hex id from an ApiError detail', () => {
+  expect(errorIdOf(new ApiError(500, 'internal', 'boom', { error_id: 'abcdef123456' }))).toBe('abcdef123456')
+  expect(errorIdOf(new ApiError(500, 'internal', 'boom', { error_id: '<b>x</b>' }))).toBeNull()
+  expect(errorIdOf(new ApiError(500, 'internal', 'boom', { error_id: 42 }))).toBeNull()
+  expect(errorIdOf(new ApiError(500, 'internal', 'boom', { error_id: 'abc' }))).toBeNull()
+  expect(errorIdOf(new ApiError(500, 'internal', 'boom'))).toBeNull()
+  expect(errorIdOf(new Error('x'))).toBeNull()
+})
+
+test('describeError shows the id beside the message, and never invents one', () => {
+  expect(describeError(new ApiError(500, 'internal', 'boom', { error_id: 'abcdef123456' })))
+    .toBe('boom (Error id: abcdef123456)')
+  expect(describeError(new ApiError(400, 'invalid', 'bad input'))).toBe('bad input')
+  expect(describeError(new Error('socket closed'))).toBe('Request failed')
+})
+
+test('the signal reaches fetch', async () => {
+  const f = stubFetch({ 'GET /api/x': res({}) })
+  const controller = new AbortController()
+  await api('/api/x', { signal: controller.signal })
+  expect(sent(f, 'GET /api/x')?.signal).toBe(controller.signal)
+})
+
+test('an aborted request is not wrapped and never redirects to login', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => {
+    throw new DOMException('The operation was aborted.', 'AbortError')
+  }))
+  const err: unknown = await api('/api/x').catch((e: unknown) => e)
+  expect(err).not.toBeInstanceOf(ApiError)
+  expect((err as Error).name).toBe('AbortError')
+  expect(onUnauthorized).not.toHaveBeenCalled()
+})

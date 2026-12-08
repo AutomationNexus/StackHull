@@ -1,0 +1,66 @@
+name: cs-ntfy
+networks:
+  cs-observe:
+    external: true
+    name: cs-observe
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  ntfy:
+    command:
+    - serve
+    container_name: cs-ntfy
+    environment:
+      NTFY_BASE_URL: https://ntfy.example.com
+    image: docker.io/binwiederhier/ntfy@sha256:9e4c1a7d3b0f6285e1d4a7c0b3f6e9a2d5c8b1e4f7a0d3c6b9e2a5d8c1f4b7e0
+    labels:
+      io.stackhull.app: ntfy
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:d38471a82c63893f7f8fdc7bcdbe391692ba5f904928726fd699acf64dc22fa2
+      io.stackhull.rev: '1'
+      io.stackhull.service: ntfy
+      io.stackhull.tag: v2.38.3
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      cs-observe:
+        aliases:
+        - ntfy
+      stackhull:
+        aliases:
+        - ntfy
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/cs/config/ntfy/lib
+      target: /var/lib/ntfy
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/cs/config/ntfy/cache
+      target: /var/cache/ntfy
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /var/lib/stackhull/stacks/ntfy/files
+      target: /etc/ntfy
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

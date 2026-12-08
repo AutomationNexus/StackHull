@@ -1,0 +1,172 @@
+/* Element defaults (WP-51a): type, surfaces, forms, buttons, alerts. New token names only. */
+*, ::before, ::after { box-sizing: border-box; }
+html { font-family: var(--font-sans); font-size: 16px; -webkit-text-size-adjust: 100%; }
+body {
+  position: relative; margin: 0; min-height: 100vh; background: var(--bg-page); color: var(--fg);
+  font-size: var(--fs-base); line-height: 1.5; -webkit-font-smoothing: antialiased;
+}
+/* v1.5 (ADR-087): the page is one flat colour. A [data-theme] scope inside the page (the style
+   guide's previews) paints its own page colour. */
+[data-theme]:not(html) { background-color: var(--bg-page); color: var(--fg); }
+
+h1, h2, h3 { line-height: 1.3; margin: 0 0 var(--sp-3); font-weight: var(--fw-semibold); }
+h1 { font-size: var(--fs-xl); letter-spacing: -0.01em; }
+h2 { font-size: var(--fs-md); margin-top: var(--sp-6); }
+h3 { font-size: var(--fs-base); }
+p { margin: var(--sp-2) 0; }
+/* v1.5 (ADR-087): the accent is rationed, so a link takes the text colour; a resting underline
+   marks it where it sits in running text, hover underlines it anywhere else. */
+a { color: inherit; text-decoration: none; }
+a:hover { text-decoration: underline; text-decoration-color: var(--fg-muted); }
+p a, .empty a, dialog p a { text-decoration: underline; text-decoration-color: var(--fg-muted); text-underline-offset: 2px; }
+p a:hover, .empty a:hover, dialog p a:hover { text-decoration-color: currentColor; }
+/* A bare link out of running text still needs a resting affordance: panel actions sit beside the
+   panel title, an .actions row mixes links with buttons, and a tile's name is its primary link. */
+.panel-head a, .actions a, .tiles a { text-decoration: underline; text-decoration-color: var(--fg-muted); text-underline-offset: 2px; }
+.panel-head a:hover, .actions a:hover, .tiles a:hover { text-decoration-color: currentColor; }
+a.inline-link { text-decoration: underline; text-decoration-color: var(--fg-muted); text-underline-offset: 2px; }
+code { font-family: var(--font-mono); font-size: var(--fs-sm); padding: 1px var(--sp-1); border-radius: var(--r-sm); background: var(--bg-inset); }
+.muted { color: var(--fg-muted); }
+.loading { color: var(--fg-muted); padding: var(--sp-8); text-align: center; }
+.num, table, time, .kv dd, .facts dd { font-variant-numeric: tabular-nums; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-text); outline-offset: 2px;
+}
+
+/* Glass surface, level 1 (panels and tiles at rest): one flat translucent layer, no blur, no sheen. */
+.glass, .tile, .panel {
+  background: var(--glass-1); border: 1px solid var(--edge); border-radius: var(--r-lg);
+  box-shadow: var(--shadow-1);
+}
+
+/* Forms: 12 px labels, 28 px controls. */
+label { display: block; margin: var(--sp-3) 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) {
+  display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0; font-size: var(--fs-base);
+  font-weight: var(--fw-normal); cursor: pointer;
+}
+input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+  display: block; width: 100%; min-height: var(--h-ctl); margin-top: var(--sp-1); padding: 5px var(--sp-2);
+  font: inherit; font-size: var(--fs-base); line-height: 16px; color: var(--fg); background: var(--bg-inset);
+  border: 1px solid var(--edge-strong); border-radius: var(--r-sm);
+  transition: border-color var(--motion), box-shadow var(--motion);
+}
+textarea { line-height: 1.5; }
+::placeholder { color: var(--fg-muted); opacity: 1; }
+input:not([type="checkbox"]):not([type="radio"]):focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: none; border-color: var(--accent-text); box-shadow: 0 0 0 3px var(--accent-tint);
+}
+input[aria-invalid="true"]:not([type="checkbox"]):not([type="radio"]), select[aria-invalid="true"], textarea[aria-invalid="true"] {
+  border-color: var(--status-fail);
+}
+input[type="checkbox"], input[type="radio"] { width: 14px; height: 14px; margin: 0; accent-color: var(--accent-fill); flex: none; }
+fieldset { border: 1px solid var(--edge); border-radius: var(--r-lg); padding: var(--sp-2) var(--sp-4) var(--sp-3); margin: var(--sp-4) 0; min-width: 0; }
+legend {
+  padding: 0 var(--sp-1); font-size: var(--fs-xs); font-weight: var(--fw-semibold); letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--fg-muted);
+}
+details { margin: var(--sp-2) 0; }
+summary { cursor: pointer; font-weight: var(--fw-medium); padding: var(--sp-1) 0; }
+
+/* Buttons: outlined secondary by default; submit buttons and .btn-primary carry the accent. */
+button {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2);
+  min-height: var(--h-ctl); padding: 0 var(--sp-3); font: inherit; font-size: var(--fs-base);
+  font-weight: var(--fw-medium); line-height: 1; cursor: pointer; color: var(--fg); white-space: nowrap;
+  background: var(--glass-1); border: 1px solid var(--edge-strong); border-radius: var(--r-sm);
+  transition: background var(--motion), border-color var(--motion);
+}
+button:hover:not(:disabled) { background: var(--glass-2); }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+button[type="submit"], .btn-primary { color: var(--accent-on); background: var(--accent-fill); border-color: transparent; }
+/* Hover DARKENS the fill. Mixing toward --fg (the old rule) lightened it in the dark theme to
+   #328a9c, where white --accent-on text is 3.99:1 — below WCAG AA's 4.5:1. Darkening works in
+   both themes: dark theme #157a8e -> #12697a (6.31:1), light theme #0e7490 -> #0c647c (6.71:1).
+   The e2e visual gate checks this state directly (visual.spec.ts hoverContrast). */
+button[type="submit"]:hover:not(:disabled), .btn-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-fill) 86%, #000);
+}
+.btn-danger { color: var(--status-fail-text); background: var(--status-fail-tint); border-color: color-mix(in srgb, var(--status-fail) 40%, transparent); }
+.btn-danger:hover:not(:disabled) { background: var(--status-fail-tint); border-color: var(--status-fail); }
+.btn-ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--fg-muted); }
+.btn-ghost:hover:not(:disabled) { color: var(--fg); }
+.btn-sm { min-height: 24px; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
+.btn-icon { width: var(--h-ctl); padding: 0; }
+.btn-block { width: 100%; min-height: var(--h-row); margin-top: var(--sp-4); }
+.actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: flex-end; margin-top: var(--sp-4); }
+.actions > :first-child:not(:only-child) { margin-right: auto; }
+
+/* Alerts and status badges: tinted, with the status text colour. */
+p[role="alert"], p[role="status"] {
+  padding: var(--sp-2) var(--sp-3); margin: var(--sp-3) 0; border-radius: var(--r-sm); border: 1px solid;
+}
+[role="alert"], p[role="status"]:is([data-status="failed"], [data-status="cancelled"], [data-status="interrupted"]) {
+  color: var(--status-fail-text); border-color: color-mix(in srgb, var(--status-fail) 35%, transparent); background: var(--status-fail-tint);
+}
+[role="status"]:not([data-status="failed"], [data-status="cancelled"], [data-status="interrupted"]) {
+  color: var(--status-ok-text); border-color: color-mix(in srgb, var(--status-ok) 35%, transparent); background: var(--status-ok-tint);
+}
+/* v1.5 (M1): a banner takes the tone of its content; both blocks keep the ok default for a plain success.
+   One element in the selector keeps these above a page-level `.panel p`-style override (e.g. `.app-notice`). */
+:is(p, div, section, span, strong)[role="status"][data-tone="warn"],
+:is(p, div, section, span, strong)[role="alert"][data-tone="warn"] {
+  color: var(--status-warn-text); border-color: color-mix(in srgb, var(--status-warn) 35%, transparent); background: var(--status-warn-tint);
+}
+:is(p, div, section, span, strong)[role="status"][data-tone="info"],
+:is(p, div, section, span, strong)[role="alert"][data-tone="info"] {
+  color: var(--status-info-text); border-color: color-mix(in srgb, var(--status-info) 35%, transparent); background: var(--status-info-tint);
+}
+:is(p, div, section, span, strong)[role="status"][data-tone="fail"],
+:is(p, div, section, span, strong)[role="alert"][data-tone="fail"] {
+  color: var(--status-fail-text); border-color: color-mix(in srgb, var(--status-fail) 35%, transparent); background: var(--status-fail-tint);
+}
+:is(p, div, section, span, strong)[role="status"][data-tone="neutral"],
+:is(p, div, section, span, strong)[role="alert"][data-tone="neutral"] {
+  color: var(--fg-muted); border-color: var(--edge); background: var(--glass-1);
+}
+span[role="alert"] { border: 0; background: none; padding: 0; }
+.pill, .badge {
+  display: inline-flex; align-items: center; gap: var(--sp-1); height: 20px; padding: 0 var(--sp-2);
+  border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: var(--fw-medium); white-space: nowrap;
+  color: var(--fg-muted); background: var(--glass-2); border: 1px solid var(--edge);
+}
+:is(.pill[data-status="ok"], .pill[data-status="succeeded"], .pill[data-status="running"], .pill[data-status="active"],
+  .pill[data-status="healthy"], .badge[data-tone="ok"]) {
+  color: var(--status-ok-text); border-color: color-mix(in srgb, var(--status-ok) 30%, transparent); background: var(--status-ok-tint);
+}
+:is(.pill[data-status="warn"], .pill[data-status="queued"], .pill[data-status="stopped"], .pill[data-status="not installed"],
+  .badge[data-tone="warn"]) {
+  color: var(--status-warn-text); border-color: color-mix(in srgb, var(--status-warn) 30%, transparent); background: var(--status-warn-tint);
+}
+:is(.pill[data-status="fail"], .pill[data-status="failed"], .pill[data-status="cancelled"], .pill[data-status="interrupted"],
+  .pill[data-status="error"], .badge[data-tone="fail"]) {
+  color: var(--status-fail-text); border-color: color-mix(in srgb, var(--status-fail) 30%, transparent); background: var(--status-fail-tint);
+}
+.badge[data-tone="info"] { color: var(--status-info-text); border-color: color-mix(in srgb, var(--status-info) 30%, transparent); background: var(--status-info-tint); }
+.badge[data-tone="accent"] { color: var(--accent-text); border-color: var(--accent-edge); background: var(--accent-tint); }
+
+/* Status dot, and check lines (`<li data-status>`; the text stays one node for the tests). */
+.dot, .checks li::before { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--fg-muted); }
+.dot { display: inline-block; }
+.dot[data-tone="ok"], .checks li[data-status="ok"]::before { background: var(--status-ok); }
+.dot[data-tone="warn"], .checks li[data-status="warn"]::before { background: var(--status-warn); }
+.dot[data-tone="fail"], .checks li[data-status="fail"]::before { background: var(--status-fail); }
+.dot[data-tone="info"] { background: var(--status-info); }
+.checks { list-style: none; padding: 0; margin: var(--sp-3) 0; display: grid; gap: var(--sp-1); }
+.checks li {
+  display: flex; gap: var(--sp-2); align-items: baseline; padding: 6px var(--sp-3); border-radius: var(--r-sm);
+  background: var(--glass-1); border: 1px solid var(--edge); overflow-wrap: anywhere;
+}
+.checks li::before { content: ""; transform: translateY(-1px); }
+/* Forward probe matrix (WP-211b): 2 columns (VPN off / on) on wide screens, one stacked column on a phone. */
+.checks li:has(.fwd-matrix) { flex-wrap: wrap; }
+.fwd-matrix { flex: 1 0 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-1); }
+.fwd-cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fwd-cell-axis { font-size: 0.75em; color: var(--fg-muted); }
+@media (max-width: 480px) {
+  .fwd-matrix { grid-template-columns: minmax(0, 1fr); }
+}
+.checks li[data-status="warn"] { border-color: color-mix(in srgb, var(--status-warn) 35%, transparent); }
+.checks li[data-status="fail"] { border-color: color-mix(in srgb, var(--status-fail) 35%, transparent); }

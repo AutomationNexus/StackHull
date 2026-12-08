@@ -1,0 +1,8 @@
+usage: cs pack remove [-h] [--yes] ID
+
+positional arguments:
+  ID          the pack's id
+
+options:
+  -h, --help  show this help message and exit
+  --yes       do not ask for confirmation

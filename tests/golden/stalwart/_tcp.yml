@@ -1,0 +1,47 @@
+tcp:
+  routers:
+    stalwart-tcp-imaps:
+      entryPoints:
+      - imaps
+      rule: HostSNI(`*`)
+      service: stalwart-tcp-imaps
+      tls:
+        passthrough: true
+    stalwart-tcp-smtp:
+      entryPoints:
+      - smtp
+      rule: HostSNI(`*`)
+      service: stalwart-tcp-smtp
+    stalwart-tcp-smtps:
+      entryPoints:
+      - smtps
+      rule: HostSNI(`*`)
+      service: stalwart-tcp-smtps
+      tls:
+        passthrough: true
+  serversTransports:
+    stalwart-tcp-imaps:
+      proxyProtocol:
+        version: 2
+    stalwart-tcp-smtp:
+      proxyProtocol:
+        version: 2
+    stalwart-tcp-smtps:
+      proxyProtocol:
+        version: 2
+  services:
+    stalwart-tcp-imaps:
+      loadBalancer:
+        servers:
+        - address: stalwart:993
+        serversTransport: stalwart-tcp-imaps@file
+    stalwart-tcp-smtp:
+      loadBalancer:
+        servers:
+        - address: stalwart:25
+        serversTransport: stalwart-tcp-smtp@file
+    stalwart-tcp-smtps:
+      loadBalancer:
+        servers:
+        - address: stalwart:465
+        serversTransport: stalwart-tcp-smtps@file

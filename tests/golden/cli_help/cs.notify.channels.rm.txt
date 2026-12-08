@@ -1,0 +1,8 @@
+usage: cs notify channels rm [-h] [--yes] id
+
+positional arguments:
+  id
+
+options:
+  -h, --help  show this help message and exit
+  --yes       confirm the delete; required when not on a terminal

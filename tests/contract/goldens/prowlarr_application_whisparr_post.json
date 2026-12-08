@@ -1,0 +1,43 @@
+{
+  "_header": {
+    "captured_from": "synthetic: modelled on LINKS section 5, not captured from the pinned images (WP-26 gate item)",
+    "image_digests": {
+      "prowlarr": "synthetic",
+      "qbittorrent": "synthetic",
+      "sonarr": "synthetic"
+    }
+  },
+  "body": {
+    "configContract": "WhisparrSettings",
+    "fields": [
+      {
+        "name": "prowlarrUrl",
+        "privacy": "normal",
+        "value": "http://prowlarr:9696"
+      },
+      {
+        "name": "baseUrl",
+        "privacy": "normal",
+        "value": "http://whisparr:6969"
+      },
+      {
+        "name": "apiKey",
+        "privacy": "apiKey",
+        "value": "<apiKey>"
+      },
+      {
+        "name": "syncCategories",
+        "privacy": "normal",
+        "value": [
+          5030,
+          5040
+        ]
+      }
+    ],
+    "id": 3,
+    "implementation": "Whisparr",
+    "implementationName": "Whisparr",
+    "name": "Whisparr (CS)",
+    "syncLevel": "fullSync"
+  }
+}

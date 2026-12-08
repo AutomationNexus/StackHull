@@ -1,0 +1,50 @@
+id: chrome
+name: Chrome
+group: remote
+manifest_version: 1
+containers:
+  main:
+    image: lscr.io/linuxserver/chrome
+    tag: 158.0.8127.107-1-ls143
+    update:
+      ceiling_exempt: "rolling browser build: upstream ships security fixes as new major builds, so a per-release ceiling would delay them"
+      scheme: lsio
+      series: '^\d+\.\d+\.\d+\.\d+-\d+-ls\d+$'
+      bump: any_minor
+      release_notes: https://github.com/linuxserver/docker-chrome/releases/tag/{tag}
+      notes:
+        repo: linuxserver/docker-chrome
+    runs_as: lsio
+    web_port: 3001
+    # Selkies also listens on 3000 (HTTP) and 8082 (its websocket): never published or routed, counted by the
+    # VPN checks (ADR-077). Its X display is not fixed: Xwayland takes the first free one (ARCH section 18)
+    listens: [3000, 8082]
+    shm_size: 1gb
+    mem_limit: 2048m
+    mounts:
+      - { kind: config, subpath: config, target: /config }
+# the image serves a self-signed certificate on 3001, so the edge skips verification
+routes: { http: { port: 3001, backend_scheme: https, tls_verify: false } }
+# no login of its own: SSO is the only gate, and lan would publish an unauthenticated browser
+capabilities: [vpn]
+exposure: { default: domain, allowed: [internal, domain] }
+auth: { default: sso, allowed: [sso] }
+health: { tcp: { container: main, port: 3001 }, timeout: 120 }
+checklist:
+  - id: sensitive-profile
+    title: This browser keeps a persistent profile and reaches the LAN. Treat its sessions as sensitive.
+# browser caches are rebuilt; the profile databases are declared so a backup copies them online
+snapshot:
+  exclude: ["config/**/Cache/**", "config/**/Code Cache/**", "config/**/GPUCache/**", "config/**/ShaderCache/**", "config/.cache/**"]
+  sqlite:
+    - "config/**/Cookies"
+    - "config/**/History"
+    - "config/**/Login Data"
+    - "config/**/Web Data"
+    - "config/**/Favicons"
+    - "config/**/Top Sites"
+    - "config/**/Shortcuts"
+    - "config/**/Network Action Predictor"
+    - "config/**/Affiliation Database"
+auto_update: { default: true }
+v1: { container_names: [Chrome] }
