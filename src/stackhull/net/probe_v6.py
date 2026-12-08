@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import socket
 from dataclasses import dataclass
 from typing import Any
 
@@ -118,8 +119,33 @@ def run_probe(docker: Any, libc: str, settings: Any) -> ProbeRun:
     )  # fmt: skip
 
 
-def classify(run: ProbeRun, v6_mode: str) -> CheckResult:
-    """Map a probe run to the ``ipv6.probe.<libc>`` check result (table in WP-06)."""
+def host_v6_egress(target: str | None) -> bool:
+    """Return whether this host itself can open a TCP connection to ``target`` over IPv6."""
+    target = target or DEFAULT_PROBE_TARGET
+    if _TARGET.fullmatch(target) is None:
+        return False
+    host, _, port = target.rpartition(":")
+    try:
+        infos = socket.getaddrinfo(host, int(port), socket.AF_INET6, socket.SOCK_STREAM)
+    except OSError:
+        return False
+    if not infos:
+        return False
+    with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as sock:
+        sock.settimeout(5)
+        try:
+            sock.connect(infos[0][4])
+        except OSError:
+            return False
+    return True
+
+
+def classify(run: ProbeRun, v6_mode: str, host_egress: bool | None = None) -> CheckResult:
+    """Map a probe run to the ``ipv6.probe.<libc>`` check result (table in WP-06).
+
+    ``host_egress`` is the host's own IPv6 egress (``None`` when not tested); it only matters when the
+    container has none, to tell a host without IPv6 from a broken container path.
+    """
     cid = f"ipv6.probe.{run.libc}"
     out = run.output or {}
     data: dict[str, Any] = {
@@ -145,6 +171,11 @@ def classify(run: ProbeRun, v6_mode: str) -> CheckResult:
         return CheckResult(cid, "warn", "probe target has no AAAA record; set network.probe_target",
                            "network.probe_target", data)  # fmt: skip
     if not out["egress"]:
+        if host_egress is False:
+            return CheckResult(
+                cid, "warn", "this host has no IPv6 egress, so containers cannot have it either",
+                "to turn container IPv6 off run `cs setup --v6-mode off`, or fix the host's IPv6", data,
+            )
         hint = (
             "the prefix does not route back to the host; add the return route"
             if v6_mode == "routed"
@@ -165,7 +196,12 @@ def _check(libc: str):
         if net.v6_mode != "off" and ctx.docker.network_inspect(net.name) is None:
             return CheckResult(f"ipv6.probe.{libc}", "warn", "skipped: the network does not exist",
                                "cs setup", {"skipped": True})  # fmt: skip
-        return classify(run_probe(ctx.docker, libc, ctx.settings), net.v6_mode)
+        run = run_probe(ctx.docker, libc, ctx.settings)
+        out = run.output or {}
+        host = None
+        if net.v6_mode != "off" and not run.skipped and out.get("v6_addrs") and out.get("egress") is False:
+            host = host_v6_egress(net.probe_target)  # only a failing container path needs the host's answer
+        return classify(run, net.v6_mode, host)
 
     return run
 

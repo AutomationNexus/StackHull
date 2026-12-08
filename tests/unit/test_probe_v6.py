@@ -169,3 +169,40 @@ def test_probe_script_prints_no_ip_address():
     assert IP.search(line) is None, "the probe must never print an address"
     parsed = parse_probe_output(line)
     assert parsed is not None and parsed["v4_addrs"] + parsed["v6_addrs"] >= 1
+
+
+def test_no_host_egress_is_a_warn_naming_the_off_switch():
+    res = classify(run_of(output=out(egress=False)), "nat66", host_egress=False)
+    assert res.status == "warn" and "this host has no IPv6 egress" in res.summary
+    assert "--v6-mode off" in res.hint and "masquerade" not in res.hint
+
+
+def test_host_with_egress_keeps_the_masquerade_fail():
+    res = classify(run_of(output=out(egress=False)), "nat66", host_egress=True)
+    assert res.status == "fail" and "masquerade" in res.hint
+    assert classify(run_of(output=out(egress=False)), "nat66", host_egress=None).status == "fail"
+
+
+def test_check_asks_the_host_only_when_the_container_failed(monkeypatch):
+    from types import SimpleNamespace
+
+    calls = []
+    monkeypatch.setattr(probe_v6, "host_v6_egress", lambda target: calls.append(target) or False)
+    docker = FakeDocker()
+    docker.script_oneshot(helper_image("probe-musl"), json.dumps(out(egress=False)))
+    docker.script_oneshot(helper_image("probe-glibc"), json.dumps(out("glibc")))
+    ctx = SimpleNamespace(settings=settings(), docker=docker)
+    monkeypatch.setattr(docker, "network_inspect", lambda name: {"Name": name}, raising=False)
+    assert probe_v6._check("musl")(ctx).status == "warn"
+    assert probe_v6._check("glibc")(ctx).status == "ok"
+    assert calls == [None]
+
+
+def test_host_v6_egress_handles_resolution_and_connect_failures(monkeypatch):
+    assert probe_v6.host_v6_egress("no port here") is False
+
+    def boom(*a, **k):
+        raise socket.gaierror("no")
+
+    monkeypatch.setattr(socket, "getaddrinfo", boom)
+    assert probe_v6.host_v6_egress("probe.example.com:443") is False

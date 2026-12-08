@@ -422,6 +422,9 @@ def check_transcode_capacity(ctx: CheckContext) -> CheckResult:
     layout = "shared" if shared_with else "separate"
     where = (f"shares the {' and '.join(shared_with)} filesystem" if shared_with
              else "is on a filesystem separate from config_root and data_root")  # fmt: skip
+    installed = os.path.isdir(posixpath.join(config, _TRANSCODE[0]))
+    subject = ("the Plex transcode directory" if installed
+               else "the default Plex transcode directory (Plex is not installed)")
     probe = _nearest(transcode)
     try:
         free, total = _free(probe)
@@ -433,15 +436,15 @@ def check_transcode_capacity(ctx: CheckContext) -> CheckResult:
     facts = {"layout": layout, "shared_with": shared_with, "probe": probe, "free": free,
              "total": total, "used_pct": round(used_pct, 1)}  # fmt: skip
     if used_pct >= _TRANSCODE_CRIT_PCT:
-        return CheckResult(cid, "warn", f"critical: the Plex transcode filesystem {where} is "
+        return CheckResult(cid, "warn", f"critical: {subject} {where}, "
                            f"{used_pct:.0f}% full", "free space on that filesystem or move the "
                            "transcode scratch; this check never deletes anything",
                            {**facts, "level": "critical"})  # fmt: skip
     if used_pct >= _TRANSCODE_WARN_PCT:
-        return CheckResult(cid, "warn", f"the Plex transcode filesystem {where} is "
+        return CheckResult(cid, "warn", f"{subject} {where}, "
                            f"{used_pct:.0f}% full", "free space on that filesystem before "
                            "transcoding large files", {**facts, "level": "warn"})  # fmt: skip
-    return CheckResult(cid, "ok", f"the Plex transcode filesystem {where} is {used_pct:.0f}% full",
+    return CheckResult(cid, "ok", f"{subject} {where}, {used_pct:.0f}% full",
                        data={**facts, "level": "ok"})  # fmt: skip
 
 
