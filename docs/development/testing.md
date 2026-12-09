@@ -56,3 +56,20 @@ parser, fed the real `iptables -S` output). The rest (isolation, default routes,
 asserts Docker's own behaviour that the design relies on. It does not exercise `render/compose.py` or the doctor's
 checks end to end. Run it after any change to `lifecycle/stack_net.py` or `render/port_filter.py`, and after a
 gluetun or Docker Engine upgrade.
+
+## Docs screenshots
+
+The four public images in `docs/assets/screenshots/` (`store-dark`, `apps-light`, `update-diff-dark`,
+`doctor-light`) come from the e2e fake backend, never from a real host:
+
+```
+cd frontend && CS_DOCS_SHOTS=1 npx playwright test --project docs-shots
+```
+
+The `docs-shots` project exists only with `CS_DOCS_SHOTS=1`; the default projects and CI never run
+`frontend/e2e/docs-screenshots.spec.ts`. It uses the visual instance (domain `example.com`, no host addresses),
+pins the lists through `page.route`, and refuses to write a shot whose page text names the private predecessor
+project, shows an IPv4 outside the documented ranges or an IPv6 outside `2001:db8::/32`, or contains this machine's
+host name. `frontend/e2e/png-strip.ts` then keeps only the IHDR, PLTE, IDAT and IEND chunks, and
+`tests/unit/test_docs_screenshots.py` checks that, the 1440 px width, the size cap and that every image the docs
+reference exists. Look at each PNG after a run: the hygiene test skips binaries.

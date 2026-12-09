@@ -177,19 +177,20 @@ PR checklist for the maintainers:
 
 ---
 
-## 5. Screenshots to capture (WP-7, fresh VM)
+## 5. Screenshots (done: docs/assets/screenshots)
 
-Capture both themes at 1440 wide, PNG, no hostnames or IPs visible:
+Captured at 1440 wide, PNG, in both themes, from the e2e fake backend with pinned data (no VM, no real
+hostnames or IPs). Regenerate with the command in `docs/development/testing.md` ("Docs screenshots"):
 
 | File | What it shows |
 |---|---|
 | `docs/assets/screenshots/store-dark.png` | The app store, one stack open, with an install plan |
 | `docs/assets/screenshots/apps-light.png` | The installed-apps view with health and update state |
 | `docs/assets/screenshots/update-diff-dark.png` | An update offer: current → target tag, bump class, ceiling, notes |
-| `docs/assets/screenshots/doctor-light.png` | `cs doctor` output in a terminal, with a fix line visible |
+| `docs/assets/screenshots/doctor-light.png` | The panel Doctor page (System, Doctor), with a `cs doctor --fix …` hint on a warning |
 
-Before the launch post: add the files, reference the first two in `docs/index.md` and
-`docs/comparison.md`, and re-run `mkdocs build --strict`.
+The shots are embedded in `docs/index.md` (store) and `docs/comparison.md` (apps, update diff, doctor).
+Re-run `mkdocs build --strict` after regenerating them.
 
 ---
 

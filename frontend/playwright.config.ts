@@ -40,7 +40,7 @@ export default defineConfig({
     { name: 'login', testMatch: 'auth.setup.ts', workers: 1, use: { ...devices['Desktop Chrome'], baseURL: url(PORT + 1) } },
     {
       name: 'chromium',
-      testIgnore: ['setup-wizard.spec.ts', 'auth.setup.ts', 'totp.spec.ts', 'visual*.spec.ts', '**/live/**'], // e2e/live/: playwright.live.config.ts
+      testIgnore: ['setup-wizard.spec.ts', 'auth.setup.ts', 'totp.spec.ts', 'visual*.spec.ts', 'docs-screenshots.spec.ts', '**/live/**'], // e2e/live/: playwright.live.config.ts
       dependencies: ['login'],
       workers: 1,
       use: { ...devices['Desktop Chrome'], baseURL: url(PORT + 1), storageState: 'e2e/.auth/admin.json' },
@@ -66,6 +66,17 @@ export default defineConfig({
       workers: 2,
       use: { ...devices['Desktop Chrome'], baseURL: url(PORT + 4), storageState: vm ? 'e2e/.auth/admin.json' : 'e2e/.auth/visual.json' },
     },
+    // The docs screenshots (docs/assets/screenshots): only when asked for, never in CI or the default run. They
+    // read the visual instance (PORT + 4) with every list pinned by page.route, and write PNGs into docs/.
+    ...(process.env.CS_DOCS_SHOTS === '1' && !vm
+      ? [{
+          name: 'docs-shots',
+          testMatch: 'docs-screenshots.spec.ts',
+          dependencies: ['visual-login'],
+          workers: 1,
+          use: { ...devices['Desktop Chrome'], baseURL: url(PORT + 4), storageState: 'e2e/.auth/visual.json', viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce' as const },
+        }]
+      : []),
   ],
   webServer: vm
     ? undefined

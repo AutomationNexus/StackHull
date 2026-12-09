@@ -52,6 +52,21 @@ moves, so check its current documentation before deciding.*
   pulled from their own registries by digest; the manager updates itself from PyPI, signed and
   verified.
 
+## What it looks like
+
+The installed apps, by stack, with their health and any pending update:
+
+![The installed-apps page: apps grouped by stack, each with its state, and an update available on one](assets/screenshots/apps-light.png)
+
+An update offer shows the current and target tag, the bump class, the tested ceiling and a link to the
+upstream release notes:
+
+![The Updates page: pinned apps with current to target tag, bump class and release notes](assets/screenshots/update-diff-dark.png)
+
+Doctor runs the same checks as `cs doctor` and prints the fix command next to a warning:
+
+![The Doctor page: host and install checks, with one warning and the cs doctor command that fixes it](assets/screenshots/doctor-light.png)
+
 ## What Stackhull deliberately does not do
 
 - **It is not a distribution.** It installs onto the Linux host you already run and does not take
