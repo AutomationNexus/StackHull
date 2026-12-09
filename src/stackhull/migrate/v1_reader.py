@@ -13,12 +13,13 @@ import json
 import os
 import re
 from shutil import which as _which
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from stackhull.migrate.ledger import Ledger
 from stackhull.migrate.readonly import ReadOnlyDocker, read_file, run_readonly
 
 V1_SCHEMA = 7
@@ -96,6 +97,7 @@ class V1Install:
     units: list[dict[str, str]]
     project_present: bool
     install_layout: dict[str, Any]
+    probe_failed: bool = False  # the Docker query for v1 containers raised, so ``project_present`` is unknown
 
 
 @dataclass
@@ -409,15 +411,68 @@ def detect_v1(
     unit, _ = _exec_start(env)
     state = discover_state(None, env)
     present = False
+    failed = False
     if docker is not None:
         try:
             present = bool(docker.list_containers(_PROJECT_LABEL, True))
         except Exception:  # noqa: BLE001 - a missing daemon just means no signal
-            present = False
+            present, failed = False, True
     if not (unit or state or present):
         return None
     layout = install_layout(env)
-    return V1Install(state, layout["version"], read_units(env), present, layout)
+    return V1Install(state, layout["version"], read_units(env), present, layout, failed)
+
+
+def retired_v1(
+    v1: V1Install | None, env: HostEnv | None = None, roots: Iterable[Path | str] = ()
+) -> Path | None:
+    """Return the finalized ledger dir when ``v1`` is only a leftover state file, else ``None``.
+
+    Retired means all of: a v1 state path was found; the Docker query ran and found no v1 compose containers;
+    the ``systemctl cat`` probe ran and found no v1 update unit; and the newest ``<root>/migration/*/ledger.json``
+    of some root is readable, of the current ledger version, ``finalized``, and its
+    ``facts.finalize.state_root`` (the marker ``migrate/finalize.py`` writes) is present and equals the state
+    file's directory, so a ledger can only retire the state dir it finalized. Any probe that could not run (systemctl
+    missing or timed out, Docker raised) fails closed: not retired. Only the v1 update unit is checked, never
+    ``v1.units``: that list also holds the predecessor product's own ``cognitivesystems.service``, which may
+    legitimately outlive the migration. The state file is never opened: it holds v1 secrets, so only the path is
+    compared.
+    """
+    if v1 is None or v1.state_path is None or v1.project_present or v1.probe_failed:
+        return None
+    probe = (env or HostEnv()).run(["systemctl", "cat", UPDATE_UNIT])
+    if probe is None or probe[0] == 0:  # cannot tell, or the update unit exists
+        return None
+    here = Path(v1.state_path).parent
+    for root in roots:
+        base = Path(root) / "migration"
+        try:
+            names = sorted(p.name for p in base.iterdir() if (p / "ledger.json").is_file())
+        except OSError:
+            continue
+        if not names:
+            continue
+        try:  # the newest ledger decides for this root; an unreadable or foreign-version one retires nothing
+            data = Ledger.load(base / names[-1]).data
+        except ValueError:
+            continue
+        if data.get("state") != "finalized":
+            continue
+        facts = data.get("facts")
+        fin = facts.get("finalize") if isinstance(facts, dict) else None
+        kept = fin.get("state_root") if isinstance(fin, dict) else None
+        if _same_dir(kept, here):
+            return base / names[-1]
+    return None
+
+
+def _same_dir(a: Any, b: Path) -> bool:
+    if not isinstance(a, str):
+        return False
+    try:
+        return Path(a) == b or Path(a).resolve() == b.resolve()
+    except OSError:
+        return False
 
 
 # ---------------------------------------------------------------- acme.json

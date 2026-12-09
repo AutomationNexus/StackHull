@@ -21,7 +21,7 @@ from stackhull.cli.output import JobPrinter, say, warn
 from stackhull.core.runtime import load_bootstrap_config as load_bootstrap_config  # a seam: not used here
 from stackhull.docker.controller import Docker
 from stackhull.migrate.readonly import ReadOnlyDocker
-from stackhull.migrate.v1_reader import HostEnv, detect_v1
+from stackhull.migrate.v1_reader import HostEnv, V1Install, detect_v1, retired_v1 as _retired_v1
 
 
 POLL_SECONDS = 2
@@ -156,6 +156,18 @@ def make_host_env() -> HostEnv:
     return HostEnv()
 
 
+def retired_v1(v1: V1Install | None, env: HostEnv) -> Path | None:
+    """Return the finalized ledger dir when ``v1`` is only the leftover state a finished migration kept."""
+    from stackhull.core.paths import DEFAULT_CS_TOML, DEFAULT_STATE_DIR, state_dir
+
+    roots = [DEFAULT_STATE_DIR]
+    try:
+        roots.insert(0, state_dir(cs_toml=DEFAULT_CS_TOML))
+    except ValueError:
+        pass
+    return _retired_v1(v1, env, roots)
+
+
 V1_HINT = (
     "This interpreter is not Stackhull's install (/opt/stackhull) and a v1 install is on this host. "
     "Reinstall v1 from a saved wheel (for example: pipx install --force cognitivesystems==0.1.5), "
@@ -173,7 +185,9 @@ def v1_guard(argv: list[str]) -> int | None:
     opt = Path(os.environ.get("CS_INSTALL_ROOT", "") + "/opt/stackhull").resolve()
     if opt in Path(sys.prefix).resolve().parents or Path(sys.prefix).resolve() == opt:
         return None
-    if detect_v1(ReadOnlyDocker(make_docker()), make_host_env()) is None:
+    env = make_host_env()
+    v1 = detect_v1(ReadOnlyDocker(make_docker()), env)
+    if v1 is None or retired_v1(v1, env) is not None:
         return None
     warn(V1_HINT)
     return 1

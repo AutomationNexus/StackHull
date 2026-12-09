@@ -7,6 +7,7 @@ from typing import Any
 
 from stackhull.cli.output import ask, say, say_json, warn
 from stackhull.cli.commands import _common
+from stackhull.core.cli_link import CHECK as CLI_LINK, fix_cli_link
 from stackhull.core.checks import CheckContext, CheckResult, SystemHostProbe, checks_document, run_checks
 from stackhull.core.settings import Settings
 from stackhull.core.runtime import DEFAULT_PORT
@@ -14,7 +15,24 @@ from stackhull.migrate.v1_reader import read_v1
 from stackhull.net.preflight import SYSCTL_DROPIN, fix_accept_ra
 
 
+def _fix_cli_link(rt: Any) -> int:
+    res = run_checks(rt.check_context, phase="doctor", ids=[CLI_LINK])
+    if not res or res[0].status != "warn":
+        say(f"{CLI_LINK}: nothing to fix")
+        return 0
+    try:
+        say(fix_cli_link(euid=rt.host.geteuid()))
+    except (PermissionError, RuntimeError, OSError) as exc:
+        warn(f"fix failed: {exc}")
+        return 1
+    after = run_checks(rt.check_context, phase="doctor", ids=[CLI_LINK])[0]
+    say(f"{after.status}  {after.id}  {after.summary}")
+    return 0 if after.status == "ok" else 1
+
+
 def _doctor_fix(rt: Any, a: Any) -> int:
+    if a.fix == CLI_LINK:
+        return _fix_cli_link(rt)
     ids = ["ipv6.accept_ra"]
     res = run_checks(rt.check_context, phase="doctor", ids=ids)[0]
     if res.status == "ok":
@@ -71,13 +89,20 @@ PREFLIGHT_IDS = ("os.systemd", "os.arch", "os.root", "docker.daemon", "os.cgroup
 def doctor_preflight(a: Any) -> int:
     """``cs doctor --preflight``: the checks that need Python, with no runtime and no state dir (install.sh step 7).
 
-    Adds ``v1.detected`` (a warning) and, when v1's state root overlaps the manager's, ``v1.state_root_collision``.
+    Adds ``v1.detected`` (a warning) or, for a v1 whose migration finished and left only its state dir,
+    ``v1.leftover_state`` (ok), and, when v1's state root overlaps the manager's, ``v1.state_root_collision``.
     """
     ctx = CheckContext(Settings(), _common.make_docker(), None, DEFAULT_PORT, SystemHostProbe())
     results = run_checks(ctx, phase="setup", ids=PREFLIGHT_IDS)
     env = _common.make_host_env()
     v1 = _common.detect_v1(_common.ReadOnlyDocker(ctx.docker), env)
-    if v1 is not None:
+    gone = _common.retired_v1(v1, env) if v1 is not None else None
+    if gone is not None:
+        kept = str(v1.state_path.parent)
+        results.append(CheckResult("v1.leftover_state", "ok",
+                                   f"a finalized v1 migration left {kept}; it holds v1 secrets - delete it by hand "
+                                   "when you are sure", data={"dir": kept}))  # fmt: skip
+    elif v1 is not None:
         where = str(v1.state_path) if v1.state_path else "no state file"
         results.append(CheckResult("v1.detected", "warn", f"a v1 install was found ({where})", data={"state": str(v1.state_path or "")}))
         try:
@@ -93,7 +118,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     """Add the ``cs doctor`` parser."""
     s = sub.add_parser("doctor", help="run the host and network checks")
     s.add_argument("--json", action="store_true")
-    s.add_argument("--fix", choices=["ipv6.accept_ra"])
+    s.add_argument("--fix", choices=["ipv6.accept_ra", CLI_LINK])
     s.add_argument("--yes", action="store_true", help="apply --fix without asking")
     s.add_argument("--preflight", action="store_true", help="only the checks install.sh needs, with no state dir")
 

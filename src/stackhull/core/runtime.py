@@ -47,6 +47,7 @@ from stackhull.lifecycle import credentials_check as _credentials_check  # noqa:
 from stackhull.lifecycle import credentials_verify as _credentials_verify  # noqa: F401  (registers credentials.verify)
 from stackhull.apps import generation_upgrade_check as _generation_upgrade_check  # noqa: F401  (registers apps.generation_upgrade)
 from stackhull.updates import ceiling_check as _ceiling_check  # noqa: F401  (registers updates.ceiling)
+from stackhull.core import cli_link as _cli_link  # noqa: F401  (registers install.cli_link)
 from stackhull.apps import ccflare_keys_check as _ccflare_keys_check  # noqa: F401  (registers apps.ccflare_api_keys)
 from stackhull.apps import stalwart_exchange as _stalwart_exchange  # noqa: F401  (registers stalwart.exchange)
 from stackhull.apps import stalwart_exchange_check as _stalwart_exchange_check  # noqa: F401  (registers apps.stalwart_exchange)

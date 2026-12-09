@@ -69,8 +69,8 @@ sudo bash install.sh --port 8801
 
 - The preflight refuses port 8800 while v1's dashboard holds it. Any free port works; you can move
   the panel to 8800 at finalize.
-- On a v1 host the installer links only `/usr/local/bin/cs`. It does not link `stackhull`,
-  which would shadow v1's CLI. Finalize adds that link.
+- On a v1 host the installer links `/usr/local/bin/cs` and `/usr/local/bin/stackhull`, unless something
+  else already provides `stackhull`. v1's own command is `cognitivesystems`, so the names do not clash.
 - The installer never touches v1's venv, units or state.
 
 Open the panel on the new port and create the admin account. The setup wizard detects v1 and
@@ -293,7 +293,7 @@ Type `finalize migration` (or pass `--confirm "finalize migration"`). Finalize:
 - removes v1's units, the recorded v1 install (its pipx venv and console-script links) and the
   migration snapshot. A v1 install that is not a pipx venv is listed with the command to remove it,
   never guessed at;
-- links `/usr/local/bin/stackhull` to `cs`, when nothing else provides that name;
+- links `/usr/local/bin/cognitivesystems` to `cs`, when nothing else provides that name;
 - with `--move-panel-port` (or "yes" at the prompt), writes `port = 8800` to `cs.toml`, which v1's
   dashboard no longer holds. Restart the manager to use it:
   `sudo systemctl restart stackhull`;

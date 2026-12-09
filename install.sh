@@ -89,7 +89,7 @@ cleanup() {
 main() {
     FAILS=0 COMMITTED=0 FRESH_OPT=0 TMP="" NEW=""
     local VERSION="" WHEEL="" WHEEL_SHA="" FIND_LINKS="" UV_ARCHIVE="" PYBIN="" PORT_FLAG=""
-    local OFFLINE=0 PREFLIGHT_ONLY=0 YES=0 v1=0 NO_START=0
+    local OFFLINE=0 PREFLIGHT_ONLY=0 YES=0 NO_START=0
 
     # --- step 1: flags ----------------------------------------------------------------------
     while [ $# -gt 0 ]; do
@@ -269,7 +269,7 @@ main() {
         echo "$report" >&2
         die "the full preflight failed (see the checks above); nothing was installed."
     fi
-    case "$report" in *'"v1.detected"'*) v1=1; echo "A v1 install was found: only the cs command is linked, v1's stackhull stays." ;; esac
+    case "$report" in *'"v1.detected"'*) echo "A v1 install was found; it stays untouched (cs and stackhull are linked unless something else provides stackhull)." ;; esac
 
     # --- step 8: commit the venv ---------------------------------------------------------------
     if [ "$BUILT" = 1 ]; then
@@ -296,7 +296,11 @@ main() {
     swap_link "$TARGET" "$BIN_DIR/cs"
     local other
     other="$(command -v stackhull || true)"
-    if [ "$v1" = 0 ] && { [ -z "$other" ] || [ "$(readlink -- "$other" || true)" = "$TARGET" ]; }; then
+    if [ -L "$BIN_DIR/stackhull" ] && [ "$(readlink -- "$BIN_DIR/stackhull" || true)" = "$TARGET" ]; then
+        :  # already our own link
+    elif [ -e "$BIN_DIR/stackhull" ] || [ -L "$BIN_DIR/stackhull" ]; then
+        echo "Left $BIN_DIR/stackhull alone: something else is there." >&2
+    elif [ -z "$other" ] || [ "$(readlink -- "$other" || true)" = "$TARGET" ]; then
         swap_link "$TARGET" "$BIN_DIR/stackhull"
     fi
 
