@@ -649,6 +649,8 @@ def remove[T](
     removed ``PackInfo`` while the locks are still held (a live registry reload belongs there) and its result is
     returned; without it the ``PackInfo`` is. One deadline covers every lock wait.
     """
+    if not ID.fullmatch(pack_id):
+        raise PackError(f"{pack_id!r}: invalid pack id")
     root = Path(root)
     deadline = time.monotonic() + lock_timeout
     busy = ("another app pack change or a job on one of its apps is running; "
@@ -656,10 +658,8 @@ def remove[T](
     try:
         with locks.acquire(LOCK, timeout=lock_timeout, owner=owner, paths=paths):
             target = root / pack_id
-            manifest = _parse_pack_manifest(target)[0] if ID.fullmatch(pack_id) and target.is_dir() else None
-            apps = set(manifest.apps) if manifest else set()
-            if manifest is None and ID.fullmatch(pack_id):
-                apps = _app_dirs(target)
+            manifest = _parse_pack_manifest(target)[0] if target.is_dir() else None
+            apps = set(manifest.apps) if manifest else _app_dirs(target)
             apps |= set(also)
             wait = max(0.0, deadline - time.monotonic())
             with locks.acquire(*[f"app:{a}" for a in sorted(apps)], timeout=wait, owner=owner, paths=paths):
