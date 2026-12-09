@@ -375,3 +375,21 @@ def test_add_refuses_a_pack_that_changed_after_its_hash_was_shown(state_dir, fre
         assert "changed after its sha256 was shown" in capsys.readouterr().err
         assert not (rt.paths.packs / PACK).exists() and packs.read_trust(rt.paths.packs) == {}
     db.close()
+
+
+def test_a_replace_with_no_installed_app_has_no_mixed_state(prt, tmp_path, capsys):
+    assert invoke(prt, "add", path=str(versioned_pack(tmp_path, "v1", version="0.1.0")), replace=False, yes=True) == 0
+    code, out, err = replace(prt, versioned_pack(tmp_path, "v2", version="0.2.0"), capsys)
+    assert code == 0, err
+    assert pack.RESTART in out.splitlines() and pack.MIXED not in err
+
+
+def test_a_failed_restart_after_a_replace_spells_out_the_mixed_state(prt, tmp_path, capsys, monkeypatch):
+    class Broken:
+        def restart(self, unit):
+            raise pack.SystemdError("systemctl restart failed (1)")
+
+    deployed(prt, versioned_pack(tmp_path, "v1", version="0.1.0"))
+    monkeypatch.setattr(pack, "Systemd", Broken)
+    code, out, err = replace(prt, versioned_pack(tmp_path, "v2", version="0.2.0"), capsys, restart=True)
+    assert code == 1 and "restart failed" in err and pack.MIXED in err

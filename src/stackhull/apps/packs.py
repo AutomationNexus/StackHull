@@ -612,9 +612,9 @@ def remove_pack(root: Path, pack_id: str) -> PackInfo:
         digest = pack_digest(target)
     except (PackError, OSError):
         digest = ""
-    shutil.rmtree(target)
     for stale in _leftovers_of(root, REPLACED, pack_id) + _leftovers_of(root, STAGE, pack_id):
-        shutil.rmtree(stale, ignore_errors=True)
+        shutil.rmtree(stale, ignore_errors=True)  # first: a crash after the pack went must leave nothing to restore
+    shutil.rmtree(target)
     trust = read_trust(root)
     if trust.pop(pack_id, None) is not None:
         write_trust(root, trust)
@@ -803,7 +803,7 @@ def _swap(root: Path, pack_id: str, stage: Path, digest: str) -> tuple[Path, Pat
         trust[pack_id] = digest
         write_trust(root, trust)
     except BaseException as exc:
-        if moved_new and read_trust(root).get(pack_id) == digest:  # the trust write landed: roll forward
+        if moved_new and _trusted(root, pack_id, digest):  # the trust write landed: roll forward
             if isinstance(exc, Exception):
                 return dest, aside if moved_old else None
             raise
@@ -816,7 +816,15 @@ def _swap(root: Path, pack_id: str, stage: Path, digest: str) -> tuple[Path, Pat
             raise PackError(f"{pack_id}: the replace failed and could not be undone ({type(undo).__name__}); "
                             f"the old tree is at {aside}: run the replace again to restore it") from None
         if isinstance(exc, OSError):
-            raise PackError(f"{pack_id}: the replace failed ({exc.strerror or exc}); the old pack is back in place "
-                            "and still trusted, nothing changed") from None  # fmt: skip
+            raise PackError(f"{pack_id}: the replace failed ({exc.strerror or exc}); the old pack is back in place; "
+                            "if `cs pack list` refuses it, run the replace again") from None  # fmt: skip
         raise
     return dest, aside if moved_old else None
+
+
+def _trusted(root: Path, pack_id: str, digest: str) -> bool:
+    """Whether the trust file already records ``digest`` for ``pack_id``; a read that fails counts as no."""
+    try:
+        return read_trust(root).get(pack_id) == digest
+    except Exception:  # noqa: BLE001 - only decides roll forward or back; a failure must not skip the undo
+        return False

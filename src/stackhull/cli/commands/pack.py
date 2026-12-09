@@ -172,14 +172,14 @@ def _add(rt: Any, a: Any) -> int:
     if not a.replace:
         say(f"{installed.id} {installed.version} installed at {path} (sha256 {digest})")
         say(f"apps: {', '.join(installed.apps) or '-'}")
-        return _finish(a, replaced=False)
+        return _finish(a, replaced=False, mixed=False)
     say(f"{done.new.id} {done.old.version if done.old else '(none)'} -> {done.new.version}")
     say(f"installed at {done.path} (sha256 {done.digest})")
     say(f"apps: {', '.join(done.new.apps) or '-'}")
     if _reload(rt) and done.installed:
         for app_id in done.installed:
             _report(rt, app_id)
-    return _finish(a, replaced=True)
+    return _finish(a, replaced=True, mixed=bool(done.installed))
 
 
 def _reload(rt: Any) -> bool:
@@ -201,12 +201,12 @@ def _report(rt: Any, app_id: str) -> None:
     try:
         m = rt.registry.get(app_id)
         reason, error = options.pending_verdict(rt, m)
-    except Exception:  # noqa: BLE001 - a report line only; the doctor's apps.pending_redeploy has the final word
-        say(f"{app_id}: cannot tell whether a redeploy is pending; doctor apps.pending_redeploy says after the restart")
+    except Exception:  # noqa: BLE001 - a report line only; a redeploy after the restart has the final word
+        say(f"{app_id}: cannot tell whether a redeploy is pending; `cs redeploy {app_id}` after the restart shows why")
         return
     if error is not None:
         say(f"{app_id}: cannot tell whether a redeploy is pending (the new definition does not render: {error}); "
-            "doctor apps.pending_redeploy says after the restart")  # fmt: skip
+            f"`cs redeploy {app_id}` after the restart shows the render error")  # fmt: skip
     elif reason is None:
         say(f"{app_id}: no redeploy pending")
     else:
@@ -229,19 +229,26 @@ def _report(rt: Any, app_id: str) -> None:
             say(f"{app_id}/{key}: the pack pins {spec.tag}, above the running {running}; it is offered as an update")
 
 
-def _finish(a: Any, *, replaced: bool) -> int:
-    """Restart the service with ``--restart``, else print how to; ``1`` when the restart failed."""
+def _finish(a: Any, *, replaced: bool, mixed: bool) -> int:
+    """Restart the service with ``--restart``, else print how to; ``1`` when the restart failed.
+
+    ``mixed``: installed apps stayed across a replace, so the running service holds their old definitions
+    while the new files are on disk until it restarts.
+    """
     if getattr(a, "restart", False):
         try:
             Systemd().restart(UNIT_NAME)
         except (SystemdError, OSError, subprocess.SubprocessError) as exc:
             warn(f"the pack is installed, but the restart failed ({exc}); {RESTART}")
+            if mixed:
+                warn(MIXED)
             return 1
         say(f"restarted {UNIT_NAME}: the service loaded the pack")
         return 0
     say(RESTART)
     if replaced:
         say(AFTER_RESTART)
+    if mixed:
         warn(MIXED)
     return 0
 

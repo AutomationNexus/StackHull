@@ -833,3 +833,38 @@ def test_remove_deletes_the_packs_own_replace_leftovers_only(old_pack, tmp_path)
     assert names(old_pack) == sorted([".replaced-demo-x-0011aabb", TRUST])
     install(source(tmp_path, "v3", apps=("foo",), version="3.0.0"), old_pack, reserved_ids=set())
     assert [p.version for p in loaded(old_pack).packs] == ["3.0.0"]  # the old tree was not restored
+
+
+def test_leftovers_of_a_hex_lookalike_id_stay_apart(tmp_path):
+    """``foo-12345678`` reads like ``foo`` plus a suffix; the fixed-width suffix still tells the two apart."""
+    root = tmp_path / "packs"
+    root.mkdir()
+    own, lookalike = root / ".replaced-foo-ab12cd34", root / ".replaced-foo-12345678"  # both foo's set-aside trees
+    other = root / ".replaced-foo-12345678-ab12cd34"  # pack foo-12345678's
+    for path in (own, lookalike, other):
+        path.mkdir()
+    assert packs._leftovers_of(root, packs.REPLACED, "foo") == [lookalike, own]
+    assert packs._leftovers_of(root, packs.REPLACED, "foo-12345678") == [other]
+
+
+def test_a_failing_trust_reread_rolls_back_instead_of_skipping_the_undo(tmp_path, state_dir, no_safety, monkeypatch):
+    """The roll-forward check must not escape: a re-read that raises counts as not landed and the undo runs."""
+    root = tmp_path / "packs"
+    install(source(tmp_path, "v1", "foo", apps=("fooapp",), version="1.0.0"), root, reserved_ids=set())
+    old = pack_digest(root / "foo")
+
+    def broken(*a, **kw):
+        raise OSError(28, "No space left on device")
+
+    def reread(*a, **kw):
+        raise RecursionError("unexpected")
+
+    monkeypatch.setattr(packs, "write_trust", broken)
+    monkeypatch.setattr(packs, "read_trust", lambda r: {"foo": old})
+    with pytest.raises(PackError, match="the old pack is back in place"):
+        do_replace(source(tmp_path, "v2", "foo", apps=("fooapp",), version="2.0.0"), root, state_dir,
+                   installed={"fooapp"})  # fmt: skip
+    assert pack_pkg_version(root / "foo") == "1.0.0" and packs._leftovers(root) == []
+    assert packs._trusted(root, "foo", "x") is False
+    monkeypatch.setattr(packs, "read_trust", reread)
+    assert packs._trusted(root, "foo", old) is False

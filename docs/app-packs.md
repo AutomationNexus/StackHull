@@ -126,7 +126,8 @@ A change confined to the health probe or the update policy is not pending. A new
 pending for a container with an `update:` block, which keeps its running tag; for a container
 without one the tag is part of the definition, so the change is pending. When the new definition
 does not render, the command says it cannot tell (naming the error) rather than "no redeploy
-pending"; doctor `apps.pending_redeploy` gives the answer after the restart.
+pending"; `cs redeploy <app>` after the restart shows the render error. Doctor
+`apps.pending_redeploy` does not list an app whose definition does not render.
 
 Tags never move backwards: a redeploy keeps the running tag of a container with an `update:` block,
 and an update never downgrades. Where the new pack pins a tag of the same image below the running
