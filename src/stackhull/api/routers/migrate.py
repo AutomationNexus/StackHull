@@ -187,6 +187,10 @@ def apply_migration(body: ApplyBody, rt: Runtime, response: Response, request: R
         raise ApiError(_REFUSED.get(exc.code, ErrorCode.CONFLICT), str(exc)) from None
     if led is not None and led.state == "applied":
         raise ApiError(ErrorCode.CONFLICT, "the migration is applied; roll back or finalize first")
+    try:  # a finalized run plus a leftover-only v1: a fresh report must not start a second migration
+        migrate_apply.refuse_retired(rt, led, migrate_jobs.make_host_env())
+    except migrate_apply.ApplyRefused as exc:
+        raise ApiError(ErrorCode.CONFLICT, str(exc)) from None
     return _submit(rt, response, migrate_apply.KIND, {"report_id": report["id"]})
 
 

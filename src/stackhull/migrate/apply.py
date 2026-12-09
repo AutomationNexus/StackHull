@@ -22,7 +22,8 @@ from stackhull.core.jobs import JobCancelled, JobContext, register_kind
 from stackhull.core.systemd import Systemd
 from stackhull.migrate.ledger import UNFINALIZED, Ledger, used_report_ids
 from stackhull.migrate.reports import get_report
-from stackhull.migrate.v1_reader import HostEnv
+from stackhull.migrate.v1_reader import HostEnv, detect_v1, retired_v1_at
+from stackhull.migrate.readonly import ReadOnlyDocker
 
 log = logging.getLogger(__name__)
 
@@ -119,7 +120,22 @@ def _revert(env: Env, step: Step) -> None:
     env.ledger.set_step(step.id, "reverted", env.ledger.step(step.id)["error"])
 
 
-def _start(rt: Any, report: dict[str, Any]) -> Ledger:
+ALREADY_MIGRATED = "the v1 install was already migrated; only its leftover state directory remains"
+
+
+def refuse_retired(rt: Any, led: Ledger | None, host: HostEnv) -> None:
+    """Refuse a new run when the newest ledger is finalized and v1 is only its leftover state dir.
+
+    Only the state path is compared (``retired_v1_at`` never opens the state file). A resume of an unfinished
+    run never reaches here.
+    """
+    if led is None or led.state != "finalized":
+        return
+    if retired_v1_at(detect_v1(ReadOnlyDocker(rt.docker), host), host, rt.paths.root) is not None:
+        raise ApplyRefused("already_migrated", ALREADY_MIGRATED)
+
+
+def _start(rt: Any, report: dict[str, Any], host: HostEnv) -> Ledger:
     root = rt.paths.root
     led = Ledger.newest(root)
     if led is not None and led.state in UNFINISHED:
@@ -128,6 +144,7 @@ def _start(rt: Any, report: dict[str, Any]) -> Ledger:
         return led
     if led is not None and led.state in UNFINALIZED:
         raise ApplyRefused("already_applied", "the migration is applied; roll back or finalize first")
+    refuse_retired(rt, led, host)
     if report["id"] in used_report_ids(root):
         raise ApplyRefused("report_used", REPORT_USED)
     return Ledger.create(root, report["id"])
@@ -141,8 +158,9 @@ def run_apply(
 
     ``report`` is the stored dry-run report the caller confirmed (``confirm`` in step 0's module).
     """
-    led = _start(rt, report)
-    env = Env(rt, ctx, report, led, systemd or Systemd(), host or HostEnv(), seams or Seams())
+    host = host or HostEnv()
+    led = _start(rt, report, host)
+    env = Env(rt, ctx, report, led, systemd or Systemd(), host, seams or Seams())
     led.set_state("running")
     locked = False
     with ExitStack() as stack:

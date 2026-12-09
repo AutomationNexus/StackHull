@@ -177,3 +177,27 @@ def test_the_dry_run_job_refuses_a_retired_v1_without_reading_the_state_file(api
     job = api.rt.runner.run_inline("migrate.dryrun", {}, actor="operator")
     assert job.status == "failed" and "already migrated" in job.error
     assert api.client().get("/api/migrate/dry-run/latest").status_code == 404
+
+
+def test_apply_refuses_a_new_run_on_a_retired_v1_with_409(api, retired, monkeypatch):
+    from datetime import UTC, datetime
+
+    from stackhull.migrate.reports import store_report
+    from stackhull.migrate.steps.s00_preconditions import PHRASE
+
+    rep = {"id": "fresh", "generated_at": datetime.now(UTC).isoformat(), "v1_version": "0.9.0", "plan_hash": "h",
+           "blockers": [], "plan": {}, "sections": []}  # fmt: skip
+    store_report(api.rt.db, rep, "cli")
+    _forbid_state_file(monkeypatch, retired.state_path)
+    r = api.client().post("/api/migrate/apply", json={"confirm": PHRASE})
+    assert r.status_code == 409 and "already migrated" in r.json()["message"]
+    assert not api.rt.runner.list(status="queued")
+
+
+def test_run_apply_refuses_a_new_run_on_a_retired_v1_without_reading_the_state_file(api, retired, monkeypatch):
+    from stackhull.migrate import apply as migrate_apply
+
+    _forbid_state_file(monkeypatch, retired.state_path)
+    with pytest.raises(migrate_apply.ApplyRefused) as exc:
+        migrate_apply.run_apply(api.rt, None, {"id": "fresh"}, host=retired.env)
+    assert exc.value.code == "already_migrated"
