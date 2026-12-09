@@ -116,24 +116,25 @@ const CHECKS = [
   check('os.time_sync', 'ok', 'the clock is NTP-synchronised'),
   check('docker.daemon', 'ok', 'Docker Engine 28.1.0 (rootful)'),
   check('docker.version', 'ok', 'Docker Engine 28.1.0, Compose 2.40.0.'),
-  check('ipv6.accept_ra', 'warn', 'RA-configured uplink(s) eth0 need accept_ra=2 once forwarding is on, or the host loses its IPv6 default route', 'cs doctor --fix ipv6.accept_ra'),
+  check('ipv6.accept_ra', 'ok', 'accept_ra=2 on every RA uplink'),
+  check('backups.recovery_key_unsaved', 'warn', 'the recovery key for 3f9a1c7be25d04ab was never saved: without it an encrypted set cannot be restored on a host that lost secrets/backups.key', 'Run `cs backup recovery-key`, store it away from this host, then `cs backup recovery-key --ack`.'),
   check('storage.roots', 'ok', 'storage roots exist and are writable'),
   check('certs.renewal', 'ok', '1 certificate(s) in use can renew (challenge, email and token set)'),
 ]
-const ACCEPT_RA = CHECKS.find((c) => c.id === 'ipv6.accept_ra')!
+const WARNING = CHECKS.find((c) => c.status === 'warn')!
 const DOCTOR = {
   version: 1, checks: CHECKS,
   summary: { ok: CHECKS.filter((c) => c.status === 'ok').length, warn: CHECKS.filter((c) => c.status === 'warn').length, fail: 0 },
 }
 
 // The shell around every shot: an operator called "admin" (not the fake backend's e2e account) and one attention
-// item, the same accept_ra warning the doctor shot shows, so the sidebar badge agrees with the pages.
+// item, the same recovery-key warning the doctor shot shows, so the sidebar badge agrees with the pages.
 const ATTENTION = {
   generated_at: '2026-12-09T03:00:00Z',
   counts: { critical: 0, warning: 1, info: 0 },
   items: [{
-    id: 'doctor:ipv6.accept_ra', kind: 'doctor', severity: 'warning', app_id: null, since: '2026-12-09T03:00:00Z',
-    title: 'IPv6 router advertisements are ignored', detail: ACCEPT_RA.summary,
+    id: `doctor:${WARNING.id}`, kind: 'doctor', severity: 'warning', app_id: null, since: '2026-12-09T03:00:00Z',
+    title: 'The backup recovery key has not been saved', detail: WARNING.summary,
     action: { label: 'Open doctor', to: '/system/doctor' },
   }],
 }
@@ -206,6 +207,6 @@ test('@fake-only docs shot: doctor-light', async ({ page }) => {
   await page.goto('/system/doctor')
   await expect(page.getByText(`${CHECKS.length} checks: ${DOCTOR.summary.ok} ok, 1 warn, 0 fail`)).toBeVisible()
   await settle(page)
-  await expect(page.getByText('cs doctor --fix ipv6.accept_ra')).toBeVisible()
+  await expect(page.getByText('cs backup recovery-key --ack', { exact: false })).toBeVisible()
   await capture(page, 'doctor-light', 'light')
 })

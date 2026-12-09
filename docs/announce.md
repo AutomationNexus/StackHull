@@ -186,7 +186,7 @@ hostnames or IPs). Regenerate with the command in `docs/development/testing.md` 
 | `docs/assets/screenshots/store-dark.png` | The app store, one stack open, with an install plan |
 | `docs/assets/screenshots/apps-light.png` | The installed-apps view with health and update state |
 | `docs/assets/screenshots/update-diff-dark.png` | An update offer: current → target tag, bump class, ceiling, notes |
-| `docs/assets/screenshots/doctor-light.png` | The panel Doctor page (System, Doctor), with a `cs doctor --fix …` hint on a warning |
+| `docs/assets/screenshots/doctor-light.png` | The panel Doctor page (System, Doctor), with a fix command in the hint of a warning |
 
 The shots are embedded in `docs/index.md` (store) and `docs/comparison.md` (apps, update diff, doctor).
 Re-run `mkdocs build --strict` after regenerating them.

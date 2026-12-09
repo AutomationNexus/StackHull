@@ -63,9 +63,9 @@ upstream release notes:
 
 ![The Updates page: pinned apps with current to target tag, bump class and release notes](assets/screenshots/update-diff-dark.png)
 
-Doctor runs the same checks as `cs doctor` and prints the fix command next to a warning:
+Doctor runs the same checks as `cs doctor` and prints the command that resolves a warning next to it:
 
-![The Doctor page: host and install checks, with one warning and the cs doctor command that fixes it](assets/screenshots/doctor-light.png)
+![The Doctor page: host and install checks, with one warning and the command that resolves it](assets/screenshots/doctor-light.png)
 
 ## What Stackhull deliberately does not do
 
