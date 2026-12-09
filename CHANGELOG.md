@@ -6,6 +6,40 @@ All notable changes to Stackhull are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-09
+
+Polish found by the 1.0.0 fresh-install smoke test. No migrations, no pin changes.
+
+### Fixed
+
+- Doctor: a host without IPv6 egress is a warn naming `stackhull setup --v6-mode off`,
+  not a v6 masquerade failure; a host with egress whose containers cannot reach the
+  probe target still fails with the masquerade/return-route hint.
+- Doctor: `storage.transcode_capacity` reads as one plain sentence and names Plex only
+  when Plex is installed.
+- Updates: the registry tag listing follows up to 100 pages with its own 180 s deadline,
+  so a long lexical listing no longer cuts off the newest tags and reports the check
+  truncated.
+- Panel: a job's step list and health-gate result now render (the stored log's ISO
+  timestamp prefix is tolerated).
+- Panel: update rows show states as words, keep the `v` on both tags of an offer, and
+  the dashboard Updates tile counts version offers as well as digest offers.
+- Panel: installed apps show an "Update available" badge.
+- Store: card names wrap between words beside their badges; the custom stack is titled
+  "Custom apps" and listed after the bundled stacks.
+
+### Changed
+
+- Release notes in the panel render a small, safe Markdown subset (paragraphs, headings,
+  bullets, bold, emphasis, code, and http(s) links); raw HTML stays literal text.
+- README: CI, PyPI, Python, license and docs badges.
+- Frontend development dependencies: npm minor/patch group update.
+
+### Docs
+
+- The nat66 `/48` pool comment and `docs/networking.md` now say the pool covers stack and
+  sidecar subnets, not the core network's `/80`.
+
 ## [1.0.0] - 2026-12-08
 
 ### Added
@@ -102,5 +136,6 @@ All notable changes to Stackhull are documented here. The format follows
   wheel or version): it no longer waits out the full result-poll timeout for a result
   file that a pre-swap refusal never writes.
 
-[Unreleased]: https://github.com/AutomationNexus/Stackhull/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/AutomationNexus/Stackhull/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/AutomationNexus/Stackhull/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/AutomationNexus/Stackhull/releases/tag/v1.0.0
