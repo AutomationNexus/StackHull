@@ -10,8 +10,7 @@ Posting order, so every link in the copy already works:
 2. PyPI 1.0.0 published and the clean-venv install verified.
 3. Docs site deployed (GitHub Pages; the `stackhull.dev` URL is swapped in once the domain is
    bought and pointed at Pages).
-4. Screenshots captured from the fresh-VM smoke test and added to `docs/assets/screenshots/`
-   (the copy below names them; add the files before posting).
+4. Screenshots: done. They are in `docs/assets/screenshots/`, captured from the deterministic fake backend (see §5).
 5. Then the README badge block, then Show HN, then r/selfhosted, then the Awesome Selfhosted PR.
 
 ---
@@ -177,19 +176,20 @@ PR checklist for the maintainers:
 
 ---
 
-## 5. Screenshots to capture (WP-7, fresh VM)
+## 5. Screenshots (done: docs/assets/screenshots)
 
-Capture both themes at 1440 wide, PNG, no hostnames or IPs visible:
+Captured at 1440 wide, PNG, in both themes, from the e2e fake backend with pinned data (no VM, no real
+hostnames or IPs). Regenerate with the command in `docs/development/testing.md` ("Docs screenshots"):
 
 | File | What it shows |
 |---|---|
 | `docs/assets/screenshots/store-dark.png` | The app store, one stack open, with an install plan |
 | `docs/assets/screenshots/apps-light.png` | The installed-apps view with health and update state |
 | `docs/assets/screenshots/update-diff-dark.png` | An update offer: current → target tag, bump class, ceiling, notes |
-| `docs/assets/screenshots/doctor-light.png` | `cs doctor` output in a terminal, with a fix line visible |
+| `docs/assets/screenshots/doctor-light.png` | The panel Doctor page (System, Doctor), with a fix command in the hint of a warning |
 
-Before the launch post: add the files, reference the first two in `docs/index.md` and
-`docs/comparison.md`, and re-run `mkdocs build --strict`.
+The shots are embedded in `docs/index.md` (store) and `docs/comparison.md` (apps, update diff, doctor).
+Re-run `mkdocs build --strict` after regenerating them.
 
 ---
 
