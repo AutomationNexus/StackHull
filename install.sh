@@ -296,7 +296,11 @@ main() {
     swap_link "$TARGET" "$BIN_DIR/cs"
     local other
     other="$(command -v stackhull || true)"
-    if [ -z "$other" ] || [ "$(readlink -- "$other" || true)" = "$TARGET" ]; then
+    if [ -L "$BIN_DIR/stackhull" ] && [ "$(readlink -- "$BIN_DIR/stackhull" || true)" = "$TARGET" ]; then
+        :  # already our own link
+    elif [ -e "$BIN_DIR/stackhull" ] || [ -L "$BIN_DIR/stackhull" ]; then
+        echo "Left $BIN_DIR/stackhull alone: something else is there." >&2
+    elif [ -z "$other" ] || [ "$(readlink -- "$other" || true)" = "$TARGET" ]; then
         swap_link "$TARGET" "$BIN_DIR/stackhull"
     fi
 

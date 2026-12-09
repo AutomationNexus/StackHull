@@ -405,64 +405,129 @@ def test_secret_map_rows():
 # ---------------------------------------------------------------- retired_v1 (a finalized migration's leftover)
 
 
-def _ledger(root, name, state, state_root=..., kept=True):
+def _ledger(root, name, state, state_root=..., version=1):
     run = root / "migration" / name
     run.mkdir(parents=True)
     facts = {} if state_root is ... else {"finalize": {"state_root": state_root}}
     (run / "ledger.json").write_text(
-        json.dumps({"version": 1, "run_id": name, "state": state, "facts": facts}), encoding="utf-8"
+        json.dumps({"version": version, "run_id": name, "state": state, "facts": facts}), encoding="utf-8"
     )
     return run
 
 
 def _leftover(tmp_path):
-    """A v1 host with only its state file left: no unit, no containers (the post-finalize shape)."""
+    """A v1 host with only its state file left: no update unit (systemctl ran and said so), no containers."""
     fx = build_v1(tmp_path, containers=False)
     fx.outputs.clear()
-    v1 = detect_v1(None, fx.env)
+    fx.outputs["systemctl cat cognitivesystems-update.service"] = (1, "")
+    v1 = detect_v1(FakeDocker(), fx.env)
     assert v1 is not None and v1.state_path == fx.state_path and not v1.project_present
     return fx, v1
 
 
+def _finalized(tmp_path, fx, root="mgr", name="20260101T000000Z-aaaa"):
+    return _ledger(tmp_path / root, name, "finalized", str(fx.state_path.parent))
+
+
 def test_a_finalized_ledger_retires_the_leftover(tmp_path):
     fx, v1 = _leftover(tmp_path)
-    run = _ledger(tmp_path / "mgr", "20260101T000000Z-aaaa", "finalized", str(fx.state_path.parent))
+    run = _finalized(tmp_path, fx)
     assert v1_reader.retired_v1(v1, fx.env, [tmp_path / "nope", tmp_path / "mgr"]) == run
 
 
-def test_a_finalized_ledger_without_the_marker_retires_it(tmp_path):
+def test_the_target_host_shape_is_retired(tmp_path):
+    """Finalized ledger in the default root, marker == the leftover dir, no update unit, 0 containers, and the
+    predecessor product's own cognitivesystems.service still around (it must not block)."""
     fx, v1 = _leftover(tmp_path)
-    run = _ledger(tmp_path / "mgr", "20260101T000000Z-aaaa", "finalized")
-    assert v1_reader.retired_v1(v1, fx.env, [tmp_path / "mgr"]) == run
+    v1 = replace(v1, units=[{"name": "cognitivesystems.service", "active": "active", "enabled": "enabled"}])
+    run = _finalized(tmp_path, fx, root="default")
+    assert v1_reader.retired_v1(v1, fx.env, [tmp_path / "configured", tmp_path / "default"]) == run
+
+
+@pytest.mark.parametrize("marker", [..., None, 5, ""])
+def test_a_finalized_ledger_without_a_usable_marker_does_not_retire_it(tmp_path, marker):
+    fx, v1 = _leftover(tmp_path)
+    _ledger(tmp_path / "mgr", "20260101T000000Z-aaaa", "finalized", marker)
+    assert v1_reader.retired_v1(v1, fx.env, [tmp_path / "mgr"]) is None
 
 
 def test_the_state_file_is_never_read(tmp_path, monkeypatch):
+    import builtins
+    import io
+
     fx, v1 = _leftover(tmp_path)
-    _ledger(tmp_path / "mgr", "20260101T000000Z-aaaa", "finalized", str(fx.state_path.parent))
-    real_open = Path.open
-    real_read = Path.read_text
+    _finalized(tmp_path, fx)
+    target = os.path.normcase(os.path.abspath(fx.state_path))
 
-    def guard(p):
-        if Path(p) == fx.state_path:
-            raise AssertionError("the v1 state file was read")
+    def hits(p):
+        try:
+            return os.path.normcase(os.path.abspath(os.fspath(p))) == target
+        except TypeError:  # a file descriptor
+            return False
 
-    monkeypatch.setattr(v1_reader, "read_v1", lambda *a, **k: guard(fx.state_path))
-    monkeypatch.setattr(Path, "open", lambda self, *a, **k: (guard(self), real_open(self, *a, **k))[1])
-    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: (guard(self), real_read(self, *a, **k))[1])
-    monkeypatch.setattr(Path, "read_bytes", lambda self: guard(self))
+    def wrap(real):
+        def guarded(p, *a, **k):
+            if hits(p):
+                raise AssertionError("the v1 state file was opened")
+            return real(p, *a, **k)
+
+        return guarded
+
+    def wrap_method(real):
+        def guarded(self, *a, **k):
+            if hits(self):
+                raise AssertionError("the v1 state file was read")
+            return real(self, *a, **k)
+
+        return guarded
+
+    def boom(*a, **k):
+        raise AssertionError("read_v1 must not run")
+
+    monkeypatch.setattr(builtins, "open", wrap(builtins.open))
+    monkeypatch.setattr(io, "open", wrap(io.open))
+    monkeypatch.setattr(os, "open", wrap(os.open))
+    monkeypatch.setattr(Path, "read_text", wrap_method(Path.read_text))
+    monkeypatch.setattr(Path, "read_bytes", wrap_method(Path.read_bytes))
+    monkeypatch.setattr(Path, "open", wrap_method(Path.open))
+    monkeypatch.setattr(v1_reader, "read_v1", boom)
     assert v1_reader.retired_v1(v1, fx.env, [tmp_path / "mgr"]) is not None
+    with pytest.raises(AssertionError):  # the guard really bites
+        fx.state_path.read_text()
+    with pytest.raises(AssertionError):
+        open(fx.state_path, "rb")
 
 
 def test_an_update_unit_keeps_it_detected(tmp_path):
     fx, v1 = _leftover(tmp_path)
-    _ledger(tmp_path / "mgr", "20260101T000000Z-aaaa", "finalized", str(fx.state_path.parent))
+    _finalized(tmp_path, fx)
     unit = replace(fx.env, run=lambda argv, **k: (0, "ExecStart=/x/python -m a\n") if argv[1] == "cat" else None)
     assert v1_reader.retired_v1(v1, unit, [tmp_path / "mgr"]) is None
 
 
+def test_a_systemctl_that_cannot_run_fails_closed(tmp_path):
+    fx, v1 = _leftover(tmp_path)
+    _finalized(tmp_path, fx)
+    timed_out = replace(fx.env, run=lambda argv, **k: None)  # run_readonly gives None for a timeout or no binary
+    assert v1_reader.retired_v1(v1, timed_out, [tmp_path / "mgr"]) is None
+
+
+def test_a_docker_error_fails_closed(tmp_path):
+    fx, _ = _leftover(tmp_path)
+    _finalized(tmp_path, fx)
+
+    class Broken:
+        def list_containers(self, *a, **k):
+            raise OSError("daemon unreachable")
+
+    v1 = detect_v1(Broken(), fx.env)
+    assert v1 is not None and v1.probe_failed and not v1.project_present
+    assert v1_reader.retired_v1(v1, fx.env, [tmp_path / "mgr"]) is None
+
+
 def test_a_compose_project_keeps_it_detected(tmp_path):
     fx, v1 = _leftover(tmp_path)
-    _ledger(tmp_path / "mgr", "20260101T000000Z-aaaa", "finalized", str(fx.state_path.parent))
+    _finalized(tmp_path, fx)
     assert v1_reader.retired_v1(replace(v1, project_present=True), fx.env, [tmp_path / "mgr"]) is None
 
 
@@ -470,6 +535,14 @@ def test_a_ledger_for_another_state_root_does_not_retire_it(tmp_path):
     fx, v1 = _leftover(tmp_path)
     _ledger(tmp_path / "mgr", "20260101T000000Z-aaaa", "finalized", str(tmp_path / "elsewhere"))
     assert v1_reader.retired_v1(v1, fx.env, [tmp_path / "mgr"]) is None
+
+
+def test_a_ledger_in_one_root_only_retires_the_dir_it_finalized(tmp_path):
+    fx, v1 = _leftover(tmp_path)
+    _ledger(tmp_path / "a", "20260101T000000Z-aaaa", "finalized", str(tmp_path / "other-state"))
+    assert v1_reader.retired_v1(v1, fx.env, [tmp_path / "a", tmp_path / "b"]) is None
+    run = _finalized(tmp_path, fx, root="b")
+    assert v1_reader.retired_v1(v1, fx.env, [tmp_path / "a", tmp_path / "b"]) == run
 
 
 def test_an_applied_but_not_finalized_ledger_does_not_retire_it(tmp_path):
@@ -480,13 +553,23 @@ def test_an_applied_but_not_finalized_ledger_does_not_retire_it(tmp_path):
 
 def test_only_the_newest_ledger_counts(tmp_path):
     fx, v1 = _leftover(tmp_path)
-    _ledger(tmp_path / "mgr", "20260101T000000Z-aaaa", "finalized", str(fx.state_path.parent))
+    _finalized(tmp_path, fx)
     _ledger(tmp_path / "mgr", "20260202T000000Z-bbbb", "running")
+    assert v1_reader.retired_v1(v1, fx.env, [tmp_path / "mgr"]) is None
+
+
+@pytest.mark.parametrize("junk", ["{not json", "[]", json.dumps({"version": 99, "state": "finalized"})])
+def test_a_corrupt_or_foreign_version_newest_ledger_does_not_retire_it(tmp_path, junk):
+    fx, v1 = _leftover(tmp_path)
+    _finalized(tmp_path, fx)  # an older, valid finalized ledger must not be used instead
+    newer = tmp_path / "mgr" / "migration" / "20260202T000000Z-bbbb"
+    newer.mkdir(parents=True)
+    (newer / "ledger.json").write_text(junk, encoding="utf-8")
     assert v1_reader.retired_v1(v1, fx.env, [tmp_path / "mgr"]) is None
 
 
 def test_no_state_path_or_no_v1_is_not_retired(tmp_path):
     fx, v1 = _leftover(tmp_path)
-    _ledger(tmp_path / "mgr", "20260101T000000Z-aaaa", "finalized")
+    _finalized(tmp_path, fx)
     assert v1_reader.retired_v1(None, fx.env, [tmp_path / "mgr"]) is None
     assert v1_reader.retired_v1(replace(v1, state_path=None), fx.env, [tmp_path / "mgr"]) is None

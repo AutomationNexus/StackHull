@@ -22,10 +22,7 @@ def _fix_cli_link(rt: Any) -> int:
         return 0
     try:
         say(fix_cli_link(euid=rt.host.geteuid()))
-    except PermissionError:
-        warn("fix failed: run as root")
-        return 1
-    except (RuntimeError, OSError) as exc:
+    except (PermissionError, RuntimeError, OSError) as exc:
         warn(f"fix failed: {exc}")
         return 1
     after = run_checks(rt.check_context, phase="doctor", ids=[CLI_LINK])[0]
@@ -92,7 +89,8 @@ PREFLIGHT_IDS = ("os.systemd", "os.arch", "os.root", "docker.daemon", "os.cgroup
 def doctor_preflight(a: Any) -> int:
     """``cs doctor --preflight``: the checks that need Python, with no runtime and no state dir (install.sh step 7).
 
-    Adds ``v1.detected`` (a warning) and, when v1's state root overlaps the manager's, ``v1.state_root_collision``.
+    Adds ``v1.detected`` (a warning) or, for a v1 whose migration finished and left only its state dir,
+    ``v1.leftover_state`` (ok), and, when v1's state root overlaps the manager's, ``v1.state_root_collision``.
     """
     ctx = CheckContext(Settings(), _common.make_docker(), None, DEFAULT_PORT, SystemHostProbe())
     results = run_checks(ctx, phase="setup", ids=PREFLIGHT_IDS)

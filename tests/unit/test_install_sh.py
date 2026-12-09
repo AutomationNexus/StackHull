@@ -320,6 +320,47 @@ def test_foreign_stackhull_on_path_is_left(box):
     assert not (box.root / "usr/local/bin/stackhull").exists()
 
 
+def _usr_bin(box):
+    d = box.root / "usr/local/bin"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def test_a_dangling_foreign_stackhull_link_is_left(box):
+    box.stub_uv()
+    (_usr_bin(box) / "stackhull").symlink_to("/nonexistent/elsewhere")
+    res = box.run()
+    assert res.returncode == 0, res.stderr
+    assert os.readlink(box.root / "usr/local/bin/stackhull") == "/nonexistent/elsewhere"
+    assert (box.root / "usr/local/bin/cs").is_symlink()
+
+
+def test_our_own_stackhull_link_is_kept(box):
+    box.stub_uv()
+    (_usr_bin(box) / "stackhull").symlink_to("/opt/stackhull/current/bin/cs")
+    res = box.run()
+    assert res.returncode == 0, res.stderr
+    assert os.readlink(box.root / "usr/local/bin/stackhull") == "/opt/stackhull/current/bin/cs"
+
+
+def test_a_foreign_executable_at_the_link_path_is_left(box):
+    box.stub_uv()
+    _script(_usr_bin(box) / "stackhull", "echo mine")
+    res = box.run()
+    assert res.returncode == 0, res.stderr
+    assert not (box.root / "usr/local/bin/stackhull").is_symlink()
+    assert "echo mine" in (box.root / "usr/local/bin/stackhull").read_text()
+
+
+def test_a_directory_at_the_link_path_is_left_without_aborting(box):
+    box.stub_uv()
+    (_usr_bin(box) / "stackhull").mkdir()
+    res = box.run()
+    assert res.returncode == 0, res.stderr
+    assert (box.root / "usr/local/bin/stackhull").is_dir()
+    assert (box.root / "usr/local/bin/cs").is_symlink()
+
+
 def test_second_run_changes_nothing_and_does_not_restart(box):
     box.stub_uv()
     assert box.run().returncode == 0

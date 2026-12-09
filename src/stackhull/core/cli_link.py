@@ -44,33 +44,53 @@ def is_opt_install() -> bool:
     return False
 
 
-def _provider() -> Path | None:
-    """Return what provides ``stackhull``: the standard link location, else any standard directory or the PATH."""
+def _usable(path: Path) -> bool:
+    """Return True when ``path`` resolves to an executable regular file (a dangling link or a directory is not)."""
+    try:
+        if path.is_symlink() and os.readlink(path) == _TARGET:
+            path = Path(_root() + _TARGET)  # our own link, followed inside the (test) install root
+        return path.is_file() and os.access(path, os.X_OK)
+    except OSError:
+        return False
+
+
+def _provider() -> tuple[str, Path | None]:
+    """Return ``("ok", path)`` for a working provider, ``("broken", link)`` for a dead entry at the link path, else ``("none", None)``.
+
+    The standard link location is looked at first: any entry there that is not a working command (a dangling link,
+    a directory, a file without the exec bit) is ``broken``. Otherwise any standard directory or the PATH may provide it.
+    """
     root = _root()
     link = Path(root + _LINK)
     if link.exists() or link.is_symlink():
-        return link
+        return ("ok", link) if _usable(link) else ("broken", link)
     dirs = [root + d for d in _STD_DIRS] + os.environ.get("PATH", "").split(os.pathsep)
     found = shutil.which("stackhull", path=os.pathsep.join(d for d in dirs if d))
-    return Path(found) if found else None
+    return ("ok", Path(found)) if found else ("none", None)
 
 
 def check_cli_link(ctx: CheckContext) -> CheckResult | None:
-    """Warn when an /opt/stackhull install has no ``stackhull`` command; ``None`` on a dev or pip install."""
+    """Warn when an /opt/stackhull install has no working ``stackhull`` command; ``None`` on a dev or pip install."""
     if not is_opt_install():
         return None
-    found = _provider()
-    if found is not None:
+    kind, found = _provider()
+    if kind == "ok":
         return CheckResult(CHECK, "ok", f"the stackhull command is provided ({found})")
+    if kind == "broken":
+        return CheckResult(CHECK, "warn", f"{found} exists but is not a working command (a dangling link, a directory "
+                           "or a file that cannot run)",
+                           f"remove {found} by hand, then run: cs doctor --fix {CHECK}")  # fmt: skip
     return CheckResult(CHECK, "warn", "no stackhull command is on this host's PATH (cs works)",
-                       f"run `sudo cs doctor --fix {CHECK}` to link {_LINK}")  # fmt: skip
+                       f"cs doctor --fix {CHECK}")  # fmt: skip
 
 
 def fix_cli_link(*, euid: int) -> str:
     """Create ``/usr/local/bin/stackhull`` -> ``/opt/stackhull/current/bin/cs``; return what was done.
 
-    Raises ``PermissionError`` when not root and ``RuntimeError`` when something else already has the name. Running
-    it again, or after install.sh linked it, changes nothing.
+    Raises ``PermissionError`` when not root (or the directory or link cannot be written) and ``RuntimeError`` when
+    something else already has the name. The link is made with one ``symlink`` call on the final path, which fails
+    instead of replacing anything, so a racing writer is never clobbered. Running it again, or after install.sh
+    linked it, changes nothing.
     """
     if euid != 0:
         raise PermissionError("run as root")
@@ -80,15 +100,18 @@ def fix_cli_link(*, euid: int) -> str:
         return "already linked"
     if link.exists() or link.is_symlink():
         raise RuntimeError(f"{_LINK} exists and is not Stackhull's link; it was left alone")
-    other = _provider()
-    if other is not None:
+    kind, other = _provider()
+    if kind == "ok":
         raise RuntimeError(f"{other} already provides stackhull; it was left alone")
-    link.parent.mkdir(parents=True, exist_ok=True)
-    tmp = link.with_name(link.name + ".new")
-    if tmp.is_symlink() or tmp.exists():
-        tmp.unlink()
-    tmp.symlink_to(_TARGET)
-    os.replace(tmp, link)
+    try:
+        if not link.parent.is_dir():
+            os.makedirs(link.parent, mode=0o755, exist_ok=True)
+            os.chmod(link.parent, 0o755)  # makedirs' mode is masked by the umask (077 in the CLI)
+        os.symlink(_TARGET, link)
+    except FileExistsError:
+        raise RuntimeError(f"{_LINK} appeared meanwhile; it was left alone") from None
+    except PermissionError:
+        raise PermissionError(f"permission denied creating {link}; run as root") from None
     return f"linked {_LINK} -> {_TARGET}"
 
 
