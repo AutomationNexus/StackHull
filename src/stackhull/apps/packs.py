@@ -657,9 +657,10 @@ def remove[T](
             "nothing was changed, try again")  # fmt: skip
     try:
         with locks.acquire(LOCK, timeout=lock_timeout, owner=owner, paths=paths):
-            target = root / pack_id
-            manifest = _parse_pack_manifest(target)[0] if target.is_dir() else None
-            apps = set(manifest.apps) if manifest else _app_dirs(target)
+            # found by listing ``root``, not built from the (caller-supplied) id
+            target = next((p for p in _subdirs(root) if p.name == pack_id), None)
+            manifest = _parse_pack_manifest(target)[0] if target is not None else None
+            apps = set(manifest.apps) if manifest else _app_dirs(target) if target is not None else set()
             apps |= set(also)
             wait = max(0.0, deadline - time.monotonic())
             with locks.acquire(*[f"app:{a}" for a in sorted(apps)], timeout=wait, owner=owner, paths=paths):
