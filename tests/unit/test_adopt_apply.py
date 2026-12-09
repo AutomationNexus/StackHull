@@ -7,7 +7,7 @@ import tomllib
 
 import pytest
 
-from _adopt_helpers import MANAGED, build
+from _adopt_helpers import MANAGED, FakeDocker, bind, build
 from stackhull.adopt.apply import AdoptError, apply
 from stackhull.adopt.ledger import Ledger
 from stackhull.core.unit import EXEC_PATH
@@ -130,3 +130,103 @@ def test_a_crash_after_a_rename_resumes_to_applied(tmp_path, monkeypatch):
                   docker=host.docker, health=lambda port: True, out=host.say)  # fmt: skip
     assert done.state == "applied"
     assert not host.layout.etc.exists() and host.layout.target_cs_toml.is_file()
+
+
+def _bound_host(tmp_path):
+    host = build(tmp_path)
+    old = host.layout.state
+    host.docker = FakeDocker(
+        ("sonarr", "sonarr-exporter", "radarr"),
+        mounts={"sonarr": [bind(f"{old}/stacks/sonarr")], "sonarr-exporter": [bind(f"{old}/stacks/e")],
+                "radarr": [bind(f"{old}/stacks/radarr")]},
+        labels={"sonarr": {"io.stackhull.app": "sonarr"}, "sonarr-exporter": {"io.stackhull.app": "sonarr"},
+                "radarr": {"io.stackhull.app": "radarr"}},
+    )
+    return host
+
+
+def test_verify_notes_legacy_binds_without_failing_and_apply_lists_the_redeploys(tmp_path):
+    host = _bound_host(tmp_path)
+    ledger = _apply(host)
+    assert ledger.state == "applied"
+    assert ledger.data["facts"]["legacy_binds"] == {
+        "apps": ["radarr", "sonarr"], "containers": ["radarr", "sonarr", "sonarr-exporter"],
+    }
+    assert any(line.startswith("warning:") and "3 container(s)" in line for line in host.out)
+    tail = [line.strip() for line in host.out[-3:]]
+    assert tail == ["cs redeploy radarr", "cs redeploy sonarr", "then `cs adopt --purge-old`"]
+
+
+def test_a_clean_apply_records_no_legacy_binds(tmp_path):
+    host = build(tmp_path)
+    ledger = _apply(host)
+    assert ledger.data["facts"]["legacy_binds"] == {"apps": [], "containers": []}
+    assert not any(line.startswith("warning:") for line in host.out)
+
+
+def test_verify_with_docker_down_warns_and_does_not_fail(tmp_path):
+    host = build(tmp_path)
+    ledger = _apply(host)  # Docker answers for the snapshot step ...
+    assert ledger.state == "applied"
+    host2 = build(tmp_path / "second")
+    host2.docker = FakeDocker(down=True)
+    ledger2 = _apply(host2)
+    assert ledger2.state == "applied"
+    assert ledger2.data["facts"]["legacy_binds"] is None
+    assert any("Docker could not be asked" in line for line in host2.out)
+
+
+def test_resume_prints_the_redeploy_list(tmp_path):
+    from stackhull.adopt.resume import resume
+
+    host = _bound_host(tmp_path)
+    with pytest.raises(AdoptError, match="not answering"):
+        _apply(host, health=lambda port: False)
+    host.out.clear()
+    done = resume(layout=host.layout, root=host.run_root, systemd=host.systemd,
+                  docker=host.docker, health=lambda port: True, out=host.say)  # fmt: skip
+    assert done.state == "applied"
+    assert [line.strip() for line in host.out[-3:]] == [
+        "cs redeploy radarr", "cs redeploy sonarr", "then `cs adopt --purge-old`",
+    ]
+
+
+def test_verify_with_a_docker_error_warns_and_does_not_fail(tmp_path):
+    host = build(tmp_path)
+    host.docker = FakeDocker(("a",), error_on_inspect=True)
+    ledger = _apply(host)
+    assert ledger.state == "applied"
+    assert ledger.data["facts"]["legacy_binds"] is None
+    assert any("Docker could not be asked" in line for line in host.out)
+
+
+def test_resume_tolerates_a_container_created_after_the_crash(tmp_path):
+    from stackhull.adopt.resume import resume
+
+    host = build(tmp_path)
+    with pytest.raises(AdoptError, match="not answering"):
+        _apply(host, health=lambda port: False)
+    host.docker.names.append("brand-new")
+    done = resume(layout=host.layout, root=host.run_root, systemd=host.systemd,
+                  docker=host.docker, health=lambda port: True, out=host.say)  # fmt: skip
+    assert done.state == "applied"
+
+
+def test_verify_fails_when_a_container_disappeared(tmp_path):
+    from stackhull.adopt.resume import resume
+
+    host = build(tmp_path)
+    with pytest.raises(AdoptError, match="not answering"):
+        _apply(host, health=lambda port: False)
+    host.docker.names.remove("radarr")
+    with pytest.raises(AdoptError, match=r"1 managed containers disappeared during the adoption [(]radarr[)]"):
+        resume(layout=host.layout, root=host.run_root, systemd=host.systemd,
+               docker=host.docker, health=lambda port: True, out=host.say)  # fmt: skip
+
+
+def test_report_redeploys_names_containers_when_there_are_no_app_ids(tmp_path):
+    host = build(tmp_path)
+    old = host.layout.state
+    host.docker = FakeDocker(("loose",), mounts={"loose": [bind(f"{old}/stacks/loose")]})
+    _apply(host)
+    assert any("redeploy the app that owns container loose" in line for line in host.out)

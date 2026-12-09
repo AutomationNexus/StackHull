@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from stackhull.adopt.detect import Layout
+from stackhull.docker.controller import DockerError, DockerUnavailable
 
 MANAGED = "io.stackhull.managed"
 CS_TOML = """\
@@ -50,20 +51,47 @@ class FakeSystemd:
 
 
 class _Container:
-    def __init__(self, name: str) -> None:
+    def __init__(self, name: str, labels: dict | None = None) -> None:
         self.name = name
+        self.labels = labels or {}
 
 
 class FakeDocker:
-    """Returns fixed managed containers; records the label filters it was asked for."""
+    """Returns fixed managed containers; records the label filters it was asked for.
 
-    def __init__(self, names: tuple[str, ...] = ("sonarr", "radarr")) -> None:
+    ``mounts`` maps a container name to its inspect ``Mounts`` list and ``labels`` to its labels;
+    ``down`` makes every call raise ``DockerUnavailable``; ``error_on_inspect`` makes inspect raise
+    ``DockerError``.
+    """
+
+    def __init__(self, names: tuple[str, ...] = ("sonarr", "radarr"), *,
+                 mounts: dict[str, list[dict]] | None = None,
+                 labels: dict[str, dict] | None = None, down: bool = False,
+                 error_on_inspect: bool = False) -> None:  # fmt: skip
         self.names = list(names)
+        self.mounts = mounts or {}
+        self.labels = labels or {}
+        self.down = down
+        self.error_on_inspect = error_on_inspect
         self.filters: list[dict] = []
 
     def list_containers(self, labels: dict, all: bool = False) -> list[_Container]:  # noqa: A002
+        if self.down:
+            raise DockerUnavailable("down")
         self.filters.append({"labels": dict(labels), "all": all})
-        return [_Container(n) for n in self.names]
+        return [_Container(n, self.labels.get(n)) for n in self.names]
+
+    def inspect_container(self, name: str, *, include_env: bool = False) -> dict | None:
+        if self.down:
+            raise DockerUnavailable("down")
+        if self.error_on_inspect:
+            raise DockerError(500, "boom")
+        return {"Name": name, "Mounts": self.mounts.get(name, [])}
+
+
+def bind(source: str, dest: str = "/config") -> dict:
+    """One inspect ``Mounts`` entry of a bind mount."""
+    return {"Type": "bind", "Source": source, "Destination": dest}
 
 
 @dataclass

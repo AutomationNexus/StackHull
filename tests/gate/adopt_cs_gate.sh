@@ -275,8 +275,28 @@ stage_purge() {
     . "$BASELINE"
     "$CS" adopt --purge-old --yes >"$WORK/refuse-purge.txt" 2>&1
     eq "--purge-old --yes is refused (exit 2)" 2 "$?"
-    "$CS" adopt --purge-old --confirm "$PHRASE_PURGE" >"$WORK/purge.txt" 2>&1
-    eq "the purge completes" 0 "$?"
+    # Containers the adopt left on the old path block the purge until each app is redeployed.
+    "$CS" adopt --purge-old --confirm "$PHRASE_PURGE" >"$WORK/purge-blocked.txt" 2>&1
+    local rc=$?
+    local apps
+    apps=$(grep -o 'cs redeploy [^ ]*' "$WORK/purge-blocked.txt" | awk '{print $3}' | sort -u)
+    if [ -n "$apps" ]; then
+        [ "$rc" -ne 0 ] && ok "the purge is refused while containers still mount the old state dir" \
+            || bad "purge guard" "exit 0 with legacy binds present"
+        grep -q "still mount" "$WORK/purge-blocked.txt" && ok "the refusal names the legacy mounts" \
+            || bad "purge refusal text" "$(head -3 "$WORK/purge-blocked.txt")"
+        local app
+        for app in $apps; do
+            "$CS" redeploy "$app" >>"$WORK/redeploy.txt" 2>&1 && ok "redeployed $app" || bad "redeploy $app" "non-zero"
+        done
+    else
+        eq "no legacy binds remain, so the purge is not blocked" 0 "$rc"
+    fi
+    if [ -n "$apps" ]; then
+        "$CS" adopt --purge-old --confirm "$PHRASE_PURGE" >"$WORK/purge.txt" 2>&1
+        rc=$?
+    fi
+    eq "the purge completes" 0 "$rc"
     [ ! -e "$OLD_UNIT" ] && ok "the predecessor unit file is gone" || bad "unit" "still at $OLD_UNIT"
     [ ! -e "$OLD_OPT" ] && ok "/opt/cognitivesystems is gone" || bad "old install" "still at $OLD_OPT"
     eq "stackhull.service still serves" active "$(systemctl is-active stackhull.service 2>/dev/null)"
