@@ -400,3 +400,93 @@ def test_secret_map_rows():
     plan = secret_plan({"cf_dns_token": True})
     assert len(plan) == 8 and plan[0]["present"] is True and plan[1]["present"] is False
     assert not any("derived" in r.new_name for r in SECRET_MAP)
+
+
+# ---------------------------------------------------------------- retired_v1 (a finalized migration's leftover)
+
+
+def _ledger(root, name, state, state_root=..., kept=True):
+    run = root / "migration" / name
+    run.mkdir(parents=True)
+    facts = {} if state_root is ... else {"finalize": {"state_root": state_root}}
+    (run / "ledger.json").write_text(
+        json.dumps({"version": 1, "run_id": name, "state": state, "facts": facts}), encoding="utf-8"
+    )
+    return run
+
+
+def _leftover(tmp_path):
+    """A v1 host with only its state file left: no unit, no containers (the post-finalize shape)."""
+    fx = build_v1(tmp_path, containers=False)
+    fx.outputs.clear()
+    v1 = detect_v1(None, fx.env)
+    assert v1 is not None and v1.state_path == fx.state_path and not v1.project_present
+    return fx, v1
+
+
+def test_a_finalized_ledger_retires_the_leftover(tmp_path):
+    fx, v1 = _leftover(tmp_path)
+    run = _ledger(tmp_path / "mgr", "20260101T000000Z-aaaa", "finalized", str(fx.state_path.parent))
+    assert v1_reader.retired_v1(v1, fx.env, [tmp_path / "nope", tmp_path / "mgr"]) == run
+
+
+def test_a_finalized_ledger_without_the_marker_retires_it(tmp_path):
+    fx, v1 = _leftover(tmp_path)
+    run = _ledger(tmp_path / "mgr", "20260101T000000Z-aaaa", "finalized")
+    assert v1_reader.retired_v1(v1, fx.env, [tmp_path / "mgr"]) == run
+
+
+def test_the_state_file_is_never_read(tmp_path, monkeypatch):
+    fx, v1 = _leftover(tmp_path)
+    _ledger(tmp_path / "mgr", "20260101T000000Z-aaaa", "finalized", str(fx.state_path.parent))
+    real_open = Path.open
+    real_read = Path.read_text
+
+    def guard(p):
+        if Path(p) == fx.state_path:
+            raise AssertionError("the v1 state file was read")
+
+    monkeypatch.setattr(v1_reader, "read_v1", lambda *a, **k: guard(fx.state_path))
+    monkeypatch.setattr(Path, "open", lambda self, *a, **k: (guard(self), real_open(self, *a, **k))[1])
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: (guard(self), real_read(self, *a, **k))[1])
+    monkeypatch.setattr(Path, "read_bytes", lambda self: guard(self))
+    assert v1_reader.retired_v1(v1, fx.env, [tmp_path / "mgr"]) is not None
+
+
+def test_an_update_unit_keeps_it_detected(tmp_path):
+    fx, v1 = _leftover(tmp_path)
+    _ledger(tmp_path / "mgr", "20260101T000000Z-aaaa", "finalized", str(fx.state_path.parent))
+    unit = replace(fx.env, run=lambda argv, **k: (0, "ExecStart=/x/python -m a\n") if argv[1] == "cat" else None)
+    assert v1_reader.retired_v1(v1, unit, [tmp_path / "mgr"]) is None
+
+
+def test_a_compose_project_keeps_it_detected(tmp_path):
+    fx, v1 = _leftover(tmp_path)
+    _ledger(tmp_path / "mgr", "20260101T000000Z-aaaa", "finalized", str(fx.state_path.parent))
+    assert v1_reader.retired_v1(replace(v1, project_present=True), fx.env, [tmp_path / "mgr"]) is None
+
+
+def test_a_ledger_for_another_state_root_does_not_retire_it(tmp_path):
+    fx, v1 = _leftover(tmp_path)
+    _ledger(tmp_path / "mgr", "20260101T000000Z-aaaa", "finalized", str(tmp_path / "elsewhere"))
+    assert v1_reader.retired_v1(v1, fx.env, [tmp_path / "mgr"]) is None
+
+
+def test_an_applied_but_not_finalized_ledger_does_not_retire_it(tmp_path):
+    fx, v1 = _leftover(tmp_path)
+    _ledger(tmp_path / "mgr", "20260101T000000Z-aaaa", "applied", str(fx.state_path.parent))
+    assert v1_reader.retired_v1(v1, fx.env, [tmp_path / "mgr"]) is None
+
+
+def test_only_the_newest_ledger_counts(tmp_path):
+    fx, v1 = _leftover(tmp_path)
+    _ledger(tmp_path / "mgr", "20260101T000000Z-aaaa", "finalized", str(fx.state_path.parent))
+    _ledger(tmp_path / "mgr", "20260202T000000Z-bbbb", "running")
+    assert v1_reader.retired_v1(v1, fx.env, [tmp_path / "mgr"]) is None
+
+
+def test_no_state_path_or_no_v1_is_not_retired(tmp_path):
+    fx, v1 = _leftover(tmp_path)
+    _ledger(tmp_path / "mgr", "20260101T000000Z-aaaa", "finalized")
+    assert v1_reader.retired_v1(None, fx.env, [tmp_path / "mgr"]) is None
+    assert v1_reader.retired_v1(replace(v1, state_path=None), fx.env, [tmp_path / "mgr"]) is None

@@ -13,7 +13,7 @@ import json
 import os
 import re
 from shutil import which as _which
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -418,6 +418,53 @@ def detect_v1(
         return None
     layout = install_layout(env)
     return V1Install(state, layout["version"], read_units(env), present, layout)
+
+
+def retired_v1(
+    v1: V1Install | None, env: HostEnv | None = None, roots: Iterable[Path | str] = ()
+) -> Path | None:
+    """Return the finalized ledger dir when ``v1`` is only a leftover state file, else ``None``.
+
+    Retired means: no v1 update unit, no v1 compose containers, a v1 state path was found, and the newest
+    ``<root>/migration/*/ledger.json`` of some root is ``finalized`` with ``facts.finalize.state_root`` absent or
+    equal to the state file's directory (the marker ``migrate/finalize.py`` writes). The state file is never
+    opened: it holds v1 secrets, so only the path is compared.
+    """
+    if v1 is None or v1.state_path is None or v1.project_present:
+        return None
+    if _exec_start(env or HostEnv())[0]:
+        return None
+    here = Path(v1.state_path).parent
+    for root in roots:
+        base = Path(root) / "migration"
+        try:
+            names = sorted(p.name for p in base.iterdir() if (p / "ledger.json").is_file())
+        except OSError:
+            continue
+        for name in reversed(names):  # the newest readable ledger decides for this root
+            try:
+                data = json.loads((base / name / "ledger.json").read_text("utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(data, dict):
+                continue
+            if data.get("state") == "finalized":
+                facts = data.get("facts")
+                fin = facts.get("finalize") if isinstance(facts, dict) else None
+                kept = fin.get("state_root") if isinstance(fin, dict) else None
+                if kept is None or _same_dir(kept, here):
+                    return base / name
+            break
+    return None
+
+
+def _same_dir(a: Any, b: Path) -> bool:
+    if not isinstance(a, str):
+        return False
+    try:
+        return Path(a) == b or Path(a).resolve() == b.resolve()
+    except OSError:
+        return False
 
 
 # ---------------------------------------------------------------- acme.json

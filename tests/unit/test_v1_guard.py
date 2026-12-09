@@ -19,6 +19,7 @@ def v1(monkeypatch):
     monkeypatch.setattr(commands._common, "make_docker", lambda: object())
     monkeypatch.setattr(commands._common, "make_host_env", lambda: object())
     monkeypatch.setattr(commands._common, "ReadOnlyDocker", lambda d: d)
+    monkeypatch.setattr(commands._common, "retired_v1", lambda *a, **k: None)
 
 
 @pytest.mark.parametrize("argv", [["list"], ["setup"], ["install", "sonarr"], ["uninstall", "--yes"]])
@@ -55,3 +56,8 @@ def test_under_the_redesign_install_every_verb_runs(v1, tmp_path, monkeypatch):
 def test_outside_opt_with_the_root_set_still_guards(v1, tmp_path, monkeypatch):
     monkeypatch.setenv("CS_INSTALL_ROOT", str(tmp_path))
     assert commands.v1_guard(["list"]) == 1
+
+
+def test_a_retired_v1_runs_everything(v1, monkeypatch):
+    monkeypatch.setattr(commands._common, "retired_v1", lambda *a, **k: object())
+    assert commands.v1_guard(["list"]) is None

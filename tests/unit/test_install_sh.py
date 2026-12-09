@@ -304,13 +304,13 @@ def test_an_operator_wheel_reads_no_published_hash(box):
     assert not any("--require-hashes -r" in c for c in box.calls())
 
 
-def test_v1_host_keeps_its_stackhull_link(box):
+def test_v1_host_gets_the_stackhull_link_too(box):
     box.stub_uv()
     (box.state / "v1").touch()
     res = box.run()
     assert res.returncode == 0, res.stderr
     assert (box.root / "usr/local/bin/cs").is_symlink()
-    assert not (box.root / "usr/local/bin/stackhull").exists()
+    assert (box.root / "usr/local/bin/stackhull").is_symlink()
 
 
 def test_foreign_stackhull_on_path_is_left(box):

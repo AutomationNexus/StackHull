@@ -16,7 +16,7 @@ Severities:
 | `warn` | It works, but something needs attention. The doctor keeps reporting it. |
 | `info` | Reported only. |
 
-`cs doctor --fix ipv6.accept_ra` is the one automatic fix; every other fix is yours to apply. Run
+`cs doctor --fix ipv6.accept_ra` and `cs doctor --fix install.cli_link` are the automatic fixes; every other fix is yours to apply. Run
 the doctor again after a fix.
 
 ## Reading the daemon log
@@ -101,6 +101,7 @@ full matrix is in [install.md](install.md).
 | `ipv6.default_route` | The host has no IPv6 default route (fail for modes that need one) | Fix the host's IPv6, or use `cs setup --v6-mode off`. |
 | `ipv6.forwarding` | IPv6 forwarding is off (fail) | Set `net.ipv6.conf.all.forwarding=1` (a sysctl file). |
 | `ipv6.accept_ra` | Turning on forwarding made the kernel ignore router advertisements, so the host would lose its IPv6 route (fail) | `cs doctor --fix ipv6.accept_ra`. |
+| `install.cli_link` | An `/opt/stackhull` install has no `stackhull` command on the host (warn); `cs` still works | `sudo cs doctor --fix install.cli_link`. A `stackhull` that something else provides is never replaced. |
 | `ipv6.probe.musl`, `ipv6.probe.glibc` | A test container cannot reach the internet over IPv6 (fail), or prefers IPv4 (warn). If the host itself has no IPv6 egress the result is a warn saying so | If the host has no IPv6, fix it or run `cs setup --v6-mode off`. For an egress failure on a host that has IPv6, check the IPv6 masquerade rule and the host firewall. Preferring IPv4 is harmless. With v6 mode `ula` a ULA result is normal. |
 | `net.default_network` | The Stackhull Docker network is missing, or differs from the settings (fail) | A missing network: run `cs setup`. A different one is never recreated: fix it by hand, or migrate. |
 | `net.bridge_host` | A container on the bridge cannot reach the manager on the bridge gateway and the panel port (fail) | Allow the Docker bridge to reach that port in the host firewall. |

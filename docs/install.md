@@ -64,8 +64,9 @@ the wheel sha256 PyPI publishes for the release.
 | `--yes` | Do not ask |
 | `--preflight-only` | Only check the host, change nothing |
 
-On a v1 host the installer links only `cs` into `/usr/local/bin`, never `stackhull` (which
-would shadow v1's CLI). The migration guide, [migration-from-v1.md](migration-from-v1.md), covers that case.
+The installer links `cs` and `stackhull` into `/usr/local/bin`, unless something else on the host already
+provides a `stackhull` command (a foreign file or link is never replaced). If the link is missing later, run
+`sudo cs doctor --fix install.cli_link`. A v1 host is covered by [migration-from-v1.md](migration-from-v1.md).
 
 ## First login
 

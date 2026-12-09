@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import secrets
+from pathlib import Path
 
 import pytest
 from _cli_helpers import CliHost
@@ -167,3 +168,44 @@ def test_fix_as_non_root_host_is_exit_1(cli, capsys):
     assert cli.run("doctor", "--fix", "ipv6.accept_ra", "--yes") == 1
     assert "run as root" in capsys.readouterr().err
     assert host.written == {}
+
+
+# ---------------------------------------------------------------- the retired-v1 preflight
+
+
+def _preflight(monkeypatch, capsys, retired):
+    from types import SimpleNamespace
+
+    from stackhull.cli.commands import doctor as doctor_mod
+    from stackhull.docker.fake import FakeDocker
+    from stackhull.migrate.v1_reader import V1Install
+
+    v1 = V1Install(Path("/root/cognitivesystems/state/state.json"), None, [], False, {})
+    monkeypatch.setattr(doctor_mod, "run_checks", lambda *a, **k: [])
+    monkeypatch.setattr(commands._common, "make_docker", FakeDocker)
+    monkeypatch.setattr(commands._common, "make_host_env", lambda: object())
+    monkeypatch.setattr(commands._common, "detect_v1", lambda *a, **k: v1)
+    monkeypatch.setattr(commands._common, "retired_v1", lambda *a, **k: Path("/x/migration/run") if retired else None)
+
+    def boom(*a, **k):
+        raise AssertionError("read_v1 must not run for a retired v1")
+
+    monkeypatch.setattr(doctor_mod, "read_v1", boom if retired else lambda *a, **k: SimpleNamespace(blockers=[]))
+    code = doctor_mod.doctor_preflight(SimpleNamespace(json=True))
+    return code, capsys.readouterr().out
+
+
+def test_preflight_shows_a_retired_v1_as_an_ok_leftover(monkeypatch, capsys):
+    code, out = _preflight(monkeypatch, capsys, True)
+    assert code == 0
+    assert "v1.detected" not in out
+    check = {c["id"]: c for c in json.loads(out)["checks"]}["v1.leftover_state"]
+    assert check["status"] == "ok"
+    assert "a finalized v1 migration left" in check["summary"]
+    assert "delete it by hand when you are sure" in check["summary"]
+
+
+def test_preflight_still_warns_for_a_live_v1(monkeypatch, capsys):
+    code, out = _preflight(monkeypatch, capsys, False)
+    ids = {c["id"]: c for c in json.loads(out)["checks"]}
+    assert ids["v1.detected"]["status"] == "warn" and "v1.leftover_state" not in ids

@@ -25,7 +25,8 @@ A secret is never taken as a command-line value. Where a verb takes `--secret NA
 | `cs setup --reset-admin` | Delete the admin account and every session, so the wizard can create it again |
 | `cs serve [--port PORT]` | Run the API and the panel (the systemd unit runs this) |
 | `cs doctor [--json] [--preflight]` | Run the host and network checks ([troubleshooting.md](troubleshooting.md)) |
-| `cs doctor --fix ipv6.accept_ra [--yes]` | Apply the one automatic fix |
+| `cs doctor --fix ipv6.accept_ra [--yes]` | Apply the IPv6 `accept_ra` fix |
+| `cs doctor --fix install.cli_link` | Link `/usr/local/bin/stackhull` to `cs` (root; never replaces another `stackhull`) |
 | `cs auth totp status [--json]` | Show the second factor's state and the recovery codes left |
 | `cs auth totp disable [--yes]` | Turn the second factor off (lost device and codes) |
 | `cs selftest [--db-copy FILE]` | Check the install: imports, app definitions, database migrations on a copy, settings |
