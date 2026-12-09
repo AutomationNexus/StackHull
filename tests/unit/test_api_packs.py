@@ -145,3 +145,32 @@ def test_delete_needs_a_fresh_reauth(papi, tmp_path, monkeypatch):
 def test_get_needs_a_session(papi):
     r = papi.client(token=False).get(BASE)
     assert r.status_code == 401
+
+
+def test_delete_is_409_while_an_app_lock_is_held(papi, tmp_path):
+    import threading
+
+    from stackhull.core import locks
+
+    install_pack(papi, tmp_path)
+    held, release = threading.Event(), threading.Event()
+
+    def holder():  # an install job for an app of the pack holds ``app:<id>``
+        with locks.acquire(f"app:{APP}", timeout=1, owner="job", paths=papi.rt.paths):
+            held.set()
+            release.wait(5)
+
+    t = threading.Thread(target=holder)
+    t.start()
+    assert held.wait(2)
+    from stackhull.api.routers import packs as router
+
+    router.LOCK_WAIT_S, old = 0.2, router.LOCK_WAIT_S
+    try:
+        r = papi.client().delete(f"{BASE}/{PACK}")
+    finally:
+        router.LOCK_WAIT_S = old
+        release.set()
+        t.join()
+    assert (r.status_code, r.json()["code"]) == (409, "conflict") and "try again" in r.json()["message"]
+    assert (papi.rt.paths.packs / PACK).is_dir()

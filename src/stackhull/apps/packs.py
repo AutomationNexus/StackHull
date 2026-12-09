@@ -622,6 +622,35 @@ def remove_pack(root: Path, pack_id: str) -> PackInfo:
                     tuple(manifest.apps), digest, str(target), manifest.min_manager)  # fmt: skip
 
 
+def remove(
+    root: Path, pack_id: str, *, installed: Callable[[], Iterable[str]], paths: Any = None,
+    owner: str = "pack.remove", lock_timeout: float = LOCK_WAIT_S,
+) -> PackInfo:  # fmt: skip
+    """Remove a pack while holding ``packs`` and every ``app:<id>`` of it, so no install job can race the removal.
+
+    Lock order follows ``core.locks`` (``packs`` before ``app:*``, the apps sorted). The pack's apps come from its
+    ``pack.yml``, or from its ``apps/<id>`` directories when that does not parse. ``installed()`` is read under the
+    locks; an installed app of the pack refuses the removal. Nothing is changed on any refusal.
+    """
+    root = Path(root)
+    busy = ("another app pack change or a job on one of its apps is running; "
+            "nothing was changed, try again")  # fmt: skip
+    try:
+        with locks.acquire(LOCK, timeout=lock_timeout, owner=owner, paths=paths):
+            target = root / pack_id
+            manifest = _parse_pack_manifest(target)[0] if ID.fullmatch(pack_id) and target.is_dir() else None
+            apps = set(manifest.apps) if manifest else set()
+            if manifest is None and ID.fullmatch(pack_id):
+                apps = _app_dirs(target)
+            with locks.acquire(*[f"app:{a}" for a in sorted(apps)], timeout=lock_timeout, owner=owner, paths=paths):
+                if stuck := sorted(apps & set(installed())):
+                    raise PackError(f"cannot remove {pack_id}: its apps are installed: {', '.join(stuck)}; "
+                                    "remove them first (cs remove <app>)")  # fmt: skip
+                return remove_pack(root, pack_id)
+    except locks.LockBusy:
+        raise PackError(busy) from None
+
+
 def _leftovers_of(root: Path, prefix: str, pack_id: str) -> list[Path]:
     """Return ``pack_id``'s own leftovers of one kind, named exactly ``<prefix><pack_id>-<8 hex>``.
 

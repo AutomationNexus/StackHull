@@ -868,3 +868,54 @@ def test_a_failing_trust_reread_rolls_back_instead_of_skipping_the_undo(tmp_path
     assert packs._trusted(root, "foo", "x") is False
     monkeypatch.setattr(packs, "read_trust", reread)
     assert packs._trusted(root, "foo", old) is False
+
+
+def _installed_demo(tmp_path):
+    src = tmp_path / "src" / "demo"
+    (src / "apps").mkdir(parents=True)
+    write_app(src / "apps", "foo")
+    (src / "pack.yml").write_text(pack_yaml("demo"), encoding="utf-8")
+    root = tmp_path / "packs"
+    install(src, root, reserved_ids=set())
+    return root
+
+
+def test_remove_takes_the_tree_and_the_trust_entry(tmp_path, state_dir):
+    root = _installed_demo(tmp_path)
+    info = packs.remove(root, "demo", installed=lambda: [], paths=state_dir, lock_timeout=2)
+    assert info.id == "demo" and not (root / "demo").exists() and read_trust(root) == {}
+
+
+def test_remove_refuses_while_an_app_lock_is_held(tmp_path, state_dir):
+    root = _installed_demo(tmp_path)
+    held, release = threading.Event(), threading.Event()
+
+    def holder():  # an install job holds ``app:foo`` and not ``packs``
+        with packs.locks.acquire("app:foo", timeout=1, owner="job", paths=state_dir):
+            held.set()
+            release.wait(5)
+
+    t = threading.Thread(target=holder)
+    t.start()
+    assert held.wait(2)
+    try:
+        with pytest.raises(PackError, match="nothing was changed, try again"):
+            packs.remove(root, "demo", installed=lambda: [], paths=state_dir, lock_timeout=0.2)
+    finally:
+        release.set()
+        t.join()
+    assert (root / "demo").is_dir() and "demo" in read_trust(root)
+
+
+def test_remove_checks_installed_apps_under_the_locks(tmp_path, state_dir):
+    root = _installed_demo(tmp_path)
+    seen = []
+
+    def installed():
+        seen.append(packs.locks._held.names[:])  # the locks this thread holds right now
+        return ["foo"]
+
+    with pytest.raises(PackError, match="its apps are installed: foo"):
+        packs.remove(root, "demo", installed=installed, paths=state_dir, lock_timeout=2)
+    assert seen == [["packs", "app:foo"]]
+    assert (root / "demo").is_dir() and "demo" in read_trust(root)
