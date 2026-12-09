@@ -11,7 +11,7 @@ import { setTheme, settle, type Theme } from './visual-helpers'
 // here is read from real infrastructure.
 //
 // Before each capture the page is checked for the things a public image must not carry: the name of the private
-// predecessor project, an IPv4 outside the documentation/private ranges, a global IPv6 outside 2001:db8::/32 and
+// app, an IPv4 outside the documentation/private ranges, a global IPv6 outside 2001:db8::/32 and
 // this machine's host name. A capture that fails a guard writes no file.
 
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce' })
@@ -28,13 +28,17 @@ async function guard(page: Page) {
     const values = Array.from(document.querySelectorAll('input, textarea')).map((el) => (el as HTMLInputElement).value)
     return `${document.body.innerText}\n${values.join('\n')}`
   })
-  expect(text.toLowerCase(), 'the predecessor project name').not.toContain(FORBIDDEN)
+  expect(text.toLowerCase(), 'the private app name').not.toContain(FORBIDDEN)
   const v4 = [...text.matchAll(V4)].map((m) => m[1]).filter((a) => a.split('.').every((o) => Number(o) <= 255) && !V4_OK.test(a))
   expect(v4, 'IPv4 outside the allowed ranges').toEqual([])
   const v6 = [...text.matchAll(V6)].map((m) => `${m[1]}:${m[2]}:`).filter((a) => !/^2001:0?db8:/i.test(a))
   expect(v6, 'global IPv6 outside 2001:db8::/32').toEqual([])
-  const host = hostname().trim()
-  if (host.length >= 3) expect(text.toLowerCase(), 'this machine\'s host name').not.toContain(host.toLowerCase())
+  // The short host name as a whole token; under four characters it would hit ordinary words, so it is skipped.
+  const host = hostname().trim().split('.')[0]
+  if (host.length >= 4) {
+    const token = new RegExp(`\\b${host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
+    expect(token.test(text), 'this machine\'s host name').toBe(false)
+  }
 }
 
 async function capture(page: Page, name: string, theme: Theme) {
@@ -98,23 +102,25 @@ const UPDATES = [
     release_notes_url: 'https://example.com/releases/jellyfin/10.10.7',
   }),
   updateRow({
-    app: 'qbittorrent', image: 'lscr.io/linuxserver/qbittorrent', tag: '5.0.3', current_tag: '5.0.3', current_digest: 'sha256:7ad2e90b6f11',
-    last_result: 'up_to_date', ceiling: '5.0',
+    app: 'qbittorrent', image: 'lscr.io/linuxserver/qbittorrent', tag: '5.1.0', current_tag: '5.1.0', current_digest: 'sha256:7ad2e90b6f11',
+    last_result: 'up_to_date', ceiling: '5.0', above_ceiling: true,
   }),
 ]
 
 const check = (id: string, status: 'ok' | 'warn', summary: string, hint: string | null = null) => ({ id, status, summary, hint, data: {}, link: null })
+// Real check ids, in registration order, with the messages `cs doctor` prints for them (src/stackhull/core/hostchecks.py,
+// net/preflight.py, docker/versions.py, storage/preflight.py, certs/renewal_check.py).
 const CHECKS = [
-  check('os.kernel', 'ok', 'kernel 6.8 is recent enough for every feature in use'),
-  check('os.time_sync', 'ok', 'the clock is synchronised'),
-  check('docker.engine', 'ok', 'Docker Engine 28.1 answers on the local socket'),
-  check('docker.compose', 'ok', 'Compose 2.40 is installed'),
-  check('ipv6.accept_ra', 'warn', 'accept_ra is off on the uplink, so a router-advertised IPv6 address would be lost on reboot', 'cs doctor --fix ipv6.accept_ra'),
-  check('storage.roots', 'ok', 'config and data roots are writable, 62% free'),
-  check('certs.expiry', 'ok', 'the wildcard certificate is valid for 61 more days'),
-  check('backups.recent', 'ok', 'the last backup finished 9 hours ago and verified'),
-  check('apps.health', 'ok', 'all 11 installed apps pass their health probe'),
+  check('os.systemd', 'ok', 'systemd is running'),
+  check('os.kernel', 'ok', 'kernel 6.8.0-52-generic'),
+  check('os.time_sync', 'ok', 'the clock is NTP-synchronised'),
+  check('docker.daemon', 'ok', 'Docker Engine 28.1.0 (rootful)'),
+  check('docker.version', 'ok', 'Docker Engine 28.1.0, Compose 2.40.0.'),
+  check('ipv6.accept_ra', 'warn', 'RA-configured uplink(s) eth0 need accept_ra=2 once forwarding is on, or the host loses its IPv6 default route', 'cs doctor --fix ipv6.accept_ra'),
+  check('storage.roots', 'ok', 'storage roots exist and are writable'),
+  check('certs.renewal', 'ok', '1 certificate(s) in use can renew (challenge, email and token set)'),
 ]
+const ACCEPT_RA = CHECKS.find((c) => c.id === 'ipv6.accept_ra')!
 const DOCTOR = {
   version: 1, checks: CHECKS,
   summary: { ok: CHECKS.filter((c) => c.status === 'ok').length, warn: CHECKS.filter((c) => c.status === 'warn').length, fail: 0 },
@@ -127,7 +133,7 @@ const ATTENTION = {
   counts: { critical: 0, warning: 1, info: 0 },
   items: [{
     id: 'doctor:ipv6.accept_ra', kind: 'doctor', severity: 'warning', app_id: null, since: '2026-12-09T03:00:00Z',
-    title: 'IPv6 router advertisements are ignored', detail: CHECKS[4].summary,
+    title: 'IPv6 router advertisements are ignored', detail: ACCEPT_RA.summary,
     action: { label: 'Open doctor', to: '/system/doctor' },
   }],
 }
@@ -143,22 +149,17 @@ test.beforeEach(async ({ page }) => {
 
 // --- the shots ---------------------------------------------------------------------------------------------------
 
-test('@fake-only docs shot: store-dark', async ({ page }) => {
-  await page.goto('/store')
-  await settle(page)
-  await setTheme(page, 'dark')
-  const dialog = page.getByRole('dialog', { name: 'Install Arr automation' })
-  await page.getByRole('button', { name: 'Install stack… Arr automation' }).click()
-  await expect(dialog).toBeVisible()
-  await expect(dialog.getByRole('checkbox').first()).toBeVisible()
-  await capture(page, 'store-dark', 'dark')
-})
-
-test('@fake-only docs shot: apps-light', async ({ page }) => {
+// Both the store and the apps shot show the same pretend install: INSTALLED is what /api/apps?installed=true lists,
+// the not-installed list (the store) is the catalog minus those, and the stack roll-ups follow, so "N of M installed"
+// agrees with the tiles.
+async function pinInstalled(page: Page) {
   const installed = new Set(INSTALLED.map((a) => a.id))
   await page.route((url) => url.pathname === '/api/apps' && url.searchParams.get('installed') === 'true', (route) =>
     route.fulfill({ json: { apps: INSTALLED.map(appRow) } }))
-  // The stack roll-ups follow the pinned list, so "N of M installed" agrees with the tiles below it.
+  await page.route((url) => url.pathname === '/api/apps' && url.searchParams.get('installed') === 'false', async (route) => {
+    const body = await (await route.fetch()).json() as { apps: { id: string }[] }
+    await route.fulfill({ json: { ...body, apps: body.apps.filter((a) => !installed.has(a.id)) } })
+  })
   await page.route((url) => url.pathname === '/api/stacks', async (route) => {
     const body = await (await route.fetch()).json() as { stacks: { members: { id: string; installed: boolean; state?: string }[]; rollup: Record<string, number> }[] }
     const stacks = body.stacks.map((s) => {
@@ -168,6 +169,22 @@ test('@fake-only docs shot: apps-light', async ({ page }) => {
     })
     await route.fulfill({ json: { ...body, stacks } })
   })
+}
+
+test('@fake-only docs shot: store-dark', async ({ page }) => {
+  await pinInstalled(page)
+  await page.goto('/store')
+  await settle(page)
+  await setTheme(page, 'dark')
+  const dialog = page.getByRole('dialog', { name: 'Install Media servers' })
+  await page.getByRole('button', { name: 'Install stack… Media servers' }).click()
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('checkbox').first()).toBeVisible()
+  await capture(page, 'store-dark', 'dark')
+})
+
+test('@fake-only docs shot: apps-light', async ({ page }) => {
+  await pinInstalled(page)
   await page.goto('/apps')
   await settle(page)
   await expect(page.getByRole('link', { name: 'Sonarr details' })).toBeVisible()

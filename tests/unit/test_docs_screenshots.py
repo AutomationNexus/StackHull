@@ -22,6 +22,7 @@ ALLOWED_CHUNKS = {b"IHDR", b"PLTE", b"IDAT", b"IEND"}
 SIGNATURE = b"\x89PNG\r\n\x1a\n"
 WIDTH = 1440
 MAX_BYTES = 600 * 1024
+SITE_EXCLUDED = {"announce.md"}  # mkdocs.yml exclude_docs: not a page of the site
 IMAGE_REF = re.compile(r"!\[[^\]]*\]\(([^)\s]+)")
 
 
@@ -82,6 +83,15 @@ def test_every_image_the_docs_reference_exists() -> None:
 
 
 def test_every_shot_is_used_by_the_docs() -> None:
-    text = "\n".join(p.read_text(encoding="utf-8") for p in DOCS.rglob("*.md")) if DOCS.is_dir() else ""
-    unused = sorted(p.name for p in _shots() if p.name not in text)
-    assert unused == []
+    """Each shot is embedded as a real image in a page of the site (announce.md is excluded from the build)."""
+    shots = _shots()
+    if not DOCS.is_dir():
+        pytest.skip("no docs directory")
+    used: set[str] = set()
+    for md in sorted(DOCS.rglob("*.md")):
+        if md.relative_to(DOCS).as_posix() in SITE_EXCLUDED:
+            continue
+        for ref in IMAGE_REF.findall(md.read_text(encoding="utf-8")):
+            if not re.match(r"[a-z]+:", ref):
+                used.add((md.parent / ref.split("#")[0]).resolve().name)
+    assert sorted(p.name for p in shots if p.name not in used) == []

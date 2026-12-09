@@ -3,8 +3,9 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 // The docs screenshots are public files: a PNG may carry text chunks (tEXt, iTXt, zTXt), a timestamp (tIME),
-// a colour profile or EXIF. This keeps only the four chunks a decoder needs, byte for byte, so nothing about the
-// machine that took the shot is shipped. tests/unit/test_docs_screenshots.py asserts the same list.
+// a colour profile or EXIF. This keeps only the chunks these opaque RGB shots need, byte for byte,
+// and drops every ancillary chunk (tRNS, sRGB, iCCP and the rest), so nothing about the machine that took the shot
+// is shipped. tests/unit/test_docs_screenshots.py asserts the same list.
 
 const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 export const KEEP = ['IHDR', 'PLTE', 'IDAT', 'IEND']
@@ -23,7 +24,7 @@ export function stripPng(png: Buffer): Buffer {
     const end = pos + 12 + length // length, type, data, CRC
     if (end > png.length) throw new Error(`truncated ${type} chunk`)
     if (KEEP.includes(type)) out.push(png.subarray(pos, end))
-    if (type === 'IEND') ended = true
+    if (type === 'IEND') { ended = true; break }
     pos = end
   }
   if (!ended) throw new Error('no IEND chunk')

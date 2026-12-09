@@ -10,8 +10,7 @@ Posting order, so every link in the copy already works:
 2. PyPI 1.0.0 published and the clean-venv install verified.
 3. Docs site deployed (GitHub Pages; the `stackhull.dev` URL is swapped in once the domain is
    bought and pointed at Pages).
-4. Screenshots captured from the fresh-VM smoke test and added to `docs/assets/screenshots/`
-   (the copy below names them; add the files before posting).
+4. Screenshots: done. They are in `docs/assets/screenshots/`, captured from the deterministic fake backend (see §5).
 5. Then the README badge block, then Show HN, then r/selfhosted, then the Awesome Selfhosted PR.
 
 ---

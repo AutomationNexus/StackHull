@@ -9,7 +9,7 @@ renders it, starts it, health-checks it, wires it to the apps it works with, pub
 one login, gives it a certificate, backs it up and keeps it updated. Everything works from a web
 panel or from the `cs` command line; the two have the same reach.
 
-![The Stackhull app store with the install plan for the Arr automation stack open](assets/screenshots/store-dark.png)
+![The Stackhull app store with the install plan for the Media servers stack open](assets/screenshots/store-dark.png)
 
 <div class="grid cards" markdown>
 
