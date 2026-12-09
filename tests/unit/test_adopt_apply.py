@@ -189,3 +189,44 @@ def test_resume_prints_the_redeploy_list(tmp_path):
     assert [line.strip() for line in host.out[-3:]] == [
         "cs redeploy radarr", "cs redeploy sonarr", "then `cs adopt --purge-old`",
     ]
+
+
+def test_verify_with_a_docker_error_warns_and_does_not_fail(tmp_path):
+    host = build(tmp_path)
+    host.docker = FakeDocker(("a",), error_on_inspect=True)
+    ledger = _apply(host)
+    assert ledger.state == "applied"
+    assert ledger.data["facts"]["legacy_binds"] is None
+    assert any("Docker could not be asked" in line for line in host.out)
+
+
+def test_resume_tolerates_a_container_created_after_the_crash(tmp_path):
+    from stackhull.adopt.resume import resume
+
+    host = build(tmp_path)
+    with pytest.raises(AdoptError, match="not answering"):
+        _apply(host, health=lambda port: False)
+    host.docker.names.append("brand-new")
+    done = resume(layout=host.layout, root=host.run_root, systemd=host.systemd,
+                  docker=host.docker, health=lambda port: True, out=host.say)  # fmt: skip
+    assert done.state == "applied"
+
+
+def test_verify_fails_when_a_container_disappeared(tmp_path):
+    from stackhull.adopt.resume import resume
+
+    host = build(tmp_path)
+    with pytest.raises(AdoptError, match="not answering"):
+        _apply(host, health=lambda port: False)
+    host.docker.names.remove("radarr")
+    with pytest.raises(AdoptError, match=r"1 managed containers disappeared during the adoption [(]radarr[)]"):
+        resume(layout=host.layout, root=host.run_root, systemd=host.systemd,
+               docker=host.docker, health=lambda port: True, out=host.say)  # fmt: skip
+
+
+def test_report_redeploys_names_containers_when_there_are_no_app_ids(tmp_path):
+    host = build(tmp_path)
+    old = host.layout.state
+    host.docker = FakeDocker(("loose",), mounts={"loose": [bind(f"{old}/stacks/loose")]})
+    _apply(host)
+    assert any("redeploy the app that owns container loose" in line for line in host.out)

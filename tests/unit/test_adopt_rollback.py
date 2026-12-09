@@ -134,3 +134,21 @@ def test_purge_refuses_when_docker_cannot_be_asked(tmp_path):
         with pytest.raises(AdoptError, match="Docker|docker"):
             purge(layout=host.layout, root=host.run_root, systemd=host.systemd, docker=docker)
     assert host.layout.unit.exists()
+
+
+def test_purge_refuses_when_docker_answers_with_an_error(tmp_path):
+    host = build(tmp_path)
+    _apply(host)
+    with pytest.raises(AdoptError, match="Docker answered with an error"):
+        purge(layout=host.layout, root=host.run_root, systemd=host.systemd,
+              docker=FakeDocker(error_on_inspect=True))
+    assert host.layout.unit.exists()
+
+
+def test_purge_refusal_names_containers_without_an_app_label(tmp_path):
+    host = build(tmp_path)
+    old = host.layout.state
+    host.docker = FakeDocker(("loose",), mounts={"loose": [bind(f"{old}/stacks/loose")]})
+    _apply(host)
+    with pytest.raises(AdoptError, match="owns container loose"):
+        purge(layout=host.layout, root=host.run_root, systemd=host.systemd, docker=host.docker)

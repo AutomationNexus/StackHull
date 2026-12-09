@@ -19,7 +19,7 @@ from stackhull.adopt.apply import AdoptError
 from stackhull.adopt.detect import Layout
 from stackhull.adopt.ledger import ROOT, Ledger
 from stackhull.core.systemd import Systemd, SystemdError
-from stackhull.docker.controller import DockerUnavailable
+from stackhull.docker.controller import DockerError, DockerUnavailable
 
 _DENY = {Path(p) for p in ("/", "/etc", "/var", "/var/lib", "/opt", "/usr", "/home", "/root", "/srv")}
 
@@ -46,9 +46,15 @@ def _refuse_legacy_binds(led: Ledger, docker: Any) -> None:
             "Docker is not reachable, so containers still mounting the old state dir cannot be ruled out; "
             "start Docker and retry `cs adopt --purge-old`"
         ) from None
+    except DockerError as exc:
+        raise AdoptError(
+            f"Docker answered with an error ({type(exc).__name__}), so containers still mounting the old "
+            "state dir cannot be ruled out; fix Docker and retry `cs adopt --purge-old`"
+        ) from None
     if binds:
-        lines = [f"  {line}" for line in legacy_mounts.redeploy_lines(legacy_mounts.apps_of(binds))[:-1]]
-        names = ", ".join(sorted({b.container for b in binds}))
+        containers = sorted({b.container for b in binds})
+        lines = [f"  {line}" for line in legacy_mounts.redeploy_lines(legacy_mounts.apps_of(binds), containers)[:-1]]
+        names = ", ".join(containers)
         raise AdoptError(
             f"{len(binds)} container(s) still mount {old} ({names}); they cannot start again after a "
             "restart or reboot. Redeploy first:\n" + "\n".join(lines) + "\nthen retry `cs adopt --purge-old`"

@@ -30,7 +30,7 @@ from stackhull.adopt.ledger import ROOT, Ledger
 from stackhull.core.atomic import atomic_write
 from stackhull.core.systemd import Systemd, SystemdError
 from stackhull.core.unit import install_unit
-from stackhull.docker.controller import MANAGED_LABEL, DockerUnavailable
+from stackhull.docker.controller import MANAGED_LABEL, DockerError, DockerUnavailable
 
 # The state dirs install_unit creates empty; anything else in a target state dir means real data.
 _SKELETON_DIRS = ("secrets", "docker-config", "stacks", "jobs", "locks", "packs")
@@ -174,7 +174,7 @@ def _container_names(docker: Any) -> list[str] | None:
         return None
     try:
         return sorted(c.name for c in docker.list_containers({MANAGED_LABEL: "true"}, all=True))
-    except DockerUnavailable:
+    except (DockerUnavailable, DockerError):
         return None
 
 
@@ -268,11 +268,10 @@ def _step_verify(ctx: Context) -> None:
         )
     before = ctx.ledger.data["facts"].get("pre_containers")
     now = _container_names(ctx.docker)
-    if before is not None and now is not None and before != now:
-        missing = sorted(set(before) - set(now))
+    missing = sorted(set(before) - set(now)) if before is not None and now is not None else []
+    if missing:  # containers created in the meantime (a crash, then a resume) are fine
         raise AdoptError(
-            f"{len(missing)} managed containers disappeared during the adoption"
-            + (f" ({', '.join(missing[:5])})" if missing else "")
+            f"{len(missing)} managed containers disappeared during the adoption ({', '.join(missing[:5])})"
             + "; containers are never touched by the adoption — inspect `docker ps -a`"
         )
     ctx.ledger.note("schema_after", schema)
@@ -287,9 +286,9 @@ def _note_legacy_binds(ctx: Context) -> None:
         return
     try:
         binds = legacy_mounts.legacy_binds(ctx.docker, ctx.install.state)
-    except DockerUnavailable:
+    except (DockerUnavailable, DockerError) as exc:
         ctx.ledger.note("legacy_binds", None)
-        ctx.out("warning: Docker could not be asked which containers still mount the old state dir")
+        ctx.out(f"warning: Docker could not be asked ({type(exc).__name__}) which containers still mount the old state dir")
         return
     ctx.ledger.note("legacy_binds", {
         "apps": legacy_mounts.apps_of(binds), "containers": sorted({b.container for b in binds}),
@@ -305,10 +304,11 @@ def report_redeploys(ledger: Ledger, out: Callable[[str], None]) -> None:
     """Print the sorted ``cs redeploy <app>`` list verify found, then the purge step."""
     noted = ledger.data["facts"].get("legacy_binds") or {}
     apps = list(noted.get("apps") or [])
-    if not apps:
+    containers = list(noted.get("containers") or [])
+    if not apps and not containers:
         return
     out("containers still bound to the old state dir; redeploy each app:")
-    for line in legacy_mounts.redeploy_lines(apps):
+    for line in legacy_mounts.redeploy_lines(apps, containers):
         out(f"  {line}")
 
 

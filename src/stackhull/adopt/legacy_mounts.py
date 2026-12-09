@@ -16,7 +16,7 @@ from typing import Any
 
 from stackhull.adopt.ledger import ROOT, Ledger
 from stackhull.core.checks import CheckContext, CheckResult, register_check
-from stackhull.docker.controller import MANAGED_LABEL, DockerUnavailable, label_value
+from stackhull.docker.controller import MANAGED_LABEL, DockerError, DockerUnavailable, label_value
 
 CHECK_ID = "adopt.legacy_mounts"
 APP_LABEL = "io.stackhull.app"
@@ -73,9 +73,16 @@ def apps_of(binds: list[LegacyBind]) -> list[str]:
     return sorted({b.app for b in binds if b.app})
 
 
-def redeploy_lines(apps: list[str]) -> list[str]:
-    """Return the operator's next steps: one ``cs redeploy`` per app, then the purge."""
-    return [f"cs redeploy {app}" for app in sorted(apps)] + ["then `cs adopt --purge-old`"]
+def redeploy_lines(apps: list[str], containers: list[str] | None = None) -> list[str]:
+    """Return the operator's next steps: one ``cs redeploy`` per app, then the purge.
+
+    Containers without an app label cannot be named by app; with no app ids at all they are listed
+    so the operator can find the app that owns each.
+    """
+    lines = [f"cs redeploy {app}" for app in sorted(apps)]
+    if not lines:
+        lines = [f"redeploy the app that owns container {name}" for name in sorted(containers or [])]
+    return lines + ["then `cs adopt --purge-old`"]
 
 
 def check_legacy_mounts(ctx: CheckContext, *, root: Path | str = ROOT) -> CheckResult | None:
@@ -87,18 +94,22 @@ def check_legacy_mounts(ctx: CheckContext, *, root: Path | str = ROOT) -> CheckR
         return CheckResult(CHECK_ID, "warn", "skipped: Docker is not available to inspect containers")
     try:
         binds = legacy_binds(ctx.docker, old)
-    except DockerUnavailable:
-        return CheckResult(CHECK_ID, "warn", "skipped: Docker is not available to inspect containers")
+    except (DockerUnavailable, DockerError) as exc:
+        return CheckResult(
+            CHECK_ID, "warn", f"skipped: Docker could not be asked ({type(exc).__name__})",
+            data={"skipped": True},
+        )
     if not binds:
         return CheckResult(CHECK_ID, "ok", "no container mounts the old state dir")
     apps = apps_of(binds)
     names = ", ".join(sorted({b.container for b in binds}))
-    hint = "; ".join(f"cs redeploy {a}" for a in apps) or "redeploy the containers listed"
+    containers = sorted({b.container for b in binds})
+    hint = "; ".join(f"cs redeploy {a}" for a in apps) or "redeploy the app that owns each container listed"
     return CheckResult(
         CHECK_ID, "warn",
         f"{len(binds)} container(s) still mount {old} and cannot start again after a restart or "
         f"reboot until redeployed: {names}",
-        hint, {"apps": apps, "containers": sorted({b.container for b in binds})},
+        hint, {"apps": apps, "containers": containers},
     )  # fmt: skip
 
 

@@ -119,3 +119,26 @@ def test_the_check_is_registered_for_the_doctor_phase():
     reg = checks._REGISTRY[lm.CHECK_ID]
     assert reg.order == 62 and reg.phases == frozenset({"doctor"})
 
+
+
+def test_check_is_a_skipped_warn_when_docker_answers_with_an_error(tmp_path):
+    _ledger(tmp_path, _old(tmp_path))
+    docker = FakeDocker(("a",), error_on_inspect=True)
+    res = lm.check_legacy_mounts(_ctx(docker), root=tmp_path / "runs")
+    assert res is not None and res.status == "warn" and "skipped" in res.summary and "DockerError" in res.summary
+
+
+def test_redeploy_lines_name_containers_when_there_are_no_app_ids():
+    assert lm.redeploy_lines([], ["b", "a"]) == [
+        "redeploy the app that owns container a", "redeploy the app that owns container b",
+        "then `cs adopt --purge-old`",
+    ]
+    assert lm.redeploy_lines(["x"], ["a"]) == ["cs redeploy x", "then `cs adopt --purge-old`"]
+
+
+def test_check_names_containers_without_an_app_label(tmp_path):
+    old = _old(tmp_path)
+    _ledger(tmp_path, old)
+    docker = FakeDocker(("loose",), mounts={"loose": [bind(f"{old}/stacks/loose")]})
+    res = lm.check_legacy_mounts(_ctx(docker), root=tmp_path / "runs")
+    assert res is not None and res.status == "warn" and "loose" in res.summary and "owns each container" in res.hint

@@ -97,6 +97,8 @@ restores from.
 - containers keep their `io.cognitivesystems.*` labels until each app next deploys; Stackhull
   reads both namespaces, so updates and the panel work either way, and labels converge on the
   next ordinary redeploy.
+- the apply lists a `cs redeploy <app>` for every app whose containers still mount the old state
+  dir; do these before the [purge](#7-purge-the-old-install).
 
 **The first start converges the per-stack networks.** On a host with per-stack Docker networks
 (1.7 and later) the new manager finds and reuses them — container ids are unchanged, as above.
@@ -136,6 +138,13 @@ sudo cs adopt --purge-old
 The phrase is **`purge the old install`**. It removes `cognitivesystems.service`, the
 `/opt/cognitivesystems` tree and the `cognitivesystems` alias, and marks the run purged. The
 snapshot stays. Until you purge, rollback remains possible; after a purge it does not.
+
+The purge refuses while any container still binds the old state dir. The adoption never
+recreates a container, so every app deployed before it still mounts the old path and cannot
+start again after a restart or reboot until it is redeployed. The apply prints a
+`cs redeploy <app>` list for these apps, and `cs doctor` shows the same containers under
+`adopt.legacy_mounts`. Redeploy each app, then run the purge. If Docker cannot be asked, the
+purge refuses too.
 
 ## Exit codes and the ledger
 
