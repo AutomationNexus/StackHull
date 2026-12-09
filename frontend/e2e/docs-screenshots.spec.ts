@@ -120,6 +120,27 @@ const DOCTOR = {
   summary: { ok: CHECKS.filter((c) => c.status === 'ok').length, warn: CHECKS.filter((c) => c.status === 'warn').length, fail: 0 },
 }
 
+// The shell around every shot: an operator called "admin" (not the fake backend's e2e account) and one attention
+// item, the same accept_ra warning the doctor shot shows, so the sidebar badge agrees with the pages.
+const ATTENTION = {
+  generated_at: '2026-12-09T03:00:00Z',
+  counts: { critical: 0, warning: 1, info: 0 },
+  items: [{
+    id: 'doctor:ipv6.accept_ra', kind: 'doctor', severity: 'warning', app_id: null, since: '2026-12-09T03:00:00Z',
+    title: 'IPv6 router advertisements are ignored', detail: CHECKS[4].summary,
+    action: { label: 'Open doctor', to: '/system/doctor' },
+  }],
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/auth/session', async (route) => {
+    const response = await route.fetch()
+    if (!response.ok()) return route.fulfill({ response })
+    await route.fulfill({ response, json: { ...(await response.json()), username: 'admin' } })
+  })
+  await page.route('**/api/system/attention', (route) => route.fulfill({ json: ATTENTION }))
+})
+
 // --- the shots ---------------------------------------------------------------------------------------------------
 
 test('@fake-only docs shot: store-dark', async ({ page }) => {
