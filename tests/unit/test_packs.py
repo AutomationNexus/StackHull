@@ -919,3 +919,29 @@ def test_remove_checks_installed_apps_under_the_locks(tmp_path, state_dir):
         packs.remove(root, "demo", installed=installed, paths=state_dir, lock_timeout=2)
     assert seen == [["packs", "app:foo"]]
     assert (root / "demo").is_dir() and "demo" in read_trust(root)
+
+
+def test_remove_runs_after_under_the_locks_and_returns_its_result(tmp_path, state_dir):
+    root = _installed_demo(tmp_path)
+    seen = []
+
+    def after(info):
+        seen.append((info.id, list(packs.locks._held.names)))
+        return "reloaded"
+
+    assert packs.remove(root, "demo", installed=lambda: [], paths=state_dir, lock_timeout=2, after=after) == "reloaded"
+    assert seen == [("demo", ["packs", "app:foo"])] and not (root / "demo").exists()
+
+
+def test_remove_locks_and_checks_the_extra_apps_and_names_the_installed_ones(tmp_path, state_dir):
+    root = _installed_demo(tmp_path)
+    seen = []
+
+    def installed():
+        seen.append(list(packs.locks._held.names))
+        return ["loaded-only"]
+
+    with pytest.raises(packs.PackInUse) as caught:
+        packs.remove(root, "demo", installed=installed, paths=state_dir, lock_timeout=2, also=["loaded-only"])
+    assert caught.value.apps == ["loaded-only"] and "its apps are installed: loaded-only" in str(caught.value)
+    assert seen == [["packs", "app:foo", "app:loaded-only"]] and (root / "demo").is_dir()

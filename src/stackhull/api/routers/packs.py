@@ -26,8 +26,8 @@ from stackhull.lifecycle import records
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
 REAUTH = [Depends(require_recent_reauth)]
-_LOCK = threading.Lock()  # one removal at a time: delete, reload and swap are one step
-LOCK_WAIT_S = 10.0  # the cross-process ``packs`` lock (a ``cs pack`` change on the host holds it briefly)
+_LOCK = threading.Lock()  # one removal at a time in this process; the cross-process locks are taken in ``packs.remove``
+LOCK_WAIT_S = 10.0  # the total wait for ``packs`` and the pack's ``app:*`` locks (a ``cs pack`` change or a job holds them)
 
 
 class PackOut(BaseModel):
@@ -85,18 +85,26 @@ def delete_pack(pack_id: str, rt: Runtime) -> Response:
         if stuck:
             raise ApiError(ErrorCode.CONFLICT, f"apps from {pack_id} are installed: {', '.join(stuck)}; "
                            "remove them first")  # fmt: skip
+
+        def reload(_gone: packs.PackInfo) -> None:
+            """Swap the live registry while ``remove`` still holds the locks; an ``ApiError`` is not a ``PackError``."""
+            try:
+                state = packs.load_packs(rt.paths.packs, bundled_ids=_bundled_ids(rt))
+                rt.registry.set_packs(state.manifests, state.dirs)
+            except (RegistryError, packs.PackError) as exc:
+                raise ApiError(ErrorCode.CONFLICT, f"{pack_id} was removed from disk but the live registry "
+                               f"refused it ({_message(exc)}); restart the service to finish") from None
+            rt.packs = state
+
         try:
             packs.remove(rt.paths.packs, pack_id, installed=lambda: records.installed_apps(rt.db),
-                         paths=rt.paths, owner="api.pack_remove", lock_timeout=LOCK_WAIT_S)
+                         paths=rt.paths, owner="api.pack_remove", lock_timeout=LOCK_WAIT_S,
+                         also=known.apps, after=reload)  # fmt: skip
+        except packs.PackInUse as exc:
+            raise ApiError(ErrorCode.CONFLICT, f"apps from {pack_id} are installed: {', '.join(exc.apps)}; "
+                           "remove them first") from None
         except packs.PackError as exc:
             raise ApiError(ErrorCode.CONFLICT, f"could not remove {pack_id}: {_message(exc)}") from None
-        try:
-            state = packs.load_packs(rt.paths.packs, bundled_ids=_bundled_ids(rt))
-            rt.registry.set_packs(state.manifests, state.dirs)
-        except (RegistryError, packs.PackError) as exc:
-            raise ApiError(ErrorCode.CONFLICT, f"{pack_id} was removed from disk but the live registry "
-                           f"refused it ({_message(exc)}); restart the service to finish") from None
-        rt.packs = state
         activity.record(rt.db, actor="operator", action="app.pack_removed", target=pack_id,
                         detail={"apps": list(known.apps)})  # fmt: skip
         return Response(status_code=204)

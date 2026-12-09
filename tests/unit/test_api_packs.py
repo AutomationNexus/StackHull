@@ -147,12 +147,14 @@ def test_get_needs_a_session(papi):
     assert r.status_code == 401
 
 
-def test_delete_is_409_while_an_app_lock_is_held(papi, tmp_path):
+def test_delete_is_409_while_an_app_lock_is_held(papi, tmp_path, monkeypatch):
     import threading
 
+    from stackhull.api.routers import packs as router
     from stackhull.core import locks
 
     install_pack(papi, tmp_path)
+    monkeypatch.setattr(router, "LOCK_WAIT_S", 0.2)
     held, release = threading.Event(), threading.Event()
 
     def holder():  # an install job for an app of the pack holds ``app:<id>``
@@ -163,14 +165,39 @@ def test_delete_is_409_while_an_app_lock_is_held(papi, tmp_path):
     t = threading.Thread(target=holder)
     t.start()
     assert held.wait(2)
-    from stackhull.api.routers import packs as router
-
-    router.LOCK_WAIT_S, old = 0.2, router.LOCK_WAIT_S
     try:
         r = papi.client().delete(f"{BASE}/{PACK}")
     finally:
-        router.LOCK_WAIT_S = old
         release.set()
         t.join()
     assert (r.status_code, r.json()["code"]) == (409, "conflict") and "try again" in r.json()["message"]
     assert (papi.rt.paths.packs / PACK).is_dir()
+
+
+def test_the_registry_reload_runs_under_the_pack_and_app_locks(papi, tmp_path, monkeypatch):
+    from stackhull.core import locks
+
+    install_pack(papi, tmp_path)
+    seen = []
+    real = papi.rt.registry.set_packs
+
+    def spy(manifests, dirs):
+        seen.append(list(locks._held.names))
+        return real(manifests, dirs)
+
+    monkeypatch.setattr(papi.rt.registry, "set_packs", spy)
+    assert papi.client().delete(f"{BASE}/{PACK}").status_code == 204
+    assert seen == [["packs", f"app:{APP}"]]
+
+
+def test_a_refused_reload_is_its_own_409(papi, tmp_path, monkeypatch):
+    install_pack(papi, tmp_path)
+
+    def refuse(*a, **k):
+        raise packs.PackError("boom")
+
+    monkeypatch.setattr(packs, "load_packs", refuse)
+    r = papi.client().delete(f"{BASE}/{PACK}")
+    assert (r.status_code, r.json()["code"]) == (409, "conflict")
+    assert "was removed from disk but the live registry refused it (boom)" in r.json()["message"]
+    assert not (papi.rt.paths.packs / PACK).exists()

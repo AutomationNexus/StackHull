@@ -15,6 +15,7 @@ import re
 import secrets
 import shutil
 import tempfile
+import time
 import zipfile
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -54,6 +55,15 @@ class PackError(ValueError):
     def __init__(self, problems: str | Iterable[str]) -> None:
         self.problems = [problems] if isinstance(problems, str) else list(problems)
         super().__init__("; ".join(self.problems))
+
+
+class PackInUse(PackError):
+    """A pack cannot be removed because apps from it are installed; ``apps`` names them."""
+
+    def __init__(self, pack_id: str, apps: Iterable[str]) -> None:
+        self.apps = sorted(apps)
+        super().__init__(f"cannot remove {pack_id}: its apps are installed: {', '.join(self.apps)}; "
+                         "remove them first (cs remove <app>)")
 
 
 class PackManifest(BaseModel):
@@ -592,6 +602,9 @@ def install(
 def remove_pack(root: Path, pack_id: str) -> PackInfo:
     """Remove a pack's directory, its trust entry and its own replace leftovers; return what was removed.
 
+    This takes no locks: outside ``remove()`` (which holds ``packs`` and the pack's ``app:*`` locks) it must not be
+    used on a live host.
+
     A ``.replaced-<id>-*`` tree an interrupted replace left would otherwise be restored by the next ``add``.
     """
     if not ID.fullmatch(pack_id):
@@ -622,17 +635,22 @@ def remove_pack(root: Path, pack_id: str) -> PackInfo:
                     tuple(manifest.apps), digest, str(target), manifest.min_manager)  # fmt: skip
 
 
-def remove(
+def remove[T](
     root: Path, pack_id: str, *, installed: Callable[[], Iterable[str]], paths: Any = None,
-    owner: str = "pack.remove", lock_timeout: float = LOCK_WAIT_S,
-) -> PackInfo:  # fmt: skip
+    owner: str = "pack.remove", lock_timeout: float = LOCK_WAIT_S, also: Iterable[str] = (),
+    after: Callable[[PackInfo], T] | None = None,
+) -> PackInfo | T:  # fmt: skip
     """Remove a pack while holding ``packs`` and every ``app:<id>`` of it, so no install job can race the removal.
 
     Lock order follows ``core.locks`` (``packs`` before ``app:*``, the apps sorted). The pack's apps come from its
     ``pack.yml``, or from its ``apps/<id>`` directories when that does not parse. ``installed()`` is read under the
-    locks; an installed app of the pack refuses the removal. Nothing is changed on any refusal.
+    locks; an installed app of the pack (``PackInUse``) refuses the removal. Nothing is changed on any refusal.
+    ``also`` adds app ids (the loaded registry's view) to the locked and checked set. ``after`` is called with the
+    removed ``PackInfo`` while the locks are still held (a live registry reload belongs there) and its result is
+    returned; without it the ``PackInfo`` is. One deadline covers every lock wait.
     """
     root = Path(root)
+    deadline = time.monotonic() + lock_timeout
     busy = ("another app pack change or a job on one of its apps is running; "
             "nothing was changed, try again")  # fmt: skip
     try:
@@ -642,11 +660,13 @@ def remove(
             apps = set(manifest.apps) if manifest else set()
             if manifest is None and ID.fullmatch(pack_id):
                 apps = _app_dirs(target)
-            with locks.acquire(*[f"app:{a}" for a in sorted(apps)], timeout=lock_timeout, owner=owner, paths=paths):
-                if stuck := sorted(apps & set(installed())):
-                    raise PackError(f"cannot remove {pack_id}: its apps are installed: {', '.join(stuck)}; "
-                                    "remove them first (cs remove <app>)")  # fmt: skip
-                return remove_pack(root, pack_id)
+            apps |= set(also)
+            wait = max(0.0, deadline - time.monotonic())
+            with locks.acquire(*[f"app:{a}" for a in sorted(apps)], timeout=wait, owner=owner, paths=paths):
+                if stuck := apps & set(installed()):
+                    raise PackInUse(pack_id, stuck)
+                gone = remove_pack(root, pack_id)
+                return gone if after is None else after(gone)
     except locks.LockBusy:
         raise PackError(busy) from None
 

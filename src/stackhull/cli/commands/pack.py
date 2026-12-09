@@ -316,7 +316,8 @@ def _remove(rt: Any, a: Any) -> int:
     if confirmed is not None:
         return confirmed
     try:
-        gone = packs.remove(root, a.pack, installed=lambda: _installed(rt), paths=rt.paths, owner="cli.pack_remove")
+        gone = packs.remove(root, a.pack, installed=lambda: _installed(rt), paths=rt.paths, owner="cli.pack_remove",
+                            lock_timeout=packs.LOCK_WAIT_S)
     except packs.PackError as exc:
         _problems(exc)
         return 1
