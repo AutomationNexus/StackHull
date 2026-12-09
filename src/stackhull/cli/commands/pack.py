@@ -144,7 +144,10 @@ def _add(rt: Any, a: Any) -> int:
         say(f"sha256 {digest}")
         if manifest.description:
             say(manifest.description)
-        if not a.yes and _common.interactive():
+        if not a.yes:
+            if not _common.interactive():
+                warn(f"add {manifest.id} needs --yes when not run from a terminal")
+                return 2
             try:
                 given = input(clean(f"Type {manifest.id} to add and trust this pack: ")).strip()
             except EOFError:
@@ -313,8 +316,8 @@ def _remove(rt: Any, a: Any) -> int:
     if confirmed is not None:
         return confirmed
     try:
-        with _locked(rt, "cli.pack_remove"):
-            gone = packs.remove_pack(root, a.pack)
+        gone = packs.remove(root, a.pack, installed=lambda: _installed(rt), paths=rt.paths, owner="cli.pack_remove",
+                            lock_timeout=packs.LOCK_WAIT_S)
     except packs.PackError as exc:
         _problems(exc)
         return 1

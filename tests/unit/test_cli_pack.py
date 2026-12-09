@@ -393,3 +393,59 @@ def test_a_failed_restart_after_a_replace_spells_out_the_mixed_state(prt, tmp_pa
     monkeypatch.setattr(pack, "Systemd", Broken)
     code, out, err = replace(prt, versioned_pack(tmp_path, "v2", version="0.2.0"), capsys, restart=True)
     assert code == 1 and "restart failed" in err and pack.MIXED in err
+
+
+@pytest.mark.parametrize("replace_it", [False, True])
+def test_add_off_a_terminal_without_yes_is_refused(state_dir, fresh_db, tmp_path, capsys, monkeypatch, replace_it):
+    db = fresh_db(state_dir.db)
+    rt = make_rt(state_dir, db)
+    src = make_pack(tmp_path)
+    monkeypatch.setattr(pack._common, "interactive", lambda: False)
+    assert invoke(rt, "add", path=str(src), replace=replace_it, yes=False) == 2
+    assert f"add {PACK} needs --yes when not run from a terminal" in capsys.readouterr().err
+    assert not (rt.paths.packs / PACK).exists() and packs.read_trust(rt.paths.packs) == {}
+    assert invoke(rt, "add", path=str(src), replace=replace_it, yes=True) == 0
+    assert (rt.paths.packs / PACK).is_dir()
+    db.close()
+
+
+def test_add_on_a_terminal_keeps_the_typed_prompt(state_dir, fresh_db, tmp_path, monkeypatch):
+    db = fresh_db(state_dir.db)
+    rt = make_rt(state_dir, db)
+    src = make_pack(tmp_path)
+    prompts = []
+    monkeypatch.setattr(pack._common, "interactive", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda p: prompts.append(p) or PACK)
+    assert invoke(rt, "add", path=str(src), replace=False, yes=False) == 0
+    assert prompts == [f"Type {PACK} to add and trust this pack: "]
+    db.close()
+
+
+def test_remove_is_refused_while_an_app_lock_is_held(state_dir, fresh_db, tmp_path, capsys, monkeypatch):
+    import threading
+
+    from stackhull.core import locks
+
+    db = fresh_db(state_dir.db)
+    rt = make_rt(state_dir, db)
+    assert invoke(rt, "add", path=str(make_pack(tmp_path)), replace=False, yes=True) == 0
+    monkeypatch.setattr(packs, "LOCK_WAIT_S", 0.2)
+    held, release = threading.Event(), threading.Event()
+
+    def holder():  # a running install job for the pack's app
+        with locks.acquire(f"app:{APP}", timeout=1, owner="job", paths=rt.paths):
+            held.set()
+            release.wait(5)
+
+    t = threading.Thread(target=holder)
+    t.start()
+    assert held.wait(2)
+    capsys.readouterr()
+    try:
+        assert invoke(rt, "remove", pack=PACK, yes=True) == 1
+    finally:
+        release.set()
+        t.join()
+    assert "try again" in capsys.readouterr().err
+    assert (rt.paths.packs / PACK).is_dir() and PACK in packs.read_trust(rt.paths.packs)
+    db.close()

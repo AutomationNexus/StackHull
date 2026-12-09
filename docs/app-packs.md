@@ -78,9 +78,13 @@ cs pack trust mypack            # re-confirm a pack whose contents changed
 cs pack remove mypack           # refuse while an app from it is installed
 ```
 
+`cs pack add` asks you to type the pack id; when it is not run from a terminal it refuses unless you pass `--yes`.
+
 Adding or removing a pack changes the files on disk; restart the service
 (`systemctl restart stackhull`) to load the new registry. The panel's Settings → App packs page
 lists what the service has loaded and can remove a pack whose apps are not installed.
+Removing a pack (`cs pack remove` or the panel) waits for a running job on one of the pack's apps and is
+refused, with nothing changed, if that job does not finish in time.
 
 Removing a pack does not remove installed apps: remove those first (`cs remove <app>`), so their
 config and data are handled by the normal uninstall path. A pack app removed from the catalog

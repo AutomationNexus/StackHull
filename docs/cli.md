@@ -61,7 +61,7 @@ A secret is never taken as a command-line value. Where a verb takes `--secret NA
 
 | Command | What it does |
 |---|---|
-| `cs pack add <path> [--replace] [--restart] [--yes]` | Validate a pack directory (or `.whl`/`.zip`), show its content hash, confirm and install it under the state dir; `--replace` upgrades an installed pack in place, also while its apps are installed; `--restart` restarts the service afterwards |
+| `cs pack add <path> [--replace] [--restart] [--yes]` | Validate a pack directory (or `.whl`/`.zip`), show its content hash, confirm and install it under the state dir; `--replace` upgrades an installed pack in place, also while its apps are installed; `--restart` restarts the service afterwards; `--yes` is required when not run from a terminal |
 | `cs pack list [--json]` | Packs on disk, loaded or refused, and every problem |
 | `cs pack trust <id> [--yes]` | Re-confirm a pack whose contents changed since it was trusted |
 | `cs pack remove <id> [--yes]` | Remove a pack (refused while an app from it is installed) |
