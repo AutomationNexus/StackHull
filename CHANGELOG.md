@@ -6,6 +6,61 @@ All notable changes to Stackhull are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-09
+
+Follow-ups from the first in-place adopt of a production host. No migrations, no pin changes.
+
+### Added
+
+- `cs pack add <src> --replace` upgrades a pack in place while its apps are installed. The
+  new tree is staged, checked (ownership, manifest, `min_manager`, digest, app ids, registry)
+  and swapped in with its trust entry; any failure puts the old pack back. A replace is
+  refused only when the new pack drops an installed app. It waits for running app jobs, and
+  reports each installed app's pending redeploy. A pinned tag never moves backwards.
+- `cs pack add --replace --restart` restarts `stackhull.service` so the new definitions load
+  at once.
+- Doctor check `adopt.legacy_mounts`: warns about containers still bound to the state dir an
+  adopt renamed. They cannot start again after a restart or reboot until redeployed.
+- Doctor check `install.cli_link`, and `cs doctor --fix install.cli_link` to create a missing
+  `stackhull` command link. It never replaces an entry it did not create.
+
+### Changed
+
+- `cs pack add` run without a terminal (a script, or a remote command with no tty) needs
+  `--yes` to trust a pack. Before, it trusted the pack without asking. It now refuses, exits
+  2 and changes nothing. The prompt on a terminal is unchanged.
+
+### Fixed
+
+- `cs pack remove` and the panel's pack delete wait for a running install, update or
+  redeploy on the pack's apps instead of racing it. The installed-apps check and the panel's
+  registry reload run under the same locks.
+- The API and the panel no longer offer to import a v1 install whose migration was
+  finalized. `GET /api/migrate/v1` reports it as `retired`, and the v1 import page shows
+  "Already migrated". `cs migrate --dry-run`, the dry-run and apply endpoints refuse to start
+  a second migration of it; `--v1-state` stays a deliberate override.
+- `cs pack add` installs a pack with the state dir's modes (0700/0600), so the first pack no
+  longer turns `state.perms` red. Trust is unchanged: the pack digest does not cover modes.
+- `cs adopt --purge-old` refuses while a container still mounts the old state dir, or while
+  Docker is unreachable. `cs adopt --apply` and `cs adopt --resume` end by listing the
+  `cs redeploy <app>` commands needed first.
+- `cs adopt --resume` compares containers again (it skipped the check before), and only
+  fails when managed containers disappeared.
+- `install.sh` links `stackhull` on hosts that were migrated from v1, unless something else
+  already provides the command.
+- A finalized v1 migration's leftover state file no longer reads as a live v1 install. The
+  preflight shows it as `v1.leftover_state` and never opens it.
+- A plain `cs pack add` refuses an app id that another pack already provides.
+
+### Docs
+
+- Panel screenshots in the docs home page and the comparison page, and how to re-capture
+  them (`docs/development/testing.md`).
+- "Upgrading a pack" in `docs/app-packs.md`.
+- The adopt guide describes the purge guard and the redeploy step. The install,
+  migration and troubleshooting pages describe the `stackhull` link and the leftover v1
+  state file.
+
 ## [1.0.1] - 2026-12-09
 
 Polish found by the 1.0.0 fresh-install smoke test. No migrations, no pin changes.
@@ -136,6 +191,7 @@ Polish found by the 1.0.0 fresh-install smoke test. No migrations, no pin change
   wheel or version): it no longer waits out the full result-poll timeout for a result
   file that a pre-swap refusal never writes.
 
-[Unreleased]: https://github.com/AutomationNexus/Stackhull/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/AutomationNexus/Stackhull/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/AutomationNexus/Stackhull/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/AutomationNexus/Stackhull/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/AutomationNexus/Stackhull/releases/tag/v1.0.0
