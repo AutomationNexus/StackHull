@@ -70,7 +70,8 @@ hooks entirely.
 
 ```
 cs pack add ./mypack            # validate, show the hash, ask, copy and trust
-cs pack add ./mypack --replace  # replace an installed pack (re-trusts the new hash)
+cs pack add ./mypack --replace  # upgrade an installed pack in place (re-trusts the new hash)
+cs pack add ./mypack --replace --restart  # ... and restart the service so it loads the new pack now
 cs pack add ./mypack.whl --yes  # a wheel/zip archive; --yes skips the prompt (automation only)
 cs pack list                    # packs on disk, loaded or refused, with problems
 cs pack trust mypack            # re-confirm a pack whose contents changed
@@ -84,6 +85,46 @@ lists what the service has loaded and can remove a pack whose apps are not insta
 Removing a pack does not remove installed apps: remove those first (`cs remove <app>`), so their
 config and data are handled by the normal uninstall path. A pack app removed from the catalog
 while installed would leave its stack unrenderable — Stackhull refuses that.
+
+## Upgrading a pack
+
+`cs pack add <path> --replace` upgrades a pack in place, also while its apps are installed. It is
+refused only when the new version no longer provides an app that is installed (`cs remove <app>`
+first); an installed app that stays, and any app the new version adds, are fine.
+
+The upgrade is all-or-nothing:
+
+1. the new tree is copied to `<state>/packs/.stage-<id>-<random>`, set to the state dir's modes and
+   checked exactly as the service will load it — ownership, `pack.yml`, `min_manager`, its hash
+   (which must equal the hash you confirmed), the app manifests, no app id another pack provides —
+   and the whole pack set is checked against the app registry;
+2. holding the `packs` lock and the lock of every app in the pack (so a running install, update or
+   redeploy of one of them finishes first), the old tree is renamed to
+   `.replaced-<id>-<random>`, the new one renamed into place and its hash trusted. A failure at
+   any step renames everything back, and the old hash stays trusted;
+3. the set-aside old tree is deleted.
+
+If the host stops in the middle, the next `cs pack add <path> --replace` restores the set-aside
+tree first. Until then, `cs pack list` and doctor `apps.packs` name any leftover `.stage-*` or
+`.replaced-*` directory; neither is ever loaded. A stop between the rename and the trust write
+leaves the new tree untrusted, so it does not load at the next start; run the same replace again.
+
+Afterwards the command prints `<id> <old version> -> <new version>` and, for each installed app of
+the pack, whether the new definition leaves a redeploy pending:
+
+```
+mypack 0.2.4 -> 0.2.5
+myapp: redeploy pending: definition - `cs redeploy myapp` after the restart
+```
+
+A change confined to the health probe, the update policy or the image tag is not pending. Tags never
+move backwards: a redeploy keeps the running tag, and an update never downgrades. Where the new
+pack pins a tag below the running one, the command says the running tag is kept; a higher pin is
+offered as a normal update.
+
+The running service still holds the old definitions until it restarts. Pass `--restart` to restart
+it at once; without it, restart it yourself (`systemctl restart stackhull`) — the new health probe,
+update policy and hooks take effect after the restart, and a pending redeploy should run after it.
 
 ## What a pack app gets
 

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import stat
 import sys
+import threading
 import zipfile
 from pathlib import Path
 
@@ -520,3 +522,199 @@ def test_registry_icon_file_reads_a_pack_icon(tmp_path, no_safety):
     found = registry.icon_file("foo")
     assert found is not None and found[1] == "svg"
     assert hashlib.sha256(Path(found[0]).read_bytes()).hexdigest() == hashlib.sha256(b"<svg/>").hexdigest()
+
+
+# --- replace: the in-place upgrade (FU-3) ----------------------------------------------------------------------------
+
+
+def source(tmp_path, name, pack_id="demo", apps=("foo",), *, version="2.0.0", app_text=None):
+    """Write a pack source tree at ``tmp_path/<name>/<pack_id>``; ``app_text`` maps an app id to its app.yml."""
+    src = tmp_path / name / pack_id
+    (src / "apps").mkdir(parents=True)
+    for app_id in apps:
+        write_app(src / "apps", app_id)
+        if app_text and app_id in app_text:
+            (src / "apps" / app_id / "app.yml").write_text(app_text[app_id], encoding="utf-8")
+    (src / "pack.yml").write_text(pack_yaml(pack_id, apps=apps, version=version), encoding="utf-8")
+    return src
+
+
+def do_replace(src, root, state_dir, installed=(), **kw):
+    return packs.replace(src, root, reserved_ids=kw.pop("reserved_ids", set()), installed=lambda: set(installed),
+                         paths=state_dir, lock_timeout=kw.pop("lock_timeout", 2), **kw)  # fmt: skip
+
+
+def loaded(root):
+    return load_packs(root, bundled_ids=set())
+
+
+@pytest.fixture
+def old_pack(tmp_path, no_safety):
+    """``packs/demo`` 1.0.0 (apps foo, bar) installed and trusted; returns the packs root."""
+    root = tmp_path / "packs"
+    install(source(tmp_path, "v1", apps=("foo", "bar"), version="1.0.0"), root, reserved_ids=set())
+    return root
+
+
+def test_replace_swaps_the_tree_and_the_trust_together(old_pack, tmp_path, state_dir):
+    src = source(tmp_path, "v2", apps=("foo", "bar"))
+    done = do_replace(src, old_pack, state_dir, installed={"foo"})
+    assert done.old.version == "1.0.0" and done.new.version == "2.0.0" and done.installed == ("foo",)
+    assert read_trust(old_pack) == {"demo": pack_digest(src)} == {"demo": done.digest}
+    state = loaded(old_pack)
+    assert [p.version for p in state.packs] == ["2.0.0"] and state.problems == ()
+    assert sorted(p.name for p in old_pack.iterdir()) == sorted(["demo", TRUST])
+
+
+def test_replace_refuses_only_when_an_installed_app_vanishes(old_pack, tmp_path, state_dir):
+    before = read_trust(old_pack)
+    with pytest.raises(PackError, match="no longer provides installed apps: bar"):
+        do_replace(source(tmp_path, "v2", apps=("foo",)), old_pack, state_dir, installed={"foo", "bar"})
+    assert read_trust(old_pack) == before and [p.version for p in loaded(old_pack).packs] == ["1.0.0"]
+    done = do_replace(source(tmp_path, "v3", apps=("foo", "baz")), old_pack, state_dir, installed={"foo"})
+    assert done.new.apps == ["foo", "baz"]  # bar is not installed, so dropping it is fine
+    assert set(loaded(old_pack).manifests) == {"foo", "baz"}
+
+
+def test_replace_keeps_the_installed_apps_that_stay(old_pack, tmp_path, state_dir):
+    done = do_replace(source(tmp_path, "v2", apps=("bar", "foo", "new")), old_pack, state_dir, installed={"foo", "bar"})
+    assert done.installed == ("bar", "foo")
+    assert set(loaded(old_pack).manifests) == {"foo", "bar", "new"}
+
+
+def test_a_bad_digest_or_tree_leaves_the_old_pack_trusted(old_pack, tmp_path, state_dir, monkeypatch):
+    before = read_trust(old_pack)
+    bad = source(tmp_path, "bad", apps=("foo", "bar"))
+    (bad / "apps" / "foo" / "app.yml").write_text("id: foo\n", encoding="utf-8")
+    with pytest.raises(PackError):
+        do_replace(bad, old_pack, state_dir)
+    real = packs._normalize_modes
+
+    def tamper(base):  # the staged copy differs from the source the operator saw
+        real(base)
+        (Path(base) / "pack.yml").write_text(pack_yaml("demo", apps=("foo", "bar"), version="6.6.6"), encoding="utf-8")
+
+    monkeypatch.setattr(packs, "_normalize_modes", tamper)
+    with pytest.raises(PackError, match="does not match the source"):
+        do_replace(source(tmp_path, "v2", apps=("foo", "bar")), old_pack, state_dir)
+    assert read_trust(old_pack) == before
+    assert [p.version for p in loaded(old_pack).packs] == ["1.0.0"] and loaded(old_pack).problems == ()
+
+
+def test_replace_rejects_an_app_id_another_pack_provides(old_pack, tmp_path, state_dir):
+    install(source(tmp_path, "o", "other", apps=("shared",), version="1.0.0"), old_pack, reserved_ids=set())
+    with pytest.raises(PackError, match="another app pack"):
+        do_replace(source(tmp_path, "v2", apps=("foo", "bar", "shared")), old_pack, state_dir)
+    assert {p.id: p.version for p in loaded(old_pack).packs} == {"demo": "1.0.0", "other": "1.0.0"}
+
+
+def test_replace_rejects_a_set_the_registry_refuses(old_pack, tmp_path, state_dir):
+    base_dir = tmp_path / "base"
+    write_app(base_dir, "core")
+    registry = Registry.load(base_dir)
+    state = loaded(old_pack)
+    registry.set_packs(state.manifests, state.dirs)
+    ghost = source(tmp_path, "g", apps=("foo", "bar"))
+    write_app(ghost / "apps", "foo", requires=("ghost",))
+    before = read_trust(old_pack)
+    with pytest.raises(PackError, match="registry refuses"):
+        do_replace(ghost, old_pack, state_dir, registry=registry)
+    assert read_trust(old_pack) == before and [p.version for p in loaded(old_pack).packs] == ["1.0.0"]
+    assert registry.source_of("foo") == "pack"
+    assert not [p for p in old_pack.iterdir() if p.name.startswith(".stage-")]
+
+
+@pytest.mark.parametrize("step", ["aside", "stage_in", "trust"])
+def test_a_failed_swap_restores_the_old_tree(old_pack, tmp_path, state_dir, monkeypatch, step):
+    before, old_digest = read_trust(old_pack), pack_digest(old_pack / "demo")
+    real_rename, real_trust = os.rename, packs.write_trust
+    calls = []
+
+    def rename(a, b):
+        calls.append(Path(b).name)
+        if (step == "aside" and Path(b).name.startswith(".replaced-")) or (step == "stage_in" and Path(b).name == "demo"
+                                                                          and Path(a).name.startswith(".stage-")):
+            raise OSError("injected")
+        return real_rename(a, b)
+
+    def trust(root, data):
+        if step == "trust":
+            raise OSError("injected")
+        return real_trust(root, data)
+
+    monkeypatch.setattr(packs.os, "rename", rename)
+    monkeypatch.setattr(packs, "write_trust", trust)
+    with pytest.raises(OSError, match="injected"):
+        do_replace(source(tmp_path, "v2", apps=("foo", "bar")), old_pack, state_dir, installed={"foo"})
+    monkeypatch.setattr(packs.os, "rename", real_rename)
+    assert read_trust(old_pack) == before and pack_digest(old_pack / "demo") == old_digest
+    assert sorted(p.name for p in old_pack.iterdir()) == sorted(["demo", TRUST])
+    assert [p.version for p in loaded(old_pack).packs] == ["1.0.0"]
+
+
+def test_staging_dirs_are_invisible_to_the_loader_but_reported(old_pack):
+    stage = old_pack / ".stage-demo-0011aabb"
+    shutil.copytree(old_pack / "demo", stage)
+    aside = old_pack / ".replaced-demo-0011aabb"
+    shutil.copytree(old_pack / "demo", aside)
+    state = loaded(old_pack)
+    assert [p.id for p in state.packs] == ["demo"] and set(state.manifests) == {"foo", "bar"}
+    assert len(state.problems) == 2
+    assert any(str(stage) in p and "safe to delete" in p for p in state.problems)
+    assert any(str(aside) in p and "--replace" in p for p in state.problems)
+
+
+def test_an_interrupted_replace_is_recovered(old_pack, tmp_path, state_dir):
+    old_digest = pack_digest(old_pack / "demo")
+    os.rename(old_pack / "demo", old_pack / ".replaced-demo-deadbeef")  # crashed after the first rename
+    (old_pack / ".stage-demo-deadbeef").mkdir()  # and before the stage moved in
+    state = loaded(old_pack)
+    assert state.packs == () and len(state.problems) == 2
+    assert packs.recover(old_pack, "demo") == old_pack / "demo"
+    assert pack_digest(old_pack / "demo") == old_digest and [p.version for p in loaded(old_pack).packs] == ["1.0.0"]
+    os.rename(old_pack / "demo", old_pack / ".replaced-demo-deadbeef")
+    done = do_replace(source(tmp_path, "v2", apps=("foo", "bar")), old_pack, state_dir, installed={"foo"})
+    assert done.old is not None and done.old.version == "1.0.0"  # restored first, then replaced
+    assert sorted(p.name for p in old_pack.iterdir()) == sorted(["demo", TRUST])
+    assert loaded(old_pack).problems == ()
+
+
+def test_recover_refuses_an_ambiguous_set_aside(old_pack):
+    os.rename(old_pack / "demo", old_pack / ".replaced-demo-00000001")
+    shutil.copytree(old_pack / ".replaced-demo-00000001", old_pack / ".replaced-demo-00000002")
+    with pytest.raises(PackError, match="several"):
+        packs.recover(old_pack, "demo")
+    assert packs.recover(old_pack, "other") is None
+
+
+def test_replace_waits_for_the_app_lock_and_gives_up_cleanly(old_pack, tmp_path, state_dir):
+    from stackhull.core import locks
+
+    before = read_trust(old_pack)
+    with locks.acquire("app:foo", timeout=1, owner="job:1", paths=state_dir):  # a running job on foo
+        t = threading.Thread(target=lambda: errors.append(_try(old_pack, tmp_path, state_dir)))
+        errors: list = []
+        t.start()
+        t.join(10)
+    assert errors and isinstance(errors[0], PackError) and "app:foo" in str(errors[0])
+    assert read_trust(old_pack) == before
+    assert sorted(p.name for p in old_pack.iterdir()) == sorted(["demo", TRUST])
+
+
+def _try(root, tmp_path, state_dir):
+    try:
+        do_replace(source(tmp_path, "v2", apps=("foo", "bar")), root, state_dir, installed={"foo"}, lock_timeout=0.3)
+    except PackError as exc:
+        return exc
+    return None
+
+
+def test_install_refuses_an_app_id_another_pack_provides(tmp_path, no_safety):
+    root = tmp_path / "packs"
+    install(source(tmp_path, "a", "first", apps=("shared",)), root, reserved_ids=set())
+    with pytest.raises(PackError, match="another app pack"):
+        install(source(tmp_path, "b", "second", apps=("shared",)), root, reserved_ids=set())
+    assert not (root / "second").exists() and set(read_trust(root)) == {"first"}
+    _manifest, _digest, dest = install(source(tmp_path, "c", "third", apps=("own",)), root, reserved_ids=set(),
+                                       claimed_ids=set())  # fmt: skip
+    assert dest == root / "third"

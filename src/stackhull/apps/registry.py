@@ -276,14 +276,23 @@ class Registry:
         inconsistent.
         """
         with self._lock:  # the new mapping is built whole, then swapped in with one assignment
-            base = {i: m for i, m in self._apps.items() if self.source_of(i) != "pack"}
-            merged = {**base, **manifests}
-            errors = [f"{m.id}: the id is taken by a bundled or fixture app" for m in manifests.values()
-                      if m.id in base]  # fmt: skip
-            if errors or (errors := list(self._cross_references(merged))):
-                raise RegistryError(errors)
+            merged = self.check_packs(manifests)
             self._packs = dict(dirs)
             self._state = (merged, self._edges_of(merged))
+
+    def check_packs(self, manifests: Mapping[str, AppManifest]) -> dict[str, AppManifest]:
+        """Return the app set ``set_packs(manifests, ...)`` would hold, changing nothing.
+
+        ``manifests`` is every pack app (the whole set replaces the current pack apps). ``RegistryError`` when a
+        pack id shadows a bundled, fixture or custom app or the merged set is inconsistent.
+        """
+        base = {i: m for i, m in self._apps.items() if self.source_of(i) != "pack"}
+        merged = {**base, **manifests}
+        errors = [f"{m.id}: the id is taken by a bundled or fixture app" for m in manifests.values()
+                  if m.id in base]  # fmt: skip
+        if errors or (errors := list(self._cross_references(merged))):
+            raise RegistryError(errors)
+        return merged
 
     def source_of(self, app_id: str) -> str:
         """Where the app comes from: ``fixture``, ``pack``, ``custom`` or ``bundled``."""

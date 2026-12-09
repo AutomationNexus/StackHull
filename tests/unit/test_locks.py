@@ -22,9 +22,19 @@ def test_canonical_order(state_dir, monkeypatch):
         return real(path, name, deadline, owner)
 
     monkeypatch.setattr(locks, "_take", spy)
-    with acquire("app:zeta", "edge", "app:alpha", "cert:default", "network", "setup", timeout=1):
+    with acquire("app:zeta", "edge", "packs", "app:alpha", "cert:default", "network", "setup", timeout=1):
         pass
-    assert taken == ["setup", "network", "cert:default", "edge", "app:alpha", "app:zeta"]
+    assert taken == ["setup", "network", "cert:default", "edge", "packs", "app:alpha", "app:zeta"]
+
+
+def test_packs_is_taken_before_the_app_locks_and_never_inside_them(state_dir):
+    with acquire("packs", timeout=1):
+        with acquire("app:a", "app:b", timeout=1):  # an in-place pack upgrade waits for its apps' jobs
+            pass
+    with acquire("app:a", timeout=1):
+        with pytest.raises(LockOrderError):
+            with acquire("packs", timeout=1):
+                pass
 
 
 def test_lock_file_name_and_owner_diagnostics(state_dir):
