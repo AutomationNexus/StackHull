@@ -231,43 +231,50 @@ def _hash(rt: Any, m: Any, options: dict[str, Any], exposure: str, *, no_domain:
     ``no_domain`` renders as if no edge domain were set (``app.url``/``app.fqdn`` empty): the render an app deployed
     before the domain existed has (:func:`pending_reason`).
     """
-    active = records.active_deployment(rt.db, m.id)
-    if active is None:
+    if records.active_deployment(rt.db, m.id) is None:  # outside the try, as before: a database error propagates
         return None
     try:
-        peers = m.mounts_from_apps() | {eh.target for c in m.all_containers.values() for eh in c.extra_hosts
-                                        if eh.target != "gateway"}  # fmt: skip
-        plan = alloc.rendered_plan(rt, m, options, exposure)
-        # redeploy._prepare's own inputs, read here too so the dry render matches the running deployment: the
-        # certificate/route host (a named cert moves the host app.fqdn renders) and the gw_priority gate (WP-272).
-        from stackhull.lifecycle.edge import render_routes  # noqa: PLC0415 - edge imports this module's tree
-
-        cert, domain = render_routes(rt, m)
-        settings = rt.settings
-        if no_domain:  # a deploy with no edge domain: the certificate stays, the route host is its domain only
-            from stackhull.lifecycle.edge import _cert_domain  # noqa: PLC0415, PLC2701
-
-            domain = _cert_domain(rt, m.id) or None
-            settings = settings.model_copy(update={"edge": settings.edge.model_copy(update={"domain": None})})
-        gw_ok = not any(a.gw_priority is not None for a in plan.attachments) or supports_gw_priority(rt.docker)
-        ctx = RenderContext(
-            settings=settings, state=rt.paths, rev=max(active.rev, 1), vpn_secrets=vpn.set_fields(rt.secrets, m.id),
-            digests={k: r["digest"] for k, r in active.image_refs.items()},
-            app_names={a: rt.registry.get(a).name for a in peers}, options=options, exposure=exposure,
-            binds=plan.binds, addresses=plan.addresses,
-            app_addresses=stack_net.peer_addresses(
-                rt, m, [eh.target for c in m.all_containers.values() for eh in c.extra_hosts if eh.target != "gateway"]),
-            attachments=plan.attachments, supports_gw_priority=gw_ok, cert=cert, route_domain=domain,
-            gpu_gids=gpu.gids(rt, options),
-            vpn_subnets=alloc.vpn_subnets(rt.db, m.id), tags=render_tags(m, active.image_refs),
-            stack_net=stack_net.app_network(rt.db, m), stack_nets=stack_net.edge_nets(rt.db, m),
-            extra_nets=stack_net.extra_nets_by_container(rt, m),
-            **v1_image_fields(m, active.image_refs),
-        )  # fmt: skip
-        return render_app(m, ctx, load_templates(m.id, rt.registry.app_root(m.id))).render_hash
+        return _render_hash(rt, m, options, exposure, no_domain=no_domain)
     except Exception:
         log.debug("dry render of %s failed", m.id, exc_info=True)
         return None
+
+
+def _render_hash(rt: Any, m: Any, options: dict[str, Any], exposure: str, *, no_domain: bool = False) -> str | None:
+    """:func:`_hash`, but a render that fails raises; ``None`` only when the app has no active deployment."""
+    active = records.active_deployment(rt.db, m.id)
+    if active is None:
+        return None
+    peers = m.mounts_from_apps() | {eh.target for c in m.all_containers.values() for eh in c.extra_hosts
+                                    if eh.target != "gateway"}  # fmt: skip
+    plan = alloc.rendered_plan(rt, m, options, exposure)
+    # redeploy._prepare's own inputs, read here too so the dry render matches the running deployment: the
+    # certificate/route host (a named cert moves the host app.fqdn renders) and the gw_priority gate (WP-272).
+    from stackhull.lifecycle.edge import render_routes  # noqa: PLC0415 - edge imports this module's tree
+
+    cert, domain = render_routes(rt, m)
+    settings = rt.settings
+    if no_domain:  # a deploy with no edge domain: the certificate stays, the route host is its domain only
+        from stackhull.lifecycle.edge import _cert_domain  # noqa: PLC0415, PLC2701
+
+        domain = _cert_domain(rt, m.id) or None
+        settings = settings.model_copy(update={"edge": settings.edge.model_copy(update={"domain": None})})
+    gw_ok = not any(a.gw_priority is not None for a in plan.attachments) or supports_gw_priority(rt.docker)
+    ctx = RenderContext(
+        settings=settings, state=rt.paths, rev=max(active.rev, 1), vpn_secrets=vpn.set_fields(rt.secrets, m.id),
+        digests={k: r["digest"] for k, r in active.image_refs.items()},
+        app_names={a: rt.registry.get(a).name for a in peers}, options=options, exposure=exposure,
+        binds=plan.binds, addresses=plan.addresses,
+        app_addresses=stack_net.peer_addresses(
+            rt, m, [eh.target for c in m.all_containers.values() for eh in c.extra_hosts if eh.target != "gateway"]),
+        attachments=plan.attachments, supports_gw_priority=gw_ok, cert=cert, route_domain=domain,
+        gpu_gids=gpu.gids(rt, options),
+        vpn_subnets=alloc.vpn_subnets(rt.db, m.id), tags=render_tags(m, active.image_refs),
+        stack_net=stack_net.app_network(rt.db, m), stack_nets=stack_net.edge_nets(rt.db, m),
+        extra_nets=stack_net.extra_nets_by_container(rt, m),
+        **v1_image_fields(m, active.image_refs),
+    )  # fmt: skip
+    return render_app(m, ctx, load_templates(m.id, rt.registry.app_root(m.id))).render_hash
 
 
 def pending_redeploy(rt: Any, m: Any, old: dict[str, Any], new: dict[str, Any], exposure: str) -> bool:
@@ -347,6 +354,32 @@ def pending_reason(rt: Any, m: Any) -> str | None:
         return "definition"
     before = _hash(rt, m, dict(app.options), app.exposure, no_domain=True)
     return "edge_domain" if before and before == active.render_hash else "definition"
+
+
+def pending_verdict(rt: Any, m: Any) -> tuple[str | None, str | None]:
+    """:func:`pending_reason`, telling a dry render that fails apart from "not pending": ``(reason, error)``.
+
+    ``error`` is ``None``, or the exception type when the current definition does not dry-render (``reason`` is
+    then ``None``: whether a redeploy is pending cannot be told). For a report that must not claim "no redeploy
+    pending" when it does not know (``cs pack add --replace``); :func:`pending_reason` keeps its contract.
+    """
+    app, active = records.get_app(rt.db, m.id), records.active_deployment(rt.db, m.id)
+    if app is None or active is None:
+        return None, None
+    m = running_manifest(rt, m)
+    if new_containers(m, active):
+        return "definition", None
+    try:
+        now = _render_hash(rt, m, dict(app.options), app.exposure)
+    except Exception as exc:  # noqa: BLE001 - reported to the caller by type
+        log.debug("dry render of %s failed", m.id, exc_info=True)
+        return None, type(exc).__name__
+    if not now or now == active.render_hash:
+        return None, None
+    if not (rt.settings.edge.domain or ""):
+        return "definition", None
+    before = _hash(rt, m, dict(app.options), app.exposure, no_domain=True)
+    return ("edge_domain" if before and before == active.render_hash else "definition"), None
 
 
 def _default_gateway(rt: Any) -> str | None:

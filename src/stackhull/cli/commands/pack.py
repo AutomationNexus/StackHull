@@ -4,14 +4,24 @@ A pack is a directory, or a wheel/zip of one, holding ``pack.yml`` and ``apps/<i
 ``add`` shows the id, version and content hash and asks the operator to type the id before copying the pack into
 ``<state>/packs`` and recording the hash in ``.trusted.json``; ``trust`` records the new hash after a pack's
 contents changed. Every change lands on disk only: the service loads packs at start, so each ends with the
-restart hint. Nothing here touches the live registry, Docker or the network.
+restart hint, or restarts the service itself with ``--restart``. Nothing here touches Docker or the network.
+
+``add --replace`` upgrades a pack in place, also while its apps are installed (``packs.replace``): it is refused
+only when the new pack drops an installed app. Afterwards it reports, per installed app, whether the new
+definition leaves a redeploy pending (or that it cannot tell, when the new definition does not render), and
+where the pack pins a tag of the same image below the running one (the running tag is kept: a redeploy never
+moves a tag and an update never downgrades). Both ``add`` paths install only the tree whose sha256 the operator
+was shown. Until the service restarts it still runs the old definitions while jobs read the new tree from disk,
+so without ``--restart`` the command says not to run jobs for the pack's apps before restarting.
 """
 
 from __future__ import annotations
 
 import argparse
 import contextlib
+import subprocess
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -19,11 +29,20 @@ import yaml
 from pydantic import ValidationError
 
 from stackhull.apps import packs
+from stackhull.apps.registry import RegistryError
 from stackhull.cli.commands import _common
 from stackhull.cli.output import clean, say, say_json, warn
-from stackhull.lifecycle import records
+from stackhull.core import locks
+from stackhull.core.systemd import Systemd, SystemdError
+from stackhull.core.unit import UNIT_NAME
+from stackhull.lifecycle import options, records
+from stackhull.lifecycle.redeploy import _same_repo  # noqa: PLC2701 - the rule a redeploy keeps a tag by
+from stackhull.updates import versions
 
 RESTART = "Restart the service to load it: systemctl restart stackhull"
+AFTER_RESTART = "health probe, update policy and hooks take effect after the restart"
+MIXED = ("until stackhull restarts, do not run app jobs for this pack's apps; "
+         "run `systemctl restart stackhull` (or re-run with --restart) now")  # fmt: skip
 ARCHIVES = (".whl", ".zip")
 
 
@@ -61,6 +80,16 @@ def _pack_dir(root: Path, pack_id: str) -> Path:
     if not base.is_dir() or not (base / "pack.yml").is_file():
         raise packs.PackError([f"no pack {pack_id!r} in {root}"])
     return base
+
+
+@contextlib.contextmanager
+def _locked(rt: Any, owner: str) -> Iterator[None]:
+    """Hold the ``packs`` lock (``core.locks``) for one change on disk; ``PackError`` when it stays busy."""
+    try:
+        with locks.acquire(packs.LOCK, timeout=packs.LOCK_WAIT_S, owner=owner, paths=rt.paths):
+            yield
+    except locks.LockBusy:
+        raise packs.PackError("another app pack change is running; nothing was changed, try again") from None
 
 
 def _problems(exc: packs.PackError) -> None:
@@ -125,31 +154,102 @@ def _add(rt: Any, a: Any) -> int:
                 return 1
         root = rt.paths.packs
         if a.replace:
-            what = root / manifest.id
-            if what.is_dir():
-                try:
-                    old = _manifest_of(what)
-                except packs.PackError:
-                    old = None
-                known = set(manifest.apps) | set(old.apps if old else ())
-                stuck = sorted(known & _installed(rt))
-                if stuck:
-                    warn(f"cannot replace {manifest.id}: its apps are installed: {', '.join(stuck)}; "
-                         "remove them first (cs remove <app>)")  # fmt: skip
-                    return 1
-                try:
-                    packs.remove_pack(root, manifest.id)
-                except packs.PackError as exc:
-                    _problems(exc)
-                    return 1
+            try:
+                done = packs.replace(base, root, reserved_ids=_reserved(rt), installed=lambda: _installed(rt),
+                                     registry=rt.registry, paths=rt.paths, owner="cli.pack_replace",
+                                     expected_digest=digest)  # fmt: skip
+            except packs.PackError as exc:
+                _problems(exc)
+                return 1
+        else:
+            try:
+                with _locked(rt, "cli.pack_add"):
+                    installed, digest, path = packs.install(base, root, reserved_ids=_reserved(rt),
+                                                            expected_digest=digest)  # fmt: skip
+            except packs.PackError as exc:
+                _problems(exc)
+                return 1
+    if not a.replace:
+        say(f"{installed.id} {installed.version} installed at {path} (sha256 {digest})")
+        say(f"apps: {', '.join(installed.apps) or '-'}")
+        return _finish(a, replaced=False, mixed=False)
+    say(f"{done.new.id} {done.old.version if done.old else '(none)'} -> {done.new.version}")
+    say(f"installed at {done.path} (sha256 {done.digest})")
+    say(f"apps: {', '.join(done.new.apps) or '-'}")
+    if _reload(rt) and done.installed:
+        for app_id in done.installed:
+            _report(rt, app_id)
+    return _finish(a, replaced=True, mixed=bool(done.installed))
+
+
+def _reload(rt: Any) -> bool:
+    """Load the packs again and swap them into this command's registry, so the report reads the new definitions."""
+    try:
+        state = packs.load_packs(rt.paths.packs, bundled_ids=_reserved(rt))
+        rt.registry.set_packs(state.manifests, state.dirs)
+    except (RegistryError, packs.PackError) as exc:
+        problems = getattr(exc, "errors", None) or getattr(exc, "problems", None) or [str(exc)]
+        warn(f"the new pack is on disk, but this command could not load it ({'; '.join(map(str, problems))}); "
+             "the service loads it at its restart")  # fmt: skip
+        return False
+    rt.packs = state
+    return True
+
+
+def _report(rt: Any, app_id: str) -> None:
+    """Say whether the installed ``app_id`` is pending a redeploy under the new definition, and any tag kept."""
+    try:
+        m = rt.registry.get(app_id)
+        reason, error = options.pending_verdict(rt, m)
+    except Exception:  # noqa: BLE001 - a report line only; a redeploy after the restart has the final word
+        say(f"{app_id}: cannot tell whether a redeploy is pending; `cs redeploy {app_id}` after the restart shows why")
+        return
+    if error is not None:
+        say(f"{app_id}: cannot tell whether a redeploy is pending (the new definition does not render: {error}); "
+            f"`cs redeploy {app_id}` after the restart shows the render error")  # fmt: skip
+    elif reason is None:
+        say(f"{app_id}: no redeploy pending")
+    else:
+        say(f"{app_id}: redeploy pending: {reason} - `cs redeploy {app_id}` after the restart")
+    active = records.active_deployment(rt.db, app_id)
+    refs = active.image_refs if active is not None else {}
+    for key, spec in m.all_containers.items():
+        ref, u = refs.get(key) or {}, spec.update
+        running = str(ref.get("tag") or "")
+        if u is None or ref.get("v1") or not running or running == spec.tag:
+            continue
+        if not _same_repo(ref.get("repo"), spec.image):  # as redeploy._pin_or_running: tags of two repos don't compare
+            continue
+        pin, now = versions.parse(spec.tag, u.scheme, u.series), versions.parse(running, u.scheme, u.series)
+        if pin is None or now is None:
+            continue
+        if pin.key < now.key:
+            say(f"{app_id}/{key}: the pack pins {spec.tag}, below the running {running}; the running tag is kept")
+        elif pin.key > now.key:
+            say(f"{app_id}/{key}: the pack pins {spec.tag}, above the running {running}; it is offered as an update")
+
+
+def _finish(a: Any, *, replaced: bool, mixed: bool) -> int:
+    """Restart the service with ``--restart``, else print how to; ``1`` when the restart failed.
+
+    ``mixed``: installed apps stayed across a replace, so the running service holds their old definitions
+    while the new files are on disk until it restarts.
+    """
+    if getattr(a, "restart", False):
         try:
-            installed, digest, path = packs.install(base, root, reserved_ids=_reserved(rt))
-        except packs.PackError as exc:
-            _problems(exc)
+            Systemd().restart(UNIT_NAME)
+        except (SystemdError, OSError, subprocess.SubprocessError) as exc:
+            warn(f"the pack is installed, but the restart failed ({exc}); {RESTART}")
+            if mixed:
+                warn(MIXED)
             return 1
-    say(f"{installed.id} {installed.version} installed at {path} (sha256 {digest})")
-    say(f"apps: {', '.join(installed.apps) or '-'}")
+        say(f"restarted {UNIT_NAME}: the service loaded the pack")
+        return 0
     say(RESTART)
+    if replaced:
+        say(AFTER_RESTART)
+    if mixed:
+        warn(MIXED)
     return 0
 
 
@@ -182,9 +282,14 @@ def _trust(rt: Any, a: Any) -> int:
     confirmed = _typed(a.pack, "trust", a)
     if confirmed is not None:
         return confirmed
-    trust = packs.read_trust(root)
-    trust[a.pack] = digest
-    packs.write_trust(root, trust)
+    try:
+        with _locked(rt, "cli.pack_trust"):
+            trust = packs.read_trust(root)
+            trust[a.pack] = digest
+            packs.write_trust(root, trust)
+    except packs.PackError as exc:
+        _problems(exc)
+        return 1
     say(f"{a.pack} trusted")
     say(RESTART)
     return 0
@@ -208,7 +313,8 @@ def _remove(rt: Any, a: Any) -> int:
     if confirmed is not None:
         return confirmed
     try:
-        gone = packs.remove_pack(root, a.pack)
+        with _locked(rt, "cli.pack_remove"):
+            gone = packs.remove_pack(root, a.pack)
     except packs.PackError as exc:
         _problems(exc)
         return 1
@@ -231,7 +337,9 @@ def register(sub: argparse._SubParsersAction) -> None:
     act = s.add_subparsers(dest="action", required=True)
     add = act.add_parser("add", help="validate a pack, show its hash, confirm, install and trust it")
     add.add_argument("path", metavar="PATH", help="the pack directory, or a .whl/.zip archive of one")
-    add.add_argument("--replace", action="store_true", help="replace an installed pack (re-trusts its new hash)")
+    add.add_argument("--replace", action="store_true",
+                     help="upgrade an installed pack in place, also while its apps are installed (re-trusts its new hash)")
+    add.add_argument("--restart", action="store_true", help="restart the service afterwards, so it loads the pack now")
     add.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     act.add_parser("list", help="the packs on disk, loaded or refused, with their problems").add_argument(
         "--json", action="store_true")

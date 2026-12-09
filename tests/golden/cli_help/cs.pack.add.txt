@@ -1,9 +1,10 @@
-usage: cs pack add [-h] [--replace] [--yes] PATH
+usage: cs pack add [-h] [--replace] [--restart] [--yes] PATH
 
 positional arguments:
   PATH        the pack directory, or a .whl/.zip archive of one
 
 options:
   -h, --help  show this help message and exit
-  --replace   replace an installed pack (re-trusts its new hash)
+  --replace   upgrade an installed pack in place, also while its apps are installed (re-trusts its new hash)
+  --restart   restart the service afterwards, so it loads the pack now
   --yes       do not ask for confirmation

@@ -235,3 +235,26 @@ def test_only_the_four_arrs_mark_a_strict_api_key_format():
     # WP-274: exportarr parses the key strictly only in its arr subcommands; SABnzbd's exporter takes any key
     assert {m.id for m in Registry.load().all() if any(s.format == "api_key_alnum" for s in m.secrets)} == {
         "lidarr", "prowlarr", "radarr", "sonarr"}
+
+
+def test_check_packs_does_not_mutate(tmp_path):
+    base, pack = tmp_path / "base", tmp_path / "pack"
+    write(base, "alpha")
+    write(pack, "pk", requires=("alpha",))
+    write(pack, "orphan", requires=("ghost",))
+    registry = Registry.load(base)
+    pk = parse_manifest((pack / "pk" / "app.yml").read_text(encoding="utf-8"), "pk/app.yml")
+    orphan = parse_manifest((pack / "orphan" / "app.yml").read_text(encoding="utf-8"), "orphan/app.yml")
+    alpha = registry.get("alpha")
+    before = registry.all()
+    merged = registry.check_packs({"pk": pk})
+    assert set(merged) == {"alpha", "pk"} and registry.all() == before
+    with pytest.raises(RegistryError, match="unknown app"):
+        registry.get("pk")
+    with pytest.raises(RegistryError, match="ghost"):
+        registry.check_packs({"orphan": orphan})
+    with pytest.raises(RegistryError, match="taken"):
+        registry.check_packs({"alpha": alpha})
+    assert registry.all() == before and registry.source_of("alpha") == "bundled"
+    registry.set_packs({"pk": pk}, {"pk": pack / "pk"})  # set_packs runs the same check, then swaps
+    assert registry.source_of("pk") == "pack" and set(registry.check_packs({})) == {"alpha"}

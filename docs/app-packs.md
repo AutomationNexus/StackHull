@@ -70,7 +70,8 @@ hooks entirely.
 
 ```
 cs pack add ./mypack            # validate, show the hash, ask, copy and trust
-cs pack add ./mypack --replace  # replace an installed pack (re-trusts the new hash)
+cs pack add ./mypack --replace  # upgrade an installed pack in place (re-trusts the new hash)
+cs pack add ./mypack --replace --restart  # ... and restart the service so it loads the new pack now
 cs pack add ./mypack.whl --yes  # a wheel/zip archive; --yes skips the prompt (automation only)
 cs pack list                    # packs on disk, loaded or refused, with problems
 cs pack trust mypack            # re-confirm a pack whose contents changed
@@ -84,6 +85,60 @@ lists what the service has loaded and can remove a pack whose apps are not insta
 Removing a pack does not remove installed apps: remove those first (`cs remove <app>`), so their
 config and data are handled by the normal uninstall path. A pack app removed from the catalog
 while installed would leave its stack unrenderable — Stackhull refuses that.
+
+## Upgrading a pack
+
+`cs pack add <path> --replace` upgrades a pack in place, also while its apps are installed. It is
+refused only when the new version no longer provides an app that is installed (`cs remove <app>`
+first); an installed app that stays, and any app the new version adds, are fine.
+
+The upgrade is all-or-nothing:
+
+1. the new tree is copied to `<state>/packs/.stage-<id>-<random>`, set to the state dir's modes and
+   checked exactly as the service will load it — ownership, `pack.yml`, `min_manager`, its hash
+   (which must equal the hash you confirmed: a source that changed after the hash was shown is
+   refused), the app manifests, no app id another pack provides — and the whole pack set is checked
+   against the app registry;
+2. holding the `packs` lock and the lock of every app in the pack (so a running install, update or
+   redeploy of one of them finishes first), the old tree is renamed to
+   `.replaced-<id>-<random>`, the new one renamed into place and its hash trusted. A failure
+   before the new hash is recorded renames everything back, and the old hash stays trusted; a
+   failure after it is recorded keeps the new, trusted tree (renaming back would leave the old
+   tree under the new hash, which would not load);
+3. the set-aside old tree is deleted.
+
+If the host stops in the middle, the next `cs pack add <path> --replace` restores the set-aside
+tree first. Until then, `cs pack list` and doctor `apps.packs` name any leftover `.stage-*` or
+`.replaced-*` directory; neither is ever loaded. A stop between the rename and the trust write
+leaves the new tree untrusted, so it does not load at the next start; run the same replace again.
+`cs pack remove <id>` also deletes that pack's own leftovers, so a later add cannot restore an old
+tree.
+
+Afterwards the command prints `<id> <old version> -> <new version>` and, for each installed app of
+the pack, whether the new definition leaves a redeploy pending:
+
+```
+mypack 0.2.4 -> 0.2.5
+myapp: redeploy pending: definition - `cs redeploy myapp` after the restart
+```
+
+A change confined to the health probe or the update policy is not pending. A new image tag is not
+pending for a container with an `update:` block, which keeps its running tag; for a container
+without one the tag is part of the definition, so the change is pending. When the new definition
+does not render, the command says it cannot tell (naming the error) rather than "no redeploy
+pending"; `cs redeploy <app>` after the restart shows the render error. Doctor
+`apps.pending_redeploy` does not list an app whose definition does not render.
+
+Tags never move backwards: a redeploy keeps the running tag of a container with an `update:` block,
+and an update never downgrades. Where the new pack pins a tag of the same image below the running
+one, the command says the running tag is kept; a higher pin is offered as a normal update.
+
+The running service still holds the old definitions until it restarts, while a job (a redeploy, an
+update, the doctor's dry render) reads the templates and hooks from the new tree on disk. Pass
+`--restart` to restart it at once. Without it, the command warns: until stackhull restarts, do not
+run app jobs for this pack's apps; run `systemctl restart stackhull` (or re-run with `--restart`)
+now. The new health probe, update policy and hooks take effect after the restart, and a pending
+redeploy should run after it.
 
 ## What a pack app gets
 

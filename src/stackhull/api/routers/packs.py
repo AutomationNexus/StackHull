@@ -9,7 +9,9 @@ reported as the half-change it is: on disk gone, live registry unchanged until a
 
 from __future__ import annotations
 
+import contextlib
 import threading
+from collections.abc import Iterator
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Response
@@ -20,13 +22,14 @@ from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode
 from stackhull.apps import packs
 from stackhull.apps.registry import RegistryError
-from stackhull.core import activity
+from stackhull.core import activity, locks
 from stackhull.lifecycle import records
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
 REAUTH = [Depends(require_recent_reauth)]
 _LOCK = threading.Lock()  # one removal at a time: delete, reload and swap are one step
+LOCK_WAIT_S = 10.0  # the cross-process ``packs`` lock (a ``cs pack`` change on the host holds it briefly)
 
 
 class PackOut(BaseModel):
@@ -66,6 +69,16 @@ def _message(exc: Exception) -> str:
     return "; ".join(str(p) for p in problems) if problems else str(exc)
 
 
+@contextlib.contextmanager
+def _packs_lock(rt: Any) -> Iterator[None]:
+    """Hold the cross-process ``packs`` lock (``core.locks``); a 409 when a ``cs pack`` change keeps it."""
+    try:
+        with locks.acquire(packs.LOCK, timeout=LOCK_WAIT_S, owner="api.pack_remove", paths=rt.paths):
+            yield
+    except locks.LockBusy:
+        raise ApiError(ErrorCode.CONFLICT, "another app pack change is running; try again") from None
+
+
 @router.get("/packs", response_model=PacksOut)
 def list_packs(rt: Runtime) -> dict[str, Any]:
     """Return the packs the service loaded, with the problems that kept any other pack out."""
@@ -76,7 +89,7 @@ def list_packs(rt: Runtime) -> dict[str, Any]:
                openapi_extra={"x-sensitive": True})
 def delete_pack(pack_id: str, rt: Runtime) -> Response:
     """Remove a loaded pack from disk and from the live registry (needs a recent re-auth); 409 while it is in use."""
-    with _LOCK:
+    with _LOCK, _packs_lock(rt):
         known = next((p for p in rt.packs.packs if p.id == pack_id), None)
         if known is None:
             raise ApiError(ErrorCode.NOT_FOUND, f"no pack {pack_id}")

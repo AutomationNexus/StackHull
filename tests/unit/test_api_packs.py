@@ -90,6 +90,33 @@ def test_delete_is_409_while_an_app_from_the_pack_is_installed(papi, tmp_path):
     assert [p.id for p in papi.rt.packs.packs] == [PACK]
 
 
+def test_delete_is_409_while_a_cs_pack_change_holds_the_packs_lock(papi, tmp_path, monkeypatch):
+    import threading
+
+    from stackhull.api.routers import packs as router
+    from stackhull.core import locks
+
+    install_pack(papi, tmp_path)
+    monkeypatch.setattr(router, "LOCK_WAIT_S", 0.2)
+    held, release = threading.Event(), threading.Event()
+
+    def holder():  # another thread stands in for the ``cs pack add --replace`` process
+        with locks.acquire(packs.LOCK, timeout=1, owner="cli.pack_replace", paths=papi.rt.paths):
+            held.set()
+            release.wait(5)
+
+    t = threading.Thread(target=holder)
+    t.start()
+    assert held.wait(2)
+    try:
+        r = papi.client().delete(f"{BASE}/{PACK}")
+    finally:
+        release.set()
+        t.join()
+    assert (r.status_code, r.json()["code"]) == (409, "conflict") and "pack change" in r.json()["message"]
+    assert (papi.rt.paths.packs / PACK).is_dir()
+
+
 def test_delete_removes_the_pack_from_disk_and_the_live_registry(papi, tmp_path):
     install_pack(papi, tmp_path)
     assert APP in {m.id for m in papi.rt.registry.all()}
