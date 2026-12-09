@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from stackhull import __version__
 from stackhull.apps.fixtures import _chain, _tree
-from stackhull.apps.manifest import AppManifest, ManifestError, parse_manifest
+from stackhull.apps.manifest import ID_RE, AppManifest, ManifestError, parse_manifest
 from stackhull.apps.registry import Registry, RegistryError
 from stackhull.core import locks
 from stackhull.core.atomic import atomic_write
@@ -43,6 +43,7 @@ _ZIP_FILE_TYPE = 0o170000
 _ZIP_SYMLINK = 0o120000
 STAGE = ".stage-"  # root/.stage-<id>-<hex>: a replacement being copied and checked (never loaded)
 REPLACED = ".replaced-"  # root/.replaced-<id>-<hex>: the old tree, set aside while a replacement swaps in
+SUFFIX_HEX = 8  # the random hex suffix of a .stage-/.replaced- directory
 LOCK = "packs"  # core.locks: serializes every change to the packs on disk
 LOCK_WAIT_S = 120.0
 
@@ -496,6 +497,36 @@ def _normalize_modes(base: Path) -> None:
             os.chmod(Path(dirpath) / name, 0o600)
 
 
+def _copy(src: Path, dest: Path) -> None:
+    """Copy a pack source tree into the new directory ``dest`` (no ``__pycache__``) with the state dir's modes.
+
+    ``dest`` is created first and exclusively, so an existing directory is never written into (or removed by a
+    caller's cleanup); a failed copy removes what it wrote, and any I/O failure is a ``PackError``.
+    """
+    try:
+        dest.mkdir()
+    except FileExistsError:
+        raise PackError(f"{dest}: already exists; remove it first (--replace)") from None
+    except OSError as exc:
+        raise PackError(f"{dest}: cannot create it ({exc.strerror or type(exc).__name__})") from None
+    try:
+        shutil.copytree(src, dest, ignore=shutil.ignore_patterns("__pycache__"), dirs_exist_ok=True)
+        _normalize_modes(dest)
+    except BaseException as exc:
+        shutil.rmtree(dest, ignore_errors=True)
+        if isinstance(exc, OSError):  # shutil.Error is an OSError
+            why = getattr(exc, "strerror", None) or type(exc).__name__
+            raise PackError(f"{dest}: cannot copy the pack there ({why})") from None
+        raise
+
+
+def _confirmed(src: Path, digest: str, expected_digest: str | None) -> None:
+    """Refuse a source whose digest is not the one the operator confirmed (it changed after it was shown)."""
+    if expected_digest is not None and digest != expected_digest:
+        raise PackError(f"{src}: the pack changed after its sha256 was shown (now {digest}); nothing was changed, "
+                        "review it and run the command again")  # fmt: skip
+
+
 def _source(src: Path, reserved_ids: set[str], claimed_ids: set[str]) -> tuple[PackManifest, str]:
     """Check a pack source tree (shape, size, manifest, ``min_manager``, apps); return its manifest and digest."""
     _check_source_tree(src)
@@ -522,13 +553,14 @@ def claimed_by_others(root: Path, pack_id: str, *, reserved_ids: set[str], root_
 
 def install(
     src: Path, root: Path, *, reserved_ids: set[str], root_uid: int | None = None,
-    claimed_ids: set[str] | None = None,
+    claimed_ids: set[str] | None = None, expected_digest: str | None = None,
 ) -> tuple[PackManifest, str, Path]:  # fmt: skip
     """Validate, copy and trust one app pack; return ``(manifest, digest, destination)``.
 
     The source tree is checked for symlinks, non-regular files and size only: the operator may keep it
     in a home directory, so no parent-ownership walk runs there (``root_uid`` is accepted for parity).
     ``claimed_ids`` are the app ids other packs already provide; ``None`` reads them from the loaded packs.
+    ``expected_digest`` is the sha256 the operator confirmed: a source that no longer has it is refused.
     """
     src, root = Path(src), Path(root)
     if claimed_ids is None:
@@ -537,15 +569,15 @@ def install(
             manifest_id = getattr(_parse_pack_manifest(src)[0], "id", "")
             claimed_ids = claimed_by_others(root, manifest_id, reserved_ids=reserved_ids, root_uid=root_uid)
     manifest, digest = _source(src, reserved_ids, claimed_ids)
+    _confirmed(src, digest, expected_digest)
     if root.is_dir():
         recover(root, manifest.id)
     dest = root / manifest.id
     if dest.exists() or dest.is_symlink():
         raise PackError(f"{dest}: already exists; remove it first (--replace)")
     root.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(src, dest, ignore=shutil.ignore_patterns("__pycache__"))
+    _copy(src, dest)
     try:
-        _normalize_modes(dest)
         if pack_digest(dest) != digest:
             raise PackError(f"{dest}: the copied tree does not match the source")
     except BaseException:
@@ -558,7 +590,10 @@ def install(
 
 
 def remove_pack(root: Path, pack_id: str) -> PackInfo:
-    """Remove a pack's directory and trust entry; return what was removed."""
+    """Remove a pack's directory, its trust entry and its own replace leftovers; return what was removed.
+
+    A ``.replaced-<id>-*`` tree an interrupted replace left would otherwise be restored by the next ``add``.
+    """
     if not ID.fullmatch(pack_id):
         raise PackError(f"{pack_id!r}: invalid pack id")
     root = Path(root)
@@ -578,6 +613,8 @@ def remove_pack(root: Path, pack_id: str) -> PackInfo:
     except (PackError, OSError):
         digest = ""
     shutil.rmtree(target)
+    for stale in _leftovers_of(root, REPLACED, pack_id) + _leftovers_of(root, STAGE, pack_id):
+        shutil.rmtree(stale, ignore_errors=True)
     trust = read_trust(root)
     if trust.pop(pack_id, None) is not None:
         write_trust(root, trust)
@@ -585,8 +622,22 @@ def remove_pack(root: Path, pack_id: str) -> PackInfo:
                     tuple(manifest.apps), digest, str(target), manifest.min_manager)  # fmt: skip
 
 
+def _leftovers_of(root: Path, prefix: str, pack_id: str) -> list[Path]:
+    """Return ``pack_id``'s own leftovers of one kind, named exactly ``<prefix><pack_id>-<8 hex>``.
+
+    ``prefix`` is ``STAGE`` or ``REPLACED``. A prefix test is not enough: ``.replaced-foo-`` also starts ``.replaced-foo-bar-ab12cd34``, pack ``foo-bar``'s
+    only good copy. The random suffix has a fixed width, so the id is everything before it and is compared whole.
+    """
+    pattern = re.compile(rf"{re.escape(prefix)}(?P<id>.+)-[0-9a-f]{{{SUFFIX_HEX}}}")
+    return [p for p in _leftovers(root) if (m := pattern.fullmatch(p.name)) is not None and m["id"] == pack_id]
+
+
+def _suffix() -> str:
+    return secrets.token_hex(SUFFIX_HEX // 2)
+
+
 def _aside(root: Path, pack_id: str) -> list[Path]:
-    return [p for p in _leftovers(root) if p.name.startswith(f"{REPLACED}{pack_id}-")]
+    return _leftovers_of(root, REPLACED, pack_id)
 
 
 def recover(root: Path, pack_id: str) -> Path | None:
@@ -628,6 +679,14 @@ def _old_manifest(root: Path, pack_id: str) -> PackManifest | None:
     return manifest
 
 
+def _app_dirs(pack_dir: Path) -> set[str]:
+    """Return the app ids a pack tree could provide by its ``apps/<id>`` directories (its manifest may not parse)."""
+    try:
+        return {p.name for p in (pack_dir / APPS).iterdir() if p.is_dir() and ID_RE.match(p.name)}
+    except OSError:
+        return set()
+
+
 def _vanishing(old_apps: Iterable[str], new: PackManifest, installed: set[str]) -> list[str]:
     return sorted((set(old_apps) & installed) - set(new.apps))
 
@@ -635,16 +694,19 @@ def _vanishing(old_apps: Iterable[str], new: PackManifest, installed: set[str]) 
 def replace(
     src: Path, root: Path, *, reserved_ids: set[str], installed: Callable[[], Iterable[str]],
     registry: Registry | None = None, root_uid: int | None = None, paths: Any = None,
-    lock_timeout: float = LOCK_WAIT_S, owner: str = "pack.replace",
+    lock_timeout: float = LOCK_WAIT_S, owner: str = "pack.replace", expected_digest: str | None = None,
 ) -> Replaced:  # fmt: skip
     """Upgrade (or first install) the pack in ``src`` in place, while its apps may be installed.
 
-    Refused only when an installed app of the old pack is not in the new one. The new tree is staged in
-    ``root/.stage-<id>-<hex>`` and checked exactly as the loader will (ownership, modes, digest equal to the
-    source's, apps, no app id another pack provides) and the whole pack set is checked against ``registry``.
-    Then, holding ``packs`` and every ``app:<id>`` of the pack (so running jobs finish first), the old tree is
-    renamed aside, the stage renamed in and the new digest trusted; a failure at any step renames back in
-    reverse, the trust file untouched. The set-aside tree is deleted last. The live registry is not changed.
+    Refused only when an installed app of the old pack is not in the new one; when the old ``pack.yml`` does not
+    parse, the old pack's apps are its ``apps/<id>`` directories. ``expected_digest`` is the sha256 the operator
+    confirmed: a source that no longer has it is refused. The new tree is staged in ``root/.stage-<id>-<hex>``
+    and checked exactly as the loader will (ownership, modes, digest equal to the source's, apps, no app id
+    another pack provides) and the whole pack set is checked against ``registry``. Then, holding ``packs`` and
+    every ``app:<id>`` of the pack (so running jobs finish first), the old tree is renamed aside, the stage
+    renamed in and the new digest trusted (``_swap``): a failure before the trust file is replaced renames back
+    in reverse, leaving the old tree under its still-recorded digest; a failure after it rolls forward to the
+    new, trusted tree. The set-aside tree is deleted last. The live registry is not changed.
     """
     src, root = Path(src), Path(root)
     if root_uid is None:
@@ -654,7 +716,8 @@ def replace(
     try:
         with locks.acquire(LOCK, timeout=lock_timeout, owner=owner, paths=paths):
             return _replace_locked(src, root, reserved_ids=reserved_ids, installed=installed, registry=registry,
-                                   root_uid=root_uid, paths=paths, lock_timeout=lock_timeout, owner=owner)  # fmt: skip
+                                   root_uid=root_uid, paths=paths, lock_timeout=lock_timeout, owner=owner,
+                                   expected_digest=expected_digest)  # fmt: skip
     except locks.LockBusy as exc:
         busy = exc.name
     raise PackError(f"{busy} is held by a running job or another pack change; nothing was changed, try again later")
@@ -663,6 +726,7 @@ def replace(
 def _replace_locked(
     src: Path, root: Path, *, reserved_ids: set[str], installed: Callable[[], Iterable[str]],
     registry: Registry | None, root_uid: int, paths: Any, lock_timeout: float, owner: str,
+    expected_digest: str | None,
 ) -> Replaced:  # fmt: skip
     pre = _parse_pack_manifest(src)[0]
     pack_id = pre.id if pre is not None else ""
@@ -671,20 +735,21 @@ def _replace_locked(
     state = load_packs(root, bundled_ids=reserved_ids, root_uid=root_uid)
     claimed = {a for info in state.packs if info.id != pack_id for a in info.apps}
     new, digest = _source(src, reserved_ids, claimed)
+    _confirmed(src, digest, expected_digest)
     pack_id = new.id
     old = _old_manifest(root, pack_id)
     loaded_old = next((info for info in state.packs if info.id == pack_id), None)
     old_apps = set(old.apps if old else ()) | set(loaded_old.apps if loaded_old else ())
+    if old is None:  # an old tree whose pack.yml does not parse: any app it could provide counts
+        old_apps |= _app_dirs(root / pack_id)
     if stuck := _vanishing(old_apps, new, set(installed())):
         raise PackError(f"cannot replace {pack_id}: the new pack no longer provides installed apps: "
                         f"{', '.join(stuck)}; cs remove <app> first")  # fmt: skip
-    for stale in _leftovers(root):
-        if stale.name.startswith(f"{STAGE}{pack_id}-"):
-            shutil.rmtree(stale, ignore_errors=True)
-    stage = root / f"{STAGE}{pack_id}-{secrets.token_hex(4)}"
-    shutil.copytree(src, stage, ignore=shutil.ignore_patterns("__pycache__"))
+    for stale in _leftovers_of(root, STAGE, pack_id):
+        shutil.rmtree(stale, ignore_errors=True)
+    stage = root / f"{STAGE}{pack_id}-{_suffix()}"
     try:
-        _normalize_modes(stage)
+        _copy(src, stage)
         found = validate_tree(stage, pack_id=pack_id, expected_digest=digest, root_uid=root_uid, top=root,
                               reserved_ids=reserved_ids, claimed_ids=claimed,
                               mismatch=f"{stage}: the copied tree does not match the source")  # fmt: skip
@@ -714,9 +779,19 @@ def _replace_locked(
 
 
 def _swap(root: Path, pack_id: str, stage: Path, digest: str) -> tuple[Path, Path | None]:
-    """Rename the old tree aside, the stage in, and trust ``digest``; undo the renames in reverse on any failure."""
+    """Rename the old tree aside, the stage in, and trust ``digest``; return ``(dest, aside or None)``.
+
+    A failure before the trust file was replaced renames back in reverse: the old tree stands under its old,
+    still-recorded digest (an ``OSError`` becomes a ``PackError``). A failure after it landed (``atomic_write``
+    still fsyncs the directory after its rename, and that can raise) rolls forward instead: the new tree is in
+    place under its own trusted digest, a consistent pack checked in full under the locks. Renaming back there
+    would leave the old tree under the new digest, which the loader refuses, and restoring the old trust entry
+    would need another trust write right after one failed; rolling forward needs no write at all. An ``Exception``
+    then counts as success; an interrupt (``KeyboardInterrupt``) still propagates, and the set-aside tree is
+    deleted by the next replace of the pack.
+    """
     dest = root / pack_id
-    aside = root / f"{REPLACED}{pack_id}-{secrets.token_hex(4)}"
+    aside = root / f"{REPLACED}{pack_id}-{_suffix()}"
     moved_old = moved_new = False
     try:
         if dest.exists() or dest.is_symlink():
@@ -727,7 +802,11 @@ def _swap(root: Path, pack_id: str, stage: Path, digest: str) -> tuple[Path, Pat
         trust = read_trust(root)
         trust[pack_id] = digest
         write_trust(root, trust)
-    except BaseException:
+    except BaseException as exc:
+        if moved_new and read_trust(root).get(pack_id) == digest:  # the trust write landed: roll forward
+            if isinstance(exc, Exception):
+                return dest, aside if moved_old else None
+            raise
         try:
             if moved_new:
                 os.rename(dest, stage)
@@ -736,5 +815,8 @@ def _swap(root: Path, pack_id: str, stage: Path, digest: str) -> tuple[Path, Pat
         except OSError as undo:
             raise PackError(f"{pack_id}: the replace failed and could not be undone ({type(undo).__name__}); "
                             f"the old tree is at {aside}: run the replace again to restore it") from None
+        if isinstance(exc, OSError):
+            raise PackError(f"{pack_id}: the replace failed ({exc.strerror or exc}); the old pack is back in place "
+                            "and still trusted, nothing changed") from None  # fmt: skip
         raise
     return dest, aside if moved_old else None

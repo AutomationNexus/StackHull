@@ -644,7 +644,7 @@ def test_a_failed_swap_restores_the_old_tree(old_pack, tmp_path, state_dir, monk
 
     monkeypatch.setattr(packs.os, "rename", rename)
     monkeypatch.setattr(packs, "write_trust", trust)
-    with pytest.raises(OSError, match="injected"):
+    with pytest.raises(PackError, match="injected"):  # an OSError is a PackError naming it, the old pack back
         do_replace(source(tmp_path, "v2", apps=("foo", "bar")), old_pack, state_dir, installed={"foo"})
     monkeypatch.setattr(packs.os, "rename", real_rename)
     assert read_trust(old_pack) == before and pack_digest(old_pack / "demo") == old_digest
@@ -718,3 +718,118 @@ def test_install_refuses_an_app_id_another_pack_provides(tmp_path, no_safety):
     _manifest, _digest, dest = install(source(tmp_path, "c", "third", apps=("own",)), root, reserved_ids=set(),
                                        claimed_ids=set())  # fmt: skip
     assert dest == root / "third"
+
+
+# --- FU-3 review fixes ---------------------------------------------------------------------------------------------
+
+
+def names(root):
+    return sorted(p.name for p in root.iterdir())
+
+
+def test_leftovers_belong_to_their_exact_pack_id(tmp_path, state_dir, no_safety):
+    """``foo``'s recover and cleanup never touch ``foo-bar``'s ``.replaced-foo-bar-*``/``.stage-foo-bar-*``."""
+    root = tmp_path / "packs"
+    install(source(tmp_path, "fb", "foo-bar", apps=("barapp",), version="1.0.0"), root, reserved_ids=set())
+    fb_digest = pack_digest(root / "foo-bar")
+    aside, stage = root / ".replaced-foo-bar-ab12cd34", root / ".stage-foo-bar-ab12cd34"
+    os.rename(root / "foo-bar", aside)  # a foo-bar replace stopped after its first rename
+    shutil.copytree(aside, stage)
+    install(source(tmp_path, "f1", "foo", apps=("fooapp",), version="1.0.0"), root, reserved_ids=set())
+    assert aside.is_dir() and stage.is_dir() and packs.recover(root, "foo") is None
+    assert pack_pkg_version(root / "foo") == "1.0.0"  # foo's own tree, not foo-bar's restored under foo's name
+    do_replace(source(tmp_path, "f2", "foo", apps=("fooapp",)), root, state_dir, installed={"fooapp"})
+    assert aside.is_dir() and stage.is_dir()  # foo's stale-stage and set-aside cleanup left foo-bar's alone
+    assert packs._leftovers_of(root, packs.REPLACED, "foo") == []
+    assert packs._leftovers_of(root, packs.STAGE, "foo-bar") == [stage]
+    assert packs.recover(root, "foo-bar") == root / "foo-bar" and pack_digest(root / "foo-bar") == fb_digest
+
+
+def pack_pkg_version(pack_dir):
+    return packs._parse_pack_manifest(pack_dir)[0].version
+
+
+def test_a_failed_copy_leaves_no_stage_and_is_a_pack_error(old_pack, tmp_path, state_dir, monkeypatch):
+    before = read_trust(old_pack)
+    src, other = source(tmp_path, "v2", apps=("foo", "bar")), source(tmp_path, "n", "new", apps=("nw",))
+
+    def broken(s, d, **kw):
+        (Path(d) / "partial").write_text("x", encoding="utf-8")
+        raise shutil.Error([(str(s), str(d), "No space left on device")])
+
+    monkeypatch.setattr(packs.shutil, "copytree", broken)
+    with pytest.raises(PackError, match="cannot copy the pack"):
+        do_replace(src, old_pack, state_dir, installed={"foo"})
+    assert names(old_pack) == sorted(["demo", TRUST]) and read_trust(old_pack) == before
+    with pytest.raises(PackError, match="cannot copy the pack"):
+        install(other, old_pack, reserved_ids=set())
+    assert names(old_pack) == sorted(["demo", TRUST])
+
+
+def test_a_trust_write_that_fails_after_it_landed_rolls_forward(old_pack, tmp_path, state_dir, monkeypatch):
+    """The trust file was replaced, then the directory fsync raised: the new, trusted tree stands."""
+    real = packs.write_trust
+
+    def landed_then_failed(root, data):
+        real(root, data)
+        raise OSError(5, "fsync failed")
+
+    monkeypatch.setattr(packs, "write_trust", landed_then_failed)
+    src = source(tmp_path, "v2", apps=("foo", "bar"))
+    done = do_replace(src, old_pack, state_dir, installed={"foo"})
+    assert done.new.version == "2.0.0" and read_trust(old_pack) == {"demo": pack_digest(src)}
+    state = loaded(old_pack)
+    assert [p.version for p in state.packs] == ["2.0.0"] and state.problems == ()
+    assert names(old_pack) == sorted(["demo", TRUST])
+
+
+def test_an_interrupt_after_the_trust_write_keeps_the_new_trusted_tree(old_pack, tmp_path, state_dir, monkeypatch):
+    real = packs.write_trust
+
+    def landed_then_interrupted(root, data):
+        real(root, data)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(packs, "write_trust", landed_then_interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        do_replace(source(tmp_path, "v2", apps=("foo", "bar")), old_pack, state_dir, installed={"foo"})
+    monkeypatch.setattr(packs, "write_trust", real)
+    state = loaded(old_pack)
+    assert [p.version for p in state.packs] == ["2.0.0"] and len(state.problems) == 1  # the set-aside tree
+    do_replace(source(tmp_path, "v3", apps=("foo", "bar"), version="3.0.0"), old_pack, state_dir, installed={"foo"})
+    assert names(old_pack) == sorted(["demo", TRUST]) and loaded(old_pack).problems == ()
+
+
+def test_a_source_changed_after_its_hash_was_shown_is_refused(old_pack, tmp_path, state_dir):
+    src = source(tmp_path, "v2", apps=("foo", "bar"))
+    shown = pack_digest(src)
+    (src / "pack.yml").write_text(pack_yaml("demo", apps=("foo", "bar"), version="6.6.6"), encoding="utf-8")
+    before = read_trust(old_pack)
+    with pytest.raises(PackError, match="changed after its sha256 was shown"):
+        do_replace(src, old_pack, state_dir, installed={"foo"}, expected_digest=shown)
+    assert read_trust(old_pack) == before and [p.version for p in loaded(old_pack).packs] == ["1.0.0"]
+    assert names(old_pack) == sorted(["demo", TRUST])
+    new = source(tmp_path, "n", "new", apps=("nw",))
+    with pytest.raises(PackError, match="changed after its sha256 was shown"):
+        install(new, old_pack, reserved_ids=set(), expected_digest=shown)
+    assert not (old_pack / "new").exists()
+    done = do_replace(src, old_pack, state_dir, installed={"foo"}, expected_digest=pack_digest(src))
+    assert done.new.version == "6.6.6"
+
+
+def test_an_unreadable_old_manifest_still_guards_the_installed_apps(old_pack, tmp_path, state_dir):
+    (old_pack / "demo" / "pack.yml").write_text("id: [\n", encoding="utf-8")
+    with pytest.raises(PackError, match="no longer provides installed apps: bar"):
+        do_replace(source(tmp_path, "v2", apps=("foo",)), old_pack, state_dir, installed={"bar"})
+    done = do_replace(source(tmp_path, "v3", apps=("foo", "bar")), old_pack, state_dir, installed={"bar"})
+    assert done.old is None and done.installed == ("bar",)
+
+
+def test_remove_deletes_the_packs_own_replace_leftovers_only(old_pack, tmp_path):
+    shutil.copytree(old_pack / "demo", old_pack / ".replaced-demo-0011aabb")  # a stopped replace's old tree
+    (old_pack / ".stage-demo-0011aabb").mkdir()
+    (old_pack / ".replaced-demo-x-0011aabb").mkdir()  # pack demo-x's, not demo's
+    packs.remove_pack(old_pack, "demo")
+    assert names(old_pack) == sorted([".replaced-demo-x-0011aabb", TRUST])
+    install(source(tmp_path, "v3", apps=("foo",), version="3.0.0"), old_pack, reserved_ids=set())
+    assert [p.version for p in loaded(old_pack).packs] == ["3.0.0"]  # the old tree was not restored

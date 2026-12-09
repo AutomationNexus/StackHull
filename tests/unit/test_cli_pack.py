@@ -246,6 +246,7 @@ def test_replace_with_an_installed_app_that_stays_succeeds_and_says_to_restart(p
     assert f"{PACK} 0.1.0 -> 0.2.0" in lines
     assert f"{APP}: no redeploy pending" in lines
     assert pack.RESTART in lines and pack.AFTER_RESTART in lines
+    assert pack.MIXED in err  # no --restart: the mixed state is spelled out
     state = packs.load_packs(prt.paths.packs, bundled_ids=set())
     assert [p.version for p in state.packs] == ["0.2.0"] and state.problems == ()
     assert prt.registry.source_of(APP) == "pack" and records.get_app(prt.db, APP) is not None
@@ -302,7 +303,7 @@ def test_restart_calls_systemd_and_skips_the_notice(prt, tmp_path, capsys, monke
     code, out, err = replace(prt, versioned_pack(tmp_path, "v2", version="0.2.0"), capsys, restart=True)
     assert code == 0, err
     assert calls == ["stackhull.service"]
-    assert pack.RESTART not in out and "restarted stackhull.service" in out
+    assert pack.RESTART not in out and "restarted stackhull.service" in out and pack.MIXED not in err
 
 
 def test_a_failed_restart_is_reported_with_the_manual_command(state_dir, fresh_db, tmp_path, capsys, monkeypatch):
@@ -329,4 +330,48 @@ def test_a_plain_add_refuses_an_app_id_another_pack_provides(state_dir, fresh_db
     assert invoke(rt, "add", path=str(other), replace=False, yes=True) == 1
     assert "already provided by another app pack" in capsys.readouterr().err
     assert not (rt.paths.packs / "otherpack").exists()
+    db.close()
+
+
+def test_replace_says_it_cannot_tell_when_the_new_definition_does_not_render(prt, tmp_path, capsys, monkeypatch):
+    deployed(prt, versioned_pack(tmp_path, "v1", version="0.1.0"))
+
+    def broken(*a, **kw):
+        raise RuntimeError("template error")
+
+    monkeypatch.setattr(pack.options, "_render_hash", broken)
+    code, out, err = replace(prt, versioned_pack(tmp_path, "v2", version="0.2.0"), capsys)
+    assert code == 0, err
+    lines = out.splitlines()
+    assert f"{APP}: no redeploy pending" not in lines
+    assert any(line.startswith(f"{APP}: cannot tell whether a redeploy is pending (the new definition does not "
+                               "render: RuntimeError)") for line in lines)  # fmt: skip
+    assert pack.options.pending_reason(prt, prt.registry.get(APP)) is None  # its contract is unchanged
+
+
+def test_a_pin_of_another_image_is_not_compared_with_the_running_tag(prt, tmp_path, capsys):
+    deployed(prt, versioned_pack(tmp_path, "v1", version="0.1.0", tag="1.2.3"))
+    moved = versioned_pack(tmp_path, "v2", version="0.2.0", tag="1.2.0",
+                           edit=lambda t: t.replace(f"image: example.com/{APP}", "image: example.com/elsewhere"))
+    code, out, err = replace(prt, moved, capsys)
+    assert code == 0, err
+    assert "the pack pins" not in out
+
+
+def test_add_refuses_a_pack_that_changed_after_its_hash_was_shown(state_dir, fresh_db, tmp_path, capsys, monkeypatch):
+    db = fresh_db(state_dir.db)
+    rt = make_rt(state_dir, db)
+    src = make_pack(tmp_path)
+
+    def confirm_then_tamper(prompt):  # the source changes while the operator reads the hash
+        (src / "pack.yml").write_text((src / "pack.yml").read_text(encoding="utf-8") + "# changed\n",
+                                      encoding="utf-8")  # fmt: skip
+        return PACK
+
+    monkeypatch.setattr(pack._common, "interactive", lambda: True)
+    monkeypatch.setattr("builtins.input", confirm_then_tamper)
+    for replace_it in (False, True):
+        assert invoke(rt, "add", path=str(src), replace=replace_it, yes=False) == 1
+        assert "changed after its sha256 was shown" in capsys.readouterr().err
+        assert not (rt.paths.packs / PACK).exists() and packs.read_trust(rt.paths.packs) == {}
     db.close()

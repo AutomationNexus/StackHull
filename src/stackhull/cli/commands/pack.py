@@ -8,8 +8,11 @@ restart hint, or restarts the service itself with ``--restart``. Nothing here to
 
 ``add --replace`` upgrades a pack in place, also while its apps are installed (``packs.replace``): it is refused
 only when the new pack drops an installed app. Afterwards it reports, per installed app, whether the new
-definition leaves a redeploy pending, and where the pack pins a tag below the running one (the running tag is
-kept: a redeploy never moves a tag and an update never downgrades).
+definition leaves a redeploy pending (or that it cannot tell, when the new definition does not render), and
+where the pack pins a tag of the same image below the running one (the running tag is kept: a redeploy never
+moves a tag and an update never downgrades). Both ``add`` paths install only the tree whose sha256 the operator
+was shown. Until the service restarts it still runs the old definitions while jobs read the new tree from disk,
+so without ``--restart`` the command says not to run jobs for the pack's apps before restarting.
 """
 
 from __future__ import annotations
@@ -33,10 +36,13 @@ from stackhull.core import locks
 from stackhull.core.systemd import Systemd, SystemdError
 from stackhull.core.unit import UNIT_NAME
 from stackhull.lifecycle import options, records
+from stackhull.lifecycle.redeploy import _same_repo  # noqa: PLC2701 - the rule a redeploy keeps a tag by
 from stackhull.updates import versions
 
 RESTART = "Restart the service to load it: systemctl restart stackhull"
 AFTER_RESTART = "health probe, update policy and hooks take effect after the restart"
+MIXED = ("until stackhull restarts, do not run app jobs for this pack's apps; "
+         "run `systemctl restart stackhull` (or re-run with --restart) now")  # fmt: skip
 ARCHIVES = (".whl", ".zip")
 
 
@@ -150,14 +156,16 @@ def _add(rt: Any, a: Any) -> int:
         if a.replace:
             try:
                 done = packs.replace(base, root, reserved_ids=_reserved(rt), installed=lambda: _installed(rt),
-                                     registry=rt.registry, paths=rt.paths, owner="cli.pack_replace")  # fmt: skip
+                                     registry=rt.registry, paths=rt.paths, owner="cli.pack_replace",
+                                     expected_digest=digest)  # fmt: skip
             except packs.PackError as exc:
                 _problems(exc)
                 return 1
         else:
             try:
                 with _locked(rt, "cli.pack_add"):
-                    installed, digest, path = packs.install(base, root, reserved_ids=_reserved(rt))
+                    installed, digest, path = packs.install(base, root, reserved_ids=_reserved(rt),
+                                                            expected_digest=digest)  # fmt: skip
             except packs.PackError as exc:
                 _problems(exc)
                 return 1
@@ -192,11 +200,14 @@ def _report(rt: Any, app_id: str) -> None:
     """Say whether the installed ``app_id`` is pending a redeploy under the new definition, and any tag kept."""
     try:
         m = rt.registry.get(app_id)
-        reason = options.pending_reason(rt, m)
+        reason, error = options.pending_verdict(rt, m)
     except Exception:  # noqa: BLE001 - a report line only; the doctor's apps.pending_redeploy has the final word
         say(f"{app_id}: cannot tell whether a redeploy is pending; doctor apps.pending_redeploy says after the restart")
         return
-    if reason is None:
+    if error is not None:
+        say(f"{app_id}: cannot tell whether a redeploy is pending (the new definition does not render: {error}); "
+            "doctor apps.pending_redeploy says after the restart")  # fmt: skip
+    elif reason is None:
         say(f"{app_id}: no redeploy pending")
     else:
         say(f"{app_id}: redeploy pending: {reason} - `cs redeploy {app_id}` after the restart")
@@ -205,7 +216,9 @@ def _report(rt: Any, app_id: str) -> None:
     for key, spec in m.all_containers.items():
         ref, u = refs.get(key) or {}, spec.update
         running = str(ref.get("tag") or "")
-        if u is None or not running or running == spec.tag:
+        if u is None or ref.get("v1") or not running or running == spec.tag:
+            continue
+        if not _same_repo(ref.get("repo"), spec.image):  # as redeploy._pin_or_running: tags of two repos don't compare
             continue
         pin, now = versions.parse(spec.tag, u.scheme, u.series), versions.parse(running, u.scheme, u.series)
         if pin is None or now is None:
@@ -229,6 +242,7 @@ def _finish(a: Any, *, replaced: bool) -> int:
     say(RESTART)
     if replaced:
         say(AFTER_RESTART)
+        warn(MIXED)
     return 0
 
 

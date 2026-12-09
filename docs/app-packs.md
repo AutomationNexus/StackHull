@@ -96,18 +96,23 @@ The upgrade is all-or-nothing:
 
 1. the new tree is copied to `<state>/packs/.stage-<id>-<random>`, set to the state dir's modes and
    checked exactly as the service will load it — ownership, `pack.yml`, `min_manager`, its hash
-   (which must equal the hash you confirmed), the app manifests, no app id another pack provides —
-   and the whole pack set is checked against the app registry;
+   (which must equal the hash you confirmed: a source that changed after the hash was shown is
+   refused), the app manifests, no app id another pack provides — and the whole pack set is checked
+   against the app registry;
 2. holding the `packs` lock and the lock of every app in the pack (so a running install, update or
    redeploy of one of them finishes first), the old tree is renamed to
-   `.replaced-<id>-<random>`, the new one renamed into place and its hash trusted. A failure at
-   any step renames everything back, and the old hash stays trusted;
+   `.replaced-<id>-<random>`, the new one renamed into place and its hash trusted. A failure
+   before the new hash is recorded renames everything back, and the old hash stays trusted; a
+   failure after it is recorded keeps the new, trusted tree (renaming back would leave the old
+   tree under the new hash, which would not load);
 3. the set-aside old tree is deleted.
 
 If the host stops in the middle, the next `cs pack add <path> --replace` restores the set-aside
 tree first. Until then, `cs pack list` and doctor `apps.packs` name any leftover `.stage-*` or
 `.replaced-*` directory; neither is ever loaded. A stop between the rename and the trust write
 leaves the new tree untrusted, so it does not load at the next start; run the same replace again.
+`cs pack remove <id>` also deletes that pack's own leftovers, so a later add cannot restore an old
+tree.
 
 Afterwards the command prints `<id> <old version> -> <new version>` and, for each installed app of
 the pack, whether the new definition leaves a redeploy pending:
@@ -117,14 +122,22 @@ mypack 0.2.4 -> 0.2.5
 myapp: redeploy pending: definition - `cs redeploy myapp` after the restart
 ```
 
-A change confined to the health probe, the update policy or the image tag is not pending. Tags never
-move backwards: a redeploy keeps the running tag, and an update never downgrades. Where the new
-pack pins a tag below the running one, the command says the running tag is kept; a higher pin is
-offered as a normal update.
+A change confined to the health probe or the update policy is not pending. A new image tag is not
+pending for a container with an `update:` block, which keeps its running tag; for a container
+without one the tag is part of the definition, so the change is pending. When the new definition
+does not render, the command says it cannot tell (naming the error) rather than "no redeploy
+pending"; doctor `apps.pending_redeploy` gives the answer after the restart.
 
-The running service still holds the old definitions until it restarts. Pass `--restart` to restart
-it at once; without it, restart it yourself (`systemctl restart stackhull`) — the new health probe,
-update policy and hooks take effect after the restart, and a pending redeploy should run after it.
+Tags never move backwards: a redeploy keeps the running tag of a container with an `update:` block,
+and an update never downgrades. Where the new pack pins a tag of the same image below the running
+one, the command says the running tag is kept; a higher pin is offered as a normal update.
+
+The running service still holds the old definitions until it restarts, while a job (a redeploy, an
+update, the doctor's dry render) reads the templates and hooks from the new tree on disk. Pass
+`--restart` to restart it at once. Without it, the command warns: until stackhull restarts, do not
+run app jobs for this pack's apps; run `systemctl restart stackhull` (or re-run with `--restart`)
+now. The new health probe, update policy and hooks take effect after the restart, and a pending
+redeploy should run after it.
 
 ## What a pack app gets
 
