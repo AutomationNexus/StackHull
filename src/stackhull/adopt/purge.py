@@ -12,11 +12,14 @@ import shutil
 from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
+from typing import Any
 
+from stackhull.adopt import legacy_mounts
 from stackhull.adopt.apply import AdoptError
 from stackhull.adopt.detect import Layout
 from stackhull.adopt.ledger import ROOT, Ledger
 from stackhull.core.systemd import Systemd, SystemdError
+from stackhull.docker.controller import DockerUnavailable
 
 _DENY = {Path(p) for p in ("/", "/etc", "/var", "/var/lib", "/opt", "/usr", "/home", "/root", "/srv")}
 
@@ -31,9 +34,30 @@ def _remove_tree(path: Path) -> None:
         shutil.rmtree(path)
 
 
+def _refuse_legacy_binds(led: Ledger, docker: Any) -> None:
+    """Fail closed: purge only when Docker answers and no container still mounts the old state dir."""
+    old = Path(led.data["source"]["state"])
+    if docker is None:
+        raise AdoptError("cannot check which containers still mount the old state dir (no Docker); refusing to purge")
+    try:
+        binds = legacy_mounts.legacy_binds(docker, old)
+    except DockerUnavailable:
+        raise AdoptError(
+            "Docker is not reachable, so containers still mounting the old state dir cannot be ruled out; "
+            "start Docker and retry `cs adopt --purge-old`"
+        ) from None
+    if binds:
+        lines = [f"  {line}" for line in legacy_mounts.redeploy_lines(legacy_mounts.apps_of(binds))[:-1]]
+        names = ", ".join(sorted({b.container for b in binds}))
+        raise AdoptError(
+            f"{len(binds)} container(s) still mount {old} ({names}); they cannot start again after a "
+            "restart or reboot. Redeploy first:\n" + "\n".join(lines) + "\nthen retry `cs adopt --purge-old`"
+        )
+
+
 def purge(
     *, layout: Layout = Layout(), root: Path | str = ROOT, systemd: Systemd | None = None,
-    out: Callable[[str], None] | None = None,
+    docker: Any = None, out: Callable[[str], None] | None = None,
 ) -> Ledger:  # fmt: skip
     """Delete the predecessor unit, ``/opt/cognitivesystems`` and the alias (the snapshot stays)."""
     say = out or print
@@ -50,6 +74,7 @@ def purge(
             f"{layout.state} or {layout.etc} exists again — this host looks rolled back; "
             "refusing to purge the predecessor it is running from"
         )
+    _refuse_legacy_binds(led, docker)
     sysd = systemd or Systemd()
     with suppress(SystemdError):
         if layout.unit.is_file() and sysd.is_active(layout.unit_name):

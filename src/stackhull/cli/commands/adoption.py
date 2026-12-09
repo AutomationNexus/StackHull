@@ -62,7 +62,7 @@ def adopt(a: Any) -> int:
         if a.yes:
             warn("--yes does not apply to --resume; pass the typed phrase when a step asks for one")
         try:
-            resume(layout=layout, out=say)
+            resume(layout=layout, docker=_common.make_docker(), out=say)
         except AdoptError as exc:
             warn(str(exc))
             return 1
@@ -79,7 +79,7 @@ def adopt(a: Any) -> int:
         elif mode == "rollback":
             rollback(layout=layout, out=say, docker=_common.make_docker())
         else:
-            purge(layout=layout, out=say)
+            purge(layout=layout, docker=_common.make_docker(), out=say)
     except AdoptError as exc:
         warn(str(exc))
         return 1

@@ -7,7 +7,7 @@ import sqlite3
 
 import pytest
 
-from _adopt_helpers import build
+from _adopt_helpers import FakeDocker, bind, build
 from stackhull.adopt.apply import AdoptError, apply
 from stackhull.adopt.detect import probe
 from stackhull.adopt.ledger import Ledger
@@ -86,7 +86,8 @@ def test_rollback_twice_is_refused(tmp_path):
 def test_purge_removes_the_predecessor_but_keeps_the_snapshot(tmp_path):
     host = build(tmp_path)
     led = _apply(host)
-    done = purge(layout=host.layout, root=host.run_root, systemd=host.systemd, out=host.say)
+    done = purge(layout=host.layout, root=host.run_root, systemd=host.systemd, docker=host.docker,
+                 out=host.say)
     assert done.state == "purged"
     assert not host.layout.unit.exists()
     assert not host.layout.opt.exists()
@@ -97,7 +98,7 @@ def test_purge_removes_the_predecessor_but_keeps_the_snapshot(tmp_path):
 def test_purge_refuses_before_a_verified_adoption(tmp_path):
     host = build(tmp_path)
     with pytest.raises(AdoptError, match="no adoption run"):
-        purge(layout=host.layout, root=host.run_root, systemd=host.systemd)
+        purge(layout=host.layout, root=host.run_root, systemd=host.systemd, docker=host.docker)
 
 
 def test_purge_refuses_after_a_rollback(tmp_path):
@@ -105,5 +106,31 @@ def test_purge_refuses_after_a_rollback(tmp_path):
     _apply(host)
     _rollback(host)
     with pytest.raises(AdoptError, match="rolled_back"):
-        purge(layout=host.layout, root=host.run_root, systemd=host.systemd)
+        purge(layout=host.layout, root=host.run_root, systemd=host.systemd, docker=host.docker)
     assert Ledger.newest(host.run_root).state == "rolled_back"
+
+
+def test_purge_refuses_while_a_container_still_mounts_the_old_state_dir(tmp_path):
+    host = build(tmp_path)
+    old = host.layout.state
+    host.docker = FakeDocker(
+        ("sonarr", "radarr"), mounts={"sonarr": [bind(f"{old}/stacks/sonarr")]},
+        labels={"sonarr": {"io.stackhull.app": "sonarr"}},
+    )
+    _apply(host)
+    with pytest.raises(AdoptError, match="cs redeploy sonarr"):
+        purge(layout=host.layout, root=host.run_root, systemd=host.systemd, docker=host.docker)
+    assert Ledger.newest(host.run_root).state == "applied"
+    assert host.layout.unit.exists(), "nothing was removed"
+    host.docker.mounts.clear()  # redeployed
+    assert purge(layout=host.layout, root=host.run_root, systemd=host.systemd, docker=host.docker,
+                 out=host.say).state == "purged"
+
+
+def test_purge_refuses_when_docker_cannot_be_asked(tmp_path):
+    host = build(tmp_path)
+    _apply(host)
+    for docker in (None, FakeDocker(down=True)):
+        with pytest.raises(AdoptError, match="Docker|docker"):
+            purge(layout=host.layout, root=host.run_root, systemd=host.systemd, docker=docker)
+    assert host.layout.unit.exists()

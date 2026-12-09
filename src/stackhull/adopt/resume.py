@@ -15,7 +15,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from stackhull.adopt.apply import AdoptError, install_from_ledger, make_context, run_steps
+from stackhull.adopt.apply import (
+    AdoptError,
+    install_from_ledger,
+    make_context,
+    report_redeploys,
+    run_steps,
+)
 from stackhull.adopt.detect import Layout
 from stackhull.adopt.ledger import ROOT, Ledger
 from stackhull.core.runtime import BootstrapError
@@ -55,4 +61,5 @@ def resume(
     run_steps(ctx, only_pending=True)
     led.set_state("applied")
     ctx.out("adoption complete")
+    report_redeploys(led, ctx.out)
     return led
