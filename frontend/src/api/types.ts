@@ -9888,6 +9888,11 @@ export interface components {
                 [key: string]: unknown;
             };
             /**
+             * Retired
+             * @default false
+             */
+            retired: boolean;
+            /**
              * Units
              * @default []
              */

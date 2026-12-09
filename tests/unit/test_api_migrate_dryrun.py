@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import builtins
+import io
+import json
+import os
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from _api_helpers import make_api
@@ -98,7 +103,8 @@ def test_no_v1_install_fails_the_job_and_stores_nothing(api, tmp_path, monkeypat
 def test_the_detector_route(api, v1):
     body = api.client().get("/api/migrate/v1").json()
     assert body["detected"] is True and isinstance(body["units"], list)
-    assert set(body) == {"detected", "version", "units", "install_layout"}
+    assert set(body) == {"detected", "retired", "version", "units", "install_layout"}
+    assert body["retired"] is False
 
 
 def test_the_detector_route_on_a_clean_host(api, tmp_path, monkeypatch):
@@ -108,3 +114,66 @@ def test_the_detector_route_on_a_clean_host(api, tmp_path, monkeypatch):
     monkeypatch.setattr(migrate_jobs, "make_host_env", lambda: clean)
     body = api.client().get("/api/migrate/v1").json()
     assert body["detected"] is False and body["units"] == []
+    assert body["retired"] is False
+
+
+@pytest.fixture
+def retired(api, tmp_path, monkeypatch):
+    """Only the leftover state file of a finished migration: no containers, no update unit, a finalized ledger."""
+    fx = build_v1(tmp_path, containers=False)
+    fx.outputs.clear()
+    fx.outputs["systemctl cat cognitivesystems-update.service"] = (1, "")
+    run = api.rt.paths.root / "migration" / "20260101T000000Z-aaaa"
+    run.mkdir(parents=True)
+    ledger = {"version": 1, "run_id": run.name, "state": "finalized",
+              "facts": {"finalize": {"state_root": str(fx.state_path.parent)}}}  # fmt: skip
+    (run / "ledger.json").write_text(json.dumps(ledger), encoding="utf-8")
+    api.rt.docker = fx.docker
+    monkeypatch.setattr(migrate_jobs, "make_host_env", lambda: fx.env)
+    return fx
+
+
+def _forbid_state_file(monkeypatch, state_path):
+    target = os.path.normcase(os.path.abspath(state_path))
+
+    def hits(p):
+        try:
+            return os.path.normcase(os.path.abspath(os.fspath(p))) == target
+        except TypeError:
+            return False
+
+    def wrap(real):
+        def guarded(p, *a, **k):
+            if hits(p):
+                raise AssertionError("the v1 state file was opened")
+            return real(p, *a, **k)
+
+        return guarded
+
+    def wrap_method(real):
+        def guarded(self, *a, **k):
+            if hits(self):
+                raise AssertionError("the v1 state file was read")
+            return real(self, *a, **k)
+
+        return guarded
+
+    for mod, name in ((builtins, "open"), (io, "open"), (os, "open")):
+        monkeypatch.setattr(mod, name, wrap(getattr(mod, name)))
+    for name in ("read_text", "read_bytes", "open"):
+        monkeypatch.setattr(Path, name, wrap_method(getattr(Path, name)))
+
+
+def test_a_retired_v1_is_not_detected_and_the_state_file_is_not_read(api, retired, monkeypatch):
+    client = api.client()
+    _forbid_state_file(monkeypatch, retired.state_path)
+    body = client.get("/api/migrate/v1").json()
+    assert body == {"detected": False, "retired": True, "version": None, "units": [], "install_layout": {}}
+    assert str(retired.state_path.parent) not in json.dumps(body)
+
+
+def test_the_dry_run_job_refuses_a_retired_v1_without_reading_the_state_file(api, retired, monkeypatch):
+    _forbid_state_file(monkeypatch, retired.state_path)
+    job = api.rt.runner.run_inline("migrate.dryrun", {}, actor="operator")
+    assert job.status == "failed" and "already migrated" in job.error
+    assert api.client().get("/api/migrate/dry-run/latest").status_code == 404

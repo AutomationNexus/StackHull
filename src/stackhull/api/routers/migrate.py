@@ -23,7 +23,7 @@ from stackhull.migrate import reports
 from stackhull.migrate.ledger import Ledger, used_report_ids
 from stackhull.migrate.readonly import ReadOnlyDocker
 from stackhull.migrate.steps.s00_preconditions import Refused, confirm
-from stackhull.migrate.v1_reader import detect_v1
+from stackhull.migrate.v1_reader import detect_v1, retired_v1_at
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
@@ -50,6 +50,7 @@ class V1Detected(BaseModel):
     """What the detector found; the other fields are empty when nothing was."""
 
     detected: bool
+    retired: bool = False  # only the leftover state dir of a finalized v1 migration; never offered as a live v1
     version: str | None = None
     units: list[dict[str, str]] = []
     install_layout: dict[str, Any] = {}
@@ -86,9 +87,12 @@ def get_one(report_id: str, rt: Runtime) -> dict[str, Any]:
 @router.get("/migrate/v1", response_model=V1Detected)
 def v1(rt: Runtime) -> dict[str, Any]:
     """Return what ``detect_v1`` finds on this host."""
-    found = detect_v1(ReadOnlyDocker(rt.docker), migrate_jobs.make_host_env())
+    env = migrate_jobs.make_host_env()
+    found = detect_v1(ReadOnlyDocker(rt.docker), env)
     if found is None:
-        return {"detected": False}
+        return {"detected": False, "retired": False}
+    if retired_v1_at(found, env, rt.paths.root) is not None:
+        return {"detected": False, "retired": True}
     return {"detected": True, "version": found.version, "units": found.units,
             "install_layout": found.install_layout}  # fmt: skip
 

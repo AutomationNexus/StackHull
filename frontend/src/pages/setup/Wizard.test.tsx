@@ -97,6 +97,14 @@ test('without v1 (not detected, or the call fails) the wizard goes on to the nex
   expect(await screen.findByRole('button', { name: 'Done storage' })).toBeInTheDocument()
 })
 
+test('a retired v1 (only its leftover state dir) is not announced: the wizard goes on to the next step', async () => {
+  stubFetch({ 'GET /api/migrate/v1': res({ detected: false, retired: true, units: [], install_layout: {} }) })
+  renderAt(<Wizard steps={[adminV1(), fake('storage')]} />, '/setup', '/setup', { status: 'setup' })
+  await userEvent.click(screen.getByRole('button', { name: 'Done admin' }))
+  expect(await screen.findByRole('button', { name: 'Done storage' })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'A v1 install was found' })).toBeNull()
+})
+
 // WP-60: the progress rail
 const rail = () => within(screen.getByRole('list', { name: 'Setup steps' })).getAllByRole('listitem')
 const current = () => rail().filter((li) => li.getAttribute('aria-current') === 'step').map((li) => li.textContent)

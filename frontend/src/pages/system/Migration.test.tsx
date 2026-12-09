@@ -287,3 +287,12 @@ test('the page is the System nav entry "v1 import"', () => {
   expect(screen.getByRole('heading', { level: 1, name: 'v1 import' })).toBeInTheDocument()
   expect(NAV).toContainEqual({ path: '/system/v1-import', label: 'v1 import', section: 'System' })
 })
+
+test('a retired v1 shows the leftover note and no import actions', async () => {
+  const f = stubFetch(ok({ 'GET /api/migrate/v1': res({ detected: false, retired: true, units: [], install_layout: {} }) }))
+  open()
+  expect(await screen.findByText(/finished v1 migration left its old state directory behind/)).toBeInTheDocument()
+  expect(screen.getByText(/cs doctor --preflight/)).toBeInTheDocument()
+  expect(screen.queryByRole('button')).toBeNull()
+  expect(f.mock.calls.some((c) => c[0] === STATUS.slice(4))).toBe(false)
+})

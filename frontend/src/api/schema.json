@@ -14706,6 +14706,11 @@
             "title": "Install Layout",
             "type": "object"
           },
+          "retired": {
+            "default": false,
+            "title": "Retired",
+            "type": "boolean"
+          },
           "units": {
             "default": [],
             "items": {
