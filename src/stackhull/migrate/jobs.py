@@ -13,7 +13,7 @@ from stackhull.lifecycle import external_routes
 from stackhull.migrate.dryrun import run_dry_run
 from stackhull.migrate.readonly import ReadOnlyDocker
 from stackhull.migrate.reports import store_report
-from stackhull.migrate.v1_reader import HostEnv, discover_state
+from stackhull.migrate.v1_reader import HostEnv, detect_v1, discover_state, retired_v1_at
 
 
 class DryRunError(RuntimeError):
@@ -33,6 +33,8 @@ def dryrun(ctx: JobContext, params: dict[str, Any]) -> None:
     state = discover_state(None, env)
     if state is None:
         raise DryRunError("no v1 install found")
+    if retired_v1_at(detect_v1(ReadOnlyDocker(rt.docker), env), env, rt.paths.root) is not None:
+        raise DryRunError("the v1 install was already migrated; only its leftover state directory remains")
     ctx.step("run the dry-run")
     try:
         report = run_dry_run(state, ReadOnlyDocker(rt.docker), env, rt.registry, state_dir=rt.paths.root, edge=rt.settings.edge,

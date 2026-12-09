@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 
 import pytest
+from _state_guard import forbid_state_file
 from v1_fixture import add_app, build_v1, registry_without
 
 from stackhull import cli as cli_pkg
 from stackhull.cli import commands
+from stackhull.migrate.v1_reader import detect_v1
 
 
 @pytest.fixture
@@ -135,3 +137,30 @@ def test_json_is_redacted_and_stays_valid(mig, monkeypatch, capsys):
     out = capsys.readouterr().out
     data = json.loads(out)
     assert "hunter2pw" not in out and "secrets" in data["plan"]
+
+
+def test_a_retired_v1_exits_one_before_reading_the_state_file_and_stores_nothing(mig, monkeypatch, capsys):
+    import json as _json
+
+    fx = build_v1(mig.fx.state_path.parent.parent / "retired", containers=False)
+    fx.outputs.clear()
+    fx.outputs["systemctl cat cognitivesystems-update.service"] = (1, "")
+    run = mig.mgr / "migration" / "20260101T000000Z-aaaa"
+    run.mkdir(parents=True)
+    (run / "ledger.json").write_text(_json.dumps({"version": 1, "run_id": run.name, "state": "finalized",
+        "facts": {"finalize": {"state_root": str(fx.state_path.parent)}}}), encoding="utf-8")  # fmt: skip
+    monkeypatch.setattr(commands._common, "make_docker", lambda: fx.docker)
+    monkeypatch.setattr(commands._common, "make_host_env", lambda: fx.env)
+    monkeypatch.setattr(commands._common, "detect_v1", detect_v1)  # the suite stubs it out
+    forbid_state_file(monkeypatch, fx.state_path)
+    assert mig.run("--dry-run") == 1
+    cap = capsys.readouterr()
+    assert cap.out == "" and "already migrated" in cap.err and "cs doctor --preflight" in cap.err
+    assert not (mig.mgr / "cs.db").exists()
+
+
+def test_an_explicit_v1_state_is_still_allowed_on_a_retired_host(mig, monkeypatch, capsys):
+    """Deliberate: --v1-state is an operator override; the apply guard still refuses a second migration."""
+    monkeypatch.setattr(commands._common, "retired_v1", lambda *a, **k: mig.mgr)
+    assert mig.run("--dry-run", "--json", "--v1-state", str(mig.fx.state_path)) in (0, 2)
+    assert "already migrated" not in capsys.readouterr().err

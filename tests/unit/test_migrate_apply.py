@@ -333,7 +333,7 @@ def test_the_backup_is_taken_before_the_first_snapshot_read_of_docker(rt, report
         seen["calls_at_backup"] = len(fx.docker.calls)
         return "set-1"
 
-    n = len(fx.docker.calls)
+    n = len(fx.docker.calls) + 1  # the retired-v1 guard's one list_containers read runs first
     run_step0(rt, report, backup=backup)
     assert seen["calls_at_backup"] == n and len(fx.docker.calls) > n
 
@@ -342,7 +342,7 @@ def test_the_backup_is_taken_before_the_first_snapshot_read_of_docker(rt, report
 def test_a_failing_write_probe_stops_before_the_backup_and_any_docker_write(rt, report, fx, bad):
     called = []
     probes = {k: (k != bad, "fail" if k == bad else "ok") for k in ("root_squash", "hardlink", "bridge_host")}
-    n = len(fx.docker.calls)
+    n = len(fx.docker.calls) + 1  # the retired-v1 guard's one list_containers read runs first
     with pytest.raises(StepError) as exc:
         run_step0(rt, report, probes=lambda env: probes, backup=lambda env: called.append(1) or "x")
     led = Ledger.newest(rt.paths.root)

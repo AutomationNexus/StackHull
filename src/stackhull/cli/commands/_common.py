@@ -21,7 +21,7 @@ from stackhull.cli.output import JobPrinter, say, warn
 from stackhull.core.runtime import load_bootstrap_config as load_bootstrap_config  # a seam: not used here
 from stackhull.docker.controller import Docker
 from stackhull.migrate.readonly import ReadOnlyDocker
-from stackhull.migrate.v1_reader import HostEnv, V1Install, detect_v1, retired_v1 as _retired_v1
+from stackhull.migrate.v1_reader import HostEnv, V1Install, detect_v1, retired_v1_at as _retired_v1_at
 
 
 POLL_SECONDS = 2
@@ -158,14 +158,13 @@ def make_host_env() -> HostEnv:
 
 def retired_v1(v1: V1Install | None, env: HostEnv) -> Path | None:
     """Return the finalized ledger dir when ``v1`` is only the leftover state a finished migration kept."""
-    from stackhull.core.paths import DEFAULT_CS_TOML, DEFAULT_STATE_DIR, state_dir
+    from stackhull.core.paths import DEFAULT_CS_TOML, state_dir
 
-    roots = [DEFAULT_STATE_DIR]
     try:
-        roots.insert(0, state_dir(cs_toml=DEFAULT_CS_TOML))
+        configured: Path | None = state_dir(cs_toml=DEFAULT_CS_TOML)
     except ValueError:
-        pass
-    return _retired_v1(v1, env, roots)
+        configured = None
+    return _retired_v1_at(v1, env, configured)
 
 
 V1_HINT = (

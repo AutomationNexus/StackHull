@@ -90,6 +90,8 @@ export function Migration() {
     runRef.current = run
   })
   const [status, setStatus] = useState<Status | null>(null)
+  const [retired, setRetired] = useState(false) // no run here, but a finished migration's leftover state dir exists
+  const probed = useRef(false)
   const [report, setReport] = useState<Report | null>(null)
   const [ask, setAsk] = useState<Ask | null>(null)
   const [movePort, setMovePort] = useState(false)
@@ -97,7 +99,13 @@ export function Migration() {
   const [job, setJob] = useState<{ id: number; ended: boolean } | null>(null)
   const load = useCallback(async () => {
     setNow(Date.now())
-    setStatus(await api<Status>('/api/migrate/status'))
+    const st = await api<Status>('/api/migrate/status')
+    if (st.state === 'none' && !probed.current) {
+      probed.current = true // once per mount: the busy poll never asks again
+      const found = await api<Schemas['V1Detected']>('/api/migrate/v1').catch(() => null) // a failed probe is not "retired"
+      setRetired(found?.retired === true)
+    }
+    setStatus(st)
     setReport(await api<Report>('/api/migrate/dry-run/latest').catch(() => null)) // 404: no report yet
   }, [])
   useEffect(() => {
@@ -126,6 +134,19 @@ export function Migration() {
   const used = !!report && state !== 'none' && status?.report_id === report.id // a report starts one run (WP-123)
   const canApply = !!report && report.blockers.length === 0 && !stale && !used && !busy
   const label = ask === 'apply' && state === 'stopped' ? 'Resume' : ask === 'apply' ? 'Apply' : ask === 'rollback' ? 'Roll back' : 'Finalize'
+  if (retired && status?.state === 'none') {
+    return (
+      <div className="migration">
+        <PageHeader title="v1 import" />
+        <Panel title="Already migrated">
+          <p>
+            A finished v1 migration left its old state directory behind. It still holds v1 secrets; delete it by hand once
+            you are sure you no longer need it. <code>cs doctor --preflight</code> names it.
+          </p>
+        </Panel>
+      </div>
+    )
+  }
   return (
     <div className="migration">
       <PageHeader title="v1 import" summary={status ? `Import state: ${state}` : undefined}

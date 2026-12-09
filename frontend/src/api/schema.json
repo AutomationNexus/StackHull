@@ -14694,7 +14694,7 @@
         "type": "object"
       },
       "V1Detected": {
-        "description": "What the detector found; the other fields are empty when nothing was.",
+        "description": "What the detector found; the other fields are empty when nothing was.\n\n``retired`` is true when the only v1 trace is the leftover state dir of a finalized migration: then\n``detected`` is false and nothing is offered to import.",
         "properties": {
           "detected": {
             "title": "Detected",
@@ -14705,6 +14705,11 @@
             "default": {},
             "title": "Install Layout",
             "type": "object"
+          },
+          "retired": {
+            "default": false,
+            "title": "Retired",
+            "type": "boolean"
           },
           "units": {
             "default": [],
@@ -19972,7 +19977,7 @@
     },
     "/api/migrate/dry-run": {
       "post": {
-        "description": "Queue the dry-run job; a second one while it is queued or running is a 409.",
+        "description": "Queue the dry-run job; a second one while it is queued or running is a 409, as is a retired v1.",
         "operationId": "start_dry_run_api_migrate_dry_run_post",
         "responses": {
           "202": {
@@ -20149,7 +20154,7 @@
     },
     "/api/migrate/v1": {
       "get": {
-        "description": "Return what ``detect_v1`` finds on this host.",
+        "description": "Return what ``detect_v1`` finds; a finalized migration's leftover state dir is ``retired``, not detected.",
         "operationId": "v1_api_migrate_v1_get",
         "responses": {
           "200": {

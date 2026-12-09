@@ -466,6 +466,16 @@ def retired_v1(
     return None
 
 
+def retired_v1_at(v1: V1Install | None, env: HostEnv | None = None, state_dir: Path | str | None = None) -> Path | None:
+    """``retired_v1`` over the manager's own state dir (when known) and the default one: the CLI's and API's roots."""
+    from stackhull.core.paths import DEFAULT_STATE_DIR
+
+    roots: list[Path | str] = [DEFAULT_STATE_DIR]
+    if state_dir is not None:
+        roots.insert(0, state_dir)
+    return retired_v1(v1, env, roots)
+
+
 def _same_dir(a: Any, b: Path) -> bool:
     if not isinstance(a, str):
         return False

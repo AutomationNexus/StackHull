@@ -287,3 +287,38 @@ test('the page is the System nav entry "v1 import"', () => {
   expect(screen.getByRole('heading', { level: 1, name: 'v1 import' })).toBeInTheDocument()
   expect(NAV).toContainEqual({ path: '/system/v1-import', label: 'v1 import', section: 'System' })
 })
+
+const V1 = 'GET /api/migrate/v1'
+const v1Calls = (f: ReturnType<typeof stubFetch>) => f.mock.calls.filter((c) => c[0] === '/api/migrate/v1').length
+const v1Body = (retired: boolean) => res({ detected: false, retired, units: [], install_layout: {} })
+
+test('no run yet and a retired v1: the leftover note, no actions', async () => {
+  stubFetch(ok({ [V1]: v1Body(true) }))
+  open()
+  expect(await screen.findByText(/finished v1 migration left its old state directory behind/)).toBeInTheDocument()
+  expect(screen.getByText(/cs doctor --preflight/)).toBeInTheDocument()
+  expect(screen.queryByRole('button')).toBeNull()
+})
+
+test('no run yet and no retired v1: the normal page', async () => {
+  stubFetch(ok({ [V1]: v1Body(false) }))
+  open()
+  expect(await screen.findByRole('button', { name: 'Run dry-run' })).toBeInTheDocument()
+  expect(screen.queryByText(/left its old state directory behind/)).toBeNull()
+})
+
+test('a finalized run keeps its Summary and never probes v1, even if v1 reads as retired', async () => {
+  const f = stubFetch(ok({ [STATUS]: res(status({ state: 'finalized' })), [V1]: v1Body(true) }))
+  open()
+  expect(await screen.findByRole('region', { name: 'Summary' })).toBeInTheDocument()
+  expect(screen.queryByText(/left its old state directory behind/)).toBeNull()
+  expect(v1Calls(f)).toBe(0)
+})
+
+test('polling while busy never calls /api/migrate/v1 again', async () => {
+  const f = stubFetch(ok({ [V1]: v1Body(false), 'POST /api/migrate/dry-run': res({ job_id: 3 }, 202) }))
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Run dry-run' }))
+  await waitFor(() => expect(f.mock.calls.filter((c) => c[0] === '/api/migrate/status').length).toBeGreaterThan(1), { timeout: 5000 })
+  expect(v1Calls(f)).toBe(1)
+}, 10_000)

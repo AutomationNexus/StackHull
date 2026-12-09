@@ -23,7 +23,7 @@ from stackhull.migrate import reports
 from stackhull.migrate.ledger import Ledger, used_report_ids
 from stackhull.migrate.readonly import ReadOnlyDocker
 from stackhull.migrate.steps.s00_preconditions import Refused, confirm
-from stackhull.migrate.v1_reader import detect_v1
+from stackhull.migrate.v1_reader import detect_v1, retired_v1_at
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
@@ -47,9 +47,14 @@ class DryRunReportOut(BaseModel):
 
 
 class V1Detected(BaseModel):
-    """What the detector found; the other fields are empty when nothing was."""
+    """What the detector found; the other fields are empty when nothing was.
+
+    ``retired`` is true when the only v1 trace is the leftover state dir of a finalized migration: then
+    ``detected`` is false and nothing is offered to import.
+    """
 
     detected: bool
+    retired: bool = False
     version: str | None = None
     units: list[dict[str, str]] = []
     install_layout: dict[str, Any] = {}
@@ -57,7 +62,11 @@ class V1Detected(BaseModel):
 
 @router.post("/migrate/dry-run", response_model=JobAccepted, status_code=202)
 def start_dry_run(rt: Runtime, response: Response) -> dict[str, int]:
-    """Queue the dry-run job; a second one while it is queued or running is a 409."""
+    """Queue the dry-run job; a second one while it is queued or running is a 409, as is a retired v1."""
+    try:
+        migrate_apply.refuse_retired(rt, Ledger.newest(rt.paths.root), migrate_jobs.make_host_env())
+    except migrate_apply.ApplyRefused as exc:
+        raise ApiError(ErrorCode.CONFLICT, str(exc)) from None
     try:
         job_id = rt.runner.submit("migrate.dryrun", {}, actor="operator")
     except JobConflict:
@@ -85,10 +94,13 @@ def get_one(report_id: str, rt: Runtime) -> dict[str, Any]:
 
 @router.get("/migrate/v1", response_model=V1Detected)
 def v1(rt: Runtime) -> dict[str, Any]:
-    """Return what ``detect_v1`` finds on this host."""
-    found = detect_v1(ReadOnlyDocker(rt.docker), migrate_jobs.make_host_env())
+    """Return what ``detect_v1`` finds; a finalized migration's leftover state dir is ``retired``, not detected."""
+    env = migrate_jobs.make_host_env()
+    found = detect_v1(ReadOnlyDocker(rt.docker), env)
     if found is None:
-        return {"detected": False}
+        return {"detected": False, "retired": False}
+    if retired_v1_at(found, env, rt.paths.root) is not None:
+        return {"detected": False, "retired": True}
     return {"detected": True, "version": found.version, "units": found.units,
             "install_layout": found.install_layout}  # fmt: skip
 
@@ -183,6 +195,10 @@ def apply_migration(body: ApplyBody, rt: Runtime, response: Response, request: R
         raise ApiError(_REFUSED.get(exc.code, ErrorCode.CONFLICT), str(exc)) from None
     if led is not None and led.state == "applied":
         raise ApiError(ErrorCode.CONFLICT, "the migration is applied; roll back or finalize first")
+    try:  # a finalized run plus a leftover-only v1: a fresh report must not start a second migration
+        migrate_apply.refuse_retired(rt, led, migrate_jobs.make_host_env())
+    except migrate_apply.ApplyRefused as exc:
+        raise ApiError(ErrorCode.CONFLICT, str(exc)) from None
     return _submit(rt, response, migrate_apply.KIND, {"report_id": report["id"]})
 
 
