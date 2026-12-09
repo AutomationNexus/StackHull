@@ -305,8 +305,9 @@ def report_redeploys(ledger: Ledger, out: Callable[[str], None]) -> None:
     """Print the sorted ``cs redeploy <app>`` list verify found, then the purge step."""
     noted = ledger.data["facts"].get("legacy_binds") or {}
     apps = list(noted.get("apps") or [])
-    if apps:
-        out("containers still bound to the old state dir; redeploy each app:")
+    if not apps:
+        return
+    out("containers still bound to the old state dir; redeploy each app:")
     for line in legacy_mounts.redeploy_lines(apps):
         out(f"  {line}")
 
