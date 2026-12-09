@@ -78,7 +78,9 @@ def migrate(a: Any) -> int:
     if state is None:
         warn("no v1 install found" + (" at that --v1-state path" if a.v1_state else ""))
         return 1
-    if not a.v1_state and _common.retired_v1(_common.detect_v1(_common.ReadOnlyDocker(_common.make_docker()), env), env) is not None:
+    # An explicit --v1-state is deliberate and stays allowed: the apply guard still refuses a second migration.
+    found = None if a.v1_state else _common.detect_v1(_common.ReadOnlyDocker(_common.make_docker()), env)
+    if found is not None and _common.retired_v1(found, env) is not None:
         warn("the v1 install was already migrated; only its leftover state directory remains (cs doctor --preflight names it)")
         return 1
     try:  # WP-70: the operator's confirmed mount declarations and named foreign guards

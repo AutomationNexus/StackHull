@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from _state_guard import forbid_state_file
 from v1_fixture import add_app, build_v1, registry_without
 
 from stackhull import cli as cli_pkg
@@ -139,9 +140,7 @@ def test_json_is_redacted_and_stays_valid(mig, monkeypatch, capsys):
 
 
 def test_a_retired_v1_exits_one_before_reading_the_state_file_and_stores_nothing(mig, monkeypatch, capsys):
-    import builtins
     import json as _json
-    import os
 
     fx = build_v1(mig.fx.state_path.parent.parent / "retired", containers=False)
     fx.outputs.clear()
@@ -152,20 +151,16 @@ def test_a_retired_v1_exits_one_before_reading_the_state_file_and_stores_nothing
         "facts": {"finalize": {"state_root": str(fx.state_path.parent)}}}), encoding="utf-8")  # fmt: skip
     monkeypatch.setattr(commands._common, "make_docker", lambda: fx.docker)
     monkeypatch.setattr(commands._common, "make_host_env", lambda: fx.env)
-    target = os.path.normcase(os.path.abspath(fx.state_path))
-    real_open = builtins.open
-
-    def guarded(p, *a, **k):
-        try:
-            if os.path.normcase(os.path.abspath(os.fspath(p))) == target:
-                raise AssertionError("the v1 state file was opened")
-        except TypeError:
-            pass
-        return real_open(p, *a, **k)
-
-    monkeypatch.setattr(builtins, "open", guarded)
     monkeypatch.setattr(commands._common, "detect_v1", detect_v1)  # the suite stubs it out
+    forbid_state_file(monkeypatch, fx.state_path)
     assert mig.run("--dry-run") == 1
     cap = capsys.readouterr()
     assert cap.out == "" and "already migrated" in cap.err and "cs doctor --preflight" in cap.err
     assert not (mig.mgr / "cs.db").exists()
+
+
+def test_an_explicit_v1_state_is_still_allowed_on_a_retired_host(mig, monkeypatch, capsys):
+    """Deliberate: --v1-state is an operator override; the apply guard still refuses a second migration."""
+    monkeypatch.setattr(commands._common, "retired_v1", lambda *a, **k: mig.mgr)
+    assert mig.run("--dry-run", "--json", "--v1-state", str(mig.fx.state_path)) in (0, 2)
+    assert "already migrated" not in capsys.readouterr().err

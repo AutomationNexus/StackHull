@@ -2263,7 +2263,7 @@ export interface paths {
         put?: never;
         /**
          * Start Dry Run
-         * @description Queue the dry-run job; a second one while it is queued or running is a 409.
+         * @description Queue the dry-run job; a second one while it is queued or running is a 409, as is a retired v1.
          */
         post: operations["start_dry_run_api_migrate_dry_run_post"];
         delete?: never;
@@ -2381,7 +2381,7 @@ export interface paths {
         };
         /**
          * V1
-         * @description Return what ``detect_v1`` finds on this host.
+         * @description Return what ``detect_v1`` finds; a finalized migration's leftover state dir is ``retired``, not detected.
          */
         get: operations["v1_api_migrate_v1_get"];
         put?: never;
@@ -9876,6 +9876,9 @@ export interface components {
         /**
          * V1Detected
          * @description What the detector found; the other fields are empty when nothing was.
+         *
+         *     ``retired`` is true when the only v1 trace is the leftover state dir of a finalized migration: then
+         *     ``detected`` is false and nothing is offered to import.
          */
         V1Detected: {
             /** Detected */

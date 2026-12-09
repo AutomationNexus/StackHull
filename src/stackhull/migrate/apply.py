@@ -124,14 +124,21 @@ ALREADY_MIGRATED = "the v1 install was already migrated; only its leftover state
 
 
 def refuse_retired(rt: Any, led: Ledger | None, host: HostEnv) -> None:
-    """Refuse a new run when the newest ledger is finalized and v1 is only its leftover state dir.
+    """Refuse a new run when v1 is only the leftover state dir of a finalized migration.
 
-    Only the state path is compared (``retired_v1_at`` never opens the state file). A resume of an unfinished
-    run never reaches here.
+    Runs when there is no ledger under the runtime's state dir (the finalized one may sit under the default
+    dir, which ``retired_v1_at`` also searches) or the newest one is finalized. Only the state path is compared
+    (the state file is never opened). A probe that cannot run counts as not retired (fail open, like the
+    doctor): this only ever raises ``ApplyRefused``. A resume of an unfinished run never reaches here.
     """
-    if led is None or led.state != "finalized":
+    if led is not None and led.state != "finalized":
         return
-    if retired_v1_at(detect_v1(ReadOnlyDocker(rt.docker), host), host, rt.paths.root) is not None:
+    try:
+        retired = retired_v1_at(detect_v1(ReadOnlyDocker(rt.docker), host), host, rt.paths.root) is not None
+    except Exception:  # noqa: BLE001 - a failing probe must not turn into a 500 or block a real migration
+        log.debug("retired-v1 check could not run; treating v1 as live", exc_info=True)
+        return
+    if retired:
         raise ApplyRefused("already_migrated", ALREADY_MIGRATED)
 
 
