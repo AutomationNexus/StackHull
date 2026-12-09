@@ -437,11 +437,11 @@ def _check_source_tree(src: Path) -> None:
 
 
 def _normalize_modes(base: Path) -> None:
-    """Set every directory under ``base`` to 0755 and every file to 0644."""
+    """Set every directory under ``base`` to 0700 and every file to 0600: the state dir's modes (doctor ``state.perms``)."""
     for dirpath, _dirnames, filenames in os.walk(base):
-        os.chmod(dirpath, 0o755)
+        os.chmod(dirpath, 0o700)
         for name in filenames:
-            os.chmod(Path(dirpath) / name, 0o644)
+            os.chmod(Path(dirpath) / name, 0o600)
 
 
 def install(

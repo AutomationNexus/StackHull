@@ -34,6 +34,7 @@ from stackhull.apps.packs import (
 )
 from stackhull.apps.registry import Registry, RegistryError
 from stackhull.core.checks import CheckContext
+from stackhull.core.hostchecks import _rule
 from stackhull.lifecycle.hooks import HookLoader, HookLoadError
 
 UID = os.getuid() if hasattr(os, "getuid") else 0
@@ -295,10 +296,16 @@ def test_install_normalizes_modes(tmp_path):
     (src / "apps" / "foo").mkdir(parents=True)
     write_app(src / "apps", "foo")
     (src / "pack.yml").write_text(pack_yaml("demo"), encoding="utf-8")
-    (src / "apps" / "foo" / "app.yml").chmod(0o600)
+    (src / "apps" / "foo" / "app.yml").chmod(0o644)
+    (src / "apps" / "foo").chmod(0o755)
     _manifest, _digest, dest = install(src, tmp_path / "packs", reserved_ids=set())
-    assert stat.S_IMODE((dest / "apps" / "foo" / "app.yml").stat().st_mode) == 0o644
-    assert stat.S_IMODE((dest / "apps" / "foo").stat().st_mode) == 0o755
+    assert stat.S_IMODE((dest / "apps" / "foo" / "app.yml").stat().st_mode) == 0o600
+    assert stat.S_IMODE((dest / "apps" / "foo").stat().st_mode) == 0o700
+    # the copy satisfies the doctor's state.perms rule for every path under packs/ (a fresh pack add failed it)
+    for path in [dest, *dest.rglob("*")]:
+        parts = ("packs", *path.relative_to(dest.parent).parts)
+        modes, _gid, _uid = _rule(parts, path.is_dir(), 0)
+        assert stat.S_IMODE(path.stat().st_mode) in modes, path
 
 
 @POSIX
