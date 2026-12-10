@@ -120,22 +120,36 @@ def _unlink(ctx, provider, kind):
     The DELETE is the ``/arr`` page's delete form action (``POST /arr?/delete``, the instance id in ``id``), sent on
     the same admin session ``/arr/new`` uses (RISKS R37; the contract test pins it). It needs the same Origin/Host
     headers (SvelteKit's CSRF check) and answers 303 → ``/arr``; a client that follows the redirect may see 200.
+    Only an entry at the address ``_link`` writes is removed: an operator's row with the same name is left alone.
     """
-    name = f"{kind} (CS)"
-    listed = ctx.http.get("/api/v1/arr", headers=_key(ctx))
-    if listed.status >= 400:
-        raise LinkFailed(f"profilarr /api/v1/arr returned {listed.status}", listed.status)
-    have = next((e for e in listed.json() if e.get("name") == name), None)
+    name, url = f"{kind} (CS)", f"http://{provider.alias}:{provider.port}"
+
+    def listed():
+        """Return the current entry with the managed name, or ``None``."""
+        r = ctx.http.get("/api/v1/arr", headers=_key(ctx))
+        if r.status >= 400:
+            raise LinkFailed(f"profilarr /api/v1/arr returned {r.status}", r.status)
+        return next((e for e in r.json() if e.get("name") == name), None)
+
+    have = listed()
     if have is None:
         return  # idempotent: nothing of Stackhull's is there to delete
+    if have.get("url") != url:
+        raise LinkFailed(f"profilarr has {name} at {have.get('url')!r}, not {url!r}: leaving it alone")
     ident = have.get("id")
     if ident is None:
         raise LinkFailed(f"profilarr /api/v1/arr listed {name} without an id")
     _sign_in(ctx)
     r = ctx.http.post("/arr?/delete", data=form_encode({"id": str(ident)}), headers=FORM)
-    if r.status == 404:  # it vanished between the list and the delete: already done
-        return
-    if r.status >= 400:
+    if r.status == 404:  # not proof it is gone: a moved action path answers 404 too, so look again
+        if listed() is None:
+            return
+        raise LinkFailed(f"profilarr /arr?/delete returned 404 but {name} is still listed", 404)
+    if 300 <= r.status < 400:
+        if "/arr" not in r.headers.get("location", ""):
+            raise LinkFailed(
+                f"profilarr /arr?/delete redirected to {r.headers.get('location', '')!r}, not to /arr", r.status)
+    elif not 200 <= r.status < 300:
         raise LinkFailed(f"profilarr /arr?/delete returned {r.status}", r.status)
     ctx.activity.log("link.deleted", {"entry": name})
 

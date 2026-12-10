@@ -253,6 +253,44 @@ def test_a_refused_delete_is_a_link_failure(pilot):
     assert len(env.profilarr.arr) == 1  # the server kept its entry
 
 
+def test_an_entry_at_another_address_with_the_managed_name_is_not_deleted(pilot):
+    env = pilot("profilarr", "sonarr")
+    claimed(env)
+    run(env)
+    (entry,) = env.profilarr.arr
+    entry["url"] = "http://old-sonarr:8989"  # an operator's row, or one from an old config, that shares the name
+    (link,) = [r for r in rows(env.rt) if r["consumer"] == "profilarr"]
+    before = len(env.profilarr.requests)
+    why = unlink(LinkCtx(env.rt), link)
+    assert why and "old-sonarr" in why and "leaving it alone" in why
+    assert [e["url"] for e in env.profilarr.arr] == ["http://old-sonarr:8989"]  # not Stackhull's: untouched
+    assert not any(p == "/arr?/delete" for _m, p in env.profilarr.requests[before:])
+
+
+def test_a_404_while_the_entry_is_still_listed_is_a_link_failure(pilot):
+    env = pilot("profilarr", "sonarr")
+    claimed(env)
+    run(env)
+    (link,) = [r for r in rows(env.rt) if r["consumer"] == "profilarr"]
+    env.profilarr.delete_status = 404  # a moved action path answers 404 too, so the hook looks again
+    before = len(env.profilarr.requests)
+    why = unlink(LinkCtx(env.rt), link)
+    assert why and "still listed" in why
+    assert len(env.profilarr.arr) == 1
+    assert [p for _m, p in env.profilarr.requests[before:]].count("/api/v1/arr") == 2  # the re-list proved it is there
+
+
+def test_a_redirect_away_from_the_arr_page_is_a_link_failure(pilot):
+    env = pilot("profilarr", "sonarr")
+    claimed(env)
+    run(env)
+    (link,) = [r for r in rows(env.rt) if r["consumer"] == "profilarr"]
+    env.profilarr.delete_status, env.profilarr.delete_loc = 303, "/auth/login"
+    why = unlink(LinkCtx(env.rt), link)
+    assert why and "/auth/login" in why and "/arr" in why
+    assert len(env.profilarr.arr) == 1  # a redirect elsewhere is not a delete
+
+
 def test_every_form_post_carries_a_host_equal_to_the_origin_authority(pilot):
     # SvelteKit's CSRF check (proven on the VM, WP-38b): Origin http://profilarr:6868 needs Host profilarr:6868
     env = pilot("profilarr", "sonarr")

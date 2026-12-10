@@ -542,6 +542,7 @@ def _unlink_job(ctx: Any, link_id: int) -> None:
     ctx.step(f"unlink {row['consumer']} ← {row['provider']} ({row['capability']})")
     if not _has_hook(rt, row["consumer"], hook_name_for(row["capability"], "unlink")):
         why = _missing_unlink(row["consumer"], row["capability"])
+        ctx.step(f"{row['consumer']} has no unlink hook: the link stays on; switch it Off manually")
         _save(rt, link_id, status=UNMANAGED, last_error=redact(why)[:500])
         activity.record(rt.db, actor="system", action="link.unlink_failed", target=row["consumer"],
                         detail={"provider": row["provider"], "capability": row["capability"],

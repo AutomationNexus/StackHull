@@ -339,8 +339,10 @@ def test_an_unlink_without_an_unlink_hook_fails_and_needs_attention(rt, tmp_path
     hookless(rt, tmp_path)
     sync(LinkCtx(rt), {"app": "lonelink"})
     link = link_of(rt, "lonelink")
+    ctx = LinkCtx(rt)
     with pytest.raises(LinkError, match="unlink failed"):
-        reconcile._unlink_job(LinkCtx(rt), link["id"])  # noqa: SLF001 - the job's own unlink path
+        reconcile._unlink_job(ctx, link["id"])  # noqa: SLF001 - the job's own unlink path
+    assert any("switch it Off manually" in step for step in ctx.steps)  # the job log names the way out
     row = link_of(rt, "lonelink")
     assert row["mode"] == "auto"  # it could not be turned off cleanly, so it stays on
     assert row["status"] == "exists-unmanaged" and "unlink_arr_tv" in row["last_error"]

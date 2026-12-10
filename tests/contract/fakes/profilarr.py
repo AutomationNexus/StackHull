@@ -23,6 +23,7 @@ class FakeProfilarr:
         self.arr: list[dict] = []
         self.arr_seq = 0  # the id the next ``/arr/new`` entry gets
         self.delete_status: int | None = None  # make the delete form action answer this status instead
+        self.delete_loc: str | None = None  # the Location a 3xx delete answers with instead of /arr
         self.sessions: set[str] = set()
         self.requests: list[tuple[str, str]] = []
         self.forms: list[tuple[str, dict]] = []
@@ -80,7 +81,8 @@ class FakeProfilarr:
             if headers.get("Origin") != self.origin or "session=sess-1" not in headers.get("Cookie", ""):
                 return self._r(403)
             if self.delete_status is not None:
-                return self._r(self.delete_status)
+                loc = self.delete_loc if 300 <= self.delete_status < 400 else None
+                return self._r(self.delete_status, loc=loc)
             try:
                 ident = int(form.get("id", ""))
             except (TypeError, ValueError):
