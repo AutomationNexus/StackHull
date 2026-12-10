@@ -322,10 +322,11 @@ def _one(rt: Any, name: str, probe: Any, restarts: dict[str, int]) -> ProbeResul
     ip = _address(rt, name, info)
     if not ip:
         return ProbeResult(False, f"container {name} has no address this host can reach", name)
+    url = f"tcp://{ip}:{probe.port}" if isinstance(probe, TcpProbe) else f"http://{ip}:{probe.port}{probe.path}"
     try:
         if isinstance(probe, TcpProbe):
             socket.create_connection((ip, probe.port), timeout=3).close()
-            return ProbeResult(True, f"tcp://{ip}:{probe.port} -> connected", name)
+            return ProbeResult(True, f"{url} -> connected", name)
         conn = http.client.HTTPConnection(ip, probe.port, timeout=HTTP_PROBE_S)
         try:  # redirects are not followed: a 3xx is a status like any other
             # a Host-checked app (Homepage's healthcheck) gets the manifest's Host; others the address
@@ -335,8 +336,7 @@ def _one(rt: Any, name: str, probe: Any, restarts: dict[str, int]) -> ProbeResul
         finally:
             conn.close()
     except (OSError, http.client.HTTPException) as exc:
-        return ProbeResult(False, f"{ip}:{probe.port}: {type(exc).__name__}", name)
-    url = f"http://{ip}:{probe.port}{probe.path}"
+        return ProbeResult(False, f"{url}: {type(exc).__name__}", name)
     return ProbeResult(_status_ok(probe.expect, resp.status), f"{url} -> {resp.status}", name)
 
 
@@ -408,7 +408,7 @@ def probe_once(
     """Run every probe once: the manifest probe, the full project, then each sidecar probe."""
     restarts = {} if restarts is None else restarts
     app = running(rt, _cutover_health(rt, app))  # the v1 image's own probe first: the VPN port move applies to it
-    probe = app.health.probe()
+    probes = app.health.probes()
     lines: list[str] = []
     # A pending joiner still runs in its old own tunnel: its project probe judges that tunnel's container, not
     # the shared one it is to join (WP-158). Anything else routed through a tunnel probes the shared sidecar.
@@ -420,22 +420,24 @@ def probe_once(
         if (leak := _ipv6_off(rt, app.id, side)) is not None:
             return leak
         lines.append(g.detail)
-    main = _one(rt, container_name(app.id, probe.container), probe, restarts)
-    if not main.ok:
-        return replace(main, extra_logs=(side,)) if side else main
-    lines.append(main.detail)
+    for probe in probes:  # every configured probe must pass (a manifest may need the port and the readiness path)
+        main = _one(rt, container_name(app.id, probe.container), probe, restarts)
+        if not main.ok:
+            return replace(main, extra_logs=(side,)) if side else main
+        lines.append(main.detail)
     skip = nonessential(app)
     if (bad := _project(rt, app.id, skip)) is not None:
         return bad
     for key, spec in sorted(app.sidecars.items()):
         if spec.health is None or container_name(app.id, key) in skip:
             continue
-        p = spec.health.probe()
-        r = _one(rt, container_name(app.id, key), p, restarts)
-        if not r.ok:
-            return ProbeResult(False, f"sidecar {key}: {r.detail}", r.container, r.fatal)
-        lines.append(r.detail)
-    return ProbeResult(True, "\n".join(lines), main.container)  # health.extra never runs here: see ``run_extra``
+        for p in spec.health.probes():
+            r = _one(rt, container_name(app.id, key), p, restarts)
+            if not r.ok:
+                return ProbeResult(False, f"sidecar {key}: {r.detail}", r.container, r.fatal)
+            lines.append(r.detail)
+    primary = container_name(app.id, probes[0].container)
+    return ProbeResult(True, "\n".join(lines), primary)  # health.extra never runs here: see ``run_extra``
 
 
 def _proxy_roundtrip(rt: Any, app: Any, spec: Any) -> ProbeResult:

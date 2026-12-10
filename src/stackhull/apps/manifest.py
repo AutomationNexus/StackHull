@@ -674,7 +674,7 @@ class ExtraCheck(_Model):
 
 
 class HealthSpec(_Model):
-    """Mandatory health gate (D9): exactly one probe form."""
+    """Mandatory health gate (D9): http and tcp may be set together (both must pass); docker or running alone."""
 
     http: HttpProbe | None = None
     tcp: TcpProbe | None = None
@@ -684,13 +684,20 @@ class HealthSpec(_Model):
     extra: tuple[ExtraCheck, ...] = ()
 
     @model_validator(mode="after")
-    def _one(self) -> HealthSpec:
-        if sum(p is not None for p in (self.http, self.tcp, self.docker, self.running)) != 1:
-            raise ValueError("health needs exactly one of http, tcp, docker, running")
+    def _forms(self) -> HealthSpec:
+        single = [p for p in (self.docker, self.running) if p is not None]
+        if len(single) > 1 or (single and (self.http is not None or self.tcp is not None)):
+            raise ValueError("health needs exactly one of docker or running, and never with http or tcp")
+        if not (single or self.http is not None or self.tcp is not None):
+            raise ValueError("health needs at least one of http, tcp, docker, running; docker and running must be alone")
         return self
 
+    def probes(self) -> tuple[HttpProbe | TcpProbe | DockerProbe | RunningProbe, ...]:
+        """Return every configured probe, the TCP check first (the cheap one fails fast)."""
+        return tuple(p for p in (self.tcp, self.http, self.docker, self.running) if p is not None)
+
     def probe(self) -> HttpProbe | TcpProbe | DockerProbe | RunningProbe:
-        """Return the single configured probe."""
+        """Return the primary probe (http, else tcp, docker or running): the one the app's port is derived from."""
         return self.http or self.tcp or self.docker or self.running  # type: ignore[return-value]
 
 
@@ -1446,11 +1453,11 @@ class AppManifest(_Model):
 
     def _problems(self) -> Iterator[str]:
         refs = set(self.all_containers)
-        probe = self.health.probe()
-        if probe.container not in refs:
-            yield f"health: unknown container {probe.container!r}"
+        for probe in self.health.probes():
+            if probe.container not in refs:
+                yield f"health: unknown container {probe.container!r}"
         for key, side in self.sidecars.items():
-            if side.health is not None and side.health.probe().container != key:
+            if side.health is not None and any(p.container != key for p in side.health.probes()):
                 yield f"sidecars.{key}.health: the probe must aim at {key!r}"
         for key in self.v1.sidecars:
             if key not in self.sidecars:
@@ -1460,7 +1467,8 @@ class AppManifest(_Model):
                 yield "v1.cutover: needs v1.container_names"
             if cut == V1Cutover():
                 yield "v1.cutover: empty"
-            if cut.health is not None and (cut.health.docker is not None or cut.health.probe().container != "main"):
+            if cut.health is not None and (cut.health.docker is not None
+                                           or any(p.container != "main" for p in cut.health.probes())):
                 yield "v1.cutover.health: an http, tcp or running probe aimed at 'main'"
         for key, c in self.all_containers.items():
             if c.image_healthcheck == "disable" and self._docker_probed(key):

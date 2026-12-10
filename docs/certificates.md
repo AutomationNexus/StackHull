@@ -149,6 +149,12 @@ drop adguard from the consumers, it records that and leaves it. Under http-01 it
 is never switched) and `cs doctor` says so as `apps.adguard_dot`. Step 3 (the router forward) always stays
 yours; the forward notice tracks it.
 
+A non-empty **allowed clients** list is AdGuard's allowlist mode: it answers only the listed entries, so a
+ClientID alone refuses every other client, your LAN included. Add the LAN subnet(s) next to the ClientIDs (or
+keep the list empty while 853 is unbound); `cs doctor` reports the state as `apps.adguard_dot` and warns while
+the list holds ClientIDs but no subnet entry, before and after the bind. An unbind is recorded as
+`adguard.dot.unbound`; the job stays in its terminal `done` state and the doctor goes quiet.
+
 1. Turn on the wildcard certificate (DNS-01), and add `adguard` to `certs.consumers`.
 2. Bind 853/tcp and 853/udp for adguard (`cs network bind` or Settings).
 3. On the router, forward 853 tcp and udp to the host (IPv4 dst-nat) and accept 853 tcp and udp for the

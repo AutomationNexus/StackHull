@@ -108,12 +108,23 @@ def test_missing_health_rejected():
     bad(data, "health")
 
 
-def test_exactly_one_probe():
-    bad(make(health={}), "exactly one")
-    both = {"tcp": {"container": "main", "port": 1}, "docker": {"container": "main"}}
-    bad(make(health=both), "exactly one")
+def test_at_least_one_probe_and_docker_or_running_alone():
+    bad(make(health={}), "at least one")
+    probes = {"tcp": {"container": "main", "port": 80},
+              "http": {"container": "main", "port": 80, "path": "/"}}
+    bad(make(health={"docker": {"container": "main"}, **probes}), "docker or running")
+    bad(make(health={"running": {"container": "main"}, **probes}), "docker or running")
     ok(make(health={"docker": {"container": "main"}}))
     ok(make(health={"tcp": {"container": "main", "port": 80}}))
+
+
+def test_tcp_and_http_probes_share_one_gate():
+    """Both checks run: the port connects and the readiness path answers (a socket alone is not health)."""
+    h = {"tcp": {"container": "main", "port": 80},
+         "http": {"container": "main", "port": 80, "path": "/api/health/ready"}}
+    m = ok(make(health=h))
+    assert [type(p).__name__ for p in m.health.probes()] == ["TcpProbe", "HttpProbe"]
+    assert m.health.probe().path == "/api/health/ready"  # http stays the primary probe
 
 
 @pytest.mark.parametrize(

@@ -319,8 +319,9 @@ preconditions.
     restore the `/config` copy and the v1 image, and restore the Arr profiles from a backup.
   - **Maintainerr 2.x → 3.x.** Its database migration is **not backwards compatible.** Stop the
     app and copy its whole `/opt/data`; switch to the 3.x image (pinned by digest) and start it;
-    check that `/ready` answers, the UI loads through the edge, and `cs links list maintainerr`
-    shows its links `ok` or `checklist`. Rollback: restore the data copy and the 2.x image.
+    check that `/api/health/ready` answers (the install gate probes both the port and this path),
+    the UI loads through the edge, and `cs links list maintainerr` shows its links `ok` or
+    `checklist`. Rollback: restore the data copy and the 2.x image.
 - Day-to-day operation from here is in [updates-and-backups.md](updates-and-backups.md) and
   [troubleshooting.md](troubleshooting.md).
 
