@@ -98,6 +98,7 @@ class DnsRecordOut(BaseModel):
     data: dict[str, Any] | None = None
     owner: str
     source: str
+    proxied: bool | None = None  # the live orange-cloud state (A/AAAA/CNAME); a desired record is never proxied
 
 
 class DnsLiveOut(DnsRecordOut):
@@ -117,6 +118,7 @@ class DnsPlanItemOut(BaseModel):
     action: str
     record: DnsRecordOut
     live_id: str | None
+    proxied: bool | None = None  # the proxied state of the record this item acts on, when known
     reason: str
 
 

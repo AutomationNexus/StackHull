@@ -60,6 +60,16 @@ def test_restore_recreates_resets_and_deletes_cs_records_after_a_pre_restore_bac
     assert actions(rt)[-1] == restore.RESTORED
 
 
+def test_a_restore_keeps_the_last_plans_counts(rt):
+    store.set_state(rt.db, reconcile.LAST_PLAN, json.dumps({"class": {"review": 3}, "type": {}, "kept": 0}))
+    zone = base()
+    bid = snapshot(rt, zone)
+    zone.records.pop("c1")
+    res = restore.restore(rt, bid, client=client(zone))
+    last = json.loads(store.get_state(rt.db, reconcile.LAST_RUN))
+    assert res.applied == 1 and last["plan"]["class"]["review"] == 3
+
+
 def test_a_foreign_record_where_a_backup_record_was_is_skipped(rt):
     zone = base()
     zone.add("c4", "CNAME", f"www.{Z}", PANEL, tag("manual:www"))

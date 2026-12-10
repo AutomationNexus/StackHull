@@ -19,6 +19,7 @@ from stackhull.adopt.apply import (
     AdoptError,
     install_from_ledger,
     make_context,
+    report_dns,
     report_redeploys,
     run_steps,
 )
@@ -60,6 +61,7 @@ def resume(
     ctx.out(f"resuming adoption run {led.data['run_id']}")
     run_steps(ctx, only_pending=True)
     led.set_state("applied")
+    report_dns(ctx.out)
     ctx.out("adoption complete")
     report_redeploys(led, ctx.out)
     return led

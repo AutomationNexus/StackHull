@@ -21,6 +21,17 @@ test('nothing waiting is said in words', async () => {
   expect(screen.getByRole('button', { name: 'Reject selected' })).toBeDisabled()
 })
 
+test('a proxied live record says so', async () => {
+  stubFetch({
+    'GET /api/dns/pending': res([pending({
+      action: 'adopt',
+      live: { id: 'f1', type: 'A', name: 'www', content: '198.51.100.9', owner: 'foreign', proxied: true },
+    })]),
+  })
+  render(<ReviewPanel onChanged={vi.fn()} />)
+  expect(await screen.findByText('proxied')).toBeInTheDocument()
+})
+
 test('a pick enables Approve, which sends its id and reports the run', async () => {
   const f = stubFetch({
     'GET /api/dns/pending': res([pending()]),

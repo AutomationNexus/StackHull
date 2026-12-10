@@ -3681,6 +3681,17 @@
             ],
             "title": "Priority"
           },
+          "proxied": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proxied"
+          },
           "source": {
             "title": "Source",
             "type": "string"
@@ -4189,6 +4200,17 @@
             ],
             "title": "Live Id"
           },
+          "proxied": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proxied"
+          },
           "reason": {
             "title": "Reason",
             "type": "string"
@@ -4288,6 +4310,17 @@
               }
             ],
             "title": "Priority"
+          },
+          "proxied": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proxied"
           },
           "source": {
             "title": "Source",

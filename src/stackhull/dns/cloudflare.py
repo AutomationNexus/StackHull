@@ -51,8 +51,13 @@ class LiveRecord:
     comment: str | None
 
 
-def to_payload(record: Record) -> dict[str, Any]:
-    """Build the Cloudflare JSON body: the owner comment always, ``proxied: false`` where it applies."""
+def to_payload(record: Record, *, proxied: bool | None = None, create: bool = False) -> dict[str, Any]:
+    """Build the Cloudflare JSON body: the owner comment always, a proxied state only where one is known.
+
+    A create never proxies (Stackhull publishes DNS-only records). An update carries the live ``proxied``
+    value when it is known, so a TTL or comment drift never silently turns the orange cloud off; with no
+    known value the key is omitted, which leaves the record's current state alone.
+    """
     body: dict[str, Any] = {
         "type": record.type, "name": record.name, "ttl": record.ttl, "comment": comment_for(record),
     }
@@ -63,19 +68,27 @@ def to_payload(record: Record) -> dict[str, Any]:
     if record.type == "MX" and record.priority is not None:
         body["priority"] = record.priority
     if record.type in _PROXIABLE:
-        body["proxied"] = False
+        if create:
+            body["proxied"] = False
+        elif proxied is not None:
+            body["proxied"] = proxied
     return body
 
 
 def _from_data(type_: str, data: Any) -> tuple[str, dict[str, Any]] | None:
-    """Return ``(content, data)`` rebuilt from a CAA or TLSA ``data`` object, or ``None`` (WP-201).
+    """Return ``(content, data)`` rebuilt from an SRV, CAA or TLSA ``data`` object, or ``None`` (WP-201).
 
     The structured fields are the truth: the content text follows them, so a diff never depends on how
-    Cloudflare formats the content of these types.
+    Cloudflare formats the content of these types. Cloudflare's own SRV ``content`` also carries the
+    priority and is rebuilt here in the same ``"<priority> <weight> <port> <target>"`` form.
     """
     if not isinstance(data, dict):
         return None
     try:
+        if type_ == "SRV":
+            p, w, port = int(data["priority"]), int(data["weight"]), int(data["port"])
+            target = str(data["target"]).strip().lower().rstrip(".")
+            return f"{p} {w} {port} {target}", {"priority": p, "weight": w, "port": port, "target": target}
         if type_ == "CAA":
             flags, tag, value = int(data["flags"]), str(data["tag"]).lower(), str(data["value"])
             return f'{flags} {tag} "{value}"', {"flags": flags, "tag": tag, "value": value}
@@ -96,11 +109,12 @@ def from_json(item: dict[str, Any]) -> LiveRecord:
     content, data = item.get("content") or "", (item.get("data") or None) if type_ in _STRUCTURED else None
     if (rebuilt := _from_data(type_, data)) is not None:
         content, data = rebuilt
+    proxied = item.get("proxied")
     rec = Record(
         type=type_, name=fqdn(item["name"]),
         content=normalize_content(type_, content),
         ttl=int(item.get("ttl") or 1), priority=item.get("priority"),
-        data=data,
+        data=data, proxied=bool(proxied) if type_ in _PROXIABLE and proxied is not None else None,
         owner="cs" if src else "foreign", source=src or f"foreign:{item.get('id', '')}",
     )
     return LiveRecord(record=rec, id=item["id"], comment=comment)
@@ -190,13 +204,19 @@ class CloudflareClient:
             page += 1
 
     def create(self, zone_id: str, record: Record) -> LiveRecord:
-        """Create a record with the owner comment."""
-        return from_json(self._call("POST", f"/zones/{zone_id}/dns_records", to_payload(record))["result"])
+        """Create a record with the owner comment; Stackhull records are DNS-only (never proxied)."""
+        return from_json(self._call("POST", f"/zones/{zone_id}/dns_records",
+                                    to_payload(record, create=True))["result"])  # fmt: skip
 
-    def update(self, zone_id: str, record_id: str, record: Record, *, tag: bool = True) -> LiveRecord:
-        """PATCH a record in place; ``tag=False`` leaves its comment as it is (a foreign record stays foreign)."""
+    def update(self, zone_id: str, record_id: str, record: Record, *, tag: bool = True,
+               proxied: bool | None = None) -> LiveRecord:  # fmt: skip
+        """PATCH a record in place; ``tag=False`` leaves its comment as it is (a foreign record stays foreign).
+
+        ``proxied`` is the live value: when known it is sent back unchanged, so an update never silently
+        turns Cloudflare proxying off.
+        """
         path = f"/zones/{zone_id}/dns_records/{record_id}"
-        body = to_payload(record)
+        body = to_payload(record, proxied=proxied)
         if not tag:
             body.pop("comment")
         return from_json(self._call("PATCH", path, body)["result"])

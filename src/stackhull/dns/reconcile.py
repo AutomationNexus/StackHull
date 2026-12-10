@@ -367,22 +367,33 @@ def reject_pending(rt: Any, ids: Iterable[int], *, actor: str = "operator") -> i
     return n
 
 
+def _last_plan_counts(rt: Any) -> dict[str, Any]:
+    """Return the counts of the last zone plan, for an apply or restore that has none of its own."""
+    try:
+        got = json.loads(store.get_state(rt.db, LAST_PLAN) or "{}")
+    except ValueError:
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
 def _finish(rt: Any, res: RunResult, actor: str, action: str, log_line: Callable[[str], None]) -> RunResult:
-    store.set_state(rt.db, LAST_RUN, json.dumps({"at": now_iso(), **res.summary()}, sort_keys=True))
-    activity.record(rt.db, actor=actor, action=action, target="dns", detail=res.summary())
+    summary = res.summary()
+    recorded = summary if summary["plan"] else {**summary, "plan": _last_plan_counts(rt)}
+    store.set_state(rt.db, LAST_RUN, json.dumps({"at": now_iso(), **recorded}, sort_keys=True))
+    activity.record(rt.db, actor=actor, action=action, target="dns", detail=summary)
     log_line(f"dns {action.split('.', 1)[1]}: {res.status}" + (f" ({res.reason})" if res.reason else "")
              + f", {res.applied} applied, {res.failed} failed, {res.skipped} skipped, {res.queued} queued, "
              f"{res.dropped} dropped")  # fmt: skip
     return res
 
 
-def _write(client: CloudflareClient, zid: str, action: str, rec: Record, live_id: str | None) -> None:
+def _write(client: CloudflareClient, zid: str, action: str, rec: Record, live_id: str | None,
+           live: LiveRecord | None = None) -> None:  # fmt: skip
+    """Apply one approved or automatic item; an update keeps the live record's proxied state."""
     if action == "create":
         client.create(zid, rec)
     elif action in ("update", "adopt"):  # adopt: the owner comment and the desired content
-        client.update(zid, str(live_id), rec)
-    elif action == "update_foreign":  # the content only: the record keeps its own comment and stays foreign
-        client.update(zid, str(live_id), rec, tag=False)
+        client.update(zid, str(live_id), rec, proxied=None if live is None else live.record.proxied)
     elif action == "delete":
         client.delete(zid, str(live_id))
     else:
@@ -433,7 +444,7 @@ def _run_zone(rt: Any, client: CloudflareClient | None, prober: Any, fetch: Call
     forbidden = 0
     for item in auto:
         try:
-            _write(client, zid, item.action, item.record, item.live_id)
+            _write(client, zid, item.action, item.record, item.live_id, item.live)
             res.applied += 1
         except Exception as exc:  # noqa: BLE001 - one failed record never stops the rest
             res.failed += 1
@@ -536,7 +547,7 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str,
             return _finish(rt, RunResult("failed", f"backup: {_why(exc)}"), actor, PENDING_APPLIED, log_line)
     for p, rec in ready:
         try:
-            _write(client, zid, p.action, rec, p.live_id)
+            _write(client, zid, p.action, rec, p.live_id, by_id.get(str(p.live_id)))
             store.drop_pending(rt.db, p.id)
             res.applied += 1
         except Exception as exc:  # noqa: BLE001
@@ -550,9 +561,11 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str,
 
 
 def _snapshot(d: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Return the live snapshot for a staleness check; ``proxied`` is left out (an apply uses the fresh value)."""
     if d is None:
         return None
-    return {**d, "content": normalize_content(d["type"], d["content"])}
+    base = {k: v for k, v in d.items() if k != "proxied"}
+    return {**base, "content": normalize_content(d["type"], d["content"])}
 
 
 # -- job, schedule, triggers ---------------------------------------------------------------------------------

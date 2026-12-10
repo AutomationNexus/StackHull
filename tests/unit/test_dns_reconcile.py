@@ -7,7 +7,7 @@ import logging
 from types import SimpleNamespace
 
 import pytest
-from _dns_helpers import PANEL, TOKEN, V4, Z, Zone, contents, go, proven, setup, tag
+from _dns_helpers import PANEL, TOKEN, V4, Z, Zone, client, contents, go, proven, setup, tag
 from _forward_helpers import A6, Host, widen
 
 from stackhull.core.jobs import JobEvent
@@ -73,6 +73,44 @@ def test_second_run_is_a_no_op(rt):
     before = len(zone.writes())
     res = go(rt, zone)
     assert len(zone.writes()) == before and res.applied == 0 and res.backup_id is None and res.queued == 0
+
+
+def test_an_srv_row_does_not_replan_forever_against_cloudflares_readonly_content(rt):
+    store.add_manual(rt.db, name="_sip._tcp", kind="srv", value="5 5060 sip.example.com", priority=10)
+    zone = Zone()
+    go(rt, zone)
+    srv = next(r for r in zone.records.values() if r["type"] == "SRV")
+    sent = next(b for m, _, b in zone.writes() if b and b.get("type") == "SRV")
+    assert srv["content"] == "10 5 5060 sip.example.com" and "content" not in sent and sent["data"]["priority"] == 10
+    before = len(zone.writes())
+    res = go(rt, zone)
+    assert [i for i in res.plan.items if i.record.type == "SRV"] == []
+    assert len(zone.writes()) == before
+
+
+def test_a_proxied_owned_record_keeps_its_orange_cloud_on_a_drift_update(rt):
+    zone = Zone()
+    zone.add("a1", "A", PANEL, V4, tag("panel"), ttl=120, proxied=True)
+    zone.add("a2", "AAAA", PANEL, A6, tag("panel"))
+    s = reconcile.survey(rt, client=client(zone), prober=proven(rt), fetch=lambda url: f"ip={V4}\n")
+    [item] = [i for i in s.plan.items if i.record.type == "A"]
+    assert "ttl" in item.reason and item.as_dict()["proxied"] is True
+    res = go(rt, zone)
+    assert res.applied == 1 and zone.records["a1"]["proxied"] is True
+    patch = next(b for m, _, b in zone.writes() if m == "PATCH" and b.get("type") == "A")
+    assert patch["proxied"] is True
+
+
+def test_an_apply_keeps_the_last_plans_counts(rt):
+    zone = Zone()
+    stale_cs(zone)
+    go(rt, zone)
+    before = json.loads(store.get_state(rt.db, reconcile.LAST_RUN))
+    assert before["plan"]["class"]["review"] == 1
+    [p] = store.list_pending(rt.db)
+    reconcile.apply_pending(rt, [p.id], client=client(zone))
+    after = json.loads(store.get_state(rt.db, reconcile.LAST_RUN))
+    assert after["applied"] == 1 and after["plan"] == before["plan"]
 
 
 def test_write_cap_sends_the_whole_run_to_review(rt):

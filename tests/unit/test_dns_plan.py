@@ -86,6 +86,25 @@ def test_foreign_same_type_conflict_queues_adopt_and_creates_nothing():
     assert "A" in i.reason and "cs.<zone>" in i.reason and Z not in i.reason.replace("<zone>", "")
 
 
+def test_srv_matches_on_data_when_cloudflare_returns_its_four_field_content():
+    name = f"_sip._tcp.{Z}"
+    data = {"priority": 10, "weight": 5, "port": 5060, "target": "sip.example.com"}
+    w = want("SRV", name, "5 5060 sip.example.com", "manual:4", "manual", priority=10, data=data)
+    have = from_json({"id": "s1", "type": "SRV", "name": name, "ttl": 300, "comment": comment_for(w),
+                      "content": "10 5 5060 sip.example.com", "data": data})  # fmt: skip
+    assert have.record.content == "10 5 5060 sip.example.com"
+    assert plan([w], [have]).items == []
+
+
+def test_an_adopt_of_a_proxied_foreign_record_says_it_keeps_proxying():
+    lv = from_json({"id": "f1", "type": "A", "name": PANEL, "content": "198.51.100.9", "ttl": 300,
+                    "comment": None, "proxied": True})  # fmt: skip
+    [i] = plan([want("A", PANEL, V4)], [lv]).items
+    assert (i.action, i.live.record.proxied) == ("adopt", True)
+    assert "proxied" in i.reason
+    assert i.as_dict()["proxied"] is True
+
+
 def test_foreign_conflict_rules_per_type():
     for type_, content in (("AAAA", A6), ("MX", "mx.example.com"), ("CAA", '0 issue "ca.example.net"'),
                            ("SRV", "1 1 5060 sip.example.com"), ("TLSA", "3 1 1 abcd")):

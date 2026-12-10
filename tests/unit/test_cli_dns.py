@@ -128,10 +128,18 @@ def test_import_backups_restore_run_verify(cli, capsys):
     assert bodies(fake, "POST", f"{P}/backups/7/restore") == [{"force": True}]
     assert run_with(cli, fake, "dns", "run") == 0
     assert "job 42" in capsys.readouterr().out
-    assert run_with(cli, fake, "dns", "verify") == 0
+    assert run_with(cli, fake, "dns", "verify") == 1  # the zone is not visible: a scripted verify fails
     assert "the token is valid; zone: not found" in capsys.readouterr().out
-    assert run_with(cli, fake, "dns", "verify", "--json") == 0
+    assert run_with(cli, fake, "dns", "verify", "--json") == 1
     assert json.loads(capsys.readouterr().out) == {"valid": True, "zone_found": False}
+
+
+def test_verify_exits_zero_only_when_the_token_and_zone_are_both_good(cli, capsys):
+    good = Fake({("GET", f"{P}/token/verify"): [jdoc({"valid": True, "zone_found": True})]})
+    assert run_with(cli, good, "dns", "verify") == 0
+    dead = Fake({("GET", f"{P}/token/verify"): [jdoc({"valid": False, "zone_found": False})]})
+    assert run_with(cli, dead, "dns", "verify") == 1
+    assert "the token is not valid" in capsys.readouterr().out
 
 
 def test_dns_off_names_the_switch_to_review(cli, capsys):

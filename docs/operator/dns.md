@@ -11,8 +11,9 @@ Stackhull manages only records it **owns**. Ownership is a tag in the record's C
 
 - Stackhull never edits, re-tags or deletes a foreign record on its own. A foreign record that blocks a wanted one
   (for example a different A at the same name) is listed, and *adopting* it is a review item you approve.
-- Stackhull never proxies a record (orange cloud off), never touches NS, SOA or the zone's settings, and never
-  deletes a record it does not own.
+- Stackhull never turns proxying on: it creates a record DNS-only (orange cloud off) and, when it updates a
+  record you already proxied, it keeps the live proxying setting as it is rather than switching it off. It never
+  touches NS, SOA or the zone's settings, and never deletes a record it does not own.
 - A record Stackhull owns that is no longer wanted is a **delete in review**, never automatic. A DKIM key is only
   listed (remove it by hand after checking).
 - The sources: the panel and each published app (A/AAAA), manual rows, the mail set, CAA and TLSA.
@@ -40,10 +41,19 @@ Records are matched by `(type, name, source)`; a changed TTL or comment is an up
 Every apply is guarded: a write cap per run (`dns.write_cap`, default 20; a restore past the cap needs
 `--force`), a backup of the Stackhull records before each apply, and no apply while the plan is unsafe.
 
+### Changing the domain
+
+The zone id is cached for the current `edge.domain`, so a new domain is looked up and managed in its own zone.
+Stackhull keeps no memory of the previous zone: the records it created there stay, still tagged with the owner
+comment, and nothing in the new setup lists or cleans them. After a domain change, remove Stackhull's records
+from the old zone by hand in Cloudflare — a stale A, AAAA or CNAME can keep pointing at this host long after the
+move.
+
 ## The token
 
-Create a Cloudflare API token with **Zone: Read** and **DNS: Edit** for the one zone, and **Zone: DNSSEC read**
-if you use TLSA. Store it under Networking → Domain & certs or with `cs cert cloudflare-token` (reads stdin; the Cloudflare
+Create a Cloudflare API token with **Zone: Read** and **DNS: Edit** for the one zone. There is no separate
+DNSSEC permission: the status read used by TLSA is covered by DNS Read/Edit. Store it under Networking → Domain &
+certs or with `cs cert cloudflare-token` (reads stdin; the Cloudflare
 token also used by the DNS-01 certificate challenge, secret `cloudflare.dns_token`), then check it with `cs dns verify`. It is never shown or logged. A token with
 DNS write on the zone can change every record in it: scope it to this one zone and keep it out of other tools.
 Doctor `dns.token_scope` verifies it and reports a 403 on a write (DNS:Edit missing).

@@ -26,6 +26,12 @@ CUR, NXT = "aa" * 32, "bb" * 32
 TL = f"_25._tcp.mail.{Z}"
 
 
+def test_the_token_fix_text_names_only_permissions_the_dashboard_offers():
+    fix = doctor.TOKEN_FIX
+    assert "DNS:Edit" in fix and "DNSSEC read" not in fix
+    assert "DNS Read/Edit" in fix and "DNSSEC status" in fix
+
+
 @pytest.fixture(autouse=True)
 def _wide(monkeypatch):
     widen(monkeypatch)

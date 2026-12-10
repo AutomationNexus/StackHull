@@ -57,7 +57,7 @@ export function RecordsTable({ off = false }: { off?: boolean }) {
         <div className="table-wrap" tabIndex={0} role="region" aria-label="DNS records">
           <table className="table" aria-label="DNS records">
             <thead>
-              <tr><th>Name</th><th>Type</th><th>Content</th><th>Family</th><th>Owner</th><th>Status</th><th>Source</th></tr>
+              <tr><th>Name</th><th>Type</th><th>Content</th><th>Family</th><th>Proxied</th><th>Owner</th><th>Status</th><th>Source</th></tr>
             </thead>
             <tbody>
               {items.map((i) => (
@@ -66,6 +66,7 @@ export function RecordsTable({ off = false }: { off?: boolean }) {
                   <td>{i.record.type}</td>
                   <td>{i.record.content}</td>
                   <td>{families(i.record.type).map((f) => <Badge key={f} tone="info">{f}</Badge>)}</td>
+                  <td>{i.proxied == null ? '-' : i.proxied ? <Badge tone="warn">proxied</Badge> : 'DNS only'}</td>
                   <td>{OWNER_LABEL[i.record.owner] ?? i.record.owner}</td>
                   <td>{statusOf(i)}</td>
                   <td>{i.record.source}</td>
