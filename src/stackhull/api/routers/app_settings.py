@@ -131,9 +131,22 @@ def put_options(app_id: str, body: dict[str, Any], rt: Runtime, request: Request
     return {**_stored(rt, m), **saved}
 
 
-def _state(rt: Any, app_id: str) -> str:
-    job = rt.runner.run_inline(login_guard.CHECK_KIND, {"app": app_id}, app_id=app_id, actor="operator")
-    return login_guard.LAST.get(app_id, "unknown") if job.status == "succeeded" else "unknown"
+def _state(rt: Any, m: Any) -> str:
+    """Probe the app's own login readiness exactly as ``login_guard.own_login_ready`` decides it.
+
+    A staged install answers with its setup check first and, when it also declares a ``login_check`` (autobrr),
+    with that too; every other app answers with its login check.
+    """
+    def probe(kind: str, cache: dict[str, str]) -> str:
+        job = rt.runner.run_inline(kind, {"app": m.id}, app_id=m.id, actor="operator")
+        return cache.get(m.id, "unknown") if job.status == "succeeded" else "unknown"
+
+    if m.install_auth is None:
+        return probe(login_guard.CHECK_KIND, login_guard.LAST)
+    state = probe(login_guard.SETUP_CHECK_KIND, login_guard.SETUP_LAST)
+    if state != "on" or m.login_check is None:
+        return state
+    return probe(login_guard.CHECK_KIND, login_guard.LAST)
 
 
 @router.put(
@@ -151,7 +164,7 @@ def put_auth_mode(app_id: str, body: AuthModeIn, rt: Runtime) -> dict[str, Any]:
         raise field_errors({"mode": [f"{body.mode!r} is not allowed for {app_id} (allowed: {', '.join(m.auth_allowed)})"]},
                    "invalid login mode")  # fmt: skip
     if body.mode != rec.auth_mode:
-        if body.mode == "app" and (state := _state(rt, app_id)) != "on":
+        if body.mode == "app" and (state := _state(rt, m)) != "on":
             if state == "deferred":  # still on its adopted v1 image (WP-116)
                 raise ApiError(ErrorCode.APP_LOGIN_OFF, f"{m.name}: {login_guard.DEFERRED}.", {"app": app_id})
             raise ApiError(ErrorCode.APP_LOGIN_OFF, f"{m.name}'s own login is off or could not be checked. "

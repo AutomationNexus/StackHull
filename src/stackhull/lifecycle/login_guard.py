@@ -19,27 +19,36 @@ log = logging.getLogger(__name__)
 
 KIND = "auth.login_guard"
 CHECK_KIND = "auth.login_check"
+SETUP_CHECK_KIND = "auth.setup_check"
 EVERY_S = 15 * 60
 LAST: dict[str, str] = {}  # app id -> the latest answer ("on" | "off" | "unknown" | "deferred"), read by the doctor
+SETUP_LAST: dict[str, str] = {}  # app id -> the latest setup answer; kept out of LAST so the login doctor stays about logins
+# The policy rows a staged app is judged on; a row outside this set (``kept``) means the host's mode is the operator's.
+ACTIVE_ROWS = ("pending", "unconfirmed", "switched")
 DEFERRED = "login check after the upgrade off its v1 image (MIGRATION section 9)"
 _LOCK = threading.Lock()
 
 
-def _declared(rt: Any, m: Any) -> str:
-    lc = m.login_check
+def _probe(rt: Any, m: Any, spec: Any) -> str:
+    """Return ``on``/``off``/``unknown`` for a declarative ``LoginCheck`` (setup and login share the shape)."""
     m = running(rt, m)  # a moved port on the shared VPN (ADR-077)
     got = (
-        http_get(rt, container_name(m.id, "main"), m.http_port, lc.path, host=lc.host)
+        http_get(rt, container_name(m.id, "main"), m.http_port, spec.path, host=spec.host)
         if m.http_port else None
     )  # fmt: skip
     if got is None:
         return "unknown"
     status, headers = got
-    if _status_ok(lc.expect, status):
-        if lc.location and 300 <= status < 400:
-            return "on" if lc.location in headers.get("location", "") else "unknown"
+    if _status_ok(spec.expect, status):
+        if spec.location and 300 <= status < 400:
+            return "on" if spec.location in headers.get("location", "") else "unknown"
         return "on"
     return "off" if 200 <= status < 300 else "unknown"
+
+
+def _declared(rt: Any, m: Any) -> str:
+    """Return the answer of the app's declarative ``login_check``."""
+    return _probe(rt, m, m.login_check)
 
 
 def login_state(ctx: JobContext, app_id: str, *, record: bool = True) -> str:
@@ -68,6 +77,60 @@ def login_state(ctx: JobContext, app_id: str, *, record: bool = True) -> str:
     return state
 
 
+def setup_state(ctx: JobContext, app_id: str, *, record: bool = False) -> str:
+    """Return ``on`` (setup finished, first account exists), ``off`` (setup still open) or ``unknown``.
+
+    Mirrors ``login_state``: ``deferred`` while main runs its adopted v1 image with ``setup_check`` in
+    ``v1.cutover.skip_hooks``. ``record=True`` stores the answer in ``SETUP_LAST`` for the manual-switch API; the
+    login guard's own doctor (``LAST``) is never fed a setup answer.
+    """
+    state = "unknown"
+    try:
+        m = ctx.runtime.registry.get(app_id)
+        if (cut := v1_cutover(ctx.runtime, m)) is not None and "setup_check" in cut.skip_hooks:
+            state = "deferred"
+        elif m.setup_check == "hook":
+            res = run_phase(ctx, app_id, "setup_check")
+            state = res.value if res.ok and res.value in ("on", "off") else "unknown"
+        elif m.setup_check is not None:
+            state = _probe(ctx.runtime, m, m.setup_check)
+    except Exception:
+        log.warning("setup check of %s failed", app_id, exc_info=True)
+    if record:
+        with _LOCK:
+            SETUP_LAST[app_id] = state
+    return state
+
+
+def own_login_ready(ctx: JobContext, app_id: str) -> str:
+    """Return whether the app's own login is ready to take over: setup first for a staged app, then its login check.
+
+    A staged install (``install_auth``) has no login at all until its setup is finished, so its setup check decides;
+    when it also declares a ``login_check`` (autobrr) that must be on too. Every other app answers with
+    ``login_state`` as before, so an app outside the policy keeps its old behaviour.
+    """
+    try:
+        m = ctx.runtime.registry.get(app_id)
+    except RegistryError:
+        return "unknown"
+    if m.install_auth is None:
+        return login_state(ctx, app_id)
+    state = setup_state(ctx, app_id)
+    if state != "on" or m.login_check is None:
+        return state
+    return login_state(ctx, app_id)
+
+
+def _staged_row_active(rt: Any, app_id: str) -> bool:
+    """Return whether the app has a policy row the staged-signin switch created (direct SQL: no import cycle)."""
+    try:
+        row = rt.db.connection().execute(
+            "SELECT state FROM login_policy WHERE app_id = ?", (app_id,)).fetchone()
+    except Exception:  # noqa: BLE001 - no answer is "not active": the guard stays inert
+        return False
+    return row is not None and row[0] in ACTIVE_ROWS
+
+
 def _busy(rt: Any, app_id: str, own: int) -> bool:
     return rt.db.connection().execute(
         "SELECT 1 FROM jobs WHERE app_id = ? AND id != ? AND status IN ('queued','running') LIMIT 1",
@@ -85,7 +148,11 @@ def _guard_one(ctx: JobContext, app_id: str) -> None:
         return
     if all(a == "app" for a in m.auth_allowed) or _busy(rt, app_id, ctx.job_id):
         return  # locked to [app]: there is nothing to go back to
-    if login_state(ctx, app_id) != "off":
+    if m.install_auth is not None and not _staged_row_active(rt, app_id):
+        # an installed host (or a fresh install before its policy runs) keeps the mode it was given: only a staged
+        # switch's own row may be guarded, so upgrading never flips an app that already runs.
+        return
+    if own_login_ready(ctx, app_id) != "off":
         return
     target = m.auth.default if m.auth.default != "app" else (m.sso_mode or "sso")  # the app's one SSO mode (WP-244)
     with ctx.locked("edge", "network", f"app:{app_id}", f"app:{edge.TRAEFIK}"):
@@ -170,4 +237,5 @@ def check_login(ctx: CheckContext) -> CheckResult:
 
 register_kind(KIND, lambda ctx, p: run_guard(ctx, p.get("app")), locks=lambda p, rt: [])
 register_kind(CHECK_KIND, lambda ctx, p: login_state(ctx, p["app"]), locks=lambda p, rt: [])
+register_kind(SETUP_CHECK_KIND, lambda ctx, p: setup_state(ctx, p["app"], record=True), locks=lambda p, rt: [])
 register_check("edge.app_login_off", check_login, order=61, phases=["doctor"])

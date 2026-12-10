@@ -488,25 +488,25 @@ def _settled_auth(ctx: JobContext, m: Any, move: exposure_move.MovePlan) -> str:
     answer. The safe side is the SSO mode, so the move still happens and the app is never left open by it.
 
     A LAN landing has no Stackhull sign-in behind it at all (a LAN port skips it, D38): its own login is the only door, so
-    a login-policy app's move is refused while that login is not confirmed on (WP-273a, audit L4). An unconfirmed
+    a staged app's move is refused while its login (or setup) is not confirmed on (WP-273a, audit L4). An unconfirmed
     login is never recorded as the operator's mode, and never published on a LAN port. An app outside the policy
-    keeps its old behavior: its login is not one Stackhull sets up and re-verifies (``AppManifest.login_policy``).
+    keeps its old behavior: its login is not one Stackhull sets up and re-verifies (``AppManifest.staged_signin``).
     """
-    if move.auth_to != "app" or m.login_check is None:
+    if move.auth_to != "app" or (m.login_check is None and not m.staged_signin):
         return move.auth_to
     from stackhull.lifecycle import login_guard  # noqa: PLC0415 - login_guard imports this module
 
     if move.exposure_to == "lan":
-        if not m.login_policy:
+        if not (m.login_policy or m.install_auth is not None):
             return move.auth_to
-        if (state := login_guard.login_state(ctx, m.id)) == "on":
+        if (state := login_guard.own_login_ready(ctx, m.id)) == "on":
             return "app"
         raise LifecycleError(
             f"{m.name} cannot take a LAN port: a LAN port skips Stackhull's sign-in and its own login is not confirmed "
-            f"({state}); put it on your domain, or finish its login first")  # fmt: skip
+            f"({state}); put it on your domain, or finish its setup first")  # fmt: skip
     if move.exposure_to != "domain" or m.sso_mode is None:
         return move.auth_to
-    if (state := login_guard.login_state(ctx, m.id)) == "on":
+    if (state := login_guard.own_login_ready(ctx, m.id)) == "on":
         return "app"
     ctx.log(f"{m.id}: its own login is not on ({state}), so Stackhull sign-in stays in front of it")
     return m.sso_mode

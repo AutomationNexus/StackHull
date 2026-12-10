@@ -32,6 +32,7 @@ from stackhull.core.jobs import JobContext, JobEvent, register_kind
 from stackhull.core.db import now_iso
 from stackhull.lifecycle import edge, login_guard, records
 from stackhull.lifecycle.health import container_name
+from stackhull.notify import events
 
 log = logging.getLogger(__name__)
 
@@ -66,13 +67,37 @@ def rows(rt: Any) -> dict[str, dict[str, Any]]:
 
 
 def enroll(rt: Any, m: Any, rec: Any) -> None:
-    """Give a policy app its first row: ``pending`` on its old SSO mode, else ``kept`` (the operator's mode)."""
-    if not m.login_policy or m.id in rows(rt):
+    """Give a staged login-policy app its first row: ``pending`` on its old SSO mode, else ``kept``.
+
+    An ``install_auth`` app is only staged by its own first install (``stage_first_install``); every other row of
+    such an app is ``kept``, so an upgrade never restages a host that already runs.
+    """
+    if not m.staged_signin or m.id in rows(rt):
+        return
+    if m.install_auth is not None:
+        # D1 is a first-install rule: the install job creates the ``pending`` row (``stage_first_install``). A host
+        # upgraded with the app already on SSO keeps the operator's mode, as every installed host must.
+        _set(rt, m.id, KEPT, f"stored mode {rec.auth_mode!r} left alone")
         return
     if rec.auth_mode == m.sso_mode:
         _set(rt, m.id, PENDING, None)
     else:
         _set(rt, m.id, KEPT, f"stored mode {rec.auth_mode!r} left alone")
+
+
+def stage_first_install(rt: Any, m: Any, mode: str) -> None:
+    """Mark a first install that rendered the SSO mode, so the policy knows it may switch it later (D1).
+
+    Called by ``install._install_one`` for a fresh install (including the reinstall of a removed app). An installed
+    app (an upgrade or a redeploy) never gets its row changed, which is what keeps D1 to new installs only. Rows
+    survive removal, so a reinstall replaces the ``kept`` row an upgraded host's app got; a row the policy is already
+    judging (``pending``, ``unconfirmed``, ``switched``) is left alone.
+    """
+    if m.install_auth is None or m.sso_mode is None or mode != m.sso_mode:
+        return
+    if rows(rt).get(m.id, {}).get("state") in (PENDING, SWITCHED, UNCONFIRMED):
+        return
+    _set(rt, m.id, PENDING, None)
 
 
 def _running(rt: Any, app_id: str) -> bool:
@@ -90,8 +115,30 @@ def _busy(rt: Any, app_id: str, own: str) -> bool:
         (app_id, own)).fetchone() is not None  # fmt: skip
 
 
+def _verify(ctx: JobContext, m: Any, app_id: str) -> tuple[str | None, str | None]:
+    """Return ``(pending_detail, unconfirmed_detail)``; both are None when the app's own login is ready.
+
+    A staged install (``install_auth``) first needs its setup finished (the first account exists); a declared
+    ``login_check`` (autobrr) must then be on too. A ``login_policy`` app keeps its single login check. One probe per
+    run, no in-probe retry: anything but "on" leaves the app where it is and the row retries on the next schedule.
+    """
+    probes: list[tuple[str, str]] = []
+    if m.install_auth is not None:
+        probes.append(("setup check", login_guard.setup_state(ctx, app_id, record=False)))
+        if m.login_check is not None:
+            probes.append(("login check", login_guard.login_state(ctx, app_id, record=False)))
+    else:
+        probes.append(("login check", login_guard.login_state(ctx, app_id, record=False)))
+    for label, state in probes:
+        if state == "deferred":
+            return f"{label} deferred on its v1 image", None
+        if state != "on":
+            return None, f"{label}: {state}"
+    return None, None
+
+
 def _process(ctx: JobContext, app_id: str) -> None:
-    """Verify one policy app's own login and switch it when it works; one app never stops the rest."""
+    """Verify one staged app's own login and switch it when it works; one app never stops the rest."""
     rt = ctx.runtime
     rec = records.get_app(rt.db, app_id)
     if rec is None or not rec.installed:
@@ -100,7 +147,7 @@ def _process(ctx: JobContext, app_id: str) -> None:
         m = rt.registry.get(app_id)
     except RegistryError:
         return
-    if not m.login_policy or m.sso_mode is None:
+    if not m.staged_signin or m.sso_mode is None:
         return
     enroll(rt, m, rec)
     row = rows(rt).get(app_id)
@@ -117,14 +164,15 @@ def _process(ctx: JobContext, app_id: str) -> None:
     if not _running(rt, app_id):
         _set(rt, app_id, PENDING, "not running")
         return
-    state = login_guard.login_state(ctx, app_id, record=False)
-    if state == "deferred":
-        _set(rt, app_id, PENDING, "login check deferred on its v1 image")
+    pending, detail = _verify(ctx, m, app_id)
+    if pending is not None:
+        _set(rt, app_id, PENDING, pending)
         return
-    if state != "on":
-        _set(rt, app_id, UNCONFIRMED, f"login check: {state}")
-        ctx.log(f"{app_id}: its own login is not confirmed ({state}); the Stackhull sign-in stays on")
+    if detail is not None:
+        _set(rt, app_id, UNCONFIRMED, detail)
+        ctx.log(f"{app_id}: its own login is not confirmed ({detail}); the Stackhull sign-in stays on")
         return
+    reason = "setup finished" if m.install_auth is not None else "own login verified"
     with ctx.locked("edge", "network", f"app:{app_id}", f"app:{edge.TRAEFIK}"):
         now = records.get_app(rt.db, app_id)  # the probe ran unlocked: the operator may have switched it meanwhile
         if now is None or not now.installed or now.auth_mode != m.sso_mode:
@@ -136,8 +184,9 @@ def _process(ctx: JobContext, app_id: str) -> None:
             ctx.log(f"{app_id}: the switch to its own login failed: {type(exc).__name__}")
             return
         activity.record(rt.db, actor="system", action="app.auth_mode", target=app_id,
-                        detail={"from": m.sso_mode, "to": "app", "reason": "own login verified"})  # fmt: skip
-        _set(rt, app_id, SWITCHED, "own login verified")
+                        detail={"from": m.sso_mode, "to": "app", "reason": reason})  # fmt: skip
+        events.emit("app_login_ready", app=app_id)
+        _set(rt, app_id, SWITCHED, reason)
         ctx.log(f"{app_id}: its own login works, so it moved from {m.sso_mode} to app")
 
 
@@ -181,7 +230,7 @@ def _needed(rt: Any) -> bool:
             m = rt.registry.get(app_id)
         except RegistryError:
             continue
-        if m.login_policy and m.sso_mode is not None and (app_id not in done or done[app_id]["state"] in RETRY):
+        if m.staged_signin and m.sso_mode is not None and (app_id not in done or done[app_id]["state"] in RETRY):
             return True
     return False
 

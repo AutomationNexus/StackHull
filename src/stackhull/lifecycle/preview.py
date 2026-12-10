@@ -141,7 +141,7 @@ def install_sections(rt: Any, m: Any) -> dict[str, Any]:
                      "own_login": m.own_login},  # fmt: skip
         "auth": {"mode": auth_mode, "allowed": list(m.auth_allowed),
                  "bypass_paths": list(m.auth.bypass_paths),
-                 "login_policy": m.login_policy, "creates_admin": m.creates_admin},  # fmt: skip
+                 "login_policy": m.staged_signin, "creates_admin": m.creates_admin},  # fmt: skip
         "install_note": m.install_note,  # WP-271: the manifest's advisory line, never a gate
         # WP-2: the host ports this install would clash over, and what the install does about each (D48)
         "port_conflicts": port_conflicts(rt, m, app.options if app else {}, exposure),

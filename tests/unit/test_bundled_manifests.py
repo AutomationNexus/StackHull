@@ -70,6 +70,21 @@ def test_the_own_login_pack_declares_logins():
         assert reg.get(app_id).auth_allowed == ("sso", "app"), app_id  # WP-244: one SSO mode
 
 
+def test_the_staged_signin_apps_declare_their_first_install_and_setup_check():
+    """D1: Seerr, Wizarr and Autobrr have no login until their setup is finished, so a first install stages them."""
+    reg = Registry.load()
+    assert {m.id for m in reg.all() if m.install_auth is not None} == {"autobrr", "seerr", "wizarr"}
+    for app_id in ("autobrr", "seerr", "wizarr"):
+        m = reg.get(app_id)
+        assert (m.auth.default, m.install_auth_mode) == ("app", "sso"), app_id
+        assert set(m.auth_allowed) == {"app", "sso"}, app_id
+        assert m.setup_check is not None and m.staged_signin is True and m.has_login_toggle is True, app_id
+    assert reg.get("seerr").setup_check == "hook"
+    assert reg.get("autobrr").setup_check == "hook"
+    assert (reg.get("wizarr").setup_check.path, reg.get("wizarr").setup_check.location) == ("/setup", "/login")
+    assert reg.get("plex").install_auth is None and reg.get("plex").setup_check is None  # untouched
+
+
 def test_every_bundled_switch_group_is_known():
     for m in Registry.load().all():
         if m.switch is not None:

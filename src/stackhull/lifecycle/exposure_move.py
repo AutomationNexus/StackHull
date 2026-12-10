@@ -99,6 +99,10 @@ def _auth_to(m: Any, exposure_from: str, stored: str, exposure_to: str) -> str:
             return "app" if "app" in m.auth_allowed else stored  # its own login is the only mode it has
         if exposure_from == "internal" and stored in m.auth_allowed:
             return stored  # kept for this move back
+        if m.install_auth is not None and stored in m.auth_allowed:
+            # D1: a staged app stays on the mode it has until its setup check is on and the policy switches it; the
+            # plan cannot probe here, and the stored mode is the one in force (SSO while setup is unproven)
+            return stored
         return m.auth.default
     if exposure_to == "lan" and m.own_login and "app" in m.auth_allowed:
         return "app"  # a LAN port skips Stackhull sign-in: the app's own login is what is there

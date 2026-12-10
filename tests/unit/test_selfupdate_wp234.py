@@ -1038,3 +1038,24 @@ def test_a_login_policy_run_at_the_update_restart_does_not_refuse_the_rollback(h
     ran(host, app__auth_mode=[{"from": "forward", "to": "app", "reason": "own login verified"}])
     p = preview(host)
     assert not p.available and "auth.login_policy (" in p.refused_reason
+
+
+def test_an_operators_manual_auth_switch_does_not_refuse_the_rollback(host):
+    """The manual switch writes a reasonless row too, but the operator's own choice is not a verified login."""
+    migrate_live(host)
+    activity.record(host.rt.db, actor="operator", action="app.auth_mode", target="other",
+                    detail={"from": "sso", "to": "app"})
+    ran(host, "auth.login_policy")
+    assert preview(host).available
+
+
+@pytest.mark.parametrize("detail", [
+    {"from": "sso", "to": "app", "reason": "setup finished"},
+    {"from": "sso", "to": "app"},  # an older row with no reason at all
+])
+def test_a_staged_install_switch_that_finished_setup_is_risky_like_a_verified_login(host, detail):
+    """D1: the policy's staged switch changed the edge, so a restore must refuse as it does for a verified login."""
+    migrate_live(host)
+    ran(host, "auth.login_policy", app__auth_mode=[detail])
+    p = preview(host)
+    assert not p.available and p.refused_reason.startswith("risky_jobs: auth.login_policy (")

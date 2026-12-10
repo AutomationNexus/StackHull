@@ -96,6 +96,13 @@ def test_an_app_with_both_logins_keeps_its_mode_from_internal_and_takes_its_defa
     assert plan("sonarr", "lan", "domain", auth="app").signin == exposure_move.SIGNIN_OWN
 
 
+def test_a_staged_app_keeps_the_sign_in_it_has_until_its_setup_is_finished():
+    """D1: while the stored mode is the SSO one the plan cannot probe here, so it keeps that mode (and its risks)."""
+    move = plan("wizarr", "lan", "domain", auth="sso")
+    assert (move.auth_to, move.signin, move.risks) == ("sso", exposure_move.SIGNIN_CS, ())
+    assert plan("wizarr", "lan", "domain", auth="app").auth_to == "app"  # after the policy's switch
+
+
 def test_an_app_with_only_its_own_login_lands_on_the_domain_with_it():
     move = plan("plex", "internal", "domain", auth="app")
     assert (move.auth_to, move.signin) == ("app", exposure_move.SIGNIN_OWN)
@@ -254,8 +261,9 @@ def test_domain_to_lan_for_an_app_with_its_own_login_drops_the_route_and_publish
     assert dns_names(world, m) == {host}  # a LAN app keeps its name (WP-262)
 
 
-def test_a_risky_move_is_refused_without_the_acknowledgement_and_changes_nothing(world):
+def test_a_risky_move_is_refused_without_the_acknowledgement_and_changes_nothing(world, monkeypatch):
     m = place(world, "seerr", "internal", auth="app")
+    monkeypatch.setattr(login_guard, "setup_state", lambda ctx, app_id, **k: "on")  # its account exists already
     before = state(world, m)
     with pytest.raises(LifecycleError, match="Acknowledge the risk first"):
         edge.set_app_edge(StubCtx(world), "seerr", exposure="domain")
@@ -340,6 +348,30 @@ def test_a_lan_landing_of_a_confirmed_login_proceeds(world, monkeypatch):
     edge.set_app_edge(StubCtx(world), "sonarr", exposure="lan", acknowledge=["sonarr"])
     assert records.get_app(world.db, "sonarr").auth_mode == "app"
     assert binds(world, m) >= {("main", 8989, "tcp")} and web_routers(world, m) == {}
+
+
+@pytest.mark.parametrize(("state", "lands"), [("off", "sso"), ("unknown", "sso"), ("on", "app")])
+def test_a_staged_app_back_on_the_domain_keeps_sign_in_until_its_setup_is_finished(world, monkeypatch, state, lands):
+    """D1: the setup check, not a login check, is what lets a staged app take its own login after a move."""
+    m = place(world, "wizarr", "lan", auth="app")
+    monkeypatch.setattr(login_guard, "setup_state", lambda ctx, app_id, **k: state)
+    # the acknowledgement covers the app's own-login domain risk; the settle step below is what D1 changes
+    edge.set_app_edge(StubCtx(world), "wizarr", exposure="domain", acknowledge=["wizarr"])
+    assert records.get_app(world.db, "wizarr").auth_mode == lands
+    middlewares = web_routers(world, m)["app-wizarr"]["middlewares"]
+    assert ("cs-sso@file" in middlewares) is (lands != "app")
+
+
+def test_a_staged_app_cannot_take_a_lan_port_until_its_setup_is_finished(world, monkeypatch):
+    m = place(world, "wizarr", "domain", auth="sso")
+    monkeypatch.setattr(login_guard, "setup_state", lambda ctx, app_id, **k: "off")
+    before, redeploys = state(world, m), list(world.acts)
+    with pytest.raises(LifecycleError, match="finish its setup first"):
+        edge.set_app_edge(StubCtx(world), "wizarr", exposure="lan", acknowledge=["wizarr"])
+    assert state(world, m) == before and world.acts == redeploys  # nothing recorded, nothing redeployed
+    monkeypatch.setattr(login_guard, "setup_state", lambda ctx, app_id, **k: "on")
+    edge.set_app_edge(StubCtx(world), "wizarr", exposure="lan", acknowledge=["wizarr"])
+    assert records.get_app(world.db, "wizarr").auth_mode == "app"
 
 
 def test_a_lan_landing_of_an_app_outside_the_policy_is_not_re_verified(world, monkeypatch):

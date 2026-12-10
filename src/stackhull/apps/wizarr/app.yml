@@ -25,7 +25,10 @@ capabilities: [vpn]
 exposure: { default: domain, allowed: [internal, lan, domain] }
 auth: { default: app, allowed: [app] }
 own_login: true
-first_visitor_admin: true  # Wizarr's /setup/ makes the first visitor its admin when none exists, and CS preseeds none
+# /setup redirects to /login once the first admin exists; until then the setup page is open to anyone (D1)
+install_auth: sso
+setup_check: { path: /setup, expect: ["3xx"], location: /login }
+first_visitor_admin: true  # Wizarr's /setup/ makes the first visitor its admin when none exists, and Stackhull preseeds none
 health: { http: { container: main, port: 5690, path: /, expect: [200, "3xx"] }, timeout: 120 }
 consumes:
   - { capability: media-server, need: optional, cardinality: one, prefer: [plex] }  # Plex only (WP-269)

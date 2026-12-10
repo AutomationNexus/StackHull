@@ -58,6 +58,17 @@ APPS = {
         "own_login: true\nauth: { default: app, allowed: [sso, app] }\n"
         "login_check: { path: /v, expect: [403] }\nlogin_policy: true"
     ),
+    # D1: a first install starts behind Stackhull's sign-in; its own login exists only once setup is finished
+    "staged": (
+        "own_login: true\nauth: { default: app, allowed: [app] }\n"
+        "setup_check: { path: /s, expect: [403] }\ninstall_auth: sso"
+    ),
+    # D1 with both probes (autobrr's shape): the setup check proves the account, the login check that it is on
+    "stagedlogin": (
+        "own_login: true\nauth: { default: app, allowed: [app] }\n"
+        "login_check: { path: /v, expect: [403] }\n"
+        "setup_check: { path: /s, expect: [403] }\ninstall_auth: sso"
+    ),
 }
 
 

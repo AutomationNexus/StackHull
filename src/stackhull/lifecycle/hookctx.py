@@ -1109,7 +1109,7 @@ def run_phase(jctx: Any, app_id: str, phase: str, *args: Any, mode: str = "insta
     if (skip := _v1_skipped(rt, app_id, phase)) is not None:
         jctx.log(f"{app_id} {phase} hook: skipped, {skip.message}")
         return skip
-    mode = "check" if phase in ("login_check", "verify_credentials", "dkim_records", "listen_port") else mode
+    mode = "check" if phase in ("login_check", "setup_check", "verify_credentials", "dkim_records", "listen_port") else mode
     if limit is not None:
         timeout = min(timeout, float(limit))
     try:
