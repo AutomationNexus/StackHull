@@ -155,7 +155,7 @@ def test_tcp_entrypoints_validation_accepts_distinct_ports():
 def env(life, tmp_path):
     root = tmp_path / "apps"
     root.mkdir()
-    for i in ("apptcp", "apptcponly"):
+    for i in ("apptcp", "apptcponly", "appraw"):
         (root / i).mkdir()
         (root / i / "app.yml").write_bytes((FIXTURES / i / "app.yml").read_bytes())
     rt = life.build()
@@ -240,3 +240,105 @@ def test_proxy_protocol_is_never_on_an_entrypoint_and_only_on_stalwart_transport
     paths = [p for data in rendered for p in _proxy_paths(doc(data) or {})]
     assert paths and not [p for p in paths if "entryPoints" in p]
     assert all(p[:2] == ("tcp", "serversTransports") and len(p) == 4 for p in paths), paths
+
+
+# -- raw TCP routes: a client-facing route on its own entrypoint, dark by default
+
+
+def raw_apps(*ids, exposure="domain"):
+    return [AppEdge(load_manifest(FIXTURES / i / "app.yml"), exposure, "app") for i in ids]
+
+
+def test_raw_routes_render_nothing_while_the_setting_is_off():
+    both = apps("apptcp", "apptcponly")
+    mixed = [*both, *raw_apps("appraw")]
+    off = render_edge(settings(), mixed, ("172.30.0.1", 8800))
+    base = render_edge(settings(), both, ("172.30.0.1", 8800))
+    assert off.files["static.yml"] == base.files["static.yml"]
+    assert render_tcp(settings(), mixed) == render_tcp(settings(), both)
+    assert tcp_in_use(settings(), raw_apps("appraw")) == {}
+
+
+def test_raw_routes_render_on_their_own_entrypoint():
+    s = settings(raw_tcp=True)
+    static = doc(render_edge(s, raw_apps("appraw"), ("172.30.0.1", 8800)).files["static.yml"])
+    assert static["entryPoints"]["appraw-direct"] == {"address": ":32400"}
+    assert tcp_in_use(s, raw_apps("appraw")) == {"appraw-direct": 32400}
+    out = doc(render_tcp(s, raw_apps("appraw")))["tcp"]
+    assert out["routers"]["app-appraw-raw-direct"] == {
+        "entryPoints": ["appraw-direct"], "rule": "HostSNI(`*`)",
+        "service": "app-appraw-raw-direct", "tls": {"passthrough": True},
+    }  # fmt: skip
+    assert out["services"]["app-appraw-raw-direct"]["loadBalancer"]["servers"] == [{"address": "appraw:32400"}]
+
+
+@pytest.mark.parametrize("exposure", ["lan", "internal"])
+def test_raw_routes_do_not_render_below_the_domain(exposure):
+    s = settings(raw_tcp=True)
+    assert render_tcp(s, raw_apps("appraw", exposure=exposure)) is None
+    entry = doc(render_edge(s, raw_apps("appraw", exposure=exposure), ("172.30.0.1", 8800)).files["static.yml"])
+    assert "appraw-direct" not in entry["entryPoints"]
+
+
+def test_raw_routes_wait_for_a_domain():
+    s = Settings.model_validate({"network": NET, "edge": {"tcp_entrypoints": PORTS, "raw_tcp": True}})
+    out = render_edge(s, raw_apps("appraw"), ("172.30.0.1", 8800))
+    assert out.pending == ("appraw",)
+    assert "appraw-direct" not in doc(out.files["static.yml"])["entryPoints"]
+    assert render_tcp(s, raw_apps("appraw")) is None
+
+
+def test_an_entrypoint_override_decides_the_raw_host_port():
+    s = settings(raw_tcp=True, tcp_entrypoints={**PORTS, "appraw-direct": 42400})
+    static = doc(render_edge(s, raw_apps("appraw"), ("172.30.0.1", 8800)).files["static.yml"])
+    assert static["entryPoints"]["appraw-direct"] == {"address": ":42400"}
+    assert tcp_in_use(s, raw_apps("appraw")) == {"appraw-direct": 42400}
+
+
+def _raw_manifest(tmp_path, app_id="appraw", **route):
+    data = yaml.safe_load((FIXTURES / "appraw" / "app.yml").read_text(encoding="utf-8"))
+    data["id"] = data["name"] = app_id
+    data["raw_tcp"] = [{"name": "direct", "port": 32400, "host_port": 32400, "tls": "passthrough",
+                        "host_sni": "*", **route}]  # fmt: skip
+    path = tmp_path / "app.yml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    return load_manifest(path)
+
+
+@pytest.mark.parametrize(("host_port", "needle"), [
+    (80, "edge.http_port"), (443, "edge.https_port"), (8082, "ping entrypoint"), (993, "imaps entrypoint"),
+])
+def test_a_raw_host_port_the_edge_already_uses_is_refused(tmp_path, host_port, needle):
+    m = _raw_manifest(tmp_path, host_port=host_port)
+    with pytest.raises(EdgeRenderError, match=needle):
+        render_tcp(settings(raw_tcp=True), [AppEdge(m, "domain", "app")])
+
+
+def test_two_apps_raw_host_ports_cannot_collide(tmp_path):
+    m = _raw_manifest(tmp_path, app_id="apprawtwo")
+    with pytest.raises(EdgeRenderError, match="already claimed by appraw: raw_tcp direct"):
+        render_tcp(settings(raw_tcp=True), [*raw_apps("appraw"), AppEdge(m, "domain", "app")])
+
+
+def test_traefik_binds_a_raw_host_port_only_when_the_setting_is_on():
+    traefik = load_manifest(ROOT / "src" / "stackhull" / "apps" / "traefik" / "app.yml")
+    off = settings()
+    assert 32400 not in {b.host_port for b in alloc.desired_binds(traefik, {}, "lan", off, tcp_in_use(off, raw_apps("appraw")))}
+    on = settings(raw_tcp=True)
+    ports = {b.host_port for b in alloc.desired_binds(traefik, {}, "lan", on, tcp_in_use(on, raw_apps("appraw")))}
+    assert 32400 in ports
+
+
+def test_a_taken_raw_host_port_fails_the_apps_preflight(env, monkeypatch):
+    env.settings = settings(raw_tcp=True)
+    _listening(monkeypatch, 32400)
+    with pytest.raises(alloc.AllocationError, match="32400"):
+        alloc.allocate_app(env, env.registry.get("appraw"), {}, "domain")
+
+
+def test_a_free_raw_host_port_passes_and_the_setting_off_is_not_checked(env, monkeypatch):
+    _listening(monkeypatch, 32400)
+    env.settings = settings(raw_tcp=True)
+    alloc.allocate_app(env, env.registry.get("apptcponly"), {}, "domain")  # no raw route of its own
+    env.settings = settings()  # the setting is off: appraw's raw host port is not checked
+    alloc.allocate_app(env, env.registry.get("appraw"), {}, "domain")

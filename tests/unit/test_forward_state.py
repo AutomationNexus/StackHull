@@ -244,3 +244,21 @@ def test_doctor_broken_keeps_the_router_forward_wording(bundled):
     activity.record(bundled.db, actor="system", action=forward.BROKEN, target=tid)
     res = forward.check_forwards(bundled.check_context)
     assert res.status == "warn" and "need a router forward" in res.summary and "not confirmed" not in res.summary
+
+
+def test_a_raw_tcp_route_is_forwarded_from_traefik_rows(bundled):
+    """A raw route is served on its own entrypoint, bound on Traefik: the router forward follows that port."""
+    with_domain(bundled)
+    bundled.store.update("edge", {"raw_tcp": True}, actor="operator")
+    install(bundled, "plex", exposure="domain")
+    bind(bundled, "traefik", "main", 32400)
+    t = by_id(bundled)["plex:32400/tcp"]
+    assert (t.need, t.probe) == ("required", "tcp")
+    assert t.fqdn.endswith(DOMAIN)
+
+
+def test_a_raw_route_is_not_forwarded_while_the_setting_is_off(bundled):
+    with_domain(bundled)
+    install(bundled, "plex", exposure="domain")
+    bind(bundled, "traefik", "main", 32400)
+    assert forward.targets(bundled) == []

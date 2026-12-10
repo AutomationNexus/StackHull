@@ -216,6 +216,8 @@ def targets(rt: Any) -> list[Target]:
         named = settings.edge.tcp_entrypoints
         if rec.exposure == "domain":  # the Traefik entrypoint of a routes.tcp is bound on Traefik's rows
             wanted += [(("traefik:main", named[r.entrypoint], "tcp"), r) for r in m.routes.tcp if r.entrypoint in named]
+            if settings.edge.raw_tcp:  # a raw route's own entrypoint, bound on Traefik's rows while it is rendered
+                wanted += [(("traefik:main", named.get(f"{m.id}-{r.name}", r.host_port), "tcp"), r) for r in m.raw_tcp]  # fmt: skip
         for (where, cport, proto), spec in wanted:
             if spec.forward is None:
                 continue

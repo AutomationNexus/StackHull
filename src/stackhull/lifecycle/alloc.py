@@ -526,11 +526,13 @@ def _tcp_in_use(rt: Any) -> dict[str, int]:
 
 
 def _entrypoint_binds(m: AppManifest, exposure: str, settings: Any) -> list[HostBind]:
-    """Return the Traefik host ports a routed app's ``routes.tcp`` needs (its install preflight)."""
+    """Return the Traefik host ports a routed app's ``routes.tcp`` and ``raw_tcp`` need (its install preflight)."""
     if exposure != "domain" or m.id == "traefik":
         return []
     ports = {settings.edge.tcp_entrypoints[r.entrypoint] for r in m.routes.tcp
              if r.entrypoint in settings.edge.tcp_entrypoints}  # fmt: skip
+    if settings.edge.raw_tcp:  # the raw route's own entrypoint: an edge.tcp_entrypoints override, else host_port
+        ports |= {settings.edge.tcp_entrypoints.get(f"{m.id}-{r.name}", r.host_port) for r in m.raw_tcp}
     fams = _FAMILIES if settings.network.v6_mode != "off" else _FAMILIES[:1]
     return [HostBind("tcp", p, f, WILDCARD[f], "main", p) for p in sorted(ports) for f in fams]
 

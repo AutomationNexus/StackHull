@@ -216,6 +216,8 @@ class EdgeSettings(_Group):
     }
     # WP-261h (S14): Traefik's read-only dashboard on ``traefik.<domain>`` behind Stackhull sign-in; off by default
     traefik_dashboard: bool = False
+    # A manifest's ``raw_tcp`` block rendered on its own Traefik entrypoint; off by default (dark until opted in)
+    raw_tcp: bool = False
 
     @model_validator(mode="after")
     def _check(self) -> Self:

@@ -29,6 +29,8 @@ containers:
       - { kind: certs, target: /ssl }
     ports:
       - { container: 32400, proto: tcp, default_host: 64209, forward: optional, probe: tcp }
+raw_tcp:
+  - { name: direct, port: 32400, host_port: 32400, tls: passthrough, host_sni: "*", forward: required, probe: tcp }
 exposure: { default: domain, allowed: [internal, lan, domain] }
 auth: { default: app, allowed: [app] }
 own_login: true

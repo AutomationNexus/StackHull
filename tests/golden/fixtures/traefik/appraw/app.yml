@@ -1,0 +1,16 @@
+id: appraw
+name: appraw
+group: media
+manifest_version: 1
+containers:
+  main:
+    image: example.com/appraw
+    tag: "1"
+    runs_as: image
+    web_port: 32400
+exposure: { default: domain, allowed: [internal, lan, domain] }
+own_login: true
+auth: { default: app, allowed: [app] }
+health: { tcp: { container: main, port: 32400 } }
+raw_tcp:
+  - { name: direct, port: 32400, host_port: 32400, tls: passthrough, host_sni: "*", forward: required, probe: tcp }

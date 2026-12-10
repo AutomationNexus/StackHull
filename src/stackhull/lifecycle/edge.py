@@ -42,6 +42,8 @@ from stackhull.render.traefik import (
     STATIC_FILE,
     TCP_FILE,
     AppEdge,
+    raw_entrypoint,
+    raw_host_port,
     render_edge,
     render_tcp,
 )
@@ -330,10 +332,11 @@ def _yaml_file(path: Path) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def _routed_problems(rt: Any, m: Any, auth: str, routers: Mapping[str, Any], tcp: set[str], dyn: Path) -> list[str]:
-    """Return what is wrong with the web and TCP routes of an app that must be routed on the domain."""
+def _routed_problems(rt: Any, m: Any, auth: str, routers: Mapping[str, Any], tcp: set[str], dyn: Path,
+                     raw: set[str] = frozenset()) -> list[str]:  # fmt: skip
+    """Return what is wrong with the web, TCP and raw TCP routes of an app that must be routed on the domain."""
     out: list[str] = []
-    if m.http_port or not m.routes.tcp:  # a TCP-only app has no web file
+    if m.http_port or not (m.routes.tcp or m.raw_tcp):  # a TCP-only app has no web file
         guard = "cs-strip@file" if auth == "app" else "cs-sso@file"
         main = routers.get(f"app-{m.id}")
         if not isinstance(main, Mapping):
@@ -354,6 +357,10 @@ def _routed_problems(rt: Any, m: Any, auth: str, routers: Mapping[str, Any], tcp
         if "forwardAuth" not in (defined.get(guard.removesuffix("@file")) or {}):
             out.append(f"{guard} is not defined")
     out += [f"its {r.entrypoint} route is missing" for r in m.routes.tcp if f"{m.id}-tcp-{r.entrypoint}" not in tcp]
+    if rt.settings.edge.raw_tcp:  # the raw entrypoint and router exist only while the setting is on (the else branch checks stale)
+        entrypoints = _yaml_file(dyn.parent / STATIC_FILE).get("entryPoints") or {}
+        out += [f"its {r.name} raw route is missing" for r in m.raw_tcp if f"app-{m.id}-raw-{r.name}" not in raw]
+        out += [f"its {r.name} raw entrypoint is missing" for r in m.raw_tcp if raw_entrypoint(m, r) not in entrypoints]
     return out
 
 
@@ -395,13 +402,21 @@ def check_app_edge(rt: Any, m: Any, exposure: str, auth: str, *, ports: bool = F
     """
     dyn = rt.paths.root / "traefik" / "dynamic"
     routers = (_yaml_file(dyn / f"{m.id}.yml").get("http") or {}).get("routers") or {}
-    tcp = {n for n in ((_yaml_file(dyn / TCP_FILE).get("tcp") or {}).get("routers") or {}) if n.startswith(f"{m.id}-tcp-")}
+    tcp_routers = (_yaml_file(dyn / TCP_FILE).get("tcp") or {}).get("routers") or {}
+    tcp = {n for n in tcp_routers if n.startswith(f"{m.id}-tcp-")}
+    raw = {n for n in tcp_routers if n.startswith(f"app-{m.id}-raw-")}
     out: list[str] = []
-    if exposure == "domain" and rt.settings.edge.domain:
-        out += _routed_problems(rt, m, auth, routers, tcp, dyn)
+    rendered = exposure == "domain" and bool(rt.settings.edge.domain)
+    if rendered:
+        out += _routed_problems(rt, m, auth, routers, tcp, dyn, raw)
     else:  # no domain yet: a domain app is pending, with no route
         out += ["its web route is still on the edge"] if routers else []
         out += ["its TCP routes are still on the edge"] if tcp else []
+        out += ["its raw TCP routes are still on the edge"] if raw else []
+    if not (rendered and rt.settings.edge.raw_tcp):  # a raw entrypoint outlives neither the setting nor the domain
+        entrypoints = _yaml_file(dyn.parent / STATIC_FILE).get("entryPoints") or {}
+        out += [f"its {r.name} raw entrypoint is still on the edge" for r in m.raw_tcp
+                if raw_entrypoint(m, r) in entrypoints]  # fmt: skip
     if ports and m.id != TRAEFIK:
         rec = records.get_app(rt.db, m.id)
         out += _port_problems(rt, m, rec, exposure)
@@ -704,6 +719,58 @@ def check_app_login_only(ctx: CheckContext) -> CheckResult:
     return CheckResult("edge.app_login_only", "warn", summary, hint, data)
 
 
+def check_raw_tcp(ctx: CheckContext) -> CheckResult:
+    """Raw TCP routes: fail when a rendered entrypoint, router or Traefik publish is missing; warn on a parallel host port.
+
+    A raw route is served outside the Stackhull sign-in, so the check is only about the edge actually carrying it:
+    the ``<app>-<name>`` entrypoint in ``static.yml``, its router in ``_tcp.yml`` and Traefik's own ``host_port`` bind.
+    While the app still publishes its direct host port the route and that port run in parallel; the warning names the
+    port so the transition is visible, never blocks it.
+    """
+    if not ctx.settings.edge.raw_tcp:
+        return CheckResult("edge.raw_tcp", "ok", "raw TCP routes are off", data={"routes": [], "missing": [], "direct": []})
+    if ctx.db is None or ctx.registry is None or ctx.paths is None:
+        return None
+    dynamic = ctx.paths.root / "traefik" / "dynamic"
+    entrypoints = _yaml_file(dynamic.parent / STATIC_FILE).get("entryPoints") or {}
+    tcp_routers = (_yaml_file(dynamic / TCP_FILE).get("tcp") or {}).get("routers") or {}
+    published = status.network_rows(ctx.db, TRAEFIK)["binds"]
+    routed: list[str] = []
+    missing: list[str] = []
+    direct: list[str] = []
+    for app_id in records.installed_apps(ctx.db):
+        rec = records.get_app(ctx.db, app_id)
+        if rec is None or rec.exposure != "domain":
+            continue  # the route renders on the domain only; lan/internal keep no entrypoint
+        try:
+            m = ctx.registry.get(app_id)
+        except RegistryError:
+            continue
+        own = status.network_rows(ctx.db, app_id)["binds"]
+        for r in m.raw_tcp:
+            port, ep = raw_host_port(ctx.settings, m, r), raw_entrypoint(m, r)
+            routed.append(f"{app_id}:{port}")
+            if ep not in entrypoints:
+                missing.append(f"{app_id}: the {ep} entrypoint is not rendered")
+            if f"app-{app_id}-raw-{r.name}" not in tcp_routers:
+                missing.append(f"{app_id}: the {r.name} raw route is not rendered")
+            if not any(b["container_port"] == port and b["proto"] == "tcp" for b in published):
+                missing.append(f"{app_id}: Traefik does not publish {port}/tcp")
+            direct += [f"{app_id}: {b['host_port']}/tcp" for b in own
+                       if b["container_port"] == r.port and b["proto"] == "tcp" and b["host_port"] != port]  # fmt: skip
+    data = {"routes": sorted(routed), "missing": missing, "direct": sorted(set(direct))}
+    if missing:
+        return CheckResult("edge.raw_tcp", "fail", "a raw TCP route is not being served: " + "; ".join(missing),
+                           "Apply the edge again from Settings > Domain & certs (or run `cs edge apply`).", data)  # fmt: skip
+    if direct:
+        return CheckResult("edge.raw_tcp", "warn",
+                           "raw TCP routes are served in parallel with a direct host port: " + ", ".join(data["direct"]),
+                           "Retire the direct host port once the raw route is confirmed.", data)  # fmt: skip
+    if not routed:
+        return CheckResult("edge.raw_tcp", "ok", "raw TCP routes are on, but no installed app declares one", data=data)
+    return CheckResult("edge.raw_tcp", "ok", "every raw TCP route is rendered and published", data=data)
+
+
 def _edge_locks(params: dict[str, Any], rt: Any) -> list[str]:
     from stackhull.lifecycle import watchers  # noqa: PLC0415 - watchers imports hookctx, which imports this
 
@@ -757,3 +824,4 @@ def _set_job(ctx: JobContext, p: dict[str, Any]) -> None:
 register_kind("edge.set_app", _verified(_set_job, _set_locks), locks=lambda p, rt: [])
 register_kind("app.close_ports", _verified(lambda ctx, p: close_ports(ctx, p["app"]), _set_locks), locks=lambda p, rt: [])
 register_check("edge.app_login_only", check_app_login_only, order=60, phases=["doctor"])
+register_check("edge.raw_tcp", check_raw_tcp, order=61, phases=["doctor"])

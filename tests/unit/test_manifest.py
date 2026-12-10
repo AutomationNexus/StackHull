@@ -397,3 +397,73 @@ def test_secret_rotatable_defaults_true():
     assert ok(make(secrets=s)).secrets[0].rotatable is False
     s[0]["rotatable"] = "maybe"
     bad(make(secrets=s), "rotatable")
+
+
+# -- raw TCP routes: a client-facing route outside the Stackhull sign-in (edge.raw_tcp)
+
+
+def raw(route=None, **over):
+    """A base manifest with one ``raw_tcp`` route on main's web port, plus top-level overrides."""
+    data = make(own_login=True, auth={"default": "app", "allowed": ["app"]},
+                raw_tcp=[route if route is not None else {"name": "direct", "port": 80, "host_port": 32400}])
+    data.update(over)
+    return data
+
+
+def test_raw_tcp_route_is_valid_on_an_own_login_app():
+    m = ok(raw())
+    route = m.raw_tcp[0]
+    assert (route.name, route.port, route.host_port) == ("direct", 80, 32400)
+    assert (route.tls, route.host_sni, route.forward, route.probe) == ("passthrough", "*", None, None)
+
+
+@pytest.mark.parametrize("name", ["", "Bad_Name", "a.b", "-x"])
+def test_raw_tcp_name_must_be_a_label(name):
+    bad(raw({"name": name, "port": 80, "host_port": 32400}), "String should match pattern")
+
+
+def test_raw_tcp_names_are_unique():
+    dup = [{"name": "direct", "port": 80, "host_port": 32400}, {"name": "direct", "port": 80, "host_port": 32401}]
+    bad(raw(raw_tcp=dup), "raw_tcp: duplicate name")
+
+
+def test_raw_tcp_port_must_be_declared_on_main_or_a_certs_container():
+    bad(raw({"name": "direct", "port": 9999, "host_port": 32400}), "is not a port of the main container")
+    data = main_with(web_port=None, ports=[{"container": 32400, "proto": "tcp", "default_host": 64209}])
+    ok(raw({"name": "direct", "port": 32400, "host_port": 32400}, containers=data))
+
+
+def test_raw_tcp_needs_own_login():
+    data = raw()
+    data.pop("own_login")
+    data["auth"] = {"default": "sso"}
+    bad(data, "raw_tcp: needs own_login: true")
+
+
+def test_raw_tcp_terminate_needs_a_host_label():
+    bad(raw({"name": "direct", "port": 80, "host_port": 32400, "tls": "terminate", "host_sni": "*"}),
+        "tls terminate needs a host label")
+    bad(raw({"name": "direct", "port": 80, "host_port": 32400, "tls": "terminate", "host_sni": "Bad Host"}),
+        "tls terminate needs a host label")
+    ok(raw({"name": "direct", "port": 80, "host_port": 32400, "tls": "terminate", "host_sni": "plex"}))
+
+
+@pytest.mark.parametrize("tls", ["passthrough", "none"])
+def test_raw_tcp_without_termination_is_a_catch_all(tls):
+    bad(raw({"name": "direct", "port": 80, "host_port": 32400, "tls": tls, "host_sni": "plex"}),
+        "cannot be routed by SNI")
+    ok(raw({"name": "direct", "port": 80, "host_port": 32400, "tls": tls}))
+
+
+def test_raw_tcp_probe_needs_forward():
+    bad(raw({"name": "direct", "port": 80, "host_port": 32400, "probe": "tcp"}), "probe needs forward")
+    bad(raw({"name": "direct", "port": 80, "host_port": 32400, "probe": "quic", "forward": "required"}), "quic is a udp probe")
+
+
+def test_a_raw_tcp_route_satisfies_the_domain_requirement():
+    data = make(containers=main_with(web_port=None), own_login=True, auth={"default": "app", "allowed": ["app"]})
+    data["exposure"] = {"default": "domain", "allowed": ["domain"]}
+    data["raw_tcp"] = [{"name": "direct", "port": 80, "host_port": 32400}]
+    bad(data, "is not a port of the main container")  # web_port is removed, so the port is undeclared
+    data["containers"]["main"]["ports"] = [{"container": 80, "proto": "tcp", "default_host": 32400}]
+    ok(data)  # an HTTP-less app with only a raw route may still be exposed on the domain
