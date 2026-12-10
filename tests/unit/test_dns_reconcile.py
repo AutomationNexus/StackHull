@@ -115,7 +115,8 @@ def test_an_apply_keeps_the_last_plans_counts(rt):
 
 def test_a_failed_run_does_not_reuse_the_last_plans_counts(rt):
     store.set_state(rt.db, reconcile.LAST_PLAN, json.dumps({"class": {"review": 3}, "type": {}, "kept": 0}))
-    res = reconcile.run(rt, client=SimpleNamespace(zone_id=lambda zone: None), prober=proven(rt))
+    res = reconcile.run(rt, client=SimpleNamespace(zone_id=lambda zone: None), prober=proven(rt),
+                        fetch=lambda url: f"ip={V4}\n")  # fmt: skip
     last = json.loads(store.get_state(rt.db, reconcile.LAST_RUN))
     assert res.status == "failed" and res.reason == "zone not found"
     assert last["plan"] == {}

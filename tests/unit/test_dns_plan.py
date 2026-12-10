@@ -97,17 +97,26 @@ def test_srv_matches_on_data_when_cloudflare_returns_its_four_field_content():
 
 
 def test_a_record_matches_when_only_one_side_has_usable_data():
-    name = f"_sip._tcp.{Z}"
-    data = {"priority": 10, "weight": 5, "port": 5060, "target": "sip.example.com"}
-    content = "10 5 5060 sip.example.com"
-    w = want("SRV", name, content, "manual:4", "manual", priority=10, data=data)
-    no_data = from_json({"id": "s1", "type": "SRV", "name": name, "ttl": 300, "content": content,
+    content = '0 issue "ca.example.net"'
+    data = {"flags": 0, "tag": "issue", "value": "ca.example.net"}
+    w = want("CAA", Z, content, "manual:1", "manual", data=data)
+    no_data = from_json({"id": "c1", "type": "CAA", "name": Z, "ttl": 300, "content": content,
                          "comment": comment_for(w)})  # fmt: skip
-    bad_data = from_json({"id": "s2", "type": "SRV", "name": name, "ttl": 300, "content": content,
+    bad_data = from_json({"id": "c2", "type": "CAA", "name": Z, "ttl": 300, "content": content,
                           "comment": comment_for(w), "data": ["bad"]})  # fmt: skip
     assert no_data.record.data is None and bad_data.record.data == ["bad"]
     assert plan([w], [no_data]).items == []
     assert plan([w], [bad_data]).items == []
+
+
+def test_an_srv_without_data_does_not_match_its_desired_shape():
+    name = f"_sip._tcp.{Z}"
+    data = {"priority": 10, "weight": 5, "port": 5060, "target": "sip.example.com"}
+    w = want("SRV", name, "5 5060 sip.example.com", "manual:4", "manual", priority=10, data=data)
+    have = from_json({"id": "s1", "type": "SRV", "name": name, "ttl": 300,
+                      "content": "10 5 5060 sip.example.com", "comment": comment_for(w)})  # fmt: skip
+    assert have.record.data is None
+    assert [i.action for i in plan([w], [have]).items] == ["update"]
 
 
 def test_an_adopt_of_a_proxied_foreign_record_says_it_keeps_proxying():
