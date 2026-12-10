@@ -126,7 +126,33 @@ def test_a_build_tag_release_is_offered_above_the_bare_pin():
     """A two-part release published only as `<x.y>buildN-...-lsNNN` reads as x.y.0 and outranks the bare pin."""
     spec = Registry.load().get("firefox").all_containers["main"].update
     tag = "1162.0build1-1xtradeb1.2404.1-ls143"
-    assert parse(tag, spec.scheme, spec.series).parts == (1162, 0, 0)
+    parsed = parse(tag, spec.scheme, spec.series)
+    assert parsed is not None and parsed.parts == (1162, 0, 0)
     offer = series.pick([tag], ["1161.0.1"], spec)
     assert offer is not None and offer.tag == tag
     assert offer.version is not None and offer.version.split(".")[0] == "1162"
+
+
+def test_a_same_version_build_tag_is_not_offered_over_a_bare_pin():
+    """A bare tag names the release's canonical tag: the same release's build tag is not a phantom update."""
+    spec = Registry.load().get("firefox").all_containers["main"].update
+    build = "1161.0.1build1-1xtradeb1.2404.1-ls143"
+    no_offer = series.pick(["1161.0.1", build], ["1161.0.1"], spec)
+    assert no_offer is not None and no_offer.tag is None
+    newer = "1161.0.1build1-1xtradeb1.2404.1-ls144"  # a build-tag pin still gets its own newer ls builds
+    offer = series.pick([build, newer], [build], spec)
+    assert offer is not None and offer.tag == newer
+
+
+def test_a_real_point_release_outranks_the_build_tag_of_the_earlier_version():
+    """1162.0.1 is above 1162.0, so the padded build tag of 1162.0 is never chosen over the real point release."""
+    spec = Registry.load().get("firefox").all_containers["main"].update
+    got = newest(["1162.0.1", "1162.0build1-1xtradeb1.2404.1-ls143"], "1161.0.1", spec.scheme, spec.series)
+    assert got is not None and got.tag == "1162.0.1"
+
+
+def test_the_ls_build_tie_break_orders_ten_above_nine():
+    spec = Registry.load().get("firefox").all_containers["main"].update
+    pin = "1161.0.1build1-1xtradeb1.2404.1-ls9"
+    got = newest([pin, "1161.0.1build1-1xtradeb1.2404.1-ls10"], pin, spec.scheme, spec.series)
+    assert got is not None and got.build == 10

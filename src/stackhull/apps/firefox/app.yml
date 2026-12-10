@@ -11,7 +11,7 @@ containers:
     update:
       ceiling_exempt: "rolling browser build: upstream ships security fixes as new major builds, so a per-release ceiling would delay them"
       scheme: semver
-      series: '^(?:\d+\.\d+\.\d+|\d+\.\d+(?:\.\d+)?build\d+-.+-ls\d+)$'
+      series: '^(?:\d+\.\d+\.\d+|\d+\.\d+(?:\.\d+)?build[1-9]\d*-.+-ls\d+)$'
       notes:
         repo: linuxserver/docker-firefox
       bump: any_minor

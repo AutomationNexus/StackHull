@@ -25,13 +25,16 @@ _HASH_RE = re.compile(r"^[0-9a-f]{7,40}$")
 _NUM = r"v?(\d+(?:\.\d+){2,3})"
 # a build tag names its release with no separator before `buildN` and ends in lsio's `-lsNNN`
 # (`1162.0build1-1xtradeb1.2404.1-ls143`); its version is two or three parts, so a two-part x.0 release reads here
-_NUM_BUILD = r"v?(\d+(?:\.\d+){2,3}|\d+(?:\.\d+){1,2}(?=build\d+-))"
+_NUM_BUILD = r"v?(\d+(?:\.\d+){2,3}|\d+(?:\.\d+){1,2}(?=build[1-9]\d*-))"
 _SHAPES: dict[str, re.Pattern[str]] = {
-    "semver": re.compile(rf"^{_NUM_BUILD}(?:[-+].*|build\d+-.+-ls(\d+))?$"),
+    "semver": re.compile(rf"^{_NUM_BUILD}(?:[-+].*|build[1-9]\d*-.+-ls(\d+))?$"),
     "lsio": re.compile(rf"^{_NUM}(?:-.+)?-ls(\d+)$"),
     "calver": re.compile(r"^v?(\d{4}\.\d{1,2}(?:\.\d+)?)$"),
     "build": re.compile(r"^v?(0\.\d+\.\d+)$"),
 }
+# a bare semver tag is the canonical tag of its release: its tie-break sorts at or above any same-version build tag
+# (lsio's counters are in the hundreds), so a bare pin is never "updated" to the build tag of the same release
+_BARE_BUILD = 10**9
 # a block bound is a bare version; under lsio the ``-lsNNN`` build is optional there
 _BOUND_SHAPES = {**_SHAPES, "lsio": re.compile(rf"^{_NUM}(?:-ls(\d+))?$")}
 
@@ -60,12 +63,13 @@ def _excluded(tag: str) -> bool:
     )
 
 
-def _version(tag: str, scheme: str, shapes: dict[str, re.Pattern[str]]) -> Version | None:
+def _version(tag: str, scheme: str, shapes: dict[str, re.Pattern[str]], *,
+             bare_build: int = 0) -> Version | None:  # fmt: skip
     shape = shapes.get(scheme)
     match = shape.match(tag) if shape else None
     if match is None:
         return None
-    build = int(match.group(2)) if match.lastindex and match.lastindex > 1 and match.group(2) else 0
+    build = int(match.group(2)) if match.lastindex and match.lastindex > 1 and match.group(2) else bare_build
     parts = tuple(int(p) for p in match.group(1).split("."))
     if scheme == "semver" and len(parts) == 2:  # only the build form: `x.ybuildN-...` names x.y.0
         parts = (*parts, 0)
@@ -76,11 +80,14 @@ def parse(tag: str, scheme: str, series: str) -> Version | None:
     """Return the ``Version`` of ``tag``, or ``None`` outside ``series``, excluded or not a release."""
     if _excluded(tag) or re.fullmatch(series, tag) is None:
         return None
-    return _version(tag, scheme, _SHAPES)
+    return _version(tag, scheme, _SHAPES, bare_build=_BARE_BUILD if scheme == "semver" else 0)
 
 
 def parse_bound(text: str, scheme: str) -> Version | None:
-    """Parse a bare version such as a ``blocks[].from_below`` bound (lsio needs no ``-lsNNN``)."""
+    """Parse a bare version such as a ``blocks[].from_below`` bound (lsio needs no ``-lsNNN``).
+
+    A bound carries no bare-tag tie-break: it is the floor of its release, so the release's build tags count as at it.
+    """
     return _version(text, scheme, _BOUND_SHAPES)
 
 
