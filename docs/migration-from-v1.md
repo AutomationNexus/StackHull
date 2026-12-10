@@ -62,7 +62,7 @@ tag** (see [install.md](install.md) for the download), read it, and install on a
 because v1's dashboard holds 8800:
 
 ```
-curl -fsSL "https://raw.githubusercontent.com/AutomationNexus/Stackhull/v<X.Y.Z>/install.sh" -o install.sh
+curl -fsSL "https://raw.githubusercontent.com/AutomationNexus/StackHull/v<X.Y.Z>/install.sh" -o install.sh
 less install.sh
 sudo bash install.sh --port 8801
 ```

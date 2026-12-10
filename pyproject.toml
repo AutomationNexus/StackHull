@@ -184,8 +184,8 @@ cs = "stackhull.cli:main"
 stackhull = "stackhull.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/AutomationNexus/Stackhull"
-Source = "https://github.com/AutomationNexus/Stackhull"
+Homepage = "https://github.com/AutomationNexus/StackHull"
+Source = "https://github.com/AutomationNexus/StackHull"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/stackhull"]

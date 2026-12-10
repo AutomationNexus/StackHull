@@ -6,7 +6,7 @@ never published to GitHub Pages.
 
 Posting order, so every link in the copy already works:
 
-1. Public repo created and CI green (`AutomationNexus/Stackhull`).
+1. Public repo created and CI green (`AutomationNexus/StackHull`).
 2. PyPI 1.0.0 published and the clean-venv install verified.
 3. Docs site deployed (GitHub Pages; the `stackhull.dev` URL is swapped in once the domain is
    bought and pointed at Pages).
@@ -20,11 +20,11 @@ Posting order, so every link in the copy already works:
 Insert directly under the `# Stackhull` heading, above the existing blockquote.
 
 ```markdown
-[![CI](https://github.com/AutomationNexus/Stackhull/actions/workflows/ci.yml/badge.svg)](https://github.com/AutomationNexus/Stackhull/actions/workflows/ci.yml)
+[![CI](https://github.com/AutomationNexus/StackHull/actions/workflows/ci.yml/badge.svg)](https://github.com/AutomationNexus/StackHull/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/stackhull)](https://pypi.org/project/stackhull/)
-[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab)](https://github.com/AutomationNexus/Stackhull/blob/main/pyproject.toml)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab)](https://github.com/AutomationNexus/StackHull/blob/main/pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0e7490.svg)](LICENSE)
-[![Docs](https://img.shields.io/badge/docs-automationnexus.github.io-157a8e)](https://automationnexus.github.io/Stackhull/)
+[![Docs](https://img.shields.io/badge/docs-automationnexus.github.io-157a8e)](https://automationnexus.github.io/StackHull/)
 ```
 
 Once the domain exists, replace the docs badge and link with:
@@ -43,7 +43,7 @@ Once the domain exists, replace the docs badge and link with:
 Show HN: Stackhull – install and wire self-hosted apps on one Linux host
 ```
 
-**URL:** `https://stackhull.dev/` (or `https://github.com/AutomationNexus/Stackhull` until the domain
+**URL:** `https://stackhull.dev/` (or `https://github.com/AutomationNexus/StackHull` until the domain
 is live)
 
 **Body:**
@@ -71,7 +71,7 @@ If you already run the predecessor project (CognitiveSystems 1.x), `cs adopt` mo
 in place: same data, same containers, same port, with a snapshot and a byte-for-byte rollback.
 
 MIT, no account, no telemetry. Docs and source:
-https://github.com/AutomationNexus/Stackhull
+https://github.com/AutomationNexus/StackHull
 
 I'd especially like feedback on the app-wiring model and on what a "safe update" should mean for
 apps that do not ship a health check.
@@ -139,7 +139,7 @@ Honest limits: single host, rootful Docker, one admin account, the manager runs 
 what it takes to deploy containers and write app config). It is not multi-host, not rootless, and
 not a PaaS for your own code.
 
-Docs: https://stackhull.dev/ — Source: https://github.com/AutomationNexus/Stackhull
+Docs: https://stackhull.dev/ — Source: https://github.com/AutomationNexus/StackHull
 
 If you run the earlier version of this project (CognitiveSystems 1.x), adoption is in place: same
 data, same containers, same port, with a snapshot and a rollback.
@@ -161,7 +161,7 @@ The list takes a PR against `awesome-selfhosted/awesome-selfhosted`. The categor
 alphabetically:
 
 ```markdown
-- [Stackhull](https://stackhull.dev/) - Install and manage self-hosted apps on a single Linux host with Docker: app store with automatic app-to-app wiring, Let's Encrypt edge and single sign-on, digest-pinned updates with health-gated rollback, encrypted backups. ([Source Code](https://github.com/AutomationNexus/Stackhull)) `MIT` `Python/Docker/Shell`
+- [Stackhull](https://stackhull.dev/) - Install and manage self-hosted apps on a single Linux host with Docker: app store with automatic app-to-app wiring, Let's Encrypt edge and single sign-on, digest-pinned updates with health-gated rollback, encrypted backups. ([Source Code](https://github.com/AutomationNexus/StackHull)) `MIT` `Python/Docker/Shell`
 ```
 
 PR checklist for the maintainers:
