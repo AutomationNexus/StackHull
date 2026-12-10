@@ -1664,19 +1664,24 @@ class AppManifest(_Model):
                     yield f"switch.from.{source}.files: dst {f.dst!r} is not under a config mount subpath"
 
     def _raw_tcp_problems(self) -> Iterator[str]:
-        """Validate a ``raw_tcp`` block: unique names, a port the target container has, and the TLS/SNI shape."""
+        """Validate a ``raw_tcp`` block: unique names, a tcp port of the main container, and the TLS/SNI shape."""
         if not self.own_login:  # a raw route is outside the Stackhull sign-in: only the app's login is left
             yield "raw_tcp: needs own_login: true (a raw route has no Stackhull sign-in)"
         names = [r.name for r in self.raw_tcp]
         if len(set(names)) != len(names):
             yield "raw_tcp: duplicate name"
-        routed = {p for key, c in self.all_containers.items()
-                  if key == "main" or any(m.kind == "certs" for m in c.mounts)
-                  for p in ([c.web_port] if c.web_port else []) + [x.container for x in c.ports]}  # fmt: skip
+        main = self.containers.main  # the renderer always addresses ``<app>:<port>``, so only main's tcp ports
+        tcp = {p.container for p in main.ports if p.proto == "tcp"}
+        if main.web_port:
+            tcp.add(main.web_port)
+        udp = {p.container for p in main.ports if p.proto == "udp"} - tcp
         for r in self.raw_tcp:
             who = f"raw_tcp.{r.name}"
-            if r.port not in routed:
-                yield f"{who}.port: {r.port} is not a port of the main container or one with the certs mount"
+            if r.port not in tcp:
+                if r.port in udp:
+                    yield f"{who}.port: {r.port} is a udp port; a raw TCP route needs a tcp port"
+                else:
+                    yield f"{who}.port: {r.port} is not a tcp port of the main container"
             if r.tls == "terminate":
                 if not _LABEL_RE.fullmatch(r.host_sni):
                     yield f"{who}.host_sni: tls terminate needs a host label"

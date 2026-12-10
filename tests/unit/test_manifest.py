@@ -427,10 +427,30 @@ def test_raw_tcp_names_are_unique():
     bad(raw(raw_tcp=dup), "raw_tcp: duplicate name")
 
 
-def test_raw_tcp_port_must_be_declared_on_main_or_a_certs_container():
-    bad(raw({"name": "direct", "port": 9999, "host_port": 32400}), "is not a port of the main container")
+def test_raw_tcp_port_must_be_a_tcp_port_of_the_main_container():
+    bad(raw({"name": "direct", "port": 9999, "host_port": 32400}), "is not a tcp port of the main container")
     data = main_with(web_port=None, ports=[{"container": 32400, "proto": "tcp", "default_host": 64209}])
     ok(raw({"name": "direct", "port": 32400, "host_port": 32400}, containers=data))
+
+
+def test_raw_tcp_port_on_a_sidecar_is_refused():
+    data = raw(
+        {"name": "direct", "port": 9999, "host_port": 32400},
+        capabilities=["certs"],
+        containers=main_with(web_port=None),
+        sidecars={
+            "proxy": {"image": "example.com/proxy", "runs_as": "image",
+                      "mounts": [{"kind": "certs", "target": "/certs"}],
+                      "ports": [{"container": 9999, "proto": "tcp", "default_host": 9999}]},
+        },
+    )
+    bad(data, "is not a tcp port of the main container")
+
+
+def test_raw_tcp_port_must_not_be_a_udp_port():
+    data = main_with(web_port=None, ports=[{"container": 9999, "proto": "udp", "default_host": 64209}])
+    bad(raw({"name": "direct", "port": 9999, "host_port": 32400}, containers=data),
+        "is a udp port; a raw TCP route needs a tcp port")
 
 
 def test_raw_tcp_needs_own_login():
@@ -464,6 +484,6 @@ def test_a_raw_tcp_route_satisfies_the_domain_requirement():
     data = make(containers=main_with(web_port=None), own_login=True, auth={"default": "app", "allowed": ["app"]})
     data["exposure"] = {"default": "domain", "allowed": ["domain"]}
     data["raw_tcp"] = [{"name": "direct", "port": 80, "host_port": 32400}]
-    bad(data, "is not a port of the main container")  # web_port is removed, so the port is undeclared
+    bad(data, "is not a tcp port of the main container")  # web_port is removed, so the port is undeclared
     data["containers"]["main"]["ports"] = [{"container": 80, "proto": "tcp", "default_host": 32400}]
     ok(data)  # an HTTP-less app with only a raw route may still be exposed on the domain

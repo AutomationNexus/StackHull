@@ -110,11 +110,13 @@ The edge (Traefik 80/443) and `lan`/`domain` apps are unchanged. A manifest port
 DNS-over-TLS port, say) cannot work at `internal`: move that app to `lan` or `domain`.
 
 **Raw TCP routes.** An app can declare a raw TCP route that the edge serves on its own port (Plex: 32400). It is
-opt-in per host (`edge.raw_tcp`, off by default) and rendered only on the `domain` exposure. There is no Stackhull
-sign-in on it and Stackhull never terminates its TLS: the app's own login is the only gate, so an app that declares
-one must have its own login. Every client looks like the Traefik container to the app, because nothing forwards the
-client address; treat the app's IP-based trust lists as meaningless for these connections. The ports must be
-forwarded at the router, and protection is whatever the app itself enforces. See
+opt-in per host (`edge.raw_tcp`, off by default) and rendered only on the `domain` exposure, while the app's
+effective login mode is its own (`app`). There is no Stackhull sign-in on it and Stackhull never terminates its
+TLS: the app's own login is the only gate, so an app that declares one must have its own login. Every client looks
+like the Traefik container to the app, because nothing forwards the client address; treat the app's IP-based trust
+lists as meaningless for these connections. The ports must be forwarded at the router, and protection is whatever
+the app itself enforces. Only Plex's client port is routed: its Companion (8324), DLNA (32469), GDM discovery
+(32410-32414/udp), SSDP (1900) and mDNS (5353) ports are not. See
 [networking.md](networking.md#raw-tcp-routes).
 
 **Grandfathered installs.** An app already `internal` when this rule arrived keeps exactly the ports it

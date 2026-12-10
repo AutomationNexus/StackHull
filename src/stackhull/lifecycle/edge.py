@@ -333,7 +333,7 @@ def _yaml_file(path: Path) -> dict[str, Any]:
 
 
 def _routed_problems(rt: Any, m: Any, auth: str, routers: Mapping[str, Any], tcp: set[str], dyn: Path,
-                     raw: set[str] = frozenset()) -> list[str]:  # fmt: skip
+                     raw: set[str] | frozenset[str] = frozenset()) -> list[str]:  # fmt: skip
     """Return what is wrong with the web, TCP and raw TCP routes of an app that must be routed on the domain."""
     out: list[str] = []
     if m.http_port or not (m.routes.tcp or m.raw_tcp):  # a TCP-only app has no web file
@@ -358,9 +358,13 @@ def _routed_problems(rt: Any, m: Any, auth: str, routers: Mapping[str, Any], tcp
             out.append(f"{guard} is not defined")
     out += [f"its {r.entrypoint} route is missing" for r in m.routes.tcp if f"{m.id}-tcp-{r.entrypoint}" not in tcp]
     if rt.settings.edge.raw_tcp:  # the raw entrypoint and router exist only while the setting is on (the else branch checks stale)
-        entrypoints = _yaml_file(dyn.parent / STATIC_FILE).get("entryPoints") or {}
-        out += [f"its {r.name} raw route is missing" for r in m.raw_tcp if f"app-{m.id}-raw-{r.name}" not in raw]
-        out += [f"its {r.name} raw entrypoint is missing" for r in m.raw_tcp if raw_entrypoint(m, r) not in entrypoints]
+        if m.raw_tcp and auth != "app":  # the render skips the route: with Stackhull sign-in on it would be public
+            out.append("its raw TCP route needs its own login (a raw route has no Stackhull sign-in)")
+        else:
+            entrypoints = _yaml_file(dyn.parent / STATIC_FILE).get("entryPoints") or {}
+            out += [f"its {r.name} raw route is missing" for r in m.raw_tcp if f"app-{m.id}-raw-{r.name}" not in raw]
+            out += [f"its {r.name} raw entrypoint is missing" for r in m.raw_tcp
+                    if raw_entrypoint(m, r) not in entrypoints]  # fmt: skip
     return out
 
 

@@ -12,12 +12,26 @@ const at = (ui: React.ReactElement) => render(<MemoryRouter>{ui}</MemoryRouter>)
 
 afterEach(() => vi.unstubAllGlobals())
 
-test('without a domain the switch is disabled and the help says why', async () => {
+test('without a domain the switch is disabled while raw routes are off', async () => {
   stubFetch({ 'GET /api/settings/edge': res({ values: edge({ domain: null }) }) })
   at(<RawTcpRoutes />)
   await screen.findByLabelText('Raw TCP routes')
   expect(screen.getByRole('checkbox', { name: 'Raw TCP routes' })).toBeDisabled()
   expect(screen.getByText('Needs a domain: set one above first.')).toBeInTheDocument()
+})
+
+test('without a domain a switch that is on can still be turned off', async () => {
+  const f = stubFetch({
+    'GET /api/settings/edge': res({ values: edge({ domain: null, raw_tcp: true }) }),
+    'PUT /api/settings/edge': res({}),
+  })
+  at(<RawTcpRoutes />)
+  const box = await screen.findByLabelText('Raw TCP routes')
+  expect(box).toBeEnabled()
+  expect(box).toBeChecked()
+  fireEvent.click(box)
+  await vi.waitFor(() => expect(box).not.toBeChecked())
+  expect(JSON.parse(String(sent(f, 'PUT /api/settings/edge')?.body))).toEqual({ raw_tcp: false })
 })
 
 test('with a domain the switch saves its new value and says what it bypasses', async () => {

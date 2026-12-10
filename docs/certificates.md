@@ -102,10 +102,10 @@ A new certificate is put in place under one lock, so nothing serves a half-writt
 A crash in the middle is resumed when the manager starts. A daily safety net compares what each
 endpoint serves with `current` and repairs a stale consumer.
 
-A raw TCP route is not a consumer and does not change any of this: the edge passes TLS through to the app, so
-the app keeps its own certificate decision (Plex serves its `plex.direct` chain or the StackHull certificate for
-`plex.<domain>`) and the render never touches the certificate files. The swap restarts Plex and verifies 32400 as
-above; the raw route serves again afterwards.
+A raw TCP route is not a consumer and does not change any of this: the edge forwards the connection to the
+app without terminating TLS, so the app keeps its own certificate decision (Plex serves its `plex.direct`
+chain or the StackHull certificate for `plex.<domain>`) and the render never touches the certificate files.
+The swap restarts Plex and verifies 32400 as above; the raw route serves again afterwards.
 
 ## Stalwart 1.x takes the Stackhull certificate
 

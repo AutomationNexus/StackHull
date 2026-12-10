@@ -492,6 +492,7 @@ def effective(m: Any, options: Mapping[str, Any] | None) -> Any:
     return m.model_copy(update={
         "containers": m.containers.model_copy(update={"main": new_main}), "health": health, "routes": routes,
         "provides": tuple(p if p.container else p.model_copy(update={"port": port(p.port)}) for p in m.provides),
+        "raw_tcp": tuple(r.model_copy(update={"port": port(r.port)}) for r in m.raw_tcp),
         "vpn_shared": None})  # fmt: skip
 
 

@@ -287,10 +287,11 @@ What a raw route does and does not do:
 - **No Stackhull sign-in.** The route carries no HTTP, so there is no forwardAuth and no panel check. The app's
   own login is the only gate, which is why an app that declares a raw route must have its own login
   (`own_login: true`).
-- **No TLS termination by us.** TLS is passed through: Plex answers with its own certificate (its `plex.direct`
-  chain or the StackHull certificate for `plex.<domain>`), so native clients keep direct play instead of
-  falling back to the relay. A plain `http://` request on the same port also works, because Plex reads the
-  protocol from the first bytes.
+- **No TLS termination by us.** Traefik forwards the raw byte stream to the app, so Plex answers with its
+  own certificate (its `plex.direct` chain or the StackHull certificate for `plex.<domain>`) and native
+  clients keep direct play instead of falling back to the relay; nothing on the route inspects the
+  protocol. A plain `http://` request on the same port also works, because Plex reads the protocol from
+  the first bytes.
 - The port must be **forwarded at your router**, like any other published non-web port; `cs forwards list`
   checks it and `cs forwards confirm <id>` marks one you tested by hand.
 - Every client arrives from the Traefik container's address, not its own (the app sees no client address and

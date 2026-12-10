@@ -433,6 +433,18 @@ def test_check_app_edge_reports_a_missing_raw_route_and_a_stale_entrypoint(env):
     assert "its direct raw entrypoint is still on the edge" in edge.check_app_edge(env, m, "lan", "app")
 
 
+def test_check_app_edge_reports_a_raw_route_with_the_stackhull_sign_in_on(env):
+    _raw_on(env)
+    add(env, "apprawsso", auth="sso")
+    edge.apply_edge(StubCtx(env))
+    m = env.registry.get("apprawsso")
+    problems = edge.check_app_edge(env, m, "domain", "sso")
+    assert any("raw TCP route needs its own login" in p for p in problems)
+    tcp_file = env.paths.root / "traefik" / "dynamic" / "_tcp.yml"
+    rendered = yaml.safe_load(tcp_file.read_text(encoding="utf-8")) if tcp_file.exists() else {}
+    assert "app-apprawsso-raw-direct" not in ((rendered.get("tcp") or {}).get("routers") or {})
+
+
 def _raw_on(env):
     from stackhull.core.settings import Settings
 

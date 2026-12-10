@@ -18,7 +18,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from stackhull.apps.manifest import AppManifest
-from stackhull.core.settings import TRAEFIK_DASHBOARD_HOST, Settings
+from stackhull.core.settings import PING_PORT, TRAEFIK_DASHBOARD_HOST, Settings
 from stackhull.net.network import trusted_cidrs
 
 __all__ = [
@@ -269,11 +269,16 @@ def raw_host_port(settings: Settings, m: AppManifest, r: Any) -> int:
 
 
 def _raw_routes(settings: Settings, apps: Sequence[AppEdge]) -> list[tuple[AppManifest, Any]]:
-    """Return the raw routes that render now: only while ``edge.raw_tcp`` is on and the app is on the domain."""
+    """Return the raw routes that render now.
+
+    Only while ``edge.raw_tcp`` is on, the app is on the domain and its effective auth mode is ``app`` (a raw
+    route has no Stackhull sign-in, so its own login is the only gate).
+    """
     if not settings.edge.raw_tcp:
         return []
     return [(a.manifest, r) for a in sorted(apps, key=lambda a: a.manifest.id)
-            if a.exposure == "domain" for r in a.manifest.raw_tcp]  # fmt: skip
+            if a.exposure == "domain" and a.manifest.effective_auth_mode(a.auth_mode) == "app"
+            for r in a.manifest.raw_tcp]  # fmt: skip
 
 
 def tcp_in_use(settings: Settings, apps: Sequence[AppEdge]) -> dict[str, int]:
@@ -305,7 +310,7 @@ def render_static(settings: Settings, tcp: Mapping[str, int] | None = None) -> b
             **api,
             "entryPoints": {
                 # WP-326 (NET-9): /ping and /metrics answer loopback, the core gateways and ``cs-observe`` only
-                "ping": {"address": ":8082", "http": {"middlewares": [PING_ALLOW]}},
+                "ping": {"address": f":{PING_PORT}", "http": {"middlewares": [PING_ALLOW]}},
                 "web": entry(":80"),
                 "websecure": entry(":443"),
                 **{n: {"address": f":{p}"} for n, p in sorted((tcp or {}).items())},
@@ -451,7 +456,7 @@ def _check_raw_ports(settings: Settings, raw: Sequence[tuple[AppManifest, Any]])
             raise EdgeRenderError(f"{who}: host port {port} is edge.http_port")
         if port == settings.edge.https_port:
             raise EdgeRenderError(f"{who}: host port {port} is edge.https_port")
-        if port == 8082:  # the ``ping`` entrypoint (render_static)
+        if port == PING_PORT:  # the ``ping`` entrypoint (render_static)
             raise EdgeRenderError(f"{who}: host port {port} is Traefik's ping entrypoint")
         for name, other in settings.edge.tcp_entrypoints.items():
             if name != ep and other == port:
@@ -467,7 +472,9 @@ def render_tcp(settings: Settings, apps: Sequence[AppEdge]) -> bytes | None:
     Raises ``EdgeRenderError`` for a route Traefik would misroute: ``HostSNI(*)`` on an entrypoint
     that also carries HTTP routers or other TCP routers (Traefik then waits for a TLS ClientHello,
     which stalls a server-first protocol), a named SNI without TLS, an unknown entrypoint, two
-    routes on one entrypoint and SNI, or a raw route whose host port is already taken.
+    routes on one entrypoint and SNI, or a raw route whose host port is already taken. A raw route
+    renders only while its app's effective auth mode is ``app``: with the Stackhull sign-in on it
+    would otherwise be public.
     """
     routes, raw = _tcp_routes(apps), _raw_routes(settings, apps)
     if not routes and not raw or not settings.edge.domain:
@@ -499,8 +506,8 @@ def render_tcp(settings: Settings, apps: Sequence[AppEdge]) -> bytes | None:
         who, ep = f"{m.id}: raw_tcp {r.name}", raw_entrypoint(m, r)
         rule = "HostSNI(`*`)" if r.host_sni == "*" else f"HostSNI(`{_label(r.host_sni, who + ' host_sni')}.{domain}`)"
         name = f"app-{m.id}-raw-{r.name}"
-        if name in tcp.routers:
-            raise EdgeRenderError(f"{who}: already claimed")
+        if (ep, r.host_sni) in seen or name in tcp.routers:
+            raise EdgeRenderError(f"{who}: already claimed by {seen.get((ep, r.host_sni), m.id)}")
         seen[ep, r.host_sni] = m.id
         tcp.services[name] = TcpService(loadBalancer=TcpLoadBalancer(servers=(TcpServer(address=f"{m.id}:{r.port}"),)))
         tls = {"passthrough": True} if r.tls == "passthrough" else {} if r.tls == "terminate" else None

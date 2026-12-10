@@ -553,9 +553,10 @@ their own login). Changing the mode asks for re-auth. See [security.md](security
 for the app-by-app table.
 
 Plex can additionally be served on its own client port through the edge: turn on **Settings → Domain & certs →
-Raw TCP routes** and Traefik publishes 32400 on its own entrypoint, with TLS passed through to Plex. The direct
-host port (64209 at install) keeps working beside it until you remove it; the route has no Stackhull sign-in, so
-Plex's own login is the only gate ([networking.md](networking.md#raw-tcp-routes)).
+Raw TCP routes** and Traefik publishes 32400 on its own entrypoint, forwarding the connection to Plex without
+terminating TLS. The direct host port (64209 at install) keeps working beside it until you remove it; the route
+has no Stackhull sign-in, so Plex's own login is the only gate
+([networking.md](networking.md#raw-tcp-routes)).
 
 ## App settings
 

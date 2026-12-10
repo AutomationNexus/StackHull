@@ -13,6 +13,7 @@ import yaml
 from _lifecycle_helpers import StubCtx
 from pydantic import ValidationError
 
+from stackhull.apps import vpn
 from stackhull.apps.manifest import load_manifest
 from stackhull.apps.registry import Registry
 from stackhull.core.settings import Settings
@@ -270,6 +271,41 @@ def test_raw_routes_render_on_their_own_entrypoint():
         "service": "app-appraw-raw-direct", "tls": {"passthrough": True},
     }  # fmt: skip
     assert out["services"]["app-appraw-raw-direct"]["loadBalancer"]["servers"] == [{"address": "appraw:32400"}]
+
+
+def test_a_raw_route_with_tls_none_is_a_catch_all_with_no_tls_block(tmp_path):
+    m = _raw_manifest(tmp_path, tls="none")
+    router = doc(render_tcp(settings(raw_tcp=True), [AppEdge(m, "domain", "app")]))["tcp"]["routers"]
+    assert router["app-appraw-raw-direct"]["rule"] == "HostSNI(`*`)" and "tls" not in router["app-appraw-raw-direct"]
+
+
+def test_a_raw_route_renders_only_while_the_effective_auth_is_the_apps_own_login():
+    s = settings(raw_tcp=True)
+    raw = AppEdge(load_manifest(FIXTURES / "appraw" / "app.yml"), "domain", "sso")
+    assert render_tcp(s, [raw]) is None and tcp_in_use(s, [raw]) == {}
+    assert render_tcp(s, [AppEdge(raw.manifest, "domain", "app")]) is not None
+
+
+def test_a_raw_route_cannot_share_an_entrypoint_and_sni_with_a_tcp_route(tmp_path):
+    data = yaml.safe_load((FIXTURES / "appraw" / "app.yml").read_text(encoding="utf-8"))
+    data["routes"] = {"tcp": [{"entrypoint": "appraw-direct", "port": 32400, "tls": "none", "host_sni": "*"}]}
+    path = tmp_path / "app.yml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    s = settings(raw_tcp=True, tcp_entrypoints={"appraw-direct": 32400})
+    with pytest.raises(EdgeRenderError, match="already claimed"):
+        render_tcp(s, [AppEdge(load_manifest(path), "domain", "app")])
+
+
+def test_a_shared_vpn_apps_raw_port_is_translated_by_the_effective_manifest(tmp_path):
+    data = yaml.safe_load((FIXTURES / "appraw" / "app.yml").read_text(encoding="utf-8"))
+    data["capabilities"] = ["vpn"]
+    data["vpn_shared"] = {"ports": {32400: 32499}, "env": {"PLEX_PORT": "32499"}}
+    path = tmp_path / "app.yml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    m = vpn.effective(load_manifest(path), {"vpn": {"enabled": True}})
+    assert m.raw_tcp[0].port == 32499  # the raw route forwards to the port the app listens on in the tunnel
+    out = doc(render_tcp(settings(raw_tcp=True), [AppEdge(m, "domain", "app")]))["tcp"]
+    assert out["services"]["app-appraw-raw-direct"]["loadBalancer"]["servers"] == [{"address": "appraw:32499"}]
 
 
 @pytest.mark.parametrize("exposure", ["lan", "internal"])

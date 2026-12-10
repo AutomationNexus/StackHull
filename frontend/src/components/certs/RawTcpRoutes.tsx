@@ -37,8 +37,8 @@ export function RawTcpRoutes() {
   return (
     <div className="stack">
       <label>
-        <input type="checkbox" checked={checked} disabled={!domain || saving} aria-describedby={help}
-          onChange={(e) => void toggle(e.target.checked)} />
+        <input type="checkbox" checked={checked} disabled={saving || (!domain && !checked)}
+          aria-describedby={help} onChange={(e) => void toggle(e.target.checked)} />
         Raw TCP routes
       </label>
       <div id={help}>
