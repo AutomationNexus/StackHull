@@ -27,11 +27,9 @@ log = logging.getLogger(__name__)
 
 TTL_S = 15.0
 SEVERITIES = ("critical", "warning", "info")
-DOCKER_CRITICAL_AT = 3  # consecutive builds that could not reach Docker before it is critical
 _clock: Callable[[], float] = time.monotonic  # test seam
 _STALE_BACKUP = timedelta(hours=48)  # twice the daily schedule
 _JOB_WINDOW = timedelta(hours=24)
-_DOCKER = {"fails": 0, "alerted": False}  # the current daemon-down episode; a build that reaches Docker ends it
 
 
 @dataclass(frozen=True)
@@ -185,24 +183,17 @@ def _vpn_namespace(ctx: Ctx) -> list[Item]:
 
 
 def _docker_unreachable(ctx: Ctx) -> list[Item]:
-    """Report a lost Docker daemon as an alarm: one warning per episode, critical once it outlasts a few builds.
+    """Report a lost Docker daemon as an alarm, from the one episode state the scheduler tick also feeds.
 
-    The app sources memoise the daemon's failure for this build (:func:`_app_containers`), so this source runs
-    after them and costs no second daemon call. A build that reaches Docker again ends the episode, and the
-    deduped ``docker_unreachable`` event is emitted once, as the episode opens.
+    ``collect`` records each ``DockerUnavailable`` (and each daemon answer) in :mod:`stackhull.lifecycle.docker_watch`
+    before this source runs, and the background tick keeps it current without a panel; a build that reaches Docker
+    again ends the episode. The ``docker_unreachable`` event is emitted once, as the episode opens.
     """
-    from stackhull.docker.controller import DockerUnavailable  # noqa: PLC0415
-    from stackhull.notify import events  # noqa: PLC0415
+    from stackhull.lifecycle import docker_watch  # noqa: PLC0415
 
-    if not isinstance(ctx.memo.get("containers"), DockerUnavailable):
-        _DOCKER["fails"], _DOCKER["alerted"] = 0, False
+    if not docker_watch.down():
         return []
-    _DOCKER["fails"] += 1
-    if not _DOCKER["alerted"]:
-        _DOCKER["alerted"] = True
-        events.emit("docker_unreachable", state="unreachable")
-    severity = "critical" if _DOCKER["fails"] >= DOCKER_CRITICAL_AT else "warning"
-    return [Item("docker.unreachable", "docker.unreachable", severity, "Docker daemon is unreachable",
+    return [Item("docker.unreachable", "docker.unreachable", docker_watch.severity(), "Docker daemon is unreachable",
                  "Containers could not be checked; monitoring is degraded.", None, None,
                  ("Open the doctor", "/system/doctor"))]  # fmt: skip
 
@@ -385,17 +376,37 @@ def _check(item: Any) -> dict[str, Any]:
 
 
 def collect(rt: Any, *, now: datetime | None = None) -> dict[str, Any]:
-    """Run every source once, serially; return ``generated_at``, the sorted ``items`` and the ``counts``."""
+    """Run every source once, serially; return ``generated_at``, the sorted ``items`` and the ``counts``.
+
+    A ``DockerUnavailable`` is reported once by the ``docker.unreachable`` source instead of one ``source.error``
+    row per daemon-backed source, and it feeds the daemon episode the background tick also drives.
+    """
+    from stackhull.docker.controller import DockerUnavailable  # noqa: PLC0415
+    from stackhull.lifecycle import docker_watch  # noqa: PLC0415
+
     ctx = Ctx(rt, now or datetime.now(UTC))
     docs: list[dict[str, Any]] = []
+    daemon = _SOURCES.get("docker.unreachable")  # last: it reports the episode the checks below record
+    daemon_down = False
     for name, fn in list(_SOURCES.items()):
+        if fn is daemon:
+            continue
         try:
             docs.extend([_check(i) for i in fn(ctx)])  # all of a source's items or none
         except Exception as exc:  # a source must never take the route down
             warn_limited(log, f"attention:{name}", "attention source %s failed: %s", name,
                          redact(f"{type(exc).__name__}: {exc}"))  # fmt: skip
+            if isinstance(exc, DockerUnavailable) and daemon is not None:
+                if not daemon_down:
+                    docker_watch.note_down()  # one episode step per build, not one per failing source
+                daemon_down = True
+                continue  # the one daemon-down item reports it
             docs.append(Item(f"source.error:{name}", "source.error", "info", f"Could not check {name}",
                              "This check failed; see the manager log.").doc())  # fmt: skip
+    if daemon is not None:
+        if not daemon_down and isinstance(ctx.memo.get("containers"), dict):
+            docker_watch.note_ok()  # the daemon answered this build: any episode ends
+        docs.extend([_check(i) for i in daemon(ctx)])
     docs.sort(key=lambda d: (SEVERITIES.index(d["severity"]), d["kind"], d["id"]))
     counts = {s: sum(1 for d in docs if d["severity"] == s) for s in SEVERITIES}
     return {"generated_at": now_iso(), "items": docs, "counts": counts}
@@ -424,6 +435,8 @@ def attention(rt: Any) -> dict[str, Any]:
 
 def reset_cache() -> None:
     """Forget the cached document and any daemon-down episode (tests)."""
+    from stackhull.lifecycle import docker_watch  # noqa: PLC0415
+
     with _LOCK:
         _CACHE.update(at=None, doc=None)
-        _DOCKER.update(fails=0, alerted=False)
+        docker_watch.reset()
