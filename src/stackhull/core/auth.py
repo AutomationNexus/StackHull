@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import re
 import secrets
 import sqlite3
@@ -497,13 +498,20 @@ def reset_admin(db: Database) -> None:
 
 WINDOW, FIRST_LOCK, MAX_LOCK = 900.0, 60.0, 3600.0
 PER_IP, GLOBAL = 5, 20
+# The global record is a slow-down shared by every address, so its locks never outlast this
+# ceiling — far below the per-address one — and a successful sign-in clears it outright.
+GLOBAL_MAX_LOCK = 300.0
 
 
 class _Record:
     """Failures in the window, and the strikes (doubling locks) they earned."""
 
-    def __init__(self, threshold: int) -> None:
-        self.threshold, self.fails, self.strikes, self.until = threshold, [], 0, 0.0
+    def __init__(self, threshold: int, max_lock: float = MAX_LOCK) -> None:
+        self.threshold, self.max_lock = threshold, max_lock
+        # The first strike count whose doubling reaches ``max_lock``; from there the cap applies,
+        # so a sustained spray never grows ``2 ** (strikes - 1)`` without bound.
+        self.cap_strike = max(1, math.ceil(math.log2(max_lock / FIRST_LOCK)) + 1)
+        self.fails, self.strikes, self.until = [], 0, 0.0
 
     def fail(self, now: float) -> None:
         self.fails = [t for t in self.fails if now - t < WINDOW]
@@ -512,16 +520,20 @@ class _Record:
         self.fails.append(now)
         if len(self.fails) >= self.threshold or self.strikes:
             self.strikes += 1
-            self.until = now + min(FIRST_LOCK * 2 ** (self.strikes - 1), MAX_LOCK)
+            lock = self.max_lock if self.strikes >= self.cap_strike else FIRST_LOCK * 2 ** (self.strikes - 1)
+            self.until = now + min(lock, self.max_lock)
 
 
 class LoginLimiter:
-    """Per-IP lockout with a global ceiling for non-loopback addresses.
+    """Per-IP lockout with a capped global slow-down for non-loopback addresses.
 
     Memory is the fast path; a bound ``db`` makes the records survive a restart (``login_limit``,
     migration 2063): a key is read back on its first use in this process and written after every
     change, and rows quiet for a whole window are pruned on failure. A database error degrades to
     memory-only — the lock still holds for this process, it just will not outlive it.
+
+    The global record after ``GLOBAL`` failures slows every non-loopback address down, but never
+    for longer than ``GLOBAL_MAX_LOCK``, and a successful sign-in clears it for everyone.
     """
 
     GLOBAL_KEY = "global"
@@ -529,7 +541,7 @@ class LoginLimiter:
     def __init__(self, db: Database | None = None) -> None:
         self._lock = threading.Lock()
         self._ips: dict[str, _Record] = {}
-        self._all = _Record(GLOBAL)
+        self._all = _Record(GLOBAL, GLOBAL_MAX_LOCK)
         self._all_loaded = False
         self._db = db
 
@@ -563,18 +575,19 @@ class LoginLimiter:
     def _forget(self, key: str) -> None:
         self._execute("DELETE FROM login_limit WHERE key=?", (key,))
 
-    def _restore(self, key: str, threshold: int) -> _Record | None:
+    def _restore(self, key: str, threshold: int, max_lock: float = MAX_LOCK) -> _Record | None:
         """Read a key back into a fresh record; None when absent, stale or the database is unbound."""
         row = self._execute("SELECT fails, strikes, until FROM login_limit WHERE key=?", (key,))
         if row is None:
             return None
         now = utcnow().timestamp()
-        rec = _Record(threshold)
+        rec = _Record(threshold, max_lock)
         try:
             rec.fails = [float(t) for t in json.loads(row["fails"])]
         except (TypeError, ValueError):
             rec.fails = []
         rec.strikes, rec.until = int(row["strikes"]), float(row["until"])
+        rec.until = min(rec.until, now + max_lock)  # a persisted record never carries more than its ceiling
         rec.fails = [t for t in rec.fails if now - t < WINDOW]
         if not rec.fails and rec.until <= now and rec.strikes == 0:
             return None  # nothing left to carry: a quiet, unlocked, strike-free row
@@ -585,7 +598,7 @@ class LoginLimiter:
         if self._all_loaded:
             return
         self._all_loaded = True
-        rec = self._restore(self.GLOBAL_KEY, GLOBAL)
+        rec = self._restore(self.GLOBAL_KEY, GLOBAL, GLOBAL_MAX_LOCK)
         if rec is not None:
             self._all = rec
 
@@ -623,7 +636,12 @@ class LoginLimiter:
             self._execute("DELETE FROM login_limit WHERE last_fail < ? AND until <= ?", (now - WINDOW, now))
 
     def success(self, ip: str) -> None:
-        """Clear ``ip``'s record."""
+        """Clear ``ip``'s record and the global one: one valid credential recovers the panel."""
         with self._lock:
             self._ips.pop(ip, None)
             self._forget(ip)
+            self._ensure_all()
+            # Forget the persisted row before resetting memory: if the delete fails, this process
+            # still unlocks and a restart can only re-read a row clamped to GLOBAL_MAX_LOCK.
+            self._forget(self.GLOBAL_KEY)
+            self._all = _Record(GLOBAL, GLOBAL_MAX_LOCK)
