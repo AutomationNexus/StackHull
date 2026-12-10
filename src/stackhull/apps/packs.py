@@ -38,6 +38,7 @@ APPS = "apps"
 TRUST = ".trusted.json"
 ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 MAX_BYTES = 64 * 1024 * 1024
+READ_CHUNK = 1 << 16  # bytes copied from an archive member at a time; the cap is checked as each chunk lands
 _GEN_FILE = re.compile(r"app\.g[1-9]\d*\.yml")
 _VERSION = re.compile(r"^\d+(?:\.\d+)*$")
 _ZIP_FILE_TYPE = 0o170000
@@ -457,12 +458,15 @@ def unpack(path: Path, into: Path) -> Path:
                 if info.is_dir():
                     target.mkdir(parents=True, exist_ok=True)
                     continue
-                data = archive.read(info)
-                total += len(data)
-                if total > MAX_BYTES:
+                if total + info.file_size > MAX_BYTES:
                     raise PackError(f"{path}: archive is larger than {MAX_BYTES} bytes")
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(data)
+                with archive.open(info) as member, target.open("wb") as out:
+                    while chunk := member.read(READ_CHUNK):
+                        total += len(chunk)
+                        if total > MAX_BYTES:
+                            raise PackError(f"{path}: archive is larger than {MAX_BYTES} bytes")
+                        out.write(chunk)
     except (zipfile.BadZipFile, OSError) as exc:
         shutil.rmtree(dest, ignore_errors=True)
         raise PackError(f"{path}: cannot extract: {type(exc).__name__}") from None

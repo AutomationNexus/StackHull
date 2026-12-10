@@ -8,6 +8,7 @@ import shutil
 import stat
 import sys
 import threading
+import tracemalloc
 import zipfile
 from pathlib import Path
 
@@ -459,6 +460,22 @@ def test_unpack_refuses_a_symlink_member(tmp_path):
         zf.writestr(info, "target")
     with pytest.raises(PackError, match="symlink"):
         unpack(archive, tmp_path / "into")
+
+
+def test_unpack_refuses_an_archive_that_inflates_past_the_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(packs, "MAX_BYTES", 1 << 20)
+    archive = tmp_path / "pack.zip"
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("pack.yml", bytes(4 << 20))  # all zeros: a few KiB on disk, many MiB inflated
+    assert archive.stat().st_size < packs.MAX_BYTES
+    tracemalloc.start()
+    try:
+        with pytest.raises(PackError, match="larger than"):
+            unpack(archive, tmp_path / "into")
+        _now, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < packs.MAX_BYTES
 
 
 def test_hook_loader_accepts_a_trusted_pack(tmp_path, no_safety):
