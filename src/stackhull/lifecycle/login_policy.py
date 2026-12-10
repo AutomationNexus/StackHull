@@ -88,10 +88,14 @@ def enroll(rt: Any, m: Any, rec: Any) -> None:
 def stage_first_install(rt: Any, m: Any, mode: str) -> None:
     """Mark a first install that rendered the SSO mode, so the policy knows it may switch it later (D1).
 
-    Called by ``install._install_one`` when no row existed before. An installed app (an upgrade, a reinstall, an
-    operator's own SSO choice) never gets a ``pending`` row, which is what keeps D1 to new installs only.
+    Called by ``install._install_one`` for a fresh install (including the reinstall of a removed app). An installed
+    app (an upgrade or a redeploy) never gets its row changed, which is what keeps D1 to new installs only. Rows
+    survive removal, so a reinstall replaces the ``kept`` row an upgraded host's app got; a row the policy is already
+    judging (``pending``, ``unconfirmed``, ``switched``) is left alone.
     """
-    if m.install_auth is None or m.sso_mode is None or mode != m.sso_mode or m.id in rows(rt):
+    if m.install_auth is None or m.sso_mode is None or mode != m.sso_mode:
+        return
+    if rows(rt).get(m.id, {}).get("state") in ("pending", "unconfirmed", "switched"):
         return
     _set(rt, m.id, PENDING, None)
 

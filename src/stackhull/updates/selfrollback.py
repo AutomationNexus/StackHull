@@ -158,7 +158,7 @@ def _login_policy_safe(conn: sqlite3.Connection, since: str) -> str | None:
     """
     for _action, raw in _rows(conn, since, "app.auth_mode"):
         d = _detail(raw)
-        if d is None or d.get("reason") == "own login verified":
+        if d is None or d.get("reason") in (None, "own login verified", "setup finished"):
             return "an app's own login was verified and its edge auth changed"
     return None
 

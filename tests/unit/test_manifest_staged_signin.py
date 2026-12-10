@@ -83,6 +83,19 @@ def test_without_the_fields_every_manifest_behavior_is_unchanged():
     assert m.install_auth_mode == "app"  # auth.default, as before D1
 
 
+def test_setup_check_without_install_auth_is_rejected():
+    """Nothing stages the app, so the probe would never be read: refuse it rather than accept a dead field."""
+    with pytest.raises(ManifestError, match="setup_check: needs install_auth"):
+        manifest(
+            """
+            own_login: true
+            auth: { default: app }
+            login_check: hook
+            setup_check: hook
+            """
+        )
+
+
 def test_install_auth_needs_a_setup_check():
     with pytest.raises(ManifestError, match="install_auth: needs a setup_check"):
         manifest(

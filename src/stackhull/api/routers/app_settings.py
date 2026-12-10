@@ -132,12 +132,21 @@ def put_options(app_id: str, body: dict[str, Any], rt: Runtime, request: Request
 
 
 def _state(rt: Any, m: Any) -> str:
-    """Probe the app's own login: the setup check for a staged install, the login check otherwise."""
-    staged = m.install_auth is not None
-    kind = login_guard.SETUP_CHECK_KIND if staged else login_guard.CHECK_KIND
-    cache = login_guard.SETUP_LAST if staged else login_guard.LAST
-    job = rt.runner.run_inline(kind, {"app": m.id}, app_id=m.id, actor="operator")
-    return cache.get(m.id, "unknown") if job.status == "succeeded" else "unknown"
+    """Probe the app's own login readiness exactly as ``login_guard.own_login_ready`` decides it.
+
+    A staged install answers with its setup check first and, when it also declares a ``login_check`` (autobrr),
+    with that too; every other app answers with its login check.
+    """
+    def probe(kind: str, cache: dict[str, str]) -> str:
+        job = rt.runner.run_inline(kind, {"app": m.id}, app_id=m.id, actor="operator")
+        return cache.get(m.id, "unknown") if job.status == "succeeded" else "unknown"
+
+    if m.install_auth is None:
+        return probe(login_guard.CHECK_KIND, login_guard.LAST)
+    state = probe(login_guard.SETUP_CHECK_KIND, login_guard.SETUP_LAST)
+    if state != "on" or m.login_check is None:
+        return state
+    return probe(login_guard.CHECK_KIND, login_guard.LAST)
 
 
 @router.put(

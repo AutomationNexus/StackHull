@@ -52,13 +52,19 @@ def _known(ctx):
 
 
 def setup_check(ctx):
-    """Return "on" once onboarding is closed (any answer but 204), "off" while it is open, else "unknown"."""
+    """Return "on" once the first account exists, "off" while onboarding is open, else "unknown".
+
+    ``GET /api/auth/onboard`` answers 204 while onboarding is open and 403 once an account exists (autobrr
+    v1.91.0, modelled by the contract fake). Only an authentication refusal proves the account exists: a 3xx, 404,
+    429 or any other answer is not proof, so it stays "unknown" and the policy leaves the app behind Stackhull's
+    sign-in. The pinned image's answer is confirmed on the gate VM.
+    """
     r = ctx.http.get(f"{API}/auth/onboard")
     if r.status == 204:
         return "off"
-    if 100 <= r.status < 500:  # the contract used at harvest: a non-204 answer means the first account exists
+    if r.status in (401, 403):
         return "on"
-    return "unknown"  # a gateway/server error is not proof that onboarding closed
+    return "unknown"
 
 
 def harvest(ctx):

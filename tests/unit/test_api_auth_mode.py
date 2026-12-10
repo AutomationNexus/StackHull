@@ -113,6 +113,20 @@ def test_a_staged_app_switches_manually_only_once_its_setup_is_finished(papi, ca
     assert calls == [("staged", "app")] and len(rows(papi.rt)) == 1
 
 
+def test_a_staged_app_with_a_login_check_needs_both_probes(papi, calls, monkeypatch):
+    """D1 + WP-261i: an app declares a login check too (autobrr); the switch waits for the setup AND the login."""
+    install(papi.rt, "stagedlogin", auth_mode="sso")
+    answers = [(403, {}), (200, {})]  # setup finished, but the login is not on
+    monkeypatch.setattr(login_guard, "http_get", lambda *a, **k: answers.pop(0))
+    r = papi.client().put("/api/apps/stagedlogin/auth-mode", json={"mode": "app"})
+    assert (r.status_code, r.json()["code"]) == (409, "app_login_off")
+    assert calls == [] and rows(papi.rt) == []
+    answers = [(403, {}), (403, {})]
+    r = papi.client().put("/api/apps/stagedlogin/auth-mode", json={"mode": "app"})
+    assert r.status_code == 200 and r.json()["auth_mode"] == "app"
+    assert calls == [("stagedlogin", "app")] and len(rows(papi.rt)) == 1
+
+
 def test_a_failed_edge_job_is_a_409_with_no_row(papi, monkeypatch):
     install(papi.rt, "login", auth_mode="app")
 

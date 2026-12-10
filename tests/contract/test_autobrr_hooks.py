@@ -193,3 +193,11 @@ def test_login_check_expects_a_refusal_without_a_session(pilot):
     harvest(env)
     status = env.ab.handle("GET", "/api/auth/validate", {}, b"")[0]
     assert status in login.expect  # onboarding is closed by the harvest; the session-less probe is refused
+
+
+def test_setup_check_reads_onboarding_open_until_the_first_account_exists(pilot):
+    """D1: only the authentication refusal after onboarding (403) proves the first account exists."""
+    env = pilot("autobrr")
+    assert phase(env, "setup_check").value == "off"  # 204: onboarding is still open
+    harvest(env)
+    assert phase(env, "setup_check").value == "on"  # 403: the account exists

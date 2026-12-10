@@ -263,13 +263,16 @@ def _install_one(ctx: JobContext, app_id: str, choices: dict[str, Any] | None,
             exposure=exposure,
             auth_mode=auth_mode,
         )
-        if existing is None and m.install_auth is not None:
-            # D1 is a first-install rule: only this new row may later be switched once setup is finished
-            from stackhull.lifecycle import login_policy  # noqa: PLC0415 - login_policy imports edge, which imports this
-
-            login_policy.stage_first_install(rt, m, auth_mode)
         if existing is None:  # first install only: a re-install keeps the operator's toggle
             records.set_auto_update(rt.db, app_id, install_default(m, rt.settings))
+    if (existing is None or not existing.installed) and m.install_auth is not None:
+        # D1 is a first-install rule, and a removed app's reinstall is a fresh install: its row survives removal, so
+        # read the mode that is stored now (a reinstall with no choices kept the row it found).
+        row = records.get_app(rt.db, app_id)
+        if row is not None:
+            from stackhull.lifecycle import login_policy  # noqa: PLC0415 - login_policy imports edge, which imports this
+
+            login_policy.stage_first_install(rt, m, row.auth_mode)
     if not (existing and existing.installed):  # an installed app's redeploy never moves a port
         _move_taken_default_ports(ctx, app_id, m)
         # WP-323a: a first install clears the grandfather flag before it allocates, so a reinstall publishes nothing

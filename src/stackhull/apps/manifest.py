@@ -1655,6 +1655,8 @@ class AppManifest(_Model):
                 yield "login_policy: needs own_login: true and 'app' in allowed"
             elif self.sso_mode is None:
                 yield "login_policy: needs a non-app SSO mode in auth.allowed to start behind"
+        if self.setup_check is not None and self.install_auth is None:
+            yield "setup_check: needs install_auth (nothing stages the app without it)"
         if self.install_auth is not None:
             if not self.own_login or "app" not in self.auth_allowed or self.auth.default != "app":
                 yield "install_auth: needs own_login: true, 'app' in allowed and auth.default: app"

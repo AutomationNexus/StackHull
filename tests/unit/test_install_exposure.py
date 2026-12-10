@@ -132,6 +132,19 @@ def test_a_staged_app_installs_behind_the_sign_in_and_a_later_install_keeps_the_
     assert login_policy.rows(rt) == {"web": {"state": "pending", "detail": None}}  # never restaged, never new
 
 
+def test_a_removed_staged_app_is_staged_again_when_it_is_reinstalled(build):
+    """Rows survive removal, and an upgraded host's app got a ``kept`` row: a reinstall is a fresh install."""
+    rt = build(web="staged")
+    install_app(StubCtx(rt), "web")
+    records.mark_removed(rt.db, "web")
+    rt.db.connection().execute(
+        "UPDATE login_policy SET state = 'kept', detail = 'stored mode ''sso'' left alone' WHERE app_id = 'web'")
+    rt.db.connection().commit()
+    install_app(StubCtx(rt), "web")
+    assert stored(rt, "web").auth_mode == "sso" and stored(rt, "web").installed
+    assert login_policy.rows(rt) == {"web": {"state": "pending", "detail": None}}
+
+
 def test_a_first_install_that_chooses_its_own_login_is_not_staged(build):
     rt = build(web="staged")
     install_app(StubCtx(rt), "web", choices={"auth_mode": "app"})

@@ -96,6 +96,13 @@ def test_an_app_with_both_logins_keeps_its_mode_from_internal_and_takes_its_defa
     assert plan("sonarr", "lan", "domain", auth="app").signin == exposure_move.SIGNIN_OWN
 
 
+def test_a_staged_app_keeps_the_sign_in_it_has_until_its_setup_is_finished():
+    """D1: while the stored mode is the SSO one the plan cannot probe here, so it keeps that mode (and its risks)."""
+    move = plan("wizarr", "lan", "domain", auth="sso")
+    assert (move.auth_to, move.signin, move.risks) == ("sso", exposure_move.SIGNIN_CS, ())
+    assert plan("wizarr", "lan", "domain", auth="app").auth_to == "app"  # after the policy's switch
+
+
 def test_an_app_with_only_its_own_login_lands_on_the_domain_with_it():
     move = plan("plex", "internal", "domain", auth="app")
     assert (move.auth_to, move.signin) == ("app", exposure_move.SIGNIN_OWN)
