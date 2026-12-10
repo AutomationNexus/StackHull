@@ -312,6 +312,15 @@ def report_redeploys(ledger: Ledger, out: Callable[[str], None]) -> None:
         out(f"  {line}")
 
 
+def report_dns(out: Callable[[str], None]) -> None:
+    """Print the post-adopt DNS step: the predecessor's records read as foreign and need a run then review."""
+    out("DNS: records the previous product created read as foreign to StackHull; after you switch DNS on, "
+        "run `cs dns run` first, wait for the dns.reconcile job to finish (`cs jobs`), then open the review "
+        "queue with `cs dns pending` (it only lists it) and approve with `cs dns apply --all`. Only records "
+        "that conflict with a StackHull record, or are exact duplicates, become review items; the rest are "
+        "listed as foreign.")
+
+
 def _step_finalize(ctx: Context) -> None:
     _link(ctx.layout.bin_cs, str(ctx.layout.target_exec))
     if ctx.layout.alias.is_symlink():
@@ -419,6 +428,7 @@ def apply(
     out(f"adoption run {ledger.data['run_id']} (rollback source: {ledger.run_dir})")
     run_steps(ctx)
     ledger.set_state("applied")
+    report_dns(out)
     out("adoption complete; the predecessor unit and /opt/cognitivesystems stay on disk until "
         "`cs adopt --purge-old`")
     report_redeploys(ledger, out)

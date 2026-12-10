@@ -180,7 +180,7 @@ masked names (`<label>.<zone>`) and counts only, never the token, an address or 
 | Check | Meaning | Fix |
 |---|---|---|
 | `dns.mode` | The DNS management mode and the last run (ok) | Nothing; change it under Settings, DNS. |
-| `dns.token_scope` | No Cloudflare token, an invalid one, or one that does not see the zone (fail); a write refused with 403 in the last run (warn) | A token with Zone:Read and DNS:Edit for the zone (and DNSSEC read for TLSA): `cs cert cloudflare-token`. |
+| `dns.token_scope` | No Cloudflare token, an invalid one, or one that does not see the zone (fail); a write refused with 403 in the last run (warn) | A token with Zone:Read and DNS:Edit for the zone: `cs cert cloudflare-token`. |
 | `dns.drift` | Writes failed, or automatic changes were held for review by a rail (stale facts, a family move, the write cap) in the last run (warn) | Read the `dns.reconcile` job log; held items wait under pending review. |
 | `dns.pending_review` | DNS changes wait for review (warn) | `cs dns pending`, then `cs dns apply` or `cs dns reject`; or Settings, DNS. |
 | `dns.v4_unproven` | A name is IPv6 only because its IPv4 forward is not proven or failed (warn); a name with neither family is unreachable (fail) | `cs forwards`. |

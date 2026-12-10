@@ -5639,6 +5639,8 @@ export interface components {
             owner: string;
             /** Priority */
             priority?: number | null;
+            /** Proxied */
+            proxied?: boolean | null;
             /** Source */
             source: string;
             /** Ttl */
@@ -5798,6 +5800,8 @@ export interface components {
             id: string;
             /** Live Id */
             live_id: string | null;
+            /** Proxied */
+            proxied?: boolean | null;
             /** Reason */
             reason: string;
             record: components["schemas"]["DnsRecordOut"];
@@ -5833,6 +5837,8 @@ export interface components {
             owner: string;
             /** Priority */
             priority?: number | null;
+            /** Proxied */
+            proxied?: boolean | null;
             /** Source */
             source: string;
             /** Ttl */

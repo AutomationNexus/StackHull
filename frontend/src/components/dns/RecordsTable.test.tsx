@@ -36,6 +36,20 @@ test('the records table wrapper is a named, focusable scroll region', async () =
   expect(region).toHaveAttribute('tabindex', '0')
 })
 
+test('the plan says whether each record is proxied', async () => {
+  const items = [
+    item({ id: 'i1', proxied: true }),
+    item({ id: 'i2', proxied: false, record: record({ name: 'mail', type: 'MX', content: 'mx.example.com' }) }),
+    item({ id: 'i3', proxied: null, record: record({ name: '_sip._tcp', type: 'SRV', content: '10 5 5060 sip' }) }),
+  ]
+  stubFetch({ 'GET /api/dns/plan': res(plan({ items })) })
+  render(<RecordsTable />)
+  const table = await screen.findByRole('table', { name: 'DNS records' })
+  expect(within(table).getByText('proxied')).toBeInTheDocument()
+  expect(within(table).getByText('DNS only')).toBeInTheDocument()
+  expect(within(table).getAllByText('-')).toHaveLength(1)
+})
+
 test('the status filter hides rows and the empty answer is in words', async () => {
   stubFetch({ 'GET /api/dns/plan': res(plan()) })
   render(<RecordsTable />)

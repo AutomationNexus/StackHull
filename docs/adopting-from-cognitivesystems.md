@@ -99,6 +99,12 @@ restores from.
   next ordinary redeploy.
 - the apply lists a `cs redeploy <app>` for every app whose containers still mount the old state
   dir; do these before the [purge](#7-purge-the-old-install).
+- **DNS:** the predecessor's Cloudflare records carry its own owner comment, so StackHull reads them
+  as foreign, not as its own. After you switch DNS on (Settings → DNS), run `cs dns run` first, wait
+  for the dns.reconcile job to finish (`cs jobs`), then open the review queue with `cs dns pending` (it
+  only lists the queue) and approve with `cs dns apply --all`. Only records that conflict with a
+  StackHull record, or are exact duplicates, become review items; the rest are listed as foreign.
+  Nothing is re-tagged or written before you approve it.
 
 **The first start converges the per-stack networks.** On a host with per-stack Docker networks
 (1.7 and later) the new manager finds and reuses them — container ids are unchanged, as above.

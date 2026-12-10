@@ -46,6 +46,7 @@ export function ReviewPanel({ onChanged }: { onChanged: () => void }) {
                   <Badge tone={p.action === 'delete' ? 'fail' : 'warn'}>{p.action}</Badge>
                   <strong>{rec ? `${rec.type} ${rec.name}` : `item ${p.id}`}</strong>
                   {rec && <span>{rec.content}</span>}
+                  {p.live?.proxied && <Badge tone="warn">proxied</Badge>}
                 </label>
                 <small className="muted">{p.reason}</small>
               </li>

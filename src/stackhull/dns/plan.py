@@ -64,8 +64,9 @@ class PlanItem:
 
     def as_dict(self) -> dict[str, Any]:
         """Return the item with its ``class`` key (for the API and the review queue)."""
+        proxied = self.live.record.proxied if self.live is not None else self.record.proxied
         return {"id": self.id, "class": self.cls, "action": self.action, "record": record_dict(self.record),
-                "live_id": self.live_id, "reason": self.reason}  # fmt: skip
+                "live_id": self.live_id, "proxied": proxied, "reason": self.reason}  # fmt: skip
 
 
 @dataclass
@@ -91,7 +92,7 @@ class Plan:
 def record_dict(r: Record) -> dict[str, Any]:
     """Return a JSON-ready record."""
     return {"type": r.type, "name": r.name, "content": r.content, "ttl": r.ttl, "priority": r.priority,
-            "data": r.data, "owner": r.owner, "source": r.source}  # fmt: skip
+            "data": r.data, "owner": r.owner, "source": r.source, "proxied": r.proxied}  # fmt: skip
 
 
 def mask(name: str, zone: str) -> str:
@@ -113,12 +114,19 @@ def item_id(action: str, r: Record, live: LiveRecord | None = None) -> str:
 
 
 def same(want: Record, have: Record) -> bool:
-    """Whether a live record already carries the desired content (MX priority and structured data included)."""
+    """Whether a live record already carries the desired content (MX priority and structured data included).
+
+    When both sides carry structured ``data`` it is the truth: Cloudflare's read-only ``content`` for an SRV
+    also carries the priority, so comparing text there would never match (the data holds the same fields).
+    When only one side carries it (or it is malformed) the normalized content is compared instead. A desired
+    SRV keeps the priority only in its data, so a live SRV without data still cannot match; Cloudflare always
+    returns data for one, and this fallback serves the types whose content is complete on its own.
+    """
+    if isinstance(want.data, dict) and isinstance(have.data, dict):
+        return want.data == have.data
     if normalize_content(want.type, want.content) != normalize_content(have.type, have.content):
         return False
-    if want.type == "MX" and want.priority != have.priority:
-        return False
-    return want.data is None or want.data == have.data
+    return want.type != "MX" or want.priority == have.priority
 
 
 def _policy(r: Record) -> str | None:
@@ -203,7 +211,9 @@ def build_plan(desired: DesiredSet, live: list[LiveRecord], *, facts: Any = None
                 flagged.setdefault(f.id, f"a foreign {f.record.type} blocks a Stackhull {label}")
             if free:
                 paired.add(free[0].id)
-                add(REVIEW, "adopt", r, f"a foreign {free[0].record.type} blocks a Stackhull {label}: adopt it", free[0])
+                proxied = ("; it is proxied and keeps that setting" if free[0].record.proxied else "")
+                add(REVIEW, "adopt", r,
+                    f"a foreign {free[0].record.type} blocks a Stackhull {label}: adopt it{proxied}", free[0])  # fmt: skip
             else:
                 add(LISTED, "blocked", r, f"Stackhull {label} waits for the adopt of a foreign record")
             return

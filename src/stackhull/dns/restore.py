@@ -137,6 +137,7 @@ def _locked(rt: Any, backup_id: int, client: Any, force: bool, actor: str,
         return R._finish(rt, R.RunResult("failed", "the backup is unreadable"), actor, RESTORED, log_line)
     try:
         zid, live = R._list(rt, client, zone)
+        by_id = {lv.id: lv for lv in live}
         writes, skipped = plan_restore(payload, live, zone)
         writes, refused = refuse_deletes(rt, writes, live, zone)
         skipped += refused
@@ -158,7 +159,7 @@ def _locked(rt: Any, backup_id: int, client: Any, force: bool, actor: str,
             return R._finish(rt, R.RunResult("failed", f"backup: {R._why(exc)}"), actor, RESTORED, log_line)
     for action, rec, live_id in writes:
         try:
-            R._write(client, zid, action, rec, live_id)
+            R._write(client, zid, action, rec, live_id, None if live_id is None else by_id.get(live_id))
             res.applied += 1
         except Exception as exc:  # noqa: BLE001 - one failed record never stops the rest
             res.failed += 1

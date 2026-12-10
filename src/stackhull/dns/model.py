@@ -19,7 +19,11 @@ _COMMENT = re.compile(re.escape(OWNER_TAG) + rf" \[([^\]\s]{{1,{MAX_SOURCE}}})\]
 
 @dataclass(frozen=True)
 class Record:
-    """One desired or live record. ``name`` is a lowercase FQDN without a trailing dot; never proxied."""
+    """One desired or live record. ``name`` is a lowercase FQDN without a trailing dot.
+
+    ``proxied`` is the live Cloudflare orange-cloud state for an A, AAAA or CNAME; Stackhull never sets it
+    on a desired record (``None``) and only carries it back from a live record so an update keeps it.
+    """
 
     type: RecordType
     name: str
@@ -29,6 +33,7 @@ class Record:
     data: dict[str, Any] | None = None
     owner: Owner = "cs"
     source: str = "panel"
+    proxied: bool | None = None
 
     def __hash__(self) -> int:
         """Hash on the identity fields (``data`` is a dict)."""

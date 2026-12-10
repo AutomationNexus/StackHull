@@ -22,6 +22,19 @@ V4, Z = "192.0.2.50", "example.com"
 PANEL = f"cs.{Z}"
 
 
+def readonly_content(type_, data):
+    """Cloudflare's read-only ``content`` for a structured record, built from its ``data`` (never sent by us)."""
+    if not isinstance(data, dict):
+        return None
+    if type_ == "SRV":  # Cloudflare's SRV content carries the priority too (unlike our write form)
+        return f"{data['priority']} {data['weight']} {data['port']} {data['target']}"
+    if type_ == "CAA":
+        return f'{data["flags"]} {data["tag"]} "{data["value"]}"'
+    if type_ == "TLSA":
+        return f'{data["usage"]} {data["selector"]} {data["matching_type"]} {data["certificate"]}'
+    return None
+
+
 class Resp:
     def __init__(self, payload, status=200):
         self.status, self._body = status, json.dumps(payload).encode()
@@ -77,11 +90,16 @@ class Zone:
         if method == "POST":
             self.n += 1
             rec = {"id": f"n{self.n}", **body}
+            if "content" not in rec and (extra := readonly_content(rec.get("type"), rec.get("data"))):
+                rec["content"] = extra  # Cloudflare returns the read-only content beside the data
             self.records[rec["id"]] = rec
             return Resp({"success": True, "result": rec})
         rid = parts[-1]
         if method == "PATCH":
             self.records[rid].update(body)
+            extra = readonly_content(body.get("type") or self.records[rid].get("type"), body.get("data"))
+            if extra is not None:
+                self.records[rid]["content"] = extra
             return Resp({"success": True, "result": self.records[rid]})
         self.records.pop(rid)
         return Resp({"success": True, "result": {"id": rid}})

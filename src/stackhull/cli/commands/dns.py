@@ -19,11 +19,11 @@ _RESTORE_TIMEOUT = 300.0
 _READS = ("status", "plan", "pending", "backups", "verify", "import")
 
 
-def _rec(r: dict[str, Any] | None) -> str:
+def _rec(r: dict[str, Any] | None, proxied: bool | None = None) -> str:
     if not r:
         return "-"
     prio = f" {r['priority']}" if r.get("priority") is not None else ""
-    return f"{r['type']} {r['name']}{prio} {r['content']}"
+    return f"{r['type']} {r['name']}{prio} {r['content']}" + (" (proxied)" if proxied else "")
 
 
 def _run_line(r: dict[str, Any]) -> str:
@@ -65,7 +65,7 @@ def _status(r: dict[str, Any]) -> None:
 def _plan(r: dict[str, Any]) -> None:
     say(f"plan ({'fresh' if r['fresh'] else 'last run'}{', at ' + r['at'] if r['at'] else ''})")
     for i in r["items"]:
-        say(f"  {i['class']:<7} {i['action']:<8} {_rec(i['record'])}  ({i['reason']})")
+        say(f"  {i['class']:<7} {i['action']:<8} {_rec(i['record'], i.get('proxied'))}  ({i['reason']})")
     if not r["items"]:
         say("  no items" + ("" if r["fresh"] else " (run `cs dns plan --fresh` for a new plan)"))
     for n in r.get("notes") or []:
@@ -162,6 +162,8 @@ def dns(client: LocalClient, a: Any) -> int:
         r = client.post(f"{_P}/import") if act == "import" else client.get(f"{_P}{path}")
         if a.json:
             say_json(r)
+            if act == "verify":
+                return 0 if r["valid"] and r["zone_found"] else 1
         elif act == "status":
             _status(r)
         elif act == "plan":
@@ -170,7 +172,8 @@ def dns(client: LocalClient, a: Any) -> int:
             _import(r)
         elif act == "pending":
             for p in r:
-                say(f"{p['id']:>4} {p['action']:<14} {_rec(p['record'])}  ({p['reason']})")
+                live = p.get("live") or {}
+                say(f"{p['id']:>4} {p['action']:<14} {_rec(p['record'], live.get('proxied'))}  ({p['reason']})")
             if not r:
                 say("nothing pending")
         elif act == "backups":
@@ -180,6 +183,7 @@ def dns(client: LocalClient, a: Any) -> int:
                 say("no backups")
         else:
             say(f"the token is {'valid' if r['valid'] else 'not valid'}; zone: {'found' if r['zone_found'] else 'not found'}")
+            return 0 if r["valid"] and r["zone_found"] else 1
         return 0
     if act == "apply":
         ids = [int(i) for i in a.ids] if not a.all else [p["id"] for p in client.get(f"{_P}/pending")]

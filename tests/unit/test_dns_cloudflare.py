@@ -8,7 +8,7 @@ import urllib.error
 
 import pytest
 
-from stackhull.dns.cloudflare import TOKEN_SECRET, CloudflareClient, CloudflareError
+from stackhull.dns.cloudflare import TOKEN_SECRET, CloudflareClient, CloudflareError, from_json
 from stackhull.dns.model import Record
 
 TOKEN = "synthetic-token-0123456789"
@@ -50,8 +50,8 @@ def client(*replies):
     return CloudflareClient(TOKEN, opener=fake, backoff=0), fake
 
 
-def item(i, name="a.example.com", type_="A", content="192.0.2.1", comment=None):
-    return {"id": i, "type": type_, "name": name, "content": content, "ttl": 300, "comment": comment}
+def item(i, name="a.example.com", type_="A", content="192.0.2.1", comment=None, **extra):
+    return {"id": i, "type": type_, "name": name, "content": content, "ttl": 300, "comment": comment, **extra}
 
 
 def test_token_secret_name_is_reused():
@@ -103,6 +103,32 @@ def test_update_patches_and_structured_types_send_data():
     method, url, body, _ = fake.calls[0]
     assert method == "PATCH" and url.endswith("/zones/z1/dns_records/5")
     assert body["data"] == data and "content" not in body and "proxied" not in body
+
+
+def test_srv_content_is_rebuilt_from_its_data():
+    data = {"priority": 10, "weight": 5, "port": 5060, "target": "SIP.Example.com."}
+    lv = from_json({"id": "s1", "type": "SRV", "name": "_sip._tcp.example.com",
+                    "content": "10 5 5060 sip.example.com", "ttl": 300, "data": data})
+    assert lv.record.content == "10 5 5060 sip.example.com"
+    assert lv.record.data == {"priority": 10, "weight": 5, "port": 5060, "target": "sip.example.com"}
+
+
+def test_update_sends_the_live_proxied_value_and_omits_an_unknown_one():
+    c, fake = client(Resp({"success": True, "result": item("5", content="192.0.2.2", proxied=True)}))
+    c.update("z1", "5", Record("A", "a.example.com", "192.0.2.2"), proxied=True)
+    assert fake.calls[0][2]["proxied"] is True
+    c, fake = client(Resp({"success": True, "result": item("5", content="192.0.2.2")}))
+    c.update("z1", "5", Record("A", "a.example.com", "192.0.2.2"))
+    assert "proxied" not in fake.calls[0][2]  # no known value: leave the record's state alone
+
+
+def test_from_json_reads_proxied_only_for_the_proxiable_types():
+    got = from_json(item("1", proxied=True))
+    assert got.record.proxied is True
+    srv = from_json({"id": "s", "type": "SRV", "name": "_sip._tcp.example.com", "content": "0 1 5060 x.example.com",
+                     "ttl": 300, "proxied": True, "data": {"priority": 0, "weight": 1, "port": 5060,
+                                                           "target": "x.example.com"}})  # fmt: skip
+    assert srv.record.proxied is None
 
 
 def test_mx_carries_priority_and_no_proxied():
