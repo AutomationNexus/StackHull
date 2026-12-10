@@ -25,6 +25,7 @@ from pydantic import (
 
 from stackhull.apps.dockerapi import KEY as _DOCKER_API_KEY
 from stackhull.apps import linknet
+from stackhull.core.settings import RESERVED_ENTRYPOINTS
 from stackhull.links.capabilities import Capability
 from stackhull.updates import versions
 
@@ -1033,6 +1034,27 @@ class TcpRoute(_Model):
         return self
 
 
+class RawTcpRoute(_Model):
+    """A client-facing raw TCP route on its own Traefik entrypoint (no HTTP, no Stackhull sign-in).
+
+    It is rendered only while ``edge.raw_tcp`` is on and the app is exposed on the domain; the app's own login
+    is the only gate, so the manifest must set ``own_login: true``.
+    """
+
+    name: Annotated[str, Field(pattern=_LABEL_RE.pattern)]
+    port: Port  # the app container's port the entrypoint forwards to
+    host_port: Port  # the host port Traefik publishes (an ``edge.tcp_entrypoints`` entry may override it)
+    tls: Literal["passthrough", "terminate", "none"] = "passthrough"
+    host_sni: str = "*"
+    forward: Forward | None = None
+    probe: ForwardProbe | None = None
+
+    @model_validator(mode="after")
+    def _forward(self) -> RawTcpRoute:
+        check_forward(self.forward, self.probe, "tcp")
+        return self
+
+
 class RoutesSpec(_Model):
     """The edge routes (ARCH section 12)."""
 
@@ -1309,6 +1331,9 @@ class AppManifest(_Model):
     secrets: tuple[SecretSpec, ...] = ()
     checklist: tuple[ChecklistItem, ...] = ()
     routes: RoutesSpec = Field(default_factory=RoutesSpec)
+    # A client-facing raw TCP route served by the edge, deliberately separate from ``routes.tcp`` (mail): the app's
+    # own login is the only door, the route has no Stackhull sign-in. Rendered only while ``edge.raw_tcp`` is on.
+    raw_tcp: tuple[RawTcpRoute, ...] = ()
     certs: CertsSpec | None = None
     snapshot: SnapshotSpec = Field(default_factory=SnapshotSpec)
     v1: V1Spec = Field(default_factory=V1Spec)
@@ -1582,12 +1607,14 @@ class AppManifest(_Model):
         if "vpn" in self.capabilities and (main.link_networks or not main.on_default_network):
             yield "containers.main.link_networks: an app with capability vpn cannot join a link network (ADR-093)"
         yield from self._setting_problems(refs)
+        if self.raw_tcp:
+            yield from self._raw_tcp_problems()
         if self.certs is not None:
             yield from self._cert_problems()
         if self.switch is not None:
             yield from self._switch_problems(self.switch)
         if "domain" in self.exposure.allowed and not (
-            self.http_port or self.routes.tcp
+            self.http_port or self.routes.tcp or self.raw_tcp
         ):
             yield "exposure: domain needs an HTTP port or a tcp route"
         if self.exposure.needs_https and self.exposure.default == "lan":
@@ -1636,6 +1663,33 @@ class AppManifest(_Model):
             for f in recipe.files:
                 if not any(r is None or f.dst == r or f.dst.startswith(r + "/") for r in roots):
                     yield f"switch.from.{source}.files: dst {f.dst!r} is not under a config mount subpath"
+
+    def _raw_tcp_problems(self) -> Iterator[str]:
+        """Validate a ``raw_tcp`` block: unique names, a tcp port of the main container, and the TLS/SNI shape."""
+        if not self.own_login:  # a raw route is outside the Stackhull sign-in: only the app's login is left
+            yield "raw_tcp: needs own_login: true (a raw route has no Stackhull sign-in)"
+        names = [r.name for r in self.raw_tcp]
+        if len(set(names)) != len(names):
+            yield "raw_tcp: duplicate name"
+        main = self.containers.main  # the renderer always addresses ``<app>:<port>``, so only main's tcp ports
+        tcp = {p.container for p in main.ports if p.proto == "tcp"}
+        if main.web_port:
+            tcp.add(main.web_port)
+        udp = {p.container for p in main.ports if p.proto == "udp"} - tcp
+        for r in self.raw_tcp:
+            who, ep = f"raw_tcp.{r.name}", f"{self.id}-{r.name}"
+            if ep in RESERVED_ENTRYPOINTS:  # the render would overwrite the edge's own entrypoint
+                yield f"{who}: entrypoint {ep!r} is reserved by the edge"
+            if r.port not in tcp:
+                if r.port in udp:
+                    yield f"{who}.port: {r.port} is a udp port; a raw TCP route needs a tcp port"
+                else:
+                    yield f"{who}.port: {r.port} is not a tcp port of the main container"
+            if r.tls == "terminate":
+                if not _LABEL_RE.fullmatch(r.host_sni):
+                    yield f"{who}.host_sni: tls terminate needs a host label"
+            elif r.host_sni != "*":
+                yield f'{who}.host_sni: tls {r.tls} cannot be routed by SNI; host_sni must be "*"'
 
     def _cert_problems(self) -> Iterator[str]:
         assert self.certs is not None  # nosec B101 - narrowing for the type checker

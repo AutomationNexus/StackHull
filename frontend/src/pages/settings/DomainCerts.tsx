@@ -6,6 +6,7 @@ import { AppCertsTable } from '../../components/certs/AppCertsTable'
 import { CertAddForm } from '../../components/certs/CertAddForm'
 import { CertRow } from '../../components/certs/CertRow'
 import { DomainCertsForm } from '../../components/certs/DomainCertsForm'
+import { RawTcpRoutes } from '../../components/certs/RawTcpRoutes'
 import { TraefikDashboard } from '../../components/certs/TraefikDashboard'
 import { JobView } from '../../components/JobView'
 import { ReauthDialog } from '../../components/ReauthDialog'
@@ -75,6 +76,9 @@ export function DomainCerts() {
       </Panel>
       <Panel title="Traefik dashboard">
         <TraefikDashboard key={edgeRev} />
+      </Panel>
+      <Panel title="Raw TCP routes">
+        <RawTcpRoutes key={edgeRev} />
       </Panel>
       <Panel title="Certificates">
         {list.error && <p role="alert">{list.error}</p>}

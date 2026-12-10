@@ -412,3 +412,115 @@ def test_trigger_reconcile_submits_the_existing_kind_and_swallows_a_conflict(env
     env.runner = None
     edge.trigger_reconcile(env)
     assert len(sent) == 2
+
+
+# -- raw TCP routes: the router/entrypoint read-back and the doctor check
+
+
+def test_check_app_edge_reports_a_missing_raw_route_and_a_stale_entrypoint(env):
+    _raw_on(env)
+    add(env, "appraw", auth="app")
+    edge.apply_edge(StubCtx(env))
+    m = env.registry.get("appraw")
+    assert edge.check_app_edge(env, m, "domain", "app") == []
+    dyn = env.paths.root / "traefik" / "dynamic"
+    data = yaml.safe_load((dyn / "_tcp.yml").read_text(encoding="utf-8"))
+    del data["tcp"]["routers"]["app-appraw-raw-direct"]
+    (dyn / "_tcp.yml").write_text(yaml.safe_dump(data), encoding="utf-8")
+    assert "its direct raw route is missing" in edge.check_app_edge(env, m, "domain", "app")
+    edge.apply_edge(StubCtx(env))  # the route is back; moving off the domain must not leave the entrypoint
+    records.upsert_app(env.db, "appraw", options={}, exposure="lan", auth_mode="app")
+    assert "its direct raw entrypoint is still on the edge" in edge.check_app_edge(env, m, "lan", "app")
+
+
+def test_check_app_edge_leaves_a_raw_route_off_the_edge_behind_the_stackhull_sign_in(env):
+    _raw_on(env)
+    add(env, "apprawsso", auth="sso")
+    edge.apply_edge(StubCtx(env))
+    m = env.registry.get("apprawsso")
+    assert edge.check_app_edge(env, m, "domain", "sso") == []  # the render filled its part: the switch may go through
+    tcp_file = env.paths.root / "traefik" / "dynamic" / "_tcp.yml"
+    rendered = yaml.safe_load(tcp_file.read_text(encoding="utf-8")) if tcp_file.exists() else {}
+    assert "app-apprawsso-raw-direct" not in ((rendered.get("tcp") or {}).get("routers") or {})
+
+
+def test_check_app_edge_reports_a_raw_route_still_on_the_edge_behind_the_stackhull_sign_in(env):
+    _raw_on(env)
+    add(env, "apprawsso", auth="sso")
+    edge.apply_edge(StubCtx(env))
+    m = env.registry.get("apprawsso")
+    tcp_file = env.paths.root / "traefik" / "dynamic" / "_tcp.yml"
+    tcp_file.write_text(yaml.safe_dump({"tcp": {"routers": {"app-apprawsso-raw-direct": {
+        "entryPoints": ["apprawsso-direct"], "rule": "HostSNI(`*`)", "service": "stale",
+    }}}}), encoding="utf-8")  # the render leaves no _tcp.yml here: plant the stale router it would have removed
+    problems = edge.check_app_edge(env, m, "domain", "sso")
+    assert any("still on the edge while Stackhull login is on" in p for p in problems)
+    assert any("turn the app's own login back on or remove the raw route" in p for p in problems)
+
+
+def test_a_raw_route_app_moves_back_to_sso_when_its_login_is_off(env, monkeypatch):
+    from stackhull.lifecycle import login_guard
+
+    _raw_on(env)
+    add(env, "apprawsso", auth="app")
+    ctx = StubCtx(env)
+    ctx.job_id = 0
+    monkeypatch.setattr(login_guard, "login_state", lambda ctx, app_id: "off")
+    login_guard.run_guard(ctx, "apprawsso")
+    assert records.get_app(env.db, "apprawsso").auth_mode == "sso"
+    assert not [line for line in ctx.lines if "guard failed" in line]
+
+
+def _raw_on(env):
+    from stackhull.core.settings import Settings
+
+    data = env.settings.model_dump(exclude_computed_fields=True)
+    data["edge"]["raw_tcp"] = True
+    env.settings = Settings.model_validate(data)
+
+
+def _doctor(env):
+    ctx = CheckContext(env.settings, env.docker, env.paths, 8800, None, None, env.db, env.registry)
+    return edge.check_raw_tcp(ctx)
+
+
+def test_the_raw_tcp_check_is_ok_while_the_setting_is_off(env):
+    assert _doctor(env).status == "ok"
+
+
+def test_the_raw_tcp_check_fails_when_the_edge_does_not_serve_the_route(env):
+    _raw_on(env)
+    add(env, "appraw", auth="app")
+    r = _doctor(env)
+    assert r.status == "fail" and r.data["missing"]
+
+
+def test_the_raw_tcp_check_leaves_an_app_behind_the_stackhull_login_alone(env):
+    _raw_on(env)
+    add(env, "apprawsso", auth="sso")
+    edge.apply_edge(StubCtx(env))
+    r = _doctor(env)  # the render leaves the route off on purpose: not a failure, not a hint to apply again
+    assert r.status == "ok" and r.data["routes"] == [] and r.data["missing"] == []
+
+
+def test_the_raw_tcp_check_is_ok_once_the_edge_serves_the_route(env):
+    _raw_on(env)
+    add(env, "appraw", auth="app")
+    edge.apply_edge(StubCtx(env))
+    from _forward_helpers import bind
+
+    bind(env, "traefik", "main", 32400)
+    r = _doctor(env)
+    assert r.status == "ok" and r.data == {"routes": ["appraw:32400"], "missing": [], "direct": []}
+
+
+def test_the_raw_tcp_check_warns_while_the_direct_host_port_remains(env):
+    _raw_on(env)
+    add(env, "appraw", auth="app")
+    edge.apply_edge(StubCtx(env))
+    from _forward_helpers import bind
+
+    bind(env, "traefik", "main", 32400)
+    bind(env, "appraw", "main", 32400, host_port=64209)
+    r = _doctor(env)
+    assert r.status == "warn" and "appraw: 64209/tcp" in r.summary

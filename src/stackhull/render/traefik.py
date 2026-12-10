@@ -18,7 +18,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from stackhull.apps.manifest import AppManifest
-from stackhull.core.settings import TRAEFIK_DASHBOARD_HOST, Settings
+from stackhull.core.settings import PING_PORT, TRAEFIK_DASHBOARD_HOST, Settings
 from stackhull.net.network import trusted_cidrs
 
 __all__ = [
@@ -30,6 +30,8 @@ __all__ = [
     "EdgeRenderError",
     "app_hosts",
     "dashboard_on",
+    "raw_entrypoint",
+    "raw_host_port",
     "render_edge",
     "render_external",
     "render_static",
@@ -256,10 +258,35 @@ def _tcp_routes(apps: Sequence[AppEdge]) -> list[tuple[AppManifest, Any]]:
             if a.exposure == "domain" for r in a.manifest.routes.tcp]  # fmt: skip
 
 
+def raw_entrypoint(m: AppManifest, r: Any) -> str:
+    """Return a raw route's own Traefik entrypoint name: ``<app>-<name>``."""
+    return f"{m.id}-{r.name}"
+
+
+def raw_host_port(settings: Settings, m: AppManifest, r: Any) -> int:
+    """Return the host port a raw route is published on: the operator's ``edge.tcp_entrypoints`` entry, else ``host_port``."""
+    return settings.edge.tcp_entrypoints.get(raw_entrypoint(m, r), r.host_port)
+
+
+def _raw_routes(settings: Settings, apps: Sequence[AppEdge]) -> list[tuple[AppManifest, Any]]:
+    """Return the raw routes that render now.
+
+    Only while ``edge.raw_tcp`` is on, the app is on the domain and its effective auth mode is ``app`` (a raw
+    route has no Stackhull sign-in, so its own login is the only gate).
+    """
+    if not settings.edge.raw_tcp:
+        return []
+    return [(a.manifest, r) for a in sorted(apps, key=lambda a: a.manifest.id)
+            if a.exposure == "domain" and a.manifest.effective_auth_mode(a.auth_mode) == "app"
+            for r in a.manifest.raw_tcp]  # fmt: skip
+
+
 def tcp_in_use(settings: Settings, apps: Sequence[AppEdge]) -> dict[str, int]:
-    """Return ``{entrypoint: port}`` for the TCP entrypoints a routed app's ``routes.tcp`` uses."""
+    """Return ``{entrypoint: port}`` for the TCP entrypoints the rendered routes use (``routes.tcp`` and ``raw_tcp``)."""
     named = settings.edge.tcp_entrypoints
-    return {r.entrypoint: named[r.entrypoint] for _, r in _tcp_routes(apps) if r.entrypoint in named}
+    out = {r.entrypoint: named[r.entrypoint] for _, r in _tcp_routes(apps) if r.entrypoint in named}
+    out.update({raw_entrypoint(m, r): raw_host_port(settings, m, r) for m, r in _raw_routes(settings, apps)})
+    return dict(sorted(out.items()))
 
 
 def dashboard_on(settings: Settings) -> bool:
@@ -283,7 +310,7 @@ def render_static(settings: Settings, tcp: Mapping[str, int] | None = None) -> b
             **api,
             "entryPoints": {
                 # WP-326 (NET-9): /ping and /metrics answer loopback, the core gateways and ``cs-observe`` only
-                "ping": {"address": ":8082", "http": {"middlewares": [PING_ALLOW]}},
+                "ping": {"address": f":{PING_PORT}", "http": {"middlewares": [PING_ALLOW]}},
                 "web": entry(":80"),
                 "websecure": entry(":443"),
                 **{n: {"address": f":{p}"} for n, p in sorted((tcp or {}).items())},
@@ -419,17 +446,40 @@ def _app_file(app: AppEdge, domain: str) -> DynamicFile:
     )
 
 
+def _check_raw_ports(settings: Settings, raw: Sequence[tuple[AppManifest, Any]]) -> None:
+    """Refuse a raw route's host port that another part of the edge already listens on."""
+    seen: dict[int, str] = {}
+    for m, r in raw:
+        who, ep = f"{m.id}: raw_tcp {r.name}", raw_entrypoint(m, r)
+        port = raw_host_port(settings, m, r)
+        if port == settings.edge.http_port:
+            raise EdgeRenderError(f"{who}: host port {port} is edge.http_port")
+        if port == settings.edge.https_port:
+            raise EdgeRenderError(f"{who}: host port {port} is edge.https_port")
+        if port == PING_PORT:  # the ``ping`` entrypoint (render_static)
+            raise EdgeRenderError(f"{who}: host port {port} is Traefik's ping entrypoint")
+        for name, other in settings.edge.tcp_entrypoints.items():
+            if name != ep and other == port:
+                raise EdgeRenderError(f"{who}: host port {port} is the {name} entrypoint")
+        if port in seen:
+            raise EdgeRenderError(f"{who}: host port {port} is already claimed by {seen[port]}")
+        seen[port] = who
+
+
 def render_tcp(settings: Settings, apps: Sequence[AppEdge]) -> bytes | None:
-    """Render ``dynamic/_tcp.yml`` from every routed app's ``routes.tcp``, or ``None`` without any.
+    """Render ``dynamic/_tcp.yml`` from every routed app's ``routes.tcp`` and ``raw_tcp``, or ``None`` without any.
 
     Raises ``EdgeRenderError`` for a route Traefik would misroute: ``HostSNI(*)`` on an entrypoint
     that also carries HTTP routers or other TCP routers (Traefik then waits for a TLS ClientHello,
-    which stalls a server-first protocol), a named SNI without TLS, an unknown entrypoint, or two
-    routes on one entrypoint and SNI.
+    which stalls a server-first protocol), a named SNI without TLS, an unknown entrypoint, two
+    routes on one entrypoint and SNI, or a raw route whose host port is already taken. A raw route
+    renders only while its app's effective auth mode is ``app``: with the Stackhull sign-in on it
+    would otherwise be public.
     """
-    routes = _tcp_routes(apps)
-    if not routes or not settings.edge.domain:
+    routes, raw = _tcp_routes(apps), _raw_routes(settings, apps)
+    if not routes and not raw or not settings.edge.domain:
         return None
+    _check_raw_ports(settings, raw)
     domain, tcp = _domain(settings), Tcp(routers={}, services={}, serversTransports={})
     named, seen = settings.edge.tcp_entrypoints, {}
     for m, r in routes:
@@ -452,6 +502,16 @@ def render_tcp(settings: Settings, apps: Sequence[AppEdge]) -> bytes | None:
             servers=(TcpServer(address=f"{m.id}:{r.port}"),), serversTransport=transport))
         tls = {"passthrough": True} if r.tls == "passthrough" else {} if r.tls == "terminate" else None
         tcp.routers[name] = TcpRouter(entryPoints=(r.entrypoint,), rule=rule, service=name, tls=tls)
+    for m, r in raw:  # a client-facing raw route: its own entrypoint, never PROXY protocol, the app keeps TLS
+        who, ep = f"{m.id}: raw_tcp {r.name}", raw_entrypoint(m, r)
+        rule = "HostSNI(`*`)" if r.host_sni == "*" else f"HostSNI(`{_label(r.host_sni, who + ' host_sni')}.{domain}`)"
+        name = f"app-{m.id}-raw-{r.name}"
+        if (ep, r.host_sni) in seen or name in tcp.routers:
+            raise EdgeRenderError(f"{who}: already claimed by {seen.get((ep, r.host_sni), m.id)}")
+        seen[ep, r.host_sni] = m.id
+        tcp.services[name] = TcpService(loadBalancer=TcpLoadBalancer(servers=(TcpServer(address=f"{m.id}:{r.port}"),)))
+        tls = {"passthrough": True} if r.tls == "passthrough" else {} if r.tls == "terminate" else None
+        tcp.routers[name] = TcpRouter(entryPoints=(ep,), rule=rule, service=name, tls=tls)
     for ep in sorted({e for e, sni in seen if sni == "*"}):
         if others := sorted({seen[e, sni] for e, sni in seen if e == ep and sni != "*"}):
             raise EdgeRenderError(f"{seen[ep, '*']}: routes.tcp {ep}: HostSNI(*) must be alone on its entrypoint, "
@@ -554,7 +614,7 @@ def render_edge(
             if dashboard_on(settings):
                 files[DASHBOARD_FILE] = _dashboard(settings)
             for a in sorted(routed, key=lambda a: a.manifest.id):
-                if a.manifest.http_port or not a.manifest.routes.tcp:  # a TCP-only app has no HTTP file
+                if a.manifest.http_port or not (a.manifest.routes.tcp or a.manifest.raw_tcp):  # no HTTP file for a TCP-only app
                     files[f"{a.manifest.id}.yml"] = _app_file(a, _app_domain(a, domain))
             render_tcp(settings, apps)  # validate now; the ``tcp`` edge provider writes _tcp.yml
         _validate_set(files)

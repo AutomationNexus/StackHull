@@ -9,7 +9,7 @@ import pytest
 from stackhull.apps.manifest import load_manifest
 from stackhull.certs.store import render_tls
 from stackhull.core.settings import Settings
-from stackhull.render.traefik import AppEdge, render_edge
+from stackhull.render.traefik import AppEdge, render_edge, render_tcp
 
 HERE = Path(__file__).parent
 FIXTURES = HERE / "fixtures" / "traefik"
@@ -37,13 +37,14 @@ def test_traefik_goldens():
     if os.environ.get("CS_UPDATE_GOLDENS") == "1":
         assert not os.environ.get("CI"), "CS_UPDATE_GOLDENS is refused when CI is set"
         for old in EXPECTED.glob("*.yml"):
-            if not old.name.startswith("tcp-"):  # the tcp goldens belong to test_render_traefik_tcp.py
+            if not old.name.startswith(("tcp-", "raw-")):  # those belong to their own tests
                 old.unlink()
         EXPECTED.mkdir(parents=True, exist_ok=True)
         for name, data in actual.items():
             (EXPECTED / name).write_bytes(data)
         return
-    on_disk = {p.name: p.read_bytes() for p in EXPECTED.iterdir() if p.is_file() and not p.name.startswith("tcp-")}
+    on_disk = {p.name: p.read_bytes() for p in EXPECTED.iterdir()
+               if p.is_file() and not p.name.startswith(("tcp-", "raw-"))}  # fmt: skip
     assert sorted(on_disk) == sorted(actual), "golden file set differs"
     for name in sorted(actual):
         if on_disk[name] != actual[name]:
@@ -51,4 +52,38 @@ def test_traefik_goldens():
                 on_disk[name].decode().splitlines(), actual[name].decode().splitlines(),
                 f"traefik/{name}", "actual", lineterm="",
             )
+            pytest.fail("\n".join(diff))
+
+
+RAW_SETTINGS = {**SETTINGS, "edge": {"domain": "example.com", "raw_tcp": True}}
+RAW_APP = AppEdge(load_manifest(FIXTURES / "appraw" / "app.yml"), "domain", "app")
+
+
+def render_raw() -> dict[str, bytes]:
+    out = render_edge(Settings.model_validate(RAW_SETTINGS), [RAW_APP], ("172.30.0.1", 8800))
+    return {
+        "raw-static.yml": out.files["static.yml"],
+        "raw-dynamic.yml": render_tcp(Settings.model_validate(RAW_SETTINGS), [RAW_APP]),
+    }
+
+
+def test_a_raw_app_changes_nothing_while_the_setting_is_off():
+    apps = [AppEdge(load_manifest(FIXTURES / i / "app.yml"), "domain", m) for i, m in MODES.items()]
+    out = render_edge(Settings.model_validate(SETTINGS), [*apps, RAW_APP], ("172.30.0.1", 8800))
+    files = {k.removeprefix("dynamic/"): v for k, v in out.files.items()}
+    assert files["static.yml"] == (EXPECTED / "static.yml").read_bytes()
+    assert render_tcp(Settings.model_validate(SETTINGS), [*apps, RAW_APP]) is None
+
+
+def test_traefik_raw_goldens():
+    actual = render_raw()
+    if os.environ.get("CS_UPDATE_GOLDENS") == "1":
+        assert not os.environ.get("CI"), "CS_UPDATE_GOLDENS is refused when CI is set"
+        for name, data in actual.items():
+            (EXPECTED / name).write_bytes(data)
+        return
+    for name, data in actual.items():
+        want = (EXPECTED / name).read_bytes()
+        if want != data:
+            diff = difflib.unified_diff(want.decode().splitlines(), data.decode().splitlines(), name, "actual", lineterm="")
             pytest.fail("\n".join(diff))

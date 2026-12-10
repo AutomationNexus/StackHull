@@ -6143,6 +6143,11 @@ export interface components {
              */
             panel_host: string;
             /**
+             * Raw Tcp
+             * @default false
+             */
+            raw_tcp: boolean;
+            /**
              * Tcp Entrypoints
              * @default {
              *       "imaps": 993,
@@ -6174,6 +6179,8 @@ export interface components {
             lan_domain?: string | null;
             /** Panel Host */
             panel_host?: string | null;
+            /** Raw Tcp */
+            raw_tcp?: boolean | null;
             /** Tcp Entrypoints */
             tcp_entrypoints?: {
                 [key: string]: number;

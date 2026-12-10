@@ -271,6 +271,43 @@ Stackhull manages six listeners on Stalwart, the same on both generations: 25 (S
 `config.toml`; the PROXY-protocol trusted networks and the forwarded-for hops are set the same way. Forwards and
 the edge's TCP passthrough on 465 and 993 do not change with the generation.
 
+## Raw TCP routes
+
+Some apps ask for a **raw TCP route**: a whole port served by the edge instead of a `https://` host. It is
+opt-in per host in **Settings → Domain & certs → Raw TCP routes** (`edge.raw_tcp`, off by default), and an app
+declares the route in its definition; the bundled Plex app declares one on 32400 (Plex's own client port). A
+raw route exists only while the app is exposed on the **domain**: on `lan` the app's direct host port is the
+path, and on `internal` nothing is published.
+
+What a raw route does and does not do:
+
+- Traefik listens on the route's **own entrypoint** and port (Plex: `plex-direct` on 32400) and forwards the
+  raw bytes to the app's container port. One entrypoint per route: a catch-all TLS route cannot share a port
+  with a route that is matched by name.
+- **No Stackhull sign-in.** The route carries no HTTP, so there is no forwardAuth and no panel check. The app's
+  own login is the only gate, which is why an app that declares a raw route must have its own login
+  (`own_login: true`).
+- **No TLS termination by us.** Traefik forwards the raw byte stream to the app, so Plex answers with its
+  own certificate (its `plex.direct` chain or the StackHull certificate for `plex.<domain>`) and native
+  clients keep direct play instead of falling back to the relay; nothing on the route inspects the
+  protocol. A plain `http://` request on the same port also works, because Plex reads the protocol from
+  the first bytes.
+- The port must be **forwarded at your router**, like any other published non-web port; `cs forwards list`
+  checks it and `cs forwards confirm <id>` marks one you tested by hand.
+- Every client arrives from the Traefik container's address, not its own (the app sees no client address and
+  there is no PROXY protocol): Plex classifies all of them as LAN. Do not rely on Plex's "allowed without
+  authentication" network list for anything you care about.
+- The route's port may not collide with the panel's HTTP or HTTPS port, Traefik's ping port, another TCP
+  entrypoint, or another app's raw port. An operator entry in `edge.tcp_entrypoints` named after the route
+  (`plex-direct`) overrides the port the app declares.
+
+Plex's direct host port (64209 at install) keeps working while the raw route runs in parallel, so you can test
+32400 before anything changes. Once it is confirmed, remove the direct port with `cs network bind plex 32400/tcp
+--remove` (or on the app's Settings → Network tab); turning `edge.raw_tcp` off closes the raw port again and
+leaves the direct one as it was. `cs doctor` reports `edge.raw_tcp` (warn) while the direct port is still there
+and (fail) when the entrypoint, router or Traefik's publish is missing. Only the single client port is routed:
+Plex's Companion (8324), DLNA (32469), GDM discovery (32410-32414/udp), SSDP (1900) and mDNS (5353) are not.
+
 ## Port forwards
 
 A published non-web port (DoT/DoQ, SFTP, mail, a relay) needs a forward at your router. Stackhull checks each one

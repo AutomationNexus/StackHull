@@ -1,0 +1,17 @@
+id: apprawsso
+name: apprawsso
+group: manage
+manifest_version: 1
+containers:
+  main:
+    image: example.com/apprawsso
+    tag: "1"
+    runs_as: image
+    web_port: 8080
+exposure: { default: domain, allowed: [internal, lan, domain] }
+own_login: true
+auth: { default: sso, allowed: [sso, app] }
+login_check: { path: /login, expect: [200] }
+health: { tcp: { container: main, port: 8080 } }
+raw_tcp:
+  - { name: direct, port: 8080, host_port: 32400, tls: none, host_sni: "*", forward: required, probe: tcp }

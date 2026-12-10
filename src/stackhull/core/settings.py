@@ -32,8 +32,8 @@ _HOSTNAME = re.compile(
 )
 
 _ENTRYPOINT = re.compile(r"[a-z][a-z0-9-]{0,30}[a-z0-9]?")
-_RESERVED_ENTRYPOINTS = frozenset({"ping", "web", "websecure"})
-_PING_PORT = 8082  # render/traefik.py: Traefik's health entrypoint
+RESERVED_ENTRYPOINTS = frozenset({"ping", "web", "websecure"})  # never a raw route's own entrypoint
+PING_PORT = 8082  # render/traefik.py: Traefik's health entrypoint
 TRAEFIK_DASHBOARD_HOST = "traefik"  # WP-261h: the dashboard's host label (the Traefik app's own route host)
 
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
@@ -216,6 +216,8 @@ class EdgeSettings(_Group):
     }
     # WP-261h (S14): Traefik's read-only dashboard on ``traefik.<domain>`` behind Stackhull sign-in; off by default
     traefik_dashboard: bool = False
+    # A manifest's ``raw_tcp`` block rendered on its own Traefik entrypoint; off by default (dark until opted in)
+    raw_tcp: bool = False
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -227,9 +229,9 @@ class EdgeSettings(_Group):
             raise ValueError("traefik_dashboard needs a domain; turn the Traefik dashboard off first")
         if self.traefik_dashboard and self.panel_host == TRAEFIK_DASHBOARD_HOST:
             raise ValueError(f"panel_host {TRAEFIK_DASHBOARD_HOST!r} is the Traefik dashboard's host")
-        taken = {self.http_port, self.https_port, _PING_PORT}
+        taken = {self.http_port, self.https_port, PING_PORT}
         for name, port in self.tcp_entrypoints.items():
-            if not _ENTRYPOINT.fullmatch(name) or name in _RESERVED_ENTRYPOINTS:
+            if not _ENTRYPOINT.fullmatch(name) or name in RESERVED_ENTRYPOINTS:
                 raise ValueError(f"tcp_entrypoints: {name!r} is not a usable entrypoint name")
             if port in taken:
                 raise ValueError(f"tcp_entrypoints: port {port} ({name}) is already used")

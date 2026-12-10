@@ -1,0 +1,14 @@
+tcp:
+  routers:
+    app-appraw-raw-direct:
+      entryPoints:
+      - appraw-direct
+      rule: HostSNI(`*`)
+      service: app-appraw-raw-direct
+      tls:
+        passthrough: true
+  services:
+    app-appraw-raw-direct:
+      loadBalancer:
+        servers:
+        - address: appraw:32400

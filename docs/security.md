@@ -109,6 +109,16 @@ port published on the wildcard (`0.0.0.0`, `::`) is reachable by whatever can re
 The edge (Traefik 80/443) and `lan`/`domain` apps are unchanged. A manifest port marked `forward: required` (a
 DNS-over-TLS port, say) cannot work at `internal`: move that app to `lan` or `domain`.
 
+**Raw TCP routes.** An app can declare a raw TCP route that the edge serves on its own port (Plex: 32400). It is
+opt-in per host (`edge.raw_tcp`, off by default) and rendered only on the `domain` exposure, while the app's
+effective login mode is its own (`app`). There is no Stackhull sign-in on it and Stackhull never terminates its
+TLS: the app's own login is the only gate, so an app that declares one must have its own login. Every client looks
+like the Traefik container to the app, because nothing forwards the client address; treat the app's IP-based trust
+lists as meaningless for these connections. The ports must be forwarded at the router, and protection is whatever
+the app itself enforces. Only Plex's client port is routed: its Companion (8324), DLNA (32469), GDM discovery
+(32410-32414/udp), SSDP (1900) and mDNS (5353) ports are not. See
+[networking.md](networking.md#raw-tcp-routes).
+
 **Grandfathered installs.** An app already `internal` when this rule arrived keeps exactly the ports it
 published (a flag set once by the upgrade, `publish_legacy`), so nothing stops working. `cs app legacy-ports`
 lists them and `cs app close-ports <app>` (or the panel) closes them by redeploying the app, so it restarts; `cs doctor`
@@ -340,7 +350,10 @@ than its general rules, because the feature needs it.
 - **The local token counts as re-auth** for the CLI (see above).
 - **The web shell** opens a shell in an app's container from the browser. It asks for re-auth every
   time.
-- **Traefik publishes ports 80 and 443** on the host when a domain is set.
+- **Traefik publishes ports 80 and 443** on the host when a domain is set, and any port of an app's raw TCP route
+  while `edge.raw_tcp` is on (Plex: 32400). Those raw ports are outside the Stackhull sign-in, by design: the
+  app's own login is the only gate, and the app sees every client as the Traefik container
+  ([networking.md](networking.md#raw-tcp-routes)).
 - **SABnzbd keeps its UI password and API key in `sabnzbd.ini`** (plain text). It takes its login only from that
   file, and the login must be there before the first start, or the first visitor can set it. Stackhull writes it before
   the container starts, so SABnzbd is never reachable without a login, and the file is 0660 owned by the app's own
