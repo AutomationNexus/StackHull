@@ -388,25 +388,36 @@ def collect(rt: Any, *, now: datetime | None = None) -> dict[str, Any]:
     docs: list[dict[str, Any]] = []
     daemon = _SOURCES.get("docker.unreachable")  # last: it reports the episode the checks below record
     daemon_down = False
+
+    def failed(name: str, exc: Exception) -> None:
+        warn_limited(log, f"attention:{name}", "attention source %s failed: %s", name,
+                     redact(f"{type(exc).__name__}: {exc}"))  # fmt: skip
+
+    def source_error(name: str) -> dict[str, Any]:
+        return Item(f"source.error:{name}", "source.error", "info", f"Could not check {name}",
+                    "This check failed; see the manager log.").doc()  # fmt: skip
+
     for name, fn in list(_SOURCES.items()):
         if fn is daemon:
             continue
         try:
             docs.extend([_check(i) for i in fn(ctx)])  # all of a source's items or none
         except Exception as exc:  # a source must never take the route down
-            warn_limited(log, f"attention:{name}", "attention source %s failed: %s", name,
-                         redact(f"{type(exc).__name__}: {exc}"))  # fmt: skip
+            failed(name, exc)
             if isinstance(exc, DockerUnavailable) and daemon is not None:
                 if not daemon_down:
                     docker_watch.note_down()  # one episode step per build, not one per failing source
                 daemon_down = True
                 continue  # the one daemon-down item reports it
-            docs.append(Item(f"source.error:{name}", "source.error", "info", f"Could not check {name}",
-                             "This check failed; see the manager log.").doc())  # fmt: skip
+            docs.append(source_error(name))
     if daemon is not None:
         if not daemon_down and isinstance(ctx.memo.get("containers"), dict):
             docker_watch.note_ok()  # the daemon answered this build: any episode ends
-        docs.extend([_check(i) for i in daemon(ctx)])
+        try:
+            docs.extend([_check(i) for i in daemon(ctx)])
+        except Exception as exc:  # it runs outside the loop, so it keeps the same guarded contract
+            failed("docker.unreachable", exc)
+            docs.append(source_error("docker.unreachable"))
     docs.sort(key=lambda d: (SEVERITIES.index(d["severity"]), d["kind"], d["id"]))
     counts = {s: sum(1 for d in docs if d["severity"] == s) for s in SEVERITIES}
     return {"generated_at": now_iso(), "items": docs, "counts": counts}

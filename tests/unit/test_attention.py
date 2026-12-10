@@ -625,6 +625,15 @@ def test_a_lost_docker_daemon_is_a_warning_that_turns_critical(api, monkeypatch)
     assert events == ["docker_unreachable", "docker_unreachable"]
 
 
+def test_a_raising_daemon_source_is_a_source_error_not_a_failed_route(api):
+    def bad(ctx):
+        raise RuntimeError("boom")
+
+    attention._SOURCES["docker.unreachable"] = bad
+    doc = attention.collect(api.rt, now=NOW)
+    assert [i["kind"] for i in doc["items"] if i["id"] == "source.error:docker.unreachable"] == ["source.error"]
+
+
 def test_a_single_failing_source_stays_info(api):
     def bad(ctx):
         raise RuntimeError("boom")

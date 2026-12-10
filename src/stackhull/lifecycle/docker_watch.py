@@ -9,6 +9,7 @@ a visible dashboard reacts at once; without a panel the tick still raises the al
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Any
 
 from stackhull.core.scheduler import Interval
@@ -19,39 +20,46 @@ log = logging.getLogger(__name__)
 KIND = "docker.watch"
 EVERY_S = 60
 CRITICAL_AT = 3  # consecutive failed checks before the loss turns critical
+_LOCK = threading.Lock()  # the scheduler thread and request threads share one episode
 _STATE = {"fails": 0, "episode": 0, "alerted": False}  # the current episode; a reachable check ends it
 
 
 def down() -> bool:
     """Say whether the daemon is in a known-unreachable episode."""
-    return _STATE["fails"] > 0
+    with _LOCK:
+        return _STATE["fails"] > 0
 
 
 def severity() -> str:
     """Return the attention severity of the current episode: critical once it outlasts ``CRITICAL_AT`` checks."""
-    return "critical" if _STATE["fails"] >= CRITICAL_AT else "warning"
+    with _LOCK:
+        return "critical" if _STATE["fails"] >= CRITICAL_AT else "warning"
 
 
 def note_ok() -> None:
     """Record a check that reached the daemon; any episode ends here."""
-    _STATE["fails"], _STATE["alerted"] = 0, False
+    with _LOCK:
+        _STATE["fails"], _STATE["alerted"] = 0, False
 
 
 def note_down() -> None:
     """Record a check that could not reach the daemon; open the episode and notify once when it starts."""
     from stackhull.notify import events  # noqa: PLC0415 - notify imports lifecycle elsewhere
 
-    _STATE["fails"] += 1
-    if not _STATE["alerted"]:
+    with _LOCK:
+        _STATE["fails"] += 1
+        if _STATE["alerted"]:
+            return  # the same episode is already notified
         _STATE["episode"] += 1
         _STATE["alerted"] = True
         log.warning("the Docker daemon is not reachable; monitoring is degraded")
-        events.emit("docker_unreachable", state="unreachable", episode=_STATE["episode"])
+        events.emit("docker_unreachable", state="unreachable", episode=_STATE["episode"])  # only enqueues
 
 
 def reset() -> None:
     """Forget the episode and its counter (tests)."""
-    _STATE.update(fails=0, episode=0, alerted=False)
+    with _LOCK:
+        _STATE.update(fails=0, episode=0, alerted=False)
 
 
 def tick(rt: Any) -> None:
