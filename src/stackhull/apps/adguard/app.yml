@@ -46,15 +46,15 @@ checklist:
       127.0.0.53:53, so bind a specific host IP or set DNSStubListener=no.
   - id: dot-doq
     title: >-
-      DoT/DoQ: forward 853 tcp and udp (see the forward notice). A fresh DNS-01 install binds 853 once
-      a ClientID is allowed; a ClientID alone is allowlist mode and refuses the rest of the LAN, so add
-      LAN subnet(s) too (or leave the list empty while unbound). http-01 or adopted v1: by hand.
+      DoT/DoQ: forward 853 tcp and udp. A fresh DNS-01 install turns on the wildcard certificate and
+      consumer entry, binds 853/tcp+udp once a ClientID is allowed; a ClientID alone is allowlist mode
+      refusing the LAN, so add LAN subnet(s) too (or empty while unbound). http-01/adopted v1: by hand.
   - id: dot-doq-clients
     title: >-
       DoT/DoQ clients use <clientid>.adguard.<domain> (Android Private DNS), tls:// or
       quic://<clientid>.adguard.<domain>; DoH is https://adguard.<domain>/dns-query/<clientid>. An empty
-      allowed list leaves 853 open; otherwise it is an allowlist, so add your LAN subnet(s) next to the
-      ClientIDs.
+      allowed clients list leaves 853 open; otherwise it is an allowlist, so add your LAN subnet(s) next to
+      the ClientIDs.
 auto_update: { default: true }
 v1: { container_names: [AdGuard] }
 # operator decision 2026-11-04 (WP-86): the in-namespace 53 clash with gluetun's DNS was avoidable; DNS
