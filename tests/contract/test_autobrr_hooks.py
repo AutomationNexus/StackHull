@@ -197,22 +197,39 @@ def test_login_check_expects_a_refusal_without_a_session(pilot):
 
 
 def test_setup_check_reads_onboarding_open_until_the_first_account_exists(pilot):
-    """D1: only the authentication refusal after onboarding (403) proves the first account exists."""
+    """D1: onboarding is open (204) until the first account exists, then 503 with the "already registered" marker."""
     env = pilot("autobrr")
     assert phase(env, "setup_check").value == "off"  # 204: onboarding is still open
     harvest(env)
-    assert phase(env, "setup_check").value == "on"  # 403: the account exists
+    assert phase(env, "setup_check").value == "on"  # 503 + "user already registered": the account exists
 
 
-@pytest.mark.parametrize("status", [200, 302])
-def test_setup_check_treats_any_other_anonymous_answer_as_unknown(pilot, monkeypatch, status):
-    """A page or a redirect answers something, but proves nothing: stay behind the Stackhull sign-in (fail closed)."""
+def test_setup_check_reads_a_bare_authentication_refusal_as_the_account_existing(pilot):
+    """An auth refusal (403) also proves an account exists, as on hosts that answer the older way."""
+    env = pilot("autobrr")
+    env.ab.onboard_refusal = True
+    env.ab.user = ("someone", "theirs")
+    assert phase(env, "setup_check").value == "on"
+
+
+@pytest.mark.parametrize(
+    ("status", "text"),
+    [
+        (200, b'{"error": "onboarding unavailable"}'),
+        (302, b'{"error": "onboarding unavailable"}'),
+        (503, b'{"error": "onboarding unavailable"}'),
+        # the marker only proves anything on the image's 503: the same text on any other status is unknown
+        (200, b'{"error": "onboarding unavailable: user already registered"}'),
+    ],
+)
+def test_setup_check_treats_any_other_anonymous_answer_as_unknown(pilot, monkeypatch, status, text):
+    """A page, a redirect or a 503 without the registered marker proves nothing: fail closed (stay behind SSO)."""
     env = pilot("autobrr")
     real = env.ab.handle
 
-    def answer(method, path, headers, body, *, code=status):
+    def answer(method, path, headers, body, *, code=status, reply=text):
         if method == "GET" and path.split("?")[0].endswith("/api/auth/onboard"):
-            return code, [], b""
+            return code, [], reply
         return real(method, path, headers, body)
 
     monkeypatch.setattr(env.ab, "handle", answer)

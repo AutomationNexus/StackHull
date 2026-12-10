@@ -54,15 +54,17 @@ def _known(ctx):
 def setup_check(ctx):
     """Return "on" once the first account exists, "off" while onboarding is open, else "unknown".
 
-    ``GET /api/auth/onboard`` answers 204 while onboarding is open and 403 once an account exists (autobrr
-    v1.91.0, modelled by the contract fake). Only an authentication refusal proves the account exists: a 3xx, 404,
-    429 or any other answer is not proof, so it stays "unknown" and the policy leaves the app behind Stackhull's
-    sign-in. The pinned image's answer is confirmed on the gate VM.
+    ``GET /api/auth/onboard`` answers 204 while onboarding is open. Once an account exists the pinned image
+    answers 503 with ``{"error": "onboarding unavailable: user already registered"}`` (confirmed live); a bare
+    401/403 authentication refusal is also proof. Every other answer (a 3xx, 404, 429, a 503 without that marker)
+    proves nothing, so it stays "unknown" and the policy leaves the app behind Stackhull's sign-in (fail closed).
     """
     r = ctx.http.get(f"{API}/auth/onboard")
     if r.status == 204:
         return "off"
     if r.status in (401, 403):
+        return "on"
+    if r.status == 503 and "user already registered" in r.text:
         return "on"
     return "unknown"
 

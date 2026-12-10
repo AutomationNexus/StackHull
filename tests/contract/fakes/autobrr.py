@@ -1,12 +1,14 @@
 """An in-process autobrr API over a real ``autobrr.db`` fixture (WP-28c, R17).
 
-The shapes are modelled on autobrr's source at v1.91.0 (WP-38b; re-read for the gate): onboarding is 204 while open
-and 403 after, a login answers 204 with a session cookie, and since migration 101 an ``api_key`` row keeps only
-``key_hash`` (SHA-256 hex) and its ``scopes`` — the clear key comes back once, in the 201 of ``POST /api/keys``, and a
-key needs at least one ``resource:access`` scope. ``/api/downloaders`` (renamed from ``download_clients`` in v1.86.0)
-takes the id in the body of a PUT, answers a POST with 201 and the stored object, and redacts the password and
-``settings.apikey`` on every read. A PUT that echoes ``<redacted>`` keeps the secret. ``build_db(legacy=True)`` makes
-the pre-migration table, whose ``key`` column is still clear.
+The shapes are modelled on autobrr's source at v1.91.0 (WP-38b; re-read for the gate): onboarding is 204 while
+open; once an account exists the pinned image answers 503 with ``{"error": "onboarding unavailable: user already
+registered"}`` (confirmed live), and ``onboard_refusal=True`` models the bare 403 refusal instead. A login answers
+204 with a session cookie, and since migration 101 an ``api_key`` row keeps only ``key_hash`` (SHA-256 hex) and its
+``scopes`` — the clear key comes back once, in the 201 of ``POST /api/keys``, and a key needs at least one
+``resource:access`` scope. ``/api/downloaders`` (renamed from ``download_clients`` in v1.86.0) takes the id in the
+body of a PUT, answers a POST with 201 and the stored object, and redacts the password and ``settings.apikey`` on
+every read. A PUT that echoes ``<redacted>`` keeps the secret. ``build_db(legacy=True)`` makes the pre-migration
+table, whose ``key`` column is still clear.
 """
 
 from __future__ import annotations
@@ -20,6 +22,8 @@ from urllib.parse import urlsplit
 SESSION = "user_session=s1"
 REDACTED = "<redacted>"
 SCOPES = ["downloaders:read", "downloaders:write"]
+ONBOARDED = 503  # the pinned image's answer once an account exists
+ONBOARDED_BODY = {"error": "onboarding unavailable: user already registered"}
 
 
 def _hash(key: str) -> str:
@@ -50,8 +54,9 @@ def build_db(path: Path, keys: dict[str, str] | None = None, *, legacy: bool = F
 class FakeAutobrr:
     """``handle(method, path, headers, body)`` -> ``(status, headers, body)``."""
 
-    def __init__(self, db: Path, onboarded: bool = False):
+    def __init__(self, db: Path, onboarded: bool = False, *, onboard_refusal: bool = False):
         self.db, self.user, self.requests = db, ("admin", "pw") if onboarded else None, []
+        self.onboard_refusal = onboard_refusal  # answer a bare 403 once onboarded instead of the real 503 marker
         self.clients: dict[int, dict] = {}
         self.next_id, self.writes = 1, 0
 
@@ -117,7 +122,9 @@ class FakeAutobrr:
             return self._r(200)
         if route == ["auth", "onboard"]:
             if method == "GET":
-                return self._r(403 if self.user else 204)
+                if not self.user:
+                    return self._r(204)
+                return self._r(403) if self.onboard_refusal else self._r(ONBOARDED, ONBOARDED_BODY)
             if self.user:
                 return self._r(403)
             self.writes += 1
