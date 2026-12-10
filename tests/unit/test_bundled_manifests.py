@@ -81,7 +81,7 @@ def test_the_staged_signin_apps_declare_their_first_install_and_setup_check():
         assert m.setup_check is not None and m.staged_signin is True and m.has_login_toggle is True, app_id
     assert reg.get("seerr").setup_check == "hook"
     assert reg.get("autobrr").setup_check == "hook"
-    assert (reg.get("wizarr").setup_check.path, reg.get("wizarr").setup_check.location) == ("/setup", "/login")
+    assert (reg.get("wizarr").setup_check.path, reg.get("wizarr").setup_check.location) == ("/setup/", "/settings/")
     assert reg.get("plex").install_auth is None and reg.get("plex").setup_check is None  # untouched
 
 
