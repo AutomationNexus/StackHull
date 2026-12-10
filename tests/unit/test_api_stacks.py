@@ -207,7 +207,7 @@ def test_the_rollup_counts_each_link_once_per_stack_by_tone(bundled, monkeypatch
     link(rt, "radarr", "qbittorrent", "torrent-client", "error", "login failed")  # arr fail, downloads fail
     link(rt, "prowlarr", "sonarr", "arr:tv", "checklist")  # arr warn (both ends are members: counted once)
     link(rt, "prowlarr", "radarr", "arr:movies", "conflict")  # arr fail
-    link(rt, "prowlarr", "flaresolverr", "cf-solver", "pending")  # arr warn; flaresolverr is not installed
+    link(rt, "prowlarr", "flaresolverr", "cf-solver", "pending", "the provider did not answer")  # arr warn
     link(rt, "autobrr", "qbittorrent", "torrent-client", "exists-unmanaged")  # downloads warn
     link(rt, "sonarr", "plex", "media-server", "pending", LINK_DEFERRED)  # deferred: not counted
     link(rt, "radarr", "plex", "media-server", "pending", JOIN_DEFERRED)  # deferred: not counted
@@ -225,22 +225,17 @@ def test_the_rollup_counts_each_link_once_per_stack_by_tone(bundled, monkeypatch
     ("ok", None, "ok"),
     ("error", "boom", "fail"),
     ("conflict", None, "fail"),
-    ("pending", None, "warn"),
+    ("pending", None, None),  # not attempted yet: the doctor and cs links sync call it intended
     ("pending", "the provider did not answer", "warn"),
     ("pending", LINK_DEFERRED, None),
     ("pending", JOIN_DEFERRED, None),
+    ("pending", "deferred: something else entirely", "warn"),  # a deferral is matched by equality
     ("checklist", None, "warn"),
     ("exists-unmanaged", None, "warn"),
     ("inactive", None, None),
 ])
-def test_link_bucket_mirrors_the_frontend_tones(link_status, last_error, bucket):
+def test_link_bucket_uses_the_shared_intended_state_rule(link_status, last_error, bucket):
     assert stacks_router.link_bucket(link_status, last_error) == bucket
-
-
-def test_the_deferred_prefix_is_the_one_both_deferrals_start_with():
-    assert stacks_router.DEFERRED_PREFIX == "deferred:"
-    assert LINK_DEFERRED.startswith(stacks_router.DEFERRED_PREFIX)
-    assert JOIN_DEFERRED.startswith(stacks_router.DEFERRED_PREFIX)
 
 
 # -- POST /api/stacks/{id}/install ---------------------------------------------------------------
