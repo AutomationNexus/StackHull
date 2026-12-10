@@ -25,6 +25,7 @@ from pydantic import (
 
 from stackhull.apps.dockerapi import KEY as _DOCKER_API_KEY
 from stackhull.apps import linknet
+from stackhull.core.settings import RESERVED_ENTRYPOINTS
 from stackhull.links.capabilities import Capability
 from stackhull.updates import versions
 
@@ -1676,7 +1677,9 @@ class AppManifest(_Model):
             tcp.add(main.web_port)
         udp = {p.container for p in main.ports if p.proto == "udp"} - tcp
         for r in self.raw_tcp:
-            who = f"raw_tcp.{r.name}"
+            who, ep = f"raw_tcp.{r.name}", f"{self.id}-{r.name}"
+            if ep in RESERVED_ENTRYPOINTS:  # the render would overwrite the edge's own entrypoint
+                yield f"{who}: entrypoint {ep!r} is reserved by the edge"
             if r.port not in tcp:
                 if r.port in udp:
                     yield f"{who}.port: {r.port} is a udp port; a raw TCP route needs a tcp port"

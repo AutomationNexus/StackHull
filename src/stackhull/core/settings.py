@@ -32,7 +32,7 @@ _HOSTNAME = re.compile(
 )
 
 _ENTRYPOINT = re.compile(r"[a-z][a-z0-9-]{0,30}[a-z0-9]?")
-_RESERVED_ENTRYPOINTS = frozenset({"ping", "web", "websecure"})
+RESERVED_ENTRYPOINTS = frozenset({"ping", "web", "websecure"})  # never a raw route's own entrypoint
 PING_PORT = 8082  # render/traefik.py: Traefik's health entrypoint
 TRAEFIK_DASHBOARD_HOST = "traefik"  # WP-261h: the dashboard's host label (the Traefik app's own route host)
 
@@ -231,7 +231,7 @@ class EdgeSettings(_Group):
             raise ValueError(f"panel_host {TRAEFIK_DASHBOARD_HOST!r} is the Traefik dashboard's host")
         taken = {self.http_port, self.https_port, PING_PORT}
         for name, port in self.tcp_entrypoints.items():
-            if not _ENTRYPOINT.fullmatch(name) or name in _RESERVED_ENTRYPOINTS:
+            if not _ENTRYPOINT.fullmatch(name) or name in RESERVED_ENTRYPOINTS:
                 raise ValueError(f"tcp_entrypoints: {name!r} is not a usable entrypoint name")
             if port in taken:
                 raise ValueError(f"tcp_entrypoints: port {port} ({name}) is already used")

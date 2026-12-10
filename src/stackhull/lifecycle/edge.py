@@ -358,10 +358,15 @@ def _routed_problems(rt: Any, m: Any, auth: str, routers: Mapping[str, Any], tcp
             out.append(f"{guard} is not defined")
     out += [f"its {r.entrypoint} route is missing" for r in m.routes.tcp if f"{m.id}-tcp-{r.entrypoint}" not in tcp]
     if rt.settings.edge.raw_tcp:  # the raw entrypoint and router exist only while the setting is on (the else branch checks stale)
-        if m.raw_tcp and auth != "app":  # the render skips the route: with Stackhull sign-in on it would be public
-            out.append("its raw TCP route needs its own login (a raw route has no Stackhull sign-in)")
+        entrypoints = _yaml_file(dyn.parent / STATIC_FILE).get("entryPoints") or {}
+        if auth != "app":  # the render leaves the route out: with the Stackhull sign-in on it would be public
+            out += [f"its {r.name} raw route is still on the edge while Stackhull login is on; "
+                    "turn the app's own login back on or remove the raw route" for r in m.raw_tcp
+                    if f"app-{m.id}-raw-{r.name}" in raw]  # fmt: skip
+            out += [f"its {r.name} raw entrypoint is still on the edge while Stackhull login is on; "
+                    "turn the app's own login back on or remove the raw route" for r in m.raw_tcp
+                    if raw_entrypoint(m, r) in entrypoints]  # fmt: skip
         else:
-            entrypoints = _yaml_file(dyn.parent / STATIC_FILE).get("entryPoints") or {}
             out += [f"its {r.name} raw route is missing" for r in m.raw_tcp if f"app-{m.id}-raw-{r.name}" not in raw]
             out += [f"its {r.name} raw entrypoint is missing" for r in m.raw_tcp
                     if raw_entrypoint(m, r) not in entrypoints]  # fmt: skip
@@ -728,6 +733,7 @@ def check_raw_tcp(ctx: CheckContext) -> CheckResult:
 
     A raw route is served outside the Stackhull sign-in, so the check is only about the edge actually carrying it:
     the ``<app>-<name>`` entrypoint in ``static.yml``, its router in ``_tcp.yml`` and Traefik's own ``host_port`` bind.
+    An app whose effective login mode is not ``app`` is left alone: the render keeps its raw route off the edge.
     While the app still publishes its direct host port the route and that port run in parallel; the warning names the
     port so the transition is visible, never blocks it.
     """
@@ -747,9 +753,11 @@ def check_raw_tcp(ctx: CheckContext) -> CheckResult:
         if rec is None or rec.exposure != "domain":
             continue  # the route renders on the domain only; lan/internal keep no entrypoint
         try:
-            m = ctx.registry.get(app_id)
+            m = running(ctx, ctx.registry.get(app_id))  # the route follows a moved port (ADR-077)
         except RegistryError:
             continue
+        if m.effective_auth_mode(rec.auth_mode) != "app":
+            continue  # the render leaves the route out behind the Stackhull login: there is nothing to serve
         own = status.network_rows(ctx.db, app_id)["binds"]
         for r in m.raw_tcp:
             port, ep = raw_host_port(ctx.settings, m, r), raw_entrypoint(m, r)

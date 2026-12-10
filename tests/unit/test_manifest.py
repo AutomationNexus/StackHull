@@ -422,6 +422,15 @@ def test_raw_tcp_name_must_be_a_label(name):
     bad(raw({"name": name, "port": 80, "host_port": 32400}), "String should match pattern")
 
 
+def test_raw_tcp_entrypoint_must_not_be_reserved(monkeypatch):
+    """The ``<app>-<name>`` entrypoint is never one of the edge's own (``render_static`` would overwrite it)."""
+    from stackhull.apps import manifest as manifest_mod
+
+    m = ok(raw())
+    monkeypatch.setattr(manifest_mod, "RESERVED_ENTRYPOINTS", frozenset({f"{m.id}-{m.raw_tcp[0].name}"}))
+    assert any("is reserved by the edge" in p for p in m._raw_tcp_problems())  # noqa: SLF001 - the validator is the unit
+
+
 def test_raw_tcp_names_are_unique():
     dup = [{"name": "direct", "port": 80, "host_port": 32400}, {"name": "direct", "port": 80, "host_port": 32401}]
     bad(raw(raw_tcp=dup), "raw_tcp: duplicate name")
