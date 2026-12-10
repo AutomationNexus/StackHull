@@ -26,12 +26,13 @@ def ctx(rt):
     return SimpleNamespace(db=rt.db)
 
 
-def seed(rt, status, error=None):
+def seed(rt, status, error=None, *, mode="auto"):
     """Store one link row in ``status`` (the unique triple is replaced when it exists)."""
     with rt.db.transaction() as conn:
         conn.execute(
-            "INSERT OR REPLACE INTO links(consumer, capability, provider, status, last_error) VALUES (?,?,?,?,?)",
-            ("linkapi", "arr:tv", "linkprov", status, error),
+            "INSERT OR REPLACE INTO links(consumer, capability, provider, status, last_error, mode) "
+            "VALUES (?,?,?,?,?,?)",
+            ("linkapi", "arr:tv", "linkprov", status, error, mode),
         )
 
 
@@ -50,7 +51,8 @@ def test_the_check_is_registered_for_the_doctor(rt):
 
 def test_a_conflict_fails(rt):
     seed(rt, "conflict", "the slot is held by another entry")
-    assert reconcile.check_links(ctx(rt)).status == "fail"
+    res = reconcile.check_links(ctx(rt))
+    assert res.status == "fail" and "Take over" in res.hint
 
 
 def test_an_exists_unmanaged_row_warns(rt):
@@ -61,6 +63,8 @@ def test_an_exists_unmanaged_row_warns(rt):
 
 @pytest.mark.parametrize("status,error", [
     ("pending", LINK_DEFERRED),  # the consumer runs its v1 image until its first update
+    ("pending", reconcile.JOIN_DEFERRED),  # the consumer's redeploy joins the shared VPN
+    ("pending", None),  # created but not attempted yet: not a failure
     ("checklist", "waiting on the operator's plex-signin item"),
     ("inactive", None),  # a link turned off
     ("ok", None),
@@ -68,7 +72,22 @@ def test_an_exists_unmanaged_row_warns(rt):
 def test_the_intended_states_do_not_fail(rt, status, error):
     seed(rt, status, error)
     res = reconcile.check_links(ctx(rt))
-    assert res is None or res.status != "fail"
+    assert res is not None and res.status == "ok"
+
+
+@pytest.mark.parametrize("status,error", [
+    ("error", "provider returned 500"),
+    ("pending", None),
+    ("exists-unmanaged", "an entry Stackhull did not make"),
+])  # fmt: skip
+def test_a_manual_link_is_not_checked(rt, status, error):
+    seed(rt, status, error, mode="manual")  # the operator's own decision, not a fault
+    assert reconcile.check_links(ctx(rt)).status == "ok"
+
+
+def test_no_link_is_ok(rt):
+    res = reconcile.check_links(ctx(rt))
+    assert res.status == "ok" and "no auto link is configured" in res.summary
 
 
 def test_a_deferral_is_matched_by_equality_not_by_its_prefix(rt):
