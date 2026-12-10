@@ -5053,6 +5053,11 @@
             "title": "Panel Host",
             "type": "string"
           },
+          "raw_tcp": {
+            "default": false,
+            "title": "Raw Tcp",
+            "type": "boolean"
+          },
           "tcp_entrypoints": {
             "additionalProperties": {
               "maximum": 65535.0,
@@ -5149,6 +5154,17 @@
               }
             ],
             "title": "Panel Host"
+          },
+          "raw_tcp": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Tcp"
           },
           "tcp_entrypoints": {
             "anyOf": [

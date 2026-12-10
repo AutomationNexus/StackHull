@@ -189,3 +189,26 @@ test('the App certificates table offers every certificate and assigns through th
   await waitFor(() => expect(sent(f, 'PUT /api/certs/assignments/jellyfin')).toBeDefined())
   expect(JSON.parse(sent(f, 'PUT /api/certs/assignments/jellyfin')!.body as string)).toEqual({ name: 'default' })
 })
+
+test('the raw TCP routes toggle is off by default and says what it does to the app', async () => {
+  const f = stubFetch({ ...routes(), 'PUT /api/settings/edge': res({}) })
+  renderAt(<DomainCerts />, '/settings/domain')
+  const box = await screen.findByRole('checkbox', { name: 'Raw TCP routes' })
+  expect(box).not.toBeChecked()
+  expect(box).toBeEnabled()
+  expect(box).toHaveAccessibleDescription(/no Stackhull sign-in.*own login.*restarts Traefik once/i)
+  await userEvent.click(box)
+  await waitFor(() => expect(box).toBeChecked())
+  expect(JSON.parse(sent(f, 'PUT /api/settings/edge')?.body as string)).toEqual({ raw_tcp: true })
+})
+
+test('without a domain the raw TCP routes toggle is disabled and says it needs one', async () => {
+  stubFetch({
+    ...routes(),
+    'GET /api/settings/edge': res({ values: { domain: null, domain_skipped: true, http_port: 80, https_port: 443, panel_host: 'cs', raw_tcp: false }, read_only: [] }),
+  })
+  renderAt(<DomainCerts />, '/settings/domain')
+  const box = await screen.findByRole('checkbox', { name: 'Raw TCP routes' })
+  expect(box).toBeDisabled()
+  expect(box).toHaveAccessibleDescription(/Needs a domain/)
+})
