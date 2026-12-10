@@ -6,7 +6,6 @@ networks:
 services:
   better-ccflare:
     command:
-    - --smol
     - --serve
     - --port
     - '8080'
@@ -29,7 +28,7 @@ services:
       io.stackhull.app: better-ccflare
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:9603b2b5ff7ee7a6fb4f5a6d5f9dfff5d479b53ee72703e90cc8d506c3aa877b
+      io.stackhull.render-hash: sha256:197de6cc18ceffecd9574bd9f649487ccbe3300cbc0af30c17d01b9a4896fcc9
       io.stackhull.rev: '1'
       io.stackhull.service: better-ccflare
       io.stackhull.tag: 3.6.23

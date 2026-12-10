@@ -93,8 +93,8 @@ as `apps.stalwart_exchange`. See `docs/operator/mail-exchange.md`.
 ## better-ccflare: a load-balancing proxy for Claude and Codex accounts
 
 [better-ccflare](https://github.com/tombii/better-ccflare) (MIT) spreads requests over several Claude/Codex accounts
-and has a web dashboard. Stackhull runs the upstream image `ghcr.io/tombii/better-ccflare` (pinned, semver `3.x`) as the
-low-memory `--smol` server on port 8080. The host is `ccflare.<domain>`.
+and has a web dashboard. Stackhull runs the upstream image `ghcr.io/tombii/better-ccflare` (pinned, semver `3.x`)
+with the image's own default command (`--serve --port 8080`). The host is `ccflare.<domain>`.
 
 - **Login split.** The default login mode is `sso+bypass`: the dashboard and `/api` need the Stackhull sign-in. `/v1` (the
   proxy API) and `/health` bypass it, because API clients cannot sign in through a browser flow. The bypass matches

@@ -20,8 +20,9 @@ containers:
     # fresh install unhealthy and the health gate fails on that; the /api/accounts probe below is the signal
     # (WP-282, found on the gate VM after WP-279; ADR-053)
     image_healthcheck: disable
-    # --smol is its low-memory mode; the image's own default command is --serve --port 8080
-    command: [--smol, --serve, --port, "8080"]
+    # the 3.6.23 entrypoint exits on any leading-dash argument its parser does not recognise, so
+    # keep this at the image's own default; low-memory mode can be set with BUN_OPTIONS instead
+    command: [--serve, --port, "8080"]
     env:
       NODE_ENV: production
       XDG_CONFIG_HOME: /data
