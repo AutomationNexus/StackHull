@@ -911,12 +911,21 @@ register_kind(KIND, _job, locks=lambda params, rt: [])
 CHECK = "links.status"
 UNMANAGED = "exists-unmanaged"  # the one status an operator must resolve (take over, or set the link to manual)
 _SQL = ("SELECT consumer, provider, capability, status, last_error FROM links "  # nosec B608 - fixed clauses only
-        "ORDER BY consumer, provider, capability")
+        "WHERE mode = 'auto' ORDER BY consumer, provider, capability")
 
 
-def _failed(row: Any) -> bool:
-    """Say whether a row is a failure: neither an intended status (``LINK_OK``) nor the v1 deferral."""
-    return row["status"] not in LINK_OK and not is_deferred(row)
+def _reported(row: Any) -> bool:
+    """Say whether an ``auto`` row needs a report: not intended (``LINK_OK`` or a deferral) and not one awaited.
+
+    A ``pending`` row carrying no error has not been attempted yet (it was created before its first hook, or it was
+    seen by a scoped sync or by the doctor running beside one), so it is not a failure. A ``pending`` row carrying an
+    error is one that did not sync cleanly, unless that error is exactly a deferral, compared by equality.
+    """
+    if row["status"] in LINK_OK:
+        return False
+    if row["status"] == "pending":
+        return bool(row["last_error"]) and not is_deferred(row) and not _join_deferred(row)
+    return True
 
 
 def _link_text(row: Any) -> str:
@@ -926,20 +935,25 @@ def _link_text(row: Any) -> str:
 def check_links(ctx: CheckContext) -> CheckResult | None:
     """Doctor check ``links.status``: fail on a link that is not ok or intended, warn on one Stackhull did not make.
 
-    The intended states are the migration's ``LINK_OK`` and a ``pending`` row whose last error is exactly
-    ``LINK_DEFERRED`` (the consumer's first update ends it), compared by equality, never by prefix. A ``pending``
-    row for any other reason never synced cleanly and fails, as it does in the migration's verify step.
+    Only ``auto`` links are checked: a ``manual`` or ``off`` row is the operator's own decision, not a fault. The
+    intended states are the migration's ``LINK_OK``, a ``pending`` row whose last error is exactly ``LINK_DEFERRED``
+    (the consumer's first update ends it) or ``JOIN_DEFERRED`` (the shared-VPN join), compared by equality, never by
+    prefix, and a ``pending`` row with no error yet. A ``pending`` row for any other reason never synced cleanly and
+    fails, as it does in the migration's verify step.
     """
     if ctx.db is None:
         return None
     found = list(ctx.db.connection().execute(_SQL))
-    bad = [r for r in found if _failed(r) and r["status"] != UNMANAGED]
+    bad = [r for r in found if r["status"] != UNMANAGED and _reported(r)]
     warn = [r for r in found if r["status"] == UNMANAGED]
     if not bad and not warn:
-        return CheckResult(CHECK, "ok", f"every one of the {len(found)} link(s) is ok or intended")
+        if not found:
+            return CheckResult(CHECK, "ok", "no auto link is configured")
+        return CheckResult(CHECK, "ok", f"every one of the {len(found)} auto link(s) is ok or intended")
     parts = [_link_text(r) for r in bad + warn]
-    hint = ("run cs links sync (or open the app's Connections tab) and fix the app's error; "
-            "an exists-unmanaged entry is adopted with Take over in the panel, or the link is set to manual")
+    hint = ("fix the app's error and run cs links sync (or open the app's Connections tab); "
+            "a conflict or an exists-unmanaged entry is adopted with Take over in the panel, "
+            "or the link is set to manual to manage it yourself")
     return CheckResult(
         CHECK, "fail" if bad else "warn",
         ("a link is not ok: " if bad else "a link needs a decision: ") + "; ".join(parts),
