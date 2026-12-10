@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from stackhull.backups import archive
+from stackhull.backups import archive, restore, verify
 from stackhull.backups.archive import ArchiveError, DecryptError, archive_dir, estimate
 
 KEY = bytes(range(32))
@@ -85,7 +85,17 @@ def test_a_sibling_transcode_dir_is_excluded_at_the_app_base(tmp_path):
     assert "transcode" not in got
 
 
-def test_symlinks_are_stored_not_followed(tmp_path):
+def test_a_relative_symlink_inside_the_tree_is_stored_not_followed(tmp_path):
+    src = tree(tmp_path / "src", {"a": b"1", "dir/f": b"2"})
+    try:
+        os.symlink("dir/f", src / "filelink")
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are not available")
+    members = names(archive_dir(src, tmp_path / "a.tar.gz").path)
+    assert members["filelink"].issym() and members["filelink"].linkname == "dir/f"
+
+
+def test_a_link_a_restore_would_refuse_is_left_out_and_reported(tmp_path):
     outside = tree(tmp_path / "outside", {"secret.txt": b"outside-content"})
     src = tree(tmp_path / "src", {"a": b"1"})
     try:
@@ -93,9 +103,31 @@ def test_symlinks_are_stored_not_followed(tmp_path):
         os.symlink(outside / "secret.txt", src / "filelink")
     except (OSError, NotImplementedError):
         pytest.skip("symlinks are not available")
-    members = names(archive_dir(src, tmp_path / "a.tar.gz").path)
-    assert members["dirlink"].issym() and members["filelink"].issym()
-    assert not any(n.startswith("dirlink/") for n in members)
+    lines: list[str] = []
+    res = archive_dir(src, tmp_path / "a.tar.gz", log=lines.append)
+    got = names(res.path)
+    assert "dirlink" not in got and "filelink" not in got and "a" in got
+    assert res.skipped_links == ("dirlink", "filelink")
+    assert sum("restore would refuse" in line for line in lines) == 2
+
+
+def test_a_set_with_an_absolute_link_passes_the_drill_and_restores(tmp_path):
+    """What a restore's filter refuses never enters the archive, so the set stays restorable."""
+    src = tmp_path / "src"
+    (src / "profile").mkdir(parents=True)
+    (src / "config.txt").write_text("x", encoding="utf-8")
+    try:  # what a running Chromium leaves in its profile dir
+        os.symlink("/tmp/.org.chromium.Chromium.AbCdEf/SingletonSocket", src / "profile" / "SingletonSocket")
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are not available")
+    res = archive_dir(src, tmp_path / "a.tar.gz")
+    assert res.skipped_links == ("profile/SingletonSocket",)
+    files, _ = verify._walk(res.path, None)  # the restore drill passes
+    assert files == 1
+    dest = tmp_path / "out"
+    assert restore.extract(res.path, dest) == 2  # the profile dir and config.txt, and nothing else
+    assert (dest / "config.txt").read_text(encoding="utf-8") == "x"
+    assert not (dest / "profile" / "SingletonSocket").exists()
 
 
 def test_other_device_subdir_is_skipped_and_reported(tmp_path, monkeypatch):

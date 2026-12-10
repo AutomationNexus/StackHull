@@ -137,7 +137,7 @@ def test_the_nofollow_path_writes_the_same_tar_as_the_path_fallback(tmp_path, mo
     """Normal files, nested dirs, stored symlinks and hard links: the format is unchanged."""
     src = tree(tmp_path / "src", {"a/b/c.txt": b"c" * 700, "a/d.txt": b"d", "e/f": b"", "top": b"t" * 3000})
     os.symlink("a/d.txt", src / "rel-link")
-    os.symlink("/etc/hostname", src / "a/abs-link")
+    os.symlink("/etc/hostname", src / "a/abs-link")  # left out: a restore's filter refuses it
     os.link(src / "a/b/c.txt", src / "e/hard")
     assert archive.SAFE_OPEN
     safe = archive_dir(src, tmp_path / "safe.tar.gz")
@@ -145,13 +145,17 @@ def test_the_nofollow_path_writes_the_same_tar_as_the_path_fallback(tmp_path, mo
     plain = archive_dir(src, tmp_path / "plain.tar.gz")
     assert all_bytes(safe.path) == all_bytes(plain.path)
     assert (safe.files, safe.uncompressed, safe.refused) == (plain.files, plain.uncompressed, ())
+    assert safe.skipped_links == plain.skipped_links == ("a/abs-link",)
     members = contents(safe.path)
-    assert members["rel-link"].issym() and members["a/abs-link"].linkname == "/etc/hostname"
+    assert members["rel-link"].issym() and "a/abs-link" not in members
     assert members["e/hard"].islnk() and members["e/hard"].linkname == "a/b/c.txt"
 
 
 def test_refused_entries_are_recorded_in_the_set_index_only_when_present(tmp_path):
     res = ArchiveResult(tmp_path / "x.tar.gz", "0" * 64, 1, 1, 1)
     assert "refused" not in run._entry(res, "apps/x.tar.gz", [])  # a normal set's index is unchanged
+    assert "skipped_links" not in run._entry(res, "apps/x.tar.gz", [])
     hit = ArchiveResult(tmp_path / "x.tar.gz", "0" * 64, 1, 1, 1, refused=("cfg.txt",))
     assert run._entry(hit, "apps/x.tar.gz", [])["refused"] == ["cfg.txt"]
+    links = ArchiveResult(tmp_path / "x.tar.gz", "0" * 64, 1, 1, 1, skipped_links=("profile/S",))
+    assert run._entry(links, "apps/x.tar.gz", [])["skipped_links"] == ["profile/S"]

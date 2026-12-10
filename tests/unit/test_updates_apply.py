@@ -121,6 +121,17 @@ def test_an_update_snapshot_leaves_a_sibling_transcode_dir_out(upd):
     assert not [n for n in names if n.startswith("transcode/")]
 
 
+@pytest.mark.parametrize("upd", [{"snapshot": "{stop: true}"}], indirect=True)
+def test_a_stop_that_does_not_stop_the_app_fails_the_snapshot_and_the_update(upd):
+    """A `compose stop` that times out leaves the app up; no snapshot may be taken from it."""
+    upd.rt.docker.fail_next("compose_stop", ComposeResult(False, None, ("compose stop timed out",), 300.0, True))
+    rec = upd.run()
+    assert rec.status == "failed" and "snapshot" in (rec.error or "")
+    assert upd.snaps() == [] and names(upd.events) == ["update_failed"]
+    assert [d["status"] for d in upd.deployments()] == ["active"]  # nothing new was deployed
+    assert upd.rt.docker.inspect_container("cs-web")["State"]["Running"] is True  # started again in a finally
+
+
 @pytest.mark.parametrize("upd", [True], indirect=True)
 def test_a_sidecar_that_exits_gives_a_rollback(upd):
     orig_up = upd.rt.docker.compose_up

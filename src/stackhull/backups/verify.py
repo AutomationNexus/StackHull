@@ -31,12 +31,23 @@ class VerifyFailed(Exception):
 
 
 def _walk(path: Path, key: bytes | None) -> tuple[int, int]:
-    """Read every member of ``path`` back; return (regular files, bytes). Any damage raises."""
+    """Read every member of ``path`` back; return (regular files, bytes). Any damage raises.
+
+    Every member also goes through the same ``tarfile`` filter a restore uses, so a set that passes
+    the drill can be restored: an absolute or outside-pointing link fails the drill here, naming
+    the member, instead of surfacing as a refused restore when the set is needed.
+    """
     files = total = 0
     with restore._source(path, key) as src, tarfile.open(fileobj=src, mode="r|gz") as tf:
         for m in tf:
             if restore._unsafe(m.name):
                 raise restore.RestoreError(f"{path.name} holds an unsafe path; the archive is damaged")
+            try:
+                tarfile.data_filter(m, str(path.parent))
+            except tarfile.FilterError as exc:
+                raise restore.RestoreError(
+                    f"{path.name} holds a member restore would refuse ({m.name!r}: "
+                    f"{type(exc).__name__}); the set cannot be restored as it is") from None
             if not m.isreg():
                 continue
             f = tf.extractfile(m)

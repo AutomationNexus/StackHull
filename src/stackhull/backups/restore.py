@@ -193,7 +193,8 @@ def extract(path: Path, dest: Path, lchown: Lchown | None = None, *, only: set[s
             try:
                 safe = tarfile.data_filter(m, str(dest))
             except tarfile.FilterError as exc:
-                raise RestoreError(f"the archive holds an unsafe member ({type(exc).__name__}); refusing") from None
+                raise RestoreError(f"the archive holds an unsafe member {m.name!r} "
+                                   f"({type(exc).__name__}); refusing") from None  # fmt: skip
             tf.extract(safe, str(dest), set_attrs=False, filter=tarfile.fully_trusted_filter)
             attrs.append((os.path.join(str(dest), safe.name), m))
     for target, m in reversed(attrs):
@@ -432,9 +433,12 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
             carried = carried_paths(live, entry.get("excludes") or []) if live.is_dir() else []
             carry_over(live, stage, carried, lchown)
             ctx.log(f"carried over {len(carried)} excluded path(s) from the live dir")
-            was_running = installed and run._running(rt, app_id)
-            if was_running:  # its start would be a join (REV-614): nothing is stopped or swapped
+            running = installed and run._running(rt, app_id)  # any container: the live dir is in use
+            if running:  # its start would be a join (REV-614): nothing is stopped or swapped
                 refuse_pending_join(rt, app_id, "a restore")
+            # start it again only when that is the recorded intent; a lingering sidecar of an
+            # operator-stopped app is stopped for the swap and the app stays stopped
+            was_running = running and records.wants_running(rt.db, app_id)
             ctx.step("stop")  # the last point where cancel is honoured
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)
@@ -442,7 +446,7 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
         nc = Committed(ctx)
         swapped = False
         try:
-            if was_running:
+            if running:
                 stop_app(nc, app_id)
             nc.step("swap")
             swap(live, stage, pre, mount)
@@ -455,7 +459,7 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
             ctx.log(f"restore failed ({type(exc).__name__}); putting the previous config back")
             log_tail(rt, app_id, ctx)
             with contextlib.suppress(Exception):
-                if was_running:
+                if running:
                     stop_app(nc, app_id)
             if swapped:
                 _swap_back(live, stage, pre, mount)
@@ -471,8 +475,8 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
         nc.log("removed the pre-restore copy")
         restarted: list[str] = []
         for dep in deps:
-            if run._running(rt, dep):  # their mounts still point at the old inode
-                restart_app(nc, dep)
+            if run._running(rt, dep) and records.wants_running(rt.db, dep):
+                restart_app(nc, dep)  # their mounts still point at the old inode
                 restarted.append(dep)
         if was_running:
             reapply_hooks(nc, app_id)

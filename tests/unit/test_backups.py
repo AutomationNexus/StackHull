@@ -25,6 +25,7 @@ from stackhull.core.jobs import JobCancelled
 from stackhull.core.locks import LockBusy
 from stackhull.core.scheduler import Daily
 from stackhull.core.settings import Retention, Settings
+from stackhull.docker.controller import ComposeResult, ContainerSummary
 from stackhull.lifecycle.health import HealthGateFailed
 
 KEY = b"synthetic-backups-key-bytes-0001"
@@ -297,7 +298,10 @@ def test_the_data_root_is_not_archived_through_a_symlink(world):
     go(world.rt)
     (d,) = world.set_dirs()
     got = members(d / "apps" / "alpha.tar.gz")
-    assert got["media"].issym() and not any(n.startswith("media/") for n in got)
+    # an absolute link is left out: restore's filter refuses it, and the index says so
+    assert "media" not in got and not any(n.startswith("media/") for n in got)
+    entry = next(f for f in index(d)["files"] if f["file"] == "apps/alpha.tar.gz")
+    assert entry["skipped_links"] == ["media"]
 
 
 def test_every_archive_call_passes_encrypt_false_explicitly(world, monkeypatch):
@@ -583,19 +587,32 @@ def test_the_job_is_cancellable_between_apps(world):
 
 
 class Docker:
-    def __init__(self, calls, *, running=True, stop_fails=False):
-        self.calls, self.running, self.stop_fails = calls, running, stop_fails
+    """Records compose calls; ``list_containers`` reports the app's containers, ``compose_stop`` its result."""
+
+    def __init__(self, calls, *, running=True, stop_fails=False, stop_result=None, sidecar_running=False):
+        self.calls, self.running = calls, running
+        self.stop_fails, self.sidecar_running = stop_fails, sidecar_running
+        self.stop_result = stop_result or ComposeResult(True, 0, (), 0.0)
 
     def inspect_container(self, name, **kw):
         return {"State": {"Running": self.running}}
+
+    def list_containers(self, labels, all=True):
+        states = ["running" if self.running else "exited"]
+        if self.sidecar_running:
+            states.append("running")
+        name = labels["com.docker.compose.project"]
+        return [ContainerSummary(f"{name}-{i}", "", "", state, "") for i, state in enumerate(states)]
 
     def compose_stop(self, project, stack_dir, **kw):
         self.calls.append(("stop", str(project)))
         if self.stop_fails:
             raise RuntimeError("compose stop failed part-way")
+        return self.stop_result
 
     def compose_start(self, project, stack_dir, **kw):
         self.calls.append(("start", str(project)))
+        return ComposeResult(True, 0, (), 0.0)
 
 
 def force_stop_alpha(monkeypatch):
@@ -649,6 +666,37 @@ def test_a_stop_that_fails_part_way_still_starts_the_app(world, events, monkeypa
     assert rec.status == "failed" and "alpha: failed (RuntimeError)" in log_text(world.rt, rec)
     assert [c[0] for c in calls] == ["stop", "start", "gate"]
     assert [(e, x["error"], x["app"]) for e, x in events] == [("backup_failed", "archive", "alpha")]
+
+
+@pytest.mark.parametrize("result", [
+    ComposeResult(False, 1, ("error",), 0.5),
+    ComposeResult(False, None, ("compose stop timed out",), 300.0, True),
+])
+def test_a_stop_that_did_not_stop_the_app_is_a_failed_app_part(world, events, monkeypatch, result):
+    """A non-zero or timed-out `compose stop` leaves the app up; it is not archived as if stopped."""
+    calls = []
+    world.rt.docker = Docker(calls, stop_result=result)
+    monkeypatch.setattr(run, "health_gate", lambda ctx, manifest, **k: calls.append(("gate", manifest.id)))
+    force_stop_alpha(monkeypatch)
+    rec = go(world.rt)
+    assert rec.status == "failed" and "alpha: failed (_StopFailed)" in log_text(world.rt, rec)
+    assert [c[0] for c in calls] == ["stop", "start", "gate"]  # started again, in a finally
+    (d,) = world.set_dirs()
+    idx = index(d)
+    assert idx["status"] == "partial"
+    assert "apps/alpha.tar.gz" not in {f["file"] for f in idx["files"]}
+    assert not any(k.startswith("alpha/") for k in idx["sqlite"])  # nothing recorded as copied while stopped
+    assert [(e, x["error"], x["app"]) for e, x in events] == [("backup_failed", "archive", "alpha")]
+
+
+def test_a_running_sidecar_counts_as_the_app_running(world, monkeypatch):
+    calls = []
+    world.rt.docker = Docker(calls, running=False, sidecar_running=True)  # main down, sidecar up
+    monkeypatch.setattr(run, "health_gate", lambda ctx, manifest, **k: calls.append(("gate", manifest.id)))
+    force_stop_alpha(monkeypatch)
+    rec = go(world.rt)
+    assert rec.status == "succeeded" and [c[0] for c in calls] == ["stop", "start", "gate"]
+    assert "not running" not in log_text(world.rt, rec)
 
 
 def test_an_app_the_operator_stopped_is_archived_and_left_stopped(world, monkeypatch):
