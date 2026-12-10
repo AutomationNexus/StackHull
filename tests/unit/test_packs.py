@@ -468,14 +468,53 @@ def test_unpack_refuses_an_archive_that_inflates_past_the_cap(tmp_path, monkeypa
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("pack.yml", bytes(4 << 20))  # all zeros: a few KiB on disk, many MiB inflated
     assert archive.stat().st_size < packs.MAX_BYTES
+    into = tmp_path / "into"
     tracemalloc.start()
     try:
         with pytest.raises(PackError, match="larger than"):
-            unpack(archive, tmp_path / "into")
+            unpack(archive, into)
         _now, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
     assert peak < packs.MAX_BYTES
+    assert list(into.iterdir()) == []  # a refused extraction leaves no partial files behind
+
+
+class _InflatingMember:
+    """A zip member reader that yields more bytes than its header declares."""
+
+    def __init__(self, size: int) -> None:
+        self._left = size
+
+    def __enter__(self) -> _InflatingMember:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        return None
+
+    def read(self, n: int) -> bytes:
+        take = min(n, self._left)
+        self._left -= take
+        return b"\0" * take
+
+
+def test_unpack_stops_streaming_a_member_that_exceeds_its_declared_size(tmp_path, monkeypatch):
+    monkeypatch.setattr(packs, "MAX_BYTES", 1 << 20)
+    archive = tmp_path / "pack.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("pack.yml", b"x")  # the header fits; the reader below inflates past the cap
+    real_open = zipfile.ZipFile.open
+
+    def fake_open(zf, name, *args, **kwargs):
+        if isinstance(name, zipfile.ZipInfo):
+            return _InflatingMember(4 << 20)
+        return real_open(zf, name, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", fake_open)
+    into = tmp_path / "into"
+    with pytest.raises(PackError, match="larger than"):
+        unpack(archive, into)
+    assert list(into.iterdir()) == []
 
 
 def test_hook_loader_accepts_a_trusted_pack(tmp_path, no_safety):
