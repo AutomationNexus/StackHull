@@ -590,6 +590,11 @@ cs credentials set qbittorrent webui_password --current < pw.txt
 A reveal, a set and a rotate ask for re-auth in the panel and are recorded in the audit log. A value is
 never shown by `list` or written to a log.
 
+Some apps read their password only on their first start, so changing the stored value would leave the app's
+own login on the old one: those secrets are marked non-rotatable, `rotate` answers `not_rotatable`, and the
+password is changed inside the app. For wg-easy, use Account → Password in its panel (the user menu), or run
+the image's own CLI inside the container: `cli db:admin:reset` (or `cli db:admin:reset --password <new password>`).
+
 ## Container hardening
 
 Every container Stackhull creates is hardened by default: `no-new-privileges` (a process cannot gain a privilege,

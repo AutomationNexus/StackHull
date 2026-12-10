@@ -16,7 +16,8 @@ def adopt(ctx, v1):
     """Read-only notes: the v1 password seeds the v15 admin; clients are imported from wg0.json."""
     return AdoptResult(notes=[
         "wg-easy: the v1 password seeds the admin user wg-easy 15 creates on its first start",
-        "wg-easy: a v14 install imports its clients with wg0.json in the setup wizard; WG_DEFAULT_DNS is not rendered",
+        "wg-easy: a v14 install imports its clients with wg0.json in v15's setup wizard, which needs INIT_ENABLED=false "
+        "for that first start; WG_DEFAULT_DNS is not rendered",
     ])  # fmt: skip
 
 

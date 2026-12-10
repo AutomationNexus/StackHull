@@ -33,7 +33,7 @@ def test_adopt_notes_the_password_import_and_the_unrendered_dns_default(infra):
     assert res.ok and res.writes == 0
     text = " ".join(res.value.notes)
     assert "password seeds the admin user" in text and "WG_DEFAULT_DNS is not rendered" in text
-    assert "wg0.json" in text
+    assert "wg0.json" in text and "INIT_ENABLED=false" in text
 
 
 @pytest.mark.parametrize(
