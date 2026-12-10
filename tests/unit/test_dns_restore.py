@@ -61,6 +61,8 @@ def test_restore_recreates_resets_and_deletes_cs_records_after_a_pre_restore_bac
 
 
 def test_a_restore_keeps_the_last_plans_counts(rt):
+    store.set_state(rt.db, reconcile.ZONE_ID, "z1")
+    store.set_state(rt.db, reconcile.ZONE_KEY, reconcile._zone_key(Z))
     store.set_state(rt.db, reconcile.LAST_PLAN, json.dumps({"class": {"review": 3}, "type": {}, "kept": 0}))
     zone = base()
     bid = snapshot(rt, zone)

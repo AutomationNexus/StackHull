@@ -12,6 +12,7 @@ from stackhull.core.db import Database, now_iso
 
 KINDS = ("host", "cname", "txt", "mx", "srv", "caa")
 V4_MODES = ("nat", "none", "fixed")
+# update_foreign is legacy, never written (its handler was removed); the SQL CHECKs still accept it.
 PENDING_ACTIONS = ("create", "update", "delete", "adopt", "update_foreign")  # create/update: migration 1980
 BACKUP_KEEP = 20
 

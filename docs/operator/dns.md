@@ -41,13 +41,14 @@ Records are matched by `(type, name, source)`; a changed TTL or comment is an up
 Every apply is guarded: a write cap per run (`dns.write_cap`, default 20; a restore past the cap needs
 `--force`), a backup of the Stackhull records before each apply, and no apply while the plan is unsafe.
 
-### Changing the domain
+## Changing the domain
 
 The zone id is cached for the current `edge.domain`, so a new domain is looked up and managed in its own zone.
 Stackhull keeps no memory of the previous zone: the records it created there stay, still tagged with the owner
-comment, and nothing in the new setup lists or cleans them. After a domain change, remove Stackhull's records
-from the old zone by hand in Cloudflare — a stale A, AAAA or CNAME can keep pointing at this host long after the
-move.
+comment, and nothing in the new setup lists or cleans them. Review-queue rows from the old zone may still be
+listed until the next run, but applying them cannot touch the old zone. After a domain change, remove
+Stackhull's records from the old zone by hand in Cloudflare — a stale A, AAAA or CNAME can keep pointing at
+this host long after the move.
 
 ## The token
 

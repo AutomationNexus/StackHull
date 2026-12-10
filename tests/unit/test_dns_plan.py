@@ -96,6 +96,20 @@ def test_srv_matches_on_data_when_cloudflare_returns_its_four_field_content():
     assert plan([w], [have]).items == []
 
 
+def test_a_record_matches_when_only_one_side_has_usable_data():
+    name = f"_sip._tcp.{Z}"
+    data = {"priority": 10, "weight": 5, "port": 5060, "target": "sip.example.com"}
+    content = "10 5 5060 sip.example.com"
+    w = want("SRV", name, content, "manual:4", "manual", priority=10, data=data)
+    no_data = from_json({"id": "s1", "type": "SRV", "name": name, "ttl": 300, "content": content,
+                         "comment": comment_for(w)})  # fmt: skip
+    bad_data = from_json({"id": "s2", "type": "SRV", "name": name, "ttl": 300, "content": content,
+                          "comment": comment_for(w), "data": ["bad"]})  # fmt: skip
+    assert no_data.record.data is None and bad_data.record.data == ["bad"]
+    assert plan([w], [no_data]).items == []
+    assert plan([w], [bad_data]).items == []
+
+
 def test_an_adopt_of_a_proxied_foreign_record_says_it_keeps_proxying():
     lv = from_json({"id": "f1", "type": "A", "name": PANEL, "content": "198.51.100.9", "ttl": 300,
                     "comment": None, "proxied": True})  # fmt: skip

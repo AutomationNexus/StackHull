@@ -76,8 +76,8 @@ def test_apply_repoints_the_command_links(tmp_path):
 def test_the_apply_summary_points_at_the_post_adopt_dns_review(tmp_path):
     host = build(tmp_path)
     _apply(host)
-    assert any("cs dns pending" in line and "cs dns apply --all" in line and "foreign" in line
-               for line in host.out)  # fmt: skip
+    assert any("cs dns run" in line and "cs dns pending" in line and "cs dns apply --all" in line
+               and "foreign" in line for line in host.out)  # fmt: skip
 
 
 def test_a_second_apply_says_already_adopted(tmp_path):

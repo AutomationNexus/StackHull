@@ -113,6 +113,22 @@ def test_an_apply_keeps_the_last_plans_counts(rt):
     assert after["applied"] == 1 and after["plan"] == before["plan"]
 
 
+def test_a_failed_run_does_not_reuse_the_last_plans_counts(rt):
+    store.set_state(rt.db, reconcile.LAST_PLAN, json.dumps({"class": {"review": 3}, "type": {}, "kept": 0}))
+    res = reconcile.run(rt, client=SimpleNamespace(zone_id=lambda zone: None), prober=proven(rt))
+    last = json.loads(store.get_state(rt.db, reconcile.LAST_RUN))
+    assert res.status == "failed" and res.reason == "zone not found"
+    assert last["plan"] == {}
+
+
+def test_a_new_domain_clears_the_last_plans_counts(rt):
+    zone = Zone()
+    go(rt, zone)
+    store.set_state(rt.db, reconcile.LAST_PLAN, json.dumps({"class": {"review": 3}, "type": {}, "kept": 0}))
+    reconcile._list(rt, client(zone), f"new.{Z}")
+    assert store.get_state(rt.db, reconcile.LAST_PLAN) is None
+
+
 def test_write_cap_sends_the_whole_run_to_review(rt):
     rt.store.update("dns", {"write_cap": 1}, actor="operator")
     zone = Zone()

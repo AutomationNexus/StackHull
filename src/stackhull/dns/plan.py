@@ -118,14 +118,14 @@ def same(want: Record, have: Record) -> bool:
 
     When both sides carry structured ``data`` it is the truth: Cloudflare's read-only ``content`` for an SRV
     also carries the priority, so comparing text there would never match (the data holds the same fields).
+    When only one side carries it (or it is malformed) the normalized content is compared instead, so a record
+    is never replanned forever just because one side has no structured fields.
     """
-    if want.data is not None and have.data is not None:
+    if isinstance(want.data, dict) and isinstance(have.data, dict):
         return want.data == have.data
     if normalize_content(want.type, want.content) != normalize_content(have.type, have.content):
         return False
-    if want.type == "MX" and want.priority != have.priority:
-        return False
-    return want.data is None or want.data == have.data
+    return want.type != "MX" or want.priority == have.priority
 
 
 def _policy(r: Record) -> str | None:

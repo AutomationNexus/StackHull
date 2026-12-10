@@ -37,6 +37,7 @@ EVERY_S = 6 * 3600
 OFFSET_S = 1800  # the first run starts half an hour after the forward check's (same interval)
 TRIGGERS = ("app.install", "app.remove", "app.redeploy", "edge.apply", "edge.set_app", "net.forward_check", "cert.issue")
 RECONCILED, PENDING_APPLIED = "dns.reconciled", "dns.pending_applied"
+_PLAN_FALLBACK_ACTIONS = (PENDING_APPLIED, "dns.restored")  # an apply or restore has no plan of its own
 ZONE_ID, ZONE_KEY, LAST_PLAN, LAST_RUN = "zone_id", "zone_key", "last_plan", "last_run"
 HEALTH, HOST_V6 = "health", "host_v6"  # WP-203: what the doctor reads (counts and masked labels; the v6 apart)
 REJECTED, REJECTED_KEEP = "rejected", 200  # plan item ids the operator rejected; the id encodes the content
@@ -118,13 +119,16 @@ def zone_known(rt: Any) -> bool:
 
 def _zone_id(rt: Any, client: CloudflareClient, zone: str, *, fresh: bool = False) -> str:
     cached = store.get_state(rt.db, ZONE_ID)
-    if not fresh and cached and store.get_state(rt.db, ZONE_KEY) == _zone_key(zone):
+    key = _zone_key(zone)
+    if not fresh and cached and store.get_state(rt.db, ZONE_KEY) == key:
         return cached
     zid = client.zone_id(zone)
     if zid is None:
         raise _Skip("zone not found")
+    if store.get_state(rt.db, ZONE_KEY) != key:
+        store.set_state(rt.db, LAST_PLAN, None)  # a domain change: the old zone's counts no longer apply
     store.set_state(rt.db, ZONE_ID, zid)
-    store.set_state(rt.db, ZONE_KEY, _zone_key(zone))
+    store.set_state(rt.db, ZONE_KEY, key)
     return zid
 
 
@@ -378,7 +382,9 @@ def _last_plan_counts(rt: Any) -> dict[str, Any]:
 
 def _finish(rt: Any, res: RunResult, actor: str, action: str, log_line: Callable[[str], None]) -> RunResult:
     summary = res.summary()
-    recorded = summary if summary["plan"] else {**summary, "plan": _last_plan_counts(rt)}
+    fallback = (not summary["plan"] and action in _PLAN_FALLBACK_ACTIONS
+                and res.status in ("ok", "partial"))  # fmt: skip
+    recorded = {**summary, "plan": _last_plan_counts(rt)} if fallback else summary
     store.set_state(rt.db, LAST_RUN, json.dumps({"at": now_iso(), **recorded}, sort_keys=True))
     activity.record(rt.db, actor=actor, action=action, target="dns", detail=summary)
     log_line(f"dns {action.split('.', 1)[1]}: {res.status}" + (f" ({res.reason})" if res.reason else "")
