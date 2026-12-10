@@ -70,7 +70,7 @@ def send(rt: Any, *, actor: str, job_id: int | None = None) -> dict[str, int]:
     return found
 
 
-def _job(ctx: JobContext) -> None:
+def _job(ctx: JobContext, params: dict[str, Any]) -> None:
     """Send the digest unless a week has passed since the last one."""
     try:
         if due(ctx.runtime, datetime.now(UTC)):
