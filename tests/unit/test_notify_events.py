@@ -21,7 +21,7 @@ from stackhull.notify import events, sweep
 from stackhull.updates import check
 
 TABLE = ("update_available", "update_digest", "update_applied", "update_failed", "update_rolled_back", "cert_renewed",
-         "cert_failed", "cert_verify_failed", "backup_failed", "health_failed", "link_error",
+         "cert_failed", "cert_verify_failed", "backup_failed", "health_failed", "docker_unreachable", "link_error",
          "app_login_off", "vpn_ipv6_drop", "forward_needed", "forward_broken", "job_failed", "self_update",
          "self_update_available", "vpn_self_heal", "vpn_self_heal_gave_up", "switch_parked",
          "role_migration_failed")  # fmt: skip

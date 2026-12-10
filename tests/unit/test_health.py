@@ -11,10 +11,11 @@ from types import SimpleNamespace
 import pytest
 from _lifecycle_helpers import ProbeDocker, serve, write_app
 
+from stackhull.apps import vpn
 from stackhull.apps.manifest import DockerProbe
 from stackhull.apps.registry import Registry
 from stackhull.core.settings import Settings
-from stackhull.lifecycle import health
+from stackhull.lifecycle import health, records
 from stackhull.lifecycle.health import HealthGateFailed, health_gate, probe_once
 
 NET = "stackhull"
@@ -342,3 +343,41 @@ def test_http_get_sends_the_host_header_it_is_given(tmp_path):
         assert health.http_get(gate.rt, "cs-web", port, "/")[0] == 400  # the address alone is refused
     finally:
         server.shutdown()
+
+
+# --- an app pending its shared-VPN join is judged in the tunnel it is actually in -------------------------------
+
+
+def pending_joiner(life):
+    """A stored shared-VPN member that never joined: it runs in its old per-app tunnel, which is healthy."""
+    rt = life.build(a={"port": 1, "health": "{ docker: { container: main } }"})
+    records.upsert_app(rt.db, "a", options={"vpn": {"enabled": True}}, exposure="lan", auth_mode="none")
+    rt.docker.add_container("cs-a-gluetun", project="cs-a", service="a-gluetun",
+                            labels={"io.stackhull.managed": "true"})
+    rt.docker.set_health("cs-a-gluetun", "healthy")
+    rt.docker.add_container("cs-a", project="cs-a", service="a", labels={"io.stackhull.managed": "true"},
+                            inspect_extra={"HostConfig": {"NetworkMode": "container:cs-a-gluetun"}})
+    rt.docker.set_health("cs-a", "healthy")
+    return rt
+
+
+def test_a_pending_joiner_is_probed_without_a_shared_tunnel(life):
+    rt = pending_joiner(life)
+    assert health.pending_join(rt, "a") and health.on_old_gluetun(rt, "a")
+    result = probe_once(rt.registry.get("a"), rt)
+    assert result.ok, result.detail  # the old code probed a shared tunnel that does not exist yet
+
+
+def test_an_unhealthy_shared_tunnel_does_not_fail_a_pending_joiner(life):
+    rt = pending_joiner(life)
+    rt.docker.add_container(vpn.SHARED_CONTAINER, project="cs-vpn", service=vpn.SHARED_SERVICE)
+    rt.docker.set_health(vpn.SHARED_CONTAINER, "unhealthy")
+    result = probe_once(rt.registry.get("a"), rt)
+    assert result.ok, result.detail  # the app is not on that tunnel yet
+
+
+def test_a_pending_joiner_on_an_unhealthy_old_tunnel_still_fails(life):
+    rt = pending_joiner(life)
+    rt.docker.set_health("cs-a-gluetun", "unhealthy")
+    result = probe_once(rt.registry.get("a"), rt)
+    assert not result.ok and "cs-a-gluetun" in result.detail  # the project probe judges its own tunnel
