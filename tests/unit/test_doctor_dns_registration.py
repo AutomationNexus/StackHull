@@ -9,8 +9,12 @@ omission.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parents[2] / "src"
 
 IDS = (
     "dns.mode",
@@ -33,7 +37,13 @@ def test_importing_the_runtime_registers_the_dns_doctor_checks():
         f"print(*(cid in checks._REGISTRY for cid in {IDS!r}))\n"
     )
     done = subprocess.run(
-        [sys.executable, "-c", probe], capture_output=True, text=True, timeout=120, check=False
+        [sys.executable, "-c", probe],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+        cwd=str(SRC.parent),
+        env={**os.environ, "PYTHONPATH": str(SRC)},
     )
     assert done.returncode == 0, done.stderr
     assert done.stdout.split() == ["True"] * len(IDS), done.stderr
