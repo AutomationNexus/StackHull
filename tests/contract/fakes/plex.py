@@ -4,7 +4,8 @@ Modelled on Plex's documented API (``X-Plex-Token`` header, ``PUT /:/prefs?<id>=
 from the pinned image (WP-26/WP-38 prove it). ``puts`` lists each prefs write; ``sections`` starts empty like a freshly claimed server
 (``GET``/``POST /library/sections``, scanner and agent names as Plex's own web client sends them, ADR-056) and
 ``creates`` lists each section POST's query. ``refused_creates`` makes that many section POSTs answer 403 first,
-as a freshly claimed server does while it signs in: it serves reads before it accepts writes.
+as a freshly claimed server does while it signs in: it serves reads before it accepts writes; ``create_error``
+makes every section POST answer one other status instead (a hard error, not a sign-in refusal).
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ class FakePlex:
         self.sections: list[dict] = []
         self.creates: list[dict] = []
         self.refused_creates = 0  # section POSTs answered 403 first (a fresh claim signs in; reads come first)
+        self.create_error = 0  # a status every section POST answers instead (a hard error, never waited out)
         self.requests: list[tuple[str, str]] = []
 
     def handle(self, method, path, headers, body):
@@ -46,6 +48,8 @@ class FakePlex:
             doc = {"MediaContainer": {"size": len(self.sections), **({"Directory": self.sections} if self.sections else {})}}
             return 200, [("Content-Type", "application/json")], json.dumps(doc).encode()
         if u.path == "/library/sections" and method == "POST":
+            if self.create_error:
+                return self.create_error, [], b""
             if self.refused_creates:
                 self.refused_creates -= 1
                 return 403, [], b""

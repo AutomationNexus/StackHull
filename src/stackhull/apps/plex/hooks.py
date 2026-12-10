@@ -112,10 +112,11 @@ def _create_libraries(ctx):
 
 
 def _create_section(ctx, name, query):
-    """``POST /library/sections``, polled while it answers 401/403 like the ``GET`` above; the last answer.
+    """Create one library section, waiting out the sign-in refusals ``_sections`` also waits out.
 
     Right after the claim Plex serves reads a little before it accepts writes, so a create is refused for a
     moment after ``_sections`` got its 200. A refused create made nothing, so retrying it cannot duplicate a section.
+    Any answer other than 200/201 once the wait is over fails the hook.
     """
     last = []
 
@@ -123,10 +124,9 @@ def _create_section(ctx, name, query):
         last[:] = [ctx.http.post("/library/sections?" + "&".join(f"{k}={_q(v)}" for k, v in query.items()))]
         return None if last[0].status in SIGNING_IN else last[0]
 
-    got = poll_until(send, timeout=SIGNIN_WAIT_S)
-    r = last[0] if got is None else got
-    if r.status not in (200, 201):
-        raise LinkFailed(f"POST /library/sections ({name}) answered {r.status}")
+    poll_until(send, timeout=SIGNIN_WAIT_S)  # its answer, or the last refusal, is in ``last``
+    if last[0].status not in (200, 201):
+        raise LinkFailed(f"POST /library/sections ({name}) answered {last[0].status}")
 
 
 def _host(ctx):

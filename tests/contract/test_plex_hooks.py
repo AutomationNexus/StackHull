@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from _links_helpers import LinkCtx
@@ -174,6 +175,15 @@ def test_configure_gives_up_on_a_create_that_stays_refused(pilot, fake_config_wa
     res = phase(env, "configure", mode="reconcile")
     assert not res.ok and "POST /library/sections (" in res.message and "answered 403" in res.message
     assert fake_config_wait[0] >= hooks.SIGNIN_WAIT_S and env.plex.creates == []
+
+
+def test_configure_fails_at_once_on_a_hard_create_error(pilot, fake_config_wait):
+    """Only the sign-in refusals are waited out: any other answer fails the create at once, without the wait."""
+    env = pilot("plex")
+    env.plex.create_error = 500
+    res = phase(env, "configure", mode="reconcile")
+    assert not res.ok and re.fullmatch(r"LinkFailed: POST /library/sections \((TV Shows|Movies)\) answered 500", res.message)
+    assert fake_config_wait[0] == 0 and env.plex.creates == []
 
 
 def test_configure_leaves_an_operators_existing_sections_alone(pilot):
