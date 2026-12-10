@@ -77,9 +77,10 @@ A pack's hooks run as root, so it loads only after the hash is confirmed. See [a
 
 `cs links sync` exits 0 when every `auto` link is ok or intended (a `pending` one that is deferred
 or not attempted yet, a `checklist` step, an `inactive` link), exits 1 when one is `error`,
-`conflict` or `exists unmanaged`, and exits 2 when the sync job itself failed. `--strict` exits 1
-unless every `auto` link is `ok`. Only `auto` links count: a `manual` or `off` link never changes
-the exit code.
+`conflict` or `exists unmanaged`, and exits 2 when the sync job did not succeed (failed or
+cancelled) — that exit comes before the links are read, so a failed job exits 2 whatever the link
+statuses are, and the table is not printed. `--strict` exits 1 unless every `auto` link is `ok`.
+Only `auto` links count: a `manual` or `off` link never changes the exit code.
 
 ## Network
 

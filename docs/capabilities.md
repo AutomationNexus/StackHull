@@ -266,8 +266,9 @@ restart the consumer, undoing the stop. Its links are re-checked when it starts 
 
 The panel's Connections tab and `cs links list` show every row with its mode, status and last
 error; `cs links sync [<app>]` reconciles now. `cs links sync` exits non-zero only when a link
-needs attention (`error`, `conflict` or `exists unmanaged`) or when the sync job itself failed: a
-link that is ok or intended (`checklist`, a `pending` deferral, `inactive`) does not fail it.
+needs attention (`error`, `conflict` or `exists unmanaged`) or when the sync job did not succeed
+(failed or cancelled, whatever the link statuses are): a link that is ok or intended (`checklist`,
+a `pending` deferral or one not attempted yet, `inactive`) does not fail it.
 
 ## 4. Credentials and keys
 

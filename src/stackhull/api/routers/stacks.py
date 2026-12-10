@@ -20,15 +20,10 @@ from stackhull.api.routers.setup import PlanRow, SetupInstallJob, plan_job
 from stackhull.apps.stacks import STACK_IDS, STACKS
 from stackhull.lifecycle import alloc, exposure_default, preview, records, setup_install, status
 from stackhull.net.ports import HostListenerProbe, PortAllocator
-from stackhull.lifecycle.hooks import LINK_DEFERRED
 from stackhull.links import reconcile
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
-
-# The prefix every deferred last error starts with: ``frontend/src/components/links/linkStatus.ts`` calls it
-# ``DEFERRED_PREFIX`` and tells such a link from the failures by it (LINK_DEFERRED is "deferred: ...").
-DEFERRED_PREFIX = LINK_DEFERRED[: LINK_DEFERRED.index(":") + 1]
 
 
 class StackMember(BaseModel):
@@ -138,16 +133,17 @@ class StackPortsPreview(BaseModel):
 def link_bucket(link_status: str, last_error: str | None) -> Literal["ok", "warn", "fail"] | None:
     """Return the roll-up bucket of a link, or ``None`` when it is not counted.
 
-    The same tones as ``frontend/src/components/links/linkStatus.ts``: ``ok`` is ok; ``error`` and ``conflict`` are
-    fail; ``pending``, ``checklist`` and ``exists-unmanaged`` are warn, except a ``pending`` link deferred until its
-    app's first update (its last error starts with ``deferred:``), which is not a failure; ``inactive`` is not counted.
+    The tones of ``frontend/src/components/links/linkStatus.ts``: ``ok`` is ok; ``error`` and ``conflict`` are fail;
+    ``checklist`` and ``exists-unmanaged`` are warn; ``inactive`` is not counted. A ``pending`` link is judged by
+    ``reconcile.needs_attention`` — the rule the doctor and ``cs links sync`` read — so a deferral or a link not
+    attempted yet is not counted, and any other pending error is a warn.
     """
     if link_status == "ok":
         return "ok"
     if link_status in ("error", "conflict"):
         return "fail"
     if link_status == "pending":
-        return None if (last_error or "").startswith(DEFERRED_PREFIX) else "warn"
+        return "warn" if reconcile.needs_attention(link_status, last_error) else None
     return "warn" if link_status in ("checklist", "exists-unmanaged") else None
 
 
