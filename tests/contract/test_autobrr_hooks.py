@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from _links_helpers import LinkCtx, rows
 from asserts import assert_literal_secret
 from fakes.autobrr import build_db
@@ -201,3 +202,18 @@ def test_setup_check_reads_onboarding_open_until_the_first_account_exists(pilot)
     assert phase(env, "setup_check").value == "off"  # 204: onboarding is still open
     harvest(env)
     assert phase(env, "setup_check").value == "on"  # 403: the account exists
+
+
+@pytest.mark.parametrize("status", [200, 302])
+def test_setup_check_treats_any_other_anonymous_answer_as_unknown(pilot, monkeypatch, status):
+    """A page or a redirect answers something, but proves nothing: stay behind the Stackhull sign-in (fail closed)."""
+    env = pilot("autobrr")
+    real = env.ab.handle
+
+    def answer(method, path, headers, body, *, code=status):
+        if method == "GET" and path.split("?")[0].endswith("/api/auth/onboard"):
+            return code, [], b""
+        return real(method, path, headers, body)
+
+    monkeypatch.setattr(env.ab, "handle", answer)
+    assert phase(env, "setup_check").value == "unknown"

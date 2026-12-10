@@ -155,10 +155,16 @@ def _login_policy_safe(conn: sqlite3.Connection, since: str) -> str | None:
 
     A run that only enrolled or re-judged apps writes ``login_policy`` rows a restored database re-judges; one that
     moved an app to its own login changed the edge, which a restore would put back behind the Stackhull sign-in.
+    An operator's manual switch writes a reasonless ``app.auth_mode`` row too (``app_settings``), but the operator's
+    choice is not an app's login being verified, so only a reasonless ``system`` row is refused.
     """
-    for _action, raw in _rows(conn, since, "app.auth_mode"):
+    sql = "SELECT action, detail_json, actor FROM activity WHERE ts >= ? AND action LIKE ? ORDER BY id"
+    for _action, raw, actor in conn.execute(sql, (since, "app.auth_mode")):
         d = _detail(raw)
-        if d is None or d.get("reason") in (None, "own login verified", "setup finished"):
+        if d is None:
+            return "an app's own login was verified and its edge auth changed"
+        reason = d.get("reason")
+        if reason in ("own login verified", "setup finished") or (reason is None and actor == "system"):
             return "an app's own login was verified and its edge auth changed"
     return None
 

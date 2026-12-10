@@ -95,7 +95,7 @@ def stage_first_install(rt: Any, m: Any, mode: str) -> None:
     """
     if m.install_auth is None or m.sso_mode is None or mode != m.sso_mode:
         return
-    if rows(rt).get(m.id, {}).get("state") in ("pending", "unconfirmed", "switched"):
+    if rows(rt).get(m.id, {}).get("state") in (PENDING, SWITCHED, UNCONFIRMED):
         return
     _set(rt, m.id, PENDING, None)
 
