@@ -1,5 +1,7 @@
 import pytest
 
+from stackhull.apps.registry import Registry
+from stackhull.updates import series
 from stackhull.updates.versions import bump, newest, parse, parse_bound
 
 SEMVER = r"^v?\d+\.\d+\.\d+$"
@@ -118,3 +120,13 @@ def test_parse_bound():
     assert parse_bound("1.6.2", "lsio").parts == (1, 6, 2)
     assert parse_bound("v1.6.2-ls3", "lsio").build == 3
     assert parse_bound("abc", "semver") is None
+
+
+def test_a_build_tag_release_is_offered_above_the_bare_pin():
+    """A two-part release published only as `<x.y>buildN-...-lsNNN` reads as x.y.0 and outranks the bare pin."""
+    spec = Registry.load().get("firefox").all_containers["main"].update
+    tag = "1162.0build1-1xtradeb1.2404.1-ls143"
+    assert parse(tag, spec.scheme, spec.series).parts == (1162, 0, 0)
+    offer = series.pick([tag], ["1161.0.1"], spec)
+    assert offer is not None and offer.tag == tag
+    assert offer.version is not None and offer.version.split(".")[0] == "1162"

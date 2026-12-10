@@ -23,8 +23,11 @@ _PRERELEASE_RE = re.compile(
 _PREFIXES = ("sha-", "sha256-", "pr-", "amd64-", "arm64-", "arm64v8-", "arm32v7-", "arm32v6-", "linux-")
 _HASH_RE = re.compile(r"^[0-9a-f]{7,40}$")
 _NUM = r"v?(\d+(?:\.\d+){2,3})"
+# a build tag names its release with no separator before `buildN` and ends in lsio's `-lsNNN`
+# (`1162.0build1-1xtradeb1.2404.1-ls143`); its version is two or three parts, so a two-part x.0 release reads here
+_NUM_BUILD = r"v?(\d+(?:\.\d+){2,3}|\d+(?:\.\d+){1,2}(?=build\d+-))"
 _SHAPES: dict[str, re.Pattern[str]] = {
-    "semver": re.compile(rf"^{_NUM}(?:[-+].*)?$"),
+    "semver": re.compile(rf"^{_NUM_BUILD}(?:[-+].*|build\d+-.+-ls(\d+))?$"),
     "lsio": re.compile(rf"^{_NUM}(?:-.+)?-ls(\d+)$"),
     "calver": re.compile(r"^v?(\d{4}\.\d{1,2}(?:\.\d+)?)$"),
     "build": re.compile(r"^v?(0\.\d+\.\d+)$"),
@@ -63,7 +66,10 @@ def _version(tag: str, scheme: str, shapes: dict[str, re.Pattern[str]]) -> Versi
     if match is None:
         return None
     build = int(match.group(2)) if match.lastindex and match.lastindex > 1 and match.group(2) else 0
-    return Version(tuple(int(p) for p in match.group(1).split(".")), build, tag)
+    parts = tuple(int(p) for p in match.group(1).split("."))
+    if scheme == "semver" and len(parts) == 2:  # only the build form: `x.ybuildN-...` names x.y.0
+        parts = (*parts, 0)
+    return Version(parts, build, tag)
 
 
 def parse(tag: str, scheme: str, series: str) -> Version | None:

@@ -5,12 +5,13 @@ manifest_version: 1
 containers:
   main:
     image: lscr.io/linuxserver/firefox
-    # lsio's plain `<version>` tag: its `-lsNNN` build tags carry a `build1-1xtradebN` part the lsio scheme cannot read
+    # lsio publishes a bare `<version>` tag only for point releases; an `x.0` release exists only as its build tag
+    # (`<x.y>buildN-...-lsNNN`), so the series reads both forms and the parser keys a build tag on its version
     tag: 1161.0.1
     update:
       ceiling_exempt: "rolling browser build: upstream ships security fixes as new major builds, so a per-release ceiling would delay them"
       scheme: semver
-      series: '^\d+\.\d+\.\d+$'
+      series: '^(?:\d+\.\d+\.\d+|\d+\.\d+(?:\.\d+)?build\d+-.+-ls\d+)$'
       notes:
         repo: linuxserver/docker-firefox
       bump: any_minor
