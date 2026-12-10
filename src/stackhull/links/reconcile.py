@@ -20,6 +20,7 @@ from typing import Any
 
 from stackhull.apps.registry import RegistryError
 from stackhull.core import activity, locks
+from stackhull.core.checks import CheckContext, CheckResult, register_check
 from stackhull.core.db import now_iso
 from stackhull.core.jobs import register_kind
 from stackhull.core.redaction import redact
@@ -29,6 +30,7 @@ from stackhull.lifecycle.health import container_name, on_v1_image, pending_join
 from stackhull.lifecycle.hookctx import build_context, loader_for, run_phase
 from stackhull.lifecycle.hooks import (
     LINK_DEFERRED,
+    LINK_OK,
     ChecklistPending,
     ExistsUnmanaged,
     HookLoadError,
@@ -560,10 +562,28 @@ def _job(ctx: Any, params: dict[str, Any]) -> None:
                       takeover=bool(params.get("takeover")))  # fmt: skip
         if _covers_ntfy(params):  # the nightly and domain syncs keep the managed ntfy-local channel right too
             ctx.log(managed.sync_ntfy(ctx.runtime))
-        bad = sum(r.mode == "auto" and r.status != "ok" for r in report.results)
-        ctx.log(f"synced {len(report.results)} link(s), {bad} not ok, writes {report.writes_total}")
+        failed = not_ok(report.results)
+        ctx.log(f"synced {len(report.results)} link(s), {len(failed)} not ok, writes {report.writes_total}")
+        if failed:  # not a clean run: say it, so the job's summary is not read as a plain success
+            ctx.log("warning: " + "; ".join(_describe(r) for r in failed))
         if any(r.consumer == "profilarr" for r in report.results):  # the Arr profiles it syncs are what the check reads
-            pcd_check.request(ctx.runtime, "profilarr", actor="system")
+            pcd_check.request(ctx.runtime, "profilarr", actor="system")  # fmt: skip
+
+
+def not_ok(results: Iterable[LinkResult]) -> list[LinkResult]:
+    """Return the ``auto`` results that need attention: not ``ok``/``checklist``/``inactive`` and not deferred.
+
+    A ``deferred`` result is a link kept ``pending`` for an intended reason (its consumer runs its v1 image,
+    ``LINK_DEFERRED``; or it has not joined the shared VPN yet, ``JOIN_DEFERRED``); the first is not a failure
+    and the second is a step the operator takes (a redeploy), so neither counts here.
+    """
+    return [r for r in results if r.mode == "auto" and r.status not in (*LINK_OK, "deferred")]
+
+
+def _describe(result: LinkResult) -> str:
+    """Return one failed link as ``consumer ← provider (capability): status (error)`` for a job log line."""
+    return (f"{result.consumer} ← {result.provider} ({result.capability}): {result.status}"
+            + (f" ({result.error})" if result.error else ""))  # fmt: skip
 
 
 # -- requests (the API, the CLI and the triggers call these; each returns a job id) ----------
@@ -884,3 +904,49 @@ def register_schedule(scheduler: Any) -> None:
 
 
 register_kind(KIND, _job, locks=lambda params, rt: [])
+
+
+# -- the doctor check over the stored link health ---------------------------------------------
+
+CHECK = "links.status"
+UNMANAGED = "exists-unmanaged"  # the one status an operator must resolve (take over, or set the link to manual)
+_SQL = ("SELECT consumer, provider, capability, status, last_error FROM links "  # nosec B608 - fixed clauses only
+        "ORDER BY consumer, provider, capability")
+
+
+def _failed(row: Any) -> bool:
+    """Say whether a row is a failure: neither an intended status (``LINK_OK``) nor the v1 deferral."""
+    return row["status"] not in LINK_OK and not is_deferred(row)
+
+
+def _link_text(row: Any) -> str:
+    return f"{row['consumer']} ← {row['provider']} ({row['capability']}): {row['status']}"
+
+
+def check_links(ctx: CheckContext) -> CheckResult | None:
+    """Doctor check ``links.status``: fail on a link that is not ok or intended, warn on one Stackhull did not make.
+
+    The intended states are the migration's ``LINK_OK`` and a ``pending`` row whose last error is exactly
+    ``LINK_DEFERRED`` (the consumer's first update ends it), compared by equality, never by prefix. A ``pending``
+    row for any other reason never synced cleanly and fails, as it does in the migration's verify step.
+    """
+    if ctx.db is None:
+        return None
+    found = list(ctx.db.connection().execute(_SQL))
+    bad = [r for r in found if _failed(r) and r["status"] != UNMANAGED]
+    warn = [r for r in found if r["status"] == UNMANAGED]
+    if not bad and not warn:
+        return CheckResult(CHECK, "ok", f"every one of the {len(found)} link(s) is ok or intended")
+    parts = [_link_text(r) for r in bad + warn]
+    hint = ("run cs links sync (or open the app's Connections tab) and fix the app's error; "
+            "an exists-unmanaged entry is adopted with Take over in the panel, or the link is set to manual")
+    return CheckResult(
+        CHECK, "fail" if bad else "warn",
+        ("a link is not ok: " if bad else "a link needs a decision: ") + "; ".join(parts),
+        hint,
+        {"links": [{"consumer": r["consumer"], "provider": r["provider"], "capability": r["capability"],
+                    "status": r["status"], "error": r["last_error"]} for r in bad + warn]},
+    )  # fmt: skip
+
+
+register_check(CHECK, check_links, order=69, phases=["doctor"])
