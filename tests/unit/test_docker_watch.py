@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -71,6 +72,50 @@ def test_a_check_that_fails_another_way_leaves_the_state_alone(life, monkeypatch
     docker_watch.tick(rt)
 
     assert not docker_watch.down() and seen == []
+
+
+def test_two_first_failures_racing_open_one_episode_and_notify_once(monkeypatch):
+    seen = recorder(monkeypatch)
+    barrier = threading.Barrier(2)
+
+    def fail():
+        barrier.wait(5)
+        docker_watch.note_down()
+
+    threads = [threading.Thread(target=fail) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(5)
+
+    assert len(seen) == 1  # one episode, one notification
+    assert seen[0][1]["episode"] == 1
+    docker_watch.note_down()  # the episode is still open: never a second message
+    assert len(seen) == 1
+
+
+def test_a_reader_waits_while_an_episode_update_is_in_flight(monkeypatch):
+    """The state is only ever seen before or after an update, never in between."""
+    from stackhull.notify import events
+
+    inside, release, done = threading.Event(), threading.Event(), threading.Event()
+
+    def blocked_emit(event, **data):
+        inside.set()
+        release.wait(5)
+
+    monkeypatch.setattr(events, "emit", blocked_emit)
+    writer = threading.Thread(target=docker_watch.note_down)
+    writer.start()
+    assert inside.wait(5)  # first failure is mid-update
+    reader = threading.Thread(target=lambda: docker_watch.down() and done.set())
+    reader.start()
+    try:
+        assert not done.wait(0.2)  # it must not observe the half-applied episode
+    finally:
+        release.set()
+    writer.join(5)
+    reader.join(5)
 
 
 def test_the_check_is_scheduled_every_minute():
