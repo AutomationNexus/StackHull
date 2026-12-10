@@ -6,6 +6,8 @@ import json
 
 from test_cli_client import Fake, data, job_doc, jdoc, run_with
 
+from stackhull.lifecycle.hooks import LINK_DEFERRED
+
 LINKS = ("GET", "/api/links")
 ALL = ("POST", "/api/links/sync-all")
 APP = ("GET", "/api/apps/sonarr/links")
@@ -73,10 +75,40 @@ def test_force_secrets_and_the_app_scope(cli, capsys):
     assert APP in [(m, p) for m, p, *_ in f.calls] and LINKS not in [(m, p) for m, p, *_ in f.calls]
 
 
-def test_a_failed_job_exits_1_without_a_table(cli, capsys):
-    assert run_with(cli, fake([row()], status="failed", error="boom"), "links", "sync") == 1
+def test_a_failed_job_exits_2_without_a_table(cli, capsys):
+    assert run_with(cli, fake([row()], status="failed", error="boom"), "links", "sync") == 2
     captured = capsys.readouterr()
     assert "boom" in captured.err + captured.out and "writes 0" not in captured.out
+
+
+def intended_rows():
+    """A healthy host's row set: two links kept pending by a deferral and one waiting on a checklist step."""
+    return [row(1, "sonarr", status="pending", last_error=LINK_DEFERRED),
+            row(2, "radarr", status="pending", last_error=LINK_DEFERRED),
+            row(3, "wizarr", provider="plex", cap="media-server", status="checklist",
+                last_error="waiting on the operator's plex-signin item")]  # fmt: skip
+
+
+def test_intended_non_ok_rows_exit_0(cli, capsys):
+    assert run_with(cli, fake(intended_rows()), "links", "sync") == 0
+    out = out_of(capsys)
+    assert "sonarr ← qbittorrent (torrent-client): pending, writes 0" in out
+
+
+def test_an_error_row_exits_1(cli, capsys):
+    rows = [*intended_rows(), row(4, "lidarr", status="error", last_error="lidarr returned 500")]
+    assert run_with(cli, fake(rows), "links", "sync") == 1
+    assert "lidarr returned 500" in capsys.readouterr().out
+
+
+def test_a_pending_row_whose_error_is_not_a_deferral_exits_1(cli):
+    rows = [row(status="pending", last_error="deferred: something else entirely")]
+    assert run_with(cli, fake(rows), "links", "sync") == 1  # the deferral is compared by equality
+
+
+def test_strict_exits_1_unless_every_auto_row_is_ok(cli):
+    assert run_with(cli, fake(intended_rows()), "links", "sync", "--strict") == 1
+    assert run_with(cli, fake([row()]), "links", "sync", "--strict") == 0
 
 
 def test_list_prints_status_and_mode_and_json_is_the_rows(cli, capsys):

@@ -8,6 +8,7 @@ from typing import Any
 from stackhull.cli.client import LocalClient
 from stackhull.cli.output import say, say_json, warn
 from stackhull.cli.commands._common import follow
+from stackhull.links.reconcile import needs_attention
 
 
 def _link_doc(row: dict[str, Any]) -> dict[str, Any]:
@@ -19,14 +20,14 @@ def _link_doc(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def links(client: LocalClient, a: Any) -> int:
-    """``cs links list|sync [<app>] [--json]``; ``sync`` exits 0 only when every auto link is ok."""
+    """``cs links list|sync [<app>] [--strict] [--json]``; ``sync`` fails only on a real problem."""
     job: int | None = None
     if a.action == "sync":
         body = {**({"app": a.app} if a.app else {}), **({"force_secrets": True} if a.force_secrets else {})}
         job = client.post("/api/links/sync-all", body)["job_id"]
         if follow(client, job, quiet=True) != "succeeded":
             warn(f"job {job} did not succeed: {client.get(f'/api/jobs/{job}')['error']}")
-            return 1
+            return 2
     rows = [_link_doc(r) for r in client.get("/api/apps/" + a.app + "/links" if a.app else "/api/links")]
     total = sum(r["writes"] for r in rows)
     if a.json:
@@ -44,7 +45,12 @@ def links(client: LocalClient, a: Any) -> int:
             say(f"  {r['hint']}")
     if not rows and not a.json:
         say("no links")
-    return 0 if a.action == "list" or all(r["status"] == "ok" for r in rows if r["mode"] == "auto") else 1
+    if a.action == "list":
+        return 0
+    auto = [r for r in rows if r["mode"] == "auto"]
+    if a.strict:  # every auto link must be ok: the older, stricter meaning
+        return 0 if all(r["status"] == "ok" for r in auto) else 1
+    return 1 if any(needs_attention(r["status"], r["error"]) for r in auto) else 0
 
 
 def register(sub: argparse._SubParsersAction) -> None:
@@ -56,6 +62,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     sy = act.add_parser("sync", help="reconcile the links now and report the writes")
     sy.add_argument("app", nargs="?", help="only the links of this app")
     sy.add_argument("--force-secrets", action="store_true", help="rewrite masked secrets too")
+    sy.add_argument("--strict", action="store_true", help="fail unless every auto link is ok")
     for sp in (lst, sy):
         sp.add_argument("--json", action="store_true")
 

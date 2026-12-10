@@ -265,7 +265,9 @@ restart the consumer, undoing the stop. Its links are re-checked when it starts 
 | The link is set to `manual` or `off` | Nothing is synced (manual keeps what exists); `off` deletes exactly the entries Stackhull created |
 
 The panel's Connections tab and `cs links list` show every row with its mode, status and last
-error; `cs links sync [<app>]` reconciles now.
+error; `cs links sync [<app>]` reconciles now. `cs links sync` exits non-zero only when a link
+needs attention (`error`, `conflict` or `exists unmanaged`) or when the sync job itself failed: a
+link that is ok or intended (`checklist`, a `pending` deferral, `inactive`) does not fail it.
 
 ## 4. Credentials and keys
 

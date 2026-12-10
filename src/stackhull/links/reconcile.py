@@ -914,17 +914,18 @@ _SQL = ("SELECT consumer, provider, capability, status, last_error FROM links " 
         "WHERE mode = 'auto' ORDER BY consumer, provider, capability")
 
 
-def _reported(row: Any) -> bool:
-    """Say whether an ``auto`` row needs a report: not intended (``LINK_OK`` or a deferral) and not one awaited.
+def needs_attention(status: str, last_error: str | None) -> bool:
+    """Say whether an ``auto`` link needs a report: not intended (``LINK_OK`` or a deferral) and not one awaited.
 
     A ``pending`` row carrying no error has not been attempted yet (it was created before its first hook, or it was
     seen by a scoped sync or by the doctor running beside one), so it is not a failure. A ``pending`` row carrying an
-    error is one that did not sync cleanly, unless that error is exactly a deferral, compared by equality.
+    error is one that did not sync cleanly, unless that error is exactly a deferral, compared by equality. The
+    doctor's ``links.status`` check and ``cs links sync`` both read this rule, so they agree on what is intended.
     """
-    if row["status"] in LINK_OK:
+    if status in LINK_OK:
         return False
-    if row["status"] == "pending":
-        return bool(row["last_error"]) and not is_deferred(row) and not _join_deferred(row)
+    if status == "pending":
+        return bool(last_error) and last_error not in (LINK_DEFERRED, JOIN_DEFERRED)
     return True
 
 
@@ -944,7 +945,7 @@ def check_links(ctx: CheckContext) -> CheckResult | None:
     if ctx.db is None:
         return None
     found = list(ctx.db.connection().execute(_SQL))
-    bad = [r for r in found if r["status"] != UNMANAGED and _reported(r)]
+    bad = [r for r in found if r["status"] != UNMANAGED and needs_attention(r["status"], r["last_error"])]
     warn = [r for r in found if r["status"] == UNMANAGED]
     if not bad and not warn:
         if not found:
