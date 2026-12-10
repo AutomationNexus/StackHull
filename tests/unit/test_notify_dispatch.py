@@ -178,6 +178,28 @@ def test_health_failed_repeats_only_after_an_hour(w):
     assert len(w.sent) == 2
 
 
+def test_a_reopened_daemon_episode_notifies_again_within_the_hour(w, monkeypatch):
+    from stackhull.lifecycle import docker_watch
+
+    docker_watch.reset()
+    monkeypatch.setattr(notify, "SINKS", [w.d.sink])
+    w.channel("d1", ["docker_unreachable"])
+    try:
+        docker_watch.note_down()  # the episode opens: one notification
+        w.d.step()
+        assert [m.title for _, m in w.sent] == ["Docker daemon is unreachable"]
+        docker_watch.note_down()  # still the same episode: deduplicated, not a second message
+        w.d.step()
+        assert len(w.sent) == 1
+        docker_watch.note_ok()  # the daemon answers, then is lost again inside the hour
+        docker_watch.note_down()
+        w.d.step()
+        assert len(w.sent) == 2  # a new episode has its own key
+        assert w.clock.t - 1000.0 < dispatch.events.HOUR
+    finally:
+        docker_watch.reset()
+
+
 def test_rate_limit_drops_excess_and_the_next_send_says_how_many(w):
     w.channel("d1", ["job_failed"])
     for i in range(20):

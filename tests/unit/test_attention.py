@@ -10,7 +10,7 @@ import pytest
 from _api_helpers import make_api
 
 from stackhull.api.deps import PUBLIC_ROUTES
-from stackhull.docker.controller import MANAGED_LABEL, ContainerSummary, DockerUnavailable
+from stackhull.docker.controller import LEGACY_MANAGED_LABEL, LEGACY_PREFIX, MANAGED_LABEL, ContainerSummary, DockerUnavailable
 from stackhull.lifecycle import attention, records
 from stackhull.net.ports import APP_LABEL
 from stackhull.updates import selfupdate
@@ -313,6 +313,23 @@ def test_unhealthy_comes_from_the_driver_health_through_the_fake(api, monkeypatc
     assert only(api.rt, "app.exited") == []
 
 
+def test_a_container_carrying_only_the_predecessor_labels_still_names_its_app(api, monkeypatch):
+    """An adopted host can still run a container rendered before the carve-out; it must never read as absent."""
+    rt = api.rt
+    install(rt, "legacy")
+    install(rt, "current")
+    rows = [ContainerSummary(name="cs-legacy-main", id="1", image="i", state="running", status="Up",
+                             labels={LEGACY_MANAGED_LABEL: "true", f"{LEGACY_PREFIX}app": "legacy"},
+                             started_at="2026-12-01T00:00:00Z"),
+            ContainerSummary(name="cs-current-main", id="2", image="i", state="running", status="Up",
+                             labels={MANAGED_LABEL: "true", APP_LABEL: "current"},
+                             started_at="2026-12-01T00:00:00Z")]  # fmt: skip
+    monkeypatch.setattr(rt.docker, "list_containers", lambda labels, all=True: rows)
+    doc = attention.collect(rt, now=NOW)
+    assert doc["counts"]["critical"] == 0
+    assert [i["id"] for i in doc["items"] if i["kind"] in ("app.exited", "app.unhealthy")] == []
+
+
 def test_a_never_started_container_has_no_since(api, monkeypatch):
     install(api.rt, "p")
     rows = [ContainerSummary("cs-p-main", "1", "i", "running", "Up", {MANAGED_LABEL: "true", APP_LABEL: "p"},
@@ -552,7 +569,7 @@ def test_read_does_not_write(api):
     assert tuple(rt.db.connection().execute(q).fetchone()) == before
 
 
-def test_docker_down_degrades_to_source_errors(api, monkeypatch):
+def test_a_lost_daemon_is_one_item_not_a_source_error_per_check(api, monkeypatch):
     def down(*a, **k):
         raise DockerUnavailable("socket /var/run/docker.sock secret-path")
 
@@ -565,11 +582,67 @@ def test_docker_down_degrades_to_source_errors(api, monkeypatch):
     job(api.rt, "app.update", "failed", iso(timedelta(0)).replace("2026", "2999"), "a", "x")
     r = api.client().get("/api/system/attention")
     assert r.status_code == 200
-    kinds = [i["kind"] for i in r.json()["items"]]
-    assert "job.failed" in kinds
-    assert sorted(i["id"] for i in r.json()["items"] if i["kind"] == "source.error") == [
-        "source.error:app.exited", "source.error:app.unhealthy", "source.error:vpn.namespace"]
+    items = r.json()["items"]
+    assert [i["id"] for i in items if i["kind"] == "docker.unreachable"] == ["docker.unreachable"]
+    assert [i for i in items if i["kind"] == "source.error"] == []  # the one item reports the loss
+    assert "job.failed" in [i["kind"] for i in items]
     assert "secret-path" not in r.text
+
+
+def test_a_lost_docker_daemon_is_a_warning_that_turns_critical(api, monkeypatch):
+    from stackhull import notify
+
+    events: list[str] = []
+    monkeypatch.setattr(notify, "SINKS", [lambda event, data: events.append(event)])
+
+    def down(*a, **k):
+        raise DockerUnavailable("The Docker daemon is not reachable.")
+
+    install(api.rt, "a")
+    for name in ("list_containers", "inspect_container"):
+        monkeypatch.setattr(api.rt.docker, name, down)
+    first = attention.collect(api.rt, now=NOW)
+    assert [(i["severity"], i["kind"]) for i in first["items"] if i["kind"] == "docker.unreachable"] == [
+        ("warning", "docker.unreachable")]
+    assert first["counts"]["warning"] == 1 and first["counts"]["critical"] == 0
+    assert [e for e in events] == ["docker_unreachable"]  # one event as the episode opens
+
+    second = attention.collect(api.rt, now=NOW)
+    assert [i["severity"] for i in second["items"] if i["kind"] == "docker.unreachable"] == ["warning"]
+    third = attention.collect(api.rt, now=NOW)
+    assert [i["severity"] for i in third["items"] if i["kind"] == "docker.unreachable"] == ["critical"]
+    assert events == ["docker_unreachable"]  # the escalation does not repeat the event
+
+    # a build that reaches Docker ends the episode; the next loss opens a new one with its own event
+    monkeypatch.setattr(api.rt.docker, "list_containers", lambda labels, all=True: [])
+    monkeypatch.setattr(api.rt.docker, "inspect_container", lambda name, **k: None)
+    recovered = attention.collect(api.rt, now=NOW)
+    assert [i for i in recovered["items"] if i["kind"] == "docker.unreachable"] == []
+    for name in ("list_containers", "inspect_container"):
+        monkeypatch.setattr(api.rt.docker, name, down)
+    again = attention.collect(api.rt, now=NOW)
+    assert [i["severity"] for i in again["items"] if i["kind"] == "docker.unreachable"] == ["warning"]
+    assert events == ["docker_unreachable", "docker_unreachable"]
+
+
+def test_a_raising_daemon_source_is_a_source_error_not_a_failed_route(api):
+    def bad(ctx):
+        raise RuntimeError("boom")
+
+    attention._SOURCES["docker.unreachable"] = bad
+    doc = attention.collect(api.rt, now=NOW)
+    assert [i["kind"] for i in doc["items"] if i["id"] == "source.error:docker.unreachable"] == ["source.error"]
+
+
+def test_a_single_failing_source_stays_info(api):
+    def bad(ctx):
+        raise RuntimeError("boom")
+
+    attention._SOURCES.clear()
+    attention.register("bad", bad)
+    doc = attention.collect(api.rt, now=NOW)
+    assert doc["counts"] == {"critical": 0, "warning": 0, "info": 1}
+    assert doc["items"][0]["kind"] == "source.error"
 
 
 def test_openapi_and_types_carry_attention():

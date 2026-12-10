@@ -58,6 +58,7 @@ EVENTS: dict[str, EventSpec] = {s.name: s for s in (
        "name version endpoint"),
     _e("backup_failed", "error", True, "Backup failed", "app error job_id"),
     _e("health_failed", "error", True, "App unhealthy: {app}", "app container", "app", HOUR),
+    _e("docker_unreachable", "error", True, "Docker daemon is unreachable", "state episode", "episode", HOUR),
     _e("link_error", "warning", True, "Link broken: {consumer} to {provider}",
        "consumer provider capability job_id", "consumer provider capability", HOUR),
     _e("app_login_off", "warning", True, "App login is off: {app}", "app", "app", HOUR),

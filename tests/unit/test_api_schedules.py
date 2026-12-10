@@ -17,7 +17,7 @@ from stackhull.updates import apply as update_apply
 # Hardcoded on purpose: a new schedule must change this list.
 NAMES = [
     "adguard.dot_reconcile", "app.pcd_check", "auth.login_guard", "auth.login_policy", "backups.run", "certs.check", "certs.safety_net",
-    "credentials.verify", "dns.reconcile", "edge.reconcile", "health.sweep", "jobs.prune", "links.restart_watch", "links.sync", "mounts.reconcile", "net.forward_check", "net.grant_expire", "net.segment.retry", "net.stack_reconcile", "switch.expiry",
+    "credentials.verify", "dns.reconcile", "docker.watch", "edge.reconcile", "health.sweep", "jobs.prune", "links.restart_watch", "links.sync", "mounts.reconcile", "net.forward_check", "net.grant_expire", "net.segment.retry", "net.stack_reconcile", "switch.expiry",
     "system.drift_check", "system.stats_sample", "updates.auto_apply", "updates.check",
     "updates.digest", "updates.self_auto_apply", "vpn.ipv6_watch", "vpn.self_heal",
 ]  # fmt: skip
@@ -75,6 +75,7 @@ def test_the_list_has_all_registered_schedules_with_trigger_and_next_run(live):
     assert by["backups.run"]["trigger"] == {"kind": "daily", "at": "03:30", "jitter": 300}
     assert by["updates.auto_apply"]["trigger"] == {"kind": "daily", "at": "03:00", "jitter": 0}
     assert by["links.restart_watch"]["trigger"] == {"kind": "interval", "seconds": 300, "jitter": 30}
+    assert by["docker.watch"]["trigger"] == {"kind": "interval", "seconds": 60, "jitter": 0}
     assert by["credentials.verify"]["trigger"] == {"kind": "daily", "at": "05:20", "jitter": 600}
 
 

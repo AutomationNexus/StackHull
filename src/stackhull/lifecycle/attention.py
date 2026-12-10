@@ -102,14 +102,15 @@ def _busy(rt: Any) -> set[str]:
 
 def _app_containers(ctx: Ctx) -> dict[str, list[Any]]:
     """Return the managed containers by app: one daemon list per build, shared by both app sources."""
-    from stackhull.docker.controller import MANAGED_LABEL  # noqa: PLC0415
+    from stackhull.docker.controller import MANAGED_LABEL, label_value  # noqa: PLC0415
     from stackhull.net.ports import APP_LABEL  # noqa: PLC0415
 
     if "containers" not in ctx.memo:
         try:
             by_app: dict[str, list[Any]] = {}
             for c in ctx.rt.docker.list_containers({MANAGED_LABEL: "true"}, all=True):
-                if app := (c.labels or {}).get(APP_LABEL):
+                # a container rendered before the carve-out carries the predecessor's label only (adoption)
+                if app := label_value(c.labels, APP_LABEL):
                     by_app.setdefault(app, []).append(c)
             ctx.memo["containers"] = by_app
         except Exception as exc:  # both sources report the same failure without a second daemon call
@@ -179,6 +180,22 @@ def _vpn_namespace(ctx: Ctx) -> list[Item]:
     return [Item(f"vpn.namespace:{a}", "vpn.namespace", "critical", f"{a} lost the VPN tunnel",
                  f"{a} is not attached to the live VPN tunnel.", a, None, ("Open VPN settings", "/settings/vpn"))
             for a in sorted(stuck)]  # fmt: skip
+
+
+def _docker_unreachable(ctx: Ctx) -> list[Item]:
+    """Report a lost Docker daemon as an alarm, from the one episode state the scheduler tick also feeds.
+
+    ``collect`` records each ``DockerUnavailable`` (and each daemon answer) in :mod:`stackhull.lifecycle.docker_watch`
+    before this source runs, and the background tick keeps it current without a panel; a build that reaches Docker
+    again ends the episode. The ``docker_unreachable`` event is emitted once, as the episode opens.
+    """
+    from stackhull.lifecycle import docker_watch  # noqa: PLC0415
+
+    if not docker_watch.down():
+        return []
+    return [Item("docker.unreachable", "docker.unreachable", docker_watch.severity(), "Docker daemon is unreachable",
+                 "Containers could not be checked; monitoring is degraded.", None, None,
+                 ("Open the doctor", "/system/doctor"))]  # fmt: skip
 
 
 # -- database and file sources ---------------------------------------------------------------------------------------
@@ -337,7 +354,7 @@ for _n, _f in (("app.unhealthy", _app_unhealthy), ("app.exited", _app_exited), (
                ("job.failed", _job_failed), ("update.available", _update_available),
                ("selfupdate.available", _selfupdate_available), ("selfupdate.failed", _selfupdate_failed),
                ("cert.expiring", _cert_expiring), ("backup.stale", _backup_stale), ("disk.low", _disk_low),
-               ("net.segment", _net_segment)):  # fmt: skip
+               ("net.segment", _net_segment), ("docker.unreachable", _docker_unreachable)):  # fmt: skip
     register(_n, _f)
 
 
@@ -359,17 +376,48 @@ def _check(item: Any) -> dict[str, Any]:
 
 
 def collect(rt: Any, *, now: datetime | None = None) -> dict[str, Any]:
-    """Run every source once, serially; return ``generated_at``, the sorted ``items`` and the ``counts``."""
+    """Run every source once, serially; return ``generated_at``, the sorted ``items`` and the ``counts``.
+
+    A ``DockerUnavailable`` is reported once by the ``docker.unreachable`` source instead of one ``source.error``
+    row per daemon-backed source, and it feeds the daemon episode the background tick also drives.
+    """
+    from stackhull.docker.controller import DockerUnavailable  # noqa: PLC0415
+    from stackhull.lifecycle import docker_watch  # noqa: PLC0415
+
     ctx = Ctx(rt, now or datetime.now(UTC))
     docs: list[dict[str, Any]] = []
+    daemon = _SOURCES.get("docker.unreachable")  # last: it reports the episode the checks below record
+    daemon_down = False
+
+    def failed(name: str, exc: Exception) -> None:
+        warn_limited(log, f"attention:{name}", "attention source %s failed: %s", name,
+                     redact(f"{type(exc).__name__}: {exc}"))  # fmt: skip
+
+    def source_error(name: str) -> dict[str, Any]:
+        return Item(f"source.error:{name}", "source.error", "info", f"Could not check {name}",
+                    "This check failed; see the manager log.").doc()  # fmt: skip
+
     for name, fn in list(_SOURCES.items()):
+        if fn is daemon:
+            continue
         try:
             docs.extend([_check(i) for i in fn(ctx)])  # all of a source's items or none
         except Exception as exc:  # a source must never take the route down
-            warn_limited(log, f"attention:{name}", "attention source %s failed: %s", name,
-                         redact(f"{type(exc).__name__}: {exc}"))  # fmt: skip
-            docs.append(Item(f"source.error:{name}", "source.error", "info", f"Could not check {name}",
-                             "This check failed; see the manager log.").doc())  # fmt: skip
+            failed(name, exc)
+            if isinstance(exc, DockerUnavailable) and daemon is not None:
+                if not daemon_down:
+                    docker_watch.note_down()  # one episode step per build, not one per failing source
+                daemon_down = True
+                continue  # the one daemon-down item reports it
+            docs.append(source_error(name))
+    if daemon is not None:
+        if not daemon_down and isinstance(ctx.memo.get("containers"), dict):
+            docker_watch.note_ok()  # the daemon answered this build: any episode ends
+        try:
+            docs.extend([_check(i) for i in daemon(ctx)])
+        except Exception as exc:  # it runs outside the loop, so it keeps the same guarded contract
+            failed("docker.unreachable", exc)
+            docs.append(source_error("docker.unreachable"))
     docs.sort(key=lambda d: (SEVERITIES.index(d["severity"]), d["kind"], d["id"]))
     counts = {s: sum(1 for d in docs if d["severity"] == s) for s in SEVERITIES}
     return {"generated_at": now_iso(), "items": docs, "counts": counts}
@@ -397,6 +445,9 @@ def attention(rt: Any) -> dict[str, Any]:
 
 
 def reset_cache() -> None:
-    """Forget the cached document (tests)."""
+    """Forget the cached document and any daemon-down episode (tests)."""
+    from stackhull.lifecycle import docker_watch  # noqa: PLC0415
+
     with _LOCK:
         _CACHE.update(at=None, doc=None)
+        docker_watch.reset()
