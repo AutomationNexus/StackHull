@@ -132,26 +132,33 @@ def _unlink(ctx, provider, kind):
         return next((e for e in r.json() if e.get("name") == name), None)
 
     have = listed()
-    if have is None:
-        return  # idempotent: nothing of Stackhull's is there to delete
-    if have.get("url") != url:
-        raise LinkFailed(f"profilarr has {name} at {have.get('url')!r}, not {url!r}: leaving it alone")
-    ident = have.get("id")
-    if ident is None:
-        raise LinkFailed(f"profilarr /api/v1/arr listed {name} without an id")
-    _sign_in(ctx)
-    r = ctx.http.post("/arr?/delete", data=form_encode({"id": str(ident)}), headers=FORM)
-    if r.status == 404:  # not proof it is gone: a moved action path answers 404 too, so look again
-        if listed() is None:
-            return
-        raise LinkFailed(f"profilarr /arr?/delete returned 404 but {name} is still listed", 404)
-    if 300 <= r.status < 400:
-        if "/arr" not in r.headers.get("location", ""):
-            raise LinkFailed(
-                f"profilarr /arr?/delete redirected to {r.headers.get('location', '')!r}, not to /arr", r.status)
-    elif not 200 <= r.status < 300:
-        raise LinkFailed(f"profilarr /arr?/delete returned {r.status}", r.status)
-    ctx.activity.log("link.deleted", {"entry": name})
+    attempts = deleted = 0
+    while True:  # duplicates are deleted one at a time; every pass re-lists, so success is proven, not assumed
+        if have is None:
+            if deleted:
+                ctx.activity.log("link.deleted", {"entry": name})
+            return  # idempotent: nothing of Stackhull's is there to delete
+        if attempts >= 3:
+            raise LinkFailed(f"profilarr {name} is still listed after {attempts} delete attempts")
+        if have.get("url") != url:
+            raise LinkFailed(f"profilarr has {name} at {have.get('url')!r}, not {url!r}: leaving it alone")
+        ident = have.get("id")
+        if ident is None:
+            raise LinkFailed(f"profilarr /api/v1/arr listed {name} without an id")
+        _sign_in(ctx)
+        r = ctx.http.post("/arr?/delete", data=form_encode({"id": str(ident)}), headers=FORM)
+        attempts += 1
+        if r.status == 404:  # not proof it is gone: a moved action path answers 404 too, so look again
+            have = listed()
+            continue
+        if 300 <= r.status < 400:
+            if "/arr" not in r.headers.get("location", ""):
+                raise LinkFailed(
+                    f"profilarr /arr?/delete redirected to {r.headers.get('location', '')!r}, not to /arr", r.status)
+        elif not 200 <= r.status < 300:
+            raise LinkFailed(f"profilarr /arr?/delete returned {r.status}", r.status)
+        deleted += 1
+        have = listed()
 
 
 def unlink_arr_tv(ctx, provider):

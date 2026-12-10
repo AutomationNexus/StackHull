@@ -324,13 +324,13 @@ def hookless(rt, tmp_path):
     install(rt, "lonelink")
 
 
-def test_a_link_hook_without_an_unlink_hook_is_unmanaged_not_ok(rt, tmp_path):
+def test_a_link_hook_without_an_unlink_hook_still_syncs_ok(rt, tmp_path):
     hookless(rt, tmp_path)
     (res,) = sync(LinkCtx(rt), {"app": "lonelink"}).results
-    assert res.status == reconcile.UNMANAGED and "unlink_arr_tv" in res.error
+    assert res.status == "ok"  # linking works; the unremovable entry is reported when turning the link off is tried
     row = link_of(rt, "lonelink")
-    assert row["status"] == "exists-unmanaged" and "unlink_arr_tv" in row["last_error"]
-    assert reconcile.needs_attention(row["status"], row["last_error"]) is True
+    assert row["status"] == "ok" and row["last_error"] is None
+    assert reconcile.needs_attention(row["status"], row["last_error"]) is False
     assert json.loads(row["managed_refs_json"]) == [
         {"kind": "indexer", "id": "1", "name": "Linkprov (CS)"}]  # what the link created is still recorded
 
@@ -342,10 +342,10 @@ def test_an_unlink_without_an_unlink_hook_fails_and_needs_attention(rt, tmp_path
     ctx = LinkCtx(rt)
     with pytest.raises(LinkError, match="unlink failed"):
         reconcile._unlink_job(ctx, link["id"])  # noqa: SLF001 - the job's own unlink path
-    assert any("switch it Off manually" in step for step in ctx.steps)  # the job log names the way out
+    assert any("has no working unlink hook" in step for step in ctx.steps)  # the job log says what stays
     row = link_of(rt, "lonelink")
     assert row["mode"] == "auto"  # it could not be turned off cleanly, so it stays on
-    assert row["status"] == "exists-unmanaged" and "unlink_arr_tv" in row["last_error"]
+    assert row["status"] == "error" and "unlink_arr_tv" in row["last_error"]
     assert reconcile.needs_attention(row["status"], row["last_error"]) is True
     n = rt.db.connection().execute("SELECT COUNT(*) FROM activity WHERE action = 'link.unlink_failed'")
     assert n.fetchone()[0] == 1

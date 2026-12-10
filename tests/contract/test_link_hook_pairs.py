@@ -46,3 +46,8 @@ def test_every_link_hook_has_a_matching_unlink_hook(app, capability, unlink_hook
         f"{app} declares a link_{capability.replace(':', '_')} hook but ships no {unlink_hook}: turning the link "
         f"off would leave what it created in {app}"
     )
+
+
+def test_the_pairing_check_finds_the_bundled_hooks():
+    # a moved apps tree must fail loudly here, not pass with every case silently gone
+    assert len(bundled_pairs()) >= 20

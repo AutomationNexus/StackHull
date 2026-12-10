@@ -277,7 +277,30 @@ def test_a_404_while_the_entry_is_still_listed_is_a_link_failure(pilot):
     why = unlink(LinkCtx(env.rt), link)
     assert why and "still listed" in why
     assert len(env.profilarr.arr) == 1
-    assert [p for _m, p in env.profilarr.requests[before:]].count("/api/v1/arr") == 2  # the re-list proved it is there
+    assert [p for _m, p in env.profilarr.requests[before:]].count("/api/v1/arr") == 4  # one look, a re-list per try
+
+
+def test_unlink_deletes_duplicate_entries_at_the_managed_address(pilot):
+    env = pilot("profilarr", "sonarr")
+    claimed(env)
+    run(env)
+    (link,) = [r for r in rows(env.rt) if r["consumer"] == "profilarr"]
+    env.profilarr.arr_seq += 1
+    env.profilarr.arr.append({**env.profilarr.arr[0], "id": env.profilarr.arr_seq})  # a second row, same name+url
+    assert unlink(LinkCtx(env.rt), link) is None
+    assert env.profilarr.arr == []  # every managed row went, and the re-list proved it
+
+
+def test_a_success_answer_without_the_delete_is_a_link_failure(pilot):
+    env = pilot("profilarr", "sonarr")
+    claimed(env)
+    run(env)
+    (link,) = [r for r in rows(env.rt) if r["consumer"] == "profilarr"]
+    env.profilarr.delete_noop = True  # answers the usual 303 to /arr but keeps the entry
+    why = unlink(LinkCtx(env.rt), link)
+    assert why and "still listed" in why
+    assert len(env.profilarr.arr) == 1
+    assert [p for _m, p in env.profilarr.requests].count("/arr?/delete") == 3  # bounded, then reported
 
 
 def test_a_redirect_away_from_the_arr_page_is_a_link_failure(pilot):
