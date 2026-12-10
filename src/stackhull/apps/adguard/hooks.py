@@ -172,6 +172,15 @@ def _doh_on(conf):
     return doh.get("insecure_enabled") is True
 
 
+def _load_conf(raw, *, wizard=False):
+    """Parse and validate ``AdGuardHome.yaml``; raise when it is missing, empty or not a mapping."""
+    conf = yaml_load(raw.decode("utf-8", "replace")) if raw else None
+    if not isinstance(conf, dict) or not conf:
+        where = " after the setup wizard" if wizard else ""
+        raise RuntimeError(f"AdGuard's {CONF} is missing or empty{where}")
+    return conf
+
+
 def _write_conf(ctx, conf, *, running):
     """Write the edited yaml with AdGuard stopped (it never reads a half-written config); start it again if it ran."""
     if running:
@@ -187,10 +196,7 @@ def _write_conf(ctx, conf, *, running):
 
 def _enable_plain_doh(ctx):
     """Set ``http.doh.insecure_enabled`` and ``dns.trusted_proxies`` after the wizard: stop, edit, start, wait."""
-    raw = ctx.files.read("config", CONF)
-    conf = yaml_load(raw.decode("utf-8", "replace")) if raw else None
-    if not isinstance(conf, dict) or not conf:
-        raise RuntimeError(f"AdGuard's {CONF} is missing or empty after the setup wizard")
+    conf = _load_conf(ctx.files.read("config", CONF), wizard=True)
     if not _doh_config(conf, _subnets(ctx)):
         return
     _write_conf(ctx, conf, running=True)
@@ -211,14 +217,26 @@ def _doh_probe(ctx):
 
 
 def _doh(ctx):
-    """Apply the DoH/trusted-proxy settings and probe DoH; return the ``hook.adguard.doh`` state."""
-    raw = ctx.files.read("config", CONF)
-    conf = yaml_load(raw.decode("utf-8", "replace")) if raw else None
-    if not isinstance(conf, dict) or not conf:
-        raise RuntimeError(f"AdGuard's {CONF} is missing or empty")
+    """Apply the DoH/trusted-proxy settings and probe DoH; return the ``hook.adguard.doh`` state.
+
+    A write stops AdGuard first and re-reads the yaml on the stopped container, so a settings save made in
+    the UI between the first read and the stop is not overwritten; the config is recomputed on that fresh
+    read and the container is started again even when the write fails.
+    """
     running = bool(((ctx.docker.inspect(CONTAINER) or {}).get("State") or {}).get("Running"))
-    if _doh_config(conf, _subnets(ctx)):
-        _write_conf(ctx, conf, running=running)
+    conf = _load_conf(ctx.files.read("config", CONF))
+    changed = _doh_config(conf, _subnets(ctx))
+    if changed and running:
+        ctx.docker.stop(CONTAINER)
+        try:
+            conf = _load_conf(ctx.files.read("config", CONF))  # re-read after the stop: a UI save may have landed
+            if _doh_config(conf, _subnets(ctx)):
+                ctx.files.write("config", CONF, yaml_dump(conf))
+        finally:
+            ctx.docker.start(CONTAINER)  # a failed read or write must not leave the LAN's DNS stopped
+        _wait_up(ctx)
+    elif changed:
+        _write_conf(ctx, conf, running=False)
     answers, status = _doh_probe(ctx) if running else (None, None)
     return {"insecure_enabled": _doh_on(conf), "doh_answers": answers, "probe_status": status}
 

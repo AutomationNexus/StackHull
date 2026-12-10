@@ -136,6 +136,27 @@ def test_trusted_proxies_keeps_the_operators_own_entries():
     assert conf_of(ctx)["dns"]["trusted_proxies"] == [OPERATOR, SUBNET]
 
 
+def test_unrelated_top_level_keys_survive_the_rewrite():
+    ctx = make_ctx(
+        "http:\n  doh:\n    insecure_enabled: false\n"
+        "users:\n  - name: admin\n    password: hash\n"
+        "filtering:\n  protection_enabled: true\n"
+    )
+    hooks.configure(ctx)
+    new = conf_of(ctx)
+    assert new["users"] == [{"name": "admin", "password": "hash"}]
+    assert new["filtering"] == {"protection_enabled": True}
+    assert new["dns"]["trusted_proxies"] == [SUBNET]
+
+
+def test_no_dns_block_is_created_when_there_are_no_subnets():
+    ctx = make_ctx("http:\n  doh:\n    insecure_enabled: false\n", subnets=())
+    hooks.configure(ctx)
+    new = conf_of(ctx)
+    assert new["http"]["doh"]["insecure_enabled"] is True
+    assert "dns" not in new  # nothing to trust, so the block is left absent rather than created empty
+
+
 def test_a_matching_config_is_not_rewritten_but_is_still_probed():
     ctx = make_ctx(
         f"http:\n  doh:\n    insecure_enabled: true\ndns:\n  trusted_proxies:\n    - {SUBNET}\n"

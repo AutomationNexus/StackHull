@@ -75,8 +75,8 @@ def check_adguard_doh(ctx: CheckContext) -> CheckResult | None:
     """``apps.adguard_doh``: warn when plain-HTTP DoH is off or the hook's ``/dns-query`` probe did not answer."""
     if ctx.db is None or (app := records.get_app(ctx.db, APP)) is None:
         return None
-    if app.exposure != "domain":
-        return None  # DoH goes through Traefik, so only a domain app serves it
+    if not app.installed or app.exposure != "domain":
+        return None  # only an installed domain app serves DoH through Traefik
     last = activity.list_recent(ctx.db, 1, action=DOH_ACTION, target=APP)
     if not last:
         return None  # nothing to report until the configure hook logged it
@@ -95,8 +95,10 @@ def check_adguard_doh(ctx: CheckContext) -> CheckResult | None:
         why = "404" if status == 404 else ("no answer" if status is None else f"HTTP {status}")
         return CheckResult(DOH_CHECK, "warn", f"adguard: DoH is enabled but /dns-query answers {why}",
                            "redeploy adguard so the setting applies, then re-run `cs doctor`", d)  # fmt: skip
-    return CheckResult(DOH_CHECK, "ok", "adguard: DoH answers on /dns-query (http.doh.insecure_enabled is on)",
-                       data=d)  # fmt: skip
+    if d.get("doh_answers") is True:
+        return CheckResult(DOH_CHECK, "ok", "adguard: DoH answers on /dns-query (http.doh.insecure_enabled is on)",
+                           data=d)  # fmt: skip
+    return CheckResult(DOH_CHECK, "ok", "adguard: DoH is enabled (not probed: the app was not running)", data=d)
 
 
 register_check(CHECK, check_adguard_tls, order=62, phases=["doctor"])

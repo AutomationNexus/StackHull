@@ -25,6 +25,10 @@ def doctor(state_dir):
 
     def run(detail=None):
         records.upsert_app(rt.db, "adguard", options={}, exposure=box.exposure, auth_mode="app")
+        if box.installed:
+            records.mark_installed(rt.db, "adguard", 1)
+        else:
+            records.mark_removed(rt.db, "adguard")
         if detail is not None:
             activity.record(rt.db, actor="system", action=check.DOH_ACTION, target="adguard", detail=detail)
         return check.check_adguard_doh(
@@ -39,6 +43,7 @@ def doctor(state_dir):
             )
         )
 
+    box.installed = True
     box.run = run
     yield box
     rt.db.close()
@@ -56,6 +61,7 @@ def test_warns_when_doh_is_off(doctor):
 def test_quiet_when_doh_answers(doctor):
     res = doctor.run({"insecure_enabled": True, "doh_answers": True, "probe_status": 200})
     assert res.id == "apps.adguard_doh" and res.status == "ok"
+    assert "DoH answers on /dns-query" in res.summary
 
 
 @pytest.mark.parametrize("probe_status", [404, 500, None])
@@ -71,9 +77,14 @@ def test_warns_when_the_config_could_not_be_read(doctor):
 
 def test_quiet_when_doh_is_enabled_but_the_app_was_not_running(doctor):
     res = doctor.run({"insecure_enabled": True, "doh_answers": None, "probe_status": None})
-    assert res.status == "ok"
+    assert res.status == "ok" and "not probed" in res.summary
 
 
 def test_silent_for_a_non_domain_app(doctor):
     doctor.exposure = "lan"
+    assert doctor.run({"insecure_enabled": False}) is None
+
+
+def test_silent_for_a_removed_app_with_a_stale_row(doctor):
+    doctor.installed = False
     assert doctor.run({"insecure_enabled": False}) is None
