@@ -36,6 +36,13 @@ def _load_hooks():
 
 hooks = _load_hooks()
 
+
+@pytest.fixture(autouse=True)
+def _doh_step_off(monkeypatch):
+    """This module covers the DoT/DoQ half of ``configure``; the DoH half has its own tests (D5)."""
+    monkeypatch.setattr(hooks, "_doh_logged", lambda ctx: None)
+
+
 # a v0.107 ``GET /control/tls/status`` of a fresh AdGuard (TLS off), plus a field Stackhull never sets
 FRESH = {
     "enabled": False,

@@ -168,7 +168,12 @@ certificate alone, and it never changes AdGuard's allowed or disallowed clients 
 ClientIDs, ADR-082 h): with the allowed clients empty and 853 bound by hand, anyone who reaches port 853 can use
 your resolver. `cs doctor` reports the result as `apps.adguard_tls`.
 
-On a fresh install Stackhull also enables AdGuard's plain-HTTP DoH (`http.doh.insecure_enabled`), because Traefik terminates TLS and hands DoH to AdGuard over HTTP; an adopted AdGuard keeps its own setting.
+Stackhull enables AdGuard's plain-HTTP DoH (`http.doh.insecure_enabled`) on the configure path, so a fresh install
+and an adopted or migrated AdGuard all get it: Traefik terminates TLS and hands DoH to AdGuard over HTTP. It also
+adds Traefik's network to AdGuard's `dns.trusted_proxies`, so DoH clients keep their own addresses instead of all
+looking like Traefik and sharing one login bucket. Until `http.doh.insecure_enabled` is on,
+`https://adguard.<domain>/dns-query` answers 404; `cs doctor` reports the state (and a live `/dns-query` probe)
+as `apps.adguard_doh`.
 
 ## Verify
 

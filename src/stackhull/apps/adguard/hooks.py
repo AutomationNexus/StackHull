@@ -19,8 +19,12 @@ The web UI and DoH stay on port 3000 behind Traefik (``port_https`` 0).
 
 DoH (WP-171): Traefik terminates TLS and hands DoH to AdGuard over plain HTTP on port 3000, which AdGuard only
 answers when ``http.doh.insecure_enabled`` is true (404 otherwise; no API sets it). ``post_install`` sets it on a
-fresh install only, with AdGuard stopped (the yaml is never edited while it runs), then starts it again. An
-adopted v1 keeps its own value and an already configured app is never touched.
+fresh install, and ``configure`` applies it on the management path too (an adopted or migrated v1 gets it after a
+redeploy) together with ``dns.trusted_proxies``, the Traefik subnets, so DoH clients keep their own addresses
+instead of all looking like Traefik and sharing one login bucket. The yaml is only edited with AdGuard
+stopped (it never reads a half-written config) and only when a value must change. ``configure`` logs
+``hook.adguard.doh`` (``insecure_enabled`` and a live ``/dns-query`` probe), which the ``apps.adguard_doh`` doctor
+reads: DoH answers 404 until it is enabled.
 
 Fresh-install marker (WP-173, ADR-082 g): the wizard path of ``post_install`` logs ``hook.adguard.fresh``; the core
 job ``adguard.dot_reconcile`` (``certs/adguard_dot.py``) then sets up the wildcard certificate, the consumer and
@@ -58,6 +62,14 @@ TLS = "adguard.tls"
 TLS_FAILED = "cs-tls.failed"
 # WP-173 (ADR-082 g): written only on the wizard path of post_install; certs/adguard_dot.py reads it
 FRESH = "adguard.fresh"
+# D5: the doctor's ``apps.adguard_doh`` check reads the newest ``hook.adguard.doh`` row (insecure_enabled + probe)
+DOH = "adguard.doh"
+DOH_PATH = "/dns-query"
+# a minimal RFC 1035 query for example.com A (id 0, RD): a 200 proves AdGuard serves the plain-HTTP DoH endpoint
+DOH_QUERY = (
+    b"\x00\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00"  # header: id 0, RD, one question
+    b"\x07example\x03com\x00\x00\x01\x00\x01"  # QNAME example.com, QTYPE A, QCLASS IN
+)
 CERTS = "/opt/certs"
 CHAIN = f"{CERTS}/current/fullchain.pem"
 KEY = f"{CERTS}/current/privkey.pem"
@@ -118,32 +130,123 @@ def post_install(ctx):
         )
 
 
+def _subnets(ctx):
+    """Return the subnets hooks trust as Traefik's (``SettingsView.subnets``); empty when the context has none."""
+    return tuple(getattr(getattr(ctx, "settings", None), "subnets", ()) or ())
+
+
+def _doh_config(conf, subnets):
+    """Turn on plain-HTTP DoH and add ``subnets`` to ``dns.trusted_proxies``; return whether the config changed.
+
+    The operator's own ``trusted_proxies`` entries are kept where they are and ours are appended in order (never
+    removed, never reordered), so a hand-managed list survives. Nothing is created when there is nothing to add.
+    """
+    http = conf.get("http")
+    if not isinstance(http, dict):
+        http = conf["http"] = {}
+    doh = http.get("doh")
+    if not isinstance(doh, dict):
+        doh = http["doh"] = {}
+    changed = False
+    if doh.get("insecure_enabled") is not True:
+        doh["insecure_enabled"] = True
+        changed = True
+    dns = conf.get("dns")
+    have = []
+    if isinstance(dns, dict):
+        current = dns.get("trusted_proxies")
+        have = [str(x) for x in current] if isinstance(current, list) else []
+    merged = list(dict.fromkeys([*have, *subnets]))  # keep the operator's entries, add Traefik's in order
+    if merged and merged != have:
+        if not isinstance(dns, dict):
+            dns = conf["dns"] = {}
+        dns["trusted_proxies"] = merged
+        changed = True
+    return changed
+
+
+def _doh_on(conf):
+    """Return ``http.doh.insecure_enabled`` as a bool (a malformed or missing block reads as off)."""
+    http = conf.get("http") if isinstance(conf.get("http"), dict) else {}
+    doh = http.get("doh") if isinstance(http.get("doh"), dict) else {}
+    return doh.get("insecure_enabled") is True
+
+
+def _write_conf(ctx, conf, *, running):
+    """Write the edited yaml with AdGuard stopped (it never reads a half-written config); start it again if it ran."""
+    if running:
+        ctx.docker.stop(CONTAINER)
+    try:
+        ctx.files.write("config", CONF, yaml_dump(conf))
+    finally:
+        if running:
+            ctx.docker.start(CONTAINER)  # a failed write must not leave the LAN's DNS stopped
+    if running:
+        _wait_up(ctx)
+
+
 def _enable_plain_doh(ctx):
-    """Set ``http.doh.insecure_enabled`` after the wizard: stop AdGuard, edit the yaml, start it, wait for it."""
+    """Set ``http.doh.insecure_enabled`` and ``dns.trusted_proxies`` after the wizard: stop, edit, start, wait."""
     raw = ctx.files.read("config", CONF)
     conf = yaml_load(raw.decode("utf-8", "replace")) if raw else None
     if not isinstance(conf, dict) or not conf:
         raise RuntimeError(f"AdGuard's {CONF} is missing or empty after the setup wizard")
-    http = conf.get("http")
-    doh = http.get("doh") if isinstance(http, dict) else None
-    if isinstance(doh, dict) and doh.get("insecure_enabled") is True:
+    if not _doh_config(conf, _subnets(ctx)):
         return
-    if not isinstance(http, dict):
-        http = conf["http"] = {}
-    if not isinstance(doh, dict):
-        doh = http["doh"] = {}
-    doh["insecure_enabled"] = True
-    ctx.docker.stop(CONTAINER)
+    _write_conf(ctx, conf, running=True)
+    ctx.progress("adguard: plain-HTTP DoH enabled for Traefik (http.doh.insecure_enabled) and Traefik trusted "
+                 "for client addresses (dns.trusted_proxies)")
+
+
+def _doh_probe(ctx):
+    """Send one DNS query to ``/dns-query``; return ``(answered, status)`` (``status`` None when it did not answer)."""
     try:
-        ctx.files.write("config", CONF, yaml_dump(conf))
-    finally:
-        ctx.docker.start(CONTAINER)  # a failed write must not leave the LAN's DNS stopped
-    _wait_up(ctx)
-    ctx.progress("adguard: plain-HTTP DoH enabled for Traefik (http.doh.insecure_enabled)")
+        r = ctx.http.post(DOH_PATH, data=DOH_QUERY,
+                          headers={"Content-Type": "application/dns-message"}, auth=True)  # fmt: skip
+    except (HookRevoked, ScopeError):
+        raise
+    except Exception:  # noqa: BLE001 - refused, reset or a timeout: DoH did not answer
+        return False, None
+    return r.status == 200, r.status
+
+
+def _doh(ctx):
+    """Apply the DoH/trusted-proxy settings and probe DoH; return the ``hook.adguard.doh`` state."""
+    raw = ctx.files.read("config", CONF)
+    conf = yaml_load(raw.decode("utf-8", "replace")) if raw else None
+    if not isinstance(conf, dict) or not conf:
+        raise RuntimeError(f"AdGuard's {CONF} is missing or empty")
+    running = bool(((ctx.docker.inspect(CONTAINER) or {}).get("State") or {}).get("Running"))
+    if _doh_config(conf, _subnets(ctx)):
+        _write_conf(ctx, conf, running=running)
+    answers, status = _doh_probe(ctx) if running else (None, None)
+    return {"insecure_enabled": _doh_on(conf), "doh_answers": answers, "probe_status": status}
+
+
+def _doh_logged(ctx):
+    """Run ``_doh`` on a ``domain`` app and log ``hook.adguard.doh``; a failure is recorded, never raised."""
+    if getattr(getattr(ctx, "app", None), "exposure", None) != "domain":
+        return
+    try:
+        detail = _doh(ctx)
+    except (HookRevoked, ScopeError):
+        raise
+    except Exception as exc:  # noqa: BLE001 - DNS on 53 and DoT/DoQ matter more than this setting
+        error = ctx.scrub(str(exc))
+        ctx.progress(f"adguard: the DoH setting was not applied: {error}")
+        try:
+            ctx.activity.log(DOH, {"insecure_enabled": None, "error": error})
+        except (HookRevoked, ScopeError):
+            raise
+        except Exception as again:  # noqa: BLE001 - nothing else to report it through
+            ctx.progress(f"adguard: the DoH state could not be recorded: {again}")
+        return
+    ctx.activity.log(DOH, detail)
 
 
 def configure(ctx):
-    """Apply DoT/DoQ on the Stackhull certificate (WP-170); never fails the job."""
+    """Apply plain-HTTP DoH and Traefik trust (D5), then DoT/DoQ on the Stackhull certificate (WP-170)."""
+    _doh_logged(ctx)
     _tls_logged(ctx)
 
 
