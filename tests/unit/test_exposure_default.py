@@ -24,7 +24,7 @@ WITH_DOMAIN = settings()
 # until the set is updated on purpose.
 # WP-261i: an app with no login of its own no longer allows a LAN port, so with no domain it needs one
 NEEDS_DOMAIN = {"stalwart", "vaultwarden", "chrome", "firefox", "heimdall", "maintainerr", "threadfin",
-                "cleanuparr", "homepage"}
+                "cleanuparr", "homepage", "prometheus", "loki", "alloy"}
 LAN_WITHOUT_LOGIN: set[str] = set()
 SKIP_WITHOUT_DOMAIN = NEEDS_DOMAIN | {"snappymail"}
 
@@ -181,8 +181,10 @@ def test_the_new_defaults(bundled):
         assert ed.install_exposure(bundled[app_id], NO_DOMAIN) == "lan"  # still reachable with no domain
 
 
-def test_alloy_is_internal_or_behind_sso(bundled):
-    alloy = bundled["alloy"]
-    assert alloy.exposure.default == "internal" and alloy.exposure.allowed == ("internal", "domain")
-    assert alloy.auth.default == "sso" and alloy.auth_allowed == ("sso",)
-    assert not alloy.own_login  # no login of its own: never an open LAN port
+def test_the_monitoring_apps_default_to_a_signed_in_domain_page(bundled):
+    """Prometheus, Loki and Alloy have no login of their own: the domain behind the sign-in, or internal on request."""
+    for app_id in ("prometheus", "loki", "alloy"):
+        m = bundled[app_id]
+        assert (m.exposure.default, m.exposure.allowed) == ("domain", ("internal", "domain")), app_id
+        assert m.auth.default == "sso" and m.auth_allowed == ("sso",) and not m.own_login, app_id
+        assert ed.install_exposure(m, NO_DOMAIN) is None, app_id  # no LAN placement to fall back to

@@ -50,7 +50,7 @@ def test_the_tsdb_is_app_data_that_a_snapshot_skips_and_the_config_is_the_stack_
 
 
 def test_it_is_never_an_open_lan_port_and_always_behind_sso(manifest):
-    assert (manifest.exposure.default, manifest.exposure.allowed) == ("internal", ("internal", "domain"))
+    assert (manifest.exposure.default, manifest.exposure.allowed) == ("domain", ("internal", "domain"))
     assert (manifest.auth.default, manifest.auth_allowed) == ("sso", ("sso",))
     assert not manifest.own_login and manifest.login_check is None
 

@@ -137,16 +137,19 @@ a contact point, with no operator step. The one exception is a credential only y
 
 | App | What it does | Default exposure | Who signs in |
 |---|---|---|---|
-| Prometheus | Stores the metrics of every app that provides them | `internal` (or `domain`) | Stackhull's sign-in on a domain; no login of its own |
+| Prometheus | Stores the metrics of every app that provides them | `domain` (or `internal` on request) | Stackhull's sign-in on a domain; no login of its own |
 | Grafana | Dashboards and alerts over Prometheus and Loki | `domain` (`lan` with no domain yet) | Its own login (`admin`); the Stackhull sign-in can be added |
-| Loki | Stores the container logs | `internal` only | Nobody: only the Observe apps reach it, on `cs-observe` |
-| Alloy | Ships every Stackhull container's log to Loki | `internal` (or `domain`) | Stackhull's sign-in on a domain; no login of its own |
+| Loki | Stores the container logs | `domain` (or `internal` on request) | Stackhull's sign-in on a domain; no login of its own |
+| Alloy | Ships every Stackhull container's log to Loki | `domain` (or `internal` on request) | Stackhull's sign-in on a domain; no login of its own |
 | ntfy | Push notifications for Stackhull, Grafana and Kuma | `domain` (`lan` with no domain yet) | Its own logins (`admin`, and the publish-only `cs-bot`) |
 | Uptime Kuma | Checks that your apps answer (optional) | `domain` (a first install is behind Stackhull's sign-in; `lan` with no domain yet) | Its own admin, created by Stackhull (the Stackhull sign-in can be turned back on) |
 
+The built-in Traefik dashboard is not one of these apps: it is off by default, and when you turn it on it is
+already served on its own host name behind the Stackhull sign-in.
+
 - **Prometheus** ([Apache-2.0](https://github.com/prometheus/prometheus)) runs the upstream image
   `docker.io/prom/prometheus` (pinned, semver `v3.x`) on port 9090. It has no login of its own, so it is never opened
-  on the LAN: `internal` (the default) or `domain` behind the Stackhull login. Every app that provides `metrics` becomes a
+  on the LAN: it defaults to `domain` behind the Stackhull login, and `internal` is available on request. Every app that provides `metrics` becomes a
   scrape target (Alloy, Loki, ntfy, Uptime Kuma, the built-in Traefik and the download-pipeline exporters below): Stackhull
   writes one file per target into
   `stacks/prometheus/files/scrape/` and restarts Prometheus to read it. Scraping is every 30 seconds and the data
@@ -190,13 +193,14 @@ a contact point, with no operator step. The one exception is a credential only y
   Uptime Kuma monitors panel fills in once Kuma's API key is saved (see the Uptime Kuma entry). Build your own
   dashboards next to it, or import one from grafana.com.
 - **Loki** ([AGPL-3.0](https://github.com/grafana/loki), run unmodified) runs `docker.io/grafana/loki` (pinned,
-  semver `3.x`) on port 3100. It has no login, so it is **internal only**: apps on the Stackhull network can reach it, and it
-  is never a LAN port or a hostname. It keeps 14 days of logs (fixed: a bigger window is a follow-up) and the compactor
+  semver `3.x`) on port 3100. It has no login of its own, so it defaults to `domain` behind the Stackhull login;
+  `internal` is available on request, and it is never a LAN port. Grafana and Alloy still reach it over `cs-observe`.
+  It keeps 14 days of logs (fixed: a bigger window is a follow-up) and the compactor
   deletes what is older. The store lives under the config dir (`<config_root>/Loki/data`) and is not part of a
   snapshot. Open Grafana, then Explore, then Loki, and filter on the labels below.
 - **Alloy** ([Apache-2.0](https://github.com/grafana/alloy)) runs `docker.io/grafana/alloy` (pinned, semver `v1.x`)
-  on port 12345. Like Loki it has no login of its own, so it is `internal` (the default) or `domain` behind the Stackhull
-  login, and never a LAN port. It reads the log of every container Stackhull manages (an app, its helper
+  on port 12345. Like Loki it has no login of its own, so it defaults to `domain` behind the Stackhull login
+  (or `internal` on request) and is never a LAN port. It reads the log of every container Stackhull manages (an app, its helper
   containers) and pushes it to Loki. Each line carries exactly four labels: `app`, `service`, `container` and
   `stream` (`stdout` or `stderr`); no environment variable and no other container label is sent. Loki's own
   log and the Docker API proxies' are not read. Until Loki is installed Alloy reads nothing.
@@ -249,15 +253,16 @@ a contact point, with no operator step. The one exception is a credential only y
     `cs-kuma`. Use an access token made in ntfy's web app (Account, Access tokens) as `admin`, not Stackhull's publish token:
     `cs-bot` can write only to the topics Stackhull owns, and its token stays Stackhull's own.
 - **The Observe network.** Loki, Prometheus and Alloy are on a private network, `cs-observe`, with Grafana,
-  ntfy, Uptime Kuma and Traefik; the other apps cannot reach them. Loki is on nothing else, and Prometheus and
-  Alloy join the Stackhull network only when exposed on a domain. Two manifest fields on the main container say so:
+  ntfy, Uptime Kuma and Traefik; the other apps cannot reach them there. They join the Stackhull network only when
+  exposed on a domain (the default). Two manifest fields on the main container say so:
   `link_networks: [observe]` (the only name there is) and `on_default_network: false` (off the Stackhull network while
   the exposure is `internal`). Only these seven bundled apps may use them; a custom app cannot. A sidecar may join
   `cs-observe` too, but only an allowlisted `(app, sidecar)` pair: the six download-pipeline exporters. See
   [networking.md](networking.md#the-observe-network).
 - **Logs can hold secrets.** An app that prints a password, a token or a cookie into its log has that line stored
-  in Loki for 14 days, and Grafana's admin can read it. Stackhull cannot know what an app prints; keep Loki internal
-  (it is) and the Grafana admin login to people who may read every log.
+  in Loki for 14 days, and Grafana's admin can read it. Stackhull cannot know what an app prints; at the default
+  `domain` exposure the Stackhull sign-in is the only barrier, so keep both it and the Grafana admin login to people
+  who may read every log (move Loki to `internal` to take the page off the domain altogether).
 - **Data.** `<config_root>/Grafana/data` holds `grafana.db` (dashboards, users, preferences; SQLite, backed up with
   the online backup API). Telemetry, update checks, sign-up and plugin downloads are off.
 
@@ -468,7 +473,8 @@ With no domain (none set, or the step skipped) a **new install** therefore takes
 - An app that **needs a domain** is refused: **Stalwart** (it is served on the domain only), **Chrome** and
   **Firefox** (a LAN port would publish an unauthenticated browser, so SSO on a domain is their only gate),
   **Cleanuparr** (it removes downloads, so it is never put on a LAN port), **Vaultwarden** (the web vault needs
-  https, and a LAN port is plain http), and **Heimdall**, **Maintainerr**, **Threadfin** and **Homepage** (they
+  https, and a LAN port is plain http), and **Heimdall**, **Maintainerr**, **Threadfin**, **Homepage**,
+  **Prometheus**, **Loki** and **Alloy** (they
   have no login of their own, and a LAN port skips the Stackhull sign-in, so the app would be open to your network). In the stack checklist and the wizard its row is disabled and says "Needs a domain", with a link to
   Domain settings (in the wizard, back to the Domain step).
   In the Store, Confirm install stays off until you set a domain, or choose another exposure the app allows under

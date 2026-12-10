@@ -54,8 +54,10 @@ def test_the_store_is_app_data_that_a_snapshot_skips_and_the_config_is_the_stack
     assert manifest.snapshot.exclude == ("data",)  # the chunks hold every line an app printed
 
 
-def test_it_has_no_login_so_it_is_only_ever_internal(manifest):
-    assert (manifest.exposure.default, manifest.exposure.allowed) == ("internal", ("internal",))
+def test_it_has_no_login_so_it_is_a_signed_in_domain_page_or_internal(manifest):
+    assert (manifest.exposure.default, manifest.exposure.allowed) == ("domain", ("internal", "domain"))
+    # auth defaults to sso: on the domain the route sits behind the Stackhull sign-in
+    assert (manifest.auth.default, manifest.auth_allowed) == ("sso", ("sso",))
     assert not manifest.own_login and manifest.login_check is None
 
 

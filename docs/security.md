@@ -184,7 +184,7 @@ Every installable app is one of four login classes. The class comes from the app
 | Portainer | Management | Yes | Own login | Own login | — | Login switch |
 | Alloy | Observe | No | Stackhull sign-in only | Stackhull sign-in only | — | Locked to Stackhull sign-in |
 | Grafana | Observe | Yes | Own login | Own login | — | Login switch |
-| Loki | Observe | No | No web login | No web login | — | Locked (internal only) |
+| Loki | Observe | No | Stackhull sign-in only | Stackhull sign-in only | — | Locked to Stackhull sign-in |
 | ntfy | Observe | Yes | Own login | Own login | — | Login switch |
 | Prometheus | Observe | No | Stackhull sign-in only | Stackhull sign-in only | — | Locked to Stackhull sign-in |
 | UptimeKuma | Observe | Yes | Stackhull sign-in, then own login | Own login, once verified | — | Login switch |
@@ -317,9 +317,10 @@ than its general rules, because the feature needs it.
   and answers `GET` on a short list of paths only. The `:ro` bind is not a write barrier; the GET allowlist
   is. Through it Alloy can still read every container's environment,
   where apps keep their secrets, so only a bundled, reviewed app can use it; a custom app cannot ask for it.
-  Logs themselves can hold secrets an app prints: Loki keeps them for 14 days, internal only, readable by
-  Grafana's admin. Loki, Prometheus and Alloy sit on their own `cs-observe` network, so the other apps cannot
-  reach them ([networking.md](networking.md#the-observe-network)).
+  Logs themselves can hold secrets an app prints: Loki keeps them for 14 days, and Grafana's admin can read them.
+  Loki, Prometheus and Alloy have no login of their own, so each defaults to the domain behind the Stackhull
+  sign-in, or internal on request; never a LAN port. They sit on their own `cs-observe` network, so the other apps
+  cannot reach them there ([networking.md](networking.md#the-observe-network)).
 - **Homepage** (the Manage stack's start page) also reads the Docker API, through its own
   `cs-homepage-dockerapi` proxy: GET only, on no network, and limited to the container list and one container's
   CPU and memory stats. It cannot inspect a container or read a log, so it cannot see any app's environment.
