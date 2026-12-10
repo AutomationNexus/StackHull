@@ -7,23 +7,33 @@ from types import SimpleNamespace
 
 import pytest
 import yaml
-from _render_helpers import settings as make_settings
+from _render_helpers import ctx, settings as make_settings
 
 from stackhull.apps import ccflare_keys_check as cc
 from stackhull.apps.registry import Registry
 from stackhull.core.db import Database
 from stackhull.lifecycle import records
+from stackhull.render.compose import render_app
+from stackhull.render.files import load_templates
 from stackhull.render.traefik import AppEdge, render_edge
 
 
 def test_the_manifest_is_in_the_registry_with_its_settings():
     m = Registry.load().get("better-ccflare")
     assert m.containers.main.tag == "3.6.23" and m.http_port == 8080
-    assert m.containers.main.command == ("--smol", "--serve", "--port", "8080")
+    assert m.containers.main.command == ("--serve", "--port", "8080")
     # WP-261i: its own login is the default; a first install renders SSO first and moves once login_check passes
     assert m.auth.default == "app" and m.login_policy and m.install_auth_mode == "sso+bypass"
     assert m.auth.bypass_paths == ("/v1", "/health")
     assert m.settings_extra_env.enabled and len(m.settings) == 15
+
+
+def test_the_rendered_command_is_the_image_default():
+    """The pinned entrypoint exits on any flag its parser does not know, so the manifest must not add one."""
+    m = Registry.load().get("better-ccflare")
+    rendered = render_app(m, ctx(), load_templates("better-ccflare"))
+    services = yaml.safe_load(rendered.compose_yaml.decode("utf-8"))["services"]
+    assert services["better-ccflare"]["command"] == ["--serve", "--port", "8080"]
 
 
 def test_the_health_probe_reads_an_answer_that_does_not_need_an_account():
