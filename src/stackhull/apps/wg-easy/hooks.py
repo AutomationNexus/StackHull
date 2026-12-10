@@ -13,11 +13,12 @@ def pre_install(ctx):
 
 
 def adopt(ctx, v1):
-    """Read-only notes: the v1 password seeds the v15 admin; clients are imported from wg0.json."""
+    """Read-only notes: the operator recreates the v15 admin in the setup wizard; clients are imported from wg0.json."""
     return AdoptResult(notes=[
-        "wg-easy: the v1 password seeds the admin user wg-easy 15 creates on its first start",
-        "wg-easy: a v14 install imports its clients with wg0.json in v15's setup wizard, which needs INIT_ENABLED=false "
-        "for that first start; WG_DEFAULT_DNS is not rendered",
+        "wg-easy: in v15's setup wizard create the admin user admin with the password from "
+        "`cs credentials reveal wg-easy password`",
+        "wg-easy: a v14 install imports its clients with wg0.json in v15's setup wizard, reachable only with Initial "
+        "setup (INIT_ENABLED) turned off for that first start; WG_DEFAULT_DNS is not rendered",
     ])  # fmt: skip
 
 

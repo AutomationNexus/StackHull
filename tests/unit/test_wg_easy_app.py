@@ -1,4 +1,4 @@
-"""wg-easy's admin password and the v14 import step: a first-start seed and the setup wizard it needs."""
+"""wg-easy's admin password, the setting that seeds it, and the v14 import step."""
 
 from __future__ import annotations
 
@@ -19,17 +19,36 @@ def test_the_admin_password_is_seeded_on_the_first_start_and_is_not_rotatable():
     assert password.rotatable is False
 
 
-def test_the_migration_step_turns_the_initial_setup_off_to_reach_the_wizard():
+def test_the_initial_setup_is_an_editable_boolean_setting():
+    by = {s.key: s for s in M.settings}
+    assert set(by) == {"init_enabled"}
+    setting = by["init_enabled"]
+    assert (setting.env, setting.type, setting.default, setting.container) == ("INIT_ENABLED", "bool", True, "main")
+    assert setting.problem(False) is None and setting.render(False) == "false"
+    assert "INIT_ENABLED" not in M.containers.main.env  # the setting is the only source of the value
+
+
+def test_the_migration_step_turns_the_initial_setup_off_and_back_on():
     by = {c.id: c.title for c in M.checklist}
     title = by["wg-host-dns"]
     assert "wg0.json" in title
-    assert "INIT_ENABLED=false" in title  # the wizard opens only while setup is not done
-    assert "INIT_ENABLED back to true" in title
+    assert "Initial setup (INIT_ENABLED) off" in title and "turn it back on" in title
     assert len(title) <= 300  # the manifest caps a checklist title at 300 characters
 
 
+def test_the_migration_step_names_the_connection_fields_the_import_leaves_empty():
+    by = {c.id: c.title for c in M.checklist}
+    title = by["wg-v15-connection"]
+    assert "Host and Port" in title and "empty Endpoint" in title
+    assert "INIT_HOST and INIT_PORT only apply to an unattended first start" in title
+    assert len(title) <= 300
+
+
 def test_the_operator_docs_route_the_rotation_into_the_app():
-    text = (DOCS / "apps.md").read_text(encoding="utf-8")
-    assert "cli db:admin:reset" in text
-    assert "cli db:admin:reset --password" in text
+    text = " ".join((DOCS / "apps.md").read_text(encoding="utf-8").split())
+    assert "cannot be rotated by Stackhull" in text
+    assert "not_rotatable" not in text  # the refusal is described in words, not by its API code
     assert "Account → Password" in text  # the panel's own change-password control
+    assert "cli db:admin:reset" in text and "cli db:admin:reset --password" in text
+    assert "at least 12 characters" in text and "clears two-factor authentication" in text
+    assert "cs credentials set wg-easy password --current" in text

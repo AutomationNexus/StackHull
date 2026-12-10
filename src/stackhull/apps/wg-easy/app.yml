@@ -19,14 +19,14 @@ containers:
     runs_as: image
     web_port: 51821
     # v15 removed the v14 environment: INSECURE lets the UI answer plain HTTP behind the edge's TLS, and the
-    # INIT_* group seeds the first-start only (admin user, client endpoint, WireGuard listen port).
+    # INIT_* group seeds an unattended first start only (admin user, client endpoint, WireGuard listen port).
+    # INIT_ENABLED is the operator's switch (``settings`` below): off leaves the app at its setup wizard.
     # DISABLE_IPV6 keeps the tunnel IPv4-only: v15's IPv6 path runs ip6tables, whose module it can only load with
     # SYS_MODULE (banned here) plus a /lib/modules bind, so on a host without ip6_tables preloaded wg-quick fails
     # and the app crash-loops (VM gate 2026-12-07).
     env:
       INSECURE: "true"
       DISABLE_IPV6: "true"
-      INIT_ENABLED: "true"
       INIT_USERNAME: admin
       INIT_HOST: "{{ app.fqdn }}"
       INIT_PORT: "5369"
@@ -45,6 +45,9 @@ own_login: true
 # v15 answers an unauthenticated /api/session with 401 (403 when the user is disabled)
 login_check: { path: /api/session, expect: [401, 403] }
 health: { http: { container: main, port: 51821, path: /api/auth/methods, expect: [200] }, timeout: 120 }
+settings:
+  - { key: init_enabled, env: INIT_ENABLED, type: bool, default: true, label: Initial setup,
+      help: "Seed the admin user and connection on the first start. Turn it off to open the setup wizard for a v14 import." }
 secrets:
   # v15 keeps users in its SQLite database; INIT_PASSWORD seeds the admin on the container's first start only, so a
   # rotation here would change nothing: rotate inside wg-easy (Account > Password in its panel, or the image's
@@ -54,8 +57,12 @@ checklist:
   - id: wg-host-dns
     title: >-
       The app host must be a DNS-only record pointing at the host (never proxied). A v14 install moving to v15
-      must first download wg0.json in the v14 UI, then start v15 once with INIT_ENABLED=false so its setup wizard
-      opens; upload wg0.json there, then set INIT_ENABLED back to true.
+      must download wg0.json in the v14 UI, turn Initial setup (INIT_ENABLED) off in the app settings before the
+      update, finish the wizard with the wg0.json upload, then turn it back on.
+  - id: wg-v15-connection
+    title: >-
+      After a v14 import, set the connection Host and Port in wg-easy's Admin Panel: imported clients show an
+      empty Endpoint. INIT_HOST and INIT_PORT only apply to an unattended first start.
   - id: wg-forward-udp
     title: Forward UDP 5369 to the host.
 auto_update: { default: true }

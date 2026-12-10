@@ -591,9 +591,12 @@ A reveal, a set and a rotate ask for re-auth in the panel and are recorded in th
 never shown by `list` or written to a log.
 
 Some apps read their password only on their first start, so changing the stored value would leave the app's
-own login on the old one: those secrets are marked non-rotatable, `rotate` answers `not_rotatable`, and the
-password is changed inside the app. For wg-easy, use Account → Password in its panel (the user menu), or run
-the image's own CLI inside the container: `cli db:admin:reset` (or `cli db:admin:reset --password <new password>`).
+own login on the old one: those secrets cannot be rotated by Stackhull, and the password is changed inside
+the app. For wg-easy, use Account → Password in its panel (the user menu), or the image's own CLI inside the
+container: `cli db:admin:reset` (it asks for the new password, which must be at least 12 characters, and clears
+two-factor authentication) or `cli db:admin:reset --password <new password>`. Record the new value back with
+`cs credentials set wg-easy password --current` (the value is read from stdin); otherwise the daily check
+reports the stored password as rejected.
 
 ## Container hardening
 

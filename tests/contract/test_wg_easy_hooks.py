@@ -27,13 +27,14 @@ def test_pre_install_passes_with_a_domain(infra):
     assert phase(infra("wg-easy"), "pre_install", mode="install").ok
 
 
-def test_adopt_notes_the_password_import_and_the_unrendered_dns_default(infra):
+def test_adopt_notes_the_admin_recreation_the_client_import_and_the_unrendered_dns_default(infra):
     env = infra("wg-easy")
     res = phase(env, "adopt", V1App("WG-Easy", "/old", {}, "sha256:0"), mode="adopt")
     assert res.ok and res.writes == 0
     text = " ".join(res.value.notes)
-    assert "password seeds the admin user" in text and "WG_DEFAULT_DNS is not rendered" in text
-    assert "wg0.json" in text and "INIT_ENABLED=false" in text
+    assert "create the admin user admin" in text and "cs credentials reveal wg-easy password" in text
+    assert "wg0.json" in text and "Initial setup (INIT_ENABLED) turned off" in text
+    assert "WG_DEFAULT_DNS is not rendered" in text
 
 
 @pytest.mark.parametrize(
