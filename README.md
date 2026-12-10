@@ -1,10 +1,10 @@
 # Stackhull
 
-[![CI](https://github.com/AutomationNexus/Stackhull/actions/workflows/ci.yml/badge.svg)](https://github.com/AutomationNexus/Stackhull/actions/workflows/ci.yml)
+[![CI](https://github.com/AutomationNexus/StackHull/actions/workflows/ci.yml/badge.svg)](https://github.com/AutomationNexus/StackHull/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/stackhull)](https://pypi.org/project/stackhull/)
-[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab)](https://github.com/AutomationNexus/Stackhull/blob/main/pyproject.toml)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab)](https://github.com/AutomationNexus/StackHull/blob/main/pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0e7490.svg)](LICENSE)
-[![Docs](https://img.shields.io/badge/docs-automationnexus.github.io-157a8e)](https://automationnexus.github.io/Stackhull/)
+[![Docs](https://img.shields.io/badge/docs-automationnexus.github.io-157a8e)](https://automationnexus.github.io/StackHull/)
 
 > **v1 operators: migrate, do not upgrade in place.** v1 is the `cognitivesystems` package
 > (0.1.x); Stackhull is a different PyPI package (`stackhull`), installed into its own venv by
@@ -57,7 +57,7 @@ kept up to date and backed up. Everything is managed from a web panel or the `cs
 Fetch `install.sh` at a **release tag**, read it, then run it. Never fetch it from a branch head.
 
 ```
-curl -fsSL "https://raw.githubusercontent.com/AutomationNexus/Stackhull/v<X.Y.Z>/install.sh" -o install.sh
+curl -fsSL "https://raw.githubusercontent.com/AutomationNexus/StackHull/v<X.Y.Z>/install.sh" -o install.sh
 less install.sh
 sudo bash install.sh
 ```

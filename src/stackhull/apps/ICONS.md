@@ -23,7 +23,7 @@ prometheus and uptime-kuma: fetched 2026-11-28; audiobookshelf, jellyfin and imm
 | flaresolverr | flaresolverr/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/flaresolverr.svg | Apache-2.0 (collection); mark (c) its owner |
 | grafana | grafana/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/grafana.svg | Apache-2.0 (collection); mark (c) its owner |
 | heimdall | heimdall/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/heimdall.svg | Apache-2.0 (collection); mark (c) its owner |
-| homepage | homepage/icon.svg | https://github.com/AutomationNexus/Stackhull (a plain house drawn for this app; the collection has no Homepage mark) | MIT (this repository); not Homepage's own logo |
+| homepage | homepage/icon.svg | https://github.com/AutomationNexus/StackHull (a plain house drawn for this app; the collection has no Homepage mark) | MIT (this repository); not Homepage's own logo |
 | immich | immich/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/immich.svg | Apache-2.0 (collection); mark (c) its owner |
 | jackett | jackett/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/jackett.svg | Apache-2.0 (collection); mark (c) its owner |
 | jellyfin | jellyfin/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/jellyfin.svg | Apache-2.0 (collection); mark (c) its owner |

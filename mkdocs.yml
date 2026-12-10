@@ -1,8 +1,8 @@
 site_name: Stackhull
 site_description: Install and run self-hosted apps on one Linux host with Docker.
-site_url: https://automationnexus.github.io/Stackhull/
-repo_url: https://github.com/AutomationNexus/Stackhull
-repo_name: AutomationNexus/Stackhull
+site_url: https://automationnexus.github.io/StackHull/
+repo_url: https://github.com/AutomationNexus/StackHull
+repo_name: AutomationNexus/StackHull
 edit_uri: edit/main/docs/
 copyright: Stackhull contributors, MIT licensed.
 

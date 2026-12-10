@@ -30,7 +30,7 @@ showing the raw string. The runtime checks (network, storage, VPN, GPU and the r
 Fetch the script at a **release tag**, read it, then run it. Never fetch it from a branch head.
 
 ```
-curl -fsSL "https://raw.githubusercontent.com/AutomationNexus/Stackhull/v<X.Y.Z>/install.sh" -o install.sh
+curl -fsSL "https://raw.githubusercontent.com/AutomationNexus/StackHull/v<X.Y.Z>/install.sh" -o install.sh
 less install.sh
 sudo bash install.sh
 ```
