@@ -13,3 +13,8 @@ def link_arr_tv(ctx, provider):
     body = json.dumps({"url": provider.url, "key": key}, sort_keys=True)
     ctx.files.write("stack", "arr.json", body, secret=True)
     return [ManagedRef("file", "arr.json", f"{provider.name} (CS)")]
+
+
+def unlink_arr_tv(ctx, provider):
+    """Clear the file so it no longer names the provider (the fixture writes nothing else)."""
+    ctx.files.write("stack", "arr.json", json.dumps({}), secret=True)

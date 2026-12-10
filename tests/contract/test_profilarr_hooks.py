@@ -6,13 +6,13 @@ from pathlib import Path
 
 import sqlite3
 
-from _links_helpers import LinkCtx
+from _links_helpers import LinkCtx, rows
 from asserts import assert_literal_secret
 from goldens_util import golden
 
 from stackhull.apps.manifest import load_manifest
 from stackhull.lifecycle import hookctx
-from stackhull.links.reconcile import sync
+from stackhull.links.reconcile import sync, unlink
 
 
 BUNDLED = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
@@ -89,7 +89,9 @@ def test_first_sync_signs_in_and_posts_both_arr_forms_and_matches_the_golden(pil
     assert_literal_secret(arr["Radarr (CS)"]["api_key"])
     assert arr["Radarr (CS)"]["api_key"] == env.key("radarr", "api_key")
     assert [p for p, _ in posts(env)].count("/auth/login") >= 1
-    golden("profilarr_arr_new_form", {**arr["Radarr (CS)"], "api_key": "<apiKey>"})
+    # the golden is the form body /arr/new was sent; the id the server assigned is not part of it
+    made = {k: v for k, v in arr["Radarr (CS)"].items() if k != "id"}
+    golden("profilarr_arr_new_form", {**made, "api_key": "<apiKey>"})
 
 
 def test_second_sync_posts_nothing(pilot):
@@ -204,6 +206,51 @@ def test_the_api_key_never_rides_on_the_form_actions(pilot):
     env = pilot("profilarr", "sonarr")
     claimed(env)
     assert run(env).results[0].status == "ok" and len(env.profilarr.arr) == 1
+
+
+def test_unlink_deletes_the_managed_entries_with_the_pinned_form_action(pilot):
+    env = pilot("profilarr", "sonarr", "radarr")
+    claimed(env)
+    assert sorted(r.status for r in run(env).results) == ["ok", "ok"]
+    ids = {e["name"]: str(e["id"]) for e in env.profilarr.arr}
+    assert set(ids) == {"Radarr (CS)", "Sonarr (CS)"}
+    by_cap = {r["capability"]: r for r in rows(env.rt) if r["consumer"] == "profilarr"}
+    before = len(env.profilarr.forms)
+    assert unlink(LinkCtx(env.rt), by_cap["arr:tv"]) is None
+    assert unlink(LinkCtx(env.rt), by_cap["arr:movies"]) is None
+    assert env.profilarr.arr == []
+    assert [p for _m, p in env.profilarr.requests].count("/arr?/delete") == 2
+
+    deleted = [form for path, form in env.profilarr.forms[before:] if path == "/arr"]
+    assert deleted == [{"id": ids["Sonarr (CS)"]}, {"id": ids["Radarr (CS)"]}]
+    for path, headers in env.profilarr.form_headers[before:]:
+        if path == "/arr":
+            assert headers["Origin"] == "http://profilarr:6868" and headers["Host"] == "profilarr:6868"
+
+
+def test_unlink_is_idempotent_when_the_entry_is_already_gone(pilot):
+    env = pilot("profilarr", "sonarr")
+    claimed(env)
+    run(env)
+    (link,) = [r for r in rows(env.rt) if r["consumer"] == "profilarr"]
+    assert unlink(LinkCtx(env.rt), link) is None and env.profilarr.arr == []
+    before = len(env.profilarr.requests)
+    assert unlink(LinkCtx(env.rt), link) is None
+    after = env.profilarr.requests[before:]
+    assert not any(path == "/arr?/delete" for _m, path in after)  # nothing to delete: no form post
+    assert not any(path == "/auth/login" for _m, path in after)  # and no sign-in either
+
+
+def test_a_refused_delete_is_a_link_failure(pilot):
+    env = pilot("profilarr", "sonarr")
+    claimed(env)
+    run(env)
+    (link,) = [r for r in rows(env.rt) if r["consumer"] == "profilarr"]
+    assert len(env.profilarr.arr) == 1
+    env.profilarr.delete_status = 500
+    why = unlink(LinkCtx(env.rt), link)
+    assert why and "500" in why
+    assert len(env.profilarr.arr) == 1  # the server kept its entry
 
 
 def test_every_form_post_carries_a_host_equal_to_the_origin_authority(pilot):

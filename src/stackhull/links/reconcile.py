@@ -294,6 +294,18 @@ class _Sync:
         installed = set(records.installed_apps(self.rt.db))
         return bool(_rows(self.rt, "WHERE id = ?", (row["id"],))) and {row["consumer"], row["provider"]} <= installed
 
+    def missing_unlink(self, row: sqlite3.Row) -> str | None:
+        """Return why the link's created objects cannot be removed, else ``None``.
+
+        A consumer that declares ``link_<cap>`` but ships no ``unlink_<cap>`` cannot delete what the link made. The
+        sync reports that row ``exists-unmanaged`` (a decision for the operator) instead of ``ok``, which would hide
+        the fact that turning the link off cannot clean the app.
+        """
+        name = hook_name_for(row["capability"], "unlink")
+        if _has_hook(self.rt, row["consumer"], name):
+            return None
+        return _missing_unlink(row["consumer"], row["capability"])
+
     def precheck(self, row: sqlite3.Row) -> tuple[str, str | None, int] | None:
         """Run the consumer's ``precheck_<cap>`` hook, if any: a step that needs no healthy provider (WP-274).
 
@@ -369,6 +381,8 @@ class _Sync:
                             provider=prov, link=info)  # fmt: skip
         status, err = _map(res, cons)
         refs = [r if isinstance(r, ManagedRef) else ManagedRef(**r) for r in (res.value or ())]
+        if status == "ok" and (why := self.missing_unlink(row)) is not None:
+            return UNMANAGED, why, res.writes, res, refs  # keep the refs: linking worked, only removal cannot
         return status, err, res.writes, res, refs if status == "ok" else list(stored_refs(row))
 
 
@@ -498,8 +512,18 @@ def _clear_degraded(rt: Any, scope: dict[str, Any], errored: set[str]) -> None:
         log.debug("degraded flag not cleared: %s", exc)
 
 
+def _missing_unlink(consumer: str, capability: str) -> str:
+    """Return the report for a consumer that ships ``link_<cap>`` but no ``unlink_<cap>``."""
+    return (f"{consumer} has no {hook_name_for(capability, 'unlink')} hook: "
+            f"the entries it created for {capability} cannot be removed")
+
+
 def unlink(ctx: Any, row: sqlite3.Row, *, lock: bool = True) -> str | None:
-    """Run the consumer's ``unlink_<cap>``; return the failure message, else ``None``."""
+    """Run the consumer's ``unlink_<cap>``; return the failure message, else ``None``.
+
+    A missing hook is a failure, not a success: the objects the link created stay in the app while the row would be
+    marked inactive, so the run reports it instead of silently skipping.
+    """
     cons, prov, cap = row["consumer"], row["provider"], row["capability"]
     try:
         _ = (ctx.runtime.registry.get(cons), ctx.runtime.registry.get(prov))
@@ -508,12 +532,21 @@ def unlink(ctx: Any, row: sqlite3.Row, *, lock: bool = True) -> str | None:
     with ctx.locked(f"app:{cons}", f"app:{prov}") if lock else nullcontext():
         res = run_phase(ctx, cons, hook_name_for(cap, "unlink"), mode="reconcile", provider=prov,
                         link=LinkInfo(cap, "off", stored_refs(row)))  # fmt: skip
+    if res.status == "skipped":  # no ``unlink_<cap>`` hook: nothing was deleted
+        return _missing_unlink(cons, cap)
     return None if res.ok else res.message
 
 
 def _unlink_job(ctx: Any, link_id: int) -> None:
     rt, row = ctx.runtime, _row(ctx.runtime, link_id)
     ctx.step(f"unlink {row['consumer']} ← {row['provider']} ({row['capability']})")
+    if not _has_hook(rt, row["consumer"], hook_name_for(row["capability"], "unlink")):
+        why = _missing_unlink(row["consumer"], row["capability"])
+        _save(rt, link_id, status=UNMANAGED, last_error=redact(why)[:500])
+        activity.record(rt.db, actor="system", action="link.unlink_failed", target=row["consumer"],
+                        detail={"provider": row["provider"], "capability": row["capability"],
+                                "error": redact(why)[:200]})  # fmt: skip
+        raise LinkError("invalid", f"unlink failed: {why}")
     if (why := unlink(ctx, row)) is not None:
         _save(rt, link_id, status="error", last_error=redact(why)[:500])
         raise LinkError("invalid", f"unlink failed: {why}")

@@ -21,6 +21,8 @@ class FakeProfilarr:
         self.key, self.origin = key, origin
         self.user: tuple[str, str] | None = None
         self.arr: list[dict] = []
+        self.arr_seq = 0  # the id the next ``/arr/new`` entry gets
+        self.delete_status: int | None = None  # make the delete form action answer this status instead
         self.sessions: set[str] = set()
         self.requests: list[tuple[str, str]] = []
         self.forms: list[tuple[str, dict]] = []
@@ -70,7 +72,23 @@ class FakeProfilarr:
                 return self._r(403)
             if set(form) != set(ARR_FIELDS):
                 return self._r(400)
-            self.arr.append(dict(form))
+            self.arr_seq += 1
+            self.arr.append({**form, "id": self.arr_seq})
+            return self._r(303, loc="/arr")
+        if p == "/arr" and method == "POST" and urlsplit(path).query == "/delete":
+            # the /arr page's delete form action: same session and CSRF check as /arr/new; the id in the form
+            if headers.get("Origin") != self.origin or "session=sess-1" not in headers.get("Cookie", ""):
+                return self._r(403)
+            if self.delete_status is not None:
+                return self._r(self.delete_status)
+            try:
+                ident = int(form.get("id", ""))
+            except (TypeError, ValueError):
+                return self._r(400)
+            row = next((e for e in self.arr if e.get("id") == ident), None)
+            if row is None:
+                return self._r(404)
+            self.arr.remove(row)
             return self._r(303, loc="/arr")
         return self._r(404)
 
