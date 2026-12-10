@@ -31,6 +31,7 @@ from stackhull.docker.registry_client import RegistryClient
 from stackhull.lifecycle import records
 from stackhull.lifecycle import edge as _edge  # noqa: F401  (registers edge.* and its check)
 from stackhull.lifecycle import login_guard as _login_guard  # noqa: F401  (registers auth.login_guard and its check)
+from stackhull.lifecycle import login_policy as _login_policy  # noqa: F401  (registers auth.login_policy and edge.lan_without_login)
 from stackhull.lifecycle import install as _install  # noqa: F401  (registers app.install)
 from stackhull.lifecycle import redeploy as _redeploy  # noqa: F401  (restart/start/stop)
 from stackhull.lifecycle import remove as _remove  # noqa: F401  (registers app.remove)
