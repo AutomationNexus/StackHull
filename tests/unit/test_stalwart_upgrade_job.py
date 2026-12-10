@@ -134,13 +134,15 @@ class Answers:
 
 
 def test_the_migration_answers_cover_the_forwarded_header_listener():
-    """The 1.x tool asks which source and hop count its x:Http listener trusts; an unanswered one stops P3."""
+    """``stalwart-migrate:1.0.8`` (stalwartlabs/stalwart, prompts.toml) asks which source and hop count its
+    ``x:Http`` listener trusts; an unanswered question stops P3."""
+    repo, tag, digest = pin_parts("stalwart-migrate")
+    assert (repo, tag) == ("docker.io/stalwartlabs/stalwart-migrate", "1.0.8") and digest
     questions = [Question("http_forwarded", "x:Http", use_forwarded=True)]
     assert Answers.loads(steps.ANSWERS).validate(questions) == []
     data = tomllib.loads(steps.ANSWERS)  # the answer joins the file without changing the others
     assert data["version"] == 1 and data["global"]["changed_defaults"] == {"policy": "recommended"}
     assert data["instance"]["http_forwarded"]["x:Http"] == {"source": "xForwardedFor", "hops": 1}
-
 
 
 def _stub_module():

@@ -152,7 +152,8 @@ yours; the forward notice tracks it.
 A non-empty **allowed clients** list is AdGuard's allowlist mode: it answers only the listed entries, so a
 ClientID alone refuses every other client, your LAN included. Add the LAN subnet(s) next to the ClientIDs (or
 keep the list empty while 853 is unbound); `cs doctor` reports the state as `apps.adguard_dot` and warns while
-the list holds ClientIDs but no subnet entry.
+the list holds ClientIDs but no subnet entry, before and after the bind (once 853 is unbound, the sequence has
+stopped and it leaves the list alone).
 
 1. Turn on the wildcard certificate (DNS-01), and add `adguard` to `certs.consumers`.
 2. Bind 853/tcp and 853/udp for adguard (`cs network bind` or Settings).

@@ -226,6 +226,20 @@ def test_an_http_readiness_probe_must_pass_next_to_an_open_socket(tmp_path):
         server.shutdown()
 
 
+def test_a_failed_probe_names_its_scheme_and_address(tmp_path):
+    """A tcp success beside an http failure says which check failed and where (tcp:// vs http://)."""
+    server, port = serve()
+    try:
+        health_yaml = (f"{{ tcp: {{ container: main, port: {port} }}, "
+                       "http: { container: main, port: 1, path: /api/health/ready }, timeout: 3 }")
+        gate = Gate(tmp_path, health_yaml=health_yaml)
+        gate.add()
+        result = probe_once(gate.app, gate.rt)
+        assert not result.ok and result.detail.startswith("http://127.0.0.1:1/api/health/ready:")
+    finally:
+        server.shutdown()
+
+
 def test_maintainerr_readiness_probe_is_declared():
     """The install gate probes the port and the readiness path, not the port alone."""
     from pathlib import Path

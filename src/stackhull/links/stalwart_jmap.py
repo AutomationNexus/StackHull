@@ -31,6 +31,9 @@ CORE = "urn:ietf:params:jmap:core"
 STALWART = "urn:stalwart:jmap"
 SINGLETON = "singleton"
 MAX_REDIRECTS = 3
+# the forwarded-header answer (both the 0.x migration's answers file and the JMAP Http singleton use it)
+FORWARDED_IP_SOURCE = "xForwardedFor"
+FORWARDED_HOPS = 1
 LISTENERS = {  # name -> (port, protocol, implicitTls, useTls): the six listeners Stackhull manages (STALWART-SPEC 2)
     "smtp": (25, "smtp", False, True),
     "submissions": (465, "smtp", True, True),
@@ -319,7 +322,8 @@ class StalwartJmap:
             want["maxAge"] = max_age_ms  # a Duration, milliseconds (default 604800000); units are U5
         return self.set_singleton("MtaSts", want, apply=apply)
 
-    def set_http(self, client_ip_source: str = "xForwardedFor", hops: int = 1, *, apply: bool = True) -> JmapPlan:
+    def set_http(self, client_ip_source: str = FORWARDED_IP_SOURCE, hops: int = FORWARDED_HOPS, *,
+                 apply: bool = True) -> JmapPlan:  # fmt: skip
         """Set ``Http.clientIpSource`` / ``forwardedHops`` (the replacement of ``use-x-forwarded``)."""
         return self.set_singleton("Http", {"clientIpSource": client_ip_source, "forwardedHops": hops}, apply=apply)
 

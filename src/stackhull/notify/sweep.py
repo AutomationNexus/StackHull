@@ -30,7 +30,7 @@ def _probe(rt: Any, app_id: str) -> health.ProbeResult | None:
     """Probe one app; ``None`` when it should be skipped (busy, unknown, or the probe itself broke)."""
     try:
         manifest = rt.registry.get(app_id)
-        main = health.container_name(app_id, manifest.health.probe().container)
+        main = health.container_name(app_id, "main")  # the app's own container decides whether it is stopped
         info = rt.docker.inspect_container(main)
         if info is not None and (info.get("State") or {}).get("Status") in STOPPED:
             return health.ProbeResult(True, "stopped by the operator", main)

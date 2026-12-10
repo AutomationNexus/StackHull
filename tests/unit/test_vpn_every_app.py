@@ -17,7 +17,7 @@ import yaml
 from test_render_vpn import BUNDLED, DIGEST, SETTINGS, STATE, WG, compare, services
 
 from stackhull.apps import custom, vpn
-from stackhull.apps.manifest import load_manifest
+from stackhull.apps.manifest import HttpProbe, TcpProbe, VpnSharedSpec, load_manifest
 from stackhull.apps.registry import Registry
 from stackhull.core.settings import Settings
 from stackhull.lifecycle.alloc import desired_binds
@@ -132,6 +132,29 @@ def test_the_alternate_port_applies_whenever_the_vpn_is_on():
     assert moved.containers.main.env["ROCKET_PORT"] == "8090"
     fs = vpn.effective(manifest("flaresolverr"), {"vpn": SHARED})
     assert [p.port for p in fs.provides] == [8195] and fs.containers.main.env["PORT"] == "8195"
+
+
+def test_both_probes_move_with_the_main_port():
+    m = manifest("maintainerr").model_copy(update={
+        "vpn_shared": VpnSharedSpec(ports={6246: 6247}, env={"PORT": "6247"})})
+    moved = vpn.effective(m, {"vpn": SHARED})
+    assert [p.port for p in moved.health.probes()] == [6247, 6247]  # tcp and http: both are main's
+    assert {moved.health.tcp.port, moved.health.http.port, moved.containers.main.web_port} == {6247}
+    assert vpn.main_ports(m, shared=True) == {6247}
+
+
+def test_a_probe_port_alone_is_judged_against_the_tunnel():
+    """A probe may name a port main does not: it is main's, so the tunnel's moved listeners still clash."""
+    base = manifest("maintainerr")
+    health = base.health.model_copy(update={
+        "tcp": TcpProbe(container="main", port=18000),
+        "http": HttpProbe(container="main", port=18000, path="/api/health/ready"),
+    })
+    m = base.model_copy(update={"health": health})
+    assert 18000 not in vpn.main_ports(base)
+    assert 18000 in vpn.main_ports(m)
+    assert vpn.problems(m, {"enabled": True}, attached=False) == [
+        ("vpn", "port 18000 is used by the gluetun sidecar; maintainerr cannot be routed through it")]
 
 
 def test_the_shared_member_set_has_no_clash():

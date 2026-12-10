@@ -199,10 +199,10 @@ def test_ip_and_cidr_entries_are_no_clientids(rt):
 def test_clientids_without_a_lan_subnet_warn_about_the_allowlist(rt):
     """A ClientID-only list serves those devices and refuses the LAN: the doctor names the allowlist mode."""
     ready(rt, allowed=(CLIENTID,))
-    assert dot.allowlist(rt) == (1, 0)
     res = doctor(rt)
-    assert res.id == dot.CHECK and res.status == "warn" and res.data == {"state": "allowlist"}
+    assert res is not None and res.status == "warn" and res.data == {"state": "allowlist"}
     assert "allowlist" in res.summary
+    assert dot.allowlist(rt) == (1, 0)
     conf(rt, [CLIENTID, "192.168.1.0/24"])  # the LAN subnet next to the ClientID: no row
     assert dot.allowlist(rt) == (1, 1) and doctor(rt) is None
 
@@ -210,7 +210,8 @@ def test_clientids_without_a_lan_subnet_warn_about_the_allowlist(rt):
 def test_a_clientid_only_allowlist_still_warns_after_the_bind(rt):
     ready(rt, allowed=(CLIENTID,))
     assert dot.reconcile(rt) == "bound" and len(binds(rt)) == 2
-    assert doctor(rt).data == {"state": "allowlist"}
+    res = doctor(rt)
+    assert res is not None and res.status == "warn" and res.data == {"state": "allowlist"}
     conf(rt, [CLIENTID, "192.168.1.0/24"])
     assert doctor(rt) is None
 
@@ -265,6 +266,21 @@ def test_an_operator_who_unbinds_later_is_recorded_once_and_not_fought(rt):
     assert dot.reconcile(rt) == "done" and dot.reconcile(rt) == "done"
     assert binds(rt) == [] and len(rt.run.jobs) == 1
     assert [r.action for r in rows(rt)] == [dot.UNBOUND, dot.BOUND]
+
+
+def test_a_hand_rebind_is_warned_about_the_same_way(rt):
+    """A bind made after an unbind counts: the state follows the stored bind, not the history."""
+    ready(rt)
+    assert dot.reconcile(rt) == "bound"
+    rec = records.get_app(rt.db, "adguard")
+    records.upsert_app(rt.db, "adguard", options={"network": {"binds": []}}, exposure=rec.exposure,
+                       auth_mode=rec.auth_mode)  # fmt: skip
+    assert dot.reconcile(rt) == "done" and binds(rt) == []
+    mine = {"container": "main", "container_port": 853, "proto": "tcp", "host_port": 853, "family": "v4"}
+    records.upsert_app(rt.db, "adguard", options={"network": {"binds": [mine]}}, exposure=rec.exposure,
+                       auth_mode=rec.auth_mode)  # fmt: skip
+    res = doctor(rt)
+    assert res is not None and res.status == "warn" and res.data == {"state": "allowlist"}
 
 
 @pytest.mark.parametrize("undo", ["wildcard", "consumer"])

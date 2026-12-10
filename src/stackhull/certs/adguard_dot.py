@@ -413,8 +413,8 @@ def check_adguard_dot(ctx: CheckContext) -> CheckResult | None:
     s = ctx.settings
     if BOUND in done:  # the clients were emptied after the bind: an open resolver on 853 (never auto-unbound)
         got = allowlist(ctx, rec)
-        bound = UNBOUND not in done and _bound_853(rec) and got is not None and got[0] == 0
-        mode = UNBOUND not in done and got is not None and got[0] > 0 and got[1] < 1
+        bound = got is not None and got[0] == 0 and bool(_bound_853(rec))
+        mode = got is not None and got[0] > 0 and got[1] < 1 and bool(_bound_853(rec))
         state = "bound_no_clients" if bound else "allowlist" if mode else ""
     elif s.certs.challenge != CHALLENGE and s.edge.domain and rec.exposure == "domain":
         state = "http01"

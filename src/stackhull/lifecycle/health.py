@@ -322,10 +322,11 @@ def _one(rt: Any, name: str, probe: Any, restarts: dict[str, int]) -> ProbeResul
     ip = _address(rt, name, info)
     if not ip:
         return ProbeResult(False, f"container {name} has no address this host can reach", name)
+    url = f"tcp://{ip}:{probe.port}" if isinstance(probe, TcpProbe) else f"http://{ip}:{probe.port}{probe.path}"
     try:
         if isinstance(probe, TcpProbe):
             socket.create_connection((ip, probe.port), timeout=3).close()
-            return ProbeResult(True, f"tcp://{ip}:{probe.port} -> connected", name)
+            return ProbeResult(True, f"{url} -> connected", name)
         conn = http.client.HTTPConnection(ip, probe.port, timeout=HTTP_PROBE_S)
         try:  # redirects are not followed: a 3xx is a status like any other
             # a Host-checked app (Homepage's healthcheck) gets the manifest's Host; others the address
@@ -335,8 +336,7 @@ def _one(rt: Any, name: str, probe: Any, restarts: dict[str, int]) -> ProbeResul
         finally:
             conn.close()
     except (OSError, http.client.HTTPException) as exc:
-        return ProbeResult(False, f"{ip}:{probe.port}: {type(exc).__name__}", name)
-    url = f"http://{ip}:{probe.port}{probe.path}"
+        return ProbeResult(False, f"{url}: {type(exc).__name__}", name)
     return ProbeResult(_status_ok(probe.expect, resp.status), f"{url} -> {resp.status}", name)
 
 

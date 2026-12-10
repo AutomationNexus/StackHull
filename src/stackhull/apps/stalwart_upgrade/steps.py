@@ -41,6 +41,7 @@ from stackhull.apps.stalwart.hooks import CERT_FILES, STORE_CONFIG
 from stackhull.core import redaction
 from stackhull.docker.controller import OneshotMount
 from stackhull.docker.images import helper_image, pin_parts
+from stackhull.links.stalwart_jmap import FORWARDED_HOPS, FORWARDED_IP_SOURCE
 
 APP = su.APP
 MAIN = "cs-stalwart"
@@ -57,7 +58,7 @@ MIGRATE_TIMEOUT = 4 * 3600
 CLI_TIMEOUT = 3600
 SELECTOR = re.compile(r"^signature\..+\.selector$")  # the id holds the domain (``rsa-example.com``)
 DOMAINKEY = re.compile(r"(?m)^\s*([A-Za-z0-9_-]+)\._domainkey\b")
-ANSWERS = """version = 1
+ANSWERS = f"""version = 1
 
 [global.categories]
 include = ["settings", "principals", "mail", "calendars", "contacts", "files", "sieve", "identities",
@@ -67,8 +68,8 @@ include = ["settings", "principals", "mail", "calendars", "contacts", "files", "
 policy = "recommended"
 
 [instance.http_forwarded."x:Http"]
-source = "xForwardedFor"
-hops = 1
+source = "{FORWARDED_IP_SOURCE}"
+hops = {FORWARDED_HOPS}
 """
 
 

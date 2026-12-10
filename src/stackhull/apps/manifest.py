@@ -689,7 +689,7 @@ class HealthSpec(_Model):
         if len(single) > 1 or (single and (self.http is not None or self.tcp is not None)):
             raise ValueError("health needs exactly one of docker or running, and never with http or tcp")
         if not (single or self.http is not None or self.tcp is not None):
-            raise ValueError("health needs exactly one of http, tcp, docker, running")
+            raise ValueError("health needs at least one of http, tcp, docker, running; docker and running must be alone")
         return self
 
     def probes(self) -> tuple[HttpProbe | TcpProbe | DockerProbe | RunningProbe, ...]:

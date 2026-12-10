@@ -46,10 +46,9 @@ checklist:
       127.0.0.53:53, so bind a specific host IP or set DNSStubListener=no.
   - id: dot-doq
     title: >-
-      DoT/DoQ: forward 853 tcp and udp (see the forward notice). A fresh DNS-01 install turns on the
-      wildcard certificate, the consumer entry and the 853 binds once a ClientID is allowed and the
-      list also names your LAN subnet(s); under http-01 or an adopted v1, by hand. The DNS records
-      follow the bind.
+      DoT/DoQ: forward 853 tcp and udp (see the forward notice). A fresh DNS-01 install binds 853 once
+      a ClientID is allowed; a ClientID alone is allowlist mode and refuses the rest of the LAN, so add
+      LAN subnet(s) too (or leave the list empty while unbound). http-01 or adopted v1: by hand.
   - id: dot-doq-clients
     title: >-
       DoT/DoQ clients use <clientid>.adguard.<domain> (Android Private DNS), tls:// or
