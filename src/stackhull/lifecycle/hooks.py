@@ -72,6 +72,9 @@ class SqliteQueryError(Exception):
 
 
 LINK_DEFERRED = "deferred: the consumer runs its v1 image until its upgrade (MIGRATION section 9)"
+# The link statuses that are not a failure (MIGRATION section 5 step 11); the migration's verify step and the
+# doctor's links check read the same set. A ``pending`` row is fine too while it is deferred (``LINK_DEFERRED``).
+LINK_OK = ("ok", "checklist", "inactive")
 
 
 class LinkDeferred(Exception):
