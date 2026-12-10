@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import re
 import secrets
 import sqlite3
@@ -507,6 +508,9 @@ class _Record:
 
     def __init__(self, threshold: int, max_lock: float = MAX_LOCK) -> None:
         self.threshold, self.max_lock = threshold, max_lock
+        # The first strike count whose doubling reaches ``max_lock``; from there the cap applies,
+        # so a sustained spray never grows ``2 ** (strikes - 1)`` without bound.
+        self.cap_strike = max(1, math.ceil(math.log2(max_lock / FIRST_LOCK)) + 1)
         self.fails, self.strikes, self.until = [], 0, 0.0
 
     def fail(self, now: float) -> None:
@@ -516,7 +520,8 @@ class _Record:
         self.fails.append(now)
         if len(self.fails) >= self.threshold or self.strikes:
             self.strikes += 1
-            self.until = now + min(FIRST_LOCK * 2 ** (self.strikes - 1), self.max_lock)
+            lock = self.max_lock if self.strikes >= self.cap_strike else FIRST_LOCK * 2 ** (self.strikes - 1)
+            self.until = now + min(lock, self.max_lock)
 
 
 class LoginLimiter:
@@ -636,5 +641,7 @@ class LoginLimiter:
             self._ips.pop(ip, None)
             self._forget(ip)
             self._ensure_all()
-            self._all = _Record(GLOBAL, GLOBAL_MAX_LOCK)
+            # Forget the persisted row before resetting memory: if the delete fails, this process
+            # still unlocks and a restart can only re-read a row clamped to GLOBAL_MAX_LOCK.
             self._forget(self.GLOBAL_KEY)
+            self._all = _Record(GLOBAL, GLOBAL_MAX_LOCK)
