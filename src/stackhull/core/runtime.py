@@ -58,6 +58,7 @@ from stackhull.certs import renewal_check as _renewal_check  # noqa: F401  (regi
 from stackhull.net import extra_jobs as _extra_jobs  # noqa: F401  (registers network.extra_*)
 from stackhull.net import forward as _forward  # noqa: F401  (registers net.forward_check, net.forwards)
 from stackhull.dns import reconcile as _dns_reconcile  # noqa: F401  (registers dns.reconcile)
+from stackhull.dns import doctor as _dns_doctor  # noqa: F401  (registers the dns.* doctor checks)
 from stackhull.net import tunnel_watch as _tunnel_watch  # noqa: F401  (registers vpn.ipv6_watch)
 from stackhull.net import vpn_verify as _vpn_verify  # noqa: F401  (registers vpn.verify)
 from stackhull.net import preflight as _net_preflight  # noqa: F401  (registers checks)

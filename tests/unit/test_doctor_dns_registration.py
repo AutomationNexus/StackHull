@@ -1,0 +1,39 @@
+"""``stackhull doctor`` must carry every check the product ships, the ``dns.*`` ones included.
+
+The checks register themselves when their module is imported. The DNS checks live in
+``stackhull.dns.doctor``, which nothing else imports, so unless the runtime pulls it in the module
+is dead in every real process and the doctor's DNS subjects never appear. A fresh interpreter is
+the only honest probe: any other test may already have imported the module, which would hide the
+omission.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+
+IDS = (
+    "dns.mode",
+    "dns.token_scope",
+    "dns.drift",
+    "dns.pending_review",
+    "dns.v4_unproven",
+    "dns.ptr",
+    "dns.dnssec",
+    "dns.tlsa",
+    "dns.lan_rewrites",
+    "dns.mail",
+)
+
+
+def test_importing_the_runtime_registers_the_dns_doctor_checks():
+    probe = (
+        "import stackhull.core.runtime\n"
+        "from stackhull.core import checks\n"
+        f"print(*(cid in checks._REGISTRY for cid in {IDS!r}))\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", probe], capture_output=True, text=True, timeout=120, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.split() == ["True"] * len(IDS), done.stderr
