@@ -481,11 +481,12 @@ def effective(m: Any, options: Mapping[str, Any] | None) -> Any:
         "listens": tuple(port(p) for p in main.listens),
         "ports": tuple(p.model_copy(update={"container": port(p.container)}) for p in main.ports),
         **({"image_healthcheck": check} if check else {})})  # fmt: skip
-    probe = m.health.probe()
-    health = m.health
-    if getattr(probe, "container", None) == "main" and getattr(probe, "port", None):
-        kind = "http" if m.health.http is not None else "tcp"
-        health = m.health.model_copy(update={kind: probe.model_copy(update={"port": port(probe.port)})})
+    moved: dict[str, Any] = {}
+    for kind in ("http", "tcp"):  # a manifest may carry both: the tunnel moves the port of each main probe
+        probe_kind = getattr(m.health, kind)
+        if probe_kind is not None and probe_kind.container == "main" and probe_kind.port:
+            moved[kind] = probe_kind.model_copy(update={"port": port(probe_kind.port)})
+    health = m.health.model_copy(update=moved) if moved else m.health
     http = m.routes.http
     routes = m.routes.model_copy(update={"http": http.model_copy(update={"port": port(http.port)})}) if http else m.routes
     return m.model_copy(update={
@@ -503,10 +504,9 @@ def main_ports(m: Any, shared: bool = False) -> set[int]:
     # a provide served by a sidecar (WP-267's exporter) is in the sidecar's own namespace, never main's
     ports = {p.container for p in main.ports} | set(main.listens) | {p.port for p in m.provides if p.port and not p.container}
     ports |= {p for p in (main.web_port, m.http_port) if p}
-    probe = m.health.probe()
-    if getattr(probe, "container", None) == "main" and getattr(probe, "port", None):
-        ports.add(probe.port)
-    return ports | set(mv.values())
+    probe_ports = {p.port for p in m.health.probes()
+                   if getattr(p, "container", None) == "main" and getattr(p, "port", None)}  # fmt: skip
+    return ports | set(mv.values()) | probe_ports
 
 
 def moves_listeners(ports: set[int]) -> bool:

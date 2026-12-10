@@ -65,6 +65,10 @@ include = ["settings", "principals", "mail", "calendars", "contacts", "files", "
 
 [global.changed_defaults]
 policy = "recommended"
+
+[instance.http_forwarded."x:Http"]
+source = "xForwardedFor"
+hops = 1
 """
 
 

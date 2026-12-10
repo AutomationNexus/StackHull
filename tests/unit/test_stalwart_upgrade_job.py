@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -89,6 +90,57 @@ class Secrets:
 
 
 STUB = Path(__file__).parents[1] / "fixtures" / "stalwart_upgrade" / "migrate_v016_stub.py"
+
+
+class Question:
+    """One question the migrate tool asks of its answers; only the forwarded-header form is modelled."""
+
+    def __init__(self, kind, name, *, use_forwarded=False):
+        self.kind, self.name, self.use_forwarded = kind, name, use_forwarded
+
+
+class Missing:
+    """The tool's marker for an unanswered question."""
+
+    def __init__(self, question):
+        self.question = question
+
+    def __repr__(self):
+        return f"Missing({self.question.kind} {self.question.name})"
+
+
+class Answers:
+    """The migrate tool's answers file: ``validate`` is the forwarded-header question of the pinned tool."""
+
+    def __init__(self, data):
+        self.data = data
+
+    @classmethod
+    def loads(cls, text):
+        return cls(tomllib.loads(text))
+
+    def _answer(self, question):
+        if question.kind != "http_forwarded":
+            return None
+        return (self.data.get("instance") or {}).get("http_forwarded", {}).get(question.name)
+
+    def validate(self, questions):
+        out = []
+        for q in questions:
+            got = self._answer(q)
+            if got is None or (q.use_forwarded and (got.get("source") != "xForwardedFor" or got.get("hops") != 1)):
+                out.append(Missing(q))
+        return out
+
+
+def test_the_migration_answers_cover_the_forwarded_header_listener():
+    """The 1.x tool asks which source and hop count its x:Http listener trusts; an unanswered one stops P3."""
+    questions = [Question("http_forwarded", "x:Http", use_forwarded=True)]
+    assert Answers.loads(steps.ANSWERS).validate(questions) == []
+    data = tomllib.loads(steps.ANSWERS)  # the answer joins the file without changing the others
+    assert data["version"] == 1 and data["global"]["changed_defaults"] == {"policy": "recommended"}
+    assert data["instance"]["http_forwarded"]["x:Http"] == {"source": "xForwardedFor", "hops": 1}
+
 
 
 def _stub_module():

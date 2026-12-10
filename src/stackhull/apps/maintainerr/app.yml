@@ -22,7 +22,12 @@ capabilities: [vpn]
 exposure: { default: domain, allowed: [internal, domain] }
 auth: { default: sso }
 own_login: false
-health: { tcp: { container: main, port: 6246 }, timeout: 120 }
+# both probes must pass: the port opens before the database is readable, and /api/health/ready is what fails
+# on a corrupt or absent database (a socket alone is not health)
+health:
+  tcp: { container: main, port: 6246 }
+  http: { container: main, port: 6246, path: /api/health/ready, expect: [200] }
+  timeout: 120
 consumes:
   - { capability: media-server, need: optional, cardinality: one, prefer: [plex] }  # Plex only (WP-269)
   - { capability: media-stats, need: optional, cardinality: one, prefer: [tautulli] }  # WP-299: Tautulli's URL and key
