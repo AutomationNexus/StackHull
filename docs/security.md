@@ -40,8 +40,10 @@ it, and no path or digest is ever logged alongside a value.
 - The password is 12 to 1024 characters and must differ from the username. There are no
   composition rules. It is stored as an argon2id hash.
 - **Failed logins are rate limited:** 5 failures in 15 minutes from one address lock that address,
-  starting at one minute and doubling up to one hour. A global ceiling covers many addresses at
-  once. Loopback is never locked by the global ceiling.
+  starting at one minute and doubling up to one hour. A global slow-down also covers many addresses
+  at once: 20 failures across addresses lock every non-loopback address — the operator's included —
+  for at most 5 minutes, and a successful sign-in clears it for everyone at once. Loopback is never
+  locked by the global slow-down.
 - **The second factor** is TOTP (RFC 6238, any authenticator app), with 10 one-use recovery codes.
   Enrol it in Settings, Auth. `cs auth totp status` shows it, and `cs auth totp disable` turns it
   off from the host (when you lost the device and the recovery codes). Keep the host clock in sync:

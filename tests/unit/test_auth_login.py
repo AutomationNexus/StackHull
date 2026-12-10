@@ -88,6 +88,18 @@ def test_global_ceiling_locks_lan_but_never_loopback(api, monkeypatch):
     assert Browser(api).login(PASSWORD).status_code == 200  # loopback is not
 
 
+def test_a_successful_sign_in_clears_the_global_lock_for_everyone(api, monkeypatch):
+    freeze(monkeypatch)
+    trust_proxy(monkeypatch)
+    for n in range(4):  # 4 addresses x 5 failures = 20: the global record locks every remote address
+        for _ in range(5):
+            assert _lan(api, n).login(BAD).status_code == 401
+    assert _lan(api, 9).login(PASSWORD).status_code == 429
+
+    assert Browser(api).login(PASSWORD).status_code == 200  # the operator signs in over loopback
+    assert _lan(api, 9).login(PASSWORD).status_code == 200  # and that clears it for everyone
+
+
 def test_an_untrusted_bridge_peer_cannot_reach_login_whatever_it_claims(api):
     """WP-326 (HARD-2): ``172.30.0.11`` on the bridge listener is a container; login is refused before the limiter."""
     for i in range(5):
