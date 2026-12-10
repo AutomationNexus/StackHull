@@ -370,6 +370,7 @@ a network that exists keeps its subnet. If the list leaves no free /24 the pick 
 ## The Observe network
 
 Loki, Prometheus and Alloy have no login of their own, so they must not sit where every app can reach them.
+Each defaults to the domain behind the Stackhull sign-in, or internal on request; they never take a LAN port.
 `cs-observe` is the Observe stack's own bridge under the per-stack model (created and addressed like every
 other stack net, following `network.v6_mode`):
 

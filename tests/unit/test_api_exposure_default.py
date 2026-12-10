@@ -14,7 +14,7 @@ from stackhull.lifecycle import setup_install as si
 
 # WP-261i: an app with no login of its own no longer allows a LAN port, so with no domain it needs one
 NEEDS_DOMAIN = {"stalwart", "vaultwarden", "chrome", "firefox", "heimdall", "maintainerr", "threadfin",
-                "cleanuparr", "homepage"}
+                "cleanuparr", "homepage", "prometheus", "loki", "alloy"}
 LAN_WITHOUT_LOGIN: set[str] = set()
 SKIP_WITHOUT_DOMAIN = NEEDS_DOMAIN | {"snappymail"}
 FALLBACK_TO_LAN = {"jellyfin", "plex", "grafana"}  # a domain default that lan allows: these changed default in WP-262/269
@@ -94,7 +94,7 @@ def test_the_store_list_carries_the_install_exposure_and_needs_domain(no_domain)
     # WP-261i: heimdall has no login of its own, so a LAN port is not among its exposures: it needs a domain
     assert (found["plex"]["install_exposure"], found["heimdall"]["install_exposure"]) == ("lan", None)
     assert found["heimdall"]["needs_domain"] is True
-    assert found["alloy"]["install_exposure"] == "internal"
+    assert found["alloy"]["install_exposure"] is None  # domain by default, no LAN placement: it needs a domain
     assert "traefik" in found and not found["traefik"]["needs_domain"]
 
 

@@ -213,12 +213,16 @@ def write_options(env: Env, app: dict[str, Any], m: Any) -> None:
 
     A new row of an app a v1 router served gets exposure ``domain`` when the manifest allows it, so the
     migration keeps a v1-public app on its hostname (WP-117); otherwise the manifest default. An existing
-    row keeps its exposure.
+    row keeps its exposure. A new row the manifest default sends to the domain is named in the log, so
+    that placement is not silent.
     """
     rt = env.rt
     rec = records.get_app(rt.db, m.id)
     routed = m.id in set((env.plan.get("edge") or {}).get("routers", {}).values())
     fresh = "domain" if routed and "domain" in m.exposure.allowed else m.exposure.default
+    if rec is None and not routed and m.exposure.default == "domain":
+        env.ctx.log(f"{m.id}: v1 never routed it; it now gets a signed-in page on the domain "
+                    "(choose internal to keep it off the domain)")
     options = {k: v for k, v in (rec.options if rec else {}).items() if k not in WRITES}
     if ms := mount_sources(env, app, m):
         options["mount_sources"] = ms

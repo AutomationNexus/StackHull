@@ -328,7 +328,8 @@ hardlink import into a full copy.
   so URLs the operator typed by hand keep resolving.
 - **The Observe network.** Loki, Prometheus and Alloy, which have no login, share a private
   `cs-observe` network with Grafana, ntfy, Uptime Kuma, Traefik and Homepage instead of sitting on the
-  bridge every app shares. A manifest says so with `link_networks: [observe]` and
+  bridge every app shares. Each defaults to the domain behind the Stackhull sign-in, or internal on request.
+  A manifest says so with `link_networks: [observe]` and
   `on_default_network: false` on its main container, for a fixed list of bundled apps only; a
   `domain` exposure always keeps an app on the bridge, so Traefik reaches it. The six
   download-pipeline `exporter` sidecars (Sonarr, Radarr, Lidarr, Prowlarr, SABnzbd, qBittorrent) are
