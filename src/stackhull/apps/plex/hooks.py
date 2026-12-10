@@ -108,9 +108,25 @@ def _create_libraries(ctx):
             name, kind, agent, scanner = LIBRARIES[lib]
             query = {"name": name, "type": kind, "agent": agent, "scanner": scanner, "language": "en-US",
                      "location": f"{DATA}/media/{lib}"}  # fmt: skip
-            r = ctx.http.post("/library/sections?" + "&".join(f"{k}={_q(v)}" for k, v in query.items()))
-            if r.status not in (200, 201):
-                raise LinkFailed(f"POST /library/sections ({name}) answered {r.status}")
+            _create_section(ctx, name, query)
+
+
+def _create_section(ctx, name, query):
+    """``POST /library/sections``, polled while it answers 401/403 like the ``GET`` above; the last answer.
+
+    Right after the claim Plex serves reads a little before it accepts writes, so a create is refused for a
+    moment after ``_sections`` got its 200. A refused create made nothing, so retrying it cannot duplicate a section.
+    """
+    last = []
+
+    def send():
+        last[:] = [ctx.http.post("/library/sections?" + "&".join(f"{k}={_q(v)}" for k, v in query.items()))]
+        return None if last[0].status in SIGNING_IN else last[0]
+
+    got = poll_until(send, timeout=SIGNIN_WAIT_S)
+    r = last[0] if got is None else got
+    if r.status not in (200, 201):
+        raise LinkFailed(f"POST /library/sections ({name}) answered {r.status}")
 
 
 def _host(ctx):
