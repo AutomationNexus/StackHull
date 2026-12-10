@@ -116,6 +116,15 @@ def test_exactly_one_probe():
     ok(make(health={"tcp": {"container": "main", "port": 80}}))
 
 
+def test_tcp_and_http_probes_share_one_gate():
+    """Both checks run: the port connects and the readiness path answers (a socket alone is not health)."""
+    h = {"tcp": {"container": "main", "port": 80},
+         "http": {"container": "main", "port": 80, "path": "/api/health/ready"}}
+    m = ok(make(health=h))
+    assert [type(p).__name__ for p in m.health.probes()] == ["TcpProbe", "HttpProbe"]
+    assert m.health.probe().path == "/api/health/ready"  # http stays the primary probe
+
+
 @pytest.mark.parametrize(
     "expect,want",
     [(200, (200,)), ("2xx", ("2xx",)), ([200, "3xx"], (200, "3xx"))],

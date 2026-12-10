@@ -20,6 +20,10 @@ options, AdGuard's ``hook.adguard.tls`` row and its stored ``AdGuardHome.yaml``)
    and ``options.store`` (the ``PUT /apps/adguard/options`` path) and one ``app.redeploy`` is queued. Never while
    the count is 0: an empty list leaves 853 open to anyone (open-resolver guard).
 
+A non-empty ``allowed_clients`` is AdGuard's allowlist mode: a ClientID alone refuses every other client, the LAN
+included. The operator adds the LAN subnet(s) next to the ClientIDs (or keeps the list empty), and ``apps.adguard_dot``
+warns while the list holds ClientIDs but no subnet entry.
+
 Each change writes an ``adguard.dot.*`` audit row (key names, counts and port/proto only). Once ``adguard.dot.bound``
 or ``adguard.dot.stopped`` exists for the current install the job does nothing again: an operator who later
 unbinds 853, turns the wildcard off or drops adguard from the consumers is recorded once and never fought. An
@@ -111,6 +115,18 @@ def _tls_ready(rt: Any, since: int) -> bool:
     return d.get("ok") is True and d.get("enabled") is True and d.get("clientid_names") is True
 
 
+def _is_network(entry: Any) -> bool:
+    """Say whether ``entry`` is an IP address or CIDR (an address entry, never a ClientID)."""
+    text = str(entry or "").strip()
+    if not text:
+        return False
+    try:
+        ipaddress.ip_network(text, strict=False)
+    except ValueError:
+        return False
+    return True
+
+
 def _is_clientid(entry: Any) -> bool:
     text = str(entry or "").strip()
     if not text:
@@ -122,10 +138,10 @@ def _is_clientid(entry: Any) -> bool:
     return False
 
 
-def allowed_clientids(rt: Any, rec: Any = None) -> int | None:
-    """Count the ClientIDs in ``dns.allowed_clients`` of the stored ``AdGuardHome.yaml``; None when unreadable.
+def _allowed_entries(rt: Any, rec: Any = None) -> list[Any] | None:
+    """Read ``dns.allowed_clients`` of the stored ``AdGuardHome.yaml``; None when unreadable.
 
-    Read-only and only a count (ADR-082 h): no entry is returned, logged or stored.
+    Read-only (ADR-082 h): the entries are counted by the caller and never returned to a logger or a stored row.
     """
     rec = rec or records.get_app(rt.db, APP)
     try:
@@ -139,10 +155,29 @@ def allowed_clientids(rt: Any, rec: Any = None) -> int | None:
     dns = conf.get("dns") if isinstance(conf, dict) else None
     allowed = dns.get("allowed_clients") if isinstance(dns, dict) else None
     if allowed is None:
-        return 0
-    if not isinstance(allowed, list):
+        return []
+    return list(allowed) if isinstance(allowed, list) else None
+
+
+def allowlist(rt: Any, rec: Any = None) -> tuple[int, int] | None:
+    """Count ``(ClientIDs, network entries)`` in ``dns.allowed_clients``; None when unreadable.
+
+    AdGuard serves only the entries it lists: a ClientID alone refuses every other client, the LAN included, so a
+    list that holds ClientIDs but no subnet entry turns the resolver into an allowlist for those devices only.
+    """
+    entries = _allowed_entries(rt, rec)
+    if entries is None:
         return None
-    return sum(_is_clientid(e) for e in allowed)
+    return sum(_is_clientid(e) for e in entries), sum(_is_network(e) for e in entries)
+
+
+def allowed_clientids(rt: Any, rec: Any = None) -> int | None:
+    """Count the ClientIDs in ``dns.allowed_clients`` of the stored ``AdGuardHome.yaml``; None when unreadable.
+
+    Read-only and only a count (ADR-082 h): no entry is returned, logged or stored.
+    """
+    got = allowlist(rt, rec)
+    return None if got is None else got[0]
 
 
 def _binds(rec: Any) -> list[dict[str, Any]]:
@@ -339,7 +374,10 @@ NOTES = {
                      "wildcard certificate); Stackhull never changes the challenge",
                "switch the certificate challenge to DNS-01 (Cloudflare) to let Stackhull set up DoT/DoQ"),
     "no_clients": ("ok", "adguard: DoT/DoQ are ready; Stackhull binds 853 once AdGuard's allowed clients hold a ClientID",
-                   "add your devices' ClientIDs to AdGuard's allowed clients (Settings, DNS settings)"),
+                   "add your devices' ClientIDs and your LAN subnet(s) to AdGuard's allowed clients (Settings, DNS settings)"),
+    "allowlist": ("warn", "adguard: its allowed clients hold ClientIDs but no LAN subnet, so AdGuard runs as an "
+                           "allowlist and refuses your other LAN clients",
+                  "add your LAN subnet(s) to AdGuard's allowed clients next to the ClientIDs, or clear the list"),
     "blocked": ("warn", "adguard: 853/tcp and 853/udp could not be bound for DoT/DoQ",
                 "free host port 853 or bind it by hand in adguard's network options"),
     "issue_backoff": ("warn", "adguard: the wildcard certificate for DoT/DoQ failed to issue",
@@ -374,8 +412,10 @@ def check_adguard_dot(ctx: CheckContext) -> CheckResult | None:
         return None
     s = ctx.settings
     if BOUND in done:  # the clients were emptied after the bind: an open resolver on 853 (never auto-unbound)
-        bound = UNBOUND not in done and _bound_853(rec) and allowed_clientids(ctx, rec) == 0
-        state = "bound_no_clients" if bound else ""
+        got = allowlist(ctx, rec)
+        bound = UNBOUND not in done and _bound_853(rec) and got is not None and got[0] == 0
+        mode = UNBOUND not in done and got is not None and got[0] > 0 and got[1] < 1
+        state = "bound_no_clients" if bound else "allowlist" if mode else ""
     elif s.certs.challenge != CHALLENGE and s.edge.domain and rec.exposure == "domain":
         state = "http01"
     elif BLOCKED in done:
@@ -384,8 +424,13 @@ def check_adguard_dot(ctx: CheckContext) -> CheckResult | None:
         state = "issue_backoff"
     elif APP in s.certs.consumers:
         if _tls_ready(ctx, mark):
-            count = allowed_clientids(ctx, rec)
-            state = "count_unknown" if count is None else "no_clients" if count < 1 else ""
+            got = allowlist(ctx, rec)
+            if got is None:
+                state = "count_unknown"
+            elif got[0] < 1:
+                state = "no_clients"
+            else:
+                state = "allowlist" if got[1] < 1 else ""
         else:
             state = "tls_pending" if _older(_waiting_since(ctx, done, CONSUMER, mark), STALE_S) else ""
     elif s.certs.wildcard and _needs_issue(ctx) and _older(_waiting_since(ctx, done, WILDCARD, mark), STALE_S):

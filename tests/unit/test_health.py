@@ -207,6 +207,38 @@ def test_tcp_probe(tmp_path):
         gate.run(timeout=3)
 
 
+def test_an_http_readiness_probe_must_pass_next_to_an_open_socket(tmp_path):
+    """An open port is not health: the readiness path fails the gate when the database behind it is not ready."""
+    server, port = serve()
+    try:
+        health_yaml = (f"{{ tcp: {{ container: main, port: {port} }}, "
+                       f"http: {{ container: main, port: {port}, path: /api/health/ready, expect: [200] }}, "
+                       "timeout: 3 }")
+        gate = Gate(tmp_path, health_yaml)
+        gate.add()
+        gate.run()
+        lines = "\n".join(gate.lines)
+        assert "-> connected" in lines and "/api/health/ready -> 200" in lines
+        server.status = 503  # the socket still accepts; the readiness path is what a corrupt database breaks
+        with pytest.raises(HealthGateFailed, match="/api/health/ready -> 503"):
+            gate.run(timeout=2)
+    finally:
+        server.shutdown()
+
+
+def test_maintainerr_readiness_probe_is_declared():
+    """The install gate probes the port and the readiness path, not the port alone."""
+    from pathlib import Path
+
+    from stackhull.apps.manifest import load_manifest
+
+    bundled = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
+    m = load_manifest(bundled / "maintainerr" / "app.yml")
+    assert m.health.tcp is not None and m.health.tcp.port == 6246
+    assert m.health.http is not None and m.health.http.path == "/api/health/ready"
+    assert m.health.http.expect == (200,) and [type(p).__name__ for p in m.health.probes()] == ["TcpProbe", "HttpProbe"]
+
+
 def test_docker_probe_waits_for_healthy(tmp_path):
     gate = Gate(tmp_path, "{ docker: { container: main } }")
     gate.add()
@@ -287,7 +319,8 @@ def test_a_sidecar_probe_failure_names_the_sidecar(web):
     gate.add()
     gate.add("cs-web-redis")
     gate.app = with_fake_sidecars(gate.app, redis=SimpleNamespace(
-        health=SimpleNamespace(probe=lambda: DockerProbe(container="redis"))
+        health=SimpleNamespace(probe=lambda: DockerProbe(container="redis"),
+                               probes=lambda: (DockerProbe(container="redis"),))
     ))  # WP-29 adds the real field
     result = probe_once(gate.app, gate.rt)
     assert not result.ok and result.detail.startswith("sidecar redis:")
@@ -310,7 +343,8 @@ def test_a_nonessential_sidecar_that_is_down_does_not_fail_the_app(web):
     gate.add()
     gate.add("cs-web-exporter", status="restarting")
     gate.app = with_fake_sidecars(gate.app, exporter=SimpleNamespace(
-        health=SimpleNamespace(probe=lambda: DockerProbe(container="exporter")), essential=False
+        health=SimpleNamespace(probe=lambda: DockerProbe(container="exporter"),
+                               probes=lambda: (DockerProbe(container="exporter"),)), essential=False
     ))  # its own probe is not judged either (qBittorrent's exporter has one)
     assert probe_once(gate.app, gate.rt).ok
     gate.add("cs-web-redis", status="exited")  # an essential one still fails it
