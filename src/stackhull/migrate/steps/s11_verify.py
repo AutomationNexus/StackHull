@@ -15,12 +15,12 @@ from stackhull.certs import swap
 from stackhull.certs.store import DEFAULT, CertStore
 from stackhull.core.checks import run_checks
 from stackhull.lifecycle import health
+from stackhull.lifecycle.hooks import LINK_OK
 from stackhull.links import reconcile
 from stackhull.migrate import edge
 from stackhull.migrate.apply import Env, Step, StepError
 
 PROBES = ("ipv6.probe.musl", "ipv6.probe.glibc")
-LINK_OK = ("ok", "checklist", "inactive")
 _clock = time.monotonic  # the seams a test replaces, so no unit test really sleeps
 _sleep = time.sleep
 
