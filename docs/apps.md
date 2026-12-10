@@ -433,9 +433,9 @@ address. The same move is `PUT /api/apps/{id}/exposure` (a 202 with a job id) an
 
 The server decides the sign-in, never the client:
 
-- **To Domain**, an app with no login of its own (Prometheus, Alloy, Heimdall) always gets the Stackhull sign-in. An app
-  with its own login keeps the mode it had (the Login switch's choice) if it comes from Internal, and takes its
-  definition's default from a LAN port, where the stored choice was inert.
+- **To Domain**, an app with no login of its own (Prometheus, Loki, Alloy, Heimdall) always gets the Stackhull
+  sign-in. An app with its own login keeps the mode it had (the Login switch's choice) if it comes from Internal,
+  and takes its definition's default from a LAN port, where the stored choice was inert.
 - **To a LAN port**, an app with its own login runs on that login: a LAN port skips the Stackhull sign-in, so there is
   nothing else in front of it. An app with **no** login of its own is **refused**, whatever its definition lists:
   the port would be open to everything on the network. If the app's own login is off (or could not be checked) when
@@ -474,9 +474,9 @@ With no domain (none set, or the step skipped) a **new install** therefore takes
   **Firefox** (a LAN port would publish an unauthenticated browser, so SSO on a domain is their only gate),
   **Cleanuparr** (it removes downloads, so it is never put on a LAN port), **Vaultwarden** (the web vault needs
   https, and a LAN port is plain http), and **Heimdall**, **Maintainerr**, **Threadfin**, **Homepage**,
-  **Prometheus**, **Loki** and **Alloy** (they
-  have no login of their own, and a LAN port skips the Stackhull sign-in, so the app would be open to your network). In the stack checklist and the wizard its row is disabled and says "Needs a domain", with a link to
-  Domain settings (in the wizard, back to the Domain step).
+  **Prometheus**, **Loki** and **Alloy** (they have no login of their own, and a LAN port skips the Stackhull
+  sign-in, so the app would be open to your network). In the stack checklist and the wizard its row is disabled
+  and says "Needs a domain", with a link to Domain settings (in the wizard, back to the Domain step).
   In the Store, Confirm install stays off until you set a domain, or choose another exposure the app allows under
   Advanced. The CLI and the API answer with the same message, and nothing is written.
 - A stack install and the wizard leave those apps unticked, and also SnappyMail, which prefers Stalwart; tick it by

@@ -259,3 +259,15 @@ def test_an_app_v1_never_routed_gets_its_default(opts):
 def test_an_existing_row_keeps_its_exposure(opts, x):
     records.upsert_app(x.rt.db, "plexlike", options={}, exposure="internal", auth_mode="sso")
     assert opts("plexlike", "lan", ["internal", "lan", "domain"]) == "internal"
+
+
+def test_a_new_row_the_default_puts_on_the_domain_is_named_in_the_log(opts, x):
+    opts("fresh", "domain", ["internal", "domain"])
+    assert ("fresh: v1 never routed it; it now gets a signed-in page on the domain "
+            "(choose internal to keep it off the domain)") in x.ctx.lines  # fmt: skip
+
+
+def test_no_log_line_when_v1_routed_it_or_the_default_is_not_domain(opts, x):
+    opts("internal-only", "internal", ["internal", "domain"])
+    opts("plexlike", "lan", ["internal", "lan", "domain"])  # routed by v1: kept on its hostname, not the default
+    assert not [line for line in x.ctx.lines if "signed-in page on the domain" in line]
