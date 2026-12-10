@@ -569,7 +569,7 @@ def test_read_does_not_write(api):
     assert tuple(rt.db.connection().execute(q).fetchone()) == before
 
 
-def test_docker_down_degrades_to_source_errors(api, monkeypatch):
+def test_a_lost_daemon_is_one_item_not_a_source_error_per_check(api, monkeypatch):
     def down(*a, **k):
         raise DockerUnavailable("socket /var/run/docker.sock secret-path")
 
@@ -582,10 +582,10 @@ def test_docker_down_degrades_to_source_errors(api, monkeypatch):
     job(api.rt, "app.update", "failed", iso(timedelta(0)).replace("2026", "2999"), "a", "x")
     r = api.client().get("/api/system/attention")
     assert r.status_code == 200
-    kinds = [i["kind"] for i in r.json()["items"]]
-    assert "job.failed" in kinds
-    assert sorted(i["id"] for i in r.json()["items"] if i["kind"] == "source.error") == [
-        "source.error:app.exited", "source.error:app.unhealthy", "source.error:vpn.namespace"]
+    items = r.json()["items"]
+    assert [i["id"] for i in items if i["kind"] == "docker.unreachable"] == ["docker.unreachable"]
+    assert [i for i in items if i["kind"] == "source.error"] == []  # the one item reports the loss
+    assert "job.failed" in [i["kind"] for i in items]
     assert "secret-path" not in r.text
 
 
