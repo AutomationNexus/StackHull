@@ -27,9 +27,11 @@ log = logging.getLogger(__name__)
 
 TTL_S = 15.0
 SEVERITIES = ("critical", "warning", "info")
+DOCKER_CRITICAL_AT = 3  # consecutive builds that could not reach Docker before it is critical
 _clock: Callable[[], float] = time.monotonic  # test seam
 _STALE_BACKUP = timedelta(hours=48)  # twice the daily schedule
 _JOB_WINDOW = timedelta(hours=24)
+_DOCKER = {"fails": 0, "alerted": False}  # the current daemon-down episode; a build that reaches Docker ends it
 
 
 @dataclass(frozen=True)
@@ -102,14 +104,15 @@ def _busy(rt: Any) -> set[str]:
 
 def _app_containers(ctx: Ctx) -> dict[str, list[Any]]:
     """Return the managed containers by app: one daemon list per build, shared by both app sources."""
-    from stackhull.docker.controller import MANAGED_LABEL  # noqa: PLC0415
+    from stackhull.docker.controller import MANAGED_LABEL, label_value  # noqa: PLC0415
     from stackhull.net.ports import APP_LABEL  # noqa: PLC0415
 
     if "containers" not in ctx.memo:
         try:
             by_app: dict[str, list[Any]] = {}
             for c in ctx.rt.docker.list_containers({MANAGED_LABEL: "true"}, all=True):
-                if app := (c.labels or {}).get(APP_LABEL):
+                # a container rendered before the carve-out carries the predecessor's label only (adoption)
+                if app := label_value(c.labels, APP_LABEL):
                     by_app.setdefault(app, []).append(c)
             ctx.memo["containers"] = by_app
         except Exception as exc:  # both sources report the same failure without a second daemon call
@@ -179,6 +182,29 @@ def _vpn_namespace(ctx: Ctx) -> list[Item]:
     return [Item(f"vpn.namespace:{a}", "vpn.namespace", "critical", f"{a} lost the VPN tunnel",
                  f"{a} is not attached to the live VPN tunnel.", a, None, ("Open VPN settings", "/settings/vpn"))
             for a in sorted(stuck)]  # fmt: skip
+
+
+def _docker_unreachable(ctx: Ctx) -> list[Item]:
+    """Report a lost Docker daemon as an alarm: one warning per episode, critical once it outlasts a few builds.
+
+    The app sources memoise the daemon's failure for this build (:func:`_app_containers`), so this source runs
+    after them and costs no second daemon call. A build that reaches Docker again ends the episode, and the
+    deduped ``docker_unreachable`` event is emitted once, as the episode opens.
+    """
+    from stackhull.docker.controller import DockerUnavailable  # noqa: PLC0415
+    from stackhull.notify import events  # noqa: PLC0415
+
+    if not isinstance(ctx.memo.get("containers"), DockerUnavailable):
+        _DOCKER["fails"], _DOCKER["alerted"] = 0, False
+        return []
+    _DOCKER["fails"] += 1
+    if not _DOCKER["alerted"]:
+        _DOCKER["alerted"] = True
+        events.emit("docker_unreachable", state="unreachable")
+    severity = "critical" if _DOCKER["fails"] >= DOCKER_CRITICAL_AT else "warning"
+    return [Item("docker.unreachable", "docker.unreachable", severity, "Docker daemon is unreachable",
+                 "Containers could not be checked; monitoring is degraded.", None, None,
+                 ("Open the doctor", "/system/doctor"))]  # fmt: skip
 
 
 # -- database and file sources ---------------------------------------------------------------------------------------
@@ -337,7 +363,7 @@ for _n, _f in (("app.unhealthy", _app_unhealthy), ("app.exited", _app_exited), (
                ("job.failed", _job_failed), ("update.available", _update_available),
                ("selfupdate.available", _selfupdate_available), ("selfupdate.failed", _selfupdate_failed),
                ("cert.expiring", _cert_expiring), ("backup.stale", _backup_stale), ("disk.low", _disk_low),
-               ("net.segment", _net_segment)):  # fmt: skip
+               ("net.segment", _net_segment), ("docker.unreachable", _docker_unreachable)):  # fmt: skip
     register(_n, _f)
 
 
@@ -397,6 +423,7 @@ def attention(rt: Any) -> dict[str, Any]:
 
 
 def reset_cache() -> None:
-    """Forget the cached document (tests)."""
+    """Forget the cached document and any daemon-down episode (tests)."""
     with _LOCK:
         _CACHE.update(at=None, doc=None)
+        _DOCKER.update(fails=0, alerted=False)

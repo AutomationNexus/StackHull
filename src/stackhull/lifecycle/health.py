@@ -410,7 +410,9 @@ def probe_once(
     app = running(rt, _cutover_health(rt, app))  # the v1 image's own probe first: the VPN port move applies to it
     probe = app.health.probe()
     lines: list[str] = []
-    side = gluetun_of(rt, app.id) if vpn_routed(rt, app.id) else None
+    # Only a shared member has the one tunnel to probe: an app pending its join is still in its old own tunnel
+    # (or none), and its project probe already judges that tunnel's container (WP-158).
+    side = gluetun_of(rt, app.id) if vpn_routed(rt, app.id) and on_shared(rt, app.id) else None
     if side is not None:  # the tunnel's own health first: the app probe cannot pass without it
         g = _one(rt, side, DockerProbe(container=side), restarts)
         if not g.ok:
