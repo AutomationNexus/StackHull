@@ -41,6 +41,15 @@ def _initialized(ctx):
     return bool(r.json().get("initialized"))
 
 
+def setup_check(ctx):
+    """Return "on" once the first account exists (``initialized``), "off" while the wizard is open, else "unknown"."""
+    r = ctx.http.get("/api/v1/settings/public")
+    if r.status != 200:
+        return "unknown"
+    body = r.json()
+    return "on" if isinstance(body, dict) and body.get("initialized") is True else "off"
+
+
 def _gate(ctx):
     if not _initialized(ctx):
         raise ChecklistPending("plex-signin")

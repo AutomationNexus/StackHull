@@ -25,7 +25,7 @@ from _move_helpers import (
 )
 
 from stackhull.certs.store import CertStore
-from stackhull.lifecycle import edge, records
+from stackhull.lifecycle import edge, login_guard, records
 from stackhull.lifecycle.redeploy import LifecycleError
 from stackhull.render.traefik import app_hosts
 
@@ -40,7 +40,11 @@ PAIRS = _pairs()
 
 @pytest.fixture
 def world(life, tmp_path, monkeypatch):
-    return make_world(life, tmp_path, monkeypatch)
+    world = make_world(life, tmp_path, monkeypatch)
+    # a steady-state app: its own login/setup is on, so a move may land on it. What a move writes is the contract
+    # here; the probe answers themselves are pinned in test_staged_signin/test_exposure_move.
+    monkeypatch.setattr(login_guard, "own_login_ready", lambda ctx, app_id: "on")
+    return world
 
 
 def lan_refused(m, dst):

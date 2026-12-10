@@ -8,7 +8,7 @@ from _lifecycle_helpers import StubCtx, serve, write_app
 from _render_helpers import SETTINGS
 
 from stackhull.core.settings import Settings
-from stackhull.lifecycle import alloc, edge, preview, records
+from stackhull.lifecycle import alloc, edge, login_policy, preview, records
 from stackhull.lifecycle.install import SYSTEM_INSTALLS, install_app
 from stackhull.lifecycle.redeploy import LifecycleError
 
@@ -23,6 +23,10 @@ EXPOSURES = {
     # Seerr's shape: its own login only (no SSO in front), and the first visitor is its admin (WP-261g)
     "visitor": "exposure: { default: domain, allowed: [internal, lan, domain] }\n"
                "auth: { default: app, allowed: [app] }\nown_login: true\nfirst_visitor_admin: true",
+    # D1: a first install starts behind Stackhull's sign-in; a later install must keep the operator's mode
+    "staged": "exposure: { default: domain, allowed: [internal, lan, domain] }\n"
+              "own_login: true\nauth: { default: app, allowed: [app] }\n"
+              "setup_check: { path: /s, expect: [403] }\ninstall_auth: sso",
 }
 ACK = ("web", "base", "other", "more")  # the operator accepted every risk of these fixture apps (their LAN port has no login)
 
@@ -114,6 +118,25 @@ def test_an_existing_row_is_not_a_first_install(build):
     records.upsert_app(rt.db, "web", options={}, exposure="domain", auth_mode="sso")
     install_app(StubCtx(rt), "web")
     assert stored(rt, "web").exposure == "domain" and stored(rt, "web").installed
+
+
+def test_a_staged_app_installs_behind_the_sign_in_and_a_later_install_keeps_the_operators_mode(build):
+    """D1 applies to the first install only: after the switch (or a manual choice) a reinstall never restages it."""
+    rt = build(web="staged")
+    install_app(StubCtx(rt), "web")
+    assert stored(rt, "web").auth_mode == "sso"
+    assert login_policy.rows(rt) == {"web": {"state": "pending", "detail": None}}  # the switch may judge it
+    rt.db.connection().execute("UPDATE apps SET auth_mode = 'app' WHERE id = 'web'")  # the policy switched it
+    install_app(StubCtx(rt), "web")
+    assert stored(rt, "web").auth_mode == "app"
+    assert login_policy.rows(rt) == {"web": {"state": "pending", "detail": None}}  # never restaged, never new
+
+
+def test_a_first_install_that_chooses_its_own_login_is_not_staged(build):
+    rt = build(web="staged")
+    install_app(StubCtx(rt), "web", choices={"auth_mode": "app"})
+    assert stored(rt, "web").auth_mode == "app"
+    assert login_policy.rows(rt) == {}  # the operator's explicit choice: nothing to switch later
 
 
 def test_a_required_app_that_needs_a_domain_stops_the_batch_before_the_first_install(build, life):

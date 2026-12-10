@@ -95,11 +95,12 @@ def test_the_install_summary_and_a_stack_member_carry_the_login_facts(bundled):
     assert sonarr["mode"] == manifest.sso_mode == "sso+bypass"
     assert sonarr["login_policy"] is True and sonarr["creates_admin"] is True
     seerr = preview.install_sections(bundled, bundled.registry.get("seerr"))["auth"]
-    assert seerr["mode"] == "app" and seerr["login_policy"] is False and seerr["creates_admin"] is False
+    # a staged install: its first account does not exist yet, so it starts behind the Stackhull sign-in (D1)
+    assert seerr["mode"] == "sso" and seerr["login_policy"] is True and seerr["creates_admin"] is False
     members = {m["id"]: m for s in stacks_api.list_stacks(bundled)["stacks"] for m in s["members"]}
     assert members["sonarr"]["own_login"] and members["sonarr"]["login_policy"]
     assert members["sonarr"]["install_auth_mode"] == "sso+bypass" and members["sonarr"]["creates_admin"]
-    assert members["seerr"]["install_auth_mode"] == "app" and members["seerr"]["creates_admin"] is False
+    assert members["seerr"]["install_auth_mode"] == "sso" and members["seerr"]["creates_admin"] is False
 
 
 def manifest(text: str):

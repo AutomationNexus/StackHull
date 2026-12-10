@@ -1321,6 +1321,12 @@ class AppManifest(_Model):
     # and whose login Stackhull does not set up is not re-verified.
     login_policy: bool = False
     login_check: LoginCheck | Literal["hook"] | None = None
+    # D1: an app whose only login is its own has no login at all until its first account exists. ``install_auth`` is
+    # the SSO mode a FIRST install renders, and ``setup_check`` proves the setup is finished ("on": the first account
+    # exists) so the app may move to ``app`` (``lifecycle/login_policy.py``). Both default to None: every existing
+    # manifest, pack and custom app parses unchanged, and an installed host is never restaged.
+    install_auth: Literal["sso", "sso+bypass"] | None = None
+    setup_check: LoginCheck | Literal["hook"] | None = None
     auth: AuthSpec = Field(default_factory=AuthSpec)
     health: HealthSpec
     auto_update: AutoUpdateSpec = AutoUpdateSpec(default=True)
@@ -1407,11 +1413,17 @@ class AppManifest(_Model):
         Without an explicit ``allowed`` an app has ONE SSO mode (WP-244): ``sso+bypass`` when it declares
         ``bypass_paths``, else ``sso``; plus ``app`` when it has its own login. The panel's Login switch then
         flips between that SSO mode and ``app``.
+
+        A staged app's ``install_auth`` is appended (deduped) so its SSO mode is a real, switchable mode.
         """
         if self.auth.allowed is not None:
-            return self.auth.allowed
-        sso = "sso+bypass" if self.auth.bypass_paths else "sso"
-        return (sso, "app") if self.own_login else (sso,)
+            allowed = self.auth.allowed
+        else:
+            sso = "sso+bypass" if self.auth.bypass_paths else "sso"
+            allowed = (sso, "app") if self.own_login else (sso,)
+        if self.install_auth is not None and self.install_auth not in allowed:
+            return (*allowed, self.install_auth)
+        return allowed
 
     @property
     def sso_mode(self) -> str | None:
@@ -1433,14 +1445,22 @@ class AppManifest(_Model):
 
     @property
     def install_auth_mode(self) -> str:
-        """The mode a FIRST install renders (WP-261i): a login-policy app starts behind Stackhull's sign-in.
+        """The mode a FIRST install renders: a staged app starts behind Stackhull's sign-in.
 
-        It moves to ``app`` after its ``login_check`` passes (``lifecycle/login_policy.py``); an app without the
-        policy takes ``auth.default`` as before.
+        It moves to ``app`` once its setup (and, if declared, its ``login_check``) passes
+        (``lifecycle/login_policy.py``); an app without the policy takes ``auth.default`` as before.
         """
-        if self.login_policy and self.auth.default == "app" and self.sso_mode is not None:
-            return self.sso_mode
+        if self.auth.default == "app":
+            if self.install_auth is not None:
+                return self.install_auth
+            if self.login_policy and self.sso_mode is not None:
+                return self.sso_mode
         return self.auth.default
+
+    @property
+    def staged_signin(self) -> bool:
+        """True when a first install starts behind the Stackhull sign-in and moves to ``app`` once ready."""
+        return self.login_policy or self.install_auth is not None
 
     @property
     def creates_admin(self) -> bool:
@@ -1625,13 +1645,28 @@ class AppManifest(_Model):
             yield "first_visitor_admin: needs own_login: true (an app with no login has no administrator to make)"
         if self.auth.default not in self.auth_allowed:
             yield "auth.default: not in allowed"
-        if self.has_login_toggle and self.login_check is None:
+        # a staged install needs a probe that proves the first account exists; a login-policy app still needs login_check
+        staged_probe = self.login_check is not None or (
+            self.install_auth is not None and self.setup_check is not None)
+        if self.has_login_toggle and not staged_probe:
             yield "login_check: required when auth allows an SSO mode and 'app'"
         if self.login_policy:
             if not self.own_login or "app" not in self.auth_allowed:
                 yield "login_policy: needs own_login: true and 'app' in allowed"
             elif self.sso_mode is None:
                 yield "login_policy: needs a non-app SSO mode in auth.allowed to start behind"
+        if self.install_auth is not None:
+            if not self.own_login or "app" not in self.auth_allowed or self.auth.default != "app":
+                yield "install_auth: needs own_login: true, 'app' in allowed and auth.default: app"
+            if self.setup_check is None:
+                yield "install_auth: needs a setup_check (nothing else proves the first account exists)"
+            if self.install_auth != self.sso_mode:
+                yield f"install_auth: must be the app's SSO mode {self.sso_mode!r}"
+            elif (self.install_auth == "sso+bypass") != bool(self.auth.bypass_paths):
+                yield ("install_auth: sso+bypass needs auth.bypass_paths" if self.install_auth == "sso+bypass"
+                       else "install_auth: sso needs no auth.bypass_paths")
+            if self.login_policy:
+                yield "install_auth: cannot go with login_policy"
 
     def _setting_problems(self, refs: set[str]) -> Iterator[str]:
         keys = [x.key for x in self.settings]

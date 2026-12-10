@@ -103,7 +103,7 @@ def find_table(text: str, first_header: str) -> tuple[list[str], list[list[str]]
 
 def login_class(m) -> str:
     """The class the security.md table states, from the manifest the way the code decides it."""
-    if m.login_policy:
+    if m.staged_signin:
         return "Stackhull sign-in, then own login"
     if m.own_login:
         return "Own login"
@@ -115,6 +115,8 @@ def login_class(m) -> str:
 def after_install(m) -> str:
     if m.login_policy:
         return "Own login, once verified"
+    if m.install_auth is not None:
+        return "Own login, once setup is finished"
     return login_class(m)
 
 

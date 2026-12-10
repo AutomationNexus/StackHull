@@ -62,6 +62,7 @@ EVENTS: dict[str, EventSpec] = {s.name: s for s in (
     _e("link_error", "warning", True, "Link broken: {consumer} to {provider}",
        "consumer provider capability job_id", "consumer provider capability", HOUR),
     _e("app_login_off", "warning", True, "App login is off: {app}", "app", "app", HOUR),
+    _e("app_login_ready", "info", False, "App login ready: {app}", "app", "app", HOUR),
     _e("vpn_ipv6_drop", "warning", True, "Tunnel drops IPv6: {tunnel}", "tunnel app", "tunnel"),
     _e("forward_needed", "warning", True, "Port forward needed: {app} {port}/{proto}", "app port proto need",
        "app port proto", 24 * HOUR),

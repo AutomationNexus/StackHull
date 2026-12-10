@@ -254,13 +254,20 @@ def _install_one(ctx: JobContext, app_id: str, choices: dict[str, Any] | None,
         if bad := [k for k in records.PRIVATE_OPTIONS if k in (c.get("options") or {})]:
             raise LifecycleError(f"options {', '.join(bad)} are set by the manager and cannot be chosen")
         keep = {k: v for k, v in (existing.options if existing else {}).items() if k in records.PRIVATE_OPTIONS}
+        auth_mode = c.get("auth_mode",
+                          m.effective_auth_mode(existing.auth_mode) if existing else m.install_auth_mode)
         records.upsert_app(
             rt.db,
             app_id,
             options={**c["options"], **keep} if "options" in c else (existing.options if existing else {}),
             exposure=exposure,
-            auth_mode=c.get("auth_mode", m.effective_auth_mode(existing.auth_mode) if existing else m.install_auth_mode),
+            auth_mode=auth_mode,
         )
+        if existing is None and m.install_auth is not None:
+            # D1 is a first-install rule: only this new row may later be switched once setup is finished
+            from stackhull.lifecycle import login_policy  # noqa: PLC0415 - login_policy imports edge, which imports this
+
+            login_policy.stage_first_install(rt, m, auth_mode)
         if existing is None:  # first install only: a re-install keeps the operator's toggle
             records.set_auto_update(rt.db, app_id, install_default(m, rt.settings))
     if not (existing and existing.installed):  # an installed app's redeploy never moves a port

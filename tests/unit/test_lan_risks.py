@@ -209,7 +209,7 @@ def test_the_placement_with_no_domain_is_the_lan_fallback_or_none():
 
 
 def test_domain_risk_messages_are_those_of_an_app_that_can_use_its_own_login(catalog):
-    assert set(catalog["seerr"].auth_allowed) == {"app"}
+    assert set(catalog["seerr"].auth_allowed) == {"app", "sso"}  # D1 stages it; "app" stays a real choice
     assert set(ed.domain_risk_messages(catalog["seerr"])) == {"first_visitor_admin"}
     assert set(ed.domain_risk_messages(catalog["uptime-kuma"])) == {"first_visitor_admin"}  # when its login is switched on
     assert ed.domain_risk_messages(catalog["grafana"]) == {} and ed.domain_risk_messages(catalog["heimdall"]) == {}
@@ -274,7 +274,7 @@ def test_the_apps_on_a_risky_domain_default_are_the_ones_with_no_sso_in_front(ca
     better-ccflare, which default to ``app``, need no acknowledgement on the domain: the Stackhull sign-in stands in front.
     """
     by_default = {i for i, m in catalog.items() if ed.exposure_risks(m, "domain", m.install_auth_mode)}
-    assert by_default == {"seerr", "wizarr"}
+    assert by_default == set()  # D1: Seerr, Wizarr and Autobrr start behind the Stackhull sign-in on a first install
     assert {i for i, m in catalog.items() if ed.exposure_risks(m, "domain", "sso")} == set()  # behind SSO: none
     # an app whose login can be switched on has the risk once it is: Uptime Kuma and better-ccflare
     assert {i for i, m in catalog.items() if ed.exposure_risks(m, "domain", "app")} == FIRST_VISITOR_ADMIN

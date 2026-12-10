@@ -423,6 +423,13 @@ class Registry:
                     yield f"{m.id}: login_policy needs its own login and 'app' allowed"
                 elif m.sso_mode is None:
                     yield f"{m.id}: login_policy needs a non-app SSO mode to start behind"
+            if m.install_auth is not None:
+                if not m.own_login or "app" not in m.auth_allowed or m.auth.default != "app":
+                    yield f"{m.id}: install_auth needs its own login, 'app' allowed and auth.default: app"
+                elif m.sso_mode is None:
+                    yield f"{m.id}: install_auth needs a non-app SSO mode to start behind"
+                if m.login_policy:
+                    yield f"{m.id}: install_auth cannot go with login_policy"
 
     @staticmethod
     def _cross_references(

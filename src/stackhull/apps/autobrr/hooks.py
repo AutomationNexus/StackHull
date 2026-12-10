@@ -51,6 +51,16 @@ def _known(ctx):
     return key or _db_key(ctx)
 
 
+def setup_check(ctx):
+    """Return "on" once onboarding is closed (any answer but 204), "off" while it is open, else "unknown"."""
+    r = ctx.http.get(f"{API}/auth/onboard")
+    if r.status == 204:
+        return "off"
+    if 100 <= r.status < 500:  # the contract used at harvest: a non-204 answer means the first account exists
+        return "on"
+    return "unknown"  # a gateway/server error is not proof that onboarding closed
+
+
 def harvest(ctx):
     """Take the key Stackhull holds; on a fresh install claim onboarding and create one. Never on an adopted host."""
     if ctx.stage != "readback":

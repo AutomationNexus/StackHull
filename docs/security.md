@@ -146,7 +146,7 @@ Every installable app is one of four login classes. The class comes from the app
 | Profilarr | Arr automation | Yes | Stackhull sign-in, then own login | Own login, once verified | — | Login switch |
 | Prowlarr | Arr automation | Yes | Stackhull sign-in, then own login | Own login, once verified | /api, /ping | Login switch |
 | Radarr | Arr automation | Yes | Stackhull sign-in, then own login | Own login, once verified | /api | Login switch |
-| Seerr | Arr automation | Yes | Own login | Own login | — | Locked to its own login |
+| Seerr | Arr automation | Yes | Stackhull sign-in, then own login | Own login, once setup is finished | — | Login switch |
 | Sonarr | Arr automation | Yes | Stackhull sign-in, then own login | Own login, once verified | /api, /ping | Login switch |
 | Whisparr | Arr automation | Yes | Stackhull sign-in, then own login | Own login, once verified | /api | Login switch |
 | Audiobookshelf | Media servers | Yes | Stackhull sign-in, then own login | Own login, once verified | /api, /login, /logout, /auth/refresh, /status, /ping, /socket.io, /hls, /public/session | Login switch |
@@ -155,8 +155,8 @@ Every installable app is one of four login classes. The class comes from the app
 | Stash | Media servers | Yes | Stackhull sign-in, then own login | Own login, once verified | — | Login switch |
 | Tautulli | Media servers | Yes | Stackhull sign-in, then own login | Own login, once verified | /api | Login switch |
 | Threadfin | Media servers | No | Stackhull sign-in only | Stackhull sign-in only | — | Locked to Stackhull sign-in |
-| Wizarr | Media servers | Yes | Own login | Own login | — | Locked to its own login |
-| Autobrr | Downloads | Yes | Own login | Own login | — | Login switch |
+| Wizarr | Media servers | Yes | Stackhull sign-in, then own login | Own login, once setup is finished | — | Login switch |
+| Autobrr | Downloads | Yes | Stackhull sign-in, then own login | Own login, once setup is finished | — | Login switch |
 | Byparr | Downloads | No | No web login | No web login | — | Locked (internal only) |
 | Cleanuparr | Downloads | Yes | Stackhull sign-in, then own login | Own login, once verified | — | Login switch |
 | CrossSeed | Downloads | Yes | Own login | Own login | — | Locked to its own login |
@@ -189,9 +189,9 @@ Every installable app is one of four login classes. The class comes from the app
 | Prometheus | Observe | No | Stackhull sign-in only | Stackhull sign-in only | — | Locked to Stackhull sign-in |
 | UptimeKuma | Observe | Yes | Stackhull sign-in, then own login | Own login, once verified | — | Login switch |
 
-**Login switch** is the app's Settings → **Require Stackhull login** switch. Turning it off makes the app's own login the only gate; Stackhull allows that only while that login is on, and a guard checks every 15 minutes and turns the Stackhull sign-in back on if it is off. Changing the mode asks for re-auth. There is no `cs` verb for the login mode today: the panel switch calls `PUT /api/apps/<app>/auth-mode`, and the CLI has none. The other values are fixed by the app's definition — an app with only its own login can never get the Stackhull sign-in, and an app with no login of its own can never get one.
+**Login switch** is the app's Settings → **Require Stackhull login** switch. Turning it off makes the app's own login the only gate; Stackhull allows that only while that login is on, and a guard checks every 15 minutes and turns the Stackhull sign-in back on if it is off. Changing the mode asks for re-auth. There is no `cs` verb for the login mode today: the panel switch calls `PUT /api/apps/<app>/auth-mode`, and the CLI has none. The other values are fixed by the app's definition — an app with no login of its own can never get one, and an app whose login exists only after its setup (Seerr, Wizarr, Autobrr) starts behind the Stackhull sign-in on a new install and then moves to its own login.
 
-Stackhull moves a "Stackhull sign-in, then own login" app to its own login once that login's check passes (retrying every 15 minutes until then). If Stackhull cannot confirm the login, the Stackhull sign-in stays on and nothing is left open. See [apps.md](apps.md#login-domain-apps).
+Stackhull moves a "Stackhull sign-in, then own login" app to its own login once that login (or, for an app with no account until setup, its setup) checks out (retrying every 15 minutes until then). If Stackhull cannot confirm it, the Stackhull sign-in stays on and nothing is left open. An app already installed when this behaviour arrived keeps the mode it has. See [apps.md](apps.md#login-domain-apps).
 
 `cs doctor` covers the result: `auth.login_policy` (an app still waiting for its own login), `edge.lan_without_login` (an app with no login of its own on a LAN port), `edge.app_login_only` (an app published on its own login only) and `edge.app_login_off` (an app's own login is off, so the Stackhull sign-in is forced back on).
 

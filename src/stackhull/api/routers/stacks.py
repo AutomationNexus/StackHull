@@ -195,7 +195,7 @@ def list_stacks(rt: Runtime) -> dict[str, Any]:
                     "skip_without_domain": exposure_default.skip_without_domain(manifests[a["id"]], rt.settings, manifests),
                     "own_login": manifests[a["id"]].own_login,
                     "install_auth_mode": manifests[a["id"]].install_auth_mode,
-                    "login_policy": manifests[a["id"]].login_policy,
+                    "login_policy": manifests[a["id"]].staged_signin,
                     "creates_admin": manifests[a["id"]].creates_admin,
                     "install_note": manifests[a["id"]].install_note}
                    for a in sorted(found, key=lambda a: (a["name"].casefold(), a["id"]))]  # fmt: skip

@@ -23,8 +23,9 @@ from stackhull.lifecycle import setup_install as si
 # WP-261i: an app with no login of its own may no longer allow a LAN port, so the bundled LAN risks are first-visit
 # admins only; a no-login LAN app is a custom app now (the two ``make_api`` tests at the end cover it).
 RISKY = {"uptime-kuma": "first_visitor_admin", "wizarr": "first_visitor_admin", "seerr": "first_visitor_admin"}
-# the two apps with no Stackhull sign-in in front on their default domain: the first visitor makes the admin, anywhere (WP-261g)
-DOMAIN_RISKY = ("seerr", "wizarr")
+# D1: Seerr, Wizarr and Autobrr now start behind the Stackhull sign-in on a first install, so no app has a domain
+# risk by default any more; an explicit ``auth_mode: app`` still does (see test_api_app_exposure).
+DOMAIN_RISKY: tuple[str, ...] = ()
 SENTENCE_START = "Acknowledge the risk first. "
 
 
@@ -122,17 +123,20 @@ def test_a_default_install_on_a_host_with_a_domain_has_no_lan_risk(api):
     assert install(api, "uptime-kuma").status_code == 202  # behind SSO on its domain: nothing to ask
 
 
-@pytest.mark.parametrize("app_id", DOMAIN_RISKY)
-def test_a_first_visitor_app_with_no_sso_on_a_domain_is_a_422_without_the_acknowledgement(api, app_id):
-    """WP-261g: Seerr and Wizarr have only their own login; on the internet the first visitor makes the admin."""
-    refused(install(api, app_id), api, [app_id], {app_id: ["first_visitor_admin"]}, where="domain")
-    r = install(api, app_id, acknowledge=[app_id])
-    assert r.status_code == 202, r.text
-    assert api.rt.db.connection().execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 1
+def test_a_first_visitor_app_on_a_domain_needs_no_acknowledgement(api):
+    """D1: a fresh Seerr has no account, so its first install starts behind the Stackhull sign-in: no domain risk."""
+    assert install(api, "seerr").status_code == 202
+    assert install(api, "wizarr").status_code == 202
+
+
+def test_an_explicit_own_login_on_a_domain_needs_the_acknowledgement(api):
+    """Choosing ``auth_mode: app`` on a first install removes the Stackhull sign-in, so the first visitor risk returns."""
+    refused(install(api, "seerr", auth_mode="app"), api, ["seerr"], {"seerr": ["first_visitor_admin"]}, where="domain")
+    assert install(api, "seerr", auth_mode="app", acknowledge=["seerr"]).status_code == 202
 
 
 def test_the_domain_sentence_says_the_internet_and_to_finish_setup(api):
-    detail = install(api, "seerr").json()["detail"]["messages"]["seerr"]["first_visitor_admin"]
+    detail = ed.risk_message(manifest(api, "seerr"), "first_visitor_admin", "domain")
     assert detail == ("Anyone on the internet who opens Seerr before you finish its setup becomes its admin. "
                       "Finish setup right after install.")  # fmt: skip
 
@@ -212,10 +216,9 @@ def test_a_plan_with_the_acknowledgement_starts(no_domain, start):
 
 
 @pytest.mark.parametrize("start", [start_stack, start_wizard], ids=["stack", "wizard"])
-def test_a_plan_with_a_first_visitor_app_on_a_domain_needs_the_acknowledgement_too(api, start):
-    """WP-261g: the stack dialog and the wizard cover the domain case, not only a LAN port."""
-    refused(start(api, ["seerr"]), api, ["seerr"], {"seerr": ["first_visitor_admin"]}, where="domain")
-    assert start(api, ["seerr"], ["seerr"]).status_code == 202
+def test_a_plan_with_a_first_visitor_app_on_a_domain_starts_behind_sso(api, start):
+    """D1: the stack dialog and the wizard start a fresh Seerr behind the Stackhull sign-in, so the domain needs no ack."""
+    assert start(api, ["seerr"]).status_code == 202
 
 
 def test_the_wizard_apps_list_is_bounded_and_holds_app_ids(no_domain):
@@ -304,13 +307,10 @@ def test_a_member_that_needs_a_domain_still_describes_its_lan_risk(no_domain):
     assert m["lan_risk_messages"] == {"needs_https": ed.risk_message(manifest(no_domain, "vaultwarden"), "needs_https")}
 
 
-def test_with_a_domain_only_the_apps_with_no_sso_in_front_have_a_risk_to_acknowledge(api):
+def test_with_a_domain_no_first_visitor_app_has_a_risk_to_acknowledge(api):
+    """D1: every app now renders an SSO mode on a first install, so the domain has no first-visitor risk by default."""
     found = members(api)
-    assert {i for i, m in found.items() if m["lan_risks"]} == set(DOMAIN_RISKY)
-    for app_id in DOMAIN_RISKY:
-        m = manifest(api, app_id)
-        assert found[app_id]["lan_risks"] == ["first_visitor_admin"]
-        assert found[app_id]["domain_risk_messages"] == {"first_visitor_admin": ed.risk_message(m, "first_visitor_admin", "domain")}
+    assert {i for i, m in found.items() if m["lan_risks"]} == set()
     assert found["wizarr"]["lan_risk_messages"] == {  # what a LAN pick in Advanced would say
         "first_visitor_admin": ed.risk_message(manifest(api, "wizarr"), "first_visitor_admin")}  # fmt: skip
     # an app that can run on its own login has the domain sentence ready for the dialog's Login switch
@@ -330,8 +330,9 @@ def test_the_app_list_carries_the_risks_of_a_new_install(no_domain):
 
 def test_the_preview_carries_the_risks_of_its_mode_and_the_sentences_of_a_lan_pick(api):
     on_domain = preview(api, "wizarr")  # the shared test settings carry a domain
-    assert on_domain["mode"] == "domain" and on_domain["lan_risks"] == ["first_visitor_admin"]  # no SSO in front (WP-261g)
-    assert list(on_domain["lan_risk_messages"]) == ["first_visitor_admin"]  # and a LAN pick in Advanced says it its way
+    # D1: a first install renders the Stackhull sign-in, so the domain has no risk (the dialog's Login switch adds it)
+    assert on_domain["mode"] == "domain" and on_domain["lan_risks"] == []
+    assert list(on_domain["lan_risk_messages"]) == ["first_visitor_admin"]  # a LAN pick in Advanced still says it
     assert on_domain["domain_risk_messages"] == {
         "first_visitor_admin": ed.risk_message(manifest(api, "wizarr"), "first_visitor_admin", "domain")}  # fmt: skip
     assert preview(api, "uptime-kuma")["lan_risks"] == []  # SSO in front of it on the domain

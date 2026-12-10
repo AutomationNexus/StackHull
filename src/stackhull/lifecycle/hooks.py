@@ -34,6 +34,7 @@ PHASES: dict[str, tuple[tuple[str, ...], int]] = {
     "on_cert_renew": (("cert",), 300),
     "adopt": (("v1",), 300),
     "login_check": ((), 30),
+    "setup_check": ((), 30),  # D1: whether the app's first account exists (setup closed); read-only (check mode)
     "verify_credentials": ((), 45),  # WP-192: one login per stored secret; read-only (check mode)
     "dkim_records": (("zone",), 30),  # WP-200: the app's DKIM DNS records for ``zone``; read-only (check mode)
     "listen_port": ((), 30),  # WP-323b: qBittorrent's actual listen port, returned; read-only (check mode)
@@ -245,6 +246,8 @@ class HookLoader:
         if not path.is_file() and not path.is_symlink():
             if m.login_check == "hook":
                 raise HookLoadError(f"{app_id}: login_check: hook needs a login_check function")
+            if m.setup_check == "hook":
+                raise HookLoadError(f"{app_id}: setup_check: hook needs a setup_check function")
             return None
         if self._registry.source_of(app_id) not in ("bundled", "pack"):
             raise HookLoadError(f"{app_id}: only bundled apps and trusted app packs may ship hooks")
@@ -277,6 +280,8 @@ class HookLoader:
         for name, fn in funcs.items():
             if name == "login_check" and m.login_check != "hook":
                 raise HookLoadError(f"{m.id}: function login_check needs login_check: hook in app.yml")
+            if name == "setup_check" and m.setup_check != "hook":
+                raise HookLoadError(f"{m.id}: function setup_check needs setup_check: hook in app.yml")
             if name not in shapes:
                 raise HookLoadError(f"{m.id}: function {name!r} is not a known hook")
             try:
@@ -285,6 +290,8 @@ class HookLoader:
                 raise HookLoadError(f"{m.id}: function {name!r} has the wrong signature") from None
         if m.login_check == "hook" and "login_check" not in funcs:
             raise HookLoadError(f"{m.id}: login_check: hook needs a login_check function")
+        if m.setup_check == "hook" and "setup_check" not in funcs:
+            raise HookLoadError(f"{m.id}: setup_check: hook needs a setup_check function")
 
 
 def run_hook(ctx: Any, fn: Callable[..., Any], *args: Any, timeout: float,

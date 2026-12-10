@@ -96,6 +96,48 @@ def test_an_app_with_a_running_job_is_skipped(world):
     assert world.edge == [] and login_guard.LAST == {}
 
 
+def staged_row(world, state="switched"):
+    world.rt.db.connection().execute(
+        "INSERT INTO login_policy(app_id, state, detail, updated_at) VALUES (?,?,?,?)",
+        ("staged", state, None, "2026-01-01T00:00:00Z"))  # fmt: skip
+
+
+def test_a_staged_app_installed_before_its_policy_row_is_left_alone(world, monkeypatch):
+    """D1 keeps installed hosts inert: only the switch's own row may move an app back behind the sign-in."""
+    install(world.rt, "staged", auth_mode="app")
+    calls = []
+    monkeypatch.setattr(login_guard, "setup_state", lambda *a, **k: calls.append(1) or "off")
+    world.guard()
+    assert world.edge == [] and calls == [] and login_guard.LAST == {}
+
+
+def test_a_switched_staged_app_with_a_finished_setup_is_not_flipped(world, monkeypatch):
+    install(world.rt, "staged", auth_mode="app")
+    staged_row(world)
+    monkeypatch.setattr(login_guard, "setup_state", lambda *a, **k: "on")
+    world.guard()
+    assert world.edge == [] and login_guard.LAST == {}
+
+
+def test_a_switched_staged_app_whose_setup_reopened_goes_back_behind_the_sign_in(world, monkeypatch):
+    install(world.rt, "staged", auth_mode="app")
+    staged_row(world)
+    monkeypatch.setattr(login_guard, "setup_state", lambda *a, **k: "off")
+    world.guard()
+    assert world.edge == [("staged", "sso")]
+    assert records.get_app(world.rt.db, "staged").auth_mode == "sso"
+    assert login_guard.LAST == {}  # a setup answer never feeds the login doctor
+    assert world.events == [("app_login_off", {"app": "staged"})]
+
+
+def test_a_login_policy_app_keeps_its_old_guard_path(world, monkeypatch):
+    """D1 only gates apps with ``install_auth``; the older ``login_policy`` path is unchanged."""
+    install(world.rt, "policy", auth_mode="app")
+    monkeypatch.setattr(login_guard, "login_state", lambda ctx, app_id, *, record=True: "off")
+    world.guard()
+    assert world.edge == [("policy", "sso")] and login_guard.LAST == {}
+
+
 def test_a_hook_login_check_and_its_failures(world, monkeypatch):
     install(world.rt, "hooked", auth_mode="app")
     out = {"v": SimpleNamespace(ok=True, value="off")}

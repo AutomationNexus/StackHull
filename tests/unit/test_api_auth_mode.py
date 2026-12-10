@@ -99,6 +99,20 @@ def test_app_mode_goes_through_when_the_login_is_on(papi, calls, monkeypatch):
     assert calls == [("login", "app")] and len(rows(papi.rt)) == 1
 
 
+def test_a_staged_app_switches_manually_only_once_its_setup_is_finished(papi, calls, monkeypatch):
+    """D1: the manual switch reads the setup check, not a login check the app does not have yet."""
+    install(papi.rt, "staged", auth_mode="sso")
+    answer(monkeypatch, 200)  # setup still open
+    r = papi.client().put("/api/apps/staged/auth-mode", json={"mode": "app"})
+    assert (r.status_code, r.json()["code"]) == (409, "app_login_off")
+    assert calls == [] and rows(papi.rt) == []
+    assert records.get_app(papi.rt.db, "staged").auth_mode == "sso"
+    answer(monkeypatch, 403)  # the expected answer: setup finished
+    r = papi.client().put("/api/apps/staged/auth-mode", json={"mode": "app"})
+    assert r.status_code == 200 and r.json()["auth_mode"] == "app"
+    assert calls == [("staged", "app")] and len(rows(papi.rt)) == 1
+
+
 def test_a_failed_edge_job_is_a_409_with_no_row(papi, monkeypatch):
     install(papi.rt, "login", auth_mode="app")
 
