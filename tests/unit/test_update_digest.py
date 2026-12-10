@@ -10,6 +10,7 @@ from test_api_updates_versions import offer, put_row
 
 from stackhull import notify
 from stackhull.core import activity
+from stackhull.core.jobs import JobRunner
 from stackhull.lifecycle import records
 from stackhull.updates import digest
 
@@ -47,6 +48,17 @@ def test_send_emits_the_event_and_records_the_counts(api, sunk):
     assert digest.send(api.rt, actor="scheduler") == {"available": 1, "safe": 1, "manual": 0}
     (event, data), = sunk
     assert event == "update_digest" and data["available"] == 1 and data["safe"] == 1
+    rows = activity.list_recent(api.rt.db, action="updates.digest")
+    assert len(rows) == 1 and rows[0].detail == {"available": 1, "safe": 1, "manual": 0}
+
+
+def test_the_registered_job_completes_through_the_runner_and_records_its_row(api):
+    """The scheduler submits the job by kind; the runner calls the handler with the job's parameters."""
+    put_row(api.rt)
+    offer(api.rt)
+    runner = JobRunner(api.rt)
+    job = runner.run_inline(digest.KIND, {}, actor="scheduler")
+    assert job.status == "succeeded", job.error
     rows = activity.list_recent(api.rt.db, action="updates.digest")
     assert len(rows) == 1 and rows[0].detail == {"available": 1, "safe": 1, "manual": 0}
 
