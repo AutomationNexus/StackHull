@@ -307,6 +307,50 @@ def test_a_consumer_linked_after_the_remove_took_its_locks_is_not_unlinked(rt, m
     assert [r[0] for r in n] == ["linkfile"]
 
 
+def hookless(rt, tmp_path):
+    """Add ``lonelink``: a consumer that ships ``link_arr_tv`` but no ``unlink_arr_tv`` (it cannot clean up)."""
+    root = tmp_path / "linkapps"
+    shutil.copytree(FIXTURES / "linkapi", root / "lonelink")
+    app_yml = (root / "lonelink" / "app.yml").read_text(encoding="utf-8")
+    (root / "lonelink" / "app.yml").write_text(
+        app_yml.replace("linkapi", "lonelink").replace("Linkapi", "Lonelink"), encoding="utf-8")
+    (root / "lonelink" / "hooks.py").write_text(
+        '"""A consumer with a link hook but no unlink hook."""\n\n'
+        'from stackhull.lifecycle.hooks import ManagedRef\n\n\n'
+        'def link_arr_tv(ctx, provider):\n'
+        '    return [ManagedRef("indexer", "1", f"{provider.name} (CS)")]\n',
+        encoding="utf-8")
+    reload(rt, root)
+    install(rt, "lonelink")
+
+
+def test_a_link_hook_without_an_unlink_hook_still_syncs_ok(rt, tmp_path):
+    hookless(rt, tmp_path)
+    (res,) = sync(LinkCtx(rt), {"app": "lonelink"}).results
+    assert res.status == "ok"  # linking works; the unremovable entry is reported when turning the link off is tried
+    row = link_of(rt, "lonelink")
+    assert row["status"] == "ok" and row["last_error"] is None
+    assert reconcile.needs_attention(row["status"], row["last_error"]) is False
+    assert json.loads(row["managed_refs_json"]) == [
+        {"kind": "indexer", "id": "1", "name": "Linkprov (CS)"}]  # what the link created is still recorded
+
+
+def test_an_unlink_without_an_unlink_hook_fails_and_needs_attention(rt, tmp_path):
+    hookless(rt, tmp_path)
+    sync(LinkCtx(rt), {"app": "lonelink"})
+    link = link_of(rt, "lonelink")
+    ctx = LinkCtx(rt)
+    with pytest.raises(LinkError, match="unlink failed"):
+        reconcile._unlink_job(ctx, link["id"])  # noqa: SLF001 - the job's own unlink path
+    assert any("has no working unlink hook" in step for step in ctx.steps)  # the job log says what stays
+    row = link_of(rt, "lonelink")
+    assert row["mode"] == "auto"  # it could not be turned off cleanly, so it stays on
+    assert row["status"] == "error" and "unlink_arr_tv" in row["last_error"]
+    assert reconcile.needs_attention(row["status"], row["last_error"]) is True
+    n = rt.db.connection().execute("SELECT COUNT(*) FROM activity WHERE action = 'link.unlink_failed'")
+    assert n.fetchone()[0] == 1
+
+
 def test_the_install_trigger_never_raises(rt, monkeypatch):
     def bad(*a, **k):
         raise RuntimeError("bad")

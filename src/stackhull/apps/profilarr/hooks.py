@@ -114,6 +114,63 @@ def link_arr_movies(ctx, provider):
     return _link(ctx, provider, "Radarr")
 
 
+def _unlink(ctx, provider, kind):
+    """Delete the managed ``<kind> (CS)`` entry; one that is already gone counts as done.
+
+    The DELETE is the ``/arr`` page's delete form action (``POST /arr?/delete``, the instance id in ``id``), sent on
+    the same admin session ``/arr/new`` uses (RISKS R37; the contract test pins it). It needs the same Origin/Host
+    headers (SvelteKit's CSRF check) and answers 303 → ``/arr``; a client that follows the redirect may see 200.
+    Only an entry at the address ``_link`` writes is removed: an operator's row with the same name is left alone.
+    """
+    name, url = f"{kind} (CS)", f"http://{provider.alias}:{provider.port}"
+
+    def listed():
+        """Return the current entry with the managed name, or ``None``."""
+        r = ctx.http.get("/api/v1/arr", headers=_key(ctx))
+        if r.status >= 400:
+            raise LinkFailed(f"profilarr /api/v1/arr returned {r.status}", r.status)
+        return next((e for e in r.json() if e.get("name") == name), None)
+
+    have = listed()
+    attempts = deleted = 0
+    while True:  # duplicates are deleted one at a time; every pass re-lists, so success is proven, not assumed
+        if have is None:
+            if deleted:
+                ctx.activity.log("link.deleted", {"entry": name})
+            return  # idempotent: nothing of Stackhull's is there to delete
+        if attempts >= 3:
+            raise LinkFailed(f"profilarr {name} is still listed after {attempts} delete attempts")
+        if have.get("url") != url:
+            raise LinkFailed(f"profilarr has {name} at {have.get('url')!r}, not {url!r}: leaving it alone")
+        ident = have.get("id")
+        if ident is None:
+            raise LinkFailed(f"profilarr /api/v1/arr listed {name} without an id")
+        _sign_in(ctx)
+        r = ctx.http.post("/arr?/delete", data=form_encode({"id": str(ident)}), headers=FORM)
+        attempts += 1
+        if r.status == 404:  # not proof it is gone: a moved action path answers 404 too, so look again
+            have = listed()
+            continue
+        if 300 <= r.status < 400:
+            if "/arr" not in r.headers.get("location", ""):
+                raise LinkFailed(
+                    f"profilarr /arr?/delete redirected to {r.headers.get('location', '')!r}, not to /arr", r.status)
+        elif not 200 <= r.status < 300:
+            raise LinkFailed(f"profilarr /arr?/delete returned {r.status}", r.status)
+        deleted += 1
+        have = listed()
+
+
+def unlink_arr_tv(ctx, provider):
+    """Delete the managed ``Sonarr (CS)`` entry."""
+    _unlink(ctx, provider, "Sonarr")
+
+
+def unlink_arr_movies(ctx, provider):
+    """Delete the managed ``Radarr (CS)`` entry."""
+    _unlink(ctx, provider, "Radarr")
+
+
 def _token(ctx):
     try:
         return ctx.secrets.get("pcd_token").reveal().strip() or None

@@ -1,7 +1,9 @@
 """An in-process Profilarr v2 for the contract tests: first-run setup, form sign-in and the Arr form action.
 
-Modelled on the v2 source as read for WP-27 (``/auth/setup``, ``/auth/login``, ``/arr/new``, ``GET /api/v1/arr``);
-NOT captured from the pinned image (WP-26/WP-38 prove it). The ``/arr/new`` action needs the ``Origin`` header
+Modelled on the v2 source (``/auth/setup``, ``/auth/login``, ``/arr/new``, ``GET /api/v1/arr``) and confirmed for
+the delete path against v2.3.1: ``docs/api/v1/schemas/arr.yaml`` marks ``id`` a required integer of every listed
+instance, and ``src/routes/arr/+page.server.ts`` reads the ``id`` form field, deletes, and redirects 303 to ``/arr``
+(404 when the instance is already gone, 400 without an id). The ``/arr/new`` action needs the ``Origin`` header
 and a session cookie, like a SvelteKit form action. Every form POST is CSRF-checked like SvelteKit's: ``Host`` must be the
 authority of ``Origin`` (the transport dials the bridge IP, so the hook sets ``Host`` itself; proven on the VM, WP-38b).
 """
@@ -21,6 +23,10 @@ class FakeProfilarr:
         self.key, self.origin = key, origin
         self.user: tuple[str, str] | None = None
         self.arr: list[dict] = []
+        self.arr_seq = 0  # the id the next ``/arr/new`` entry gets
+        self.delete_status: int | None = None  # make the delete form action answer this status instead
+        self.delete_loc: str | None = None  # the Location a 3xx delete answers with instead of /arr
+        self.delete_noop = False  # answer the usual 303 to /arr but keep the entry (a delete that did not happen)
         self.sessions: set[str] = set()
         self.requests: list[tuple[str, str]] = []
         self.forms: list[tuple[str, dict]] = []
@@ -70,7 +76,26 @@ class FakeProfilarr:
                 return self._r(403)
             if set(form) != set(ARR_FIELDS):
                 return self._r(400)
-            self.arr.append(dict(form))
+            self.arr_seq += 1
+            self.arr.append({**form, "id": self.arr_seq})
+            return self._r(303, loc="/arr")
+        if p == "/arr" and method == "POST" and urlsplit(path).query == "/delete":
+            # the /arr page's delete form action: same session and CSRF check as /arr/new; the id in the form
+            if headers.get("Origin") != self.origin or "session=sess-1" not in headers.get("Cookie", ""):
+                return self._r(403)
+            if self.delete_status is not None:
+                loc = self.delete_loc if 300 <= self.delete_status < 400 else None
+                return self._r(self.delete_status, loc=loc)
+            try:
+                ident = int(form.get("id", ""))
+            except (TypeError, ValueError):
+                return self._r(400)
+            row = next((e for e in self.arr if e.get("id") == ident), None)
+            if row is None:
+                return self._r(404)
+            if self.delete_noop:
+                return self._r(303, loc="/arr")  # the success answer without the effect: the hook must re-list
+            self.arr.remove(row)
             return self._r(303, loc="/arr")
         return self._r(404)
 

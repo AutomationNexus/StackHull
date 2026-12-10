@@ -498,22 +498,46 @@ def _clear_degraded(rt: Any, scope: dict[str, Any], errored: set[str]) -> None:
         log.debug("degraded flag not cleared: %s", exc)
 
 
+def _missing_unlink(consumer: str, capability: str) -> str:
+    """Return the report for a consumer that ships ``link_<cap>`` but no usable ``unlink_<cap>``."""
+    return (f"{consumer} ships no working {hook_name_for(capability, 'unlink')} hook: "
+            f"the entries it created for {capability} cannot be removed")
+
+
 def unlink(ctx: Any, row: sqlite3.Row, *, lock: bool = True) -> str | None:
-    """Run the consumer's ``unlink_<cap>``; return the failure message, else ``None``."""
+    """Run the consumer's ``unlink_<cap>``; return the failure message, else ``None``.
+
+    A missing hook is a failure, not a success: the objects the link created stay in the app while the row would be
+    marked inactive, so the run reports it instead of silently skipping. A hook that exists but is skipped on this
+    host (the v1 cutover defers it) is reported the same way: nothing was deleted, so nothing may claim it was.
+    """
     cons, prov, cap = row["consumer"], row["provider"], row["capability"]
     try:
         _ = (ctx.runtime.registry.get(cons), ctx.runtime.registry.get(prov))
     except RegistryError:
         return None  # an app left the catalog: nothing to clean up
+    name = hook_name_for(cap, "unlink")
+    if not _has_hook(ctx.runtime, cons, name):
+        return _missing_unlink(cons, cap)
     with ctx.locked(f"app:{cons}", f"app:{prov}") if lock else nullcontext():
-        res = run_phase(ctx, cons, hook_name_for(cap, "unlink"), mode="reconcile", provider=prov,
+        res = run_phase(ctx, cons, name, mode="reconcile", provider=prov,
                         link=LinkInfo(cap, "off", stored_refs(row)))  # fmt: skip
+    if res.status == "skipped":  # the hook exists but this host skips it: nothing was deleted
+        return f"the {name} hook of {cons} was skipped on this host: nothing was deleted"
     return None if res.ok else res.message
 
 
 def _unlink_job(ctx: Any, link_id: int) -> None:
     rt, row = ctx.runtime, _row(ctx.runtime, link_id)
     ctx.step(f"unlink {row['consumer']} ← {row['provider']} ({row['capability']})")
+    if not _has_hook(rt, row["consumer"], hook_name_for(row["capability"], "unlink")):
+        why = _missing_unlink(row["consumer"], row["capability"])
+        ctx.step(f"{row['consumer']} has no working unlink hook: the entries stay; remove them there or update it")
+        _save(rt, link_id, status="error", last_error=redact(why)[:500])
+        activity.record(rt.db, actor="system", action="link.unlink_failed", target=row["consumer"],
+                        detail={"provider": row["provider"], "capability": row["capability"],
+                                "error": redact(why)[:200]})  # fmt: skip
+        raise LinkError("invalid", f"unlink failed: {why}")
     if (why := unlink(ctx, row)) is not None:
         _save(rt, link_id, status="error", last_error=redact(why)[:500])
         raise LinkError("invalid", f"unlink failed: {why}")
