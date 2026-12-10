@@ -8,8 +8,12 @@ hide the gap.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parents[2] / "src"
 
 IDS = ("auth.login_policy", "edge.lan_without_login")
 
@@ -20,6 +24,14 @@ def test_importing_the_runtime_registers_the_login_policy_checks():
         "from stackhull.core import checks\n"
         f"print(*(cid in checks._REGISTRY for cid in {IDS!r}))\n"
     )
-    done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=120, check=False)
+    done = subprocess.run(
+        [sys.executable, "-c", probe],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+        cwd=str(SRC.parent),
+        env={**os.environ, "PYTHONPATH": str(SRC)},
+    )
     assert done.returncode == 0, done.stderr
     assert done.stdout.split() == ["True", "True"], done.stderr
