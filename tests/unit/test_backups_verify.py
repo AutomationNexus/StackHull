@@ -12,6 +12,7 @@ import pytest
 from _api_helpers import make_api
 from _auth_helpers import Browser, setup_admin
 from test_backups import go, index, log_text, world  # noqa: F401
+from test_backups_restore import member, rewrite
 
 from stackhull.api.routers import backups as router
 from stackhull.backups import restore, run, verify
@@ -88,6 +89,19 @@ def test_an_unknown_set_is_refused_before_a_job_exists(world):  # noqa: F811
     with pytest.raises(restore.RestoreError):
         verify.verify(world.rt, "20260101T000000Z-ffff")
     assert world.rt.runner.list(status="queued") == []
+
+
+def test_the_drill_refuses_a_member_a_restore_would_refuse_and_names_it(world):  # noqa: F811
+    """A set made before a link was left out of archives cannot be restored; the drill says so first."""
+    d = make_set(world)
+    rewrite(d, [member("config.txt", data=b"alpha config\n"),
+                member("profile", tarfile.DIRTYPE),
+                member("profile/SingletonSocket", tarfile.SYMTYPE, link="/tmp/socket")])  # fmt: skip
+    rec = drill(world, d.name)
+    assert rec.status == "failed"
+    failing = next(r for r in detail(world)["results"] if not r["ok"])
+    assert "profile/SingletonSocket" in failing["error"]
+    assert any(k in failing["error"] for k in ("AbsoluteLinkError", "LinkOutsideDestinationError"))
 
 
 def test_a_recovery_key_reaches_the_job_through_memory_only(world, monkeypatch):  # noqa: F811

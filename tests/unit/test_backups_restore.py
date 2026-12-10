@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import tarfile
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -13,6 +14,7 @@ from test_backups import activity_text, fake_set, go, index, log_text, world  # 
 
 from stackhull.backups import restore, run
 from stackhull.core.settings import Retention
+from stackhull.docker.controller import ContainerSummary
 from stackhull.lifecycle import redeploy
 from stackhull.lifecycle.health import HealthGateFailed
 
@@ -20,13 +22,16 @@ OK = SimpleNamespace(ok=True, output_tail=[])
 
 
 class Docker:
-    """Records compose calls; ``running`` is what ``inspect_container`` reports."""
+    """Records compose calls; ``running`` is what ``list_containers`` reports."""
 
     def __init__(self, calls, *, running=True, on_stop=None):
         self.calls, self.running, self.on_stop = calls, running, on_stop
 
     def inspect_container(self, name, **kw):
         return {"State": {"Running": self.running}}
+
+    def list_containers(self, labels, all=True):
+        return [ContainerSummary("cs-alpha", "", "", "running" if self.running else "exited", "")]
 
     def compose_stop(self, project, stack_dir, **kw):
         self.calls.append("stop")
@@ -332,6 +337,44 @@ def test_prune_falls_back_to_the_current_target_when_the_row_path_is_unusable(wo
     run._upsert(world.rt, other, path=str(world.target / "somewhere-else"))  # name does not match
     assert run.prune(world.rt) == [other]
     assert not (world.target / other).exists()
+
+
+# -- a restored database's stale row is settled from the set's index ---------------------------
+
+
+def _status(world, set_id):  # noqa: F811
+    return world.rt.db.connection().execute("SELECT status FROM backups WHERE id = ?", (set_id,)).fetchone()["status"]
+
+
+def hours_later(monkeypatch, hours=25):
+    real = run.datetime
+
+    class Later(real):
+        @classmethod
+        def now(cls, tz=None):
+            return real.now(tz) + timedelta(hours=hours)
+
+    monkeypatch.setattr(run, "datetime", Later)
+
+
+def test_a_set_its_index_finishes_is_not_pruned_as_incomplete(world, monkeypatch):  # noqa: F811
+    """A manager restore brings the set's row back as it was mid-run ('incomplete'), while the
+    index written last says the set finished; the next prune must keep the set and settle the row."""
+    world.conf("backups", retention=Retention(daily=1, weekly=0, monthly=0))
+    set_id = fake_set(world, "20250101T030000Z")
+    run._upsert(world.rt, set_id, status="incomplete")  # what the restored cs.db carries
+    hours_later(monkeypatch)
+    assert run.prune(world.rt) == [] and (world.target / set_id).is_dir()
+    assert _status(world, set_id) == "ok"
+
+
+def test_a_successful_backup_after_a_restore_keeps_the_restored_set(world, monkeypatch):  # noqa: F811
+    world.conf("backups", retention=Retention(daily=2, weekly=0, monthly=0))
+    d = make_set(world)
+    run._upsert(world.rt, d.name, status="incomplete")  # the row a manager restore leaves behind
+    hours_later(monkeypatch)
+    assert go(world.rt).status == "succeeded"
+    assert d.is_dir() and _status(world, d.name) == "ok"
 
 
 # -- the mount-point variant and a not-installed app ------------------------------------------

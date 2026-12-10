@@ -29,7 +29,7 @@ from stackhull.core.settings import Settings
 from stackhull.apps.registry import RegistryError
 from stackhull.docker.controller import ProjectName
 from stackhull.lifecycle import records, stack_net
-from stackhull.lifecycle.health import HealthGateFailed, container_name, health_gate
+from stackhull.lifecycle.health import HealthGateFailed, health_gate
 from stackhull.notify import emit
 
 log = logging.getLogger(__name__)
@@ -52,6 +52,10 @@ MESSAGES = {
 
 class _Fail(Exception):
     """A run-level failure; the message is the (path-free) error class."""
+
+
+class _StopFailed(Exception):
+    """``compose stop`` did not stop the app (a non-zero exit or a timeout): no copy from it is taken."""
 
 
 def _free_bytes(path: Path) -> int:
@@ -179,7 +183,11 @@ def _schema_version(rt: Any) -> int:
 
 def _entry(res: archive.ArchiveResult, name: str, excludes: list[str]) -> dict[str, Any]:
     entry: dict[str, Any] = {"file": name, "sha256": res.sha256, "size": res.size, "excludes": excludes, "sqlite": res.methods}
-    return {**entry, "refused": list(res.refused)} if res.refused else entry  # swapped after the walk (AUD-4)
+    if res.refused:
+        entry["refused"] = list(res.refused)  # swapped after the walk (AUD-4)
+    if res.skipped_links:
+        entry["skipped_links"] = list(res.skipped_links)  # left out: a restore's filter would refuse them
+    return entry
 
 
 def _refused_db(ctx: JobContext, run: _Run, res: archive.ArchiveResult, app_id: str | None) -> None:
@@ -190,8 +198,9 @@ def _refused_db(ctx: JobContext, run: _Run, res: archive.ArchiveResult, app_id: 
 
 
 def _running(rt: Any, app_id: str) -> bool:
-    info = rt.docker.inspect_container(container_name(app_id, "main")) or {}
-    return bool((info.get("State") or {}).get("Running"))
+    """Return True when any container of the app is running: its main service or a sidecar that outlives it."""
+    labels = {"com.docker.compose.project": str(ProjectName.for_app(app_id))}
+    return any(c.state == "running" for c in rt.docker.list_containers(labels, all=True))
 
 
 def _stopper(ctx: JobContext, rt: Any, app_id: str, manifest: Any, health: list[bool]):
@@ -209,7 +218,9 @@ def _stopper(ctx: JobContext, rt: Any, app_id: str, manifest: Any, health: list[
             return
         proj, sd = ProjectName.for_app(app_id), rt.paths.stacks / app_id
         try:  # a stop that fails part-way still gets its start
-            rt.docker.compose_stop(proj, sd, on_line=ctx.log)
+            res = rt.docker.compose_stop(proj, sd, on_line=ctx.log)
+            if not res.ok or res.timed_out:  # the app is still up: its databases are not copied from it
+                raise _StopFailed(f"compose stop did not stop {app_id}")
             yield
         finally:
             rt.docker.compose_start(proj, sd, on_line=ctx.log)
@@ -486,25 +497,37 @@ def _read_index(d: Path) -> dict[str, Any] | None:
 
 
 def reindex(rt: Any) -> int:
-    """Re-add sets that have a valid ``index.json`` and no row; return how many."""
+    """Re-add sets that have a valid ``index.json`` and no row, and settle an ``incomplete`` row its index finishes.
+
+    A manager restore brings back the database as it was while the restoring set was still being
+    written, so that set's row reads ``incomplete`` although its index (written last) is complete.
+    The index is the authority for what is on disk: a row in ``incomplete`` whose set holds a valid
+    index is moved to the index's status, so retention treats the set as the finished one it is.
+    Returns how many sets were re-added.
+    """
     try:
         target = _target(rt)
     except _Fail:
         return 0
     if not target.is_dir():
         return 0
-    known = {r["id"] for r in rt.db.connection().execute("SELECT id FROM backups")}
+    known = {r["id"]: r["status"] for r in rt.db.connection().execute("SELECT id, status FROM backups")}
     added = 0
     for d in sorted(target.iterdir()):
-        idx = _read_index(d) if SET_RE.match(d.name) and d.name not in known else None
+        if not SET_RE.match(d.name) or (d.name in known and known[d.name] != "incomplete"):
+            continue
+        idx = _read_index(d)
         if idx is None:
             continue
+        status = idx.get("status") if idx.get("status") in ("ok", "partial") else "ok"
         apps = idx.get("apps") or []
+        size = sum(int(f.get("size", 0)) for f in idx["files"])
+        if d.name in known:  # the restored set: its final status, size and path, from the index
+            _upsert(rt, d.name, path=str(d), size=size, status=status)
+            continue
         _upsert(
             rt, d.name, ts=idx.get("started_at") or now_iso(), scope=",".join(apps) or "all",
-            path=str(d), size=sum(int(f.get("size", 0)) for f in idx["files"]),
-            status=idx.get("status") if idx.get("status") in ("ok", "partial") else "ok",
-            pinned=int(bool(idx.get("pinned"))),
+            path=str(d), size=size, status=status, pinned=int(bool(idx.get("pinned"))),
         )  # fmt: skip
         added += 1
     return added

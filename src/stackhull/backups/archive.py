@@ -78,6 +78,7 @@ class ArchiveResult:
     skipped_mounts: tuple[str, ...] = ()
     stopped: bool = False
     refused: tuple[str, ...] = ()  # entries that became a link or another file after the walk
+    skipped_links: tuple[str, ...] = ()  # symlinks left out: restore's filter refuses them (absolute or outside)
 
 
 # -- the sink seam ----------------------------------------------------------------------------
@@ -376,6 +377,34 @@ def _walk(src: Path, excludes: Sequence[str], skip_roots: Sequence[Path], glob_b
     return entries, skipped, specials[0]
 
 
+def _links_inside(src: Path, entries: list[_Entry],
+                  say: Callable[[str], None]) -> tuple[list[_Entry], list[str]]:  # fmt: skip
+    """Drop symlinks a restore would refuse: an absolute target, or one that resolves outside ``src``.
+
+    ``tarfile``'s extract filter rejects both, so a stored one fails the whole restore at the moment
+    it is needed. Leaving it out of the archive keeps the set restorable; each is reported.
+    """
+    root = os.path.realpath(src)
+    kept: list[_Entry] = []
+    skipped: list[str] = []
+    for e in entries:
+        link_out = False
+        if stat.S_ISLNK(e.st.st_mode):
+            try:
+                link = os.readlink(e.abs)
+            except OSError:  # no longer a link since the walk: `_write` stores or refuses it
+                kept.append(e)
+                continue
+            link_out = os.path.isabs(link) or not _under(
+                os.path.realpath(os.path.join(os.path.dirname(e.abs), link)), root)
+        if link_out:
+            say(f"warning: {e.rel} is a link a restore would refuse; left out of the archive")
+            skipped.append(e.rel)
+            continue
+        kept.append(e)
+    return kept, skipped
+
+
 def estimate(src: Path, excludes: Sequence[str] = (), glob_base: str = "") -> int:
     """Return the uncompressed size of what ``archive_dir`` would store (an upper bound)."""
     entries, _, _ = _walk(Path(src), excludes, (), glob_base)
@@ -645,6 +674,7 @@ def archive_dir(  # noqa: PLR0912, PLR0913, PLR0915
     if SAFE_OPEN and stat.S_ISLNK(top.st_mode):
         raise ArchiveError("refusing to archive a symlinked directory")
     entries, skipped, _ = _walk(src, excludes, skip_roots, glob_base)
+    entries, skipped_links = _links_inside(src, entries, say)
     seen = {"": top} | {e.rel: e.st for e in entries if stat.S_ISDIR(e.st.st_mode)}
     rx, pre = [glob_re(g) for g in sqlite_globs], _base(glob_base)
     declared = {e.rel for e in entries if stat.S_ISREG(e.st.st_mode) and _matches(rx, pre + e.rel)}
@@ -703,7 +733,8 @@ def archive_dir(  # noqa: PLR0912, PLR0913, PLR0915
         if dirs is not None:
             dirs.close()
         shutil.rmtree(stage, ignore_errors=True)
-    return ArchiveResult(dest, sha, size, raw, count, methods, checks, tuple(skipped), stopped, tuple(refused))
+    return ArchiveResult(dest, sha, size, raw, count, methods, checks, tuple(skipped), stopped, tuple(refused),
+                         tuple(skipped_links))  # fmt: skip
 
 
 class _Dirs:
