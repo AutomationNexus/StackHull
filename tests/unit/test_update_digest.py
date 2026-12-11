@@ -80,6 +80,26 @@ def test_a_send_that_raises_fails_the_job_and_stays_owed(api, monkeypatch):
     runner = JobRunner(api.rt)
     job = runner.run_inline(digest.KIND, {}, actor="scheduler")
     assert job.status == "failed" and "RuntimeError" in (job.error or "")
-    assert any("the update digest was not sent" in line for line in runner.read_log(job.id)[0])
+    assert any("could not be handed to every notifier" in line for line in runner.read_log(job.id)[0])
     assert activity.list_recent(api.rt.db, action="updates.digest") == []
     assert digest.due(api.rt) is True  # the next daily trigger tries again
+
+
+def test_a_digest_sent_but_not_recorded_says_so(api, sunk, monkeypatch):
+    """The notifiers have it; only the record failed: the log must not claim it was never sent."""
+    real = digest.activity.record
+
+    def full(db, *, action, **k):  # the job runner records through the same module: fail only the digest's row
+        if action == digest.ACTION:
+            raise OSError("disk full")
+        return real(db, action=action, **k)
+
+    put_row(api.rt)
+    offer(api.rt)
+    monkeypatch.setattr(digest.activity, "record", full)
+    runner = JobRunner(api.rt)
+    job = runner.run_inline(digest.KIND, {}, actor="scheduler")
+    assert job.status == "failed" and [event for event, _ in sunk] == ["update_digest"]
+    lines = runner.read_log(job.id)[0]
+    assert any("handed to the notifiers but could not be recorded" in line for line in lines)
+    assert not any("could not be handed" in line for line in lines)
