@@ -133,6 +133,7 @@ def test_preseed_writes_key_login_folders_and_the_whitelist_before_the_first_sta
     assert (misc(env, "username"), misc(env, "password")) == ("admin", env.key("sabnzbd", "ui_password"))
     assert misc(env, "download_dir") == "/homeserver/data/usenet/incomplete"
     assert misc(env, "complete_dir") == "/homeserver/data/usenet/complete"
+    assert misc(env, "inet_exposure") == "5"  # the web UI is open to external clients, behind its login
     assert whitelist(env) == ["sabnzbd", "sabnzbd:8080", "sabnzbd.example.com"]
     assert (usenet(env) / "complete").is_dir() and (usenet(env) / "incomplete").is_dir()
     assert "[misc]" in text(env) and "local_ranges" not in text(env)  # the account is the only thing that guards the UI
@@ -140,6 +141,35 @@ def test_preseed_writes_key_login_folders_and_the_whitelist_before_the_first_sta
         # WP-273a (audit L2): the ini holds the UI password and the API key, so not 0664; the app (911:911) still
         # owns it and writes it itself
         assert (ini(env).stat().st_mode & 0o777) == 0o660
+
+
+def test_domain_exposure_allows_external_access_and_still_asks_for_the_login(pilot):
+    """Traefik sets ``X-Forwarded-For`` to the real client: SABnzbd's own default (0) answers 403 to a public one."""
+    env = pilot("sabnzbd")
+    external = {"X-Forwarded-For": "203.0.113.9"}
+    status, _headers, body = env.sab.handle("GET", "/", external, b"")
+    assert status == 403 and b"External internet access denied" in body  # the stock setting, before the preseed
+    preseed(env)
+    env.sab.inet_exposure = int(misc(env, "inet_exposure") or 0)  # what the pinned app would read from the ini
+    status, headers, _body = env.sab.handle("GET", "/", external, b"")
+    assert (status, dict(headers)["Location"]) == (303, "/login/")  # the login is still required, not a 403
+    assert env.sab.handle("GET", "/", {"X-Forwarded-For": "10.0.0.5"}, b"")[0] == 303  # a local client is unchanged
+
+
+def test_preseed_leaves_an_inet_exposure_the_operator_set_alone(pilot):
+    env = pilot("sabnzbd")
+    for mine in ("0", "3"):
+        put(env, f"[misc]\napi_key = disk-key\nusername = me\npassword = theirs\ninet_exposure = {mine}\n")
+        preseed(env)
+        assert misc(env, "inet_exposure") == mine
+
+
+def test_configure_does_not_rewrite_an_inet_exposure_already_in_the_ini(pilot):
+    env = pilot("sabnzbd")
+    preseed(env)
+    put(env, re.sub(r"(?m)^inet_exposure = .*$", "inet_exposure = 0", text(env)))
+    configure(env)
+    assert misc(env, "inet_exposure") == "0"
 
 
 def test_preseed_without_a_domain_whitelists_only_the_cs_alias_and_its_port(pilot):

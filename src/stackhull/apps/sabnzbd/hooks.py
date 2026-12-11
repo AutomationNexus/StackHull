@@ -4,8 +4,9 @@ Notes
 -----
 ``sabnzbd.ini`` is the one source of truth, written before the first start (``harvest`` preseed) and kept right by
 ``configure`` (``edit_config``: stop, edit, start, only when the text really changes). ``[misc]`` carries ``api_key``,
-``username``, ``password`` (plain, SABnzbd's own form), ``host_whitelist``, ``download_dir`` and ``complete_dir``; every
-key name and value shape here was proved against the pinned image (the WP-265 smoke).
+``username``, ``password`` (plain, SABnzbd's own form), ``host_whitelist``, ``download_dir``, ``complete_dir`` and
+``inet_exposure`` (preseed only, and only when the ini has none: an operator's own value stays); every key name and
+value shape here was proved against the pinned image (the WP-265 smoke).
 
 The login: SABnzbd lets anyone in while the account is empty, so ``admin`` and the stored ``ui_password`` are seeded
 while the ini has no password; an operator's own account is left alone (the stored value then counts as kept). The
@@ -45,6 +46,10 @@ CATEGORY = re.compile(r"[A-Za-z0-9._-]+")
 # the ini holds the UI password and the API key: 0660 (owner + media group) instead of the config default 0664, and
 # SABnzbd writes it as 911:911 itself (WP-273a, audit L2)
 MODE = 0o660
+# SABnzbd's own default (0) denies the web UI to any request whose ``X-Forwarded-For`` names a public address, and Traefik
+# always sets that header, so a domain exposure would answer 403 "External internet access denied" before the login page.
+# 5 is "web UI, login required for external access": the sign-in is still demanded, the page is no longer refused
+INET_EXPOSURE = "5"
 
 
 def _bare(value):
@@ -123,7 +128,7 @@ def _preseed(ctx, text):
     if not _bare(ini_get(text, SECTION, "api_key")):
         text = ini_set(text, SECTION, "api_key", key)
     text = _login(text, ensure_secret(ctx, "ui_password", kind="password"), {})
-    for name, value in (("download_dir", INCOMPLETE), ("complete_dir", COMPLETE)):
+    for name, value in (("download_dir", INCOMPLETE), ("complete_dir", COMPLETE), ("inet_exposure", INET_EXPOSURE)):
         if not _bare(ini_get(text, SECTION, name)):
             text = ini_set(text, SECTION, name, value)
     _folders(ctx)
