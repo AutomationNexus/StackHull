@@ -96,7 +96,7 @@ def test_unit_is_stopped_disabled_and_reloaded(host):
 
 
 def test_aborts_without_yes_when_not_interactive(host):
-    assert host.run() == 1
+    assert host.run() == 2
     assert host.opt.exists() and host.unit.exists()
 
 
@@ -106,9 +106,9 @@ def test_interactive_yes_prompt(host):
 
 
 def test_purge_needs_typed_phrase(host):
-    assert host.run(yes=True, purge_state=True) == 1  # --yes alone never purges
+    assert host.run(yes=True, purge_state=True) == 2  # --yes alone never purges
     assert host.state.exists() and host.opt.exists()
-    assert host.run(yes=True, purge_state=True, tty=True, answers=["yes"]) == 1
+    assert host.run(yes=True, purge_state=True, tty=True, answers=["yes"]) == 2
     assert host.state.exists()
     assert host.run(yes=True, purge_state=True, tty=True, answers=["purge state"]) == 0
     assert not host.state.exists() and not host.etc.exists()
@@ -121,7 +121,7 @@ def test_purge_by_confirm_flag(host):
 
 
 def test_purge_apps_needs_its_own_phrase(host):
-    assert host.run(yes=True, purge_apps=True, confirm=["purge state"]) == 1
+    assert host.run(yes=True, purge_apps=True, confirm=["purge state"]) == 2
     assert host.docker.downs == []
 
 
