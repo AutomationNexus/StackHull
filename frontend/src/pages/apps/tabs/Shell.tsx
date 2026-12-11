@@ -54,6 +54,10 @@ function Session({ id, container }: { id: string; container: string }) {
     const term = new Terminal({ cursorBlink: true, theme: tokenTheme(), fontFamily: tokenFont() })
     const fit = new FitAddon()
     term.loadAddon(fit)
+    // Keyboard focus must never be trapped in the terminal (WCAG 2.1.2): Tab and Shift+Tab leave it. A tab
+    // character for the shell itself is still one chord away, Ctrl+I, which every terminal sends as `\t`.
+    term.attachCustomKeyEventHandler((e) =>
+      e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey ? false : true)
     term.open(host.current as HTMLDivElement)
     fit.fit()
     const ws = new WebSocket(socketUrl(id, container))
@@ -150,6 +154,9 @@ function Session({ id, container }: { id: string; container: string }) {
       )}
       {live && clocks && (
         <p role="timer" className="muted shell-clock">{`Idle timeout in ${clock(clocks.idle)} (typing resets it). Session limit in ${clock(clocks.max)}.`}</p>
+      )}
+      {(phase === 'open' || phase === 'closed') && (
+        <p className="muted shell-keys">Tab and Shift+Tab leave the terminal. Press Ctrl+I to send a Tab.</p>
       )}
       <div ref={host} className="term-frame" aria-label={`Shell of ${container}`} hidden={phase !== 'open' && phase !== 'closed' && phase !== 'asking'} />
     </>

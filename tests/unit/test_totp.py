@@ -147,6 +147,18 @@ def test_the_issuer_is_a_product_name_not_a_hostname():
     assert totp.ISSUER == "Stackhull" and "." not in totp.ISSUER
 
 
+def test_the_authenticator_issuer_is_pinned_and_the_notes_say_it_stays():
+    assert totp.ISSUER == "Stackhull"  # pinned: a display rename must not move an enrolled authenticator's issuer
+    notes = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    _, marker, tail = notes.partition("## [Unreleased]")
+    assert marker, "CHANGELOG.md has no [Unreleased] section"
+    unreleased = tail.split("\n## ", 1)[0]  # bounded to that section
+    line = next((text for text in unreleased.splitlines()
+                 if "issuer" in text.lower() and totp.ISSUER in text), None)  # fmt: skip
+    assert line is not None, "the [Unreleased] section must note that the authenticator issuer stays Stackhull"
+    assert "stays" in line or "re-enrol" in line, "the [Unreleased] issuer note must say the issuer stays"
+
+
 # -- recovery codes -----------------------------------------------------------------------
 
 

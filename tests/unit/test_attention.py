@@ -397,6 +397,36 @@ def test_vpn_namespace_real_wrapper_and_no_members_means_no_inspect(api, monkeyp
     assert only(rt, "vpn.namespace") == []
 
 
+def test_an_unhealthy_tunnel_is_reported_once(api, monkeypatch):
+    from stackhull.lifecycle import shared_vpn
+
+    monkeypatch.setattr(shared_vpn, "deployed", lambda rt: ["a", "b"])
+    state = {"Running": True, "StartedAt": "2026-12-01T00:00:00Z", "Health": {"Status": "unhealthy"}}
+    monkeypatch.setattr(api.rt.docker, "inspect_container", lambda name, **kw: {"Id": "g", "State": state})
+    items = only(api.rt, "vpn.tunnel")
+    assert [i["id"] for i in items] == ["vpn.tunnel"]  # one item for the tunnel, not one per member
+    assert items[0]["severity"] == "warning" and items[0]["app_id"] is None
+    assert "VPN" in items[0]["title"] and items[0]["action"]["to"] == "/apps"
+    state["Health"]["Status"] = "starting"  # normal while it boots: deliberately silent
+    assert only(api.rt, "vpn.tunnel") == []
+    state["Health"]["Status"] = "healthy"
+    assert only(api.rt, "vpn.tunnel") == []
+
+
+def test_no_tunnel_or_no_members_is_never_inspected(api, monkeypatch):
+    from stackhull.lifecycle import shared_vpn
+
+    calls = []
+    monkeypatch.setattr(api.rt.docker, "inspect_container", lambda name, **kw: calls.append(name))
+    monkeypatch.setattr(shared_vpn, "deployed", lambda rt: [])
+    assert only(api.rt, "vpn.tunnel") == []
+    assert calls == []  # a host without a shared VPN never touches the daemon for this
+    monkeypatch.setattr(shared_vpn, "deployed", lambda rt: ["a"])
+    monkeypatch.setattr(api.rt.docker, "inspect_container",
+                        lambda name, **kw: {"Id": "g", "State": {"Running": False, "Health": {"Status": "unhealthy"}}})
+    assert only(api.rt, "vpn.tunnel") == []  # a stopped tunnel is not running-unhealthy
+
+
 def test_job_failed_grouping_clearing_and_window(api):
     rt = api.rt
     for h in (1, 2):
@@ -669,3 +699,29 @@ def test_openapi_and_types_carry_attention():
 
     types = Path(__file__).resolve().parents[2] / "frontend" / "src" / "api" / "types.ts"
     assert "Attention" in types.read_text(encoding="utf-8")
+
+
+# -- jobs.stalled ----------------------------------------------------------------------------------------------------
+
+
+def queued(rt, kind, created, status="queued", started=None):
+    with rt.db.transaction() as c:
+        c.execute("INSERT INTO jobs(kind, status, created_at, started_at, actor, log_path)"
+                  " VALUES (?,?,?,?,'system','l')", (kind, status, created, started))  # fmt: skip
+
+
+def test_a_queue_that_does_not_move_is_reported_and_clears_when_it_drains(api):
+    rt = api.rt
+    queued(rt, "backup.run", iso(timedelta(minutes=-120)), status="running", started=iso(timedelta(minutes=-120)))
+    queued(rt, "app.update", iso(timedelta(minutes=-10)))
+    assert only(rt, "jobs.stalled") == []  # a short wait is normal
+    queued(rt, "app.restart", iso(timedelta(minutes=-45)))
+    (item,) = only(rt, "jobs.stalled")
+    assert (item["id"], item["severity"], item["action"]["to"]) == ("jobs.stalled", "warning", "/jobs?status=running")
+    assert "app.restart job has waited 45 minutes" in item["detail"]
+    # a long job is named with its runtime and the item says it may simply still be working
+    assert "backup.run has been running for 120 minutes" in item["detail"]
+    assert "normally takes this long" in item["detail"]
+    with rt.db.transaction() as c:
+        c.execute("UPDATE jobs SET status = 'succeeded'")
+    assert only(rt, "jobs.stalled") == []

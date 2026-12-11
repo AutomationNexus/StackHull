@@ -30,9 +30,10 @@ from __future__ import annotations
 from stackhull.lifecycle.hooks import LinkFailed
 from stackhull.links.formats import poll_until
 from stackhull.links.harvest import ensure_secret
+from stackhull.links.markers import CURRENT, NAMES
 
 USER = "admin"
-KEY_NAME = "Stackhull"  # the AppName of the key Stackhull makes, and finds again
+KEY_NAME = CURRENT  # the AppName of the key Stackhull makes (written under the current spelling), and finds again
 CLIENT = 'MediaBrowser Client="Stackhull", Device="cs", DeviceId="stackhull", Version="1"'
 DATA = "/homeserver/data"  # the ``data`` mount of the container
 READY_WAIT_S = 300.0  # the manifest's health timeout: the main app takes over ~45-60 s after start on a cold host
@@ -97,7 +98,7 @@ def _find_key(ctx, token):
     """Return the AccessToken of the key Stackhull made, or ``None``."""
     got = _need(ctx, ctx.http.get("/Auth/Keys", headers=_token_header(token)), "GET /Auth/Keys", (200,))
     items = (got.json() or {}).get("Items") or []
-    return next((i["AccessToken"] for i in items if i.get("AppName") == KEY_NAME and i.get("AccessToken")), None)
+    return next((i["AccessToken"] for i in items if i.get("AppName") in NAMES and i.get("AccessToken")), None)
 
 
 def _make_key(ctx, token):
