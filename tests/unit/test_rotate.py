@@ -721,21 +721,36 @@ def test_a_harvest_none_value_reaches_the_app_only_through_its_rotate_hook(
         ("stale-env", "up", "the old value is back in place and stays stored"),
         ("file", "render", "the old value is back except in the stack's rendered files, which may still hold the new one"),
         ("file", "up", "the old value is back in place and stays stored"),
+        # a hash made from it is re-derived by the render: its own env: mapping or template carries the new value
+        ("hash-env", "render", "the old value is back except in the stack's environment file and the app's containers, "
+                               "which may still hold the new one"),
+        ("hash-env", "up", "the old value is back except in the app's containers, which may still hold the new one"),
+        ("hash-file", "render", "the old value is back except in the stack's rendered files, which may still hold the "
+                                "new one"),
+        # no harvest hook (an app that reads only the hash): the restore puts nothing back before its render fails
+        ("hash-env/no-harvest", "render", "the old value could not be put back, so the app most likely holds the new "
+                                          "one"),
     ],
 )  # fmt: skip
-def test_a_secret_with_no_env_mapping_reaches_the_stack_only_where_a_template_puts_it(
+def test_a_secret_with_no_env_mapping_reaches_the_stack_only_through_a_template_or_a_hash_of_it(
     life, server, tmp_path, monkeypatch, carried, fails, says
 ):
     # Without an ``env:`` mapping the value never reaches .env or a container's environment: the harvest hook's write
-    # into the app's config is the only place the stack does not render, unless a template calls secret() for it.
-    # The rotation fails at its gate; the restore's harvest puts the old value back, then its render or start fails.
+    # into the app's config is the only place the stack does not render, unless a template calls secret() for it or
+    # a derived hash of it is rendered. The rotation fails at its gate; the restore's harvest hook, if there is one,
+    # puts the old value back, then its render or start fails.
+    from stackhull.core.auth import bcrypt_verify
     from stackhull.lifecycle import credentials_verify
 
+    carried, _, harvest = carried.partition("/")
+    made = {"name": "cfg_hash", "kind": "derived", "from": "cfg", "algo": "bcrypt"}
     runtime = life.build(web={"port": server.port, "secrets": SECRETS + [
-        {"name": "cfg", "kind": "password", "harvest": "preseed"}]})  # fmt: skip
-    if carried == "file":
+        {"name": "cfg", "kind": "password", "harvest": "preseed"},
+        *([{**made, "env": "CFG_HASH"}] if carried == "hash-env" else [made] if carried == "hash-file" else [])]})  # fmt: skip
+    if carried in ("file", "hash-file"):
         (tmp_path / "apps" / "web" / "files").mkdir()
-        (tmp_path / "apps" / "web" / "files" / "app.conf.j2").write_text('password={{ secret("cfg") }}\n')
+        (tmp_path / "apps" / "web" / "files" / "app.conf.j2").write_text(
+            'password={{ secret("cfg") }}\n' if carried == "file" else 'hash={{ secret("cfg_hash") }}\n')
         monkeypatch.setattr(runtime.registry, "app_root", lambda app_id: tmp_path / "apps")  # a fixture app's files/
     runtime.secrets.set("web.made", "made-by-the-app", kind="api_key", owner_app="web")
     install_app(StubCtx(runtime), "web")
@@ -757,7 +772,8 @@ def test_a_secret_with_no_env_mapping_reaches_the_stack_only_where_a_template_pu
 
     monkeypatch.setattr(credentials_verify, "request", lambda rt_, app_id, **k: asked.append(app_id))
     monkeypatch.setattr(rotate, "has_rotate_hook", lambda r, app_id: False)
-    monkeypatch.setattr(rotate, "run_phase", lambda *a, **k: HookResult(True, "ok"))
+    hooked = HookResult(True, "skipped" if harvest == "no-harvest" else "ok")
+    monkeypatch.setattr(rotate, "run_phase", lambda *a, **k: hooked)
     monkeypatch.setattr(rotate, "health_gate", gate)
     if fails == "up":
         monkeypatch.setattr(runtime.docker, "compose_up", second_fails)
@@ -766,7 +782,9 @@ def test_a_secret_with_no_env_mapping_reaches_the_stack_only_where_a_template_pu
     with pytest.raises(LifecycleError) as err:
         rotate.rotate_secret(StubCtx(runtime), "web", "cfg")
     text = str(err.value)
-    assert says in text and len(calls) == 2 and "environment file" not in text and "containers" not in text
+    assert says in text and len(calls) == 2
+    if carried != "hash-env":
+        assert "environment file" not in text and "containers" not in text
     kept, rendered = value(runtime, "web.cfg"), runtime.paths.stacks / "web" / "files" / "app.conf"
     if "back in place" in says:
         assert kept == before and asked == [] and "reveal" not in text
@@ -774,6 +792,11 @@ def test_a_secret_with_no_env_mapping_reaches_the_stack_only_where_a_template_pu
         assert kept not in (before, "") and asked == ["web"] and "reveal" in text
     if carried == "file":  # the store holds what the stack's file holds: the old value, or the new one left there
         assert rendered.read_text().strip() == f"password={kept}"
+    if carried == "hash-file":  # the new value's hash, left in the file by the failed restore render
+        assert bcrypt_verify(rendered.read_text().strip().removeprefix("hash="), kept)
+    if carried == "hash-env" and fails == "render":  # the restore never rewrote .env: it holds the new value's hash
+        line = next(ln for ln in env_text(runtime).splitlines() if ln.startswith("CS_SECRET__CFG_HASH="))
+        assert bcrypt_verify(line.removeprefix("CS_SECRET__CFG_HASH=").strip("'").replace("$$", "$"), kept)
 
 
 def test_the_recovery_command_survives_the_cut_a_job_makes_to_its_error(rt, rot, synced, monkeypatch):

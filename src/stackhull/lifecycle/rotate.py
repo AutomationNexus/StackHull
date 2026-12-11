@@ -169,9 +169,13 @@ _WHERE = (("config", "the app's configuration"), ("env", "the stack's environmen
 def _rendered(m: Any, name: str, result: RenderResult) -> tuple[bool, bool]:
     """Say whether the stack carries secret ``name``: in its ``.env`` (an ``env:`` mapping), in its ``files/``.
 
+    A ``derived`` secret made from ``name`` (a hash) carries it too: the render re-derives it from the new value.
     Read from the render, not from what its write changed: the rotation's render may also rewrite ``.env`` or a
     file for reasons of its own (a newer Stackhull renders differently), which the restore's render then finds done.
+    A template whose file a hook owns (``.hook-files``) is rendered but never written; it still counts, the safe side:
+    at worst a value the file no longer holds is kept, unconfirmed, and checked again.
     """
+    carriers = {name} | {s.name for s in m.secrets if s.kind == "derived" and s.from_ == name}
     asked: set[str] = set()
 
     def note(short: str) -> str:
@@ -179,7 +183,7 @@ def _rendered(m: Any, name: str, result: RenderResult) -> tuple[bool, bool]:
         return f"<secret:{short}>"
 
     render_files(result.files, result.file_context, secret_function(m, note))
-    return f"{m.id}.{name}" in result.env_vars.values(), name in asked
+    return bool({f"{m.id}.{c}" for c in carriers} & set(result.env_vars.values())), bool(carriers & asked)
 
 
 def _progress(*, stopped: bool = False) -> dict[str, Any]:
@@ -247,12 +251,13 @@ def _apply(ctx: JobContext, m: Any, name: str, value: str, plan: alloc.Plan, *, 
     ``hook``: the app ships a ``rotate`` hook; it runs after the gate with ``value`` pending (``ctx.secrets.get``
     returns it) and must write it into the app's own copy. ``state`` (from ``_progress``) records how far ``value``
     got, for ``_outcome``: ``placed`` names where it was written (``config`` once a harvest hook ran and returned ok;
-    ``env`` and ``files`` once the render finished, for a secret the stack carries there; ``containers`` once ``up``
-    returned, for a value in ``.env``, which a container keeps from its creation, while ``files/`` follow the next
-    render; ``hook`` once the rotate hook returned ``True``, after which a restore runs that hook again), ``raised``
-    that the rotate hook failed (it may have written the value first), and ``healthy`` that the app passed its last
-    health gate. For a ``harvest: none`` secret only ``hook`` counts: the app reads neither its configuration nor its
-    environment for that value after its first start, so the new value reaches it through the rotate hook alone.
+    ``env`` and ``files`` once the render finished, for a secret the stack carries there, itself or as a hash made
+    from it; ``containers`` once ``up`` returned, for a value in ``.env``, which a container keeps from its creation,
+    while ``files/`` follow the next render; ``hook`` once the rotate hook returned ``True``, after which a restore
+    runs that hook again), ``raised`` that the rotate hook failed (it may have written the value first), and
+    ``healthy`` that the app passed its last health gate. For a ``harvest: none`` secret only ``hook`` counts: the
+    app reads neither its configuration nor its environment for that value after its first start, so the new value
+    reaches it through the rotate hook alone.
     Return the overlay to commit and the deployment ``_prepare`` inserted (``None``: the active render was reused).
     """
     rt = ctx.runtime
