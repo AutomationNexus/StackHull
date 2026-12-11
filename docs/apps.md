@@ -104,8 +104,10 @@ with the image's own default command (`--serve --port 8080`). The host is `ccfla
   anyone who can reach it. The check reads `api_keys.is_active` from the database read-only and never prints a key.
 - **Clients.** Set `ANTHROPIC_BASE_URL=https://ccflare.<domain>` and `ANTHROPIC_AUTH_TOKEN=btr-...`.
 - **Settings** (`cs app settings better-ccflare`, or the app's Settings tab): `lb_strategy` (default
-  `session-affinity`), `session_duration_ms` (18000000), `show_combos` (on), `disable_combo_session_fallback` (on;
-  legacy, the config file wins once set), `retry_attempts` (3), `retry_delay_ms` (1000), and unset by default
+  `session-affinity`, which is not upstream's default `session`: a client that sends no `metadata.user_id` is routed
+  per request to the least-used account), `session_duration_ms` (18000000), `disable_combo_session_fallback` (on;
+  legacy, the app reads it on the first start only and the config file wins once set), `retry_attempts` (3),
+  `retry_delay_ms` (1000), and unset by default
   `retry_backoff`, `store_payloads`, `data_retention_days`, `request_retention_days`, `log_level`, `log_format`,
   `night_window`, `night_tz`, `health_detail`. Any other upstream variable (`ALERT_*`, ...) goes in as extra
   environment; `PAYLOAD_ENCRYPTION_KEY` belongs there as a secret.
