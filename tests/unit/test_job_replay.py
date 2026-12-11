@@ -109,7 +109,7 @@ def test_stop_interrupts_queued_rows_that_cannot_be_replayed(kinds, rt):
     recorder(kinds, "edge.apply", "edge.reconcile")
     r = started(rt, workers=0, reserved=0)  # the pool owns the queue but runs nothing, so the rows stay queued
     ok = row(rt, "edge.apply")
-    masked = row(rt, "edge.apply", params='{"token": ****}')
+    masked = row(rt, "edge.apply", params='{"token": "****"}')
     broken = row(rt, "edge.reconcile", params="{not json")
     old = row(rt, "edge.apply", age_s=jobs.REQUEUE_MAX_AGE_S + 60)
     other = row(rt, "app.redeploy", params='{"app": "web"}', actor="operator")
@@ -122,7 +122,7 @@ def test_stop_interrupts_queued_rows_that_cannot_be_replayed(kinds, rt):
 def test_start_interrupts_rows_that_cannot_be_replayed(kinds, rt):
     ran = recorder(kinds, "edge.apply", "edge.reconcile")
     ok = row(rt, "edge.apply", params='{"links": false}')
-    masked = row(rt, "edge.apply", params='{"password": ****}')
+    masked = row(rt, "edge.apply", params='{"password": "****"}')
     broken = row(rt, "edge.reconcile", params="{not json")
     old = row(rt, "edge.reconcile", age_s=jobs.REQUEUE_MAX_AGE_S + 60)
     running = row(rt, "edge.reconcile", status="running")  # it may have half-applied

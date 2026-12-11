@@ -43,7 +43,7 @@ RETRIABLE = frozenset({
 # restore, a secret change) is never replayed: it is interrupted and shown to the operator instead. A subset of
 # ``RETRIABLE`` (a unit test enforces it); widening it is a one-line change.
 REQUEUE_KINDS = frozenset({
-    "backup.verify", "cert.issue", "edge.apply", "edge.reconcile", "health.sweep", "links.sync",
+    "cert.issue", "edge.apply", "edge.reconcile", "health.sweep", "links.sync",
     "system.drift_check", "update.check",
 })  # fmt: skip
 REQUEUE_MAX_AGE_S = 1800  # a queued row older than this is stale intent: interrupted, never replayed
@@ -609,22 +609,25 @@ class JobRunner:
         for job_id in {*self._running, *self._starting}:
             self._set_status(job_id, "interrupted")
         self._threads = []
-        if self._runner_fd is not None:
-            _unlock(self._runner_fd)
-            self._runner_fd = None
         if not owns_queue:  # an inline-only runner (CLI) must not touch the daemon's queue
             return
-        # anything still queued existed only in this pool: a replayable row waits for the next start
-        now = datetime.now(UTC)
-        rows = self.db.connection().execute(
-            "SELECT id, kind, params_json, created_at FROM jobs WHERE status = 'queued' ORDER BY id"
-        ).fetchall()
-        for row in rows:
-            if _replayable(row, now):
-                log.info("job %s (%s): kept for the next start", row["id"], row["kind"])
-                self._note(row["id"], "kept for the next start: the manager stopped before it ran")
-            else:
-                self._set_status(row["id"], "interrupted")
+        # anything still queued existed only in this pool: a replayable row waits for the next start. The runner lock
+        # is held until the rows are settled, so no new pool can start one of them before this loop sees them.
+        try:
+            now = datetime.now(UTC)
+            rows = self.db.connection().execute(
+                "SELECT id, kind, params_json, created_at FROM jobs WHERE status = 'queued' ORDER BY id"
+            ).fetchall()
+            for row in rows:
+                if _replayable(row, now):
+                    log.info("job %s (%s): kept for the next start", row["id"], row["kind"])
+                    self._note(row["id"], "kept for the next start: the manager stopped before it ran")
+                else:
+                    self._set_status(row["id"], "interrupted")
+        finally:
+            if self._runner_fd is not None:
+                _unlock(self._runner_fd)
+                self._runner_fd = None
 
     def cancel(self, job_id: int) -> bool:
         """Cancel a queued job at once, or flag a job running here for its next step."""
