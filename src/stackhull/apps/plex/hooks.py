@@ -66,11 +66,15 @@ def _stop_unclaimed(ctx):
     """Stop the server of an install whose claim failed, so nobody else can claim it; return whether it is stopped.
 
     A Plex that started without a valid claim is an unclaimed server: whoever reaches its web port first can sign
-    in with their own Plex account and own it, and a failed install leaves its containers running. Only an install
-    stops it. A redeploy or a reapply of a server that was claimed before has a working server to keep, and a
-    read-only mode cannot stop anything. A stop that fails is logged, not raised: the claim failure is the answer.
+    in with their own Plex account and own it, and a failed first install leaves its containers running. Only a
+    first install stops it: the app is not installed yet, so nothing would start it again. A reinstall of an
+    installed app runs in install mode too, but its row stays installed, and the startup sweep restarts a
+    stopped-but-wanted app on its next pass, so the stop would not hold. A redeploy of a claimed server has a
+    working server to keep, and a read-only mode cannot stop anything. A stop that fails is logged, not raised:
+    the claim failure is the answer.
     """
-    if ctx.mode != "install":
+    already = any(view.id == ctx.app.id for view in ctx.installed.all())
+    if ctx.mode != "install" or already:
         return False
     try:
         ctx.docker.stop(CONTAINER)

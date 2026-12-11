@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from _links_helpers import LinkCtx
 
-from stackhull.lifecycle import hookctx
+from stackhull.lifecycle import hookctx, records
 
 PREFS = "Library/Application Support/Plex Media Server/Preferences.xml"
 XML = '<?xml version="1.0" encoding="utf-8"?>\n<Preferences MachineIdentifier="m" PlexOnlineToken="{t}"/>\n'
@@ -31,8 +31,14 @@ def running(env) -> bool:
     return bool(env.rt.docker.inspect_container("cs-plex")["State"]["Running"])
 
 
+def first_install(env) -> None:
+    """The app row the pilot installed becomes a first install: nothing is installed until the job finishes."""
+    records.mark_removed(env.rt.db, "plex")
+
+
 def test_an_install_whose_claim_never_lands_stops_the_unclaimed_server(pilot, fake_config_wait):
     env = pilot("plex")
+    first_install(env)
     put(env, None)  # first boot wrote Preferences.xml, but no claim ever signed the server in
     assert running(env)
     res = phase(env, "harvest", stage="readback", mode="install")
@@ -44,6 +50,7 @@ def test_an_install_whose_claim_never_lands_stops_the_unclaimed_server(pilot, fa
 
 def test_an_install_with_no_preferences_file_at_all_stops_it_too(pilot, fake_config_wait):
     env = pilot("plex")
+    first_install(env)
     res = phase(env, "harvest", stage="readback", mode="install")
     assert not res.ok and EXPIRED in res.message
     assert not running(env)
@@ -51,6 +58,7 @@ def test_an_install_with_no_preferences_file_at_all_stops_it_too(pilot, fake_con
 
 def test_a_claimed_install_keeps_its_server_running(pilot, fake_config_wait):
     env = pilot("plex")
+    first_install(env)
     put(env, "claimed-token")
     assert phase(env, "harvest", stage="readback", mode="install").ok
     assert env.key("plex", "token") == "claimed-token" and running(env)
@@ -70,8 +78,19 @@ def test_the_preseed_stage_never_stops_anything(pilot):
     assert running(env)
 
 
+def test_a_reinstall_of_an_installed_app_leaves_the_server_running(pilot, fake_config_wait):
+    """A reinstall runs in install mode, but the row stays installed and the startup sweep would restart a
+    stopped-but-wanted app, so the stop would not hold."""
+    env = pilot("plex")  # installed, as a reinstall of an installed host is
+    put(env, None)
+    res = phase(env, "harvest", stage="readback", mode="install")
+    assert not res.ok and EXPIRED in res.message and "stopped" not in res.message
+    assert running(env)
+
+
 def test_a_stop_that_fails_still_ends_in_the_claim_failure(pilot, fake_config_wait, monkeypatch):
     env = pilot("plex")
+    first_install(env)
 
     def refuse(name, *args, **kw):
         raise RuntimeError("the daemon did not answer")
