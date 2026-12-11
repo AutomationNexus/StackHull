@@ -56,6 +56,9 @@ def _ls(client: LocalClient, a: Any) -> int:
             say(_line(r))
         if not rows:
             say("no update results")
+        elif pending := sorted({r["app"] for r in rows if r["available_tag"] or r["available_digest"]}):
+            n = len(pending)
+            say(f"{n} app{' has' if n == 1 else 's have'} an update")
     return 0
 
 
