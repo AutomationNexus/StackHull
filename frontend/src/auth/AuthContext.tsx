@@ -7,7 +7,10 @@ import { AuthContext, type Auth, type AuthStatus } from './context'
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading')
   const [username, setUsername] = useState<string | null>(null)
-  const [reauth, setReauth] = useState<((ok: boolean) => void) | null>(null)
+  // Every call that hit `reauth_required` while the dialog is open waits here, and the one answer settles
+  // them all. A single slot let a second gated call replace the first resolver, so the first never settled.
+  const waiting = useRef<((ok: boolean) => void)[]>([])
+  const [reauthOpen, setReauthOpen] = useState(false)
   const navigate = useNavigate()
   const loc = useLocation()
   const here = useRef(loc.pathname + loc.search)
@@ -40,7 +43,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setStatus('anon')
         navigate(loginUrl(here.current), { replace: true })
       },
-      requestReauth: () => new Promise<boolean>((resolve) => setReauth(() => resolve)),
+      requestReauth: () => new Promise<boolean>((resolve) => {
+        waiting.current.push(resolve)
+        setReauthOpen(true)
+      }),
     })
   }, [navigate])
 
@@ -74,11 +80,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={value}>
       {children}
-      {reauth && (
+      {reauthOpen && (
         <ReauthDialog
           onDone={(ok) => {
-            reauth(ok)
-            setReauth(null)
+            const answered = waiting.current
+            waiting.current = []
+            setReauthOpen(false)
+            for (const resolve of answered) resolve(ok)
           }}
         />
       )}
