@@ -765,7 +765,33 @@ def test_an_app_recorded_as_stopped_is_not_started_again_by_the_backup(world, mo
     force_stop_alpha(monkeypatch)
     rec = go(world.rt)
     assert rec.status == "succeeded" and [c[0] for c in calls] == ["stop"]  # stopped for the copy, not restarted
-    assert "alpha: not restarted; recorded as stopped" in log_text(world.rt, rec)
+    assert "alpha: not restarted; recorded as stopped and only a sidecar was up" in log_text(world.rt, rec)
+
+
+def test_an_app_found_running_is_started_again_whatever_its_recorded_intent(world, monkeypatch):
+    calls = []
+    world.rt.docker = Docker(calls, running=True)  # the main container is up although recorded as stopped
+    records.set_desired_state(world.rt.db, "alpha", "stopped")
+    monkeypatch.setattr(run, "health_gate", lambda ctx, manifest, **k: calls.append(("gate", manifest.id)))
+    force_stop_alpha(monkeypatch)
+    rec = go(world.rt)
+    assert rec.status == "succeeded" and [c[0] for c in calls] == ["stop", "start", "gate"]
+    assert "not restarted" not in log_text(world.rt, rec)
+
+
+def test_the_restart_is_kept_when_the_daemon_cannot_say_whether_the_main_container_runs(world, monkeypatch):
+    calls = []
+    world.rt.docker = Docker(calls, running=False, sidecar_running=True)
+
+    def unknown(name, **kw):
+        raise RuntimeError("daemon did not answer")
+
+    world.rt.docker.inspect_container = unknown
+    records.set_desired_state(world.rt.db, "alpha", "stopped")
+    monkeypatch.setattr(run, "health_gate", lambda ctx, manifest, **k: calls.append(("gate", manifest.id)))
+    force_stop_alpha(monkeypatch)
+    rec = go(world.rt)
+    assert rec.status == "succeeded" and [c[0] for c in calls] == ["stop", "start", "gate"]
 
 
 def test_an_app_the_operator_stopped_is_archived_and_left_stopped(world, monkeypatch):

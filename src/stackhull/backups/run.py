@@ -29,7 +29,7 @@ from stackhull.core.settings import Settings
 from stackhull.apps.registry import RegistryError
 from stackhull.docker.controller import ProjectName
 from stackhull.lifecycle import records, stack_net
-from stackhull.lifecycle.health import HealthGateFailed, health_gate
+from stackhull.lifecycle.health import HealthGateFailed, container_name, health_gate
 from stackhull.notify import emit
 
 log = logging.getLogger(__name__)
@@ -203,13 +203,24 @@ def _running(rt: Any, app_id: str) -> bool:
     return any(c.state == "running" for c in rt.docker.list_containers(labels, all=True))
 
 
+def _main_running(rt: Any, app_id: str) -> bool:
+    """Return True when the app's main container is running; True as well when the daemon cannot say."""
+    try:
+        info = rt.docker.inspect_container(container_name(app_id, "main")) or {}
+    except Exception:  # unknown: the backup must not leave down an app it may have found up
+        return True
+    return bool((info.get("State") or {}).get("Running"))
+
+
 def _stopper(ctx: JobContext, rt: Any, app_id: str, manifest: Any, health: list[bool]):
     """Return a ``stop`` for the archiver: stop, then start in a ``finally`` and run the health gate.
 
     A failed gate is noted in ``health`` rather than raised, so the finished archive is kept. An app
     that is not running (the operator stopped it) is archived as it is and left stopped. An app
-    recorded as stopped is never started again by the backup, even when a sidecar kept it up: the
-    stop happens for a consistent copy, and the start follows the recorded intent.
+    recorded as stopped whose main container was already down (only a sidecar kept running) is not
+    started again: a start would bring up the whole app the operator stopped. An app whose main
+    container was running is always started again, whatever its recorded intent, so a backup never
+    takes down an app it found up.
     """
 
     @contextlib.contextmanager
@@ -219,13 +230,14 @@ def _stopper(ctx: JobContext, rt: Any, app_id: str, manifest: Any, health: list[
             yield
             return
         proj, sd = ProjectName.for_app(app_id), rt.paths.stacks / app_id
+        restart = records.wants_running(rt.db, app_id) or _main_running(rt, app_id)  # decided before the stop
         try:  # a stop that fails part-way still gets its start
             res = rt.docker.compose_stop(proj, sd, on_line=ctx.log)
             if not res.ok or res.timed_out:  # the app is still up: its databases are not copied from it
                 raise _StopFailed(f"compose stop did not stop {app_id}")
             yield
         finally:
-            if records.wants_running(rt.db, app_id):
+            if restart:
                 rt.docker.compose_start(proj, sd, on_line=ctx.log)
                 stack_net.reapply_app(rt, app_id)  # best effort: a start keeps the joins, a restore's recreate did not
                 try:
@@ -233,7 +245,7 @@ def _stopper(ctx: JobContext, rt: Any, app_id: str, manifest: Any, health: list[
                 except HealthGateFailed:
                     health.append(True)
             else:
-                ctx.log(f"{app_id}: not restarted; recorded as stopped")
+                ctx.log(f"{app_id}: not restarted; recorded as stopped and only a sidecar was up")
 
     return stop
 
