@@ -376,11 +376,11 @@ applies (see [capabilities.md](capabilities.md#3-app-to-app-wiring)).
 `betterdesk`, `cortendesk` and `rustdesk` are the three members of the `remote-desktop` switch group. The group
 is exclusive: install one, and a second is refused until you switch (see [operator/switch.md](operator/switch.md)).
 All three serve the same client ports: forward 21115-21117 TCP and 21116 UDP to the host (BetterDesk also uses
-21118, 21119 and 21122 TCP). Point clients at `desk.<zone>`, the group's own name: it always follows the
-installed member, so a switch needs no client change. The app's own name (`rustdesk.<zone>`, ...) works too, but it
-changes when you switch desk servers, so use `desk.<zone>`. Any of the three switches to any other (all six
-directions): `cs switch <from> <to>` moves the server key across, so clients need no re-keying; the old app is
-parked for 7 days and can be rolled back.
+21118, 21119 and 21122 TCP, and 21121 TCP if clients sign in to its console accounts). Point clients at
+`desk.<zone>`, the group's own name: it always follows the installed member, so a switch needs no client
+change. The app's own name (`rustdesk.<zone>`, ...) works too, but it changes when you switch desk servers, so
+use `desk.<zone>`. Any of the three switches to any other (all six directions): `cs switch <from> <to>` moves
+the server key across, so clients need no re-keying; the old app is parked for 7 days and can be rolled back.
 
 CortenDesk is a third-party image from a single maintainer (AGPL-3.0). Stackhull pins it to an exact version and
 digest, but trusting that image is your decision.
@@ -482,8 +482,7 @@ With no domain (none set, or the step skipped) a **new install** therefore takes
   and says "Needs a domain", with a link to Domain settings (in the wizard, back to the Domain step).
   In the Store, Confirm install stays off until you set a domain, or choose another exposure the app allows under
   Advanced. The CLI and the API answer with the same message, and nothing is written.
-- A stack install and the wizard leave those apps unticked, and also SnappyMail, which prefers Stalwart; tick it by
-  hand to use an outside mail server.
+- A stack install and the wizard leave those apps unticked.
 - A **LAN port skips the Stackhull login.** An app with no login of its own may not take one: no bundled app with a web
   port is without either its own login or an internal/domain-only exposure. A custom app that still allows `lan`
   without a login is warned about in the stack checklist, the wizard and the Store's install summary (the summary
@@ -494,9 +493,10 @@ With no domain (none set, or the step skipped) a **new install** therefore takes
   today Better-ccflare, Uptime Kuma, Wizarr and Seerr. Create the account (for Better-ccflare, its first API key)
   right after the install. Stackhull claims Uptime Kuma's admin itself as soon as the app is up, so there only the gap
   before the claim is exposed.
-- A **LAN port is plain http**, and an app that needs https may not work properly there: today Vaultwarden. A browser
-  keeps the vault's encryption off an http page, so it is refused with no domain unless you choose LAN under Advanced,
-  and that choice shows this warning.
+- A **LAN port is plain http**, and an app that needs https may not work properly there: today SnappyMail and
+  Vaultwarden. A browser keeps the vault's encryption off an http page and does not send SnappyMail's secure session
+  cookie back, so each is refused with no domain unless you choose LAN under Advanced, and that choice shows this
+  warning.
 
 ### Acknowledging a risky install
 
