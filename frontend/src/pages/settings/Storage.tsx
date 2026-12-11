@@ -32,7 +32,7 @@ export function Storage() {
       {paths.data && media.data ? (
         <>
           <Roots paths={paths.data} media={media.data} onSaved={() => { paths.reload(); media.reload() }} />
-          <Health busy={running} onJob={start} />
+          <Health busy={running} onJob={start} paths={paths.data} media={media.data} />
           <Panel title="Categories and libraries">
             <MediaEditor initial={media.data.values} onSaved={media.reload} />
           </Panel>
@@ -52,7 +52,7 @@ function Roots({ paths, media, onSaved }: { paths: Paths; media: Media; onSaved:
   })
   const [saved, setSaved] = useState(false)
   const { error, pending, run } = useAction()
-  const field = (k: keyof Draft, label: string, why: Record<string, string>) => (
+  const field =(k: keyof Draft, label: string, why: Record<string, string>) => (
     <Setting label={label} value={d[k]} reason={why[k]} onChange={(v) => { setSaved(false); setD({ ...d, [k]: v }) }} />
   )
 
@@ -92,14 +92,23 @@ function Roots({ paths, media, onSaved }: { paths: Paths; media: Media; onSaved:
   )
 }
 
-/** The storage check, ownership health and the layout job. */
-function Health({ busy, onJob }: { busy: boolean; onJob: (id: number) => void }) {
+type Job = 'ownership' | 'layout'
+
+/** The storage check, ownership health and the layout job. Both jobs ask first: they rewrite owners and modes on disk. */
+function Health({ busy, onJob, paths, media }: { busy: boolean; onJob: (id: number) => void; paths: Paths; media: Media }) {
   const [checks, setChecks] = useState<Schemas['CheckOut'][] | null>(null)
   const [cross, setCross] = useState(false)
   const [scan, setScan] = useState<Schemas['OwnershipPreview'] | null>(null)
-  const { error, run } = useAction()
+  const [ask, setAsk] = useState<Job | null>(null)
+  const { error, pending, run } = useAction()
   const probe = useAction()
-  const job = (path: string, body?: unknown) => run(async () => onJob((await post<Schemas['JobAccepted']>(path, body)).job_id))
+  const job = (path: string, body?: unknown) =>
+    run(async () => {
+      onJob((await post<Schemas['JobAccepted']>(path, body)).job_id)
+      setAsk(null)
+    })
+  const { data_root: data, config_root: config } = paths.values
+  const owner = `${media.values.puid}:${media.values.pgid}`
   return (
     <>
       <Panel title="Storage check" actions={
@@ -116,9 +125,38 @@ function Health({ busy, onJob }: { busy: boolean; onJob: (id: number) => void })
           <Button onClick={() => void run(async () => setScan(await post<Schemas['OwnershipPreview']>('/api/settings/storage/ownership/preview', { cross_mounts: cross })))}>
             Preview ownership
           </Button>
-          <Button disabled={busy} onClick={() => void job('/api/settings/storage/ownership', { cross_mounts: cross })}>Fix ownership</Button>
-          <Button disabled={busy} onClick={() => void job('/api/settings/storage/layout')}>Re-create layout</Button>
+          <Button disabled={busy} onClick={() => setAsk('ownership')}>Fix ownership</Button>
+          <Button disabled={busy} onClick={() => setAsk('layout')}>Re-create layout</Button>
         </div>
+        {ask === 'ownership' && (
+          <div className="nu-confirm" role="alertdialog" aria-label="Fix ownership?">
+            <p>
+              {`Sets the owner of every file and folder under ${data}, and of the app folders in ${config}, to ${owner}. `}
+              {cross ? 'Other mounts are included. ' : 'Other mounts are left alone. '}
+              You confirm your password first.
+            </p>
+            <div className="actions row">
+              <Button size="sm" variant="danger" busy={pending} disabled={busy} onClick={() => void job('/api/settings/storage/ownership', { cross_mounts: cross })}>
+                Confirm fix ownership
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setAsk(null)}>Cancel</Button>
+            </div>
+          </div>
+        )}
+        {ask === 'layout' && (
+          <div className="nu-confirm" role="alertdialog" aria-label="Re-create the folder layout?">
+            <p>
+              {`Creates the missing category and library folders under ${data} as ${owner} with mode 0775, and raises the mode of existing ones that are below it. Nothing is deleted. `}
+              You confirm your password first.
+            </p>
+            <div className="actions row">
+              <Button size="sm" variant="danger" busy={pending} disabled={busy} onClick={() => void job('/api/settings/storage/layout')}>
+                Confirm re-create layout
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setAsk(null)}>Cancel</Button>
+            </div>
+          </div>
+        )}
         {error && <p role="alert">{error}</p>}
         {scan && (
           <div className="ownership-preview" aria-label="Ownership preview">

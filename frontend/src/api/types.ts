@@ -3039,7 +3039,7 @@ export interface paths {
         put?: never;
         /**
          * Storage Layout
-         * @description Queue the job that creates the data tree.
+         * @description Queue the job that creates the data tree (re-auth needed).
          */
         post: operations["storage_layout_api_settings_storage_layout_post"];
         delete?: never;
@@ -3059,7 +3059,7 @@ export interface paths {
         put?: never;
         /**
          * Storage Ownership
-         * @description Queue the ownership job; a second one while it runs is a 409 ``job_conflict``.
+         * @description Queue the ownership job (re-auth needed); a second one while it runs is a 409 ``job_conflict``.
          */
         post: operations["storage_ownership_api_settings_storage_ownership_post"];
         delete?: never;

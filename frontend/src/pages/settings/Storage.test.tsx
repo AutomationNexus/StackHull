@@ -1,6 +1,8 @@
-import { screen, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { AuthProvider } from '../../auth/AuthContext'
 import { NAV } from '../../nav'
 import { held, res, sent, sentCount, stubEventSource, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
@@ -83,9 +85,63 @@ test('the ownership preview shows the counts and samples; Fix and Re-create run 
   expect(box).toHaveTextContent('/srv/cs/data: 7 of 40 (e.g. /srv/cs/data/a)')
   expect(JSON.parse(sent(f, 'POST /api/settings/storage/ownership/preview')?.body as string)).toEqual({ cross_mounts: true })
   await userEvent.click(screen.getByRole('button', { name: 'Fix ownership' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Confirm fix ownership' }))
   await screen.findByRole('region', { name: 'Job 5' })
   expect(screen.getByRole('button', { name: 'Fix ownership' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Re-create layout' })).toBeDisabled()
+})
+
+// These two jobs rewrite owners and modes across the whole data tree, so a click only asks; nothing is sent until Confirm.
+test('Fix ownership names the folders and the ids, and sends nothing until it is confirmed', async () => {
+  const f = stubFetch(routes({ 'POST /api/settings/storage/ownership': res({ job_id: 5 }, 202) }))
+  open()
+  await userEvent.click(await screen.findByLabelText('Include other mounts'))
+  await userEvent.click(screen.getByRole('button', { name: 'Fix ownership' }))
+  const ask = await screen.findByRole('alertdialog', { name: 'Fix ownership?' })
+  expect(ask).toHaveTextContent('/srv/cs/data')
+  expect(ask).toHaveTextContent('/srv/cs/config')
+  expect(ask).toHaveTextContent('911:911')
+  expect(ask).toHaveTextContent('Other mounts are included')
+  expect(sentCount(f, 'POST /api/settings/storage/ownership')).toBe(0)
+  await userEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+  expect(sentCount(f, 'POST /api/settings/storage/ownership')).toBe(0)
+  await userEvent.click(screen.getByRole('button', { name: 'Fix ownership' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Confirm fix ownership' }))
+  await screen.findByRole('region', { name: 'Job 5' })
+  expect(JSON.parse(sent(f, 'POST /api/settings/storage/ownership')?.body as string)).toEqual({ cross_mounts: true })
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+})
+
+test('Re-create layout asks first, then queues the job on Confirm', async () => {
+  const f = stubFetch(routes({ 'POST /api/settings/storage/layout': res({ job_id: 6 }, 202) }))
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Re-create layout' }))
+  const ask = await screen.findByRole('alertdialog', { name: 'Re-create the folder layout?' })
+  expect(ask).toHaveTextContent('/srv/cs/data')
+  expect(ask).toHaveTextContent('911:911')
+  expect(sentCount(f, 'POST /api/settings/storage/layout')).toBe(0)
+  await userEvent.click(within(ask).getByRole('button', { name: 'Confirm re-create layout' }))
+  await screen.findByRole('region', { name: 'Job 6' })
+  expect(sentCount(f, 'POST /api/settings/storage/layout')).toBe(1)
+})
+
+test('both jobs go through the password prompt and run once it is answered', async () => {
+  let layout = 0
+  const f = stubFetch(routes({
+    'GET /api/auth/setup': res({ setup_required: false }),
+    'GET /api/auth/session': res({ username: 'admin' }),
+    'POST /api/auth/reauth': res({}),
+    'POST /api/settings/storage/layout': () => (++layout === 1 ? res({ code: 'reauth_required', message: 'confirm your password' }, 403) : res({ job_id: 6 }, 202)),
+  }))
+  render(<MemoryRouter><AuthProvider><Storage /></AuthProvider></MemoryRouter>)
+  await userEvent.click(await screen.findByRole('button', { name: 'Re-create layout' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Confirm re-create layout' }))
+  await userEvent.type(await screen.findByLabelText('Password'), 'TEST-pw')
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+  await screen.findByRole('region', { name: 'Job 6' })
+  expect(layout).toBe(2)
+  expect(sentCount(f, 'POST /api/auth/reauth')).toBe(1)
 })
 
 test('removing a category shows what was left in place; a new one shows what was created', async () => {
