@@ -52,6 +52,11 @@ log = logging.getLogger(__name__)
 APP, PHASE = "adguard", "dns_rewrites"
 LEDGER, LAST, RULES = "lan_rewrites", "lan_last", "lan_rules"  # LEDGER: the legacy plain rewrites (pre WP-229)
 BEGIN, END = "! Stackhull-BEGIN lan-rewrites (managed by Stackhull)", "! Stackhull-END lan-rewrites"
+# Every block spelling the splitter treats as ours: the current one, the display-cased spelling a rename adopts,
+# and the predecessor's own block. Writes keep the current spelling until both changes land together.
+BEGINS = frozenset({BEGIN, "! StackHull-BEGIN lan-rewrites (managed by StackHull)",
+                    "! CS-BEGIN lan-rewrites (managed by CognitiveSystems)"})
+ENDS = frozenset({END, "! StackHull-END lan-rewrites", "! CS-END lan-rewrites"})
 Pair = tuple[str, str]
 
 
@@ -238,8 +243,8 @@ def split_block(rules: list[str]) -> tuple[list[str], list[str], int] | None:
 
     ``None`` when the markers are unbalanced (a BEGIN without an END, or the reverse): Stackhull then writes nothing.
     """
-    begins = [i for i, r in enumerate(rules) if r.strip() == BEGIN]
-    ends = [i for i, r in enumerate(rules) if r.strip() == END]
+    begins = [i for i, r in enumerate(rules) if r.strip() in BEGINS]
+    ends = [i for i, r in enumerate(rules) if r.strip() in ENDS]
     if not begins and not ends:
         return list(rules), [], len(rules)
     if len(begins) != 1 or len(ends) != 1 or ends[0] < begins[0]:

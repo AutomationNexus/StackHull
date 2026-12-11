@@ -237,6 +237,21 @@ def test_block_swap_keeps_every_foreign_rule_in_place():
         assert lan.split_block(bad) is None
 
 
+def test_a_block_written_under_the_predecessors_spelling_is_ours():
+    old_begin = "! CS-BEGIN lan-rewrites (managed by CognitiveSystems)"
+    old_end = "! CS-END lan-rewrites"
+    rest, old, at = lan.split_block([FOREIGN, old_begin, RULE4, old_end])
+    assert rest == [FOREIGN] and old == [RULE4] and at == 1
+    # one block, rewritten under the current markers: the old block is never left behind
+    assert lan.with_block(rest, at, [RULE6]) == [FOREIGN, lan.BEGIN, RULE6, lan.END]
+    assert lan.with_block(rest, at, []) == [FOREIGN]  # switching LAN rewrites off removes the old block
+
+
+def test_a_block_written_after_a_display_rename_is_ours():
+    renamed = ["! StackHull-BEGIN lan-rewrites (managed by StackHull)", RULE4, "! StackHull-END lan-rewrites"]
+    assert lan.split_block(renamed) == ([], [RULE4], 0)
+
+
 # -- the sync: scoped rules, foreign rules untouched, legacy clean-up ------------------------------------------
 
 
