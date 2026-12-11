@@ -1594,7 +1594,7 @@ def check_grants(ctx: CheckContext) -> CheckResult | None:
                               "wait for net.grant_expire (it runs every minute) or run cs net revoke"))  # fmt: skip
             else:
                 fails.append((f"grant revoked but {r['tool']} is still on {r['network']} ({', '.join(joined)})",
-                              "cs net revoke is reapplied by net.stack_reconcile; wait for it"))  # fmt: skip
+                              "the revoke is reapplied by net.stack_reconcile; wait for it"))  # fmt: skip
     except (DockerError, DockerUnavailable):
         return None
     data = {"grants": [r["id"] for r in all_rows]}
