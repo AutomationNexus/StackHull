@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import time
+from pathlib import Path
 from typing import Any
 
 from stackhull.core import runtime_state
@@ -32,7 +33,8 @@ _fails: dict[str, int] = {}
 _struck: dict[str, int] = {}  # epoch seconds of each app's last counted failure
 _alerted: set[str] = set()
 _loaded = False  # the persisted state is read once per process, on the first sweep
-_swept = False  # a sweep of this process has finished
+UPTIME_FILE = "/proc/uptime"
+BOOT_GRACE_S = 900  # Docker health "starting" this soon after a host boot is not counted as a failure
 _saved: tuple[dict[str, dict[str, int]], list[str]] = ({}, [])
 STRIKES_KEY = "sweep.strikes"  # {app: {"n": count, "at": epoch seconds of the last counted failure}}
 ALERTED_KEY = "sweep.alerted"
@@ -100,6 +102,20 @@ def _save(rt: Any) -> None:
     _saved = now
 
 
+def _host_uptime() -> float | None:
+    """Seconds since the host booted; ``None`` where ``/proc/uptime`` is missing or unreadable."""
+    try:
+        return float(Path(UPTIME_FILE).read_text(encoding="ascii").split()[0])
+    except (OSError, ValueError, IndexError, UnicodeDecodeError):
+        return None
+
+
+def _just_booted() -> bool:
+    """Return True only when the host is known to have booted less than ``BOOT_GRACE_S`` ago."""
+    up = _host_uptime()
+    return up is not None and 0 <= up < BOOT_GRACE_S
+
+
 def _probe(rt: Any, app_id: str) -> health.ProbeResult | None:
     """Probe one app; ``None`` when it should be skipped (busy, unknown, or the probe itself broke)."""
     try:
@@ -109,8 +125,8 @@ def _probe(rt: Any, app_id: str) -> health.ProbeResult | None:
         state = (info or {}).get("State") or {}
         if state.get("Status") in STOPPED:
             return health.ProbeResult(True, "stopped by the operator", main)
-        if not _swept and (state.get("Health") or {}).get("Status") == "starting":
-            return None  # just booted with this manager: the next sweep judges it, its saved count is kept
+        if (state.get("Health") or {}).get("Status") == "starting" and _just_booted():
+            return None  # the host just booted: the next sweep judges it, its saved count is kept
         with acquire(f"app:{app_id}", timeout=0, owner=KIND, paths=rt.paths):  # an update or install is running
             return health.probe_once(manifest, rt)
     except LockBusy:
@@ -122,7 +138,6 @@ def _probe(rt: Any, app_id: str) -> health.ProbeResult | None:
 
 def sweep(rt: Any, ctx: JobContext | None = None) -> list[str]:
     """Probe every installed app once; return the apps that raised ``health_failed`` now."""
-    global _swept
     _load(rt)
     installed = records.installed_apps(rt.db)
     for gone in (set(_fails) | _alerted) - set(installed):
@@ -155,7 +170,6 @@ def sweep(rt: Any, ctx: JobContext | None = None) -> list[str]:
                 _save(rt)  # keep the repeat-alert window to the emit itself
     finally:
         _save(rt)
-    _swept = True
     return raised
 
 

@@ -271,10 +271,11 @@ class Scheduler:
         except Exception:
             log.exception("schedule %s: last run unknown, using the normal first run", name)
             return trigger.seconds + trigger.offset
+        soonest = min(CATCH_UP_DELAY, trigger.seconds)  # a short interval never waits longer than itself
         if last is None or now.timestamp() - last >= trigger.seconds:
-            return CATCH_UP_DELAY + trigger.offset
+            return soonest + trigger.offset
         left = last + trigger.seconds - now.timestamp()
-        return min(trigger.seconds, max(CATCH_UP_DELAY, left)) + trigger.offset
+        return min(trigger.seconds, max(soonest, left)) + trigger.offset
 
     def _compute(self, trigger: Trigger, now: datetime, *, first: bool = False, name: str = "") -> float:
         if isinstance(trigger, Interval):

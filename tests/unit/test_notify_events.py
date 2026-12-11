@@ -263,6 +263,7 @@ def test_job_failed_through_a_real_runner(rt, kinds, sunk):
 @pytest.fixture
 def sweep_rt(state_dir, tmp_path, monkeypatch):
     rt = link_runtime(state_dir, tmp_path, "linkprov", "linkapi", "linkfile")
+    monkeypatch.setattr(sweep, "_host_uptime", lambda: None)  # never the test host's own uptime
     restart()
     yield rt
     restart()
@@ -275,7 +276,6 @@ def restart():
     sweep._struck.clear()
     sweep._alerted.clear()
     sweep._loaded = False
-    sweep._swept = False
     sweep._saved = ({}, [])
 
 
@@ -424,13 +424,14 @@ def test_a_skipped_probe_keeps_its_saved_strike(sweep_rt, sunk, monkeypatch):
     assert runtime_state.get(sweep_rt.db, sweep.STRIKES_KEY) == saved
 
 
-@pytest.mark.parametrize("saved", [
-    strike(ago=sweep.STRIKE_MAX_AGE_S + 60),  # the host was off for longer than two sweeps
-    strike(ago=-(sweep.STRIKE_MAX_AGE_S + 60)),  # stamped in the future: the clock stepped back
-    1,  # a bare count carries no age
+@pytest.mark.parametrize("ago", [
+    sweep.STRIKE_MAX_AGE_S + 60,  # the host was off for longer than two sweeps
+    -(sweep.STRIKE_MAX_AGE_S + 60),  # stamped in the future: the clock stepped back
+    None,  # a bare count carries no age
 ])
-def test_an_old_saved_strike_does_not_combine_with_a_new_failure(sweep_rt, sunk, monkeypatch, saved):
+def test_an_old_saved_strike_does_not_combine_with_a_new_failure(sweep_rt, sunk, monkeypatch, ago):
     probes(monkeypatch, {"linkprov": False})
+    saved = 1 if ago is None else strike(ago=ago)  # built when the test runs, not when it is collected
     runtime_state.put(sweep_rt.db, sweep.STRIKES_KEY, {"linkprov": saved})
     assert sweep.sweep(sweep_rt) == []  # a first failure of a new episode, not the second of the old one
     assert sunk == [] and counts(sweep_rt) == {"linkprov": 1}
@@ -454,20 +455,46 @@ def test_a_failure_keeps_the_time_of_its_counted_strike(sweep_rt, monkeypatch):
     assert runtime_state.get(sweep_rt.db, sweep.STRIKES_KEY)["linkprov"] == first
 
 
-def test_a_starting_container_on_the_first_sweep_is_not_counted(sweep_rt, sunk, monkeypatch):
+def starting(rt, monkeypatch, uptime):
+    """``linkprov`` fails and its main container reports Docker health ``starting``; the host has run ``uptime``."""
     probes(monkeypatch, {"linkprov": False})
-    runtime_state.put(sweep_rt.db, sweep.STRIKES_KEY, {"linkprov": strike(ago=600)})
-    real = sweep_rt.docker.inspect_container
+    monkeypatch.setattr(sweep, "_host_uptime", lambda: uptime)
+    runtime_state.put(rt.db, sweep.STRIKES_KEY, {"linkprov": strike(ago=600)})
+    real = rt.docker.inspect_container
 
     def inspect(name):
         if name == "cs-linkprov":
             return {"State": {"Status": "running", "Health": {"Status": "starting"}}}
         return real(name)
 
-    monkeypatch.setattr(sweep_rt.docker, "inspect_container", inspect)
-    assert sweep.sweep(sweep_rt) == []  # the first sweep after a start skips it and keeps its saved count
-    assert sunk == [] and counts(sweep_rt) == {"linkprov": 1}
-    assert sweep.sweep(sweep_rt) == ["linkprov"]  # still starting an hour later: that is a failure
+    monkeypatch.setattr(rt.docker, "inspect_container", inspect)
+
+
+def test_a_starting_container_right_after_a_host_boot_is_not_counted(sweep_rt, sunk, monkeypatch):
+    starting(sweep_rt, monkeypatch, uptime=sweep.BOOT_GRACE_S - 60)
+    for _ in range(2):  # however often the manager restarts or sweeps, while the host has only just booted
+        restart()
+        assert sweep.sweep(sweep_rt) == []
+    assert sunk == [] and counts(sweep_rt) == {"linkprov": 1}  # the saved count is kept, not reset
+
+
+@pytest.mark.parametrize("uptime", [sweep.BOOT_GRACE_S + 60, None])  # up for a while, or uptime unknown
+def test_a_starting_container_counts_unless_the_host_just_booted(sweep_rt, sunk, monkeypatch, uptime):
+    starting(sweep_rt, monkeypatch, uptime=uptime)
+    restart()  # a manager restart alone is no reason to skip it
+    assert sweep.sweep(sweep_rt) == ["linkprov"]
+    assert names(sunk) == ["health_failed"]
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("1234.56 9876.54\n", 1234.56), ("", None), ("not-a-number 1\n", None), (None, None),
+])
+def test_host_uptime_is_read_safely(tmp_path, monkeypatch, text, expected):
+    path = tmp_path / "uptime"
+    if text is not None:
+        path.write_text(text, encoding="ascii")
+    monkeypatch.setattr(sweep, "UPTIME_FILE", str(path))  # None: the file does not exist (not Linux)
+    assert sweep._host_uptime() == expected
 
 
 def test_the_alert_is_saved_right_after_it_is_sent(sweep_rt, monkeypatch):

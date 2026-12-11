@@ -511,6 +511,18 @@ def test_catch_up_keeps_the_offset(make, state_dir, ago, expected):
         rt.db.close()
 
 
+@pytest.mark.parametrize("ago", [None, timedelta(seconds=30)])
+def test_catch_up_of_a_short_interval_waits_no_longer_than_the_interval(make, state_dir, ago):
+    clock = Clock(local(2026, 6, 1, 12, 0))
+    rt = catch_up_runtime(state_dir, None if ago is None else clock.t - ago)
+    try:
+        s = make(rt=rt, clock=clock)
+        start(s, "demo.tick", Interval(120, catch_up=True))
+        assert s.next_runs()["demo.tick"] == clock.t + timedelta(seconds=120)
+    finally:
+        rt.db.close()
+
+
 def test_catch_up_ignores_jobs_an_operator_started(make, state_dir):
     clock = Clock(local(2026, 6, 1, 12, 0))
     rt = catch_up_runtime(state_dir, clock.t - timedelta(minutes=5), actor="operator")
