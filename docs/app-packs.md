@@ -193,9 +193,11 @@ the old value, but its own copy may still hold the new one. The new value is the
 the stored value, marked unconfirmed, so the operator can recover it: reveal it with
 `cs credentials reveal <app> <name>` and record it with `cs credentials set <app> <name> --current`, or reset
 the password inside the app and record that value the same way. A fresh check is queued afterwards. If the old
-value cannot be started again at all (the gate, a render or a start fails on the way back), the app is stopped
-and the job says so; when the hook had returned `True`, the new value is kept in the same way. The same holds
-when the secret had no stored value to go back to.
+value cannot be started again at all (the gate, a render or a start fails on the way back), the app is left down
+or unhealthy and the job says so; when the hook had returned `True`, the new value is kept in the same way. The
+same holds when the secret had no stored value to go back to. When the hook's second run did put the old value
+back and only the health gate after it failed, the stored old value is left as it is, since it is again the one
+the app's own copy holds, and a fresh check is queued.
 
 A `rotate` hook alone does not make a `harvest: none` secret rotatable: that secret must also set
 `rotatable: true` **explicitly** in `app.yml`. Stackhull does not place a `harvest: none` value into the app's
