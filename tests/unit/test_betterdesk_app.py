@@ -75,4 +75,5 @@ def test_the_checklist_and_the_group_note_name_the_client_api_port():
     title = {c.id: c.title for c in M.checklist}["forward-ports"]
     assert "21121" in title and len(title) <= 300
     docs = (DOCS / "apps.md").read_text(encoding="utf-8")
-    assert "21121 TCP" in docs
+    assert "21121" in docs and "21114" in docs
+    assert "not published by default" in docs

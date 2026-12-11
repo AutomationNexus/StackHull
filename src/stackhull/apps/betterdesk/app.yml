@@ -21,9 +21,11 @@ containers:
       - { kind: config, subpath: server, target: /opt/rustdesk }
       - { kind: config, subpath: console, target: /app/data }
     ports:
-      # the console's client-API proxy: the port RustDesk clients use to sign in to the console's accounts and
-      # address book. The admin API on 21114 stays inside the stack network on purpose. Optional: the server's relay
-      # and signal ports are what a client needs to connect at all
+      # Upstream 3.6.20 puts the client API on 21114 (the Go API the console calls by its stack alias; it also
+      # serves the operator REST and admin API, so it stays off the host) and keeps 21121 only as the console's
+      # legacy compat proxy in front of it. Neither is published by default: the relay and signal ports below are
+      # what a client needs to connect at all, and a wildcard cleartext API port would be a new sign-in surface on
+      # every install. An operator whose client still uses an old API URL adds a port override for 21121
       - { container: 21121, default_host: null, forward: optional, probe: tcp }
     # TRUST_PROXY is left unset, so behind the edge the console sees Traefik as the client: Traefik's address on
     # this app's stack network is not one the manifest can name, and a hop count would let a client that reaches
@@ -124,9 +126,9 @@ secrets:
 checklist:
   - id: forward-ports
     title: >-
-      Clients connect straight to the host ports: forward 21115-21119 and 21122 TCP and 21116 UDP
-      (21121 TCP too for console sign-in), and point the app's DNS name (RELAY_SERVERS) at the host
-      as a DNS-only record. Without a domain RELAY_SERVERS is empty and clients need the host address.
+      Forward 21115-21119 TCP, 21116 UDP and 21122 TCP, and point the app's DNS name (RELAY_SERVERS) at the host
+      as a DNS-only record. The console's legacy client-API proxy (21121) is not published by default; bind it
+      only for an older client. Without a domain clients need the host address.
 # the console and the server keep SQLite files in two config subdirectories, which one
 # config-relative glob cannot declare, so a backup stops the app briefly (ADR-020). The server/ directory also
 # holds the first-start admin login in a plain file the image's bootstrap script reads back, so a backup archive
