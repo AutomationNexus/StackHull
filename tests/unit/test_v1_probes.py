@@ -316,6 +316,8 @@ SOLVERS = {"flaresolverr": "flaresolverr", "172.30.0.9": "flaresolverr"}
      ("takeover", "flaresolverr", "FlareSolverr (CS)")),
     ({"name": "FlareSolverr (CS)", "implementation": "FlareSolverr", "host": "http://flaresolverr:8191/"},
      ("untouched", None, None)),  # already Stackhull's
+    ({"name": "FlareSolverr (StackHull)", "implementation": "FlareSolverr", "host": "http://flaresolverr:8191/"},
+     ("untouched", None, None)),  # either display suffix counts as ours
     ({"name": "FS", "implementation": "FlareSolverr", "host": "http://172.30.0.9:8191/"}, ("untouched", None, None)),
     ({"name": "FS", "implementation": "FlareSolverr", "host": "http://byparr:8191/"}, ("untouched", None, None)),
     ({"name": "Socks", "implementation": "Socks5", "host": "flaresolverr"}, ("untouched", None, None)),
@@ -367,6 +369,7 @@ def _px(name, cls):
 @pytest.mark.parametrize("links,want", [
     ([_px("A", "takeover"), _px("Socks", "untouched"), _px("B", "takeover")], ["FlareSolverr (CS)", None, None]),
     ([_px("FlareSolverr (CS)", "untouched"), _px("A", "takeover")], [None, None]),  # the hook renames none again
+    ([_px("FlareSolverr (StackHull)", "untouched"), _px("A", "takeover")], [None, None]),
     ([_px("A", "takeover")], ["FlareSolverr (CS)"]),
 ])  # fmt: skip
 def test_only_the_first_proxy_takeover_keeps_the_rename(links, want):

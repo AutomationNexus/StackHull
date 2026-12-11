@@ -417,7 +417,7 @@ def name_proxy_takeovers(links: list[dict[str, Any]]) -> None:
     retargets the other v1 solver proxies under their own name and tags (WP-140).
     """
     px = [x for x in links if x.get("app") == "prowlarr" and x.get("kind") == "indexer_proxies"]
-    renamed = any(x.get("name") == prowlarr_hooks.PROXY_NAME for x in px)
+    renamed = any(is_ours_name(x.get("name")) for x in px)  # either display suffix counts as already renamed
     for x in px:
         if x["class"] == "takeover":
             if renamed:

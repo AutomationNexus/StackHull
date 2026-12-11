@@ -20,6 +20,7 @@ def test_every_display_suffix_is_recognised():
     assert is_ours_name("Sonarr (StackHull)")
     assert not is_ours_name("Sonarr")
     assert not is_ours_name(None)
+    assert not is_ours_name("Sonarr (CS) copy")  # the suffix must end the name, not merely appear in it
 
 
 def test_strip_suffix_removes_either_spelling():
@@ -34,3 +35,4 @@ def test_proxy_tag_reads_both_spellings_and_writes_the_current_one():
     assert is_ours_tag("cs-cf")
     assert is_ours_tag("hull-cf")
     assert not is_ours_tag("other")
+    assert not is_ours_tag("cs-cf-2") and not is_ours_tag("CS-CF")  # exact labels only
