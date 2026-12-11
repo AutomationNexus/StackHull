@@ -268,13 +268,16 @@ def _staged(ctx: JobContext, name: str) -> tuple[StagedBundle, BundleInfo] | Non
     try:
         staged = store.staged_issued(name)
         why = _unusable(ctx.runtime, name, staged) if staged is not None else "it is gone"
+        info = parse_bundle(staged.fullchain, staged.key) if staged is not None and why is None else None
     except CertError as exc:
         staged, why = None, str(exc)
-    if staged is None or why is not None:
+    except Exception as exc:  # whatever cannot be checked is not swapped in: a fresh order replaces it
+        staged, why = None, f"it could not be checked: {type(exc).__name__}"
+    if staged is None or info is None:
         ctx.log(f"the certificate issued earlier is not used ({why}); it is discarded")
         store.clear_issued(name)
         return None
-    return staged, parse_bundle(staged.fullchain, staged.key)
+    return staged, info
 
 
 def _unusable(rt: Any, name: str, staged: StagedBundle) -> str | None:
@@ -353,7 +356,12 @@ def issue(ctx: JobContext, params: dict[str, Any]) -> None:
     lego, even by a ``when_due`` job: nothing is spent by finishing it.
     """
     name = params.get("name", DEFAULT)
-    staged = _staged(ctx, name)
+    try:
+        staged = _staged(ctx, name)
+    except Exception as exc:  # the staged-bundle check itself failed: recorded like any failed issue
+        CertStore(ctx.runtime).clear_issued(name)
+        _record_failure(ctx, name, exc)
+        raise
     if params.get("when_due") and staged is None:  # the issue that held cert:<name> before may have done the work
         why = needs_issue(ctx.runtime, name)
         if why is None:

@@ -664,6 +664,30 @@ def test_a_due_only_issue_with_nothing_due_clears_an_unfinished_marker(rt):
     assert row["last_error"] is None and row["status"] == "active" and not jobs.in_backoff(rt)
 
 
+def test_a_staged_certificate_that_cannot_be_checked_is_discarded_and_ordered_afresh(rt, monkeypatch):
+    crt, key = throwaway_bundle(NAMES)
+    CertStore(rt).stage_issued("default", crt, key, {"staging": True})
+
+    def broken(rt_, name, staged):
+        raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(jobs, "_unusable", broken)
+    job = run(rt)
+    assert job.status == "succeeded", job.error
+    assert len(rt.docker.lego_runs) == 1 and not CertStore(rt).has_issued("default")
+    assert "could not be checked: RuntimeError" in logtext(rt, job)
+
+
+def test_a_failing_staged_check_records_the_failure(rt, monkeypatch):
+    def broken(ctx, name):
+        raise OSError("disk went away")
+
+    monkeypatch.setattr(jobs, "_staged", broken)
+    assert run(rt).status == "failed" and not rt.docker.lego_runs
+    row = CertStore(rt).row()
+    assert row is not None and "OSError" in row["last_error"] and jobs.in_backoff(rt)
+
+
 def test_the_staged_certificate_is_ignored_by_version_listing_and_prune(rt):
     for _ in range(3):
         seed(rt)
