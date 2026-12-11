@@ -275,6 +275,27 @@ def test_the_db_integrity_check_passes_a_sound_database_and_fails_a_damaged_one(
     assert hostchecks.check_db_integrity(missing).status == "ok"
 
 
+def test_the_db_integrity_check_warns_on_a_locked_or_unopenable_database(tmp_path, monkeypatch):
+    from stackhull.core import hostchecks
+
+    sound = tmp_path / "cs.db"
+    sqlite3.connect(sound).close()
+    holder = sqlite3.connect(sound, timeout=0)
+    holder.execute("PRAGMA locking_mode=EXCLUSIVE")
+    holder.execute("BEGIN EXCLUSIVE")
+    try:
+        res = hostchecks.check_db_integrity(SimpleNamespace(db=None, paths=SimpleNamespace(db=sound)))
+        assert res.status == "warn" and res.hint is None  # locked is not proof of damage
+    finally:
+        holder.rollback()
+        holder.close()
+    for exc in (sqlite3.OperationalError("unable to open database file"),
+                sqlite3.DatabaseError("file is not a database")):
+        monkeypatch.setattr(hostchecks, "_quick_check", lambda ctx, e=exc: (_ for _ in ()).throw(e))
+        res = hostchecks.check_db_integrity(SimpleNamespace(db=None, paths=SimpleNamespace(db=sound)))
+        assert res.status == ("warn" if isinstance(exc, sqlite3.OperationalError) else "fail")
+
+
 def test_the_backups_key_never_reaches_the_target_with_encryption_off(world):
     go(world.rt)
     (d,) = world.set_dirs()

@@ -263,10 +263,13 @@ def check_db_integrity(ctx: CheckContext) -> CheckResult:
         first = _quick_check(ctx)
     except FileNotFoundError:
         return CheckResult("db.integrity", "ok", "the database is not available")
-    except sqlite3.DatabaseError as exc:
+    except sqlite3.OperationalError as exc:  # locked, unopenable, busy: not proof of damage (it subclasses DatabaseError)
+        log.warning("db.integrity: could not check the database: %s", type(exc).__name__)
+        return CheckResult("db.integrity", "warn", "the manager database could not be checked")
+    except sqlite3.DatabaseError as exc:  # a file SQLite will not read as a database: damaged
         log.warning("db.integrity: the database could not be read: %s", type(exc).__name__)
         return CheckResult("db.integrity", "fail", "the manager database could not be read", hint)
-    except (sqlite3.Error, OSError) as exc:  # locked or unopenable: not proof of damage
+    except (sqlite3.Error, OSError) as exc:
         log.warning("db.integrity: could not check the database: %s", type(exc).__name__)
         return CheckResult("db.integrity", "warn", "the manager database could not be checked")
     if first == "ok":
