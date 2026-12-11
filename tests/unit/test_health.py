@@ -257,6 +257,59 @@ def test_maintainerr_readiness_probe_is_declared():
     assert m.health.http.expect == (200,) and [type(p).__name__ for p in m.health.probes()] == ["TcpProbe", "HttpProbe"]
 
 
+def readiness_server(ready_path: str):
+    """A server that answers 503 on ``ready_path`` until ``server.ready`` is set, and 404 on any other path."""
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.server.paths.append(self.path)
+            status = (200 if self.server.ready else 503) if self.path == ready_path else 404
+            self.send_response(status)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.ready, server.paths = False, []
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, server.server_address[1]
+
+
+def test_trawl_is_healthy_only_once_a_browser_is_warm(tmp_path):
+    """An open port is not health: trawl answers 503 on /health until its browser pool is warm."""
+    from pathlib import Path
+
+    from stackhull.apps.manifest import load_manifest
+
+    bundled = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
+    probe = load_manifest(bundled / "trawl" / "app.yml").health
+    assert probe.tcp is None and probe.http is not None
+    assert (probe.http.port, probe.http.path, probe.http.expect) == (8191, "/health", (200,))
+    server, port = readiness_server(probe.http.path)
+    try:
+        spec = f"{{ http: {{ container: main, port: {port}, path: {probe.http.path}, expect: [200] }}, timeout: 30 }}"
+        gate = Gate(tmp_path, spec)
+        gate.add()
+        with pytest.raises(HealthGateFailed, match="/health -> 503"):
+            gate.run(timeout=3)  # the API listens, no browser yet
+        real = gate.sleep
+
+        def warm_up(s):
+            real(s)
+            if gate.now >= 4:
+                server.ready = True
+
+        gate.sleep = warm_up
+        gate.run(timeout=30)
+        assert gate.lines[-1] == health.PASS_LINE and gate.now >= 4
+        assert set(server.paths) == {"/health"}
+    finally:
+        server.shutdown()
+
+
 def test_docker_probe_waits_for_healthy(tmp_path):
     gate = Gate(tmp_path, "{ docker: { container: main } }")
     gate.add()

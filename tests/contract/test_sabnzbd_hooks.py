@@ -133,6 +133,7 @@ def test_preseed_writes_key_login_folders_and_the_whitelist_before_the_first_sta
     assert (misc(env, "username"), misc(env, "password")) == ("admin", env.key("sabnzbd", "ui_password"))
     assert misc(env, "download_dir") == "/homeserver/data/usenet/incomplete"
     assert misc(env, "complete_dir") == "/homeserver/data/usenet/complete"
+    assert misc(env, "inet_exposure") == "4"  # external traffic is admitted, and every client still signs in
     assert whitelist(env) == ["sabnzbd", "sabnzbd:8080", "sabnzbd.example.com"]
     assert (usenet(env) / "complete").is_dir() and (usenet(env) / "incomplete").is_dir()
     assert "[misc]" in text(env) and "local_ranges" not in text(env)  # the account is the only thing that guards the UI
@@ -140,6 +141,42 @@ def test_preseed_writes_key_login_folders_and_the_whitelist_before_the_first_sta
         # WP-273a (audit L2): the ini holds the UI password and the API key, so not 0664; the app (911:911) still
         # owns it and writes it itself
         assert (ini(env).stat().st_mode & 0o777) == 0o660
+
+
+def test_domain_exposure_allows_external_access_and_still_asks_for_the_login(pilot):
+    """Traefik sets ``X-Forwarded-For`` to the real client: SABnzbd's own default (0) answers 403 to a public one."""
+    env = pilot("sabnzbd")
+    external, local = {"X-Forwarded-For": "203.0.113.9"}, {"X-Forwarded-For": "10.0.0.5"}
+    status, _headers, body = env.sab.handle("GET", "/", external, b"")
+    assert status == 403 and b"External internet access denied" in body  # the stock setting, before the preseed
+    preseed(env)
+    env.sab.inet_exposure = int(misc(env, "inet_exposure") or 0)  # what the pinned app would read from the ini
+    for headers in (external, local):  # 4 admits the external client and still demands the sign-in from both
+        status, got, _body = env.sab.handle("GET", "/", headers, b"")
+        assert (status, dict(got)["Location"]) == (303, "/login/")
+    env.sab.inet_exposure = 5  # 5 skips the sign-in for a local client: the login probe would then see an open UI
+    assert env.sab.handle("GET", "/", local, b"")[0] == 200
+    assert env.sab.handle("GET", "/", external, b"")[0] == 303
+
+
+def test_preseed_leaves_an_inet_exposure_the_operator_set_alone(pilot):
+    env = pilot("sabnzbd")
+    for mine in ("0", "3"):
+        put(env, f"[misc]\napi_key = disk-key\nusername = me\npassword = theirs\ninet_exposure = {mine}\n")
+        preseed(env)
+        assert misc(env, "inet_exposure") == mine
+
+
+def test_configure_repairs_a_broken_zero_exposure_and_leaves_any_other_value_alone(pilot):
+    env = pilot("sabnzbd")
+    preseed(env)
+    put(env, re.sub(r"(?m)^inet_exposure = .*$", "inet_exposure = 0", text(env)))
+    configure(env)  # an install that predates the preseed kept the stock 0 and got a 403 after the upgrade
+    assert misc(env, "inet_exposure") == "4"
+    for mine in ("1", "3", "5", "7"):
+        put(env, re.sub(r"(?m)^inet_exposure = .*$", f"inet_exposure = {mine}", text(env)))
+        configure(env)
+        assert misc(env, "inet_exposure") == mine  # the operator's or SABnzbd's own value is never overwritten
 
 
 def test_preseed_without_a_domain_whitelists_only_the_cs_alias_and_its_port(pilot):

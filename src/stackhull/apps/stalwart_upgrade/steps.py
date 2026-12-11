@@ -58,6 +58,9 @@ MIGRATE_TIMEOUT = 4 * 3600
 CLI_TIMEOUT = 3600
 SELECTOR = re.compile(r"^signature\..+\.selector$")  # the id holds the domain (``rsa-example.com``)
 DOMAINKEY = re.compile(r"(?m)^\s*([A-Za-z0-9_-]+)\._domainkey\b")
+UNMIGRATED_FILE = "unmigrated.txt"  # the converter's per-prefix summary of the 0.15 settings it could not map
+UNMIGRATED_LINE = re.compile(r"^\s+(\S+)\s+(\d+) keys?$")  # ``  <first two key segments>   <n> keys``
+UNMIGRATED_MAX = 100  # prefixes put in the job log; the rest is a count
 ANSWERS = f"""version = 1
 
 [global.categories]
@@ -427,8 +430,37 @@ def convert_dump(ctx: Any, d: Dirs) -> None:
                            f"{'; '.join(sorted(set(refusals)))} (fix: {MACRO_FIX})")  # fmt: skip
     if rc != 0:
         raise UpgradeError(f"the 0.15 -> 0.16 conversion failed (exit {rc})")
+    log_unmigrated(ctx, d)
     for p in (d.v016_etc, d.v016_lib, d.cli):
         _chown_tree(p)
+
+
+def log_unmigrated(ctx: Any, d: Dirs) -> int:
+    """Put the 0.15 settings the converter could not map into the job log; return how many prefixes there were.
+
+    The converter writes ``unmigrated.txt`` into the dump, and the whole work dir (the dump holds secrets) is
+    deleted when the job ends or rolls back, so this is the only chance to keep the list. Only the setting-key
+    prefixes and their counts are read, line by line; anything else in the file (a value, free text) is never
+    logged, and every line goes through the redaction like the rest of the convert output.
+    """
+    path = d.dump / UNMIGRATED_FILE
+    if not path.is_file():
+        return 0
+    found = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        m = UNMIGRATED_LINE.match(line)
+        if m:
+            found.append((m.group(1), int(m.group(2))))
+    if not found:
+        return 0
+    total = sum(n for _prefix, n in found)
+    ctx.log(f"convert: {total} v0.15 setting key(s) in {len(found)} group(s) were not migrated; recreate them by "
+            "hand (names only, grouped by the first two key segments; the converter's file is removed with the work dir)")  # fmt: skip
+    for prefix, n in found[:UNMIGRATED_MAX]:
+        ctx.log(redaction.redact(f"convert: not migrated: {prefix} ({n} key(s))"))
+    if len(found) > UNMIGRATED_MAX:
+        ctx.log(f"convert: ... and {len(found) - UNMIGRATED_MAX} more group(s)")
+    return len(found)
 
 
 CLI_LOG_LINES = 30  # the last lines of a failed ``stalwart-cli apply`` that go to the job log (redacted)

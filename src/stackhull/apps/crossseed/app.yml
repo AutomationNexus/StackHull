@@ -25,8 +25,8 @@ containers:
       - { app: qbittorrent, subpath: config/qBittorrent/BT_backup, target: /torrents, read_only: true }
 capabilities: [vpn]
 exposure: { default: internal, allowed: [internal] }
-auth: { default: app, allowed: [app] }
-own_login: true
+# no login at all: the daemon has no page or session, every route but /api/ping wants the API key, and it is internal-only,
+# so there is nothing to sign in to and no web login to claim (own_login stays off)
 health: { tcp: { container: main, port: 2468 }, timeout: 120 }
 provides:
   - capability: webhook-sink
