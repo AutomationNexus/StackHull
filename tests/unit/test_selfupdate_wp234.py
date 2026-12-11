@@ -522,6 +522,30 @@ def test_a_security_change_does_not_refuse_a_rollback_that_keeps_the_database(ho
     assert preview(host).available
 
 
+APP_ROW = ("INSERT INTO apps (id, installed, auth_mode, created_at, updated_at) "
+           "VALUES (?, ?, ?, '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')")  # fmt: skip
+
+
+@pytest.mark.parametrize("restore", [False, True])
+def test_an_installed_app_on_the_strict_login_refuses_the_rollback_until_it_is_switched(host, restore):
+    """An older release cannot render ``sso+strict``: the rollback names the apps and how to switch them first."""
+    if restore:
+        migrate_live(host)
+    on_live(host, APP_ROW, ("better-ccflare", 1, "sso+strict"))
+    on_live(host, APP_ROW, ("old-app", 0, "sso+strict"))  # not installed: nothing renders it, nothing to switch
+    p = preview(host)
+    assert not p.available and p.refused_reason.startswith("strict_login: better-ccflare use the sso+strict")
+    assert "old-app" not in p.refused_reason
+    assert "PUT /api/apps/<app>/auth-mode" in p.refused_reason and "sso+bypass" in p.refused_reason
+    backup = host.paths.selfupdate / TS / "cs.db"
+    assert selfrollback.refusal(host.rt.db.connection(), backup, TS, restore)[0] == "strict_login"  # the finisher's
+    ctx = SimpleNamespace(runtime=host.rt, job_id=None, log=lambda m: None)
+    with pytest.raises(selfrollback.RollbackRefused, match="strict_login"):
+        selfrollback.run_job(ctx, {"ts": RTS, "confirm": True}, host.opt)
+    on_live(host, "UPDATE apps SET auth_mode = 'sso+bypass' WHERE id = 'better-ccflare'")
+    assert preview(host).available
+
+
 def test_a_risky_change_before_the_update_does_not_count(host):
     host.rt.db.connection().execute("INSERT INTO activity (ts, actor, action, target, detail_json) VALUES (?,?,?,?,?)",
                                     ("2026-10-01T00:00:00Z", "operator", "job.app.install.start", "x", "{}"))  # fmt: skip

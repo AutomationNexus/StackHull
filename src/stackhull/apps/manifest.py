@@ -82,7 +82,8 @@ def _owner_value(v: str | None) -> str | None:
 AuthMode = Literal["sso", "app", "sso+bypass"]
 # ``sso+strict`` is the Stackhull sign-in on EVERY path of an app that declares ``bypass_paths``. It is its own value
 # because a plain ``sso`` row written by an earlier release on such an app still means the bypass (see
-# ``AppManifest.effective_auth_mode``); only a bundled manifest can allow it, never a custom app.
+# ``AppManifest.effective_auth_mode``); only a manifest that opts in to it (bundled or from a pack) can allow it,
+# never a custom app.
 STRICT_SSO = "sso+strict"
 ManifestAuthMode = Literal["sso", "app", "sso+bypass", "sso+strict"]
 HostCapability = Literal["certs", "gpu", "vpn"]
