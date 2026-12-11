@@ -25,7 +25,7 @@ def test_the_manifest_is_in_the_registry_with_its_settings():
     # WP-261i: its own login is the default; a first install renders SSO first and moves once login_check passes
     assert m.auth.default == "app" and m.login_policy and m.install_auth_mode == "sso+bypass"
     assert m.auth.bypass_paths == ("/v1", "/health")
-    assert m.settings_extra_env.enabled and len(m.settings) == 15
+    assert m.settings_extra_env.enabled and len(m.settings) == 14
 
 
 def test_the_rendered_command_is_the_image_default():
@@ -34,6 +34,34 @@ def test_the_rendered_command_is_the_image_default():
     rendered = render_app(m, ctx(), load_templates("better-ccflare"))
     services = yaml.safe_load(rendered.compose_yaml.decode("utf-8"))["services"]
     assert services["better-ccflare"]["command"] == ["--serve", "--port", "8080"]
+
+
+# The variables the pinned release (3.6.23, its configuration reference) reads. A setting whose variable is not in
+# this set renders an environment value nothing consumes, which the dashboard would still present as a live switch.
+READ_BY_THE_PIN = frozenset({
+    "LB_STRATEGY", "SESSION_DURATION_MS", "CCFLARE_DISABLE_COMBO_SESSION_FALLBACK", "RETRY_ATTEMPTS", "RETRY_DELAY_MS",
+    "RETRY_BACKOFF", "STORE_PAYLOADS", "DATA_RETENTION_DAYS", "REQUEST_RETENTION_DAYS", "LOG_LEVEL", "LOG_FORMAT",
+    "NIGHT_WINDOW", "NIGHT_TZ", "HEALTH_DETAIL_ENABLED",
+})  # fmt: skip
+
+
+def test_every_setting_renders_a_variable_the_pinned_release_reads():
+    m = Registry.load().get("better-ccflare")
+    assert m.containers.main.tag == "3.6.23"  # a pin move re-checks this list against the new reference
+    assert {s.env for s in m.settings} <= READ_BY_THE_PIN
+    assert "BETTER_CCFLARE_SHOW_COMBOS" not in {s.env for s in m.settings}  # removed upstream: the toggle did nothing
+    rendered = render_app(m, ctx(), load_templates("better-ccflare"))
+    env = yaml.safe_load(rendered.compose_yaml.decode("utf-8"))["services"]["better-ccflare"]["environment"]
+    assert "BETTER_CCFLARE_SHOW_COMBOS" not in env
+
+
+def test_the_first_start_only_setting_says_so_and_the_strategy_names_its_trade_off():
+    by_key = {s.key: s for s in Registry.load().get("better-ccflare").settings}
+    legacy = by_key["disable_combo_session_fallback"]
+    assert "first start only" in legacy.label and "read once" in legacy.help  # a later toggle does nothing
+    lb = by_key["lb_strategy"]
+    assert lb.default == "session-affinity"  # the default itself is unchanged
+    assert "not upstream's default" in lb.help and "metadata.user_id" in lb.help
 
 
 def test_the_health_probe_reads_an_answer_that_does_not_need_an_account():
@@ -50,7 +78,7 @@ def test_only_v1_and_health_bypass_sso_and_not_a_longer_path():
     rule = doc["http"]["routers"]["app-better-ccflare-bypass"]["rule"]
     assert "Path(`/v1`)" in rule and "PathPrefix(`/v1/`)" in rule and "Path(`/health`)" in rule
     assert "PathPrefix(`/v1`)" not in rule  # /v1x stays behind SSO
-    assert doc["http"]["routers"]["app-better-ccflare"]["middlewares"] == ["cs-sso@file"]
+    assert doc["http"]["routers"]["app-better-ccflare"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
 
 
 def _ctx(tmp_path, *, installed=True, exposure="domain"):

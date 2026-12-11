@@ -9,6 +9,8 @@ http:
     cs-panel:
       entryPoints:
       - websecure
+      middlewares:
+      - cs-hsts@file
       rule: Host(`cs.example.com`)
       service: cs-manager@file
       tls: {}

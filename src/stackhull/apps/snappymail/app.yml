@@ -20,7 +20,9 @@ containers:
     mounts:
       - { kind: config, target: /var/lib/snappymail }
 capabilities: [vpn]
-exposure: { default: domain, allowed: [internal, lan, domain] }
+# the image sets its session cookie secure-only (SECURE_COOKIES defaults to true), which a browser never sends back over
+# a LAN port's plain http: with no domain it does not fall back to lan, and choosing lan shows the plain-http warning
+exposure: { default: domain, allowed: [internal, lan, domain], needs_https: true }
 auth: { default: app }
 own_login: true
 # WP-261i review: its login is CS's harvested first admin, so it starts behind the CS sign-in; a harvest that never

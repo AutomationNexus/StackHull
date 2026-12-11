@@ -162,6 +162,8 @@ def test_betterdesk_server_publishes_the_seven_host_ports():
         (21118, "tcp"), (21119, "tcp"), (21122, "tcp"),
     }
     assert all(str(p["published"]) == str(p["target"]) for p in ports)
+    # the console publishes nothing on its own: the client API and the web console stay behind the edge until an
+    # operator binds a port for them
     assert "ports" not in svcs["betterdesk"]
 
 

@@ -46,7 +46,7 @@ def store_row(d):
 
 def test_a_set_up_install_pins_exactly_encrypt_false(db):
     set_up(db)
-    assert db.migrate() == [540, 620, 670, 1590, 1870, 1890, 1900, 1920, 1960, 1980, 2000, 2010, 2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170]
+    assert db.migrate() == [540, 620, 670, 1590, 1870, 1890, 1900, 1920, 1960, 1980, 2000, 2010, 2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170, 2180]
     assert store_row(db) == {"encrypt": False}  # nothing else: other fields keep following the code
     got = SettingsStore(db).get("backups")
     defaults = BackupsSettings()
@@ -75,7 +75,7 @@ def test_a_stored_encrypt_true_is_never_overwritten(db):
 
 
 def test_a_fresh_database_gets_no_row_so_the_new_default_applies(db):
-    assert db.migrate() == [540, 620, 670, 1590, 1870, 1890, 1900, 1920, 1960, 1980, 2000, 2010, 2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170]
+    assert db.migrate() == [540, 620, 670, 1590, 1870, 1890, 1900, 1920, 1960, 1980, 2000, 2010, 2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170, 2180]
     assert store_row(db) is None
     assert SettingsStore(db).load().backups.encrypt is True
 

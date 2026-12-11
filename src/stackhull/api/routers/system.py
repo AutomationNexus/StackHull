@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from stackhull import __version__
 from stackhull.api import sse
-from stackhull.api.deps import get_runtime
+from stackhull.api.deps import get_runtime, health_detail_allowed
 from stackhull.api.errors import ApiError, ErrorCode
 from stackhull.core import hoststats, journal
 from stackhull.core.checks import checks_document, run_checks
@@ -33,10 +33,10 @@ Runtime = Annotated[Any, Depends(get_runtime)]
 
 
 class Health(BaseModel):
-    """Liveness: the process answers. Public, like ``/api/health/ready``."""
+    """Liveness: the process answers. Public; ``version`` is sent only to a loopback, token or signed-in caller."""
 
     status: Literal["ok"]
-    version: str
+    version: str | None = None
 
 
 class ReadyChecks(BaseModel):
@@ -270,8 +270,10 @@ class ScheduleRun(BaseModel):
 
 
 @router.get("/health", response_model=Health)
-def health() -> Health:
-    """Report liveness and the installed version."""
+def health(request: Request) -> Any:
+    """Report liveness; the installed version only to a loopback, token or signed-in caller."""
+    if not health_detail_allowed(request):
+        return JSONResponse({"status": "ok"})
     return Health(status="ok", version=__version__)
 
 
@@ -294,9 +296,14 @@ def _readiness(request: Request) -> Ready:
     return Ready(status="ready" if ready else "not_ready", version=__version__, checks=checks)
 
 
-@router.get("/health/ready", response_model=Ready, responses={503: {"model": Ready}})
+@router.get("/health/ready", response_model=Ready, responses={503: {"model": Ready}, 401: {"description": "not a loopback, token or signed-in caller"}})
 def readiness(request: Request) -> Any:
-    """Report readiness; 503 with the same body when the database, the workers or the scheduler is down."""
+    """Report readiness; 503 with the same body when the database, the workers or the scheduler is down.
+
+    Only a loopback, token or signed-in caller may read it; anyone else is answered 401.
+    """
+    if not health_detail_allowed(request):
+        raise ApiError(ErrorCode.UNAUTHORIZED, "authentication required")
     model = _readiness(request)
     for name, ok in model.checks.model_dump().items():
         if not ok:  # rate-limited: a flapping probe must not flood the log

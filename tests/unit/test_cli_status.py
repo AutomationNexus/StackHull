@@ -35,13 +35,13 @@ def out_json(capsys):
 def test_list_before_and_after_install(world, capsys):
     assert world.run("list", "--json") == 0
     assert out_json(capsys) == {"apps": [
-        {"id": "alpha", "name": "Alpha", "group": "manage", "installed": False, "state": "absent",
+        {"id": "alpha", "name": "Alpha", "group": "manage", "installed": False, "state": "absent", "unhealthy": False,
          "url": None, "lan_port": None,
          "update_available": False, "update_manual_only": False, "source": "bundled", "has_icon": False, "switch": None,
          "capabilities": [],
          "install_exposure": "lan", "install_note": None, "needs_domain": False, "lan_risks": [], "lan_risk_messages": {}, "domain_risk_messages": {},
          "publish_legacy": False},
-        {"id": "beta", "name": "Beta", "group": "manage", "installed": False, "state": "absent",
+        {"id": "beta", "name": "Beta", "group": "manage", "installed": False, "state": "absent", "unhealthy": False,
          "url": None, "lan_port": None,
          "update_available": False, "update_manual_only": False, "source": "bundled", "has_icon": False, "switch": None,
          "capabilities": [],

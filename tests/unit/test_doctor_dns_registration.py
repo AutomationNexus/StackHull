@@ -27,6 +27,7 @@ IDS = (
     "dns.tlsa",
     "dns.lan_rewrites",
     "dns.mail",
+    "dns.old_zone",
 )
 
 

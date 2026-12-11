@@ -94,6 +94,7 @@ and checkpoints the WAL.
 | `net_segment_state`, `net_segmentation`, `stack_networks` | permanent | rollback state and one row per stack/network |
 | `dns_manual`, `dns_state`, `dns_pending` | permanent | zone state, bounded by the record count |
 | `setup_install_plan` | permanent | one plan; a new plan replaces its rows |
+| `runtime_state` | permanent | small facts that survive a restart; each row is deleted by the module that owns its key |
 
 A job file with **no** `jobs` row (a regular `^\d+\.(log|lock)$` file older than 7 days) is an orphan
 and is removed, at most 5000 per run. `runner.lock`, a symlink and any other name are never touched.
