@@ -171,6 +171,35 @@ def test_a_rewrite_sync_logs_in_as_the_configs_own_admin(infra):
     assert ("GET", "/control/rewrite/list") in env.adguard.requests  # past the login: the next request was made
 
 
+MULTI_USER_CONF = (
+    "http:\n  address: 0.0.0.0:3000\n"
+    "users:\n  - name: alice\n  - name: bob\n  - name: carol\n"
+)
+
+
+def test_several_users_without_admin_skip_the_rewrite_sync_without_guessing(infra):
+    """The stored password's owner cannot be told apart: assuming the first user would break every hook login."""
+    env = infra("adguard")
+    put_conf(env, MULTI_USER_CONF)
+    env.adguard.claim("alice", env.key("adguard", "admin_password"))
+    names = login_names(env)
+    jctx = LinkCtx(env.rt)
+    res = hookctx.run_phase(jctx, "adguard", "dns_rewrites", "list", [])
+    assert res.ok and res.value == {"reason": "admin user ambiguous"}
+    assert names == []  # none of the three is tried as the stored password's owner
+    assert ("GET", "/control/rewrite/list") not in env.adguard.requests
+    assert any("3 users" in line and "rewrite sync is skipped" in line for line in jctx.lines)
+
+
+def test_post_install_with_several_users_without_admin_does_not_guess_or_fail(infra):
+    env = infra("adguard")
+    put_conf(env, MULTI_USER_CONF)
+    env.adguard.claim("alice", env.key("adguard", "admin_password"))
+    names = login_names(env)
+    assert phase(env, "post_install", mode="install").ok
+    assert names == [] and ("POST", "/control/login") not in env.adguard.requests
+
+
 @pytest.mark.parametrize(
     "conf",
     [

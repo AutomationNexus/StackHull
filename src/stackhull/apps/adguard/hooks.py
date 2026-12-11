@@ -82,12 +82,17 @@ LOGIN_WAIT = 120.0  # seconds AdGuard gets to serve its login again after a rest
 UP_WAIT = 120.0  # seconds AdGuard gets to answer HTTP again after the renewal restart
 
 
+class AmbiguousAdmin(RuntimeError):
+    """Several users are listed and none is ``admin``: the owner of the stored password cannot be told apart."""
+
+
 def _admin_name(ctx):
     """Return the user name the stored password belongs to.
 
-    ``admin`` (the user StackHull's wizard answer creates) when ``AdGuardHome.yaml`` lists it or cannot be read; an
-    adopted install that kept its own admin has another name, and the first user listed is then the one whose password
-    was recorded. AdGuard logs in by name, so a wrong name fails every login the hooks make.
+    ``admin`` (the user StackHull's wizard answer creates) when ``AdGuardHome.yaml`` lists it or cannot be read; a v1
+    install that kept its own admin has another name, and when exactly one user is listed that is the one whose
+    password was recorded. Several users and no ``admin`` leave the owner unknown: guessing the first would break
+    every hook login, so ``AmbiguousAdmin`` is raised and the caller skips instead. AdGuard logs in by name.
     """
     files = getattr(ctx, "files", None)  # a context without file access has no config to read
     try:
@@ -100,7 +105,14 @@ def _admin_name(ctx):
     for user in users if isinstance(users, list) else []:
         if isinstance(user, dict) and isinstance(user.get("name"), str) and user["name"]:
             names.append(user["name"])
-    return "admin" if not names or "admin" in names else names[0]
+    if not names or "admin" in names:
+        return "admin"
+    if len(names) > 1:
+        raise AmbiguousAdmin(
+            f"AdGuard lists {len(names)} users and none is named admin, so the owner of the stored password cannot "
+            "be told apart; rename one of them admin or keep a single user"
+        )
+    return names[0]
 
 
 def _login(ctx, *, wait=False):
@@ -144,7 +156,12 @@ def post_install(ctx):
         ctx.activity.log(FRESH, {"wizard": True})  # WP-173: only this path marks a fresh install
         _enable_plain_doh(ctx)
         return
-    r = ctx.http.post("/control/login", json={"name": _admin_name(ctx), "password": password})
+    try:
+        name = _admin_name(ctx)
+    except AmbiguousAdmin as exc:  # never guess a name: that would break every hook login
+        ctx.progress(f"adguard: {exc}; the existing login is not checked")
+        return
+    r = ctx.http.post("/control/login", json={"name": name, "password": password})
     if r.status >= 400:
         raise RuntimeError(
             "AdGuard is already configured with another admin: use Enter current value, "
@@ -651,6 +668,9 @@ def dns_rewrites(ctx, action, pairs):
             _login(ctx)
         except (HookRevoked, ScopeError):
             raise
+        except AmbiguousAdmin as exc:  # never guess a name: that would break every hook login
+            ctx.progress(f"adguard: {exc}; the rule sync is skipped until the config names a single admin")
+            return {"reason": "admin user ambiguous"}
         except Exception:  # the error text is not kept
             return {"reason": "login failed"}
         return _user_rules(ctx, action, pairs)
@@ -662,6 +682,9 @@ def dns_rewrites(ctx, action, pairs):
         _login(ctx)
     except (HookRevoked, ScopeError):
         raise
+    except AmbiguousAdmin as exc:  # never guess a name: that would break every hook login
+        ctx.progress(f"adguard: {exc}; the rewrite sync is skipped until the config names a single admin")
+        return {"reason": "admin user ambiguous"}
     except Exception:  # the error text is not kept
         return {"reason": "login failed"}
     if action == "list":
