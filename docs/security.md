@@ -89,7 +89,8 @@ Each app has an **exposure**: `internal` (only other apps reach it), `lan` (a ho
 `domain` (`<app>.<domain>` through the built-in Traefik, with TLS). For a `domain` app you choose
 the **login mode**:
 
-- **Stackhull login on** (`sso`, or `sso+bypass` where the app declares `bypass_paths` such as `/api`):
+- **Stackhull login on** (`sso`, or `sso+bypass` where the app declares `bypass_paths` such as `/api`;
+  better-ccflare also has `sso+strict`, the sign-in on every path including its bypass paths):
   you must be logged in to the panel to reach the app; a bypass path skips the panel check so other
   apps and mobile clients can use them with the app's own key.
 - **Stackhull login off** (`app`, the "Require Stackhull login" switch): the panel check is removed; the app's own
@@ -194,6 +195,8 @@ Every installable app is one of four login classes. The class comes from the app
 **Login switch** is the app's Settings → **Require Stackhull login** switch. Turning it off makes the app's own login the only gate; Stackhull allows that only while that login is on, and a guard checks every 15 minutes and turns the Stackhull sign-in back on if it is off. The guard covers only apps that allow a Stackhull sign-in mode; crossseed, plex, rustdesk and stalwart allow their own login only, so the guard skips them and the `edge.app_login_only` doctor warning is the signal for those. Changing the mode asks for re-auth. There is no `cs` verb for the login mode today: the panel switch calls `PUT /api/apps/<app>/auth-mode`, and the CLI has none. The other values are fixed by the app's definition — an app with no login of its own can never get one, and an app whose login exists only after its setup (Seerr, Wizarr, Autobrr) starts behind the Stackhull sign-in on a new install and then moves to its own login.
 
 Stackhull moves a "Stackhull sign-in, then own login" app to its own login once that login (or, for an app with no account until setup, its setup) checks out (retrying every 15 minutes until then). If Stackhull cannot confirm it, the Stackhull sign-in stays on and nothing is left open. An app already installed when this behaviour arrived keeps the mode it has. AdGuard is the exception: it starts behind the Stackhull sign-in and stays there (see below). See [apps.md](apps.md#login-domain-apps).
+
+Better-ccflare starts on `sso+strict` on a new install: the Stackhull sign-in covers every path, its bypass paths (`/v1`, `/health`) included, so until the app's own login is verified `/v1` is not reachable. The policy moves it to its own login once a `btr-` API key exists (the app answers 401 on `/api/accounts`), after which `/v1` is guarded by that key. An upgrade does not restyle a stored mode: a host that stored `sso+bypass`, or a plain `sso` from an earlier release, keeps its bypass, and a stored `app` is unchanged. Only a policy row that is still `pending` or `unconfirmed` is moved to `app` once the key check passes; a settled row stays where it is until the operator changes it. `cs doctor` reports `apps.ccflare_api_keys` as a failure while the app is on the domain, has no active key and its mode leaves `/v1` open.
 
 `cs doctor` covers the result: `auth.login_policy` (an app still waiting for its own login), `edge.lan_without_login` (an app with no login of its own on a LAN port), `edge.app_login_only` (an app published on its own login only) and `edge.app_login_off` (an app's own login is off, so the Stackhull sign-in is forced back on).
 

@@ -52,6 +52,11 @@ def test_a_default_outside_the_single_sso_mode_is_refused():
         ({"default": "sso"}, False, "app", "app"),  # not allowed at all: unchanged, still refused downstream
         ({"default": "sso"}, False, "none", "none"),
         ({"default": "app", "allowed": ["app"]}, True, "sso", "sso"),  # no SSO mode to resolve to
+        # strict first, bypass second: an old plain sso row keeps the bypass it rendered, strict stays strict
+        ({"default": "sso+strict", "allowed": ["sso+strict", "sso+bypass"], "bypass_paths": ["/api"]}, False, "sso",
+         "sso+bypass"),
+        ({"default": "sso+strict", "allowed": ["sso+strict", "sso+bypass"], "bypass_paths": ["/api"]}, False,
+         "sso+strict", "sso+strict"),
     ],
 )
 def test_effective_auth_mode(auth, own, stored, want):
@@ -63,10 +68,11 @@ def test_better_ccflare_has_the_login_switch():
     m = Registry.load().get("better-ccflare")
     assert m.own_login and m.login_check is not None
     assert m.login_check.path == "/api/accounts" and m.login_check.expect == (401,)
-    # WP-261i: its own login is the default; a new install still renders SSO first until a login check confirms it
+    # its own login is the default; a new install renders the strict sign-in first until a login check confirms
+    # it. The bypass is a second SSO mode, never the one a fresh install starts on.
     assert m.auth.default == "app" and m.auth.bypass_paths == ("/v1", "/health")
-    assert m.auth_allowed == ("sso+bypass", "app") and m.has_login_toggle
-    assert m.login_policy and m.install_auth_mode == "sso+bypass"
+    assert m.auth_allowed == ("sso+strict", "app", "sso+bypass") and m.has_login_toggle
+    assert m.login_policy and m.sso_mode == "sso+strict" and m.install_auth_mode == "sso+strict"
 
 
 def _routers(m, mode):
@@ -76,10 +82,21 @@ def _routers(m, mode):
 
 
 def test_a_stored_plain_sso_still_renders_the_bypass_router():
+    """A plain ``sso`` row written by an earlier release keeps its bypass: strict is only the stored sso+strict."""
     m = Registry.load().get("better-ccflare")
-    routers = _routers(m, "sso")  # a row written before WP-244
+    assert m.effective_auth_mode("sso") == "sso+bypass"
+    routers = _routers(m, "sso")
     assert routers["app-better-ccflare"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
     assert "app-better-ccflare-bypass" in routers
+
+
+def test_only_the_bypass_mode_renders_the_bypass_router():
+    m = Registry.load().get("better-ccflare")
+    strict = _routers(m, "sso+strict")
+    assert strict["app-better-ccflare"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
+    assert "app-better-ccflare-bypass" not in strict
+    bypass = _routers(m, "sso+bypass")  # the opt-in mode keeps its bypass router
+    assert "app-better-ccflare-bypass" in bypass
     assert _routers(m, "app")["app-better-ccflare"]["middlewares"] == ["cs-hsts@file", "cs-strip@file"]
 
 
@@ -97,9 +114,15 @@ def test_a_mode_the_app_never_allows_is_still_refused():
 def test_preview_and_edge_report_the_resolved_mode(bundled):
     install(bundled, "better-ccflare", auth_mode="sso", exposure="domain")
     body = Api(bundled).client().post("/api/apps/better-ccflare/install/preview").json()
-    assert body["auth"]["mode"] == "sso+bypass" and body["auth"]["allowed"] == ["sso+bypass", "app"]
+    assert body["auth"]["mode"] == "sso+bypass" and body["auth"]["allowed"] == ["sso+strict", "app", "sso+bypass"]
     got = next(a for a in edge.edge_apps(bundled) if a.manifest.id == "better-ccflare")
     assert got.auth_mode == "sso+bypass"
+
+
+def test_strict_is_refused_on_an_app_without_bypass_paths():
+    bad(make(auth={"default": "sso+strict", "allowed": ["sso+strict"]}), "sso+strict needs auth.bypass_paths")
+    m = ok(make(auth={"default": "sso+strict", "allowed": ["sso+strict"], "bypass_paths": ["/api"]}))
+    assert m.effective_auth_mode("sso") == "sso+strict"  # no sso+bypass allowed: the old row has nothing else to mean
 
 
 def test_a_custom_app_bypass_mode_is_plain_sso():

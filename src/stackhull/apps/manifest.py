@@ -81,6 +81,12 @@ def _owner_value(v: str | None) -> str | None:
 
 
 AuthMode = Literal["sso", "app", "sso+bypass"]
+# ``sso+strict`` is the Stackhull sign-in on EVERY path of an app that declares ``bypass_paths``. It is its own value
+# because a plain ``sso`` row written by an earlier release on such an app still means the bypass (see
+# ``AppManifest.effective_auth_mode``); only a manifest that opts in to it (bundled or from a pack) can allow it,
+# never a custom app.
+STRICT_SSO = "sso+strict"
+ManifestAuthMode = Literal["sso", "app", "sso+bypass", "sso+strict"]
 HostCapability = Literal["certs", "gpu", "vpn"]
 Exposure = Literal["internal", "lan", "domain"]
 Port = Annotated[int, Field(ge=1, le=65535)]
@@ -759,8 +765,8 @@ class ExposureSpec(_Model):
 class AuthSpec(_Model):
     """Auth modes; ``allowed=None`` is resolved by ``AppManifest.auth_allowed``."""
 
-    default: AuthMode = "sso"
-    allowed: tuple[AuthMode, ...] | None = Field(default=None, min_length=1)
+    default: ManifestAuthMode = "sso"
+    allowed: tuple[ManifestAuthMode, ...] | None = Field(default=None, min_length=1)
     bypass_paths: tuple[HttpPath, ...] = ()
 
     @field_validator("allowed")
@@ -1448,21 +1454,31 @@ class AppManifest(_Model):
         return allowed
 
     @property
+    def sso_modes(self) -> tuple[str, ...]:
+        """Every allowed mode except ``app``, in order: the SSO variants the Login switch can start behind."""
+        return tuple(a for a in self.auth_allowed if a != "app")
+
+    @property
     def sso_mode(self) -> str | None:
         """The app's SSO mode under the Login switch: the first allowed mode that is not ``app`` (WP-244)."""
-        return next((a for a in self.auth_allowed if a != "app"), None)
+        return next(iter(self.sso_modes), None)
 
     def effective_auth_mode(self, stored: str) -> str:
         """Return the mode in force for a stored ``auth_mode`` (WP-244).
 
         A stored SSO variant this app no longer allows (rows written before the single SSO mode) resolves to
-        the app's SSO mode; ``app`` and any other mode the app does not allow are returned unchanged, so the
-        existing refusals (render, ``edge.set_app``) still apply to them.
+        the mode it rendered when it was written: ``sso+bypass`` when the app declares ``bypass_paths`` and still
+        allows it, else the app's SSO mode. So a plain ``sso`` row of an app that later added ``sso+strict`` keeps
+        its bypass; strict is only ever the stored ``sso+strict``. ``app`` and any other mode the app does not allow
+        are returned unchanged, so the existing refusals (render, ``edge.set_app``) still apply to them.
         """
         if stored in self.auth_allowed:
             return stored
-        if stored in ("sso", "sso+bypass") and (sso := self.sso_mode) is not None:
-            return sso
+        if stored in ("sso", "sso+bypass"):
+            if self.auth.bypass_paths and "sso+bypass" in self.auth_allowed:
+                return "sso+bypass"
+            if (sso := self.sso_mode) is not None:
+                return sso
         return stored
 
     @property
@@ -1669,6 +1685,8 @@ class AppManifest(_Model):
             yield "first_visitor_admin: needs own_login: true (an app with no login has no administrator to make)"
         if self.auth.default not in self.auth_allowed:
             yield "auth.default: not in allowed"
+        if STRICT_SSO in self.auth_allowed and not self.auth.bypass_paths:
+            yield f"auth: {STRICT_SSO} needs auth.bypass_paths (without them plain sso is already strict)"
         # a staged install needs a probe that proves the first account exists; a login-policy app still needs login_check
         staged_probe = self.login_check is not None or (
             self.install_auth is not None and self.setup_check is not None)

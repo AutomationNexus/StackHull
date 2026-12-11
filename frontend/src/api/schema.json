@@ -12884,6 +12884,7 @@
                 "enum": [
                   "sso",
                   "sso+bypass",
+                  "sso+strict",
                   "app"
                 ],
                 "type": "string"

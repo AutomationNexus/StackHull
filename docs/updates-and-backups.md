@@ -260,6 +260,10 @@ step back**: to the version the last successful update replaced, whose venv is k
   and the VPN boot check are allowed only while their recorded runs changed nothing (no login-off edge
   change, no AdGuard DoT step, no DNS record or LAN rewrite applied, no link change, no tunnel fixed);
   otherwise the reason names the kind and why. A run whose result cannot be read counts as a change.
+- A rollback is also **refused** while an installed app is stored on the `sso+strict` login mode
+  (`strict_login`): the release a rollback returns to cannot render that mode, so the edge config,
+  certificate renewals included, would stop. The reason names the apps; switch each one to `sso+bypass`
+  or `app`, then roll back.
 - The rollback checks all of this again right before it stops the service. If something changed, it ends
   `failed` with the reason and nothing is touched.
 - The old version must come up healthy. If it does not, the newer version and its live database come back.

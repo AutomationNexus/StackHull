@@ -9259,7 +9259,7 @@ export interface components {
             /** Id */
             id: string;
             /** Install Auth Mode */
-            install_auth_mode?: ("sso" | "sso+bypass" | "app") | null;
+            install_auth_mode?: ("sso" | "sso+bypass" | "sso+strict" | "app") | null;
             /** Install Exposure */
             install_exposure?: ("internal" | "lan" | "domain") | null;
             /** Install Note */
