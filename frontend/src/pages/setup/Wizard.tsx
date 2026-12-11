@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router'
 import { api, type Schemas } from '../../api/client'
 import { useAuth } from '../../auth/context'
 import { Brand } from '../../components/Brand'
+import { ServerUnreachable } from '../../components/ServerUnreachable'
 import { CircleCheck } from '../../components/ui/icons'
 import { newShared, STEPS, type SetupStatus, type WizardStep } from './steps'
 
@@ -20,7 +21,7 @@ export function Wizard({ steps = STEPS }: { steps?: WizardStep[] }) {
   const [v1, setV1] = useState<string | null | false>(false) // false: none found; else the v1 version
 
   useEffect(() => {
-    if (at !== null || status === 'loading' || status === 'anon') return
+    if (at !== null || status === 'loading' || status === 'anon' || status === 'unreachable') return
     if (status === 'setup') {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- start at the first step
       setAt(0)
@@ -42,6 +43,7 @@ export function Wizard({ steps = STEPS }: { steps?: WizardStep[] }) {
   }, [at, status, steps])
 
   if (status === 'anon' || done) return <Navigate to="/" replace />
+  if (status === 'unreachable') return <ServerUnreachable />
   if (at === null) return <p className="loading">Loading...</p>
   const step = steps[at]
   // After the admin account a v1 install is migrated in place: skip storage, network, domain and apps (ARCH 22).

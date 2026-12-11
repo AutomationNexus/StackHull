@@ -1,7 +1,9 @@
 import { createContext, useContext } from 'react'
 import type { Schemas } from '../api/client'
 
-export type AuthStatus = 'loading' | 'setup' | 'anon' | 'authed'
+/** `unreachable`: the session probe got no usable answer (daemon down or restarting, proxy error). It is not
+    `anon`: only a 401 means the visitor is signed out. */
+export type AuthStatus = 'loading' | 'setup' | 'anon' | 'authed' | 'unreachable'
 
 export interface Auth {
   status: AuthStatus

@@ -6,6 +6,7 @@ import { AppShell } from './components/AppShell'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Redirect } from './components/Redirect'
 import { PageFallback } from './components/PageFallback'
+import { ServerUnreachable } from './components/ServerUnreachable'
 import { lazyPage } from './lib/lazyPage'
 import { Login } from './pages/Login'
 
@@ -50,6 +51,7 @@ function RequireAuth() {
   const loc = useLocation()
   if (status === 'loading') return <p className="loading">Loading...</p>
   if (status === 'setup') return <Navigate to="/setup" replace />
+  if (status === 'unreachable') return <ServerUnreachable />
   if (status === 'anon') return <Navigate to={loginUrl(loc.pathname + loc.search)} replace />
   return <AppShell />
 }

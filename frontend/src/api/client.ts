@@ -42,6 +42,15 @@ export function isAbortError(e: unknown): boolean {
   return typeof e === 'object' && e !== null && (e as { name?: unknown }).name === 'AbortError'
 }
 
+/** What the panel says when a request got no answer at all. */
+export const UNREACHABLE = 'Cannot reach the server'
+
+/** True when a request never got an answer: `fetch` rejected (daemon down, connection refused, offline) or the
+    reply was not JSON. It is neither an `ApiError` (the server did answer) nor an abort (the caller cancelled). */
+export function isTransportError(e: unknown): boolean {
+  return !(e instanceof ApiError) && !isAbortError(e)
+}
+
 /** The daemon-side id an unexpected failure carries (`detail.error_id`, WP-317); plain hex only. */
 const ERROR_ID = /^[0-9a-f]{6,32}$/
 

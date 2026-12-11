@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import { api, configureClient, loginUrl, post, type Schemas } from '../api/client'
+import { api, ApiError, configureClient, loginUrl, post, type Schemas } from '../api/client'
 import { ReauthDialog } from '../components/ReauthDialog'
 import { AuthContext, type Auth, type AuthStatus } from './context'
 
@@ -25,9 +25,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const me = await api<Schemas['SessionInfo']>('/api/auth/session', { mode: 'inline' })
       setUsername(me.username)
       setStatus('authed')
-    } catch {
+    } catch (e) {
       setUsername(null)
-      setStatus('anon')
+      // Only a 401 on the session probe means "signed out". Anything else (a rejected fetch, a proxy 502) is
+      // a server that did not answer, and sending that visitor to the login form would misreport it.
+      setStatus(e instanceof ApiError && e.status === 401 ? 'anon' : 'unreachable')
     }
   }, [])
 
