@@ -51,7 +51,7 @@ with a second generation. The generation an installed app runs is recorded per h
 ## Stalwart: two generations and the upgrade
 
 Stalwart (the mail server) has two generations. Generation 0 is Stalwart 0.15.5 (a `config.toml`, a REST `/api`).
-Generation 1 is Stalwart 1.2.x (pinned to 1.2.3; no `config.toml`; settings are objects managed over JMAP, with the `cs-admin@<mail
+Generation 1 is Stalwart 1.2.x (pinned to 1.2.4; no `config.toml`; settings are objects managed over JMAP, with the `cs-admin@<mail
 domain>` account that Stackhull keeps for itself). The generation is recorded per host. Updates never cross it: an
 update of generation 0 stops at 0.15.5, and `cs app upgrade stalwart` is the only way to 1.2.x (`cs stalwart upgrade` is the same command).
 
@@ -64,7 +64,7 @@ job's own retry afterwards is idempotent. A fresh install enables Exchange; an u
 Generation 1 also publishes the SRV `_autodiscover._tcp` (`0 1 443 mail.<domain>`).
 
 - **Which generation you get.** A fresh install always takes the newest generation an app ships (Stalwart
-  1.2.3); no setting gates it. A host that already runs generation 0 (0.15.5) stays on it, fully supported, and is
+  1.2.4); no setting gates it. A host that already runs generation 0 (0.15.5) stays on it, fully supported, and is
   never moved automatically. The upgrade is one-way and manual, offered per app; `cs app upgrade stalwart` is always
   available to a generation-0 Stalwart host. `cs doctor` (`apps.generation_upgrade`) says when one is available.
 - **Run it:** `cs app upgrade stalwart --dry-run` shows the preflight (every refusal with its fix, nothing
@@ -296,7 +296,9 @@ its login, and links it to the apps that are there (see [capabilities.md](capabi
   linked apps, which show it masked. **SABnzbd never runs behind the VPN:** it listens on 8080 like qBittorrent,
   and two apps cannot share the tunnel's one 8080; a Usenet account is a TLS login with your provider, not a swarm
   that needs a tunnel. If you turn the Stackhull sign-in on for SABnzbd, `/api` still skips it, because the API key
-  guards it and the Arrs and the phone clients use it.
+  guards it and the Arrs and the phone clients use it. To keep the web UI off the internet, set SABnzbd's exposure
+  to `lan` or `internal` in StackHull rather than editing its own `inet_exposure`: a stock `0` there is raised to
+  `4` (every client signs in) at the next configure, because at `0` a local client gets the UI without signing in.
 - **Cleanuparr** ([project](https://github.com/Cleanuparr/Cleanuparr)) runs `ghcr.io/cleanuparr/cleanuparr`
   (pinned, on port 11011). It removes downloads, so Stackhull is careful with it:
   - **It starts in dry run, with every cleaning rule off.** Stackhull makes the account, closes Cleanuparr's first-run setup
@@ -554,9 +556,9 @@ its old SSO default moves to its own login once it is confirmed, and a mode you 
 
 An app with only one possible state (no own login, or only its own login) shows a one-line note instead.
 
-Some apps are locked to one mode (chrome and firefox to SSO; plex, seerr, wizarr and crossseed to
-their own login). Changing the mode asks for re-auth. See [security.md](security.md#which-apps-use-which-login)
-for the app-by-app table.
+Some apps are locked to one mode (chrome and firefox to SSO; plex, seerr and wizarr to their own login).
+CrossSeed has no web login and stays internal-only. Changing the mode asks for re-auth. See
+[security.md](security.md#which-apps-use-which-login) for the app-by-app table.
 
 Plex can additionally be served on its own client port through the edge: turn on **Settings → Domain & certs →
 Raw TCP routes** and Traefik publishes 32400 on its own entrypoint, forwarding the connection to Plex without
