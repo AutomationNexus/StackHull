@@ -226,7 +226,10 @@ def _transient(rt: Any, row: sqlite3.Row, installed: set[str]) -> bool:
 
 
 def _can_unlink(rt: Any, row: sqlite3.Row) -> bool:
-    return _has_hook(rt, row["consumer"], hook_name_for(row["capability"], "unlink"))
+    try:
+        return _has_hook(rt, row["consumer"], hook_name_for(row["capability"], "unlink"))
+    except RegistryError:  # the consumer left the catalog: there is no hook to offer
+        return False
 
 
 def _prune(ctx: Any, desired: list[tuple[str, str, str]]) -> None:
@@ -457,7 +460,7 @@ class _Sync:
             return "error", f"consumer {cons} unhealthy: {why}", 0, None, list(stored_refs(row))
         force = self.force or row["last_sync"] is None or _rotated(self.rt, prov, row["last_sync"])
         if kept.is_kept(row):  # wanted again: no longer a report, so it joins the provider's net below
-            _save(self.rt, row["id"], status="pending", last_error=None)
+            _save(self.rt, row["id"], status="pending")  # the message stays until a retry replaces it
         _reapply(self.rt, cons, prov)  # the consumer is on the provider's net before the hook fires
         info = LinkInfo(cap, row["mode"], stored_refs(row), takeover=self.takeover, force_secrets=force)
         with self.locked(f"app:{cons}", f"app:{prov}"):

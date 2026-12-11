@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 from _links_helpers import FIXTURES, LinkCtx, healthy, install, link_runtime, reload, rows
 
+from stackhull.apps.registry import RegistryError
 from stackhull.core.jobs import JobRunner
 from stackhull.core.locks import acquire
 from stackhull.lifecycle import hookctx, records, redeploy
@@ -503,6 +504,16 @@ def test_a_kept_row_of_a_consumer_without_an_unlink_step_offers_only_manual(rt, 
     assert row["last_error"].endswith("stay in linkapi: set the link to manual (linkapi has no unlink step,"
                                       " so off cannot remove them)")
     assert kept.is_kept(row) and kept.ADVICE not in row["last_error"]
+
+
+def test_a_kept_row_of_an_app_that_left_the_catalog_gets_the_manual_advice(rt, monkeypatch):
+    sync(LinkCtx(rt))
+
+    def gone(_rt, app_id, _name):
+        raise RegistryError(app_id)
+
+    monkeypatch.setattr(reconcile, "_has_hook", gone)  # the consumer's definition is gone from the catalog
+    assert reconcile._can_unlink(rt, link_of(rt, "linkapi")) is False  # no unlink step to offer, not a crash
 
 
 def test_a_kept_row_wanted_again_joins_the_providers_net_before_its_link_hook(rt, monkeypatch):
