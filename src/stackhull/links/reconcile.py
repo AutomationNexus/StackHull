@@ -151,11 +151,17 @@ def desired_links(rt: Any, log: Any = None) -> list[tuple[str, str, str]]:
     """Return the ``(consumer, capability, provider)`` triples that should exist (LINKS rules 1, 5).
 
     ``cardinality: one`` keeps the stored provider while it is installed, else the first
-    installed one of ``prefer``, else the lowest id. A consumer without a ``link_<cap>`` hook gets
-    no row (``log`` is told once).
+    installed one of ``prefer``, else the lowest id. A failed provider switch leaves two rows for one slot, so the
+    stored provider is taken from the newest row (the one for the provider the operator chose). A consumer without
+    a ``link_<cap>`` hook gets no row (``log`` is told once).
     """
     manifests = _manifests(rt)
-    kept = {(r["consumer"], r["capability"]): r["provider"] for r in _rows(rt)}
+    newest: dict[tuple[str, str], tuple[int, str]] = {}
+    for r in _rows(rt):
+        key = (r["consumer"], r["capability"])
+        if key not in newest or r["id"] > newest[key][0]:
+            newest[key] = (r["id"], r["provider"])
+    kept = {key: provider for key, (_id, provider) in newest.items()}
     out = []
     for m in manifests:
         for c in m.consumes:
@@ -206,7 +212,8 @@ def _prune(ctx: Any, desired: list[tuple[str, str, str]]) -> None:
     """Retire the ``auto`` rows the manifests no longer compute, in a sync of every link.
 
     A row that created nothing is deleted. One that still owns entries in its consumer is kept and reported
-    ``error``: a hook that may be gone cannot remove them, so the operator is told they stay. A ``manual`` or ``off``
+    ``error``: a hook that may be gone cannot remove them, so the operator is told they stay. A row already kept
+    ``error`` with a message (a failed unlink) keeps that more specific text. A ``manual`` or ``off``
     row is the operator's own and is left alone, and so is a row whose installed app or hook module failed to load
     now (that is not the manifest saying it is gone).
     """
@@ -222,12 +229,13 @@ def _prune(ctx: Any, desired: list[tuple[str, str, str]]) -> None:
                 conn.execute("DELETE FROM links WHERE id = ?", (row["id"],))
             ctx.log(f"{row['consumer']} ← {row['provider']} ({row['capability']}): no longer declared, row removed")
             continue
+        if row["status"] == "error" and row["last_error"]:
+            continue  # a failed unlink left a more specific message: never overwrite it
         why = (f"no longer declared by the manifests; the entries it created stay in {row['consumer']}: "
                "remove them there")
-        if row["status"] != "error" or row["last_error"] != why:
-            _save(rt, row["id"], status="error", last_error=why)
-            activity.record(rt.db, actor="system", action="link.error", target=row["consumer"],
-                            detail={"provider": row["provider"], "capability": row["capability"], "error": why})  # fmt: skip
+        _save(rt, row["id"], status="error", last_error=why)
+        activity.record(rt.db, actor="system", action="link.error", target=row["consumer"],
+                        detail={"provider": row["provider"], "capability": row["capability"], "error": why})  # fmt: skip
 
 
 def _scope_rows(rt: Any, scope: dict[str, Any]) -> list[sqlite3.Row]:
@@ -277,6 +285,20 @@ def _health_error(rt: Any, jctx: Any, app_id: str) -> str | None:
 def stored_refs(row: sqlite3.Row) -> tuple[ManagedRef, ...]:
     """Return the objects a link created in its consumer (``managed_refs_json``)."""
     return tuple(ManagedRef(**r) for r in json.loads(row["managed_refs_json"]))
+
+
+def _keep_unlinked_row(rt: Any, row: sqlite3.Row, why: str) -> bool:
+    """Keep a row whose unlink failed as ``error`` when it still owns entries; return True when the row stays.
+
+    The row is deleted only when the unlink succeeded or the link created nothing. Otherwise it keeps its refs and
+    its mode, so ``links.status``, the doctor and the panel report the entries the consumer still holds, with the
+    reason the unlink failed and where those entries are.
+    """
+    if not stored_refs(row):
+        return False
+    text = f"{redact(why)}; the entries it created stay in {row['consumer']}: remove them there"
+    _save(rt, row["id"], status="error", last_error=text[:500])
+    return True
 
 
 JOIN_DEFERRED = ("deferred: the consumer has not joined the shared VPN yet; its redeploy joins it and loads "
@@ -599,6 +621,15 @@ def _unlink_job(ctx: Any, link_id: int) -> None:
     if (why := unlink(ctx, row)) is not None:
         _save(rt, link_id, status="error", last_error=redact(why)[:500])
         raise LinkError("invalid", f"unlink failed: {why}")
+    if row["provider"] not in records.installed_apps(rt.db):  # a provider removed while its row was kept: it is whole now
+        with rt.db.transaction() as conn:
+            conn.execute("DELETE FROM links WHERE id = ?", (link_id,))
+        activity.record(rt.db, actor="system", action="link.off", target=row["consumer"],
+                        detail={"provider": row["provider"], "capability": row["capability"]})  # fmt: skip
+        _reapply(rt, row["consumer"])
+        ctx.log(f"{row['consumer']} ← {row['provider']} ({row['capability']}): unlinked; "
+                f"{row['provider']} is no longer installed, row removed")  # fmt: skip
+        return
     _save(rt, link_id, mode="off", status="inactive", managed_refs_json="[]", last_error=None)
     activity.record(rt.db, actor="system", action="link.off", target=row["consumer"],
                     detail={"provider": row["provider"], "capability": row["capability"]})  # fmt: skip
@@ -617,6 +648,9 @@ def _switch_job(ctx: Any, want: dict[str, str]) -> None:
         if (why := unlink(ctx, row)) is not None:
             activity.record(rt.db, actor="system", action="link.unlink_failed", target=cons,
                             detail={"provider": row["provider"], "error": redact(why)[:200]})  # fmt: skip
+            if _keep_unlinked_row(rt, row, why):  # the old provider's entries are still in the consumer
+                ctx.log(f"unlink {cons} ← {row['provider']} ({cap}) failed, row kept: {redact(why)}")
+                continue
         with rt.db.transaction() as conn:
             conn.execute("DELETE FROM links WHERE id = ?", (row["id"],))
     _ensure_rows(rt, [(cons, cap, new)])
@@ -962,13 +996,17 @@ def on_app_removing(ctx: Any, app_id: str) -> None:
     """Remove step 1 (the removed app's and its consumers' locks are already held).
 
     A consumer whose row appeared after the remove job took its locks (an install's step 10)
-    is not locked by this job: its unlink hook is not run, the row is dropped all the same.
+    is not locked by this job: its unlink hook is not run. When that row, or one whose unlink failed, still owns
+    entries in the consumer, it is kept as ``error`` with the reason, so the doctor and the panel report them; a
+    row that created nothing is dropped. Every row of the removed consumer is dropped (the app takes its own state
+    with it).
     """
     rt, held = ctx.runtime, locks.held()
     if app_id == managed.APP:
         ctx.log(managed.drop_ntfy(rt))  # Stackhull's own channel to the app that is going away
     rows = _rows(rt, "WHERE provider = ? OR consumer = ?", (app_id, app_id))
-    for row in _rows(rt, "WHERE provider = ?", (app_id,)):
+    kept: set[int] = set()
+    for row in (r for r in rows if r["provider"] == app_id):
         if row["mode"] != "off" and f"app:{row['consumer']}" not in held:
             why = "linked after the remove started; its lock is not held, the unlink hook was not run"
         elif row["mode"] != "off":
@@ -979,8 +1017,12 @@ def on_app_removing(ctx: Any, app_id: str) -> None:
             activity.record(rt.db, actor="system", action="link.unlink_failed", target=row["consumer"],
                             detail={"provider": app_id, "error": redact(why)[:200]})  # fmt: skip
             ctx.log(f"unlink {row['consumer']}: {redact(why)} (continuing)")
+            if _keep_unlinked_row(rt, row, why):
+                kept.add(row["id"])
     with rt.db.transaction() as conn:
-        conn.execute("DELETE FROM links WHERE provider = ? OR consumer = ?", (app_id, app_id))
+        conn.execute("DELETE FROM links WHERE consumer = ?", (app_id,))
+        conn.executemany("DELETE FROM links WHERE id = ?",
+                         ((r["id"],) for r in rows if r["provider"] == app_id and r["id"] not in kept))
     # the consumers of the removed provider leave its net; the removed consumer's providers are re-judged
     _reapply(rt, *sorted({x for r in rows for x in (r["consumer"], r["provider"]) if x != app_id}))
 

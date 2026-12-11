@@ -105,6 +105,18 @@ def test_a_sync_still_prunes_nothing_while_the_capability_is_declared(rt, monkey
     assert {r["consumer"] for r in rows(rt)} == {"linkapi", "linkfile"}
 
 
+def test_prune_keeps_the_more_specific_message_of_a_kept_row(rt, monkeypatch):
+    fake_phase(monkeypatch, ok(ManagedRef("indexer", "7", "Linkprov")))
+    sync(LinkCtx(rt))
+    specific = ("unlink_arr_tv failed; the entries it created stay in linkapi: remove them there")
+    with rt.db.transaction() as conn:
+        conn.execute("UPDATE links SET status = 'error', last_error = ? WHERE consumer = 'linkapi'", (specific,))
+    _undeclare(monkeypatch, "linkapi")
+    sync(LinkCtx(rt))
+    row = link_of(rt, "linkapi")
+    assert row["status"] == "error" and row["last_error"] == specific  # the prune message never overwrites it
+
+
 def test_a_link_hook_that_is_absent_is_never_recorded_ok(rt, monkeypatch):
     fake_phase(monkeypatch, HookResult(True, "skipped"))
     sync(LinkCtx(rt))
@@ -323,6 +335,60 @@ def test_cardinality_one_keeps_the_stored_provider_else_prefers_else_lowest(stat
     rt.db.close()
 
 
+def test_a_failed_switch_keeps_both_rows_and_the_readers_prefer_the_new_provider(state_dir, tmp_path, monkeypatch):
+    rt = link_runtime(state_dir, tmp_path, "linkprov", "linkapi")
+    root = tmp_path / "linkapps"
+    for new in ("aprov", "zprov"):
+        shutil.copytree(root / "linkprov", root / new)
+        text = (root / new / "app.yml").read_text(encoding="utf-8")
+        (root / new / "app.yml").write_text(text.replace("linkprov", new).replace("Linkprov", new),
+                                            encoding="utf-8")
+    one = (root / "linkapi" / "app.yml").read_text(encoding="utf-8")
+    (root / "linkapi" / "app.yml").write_text(one.replace(
+        '{ capability: "arr:tv", need: optional }',
+        '{ capability: "arr:tv", need: optional, cardinality: one }'), encoding="utf-8")
+    reload(rt, root)
+    for app in ("aprov", "zprov"):
+        install(rt, app)
+    healthy(monkeypatch, reconcile)
+    refs = json.dumps([{"kind": "indexer", "id": "1", "name": "Zprov"}])
+    reconcile._ensure_rows(rt, [("linkapi", "arr:tv", "zprov")])
+    with rt.db.transaction() as conn:
+        conn.execute("UPDATE links SET status = 'ok', managed_refs_json = ? WHERE provider = 'zprov'", (refs,))
+    fake_phase(monkeypatch, lambda app, phase: failed(RuntimeError("old entries refused"))
+               if phase.startswith("unlink_") else ok(ManagedRef("indexer", "2", "Aprov")))
+    ctx = LinkCtx(rt)
+    reconcile._switch_job(ctx, {"consumer": "linkapi", "capability": "arr:tv", "provider": "aprov"})
+    got = {r["provider"]: r for r in rows(rt) if r["consumer"] == "linkapi"}
+    assert set(got) == {"zprov", "aprov"}  # both rows coexist after the failed switch
+    old = got["zprov"]
+    assert (old["status"], old["mode"]) == ("error", "auto")
+    assert "old entries refused" in old["last_error"]
+    assert "the entries it created stay in linkapi: remove them there" in old["last_error"]
+    assert json.loads(old["managed_refs_json"]) == json.loads(refs)  # unchanged
+    assert got["aprov"]["status"] == "ok"
+    assert reconcile.desired_links(rt) == [("linkapi", "arr:tv", "aprov")]  # the newest row, not the old one
+    sync(LinkCtx(rt))  # a full sync neither relinks nor deletes the kept row, and leaves its message alone
+    after = {r["provider"]: r for r in rows(rt) if r["consumer"] == "linkapi"}
+    assert set(after) == {"zprov", "aprov"}
+    assert after["zprov"]["status"] == "error" and "old entries refused" in after["zprov"]["last_error"]
+    assert after["aprov"]["status"] == "ok"
+    rt.db.close()
+
+
+def test_a_retried_unlink_that_succeeds_removes_the_row_when_the_provider_is_gone(rt):
+    sync(LinkCtx(rt))
+    linkfile = link_of(rt, "linkfile")
+    reconcile._unlink_job(LinkCtx(rt), linkfile["id"])  # the provider is still installed: the row ends inactive
+    assert link_of(rt, "linkfile")["status"] == "inactive"
+    link = link_of(rt, "linkapi")
+    records.mark_removed(rt.db, "linkprov")  # the provider was removed, its consumer stayed
+    ctx = LinkCtx(rt)
+    reconcile._unlink_job(ctx, link["id"])  # the unlink now succeeds: nothing of the link is left to report
+    assert [r for r in rows(rt) if r["id"] == link["id"]] == []
+    assert "no longer installed, row removed" in ctx.text
+
+
 def test_removing_a_provider_unlinks_its_consumers_and_drops_the_rows(rt, monkeypatch):
     sync(LinkCtx(rt))
     calls = []
@@ -336,18 +402,38 @@ def test_removing_a_provider_unlinks_its_consumers_and_drops_the_rows(rt, monkey
     assert rows(rt) == []
 
 
-def test_an_unlink_failure_on_remove_is_logged_and_does_not_stop_the_remove(rt, monkeypatch):
+def test_an_unlink_failure_on_remove_keeps_the_row_and_does_not_stop_the_remove(rt, monkeypatch):
     sync(LinkCtx(rt))
     fake_phase(monkeypatch, failed(RuntimeError("consumer down")))
     ctx = LinkCtx(rt)
     with acquire(*(f"app:{a}" for a in ALL), timeout=1, paths=rt.paths):
         reconcile.on_app_removing(ctx, "linkprov")
-    assert rows(rt) == [] and "continuing" in ctx.text
+    kept = {r["consumer"]: r for r in rows(rt)}
+    assert set(kept) == {"linkapi", "linkfile"}  # the entries the failed unlink left in each consumer stay reported
+    for consumer in ("linkapi", "linkfile"):
+        row = kept[consumer]
+        assert (row["status"], row["mode"]) == ("error", "auto")
+        assert "consumer down" in row["last_error"]
+        assert f"the entries it created stay in {consumer}: remove them there" in row["last_error"]
+        assert json.loads(row["managed_refs_json"])  # the refs are unchanged
+    assert reconcile.check_links(SimpleNamespace(db=rt.db)).status == "fail"  # the doctor reports it
+    assert "continuing" in ctx.text
     n = rt.db.connection().execute("SELECT COUNT(*) FROM activity WHERE action = 'link.unlink_failed'")
     assert n.fetchone()[0] == 2
 
 
-def test_a_consumer_linked_after_the_remove_took_its_locks_is_not_unlinked(rt, monkeypatch):
+def test_removing_a_consumer_drops_its_own_rows_but_leaves_the_other_consumer(rt, monkeypatch):
+    sync(LinkCtx(rt))
+    calls = []
+    fake_phase(monkeypatch, lambda app, phase: calls.append((app, phase)) or ok())
+    ctx = LinkCtx(rt)
+    with acquire(*(f"app:{a}" for a in ALL), timeout=1, paths=rt.paths):
+        reconcile.on_app_removing(ctx, "linkapi")
+    assert calls == []  # a consumer's own removal runs no unlink hook
+    assert {r["consumer"] for r in rows(rt)} == {"linkfile"}  # the removed consumer takes its row with it
+
+
+def test_a_consumer_linked_after_the_remove_took_its_locks_is_kept_as_error(rt, monkeypatch):
     sync(LinkCtx(rt))
     calls = []
     fake_phase(monkeypatch, lambda app, phase: calls.append((app, phase)) or ok())
@@ -355,7 +441,12 @@ def test_a_consumer_linked_after_the_remove_took_its_locks_is_not_unlinked(rt, m
     with acquire("app:linkapi", "app:linkprov", timeout=1, paths=rt.paths):  # linkfile came later
         reconcile.on_app_removing(ctx, "linkprov")
     assert calls == [("linkapi", "unlink_arr_tv")]
-    assert rows(rt) == [] and "lock is not held" in ctx.text
+    assert {r["consumer"] for r in rows(rt)} == {"linkfile"}
+    row = link_of(rt, "linkfile")
+    assert (row["status"], row["mode"]) == ("error", "auto")
+    assert "lock is not held" in row["last_error"]
+    assert "the entries it created stay in linkfile: remove them there" in row["last_error"]
+    assert "lock is not held" in ctx.text
     n = rt.db.connection().execute(
         "SELECT target FROM activity WHERE action = 'link.unlink_failed'").fetchall()
     assert [r[0] for r in n] == ["linkfile"]
