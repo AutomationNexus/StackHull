@@ -8,8 +8,23 @@ python -m ruff check src tests
 git diff --check
 ```
 
-CI runs the same suite. `tests/unit/test_gate_m5.py` is known to flake under a parallel full run; rerun that
+CI runs `tests/unit tests/contract tests/golden` on Python 3.12 and 3.13, with coverage
+and the floor from `[tool.coverage.report] fail_under` in `pyproject.toml`; a separate
+job runs `tests/integration` against the runner's Docker daemon, and a `bandit -ll -r src`
+job is the security-lint gate (`ruff check` is the other). The tiers below are not part of
+CI. `tests/unit/test_gate_m5.py` is known to flake under a parallel full run; rerun that
 file alone to confirm before chasing it.
+
+## Integration tests (`tests/integration/`)
+
+These exercise the Docker network, lifecycle and update paths against a real daemon. Every
+test is marked `linux` and/or `docker`; without `CS_TEST_DOCKER=1`, or when no daemon answers
+a ping, they skip. CI sets `CS_TEST_DOCKER=1` in the `integration` job. To run them locally
+on Linux with a daemon:
+
+```
+CS_TEST_DOCKER=1 PYTHONPATH=./src python -m pytest tests/integration -q --no-cov
+```
 
 ## Real-Docker network tests (`tests/realdocker/`)
 
