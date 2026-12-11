@@ -560,3 +560,36 @@ def test_the_staged_certificate_is_ignored_by_version_listing_and_prune(rt):
     cs.prune("default")
     assert cs.has_issued("default") and cs.staged_issued("default").fullchain == crt
     assert cs.versions() == [2, 3]
+
+
+def test_a_failed_restage_keeps_the_bundle_staged_before(rt, monkeypatch):
+    cs = CertStore(rt)
+    old_crt, old_key = throwaway_bundle(NAMES)
+    cs.stage_issued("default", old_crt, old_key, {"staging": True})
+    real = Path.rename
+
+    def rename(self, target):
+        if self.name.startswith(".issued.tmp-"):
+            raise OSError("disk went away")
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "rename", rename)
+    crt, key = throwaway_bundle(NAMES)
+    with pytest.raises(OSError):
+        cs.stage_issued("default", crt, key, {"staging": True})
+    monkeypatch.setattr(Path, "rename", real)
+    assert cs.staged_issued("default").fullchain == old_crt
+    assert sorted(p.name for p in (cs.root / "default").iterdir() if p.name.startswith(".issued")) == []
+
+
+def test_clearing_the_staged_bundle_removes_half_written_copies(rt):
+    cs = CertStore(rt)
+    crt, key = throwaway_bundle(NAMES)
+    cs.stage_issued("default", crt, key, {"staging": True})
+    base = cs.root / "default"
+    for left in (".issued.tmp-0001", ".issued.old-0002"):  # a death between the two renames leaves these
+        (base / left).mkdir()
+        (base / left / "privkey.pem").write_bytes(key)
+    cs.clear_issued("default")
+    assert not cs.has_issued("default")
+    assert [p.name for p in base.iterdir() if p.name.startswith(".issued")] == []

@@ -507,24 +507,39 @@ class CertStore:
         """Keep a bundle the CA issued until a swap stores it; written whole or not at all.
 
         Same modes and owner as a version (the key is as protected as ``v<N>/privkey.pem``). A bundle
-        staged earlier is replaced.
+        staged earlier is renamed aside first and removed only once the new one is in place; a failed
+        rename puts it back.
         """
-        base = self.root / name
+        base, final = self.root / name, self.issued_dir(name)
         self._dir(self.root)
         self._dir(base)
-        for stale in base.glob(f".{ISSUED}.tmp-*"):
-            shutil.rmtree(stale, ignore_errors=True)
-        tmp = base / f".{ISSUED}.tmp-{secrets.token_hex(4)}"
+        self._clear_leftovers(base)
+        token = secrets.token_hex(4)
+        tmp, old = base / f".{ISSUED}.tmp-{token}", base / f".{ISSUED}.old-{token}"
         self._dir(tmp)
         try:
             self._put(tmp / "fullchain.pem", fullchain)
             self._put(tmp / "privkey.pem", key)
             self._put(tmp / "meta.json", json.dumps(dict(meta), sort_keys=True).encode())
-            self.clear_issued(name)
-            tmp.rename(self.issued_dir(name))
+            if final.is_dir():
+                final.rename(old)
+            try:
+                tmp.rename(final)
+            except BaseException:
+                if old.is_dir() and not final.exists():
+                    old.rename(final)
+                raise
         except BaseException:
             shutil.rmtree(tmp, ignore_errors=True)
             raise
+        shutil.rmtree(old, ignore_errors=True)
+
+    @staticmethod
+    def _clear_leftovers(base: Path) -> None:
+        """Remove half-written or set-aside bundles (each may hold a full key)."""
+        for pattern in (f".{ISSUED}.tmp-*", f".{ISSUED}.old-*"):
+            for stale in base.glob(pattern):
+                shutil.rmtree(stale, ignore_errors=True)
 
     def has_issued(self, name: str) -> bool:
         """Return whether a staged bundle exists (no file is read)."""
@@ -544,8 +559,10 @@ class CertStore:
             raise CertError(f"the staged certificate is unreadable ({type(exc).__name__})") from None
 
     def clear_issued(self, name: str) -> None:
-        """Delete the staged bundle (stored, rejected or replaced)."""
+        """Delete the staged bundle (stored, rejected or replaced) and any half-written copy."""
         shutil.rmtree(self.issued_dir(name), ignore_errors=True)
+        if (base := self.root / name).is_dir():
+            self._clear_leftovers(base)
 
     def set_row(self, name: str, n: int) -> dict[str, Any] | None:
         """Upsert the row to reference version ``n`` (status ``pending``); return the previous row."""
