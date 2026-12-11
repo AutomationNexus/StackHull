@@ -241,6 +241,26 @@ def test_ptr_with_a_fake_resolver(rt, monkeypatch):
     assert doctor.check_ptr(ctx(rt)).summary.startswith("could not check")
 
 
+def test_a_hung_reverse_lookup_returns_within_the_bound_on_a_daemon_thread(rt, monkeypatch):
+    import threading
+    import time
+
+    install(rt, "stalwart", exposure="domain")
+    store.set_state(rt.db, reconcile.HOST_V6, A6)
+    release = threading.Event()
+    monkeypatch.setattr(doctor, "PTR_TIMEOUT", 0.2)
+    monkeypatch.setattr(doctor.socket, "gethostbyaddr", lambda a: release.wait(30))  # a resolver that never answers
+    start = time.monotonic()
+    res = doctor.check_ptr(ctx(rt))
+    took = time.monotonic() - start
+    try:
+        assert took < 2 and res.status == "warn" and res.summary == "could not check the PTR records (TimeoutError)"
+        workers = [t for t in threading.enumerate() if t.name == "dns-ptr"]
+        assert workers and all(t.daemon for t in workers)  # abandoned, and never blocks the process exit
+    finally:
+        release.set()
+
+
 @pytest.mark.parametrize(("status", "tlsa", "want"), [("active", True, "ok"), ("disabled", True, "warn"),
                                                        ("disabled", False, "ok")])  # fmt: skip
 def test_dnssec(rt, status, tlsa, want):

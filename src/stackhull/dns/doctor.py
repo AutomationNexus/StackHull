@@ -14,9 +14,9 @@ DNS: a validating resolver's AD bit proves the DNSSEC chain, and a TLSA query pr
 
 from __future__ import annotations
 
-import concurrent.futures
 import json
 import socket
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -238,18 +238,30 @@ def check_v4_unproven(ctx: CheckContext) -> CheckResult | None:
 
 
 def _reverse(addr: str) -> str | None:
-    """Return the PTR name of ``addr`` (``None`` when there is none); raises ``TimeoutError`` after ``PTR_TIMEOUT``."""
-    pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-    try:
-        fut = pool.submit(socket.gethostbyaddr, addr)
+    """Return the PTR name of ``addr`` (``None`` when there is none); raises ``TimeoutError`` after ``PTR_TIMEOUT``.
+
+    The lookup runs in a daemon thread: a resolver call that hangs is abandoned at the bound and never keeps the
+    process from exiting (an executor's worker is joined at exit).
+    """
+    out: list[Any] = []
+
+    def work() -> None:
         try:
-            return fqdn(fut.result(timeout=PTR_TIMEOUT)[0])
-        except (socket.herror, socket.gaierror):
-            return None
-        except concurrent.futures.TimeoutError:
-            raise TimeoutError("ptr lookup") from None
-    finally:
-        pool.shutdown(wait=False)
+            out.append(("ok", socket.gethostbyaddr(addr)[0]))
+        except BaseException as exc:  # noqa: BLE001 - handed to the caller below
+            out.append(("err", exc))
+
+    t = threading.Thread(target=work, name="dns-ptr", daemon=True)
+    t.start()
+    t.join(PTR_TIMEOUT)
+    if not out:
+        raise TimeoutError("ptr lookup")
+    kind, val = out[0]
+    if kind == "ok":
+        return fqdn(val)
+    if isinstance(val, (socket.herror, socket.gaierror)):
+        return None
+    raise val
 
 
 def check_ptr(ctx: CheckContext) -> CheckResult | None:
