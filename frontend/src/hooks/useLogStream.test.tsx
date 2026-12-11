@@ -306,8 +306,7 @@ describe.each(['app', 'daemon'] as const)('a dropped %s stream', (kind) => {
 
   test('a connection that stays up for a while refills the budget when it drops', () => {
     vi.useFakeTimers()
-    let state: LogStream | null = null
-    render(<Probe url={url} opts={{ kind }} onState={(s) => { state = s }} />)
+    render(<Probe url={url} opts={{ kind }} onState={() => undefined} />)
     drop(ES.instances[0]) // the first delay is spent
     act(() => { vi.advanceTimersByTime(1000) }) // the new connection opens here
     act(() => { vi.advanceTimersByTime(5000) }) // and stays up long enough to count as healthy
