@@ -61,7 +61,12 @@ def resume(
     ctx = make_context(layout=layout, install=install_from_ledger(led), ledger=led,
                        systemd=systemd, docker=docker, health=health, out=out)  # fmt: skip
     ctx.out(f"resuming adoption run {led.data['run_id']}")
+    verified_before = led.step("verify")["state"] == "done"
     run_steps(ctx, only_pending=True)
+    if links is not None and verified_before and not ctx.health(ctx.install.port):
+        # verify waited for the service in the first run; with only finalize left nothing has here, and the
+        # link check talks to the service, so give it the same wait (it warns, never fails, if it still is down)
+        ctx.out(f"warning: the service is not answering on port {ctx.install.port} yet")
     led.set_state("applied")
     report_dns(ctx.out)
     ctx.out("adoption complete")

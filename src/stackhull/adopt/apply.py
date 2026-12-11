@@ -45,13 +45,23 @@ class LinksBroken(AdoptError):
     """The adoption is applied, but the link check after it found a broken app link."""
 
 
-# links(out) -> False when an app link is broken; it prints its own report through ``out``.
-LinkCheck = Callable[[Callable[[str], None]], bool]
+# links(out, held) -> False when an app link is broken; it prints its own report through ``out``. ``held`` names
+# the apps (or containers) verify found still mounting the old state dir, ``None`` when Docker could not tell; the
+# check must not queue a sync then, since a consumer the sync restarts cannot start again until redeployed.
+LinkCheck = Callable[[Callable[[str], None], list[str] | None], bool]
+
+
+def held_by_legacy_binds(ledger: Ledger) -> list[str] | None:
+    """Return the apps (else the containers) still bound to the old state dir; ``None`` when that is unknown."""
+    noted = (ledger.data.get("facts") or {}).get("legacy_binds")
+    if noted is None:  # Docker could not be asked, or verify never noted it: unknown, so no sync
+        return None
+    return list(noted.get("apps") or []) or list(noted.get("containers") or [])
 
 
 def check_links(ledger: Ledger, links: LinkCheck | None, out: Callable[[str], None]) -> None:
     """Run the post-adoption link check; raise ``LinksBroken`` (the ledger stays ``applied``) when it fails."""
-    if links is not None and not links(out):
+    if links is not None and not links(out, held_by_legacy_binds(ledger)):
         raise LinksBroken(f"the adoption is applied ({ledger.run_dir}), but app links are broken (listed above); "
                           "fix them, then run `cs links sync`")
 
@@ -459,6 +469,7 @@ __all__ = [
     "apply",
     "check_links",
     "default_health",
+    "held_by_legacy_binds",
     "install_from_ledger",
     "is_skeleton",
     "make_context",

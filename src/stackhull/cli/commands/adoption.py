@@ -42,9 +42,12 @@ def _typed(a: Any, key: str, tty: bool, prompt: Callable[[str], str]) -> bool:
         return False
 
 
-def _links(out: Callable[[str], None]) -> bool:
-    """Sync and check the app links through the running service after an apply or a resume."""
-    return adopt_links.check(LocalClient.from_state, out)
+def _links(out: Callable[[str], None], held: list[str] | None) -> bool:
+    """Sync and check the app links through the running service after an apply or a resume.
+
+    ``held`` (apps still on the old state dir, ``None`` when unknown) turns it into a read-only report.
+    """
+    return adopt_links.check(LocalClient.from_state, out, held=held)
 
 
 def adopt(a: Any) -> int:
