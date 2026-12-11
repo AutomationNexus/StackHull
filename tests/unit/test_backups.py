@@ -810,6 +810,18 @@ def test_prune_runs_at_the_end_of_a_successful_run(world):
     assert not (world.target / old).exists() and len(world.set_dirs()) == 1
 
 
+def test_single_app_sets_never_use_up_the_slots_of_full_sets(world):
+    world.conf("backups", retention=Retention(daily=2, weekly=1, monthly=1))
+    full = [fake_set(world, "20260601T030000Z"), fake_set(world, "20260602T030000Z", suffix="cd34")]
+    apps = [fake_set(world, f"2026061{i}T030000Z", suffix="ef56") for i in range(3)]
+    with world.rt.db.transaction() as conn:
+        conn.executemany("UPDATE backups SET scope = 'alpha' WHERE id = ?", [(s,) for s in apps])
+    gone = run.prune(world.rt)
+    assert apps[0] in gone and not set(full) & set(gone)
+    assert all((world.target / s).is_dir() for s in full)
+    assert set(classes(world)) == {*full, apps[1], apps[2]}
+
+
 def test_prune_also_runs_at_the_end_of_a_partial_run(world, monkeypatch):
     world.conf("backups", retention=Retention(daily=1, weekly=0, monthly=0))
     old = fake_set(world, "20250101T030000Z")

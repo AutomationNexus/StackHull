@@ -462,22 +462,26 @@ def prune(rt: Any) -> list[str]:
     except _Fail:
         return []
     ret = rt.settings.backups.retention
-    rows = rt.db.connection().execute("SELECT id, status, pinned, path FROM backups ORDER BY id DESC").fetchall()
+    rows = rt.db.connection().execute(
+        "SELECT id, status, pinned, path, scope FROM backups ORDER BY id DESC").fetchall()  # fmt: skip
     keep: dict[str, str] = {}
     live = [r for r in rows if r["status"] in ("ok", "partial") and not r["pinned"]]
-    for r in live[: ret.daily]:
-        keep[r["id"]] = "daily"
-    for label, count, key in (
-        ("weekly", ret.weekly, lambda d: d.isocalendar()[:2]),
-        ("monthly", ret.monthly, lambda d: (d.year, d.month)),
-    ):
-        seen: list[Any] = []
-        for r in live:
-            k = key(_when(r["id"]))
-            if k not in seen:
-                seen.append(k)
-                if len(seen) <= count:
-                    keep[r["id"]] = label
+    # Full sets and single-app sets are counted apart: a burst of app snapshots (pre-update, manual)
+    # must never use up the slots that keep the full sets a manager restore needs.
+    for bucket in ([r for r in live if r["scope"] == "all"], [r for r in live if r["scope"] != "all"]):
+        for r in bucket[: ret.daily]:
+            keep[r["id"]] = "daily"
+        for label, count, key in (
+            ("weekly", ret.weekly, lambda d: d.isocalendar()[:2]),
+            ("monthly", ret.monthly, lambda d: (d.year, d.month)),
+        ):
+            seen: list[Any] = []
+            for r in bucket:
+                k = key(_when(r["id"]))
+                if k not in seen:
+                    seen.append(k)
+                    if len(seen) <= count:
+                        keep[r["id"]] = label
     now, gone = datetime.now(UTC), []
     for r in rows:
         if r["pinned"]:

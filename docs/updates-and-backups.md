@@ -331,6 +331,11 @@ cs backup list
 
 **Pinned** sets (`--pin`, and the backup the migration takes) are never pruned.
 
+Retention runs after every run that leaves a set (`ok` or `partial`). It counts full sets (every app
+and the manager) apart from single-app sets (`--app`, and the snapshots taken before an update), so
+a burst of single-app sets never pushes out the full sets a manager restore needs. "7 daily" keeps
+the 7 newest sets of each kind, not 7 calendar days.
+
 ### Verify, export and copy a set
 
 ```
