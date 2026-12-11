@@ -6,7 +6,7 @@ import logging
 import random
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -458,3 +458,70 @@ def test_alive_follows_the_loop_thread(make):
     assert s.alive is False
     with pytest.raises(AttributeError):
         s.alive = True
+
+
+# -- catch-up after a restart ----------------------------------------------------------------------
+
+
+def catch_up_runtime(state_dir, last_run=None, actor="scheduler"):
+    """A runtime with a migrated database holding at most one ``demo.tick`` job created at ``last_run``."""
+    from stackhull.core.db import Database
+
+    db = Database(state_dir.db)
+    db.migrate()
+    if last_run is not None:
+        stamp = last_run.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+        with db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO jobs(kind, params_json, status, created_at, actor, log_path) "
+                "VALUES ('demo.tick', '{}', 'succeeded', ?, ?, '')", (stamp, actor))
+    rt = runtime()
+    rt.db = db
+    return rt
+
+
+@pytest.mark.parametrize(("ago", "expected"), [
+    (timedelta(hours=2), 60),  # overdue: soon after start
+    (timedelta(minutes=5), 3300),  # not overdue: the normal remainder of the hour
+    (None, 60),  # never ran
+])
+def test_overdue_schedule_runs_soon_after_start(make, state_dir, ago, expected):
+    clock = Clock(local(2026, 6, 1, 12, 0))
+    rt = catch_up_runtime(state_dir, None if ago is None else clock.t - ago)
+    try:
+        s = make(rt=rt, clock=clock)
+        start(s, "demo.tick", Interval(3600, catch_up=True))
+        assert s.next_runs()["demo.tick"] == clock.t + timedelta(seconds=expected)
+        assert s.run_pending(clock.advance(seconds=expected)) == ["demo.tick"]
+        assert s.next_runs()["demo.tick"] == clock.t + timedelta(seconds=3600)  # then the normal cadence
+    finally:
+        rt.db.close()
+
+
+def test_catch_up_ignores_jobs_an_operator_started(make, state_dir):
+    clock = Clock(local(2026, 6, 1, 12, 0))
+    rt = catch_up_runtime(state_dir, clock.t - timedelta(minutes=5), actor="operator")
+    try:
+        s = make(rt=rt, clock=clock)
+        start(s, "demo.tick", Interval(3600, catch_up=True))
+        assert s.next_runs()["demo.tick"] == clock.t + timedelta(seconds=60)
+    finally:
+        rt.db.close()
+
+
+def test_interval_without_catch_up_is_unchanged_by_old_jobs(make, state_dir):
+    clock = Clock(local(2026, 6, 1, 12, 0))
+    rt = catch_up_runtime(state_dir, clock.t - timedelta(hours=2))
+    try:
+        s = make(rt=rt, clock=clock)
+        start(s, "demo.tick", Interval(3600))
+        assert s.next_runs()["demo.tick"] == clock.t + timedelta(seconds=3600)
+    finally:
+        rt.db.close()
+
+
+def test_catch_up_without_a_database_falls_back_to_the_normal_first_run(make):
+    clock = Clock(local(2026, 6, 1, 12, 0))
+    s = make(clock=clock)  # the plain test runtime has no db
+    start(s, "demo.tick", Interval(3600, catch_up=True))
+    assert s.next_runs()["demo.tick"] == clock.t + timedelta(seconds=3600)

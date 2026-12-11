@@ -392,4 +392,4 @@ def test_the_sweep_is_scheduled_hourly_and_only_reports(sweep_rt, monkeypatch):
     sched = type("S", (), {"register": lambda self, name, trig, fn: reg.update({name: (trig, fn)})})()
     sweep.register_schedule(sched)
     trigger, _ = reg[sweep.KIND]
-    assert isinstance(trigger, Interval) and trigger.seconds == 3600
+    assert isinstance(trigger, Interval) and trigger.seconds == 3600 and trigger.catch_up

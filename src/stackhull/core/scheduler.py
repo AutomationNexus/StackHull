@@ -1,4 +1,4 @@
-"""The in-process scheduler (ARCH sections 15-17): intervals and daily times, no catch-up.
+"""The in-process scheduler (ARCH sections 15-17): intervals and daily times, no catch-up (except an opt-in `Interval`).
 
 Two clocks. An ``Interval`` means "this long after the last run", so it is timed on the monotonic clock
 (``clock.mono()``, ``time.monotonic``): a clock step, an NTP correction or a manual ``date`` change does not move
@@ -26,6 +26,7 @@ from stackhull.core.jobs import JobConflict
 log = logging.getLogger(__name__)
 
 REEVALUATE_SECONDS = 300
+CATCH_UP_DELAY = 60
 _NAME = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$")
 _HHMM = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 _LIVE = ("queued", "running")
@@ -36,11 +37,15 @@ class Interval:
     """Every ``seconds``; the first run is one interval (plus ``offset``) after start.
 
     ``offset`` delays only the first run, so one schedule can start after another of the same interval.
+    ``catch_up`` makes the first run follow the last scheduled job of the same name: when that is older than one
+    interval (or there is none) the first run comes ``CATCH_UP_DELAY`` seconds after start instead, so a manager
+    restarted more often than the interval still runs the schedule.
     """
 
     seconds: float
     jitter: float = 0
     offset: float = 0
+    catch_up: bool = False
 
 
 @dataclass(frozen=True)
@@ -241,9 +246,32 @@ class Scheduler:
             log.exception("schedule %s: trigger failed", entry.name)
             return entry.trigger
 
-    def _compute(self, trigger: Trigger, now: datetime, *, first: bool = False) -> float:
+    def _last_scheduled_run(self, name: str) -> float | None:
+        """Epoch of the newest job the scheduler submitted under ``name``; ``None`` when there is none."""
+        row = self.runtime.db.connection().execute(
+            "SELECT MAX(created_at) AS at FROM jobs WHERE kind = ? AND actor = 'scheduler'", (name,)
+        ).fetchone()
+        if row is None or row["at"] is None:
+            return None
+        return datetime.fromisoformat(row["at"]).timestamp()
+
+    def _first_delay(self, trigger: Interval, name: str, now: datetime) -> float:
+        """Seconds until a first run: one interval, or the catch-up delay when the last run is overdue."""
+        normal = trigger.seconds + trigger.offset
+        if not trigger.catch_up:
+            return normal
+        try:
+            last = self._last_scheduled_run(name)
+        except Exception:
+            log.exception("schedule %s: last run unknown, using the normal first run", name)
+            return normal
+        if last is None or now.timestamp() - last >= trigger.seconds:
+            return CATCH_UP_DELAY
+        return max(0.0, last + trigger.seconds - now.timestamp())
+
+    def _compute(self, trigger: Trigger, now: datetime, *, first: bool = False, name: str = "") -> float:
         if isinstance(trigger, Interval):
-            base = now.timestamp() + trigger.seconds + (trigger.offset if first else 0)
+            base = now.timestamp() + (self._first_delay(trigger, name, now) if first else trigger.seconds)
         else:
             base = _next_daily(trigger, now)
         return base + (self.rng.uniform(0, trigger.jitter) if trigger.jitter else 0)
@@ -254,7 +282,7 @@ class Scheduler:
         if trigger is None:
             entry.trigger, entry.next, entry.next_mono = None, None, None
         elif force or trigger != entry.trigger or fresh:
-            due = self._compute(trigger, now, first=fresh)
+            due = self._compute(trigger, now, first=fresh, name=entry.name)
             entry.trigger = trigger
             if isinstance(trigger, Interval):  # the delay (jitter, offset included) rides on the monotonic clock
                 base = self._mono(now) if mono is None else mono

@@ -128,8 +128,8 @@ def _job(ctx: JobContext, params: dict[str, Any]) -> None:
 
 
 def register_schedule(scheduler: Any) -> None:
-    """Schedule the sweep hourly; the actor is ``scheduler``."""
-    scheduler.register(KIND, Interval(3600, jitter=300),
+    """Schedule the sweep hourly, and soon after a start that finds it overdue; the actor is ``scheduler``."""
+    scheduler.register(KIND, Interval(3600, jitter=300, catch_up=True),
                        lambda rt: rt.runner.submit(KIND, {}, actor="scheduler"))  # fmt: skip
 
 
