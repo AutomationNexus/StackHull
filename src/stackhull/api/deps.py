@@ -9,7 +9,7 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 
-from stackhull.api.auth import admin_session, csrf_ok, set_peer_source, trusted_peer
+from stackhull.api.auth import ADMIN_COOKIE, admin_session, csrf_ok, set_peer_source, trusted_peer
 from stackhull.api.errors import ApiError, ErrorCode
 from stackhull.api.hosts import LOOPBACK_ADDR
 from stackhull.core.localtoken import TOKEN_FILE
@@ -152,6 +152,8 @@ def health_detail_allowed(request: Request) -> bool:
         return True
     if _token_problem(request) is None:
         return True
+    if not request.cookies.get(ADMIN_COOKIE):
+        return False  # no session cookie, so no store lookup and no database read
     rt = request.app.state.runtime
     return rt is not None and admin_session(request, rt) is not None
 

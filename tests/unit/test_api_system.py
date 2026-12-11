@@ -260,8 +260,21 @@ def test_health_detail_for_a_signed_in_caller_and_the_forwarded_header(cli, monk
     assert api.client(token=False).get("/api/health", headers=edge_hdr).json() == {"status": "ok"}
     assert api.client(token=False).get("/api/health/ready", headers=edge_hdr).status_code == 401
     monkeypatch.setattr(deps, "admin_session", lambda request, rt: object())
-    assert api.client(token=False).get("/api/health", headers=edge_hdr).json()["version"]
-    assert api.client(token=False).get("/api/health/ready", headers=edge_hdr).status_code in (200, 503)
+    signed_in = {**edge_hdr, "Cookie": "cs_admin=session-value"}
+    assert api.client(token=False).get("/api/health", headers=signed_in).json()["version"]
+    assert api.client(token=False).get("/api/health/ready", headers=signed_in).status_code in (200, 503)
+
+
+def test_health_detail_reads_no_session_without_the_admin_cookie(cli, monkeypatch):
+    from stackhull.api import deps
+
+    api = make_api(cli)
+    calls = []
+    monkeypatch.setattr(deps, "admin_session", lambda request, rt: calls.append(1) or None)
+    headers = {"Forwarded": "for=203.0.113.9", "Cookie": "theme=dark; cs_csrf=x"}
+    assert api.client(token=False).get("/api/health", headers=headers).json() == {"status": "ok"}
+    assert api.client(token=False).get("/api/health/ready", headers=headers).status_code == 401
+    assert calls == []  # a cookie that is not cs_admin never reaches the session store
 
 
 def test_a_bare_app_without_a_token_cache_answers_401_not_500():
