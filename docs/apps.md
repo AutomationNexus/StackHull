@@ -554,9 +554,9 @@ its old SSO default moves to its own login once it is confirmed, and a mode you 
 
 An app with only one possible state (no own login, or only its own login) shows a one-line note instead.
 
-Some apps are locked to one mode (chrome and firefox to SSO; plex, seerr, wizarr and crossseed to
-their own login). Changing the mode asks for re-auth. See [security.md](security.md#which-apps-use-which-login)
-for the app-by-app table.
+Some apps are locked to one mode (chrome and firefox to SSO; plex, seerr and wizarr to their own login).
+CrossSeed has no web login and stays internal-only. Changing the mode asks for re-auth. See
+[security.md](security.md#which-apps-use-which-login) for the app-by-app table.
 
 Plex can additionally be served on its own client port through the edge: turn on **Settings → Domain & certs →
 Raw TCP routes** and Traefik publishes 32400 on its own entrypoint, forwarding the connection to Plex without
