@@ -6,6 +6,14 @@ All notable changes to Stackhull are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The release notes shipped with the package now cover the 1.0.x releases, so the update preview and the
+  panel show notes for the installed version.
+- Error messages, CLI output, migration reports and the published docs no longer cite internal tag numbers.
+- Third-party licence notices (`NOTICES`) ship with the wheel and sdist.
+- The CLI reference lists every command; the testing page states what CI runs.
+
 ## [1.0.2] - 2026-12-09
 
 Follow-ups from the first in-place adopt of a production host. No migrations, no pin changes.
