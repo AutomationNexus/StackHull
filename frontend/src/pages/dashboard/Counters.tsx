@@ -4,7 +4,7 @@
 import { Link } from 'react-router'
 import type { Schemas } from '../../api/client'
 import { Badge } from '../../components/ui/Badge'
-import { hasPending } from '../../components/updates/versions'
+import { countsAsAvailable } from '../../components/updates/versions'
 import { StatTile } from '../../components/ui/StatTile'
 import type { SystemInfoState } from '../../hooks/useSystemInfo'
 import { certLevel, soonest } from './cert'
@@ -28,8 +28,8 @@ export function Counters({ apps, updates, certs, info }: {
   // `partial` is the API's word for "some containers are up"; a running app can also carry an unhealthy container.
   const unhealthy = list.filter((a) => a.state === 'partial' || (a.state === 'running' && a.unhealthy)).length
 
-  // The server's own pending definition (updates/apply.py), rolled up by app so it agrees with the attention item.
-  const pending = new Set((updates.data ?? []).filter(hasPending).map((r) => r.app)).size
+  // The attention item's own scope: an announcing profile with a move that was not rolled back, rolled up by app.
+  const pending = new Set((updates.data ?? []).filter(countsAsAvailable).map((r) => r.app)).size
   const checked = new Set((updates.data ?? []).map((r) => r.app)).size
 
   const cert = soonest(certs.data)

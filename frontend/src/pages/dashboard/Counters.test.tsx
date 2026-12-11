@@ -16,9 +16,9 @@ test('the counts, the pending update and the soonest certificate are words, each
   render(<MemoryRouter><Counters
     apps={apps(['running', 'running', 'stopped', 'partial'])}
     updates={q([
-      { app: 'a', available_digest: 'sha256:a', held_digest: 'sha256:b' },
-      { app: 'b', available_digest: null, held_digest: null },
-      { app: 'c', available_digest: 'same', held_digest: 'same' },
+      { app: 'a', profile: 'safe', available_digest: 'sha256:a', held_digest: 'sha256:b' },
+      { app: 'b', profile: 'safe', available_digest: null, held_digest: null },
+      { app: 'c', profile: 'safe', available_digest: 'same', held_digest: 'same' },
     ] as unknown as Schemas['UpdateOut'][])}
     certs={q([{ name: 'example.com', status: 'active', days_left: 1, last_error: null }] as unknown as Schemas['CertOut'][])}
     info={info({ jobs_running: 2, jobs_interrupted: 1 })} /></MemoryRouter>)
@@ -64,9 +64,9 @@ test('a version offer counts as an available update, alone or beside a digest of
   render(<MemoryRouter><Counters
     apps={apps([])}
     updates={q([
-      { app: 'a', available_tag: 'v2.38.4', available_digest: null, held_digest: null, held_tag: null },
-      { app: 'b', available_tag: 'v1.1', available_digest: 'sha256:a', held_digest: null, held_tag: null },
-      { app: 'c', available_tag: null, available_digest: null, held_digest: null, held_tag: null },
+      { app: 'a', profile: 'safe', available_tag: 'v2.38.4', available_digest: null, held_digest: null, held_tag: null },
+      { app: 'b', profile: 'safe', available_tag: 'v1.1', available_digest: 'sha256:a', held_digest: null, held_tag: null },
+      { app: 'c', profile: 'safe', available_tag: null, available_digest: null, held_digest: null, held_tag: null },
     ] as unknown as Schemas['UpdateOut'][])}
     certs={q<Schemas['CertOut'][]>([])}
     info={info({ jobs_running: 0, jobs_interrupted: 0 })} /></MemoryRouter>)
@@ -90,11 +90,34 @@ test('two containers of one app count as one available update', () => {
   render(<MemoryRouter><Counters
     apps={apps([])}
     updates={q([
-      { app: 'bd', available_tag: 'v2', available_digest: null, held_digest: null, held_tag: null },
-      { app: 'bd', available_tag: 'v2', available_digest: null, held_digest: null, held_tag: null },
+      { app: 'bd', profile: 'safe', available_tag: 'v2', available_digest: null, held_digest: null, held_tag: null },
+      { app: 'bd', profile: 'safe', available_tag: 'v2', available_digest: null, held_digest: null, held_tag: null },
     ] as unknown as Schemas['UpdateOut'][])}
     certs={q<Schemas['CertOut'][]>([])}
     info={info({ jobs_running: 0, jobs_interrupted: 0 })} /></MemoryRouter>)
   expect(screen.getByText('1 available')).toBeInTheDocument()
   expect(screen.getByText('1 app checked')).toBeInTheDocument()
+})
+
+test('a manual-profile offer is not counted as available', () => {
+  render(<MemoryRouter><Counters
+    apps={apps([])}
+    updates={q([
+      { app: 'a', profile: 'manual', available_tag: 'v2', available_digest: null, held_digest: null, held_tag: null },
+    ] as unknown as Schemas['UpdateOut'][])}
+    certs={q<Schemas['CertOut'][]>([])}
+    info={info({ jobs_running: 0, jobs_interrupted: 0 })} /></MemoryRouter>)
+  expect(screen.getByText('0 available')).toBeInTheDocument()
+  expect(screen.getByText('1 app checked')).toBeInTheDocument()
+})
+
+test('a rolled-back digest is not counted as available', () => {
+  render(<MemoryRouter><Counters
+    apps={apps([])}
+    updates={q([
+      { app: 'a', profile: 'safe', available_digest: 'same', held_digest: 'same', available_tag: null, held_tag: null },
+    ] as unknown as Schemas['UpdateOut'][])}
+    certs={q<Schemas['CertOut'][]>([])}
+    info={info({ jobs_running: 0, jobs_interrupted: 0 })} /></MemoryRouter>)
+  expect(screen.getByText('0 available')).toBeInTheDocument()
 })
