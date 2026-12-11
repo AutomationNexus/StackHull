@@ -16,9 +16,9 @@ from typing import Any
 from stackhull.lifecycle.hooks import AdoptResult, ExistsUnmanaged, LinkFailed, ManagedRef
 from stackhull.links.formats import poll_until
 from stackhull.links.harvest import ensure_secret, servarr_config_key, servarr_set_config_key
+from stackhull.links.markers import is_ours_name, strip_suffix, with_suffix
 
 MASK = "********"
-SUFFIX = " (CS)"
 READY_WAIT_S = 60.0  # how long a tested save waits for the app's own test of the entry to pass (WP-140)
 READY_POLL_S = 5.0
 
@@ -88,11 +88,13 @@ def ensure_entry(ctx: Any, api: str, resource: str, kind: str, *, implementation
     mine = [r for r in link.managed_refs if r.kind == kind]
     by_id = {str(i["id"]): i for i in items}
     cur = next((by_id[r.id] for r in mine if r.id in by_id), None)
-    if cur is None:  # an orphaned entry of ours: the lowest id wins
-        cur = next(iter(sorted((i for i in items if i["name"] == name), key=lambda i: i["id"])), None)
+    base = strip_suffix(name)  # an orphaned entry of ours may carry either spelling; the lowest id wins
+    if cur is None:
+        cur = next(iter(sorted((i for i in items if is_ours_name(i.get("name"))
+                                and strip_suffix(i["name"]) == base), key=lambda i: i["id"])), None)  # fmt: skip
     if cur is None:
         foreign = sorted((i for i in items if i.get("implementation") == implementation
-                          and not i["name"].endswith(SUFFIX) and points_here(i)), key=lambda i: i["id"])  # fmt: skip
+                          and not is_ours_name(i.get("name")) and points_here(i)), key=lambda i: i["id"])  # fmt: skip
         if foreign:
             if not link.takeover:
                 raise ExistsUnmanaged(f"{ctx.app.name} already has a {implementation} entry "
@@ -104,7 +106,8 @@ def ensure_entry(ctx: Any, api: str, resource: str, kind: str, *, implementation
         made = _check(ctx, send("POST", path, body), f"POST {path}").json()
         cur = made
         if mine:
-            ctx.activity.log("link.recreated", {"text": f"re-created {name} in {ctx.app.id} (deleted outside CS)"})
+            ctx.activity.log("link.recreated",
+                             {"text": f"re-created {name} in {ctx.app.id} (deleted outside StackHull)"})
     elif _differs(cur, name, values, top, link.force_secrets):
         _check(ctx, send("PUT", f"{path}/{cur['id']}", body), f"PUT {path}/{cur['id']}")
     return [ManagedRef(kind, str(cur["id"]), name)]
@@ -172,7 +175,7 @@ def link_qbit(ctx: Any, provider: Any, api: str, category: str) -> list[ManagedR
     ctx.remember(password)
     values = {"host": provider.alias, "port": provider.port, "useSsl": False, field: category,
               "username": provider.secret("webui_username").reveal(), "password": password}  # fmt: skip
-    return ensure_download_client(ctx, api, name="Qbittorrent" + SUFFIX, implementation="QBittorrent", values=values)
+    return ensure_download_client(ctx, api, name=with_suffix("Qbittorrent"), implementation="QBittorrent", values=values)
 
 
 def link_sab(ctx: Any, provider: Any, api: str, category: str) -> list[ManagedRef]:
@@ -186,7 +189,7 @@ def link_sab(ctx: Any, provider: Any, api: str, category: str) -> list[ManagedRe
     key = provider.secret("api_key").reveal()
     ctx.remember(key)
     values = {"host": provider.alias, "port": provider.port, "useSsl": False, field: category, "apiKey": key}
-    return ensure_download_client(ctx, api, name="SABnzbd" + SUFFIX, implementation="Sabnzbd", values=values)
+    return ensure_download_client(ctx, api, name=with_suffix("SABnzbd"), implementation="Sabnzbd", values=values)
 
 
 def link_plex(ctx: Any, provider: Any, api: str, *, import_flag: str = "onDownload") -> list[ManagedRef]:
@@ -209,7 +212,7 @@ def link_plex(ctx: Any, provider: Any, api: str, *, import_flag: str = "onDownlo
     values = {"host": provider.alias, "port": provider.port, "useSsl": False, "authToken": token,
               "updateLibrary": True}  # fmt: skip
     return ensure_entry(ctx, api, "notification", "notification", implementation="PlexServer",
-                        name="Plex" + SUFFIX, values=values, points_here=on_alias,
+                        name=with_suffix("Plex"), values=values, points_here=on_alias,
                         top={import_flag: True, "onUpgrade": True, "onRename": True})  # fmt: skip
 
 
