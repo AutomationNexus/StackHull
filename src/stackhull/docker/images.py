@@ -80,7 +80,7 @@ HELPER_IMAGES: Mapping[str, HelperImage] = MappingProxyType(
             "built-in edge proxy (Traefik)",
             "WP-14",
         ),
-        # lego pin (WP-15): release v5.5.2 (2026-09-23), the multi-arch OCI index (linux/amd64, arm64,
+        # lego pin: release v5.5.2 (2026-09-23), the multi-arch OCI index (linux/amd64, arm64,
         # armv6, armv7) from the Docker Hub registry API (HEAD /v2/goacme/lego/manifests/v5.5.2,
         # Docker-Content-Digest), resolved 2026-10-15. The entrypoint is /lego; argv starts with `run`.
         "lego": HelperImage(
@@ -90,7 +90,7 @@ HELPER_IMAGES: Mapping[str, HelperImage] = MappingProxyType(
             "ACME client (lego), one-shot certificate issue",
             "WP-15",
         ),
-        # gluetun pin (WP-31): release v3.41.3, the multi-arch OCI index, resolved 2026-10-18 from the
+        # gluetun pin: release v3.41.3, the multi-arch OCI index, resolved 2026-10-18 from the
         # Docker Hub registry API (HEAD /v2/qmcgaw/gluetun/manifests/v3.41.3, Docker-Content-Digest).
         "gluetun": HelperImage(
             "gluetun",
@@ -99,7 +99,7 @@ HELPER_IMAGES: Mapping[str, HelperImage] = MappingProxyType(
             "VPN client sidecar (gluetun) with a firewall kill-switch",
             "WP-31",
         ),
-        # Stalwart upgrade helpers (WP-215e, D32). Multi-arch OCI image indexes (linux/amd64 and linux/arm64;
+        # Stalwart upgrade helpers. Multi-arch OCI image indexes (linux/amd64 and linux/arm64;
         # the 0.16 image adds linux/arm) from the Docker Hub registry API (HEAD /v2/<repo>/manifests/<tag>,
         # Docker-Content-Digest), resolved 2026-11-21. 0.16.27 is the one release stalwart-migrate reads;
         # stalwart-migrate 1.0.8 (2026-11-11) writes stores for Stalwart 1.0.3 and later; cli 1.0.14
@@ -125,7 +125,7 @@ HELPER_IMAGES: Mapping[str, HelperImage] = MappingProxyType(
             "stalwart-cli apply of the converted 0.15 settings onto the 0.16 copy (stalwart.upgrade P2)",
             "WP-215e",
         ),
-        # docker-api-proxy pin (WP-256, ADR-091): wollomatic/socket-proxy 1.14.0, a scratch image (no shell,
+        # docker-api-proxy pin: wollomatic/socket-proxy 1.14.0, a scratch image (no shell,
         # no healthcheck) that filters the Docker API by method and path regex. The digest is the multi-arch
         # OCI image index from the Docker Hub registry API (HEAD /v2/wollomatic/socket-proxy/manifests/1.14.0,
         # Docker-Content-Digest), resolved 2026-11-28. The entrypoint is /socket-proxy; argv is its flags.
