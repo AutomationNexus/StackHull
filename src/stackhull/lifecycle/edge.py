@@ -820,7 +820,7 @@ def register_schedule(scheduler: Any) -> None:
 
 
 def check_app_login_only(ctx: CheckContext) -> CheckResult:
-    """S23: warn for an SSO-default app the operator turned the Stackhull login off for on the internet."""
+    """S23: warn for an app whose default is the Stackhull sign-in but which is stored on its own login only, on the internet."""
     switched, by_default = [], []
     if ctx.db is not None and ctx.registry is not None:
         for app_id in records.installed_apps(ctx.db):
@@ -837,7 +837,7 @@ def check_app_login_only(ctx: CheckContext) -> CheckResult:
         return CheckResult("edge.app_login_only", "ok", "no app is exposed on its own login only",
                            data=data)  # fmt: skip
     summary = " ".join(f"{a} is reachable from the internet behind its own login only." for a in switched)
-    hint = 'Turn "Require Stackhull login" back on in app detail > Settings > Login.'
+    hint = 'Turn "Require Stackhull login" on in app detail > Settings > Login (new installs now start behind it).'
     return CheckResult("edge.app_login_only", "warn", summary, hint, data)
 
 

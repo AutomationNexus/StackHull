@@ -1,0 +1,8 @@
+usage: cs dns restamp [-h] [--apply] [--yes]
+
+options:
+  -h, --help  show this help message and exit
+  --apply     approve them now (writes the zone; only the note changes)
+  --yes       do not ask for confirmation
+
+exit 3: no answer in time; the server may still be applying (check `cs dns status`)
