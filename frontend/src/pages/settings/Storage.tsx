@@ -104,9 +104,14 @@ function Health({ busy, onJob, paths, media }: { busy: boolean; onJob: (id: numb
   const { error, pending, run } = useAction()
   const probe = useAction()
   const session = useApi<Schemas['SessionInfo']>('/api/auth/session')
-  // The jobs need a recent sign-in; the client asks for the password only when the last one has lapsed.
-  const until = session.data?.reauth_valid_until
-  const askPassword = until === undefined || until === null || Date.parse(until) <= Date.now()
+  // The jobs need a recent sign-in; the client asks for the password only when the last one has lapsed. The
+  // sentence is fixed as the confirmation opens, so the render itself never reads the clock.
+  const [askPassword, setAskPassword] = useState(true)
+  const askFirst = (job: Job) => {
+    const until = session.data?.reauth_valid_until
+    setAskPassword(until === undefined || until === null || Date.parse(until) <= Date.now())
+    setAsk(job)
+  }
   const job = (path: string, body?: unknown) =>
     run(async () => {
       onJob((await post<Schemas['JobAccepted']>(path, body)).job_id)
@@ -130,8 +135,8 @@ function Health({ busy, onJob, paths, media }: { busy: boolean; onJob: (id: numb
           <Button onClick={() => void run(async () => setScan(await post<Schemas['OwnershipPreview']>('/api/settings/storage/ownership/preview', { cross_mounts: cross })))}>
             Preview ownership
           </Button>
-          <Button disabled={busy} onClick={() => setAsk('ownership')}>Fix ownership</Button>
-          <Button disabled={busy} onClick={() => setAsk('layout')}>Re-create layout</Button>
+          <Button disabled={busy} onClick={() => askFirst('ownership')}>Fix ownership</Button>
+          <Button disabled={busy} onClick={() => askFirst('layout')}>Re-create layout</Button>
         </div>
         {ask === 'ownership' && (
           <div className="nu-confirm" role="alertdialog" aria-label="Fix ownership?">

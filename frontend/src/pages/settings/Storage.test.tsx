@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -150,9 +150,14 @@ test('the confirm text only promises a password prompt when one is actually comi
   }))
   open()
   await userEvent.click(await screen.findByRole('button', { name: 'Re-create layout' }))
-  const ask = await screen.findByRole('alertdialog', { name: 'Re-create the folder layout?' })
+  const first = await screen.findByRole('alertdialog', { name: 'Re-create the folder layout?' })
+  // the session probe may still have been in flight for that first click: reopen the confirmation once it answered
   await waitFor(() => expect(sentCount(f, 'GET /api/auth/session')).toBe(1))
-  await waitFor(() => expect(ask).toHaveTextContent('no password is asked'))
+  await act(async () => undefined)
+  await userEvent.click(within(first).getByRole('button', { name: 'Cancel' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Re-create layout' }))
+  const ask = await screen.findByRole('alertdialog', { name: 'Re-create the folder layout?' })
+  expect(ask).toHaveTextContent('no password is asked')
   expect(ask).not.toHaveTextContent('You confirm your password first')
 })
 
