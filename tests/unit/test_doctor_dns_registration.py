@@ -10,6 +10,7 @@ omission.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -48,3 +49,10 @@ def test_importing_the_runtime_registers_the_dns_doctor_checks():
     )
     assert done.returncode == 0, done.stderr
     assert done.stdout.split() == ["True"] * len(IDS), done.stderr
+
+
+def test_the_pinned_list_names_every_check_the_dns_module_registers():
+    """A check added to ``dns/doctor.py`` must join ``IDS``, or the probe above would never look for it."""
+    text = (SRC / "stackhull" / "dns" / "doctor.py").read_text(encoding="utf-8")
+    registered = re.findall(r"^register_check\(", text, re.MULTILINE)
+    assert len(registered) == len(set(IDS)) == len(IDS)

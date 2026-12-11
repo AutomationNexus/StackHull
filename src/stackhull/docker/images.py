@@ -48,8 +48,8 @@ def validate_table(entries: Iterable[HelperImage]) -> list[str]:
     return problems
 
 
-# Each owning WP adds its entries in its own PR (WP-06, WP-14, WP-15, WP-31, WP-215e, WP-256).
-# Probe pins (WP-06): index digests of python:3.12.15-{alpine,slim}, re-resolved 2026-12-11 from the
+# Each entry is added by the change that needs it; ``owner_wp`` keeps that change's tag.
+# Probe pins: index digests of python:3.12.15-{alpine,slim}, re-resolved 2026-12-11 from the
 # Docker Hub registry API (HEAD /v2/library/python/manifests/<tag>, Docker-Content-Digest). Both tags were
 # last pushed 2026-10-22 (a rebuild of the same Python release), which the first resolution (2026-10-14) predates.
 # Both are used: ``net/probe_v6.py`` runs the doctor IPv6 probe in each, naming the image ``probe-<libc>``.
@@ -69,8 +69,8 @@ HELPER_IMAGES: Mapping[str, HelperImage] = MappingProxyType(
             "doctor IPv6 probe (glibc, debian-slim)",
             "WP-06",
         ),
-        # Traefik pin (WP-14, moved to v3.7.19 in WP-210): v3.7.19, the latest non-prerelease v3 (registry
-        # listing 2026-11-20). The digest is the multi-arch OCI image index (linux/amd64 and linux/arm64, D5)
+        # Traefik pin: v3.7.19, the latest non-prerelease v3 (registry
+        # listing 2026-11-20). The digest is the multi-arch OCI image index (linux/amd64 and linux/arm64)
         # from the Docker Hub registry API (HEAD /v2/library/traefik/manifests/v3.7.19,
         # Docker-Content-Digest), resolved 2026-11-20. The tag 3.7.19 resolves to the same digest.
         "traefik": HelperImage(
