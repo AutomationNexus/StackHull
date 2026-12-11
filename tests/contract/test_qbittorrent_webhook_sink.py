@@ -152,6 +152,39 @@ def test_an_unknown_sink_id_is_a_link_error():
         hooks.link_webhook_sink(object(), P())
 
 
+def test_a_sink_that_declares_no_fields_is_a_link_error():
+    from stackhull.apps.qbittorrent import hooks
+    from stackhull.apps.manifest import ProvideWebhook
+
+    class P:
+        id, name, alias, port, provides, webhook = "newsink", "New", "newsink", 1, None, ProvideWebhook(fields={})
+
+    with pytest.raises(hooks.LinkFailed, match="does not declare the webhook fields"):
+        hooks.link_webhook_sink(object(), P())
+
+
+def _seed_fieldless_row(env, sink_id, port):
+    """A ``sinks.json`` row as older releases wrote it: no ``fields`` and no ``require``."""
+    env.files.mkdir(parents=True, exist_ok=True)
+    row = {"id": sink_id, "alias": sink_id, "port": port, "path": "/api/webhook", "header": "X-Api-Key", "scheme": None}
+    (env.files / "sinks.json").write_text(json.dumps([row], indent=2) + "\n", encoding="utf-8")
+
+
+def test_a_row_without_fields_is_kept_but_never_called_until_its_own_sync(env):
+    _seed_fieldless_row(env, "sinkbox", 2470)
+    assert [r.status for r in run(env, "crossseed").results] == ["ok"]
+    script = read(env, "ext_webhooks.sh")
+    assert "http://crossseed:2468/api/webhook" in script
+    assert "sinkbox" not in script  # no body-less GET for the old row
+    kept = {s["id"]: s for s in sinks(env)}
+    assert set(kept) == {"crossseed", "sinkbox"} and "fields" not in kept["sinkbox"]
+    assert [r.status for r in run(env, "sinkbox").results] == ["ok"]  # the sink's own sync heals the row
+    healed = {s["id"]: s for s in sinks(env)}["sinkbox"]
+    assert healed["fields"] == {"source_path": "$1", "category": "$2"} and healed["require"] == ["$2"]
+    script = read(env, "ext_webhooks.sh")
+    assert '"http://sinkbox:2470/api/webhook"' in script and '--data-urlencode "source_path=$1"' in script
+
+
 def test_autorun_empty_ours_and_v1_program(env):
     run(env, "sinkbox")
     assert env.qb.prefs["autorun_program"] == PROGRAM
