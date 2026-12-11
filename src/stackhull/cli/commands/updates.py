@@ -105,7 +105,7 @@ def _apply(client: LocalClient, a: Any) -> int:
     if (a.allow_major or a.allow_untested) and not (
             a.yes or (_common.interactive() and ask(f"Apply {a.app} including {what}? [y/N] "))):
         warn("not done; confirm with --yes")
-        return 1
+        return _common.DECLINED
     body = {"app": a.app, "allow_major": bool(a.allow_major), **({"allow_untested": True} if a.allow_untested else {})}
     out = client.post("/api/updates/apply", body)
     worst = 0

@@ -12,6 +12,8 @@ Common options:
 - `--json` prints machine-readable output where offered.
 - `--no-wait` prints the job id and returns instead of following the job.
 - `--yes` skips a plain confirmation prompt. It never satisfies a typed phrase (migration, purge).
+- A confirmation that is declined, or that is needed off a terminal and not given, exits 2 and changes
+  nothing, for every verb. Exit 0 means done and exit 1 means failed.
 - `cs --version` prints the version. `cs <verb> --help` prints the full help of any verb.
 
 A secret is never taken as a command-line value. Where a verb takes `--secret NAME=-|NAME`,
@@ -44,7 +46,7 @@ A secret is never taken as a command-line value. Where a verb takes `--secret NA
 | `cs status [app] [--json]` | System status, or one app's status |
 | `cs install <app> [--yes] [--secret NAME=-\|NAME] [--take-over-route HOST] [--import TAR] [--no-wait]` | Install an app; `--yes` also installs the apps it requires. `--secret` passes a one-shot install input such as the Plex claim |
 | `cs remove <app> [--yes] [--no-wait]` | Remove an app; its config, data and secrets are kept (refused while another app requires it). Prints what the remove does and keeps (containers, links, ports), then asks `[y/N]`; off a terminal it needs `--yes` (exit 2) |
-| `cs start <app>`, `cs stop <app> [--yes]`, `cs restart <app> [--yes]` | Start, stop or restart an app. `cs stop` asks `[y/N]` and names the apps that need this one (or needs `--yes` off a terminal, exit 2); `cs restart` asks only when other apps require it or link to it, and `--yes` skips the question and confirms. Off a terminal `cs restart` needs `--yes` when it would ask, otherwise it exits 2. Answering no exits 1 |
+| `cs start <app>`, `cs stop <app> [--yes]`, `cs restart <app> [--yes]` | Start, stop or restart an app. `cs stop` asks `[y/N]` and names the apps that need this one (or needs `--yes` off a terminal, exit 2); `cs restart` asks only when other apps require it or link to it, and `--yes` skips the question and confirms. Off a terminal `cs restart` needs `--yes` when it would ask, otherwise it exits 2. Answering no exits 2 |
 | `cs redeploy <app> [--no-wait]` | Render the app's compose project again and recreate it |
 | `cs logs <app> [--tail N] [-f]` | Show the app's container logs |
 | `cs credentials list <app> [--json]` | List an app's secrets (names and facts, never a value) |

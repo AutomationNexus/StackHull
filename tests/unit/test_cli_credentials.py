@@ -122,7 +122,7 @@ def test_rotate_off_a_terminal_without_yes_is_refused_and_sends_nothing(cli, cap
 def test_rotate_asks_on_a_terminal(cli, monkeypatch, capsys):
     fake = Fake(followed("POST", f"{CRED}/pw/rotate"))
     terminal(monkeypatch, answers=["", "y"])
-    assert run_with(cli, fake, "credentials", "rotate", "a", "pw") == 1 and fake.calls == []
+    assert run_with(cli, fake, "credentials", "rotate", "a", "pw") == 2 and fake.calls == []
     assert run_with(cli, fake, "credentials", "rotate", "a", "pw") == 0
     out = capsys.readouterr().out
     assert "job 7: secret.rotate a" in out and "job 7 succeeded" in out
@@ -230,7 +230,7 @@ def test_set_on_a_terminal_asks_twice_with_echo_off_and_the_answers_must_match(c
     assert run_with(cli, fake, "credentials", "set", "a", "pw", "--current") == 0
     assert bodies(fake, "PUT") == [{"value": VALUE, "action": "current"}]
     terminal(monkeypatch, answers=["n"], secrets=[VALUE, VALUE])
-    assert run_with(cli, fake, "credentials", "set", "a", "pw", "--current") == 1
+    assert run_with(cli, fake, "credentials", "set", "a", "pw", "--current") == 2
     assert len(bodies(fake, "PUT")) == 1
     nowhere(capsys, caplog, VALUE, NEW)
 

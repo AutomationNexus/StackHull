@@ -95,7 +95,7 @@ def _do_switch(client: LocalClient, a: Any, src: str, dst: str) -> int:
     if a.preview:
         return 0
     if not _ask(a, f"Switch {src} to {dst}?"):
-        return 2
+        return _common.DECLINED
     try:
         job = client.post(f"/api/apps/{quote(dst, safe='')}/switch",
                           {"from": src, "preview_hash": p["preview_hash"], "keep_days": p["keep_days"]})  # fmt: skip
@@ -157,7 +157,7 @@ def switch(client: LocalClient, a: Any) -> int:
     if verb == "rollback":
         warn(f"a rollback of switch {sid}: {LOST}")
         if not _ask(a, f"Roll switch {sid} back?"):
-            return 2
+            return _common.DECLINED
         return _follow(client, client.post(f"/api/switches/{sid}/rollback"), "app.switch.rollback", a)
     parked = s["to_app"] if s["state"] == "rolled_back" else s["from_app"]
     phrase = f"FINALIZE {parked}"

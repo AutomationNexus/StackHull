@@ -54,7 +54,10 @@ def install(client: LocalClient, a: Any) -> int:
     preview = client.post(f"/api/apps/{a.app}/install/preview")
     missing = preview["missing_requires"]
     if missing and not a.yes and _common.interactive():
-        with_requires = ask(f"{a.app} requires: {', '.join(missing)}. Install them too? [y/N] ")
+        if not ask(f"{a.app} requires: {', '.join(missing)}. Install them too? [y/N] "):
+            warn(f"cancelled: {a.app} cannot be installed without {', '.join(missing)}")
+            return _common.DECLINED
+        with_requires = True
     asked = preview.get("one_shot", [])  # an input whose purpose is met is left out (WP-78)
     try:  # each value is registered for masking as it is read
         given = {n: stdin_line() if piped else prompt_secret(f"{a.app} {n} token") for n, piped in sources if n in asked}
@@ -159,7 +162,7 @@ def takeover_undo(client: LocalClient, a: Any) -> int:
             return 2
         if not ask(f"Remove {a.app} and restore its external route? [y/N] "):
             warn("cancelled")
-            return 1
+            return _common.DECLINED
     return _show_job(client, client.post(f"/api/apps/{a.app}/takeover/undo"), "app.takeover_undo", a)
 
 
@@ -194,7 +197,7 @@ def remove_app(client: LocalClient, a: Any) -> int:
             return 2
         if not ask(f"Remove {a.app}? Its config and data are kept. [y/N] "):
             warn("cancelled")
-            return 2
+            return _common.DECLINED
     return _show_job(client, client.post(f"/api/apps/{a.app}/remove"), "app.remove", a)
 
 
@@ -229,7 +232,7 @@ def _guarded(client: LocalClient, a: Any, verb: str, *, always_ask: bool) -> int
             return 2
         if not ask(f"{verb.capitalize()} {a.app}?{why} [y/N] "):
             warn("cancelled")
-            return 1
+            return _common.DECLINED
     suffix = "?confirm=true" if a.yes or needed or always_ask else ""
     return _show_job(client, client.post(f"/api/apps/{a.app}/{verb}{suffix}"), f"app.{verb}", a)
 

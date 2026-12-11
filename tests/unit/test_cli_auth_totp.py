@@ -78,7 +78,7 @@ def test_disable_asks_and_stops_on_no(cli, capsys, monkeypatch):
     enable(rt)
     monkeypatch.setattr(commands._common, "interactive", lambda: True)
     monkeypatch.setattr("builtins.input", lambda prompt="": "n")
-    assert cli.run("auth", "totp", "disable") == 1
+    assert cli.run("auth", "totp", "disable") == 2
     assert "nothing was changed" in capsys.readouterr().out
     assert core.totp_enabled(rt.db) is True and rt.secrets.exists(core.TOTP_SECRET)
 

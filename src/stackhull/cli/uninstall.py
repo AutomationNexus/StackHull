@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from stackhull.cli.commands._common import DECLINED
 from stackhull.cli.output import say, warn
 from stackhull.core.db import Database
 from stackhull.core.paths import DEFAULT_CS_TOML, StatePaths
@@ -106,10 +107,10 @@ def run(
         if on and not _typed(a, key, tty, prompt):
             warn(f'--purge-{key} needs the typed phrase "{PHRASES[key]}" (--confirm "{PHRASES[key]}" when '
                  "not interactive); --yes does not satisfy it. Nothing was changed.")  # fmt: skip
-            return 1
+            return DECLINED
     if not a.yes and not (tty and prompt("Remove Stackhull (the program)? [y/N] ").strip().lower() in ("y", "yes")):
         warn("Aborted; pass --yes to confirm. Nothing was changed.")
-        return 1
+        return DECLINED
     done: list[str] = []
     try:
         try:

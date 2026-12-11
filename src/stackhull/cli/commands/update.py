@@ -145,7 +145,7 @@ def _rollback(client: LocalClient, a: Any) -> int:
         say("dry run: nothing was changed")
         return 0
     if not _confirm(a, f"Roll {a.app} back? [y/N] "):
-        return 1
+        return _common.DECLINED
     job = client.post(f"/api/updates/rollback/{a.app}")
     return _show_job(client, job, "update.rollback", a)
 
@@ -164,7 +164,7 @@ def _safe_all(client: LocalClient, a: Any) -> int:
         say("dry run: nothing was changed")
         return 0
     if not _confirm(a, "Update these apps? [y/N] "):
-        return 1
+        return _common.DECLINED
     out = client.post("/api/updates/apply", {"all": True, "safe": True})
     if not out["job_ids"]:
         say("nothing queued")
@@ -195,7 +195,7 @@ def _update_apps(client: LocalClient, a: Any) -> int:
         say("dry run: nothing was changed")
         return 0
     if not _confirm(a, "Update " + (a.app or "these apps") + "? [y/N] "):
-        return 1
+        return _common.DECLINED
     out = client.post("/api/updates/apply", {"all": True} if a.all else {"app": a.app})
     if not out["job_ids"]:
         say("nothing queued")  # WP-214 review S2: the server found nothing to apply (it moved since the list)

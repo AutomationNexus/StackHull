@@ -51,7 +51,7 @@ def test_yes_installs_the_requires_too(world, capsys):
     assert "installing required app base" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize(("answer", "code", "apps"), [("y", 0, {"base", "web"}), ("n", 1, set())])
+@pytest.mark.parametrize(("answer", "code", "apps"), [("y", 0, {"base", "web"}), ("n", 2, set())])
 def test_interactive_prompt_for_requires(world, monkeypatch, capsys, answer, code, apps):
     monkeypatch.setattr(commands._common, "interactive", lambda: True)
     monkeypatch.setattr("builtins.input", lambda prompt="": print(prompt, end="") or answer)

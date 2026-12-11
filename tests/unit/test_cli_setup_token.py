@@ -57,7 +57,7 @@ def test_reset_admin_needs_confirmation(cli, capsys, monkeypatch):
     assert cli.run("setup", "--reset-admin") == 2  # not a terminal, no --yes
     monkeypatch.setattr(commands._common, "interactive", lambda: True)
     monkeypatch.setattr("builtins.input", lambda prompt="": "n")
-    assert cli.run("setup", "--reset-admin") == 1
+    assert cli.run("setup", "--reset-admin") == 2
     assert core.admin_row(rt.db) is not None and "nothing was changed" in capsys.readouterr().out
 
 

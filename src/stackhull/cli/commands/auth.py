@@ -48,7 +48,7 @@ def _disable(client: LocalClient, a: Any) -> int:
             return 2
         if not ask("Turn off the second factor and delete its recovery codes? [y/N] "):
             say("aborted; nothing was changed")
-            return 1
+            return _common.DECLINED
     client.call("DELETE", TOTP)
     say("TOTP: off; its recovery codes are gone. Enrol again from the panel (Settings, Auth)")
     return 0
