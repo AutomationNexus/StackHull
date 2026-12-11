@@ -31,7 +31,7 @@ def _check_present(rt: Any) -> None:
         raise RuntimeError(f"Stalwart is not installed: install it first (`cs install {APP}`)")
     names = {c.name for c in rt.docker.list_containers({PROJECT_LABEL: f"cs-{APP}"})}
     if main not in names:
-        raise RuntimeError(f"Stalwart's container {main} is not there: container missing: run `cs redeploy {APP}`")
+        raise RuntimeError(f"Stalwart's main container {main} is missing: run `cs redeploy {APP}`")
 
 
 def _exchange(ctx: JobContext, params: dict[str, Any]) -> None:

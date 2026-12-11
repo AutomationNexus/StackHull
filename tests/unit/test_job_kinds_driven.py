@@ -57,6 +57,7 @@ def declared() -> set[str]:
     return {kind for fn in list(globals().values()) for kind in getattr(fn, "drives", ())}
 
 
+
 class Driver:
     """A full runtime over fakes with ``web`` (an app with secrets) in the catalog, and a way to run a kind."""
 
@@ -448,9 +449,21 @@ def test_an_exchange_job_whose_container_is_gone_names_the_redeploy(world):
     records.mark_installed(d.rt.db, "stalwart", 1)  # recorded as installed, but no container exists
     rec, _log = d.run("stalwart.exchange", {"enable": False})
     assert rec.status == "failed"
-    assert rec.error.endswith("container missing: run `cs redeploy stalwart`"), rec.error
+    assert rec.error.endswith("main container cs-stalwart is missing: run `cs redeploy stalwart`"), rec.error
     assert "ScopeError" not in rec.error
     assert _violations(d.rt) == 0
+
+
+def test_the_exchange_guard_passes_when_stalwart_is_installed_and_its_container_is_there(world, monkeypatch):
+    d = world(shipped=("stalwart",))
+    records.upsert_app(d.rt.db, "stalwart", options={}, exposure="lan", auth_mode="app")
+    records.mark_installed(d.rt.db, "stalwart", 1)
+
+    class C:
+        name = "cs-stalwart"
+
+    monkeypatch.setattr(d.rt.docker, "list_containers", lambda labels: [C()])
+    sx._check_present(d.rt)  # no raise: installed, and its main container is there
 
 
 def test_the_exchange_status_read_without_a_container_is_not_a_scope_violation(world):
@@ -464,3 +477,8 @@ def test_the_exchange_status_read_without_a_container_is_not_a_scope_violation(w
 
 def test_every_kind_declared_here_is_registered():
     assert declared() <= set(jobs._KINDS)
+
+
+def test_every_kind_declared_here_ran_at_least_once():
+    """Close the hole a narrowed driver leaves: a declaration whose own test never ran is still a claim."""
+    assert not declared() - RAN, f"declared with @drives but never run: {sorted(declared() - RAN)}"
