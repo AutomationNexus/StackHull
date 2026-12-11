@@ -55,10 +55,10 @@ def test_media_golden(app_id):
         pytest.fail("\n".join(diff))
 
 
-def test_the_claim_is_only_a_placeholder_and_the_port_is_mapped():
+def test_the_claim_is_only_a_placeholder_and_the_image_gets_no_service_port_variable():
     text = render("plex").compose_yaml.decode()
     assert "PLEX_CLAIM: ${CS_SECRET__CLAIM:-}" in text
-    assert "MAP_SERVICE_PORT: '64209'" in text and "VERSION: docker" in text
+    assert "VERSION: docker" in text and "MAP_SERVICE_PORT" not in text
     assert "/transcode" in text and "/ssl" in text
 
 
