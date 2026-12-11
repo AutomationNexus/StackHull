@@ -57,7 +57,6 @@ def declared() -> set[str]:
     return {kind for fn in list(globals().values()) for kind in getattr(fn, "drives", ())}
 
 
-
 class Driver:
     """A full runtime over fakes with ``web`` (an app with secrets) in the catalog, and a way to run a kind."""
 
@@ -479,6 +478,11 @@ def test_every_kind_declared_here_is_registered():
     assert declared() <= set(jobs._KINDS)
 
 
-def test_every_kind_declared_here_ran_at_least_once():
-    """Close the hole a narrowed driver leaves: a declaration whose own test never ran is still a claim."""
+def test_every_kind_declared_here_ran_at_least_once(request):
+    """Close the hole a narrowed driver leaves: a declaration whose own test never ran is still a claim.
+
+    The record is per process, so under ``-n`` each worker sees only its own slice; CI runs serially.
+    """
+    if hasattr(request.config, "workerinput"):
+        pytest.skip("the ran-kind record is per process, so this ratchet needs a single-process run")
     assert not declared() - RAN, f"declared with @drives but never run: {sorted(declared() - RAN)}"
