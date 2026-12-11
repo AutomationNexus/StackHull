@@ -109,7 +109,7 @@ def test_traefik_dashboard_on_is_one_router_behind_cs_sso():
     assert list(doc) == ["http"] and list(doc["http"]) == ["routers"]
     assert doc["http"]["routers"] == {"cs-traefik-dashboard": {
         "entryPoints": ["websecure"], "rule": "Host(`traefik.example.com`)", "priority": 100, "tls": {},
-        "middlewares": ["cs-sso@file"], "service": "api@internal",
+        "middlewares": ["cs-hsts@file", "cs-sso@file"], "service": "api@internal",
     }}
     assert load(files, "_middlewares.yml")["middlewares"]["cs-sso"]["forwardAuth"]["address"].endswith(
         "/api/auth/verify")  # the SSO guard itself, not the strip variant
@@ -210,23 +210,23 @@ def test_middlewares_use_the_bridge_gateway_and_filtered_cookie():
 def test_each_auth_mode_renders_its_middleware(name, mode, guard, bypass):
     files, _ = edge([AppEdge(app(name), "domain", mode)])
     rs = routers(files)
-    assert rs[f"app-{name}"]["middlewares"] == [guard]
+    assert rs[f"app-{name}"]["middlewares"] == ["cs-hsts@file", guard]
     assert (f"app-{name}-bypass" in rs) is bypass
     assert all(
-        r["middlewares"][0] in ("cs-sso@file", "cs-strip@file")
+        r["middlewares"][-1] in ("cs-sso@file", "cs-strip@file")
         for n, r in rs.items()
         if n.startswith("app-")
     )
     if bypass:
-        assert rs[f"app-{name}-bypass"]["middlewares"] == ["cs-strip@file"]
+        assert rs[f"app-{name}-bypass"]["middlewares"] == ["cs-hsts@file", "cs-strip@file"]
 
 
 def test_login_toggle_changes_only_that_apps_file():
     a, b = app("appown"), app("appsso")
     sso, _ = edge([AppEdge(a, "domain", "sso"), AppEdge(b, "domain", "sso")])
     only, _ = edge([AppEdge(a, "domain", "app"), AppEdge(b, "domain", "sso")])
-    assert load(sso, "appown.yml")["routers"]["app-appown"]["middlewares"] == ["cs-sso@file"]
-    assert load(only, "appown.yml")["routers"]["app-appown"]["middlewares"] == ["cs-strip@file"]
+    assert load(sso, "appown.yml")["routers"]["app-appown"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
+    assert load(only, "appown.yml")["routers"]["app-appown"]["middlewares"] == ["cs-hsts@file", "cs-strip@file"]
     assert {k for k in sso if sso[k] != only[k]} == {"appown.yml"}
     back, _ = edge([AppEdge(a, "domain", "sso"), AppEdge(b, "domain", "sso")])
     assert back == sso
@@ -332,7 +332,7 @@ def test_acme_outranks_every_router_on_web_and_panel_has_no_forward_auth():
     assert all(r["priority"] < rs["cs-acme"]["priority"] for n, r in web.items() if n != "cs-acme")
     assert "middlewares" not in rs["cs-acme"] and rs["cs-acme"]["service"] == "cs-manager@file"
     assert rs["cs-panel"]["rule"] == "Host(`cs.example.com`)"
-    assert "middlewares" not in rs["cs-panel"] and rs["cs-panel"]["tls"] == {}
+    assert rs["cs-panel"]["middlewares"] == ["cs-hsts@file"] and rs["cs-panel"]["tls"] == {}
     assert rs["cs-redirect"]["priority"] == 1 and rs["cs-redirect"]["service"] == "noop@internal"
 
 
@@ -394,7 +394,7 @@ def test_cs_cookies_stripped_before_upstream(cli, monkeypatch):
     for name, router in ((n, r) for f in renders for n, r in routers(f).items()):
         if not name.startswith("app-"):
             continue
-        fa = mw[router["middlewares"][0].removesuffix("@file")]["forwardAuth"]
+        fa = mw[router["middlewares"][-1].removesuffix("@file")]["forwardAuth"]
         assert fa["authResponseHeaders"] == ["Cookie"], name
         url = urlsplit(fa["address"])  # the verifier the middleware names
         r = api.client(base=BRIDGE, peer=PROXY, token=False).get(

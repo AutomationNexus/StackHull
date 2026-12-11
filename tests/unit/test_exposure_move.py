@@ -230,7 +230,7 @@ def test_an_observe_app_goes_from_internal_to_the_domain_behind_cs_sign_in(world
     row = records.get_app(world.db, app_id)
     assert (row.exposure, row.auth_mode) == ("domain", "sso")
     main = web_routers(world, m)[f"app-{app_id}"]
-    assert main["middlewares"] == ["cs-sso@file"] and main["tls"] is not None
+    assert main["middlewares"] == ["cs-hsts@file", "cs-sso@file"] and main["tls"] is not None
     assert dns_names(world, m) == {host} and host in CertStore(world).names()
     assert ("redeploy_app", app_id) in world.acts
     assert sent == [(("links.sync", {"app": app_id}), {"app_id": app_id, "actor": "system"})]
@@ -311,7 +311,7 @@ def test_an_app_whose_own_login_is_off_lands_on_the_domain_behind_cs_sign_in(wor
     ctx = StubCtx(world)
     edge.set_app_edge(ctx, "grafana", exposure="domain")
     assert records.get_app(world.db, "grafana").auth_mode == "sso"
-    assert web_routers(world, m)["app-grafana"]["middlewares"] == ["cs-sso@file"]
+    assert web_routers(world, m)["app-grafana"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
     assert any("its own login is not on (off)" in line for line in ctx.lines)
 
 
@@ -389,7 +389,7 @@ def test_an_explicit_auth_mode_wins_over_the_planned_one(world):
     m = place(world, "grafana", "lan", auth="app")
     edge.set_app_edge(StubCtx(world), "grafana", exposure="domain", auth="sso")
     assert records.get_app(world.db, "grafana").auth_mode == "sso"
-    assert web_routers(world, m)["app-grafana"]["middlewares"] == ["cs-sso@file"]
+    assert web_routers(world, m)["app-grafana"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
 
 
 def test_a_tcp_app_has_its_entrypoints_follow_the_move(life, tmp_path, monkeypatch):
