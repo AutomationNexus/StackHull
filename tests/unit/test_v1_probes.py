@@ -50,6 +50,48 @@ def test_qbit_key_is_the_stored_hash_presence(fx):
     assert status == "present" and fx.pw not in secret.reveal()
 
 
+def test_an_autobrr_key_under_the_predecessors_spelling_is_read(fx):
+    db = fx.config_root / "Autobrr" / "autobrr.db"
+    conn = sqlite3.connect(str(db))
+    conn.execute("UPDATE api_key SET name = 'CognitiveSystems'")
+    conn.commit()
+    conn.close()
+    status, secret = v1_probes.read_key("autobrr", dirs(fx, "Autobrr"), fx.tmp)
+    assert status == "present" and secret.reveal() == fx.keys["autobrr"]
+
+
+def test_an_empty_autobrr_key_under_the_current_spelling_is_not_replaced_by_an_older_one(fx):
+    db = fx.config_root / "Autobrr" / "autobrr.db"
+    conn = sqlite3.connect(str(db))
+    conn.execute("INSERT INTO api_key VALUES ('CognitiveSystems', ?)", (fx.keys["autobrr"],))
+    conn.execute("UPDATE api_key SET key = '' WHERE name = 'Stackhull'")
+    conn.commit()
+    conn.close()
+    status, secret = v1_probes.read_key("autobrr", dirs(fx, "Autobrr"), fx.tmp)
+    assert (status, secret) == ("missing", None)  # the current row is read; an empty key is not a key
+
+
+def test_a_null_autobrr_key_falls_back_to_another_accepted_spelling(fx):
+    db = fx.config_root / "Autobrr" / "autobrr.db"
+    conn = sqlite3.connect(str(db))
+    conn.execute("UPDATE api_key SET key = NULL WHERE name = 'Stackhull'")
+    conn.execute("INSERT INTO api_key VALUES ('CognitiveSystems', ?)", (fx.keys["autobrr"],))
+    conn.commit()
+    conn.close()
+    status, secret = v1_probes.read_key("autobrr", dirs(fx, "Autobrr"), fx.tmp)
+    assert status == "present" and secret.reveal() == fx.keys["autobrr"]
+
+
+def test_a_non_text_autobrr_key_is_read_rather_than_reported_missing(fx):
+    db = fx.config_root / "Autobrr" / "autobrr.db"
+    conn = sqlite3.connect(str(db))
+    conn.execute("UPDATE api_key SET key = x'313233343536' WHERE name = 'Stackhull'")  # a blob, not text
+    conn.commit()
+    conn.close()
+    status, secret = v1_probes.read_key("autobrr", dirs(fx, "Autobrr"), fx.tmp)
+    assert status == "present" and secret.reveal() == "123456"
+
+
 def test_key_status_missing_and_unreadable(fx):
     (fx.config_root / "Sonarr" / "config.xml").write_text("<Config><ApiKey> </ApiKey></Config>", encoding="utf-8")
     assert v1_probes.read_key("sonarr", dirs(fx, "Sonarr"), fx.tmp) == ("missing", None)

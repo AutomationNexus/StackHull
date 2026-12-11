@@ -87,7 +87,7 @@ def lchown_fn() -> Lchown | None:
     return getattr(os, "lchown", None)
 
 
-def _set_dir(rt: Any, set_id: str) -> Path:
+def _set_dir(rt: Any, set_id: str, *, remember: bool = True) -> Path:
     if not run.SET_RE.match(set_id):
         raise RestoreError("unknown backup set")
     conn = rt.db.connection()
@@ -97,7 +97,18 @@ def _set_dir(rt: Any, set_id: str) -> Path:
         row = conn.execute("SELECT path FROM backups WHERE id = ?", (set_id,)).fetchone()
     d = Path(row["path"]) if row and row["path"] else None
     if d is None or d.name != set_id or d.is_symlink() or not d.is_dir():
-        raise RestoreError("unknown backup set")
+        # the row's path is stale (the set was moved, or exported and unpacked on a new host): look for it
+        # under the configured target, as `cs backup list` does, and remember the path that works
+        try:
+            entries = list(run._target(rt).iterdir())
+        except (run._Fail, OSError):
+            raise RestoreError("unknown backup set") from None
+        alt = next((e for e in entries if e.name == set_id), None)  # picked from the listing, never joined
+        if alt is None or alt.is_symlink() or not alt.is_dir() or not (alt / "index.json").is_file():
+            raise RestoreError("unknown backup set")
+        if remember:  # a preview or an export changes nothing, not even the row's path
+            run._upsert(rt, set_id, path=str(alt))
+        d = alt
     return d
 
 
@@ -159,8 +170,8 @@ def _index(setdir: Path) -> dict[str, Any]:
     raise RestoreError("this backup set has no valid index.json")
 
 
-def _load(rt: Any, set_id: str, name: str) -> tuple[Path, dict[str, Any], dict[str, Any]]:
-    setdir = _set_dir(rt, set_id)
+def _load(rt: Any, set_id: str, name: str, *, remember: bool = True) -> tuple[Path, dict[str, Any], dict[str, Any]]:
+    setdir = _set_dir(rt, set_id, remember=remember)
     idx = _index(setdir)
     return setdir, idx, _entry(idx, name)
 
@@ -280,14 +291,14 @@ def _dependents(rt: Any, app_id: str) -> list[str]:
     return [a for a in records.installed_apps(rt.db) if app_id in rt.registry.get(a).mounts_from_apps()]
 
 
-def check(rt: Any, set_id: str, app_id: str,
-          supplied: bytes | None = None) -> tuple[Any, Path, dict[str, Any], dict[str, Any]]:
+def check(rt: Any, set_id: str, app_id: str, supplied: bytes | None = None, *,
+          remember: bool = True) -> tuple[Any, Path, dict[str, Any], dict[str, Any]]:
     """Refuse an unknown app, set or archive, or an encrypted set; reads only index.json (cheap)."""
     try:
         manifest = rt.registry.get(app_id)
     except ValueError:
         raise RestoreError(f"unknown app {app_id}") from None
-    loaded = _load(rt, set_id, f"apps/{app_id}.tar.gz")
+    loaded = _load(rt, set_id, f"apps/{app_id}.tar.gz", remember=remember)
     _key_for(rt.paths.root, loaded[1], supplied)  # an encrypted set without its key is refused here
     return (manifest, *loaded)
 
@@ -297,7 +308,7 @@ def preview_app(rt: Any, set_id: str, app_id: str, *, recovery: bytes | None = N
 
     ``recovery`` is a recovery key from the operator; it is only tried, never installed.
     """
-    manifest, setdir, idx, entry = check(rt, set_id, app_id, recovery)
+    manifest, setdir, idx, entry = check(rt, set_id, app_id, recovery, remember=False)  # a preview changes nothing
     warnings: list[str] = []
     try:
         path, ok = _verify(setdir, entry), True
@@ -357,19 +368,54 @@ class Committed:
         return None
 
 
+def _try_rename(a: Path, b: Path) -> bool:
+    """Rename, returning False instead of raising: an undo step must not stop the other steps."""
+    try:
+        os.rename(a, b)
+        return True
+    except OSError:
+        return False
+
+
 def swap(live: Path, stage: Path, pre: Path, mount: bool) -> None:
-    """Put ``stage`` in place of ``live`` and keep the old content at ``pre``."""
+    """Put ``stage`` in place of ``live`` and keep the old content at ``pre``.
+
+    A swap that fails half way undoes its own moves before it re-raises, so the live config is the old
+    one again and ``pre`` is gone. Only when that undo fails too does ``pre`` remain (the caller checks).
+    """
     if not mount:
+        moved = False
         if live.exists():
             os.rename(live, pre)
-        os.rename(stage, live)
+            moved = True
+        try:
+            os.rename(stage, live)
+        except BaseException:
+            if moved:
+                with contextlib.suppress(OSError):  # a failed undo leaves `pre`: the caller reports it
+                    os.rename(pre, live)
+            raise
         return
     pre.mkdir(mode=0o700)
-    for name in os.listdir(live):  # a mount point cannot be renamed: swap its top-level entries
-        if name not in (stage.name, pre.name):
-            os.rename(live / name, pre / name)
-    for name in os.listdir(stage):
-        os.rename(stage / name, live / name)
+    out: list[str] = []
+    into: list[str] = []
+    try:
+        # sorted, so a failed swap undoes its entries in the same order on every filesystem
+        for name in sorted(os.listdir(live)):  # a mount point cannot be renamed: swap its top-level entries
+            if name not in (stage.name, pre.name):
+                os.rename(live / name, pre / name)
+                out.append(name)
+        for name in sorted(os.listdir(stage)):
+            os.rename(stage / name, live / name)
+            into.append(name)
+    except BaseException:
+        # every undo rename is attempted on its own: one failure must not leave the rest unmoved
+        undo_failed = [name for name in reversed(into)
+                       if not _try_rename(live / name, stage / name)]
+        undo_failed += [name for name in reversed(out) if not _try_rename(pre / name, live / name)]
+        if not undo_failed:
+            pre.rmdir()
+        raise
     stage.rmdir()
 
 
@@ -447,7 +493,7 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
         swapped = False
         try:
             if running:
-                stop_app(nc, app_id)
+                stop_app(nc, app_id, keep_intent=True)
             nc.step("swap")
             swap(live, stage, pre, mount)
             swapped = True
@@ -460,9 +506,15 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
             log_tail(rt, app_id, ctx)
             with contextlib.suppress(Exception):
                 if running:
-                    stop_app(nc, app_id)
+                    stop_app(nc, app_id, keep_intent=True)
             if swapped:
                 _swap_back(live, stage, pre, mount)
+            elif pre.exists():  # the swap failed half way and could not undo itself: nothing is started
+                ctx.log(f"the previous config could not be put back; it is kept in {pre.name}")
+                raise LifecycleError(
+                    f"restore of {app_id} failed and the previous config could not be put back: the live "
+                    f"config dir may be missing or mix old and new files, and the previous config is kept in "
+                    f"{pre.name} next to it") from exc  # fmt: skip
             else:
                 shutil.rmtree(stage, ignore_errors=True)
             if was_running:
@@ -566,6 +618,8 @@ class ManagerHost:
     lchown: Lchown | None = field(default_factory=lchown_fn)
     is_root: Callable[[], bool] = _is_root
     recovery: Callable[[], bytes | None] | None = None  # asks for the recovery key (TTY or --key-file)
+    # the app ids this host can define (bundled, fixtures, packs); None uses ``defined_ids(state)``
+    defined: Callable[[Path], set[str]] | None = None
 
 
 def _live(state: Path, sql: str, *args: Any) -> list[sqlite3.Row]:
@@ -758,7 +812,45 @@ def _apply_manager(setdir: Path, host: ManagerHost, out: Callable[[str], None], 
     out("drift report (doctor's apps.drift, recorded as its latest run; apps are not redeployed):")
     for line in _drift(host, StatePaths(state)) or ["no drift"]:
         out(f"  {line}")
+    for line in _undefined(host, state):
+        out(line)
     return 0
+
+
+def defined_ids(state: Path, bootstrap: Any = None) -> set[str]:
+    """Return the app ids this host can define: the bundled manifests, the bootstrap's fixtures, the packs."""
+    from stackhull.apps.fixtures import apply_fixtures, load_fixtures
+    from stackhull.apps.packs import load_packs
+    from stackhull.apps.registry import Registry
+
+    registry = Registry.load()
+    if bootstrap is not None:
+        fixtures = load_fixtures(bootstrap.path, bootstrap.raw, {m.id for m in registry.all()})
+        registry, _ = apply_fixtures(registry, fixtures)
+    ids = {m.id for m in registry.all()}
+    return ids | set(load_packs(StatePaths(state).packs, bundled_ids=ids).manifests)
+
+
+def _undefined(host: ManagerHost, state: Path) -> list[str]:
+    """Name the installed apps of the restored DB that no bundled manifest, fixture, pack or custom app defines.
+
+    A set holds no packs: on a fresh host an app that came from a pack cannot be redeployed or restored
+    until that pack is added again, and the restore must say so rather than leave it to a later failure.
+    """
+    installed = {r["id"] for r in _live(state, "SELECT id FROM apps WHERE installed = 1")}
+    if not installed:
+        return []
+    try:
+        known = (host.defined or defined_ids)(state)
+    except Exception as exc:  # the restore is done; the report is best effort
+        return [f"the app-definition check failed ({type(exc).__name__})"]
+    known |= {r["id"] for r in _live(state, "SELECT id FROM custom_apps")}
+    missing = sorted(installed - known)
+    if not missing:
+        return []
+    return ["installed apps this host has no definition for (a set holds no app packs): add the pack that "
+            "provides each with `cs pack add`, then redeploy it or restore its config:",
+            *(f"  {a}" for a in missing)]  # fmt: skip
 
 
 def _regenerate(paths: StatePaths, set_id: str) -> None:
@@ -789,7 +881,7 @@ def _drift(host: ManagerHost, paths: StatePaths) -> list[str]:
         drift.record(db, report, actor="operator")
         lines += [f"{a} ({', '.join(k)})" for a, k in sorted(report.drift.items())]
         lines += [f"{a}: {drift.BUSY}" for a in report.skipped]
-    except Exception as exc:  # noqa: BLE001 - the restore is done; the report is best effort
+    except Exception as exc:  # the restore is done; the report is best effort
         lines.append(f"the drift check failed ({type(exc).__name__})")
     finally:
         db.close()

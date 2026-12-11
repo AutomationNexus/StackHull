@@ -23,10 +23,10 @@ WITH_DOMAIN = settings()
 # The sets the WP-262 rule yields over the bundled catalog (no domain). A new app that changes one fails these tests
 # until the set is updated on purpose.
 # WP-261i: an app with no login of its own no longer allows a LAN port, so with no domain it needs one
-NEEDS_DOMAIN = {"stalwart", "vaultwarden", "chrome", "firefox", "heimdall", "maintainerr", "threadfin",
+NEEDS_DOMAIN = {"stalwart", "vaultwarden", "snappymail", "chrome", "firefox", "heimdall", "maintainerr", "threadfin",
                 "cleanuparr", "homepage", "prometheus", "loki", "alloy"}
 LAN_WITHOUT_LOGIN: set[str] = set()
-SKIP_WITHOUT_DOMAIN = NEEDS_DOMAIN | {"snappymail"}
+SKIP_WITHOUT_DOMAIN = NEEDS_DOMAIN
 
 BASE = """
 id: demo
@@ -119,7 +119,7 @@ def test_the_needs_a_domain_set(bundled):
 
 
 def test_the_reasons_behind_the_needs_a_domain_set(bundled):
-    """Stalwart allows only domain, chrome and firefox allow no lan, vaultwarden's vault needs https.
+    """Stalwart allows only domain, chrome and firefox allow no lan, vaultwarden and snappymail need https.
 
     WP-261i: an app with no login of its own has no LAN placement either, so with no domain it needs one too.
     """
@@ -130,6 +130,8 @@ def test_the_reasons_behind_the_needs_a_domain_set(bundled):
         assert "lan" not in bundled[app].exposure.allowed and not bundled[app].own_login
     vw = bundled["vaultwarden"].exposure
     assert "lan" in vw.allowed and vw.needs_https and vw.default == "domain"
+    sm = bundled["snappymail"].exposure  # its secure-only session cookie is never sent back over a LAN port
+    assert "lan" in sm.allowed and sm.needs_https and sm.default == "domain"
 
 
 def test_the_lan_without_login_set(bundled):
@@ -142,16 +144,25 @@ def test_the_lan_without_login_set(bundled):
     assert builtin == {"traefik"}
 
 
-def test_the_skip_without_domain_set_adds_snappymail(bundled):
+def test_the_skip_without_domain_set_is_the_needs_a_domain_set(bundled):
     found = {i for i, m in bundled.items() if ed.skip_without_domain(m, NO_DOMAIN, bundled)}
-    assert found == SKIP_WITHOUT_DOMAIN
-    assert found - NEEDS_DOMAIN == {"snappymail"}
+    assert found == SKIP_WITHOUT_DOMAIN == NEEDS_DOMAIN
 
 
 def test_snappymail_prefers_a_provider_that_needs_a_domain(bundled):
     prefer = [c.prefer for c in bundled["snappymail"].consumes if c.prefer]
     assert prefer == [("stalwart",)]
-    assert not ed.needs_domain(bundled["snappymail"], NO_DOMAIN)  # it can be ticked by hand
+    assert ed.needs_domain(bundled["snappymail"], NO_DOMAIN)  # it needs https itself, so it needs a domain too
+
+
+def test_an_app_that_prefers_a_provider_needing_a_domain_is_skipped_but_not_refused(bundled):
+    """The preferred-provider rule on its own: no bundled app is left that only prefers a provider."""
+    m = manifest(consumes=[{"capability": "mail-server", "need": "optional", "cardinality": "one",
+                            "prefer": ["stalwart"]}])  # fmt: skip
+    assert not ed.needs_domain(m, NO_DOMAIN)  # it can be ticked by hand
+    assert ed.skip_without_domain(m, NO_DOMAIN, {"stalwart": bundled["stalwart"]})
+    assert not ed.skip_without_domain(m, NO_DOMAIN, {})  # a provider it does not know is not assumed to need one
+    assert not ed.skip_without_domain(m, WITH_DOMAIN, {"stalwart": bundled["stalwart"]})
 
 
 def test_with_a_domain_every_app_gets_its_manifest_default(bundled):

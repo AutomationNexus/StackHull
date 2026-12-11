@@ -1,8 +1,9 @@
 /* WP-337(d): the media lists: add (button or Enter), remove, save the whole pair, and the answer that says what
    was created and what stays in place (nothing is deleted, ADR-035). */
 import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
-import { res, sent, stubFetch } from '../../test/helpers'
+import { held, res, sent, sentCount, stubFetch } from '../../test/helpers'
 import { MediaEditor } from './MediaEditor'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -47,4 +48,17 @@ test('field errors are shown per message, and no status claims success', async (
   fireEvent.click(screen.getByRole('button', { name: 'Save categories and libraries' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('tv is reserved')
   expect(screen.queryByRole('status')).toBeNull()
+})
+
+test('Save is busy while the request is out, so a double click saves once', async () => {
+  const put = held(res({ created: [], left_in_place: [] }))
+  const f = stubFetch({ 'PUT /api/settings/media': put.route })
+  render(<MediaEditor initial={{ categories: ['tv'], libraries: [] }} onSaved={vi.fn()} />)
+  await userEvent.dblClick(screen.getByRole('button', { name: 'Save categories and libraries' }))
+  expect(sentCount(f, 'PUT /api/settings/media')).toBe(1)
+  expect(screen.getByRole('button', { name: 'Save categories and libraries' })).toHaveAttribute('aria-busy', 'true')
+  expect(screen.getByRole('button', { name: 'Save categories and libraries' })).toBeDisabled()
+  await put.answer()
+  expect(await screen.findByRole('status')).toHaveTextContent('Nothing to create.')
+  expect(screen.getByRole('button', { name: 'Save categories and libraries' })).not.toHaveAttribute('aria-busy')
 })

@@ -47,6 +47,7 @@ from stackhull.cli.commands import (
 from stackhull.cli.commands._common import api_error, run_job, v1_guard
 from stackhull.cli.commands.adoption import adopt
 from stackhull.cli.commands.backup import restore_manager
+from stackhull.cli.commands.dns import dns_old_zone
 from stackhull.cli.commands.doctor import doctor_preflight
 from stackhull.cli.commands.migration import migrate
 from stackhull.cli.commands.program import install_unit, selftest, selfupdate_finish, uninstall
@@ -58,6 +59,7 @@ __all__ = [
     "_common",
     "adopt",
     "api_error",
+    "dns_old_zone",
     "doctor_preflight",
     "install_unit",
     "migrate",

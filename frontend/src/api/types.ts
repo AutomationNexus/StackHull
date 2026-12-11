@@ -3041,7 +3041,7 @@ export interface paths {
         put?: never;
         /**
          * Storage Layout
-         * @description Queue the job that creates the data tree.
+         * @description Queue the job that creates the data tree (re-auth needed).
          */
         post: operations["storage_layout_api_settings_storage_layout_post"];
         delete?: never;
@@ -3061,7 +3061,7 @@ export interface paths {
         put?: never;
         /**
          * Storage Ownership
-         * @description Queue the ownership job; a second one while it runs is a 409 ``job_conflict``.
+         * @description Queue the ownership job (re-auth needed); a second one while it runs is a 409 ``job_conflict``.
          */
         post: operations["storage_ownership_api_settings_storage_ownership_post"];
         delete?: never;
@@ -4513,6 +4513,11 @@ export interface components {
             /** State */
             state: string;
             switch?: components["schemas"]["SwitchInfo"] | null;
+            /**
+             * Unhealthy
+             * @default false
+             */
+            unhealthy: boolean;
             /**
              * Update Available
              * @default false
@@ -7278,7 +7283,7 @@ export interface components {
         };
         /**
          * LinkOut
-         * @description One link row; ``hint`` is set for the two states the operator resolves.
+         * @description One link row; ``hint`` is set for the states the operator resolves (take over, or redeploy the consumer).
          */
         LinkOut: {
             /** Capability */
@@ -9629,9 +9634,14 @@ export interface components {
         };
         /**
          * TestOut
-         * @description The read-only link test (``writes`` is always 0).
+         * @description The read-only link test (``writes`` is always 0); ``checked`` is false when no probe could run.
          */
         TestOut: {
+            /**
+             * Checked
+             * @default true
+             */
+            checked: boolean;
             /** Message */
             message: string;
             /** Ok */
@@ -9794,6 +9804,11 @@ export interface components {
             /** Release Notes Url */
             release_notes_url?: string | null;
             risk?: components["schemas"]["Risk"] | null;
+            /**
+             * Sidecar
+             * @default false
+             */
+            sidecar: boolean;
             /** Skipped Tag */
             skipped_tag: string | null;
             /** Tag */

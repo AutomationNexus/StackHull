@@ -57,6 +57,7 @@ STARTUP_HOOKS: list[Callable[[Runtime], None]] = [
     setup_install.start_listener, net_forward.start_triggers, adguard_dot.start_triggers, dns_reconcile.start_triggers,
     switch_state.sweep_interrupted,  # a switch whose job died is marked, never resumed (WP-218)
     route_takeover.recover,  # an install that died after taking a route over: the route comes back (WP-240)
+    edge.recover_pending_apply,  # an edge apply recorded before the last stop that never finished is queued again
     shared_vpn.start_boot_check,  # background job: members come back only onto a healthy tunnel (WP-151)
     stack_net.start_triggers,  # a migrated host: repair the live joins in a job (WP-287)
     net_grants.start_triggers,  # a timed grant that expired while the daemon was down loses its join (WP-297)

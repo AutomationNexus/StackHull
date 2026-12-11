@@ -235,6 +235,48 @@ def check_db_size(ctx: CheckContext) -> CheckResult:
                        f"db {db_bytes} bytes, wal {wal_bytes} bytes, free {free_bytes} bytes", data=data)  # fmt: skip
 
 
+def _quick_check(ctx: CheckContext) -> str:
+    """Return the first line of ``PRAGMA quick_check``; open a read-only connection only when none is carried."""
+    if ctx.db is not None:
+        conn, close = ctx.db.connection(), False
+    elif ctx.paths is not None and ctx.paths.db.is_file():
+        conn, close = sqlite3.connect(ctx.paths.db.resolve().as_uri() + "?mode=ro", uri=True), True  # never writes
+    else:
+        raise FileNotFoundError("no database")
+    try:
+        row = conn.execute("PRAGMA quick_check").fetchone()
+        return str(row[0]) if row else ""
+    finally:
+        if close:
+            conn.close()
+
+
+def check_db_integrity(ctx: CheckContext) -> CheckResult:
+    """``db.integrity``: ``PRAGMA quick_check`` on the manager database; a damaged file fails.
+
+    A missing database is ``ok`` (nothing to check yet); a file SQLite cannot read as a database fails.
+    The summary never carries a path or a row value, only whether the check passed.
+    """
+    hint = ("the manager database is damaged: stop the manager, keep a copy of cs.db, and restore the "
+            "manager from the newest backup set whose index shows manager/cs.db as online")  # fmt: skip
+    try:
+        first = _quick_check(ctx)
+    except FileNotFoundError:
+        return CheckResult("db.integrity", "ok", "the database is not available")
+    except sqlite3.OperationalError as exc:  # locked, unopenable, busy: not proof of damage (it subclasses DatabaseError)
+        log.warning("db.integrity: could not check the database: %s", type(exc).__name__)
+        return CheckResult("db.integrity", "warn", "the manager database could not be checked")
+    except sqlite3.DatabaseError as exc:  # a file SQLite will not read as a database: damaged
+        log.warning("db.integrity: the database could not be read: %s", type(exc).__name__)
+        return CheckResult("db.integrity", "fail", "the manager database could not be read", hint)
+    except (sqlite3.Error, OSError) as exc:
+        log.warning("db.integrity: could not check the database: %s", type(exc).__name__)
+        return CheckResult("db.integrity", "warn", "the manager database could not be checked")
+    if first == "ok":
+        return CheckResult("db.integrity", "ok", "quick_check passed")
+    return CheckResult("db.integrity", "fail", "the manager database failed quick_check", hint)
+
+
 register_check("os.systemd", check_systemd, order=1, phases=["setup", "doctor"])
 register_check("os.arch", check_arch, order=2, phases=["setup", "doctor"])
 register_check("os.root", check_root, order=3, phases=["setup", "install", "doctor"])
@@ -244,3 +286,4 @@ register_check("state.secrets", check_secrets, order=6, phases=["doctor"])
 register_check("os.time_sync", check_time_sync, order=7, phases=["doctor"])
 register_check("python.version", check_python, order=8, phases=["doctor"])
 register_check("db.size", check_db_size, order=9, phases=["doctor"])
+register_check("db.integrity", check_db_integrity, order=9, phases=["doctor"])

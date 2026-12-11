@@ -239,6 +239,63 @@ def test_the_manager_part_holds_exactly_the_explicit_list(world):
     copy.unlink()
 
 
+def test_a_manager_db_that_fails_the_checked_copy_makes_the_set_partial(world, monkeypatch, events):
+    monkeypatch.setattr(archive, "online_copy", lambda source, dest: False)
+    monkeypatch.setattr(archive, "_pinned_copy", lambda dirs, entry, tmp, say: False)
+    rec = go(world.rt)
+    text = log_text(world.rt, rec)
+    assert rec.status == "failed", text
+    (d,) = world.set_dirs()
+    assert index(d)["status"] == "partial" and index(d)["sqlite"]["manager/cs.db"] == "plain"
+    assert row(world.rt, d.name)["status"] == "partial"
+    assert "manager: failed (manager_db)" in text and "db.integrity" in text
+    assert ("backup_failed", {"job_id": rec.id, "error": "manager_db"}) in events
+
+
+def test_the_db_integrity_check_passes_a_sound_database_and_fails_a_damaged_one(tmp_path):
+    from stackhull.core import checks, hostchecks
+
+    assert set(checks._REGISTRY["db.integrity"].phases) == {"doctor"}
+    db = tmp_path / "cs.db"
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, x TEXT)")
+    conn.execute("CREATE INDEX ix ON t(x)")
+    conn.executemany("INSERT INTO t(x) VALUES (?)", [(f"row-{i:06d}" * 8,) for i in range(4000)])
+    conn.commit()
+    page = conn.execute("PRAGMA page_size").fetchone()[0]
+    conn.close()
+    ctx = SimpleNamespace(db=None, paths=SimpleNamespace(db=db))
+    assert hostchecks.check_db_integrity(ctx).status == "ok"
+    with open(db, "r+b") as f:  # overwrite three pages in the middle of the file
+        f.seek(page * 5)
+        f.write(b"\xff" * page * 3)
+    res = hostchecks.check_db_integrity(ctx)
+    assert res.status == "fail" and res.hint and str(tmp_path) not in res.summary
+    missing = SimpleNamespace(db=None, paths=SimpleNamespace(db=tmp_path / "no.db"))
+    assert hostchecks.check_db_integrity(missing).status == "ok"
+
+
+def test_the_db_integrity_check_warns_on_a_locked_or_unopenable_database(tmp_path, monkeypatch):
+    from stackhull.core import hostchecks
+
+    sound = tmp_path / "cs.db"
+    sqlite3.connect(sound).close()
+    holder = sqlite3.connect(sound, timeout=0)
+    holder.execute("PRAGMA locking_mode=EXCLUSIVE")
+    holder.execute("BEGIN EXCLUSIVE")
+    try:
+        res = hostchecks.check_db_integrity(SimpleNamespace(db=None, paths=SimpleNamespace(db=sound)))
+        assert res.status == "warn" and res.hint is None  # locked is not proof of damage
+    finally:
+        holder.rollback()
+        holder.close()
+    for exc in (sqlite3.OperationalError("unable to open database file"),
+                sqlite3.DatabaseError("file is not a database")):
+        monkeypatch.setattr(hostchecks, "_quick_check", lambda ctx, e=exc: (_ for _ in ()).throw(e))
+        res = hostchecks.check_db_integrity(SimpleNamespace(db=None, paths=SimpleNamespace(db=sound)))
+        assert res.status == ("warn" if isinstance(exc, sqlite3.OperationalError) else "fail")
+
+
 def test_the_backups_key_never_reaches_the_target_with_encryption_off(world):
     go(world.rt)
     (d,) = world.set_dirs()
@@ -774,6 +831,36 @@ def test_prune_runs_at_the_end_of_a_successful_run(world):
     assert not (world.target / old).exists() and len(world.set_dirs()) == 1
 
 
+def test_single_app_sets_never_use_up_the_slots_of_full_sets(world):
+    world.conf("backups", retention=Retention(daily=2, weekly=1, monthly=1))
+    full = [fake_set(world, "20260601T030000Z"), fake_set(world, "20260602T030000Z", suffix="cd34")]
+    apps = [fake_set(world, f"2026061{i}T030000Z", suffix="ef56") for i in range(3)]
+    with world.rt.db.transaction() as conn:
+        conn.executemany("UPDATE backups SET scope = 'alpha' WHERE id = ?", [(s,) for s in apps])
+    gone = run.prune(world.rt)
+    assert apps[0] in gone and not set(full) & set(gone)
+    assert all((world.target / s).is_dir() for s in full)
+    assert set(classes(world)) == {*full, apps[1], apps[2]}
+
+
+def test_prune_also_runs_at_the_end_of_a_partial_run(world, monkeypatch):
+    world.conf("backups", retention=Retention(daily=1, weekly=0, monthly=0))
+    old = fake_set(world, "20250101T030000Z")
+    real = run._archive_app
+
+    def broken(ctx, rt, app_id, *a, **k):
+        if app_id == "beta":
+            raise OSError("synthetic")
+        return real(ctx, rt, app_id, *a, **k)
+
+    monkeypatch.setattr(run, "_archive_app", broken)
+    rec = go(world.rt)
+    assert rec.status == "failed"
+    (d,) = world.set_dirs()
+    assert index(d)["status"] == "partial" and not (world.target / old).exists()
+    assert row(world.rt, old) is None and row(world.rt, d.name)["retention_class"] == "daily"
+
+
 def test_prune_never_touches_a_path_outside_the_target(world):
     victim = world.target.parent / "victim"
     victim.mkdir()
@@ -791,6 +878,18 @@ def test_reindex_readds_an_orphan_set_with_a_valid_index(world):
     assert run.reindex(world.rt) == 1 and run.reindex(world.rt) == 0
     r = row(world.rt, orphan)
     assert (r["status"], r["pinned"], r["scope"], r["path"]) == ("ok", 1, "alpha", str(world.target / orphan))
+
+
+def test_reindex_counts_an_imported_set_with_a_manager_archive_as_a_full_set(world):
+    world.conf("backups", retention=Retention(daily=1, weekly=0, monthly=0))
+    full = fake_set(world, "20260610T030000Z", row_too=False)
+    (world.target / full / "index.json").write_text(json.dumps(
+        {"set_id": full, "apps": ["alpha"], "files": [{"file": "manager.tar.gz"}]}), encoding="utf-8")
+    scoped = fake_set(world, "20260611T030000Z", row_too=False, suffix="cd34")
+    assert run.reindex(world.rt) == 2
+    assert (row(world.rt, full)["scope"], row(world.rt, scoped)["scope"]) == ("all", "alpha")
+    assert run.prune(world.rt) == []  # the newer single-app set must not evict the imported full one
+    assert (world.target / full).is_dir() and row(world.rt, full)["retention_class"] == "daily"
 
 
 def test_list_reindexes_and_has_exactly_the_cli_fields(world):

@@ -81,8 +81,18 @@ test('the v1 branch: after the admin account a detected v1 install is announced 
   renderAt(<Wizard steps={[adminV1(), fake('storage'), fake('apps')]} />, '/setup', '/setup', { status: 'setup' })
   await userEvent.click(screen.getByRole('button', { name: 'Done admin' }))
   expect(await screen.findByRole('heading', { name: 'A v1 install was found' })).toBeInTheDocument()
+  expect(screen.getByText(/The predecessor \(cognitivesystems 0\.9\.0\) is installed on this host/)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Done storage' })).toBeNull()
   expect(screen.getByRole('link', { name: /System, v1 import/ })).toHaveAttribute('href', '/system/v1-import')
+})
+
+test('the v1 branch without a detected version names the package line, not this product', async () => {
+  stubFetch({ 'GET /api/migrate/v1': res({ detected: true, units: [], install_layout: {} }) })
+  renderAt(<Wizard steps={[adminV1(), fake('storage'), fake('apps')]} />, '/setup', '/setup', { status: 'setup' })
+  await userEvent.click(screen.getByRole('button', { name: 'Done admin' }))
+  expect(await screen.findByRole('heading', { name: 'A v1 install was found' })).toBeInTheDocument()
+  expect(screen.getByText(/The predecessor \(cognitivesystems 0\.1\.x\) is installed on this host/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Done storage' })).toBeNull()
 })
 
 test('without v1 (not detected, or the call fails) the wizard goes on to the next step unchanged', async () => {

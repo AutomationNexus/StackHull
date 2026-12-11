@@ -74,6 +74,7 @@ class AppSummary(BaseModel):
     group: str
     installed: bool
     state: str
+    unhealthy: bool = False  # a running container reports an unhealthy healthcheck (the state alone reads running)
     url: str | None = None  # a domain app's HTTPS address
     lan_port: int | None = None  # a lan app's published host port
     update_available: bool = False  # any container has an available digest or version (WP-24)

@@ -168,3 +168,13 @@ def test_an_unmanaged_services_file_is_a_conflict_and_is_never_overwritten(pilot
     assert not res.ok and isinstance(res.error, SlotConflict)
     assert home(env, "services.yaml").read_text(encoding="utf-8") == mine
     assert not home(env, "docker.yaml").exists() and not home(env, "settings.yaml").exists()  # nothing was written
+
+
+@pytest.mark.parametrize("header", ["# managed by CognitiveSystems", "# managed by StackHull"])
+def test_a_file_written_under_another_product_spelling_is_ours_and_is_rewritten(pilot, header):
+    env = pilot("homepage")
+    home(env, "services.yaml").write_bytes(f"{header}\nold: value\n".encode())  # bytes: no newline translation
+    assert run(env, "configure").ok
+    text = home(env, "services.yaml").read_text(encoding="utf-8")
+    assert text.startswith("# managed by Stackhull\n")  # rewritten once, under the current spelling
+    assert "old: value" not in text  # the old body is replaced, never appended to
