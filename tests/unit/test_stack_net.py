@@ -45,7 +45,7 @@ def test_migration_creates_the_documented_columns(db):
 def test_migration_applies_on_a_pre_2110_database(state_dir):
     old = Database(state_dir.db)
     old.migrate([m for m in load_migrations() if m[0] < 2110])
-    assert old.migrate() == [2110, 2120, 2130, 2140, 2150, 2160, 2170]
+    assert old.migrate() == [2110, 2120, 2130, 2140, 2150, 2160, 2170, 2180]
     tables = {r[0] for r in old.connection().execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert set(COLUMNS) <= tables
     assert old.migrate() == []

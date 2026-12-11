@@ -50,6 +50,10 @@ privilege allowlist, login policy, host-collision rules and dependency graph. Tw
   pack already provides keeps working when the pack is replaced;
 - a pack app id may never shadow a bundled app, a dev fixture app or another pack's app.
 
+A `webhook-sink` provide declares the `webhook:` block its endpoint accepts (`fields`, optionally
+`require`); a pack whose sink omits it still loads, with a warning in the log, so an app that is
+already installed and linked keeps working.
+
 Because pack apps are not in the bundled privilege allowlists, they cannot add capabilities, set
 sysctls, bind the Docker socket, open the Docker API, join link networks or use `config_root`. A
 pack that needs one of those belongs in the bundled catalog.

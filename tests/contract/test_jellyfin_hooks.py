@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+import pytest
 from _links_helpers import LinkCtx
 
 from stackhull.lifecycle import hookctx
@@ -118,3 +121,14 @@ def test_a_server_that_never_takes_over_fails_with_a_clear_message(pilot):
     res = phase(env, "harvest", stage="readback")
     assert not res.ok and "did not take over" in res.message
     assert not env.jellyfin.claimed
+
+
+@pytest.mark.parametrize("name", ["Stackhull", "StackHull", "CognitiveSystems"])
+def test_a_key_under_any_product_spelling_is_found(name):
+    from stackhull.apps.jellyfin import hooks as jf
+
+    class Http:
+        def get(self, path, **kw):
+            return SimpleNamespace(status=200, json=lambda: {"Items": [{"AppName": name, "AccessToken": "tok"}]})
+
+    assert jf._find_key(SimpleNamespace(http=Http()), "session") == "tok"

@@ -331,6 +331,11 @@ cs backup list
 
 **Pinned** sets (`--pin`, and the backup the migration takes) are never pruned.
 
+Retention runs after every run that leaves a set (`ok` or `partial`). It counts full sets (every app
+and the manager) apart from single-app sets (`--app`, and the snapshots taken before an update), so
+a burst of single-app sets never pushes out the full sets a manager restore needs. "7 daily" keeps
+the 7 newest sets of each kind, not 7 calendar days.
+
 ### Verify, export and copy a set
 
 ```
@@ -355,11 +360,17 @@ mkdir <set> && tar xf <set>.tar -C <set>
 cs backup restore <set> --manager     # or --app, run on the new host as root
 ```
 
+Unpack it under the configured backup target (`paths.backup_target`). After a manager restore the
+database still holds the old host's paths for its sets; an `--app` restore that does not find a set
+at its recorded path looks for it under the configured target and records the new path.
+
 ### Copying app databases
 
 An app that keeps SQLite databases is copied online, without stopping it. The copy runs in an
 isolated child process. When it cannot prove that the database files belong to the app, or the copy
-times out, the app is stopped for the copy instead, and the set is marked `partial`. A symlinked app
+times out, the app is stopped for the copy instead and started again afterwards. That set stays `ok`;
+the index records the method `stop` for those files. The set is marked `partial` only when the stop
+itself fails (no copy is taken) or the app does not come back healthy after it. A symlinked app
 config root is never followed: that app's archive fails with an `ArchiveError`.
 
 ### Encryption and the recovery key
@@ -411,3 +422,7 @@ manager does not come up, the previous state is put back. It keeps a copy of the
 set's directory name is its id: a copied set under another name is refused, with the name to rename
 it to. After the restore, `cs doctor` shows the apps whose running state differs from the restored
 definitions (`apps.drift`); redeploy them.
+
+A set holds no app packs. On a new host, the restore lists the installed apps that no bundled app,
+custom app or pack on this host defines. Add the pack that provides each with `cs pack add`, then
+redeploy the app or restore its config.

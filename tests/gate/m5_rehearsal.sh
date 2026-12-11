@@ -634,8 +634,11 @@ for r in rows:
     elif st == "checklist" and r.get("error") in SEC8:
         print("INFO link %s is a LINKS section 8 manual step (%s)" % (name, r.get("error")))
     elif st == "pending" and str(r.get("error") or "").startswith("deferred:"):
-        # links/reconcile.py is_deferred (WP-116): the consumer runs its v1 image until its upgrade; s11 verify accepts it
-        print("INFO link %s is deferred (the consumer runs its v1 image)" % name)
+        # links/reconcile.py: a v1 deferral (the consumer's first update) or the shared-VPN join deferral (a redeploy)
+        if str(r.get("error") or "").startswith("deferred: the consumer has not joined the shared VPN yet"):
+            print("INFO link %s waits for its consumer's redeploy to join the shared VPN" % name)
+        else:
+            print("INFO link %s is deferred (the consumer runs its v1 image)" % name)
     elif (mode == "auto" and st != "ok") or (mode != "auto" and st not in ("ok", "checklist")):
         print("BAD link %s (%s) is %s" % (name, mode, st))
 print("INFO links: %d" % len(rows))

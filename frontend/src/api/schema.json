@@ -887,6 +887,11 @@
               }
             ]
           },
+          "unhealthy": {
+            "default": false,
+            "title": "Unhealthy",
+            "type": "boolean"
+          },
           "update_available": {
             "default": false,
             "title": "Update Available",
@@ -7886,7 +7891,7 @@
         "type": "object"
       },
       "LinkOut": {
-        "description": "One link row; ``hint`` is set for the two states the operator resolves.",
+        "description": "One link row; ``hint`` is set for the states the operator resolves (take over, or redeploy the consumer).",
         "properties": {
           "capability": {
             "title": "Capability",
@@ -13955,8 +13960,13 @@
         "type": "object"
       },
       "TestOut": {
-        "description": "The read-only link test (``writes`` is always 0).",
+        "description": "The read-only link test (``writes`` is always 0); ``checked`` is false when no probe could run.",
         "properties": {
+          "checked": {
+            "default": true,
+            "title": "Checked",
+            "type": "boolean"
+          },
           "message": {
             "title": "Message",
             "type": "string"
@@ -14424,6 +14434,11 @@
                 "type": "null"
               }
             ]
+          },
+          "sidecar": {
+            "default": false,
+            "title": "Sidecar",
+            "type": "boolean"
           },
           "skipped_tag": {
             "anyOf": [
