@@ -12,30 +12,19 @@ turns either into a known state with one login per stored value; the hint names 
 An app whose login the operator manages (an identity-provider login, or a Forms/Basic login under a name Stackhull
 does not write) is not named: the stored value is not the app's password, and a rotation would undo the operator's
 login. The verify job records that state as operator-managed (never a refusal); it is counted in ``data.operator``.
+Only a check newer than the stored value counts: one from before a rotation or an entered value judged an earlier one.
 Read-only.
 """
 
 from __future__ import annotations
 
-from stackhull.core import activity
 from stackhull.core.checks import CheckContext, CheckResult, register_check
 from stackhull.links.verify import OPERATOR_MANAGED
 from stackhull.lifecycle import records
+from stackhull.lifecycle.credentials_verify import last_checks
 
 CHECK = "apps.credentials_in_use"
-_VERIFIED = "secret.verified"
 _SQL = "SELECT name, in_use FROM secrets_index WHERE kind = 'password' AND (in_use = 0 OR in_use IS NULL)"
-
-
-def _newest_checks(db: object, app: str) -> dict[str, dict]:
-    """Return the newest ``secret.verified`` detail per local secret name of ``app`` (newest row first, one per name)."""
-    out: dict[str, dict] = {}
-    for row in activity.list_recent(db, 200, action=_VERIFIED, target=app):
-        detail = row.detail if isinstance(row.detail, dict) else {}
-        name = detail.get("name")
-        if isinstance(name, str) and name not in out:
-            out[name] = detail
-    return out
 
 
 def _operator_managed(detail: dict | None) -> bool:
@@ -63,7 +52,7 @@ def check_credentials_in_use(ctx: CheckContext) -> CheckResult | None:
             unknown.add(app)
             continue
         if app not in checks:
-            checks[app] = _newest_checks(ctx.db, app)
+            checks[app] = last_checks(ctx.db, app)  # a check older than the stored value judged another one
         local = str(name).split(".", 1)[1] if "." in str(name) else str(name)
         (operator if _operator_managed(checks[app].get(local)) else stale).add(app)  # fmt: skip
     data = {"apps": sorted(stale), "unknown": sorted(unknown - stale),

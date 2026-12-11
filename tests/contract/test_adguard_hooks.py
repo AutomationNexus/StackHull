@@ -208,6 +208,8 @@ def test_post_install_with_several_users_without_admin_does_not_guess_or_fail(in
         "users: []\n",
         "users: nope\n",
         "users: [unclosed\n",  # not YAML: the default name, never a failure
+        "- name: other\n",  # a list, not a mapping: no users block
+        "just text\n",  # a scalar
     ],
 )
 def test_the_default_admin_name_is_kept_when_the_config_lists_it_or_names_no_user(infra, conf):

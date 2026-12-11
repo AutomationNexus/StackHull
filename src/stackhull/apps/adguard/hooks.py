@@ -101,6 +101,8 @@ def _admin_name(ctx):
         conf = yaml_load(raw.decode("utf-8", "replace")) if raw else {}
     except ValueError:
         return "admin"
+    if not isinstance(conf, dict):  # a hand-edited file that is a list or a scalar lists no users
+        return "admin"
     users = conf.get("users")
     names = []
     for user in users if isinstance(users, list) else []:

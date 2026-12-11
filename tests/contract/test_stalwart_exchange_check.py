@@ -44,6 +44,7 @@ def test_a_1_2_marker_on_a_1_2_4_host_warns_until_the_1_2_4_step_ran(pilot, monk
     res = chk.check_stalwart_exchange(ctx(env))
     assert res.status == "warn" and res.data == {"marker": "1.2", "needs": "1.2.4"}
     assert "1.2.4" in res.summary and "cs redeploy stalwart" in res.hint and "exchange enable" not in res.hint
+    assert "may be missing" in res.summary and "reconcile does not rerun" in res.summary
     seed_marker(env, "1.2.4")
     assert chk.check_stalwart_exchange(ctx(env)).status == "ok"
 
@@ -55,11 +56,14 @@ def test_a_1_2_4_marker_is_current_on_that_release_and_later_ones(pilot, monkeyp
     assert chk.check_stalwart_exchange(ctx(env)).status == "ok"
 
 
-def test_a_host_whose_tag_cannot_be_read_is_judged_against_the_newest_step(pilot, monkeypatch):
+def test_a_host_whose_tag_cannot_be_read_says_the_needed_step_is_unknown(pilot, monkeypatch):
+    """The step never runs on an unreadable tag, so the doctor does not claim a step is due: it says unknown."""
     env = pilot("stalwart")
     existing(env, monkeypatch, tag="not-a-release", marker="1.2")
-    assert chk.check_stalwart_exchange(ctx(env)).status == "warn"
-    seed_marker(env, "1.2.4")
+    res = chk.check_stalwart_exchange(ctx(env))
+    assert res.status == "warn" and res.data == {"marker": "1.2", "needs": "unknown"}
+    assert "unknown" in res.summary and "1.2.4" not in res.summary and "cs redeploy stalwart" in res.hint
+    seed_marker(env, "1.2.4")  # the newest known step: current whatever release runs
     assert chk.check_stalwart_exchange(ctx(env)).status == "ok"
 
 

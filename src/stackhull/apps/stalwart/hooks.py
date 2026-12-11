@@ -360,7 +360,8 @@ def _configure_g1(ctx):
         ctx.progress("stalwart: the default role permissions are migrated once the upgrade has verified")
         return
     try:  # WP-348a: the backstop of post_update (a host that skipped it); it never fails a configure
-        _ensure_roles(ctx, zone, pw, crossing=False, backoff=ctx.mode == "reconcile")
+        auto = ctx.mode == "reconcile"  # the nightly link reconcile: nobody is watching the pause
+        _ensure_roles(ctx, zone, pw, crossing=False, backoff=auto, unattended=auto)
     except (HookRevoked, ScopeError):
         raise
     except Exception as exc:  # noqa: BLE001 - a verify that fails rolls an upgrade back and loses mail
@@ -372,6 +373,15 @@ def _marked(ctx, running):
     raw = ctx.files.read("config", ROLE_MARK)
     try:
         return raw is not None and roles.is_current(raw.decode("ascii"), running)
+    except ValueError:
+        return False
+
+
+def _has_marker(ctx):
+    """Say whether a readable role-permission marker exists, whatever release it names."""
+    raw = ctx.files.read("config", ROLE_MARK)
+    try:
+        return raw is not None and roles.parse(raw.decode("ascii")) is not None
     except ValueError:
         return False
 
@@ -391,13 +401,18 @@ def _running_tag(ctx):
     return labels.get(TAG_LABEL)
 
 
-def _roles_due(ctx, crossing):
+def _roles_due(ctx, crossing, *, unattended=False):
     """Say whether the role-permission start must run now.
 
     A crossing (an update from below 1.2.0 to 1.2.0 or later) always runs it. Otherwise it runs when the running
     release can be read, is 1.2.0 or later and the marker is absent or older than the newest release that added
     permissions, so an in-series update to such a release runs it again. A tag that cannot be read is never guessed
     at: the step waits for a deploy that reports its tag, rather than running blind and recording a false marker.
+
+    ``unattended`` (a link reconcile, which also runs nightly) only runs the step when no marker exists, as before
+    markers named a release. A marker that is present but older is not rerun there: an older StackHull wrote ``1.2``
+    whichever 1.2.x it ran on, so on a 1.2.4 host that marker cannot tell a step that is due from one that already ran,
+    and the step pauses the mail server for minutes. An update, ``cs redeploy stalwart`` or turning Exchange on runs it.
     """
     if crossing:
         return True
@@ -408,7 +423,13 @@ def _roles_due(ctx, crossing):
         return False
     if running < roles.FIRST:
         return False  # still on 1.1.x: the update that crosses 1.2.0 runs post_update
-    return not _marked(ctx, running)
+    if _marked(ctx, running):
+        return False
+    if unattended and _has_marker(ctx):
+        ctx.progress(f"stalwart: the role permissions were last migrated for an older release; the step for this "
+                     f"release pauses the mail server, so a reconcile leaves it to the next update or `{RETRY}`")
+        return False
+    return True
 
 
 def _now():
@@ -456,16 +477,17 @@ def _record_failure(ctx, reason):
         notify("role_migration_failed", app="stalwart", attempts=str(n))
 
 
-def _ensure_roles(ctx, zone, pw, *, crossing, backoff=False):
+def _ensure_roles(ctx, zone, pw, *, crossing, backoff=False, unattended=False):
     """Run Stalwart once with the role-migration variable set when it is due, then record it (WP-348a).
 
     Nothing is asked of Stalwart afterwards but that it answers again. One attempt per run, never a loop. ``backoff``
     (a reconcile configure) skips the step while the last failure is younger than its bounded wait (L1): the helper
     pauses Stalwart for minutes. An operator-initiated run never sets it. The Exchange toggle does not force it: on a
     1.2.x host a missing marker already makes it due, and below 1.2.0 ``exchange`` refuses before this runs (the
-    role step cannot succeed there).
+    role step cannot succeed there). ``unattended`` (a reconcile configure) never reruns it over an older marker
+    (``_roles_due``).
     """
-    if getattr(ctx, "dry_run", False) or not _roles_due(ctx, crossing):
+    if getattr(ctx, "dry_run", False) or not _roles_due(ctx, crossing, unattended=unattended):
         return
     if backoff and (left := _backed_off(ctx)):
         ctx.progress(f"stalwart: the role-permission step failed recently; not retried for {left // 60 + 1} more "

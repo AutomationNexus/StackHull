@@ -303,6 +303,21 @@ def test_doctor_does_not_warn_for_an_operator_managed_login(db, store):
     assert r.status == "warn" and r.data["apps"] == ["sonarr"]  # a real refusal still warns
 
 
+def test_an_operator_managed_check_from_before_a_new_value_no_longer_counts(db, store):
+    now = now_iso()
+    db.connection().execute("INSERT INTO apps(id, installed, created_at, updated_at) VALUES ('sonarr',1,?,?)",
+                            (now, now))  # fmt: skip
+    store.generate("sonarr.ui_password", kind="password", owner_app="sonarr")
+    store.mark("sonarr.ui_password", False)
+    activity.record(db, actor="system", action="secret.verified", target="sonarr",
+                    detail={"name": "ui_password", "verdict": "unknown", "reason": "operator-managed login",
+                            "status": None})  # fmt: skip
+    assert check_credentials_in_use(_ctx(db)).data["operator"] == ["sonarr"]
+    db.connection().execute("UPDATE secrets_index SET rotated_at = '2999-01-01T00:00:00Z' WHERE name = 'sonarr.ui_password'")
+    r = check_credentials_in_use(_ctx(db))  # the check judged the value before the rotation
+    assert r.status == "warn" and r.data["apps"] == ["sonarr"] and r.data["operator"] == []
+
+
 def test_cli_state_column():
     assert state({"set": True, "in_use": True}) == "in use"
     assert state({"set": True, "in_use": False}) == "not in use"

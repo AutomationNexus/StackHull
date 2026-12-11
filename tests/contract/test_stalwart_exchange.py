@@ -328,12 +328,26 @@ def test_an_update_from_1_2_3_to_1_2_4_runs_the_step_again_and_marks_it(pilot, m
     assert len(role_helpers(env)) == 1 and fake.migrations == 1  # recorded: not a loop
 
 
-def test_a_reconcile_on_1_2_4_with_the_1_2_marker_runs_the_step_once(pilot, monkeypatch):
+def test_a_reconcile_never_reruns_the_step_over_an_older_marker(pilot, monkeypatch):
+    """An older StackHull wrote 1.2 on every 1.2.x, so on 1.2.4 the marker may already cover the step: the nightly
+    reconcile does not pause the mail server for it; a redeploy (an operator-started run) does, once."""
     env = pilot("stalwart")
     fake = existing(env, monkeypatch, tag="v1.2.4", marker="1.2\n")
+    jctx = LinkCtx(env.rt)
+    for _ in range(2):
+        assert hookctx.run_phase(jctx, "stalwart", "configure", mode="reconcile").ok
+    assert not role_helpers(env) and fake.migrations == 0 and marker(env) == "1.2"
+    assert any("older release" in line and "cs redeploy stalwart" in line for line in jctx.lines)
+    assert phase(env, "configure", mode="redeploy").ok
+    assert len(role_helpers(env)) == 1 and fake.migrations == 1 and marker(env) == "1.2.4"
+    assert phase(env, "configure", mode="redeploy").ok and len(role_helpers(env)) == 1
+
+
+def test_a_reconcile_still_runs_the_step_when_no_marker_exists(pilot, monkeypatch):
+    env = pilot("stalwart")
+    fake = existing(env, monkeypatch, tag="v1.2.4")
     assert phase(env, "configure", mode="reconcile").ok
     assert len(role_helpers(env)) == 1 and fake.migrations == 1 and marker(env) == "1.2.4"
-    assert phase(env, "configure", mode="reconcile").ok and len(role_helpers(env)) == 1
 
 
 def test_a_step_run_on_1_2_3_is_marked_1_2_and_runs_again_after_the_update_to_1_2_4(pilot, monkeypatch):
@@ -381,5 +395,6 @@ def test_a_tag_that_cannot_be_read_waits_for_a_tag_visible_deploy(pilot, monkeyp
     assert marker(env) == (None if start is None else "1.2")
     assert any("cannot be read" in line and "next deploy" in line for line in jctx.lines)
     run_on(env, "v1.2.4")  # the next deploy reports its tag: the step runs then, and is marked
-    assert phase(env, "configure", mode="reconcile").ok
+    # with no marker a reconcile runs it; over an older marker only an operator-started run does
+    assert phase(env, "configure", mode="reconcile" if start is None else "redeploy").ok
     assert len(role_helpers(env)) == 1 and marker(env) == "1.2.4"
