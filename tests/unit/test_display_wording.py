@@ -10,8 +10,9 @@ Only display surfaces are scanned:
   not part of a scalar, so comments can never match;
 * Python string literals that are not docstrings (docstrings and comments are excluded);
 * doc prose and the packaged release notes, outside fenced code blocks;
-* panel sources, outside ``//`` and ``/* ... */`` comments (the generated API surface is excluded:
-  it is derived from the backend strings this scan already reads).
+* panel sources, outside ``//`` and ``/* ... */`` comments (only the two generated API files are
+  excluded: they are derived from the backend strings this scan already reads; the other ``api``
+  modules are hand-written and scanned).
 
 Exact-match marker strings that must keep the tag (the managed-entry ``(CS)`` suffix and the
 crossseed block sentinel) are listed with a reason each: every one is a parsed ownership marker,
@@ -165,12 +166,20 @@ def _strip_js_comments(text: str) -> Iterator[tuple[int, str]]:
         yield number, re.sub(r"(?<=\s)//.*$", "", line)
 
 
+GENERATED_API_FILES = frozenset({"api/types.ts", "api/schema.json"})  # derived from the backend schema
+
+
+def _panel_source(path: Path) -> bool:
+    """Return True for a panel source the display scan reads: not a test, not one of the generated API files."""
+    if path.suffix not in {".ts", ".tsx"} or ".test." in path.name or path.name.endswith(".d.ts"):
+        return False
+    return path.relative_to(PANEL).as_posix() not in GENERATED_API_FILES
+
+
 def panel_rows() -> list[Hit]:
     rows: list[Hit] = []
     for path in sorted(PANEL.rglob("*")):
-        if path.suffix not in {".ts", ".tsx"} or ".test." in path.name or path.name.endswith(".d.ts"):
-            continue
-        if path.relative_to(PANEL).parts[0] == "api":  # generated from the backend sources, scanned above
+        if not _panel_source(path):
             continue
         rel = path.relative_to(ROOT).as_posix()
         for number, line in _strip_js_comments(path.read_text(encoding="utf-8")):
@@ -197,6 +206,8 @@ def test_the_scan_reads_every_display_surface():
         (ROOT / "README.md").read_text(encoding="utf-8")))  # the doc surface
     assert any("The predecessor (cognitivesystems" in line for _n, line in _strip_js_comments(
         (PANEL / "pages" / "setup" / "Wizard.tsx").read_text(encoding="utf-8")))  # the panel surface
+    scanned = {p.relative_to(PANEL).as_posix() for p in PANEL.rglob("*") if _panel_source(p)}
+    assert "api/client.ts" in scanned and "api/types.ts" not in scanned  # only the generated files are skipped
 
 
 def test_the_allow_list_has_reasons_and_still_matches():
