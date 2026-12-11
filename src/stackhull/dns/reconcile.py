@@ -35,7 +35,8 @@ log = logging.getLogger(__name__)
 KIND = "dns.reconcile"
 EVERY_S = 6 * 3600
 OFFSET_S = 1800  # the first run starts half an hour after the forward check's (same interval)
-TRIGGERS = ("app.install", "app.remove", "app.redeploy", "edge.apply", "edge.set_app", "net.forward_check", "cert.issue")
+TRIGGERS = ("app.install", "app.remove", "app.redeploy", "edge.apply", "edge.set_app", "edge.recover_move",
+            "net.forward_check", "cert.issue")  # fmt: skip
 RECONCILED, PENDING_APPLIED = "dns.reconciled", "dns.pending_applied"
 _PLAN_FALLBACK_ACTIONS = (PENDING_APPLIED, "dns.restored")  # an apply or restore has no plan of its own
 ZONE_ID, ZONE_KEY, LAST_PLAN, LAST_RUN = "zone_id", "zone_key", "last_plan", "last_run"

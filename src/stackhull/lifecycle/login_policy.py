@@ -173,7 +173,7 @@ def _process(ctx: JobContext, app_id: str) -> None:
         ctx.log(f"{app_id}: its own login is not confirmed ({detail}); the Stackhull sign-in stays on")
         return
     reason = "setup finished" if m.install_auth is not None else "own login verified"
-    with ctx.locked("edge", "network", f"app:{app_id}", f"app:{edge.TRAEFIK}"):
+    def switch() -> None:
         now = records.get_app(rt.db, app_id)  # the probe ran unlocked: the operator may have switched it meanwhile
         if now is None or not now.installed or now.auth_mode != m.sso_mode:
             return
@@ -188,6 +188,11 @@ def _process(ctx: JobContext, app_id: str) -> None:
         events.emit("app_login_ready", app=app_id)
         _set(rt, app_id, SWITCHED, reason)
         ctx.log(f"{app_id}: its own login works, so it moved from {m.sso_mode} to app")
+
+    # the edge change's own lock set: settling an earlier unfinished change can redeploy and rewrite watcher tiles
+    ok, _ = ctx.run_locked(lambda: edge.change_locks(rt, app_id), switch, label=f"{app_id} login policy")
+    if not ok:  # the row keeps its retry state, so the next run tries again
+        ctx.log(f"{app_id}: the lock set kept changing; the switch waits for the next run")
 
 
 def run_policy(ctx: JobContext, app_id: str | None = None) -> None:
