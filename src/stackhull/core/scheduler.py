@@ -39,7 +39,8 @@ class Interval:
     ``offset`` delays only the first run, so one schedule can start after another of the same interval.
     ``catch_up`` makes the first run follow the last scheduled job of the same name: when that is older than one
     interval (or there is none) the first run comes ``CATCH_UP_DELAY`` seconds after start instead, so a manager
-    restarted more often than the interval still runs the schedule.
+    restarted more often than the interval still runs the schedule; a first run is never sooner than that delay.
+    ``offset`` is added to the first run in every case.
     """
 
     seconds: float
@@ -257,18 +258,23 @@ class Scheduler:
         return datetime.fromisoformat(row["at"]).timestamp()
 
     def _first_delay(self, trigger: Interval, name: str, now: datetime) -> float:
-        """Seconds until a first run: one interval, or the catch-up delay when the last run is overdue."""
-        normal = trigger.seconds + trigger.offset  # with catch_up, offset is ignored
+        """Seconds until a first run, ``offset`` included: one interval, or less with ``catch_up``.
+
+        With ``catch_up`` an overdue schedule runs ``CATCH_UP_DELAY`` after start; one that is not overdue runs when
+        its interval since the last run is up, but never sooner than ``CATCH_UP_DELAY`` after start (apps may still be
+        starting) and never later than one interval (a last run stamped in the future, after a clock step back).
+        """
         if not trigger.catch_up:
-            return normal
+            return trigger.seconds + trigger.offset
         try:
             last = self._last_scheduled_run(name)
         except Exception:
             log.exception("schedule %s: last run unknown, using the normal first run", name)
-            return normal
+            return trigger.seconds + trigger.offset
         if last is None or now.timestamp() - last >= trigger.seconds:
-            return CATCH_UP_DELAY
-        return min(trigger.seconds, max(0.0, last + trigger.seconds - now.timestamp()))  # a future stamp waits one interval at most
+            return CATCH_UP_DELAY + trigger.offset
+        left = last + trigger.seconds - now.timestamp()
+        return min(trigger.seconds, max(CATCH_UP_DELAY, left)) + trigger.offset
 
     def _compute(self, trigger: Trigger, now: datetime, *, first: bool = False, name: str = "") -> float:
         if isinstance(trigger, Interval):

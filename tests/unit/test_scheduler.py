@@ -483,6 +483,7 @@ def catch_up_runtime(state_dir, last_run=None, actor="scheduler", status="succee
 @pytest.mark.parametrize(("ago", "expected"), [
     (timedelta(hours=2), 300),  # overdue: soon after start
     (timedelta(minutes=5), 3300),  # not overdue: the normal remainder of the hour
+    (timedelta(minutes=59), 300),  # nearly due: still not sooner than the catch-up delay
     (None, 300),  # never ran
 ])
 def test_overdue_schedule_runs_soon_after_start(make, state_dir, ago, expected):
@@ -494,6 +495,18 @@ def test_overdue_schedule_runs_soon_after_start(make, state_dir, ago, expected):
         assert s.next_runs()["demo.tick"] == clock.t + timedelta(seconds=expected)
         assert s.run_pending(clock.advance(seconds=expected)) == ["demo.tick"]
         assert s.next_runs()["demo.tick"] == clock.t + timedelta(seconds=3600)  # then the normal cadence
+    finally:
+        rt.db.close()
+
+
+@pytest.mark.parametrize(("ago", "expected"), [(timedelta(hours=2), 300 + 120), (timedelta(minutes=5), 3300 + 120)])
+def test_catch_up_keeps_the_offset(make, state_dir, ago, expected):
+    clock = Clock(local(2026, 6, 1, 12, 0))
+    rt = catch_up_runtime(state_dir, clock.t - ago)
+    try:
+        s = make(rt=rt, clock=clock)
+        start(s, "demo.tick", Interval(3600, offset=120, catch_up=True))
+        assert s.next_runs()["demo.tick"] == clock.t + timedelta(seconds=expected)
     finally:
         rt.db.close()
 
