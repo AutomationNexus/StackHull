@@ -278,8 +278,11 @@ its login, and links it to the apps that are there (see [capabilities.md](capabi
 | Cleanuparr | Downloads | Removes stalled, failed and blocked downloads from qBittorrent, SABnzbd and the Arrs | `domain`, or `internal`; never `lan` | Its own login (`admin`, generated password); the Stackhull sign-in can be added |
 
 - **Lidarr** ([project](https://github.com/Lidarr/Lidarr)) runs the LinuxServer image `lscr.io/linuxserver/lidarr`
-  (pinned, on port 8686). It is an Arr like Sonarr: Stackhull sets its API key and its login before the first start (a
-  Forms login, required from every address), links it to qBittorrent, SABnzbd and Plex, and Prowlarr gets a
+  (pinned, on port 8686). It is an Arr like Sonarr: StackHull passes it its API key at the first start and sets its login
+  during install, once the app answers (a Forms login, required from every address). With a domain the app starts behind
+  the StackHull sign-in. With no domain yet it is published on the host's LAN address and has no login until that step
+  has run, so anyone on the LAN who reaches it in that short window could set one first; install it on a network you
+  trust. StackHull links it to qBittorrent, SABnzbd and Plex, and Prowlarr gets a
   `Lidarr (CS)` application that syncs indexers to it. It can run behind the shared VPN. It saves into the `music`
   library (`<data_root>/media/music`) and sends downloads to the category `lidarr`. On a host that predates
   Lidarr, installing it adds both names to Settings, Media and creates the folders (names already there are never
