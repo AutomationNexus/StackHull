@@ -422,3 +422,7 @@ manager does not come up, the previous state is put back. It keeps a copy of the
 set's directory name is its id: a copied set under another name is refused, with the name to rename
 it to. After the restore, `cs doctor` shows the apps whose running state differs from the restored
 definitions (`apps.drift`); redeploy them.
+
+A set holds no app packs. On a new host, the restore lists the installed apps that no bundled app,
+custom app or pack on this host defines. Add the pack that provides each with `cs pack add`, then
+redeploy the app or restore its config.

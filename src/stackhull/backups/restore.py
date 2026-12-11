@@ -602,6 +602,8 @@ class ManagerHost:
     lchown: Lchown | None = field(default_factory=lchown_fn)
     is_root: Callable[[], bool] = _is_root
     recovery: Callable[[], bytes | None] | None = None  # asks for the recovery key (TTY or --key-file)
+    # the app ids this host can define (bundled, fixtures, packs); None uses ``defined_ids(state)``
+    defined: Callable[[Path], set[str]] | None = None
 
 
 def _live(state: Path, sql: str, *args: Any) -> list[sqlite3.Row]:
@@ -794,7 +796,45 @@ def _apply_manager(setdir: Path, host: ManagerHost, out: Callable[[str], None], 
     out("drift report (doctor's apps.drift, recorded as its latest run; apps are not redeployed):")
     for line in _drift(host, StatePaths(state)) or ["no drift"]:
         out(f"  {line}")
+    for line in _undefined(host, state):
+        out(line)
     return 0
+
+
+def defined_ids(state: Path, bootstrap: Any = None) -> set[str]:
+    """Return the app ids this host can define: the bundled manifests, the bootstrap's fixtures, the packs."""
+    from stackhull.apps.fixtures import apply_fixtures, load_fixtures  # noqa: PLC0415
+    from stackhull.apps.packs import load_packs  # noqa: PLC0415
+    from stackhull.apps.registry import Registry  # noqa: PLC0415
+
+    registry = Registry.load()
+    if bootstrap is not None:
+        fixtures = load_fixtures(bootstrap.path, bootstrap.raw, {m.id for m in registry.all()})
+        registry, _ = apply_fixtures(registry, fixtures)
+    ids = {m.id for m in registry.all()}
+    return ids | set(load_packs(StatePaths(state).packs, bundled_ids=ids).manifests)
+
+
+def _undefined(host: ManagerHost, state: Path) -> list[str]:
+    """Name the installed apps of the restored DB that no bundled manifest, fixture, pack or custom app defines.
+
+    A set holds no packs: on a fresh host an app that came from a pack cannot be redeployed or restored
+    until that pack is added again, and the restore must say so rather than leave it to a later failure.
+    """
+    installed = {r["id"] for r in _live(state, "SELECT id FROM apps WHERE installed = 1")}
+    if not installed:
+        return []
+    try:
+        known = (host.defined or defined_ids)(state)
+    except Exception as exc:  # noqa: BLE001 - the restore is done; the report is best effort
+        return [f"the app-definition check failed ({type(exc).__name__})"]
+    known |= {r["id"] for r in _live(state, "SELECT id FROM custom_apps")}
+    missing = sorted(installed - known)
+    if not missing:
+        return []
+    return ["installed apps this host has no definition for (a set holds no app packs): add the pack that "
+            "provides each with `cs pack add`, then redeploy it or restore its config:",
+            *(f"  {a}" for a in missing)]  # fmt: skip
 
 
 def _regenerate(paths: StatePaths, set_id: str) -> None:
