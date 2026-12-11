@@ -132,9 +132,24 @@ cs update <app> --rollback
 ```
 
 This re-applies the newest snapshot of a completed update, or of an update the manager stopped in the
-middle of (a crash or restart while it ran). An interrupted update is never restored on its own: the stack on
-disk and the containers may already be the new version while the app's record still names the old one. Needs
-attention shows "Update of `<app>` was interrupted" until you roll back, or until a later update applies.
+middle of (a crash or restart while it ran, including while the update's own rollback was putting the old
+version back). An interrupted update is never restored on its own: the stack on disk, the config and the
+containers may be any mix of the old and new version while the app's record still names the old one. Needs
+attention shows "Update of `<app>` was interrupted", and the rollback preview warns about it.
+
+An interrupted update stays the restore point, and the item stays, only while all of these hold:
+
+- the app's active deployment is still the one the update started from. A later update that applies, a
+  redeploy that puts the app on a newer deployment, or a rollback that swaps deployments ends it;
+- no redeploy, backup restore or rollback of the app has succeeded since the update stopped (or since a
+  rollback of it started). A rollback that does not finish leaves it in place, so you can run it again;
+- when the manager stopped during the update itself (not during its rollback): the stack on disk is not
+  back on its recorded render. A redeploy that reused the active deployment puts it back there, as does a
+  stop before the new stack was written.
+
+Once one of these no longer holds, `--rollback` uses the newest completed update's snapshot, as if the
+interrupted update had never run, and its snapshot is removed by the usual cleanup. The item is hidden
+while an update or a rollback of the app is queued or running.
 
 Image cleanup keeps the digests of the current and the previous deployment, so a rollback never
 needs a pull. It never runs a blind `docker image prune`.
