@@ -33,6 +33,20 @@ export const sent = (fn: ReturnType<typeof stubFetch>, key: string) => {
   return call?.[1] as (RequestInit & { headers: Record<string, string> }) | undefined
 }
 
+/** How many requests matching `"METHOD /path"` the stub has received. */
+export const sentCount = (fn: ReturnType<typeof stubFetch>, key: string) => {
+  const [method, path] = key.split(' ')
+  return fn.mock.calls.filter((c) => c[0] === path && (c[1]?.method ?? 'GET') === method).length
+}
+
+/** A route that stays unanswered until the test calls `answer`, for what a control shows while its request is in
+    flight. `stubFetch` awaits whatever a route returns, so handing it a pending promise holds that one request open. */
+export function held(reply: Reply = res({})) {
+  const waiting: ((r: Reply) => void)[] = []
+  const route = (() => new Promise<Reply>((resolve) => { waiting.push(resolve) })) as unknown as Route
+  return { route, answer: (r: Reply = reply) => act(async () => { waiting.splice(0).forEach((resolve) => resolve(r)) }) }
+}
+
 export class FakeEventSource {
   static instances: FakeEventSource[] = []
   static CLOSED = 2
