@@ -19,11 +19,17 @@ REGISTERED = dict(jobs._KINDS)  # copied at import, before any test swaps the re
 
 DRIVEN = {"update.digest"}
 NOT_YET_DRIVEN = {
-    "adguard.dot_reconcile", "app.generation_upgrade", "app.redeploy", "app.start", "app.stop", "dns.reconcile",
-    "edge.reconcile", "health.sweep", "links.sync", "migrate.apply", "migrate.finalize", "migrate.rollback",
-    "net.forward_check", "net.segment", "net.stack_reconcile", "secret.reharvest", "secret.rotate",
-    "stalwart.exchange", "system.self_update", "vpn.boot_check", "vpn.ipv6_watch", "vpn.redeploy", "vpn.verify",
-    "edge.apply", "app.close_ports",
+    "adguard.dot_reconcile", "app.close_ports", "app.generation_upgrade", "app.install", "app.pcd_check",
+    "app.redeploy", "app.remove", "app.restart", "app.start", "app.stop", "app.switch", "app.switch.finalize",
+    "app.switch.rollback", "app.takeover_undo", "auth.login_check", "auth.login_guard", "auth.login_policy",
+    "auth.setup_check", "backup.restore", "backup.run", "backup.verify", "cert.issue", "cert.safety_net",
+    "credentials.verify", "dns.reconcile", "edge.apply", "edge.reconcile", "edge.set_app", "health.sweep",
+    "jobs.prune", "links.sync", "migrate.apply", "migrate.dryrun", "migrate.finalize", "migrate.rollback",
+    "mounts.reconcile", "net.forward_check", "net.grant_expire", "net.segment", "net.stack_reconcile",
+    "network.extra_create", "network.extra_delete", "network.extra_update", "secret.reharvest", "secret.rotate",
+    "stalwart.exchange", "storage.layout", "storage.ownership", "system.cleanup", "system.drift_check",
+    "system.self_update", "system.setup", "update.apply", "update.check", "update.rollback", "vpn.boot_check",
+    "vpn.ipv6_watch", "vpn.redeploy", "vpn.verify",
 }
 
 
@@ -50,8 +56,9 @@ def test_every_kind_the_table_names_is_registered_and_the_lists_do_not_overlap()
     named = DRIVEN | NOT_YET_DRIVEN
     assert not DRIVEN & NOT_YET_DRIVEN
     assert not sorted(named - set(REGISTERED)), "a listed kind is no longer registered"
+    assert named == set(REGISTERED), "unclassified registered kinds: " + ", ".join(sorted(set(REGISTERED) - named))
 
 
 def test_update_digest_runs_to_a_terminal_status_through_the_runner(runner):
     rec = runner.run_inline("update.digest", {}, actor="scheduler")
-    assert rec.status in {"succeeded", "failed", "cancelled"}
+    assert rec.status == "succeeded"
