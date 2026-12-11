@@ -21,7 +21,7 @@ from fastapi import Request, Response
 from starlette.requests import HTTPConnection
 
 from stackhull.api.errors import ApiError, ErrorCode
-from stackhull.api.hosts import split_host
+from stackhull.api.hosts import LOOPBACK_ADDR, split_host
 from stackhull.core import auth
 
 log = logging.getLogger(__name__)
@@ -85,9 +85,14 @@ def refresh_peers_forced() -> None:
 
 
 def trusted_peer(request: HTTPConnection) -> bool:
-    """Return whether the TCP peer is the edge proxy, whose forwarded headers may be believed."""
+    """Return whether the TCP peer is the edge proxy, whose forwarded headers may be believed.
+
+    A loopback peer is never the edge proxy: forwarded headers from it can never be believed, so
+    the lookup (and the Docker inspect behind it) is skipped outright. This keeps the installer's
+    frequent loopback health polls off the event loop when the daemon is slow or down.
+    """
     peer = request.client.host if request.client else None
-    if peer is None:
+    if peer is None or peer == LOOPBACK_ADDR:
         return False
     if peer not in trusted_proxy_peers():
         _refresh_peers()  # a miss: Traefik may have been recreated with a new address

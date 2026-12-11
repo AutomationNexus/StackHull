@@ -7,9 +7,11 @@ from importlib.metadata import version
 from types import SimpleNamespace
 
 import pytest
-from _api_helpers import make_api
+from _api_helpers import BRIDGE, make_api
 
 from stackhull.core import activity
+
+EDGE = ("172.30.0.5", 40000)  # a bridge peer the peer cache believes, i.e. the edge proxy
 
 
 def test_health_is_public_and_unchanged(cli):
@@ -198,16 +200,21 @@ def test_hardware_reports_the_setup_figures(cli):
         assert body["memory"]["total"] >= body["memory"]["available"] >= 0
 
 
+def edge_client(api, **headers):
+    """A bridge client whose peer the cache believes (the edge proxy)."""
+    return api.client(base=BRIDGE, peer=EDGE, token=False).get("/api/health", headers=headers)
+
+
 def test_every_manager_answer_reached_over_https_carries_hsts(cli):
     from stackhull.api import auth as api_auth
 
     api = make_api(cli)
-    api_auth.set_peer_source(lambda: frozenset({"127.0.0.1"}))  # the test peer is the edge
+    api_auth.set_peer_source(lambda: frozenset({EDGE[0]}))  # the bridge peer is the edge
     https = {"X-Forwarded-Proto": "https"}
     try:
-        for r in (api.client(token=False).get("/api/health", headers=https),
-                  api.client().get("/api/system/info", headers=https),
-                  api.client(token=False).get("/api/nope", headers=https)):
+        for r in (edge_client(api, **https),
+                  api.client(base=BRIDGE, peer=EDGE, token=False).get("/api/system/info", headers=https),
+                  api.client(base=BRIDGE, peer=EDGE, token=False).get("/api/nope", headers=https)):
             assert r.headers["strict-transport-security"] == "max-age=31536000"  # an error answer too
             assert "includesubdomains" not in r.headers["strict-transport-security"].lower()
     finally:
@@ -218,19 +225,31 @@ def test_hsts_only_over_https_and_never_on_plain_http(cli):
     from stackhull.api import auth as api_auth
 
     api = make_api(cli)
-    api_auth.set_peer_source(lambda: frozenset({"127.0.0.1"}))  # the test peer is the edge
+    api_auth.set_peer_source(lambda: frozenset({EDGE[0]}))  # the bridge peer is the edge
     try:
-        plain = api.client(token=False).get("/api/health")
-        assert "strict-transport-security" not in plain.headers  # loopback or the acme router over http
-        via_edge = api.client(token=False).get("/api/health", headers={"X-Forwarded-Proto": "https"})
+        assert "strict-transport-security" not in edge_client(api).headers
+        via_edge = edge_client(api, **{"X-Forwarded-Proto": "https"})
         assert via_edge.headers["strict-transport-security"] == "max-age=31536000"
         assert "includesubdomains" not in via_edge.headers["strict-transport-security"].lower()
-        assert "strict-transport-security" not in api.client(token=False).get(
-            "/api/health", headers={"X-Forwarded-Proto": "http"}).headers
+        assert "strict-transport-security" not in edge_client(api, **{"X-Forwarded-Proto": "http"}).headers
     finally:
         api_auth.set_peer_source(None)
     assert "strict-transport-security" not in api.client(token=False).get(
         "/api/health", headers={"X-Forwarded-Proto": "https"}).headers  # an untrusted peer cannot claim https
+
+
+def test_loopback_never_claims_https_and_never_reads_the_peer_list(cli):
+    from stackhull.api import auth as api_auth
+
+    api = make_api(cli)
+    calls = []
+    api_auth.set_peer_source(lambda: calls.append(1) or frozenset({EDGE[0]}))
+    try:
+        r = api.client(token=False).get("/api/health", headers={"X-Forwarded-Proto": "https"})
+        assert "strict-transport-security" not in r.headers
+        assert calls == []  # the loopback path never runs the Docker-backed peer lookup
+    finally:
+        api_auth.set_peer_source(None)
 
 
 def test_health_detail_for_a_signed_in_caller_and_the_forwarded_header(cli, monkeypatch):
