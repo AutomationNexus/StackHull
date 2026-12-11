@@ -22,10 +22,10 @@ services:
       io.stackhull.app: sftpgo
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:e1ad816c7f858141f37d183d3edf58aa0b88054d909b99e85a6194fd6d18a8e7
+      io.stackhull.render-hash: sha256:944c1b9b4610f9875a01deaa5ab3e91755d916b97cce4b6933c2e62e9b6e512d
       io.stackhull.rev: '1'
       io.stackhull.service: sftpgo
-      io.stackhull.tag: edge-alpine-slim
+      io.stackhull.tag: v2.8.0-alpine-slim
     logging:
       driver: json-file
       options:

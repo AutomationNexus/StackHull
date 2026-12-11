@@ -279,7 +279,9 @@ def apply_edge(ctx: JobContext, *, record: bool = True, hooks: bool = True) -> E
     files, pending = _plan(rt)  # a failure here has written nothing
     ctx.step("write edge files")
     _prepare_dirs(rt)  # sources first, files second, Traefik last
-    written = [rel for rel, data in sorted(files.items()) if _write_if_changed(root / rel, data)]
+    # the shared middlewares first: a router file must never reference one that is not on disk yet
+    order = sorted(files, key=lambda rel: (not rel.endswith(f"/{MIDDLEWARES_FILE}"), rel))
+    written = [rel for rel in order if _write_if_changed(root / rel, files[rel])]
     deleted = []
     for p in sorted((root / "dynamic").iterdir()):
         rel = f"dynamic/{p.name}"

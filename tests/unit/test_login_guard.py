@@ -213,3 +213,17 @@ def test_the_login_check_sends_the_manifests_host_header(monkeypatch):
     )  # fmt: skip
     assert login_guard._declared(SimpleNamespace(), m) == "on"
     assert seen == ["localhost:8000"]
+
+
+def test_the_security_doc_names_exactly_the_apps_the_guard_cannot_cover():
+    """The apps whose manifest allows no Stackhull sign-in mode are the ones the guard skips (and the doc lists)."""
+    import re
+    from pathlib import Path
+
+    from stackhull.apps.registry import Registry
+
+    locked = sorted(m.id for m in Registry.load().all() if all(a == "app" for a in m.auth_allowed))
+    doc = (Path(__file__).resolve().parents[2] / "docs" / "security.md").read_text(encoding="utf-8")
+    listed = re.search(r"allows its own login only \(([^)]*)\)", doc)
+    assert listed is not None and sorted(x.strip() for x in listed.group(1).split(",")) == locked
+    assert "15 minutes" in doc and "the guard skips it" in doc
