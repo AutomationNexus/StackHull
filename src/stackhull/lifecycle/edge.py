@@ -609,9 +609,11 @@ def _replace_stuck(ctx: JobContext, m: Any, rec: Any, stuck: _Stuck | None, targ
 
     A recovery that keeps failing (a port taken, say) would otherwise refuse every later change, closing the app's
     ports and moving it to ``internal`` included. So a change is let through when it leaves the app no more exposed
-    than either end of the earlier change (``_narrows`` against its before and its target), and the row already says
-    where the recovery was taking the app (its ``_restore`` writes the row first): putting this change back then lands
-    on that same place. The caller redeploys and checks the ports, wherever the earlier change left the containers.
+    than either end of the earlier change (``_narrows`` against its before and its target), or when it moves the app
+    to ``internal`` with its host ports closed: the narrowest reach there is, whatever sign-in it keeps (an earlier
+    change that landed on the sign-in would otherwise make ``internal`` unreachable). The row must already say where
+    the recovery was taking the app (its ``_restore`` writes the row first): putting this change back then lands on
+    that same place. The caller redeploys and checks the ports, wherever the earlier change left the containers.
     """
     if stuck is None:
         return
@@ -620,7 +622,8 @@ def _replace_stuck(ctx: JobContext, m: Any, rec: Any, stuck: _Stuck | None, targ
     if before is None or earlier is None:
         raise _refused(rec.id, stuck)
     dest = earlier if _narrows(m, before, earlier) else before
-    if _row_fields(rec) != dest or not (_narrows(m, before, target) and _narrows(m, earlier, target)):
+    closing = target.get("exposure") == "internal" and target.get("publish_legacy") is False
+    if _row_fields(rec) != dest or not (closing or (_narrows(m, before, target) and _narrows(m, earlier, target))):
         raise _refused(rec.id, stuck)
     why = f" ({stuck.error})" if stuck.error is not None else ""
     ctx.log(f"{rec.id}: the earlier change could not be settled{why}; this change leaves the app no more exposed than "
@@ -750,6 +753,13 @@ def set_app_edge(
     if moved:
         _after_move(ctx, app_id, rec)
     if kept is not None:
+        if moved:  # the tile's href follows the exposure; the raise below skips the job's own refresh
+            from stackhull.lifecycle import watchers  # noqa: PLC0415 - watchers imports hookctx, which imports this
+
+            try:
+                watchers.after_change(ctx)  # the job's lock set holds each watcher
+            except Exception as exc:  # the change stands; the tile catches up at the next start
+                ctx.log(f"warning: the watchers were not rewritten: {type(exc).__name__}: {exc}")
         raise LifecycleError(f"{m.name} is on {new_exposure} ({new_auth}) now, but the record of the change could not "
                              f"be cleared ({type(kept).__name__}: {kept}); the next manager start finishes it again, "
                              "or retry this job") from kept  # fmt: skip

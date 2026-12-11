@@ -18,7 +18,7 @@ from _move_helpers import binds, declared, make_world, place, state
 
 from stackhull.apps.registry import RegistryError
 from stackhull.core import activity, jobs, runtime_state
-from stackhull.lifecycle import alloc, attention, edge, records
+from stackhull.lifecycle import alloc, attention, edge, login_guard, records
 from stackhull.lifecycle.redeploy import LifecycleError
 from stackhull.render.traefik import EdgeRenderError
 
@@ -263,6 +263,29 @@ def test_a_narrower_change_replaces_a_journal_whose_recovery_keeps_failing(world
     edge.set_app_edge(StubCtx(world), "sonarr", exposure="internal")
     assert records.get_app(world.db, "sonarr").exposure == "internal" and journal(world, "sonarr") is None
     assert calls == ["sonarr", "sonarr"]  # the new change redeployed wherever the earlier one left the containers
+    assert not binds(world, m) & declared(m)
+
+
+def test_a_stuck_change_that_landed_on_sign_in_still_lets_the_app_go_internal(world, monkeypatch):
+    """Own login off: the lan-to-domain move lands on sso+bypass, and moving to internal must not depend on that."""
+    m = place(world, "sonarr", "lan", auth="app")
+    monkeypatch.setattr(login_guard, "own_login_ready", lambda ctx, app: "off")
+    die_mid_move(world, monkeypatch, "sonarr", exposure="domain")
+    pending = journal(world, "sonarr")
+    assert (pending["target"]["exposure"], pending["target"]["auth_mode"]) == ("domain", "sso+bypass")
+    real, calls = edge.redeploy_app, []
+
+    def flaky(ctx, app):
+        calls.append(app)
+        if len(calls) == 1:  # the settle's redeploy: the port is taken again
+            raise RuntimeError("port is already allocated")
+        return real(ctx, app)
+
+    monkeypatch.setattr(edge, "redeploy_app", flaky)
+    edge.set_app_edge(StubCtx(world), "sonarr", exposure="internal", auth="app")
+    rec = records.get_app(world.db, "sonarr")
+    assert (rec.exposure, rec.auth_mode) == ("internal", "app") and journal(world, "sonarr") is None
+    assert calls == ["sonarr", "sonarr"]
     assert not binds(world, m) & declared(m)
 
 
