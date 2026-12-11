@@ -863,6 +863,18 @@ def test_a_rollback_that_succeeds_clears_an_interrupted_update(api, monkeypatch)
     assert only(rt, "jobs.interrupted") == []
 
 
+def test_an_update_that_succeeds_does_not_clear_an_interrupted_rollback(api, monkeypatch):
+    """An update can succeed without touching the app (nothing to do), so it never stands in for the rollback."""
+    from stackhull.updates import apply
+
+    rt = api.rt
+    install(rt, "web")
+    monkeypatch.setattr(apply, "interrupted_restore_point", lambda r, app_id: None)
+    interrupted(rt, "update.rollback", iso(-timedelta(hours=1)), "web", started=iso(-timedelta(hours=1, minutes=5)))
+    job(rt, "update.apply", "succeeded", iso(-timedelta(minutes=30)), "web")
+    assert [i["id"] for i in only(rt, "jobs.interrupted")] == ["jobs.interrupted:update.rollback:web"]
+
+
 def test_a_queued_update_cut_off_before_it_started_is_still_listed(api, monkeypatch):
     from stackhull.updates import apply
 

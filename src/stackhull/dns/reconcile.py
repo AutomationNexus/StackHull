@@ -556,7 +556,8 @@ def restamp_pending(
 
     A queue id can be reused after a row is dropped, so the key (over the action, the wanted record and the live
     target) is what the operator saw. A key no longer queued is skipped (``rows`` says why); a queued row under
-    the key that is not a re-stamp adopt is refused unwritten. Everything else is the ordinary queue apply.
+    the key that is not a re-stamp adopt is refused unwritten, except a row whose action is no longer supported,
+    which is removed from the queue as in the ordinary apply. Everything else is the ordinary queue apply.
     """
     wanted = {str(i) for i in items}
     if not _LOCK.acquire(timeout=LOCK_WAIT_S):

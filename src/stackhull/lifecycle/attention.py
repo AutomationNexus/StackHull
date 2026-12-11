@@ -252,8 +252,9 @@ def _jobs_interrupted(ctx: Ctx) -> list[Item]:
 
     A queued system job of a replayable kind runs again at the next start and never lands here; what does is an
     operator's queued action, a job that had already started, or a row too old or too redacted to run again. A
-    later success of the same kind for the same app clears the group; for an update or a rollback, a later success
-    of either clears it (a rollback is the advised way out of an interrupted update). A started update or rollback
+    later success of the same kind for the same app clears the group; an interrupted update is also cleared by a
+    later successful rollback (the advised way out), never the other way round: an update that found nothing to do
+    still succeeds. A started update or rollback
     of an app that ``update.interrupted`` reports is left to that item (one warning, whose advice is a rollback).
     Any other one is reported here: one that died before it left a restore point open, or a rollback of an applied
     update.
@@ -275,7 +276,7 @@ def _jobs_interrupted(ctx: Ctx) -> list[Item]:
         groups.setdefault((r["kind"], r["app_id"]), []).append(r)
     out = []
     for (kind, app_id), rows in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")):
-        clears = sorted(_UPDATE_KINDS) if kind in _UPDATE_KINDS else [kind, kind]
+        clears = [kind, "update.rollback"] if kind == "update.apply" else [kind, kind]  # one way only
         later = conn.execute(
             "SELECT 1 FROM jobs WHERE kind IN (?, ?) AND app_id IS ? AND status = 'succeeded' AND id > ? LIMIT 1",
             (*clears, app_id, rows[-1]["id"])).fetchone()  # fmt: skip
