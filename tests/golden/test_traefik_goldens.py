@@ -12,6 +12,7 @@ from stackhull.core.settings import Settings
 from stackhull.render.traefik import AppEdge, render_edge, render_tcp
 
 HERE = Path(__file__).parent
+BUNDLED = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
 FIXTURES = HERE / "fixtures" / "traefik"
 EXPECTED = HERE / "traefik"
 MODES = {"appsso": "sso", "appown": "app", "appbypass": "sso+bypass", "appinsecure": "sso"}
@@ -26,6 +27,8 @@ SETTINGS = {
 
 def render_all() -> dict[str, bytes]:
     apps = [AppEdge(load_manifest(FIXTURES / i / "app.yml"), "domain", m) for i, m in MODES.items()]
+    adguard = load_manifest(BUNDLED / "adguard" / "app.yml")  # a fresh install: the mode the manifest gives a new install
+    apps.append(AppEdge(adguard, "domain", adguard.install_auth_mode))
     out = render_edge(Settings.model_validate(SETTINGS), apps, ("172.30.0.1", 8800))
     files = {k.removeprefix("dynamic/"): v for k, v in out.files.items()}
     files["_tls.yml"] = render_tls("default", 3)  # WP-15: the store provider, at a fixed version

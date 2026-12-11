@@ -42,6 +42,8 @@ DOCKER_API_ENDPOINTS: dict[tuple[str, str], tuple[str, ...]] = {
 # WP-261i: an app with its own login defaults to it (the one exception list), and an app with a web port but no login
 # of its own must not allow a LAN port (it would be reachable with Stackhull's sign-in skipped). Each entry says why.
 LOGIN_DEFAULT_EXCEPTIONS = {
+    "adguard": "its sign-in limiter sees every visitor as the proxy address, so failed sign-ins from anyone pause everyone's "
+               "sign-in: the StackHull sign-in goes first and only the DNS client paths bypass it",
     "rustdesk": "no web UI: own_login is its client password, which Stackhull never claims; it is already app-only",
 }
 LAN_LOGIN_EXCEPTIONS: dict[str, str] = {}  # every bundled app with a web port and no login is internal/domain-only
