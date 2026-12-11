@@ -367,12 +367,18 @@ def test_a_failed_switch_keeps_both_rows_and_the_readers_prefer_the_new_provider
     assert "the entries it created stay in linkapi: remove them there" in old["last_error"]
     assert json.loads(old["managed_refs_json"]) == json.loads(refs)  # unchanged
     assert got["aprov"]["status"] == "ok"
-    assert reconcile.desired_links(rt) == [("linkapi", "arr:tv", "aprov")]  # the newest row, not the old one
+    assert reconcile.desired_links(rt) == [("linkapi", "arr:tv", "aprov")]  # the row that is not in error
     sync(LinkCtx(rt))  # a full sync neither relinks nor deletes the kept row, and leaves its message alone
     after = {r["provider"]: r for r in rows(rt) if r["consumer"] == "linkapi"}
     assert set(after) == {"zprov", "aprov"}
     assert after["zprov"]["status"] == "error" and "old entries refused" in after["zprov"]["last_error"]
     assert after["aprov"]["status"] == "ok"
+    # switching back while the second unlink also fails: the chosen provider wins even with the older row id
+    reconcile._switch_job(ctx, {"consumer": "linkapi", "capability": "arr:tv", "provider": "zprov"})
+    back = {r["provider"]: r for r in rows(rt) if r["consumer"] == "linkapi"}
+    assert (back["zprov"]["status"], back["aprov"]["status"]) == ("ok", "error")
+    assert back["aprov"]["id"] > back["zprov"]["id"]
+    assert reconcile.desired_links(rt) == [("linkapi", "arr:tv", "zprov")]
     rt.db.close()
 
 

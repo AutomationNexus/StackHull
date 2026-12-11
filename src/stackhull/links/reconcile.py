@@ -152,16 +152,17 @@ def desired_links(rt: Any, log: Any = None) -> list[tuple[str, str, str]]:
 
     ``cardinality: one`` keeps the stored provider while it is installed, else the first
     installed one of ``prefer``, else the lowest id. A failed provider switch leaves two rows for one slot, so the
-    stored provider is taken from the newest row (the one for the provider the operator chose). A consumer without
-    a ``link_<cap>`` hook gets no row (``log`` is told once).
+    stored provider is taken from a row that is not in error first — the switch the operator asked for — and from
+    the newest row only when no row is ok. A consumer without a ``link_<cap>`` hook gets no row (``log`` told once).
     """
     manifests = _manifests(rt)
-    newest: dict[tuple[str, str], tuple[int, str]] = {}
+    best: dict[tuple[str, str], tuple[tuple[int, int], str]] = {}
     for r in _rows(rt):
         key = (r["consumer"], r["capability"])
-        if key not in newest or r["id"] > newest[key][0]:
-            newest[key] = (r["id"], r["provider"])
-    kept = {key: provider for key, (_id, provider) in newest.items()}
+        rank = (1 if r["status"] != "error" else 0, r["id"])
+        if key not in best or rank > best[key][0]:
+            best[key] = (rank, r["provider"])
+    kept = {key: provider for key, (_rank, provider) in best.items()}
     out = []
     for m in manifests:
         for c in m.consumes:
@@ -296,7 +297,7 @@ def _keep_unlinked_row(rt: Any, row: sqlite3.Row, why: str) -> bool:
     """
     if not stored_refs(row):
         return False
-    text = f"{redact(why)}; the entries it created stay in {row['consumer']}: remove them there"
+    text = f"{redact(why)[:400]}; the entries it created stay in {row['consumer']}: remove them there"
     _save(rt, row["id"], status="error", last_error=text[:500])
     return True
 
@@ -578,6 +579,10 @@ def _clear_degraded(rt: Any, scope: dict[str, Any], errored: set[str]) -> None:
         log.debug("degraded flag not cleared: %s", exc)
 
 
+CATALOG_GONE = ("an app of this link left the catalog and its hook cannot run: the entries the link created "
+                "may still be in the consumer; reinstall the app's pack, then retry")  # fmt: skip
+
+
 def _missing_unlink(consumer: str, capability: str) -> str:
     """Return the report for a consumer that ships ``link_<cap>`` but no usable ``unlink_<cap>``."""
     return (f"{consumer} ships no working {hook_name_for(capability, 'unlink')} hook: "
@@ -595,7 +600,7 @@ def unlink(ctx: Any, row: sqlite3.Row, *, lock: bool = True) -> str | None:
     try:
         _ = (ctx.runtime.registry.get(cons), ctx.runtime.registry.get(prov))
     except RegistryError:
-        return None  # an app left the catalog: nothing to clean up
+        return CATALOG_GONE  # an app left the catalog, so its hook cannot run: the entries may still be there
     name = hook_name_for(cap, "unlink")
     if not _has_hook(ctx.runtime, cons, name):
         return _missing_unlink(cons, cap)
@@ -654,6 +659,10 @@ def _switch_job(ctx: Any, want: dict[str, str]) -> None:
         with rt.db.transaction() as conn:
             conn.execute("DELETE FROM links WHERE id = ?", (row["id"],))
     _ensure_rows(rt, [(cons, cap, new)])
+    with rt.db.transaction() as conn:  # the operator's choice is the stored one, so the sync below targets it
+        conn.execute("UPDATE links SET status = 'pending', last_error = NULL"
+                     " WHERE consumer = ? AND capability = ? AND provider = ? AND mode != 'off'",
+                     (cons, cap, new))  # fmt: skip
     _reapply(rt, *changed)  # the consumer joins the new provider's net and leaves the old one's
     activity.record(rt.db, actor="system", action="link.provider", target=cons,
                     detail={"capability": cap, "provider": new})  # fmt: skip
@@ -1084,7 +1093,8 @@ def check_links(ctx: CheckContext) -> CheckResult | None:
             return CheckResult(CHECK, "ok", "no auto link is configured")
         return CheckResult(CHECK, "ok", f"every one of the {len(found)} auto link(s) is ok or intended")
     parts = [_link_text(r) for r in bad + warn]
-    hint = ("fix the app's error and run cs links sync (or open the app's Connections tab); "
+    hint = ("fix the app's error and run cs links sync (or open the app's Connections tab); a link kept after a "
+            "failed unlink names the entries the consumer still holds — remove them there, then sync again; "
             "a conflict or an exists-unmanaged entry is adopted with Take over in the panel, "
             "or the link is set to manual to manage it yourself")
     return CheckResult(
