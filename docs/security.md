@@ -213,7 +213,7 @@ between containers. Traefik and the manager reach every network by design, becau
 must resolve wherever the app sits.
 
 The manager's bridge listener (`<gateway>:<port>`) answers a container with exactly two things: forwardAuth
-(`GET /api/auth/verify`) and the health probe (`GET /api/health`, `/api/health/...`). Health answers `{"status": "ok"}` to an unauthenticated caller; the version and the readiness checks (`/api/health/ready`) are for the loopback listener, the local token and a signed-in panel session. Any other request from a
+(`GET /api/auth/verify`) and the health probe (`GET /api/health`, `/api/health/...`). Health answers `{"status": "ok"}` to an unauthenticated caller (and `/api/health/ready` answers 401); the version and the readiness checks (`/api/health/ready`) are for the loopback listener, the local token and a signed-in panel session. Any other request from a
 container, including login, setup, the ACME webroot and the panel itself, is refused with 403 `forbidden`. Only
 Traefik (the edge proxy, found by its core-network address) reaches the whole app over that listener, because it
 proxies the panel and the certificate challenge through it. The loopback listener is unchanged.
@@ -378,3 +378,12 @@ than its general rules, because the feature needs it.
 
 Report a security problem privately to the maintainers, not in a public issue. Include the version
 (`cs --version`) and the output of `cs doctor --json` with any domain and address replaced.
+
+## HTTP Strict Transport Security
+
+Every HTTPS response from the panel, the apps and the external routes carries
+`Strict-Transport-Security: max-age=31536000`, one year, with no `includeSubDomains` and no `preload`. The manager
+adds it only to a request that arrived over HTTPS through the edge, and the edge adds it only on its HTTPS
+entrypoint, so the plain-HTTP redirect, the ACME challenge and loopback calls never carry it. HSTS applies to the
+whole host name, not to one port: when `edge.https_port` is not 443, a browser that has seen the header for a host
+also upgrades plain-HTTP requests to that host on every port.
