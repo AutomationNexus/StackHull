@@ -545,7 +545,8 @@ def _after_move(ctx: JobContext, app_id: str, before: Any) -> None:
 
 
 # runtime_state: one row per app while an exposure change or a port close runs; a manager that dies mid-way finds it
-# at its next start and puts the app back as it was (``recover_move``). Never secrets: only what the rollback rewrites.
+# at its next start and settles it (``recover_move``: finished when it only narrows, else put back). Never secrets:
+# only the row fields the change rewrites.
 MOVE_PREFIX = "exposure.move:"
 
 
@@ -556,20 +557,41 @@ def _row_fields(rec: Any, **override: Any) -> dict[str, Any]:
     return {**fields, **override}
 
 
-def _journal_open(ctx: JobContext, kind: str, rec: Any, target: dict[str, Any]) -> tuple[dict[str, Any], bool]:
-    """Record durably how the app was before its row changes; return the record and whether an older one was there.
+def _journal_open(ctx: JobContext, kind: str, rec: Any, target: dict[str, Any]) -> dict[str, Any]:
+    """Record durably how the app was before its row changes and where the change takes it; return the record.
 
     It is written before the row, so a manager that dies at any later point leaves it behind. A write that fails
-    raises: nothing has changed yet, and a change with no record could not be put back after a stop.
+    raises: nothing has changed yet, and a change with no record could not be settled after a stop. An earlier
+    record is never overwritten here: ``_settle_earlier`` runs first.
+    """
+    value = {"kind": kind, "before": _row_fields(rec), "target": target, "job_id": getattr(ctx, "job_id", None),
+             "started_at": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")}  # fmt: skip
+    runtime_state.put(ctx.runtime.db, MOVE_PREFIX + rec.id, value)
+    return value
+
+
+def _settle_earlier(ctx: JobContext, rec: Any) -> Any:
+    """Settle an earlier change of the app that never finished (``recover_move``, under the same locks); return the row.
+
+    Its record is the only thing that knows where the containers may be, so a new change never overwrites it: the
+    earlier one is finished or put back first, and a new change waits until that worked.
     """
     rt = ctx.runtime
     key = MOVE_PREFIX + rec.id
-    value = {"kind": kind, "before": _row_fields(rec), "target": target, "job_id": getattr(ctx, "job_id", None),
-             "started_at": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")}  # fmt: skip
-    with rt.db.transaction():
-        earlier = runtime_state.get(rt.db, key)
-        runtime_state.put(rt.db, key, value)
-    return value, earlier is not None
+    if key not in runtime_state.keys(rt.db, key):
+        return rec
+    ctx.log(f"{rec.id}: an earlier exposure change never finished; settling it first")
+    try:
+        recover_move(ctx, rec.id)
+    except (JobCancelled, KeyboardInterrupt, SystemExit):
+        raise
+    except Exception as exc:
+        raise LifecycleError(f"an earlier exposure change for {rec.id} could not be finished; see the failed job "
+                             f"({exc})") from exc  # fmt: skip
+    now = records.get_app(rt.db, rec.id)
+    if now is None or not now.installed:
+        raise LifecycleError(f"{rec.id} is not installed")
+    return now
 
 
 def _journal_settle(ctx: JobContext, app_id: str, value: dict[str, Any], residual: list[str]) -> None:
@@ -607,15 +629,15 @@ def set_app_edge(
     ``allowed``, so a row a later manifest no longer lists can still change its login mode.
 
     The change is recorded (``MOVE_PREFIX``) before the row is written and the record is cleared once the check
-    passed, or once a rollback completed; a manager that dies in between puts the app back at its next start
-    (``recover_move``). A record left by an earlier change that never finished means the containers may not match
-    the row, so this change then redeploys and checks the ports even when the exposure stays.
+    passed, or once a rollback completed; a manager that dies in between has the change settled at its next start
+    (``recover_move``). A record left by an earlier change that never finished is settled first (``_settle_earlier``).
     """
     rt = ctx.runtime
     m = rt.registry.get(app_id)
     rec = records.get_app(rt.db, app_id)
     if rec is None or not rec.installed:
         raise LifecycleError(f"{app_id} is not installed")
+    rec = _settle_earlier(ctx, rec)
     move = _planned(rt, m, rec, exposure, acknowledge) if exposure is not None and exposure != rec.exposure else None
     new_exposure = move.exposure_to if move else rec.exposure
     new_auth = auth or (_settled_auth(ctx, m, move) if move else m.effective_auth_mode(rec.auth_mode))
@@ -624,14 +646,14 @@ def set_app_edge(
     moved = new_exposure != rec.exposure
     target = _row_fields(rec, exposure=new_exposure, auth_mode=new_auth,
                          **({"publish_legacy": False} if moved else {}))  # fmt: skip
-    journal, unfinished = _journal_open(ctx, "move", rec, target)
-    records.upsert_app(rt.db, app_id, options=rec.options, exposure=new_exposure, auth_mode=new_auth)
-    redeploy = moved or unfinished
-    if moved:
-        records.set_publish_legacy(rt.db, app_id, 0)  # WP-323a: ports follow the exposure, the grandfather flag ends here
-    try:
+    journal = _journal_open(ctx, "move", rec, target)
+    redeploy = moved
+    try:  # the row writes too: one that fails half-way is put back like any later step
+        records.upsert_app(rt.db, app_id, options=rec.options, exposure=new_exposure, auth_mode=new_auth)
+        if moved:
+            records.set_publish_legacy(rt.db, app_id, 0)  # WP-323a: ports follow the exposure, the grandfather flag ends
         if redeploy:
-            redeploy_app(ctx, app_id)  # the published ports changed (or may not match the row)
+            redeploy_app(ctx, app_id)  # the published ports changed
         apply_edge(ctx)
         problems = check_app_edge(rt, m, new_exposure, new_auth, ports=redeploy)
         if not problems:  # inside the try: a record that cannot be cleared undoes the change now, not at the next start
@@ -680,19 +702,21 @@ def close_ports(ctx: JobContext, app_id: str) -> None:
     a published port is closed: the flag goes first, the redeploy drops the binds, the check reads them back. A
     redeploy or a check that fails puts the flag back and redeploys, so the app keeps what it had, and the job says
     what was not put back - the rule ``set_app_edge`` keeps for a move. An app with no flag has nothing to close.
-    The close is recorded the way a move is (``MOVE_PREFIX``), so a manager that dies mid-way puts the ports back.
+    The close is recorded the way a move is (``MOVE_PREFIX``), so a manager that dies mid-way finishes it at its
+    next start; an earlier change that never finished is settled first.
     """
     rt = ctx.runtime
     m = rt.registry.get(app_id)
     rec = records.get_app(rt.db, app_id)
     if rec is None or not rec.installed:
         raise LifecycleError(f"{app_id} is not installed")
+    rec = _settle_earlier(ctx, rec)
     if not rec.publish_legacy:
         ctx.log(f"{app_id}: it publishes no legacy host ports")
         return
-    journal, _ = _journal_open(ctx, "close", rec, _row_fields(rec, publish_legacy=False))
-    records.set_publish_legacy(rt.db, app_id, 0)
-    try:
+    journal = _journal_open(ctx, "close", rec, _row_fields(rec, publish_legacy=False))
+    try:  # the flag write too: one that fails is put back like any later step
+        records.set_publish_legacy(rt.db, app_id, 0)
         redeploy_app(ctx, app_id)
         problems = check_app_edge(rt, m, rec.exposure, m.effective_auth_mode(rec.auth_mode), ports=True)
         if not problems:  # inside the try: a record that cannot be cleared undoes the close now
@@ -878,16 +902,16 @@ def recover_interrupted_moves(rt: Any) -> None:
         active = {r["app_id"] for r in rt.db.connection().execute(
             "SELECT app_id FROM jobs WHERE kind = 'edge.recover_move' AND status IN ('queued','running')")}  # fmt: skip
     except Exception:  # a startup hook never stops the start
-        log.exception("the interrupted exposure changes could not be queued for their rollback")
+        log.exception("the interrupted exposure changes could not be queued for their recovery")
         return
     for app_id in pending:
         if app_id in active:
             continue
         try:
-            log.warning("an exposure change of %s was cut off by the last stop; queueing its rollback", app_id)
+            log.warning("an exposure change of %s was cut off by the last stop; queueing its recovery", app_id)
             runner.submit("edge.recover_move", {"app": app_id}, app_id=app_id, actor="system")
         except Exception:  # the next start tries again
-            log.exception("the rollback of the exposure change of %s could not be queued", app_id)
+            log.exception("the recovery of the exposure change of %s could not be queued", app_id)
 
 
 PENDING_KEY = "edge.apply_pending"  # runtime_state: {"since": iso, "id": hex, "links": bool} while an apply is due

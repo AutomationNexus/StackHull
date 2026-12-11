@@ -91,19 +91,41 @@ def grandfather(rt, app_id="plex"):
 
 
 def test_the_journal_is_written_before_the_row(world, monkeypatch):
-    place(world, "sonarr", "domain")
-    seen = []
+    m = place(world, "sonarr", "domain")
+    before = state(world, m)
+    real, seen = records.upsert_app, []
 
     def upsert(db, app_id, **kw):
         seen.append(journal(world, app_id))
-        raise RuntimeError("database is locked")
+        if len(seen) == 1:
+            raise RuntimeError("database is locked")
+        return real(db, app_id, **kw)
 
     monkeypatch.setattr(records, "upsert_app", upsert)
     with pytest.raises(RuntimeError, match="database is locked"):
         edge.set_app_edge(StubCtx(world), "sonarr", exposure="lan")
-    assert len(seen) == 1 and seen[0]["kind"] == "move"
+    assert seen[0]["kind"] == "move"
     assert seen[0]["before"] == {"exposure": "domain", "auth_mode": "app", "publish_legacy": False}
     assert seen[0]["target"]["exposure"] == "lan"
+    assert state(world, m) == before and journal(world, "sonarr") is None  # the failed row write was put back too
+
+
+def test_a_row_write_that_fails_half_way_is_put_back(world, monkeypatch):
+    m = grandfather(world)
+    real, calls = records.set_publish_legacy, []
+
+    def flag(db, app_id, value):
+        calls.append(value)
+        if len(calls) == 1:
+            raise RuntimeError("database is locked")
+        return real(db, app_id, value)
+
+    monkeypatch.setattr(records, "set_publish_legacy", flag)
+    with pytest.raises(RuntimeError, match="database is locked"):
+        edge.set_app_edge(StubCtx(world), "plex", exposure="lan")
+    rec = records.get_app(world.db, "plex")
+    assert (rec.exposure, rec.publish_legacy) == ("internal", True) and binds(world, m) == declared(m)
+    assert journal(world, "plex") is None
 
 
 def test_the_journal_holds_no_options(world, monkeypatch):
@@ -177,15 +199,27 @@ def test_a_journal_clear_that_fails_once_is_retried(world, monkeypatch):
     assert len(calls) == 2
 
 
-def test_a_change_over_an_unfinished_journal_redeploys_and_checks_the_ports(world, monkeypatch):
-    place(world, "sonarr", "domain")
-    die_mid_move(world, monkeypatch, "sonarr", exposure="lan")
-    checks = []
-    real = edge.check_app_edge
-    monkeypatch.setattr(edge, "check_app_edge", lambda *a, **k: checks.append(k) or real(*a, **k))
-    edge.set_app_edge(StubCtx(world), "sonarr", auth="sso+bypass")  # an auth-only change: no redeploy on its own
-    assert world.acts == [("redeploy_app", "sonarr")] and checks == [{"ports": True}]
-    assert journal(world, "sonarr") is None
+def test_a_pending_journal_is_settled_before_a_new_change(world, monkeypatch):
+    m = place(world, "sonarr", "lan")
+    die_mid_move(world, monkeypatch, "sonarr", exposure="domain")  # widening: it is put back on lan first
+    edge.set_app_edge(StubCtx(world), "sonarr", exposure="internal")
+    assert recovered(world)[0]["direction"] == "rolled_back" and recovered(world)[0]["to"] == "lan"
+    assert records.get_app(world.db, "sonarr").exposure == "internal" and journal(world, "sonarr") is None
+    assert world.acts == [("redeploy_app", "sonarr"), ("redeploy_app", "sonarr")]
+    assert not binds(world, m) & declared(m)
+
+
+def test_a_new_change_waits_when_the_pending_journal_cannot_be_settled(world, monkeypatch):
+    place(world, "sonarr", "lan")
+    die_mid_move(world, monkeypatch, "sonarr", exposure="domain")
+    pending = journal(world, "sonarr")
+    monkeypatch.setattr(edge, "redeploy_app", lambda ctx, app: (_ for _ in ()).throw(RuntimeError("compose up failed")))
+    with pytest.raises(LifecycleError, match="an earlier exposure change for sonarr could not be finished"):
+        edge.set_app_edge(StubCtx(world), "sonarr", exposure="internal")
+    assert journal(world, "sonarr") == pending and records.get_app(world.db, "sonarr").exposure == "lan"
+    with pytest.raises(LifecycleError, match="could not be finished"):
+        edge.close_ports(StubCtx(world), "sonarr")
+    assert journal(world, "sonarr") == pending
 
 
 # -- recovery at the next start ------------------------------------------------------------------------------------
