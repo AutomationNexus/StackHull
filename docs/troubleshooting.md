@@ -285,7 +285,8 @@ severity. Each item has `id` (stable across polls, for example `app.unhealthy:so
 (`{label, to}` with `to` an in-app path, or null). The order is severity, then kind, then id. The kinds are
 `app.unhealthy`, `app.exited`, `vpn.namespace`, `job.failed`, `update.available`, `selfupdate.available`,
 `selfupdate.failed`, `cert.expiring`, `backup.stale`, `disk.low`, `net.segment`, `jobs.stalled` (a queued
-job has waited more than 30 minutes to start; the detail names it and the jobs that are running) and
+job has waited more than 30 minutes to start; the detail names it and how long the running job has
+been going, so a legitimately long job is not mistaken for a fault) and
 `source.error` (a check that
 could not run; the cause is in the manager log, never in the response). The answer is cached for 15 seconds, so
 polling it is cheap; it writes nothing and never asks the network.

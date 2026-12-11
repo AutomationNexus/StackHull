@@ -234,20 +234,37 @@ def _jobs_stalled(ctx: Ctx) -> list[Item]:
                           ).fetchone()  # fmt: skip
     if oldest is None or not oldest["created_at"]:
         return []
-    try:
-        since = datetime.fromisoformat(str(oldest["created_at"]).replace("Z", "+00:00"))
-    except ValueError:
+    since = _parse(oldest["created_at"])
+    if since is None:
         return []
-    if since.tzinfo is None:
-        since = since.replace(tzinfo=UTC)
     waited = ctx.now - since
     if waited < _QUEUE_STALL:
         return []
-    kinds = [r["kind"] for r in conn.execute("SELECT kind FROM jobs WHERE status = 'running' ORDER BY id")]
-    held = f"running: {', '.join(kinds)}" if kinds else "no job is running"
-    detail = f"A {oldest['kind']} job has waited {int(waited.total_seconds() // 60)} minutes to start; {held}."
-    return [Item("jobs.stalled", "jobs.stalled", "warning", "Jobs are not starting", detail, None,
+    running = conn.execute("SELECT kind, started_at FROM jobs WHERE status = 'running' ORDER BY started_at, id"
+                           ).fetchall()  # fmt: skip
+    minutes = int(waited.total_seconds() // 60)
+    if not running:
+        held = "no job is running"
+    else:
+        # a long job is not a fault: say how long it has run, so the operator can judge it before acting
+        started = _parse(running[0]["started_at"])
+        run_min = int((ctx.now - started).total_seconds() // 60) if started else None
+        held = f"{running[0]['kind']} has been running" + (f" for {run_min} minutes" if run_min is not None else "")
+        if len(running) > 1:
+            held += f" (with {', '.join(r['kind'] for r in running[1:])})"
+    detail = (f"A {oldest['kind']} job has waited {minutes} minutes to start while {held}; if that job normally "
+              f"takes this long, this clears when it finishes.")  # fmt: skip
+    return [Item("jobs.stalled", "jobs.stalled", "warning", "Jobs are waiting to start", detail, None,
                  oldest["created_at"], ("Open jobs", "/jobs?status=running"))]
+
+
+def _parse(value: Any) -> datetime | None:
+    """Parse a stored ISO timestamp; anything unreadable is ``None``."""
+    try:
+        when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return when.replace(tzinfo=UTC) if when.tzinfo is None else when
 
 
 def _update_available(ctx: Ctx) -> list[Item]:
