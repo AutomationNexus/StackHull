@@ -405,3 +405,79 @@ def test_a_drifted_record_with_the_other_spelling_is_patched_with_the_current_no
     patched = [b for m, path, b in zone.writes() if m == "PATCH" and path.endswith("/c1")]
     assert len(patched) == 1 and patched[0]["comment"] == "managed by Stackhull [panel]"
     assert zone.records["c1"]["content"] == V4 and zone.records["c1"]["ttl"] == 300
+
+
+FORMER = "managed by Formerapp [panel]"  # a previous owner's note: one word, our source charset
+
+
+def restamp_zone():
+    zone = Zone()
+    zone.add("f1", "A", PANEL, V4, FORMER, proxied=True)
+    zone.add("f2", "AAAA", PANEL, A6, FORMER, proxied=False)
+    return zone
+
+
+def test_only_a_restamp_adopt_carries_the_flag_in_its_queue_row(rt):
+    zone = restamp_zone()
+    zone.add("f3", "A", f"other.{Z}", "198.51.100.9")  # unrelated foreign: listed, not queued
+    rt.store.update("dns", {"mode": "review"}, actor="operator")
+    go(rt, zone)
+    rows = {json.loads(p.record_json)["live"]["id"]: p for p in store.list_pending(rt.db)}
+    assert set(rows) == {"f1", "f2"} and zone.writes() == []
+    assert all(json.loads(p.record_json).get("restamp") is True and p.action == "adopt" for p in rows.values())
+    assert all(p.reason.startswith("carries a previous owner's note (Formerapp)") for p in rows.values())
+    zone.add("f9", "A", f"plain.{Z}", "198.51.100.9")
+    zone.records["f1"]["content"] = "198.51.100.7"  # no longer an exact copy: a plain adopt
+    go(rt, zone)
+    by_live = {json.loads(p.record_json)["live"]["id"]: json.loads(p.record_json) for p in store.list_pending(rt.db)}
+    assert "restamp" not in by_live["f1"] and by_live["f2"]["restamp"] is True
+
+
+def test_a_restamp_patch_sends_only_the_new_note_with_the_live_content_ttl_and_proxied(rt):
+    zone = restamp_zone()
+    go(rt, zone)
+    pend = store.list_pending(rt.db)
+    before = len(zone.calls)
+    res = reconcile.apply_pending(rt, [p.id for p in pend], client=client(zone))
+    assert (res.applied, res.failed, res.skipped) == (2, 0, 0)
+    patches = {path.rsplit("/", 1)[1]: body for m, path, body in zone.calls[before:] if m == "PATCH"}
+    assert patches == {
+        "f1": {"type": "A", "name": PANEL, "ttl": 300, "comment": tag("panel"), "content": V4, "proxied": True},
+        "f2": {"type": "AAAA", "name": PANEL, "ttl": 300, "comment": tag("panel"), "content": A6, "proxied": False},
+    }
+    backup = json.loads(store.get_backup(rt.db, res.backup_id).payload)
+    assert sorted(r["comment"] for r in backup) == [FORMER, FORMER]  # the pre-apply backup holds the old notes
+    after = go(rt, zone)
+    assert after.applied == 0 and not [i for i in after.plan.items if i.action in ("adopt", "foreign")]
+    assert store.list_pending(rt.db) == []
+
+
+def test_a_restamp_whose_queued_record_no_longer_equals_the_live_one_is_skipped_unwritten(rt):
+    zone = restamp_zone()
+    go(rt, zone)
+    p = next(p for p in store.list_pending(rt.db) if json.loads(p.record_json)["live"]["id"] == "f1")
+    body = json.loads(p.record_json)
+    body["record"]["ttl"] = 600  # the approved record would change the TTL: not a note-only write
+    with rt.db.transaction() as conn:
+        conn.execute("UPDATE dns_pending SET record_json = ? WHERE id = ?", (json.dumps(body), p.id))
+    before = len(zone.calls)
+    lines = []
+    res = reconcile.apply_pending(rt, [p.id], client=client(zone), log_line=lines.append)
+    assert (res.applied, res.skipped) == (0, 1)
+    assert [c for c in zone.calls[before:] if c[0] != "GET"] == []
+    assert any("skipped: the live TTL differs" in line for line in lines)
+    assert [q.id for q in store.list_pending(rt.db) if q.id == p.id] == [p.id]  # stays queued
+
+
+def test_a_restamp_write_refuses_a_live_record_that_is_not_an_exact_copy():
+    from stackhull.dns.cloudflare import from_json
+    from stackhull.dns.model import Record
+
+    zone = Zone()
+    lv = from_json({"id": "f1", "type": "A", "name": PANEL, "content": "198.51.100.9", "ttl": 300,
+                    "comment": FORMER})  # fmt: skip
+    with pytest.raises(reconcile.WriteRefused, match="content differs"):
+        reconcile._write(client(zone), "z1", "adopt", Record("A", PANEL, V4), "f1", lv, restamp=True)
+    with pytest.raises(reconcile.WriteRefused, match="unknown"):
+        reconcile._write(client(zone), "z1", "adopt", Record("A", PANEL, V4), "f1", None, restamp=True)
+    assert zone.calls == []

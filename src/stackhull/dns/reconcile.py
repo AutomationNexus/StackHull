@@ -13,7 +13,7 @@ import json
 import logging
 import threading
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -28,7 +28,7 @@ from stackhull.dns import guard, lan, mail, store
 from stackhull.dns.cloudflare import TOKEN_SECRET, CloudflareClient, CloudflareError, LiveRecord
 from stackhull.dns.model import Record, fqdn, normalize_content
 from stackhull.dns.plan import (AUTO, DKIM_GONE, DKIM_PREFIX, REVIEW, Plan, PlanItem, build_plan, mask,
-                                      record_dict)  # fmt: skip
+                                      record_dict, restamp_drift)  # fmt: skip
 
 log = logging.getLogger(__name__)
 
@@ -72,6 +72,14 @@ class RunResult:
 
 
 class _Skip(Exception):
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class WriteRefused(RuntimeError):
+    """A write checked right before it is sent and not made; the item is skipped and stays queued."""
+
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
@@ -326,6 +334,8 @@ def _backup(rt: Any, live: list[LiveRecord], reason: str = "pre-apply") -> int:
 
 def _pending_json(item: PlanItem) -> str:
     body = {"item": item.id, "record": record_dict(item.record), "live": _live_dict(item.live)}
+    if item.restamp:  # only then, so every other queued row keeps its stored body (and its queue id)
+        body["restamp"] = True
     return json.dumps(body, sort_keys=True, separators=(",", ":"))
 
 
@@ -423,10 +433,20 @@ def _finish(rt: Any, res: RunResult, actor: str, action: str, log_line: Callable
 
 
 def _write(client: CloudflareClient, zid: str, action: str, rec: Record, live_id: str | None,
-           live: LiveRecord | None = None) -> None:  # fmt: skip
-    """Apply one approved or automatic item; an update keeps the live record's proxied state."""
+           live: LiveRecord | None = None, *, restamp: bool = False) -> None:  # fmt: skip
+    """Apply one approved or automatic item; an update keeps the live record's proxied state.
+
+    ``restamp`` (an adopt flagged by the plan): the fresh live record must still be an exact copy under a
+    previous owner's note, else ``WriteRefused``; the PATCH then sends the live content, TTL, priority and
+    proxied state back with our note, so only the note changes.
+    """
     if action == "create":
         client.create(zid, rec)
+    elif action == "adopt" and restamp:
+        if (why := restamp_drift(rec, live)) is not None or live is None:
+            raise WriteRefused(why or "the live record is unknown")
+        ours = replace(live.record, owner="cs", source=rec.source, proxied=None)
+        client.update(zid, str(live_id), ours, proxied=live.record.proxied)
     elif action in ("update", "adopt"):  # adopt: the owner comment and the desired content
         client.update(zid, str(live_id), rec, proxied=None if live is None else live.record.proxied)
     elif action == "delete":
@@ -545,7 +565,7 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str,
     pin_ids = {lv.id for lv in live if lv.record.type == "TLSA" and lv.record.owner != "foreign"
                and lv.record.name == X.tlsa_name(zone)}  # fmt: skip
     all_pins = bool(pin_ids) and pin_ids <= gone  # the approval removes every Stackhull pin at once (WP-203)
-    ready: list[tuple[store.Pending, Record]] = []
+    ready: list[tuple[store.Pending, Record, bool]] = []  # the row, its record, whether it is a re-stamp
     for p in chosen:
         try:
             body = json.loads(p.record_json)
@@ -573,22 +593,25 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str,
             res.skipped += 1
             log_line(f"dns apply: {p.action} {rec.type} at {mask(rec.name, zone)} skipped: changed since review")
             continue
-        ready.append((p, rec))
+        ready.append((p, rec, p.action == "adopt" and body.get("restamp") is True))
     ready.sort(key=lambda pr: pr[0].action != "delete")  # a delete frees the name a create needs (CNAME)
     if ready:
         try:
             res.backup_id = _backup(rt, live)
         except Exception as exc:  # noqa: BLE001 - no backup, no write
             return _finish(rt, RunResult("failed", f"backup: {_why(exc)}"), actor, PENDING_APPLIED, log_line)
-    for p, rec in ready:
+    for p, rec, restamp in ready:
         try:
-            _write(client, zid, p.action, rec, p.live_id, by_id.get(str(p.live_id)))
+            _write(client, zid, p.action, rec, p.live_id, by_id.get(str(p.live_id)), restamp=restamp)
             store.drop_pending(rt.db, p.id)
             res.applied += 1
+        except WriteRefused as exc:  # nothing was sent; the row stays queued for the next run to refresh
+            res.skipped += 1
+            log_line(f"dns apply: {p.action} {rec.type} at {mask(rec.name, zone)} skipped: {exc.reason}")
         except Exception as exc:  # noqa: BLE001
             res.failed += 1
             log_line(f"dns apply: {p.action} {rec.type} at {mask(rec.name, zone)} failed: {_why(exc)}")
-    if any(rec.type == "TLSA" for _, rec in ready):
+    if any(rec.type == "TLSA" for _, rec, _r in ready):
         _relist_pins(rt, client, zone, zid)
     if res.failed:
         res.status = "failed" if not res.applied else "partial"
