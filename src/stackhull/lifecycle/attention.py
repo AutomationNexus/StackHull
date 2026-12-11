@@ -30,6 +30,8 @@ SEVERITIES = ("critical", "warning", "info")
 _clock: Callable[[], float] = time.monotonic  # test seam
 _STALE_BACKUP = timedelta(hours=48)  # twice the daily schedule
 _JOB_WINDOW = timedelta(hours=24)
+# a queued job older than this means the workers are held by something that is not finishing
+_QUEUE_STALL = timedelta(minutes=30)
 
 
 @dataclass(frozen=True)
@@ -225,6 +227,29 @@ def _job_failed(ctx: Ctx) -> list[Item]:
     return out
 
 
+def _jobs_stalled(ctx: Ctx) -> list[Item]:
+    """Report the oldest queued job once it waits past :data:`_QUEUE_STALL`, with what holds the workers."""
+    conn = ctx.rt.db.connection()
+    oldest = conn.execute("SELECT kind, created_at FROM jobs WHERE status = 'queued' ORDER BY created_at, id LIMIT 1"
+                          ).fetchone()  # fmt: skip
+    if oldest is None or not oldest["created_at"]:
+        return []
+    try:
+        since = datetime.fromisoformat(str(oldest["created_at"]).replace("Z", "+00:00"))
+    except ValueError:
+        return []
+    if since.tzinfo is None:
+        since = since.replace(tzinfo=UTC)
+    waited = ctx.now - since
+    if waited < _QUEUE_STALL:
+        return []
+    kinds = [r["kind"] for r in conn.execute("SELECT kind FROM jobs WHERE status = 'running' ORDER BY id")]
+    held = f"running: {', '.join(kinds)}" if kinds else "no job is running"
+    detail = f"A {oldest['kind']} job has waited {int(waited.total_seconds() // 60)} minutes to start; {held}."
+    return [Item("jobs.stalled", "jobs.stalled", "warning", "Jobs are not starting", detail, None,
+                 oldest["created_at"], ("Open jobs", "/jobs?status=running"))]
+
+
 def _update_available(ctx: Ctx) -> list[Item]:
     from stackhull.updates import policy  # noqa: PLC0415
 
@@ -354,7 +379,8 @@ for _n, _f in (("app.unhealthy", _app_unhealthy), ("app.exited", _app_exited), (
                ("job.failed", _job_failed), ("update.available", _update_available),
                ("selfupdate.available", _selfupdate_available), ("selfupdate.failed", _selfupdate_failed),
                ("cert.expiring", _cert_expiring), ("backup.stale", _backup_stale), ("disk.low", _disk_low),
-               ("net.segment", _net_segment), ("docker.unreachable", _docker_unreachable)):  # fmt: skip
+               ("net.segment", _net_segment), ("docker.unreachable", _docker_unreachable),
+               ("jobs.stalled", _jobs_stalled)):  # fmt: skip
     register(_n, _f)
 
 
