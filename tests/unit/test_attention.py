@@ -676,3 +676,43 @@ def test_a_queue_that_does_not_move_is_reported_and_clears_when_it_drains(api):
     with rt.db.transaction() as c:
         c.execute("UPDATE jobs SET status = 'succeeded'")
     assert only(rt, "jobs.stalled") == []
+
+
+# -- jobs.interrupted ------------------------------------------------------------------------------------------------
+
+
+def interrupted(rt, kind, finished, app_id=None, started=None):
+    with rt.db.transaction() as c:
+        c.execute("INSERT INTO jobs(kind, app_id, status, created_at, started_at, finished_at, actor, log_path)"
+                  " VALUES (?,?,'interrupted',?,?,?,'operator','l')", (kind, app_id, finished, started, finished))  # fmt: skip
+
+
+def test_an_interrupted_job_is_reported_until_the_same_kind_succeeds(api):
+    rt = api.rt
+    interrupted(rt, "app.redeploy", iso(-timedelta(hours=2)), "web")
+    interrupted(rt, "app.redeploy", iso(-timedelta(hours=1)), "web")
+    interrupted(rt, "app.redeploy", iso(-timedelta(hours=25)), "old")  # outside the 24 hour window
+    (item,) = only(rt, "jobs.interrupted")
+    assert (item["id"], item["kind"], item["severity"], item["app_id"]) == (
+        "jobs.interrupted:app.redeploy:web", "jobs.interrupted", "warning", "web")
+    assert item["since"] == iso(-timedelta(hours=2))
+    assert "2 interrupted" in item["detail"] and "none of its work was done" in item["detail"]
+    assert "Retry it from the Jobs page" in item["detail"]
+    assert item["action"]["to"] == "/jobs?status=interrupted&kind=app.redeploy&app_id=web"
+    job(rt, "app.redeploy", "succeeded", iso(-timedelta(minutes=30)), "other")  # another app does not clear it
+    assert len(only(rt, "jobs.interrupted")) == 1
+    job(rt, "app.redeploy", "succeeded", iso(-timedelta(minutes=10)), "web")
+    assert only(rt, "jobs.interrupted") == []
+
+
+def test_an_interrupted_job_that_had_started_says_its_work_may_be_partial(api):
+    rt = api.rt
+    interrupted(rt, "migrate.apply", iso(-timedelta(hours=1)), started=iso(-timedelta(hours=1, minutes=5)))
+    (item,) = only(rt, "jobs.interrupted")
+    assert item["id"] == "jobs.interrupted:migrate.apply" and item["app_id"] is None
+    assert "part of its work may be done" in item["detail"]
+    assert "Repeat the action that started it" in item["detail"]  # not a kind the Jobs page can retry
+
+
+def test_interrupted_jobs_sit_beside_the_stalled_queue_source():
+    assert {"jobs.stalled", "jobs.interrupted"} <= set(attention._SOURCES)
