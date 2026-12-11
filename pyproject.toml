@@ -60,6 +60,7 @@ markers = [
     # WP-296: tests/realdocker/ is collected by the normal gate but skipped unless DOCKER_REAL=1 and a daemon answers
     "realdocker: needs a real Docker daemon (DOCKER_REAL=1, Engine >= 28, Compose >= 2.40); see docs/development/testing.md",
     "no_auto_live_join_locks: opt out of tests/unit/conftest.py wrapping reapply_app in real network + app locks",
+    "docker_heavy: needs a real Docker daemon and heavy setup (root, iptables, image pulls, IPv6 networks); skipped unless CS_TEST_DOCKER_HEAVY=1",
 ]
 
 [tool.coverage.run]
