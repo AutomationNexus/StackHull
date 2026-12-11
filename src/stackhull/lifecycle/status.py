@@ -80,7 +80,9 @@ def app_summaries(rt: Any, *, links: bool = False) -> dict[str, Any]:
     installed = set(records.installed_apps(rt.db))
     # any container with an available digest (an errored later check keeps it)
     updatable = {r["app_id"] for r in rt.db.connection().execute(
-        "SELECT DISTINCT app_id FROM updates WHERE available_digest IS NOT NULL OR available_tag IS NOT NULL")}  # fmt: skip
+        "SELECT DISTINCT app_id FROM updates WHERE"
+        " (available_digest IS NOT NULL AND available_digest IS NOT held_digest)"
+        " OR (available_tag IS NOT NULL AND available_tag IS NOT held_tag)")}  # fmt: skip
     manual_only = _manual_only(rt, updatable)
     apps = []
     for m in rt.registry.all():

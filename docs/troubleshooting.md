@@ -162,7 +162,7 @@ See [storage.md](storage.md).
 
 | Check | Meaning | Fix |
 |---|---|---|
-| `edge.external_routes` | An external route is not served because its host is taken by the panel or an app, or its backend no longer validates (fail); or an enabled route has no Stackhull login (warn) | Remove or fix the route with `cs routes`, or switch it to SSO with `cs routes set <host> --auth sso`. |
+| `edge.external_routes` | An external route is not served because its host is taken by the panel or an app, or its backend no longer validates (fail); or an enabled route has no Stackhull login (warn) | Remove or fix the route with `cs routes list`, or switch it to SSO with `cs routes set <host> --auth sso`. |
 | `edge.app_login_only` | An app is published on the domain behind its own login only (warn) | Turn "Require Stackhull login" on in app detail, Settings, Login, unless that is what you want (new installs now start behind it). |
 | `edge.app_login_off` | An app set to its own login has that login turned off (fail) | Turn the app's own login on; the login guard has already switched it back to panel SSO. |
 | `edge.raw_tcp` | Raw TCP routes are on but an entrypoint, router or Traefik publish is missing (fail); or an app still publishes its direct host port beside the raw route (warn) | Apply the edge again from Settings > Domain & certs; remove the direct host port once the raw route works. |
