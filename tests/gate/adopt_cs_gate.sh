@@ -93,7 +93,11 @@ check_network_ids() {  # every baseline network id must still exist; new ones ar
 
 health() { curl -fsS --max-time 5 "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; }
 
-exited_count() { docker ps -aq --filter status=exited | wc -l; }
+exited_count() {  # managed containers either manager sees that are not running, deduplicated by id
+    { docker ps -aq --filter status=exited --filter label=io.stackhull.managed=true
+      docker ps -aq --filter status=exited --filter label=io.cognitivesystems.managed=true
+    } | sort -u | wc -l
+}
 
 # $1 = the output of an apply or a resume. With no container left on the old state dir the check syncs and
 # prints "N checked, none broken"; while one is, it only reads the stored rows ("N read, K not ok; not synced

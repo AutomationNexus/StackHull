@@ -183,7 +183,7 @@ def test_no_sync_is_queued_while_an_app_still_mounts_the_old_state_dir(tmp_path)
     ledger = _apply(host, _check(client))  # a broken stored row does not fail it: a redeploy and a sync settle it
     assert ledger.state == "applied"
     assert client.posted == [], "a sync could restart a consumer that cannot start again until redeployed"
-    assert "links: 2 read, 1 not ok; not synced while 1 app(s) still mount the old state dir" in host.out
+    assert "links: 2 read, 1 not ok; not synced while 1 container(s) still mount the old state dir" in host.out
     assert "  qbittorrent ← radarr (webhook-sink): error — radarr returned 401" in host.out
     assert host.out[-1] == "redeploy the listed apps, then run `cs links sync`"
     assert "cs redeploy homepage" in "\n".join(host.out)
