@@ -25,7 +25,7 @@ from stackhull.core.jobs import JobCancelled
 from stackhull.core.locks import LockBusy
 from stackhull.core.scheduler import Daily
 from stackhull.core.settings import Retention, Settings
-from stackhull.docker.controller import ComposeResult, ContainerSummary
+from stackhull.docker.controller import ComposeResult, ContainerSummary, DockerUnavailable
 from stackhull.lifecycle import records
 from stackhull.lifecycle.health import HealthGateFailed
 
@@ -653,7 +653,7 @@ class Docker:
         self.stop_result = stop_result or ComposeResult(True, 0, (), 0.0)
 
     def inspect_container(self, name, **kw):
-        return {"State": {"Running": self.running}}
+        return {"State": {"Running": self.running}} if name == "cs-alpha" else None
 
     def list_containers(self, labels, all=True):
         states = ["running" if self.running else "exited"]
@@ -666,6 +666,8 @@ class Docker:
         self.calls.append(("stop", str(project)))
         if self.stop_fails:
             raise RuntimeError("compose stop failed part-way")
+        if self.stop_result.ok:
+            self.running = self.sidecar_running = False
         return self.stop_result
 
     def compose_start(self, project, stack_dir, **kw):
@@ -784,7 +786,7 @@ def test_the_restart_is_kept_when_the_daemon_cannot_say_whether_the_main_contain
     world.rt.docker = Docker(calls, running=False, sidecar_running=True)
 
     def unknown(name, **kw):
-        raise RuntimeError("daemon did not answer")
+        raise DockerUnavailable("daemon did not answer")
 
     world.rt.docker.inspect_container = unknown
     records.set_desired_state(world.rt.db, "alpha", "stopped")
@@ -792,6 +794,7 @@ def test_the_restart_is_kept_when_the_daemon_cannot_say_whether_the_main_contain
     force_stop_alpha(monkeypatch)
     rec = go(world.rt)
     assert rec.status == "succeeded" and [c[0] for c in calls] == ["stop", "start", "gate"]
+    assert "alpha: Docker could not report the main container" in log_text(world.rt, rec)
 
 
 def test_an_app_the_operator_stopped_is_archived_and_left_stopped(world, monkeypatch):

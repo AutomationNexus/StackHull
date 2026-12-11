@@ -27,7 +27,7 @@ from stackhull.core.locks import LockBusy, acquire
 from stackhull.core.scheduler import Daily
 from stackhull.core.settings import Settings
 from stackhull.apps.registry import RegistryError
-from stackhull.docker.controller import ProjectName
+from stackhull.docker.controller import DockerError, DockerUnavailable, ProjectName
 from stackhull.lifecycle import records, stack_net
 from stackhull.lifecycle.health import HealthGateFailed, container_name, health_gate
 from stackhull.notify import emit
@@ -203,11 +203,12 @@ def _running(rt: Any, app_id: str) -> bool:
     return any(c.state == "running" for c in rt.docker.list_containers(labels, all=True))
 
 
-def _main_running(rt: Any, app_id: str) -> bool:
+def _main_running(ctx: JobContext, rt: Any, app_id: str) -> bool:
     """Return True when the app's main container is running; True as well when the daemon cannot say."""
     try:
         info = rt.docker.inspect_container(container_name(app_id, "main")) or {}
-    except Exception:  # unknown: the backup must not leave down an app it may have found up
+    except (DockerError, DockerUnavailable) as exc:  # unknown: never leave down an app that may have been up
+        ctx.log(f"{app_id}: Docker could not report the main container ({exc}); it is started again after the copy")
         return True
     return bool((info.get("State") or {}).get("Running"))
 
@@ -230,7 +231,7 @@ def _stopper(ctx: JobContext, rt: Any, app_id: str, manifest: Any, health: list[
             yield
             return
         proj, sd = ProjectName.for_app(app_id), rt.paths.stacks / app_id
-        restart = records.wants_running(rt.db, app_id) or _main_running(rt, app_id)  # decided before the stop
+        restart = records.wants_running(rt.db, app_id) or _main_running(ctx, rt, app_id)  # decided before the stop
         try:  # a stop that fails part-way still gets its start
             res = rt.docker.compose_stop(proj, sd, on_line=ctx.log)
             if not res.ok or res.timed_out:  # the app is still up: its databases are not copied from it
