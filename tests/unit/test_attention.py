@@ -827,6 +827,8 @@ def test_a_job_this_manager_runs_is_cancelled_from_the_jobs_page(api, monkeypatc
     monkeypatch.setattr(rt.runner, "runs_here", lambda job_id: job_id == overdue_id(rt))
     (item,) = only(rt, "jobs.overdue")
     assert "If it is stuck, cancel it from the Jobs page; the job stops at its next step." in item["detail"]
+
+
 # -- jobs.interrupted ------------------------------------------------------------------------------------------------
 
 
@@ -876,4 +878,4 @@ def test_an_interrupted_group_describes_its_latest_job(api):
 
 
 def test_interrupted_jobs_sit_beside_the_stalled_queue_source():
-    assert {"jobs.stalled", "jobs.interrupted"} <= set(attention._SOURCES)
+    assert {"jobs.stalled", "jobs.overdue", "jobs.interrupted"} <= set(attention._SOURCES)

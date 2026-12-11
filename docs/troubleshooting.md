@@ -294,7 +294,7 @@ spent waiting for a lock another job held does not count, and kinds whose runtim
 link speed, such as backups, verifies, installs, redeploys and update applies, have no limit; StackHull
 does not stop it, the item clears by itself once the job stops running, and a cancel takes effect at the
 job's next step; a job run from the command line is cancelled there, not from the Jobs page) and
-been going, so a legitimately long job is not mistaken for a fault), `jobs.interrupted` (a job a manager stop or
+`jobs.interrupted` (a job a manager stop or
 restart cut off in the last 24 hours, grouped by kind and app; it says whether the job had started and how to
 repeat it, and clears once the same kind succeeds for that app) and
 `source.error` (a check that
