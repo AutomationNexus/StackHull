@@ -38,6 +38,7 @@ from stackhull.lifecycle.hooks import (
     run_hook, VERIFY_HTTP_TIMEOUT,
 )  # fmt: skip
 
+from stackhull.links import kept
 from stackhull.links.capabilities import alias_of, parse_provides
 from stackhull.render.compose import adopted as adopted_refs
 from stackhull.render.compose import config_dir as render_config_dir
@@ -1030,10 +1031,17 @@ def _view(ctx: HookContext, rt: Any, provider: str, transport: Any) -> ProviderV
 
 
 def _linked_providers(db: Any, consumer: str) -> list[str]:
+    """Return the providers a consumer's hooks get a view of: not ``off``, and not a kept leftover report.
+
+    A row kept after a failed unlink (``links.kept``) is a provider the consumer moved away from: it renders into
+    nothing. Its ``off`` retry passes that provider to the unlink hook itself; secret scope (``_db_linked``) still
+    covers it.
+    """
     try:
         rows = db.connection().execute(
-            "SELECT DISTINCT provider FROM links WHERE consumer=? AND mode != 'off' ORDER BY provider",
-            (consumer,),
+            "SELECT DISTINCT provider FROM links WHERE consumer=? AND mode != 'off'"
+            f" AND NOT {kept.SQL} ORDER BY provider",  # nosec B608 - a constant
+            (consumer, kept.MARK),
         ).fetchall()
     except sqlite3.OperationalError:
         return []

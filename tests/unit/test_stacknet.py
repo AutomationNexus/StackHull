@@ -13,6 +13,7 @@ from stackhull.apps.manifest import load_manifest
 from stackhull.apps.stacks import STACK_IDS
 from stackhull.docker.controller import Docker, DockerError
 from stackhull.docker.fake import FakeDocker
+from stackhull.links import kept
 
 BUNDLED = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
 
@@ -140,6 +141,13 @@ def test_a_manual_pending_link_joins():
 
 def test_an_inactive_link_joins_nothing():
     assert stacknet.memberships(APPS, [_row("homepage", "sonarr", status="inactive")])["homepage"] == frozenset()
+
+
+def test_a_row_kept_only_to_report_leftovers_joins_nothing():
+    row = {**_row("homepage", "sonarr", status="error"), "last_error": f"refused; {kept.text('homepage')}"}
+    assert stacknet.memberships(APPS, [row])["homepage"] == frozenset()
+    other = {**_row("homepage", "sonarr", status="error"), "last_error": "sonarr returned 500"}
+    assert stacknet.memberships(APPS, [other])["homepage"] == frozenset({"arr"})  # an ordinary error still joins
 
 
 def test_no_row_joins_nothing():
