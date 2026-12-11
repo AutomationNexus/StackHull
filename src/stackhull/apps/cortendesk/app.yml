@@ -48,8 +48,8 @@ secrets:
 checklist:
   - id: third-party-image
     title: >-
-      CortenDesk is a third-party image from a single maintainer (ghcr.io/marcpope/cortendesk, AGPL-3.0). CS pins
-      it to an exact version and digest, but trusting that image is your decision.
+      CortenDesk is a third-party image from a single maintainer (ghcr.io/marcpope/cortendesk, AGPL-3.0). StackHull
+      pins it to an exact version and digest, but trusting that image is your decision.
   - id: forward-ports
     title: >-
       Clients connect straight to the host ports: forward 21115-21117 TCP and 21116 UDP, and point the remote-desktop

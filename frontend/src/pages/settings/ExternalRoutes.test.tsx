@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { res, sent, stubFetch } from '../../test/helpers'
+import { held, res, sent, sentCount, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { ExternalRoutes } from './ExternalRoutes'
 
@@ -72,4 +72,19 @@ test('the enabled switch sends a partial update and delete asks first', async ()
   expect(sent(f, 'DELETE /api/edge/external-routes/nas')).toBeUndefined()
   await userEvent.click(screen.getByRole('button', { name: 'Confirm delete' }))
   expect(sent(f, 'DELETE /api/edge/external-routes/nas')).toBeDefined()
+})
+
+test('Save is busy while the request is out, so a double click saves once', async () => {
+  const post = held(res(row({}), 201))
+  const f = stubFetch({ [LIST]: res([]), [POST]: post.route })
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Add route' }))
+  await userEvent.type(screen.getByLabelText('Host label'), 'nas')
+  await userEvent.type(screen.getByLabelText('Backend URL'), 'http://192.168.1.20:8080')
+  await userEvent.dblClick(screen.getByRole('button', { name: 'Save' }))
+  expect(sentCount(f, POST)).toBe(1)
+  expect(screen.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-busy', 'true')
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await post.answer()
+  expect(await screen.findByRole('button', { name: 'Add route' })).toBeInTheDocument()
 })

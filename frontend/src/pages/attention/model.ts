@@ -56,6 +56,7 @@ const KIND_ICONS: ReadonlyMap<string, NavIcon> = new Map<string, NavIcon>([
   ['source.error', Search],
   ['jobs.stalled', Clock],
   ['jobs.overdue', Clock],
+  ['jobs.interrupted', Clock],
 ])
 
 /** The glyph for a kind; any kind not in the table (a newer server's) gets the generic one. */

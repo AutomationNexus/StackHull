@@ -57,6 +57,12 @@ class FakeRegistry:
     def set_packs(self, manifests, dirs):
         self.packs = dict(manifests)
 
+    def set_custom(self, manifests):
+        self.custom = dict(manifests)
+
+    def holder_of(self, app_id):
+        return None
+
 
 def make_rt(state_dir, db):
     state_dir.packs.mkdir(parents=True, exist_ok=True)

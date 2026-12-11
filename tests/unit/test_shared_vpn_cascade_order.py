@@ -15,7 +15,7 @@ TORRENT = [{"capability": "torrent-client"}]
 # crossseed and qbittorrent as the catalog has them: a required torrent client one way, an optional webhook sink back
 QBIT_CROSSSEED = {
     "crossseed": {"consumes": ["torrent-client"], "required": ["torrent-client"],
-                  "provides": [{"capability": "webhook-sink"}]},
+                  "provides": [{"capability": "webhook-sink", "webhook": {"fields": {"infoHash": "$5"}}}]},
     "qbittorrent": {"provides": TORRENT, "consumes": ["webhook-sink"]},
 }  # fmt: skip
 

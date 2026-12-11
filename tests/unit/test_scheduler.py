@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from stackhull.core.jobs import JobConflict
 from stackhull.core.scheduler import Daily, Interval, Scheduler, SystemClock
 
 
@@ -200,6 +201,21 @@ def test_a_raising_action_does_not_stop_the_scheduler(make, caplog):
     assert "schedule demo.bad failed" in caplog.text
     assert good == [1]
     assert sorted(s.run_pending(clock.advance(seconds=60))) == ["demo.bad", "demo.good"]
+
+
+def test_a_queued_twin_skips_the_run_with_one_plain_line(make, caplog):
+    clock = Clock(local(2026, 6, 1, 12, 0))
+    s = make(clock=clock)
+
+    def action(rt):
+        raise JobConflict("a demo.job job is already queued or running")
+
+    start(s, "demo.job", Interval(60), action)
+    with caplog.at_level(logging.INFO):
+        assert s.run_pending(clock.advance(seconds=60)) == ["demo.job"]
+    (rec,) = [r for r in caplog.records if r.name == "stackhull.core.scheduler"]
+    assert rec.levelno == logging.INFO and rec.exc_info is None
+    assert rec.getMessage() == "schedule demo.job skipped: a demo.job job is already queued or running"
 
 
 def test_no_catch_up_after_a_long_gap(make):
