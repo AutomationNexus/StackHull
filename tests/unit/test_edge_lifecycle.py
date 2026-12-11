@@ -241,6 +241,17 @@ def test_edge_app_login_only_check_warns_for_an_app_without_a_manifest(env):
     assert r.status == "warn" and r.data == {"switched": ["appgone"], "by_default": []}
 
 
+def test_an_adguard_stored_on_its_own_login_before_the_sign_in_default_warns_without_saying_it_was_switched(env):
+    """The real AdGuard manifest defaults to the sign-in: a host stored on ``app`` since before is named, never blamed."""
+    add(env, "adguard", auth="app")
+    ctx = CheckContext(env.settings, env.docker, env.paths, 8800, None, None, env.db, Registry.load())
+    r = edge.check_app_login_only(ctx)
+    assert r.status == "warn" and r.data == {"switched": ["adguard"], "by_default": []}
+    assert "adguard is reachable from the internet behind its own login only" in r.summary
+    assert r.hint == 'Turn "Require Stackhull login" on in app detail > Settings > Login (new installs now start behind it).'
+    assert "back on" not in r.hint
+
+
 def test_traefik_addresses_and_trigger(env):
     assert edge.traefik_addresses(env) == frozenset()
     env.docker.add_container("cs-traefik", networks=[env.settings.network.name])
