@@ -46,8 +46,8 @@ def test_an_installed_app_without_a_definition_is_named(api):
     rows = {a["id"]: a for a in api.client().get("/api/apps?installed=true").json()["apps"]}
     assert rows["ghost"]["installed"] is True
     assert rows["ghost"]["state"] == "definition-missing"
-    failed = run_checks(api.rt.check_context, phase="doctor", ids=[drift.DEFINITION_MISSING])
-    assert [(r.id, r.status) for r in failed] == [(drift.DEFINITION_MISSING, "fail")]
+    failed = run_checks(api.rt.check_context, phase="doctor", ids=[drift.DEFINITION_MISSING_CHECK])
+    assert [(r.id, r.status) for r in failed] == [(drift.DEFINITION_MISSING_CHECK, "fail")]
     assert "ghost" in failed[0].summary and failed[0].hint
 
 

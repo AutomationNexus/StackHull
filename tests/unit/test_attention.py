@@ -413,6 +413,20 @@ def test_an_unhealthy_tunnel_is_reported_once(api, monkeypatch):
     assert only(api.rt, "vpn.tunnel") == []
 
 
+def test_no_tunnel_or_no_members_is_never_inspected(api, monkeypatch):
+    from stackhull.lifecycle import shared_vpn
+
+    calls = []
+    monkeypatch.setattr(api.rt.docker, "inspect_container", lambda name, **kw: calls.append(name))
+    monkeypatch.setattr(shared_vpn, "deployed", lambda rt: [])
+    assert only(api.rt, "vpn.tunnel") == []
+    assert calls == []  # a host without a shared VPN never touches the daemon for this
+    monkeypatch.setattr(shared_vpn, "deployed", lambda rt: ["a"])
+    monkeypatch.setattr(api.rt.docker, "inspect_container",
+                        lambda name, **kw: {"Id": "g", "State": {"Running": False, "Health": {"Status": "unhealthy"}}})
+    assert only(api.rt, "vpn.tunnel") == []  # a stopped tunnel is not running-unhealthy
+
+
 def test_job_failed_grouping_clearing_and_window(api):
     rt = api.rt
     for h in (1, 2):
