@@ -230,12 +230,12 @@ Settings are changed in the panel (Settings).
 `--yes` is refused by `cs migrate`: the phrase is always typed. The full procedure is in the
 migration guide, [migration-from-v1.md](migration-from-v1.md).
 
-## Adopting from CognitiveSystems 1.x
+## Adopting from the predecessor (cognitivesystems) 1.x
 
 | Command | What it does |
 |---|---|
 | `cs adopt [--json]` | Report the adoption plan and any blockers; change nothing (the default, same as `--dry-run`) |
-| `cs adopt --apply [--confirm PHRASE]` | Move a CS 1.x host over in place (phrase `adopt cognitivesystems`) |
+| `cs adopt --apply [--confirm PHRASE]` | Move a `cognitivesystems` 1.x host over in place (phrase `adopt cognitivesystems`) |
 | `cs adopt --resume` | Finish an interrupted adoption; no phrase needed |
 | `cs adopt --rollback [--confirm PHRASE]` | Restore the predecessor, byte-for-byte from the snapshot (phrase `roll back adoption`) |
 | `cs adopt --purge-old [--confirm PHRASE]` | Remove the predecessor unit and `/opt` tree after a verified adoption (phrase `purge the old install`) |

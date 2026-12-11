@@ -102,6 +102,18 @@ A new certificate is put in place under one lock, so nothing serves a half-writt
 A crash in the middle is resumed when the manager starts. A daily safety net compares what each
 endpoint serves with `current` and repairs a stale consumer.
 
+Before the swap waits for its lock, a certificate the CA has just issued is kept in
+`certs/<name>/issued/` (same permissions as a version). If the manager stops, the job is cancelled or
+the lock wait fails, the next issue swaps that certificate in without placing a new order, and the
+manager queues that issue when it starts. The kept copy is removed once its version is stored and
+served. It is also removed when it no longer fits (wrong key, names missing, expired, other staging
+setting) or when its swap has failed twice. After the first failed swap it waits out the 24 h backoff
+like any failed issue.
+
+Just before lego runs, the certificate records an unfinished attempt. If the manager dies inside
+lego, that record stays visible in the status and engages the 24 h backoff instead of ordering again
+at once. While the issue is still running it does not count as a failure.
+
 A raw TCP route is not a consumer and does not change any of this: the edge forwards the connection to the
 app without terminating TLS, so the app keeps its own certificate decision (Plex serves its `plex.direct`
 chain or the StackHull certificate for `plex.<domain>`) and the render never touches the certificate files.

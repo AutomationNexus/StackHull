@@ -8,6 +8,8 @@ All notable changes to Stackhull are documented here. The format follows
 
 ### Changed
 
+- The authenticator issuer stays `Stackhull`; an authenticator enrolled before a display rename of the
+  product keeps its label, with no re-enrolment needed.
 - The release notes shipped with the package now cover the 1.0.x releases, so the update preview and the
   panel show notes for the installed version.
 - Error messages, CLI output, migration reports and the published docs no longer cite internal tag numbers.

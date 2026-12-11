@@ -10,10 +10,10 @@
 import { useEffect, useState } from 'react'
 import { ApiError, api, isAbortError, type Schemas } from './client'
 import { TERMINAL, useLogStream, type LogEntry } from '../hooks/useLogStream'
+import { RECONNECT_MS } from './sse'
 
 export { TERMINAL } from '../hooks/useLogStream'
-
-export const RECONNECT_MS = [1000, 2000, 4000]
+export { RECONNECT_MS }
 export const POLL_MS = 2000
 /** Failed polls in a row before the view stops asking. */
 export const POLL_FAILURES = 3
