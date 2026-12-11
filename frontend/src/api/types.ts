@@ -7276,7 +7276,7 @@ export interface components {
         };
         /**
          * LinkOut
-         * @description One link row; ``hint`` is set for the two states the operator resolves.
+         * @description One link row; ``hint`` is set for the states the operator resolves (take over, or redeploy the consumer).
          */
         LinkOut: {
             /** Capability */
