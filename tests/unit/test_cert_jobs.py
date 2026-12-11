@@ -521,6 +521,44 @@ def test_a_staged_certificate_already_stored_is_discarded_without_an_order(rt):
     assert "already stored" in logtext(rt, job)
 
 
+def stage_v1_with_current_lagging(rt) -> CertStore:
+    """A death after the row referenced v1 and before ``current`` served it, with the bundle still staged."""
+    assert run(rt).status == "succeeded"
+    cs = CertStore(rt)
+    d = cs.version_dir("default", 1)
+    cs.stage_issued("default", (d / "fullchain.pem").read_bytes(), (d / "privkey.pem").read_bytes(),
+                    {"staging": True})
+    (cs.root / "default" / "current").unlink()
+    with rt.db.transaction() as conn:  # not due, so a due-only job has nothing else to do
+        conn.execute("UPDATE certs SET staging=1")
+    return cs
+
+
+def test_a_referenced_certificate_that_is_not_served_yet_is_kept_and_swapped(rt):
+    cs = stage_v1_with_current_lagging(rt)
+    job = rt.runner.run_inline("cert.issue", {"name": "default", "when_due": True}, actor="system")
+    assert job.status == "succeeded", job.error
+    assert len(rt.docker.lego_runs) == 1 and current(cs) == "v2" and not cs.has_issued("default")
+    assert "is not used" not in logtext(rt, job)
+
+
+def test_a_swap_the_safety_net_finished_during_the_lock_wait_is_not_written_again(rt, monkeypatch):
+    cs = stage_v1_with_current_lagging(rt)
+    real_locked = swap.locked
+
+    @contextmanager
+    def net_finishes_first(ctx, extra=()):
+        cs.activate("default", 1)  # the safety net held the locks first and completed v1
+        with real_locked(ctx, extra):
+            yield
+
+    monkeypatch.setattr(swap, "locked", net_finishes_first)
+    job = rt.runner.run_inline("cert.issue", {"name": "default", "when_due": True}, actor="system")
+    assert job.status == "succeeded", job.error
+    assert cs.versions() == [1] and current(cs) == "v1" and not cs.has_issued("default")
+    assert "already stored as v1" in logtext(rt, job)
+
+
 def test_a_failed_swap_keeps_the_certificate_once_and_discards_it_the_second_time(rt, monkeypatch):
     def broken(ctx, name, fullchain, key, names=()):
         raise swap.SwapError("the edge does not serve the new certificate")

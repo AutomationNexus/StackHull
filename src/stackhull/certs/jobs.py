@@ -235,8 +235,9 @@ def _staged(ctx: JobContext, name: str) -> tuple[StagedBundle, BundleInfo] | Non
     """Return the staged bundle when it can still be swapped in; discard one that cannot.
 
     Usable: readable, the key matches, every required name is covered, not expired, issued under the
-    current staging setting, and not the certificate the row already references (a swap that finished
-    after the bundle was staged).
+    current staging setting, and not the certificate the row references and ``current`` serves (a swap
+    that finished after the bundle was staged). A row that references it while ``current`` lags is a swap
+    the safety net has not finished yet: the bundle is kept, and the check runs again under the locks.
     """
     store = CertStore(ctx.runtime)
     if not store.has_issued(name):
@@ -257,14 +258,13 @@ def _unusable(rt: Any, name: str, staged: StagedBundle) -> str | None:
     """Return why a staged bundle cannot be swapped in, or None (``CertError`` for a bad bundle)."""
     names = required_names(rt, name)
     info = parse_bundle(staged.fullchain, staged.key, names)
-    row = CertStore(rt).row(name)
     if not names:
         return f"certificate {name} has no names to issue"
     if datetime.fromisoformat(info.not_after.replace("Z", "+00:00")) <= datetime.now(UTC):
         return "it has expired"
     if bool(staged.meta.get("staging")) != bool(rt.settings.certs.staging):
         return "the staging setting changed"
-    if row is not None and row["version"] > 0 and row["serial"] == info.serial:
+    if _stored(rt, name, info.serial):
         return "it is already stored"
     return None
 
@@ -371,6 +371,10 @@ def _issue(ctx: JobContext, name: str, staged: tuple[StagedBundle, BundleInfo] |
     # Not a cancellation point: the bundle is staged, so a cancel ends the lock wait below and keeps it.
     _Uncancellable(ctx).step("store the certificate")
     with swap.locked(ctx):
+        if staged is not None and _stored(rt, name, info.serial):  # the safety net finished it during the wait
+            ctx.log(f"the certificate issued earlier is already stored as v{store.active(name)}; nothing to swap")
+            store.clear_issued(name)
+            return
         try:
             n = swap.run(_Uncancellable(ctx), name, fullchain, key_bytes, names)
         except CertError:
