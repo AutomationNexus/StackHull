@@ -839,6 +839,22 @@ class ProvideWebhook(_Model):
         return self
 
 
+WEBHOOK_TOKENS = 6  # the script qBittorrent runs per sink receives <F> <L> <N> <T> <I> <Z>: $1 to $6
+
+
+def _sink_problems(p: ProvideSpec) -> Iterator[str]:
+    """Yield what a ``webhook-sink`` provide declares that qBittorrent's script cannot honour at link time."""
+    where = f"provides.{p.capability}"
+    if p.webhook is None:
+        yield f"{where}.webhook: a webhook-sink provide declares the form fields its endpoint accepts"
+        return
+    if p.auth is not None and p.auth.value is not None:
+        yield f"{where}.auth.value: a webhook-sink sends the bare key or '<scheme> <key>', not a header value of its own"
+    tokens = [*p.webhook.fields.values(), *p.webhook.require]
+    if any(t.startswith("$") and int(t[1]) > WEBHOOK_TOKENS for t in tokens):
+        yield f"{where}.webhook: the script receives only ${WEBHOOK_TOKENS} arguments: use $1 to ${WEBHOOK_TOKENS}"
+
+
 class ProvideSpec(_Model):
     """A capability this app provides."""
 
@@ -1580,6 +1596,8 @@ class AppManifest(_Model):
                 yield f"provides.{p.capability}.scrape_interval: for a metrics provide only"
             if p.webhook is not None and str(p.capability) != "webhook-sink":
                 yield f"provides.{p.capability}.webhook: for a webhook-sink provide only"
+            if str(p.capability) == "webhook-sink":
+                yield from _sink_problems(p)
         provided = [p.capability for p in self.provides]
         if len(set(provided)) != len(provided):
             yield "provides: duplicate capability"
