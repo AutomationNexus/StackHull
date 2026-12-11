@@ -1535,7 +1535,7 @@ def check_grants(ctx: CheckContext) -> CheckResult | None:
 
     One line per active grant (tool -> network, expires in N min) as a warn: it is an open hole by design, so it is
     shown, not fixed. An expired grant whose tool is still attached is a fail (report-only, ADR-051): the
-    ``net.grant_expire`` job runs every minute and at startup, so waiting or ``cs doctor --fix`` clears it.
+    ``net.grant_expire`` job runs every minute and at startup, so waiting or ``cs net revoke`` clears it.
     Silent when there is no grant row at all. Names only, never an address.
     """
     if ctx.db is None or ctx.registry is None or ctx.docker is None:
@@ -1591,10 +1591,10 @@ def check_grants(ctx: CheckContext) -> CheckResult | None:
                 continue
             if net_grants.expired(r):
                 fails.append((f"grant expired but {r['tool']} is still on {r['network']} ({', '.join(joined)})",
-                              "run cs doctor --fix / wait for net.grant_expire"))  # fmt: skip
+                              "wait for net.grant_expire (it runs every minute) or run cs net revoke <id>"))  # fmt: skip
             else:
                 fails.append((f"grant revoked but {r['tool']} is still on {r['network']} ({', '.join(joined)})",
-                              "cs net revoke is reapplied by net.stack_reconcile; wait for it"))  # fmt: skip
+                              "the revoke is reapplied by net.stack_reconcile; wait for it"))  # fmt: skip
     except (DockerError, DockerUnavailable):
         return None
     data = {"grants": [r["id"] for r in all_rows]}

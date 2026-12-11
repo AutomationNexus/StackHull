@@ -87,18 +87,19 @@ test('the counters read the fixture data and each labeled tile links to its page
       ],
     }),
     'GET /api/updates': res([
-      { app: 'a', available_digest: 'sha256:new', current_digest: 'sha256:old', held_digest: null },
-      { app: 'b', available_digest: 'sha256:h', current_digest: 'sha256:old', held_digest: 'sha256:h' },
-      { app: 'c', available_digest: null, current_digest: 'sha256:old', held_digest: null },
+      { app: 'a', profile: 'safe', available_digest: 'sha256:new', current_digest: 'sha256:old', held_digest: null },
+      { app: 'b', profile: 'safe', available_digest: 'sha256:h', current_digest: 'sha256:old', held_digest: 'sha256:h' },
+      { app: 'c', profile: 'safe', available_digest: null, current_digest: 'sha256:old', held_digest: null },
+      { app: 'd', profile: 'manual', available_tag: 'v2', available_digest: null, held_digest: null, held_tag: null },
     ]),
     'GET /api/certs': res([cert(20)]),
   }))
   renderAt(<Dashboard />, '/')
   expect(await screen.findByText('2 running')).toBeInTheDocument()
   expect(screen.getByText('1 stopped · 1 unhealthy')).toBeInTheDocument()
-  // one newer digest, one rolled back (held), one current: the server's pending definition
+  // one newer digest counts; a rolled-back digest (b) and a manual-profile offer (d) do not
   expect(screen.getByText('1 available')).toBeInTheDocument()
-  expect(screen.getByText('3 images checked')).toBeInTheDocument()
+  expect(screen.getByText('4 apps checked')).toBeInTheDocument()
   expect(screen.getByText('20 days left')).toBeInTheDocument()
   expect(screen.getByText('1 running')).toBeInTheDocument()
   expect(screen.getByText('2 interrupted')).toBeInTheDocument()

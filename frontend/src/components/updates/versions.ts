@@ -92,6 +92,12 @@ export const hasPending = (r: Row) =>
   (r.available_digest != null && r.available_digest !== r.held_digest) ||
   (!!r.available_tag && r.available_tag !== r.held_tag)
 
+/** Profiles whose offers reach the Attention inbox and the dashboard's "available" figure (the server's ANNOUNCING). */
+export const ANNOUNCING_PROFILES: ReadonlySet<string> = new Set(['safe', 'notify'])
+
+/** An app's offer counts toward the "available" figure only when its profile announces and the move is still pending. */
+export const countsAsAvailable = (r: Row) => ANNOUNCING_PROFILES.has(r.profile) && hasPending(r)
+
 const offered = (r: Row) => !!(r.available_digest || r.available_tag)
 
 /** Apply is per app: a container whose only version offer is the untested tag moves only with `allow_untested`.

@@ -39,6 +39,15 @@ def test_ls_json_and_one_app(cli, capsys):
     assert [r["app"] for r in json.loads(capsys.readouterr().out)] == ["b"]
 
 
+def test_ls_header_counts_only_announcing_profiles_and_live_offers(cli, capsys):
+    rows = [vrow("a", profile="safe"), vrow("b", profile="manual"),
+            vrow("c", profile="safe", available_digest="sha256:x", held_digest="sha256:x", available_tag=None)]
+    assert run_with(cli, Fake({LIST: [jdoc(rows)]}), "updates", "ls") == 0
+    out = capsys.readouterr().out
+    assert "1 app has an update" in out  # the manual offer and the rolled-back digest stay out of the header
+    assert "b" in out  # the manual app's row is still listed
+
+
 def test_skip_and_hold_post_the_tag_and_unhold_deletes(cli, capsys):
     f = Fake({("POST", "/api/updates/a/skip"): [jdoc({"app": "a", "skipped_tag": "1.3.0"})],
               ("POST", "/api/updates/a/hold"): [jdoc({"app": "a", "held_tag": "1.3.0"})],
