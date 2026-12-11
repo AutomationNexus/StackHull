@@ -153,7 +153,7 @@ graph LR
   BAZ -->|sonarr / radarr blocks| RAD
   SEE[seerr] -.->|checklist, then arr settings: quality profile, root| SON
   SEE -.->|arr settings: quality profile, root folder| RAD
-  SEE -.->|checklist: first Plex sign-in| PLEX
+  SEE -.->|checklist: first sign-in, choose the server| PLEX
   WIZ[wizarr] -.->|checklist: Plex setup| PLEX
   TAU[tautulli] -->|PMS block in config.ini| PLEX
   MAI[maintainerr] -->|settings API| PLEX
@@ -451,8 +451,9 @@ Steps that need a human or a third-party login are shown as **checklist items** 
 with a deep link and a Done tick; ticking one re-syncs that app's links.
 
 - The Plex claim token (at install).
-- The first Plex sign-in in Seerr, and Wizarr's Plex setup. With Jellyfin as the media server,
-  Seerr, Wizarr, Tautulli, Maintainerr and the Arr apps' Plex connections are pointed at it by hand.
+- Seerr's first setup, straight after install: open Seerr and choose the media server you use (Plex, Jellyfin or
+  Emby) on its first page; StackHull sets no media server in Seerr. Also Wizarr's Plex setup. With Jellyfin as the
+  media server, Wizarr, Tautulli, Maintainerr and the Arr apps' Plex connections are pointed at it by hand.
 - Adding Threadfin as a Plex DVR tuner.
 - Prowlarr indexer accounts and cookies; tagging the indexers that should use the Cloudflare
   solver.

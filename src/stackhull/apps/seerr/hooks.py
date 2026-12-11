@@ -5,7 +5,8 @@ Notes
 Expected, unverified (WP-38 proves them): ``main.apiKey`` in ``config/settings.json``, ``GET
 /api/v1/settings/public`` -> ``initialized``, and ``/api/v1/settings/{sonarr,radarr}`` with the body shape
 below (Seerr ``server/routes/settings/{sonarr,radarr}.ts``, ``server/interfaces/api/settingsInterfaces.ts``).
-Until the first Plex sign-in finishes the setup wizard, every link waits on the ``plex-signin`` checklist item.
+Until the first media-server sign-in finishes the setup wizard, every link waits on the ``plex-signin`` checklist item
+(the id predates Jellyfin and Emby sign-ins and is kept, because stored checklist ticks are keyed by it).
 """
 
 from __future__ import annotations
@@ -56,13 +57,13 @@ def _gate(ctx):
 
 
 def link_media_server(ctx, provider):
-    """Seerr's Plex server is set during its first sign-in; wait for it, then there is nothing to write."""
+    """Seerr's media server is set during its first sign-in; wait for it, then there is nothing to write."""
     _gate(ctx)
     return []
 
 
 def unlink_media_server(ctx, provider):
-    """Nothing to undo: the Plex server belongs to the operator's sign-in."""
+    """Nothing to undo: the media server belongs to the operator's sign-in."""
 
 
 def _get(ctx, path, what):
