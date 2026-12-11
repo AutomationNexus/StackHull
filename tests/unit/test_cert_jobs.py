@@ -55,6 +55,7 @@ def rt(life, tmp_path, monkeypatch):
     monkeypatch.setattr(store, "chown", lambda *a: None)
     if os.name == "nt":  # symlinks need a privilege here; a file holding the target is enough
         monkeypatch.setattr(store.os, "symlink", lambda src, dst: Path(dst).write_text(src))
+        monkeypatch.setattr(swap.os, "readlink", lambda p: Path(p).read_text())  # and reads it back
     monkeypatch.setattr(jobs, "dns_preflight", lambda rt_, names: [CheckResult("certs.dns", "ok", "fine")])
     monkeypatch.setattr(edge, "apply_edge", lambda ctx, **kw: rt.applies.append((kw, edge_held(rt))))
     monkeypatch.setattr(store, "apply_edge", lambda ctx: rt.applies.append(({"point": True}, edge_held(rt))))
@@ -445,7 +446,8 @@ def test_a_failed_lock_wait_keeps_the_issued_certificate(rt, monkeypatch):
     monkeypatch.setattr(swap, "locked", failing_lock(LockBusy("edge is held")))
     job = run(rt)
     assert job.status == "failed" and CertStore(rt).has_issued("default")
-    assert not jobs.in_backoff(rt)  # finishing the swap places no order, so nothing waits 24 h
+    assert jobs.in_backoff(rt) and daily_check(rt) is None  # a recorded failure backs off, bundle or not
+    assert not jobs.in_backoff(rt, now=datetime.now(UTC) + timedelta(hours=25))
     monkeypatch.setattr(swap, "locked", real_locked)
     assert run(rt).status == "succeeded" and len(rt.docker.lego_runs) == 1
 
@@ -519,14 +521,60 @@ def test_a_staged_certificate_already_stored_is_discarded_without_an_order(rt):
     assert "already stored" in logtext(rt, job)
 
 
-def test_a_failed_swap_discards_the_staged_certificate(rt, monkeypatch):
+def test_a_failed_swap_keeps_the_certificate_once_and_discards_it_the_second_time(rt, monkeypatch):
     def broken(ctx, name, fullchain, key, names=()):
         raise swap.SwapError("the edge does not serve the new certificate")
 
     monkeypatch.setattr(swap, "run", broken)
+    cs = CertStore(rt)
+    assert run(rt).status == "failed" and cs.has_issued("default")  # a transient failure keeps it
+    assert jobs.in_backoff(rt) and not jobs.swap_pending(cs, "default")
+    assert run(rt).status == "failed" and not cs.has_issued("default")
+    assert len(rt.docker.lego_runs) == 1 and jobs.in_backoff(rt)
+
+
+def test_a_bad_bundle_in_the_swap_is_discarded_at_once(rt, monkeypatch):
+    def broken(ctx, name, fullchain, key, names=()):
+        raise store.CertError("the key does not match the certificate")
+
+    monkeypatch.setattr(swap, "run", broken)
+    assert run(rt).status == "failed" and not CertStore(rt).has_issued("default")
+
+
+def test_a_consumer_failure_after_the_swap_removes_the_stored_copy(rt, monkeypatch):
+    real = swap.run
+
+    def consumer_fails(ctx, name, fullchain, key, names=()):
+        real(ctx, name, fullchain, key, names)
+        raise swap.SwapError("1 consumer check(s) failed: appsso: handshake")
+
+    monkeypatch.setattr(swap, "run", consumer_fails)
     job = run(rt)
-    assert job.status == "failed" and not CertStore(rt).has_issued("default")
-    assert jobs.in_backoff(rt)  # a bad bundle backs off like any failure instead of looping
+    cs = CertStore(rt)
+    assert job.status == "failed" and cs.active() == 1 and not cs.has_issued("default")
+    assert "its staged copy is removed" in logtext(rt, job)
+
+
+def test_a_bad_bundle_whose_revert_requeues_it_stops_after_the_second_swap(rt, monkeypatch, accepting):
+    seed(rt, staging=True)
+    add_app(rt, "appsso")  # uncovered: every edge apply would queue an issue
+
+    def reverting(ctx, name, fullchain, key, names=()):
+        on_edge_applied(rt)  # the revert re-applies the edge, which runs the post-apply hooks
+        raise swap.SwapError("the edge does not serve the new certificate")
+
+    monkeypatch.setattr(swap, "run", reverting)
+    assert run(rt).status == "failed" and len(rt.docker.lego_runs) == 1
+    for _ in range(10):  # bounded: a loop would keep queueing
+        ids = [j.id for j in rt.runner.list(status="queued")]
+        if not ids:
+            break
+        with rt.db.transaction() as conn:  # run_inline stands in for the runner picking the queued job up
+            for job_id in ids:
+                conn.execute("UPDATE jobs SET status='cancelled' WHERE id=?", (job_id,))
+        rt.runner.run_inline("cert.issue", {"name": "default", "when_due": True}, actor="system")
+    assert queued(rt) == [] and len(rt.docker.lego_runs) == 1
+    assert not CertStore(rt).has_issued("default")
 
 
 def test_unfinished_issue_engages_the_backoff(rt, monkeypatch):

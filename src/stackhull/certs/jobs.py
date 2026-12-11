@@ -46,6 +46,7 @@ LAST_CHECK: dict[str, str] = {}  # in memory: the status route shows when the da
 # Written before lego runs; a failure record or a successful activation replaces it, so it survives only an
 # issue that never finished (a manager death inside lego) and then engages the backoff.
 UNFINISHED = "an issue was started and has not finished"
+SWAP_TRIES = 2  # a staged bundle whose swap failed this often is discarded (it never loops)
 _QUEUE = threading.Lock()
 
 
@@ -88,16 +89,26 @@ def in_backoff(rt: Any, name: str = DEFAULT, now: datetime | None = None) -> boo
 
     A failed attempt is a ``failed`` row, or (WP-189) an ``active`` one that kept serving its valid
     version and carries the attempt's ``last_error``; a successful issue clears ``last_error``. A staged
-    bundle never backs off: finishing its swap places no new order.
+    bundle no failure was recorded against since it was staged does not back off: finishing its swap
+    places no new order. Once its swap fails, the backoff applies as to any failure.
     """
     store = CertStore(rt)
-    if store.has_issued(name):
+    if swap_pending(store, name):
         return False
     row = store.row(name)
     if not row or not row["last_attempt_at"] or (row["status"] != "failed" and not row["last_error"]):
         return False
     at = datetime.fromisoformat(row["last_attempt_at"].replace("Z", "+00:00"))
     return (now or datetime.now(UTC)) - at < BACKOFF
+
+
+def swap_pending(store: CertStore, name: str) -> bool:
+    """Return whether a staged bundle waits for its swap with no failure recorded since it was staged."""
+    try:
+        staged = store.staged_issued(name)
+    except CertError:
+        return False  # unreadable: the next issue discards it; until then it backs off like any failure
+    return staged is not None and not staged.meta.get("failed_at")
 
 
 def queue_issue(rt: Any, name: str = DEFAULT, actor: str = "operator", when_due: bool = False) -> int:
@@ -127,7 +138,7 @@ def daily_check(rt: Any) -> int | None:
     for name in all_names(rt):
         if not required_names(rt, name):
             continue
-        if not store.has_issued(name) and (in_backoff(rt, name) or needs_issue(rt, name) is None):
+        if in_backoff(rt, name) or (not store.has_issued(name) and needs_issue(rt, name) is None):
             continue  # a staged bundle is queued even when nothing is due: its swap was interrupted
         queued = queue_issue(rt, name, "scheduler", when_due=True) or queued
     return queued
@@ -142,7 +153,7 @@ def start_staged_issues(rt: Any) -> None:
     store = CertStore(rt)
     for name in all_names(rt):
         try:
-            if store.has_issued(name):
+            if store.has_issued(name) and not in_backoff(rt, name):  # a swap that failed waits out the backoff
                 log.info("certificate %s was issued but not stored; queueing its swap (no new order)", name)
                 queue_issue(rt, name, "system", when_due=True)
         except Exception:
@@ -258,6 +269,48 @@ def _unusable(rt: Any, name: str, staged: StagedBundle) -> str | None:
     return None
 
 
+def _swap_failed(ctx: JobContext, name: str, info: BundleInfo) -> None:
+    """Count a failed swap of the staged bundle; keep it for one more try unless it is stored or failed twice.
+
+    A failure before the new version is referenced (a TLSA hold, a disk error, the edge not serving it) is
+    often transient, so the bundle is kept and the 24 h backoff applies. A second failed swap discards it,
+    which also ends a loop of a bad bundle whose revert re-applies the edge and queues it again.
+    """
+    store = CertStore(ctx.runtime)
+    if not store.has_issued(name):
+        return
+    if _stored(ctx.runtime, name, info.serial):
+        ctx.log("the issued certificate is stored; its staged copy is removed")
+        store.clear_issued(name)
+        return
+    try:
+        failures = store.note_issued_failure(name, swap=True)
+    except (OSError, ValueError):
+        failures = SWAP_TRIES
+    if failures >= SWAP_TRIES:
+        ctx.log(f"the swap of the issued certificate failed {failures} times; it is discarded")
+        store.clear_issued(name)
+    else:
+        ctx.log("the issued certificate is kept for one more swap after the backoff")
+
+
+def _note_staged_failure(ctx: JobContext, name: str) -> None:
+    """Mark a staged bundle as failed since staging, so the backoff applies to it again."""
+    store = CertStore(ctx.runtime)
+    try:
+        if store.has_issued(name):
+            store.note_issued_failure(name)
+    except (OSError, ValueError):
+        store.clear_issued(name)  # its record cannot be written: a bundle that cannot back off is not kept
+
+
+def _stored(rt: Any, name: str, serial: str) -> bool:
+    """Return whether ``serial`` is the referenced version and ``current`` already points at it."""
+    row = CertStore(rt).row(name)
+    return (row is not None and row["version"] > 0 and row["serial"] == serial
+            and swap.current_version(CertStore(rt), name) == row["version"])  # fmt: skip
+
+
 def _is_next_key(rt: Any, name: str, key: bytes) -> bool:
     """Return whether ``key`` is the stored next TLSA key (its swap makes the next key current)."""
     want = tlsa_keys.next_spki(rt, name)
@@ -289,6 +342,7 @@ def issue(ctx: JobContext, params: dict[str, Any]) -> None:
     except JobCancelled:
         raise
     except Exception as exc:
+        _note_staged_failure(ctx, name)
         _record_failure(ctx, name, exc)
         raise
 
@@ -319,8 +373,11 @@ def _issue(ctx: JobContext, name: str, staged: tuple[StagedBundle, BundleInfo] |
     with swap.locked(ctx):
         try:
             n = swap.run(_Uncancellable(ctx), name, fullchain, key_bytes, names)
+        except CertError:
+            store.clear_issued(name)  # the bundle itself is bad: the next issue orders afresh
+            raise
         except Exception:
-            store.clear_issued(name)  # the swap ran with this bundle and failed: the next issue orders afresh
+            _swap_failed(ctx, name, info)
             raise
     store.clear_issued(name)
     if choice == "next":

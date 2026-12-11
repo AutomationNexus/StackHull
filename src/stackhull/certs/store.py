@@ -534,6 +534,22 @@ class CertStore:
             raise
         shutil.rmtree(old, ignore_errors=True)
 
+    def note_issued_failure(self, name: str, swap: bool = False) -> int:
+        """Record a failed attempt with the staged bundle in its ``meta.json``; return its failed swaps.
+
+        ``failed_at`` marks that a failure was recorded after staging (the backoff applies again);
+        ``failures`` counts the swaps that ran with this bundle and failed.
+        """
+        d = self.issued_dir(name)
+        meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+        if not isinstance(meta, dict):
+            raise CertError("the staged certificate is unreadable (meta.json is not an object)")
+        meta["failed_at"] = now_iso()
+        if swap:
+            meta["failures"] = int(meta.get("failures", 0)) + 1
+        self._put(d / "meta.json", json.dumps(meta, sort_keys=True).encode())
+        return int(meta.get("failures", 0))
+
     @staticmethod
     def _clear_leftovers(base: Path) -> None:
         """Remove half-written or set-aside bundles (each may hold a full key)."""
