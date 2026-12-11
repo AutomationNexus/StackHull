@@ -10,6 +10,9 @@ from stackhull.docker.controller import ProjectName
 from stackhull.lifecycle import alloc, exposure_default, health, records
 
 _RUNNING = "running"
+# The state of an installed app the registry no longer ships: it stays listed (its containers may still run) and
+# names why it cannot be managed until its definition is back.
+DEFINITION_MISSING = "definition-missing"
 
 
 def _ps(rt: Any, app_id: str) -> list[dict]:
@@ -106,6 +109,15 @@ def app_summaries(rt: Any, *, links: bool = False) -> dict[str, Any]:
                      "source": rt.registry.source_of(m.id),
                      "has_icon": rt.registry.icon_file(m.id) is not None,
                      "switch": app_switch.summary(rt, m.id, installed)})  # fmt: skip
+    known = {a["id"] for a in apps}
+    for app_id in sorted(installed - known):
+        extra = {"url": None, "lan_port": None} if links else {}
+        apps.append({"id": app_id, "name": app_id, "group": "custom", "installed": True,
+                     "state": DEFINITION_MISSING, "unhealthy": False, **extra,
+                     "update_available": False, "update_manual_only": False, "install_exposure": None,
+                     "needs_domain": False, "lan_risks": [], "lan_risk_messages": {},
+                     "domain_risk_messages": {}, "source": "custom", "has_icon": False, "switch": None})
+    apps.sort(key=lambda a: a["id"])
     return {"apps": apps}
 
 
