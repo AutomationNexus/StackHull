@@ -810,6 +810,24 @@ def test_prune_runs_at_the_end_of_a_successful_run(world):
     assert not (world.target / old).exists() and len(world.set_dirs()) == 1
 
 
+def test_prune_also_runs_at_the_end_of_a_partial_run(world, monkeypatch):
+    world.conf("backups", retention=Retention(daily=1, weekly=0, monthly=0))
+    old = fake_set(world, "20250101T030000Z")
+    real = run._archive_app
+
+    def broken(ctx, rt, app_id, *a, **k):
+        if app_id == "beta":
+            raise OSError("synthetic")
+        return real(ctx, rt, app_id, *a, **k)
+
+    monkeypatch.setattr(run, "_archive_app", broken)
+    rec = go(world.rt)
+    assert rec.status == "failed"
+    (d,) = world.set_dirs()
+    assert index(d)["status"] == "partial" and not (world.target / old).exists()
+    assert row(world.rt, old) is None and row(world.rt, d.name)["retention_class"] == "daily"
+
+
 def test_prune_never_touches_a_path_outside_the_target(world):
     victim = world.target.parent / "victim"
     victim.mkdir()

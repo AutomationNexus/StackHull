@@ -408,8 +408,14 @@ def _job(ctx: JobContext, params: dict[str, Any]) -> None:
     for app_id in apps:  # sorted; one app lock at a time
         _app_part(ctx, rt, app_id, setdir, run)
     status = _finish(ctx, rt, set_id, setdir, started, run, pinned=pinned, label=params.get("label"), actor=actor)
+    if status in ("ok", "partial"):  # a partial night still holds sets; retention must not stall behind it
+        try:
+            prune(rt)
+        except Exception:  # noqa: BLE001 - a failed prune must not hide the run's own result
+            if status == "ok":
+                raise
+            ctx.log("retention: failed")
     if status == "ok":
-        prune(rt)
         return
     err, app = (run.errors or [("archive", None)])[0]  # one failure, one message (WP-33)
     _notify(ctx, err, app)
