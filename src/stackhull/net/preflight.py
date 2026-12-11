@@ -1591,7 +1591,7 @@ def check_grants(ctx: CheckContext) -> CheckResult | None:
                 continue
             if net_grants.expired(r):
                 fails.append((f"grant expired but {r['tool']} is still on {r['network']} ({', '.join(joined)})",
-                              "wait for net.grant_expire (it runs every minute) or run cs net revoke"))  # fmt: skip
+                              "wait for net.grant_expire (it runs every minute) or run cs net revoke <id>"))  # fmt: skip
             else:
                 fails.append((f"grant revoked but {r['tool']} is still on {r['network']} ({', '.join(joined)})",
                               "the revoke is reapplied by net.stack_reconcile; wait for it"))  # fmt: skip
