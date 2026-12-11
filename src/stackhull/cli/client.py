@@ -26,6 +26,14 @@ class DaemonDown(Exception):
     """The service is unreachable, or its token file does not exist."""
 
 
+class CallTimeout(TimeoutError):
+    """The service took the call but did not answer within ``timeout`` seconds; it may be busy and may still finish."""
+
+    def __init__(self, timeout: float) -> None:
+        super().__init__(f"no answer within {timeout:.0f}s")
+        self.timeout = timeout
+
+
 class ApiFailure(Exception):
     """The API answered with an error body (``code``, ``message``, ``detail``)."""
 
@@ -88,7 +96,13 @@ class LocalClient:
             headers["Content-Type"] = "application/json"
         try:
             return self._transport(method, path, data, headers, timeout)
-        except (ConnectionError, urllib.error.URLError) as exc:
+        except TimeoutError as exc:  # a TimeoutError, so a caller that waits on a long write still catches it
+            raise CallTimeout(timeout) from exc
+        except urllib.error.URLError as exc:
+            if isinstance(exc.reason, TimeoutError):
+                raise CallTimeout(timeout) from exc
+            raise DaemonDown from exc
+        except ConnectionError as exc:
             raise DaemonDown from exc
 
     @staticmethod
@@ -102,9 +116,12 @@ class LocalClient:
     def call(self, method: str, path: str, body: Any = None, *, timeout: float = CALL_TIMEOUT) -> Any:
         """Make one JSON call; ``ApiFailure`` on an error answer. ``timeout`` is the socket timeout in seconds."""
         status, lines = self._send(method, path, body, timeout=timeout)
-        if status >= 400:
-            raise self._failure(status, lines)
-        raw = b"".join(lines)
+        try:
+            if status >= 400:
+                raise self._failure(status, lines)
+            raw = b"".join(lines)
+        except TimeoutError as exc:  # the answer started but its body did not arrive in time
+            raise CallTimeout(timeout) from exc
         return json.loads(raw) if raw else None  # a 204 has no body
 
     def get(self, path: str, *, timeout: float = CALL_TIMEOUT) -> Any:

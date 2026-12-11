@@ -322,3 +322,28 @@ def test_call_timeout_keyword_reaches_the_transport_and_defaults_to_ten_seconds(
     client.post("/y", {}, timeout=99.0)
     client.get("/x", timeout=5.0)
     assert fake.timeouts == [("GET", "/x", 10.0), ("POST", "/y", 99.0), ("GET", "/x", 5.0)]
+
+
+# -- the service is slow ------------------------------------------------------------------
+
+
+def test_a_read_that_outlives_the_client_wait_is_reported_as_a_timeout(cli, capsys):
+    import urllib.error
+
+    cli.build()
+    for exc in (TimeoutError("timed out"), urllib.error.URLError(TimeoutError("timed out"))):
+        fake = Fake({("GET", "/api/dns/plan"): [(exc, [])]})
+        assert run_with(cli, fake, "dns", "plan") == 1
+        err = capsys.readouterr().err
+        assert "did not answer within 10s; it may be busy" in err
+        assert "internal error" not in err and DAEMON_DOWN not in err
+
+
+def test_a_body_that_stops_arriving_is_reported_as_a_timeout(cli, capsys):
+    def stalled():
+        raise TimeoutError("timed out")
+        yield b""
+
+    cli.build()
+    assert run_with(cli, Fake({("GET", "/api/apps"): [(200, stalled)]}), "list") == 1
+    assert "did not answer within 10s" in capsys.readouterr().err
