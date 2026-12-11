@@ -83,11 +83,34 @@ test('after reauth the retry succeeds', async () => {
   await expect(post('/api/x')).resolves.toEqual({ done: true })
 })
 
+test('a late reauth refusal is retried when the session window is already open', async () => {
+  let n = 0
+  const f = stubFetch({
+    'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: new Date(Date.now() + 60_000).toISOString() }),
+    'POST /api/x': () => (n++ ? res({ done: true }) : res({ code: 'reauth_required', message: 'again' }, 403)),
+  })
+  // the call was sent before the window was refreshed, so its refusal owes a retry, not a second prompt
+  await expect(post('/api/x')).resolves.toEqual({ done: true })
+  expect(requestReauth).not.toHaveBeenCalled()
+  expect(f.mock.calls.filter((c) => c[0] === '/api/x')).toHaveLength(2)
+})
+
+test('an expired reauth window still opens the dialog', async () => {
+  requestReauth.mockResolvedValue(true)
+  let n = 0
+  stubFetch({
+    'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: new Date(Date.now() - 60_000).toISOString() }),
+    'POST /api/x': () => (n++ ? res({ done: true }) : res({ code: 'reauth_required', message: '' }, 403)),
+  })
+  await expect(post('/api/x')).resolves.toEqual({ done: true })
+  expect(requestReauth).toHaveBeenCalledOnce()
+})
+
 test('Cancel rejects with reauth_cancelled and does not retry', async () => {
   requestReauth.mockResolvedValue(false)
   const f = stubFetch({ 'POST /api/x': res({ code: 'reauth_required', message: '' }, 403) })
   await expect(post('/api/x')).rejects.toMatchObject({ code: 'reauth_cancelled' })
-  expect(f).toHaveBeenCalledOnce()
+  expect(f.mock.calls.filter((c) => c[0] === '/api/x')).toHaveLength(1)
 })
 
 test('errors carry status, code, message and Retry-After', async () => {

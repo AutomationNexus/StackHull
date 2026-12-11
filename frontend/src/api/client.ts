@@ -145,6 +145,22 @@ async function toError(res: Response): Promise<ApiError> {
   )
 }
 
+/** True while the session says a recent sign-in is still inside its window (`reauth_valid_until`, ISO-8601 UTC).
+    A call sent before the window was refreshed can answer `reauth_required` after the operator already confirmed;
+    this tells that late refusal apart from a window that really has lapsed. Any failure to read the session is
+    "no window", which asks for the password, the safe side. */
+async function reauthWindowOpen(): Promise<boolean> {
+  try {
+    const res = await fetch('/api/auth/session', { credentials: 'same-origin' })
+    if (!res.ok) return false
+    const body = (await res.json()) as { reauth_valid_until?: unknown }
+    const until = body.reauth_valid_until
+    return typeof until === 'string' && Date.parse(until) > Date.now()
+  } catch {
+    return false
+  }
+}
+
 export async function api<T>(path: string, o: Options = {}, retried = false): Promise<T> {
   // An aborted signal rejects here (DOMException `AbortError`) and is passed on untouched: it is not an
   // API failure, so it never becomes an `ApiError` and never triggers the login redirect.
@@ -155,6 +171,9 @@ export async function api<T>(path: string, o: Options = {}, retried = false): Pr
     if (err.status === 401) {
       handlers.onUnauthorized()
     } else if (err.code === 'reauth_required' && !retried) {
+      // The window is already open: this call was sent before the operator confirmed, so it owes a retry, not a
+      // second password prompt right after the one just answered.
+      if (await reauthWindowOpen()) return api<T>(path, o, true)
       if (!(await handlers.requestReauth())) {
         throw new ApiError(403, 'reauth_cancelled', 'Re-authentication was cancelled')
       }
