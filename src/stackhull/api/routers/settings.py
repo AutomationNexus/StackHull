@@ -101,7 +101,7 @@ def _check_edge_ports(rt: Any, patch: dict[str, Any]) -> None:
     """Refuse an ``edge`` patch whose raw TCP host port collides with another edge listener (the render's own rule).
 
     Without this the save answers 200 and only the later apply job fails. An invalid patch is left to the store's
-    validation, which names the field. The check also runs when a patch chooses a domain (or unsets
+    validation, which names the field. The check also runs when a patch carries a domain choice (``domain`` or
     ``domain_skipped``): ports stored while nothing was rendered can collide once the domain makes the render real.
     """
     keys = [k for k in EDGE_PORT_FIELDS if k in patch]
@@ -116,7 +116,7 @@ def _check_edge_ports(rt: Any, patch: dict[str, Any]) -> None:
     try:
         check_raw_route_ports(rt.settings.model_copy(update={"edge": new}), edge_apps(rt))
     except EdgeRenderError as exc:
-        field = "tcp_entrypoints" if "tcp_entrypoints" in patch else (keys[0] if keys else "domain")
+        field = keys[0] if keys else "domain"
         raise field_errors({field: [str(exc)]}, str(exc)) from None
 
 
