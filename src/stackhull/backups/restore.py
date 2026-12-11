@@ -367,6 +367,15 @@ class Committed:
         return None
 
 
+def _try_rename(a: Path, b: Path) -> bool:
+    """Rename, returning False instead of raising: an undo step must not stop the other steps."""
+    try:
+        os.rename(a, b)
+        return True
+    except OSError:
+        return False
+
+
 def swap(live: Path, stage: Path, pre: Path, mount: bool) -> None:
     """Put ``stage`` in place of ``live`` and keep the old content at ``pre``.
 
@@ -382,7 +391,8 @@ def swap(live: Path, stage: Path, pre: Path, mount: bool) -> None:
             os.rename(stage, live)
         except BaseException:
             if moved:
-                os.rename(pre, live)
+                with contextlib.suppress(OSError):  # a failed undo leaves `pre`: the caller reports it
+                    os.rename(pre, live)
             raise
         return
     pre.mkdir(mode=0o700)
@@ -397,11 +407,12 @@ def swap(live: Path, stage: Path, pre: Path, mount: bool) -> None:
             os.rename(stage / name, live / name)
             into.append(name)
     except BaseException:
-        for name in reversed(into):
-            os.rename(live / name, stage / name)
-        for name in reversed(out):
-            os.rename(pre / name, live / name)
-        pre.rmdir()
+        # every undo rename is attempted on its own: one failure must not leave the rest unmoved
+        undo_failed = [name for name in reversed(into)
+                       if not _try_rename(live / name, stage / name)]
+        undo_failed += [name for name in reversed(out) if not _try_rename(pre / name, live / name)]
+        if not undo_failed:
+            pre.rmdir()
         raise
     stage.rmdir()
 
@@ -498,8 +509,10 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
                 _swap_back(live, stage, pre, mount)
             elif pre.exists():  # the swap failed half way and could not undo itself: nothing is started
                 ctx.log(f"the previous config could not be put back; it is kept in {pre.name}")
-                raise LifecycleError(f"restore of {app_id} failed and the previous config could not be put "
-                                     f"back; it is kept in {pre.name} next to the config dir") from exc  # fmt: skip
+                raise LifecycleError(
+                    f"restore of {app_id} failed and the previous config could not be put back: the live "
+                    f"config dir may be missing or mix old and new files, and the previous config is kept in "
+                    f"{pre.name} next to it") from exc  # fmt: skip
             else:
                 shutil.rmtree(stage, ignore_errors=True)
             if was_running:

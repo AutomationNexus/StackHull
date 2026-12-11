@@ -519,6 +519,24 @@ def test_a_mount_point_swap_that_fails_half_way_moves_every_entry_back(world, ca
     assert (live(world) / "config.txt").read_text(encoding="utf-8") == "changed\n"
 
 
+def test_a_mount_point_undo_that_fails_partly_names_the_mixed_live_dir(world, calls, monkeypatch):  # noqa: F811
+    d = make_set(world)
+    (live(world) / "config.txt").write_text("changed\n", encoding="utf-8")
+    (live(world) / "extra.txt").write_text("only live\n", encoding="utf-8")
+    real = restore.os.path.ismount
+    monkeypatch.setattr(restore.os.path, "ismount", lambda p: str(p) == str(live(world)) or real(p))
+    failing_renames(monkeypatch, 3, 4)  # the swap fails, and the first undo rename fails too
+    rec = restore_job(world, d.name)
+    assert rec.status == "failed"
+    assert "mix old and new" in rec.error and "start" not in calls
+    (pre,) = [p for p in live(world).iterdir() if p.name.startswith(".cs-pre-restore-Alpha-")]
+    assert pre.name in rec.error
+    # the second undo rename still ran: config.txt is old again; extra.txt stayed in the kept pre dir
+    assert (live(world) / "config.txt").read_text(encoding="utf-8") == "changed\n"
+    assert not (live(world) / "extra.txt").exists()
+    assert (pre / "extra.txt").read_text(encoding="utf-8") == "only live\n"
+
+
 def test_a_mount_point_restore_never_carries_its_own_stage_dir(world, calls, monkeypatch):  # noqa: F811
     d = make_set(world)
     idx = index(d)
