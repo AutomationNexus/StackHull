@@ -157,8 +157,8 @@ def _stub_module():
 class FakeMod:
     """The vendored script's surface: the real parser, a convert that writes its two outputs."""
 
-    def __init__(self, rc=0):
-        self.rc, self.real = rc, _stub_module()
+    def __init__(self, rc=0, unmigrated=None):
+        self.rc, self.real, self.unmigrated = rc, _stub_module(), unmigrated
 
     def build_parser(self):
         return self.real.build_parser()
@@ -166,6 +166,8 @@ class FakeMod:
     def cmd_convert(self, args):
         Path(args.config).write_text(json.dumps({"@type": "RocksDb", "path": "/var/lib/stalwart/data"}))
         Path(args.output).write_text("{}")
+        if self.unmigrated is not None:  # the pinned tool writes this file only when something was not mapped
+            Path(args.unmigrated_output).write_text(self.unmigrated)
         return self.rc
 
 
@@ -320,6 +322,50 @@ def test_the_happy_path_runs_every_phase_in_order_and_records_the_row(env):
     shutil.rmtree(g1)
     assert steps.tree_hash(env.live, content=True) == before
     assert not steps.Dirs.at(env.live, env.rt.settings.paths.config_root).work.exists()
+
+
+UNMIGRATED = (
+    "# Unmigrated v0.15 settings\n\n"
+    "These v0.15 settings were not migrated by the script and must be\n"
+    "reviewed manually.\n\n"
+    "Total unmigrated keys: 7 across 2 prefixes.\n\n"
+    "  directory.ldap  4 keys\n"
+    "  session.auth    3 keys\n"
+    "  note: password=hunter2-value\n"  # not a prefix row: never logged
+)
+
+
+def test_the_unmapped_0_15_settings_are_in_the_job_log_before_the_work_dir_is_dropped(env, monkeypatch):
+    env.mod = FakeMod(unmigrated=UNMIGRATED)
+    ctx, seen = Ctx(env.rt), []
+    real_drop = steps.drop_work
+
+    def drop(d):
+        seen.append(((d.dump / steps.UNMIGRATED_FILE).is_file(), "not migrated: directory.ldap (4 key(s))" in ctx.text))
+        real_drop(d)
+
+    monkeypatch.setattr(steps, "drop_work", drop)
+    run(env, ctx)
+    assert seen == [(True, True)]  # the list was already logged while the converter's file still existed
+    assert "7 v0.15 setting key(s) in 2 group(s) were not migrated" in ctx.text
+    assert "not migrated: session.auth (3 key(s))" in ctx.text
+    assert "hunter2-value" not in ctx.text  # prefixes and counts only: a stray line is never copied
+    assert not steps.Dirs.at(env.live, env.rt.settings.paths.config_root).work.exists()  # the file is gone, the log stays
+
+
+def test_a_conversion_with_nothing_unmapped_logs_no_list(env):
+    ctx, exc = go(env)
+    assert exc is None, ctx.text
+    assert "not migrated" not in ctx.text
+
+
+def test_a_long_unmapped_list_is_capped_in_the_log(tmp_path):
+    rows = "".join(f"  group.g{i:03d}  1 keys\n" for i in range(steps.UNMIGRATED_MAX + 5))
+    (tmp_path / steps.UNMIGRATED_FILE).write_text("# Unmigrated v0.15 settings\n\n" + rows)
+    ctx = Ctx(SimpleNamespace())
+    assert steps.log_unmigrated(ctx, SimpleNamespace(dump=tmp_path)) == steps.UNMIGRATED_MAX + 5
+    assert sum("convert: not migrated:" in line for line in ctx.lines) == steps.UNMIGRATED_MAX
+    assert "and 5 more group(s)" in ctx.text
 
 
 def test_the_recovery_admin_is_only_in_the_one_shot_containers_d33(env):
