@@ -6,6 +6,7 @@ from the pinned image (WP-26/WP-38 prove it). ``puts`` lists each prefs write; `
 ``creates`` lists each section POST's query. ``refused_creates`` makes that many section POSTs answer 403 first,
 as a freshly claimed server does while it signs in: it serves reads before it accepts writes; ``create_error``
 makes every section POST answer one other status instead (a hard error, not a sign-in refusal).
+``refused_puts`` and ``put_error`` do the same for ``PUT /:/prefs``.
 """
 
 from __future__ import annotations
@@ -27,6 +28,8 @@ class FakePlex:
         self.creates: list[dict] = []
         self.refused_creates = 0  # section POSTs answered 403 first (a fresh claim signs in; reads come first)
         self.create_error = 0  # a status every section POST answers instead (a hard error, never waited out)
+        self.refused_puts = 0  # prefs PUTs answered 403 first (the same sign-in window)
+        self.put_error = 0  # a status every prefs PUT answers instead
         self.requests: list[tuple[str, str]] = []
 
     def handle(self, method, path, headers, body):
@@ -40,6 +43,11 @@ class FakePlex:
             doc = {"MediaContainer": {"Setting": [{"id": k, "value": v} for k, v in self.prefs.items()]}}
             return 200, [("Content-Type", "application/json")], json.dumps(doc).encode()
         if u.path == "/:/prefs" and method == "PUT":
+            if self.put_error:
+                return self.put_error, [], b""
+            if self.refused_puts:
+                self.refused_puts -= 1
+                return 403, [], b""
             changes = dict(parse_qsl(u.query, keep_blank_values=True))
             self.puts.append(changes)
             self.prefs.update(changes)

@@ -204,9 +204,15 @@ def _set_prefs(ctx, want, have):
     """``PUT /:/prefs`` with only the values that differ from ``have``; True when it sent one."""
     diff = {k: v for k, v in want.items() if have.get(k) != v}
     if diff:
-        put = ctx.http.request("PUT", "/:/prefs?" + "&".join(f"{k}={_q(v)}" for k, v in diff.items()))
-        if put.status not in (200, 204):
-            raise LinkFailed(f"PUT /:/prefs answered {put.status}")
+        last = []
+
+        def send():  # the same sign-in window the library create waits out; a refused PUT changed nothing
+            last[:] = [ctx.http.request("PUT", "/:/prefs?" + "&".join(f"{k}={_q(v)}" for k, v in diff.items()))]
+            return None if last[0].status in SIGNING_IN else last[0]
+
+        poll_until(send, timeout=SIGNIN_WAIT_S)  # its answer, or the last refusal, is in ``last``
+        if last[0].status not in (200, 204):
+            raise LinkFailed(f"PUT /:/prefs answered {last[0].status}")
     return bool(diff)
 
 

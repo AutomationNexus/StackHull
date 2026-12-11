@@ -466,6 +466,14 @@ def _check_raw_ports(settings: Settings, raw: Sequence[tuple[AppManifest, Any]])
         seen[port] = who
 
 
+def check_raw_route_ports(settings: Settings, apps: Sequence[AppEdge]) -> None:
+    """Raise ``EdgeRenderError`` when a raw route that renders now has a host port the edge already uses.
+
+    The same rule ``render_tcp`` applies, so a settings save can refuse the conflict before it is stored.
+    """
+    _check_raw_ports(settings, _raw_routes(settings, apps))
+
+
 def render_tcp(settings: Settings, apps: Sequence[AppEdge]) -> bytes | None:
     """Render ``dynamic/_tcp.yml`` from every routed app's ``routes.tcp`` and ``raw_tcp``, or ``None`` without any.
 
