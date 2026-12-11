@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import dataclasses
 import ipaddress
+import itertools
 
 import pytest
 import test_stack_net_lifecycle as base
 from test_stack_net_lifecycle import CORE, link, put, segment
 
 from stackhull.lifecycle import health, hookctx, stack_net
+from stackhull.net import ipam
 
 
 base_srt = base.srt  # the shared stack-net fixture (the same fake runtime and manifests)
@@ -61,28 +64,47 @@ def test_hook_settings_carry_the_stack_net_when_segmented_and_core_when_legacy(s
     assert name == "cs-arr" == row["network"]
     assert hookctx._subnets(view) == tuple(s for s in (row["v4_subnet"], row["v6_subnet"]) if s)
     assert hookctx._subnets(view) != hookctx._subnets(srt.settings.network)
-    own = [ipaddress.ip_network(s) for s in hookctx._subnets(view)]
-    core = [ipaddress.ip_network(s) for s in hookctx._subnets(srt.settings.network)]
+    own = _gateways(view)
+    core = _gateways(srt.settings.network)
     trusted = hookctx._trusted(view, srt.settings.network)  # Traefik may reach the app via either network
-    _assert_each_network_open_but_its_gateway(trusted, own + core)
+    _assert_open_but_the_gateway(trusted, own + core)
     nets = [ipaddress.ip_network(n) for n in trusted]
     first_core = next(i for i, n in enumerate(nets) if not _inside(n, own))
     assert all(_inside(n, own) for n in nets[:first_core]) and all(_inside(n, core) for n in nets[first_core:])
     legacy_trusted = hookctx._trusted(srt.settings.network, srt.settings.network)
-    _assert_each_network_open_but_its_gateway(legacy_trusted, core)  # legacy: core only, no duplicates
+    _assert_open_but_the_gateway(legacy_trusted, core)  # legacy: core only, no duplicates
+
+    moved = dataclasses.replace(view, v4_gateway=view.v4_subnet[200])  # an adopted network records Docker's gateway
+    trusted = hookctx._trusted(moved, srt.settings.network)
+    _assert_open_but_the_gateway(trusted, _gateways(moved) + core)
+    assert any(view.v4_subnet[1] in ipaddress.ip_network(n) for n in trusted)
 
 
-def _inside(net, parents):
-    return any(net.version == p.version and net.subnet_of(p) for p in parents)
+def _gateways(view):
+    """Return ``(subnet, gateway)`` per family: the recorded gateway, else the first host address."""
+    v6 = view.v6_subnet if view.v6_mode != "off" else None
+    pairs = ((view.v4_subnet, view.v4_gateway), (v6, getattr(view, "v6_gateway", None)))
+    out = []
+    for subnet, gateway in pairs:
+        if subnet is not None:
+            net = ipaddress.ip_network(str(subnet))
+            out.append((net, ipaddress.ip_address(str(gateway)) if gateway is not None else ipam.gateway_for(net)))
+    return out
 
 
-def _assert_each_network_open_but_its_gateway(trusted, parents):
+def _inside(net, pairs):
+    return any(net.version == p.version and net.subnet_of(p) for p, _ in pairs)
+
+
+def _assert_open_but_the_gateway(trusted, pairs):
     assert len(set(trusted)) == len(trusted)
     nets = [ipaddress.ip_network(n) for n in trusted]
-    assert all(_inside(n, parents) for n in nets)
-    for parent in parents:
-        inside = [n for n in nets if _inside(n, [parent])]
-        assert sum(n.num_addresses for n in inside) == parent.num_addresses - 1  # only the gateway is left out
+    assert not any(a.version == b.version and a.overlaps(b) for a, b in itertools.combinations(nets, 2))
+    assert all(_inside(n, pairs) for n in nets)
+    for parent, gateway in pairs:
+        inside = [n for n in nets if _inside(n, [(parent, gateway)])]
+        assert not any(gateway in n for n in inside)
+        assert sum(n.num_addresses for n in inside) == parent.num_addresses - 1  # every address but the gateway
 
 
 def _static(rt, app_id, net, addr):
