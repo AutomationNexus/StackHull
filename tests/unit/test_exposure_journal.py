@@ -1,0 +1,320 @@
+"""An exposure change (``edge.set_app``) or a port close (``app.close_ports``) keeps a durable journal while it runs.
+
+The journal (``runtime_state`` key ``exposure.move:<app>``) is written before the app row changes and holds only what
+the rollback rewrites: exposure, auth mode and the legacy-port flag. A clean change, or a rollback that completes,
+clears it; a rollback that does not complete keeps it. A manager that dies mid-change finds the journal at its next
+start and queues ``edge.recover_move``, which puts the app back where it was before the change, redeploys it and
+re-applies the edge.
+"""
+
+from __future__ import annotations
+
+import pytest
+from _lifecycle_helpers import StubCtx
+from _move_helpers import binds, declared, make_world, place, state
+
+from stackhull.core import activity, jobs, runtime_state
+from stackhull.lifecycle import alloc, edge, records
+from stackhull.lifecycle.redeploy import LifecycleError
+from stackhull.render.traefik import EdgeRenderError
+
+
+class Died(BaseException):
+    """The manager process stopping mid-change: nothing after this point runs, not even the rollback."""
+
+
+class FakeRunner:
+    def __init__(self, accepting=True):
+        self.accepting, self.submitted = accepting, []
+
+    def submit(self, kind, params, *, app_id=None, actor):
+        self.submitted.append((kind, params, app_id, actor))
+        return len(self.submitted)
+
+
+@pytest.fixture
+def world(life, tmp_path, monkeypatch):
+    return make_world(life, tmp_path, monkeypatch)
+
+
+def journal(rt, app_id):
+    return runtime_state.get(rt.db, edge.MOVE_PREFIX + app_id)
+
+
+def die_mid_move(rt, monkeypatch, app_id, **move):
+    """Run a move whose manager dies right after the row write, before the containers are recreated."""
+    with monkeypatch.context() as mp:
+        mp.setattr(edge, "redeploy_app", lambda ctx, app: (_ for _ in ()).throw(Died()))
+        mp.setattr(edge, "_restore", lambda *a, **k: (_ for _ in ()).throw(Died()))
+        mp.setattr(edge, "_close_restore", lambda *a, **k: (_ for _ in ()).throw(Died()))
+        with pytest.raises(Died):
+            if move:
+                edge.set_app_edge(StubCtx(rt), app_id, **move)
+            else:
+                edge.close_ports(StubCtx(rt), app_id)
+    rt.acts.clear()
+
+
+def grandfather(rt, app_id="plex"):
+    m = place(rt, app_id, "internal")
+    records.set_publish_legacy(rt.db, app_id, 1)
+    alloc.allocate_app(rt, m, {}, "internal")
+    rt.acts.clear()
+    return m
+
+
+# -- the journal around a move -------------------------------------------------------------------------------------
+
+
+def test_the_journal_is_written_before_the_row(world, monkeypatch):
+    place(world, "sonarr", "domain")
+    seen = []
+
+    def upsert(db, app_id, **kw):
+        seen.append(journal(world, app_id))
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(records, "upsert_app", upsert)
+    with pytest.raises(RuntimeError, match="database is locked"):
+        edge.set_app_edge(StubCtx(world), "sonarr", exposure="lan")
+    assert len(seen) == 1 and seen[0]["kind"] == "move"
+    assert seen[0]["before"] == {"exposure": "domain", "auth_mode": "app", "publish_legacy": False}
+    assert seen[0]["target"]["exposure"] == "lan"
+
+
+def test_the_journal_holds_no_options(world, monkeypatch):
+    place(world, "sonarr", "domain")
+    records.upsert_app(world.db, "sonarr", options={"extra": {"note": "kept in the app row"}}, exposure="domain",
+                       auth_mode="app")  # fmt: skip
+    die_mid_move(world, monkeypatch, "sonarr", exposure="lan")
+    value = journal(world, "sonarr")
+    assert set(value) == {"kind", "before", "target", "started_at", "job_id"}
+    assert set(value["before"]) == set(value["target"]) == {"exposure", "auth_mode", "publish_legacy"}
+    assert "kept in the app row" not in repr(value)
+
+
+def test_move_journal_is_cleared_after_a_clean_move(world):
+    place(world, "sonarr", "domain")
+    edge.set_app_edge(StubCtx(world), "sonarr", exposure="lan")
+    assert records.get_app(world.db, "sonarr").exposure == "lan"
+    assert journal(world, "sonarr") is None
+    edge.set_app_edge(StubCtx(world), "sonarr", exposure="lan", auth="sso+bypass")  # an auth-only change too
+    assert journal(world, "sonarr") is None
+
+
+def test_the_journal_is_cleared_after_a_rollback_that_completes(world, monkeypatch):
+    m = place(world, "sonarr", "domain")
+    before = state(world, m)
+    real, calls = edge.render_edge, []
+
+    def flaky(settings, apps, manager, **kw):
+        calls.append(1)
+        if len(calls) == 1:
+            raise EdgeRenderError("sonarr: duplicate host")
+        return real(settings, apps, manager, **kw)
+
+    monkeypatch.setattr(edge, "render_edge", flaky)
+    with pytest.raises(EdgeRenderError):
+        edge.set_app_edge(StubCtx(world), "sonarr", exposure="lan")
+    assert state(world, m) == before and journal(world, "sonarr") is None
+
+
+def test_the_journal_is_kept_when_the_rollback_does_not_complete(world, monkeypatch):
+    place(world, "prometheus", "internal")
+    monkeypatch.setattr(edge, "check_app_edge", lambda *a, **k: ["its web route is missing"])
+    with pytest.raises(LifecycleError, match="but not completely"):
+        edge.set_app_edge(StubCtx(world), "prometheus", exposure="domain")
+    assert journal(world, "prometheus")["before"]["exposure"] == "internal"
+
+
+def test_a_failed_journal_clear_rolls_the_move_back(world, monkeypatch):
+    """A move whose journal cannot be cleared is undone now, so the next start never rolls back a reported success."""
+    m = place(world, "sonarr", "domain")
+    before = state(world, m)
+    monkeypatch.setattr(runtime_state, "compare_delete", lambda *a: (_ for _ in ()).throw(RuntimeError("db locked")))
+    with pytest.raises(RuntimeError, match="db locked"):
+        edge.set_app_edge(StubCtx(world), "sonarr", exposure="lan")
+    assert state(world, m) == before and journal(world, "sonarr")["before"]["exposure"] == "domain"
+
+
+def test_a_change_over_an_unfinished_journal_redeploys_and_checks_the_ports(world, monkeypatch):
+    place(world, "sonarr", "domain")
+    die_mid_move(world, monkeypatch, "sonarr", exposure="lan")
+    checks = []
+    real = edge.check_app_edge
+    monkeypatch.setattr(edge, "check_app_edge", lambda *a, **k: checks.append(k) or real(*a, **k))
+    edge.set_app_edge(StubCtx(world), "sonarr", auth="sso+bypass")  # an auth-only change: no redeploy on its own
+    assert world.acts == [("redeploy_app", "sonarr")] and checks == [{"ports": True}]
+    assert journal(world, "sonarr") is None
+
+
+# -- recovery at the next start ------------------------------------------------------------------------------------
+
+
+def test_interrupted_exposure_move_is_rolled_back_on_start(world, monkeypatch):
+    m = place(world, "sonarr", "domain")
+    before = state(world, m)
+    die_mid_move(world, monkeypatch, "sonarr", exposure="lan")
+    assert records.get_app(world.db, "sonarr").exposure == "lan" and journal(world, "sonarr") is not None
+    world.runner = FakeRunner()
+    edge.recover_interrupted_moves(world)
+    assert world.runner.submitted == [("edge.recover_move", {"app": "sonarr"}, "sonarr", "system")]
+    edge.recover_move(StubCtx(world), "sonarr")
+    assert state(world, m) == before
+    assert world.acts == [("redeploy_app", "sonarr")]
+    assert journal(world, "sonarr") is None
+    rows = activity.list_recent(world.db, 20, action="edge.move_recovered")
+    assert len(rows) == 1 and rows[0].target == "sonarr" and rows[0].actor == "system"
+    assert rows[0].detail == {"kind": "move", "from": "lan", "to": "domain", "auth_from": "app", "auth_to": "app"}
+
+
+def test_a_death_before_the_row_write_changes_nothing_and_clears(world, monkeypatch):
+    m = place(world, "sonarr", "domain")
+    before = state(world, m)
+    with monkeypatch.context() as mp:
+        mp.setattr(records, "upsert_app", lambda *a, **k: (_ for _ in ()).throw(Died()))
+        with pytest.raises(Died):
+            edge.set_app_edge(StubCtx(world), "sonarr", exposure="lan")
+    world.acts.clear()
+    edge.recover_move(StubCtx(world), "sonarr")
+    assert state(world, m) == before and world.acts == [("redeploy_app", "sonarr")]
+    assert journal(world, "sonarr") is None
+
+
+def test_only_the_journalled_app_is_touched(world, monkeypatch):
+    place(world, "sonarr", "domain")
+    other = place(world, "radarr", "domain")
+    other_before = state(world, other)
+    die_mid_move(world, monkeypatch, "sonarr", exposure="lan")
+    world.runner = FakeRunner()
+    edge.recover_interrupted_moves(world)
+    assert [s[2] for s in world.runner.submitted] == ["sonarr"]
+    edge.recover_move(StubCtx(world), "sonarr")
+    assert world.acts == [("redeploy_app", "sonarr")] and state(world, other) == other_before
+
+
+def test_an_interrupted_port_close_is_rolled_back_on_start(world, monkeypatch):
+    m = grandfather(world)
+    die_mid_move(world, monkeypatch, "plex")
+    assert records.get_app(world.db, "plex").publish_legacy is False
+    assert journal(world, "plex")["kind"] == "close"
+    world.runner = FakeRunner()
+    edge.recover_interrupted_moves(world)
+    assert world.runner.submitted == [("edge.recover_move", {"app": "plex"}, "plex", "system")]
+    edge.recover_move(StubCtx(world), "plex")
+    assert records.get_app(world.db, "plex").publish_legacy is True and binds(world, m) == declared(m)
+    assert journal(world, "plex") is None
+
+
+def test_the_close_journal_is_cleared_after_a_clean_close_and_kept_when_its_rollback_fails(world, monkeypatch):
+    grandfather(world)
+    edge.close_ports(StubCtx(world), "plex")
+    assert journal(world, "plex") is None
+    grandfather(world, "sonarr")
+    monkeypatch.setattr(edge, "check_app_edge", lambda *a, **k: ["host port 8989 is still published"])
+    with pytest.raises(LifecycleError, match="not completely"):
+        edge.close_ports(StubCtx(world), "sonarr")
+    assert journal(world, "sonarr")["before"]["publish_legacy"] is True
+
+
+def test_a_recovery_that_fails_keeps_the_journal(world, monkeypatch):
+    place(world, "sonarr", "domain")
+    die_mid_move(world, monkeypatch, "sonarr", exposure="lan")
+    monkeypatch.setattr(edge, "redeploy_app", lambda ctx, app: (_ for _ in ()).throw(RuntimeError("compose up failed")))
+    with pytest.raises(LifecycleError, match="could not be fully put back on domain"):
+        edge.recover_move(StubCtx(world), "sonarr")
+    assert journal(world, "sonarr")["before"]["exposure"] == "domain"
+    assert activity.list_recent(world.db, 20, action="edge.move_recovered") == []
+
+
+def test_a_recovery_for_an_app_that_is_gone_only_clears(world, monkeypatch):
+    place(world, "sonarr", "domain")
+    die_mid_move(world, monkeypatch, "sonarr", exposure="lan")
+    records.mark_removed(world.db, "sonarr")
+    edge.recover_move(StubCtx(world), "sonarr")
+    assert world.acts == [] and journal(world, "sonarr") is None
+
+
+def test_a_recovery_with_no_journal_does_nothing(world):
+    place(world, "sonarr", "domain")
+    world.acts.clear()
+    edge.recover_move(StubCtx(world), "sonarr")
+    assert world.acts == []
+
+
+class LockSpy(StubCtx):
+    def __init__(self, runtime):
+        super().__init__(runtime)
+        self.taken = []
+
+    def locked(self, *names):
+        self.taken.append(set(names))
+        return super().locked(*names)
+
+
+def test_the_recovery_job_runs_under_the_move_locks(world, monkeypatch):
+    m = place(world, "sonarr", "domain")
+    before = state(world, m)
+    die_mid_move(world, monkeypatch, "sonarr", exposure="lan")
+    ctx = LockSpy(world)
+    jobs._KINDS["edge.recover_move"].fn(ctx, {"app": "sonarr"})
+    assert ctx.taken and ctx.taken[-1] == set(edge._set_locks({"app": "sonarr"}, world))
+    assert state(world, m) == before and journal(world, "sonarr") is None
+
+
+# -- the startup hook and the kind ------------------------------------------------------------------------------------
+
+
+def test_the_hook_needs_accepting_workers_and_skips_a_queued_recovery(world, monkeypatch):
+    place(world, "sonarr", "domain")
+    die_mid_move(world, monkeypatch, "sonarr", exposure="lan")
+    world.runner = FakeRunner(accepting=False)
+    edge.recover_interrupted_moves(world)
+    assert world.runner.submitted == []
+    with world.db.transaction() as conn:
+        conn.execute("INSERT INTO jobs(kind, app_id, status, created_at, actor, log_path) "
+                     "VALUES ('edge.recover_move', 'sonarr', 'queued', '2026-01-01T00:00:00Z', 'system', 'x.log')")
+    world.runner = FakeRunner()
+    edge.recover_interrupted_moves(world)
+    assert world.runner.submitted == []
+
+
+def test_the_hook_never_raises(world, monkeypatch, caplog):
+    monkeypatch.setattr(runtime_state, "keys", lambda *a: (_ for _ in ()).throw(RuntimeError("db gone")))
+    world.runner = FakeRunner()
+    edge.recover_interrupted_moves(world)
+    assert world.runner.submitted == [] and "could not be queued" in caplog.text
+
+
+def test_one_failed_submit_does_not_stop_the_others(world, monkeypatch, caplog):
+    for app_id in ("radarr", "sonarr"):
+        place(world, app_id, "domain")
+        die_mid_move(world, monkeypatch, app_id, exposure="lan")
+    world.runner = FakeRunner()
+    real = world.runner.submit
+
+    def submit(kind, params, **kw):
+        if params["app"] == "radarr":
+            raise RuntimeError("queue full")
+        return real(kind, params, **kw)
+
+    world.runner.submit = submit
+    edge.recover_interrupted_moves(world)
+    assert [s[2] for s in world.runner.submitted] == ["sonarr"] and "radarr" in caplog.text
+
+
+def test_the_hook_runs_after_the_route_takeover_recovery_and_before_the_pending_apply():
+    from stackhull.api import lifespan
+    from stackhull.lifecycle import route_takeover
+    from stackhull.lifecycle import startup as startup_reconcile
+
+    hooks = lifespan.STARTUP_HOOKS
+    assert hooks.index(route_takeover.recover) < hooks.index(edge.recover_interrupted_moves)
+    assert hooks.index(edge.recover_interrupted_moves) < hooks.index(edge.recover_pending_apply)
+    assert hooks.index(edge.recover_interrupted_moves) < hooks.index(startup_reconcile.start_reconcile)
+
+
+def test_the_recovery_kind_is_registered_retriable_and_never_quiet():
+    kind = jobs._KINDS["edge.recover_move"]
+    assert kind.quiet is False and kind.single_flight is False
+    assert "edge.recover_move" in jobs.RETRIABLE

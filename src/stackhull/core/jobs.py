@@ -35,7 +35,7 @@ _RETRY_FROM = ("failed", "cancelled", "interrupted")
 RETRIABLE = frozenset({
     "app.install", "app.remove", "app.redeploy", "app.restart", "app.start", "app.stop",
     "app.takeover_undo", "app.close_ports", "backup.run", "backup.restore", "backup.verify", "cert.issue",
-    "edge.apply", "edge.reconcile", "edge.set_app", "health.sweep", "links.sync",
+    "edge.apply", "edge.reconcile", "edge.recover_move", "edge.set_app", "health.sweep", "links.sync",
     "system.drift_check", "update.apply", "update.check", "vpn.redeploy",
 })  # fmt: skip
 # new status -> the statuses it may be written from (the whole state machine)
