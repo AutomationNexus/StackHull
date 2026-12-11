@@ -887,6 +887,11 @@
               }
             ]
           },
+          "unhealthy": {
+            "default": false,
+            "title": "Unhealthy",
+            "type": "boolean"
+          },
           "update_available": {
             "default": false,
             "title": "Update Available",
@@ -14424,6 +14429,11 @@
                 "type": "null"
               }
             ]
+          },
+          "sidecar": {
+            "default": false,
+            "title": "Sidecar",
+            "type": "boolean"
           },
           "skipped_tag": {
             "anyOf": [

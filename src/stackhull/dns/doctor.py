@@ -78,7 +78,7 @@ def _stale(ctx: CheckContext, check: str) -> CheckResult | None:
                            "wait for the next `dns.reconcile` run or start one with `cs dns apply`")  # fmt: skip
     if age > STALE_S:
         return CheckResult(check, "warn", f"the last DNS run is stale ({_age_text(age)})",
-                           "see `cs jobs` for dns.reconcile; the scheduler runs it every 6 hours",
+                           "see the Jobs page for dns.reconcile or run `cs dns status`; the scheduler runs it every 6 hours",
                            {"age_s": int(age)})  # fmt: skip
     return None
 
@@ -191,7 +191,7 @@ def check_drift(ctx: CheckContext) -> CheckResult | None:
     data = {"failed": failed, "held": held, "last_status": last.get("status")}
     if last.get("status") == "failed" and not failed:
         return CheckResult(DRIFT, "warn", f"the last DNS run failed ({last.get('reason') or 'no plan'})",
-                           "see the dns.reconcile job log (`cs jobs`)", data)  # fmt: skip
+                           "see the dns.reconcile job log on the Jobs page, or run `cs dns status`", data)  # fmt: skip
     if failed or held:
         parts = [f"{_counts(failed)} write(s) failed" if failed else "",
                  f"{_counts(held)} held for review (stale facts, a family move or the write cap)" if held else ""]
@@ -227,7 +227,7 @@ def check_v4_unproven(ctx: CheckContext) -> CheckResult | None:
     h = _health(ctx)
     unknown, v6_only, dead = (sorted(h.get(k) or []) for k in ("unknown_a", "v6_only", "unreachable"))
     data = {"unknown_a": unknown, "v6_only": v6_only, "unreachable": dead}
-    fix = "check the IPv4 port forwards with `cs forwards`"
+    fix = "check the IPv4 port forwards with `cs forwards list`"
     if dead:
         return CheckResult(V4, "fail", f"unreachable (no IPv6 and no proven IPv4): {', '.join(dead)}", fix, data)
     if unknown or v6_only:

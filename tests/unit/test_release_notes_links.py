@@ -118,3 +118,12 @@ def test_url_is_none_when_the_manifest_is_gone(monkeypatch):
 
     monkeypatch.setattr(router, "manifest_for", boom)
     assert router.release_notes_url(None, _row()) is None
+
+
+def test_better_ccflare_link_uses_the_v_prefixed_release_tag(monkeypatch):
+    # the image tag is 3.6.23; the upstream GitHub release tag is v3.6.23
+    root = Path(apps_pkg.__file__).parent
+    m = load_manifest(next(root.glob("better-ccflare/app.y*ml")))
+    monkeypatch.setattr(router, "manifest_for", lambda rt, app_id: m)
+    row = _row(app_id="better-ccflare", available_tag="3.6.24", available_version="3.6.24")
+    assert router.release_notes_url(None, row) == "https://github.com/tombii/better-ccflare/releases/tag/v3.6.24"
