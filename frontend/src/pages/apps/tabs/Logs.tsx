@@ -15,12 +15,13 @@ export { MAX_LINES } // the tab's tests (and anything else that sizes a log pane
 /** One stream; the parent re-keys it per container and tail, so a switch starts from an empty log. */
 function Stream({ id, container, tail, paused }: { id: string; container: string; tail: number; paused: boolean }) {
   const base = `/api/apps/${id}/logs?container=${encodeURIComponent(container)}`
-  const { lines, dropped, ended, problem } = useLogStream(`${base}${streamQuery({ tail })}`, {
+  const { lines, dropped, ended, problem, reconnecting } = useLogStream(`${base}${streamQuery({ tail })}`, {
     cap: MAX_LINES, paused, kind: 'app', probe: () => whyClosed(base),
   })
   return (
     <>
       {problem && <p role="alert">{problem}</p>}
+      {reconnecting && <p role="status">Connection lost. Reconnecting...</p>}
       <LogView
         lines={lines}
         dropped={dropped}

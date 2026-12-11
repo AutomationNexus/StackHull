@@ -1,8 +1,10 @@
-import { screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { AuthProvider } from '../../auth/AuthContext'
 import { NAV } from '../../nav'
-import { res, sent, stubEventSource, stubFetch } from '../../test/helpers'
+import { held, res, sent, sentCount, stubEventSource, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { check } from '../../test/stepProps'
 import { Storage } from './Storage'
@@ -83,9 +85,90 @@ test('the ownership preview shows the counts and samples; Fix and Re-create run 
   expect(box).toHaveTextContent('/srv/cs/data: 7 of 40 (e.g. /srv/cs/data/a)')
   expect(JSON.parse(sent(f, 'POST /api/settings/storage/ownership/preview')?.body as string)).toEqual({ cross_mounts: true })
   await userEvent.click(screen.getByRole('button', { name: 'Fix ownership' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Confirm fix ownership' }))
   await screen.findByRole('region', { name: 'Job 5' })
   expect(screen.getByRole('button', { name: 'Fix ownership' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Re-create layout' })).toBeDisabled()
+})
+
+// These two jobs rewrite owners and modes across the whole data tree, so a click only asks; nothing is sent until Confirm.
+test('Fix ownership names the folders and the ids, and sends nothing until it is confirmed', async () => {
+  const f = stubFetch(routes({ 'POST /api/settings/storage/ownership': res({ job_id: 5 }, 202) }))
+  open()
+  await userEvent.click(await screen.findByLabelText('Include other mounts'))
+  await userEvent.click(screen.getByRole('button', { name: 'Fix ownership' }))
+  const ask = await screen.findByRole('alertdialog', { name: 'Fix ownership?' })
+  expect(ask).toHaveTextContent('/srv/cs/data')
+  expect(ask).toHaveTextContent('/srv/cs/config')
+  expect(ask).toHaveTextContent('911:911')
+  expect(ask).toHaveTextContent('Other mounts are included')
+  expect(sentCount(f, 'POST /api/settings/storage/ownership')).toBe(0)
+  await userEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+  expect(sentCount(f, 'POST /api/settings/storage/ownership')).toBe(0)
+  await userEvent.click(screen.getByRole('button', { name: 'Fix ownership' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Confirm fix ownership' }))
+  await screen.findByRole('region', { name: 'Job 5' })
+  expect(JSON.parse(sent(f, 'POST /api/settings/storage/ownership')?.body as string)).toEqual({ cross_mounts: true })
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+})
+
+test('Re-create layout asks first, then queues the job on Confirm', async () => {
+  const f = stubFetch(routes({ 'POST /api/settings/storage/layout': res({ job_id: 6 }, 202) }))
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Re-create layout' }))
+  const ask = await screen.findByRole('alertdialog', { name: 'Re-create the folder layout?' })
+  expect(ask).toHaveTextContent('/srv/cs/data')
+  expect(ask).toHaveTextContent('911:911')
+  expect(sentCount(f, 'POST /api/settings/storage/layout')).toBe(0)
+  await userEvent.click(within(ask).getByRole('button', { name: 'Confirm re-create layout' }))
+  await screen.findByRole('region', { name: 'Job 6' })
+  expect(sentCount(f, 'POST /api/settings/storage/layout')).toBe(1)
+})
+
+test('both jobs go through the password prompt and run once it is answered', async () => {
+  let layout = 0
+  const f = stubFetch(routes({
+    'GET /api/auth/setup': res({ setup_required: false }),
+    'GET /api/auth/session': res({ username: 'admin' }),
+    'POST /api/auth/reauth': res({}),
+    'POST /api/settings/storage/layout': () => (++layout === 1 ? res({ code: 'reauth_required', message: 'confirm your password' }, 403) : res({ job_id: 6 }, 202)),
+  }))
+  render(<MemoryRouter><AuthProvider><Storage /></AuthProvider></MemoryRouter>)
+  await userEvent.click(await screen.findByRole('button', { name: 'Re-create layout' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Confirm re-create layout' }))
+  await userEvent.type(await screen.findByLabelText('Password'), 'TEST-pw')
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+  await screen.findByRole('region', { name: 'Job 6' })
+  expect(layout).toBe(2)
+  expect(sentCount(f, 'POST /api/auth/reauth')).toBe(1)
+})
+
+test('the confirm text only promises a password prompt when one is actually coming', async () => {
+  const f = stubFetch(routes({
+    'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: new Date(Date.now() + 60_000).toISOString() }),
+  }))
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Re-create layout' }))
+  const first = await screen.findByRole('alertdialog', { name: 'Re-create the folder layout?' })
+  // the session probe may still have been in flight for that first click: reopen the confirmation once it answered
+  await waitFor(() => expect(sentCount(f, 'GET /api/auth/session')).toBe(1))
+  await act(async () => undefined)
+  await userEvent.click(within(first).getByRole('button', { name: 'Cancel' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Re-create layout' }))
+  const ask = await screen.findByRole('alertdialog', { name: 'Re-create the folder layout?' })
+  expect(ask).toHaveTextContent('no password is asked')
+  expect(ask).not.toHaveTextContent('You confirm your password first')
+})
+
+test('the confirm text asks for the password when the sign-in has lapsed', async () => {
+  const f = stubFetch(routes({ 'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: null }) }))
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Fix ownership' }))
+  const ask = await screen.findByRole('alertdialog', { name: 'Fix ownership?' })
+  await waitFor(() => expect(sentCount(f, 'GET /api/auth/session')).toBe(1))
+  await waitFor(() => expect(ask).toHaveTextContent('You confirm your password first.'))
+  expect(ask).not.toHaveTextContent('no password is asked')
 })
 
 test('removing a category shows what was left in place; a new one shows what was created', async () => {
@@ -118,4 +201,40 @@ test('a 422 from the editor shows under it', async () => {
   open()
   await userEvent.click(await screen.findByRole('button', { name: 'Save categories and libraries' }))
   expect(await screen.findByText('not a folder name')).toBeInTheDocument()
+})
+
+// The 422 names the field it is about; the message belongs at that field, not only in the save bar.
+test('a 422 on the folders form shows its message at the field it names and marks only that field invalid', async () => {
+  stubFetch(routes({
+    'PUT /api/settings/media': res({
+      code: 'validation_error', message: 'invalid media settings',
+      detail: { errors: [{ loc: ['body', 'puid'], msg: 'must be a number from 1 to 2147483647', type: 'value_error' }] },
+    }, 422),
+  }))
+  open()
+  const puid = await screen.findByLabelText('PUID')
+  await userEvent.clear(puid)
+  await userEvent.type(puid, '0')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('must be a number from 1 to 2147483647')).toBeInTheDocument()
+  expect(puid).toHaveAttribute('aria-invalid', 'true')
+  expect(puid).toHaveAccessibleDescription(/must be a number from 1 to 2147483647/)
+  expect(screen.getByLabelText('PGID')).not.toHaveAttribute('aria-invalid')
+  expect(screen.getByText('invalid media settings')).toBeInTheDocument()
+})
+
+// A double click used to send the same save twice: the button now reports busy and refuses the second click.
+test('Save is busy while the request is out, so a double click saves once', async () => {
+  const put = held()
+  const f = stubFetch(routes({ 'PUT /api/settings/media': put.route }))
+  open()
+  await userEvent.clear(await screen.findByLabelText('PUID'))
+  await userEvent.type(screen.getByLabelText('PUID'), '1000')
+  await userEvent.dblClick(screen.getByRole('button', { name: 'Save' }))
+  expect(sentCount(f, 'PUT /api/settings/media')).toBe(1)
+  expect(screen.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-busy', 'true')
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await put.answer()
+  expect(await screen.findByText('Saved.')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save' })).not.toHaveAttribute('aria-busy')
 })

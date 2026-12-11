@@ -48,13 +48,16 @@ log = logging.getLogger(__name__)
 STARTUP_HOOKS: list[Callable[[Runtime], None]] = [
     helper_sweep.sweep_helpers,  # first: a crashed first-start helper is removed and its app started again (D33)
     alloc.backfill_startup, edge.start_triggers, fixtures.record_loaded,
-    cert_swap.start_safety_net, update_apply.recover_interrupted, segment.start_triggers,  # resume net.segment (WP-291)
+    cert_swap.start_safety_net,
+    cert_jobs.start_staged_issues,  # after the safety net: an issued certificate no swap stored is swapped, not reordered
+    update_apply.recover_interrupted, segment.start_triggers,  # an interrupted network segmentation resumes
     notify_dispatch.start, login_guard.start_triggers, login_policy.start_triggers,  # WP-261i: enrolls, then judges
     credentials_verify.start_triggers, selfupdate.start_collector,
     links_reconcile.start_triggers,  # a start, restart or redeploy re-checks the app's auto links (WP-346)
     setup_install.start_listener, net_forward.start_triggers, adguard_dot.start_triggers, dns_reconcile.start_triggers,
     switch_state.sweep_interrupted,  # a switch whose job died is marked, never resumed (WP-218)
     route_takeover.recover,  # an install that died after taking a route over: the route comes back (WP-240)
+    edge.recover_pending_apply,  # an edge apply recorded before the last stop that never finished is queued again
     shared_vpn.start_boot_check,  # background job: members come back only onto a healthy tunnel (WP-151)
     stack_net.start_triggers,  # a migrated host: repair the live joins in a job (WP-287)
     net_grants.start_triggers,  # a timed grant that expired while the daemon was down loses its join (WP-297)

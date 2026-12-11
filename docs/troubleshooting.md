@@ -170,6 +170,7 @@ See [storage.md](storage.md).
 | `apps.restarts` | A container restarted 3 or more times | Read `cs logs <app>`. |
 | `apps.pending_redeploy` | An app runs what an older Stackhull rendered: its definition gained a container or a setting since its last deploy (warn). It lists names only, and says whether an app is pending because its definition changed or because it was deployed before the edge domain was set (an app that embeds its own URL, such as Grafana or ntfy, keeps the old URL until redeployed). Traefik is not listed, because the nightly edge check redeploys it | `cs redeploy <app>` for each app listed. An update never redeploys apps by itself, so a container it adds (for example a metrics exporter) only appears at the app's next redeploy, and the app's metrics link shows a checklist step until then. |
 | `apps.crossseed_dirs` | A crossseed `dataDirs` or `linkDirs` entry is missing on the host, outside its mounts, or not usable by the media user (a link directory must be writable) (warn) | Create the directory, or fix its owner or mode, then `cs restart crossseed`. Stackhull changes nothing. |
+| `apps.webhook_delivery` | A qBittorrent webhook sink row has no form fields (written by an older release), so the AutoRun script leaves it out; or the last call to a linked sink failed in the past seven days (warn, with the sink, its age and curl's exit code; never a key or URL). Silent when qBittorrent is not installed or no sink is linked | Sync the sink's link (its Connections tab, or `cs links sync`); a sink app that declares no webhook fields needs an update from its author. For a failed call, check that the sink app is running and its API key is current; the record clears on the next successful call or when the sink is unlinked. |
 | `links.status` | An `auto` link is in `error` or `conflict`, or it is `pending` with an error other than a deferral (fail); an entry Stackhull did not create needs a decision (`exists-unmanaged`, warn). `ok`, `checklist`, `inactive`, a link not yet synced, a link deferred until its consumer's update or its shared-VPN join, and every `manual` or `off` link is silent | Fix the app's error and run `cs links sync` (or the app's Connections tab); a `conflict` or an `exists-unmanaged` entry is adopted with Take over, or the link is set to manual. |
 
 ## DNS
@@ -190,6 +191,7 @@ masked names (`<label>.<zone>`) and counts only, never the token, an address or 
 | `dns.tlsa` | Live probe of what the zone serves, independent of Cloudflare: no served pin matches the served mail key (fail), the record is absent or invalid (fail), the next rotation pin is not published (warn), or a key change is held (warn); TLSA off with pins still published (warn) | `cs dns run`; approve every pin delete together under pending review. |
 | `dns.lan_rewrites` | With AdGuard: unscoped legacy Stackhull rewrites, an unknown LAN subnet, conflicts with foreign rewrites at Stackhull names, or failed writes (warn). The wildcard is never a LAN rewrite. | Remove the foreign rewrite in AdGuard. |
 | `dns.mail` | With Stalwart: the DKIM read failed, another MX sits at the apex, or Stalwart still serves the old MTA-STS mode (warn) | Check Stalwart's admin credentials, remove the stray MX by hand, or `cs redeploy stalwart`. |
+| `dns.old_zone` | A domain change left a zone behind that may still hold StackHull records (warn). | `cs dns old-zone` lists them; remove what you no longer want in Cloudflare, then `cs dns old-zone --forget`. |
 
 ## Backups, auth and development
 
@@ -284,7 +286,10 @@ severity. Each item has `id` (stable across polls, for example `app.unhealthy:so
 (`critical`, `warning`, `info`), `title`, `detail` (redacted, one sentence), `app_id`, `since` and `action`
 (`{label, to}` with `to` an in-app path, or null). The order is severity, then kind, then id. The kinds are
 `app.unhealthy`, `app.exited`, `vpn.namespace`, `job.failed`, `update.available`, `selfupdate.available`,
-`selfupdate.failed`, `cert.expiring`, `backup.stale`, `disk.low`, `net.segment` and `source.error` (a check that
+`selfupdate.failed`, `cert.expiring`, `backup.stale`, `disk.low`, `net.segment`, `jobs.stalled` (a queued
+job has waited more than 30 minutes to start; the detail names it and how long the running job has
+been going, so a legitimately long job is not mistaken for a fault) and
+`source.error` (a check that
 could not run; the cause is in the manager log, never in the response). The answer is cached for 15 seconds, so
 polling it is cheap; it writes nothing and never asks the network.
 

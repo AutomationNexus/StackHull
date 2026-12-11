@@ -142,3 +142,26 @@ test('three bad events in a row end the stream with a visible error; a good one 
   flush()
   expect(screen.getByLabelText('Log of main').textContent).toBe('fine')
 })
+
+test('a dropped stream says it is reconnecting, reopens after a delay and shows the fresh tail once', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    render(<Logs app={app} />)
+    await emit(last(), log('before'))
+    flush()
+    expect(screen.getByText('before')).toBeInTheDocument()
+    act(() => { last().onerror?.() })
+    expect(screen.getByRole('status')).toHaveTextContent('Connection lost. Reconnecting...')
+    expect(ES.instances).toHaveLength(1)
+    act(() => { vi.advanceTimersByTime(1000) })
+    expect(ES.instances).toHaveLength(2)
+    expect(last().url).toBe('/api/apps/sonarr/logs?container=main&tail=200&follow=true')
+    await emit(last(), log('before'), log('after'))
+    flush()
+    expect(screen.getAllByText('before')).toHaveLength(1)
+    expect(screen.getByText('after')).toBeInTheDocument()
+    expect(screen.queryByText('Connection lost. Reconnecting...')).not.toBeInTheDocument()
+  } finally {
+    vi.useRealTimers()
+  }
+})

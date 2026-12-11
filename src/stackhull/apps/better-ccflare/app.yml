@@ -53,12 +53,15 @@ health: { http: { container: main, port: 8080, path: /api/accounts, expect: [200
 settings:
   - { key: lb_strategy, env: LB_STRATEGY, type: enum, default: session-affinity, label: Load-balancing strategy,
       choices: [session, session-affinity, session-drain-soonest, session-drain-soonest-strict],
-      help: How requests are spread over the accounts. }
+      help: "How requests are spread over the accounts. session-affinity is not upstream's default (session): a client
+        that sends no metadata.user_id is then routed per request to the least-used account, with no stickiness." }
   - { key: session_duration_ms, env: SESSION_DURATION_MS, type: int, default: 18000000, min: 60000,
       label: Session duration (ms), help: How long a client sticks to one account. }
-  - { key: show_combos, env: BETTER_CCFLARE_SHOW_COMBOS, type: bool, default: true, label: Show combos in the dashboard }
+  # no show_combos: BETTER_CCFLARE_SHOW_COMBOS was removed upstream (the Combos tab is always shown), so it did nothing
   - { key: disable_combo_session_fallback, env: CCFLARE_DISABLE_COMBO_SESSION_FALLBACK, type: bool, default: true,
-      label: Disable combo session fallback, help: "Legacy. Once set in its config file, the file wins." }
+      label: Disable combo session fallback (first start only),
+      help: "Legacy, read once: the app adopts it only while its config file has no value for it (a fresh install).
+        Changing it later does nothing; use Settings > Advanced in the app." }
   - { key: retry_attempts, env: RETRY_ATTEMPTS, type: int, default: 3, min: 0, max: 10, label: Retry attempts }
   - { key: retry_delay_ms, env: RETRY_DELAY_MS, type: int, default: 1000, min: 0, label: Retry delay (ms) }
   - { key: retry_backoff, env: RETRY_BACKOFF, type: string, max_length: 8, label: Retry backoff factor,

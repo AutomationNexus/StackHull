@@ -104,6 +104,21 @@ def test_the_log_delete_api_is_off_and_retention_does_not_need_it(config):
     assert compactor["delete_request_store"] == "filesystem"  # still required by Loki's compactor once retention is on
 
 
+def test_a_delete_request_store_goes_with_retention_and_lives_under_the_data_mount(config):
+    """Loki refuses to start with retention on and no delete-request store, even while deletion is disabled.
+
+    The filesystem object client takes its directory from ``common.storage.filesystem.chunks_directory``, so the
+    store sits on the /loki data mount and not at the image root: the store may be dropped only together with
+    retention, and never while retention is enabled.
+    """
+    compactor = config["compactor"]
+    if compactor["retention_enabled"]:
+        assert compactor["delete_request_store"] == "filesystem"
+    store = config["common"]["storage"][compactor["delete_request_store"]]
+    assert store["chunks_directory"].startswith("/loki/")  # the mounted data directory
+    assert config["limits_config"]["deletion_mode"] == "disabled"  # the store exists for retention alone
+
+
 def test_it_is_one_process_on_the_filesystem_under_the_data_mount(config):
     assert config["auth_enabled"] is False and config["server"] == {"http_listen_port": 3100}
     common = config["common"]

@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from stackhull.api.auth import require_recent_reauth
 from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode
-from stackhull.apps import packs
+from stackhull.apps import custom, packs
 from stackhull.apps.registry import RegistryError
 from stackhull.core import activity
 from stackhull.lifecycle import records
@@ -91,6 +91,7 @@ def delete_pack(pack_id: str, rt: Runtime) -> Response:
             try:
                 state = packs.load_packs(rt.paths.packs, bundled_ids=_bundled_ids(rt))
                 rt.registry.set_packs(state.manifests, state.dirs)
+                custom.refresh(rt)  # a custom app the pack was shadowing comes back
             except (RegistryError, packs.PackError) as exc:
                 raise ApiError(ErrorCode.CONFLICT, f"{pack_id} was removed from disk but the live registry "
                                f"refused it ({_message(exc)}); restart the service to finish") from None

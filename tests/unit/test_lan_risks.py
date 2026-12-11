@@ -21,7 +21,7 @@ FIRST_VISITOR_ADMIN = {"uptime-kuma", "wizarr", "seerr", "better-ccflare"}
 # WP-261i moved heimdall, maintainerr and threadfin to internal/domain: an app with a web port and no login of its own
 # may not allow a LAN port, so an install without a domain cannot land them where the Stackhull sign-in is skipped
 NO_LOGIN_ON_A_LAN_PORT = set()  # only traefik still allows a LAN port, and it serves no web UI of its own
-NEEDS_HTTPS_ON_A_LAN_PORT = {"vaultwarden"}
+NEEDS_HTTPS_ON_A_LAN_PORT = {"snappymail", "vaultwarden"}
 
 
 def fake(*, own_login=True, first=False, https=False, app_id="demo", name="Demo"):
