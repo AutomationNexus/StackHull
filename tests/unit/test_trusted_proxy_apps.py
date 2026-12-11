@@ -1,0 +1,58 @@
+"""The apps that sit behind the edge trust forwarded client addresses from the edge network, never from every peer."""
+
+from __future__ import annotations
+
+from pathlib import Path, PurePosixPath
+
+import pytest
+import yaml
+from _render_helpers import settings
+
+from stackhull.apps.manifest import load_manifest
+from stackhull.core.paths import StatePaths
+from stackhull.lifecycle.alloc import desired_binds
+from stackhull.render.compose import RenderContext, render_app
+from stackhull.render.files import load_templates
+
+BUNDLED = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
+STATE = StatePaths(PurePosixPath("/var/lib/stackhull"))  # type: ignore[arg-type]
+CORE = "172.30.0.0/24,2001:db8:30::/64"
+OWN = ("10.89.5.0/24", "2001:db8:89:5::/64")
+KEYS = {
+    "sftpgo": "SFTPGO_HTTPD__BINDINGS__0__PROXY_ALLOWED",
+    "immich": "IMMICH_TRUSTED_PROXIES",
+    "autobrr": "TRUSTED_PROXIES",
+    "paperless": "PAPERLESS_TRUSTED_PROXIES",
+}
+
+
+def _env(app_id: str, **over) -> dict:
+    s = settings()
+    m = load_manifest(BUNDLED / app_id / "app.yml")
+    ctx = RenderContext(settings=s, state=STATE, digests=dict.fromkeys(m.all_containers, "sha256:" + "a" * 64),
+                        rev=1, options={}, exposure="internal", binds=desired_binds(m, {}, "internal", s), **over)
+    out = render_app(m, ctx, load_templates(app_id, BUNDLED))
+    return yaml.safe_load(out.compose_yaml)["services"][app_id]["environment"]
+
+
+@pytest.mark.parametrize("app_id", sorted(KEYS))
+def test_an_app_on_the_core_network_trusts_the_core_subnets(app_id):
+    assert _env(app_id)[KEYS[app_id]] == CORE
+
+
+@pytest.mark.parametrize("app_id", sorted(KEYS))
+def test_a_segmented_app_trusts_its_stack_network_first(app_id):
+    assert _env(app_id, trusted_subnets=OWN)[KEYS[app_id]] == f"{','.join(OWN)},{CORE}"
+
+
+def test_sftpgo_reads_the_client_address_from_the_proxy_header_one_hop_deep():
+    env = _env("sftpgo")
+    assert env["SFTPGO_HTTPD__BINDINGS__0__CLIENT_IP_PROXY_HEADER"] == "X-Forwarded-For"
+    assert env["SFTPGO_HTTPD__BINDINGS__0__CLIENT_IP_HEADER_DEPTH"] == "1"
+    assert not any(k.startswith("SFTPGO_SFTPD__BINDINGS__0__PROXY") for k in env)  # the SFTP port is no proxy path
+
+
+def test_paperless_pins_the_hop_count_to_the_one_edge_hop():
+    env = _env("paperless")
+    assert env["PAPERLESS_ALLAUTH_TRUSTED_PROXY_COUNT"] == "1"
+    assert "PAPERLESS_ALLAUTH_TRUSTED_CLIENT_IP_HEADER" not in env

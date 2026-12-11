@@ -6,12 +6,14 @@ networks:
 services:
   autobrr:
     container_name: cs-autobrr
+    environment:
+      TRUSTED_PROXIES: 172.30.0.0/24,2001:db8:30::/64
     image: ghcr.io/autobrr/autobrr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: autobrr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:025dcaf691ca4f460fc2cd545cd7f64df61c7def17ef92917b7e83b837147589
+      io.stackhull.render-hash: sha256:411fe463d48d5d0f6294617300d44bc3fbf2715efdf2fbba7d0ce1f32767c39c
       io.stackhull.rev: '1'
       io.stackhull.service: autobrr
       io.stackhull.tag: v1.92.0

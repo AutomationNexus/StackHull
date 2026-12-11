@@ -16,6 +16,9 @@ containers:
         repo: autobrr/autobrr
     runs_as: uid
     web_port: 7474
+    env:
+      # unset, autobrr trusts forwarded headers from any peer: trust the edge network only
+      TRUSTED_PROXIES: "{{ network.trusted_cidrs }}"
     mounts:
       - { kind: config, subpath: config, target: /config }
 exposure: { default: domain, allowed: [internal, lan, domain] }

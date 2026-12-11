@@ -20,13 +20,14 @@ services:
       DB_USERNAME: immich
       IMMICH_MACHINE_LEARNING_URL: http://immich-ml:3003
       IMMICH_MEDIA_LOCATION: /homeserver/data/immich
+      IMMICH_TRUSTED_PROXIES: 172.30.0.0/24,2001:db8:30::/64
       REDIS_HOSTNAME: immich-redis
     image: ghcr.io/immich-app/immich-server@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: immich
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:77e4b75cfc121353ad7cd10eecf4989a229f30e53ecb864740dbfee5750eeb17
+      io.stackhull.render-hash: sha256:94c7b0d52b5515129f79c13b3b1ed71b2d564bb89868da0a82c4d89d6f33948b
       io.stackhull.rev: '1'
       io.stackhull.service: immich
       io.stackhull.tag: v3.4.2
@@ -69,7 +70,7 @@ services:
       io.stackhull.app: immich
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:77e4b75cfc121353ad7cd10eecf4989a229f30e53ecb864740dbfee5750eeb17
+      io.stackhull.render-hash: sha256:94c7b0d52b5515129f79c13b3b1ed71b2d564bb89868da0a82c4d89d6f33948b
       io.stackhull.rev: '1'
       io.stackhull.service: immich-database
       io.stackhull.tag: 14-vectorchord0.4.3-pgvectors0.2.0
@@ -107,7 +108,7 @@ services:
       io.stackhull.app: immich
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:77e4b75cfc121353ad7cd10eecf4989a229f30e53ecb864740dbfee5750eeb17
+      io.stackhull.render-hash: sha256:94c7b0d52b5515129f79c13b3b1ed71b2d564bb89868da0a82c4d89d6f33948b
       io.stackhull.rev: '1'
       io.stackhull.service: immich-ml
       io.stackhull.tag: v3.4.2
@@ -147,7 +148,7 @@ services:
       io.stackhull.app: immich
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:77e4b75cfc121353ad7cd10eecf4989a229f30e53ecb864740dbfee5750eeb17
+      io.stackhull.render-hash: sha256:94c7b0d52b5515129f79c13b3b1ed71b2d564bb89868da0a82c4d89d6f33948b
       io.stackhull.rev: '1'
       io.stackhull.service: immich-redis
       io.stackhull.tag: 9.2.1

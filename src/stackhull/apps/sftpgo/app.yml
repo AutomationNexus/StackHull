@@ -26,6 +26,11 @@ containers:
       SFTPGO_COMMON__DEFENDER__THRESHOLD: "15"
       SFTPGO_COMMON__DEFENDER__OBSERVATION_TIME: "30"
       SFTPGO_HTTPD__BINDINGS__0__PORT: "1111"
+      # the web UI is reached through the edge: trust its forwarded client address from the edge network only, so the
+      # defender bans the real client and not the shared proxy address (the SFTP port is not a proxy path)
+      SFTPGO_HTTPD__BINDINGS__0__PROXY_ALLOWED: "{{ network.trusted_cidrs }}"
+      SFTPGO_HTTPD__BINDINGS__0__CLIENT_IP_PROXY_HEADER: X-Forwarded-For
+      SFTPGO_HTTPD__BINDINGS__0__CLIENT_IP_HEADER_DEPTH: "1"
       SFTPGO_SFTPD__BINDINGS__0__PORT: "2222"
     mounts:
       # var/lib/sftpgo first: it is ctx.paths.config_dir (sftpgo.db lives there)
