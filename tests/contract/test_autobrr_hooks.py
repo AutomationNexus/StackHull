@@ -170,6 +170,16 @@ def test_unlink_deletes_only_the_managed_client(pilot):
     assert list(env.ab.clients) == [keep]
 
 
+@pytest.mark.parametrize("name", ["Stackhull", "StackHull", "CognitiveSystems"])
+def test_a_clear_key_under_any_product_spelling_is_taken_without_a_request(pilot, name):
+    env = pilot("autobrr")
+    db = env.dir("autobrr") / "autobrr.db"
+    db.unlink()
+    build_db(db, {name: "legacy-clear-key"}, legacy=True)
+    assert harvest(env) == "legacy-clear-key"
+    assert not env.ab.requests
+
+
 def test_adopt_takes_a_clear_key_only_from_a_pre_hashing_db(pilot):
     env = pilot("autobrr")
     v1 = V1App("autobrr", "/old", {}, "sha256:0")

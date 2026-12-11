@@ -119,6 +119,26 @@ with the image's own default command (`--serve --port 8080`). The host is `ccfla
   instances on one database log each other out. The takeover and import of the old data is
   `cs install better-ccflare --take-over-route <host> --import <tar>`.
 
+## AdGuard: the StackHull sign-in goes first
+
+AdGuard's own sign-in limiter sees every visitor as the proxy address, so failed sign-ins from anyone pause everyone's
+sign-in, the admin's included. A new AdGuard install therefore starts on `sso+bypass`, the **Require Stackhull login**
+switch on: the StackHull sign-in is in front of the panel, and AdGuard's own login stays on behind it. The DNS client
+paths bypass the StackHull sign-in because DNS clients cannot sign in to it: DoH at `/dns-query` (also
+`/dns-query/<clientid>`) and the Apple profile downloads under `/apple/`. They keep answering with no session.
+
+- **Two sign-ins.** The admin signs in to StackHull, then to AdGuard (`cs credentials reveal adguard admin_password`).
+- **Basic-auth clients.** An AdGuard mobile app or script that signs in to the panel host directly (Basic auth) is
+  answered by the StackHull sign-in first and loses that path.
+- **Switching back.** Turn **Require Stackhull login** off in the app's Settings (this is `app` mode, AdGuard's own login
+  only; it asks for re-auth). That restores the direct path and brings the exposure above back. Choosing `app` mode in the
+  install dialog's advanced settings does the same for a new install.
+- **Installed hosts.** Nothing changes on upgrade: an AdGuard stored on `app` stays on `app`, and one stored on `sso+bypass`
+  stays there. Only a new install takes the new default, unless a stored login setting survived from a previous install
+  (a removed and reinstalled AdGuard keeps the login it had stored).
+
+See [security.md](security.md#adguard-signs-in-twice) for the login table.
+
 ## App logs in the dashboard
 
 An app's **Logs** tab and every job's log use the same pane. It follows new lines as they arrive; scrolling up
@@ -556,7 +576,8 @@ An app with its own login gets one **Require Stackhull login** switch in its Set
 - **Off** (`app`): the Stackhull login is skipped and only the app's own login protects it. Allowed only while
   that login is on; a guard checks every 15 minutes and turns the Stackhull login back on if it is off.
 
-An app with its own login keeps it by default: Stackhull sets the login up (a generated or seeded
+An app with its own login keeps it by default (AdGuard is the one exception: a new install starts behind the
+StackHull sign-in, see [AdGuard](#adguard-the-stackhull-sign-in-goes-first)): Stackhull sets the login up (a generated or seeded
 password, a claimed first admin) and shows it under Credentials. A **new install** of an app whose login Stackhull
 sets up renders with the Stackhull login in front first, and moves to the app's own login once Stackhull has verified it
 works. If the check cannot confirm the login, the Stackhull login stays on, the app's checklist says so, and
@@ -568,6 +589,20 @@ An app with only one possible state (no own login, or only its own login) shows 
 Some apps are locked to one mode (chrome and firefox to SSO; plex, seerr and wizarr to their own login).
 CrossSeed has no web login and stays internal-only. Changing the mode asks for re-auth. See
 [security.md](security.md#which-apps-use-which-login) for the app-by-app table.
+
+Chrome and Firefox are more than a browser tab behind that sign-in. Each is a full desktop in its container: the
+profile (cookies, saved logins, history) survives restarts, and the browser reaches whatever the host's network
+reaches, your LAN included. Anyone signed in to StackHull can therefore use that browser with its saved logins
+and its LAN reach. Treat the panel login as the key to it, and remove the app when you no longer need it
+([security.md](security.md#documented-exceptions)).
+
+SnappyMail shows why a new install can wait behind the StackHull sign-in. Its own login is the admin password the
+app generates on the first visit to its admin page, which StackHull makes at install and then stores under
+Credentials. Until the app has that password, its admin page would let anyone in without one, so the app's login
+check never reads `on` (it reads `unknown` before the app has written its configuration file, then `off`), the
+StackHull sign-in stays on, and `cs doctor` lists the app under `auth.login_policy`. On a
+domain nothing is reachable without a login in that window. The check runs right after the install, then every
+15 minutes, and moves the app to its own login once the password is set.
 
 Plex can additionally be served on its own client port through the edge: turn on **Settings → Domain & certs →
 Raw TCP routes** and Traefik publishes 32400 on its own entrypoint, forwarding the connection to Plex without

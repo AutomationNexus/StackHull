@@ -48,7 +48,7 @@ secrets:
   - { name: api_key, kind: api_key, harvest: none }  # read from users.db by the hook: Cleanuparr makes it at the account setup
 checklist:
   - id: api-key
-    title: "Cleanuparr: open it and create the account (first-run setup), so CS can read the API key and link qBittorrent and the Arrs"
+    title: "Cleanuparr: open it and create the account (first-run setup), so StackHull can read the API key and link qBittorrent and the Arrs"
     unless_secret: api_key
   - id: rules
     title: "Cleanuparr: every cleaning rule is off and Dry run is on. Turn a rule on under Settings only after reading what it removes, and Dry run off last"

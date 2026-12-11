@@ -377,3 +377,18 @@ test('closes the stream on unmount, and a control change never leaves an earlier
   unmount()
   expect(last().close).toHaveBeenCalled()
 })
+
+test('a dropped daemon stream says it is reconnecting, then reopens the same address', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  await mount()
+  const first = last()
+  act(() => { first.onerror?.() })
+  expect(screen.getByRole('status')).toHaveTextContent('Connection lost. Reconnecting...')
+  act(() => { vi.advanceTimersByTime(1000) })
+  expect(ES.instances).toHaveLength(2)
+  expect(last().url).toBe(first.url)
+  await emit(last(), log('back'))
+  flush()
+  expect(screen.getByText('back')).toBeInTheDocument()
+  expect(screen.queryByText('Connection lost. Reconnecting...')).not.toBeInTheDocument()
+})
