@@ -377,3 +377,31 @@ def test_a_backup_failure_writes_nothing_and_ends_failed(rt, monkeypatch):
     res = go(rt, zone)
     assert res.status == "failed" and zone.writes() == []
     assert rt.db.connection().execute("SELECT COUNT(*) FROM activity WHERE action = 'dns.reconciled'").fetchone()[0] == 1
+
+
+def test_records_noted_with_the_other_spelling_are_owned_and_left_alone(rt):
+    zone = Zone()
+    zone.add("c1", "A", PANEL, V4, "managed by StackHull [panel]", proxied=False)
+    zone.add("c2", "AAAA", PANEL, A6, "managed by StackHull [panel]", proxied=False)
+    res = go(rt, zone)
+    assert zone.writes() == [] and res.applied == 0 and res.queued == 0 and store.list_pending(rt.db) == []
+
+
+def test_new_records_are_still_written_with_the_current_note_spelling(rt):
+    zone = Zone()
+    assert go(rt, zone).applied == 2
+    notes = {r["comment"] for r in zone.records.values()}
+    assert notes == {"managed by Stackhull [panel]"}
+
+
+@pytest.mark.parametrize("field,value", [("ttl", 600), ("content", "192.0.2.77")])
+def test_a_drifted_record_with_the_other_spelling_is_patched_with_the_current_note(rt, field, value):
+    zone = Zone()
+    zone.add("c1", "A", PANEL, V4, "managed by StackHull [panel]", proxied=False, **{field: value} if field == "ttl" else {})
+    if field == "content":
+        zone.records["c1"]["content"] = value
+    zone.add("c2", "AAAA", PANEL, A6, "managed by StackHull [panel]", proxied=False)
+    go(rt, zone)
+    patched = [b for m, path, b in zone.writes() if m == "PATCH" and path.endswith("/c1")]
+    assert len(patched) == 1 and patched[0]["comment"] == "managed by Stackhull [panel]"
+    assert zone.records["c1"]["content"] == V4 and zone.records["c1"]["ttl"] == 300

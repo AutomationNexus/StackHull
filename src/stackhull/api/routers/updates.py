@@ -94,6 +94,7 @@ class UpdateOut(BaseModel):
     untested_bump: str | None = None
     untested_since: str | None = None  # when this tag was first seen above the ceiling (UTC)
     above_ceiling: bool = False  # the running release is above the ceiling (supported; never downgraded)
+    sidecar: bool = False  # a supporting container (not main, or essential: false): it updates with its app
 
 
 class CheckBody(BaseModel):
@@ -260,6 +261,16 @@ def notes_source(rt: Any, row: Any) -> str | None:
     return spec.notes.repo if spec is not None and spec.notes is not None else None
 
 
+def is_sidecar(rt: Any, row: Any) -> bool:
+    """Return whether the row's container is supporting: not ``main``, or an ``essential: false`` sidecar."""
+    if row["container"] != "main":
+        return True
+    try:
+        return not getattr(manifest_for(rt, row["app_id"]).all_containers[row["container"]], "essential", True)
+    except (ValueError, KeyError, AttributeError):
+        return False
+
+
 def ceiling_fields(rt: Any, row: Any) -> dict[str, Any]:
     """Return the tested-ceiling fields of one row (WP-349).
 
@@ -409,7 +420,7 @@ def list_updates(rt: Runtime) -> list[dict[str, Any]]:
             "blocked_reason": r["blocked_reason"], "skipped_tag": r["skipped_tag"], "held_tag": r["held_tag"],
             "tags_checked_at": r["tags_checked_at"], "tags_error": r["tags_error"],
             "notice": _notice(rt, r), "release_notes_url": release_notes_url(rt, r),
-            "notes_source": notes_source(rt, r), "risk": offer_risk(rt, r), **ceiling_fields(rt, r),
+            "notes_source": notes_source(rt, r), "risk": offer_risk(rt, r), "sidecar": is_sidecar(rt, r), **ceiling_fields(rt, r),
         })  # fmt: skip
     return out
 
