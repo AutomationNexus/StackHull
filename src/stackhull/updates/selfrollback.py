@@ -301,7 +301,8 @@ def strict_login_refusal(conn: sqlite3.Connection) -> str | None:
     ids = [str(r[0]) for r in conn.execute(_STRICT_SQL, (STRICT_LOGIN,))]
     if not ids:
         return None
-    return (f"strict_login: {', '.join(ids)} use the {STRICT_LOGIN} login mode, which the release a rollback returns "
+    verb = "uses" if len(ids) == 1 else "use"
+    return (f"strict_login: {', '.join(ids)} {verb} the {STRICT_LOGIN} login mode, which the release a rollback returns "
             "to cannot render (its edge config and certificate renewals would stop); switch each to sso+bypass or "
             "app first, signed in to the panel with PUT /api/apps/<app>/auth-mode and {\"mode\": \"sso+bypass\"} "
             "(or \"app\", which the app's Require Stackhull login switch sets when turned off), then roll back")  # fmt: skip

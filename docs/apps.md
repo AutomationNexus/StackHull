@@ -109,8 +109,7 @@ with the image's own default command (`--serve --port 8080`). The host is `ccfla
   `sso+bypass` until the operator changes it through `PUT /api/apps/better-ccflare/auth-mode`. `cs doctor` fails
   (`apps.ccflare_api_keys`) when the app is on the domain, has no active key and its mode leaves `/v1` open
   (`sso+bypass` or `app`) — reachable without the StackHull sign-in; under `sso+strict` it reports ok, because
-  nothing is reachable. The check reads
-  `api_keys.is_active` from the database read-only and never prints a key.
+  nothing is reachable. The check reads `api_keys.is_active` from the database read-only and never prints a key.
 - **Clients.** Set `ANTHROPIC_BASE_URL=https://ccflare.<domain>` and `ANTHROPIC_AUTH_TOKEN=btr-...`.
 - **Settings** (`cs app settings better-ccflare`, or the app's Settings tab): `lb_strategy` (default
   `session-affinity`, which is not upstream's default `session`: a client that sends no `metadata.user_id` is routed

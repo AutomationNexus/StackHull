@@ -534,7 +534,7 @@ def test_an_installed_app_on_the_strict_login_refuses_the_rollback_until_it_is_s
     on_live(host, APP_ROW, ("better-ccflare", 1, "sso+strict"))
     on_live(host, APP_ROW, ("old-app", 0, "sso+strict"))  # not installed: nothing renders it, nothing to switch
     p = preview(host)
-    assert not p.available and p.refused_reason.startswith("strict_login: better-ccflare use the sso+strict")
+    assert not p.available and p.refused_reason.startswith("strict_login: better-ccflare uses the sso+strict")
     assert "old-app" not in p.refused_reason
     assert "PUT /api/apps/<app>/auth-mode" in p.refused_reason and "sso+bypass" in p.refused_reason
     backup = host.paths.selfupdate / TS / "cs.db"
