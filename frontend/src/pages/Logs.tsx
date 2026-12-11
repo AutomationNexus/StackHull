@@ -38,7 +38,7 @@ function AppKeys({ id, onKeys }: { id: string; onKeys: (id: string, keys: string
 function Stream({ kind, base, query, label, stem, paused }: {
   kind: LogKind; base: string; query: string; label: string; stem: string; paused: boolean
 }) {
-  const { lines, dropped, ended, problem } = useLogStream(`${base}${query}`, {
+  const { lines, dropped, ended, problem, reconnecting } = useLogStream(`${base}${query}`, {
     cap: MAX_LINES, paused, kind, probe: () => whyClosed(base),
   })
   // The name carries the moment of the click, not of the last render: the stream may have been open for hours.
@@ -46,6 +46,7 @@ function Stream({ kind, base, query, label, stem, paused }: {
   return (
     <>
       {problem && <p role="alert">{problem}</p>}
+      {reconnecting && <p role="status">Connection lost. Reconnecting...</p>}
       <LogView
         lines={lines}
         dropped={dropped}

@@ -315,10 +315,10 @@ def report_redeploys(ledger: Ledger, out: Callable[[str], None]) -> None:
 def report_dns(out: Callable[[str], None]) -> None:
     """Print the post-adopt DNS step: the predecessor's records read as foreign and need a run then review."""
     out("DNS: records the previous product created read as foreign to StackHull; after you switch DNS on, "
-        "run `cs dns run` first, wait for the dns.reconcile job to finish (`cs jobs`), then open the review "
+        "run `cs dns run` first, wait for the dns.reconcile job to finish (watch it on the Jobs page in the panel), then open the review "
         "queue with `cs dns pending` (it only lists it) and approve with `cs dns apply --all`. Only records "
         "that conflict with a StackHull record, or are exact duplicates, become review items; the rest are "
-        "listed as foreign.")
+        "listed as foreign. `cs dns status` shows the mode, the last run and how many items wait for review.")
 
 
 def _step_finalize(ctx: Context) -> None:

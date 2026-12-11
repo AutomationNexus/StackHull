@@ -142,14 +142,33 @@ test('a routed page loads behind the fallback, inside the shell, then shows its 
   expect(screen.queryByText('Loading page')).not.toBeInTheDocument()
 })
 
-test('a path that is no page still says so, outside any lazy chunk', async () => {
+// A signed-in visitor who mistypes an address keeps the shell: the nav is there to get back, and the page needs
+// no lazy chunk, so there is no loading fallback either.
+test.each(['/no-such-page', '/settings/no-such-tab'])('a signed-in visitor at %s gets "Page not found" inside the shell', async (path) => {
+  stubFetch({
+    'GET /api/auth/setup': res({ setup_required: false }),
+    'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: null }),
+    ...dashboard,
+  })
+  mount(path)
+  expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument()
+  expect(screen.getByRole('navigation', { name: 'Main' })).toHaveTextContent('Dashboard')
+  expect(screen.getByRole('main')).toContainElement(screen.getByRole('heading', { name: 'Page not found' }))
+  expect(screen.getAllByRole('main')).toHaveLength(1)
+  expect(screen.getByRole('link', { name: 'Go to the dashboard' })).toHaveAttribute('href', '/')
+  expect(screen.queryByText('Loading page')).not.toBeInTheDocument()
+})
+
+// ...and one who is not signed in meets the same gate as on any other address, instead of a page that
+// answers without checking who is asking.
+test('an unknown path sends a visitor without a session to sign in', async () => {
   stubFetch({
     'GET /api/auth/setup': res({ setup_required: false }),
     'GET /api/auth/session': res({ code: 'unauthorized', message: 'no' }, 401),
   })
   mount('/no-such-page')
-  expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
-  expect(screen.queryByText('Loading page')).not.toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Page not found' })).not.toBeInTheDocument()
 })
 
 test('a 401 from any call returns to login', async () => {

@@ -29,6 +29,8 @@ from stackhull.storage.ownership import Budget, Chown
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
+# the route walk in tests/unit/test_reauth.py checks the tag against the dependency, so they travel together
+_SENSITIVE: dict[str, Any] = {"dependencies": [Depends(require_recent_reauth)], "openapi_extra": {"x-sensitive": True}}
 
 STORAGE_CHECKS = (
     "storage.roots", "storage.free_space", "storage.fs_type", "storage.same_device",
@@ -259,9 +261,9 @@ def storage_check(rt: Runtime) -> dict[str, Any]:
     return checks_document(run_checks(rt.check_context, phase="doctor", ids=STORAGE_CHECKS))
 
 
-@router.post("/settings/storage/layout", response_model=JobAccepted, status_code=202)
+@router.post("/settings/storage/layout", response_model=JobAccepted, status_code=202, **_SENSITIVE)
 def storage_layout(rt: Runtime, response: Response) -> dict[str, int]:
-    """Queue the job that creates the data tree."""
+    """Queue the job that creates the data tree (re-auth needed)."""
     return accepted(response, rt.runner.submit("storage.layout", {}, actor="operator"))
 
 
@@ -279,11 +281,11 @@ def ownership_preview(
             "truncated": report.truncated}  # fmt: skip
 
 
-@router.post("/settings/storage/ownership", response_model=JobAccepted, status_code=202)
+@router.post("/settings/storage/ownership", response_model=JobAccepted, status_code=202, **_SENSITIVE)
 def storage_ownership(
     rt: Runtime, response: Response, body: OwnershipRequest = OwnershipRequest()
 ) -> dict[str, int]:  # fmt: skip
-    """Queue the ownership job; a second one while it runs is a 409 ``job_conflict``."""
+    """Queue the ownership job (re-auth needed); a second one while it runs is a 409 ``job_conflict``."""
     job_id = rt.runner.submit("storage.ownership", {"cross_mounts": body.cross_mounts},
                               actor="operator")  # fmt: skip
     return accepted(response, job_id)

@@ -28,7 +28,7 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
-from stackhull.apps import packs
+from stackhull.apps import custom, packs
 from stackhull.apps.registry import RegistryError
 from stackhull.cli.commands import _common
 from stackhull.cli.output import clean, say, say_json, warn
@@ -190,6 +190,7 @@ def _reload(rt: Any) -> bool:
     try:
         state = packs.load_packs(rt.paths.packs, bundled_ids=_reserved(rt))
         rt.registry.set_packs(state.manifests, state.dirs)
+        custom.refresh(rt)  # a custom app a pack was shadowing comes back
     except (RegistryError, packs.PackError) as exc:
         problems = getattr(exc, "errors", None) or getattr(exc, "problems", None) or [str(exc)]
         warn(f"the new pack is on disk, but this command could not load it ({'; '.join(map(str, problems))}); "

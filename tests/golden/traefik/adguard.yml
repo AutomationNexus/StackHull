@@ -1,0 +1,27 @@
+http:
+  routers:
+    app-adguard:
+      entryPoints:
+      - websecure
+      middlewares:
+      - cs-hsts@file
+      - cs-sso@file
+      priority: 100
+      rule: Host(`adguard.example.com`)
+      service: app-adguard@file
+      tls: {}
+    app-adguard-bypass:
+      entryPoints:
+      - websecure
+      middlewares:
+      - cs-hsts@file
+      - cs-strip@file
+      priority: 200
+      rule: Host(`adguard.example.com`) && (Path(`/dns-query`) || PathPrefix(`/dns-query/`) || Path(`/apple`) || PathPrefix(`/apple/`))
+      service: app-adguard@file
+      tls: {}
+  services:
+    app-adguard:
+      loadBalancer:
+        servers:
+        - url: http://adguard:3000
