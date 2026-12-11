@@ -48,7 +48,7 @@ def _line(r: dict[str, Any]) -> str:
 
 
 def _pending(r: dict[str, Any]) -> bool:
-    """A stored move that was not rolled back (the panel's pending rule, matching ``hasPending``)."""
+    """Return True for a stored move that was not rolled back (the panel's pending rule, matching ``hasPending``)."""
     return ((r.get("available_digest") is not None and r.get("available_digest") != r.get("held_digest"))
             or (r.get("available_tag") is not None and r.get("available_tag") != r.get("held_tag")))
 
