@@ -22,8 +22,9 @@ These exercise the Docker network, lifecycle and update paths against a real dae
 test is marked `linux` and/or `docker`; without `CS_TEST_DOCKER=1`, or when no daemon answers
 a ping, they skip. CI sets `CS_TEST_DOCKER=1` in the `integration (docker)` job, which runs
 only the light set: tests also marked `docker_heavy` skip with a reason there, because they
-need root, iptables or long image pulls (`test_r6_announce_capture.py`,
-`test_migrate_adopted_network_probe.py`, `test_vpn_killswitch.py`). To run the heavy set too,
+need root, iptables, long image pulls, or a prepared Stackhull state tree
+(`test_r6_announce_capture.py`, `test_migrate_adopted_network_probe.py`,
+`test_vpn_killswitch.py`, and the link-network and shared-VPN tests). To run the heavy set too,
 set `CS_TEST_DOCKER_HEAVY=1`. To run everything locally on Linux with a daemon:
 
 ```

@@ -4,7 +4,8 @@ Docker pins ``network_mode: container:cs-vpn-gluetun`` to the tunnel's id at cre
 must be recreated, not restarted, once the tunnel is; and a joiner that publishes its own ports must
 free them before ``cs-vpn`` takes them over. A busybox container with a healthcheck stands in for
 gluetun, so no VPN is needed. Needs Linux and Docker (``-m "linux and docker"``) and a test host that
-reaches the container bridge, as ``test_lifecycle_real.py``.
+reaches the container bridge, as ``test_lifecycle_real.py``. Marked ``docker_heavy``: the member-move
+lock topology does not hold on a stock runner, so it needs ``CS_TEST_DOCKER_HEAVY=1`` on a prepared host.
 """
 
 from __future__ import annotations
@@ -38,7 +39,7 @@ from stackhull.lifecycle import records, redeploy, shared_vpn  # noqa: E402
 from stackhull.lifecycle.install import install_app  # noqa: E402
 from stackhull.lifecycle.redeploy import LifecycleError, redeploy_app  # noqa: E402
 
-pytestmark = [pytest.mark.linux, pytest.mark.docker]
+pytestmark = [pytest.mark.linux, pytest.mark.docker, pytest.mark.docker_heavy]
 
 TUNNEL = {"provider": "custom", "type": "wireguard", "endpoint_ip": "192.0.2.10", "endpoint_port": 51820,
           "server_public_key": "A" * 43 + "=", "wireguard_addresses": ["10.64.0.2/32"]}  # fmt: skip

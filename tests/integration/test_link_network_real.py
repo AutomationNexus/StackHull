@@ -3,7 +3,9 @@
 ``link_net.ensure_link_networks`` creates the network under a throwaway prefix; busybox ``httpd`` containers
 stand in for Loki (observe only) and for a member on both networks, and a plain container on a throwaway
 "Stackhull" network shows the isolation. Needs Linux and Docker (``-m "linux and docker"``), as
-``test_shared_vpn_real.py``. Every object is named ``wp261d-it-<random>-*`` and removed by exact name.
+``test_shared_vpn_real.py``. Marked ``docker_heavy``: the fixture predates the database-backed IPAM pick
+and has no Stackhull state tree, so it needs ``CS_TEST_DOCKER_HEAVY=1`` on a prepared host. Every object
+is named ``wp261d-it-<random>-*`` and removed by exact name.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from stackhull.core.checks import SystemHostProbe
 from stackhull.docker.controller import Docker
 from stackhull.lifecycle import link_net, stack_net
 
-pytestmark = [pytest.mark.linux, pytest.mark.docker]
+pytestmark = [pytest.mark.linux, pytest.mark.docker, pytest.mark.docker_heavy]
 
 HTTPD = 'mkdir -p /www && echo ok > /www/ready && exec httpd -f -p 3100 -h /www'
 

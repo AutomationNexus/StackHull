@@ -80,7 +80,7 @@ def test_install_restart_stop_start_remove(state_dir, tmp_path, busybox, monkeyp
     container = f"cs-{app_id}"
     try:
         ctx = StubCtx(rt)
-        _locked(ctx, app_id, install_app)
+        _locked(ctx, app_id, install_app, app_id)
         assert ctx.text.count("health gate passed") == 1
         assert records.get_app(db, app_id).installed
 
