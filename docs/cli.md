@@ -48,7 +48,7 @@ A secret is never taken as a command-line value. Where a verb takes `--secret NA
 | `cs remove <app> [--yes] [--no-wait]` | Remove an app; its config, data and secrets are kept (refused while another app requires it). Prints what the remove does and keeps (containers, links, ports), then asks `[y/N]`; off a terminal it needs `--yes` (exit 2) |
 | `cs start <app>`, `cs stop <app> [--yes]`, `cs restart <app> [--yes]` | Start, stop or restart an app. `cs stop` asks `[y/N]` and names the apps that need this one (or needs `--yes` off a terminal, exit 2); `cs restart` asks only when other apps require it or link to it, and `--yes` skips the question and confirms. Off a terminal `cs restart` needs `--yes` when it would ask, otherwise it exits 2. Answering no exits 2 |
 | `cs redeploy <app> [--no-wait]` | Render the app's compose project again and recreate it |
-| `cs logs <app> [--tail N] [-f]` | Show the app's container logs |
+| `cs logs <app> [--tail N] [-f] [--container NAME]` | Show the app's container logs. `--container` picks a sidecar by its key or its `cs-` name (`cs status <app>` lists them; the default is the main container); an unknown name exits 2 and lists the app's containers |
 | `cs credentials list <app> [--json]` | List an app's secrets (names and facts, never a value) |
 | `cs credentials reveal <app> <name>` | Print one value alone on stdout; the reveal is recorded |
 | `cs credentials rotate <app> <name> [--yes]` | Generate a new value and restart the app with it |

@@ -278,10 +278,18 @@ def show_status(client: LocalClient, a: Any) -> int:
 
 
 def logs(rt: Any, a: Any) -> int:
-    """``cs logs <app>``."""
+    """``cs logs <app> [--container NAME]``: the main container, or a sidecar by its key or its ``cs-`` name."""
+    from stackhull.lifecycle.health import container_name  # noqa: PLC0415 - the lifecycle is loaded only here
+
     if not _known(rt, a.app):
         return 2
-    name = f"cs-{a.app}"
+    keys = list(rt.registry.get(a.app).all_containers)
+    names = {container_name(a.app, k): k for k in keys}
+    key = names.get(a.container, a.container)
+    if key not in keys:
+        warn(f"{a.app} has no container {a.container!r}; its containers: {', '.join(keys)}")
+        return 2
+    name = container_name(a.app, key)
     try:
         for line in rt.docker.logs(name, tail=a.tail):
             say(line)
@@ -396,6 +404,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     s.add_argument("app")
     s.add_argument("--tail", type=_tail, default=100)
     s.add_argument("-f", "--follow", action="store_true")
+    s.add_argument("--container", default="main", metavar="NAME",
+                   help="a sidecar by its key or its cs- name, as cs status <app> lists them (default: main)")
 
     s = sub.add_parser("app", help="app operations: generation upgrades, settings, takeover undo and legacy ports")
     act = s.add_subparsers(dest="action", required=True)
