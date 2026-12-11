@@ -11,6 +11,7 @@ from typing import Any
 
 from stackhull.cli.client import LocalClient
 from stackhull.cli.output import say, say_json, warn
+from stackhull.dns import old_zone as _old_zone
 
 _P = "/api/dns"
 EXIT_TIMEOUT = 3  # the call outlived the client's wait; the server may still be working
@@ -219,6 +220,37 @@ def dns(client: LocalClient, a: Any) -> int:
     return 0
 
 
+def dns_old_zone(rt: Any, a: Any) -> int:
+    """``cs dns old-zone`` (in-process, read-only): the records the previous zone still holds with our note.
+
+    ``--export FILE`` writes them as JSON (mode 0600, no token); ``--forget`` clears the remembered zone.
+    Nothing here writes to Cloudflare.
+    """
+    if a.forget and not a.export:
+        say("forgot the previous zone" if _old_zone.forget(rt) else "no previous zone is remembered")
+        return 0
+    got = _old_zone.read(rt)
+    if got is None:
+        say("no previous zone is remembered (it is noted when the domain changes)")
+        return 0
+    if not got["readable"]:
+        warn(f"the previous zone has id {got['zone_id']} (noted {got['at'] or '-'}), but the stored token cannot "
+             "read it (or none is stored); open that zone in Cloudflare to see its records")  # fmt: skip
+        return 1
+    say(f"previous zone {got['zone_id']} (noted {got['at'] or '-'}): {len(got['masked'])} record(s) with our note")
+    for r in got["masked"]:
+        say(f"  {r['type']:<6} {r['name']}  {r['content']}")
+    if a.export:
+        _old_zone.export(a.export, got)
+        say(f"wrote {a.export} (owner-only; it names the zone)")
+    if a.forget:
+        _old_zone.forget(rt)
+        say("forgot the previous zone")
+    elif got["masked"]:
+        say("remove what you no longer want in Cloudflare; then run `cs dns old-zone --forget`")
+    return 0
+
+
 def _v4(text: str) -> str:
     if text in ("nat", "none"):
         return text
@@ -282,6 +314,9 @@ def register(sub: argparse._SubParsersAction) -> None:
     rs.add_argument("--force", action="store_true", help="go past the write cap")
     act.add_parser("run", help="queue a reconcile now")
     read("verify", "check the Cloudflare token and the zone")
+    oz = act.add_parser("old-zone", help="list the records the previous zone still holds (read-only)")
+    oz.add_argument("--export", metavar="FILE", help="write them as JSON (mode 0600, no token)")
+    oz.add_argument("--forget", action="store_true", help="clear the remembered previous zone")
 
 
 CLIENT_HANDLERS = {"dns": dns}

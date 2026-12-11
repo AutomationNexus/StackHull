@@ -39,6 +39,7 @@ TRIGGERS = ("app.install", "app.remove", "app.redeploy", "edge.apply", "edge.set
 RECONCILED, PENDING_APPLIED = "dns.reconciled", "dns.pending_applied"
 _PLAN_FALLBACK_ACTIONS = (PENDING_APPLIED, "dns.restored")  # an apply or restore has no plan of its own
 ZONE_ID, ZONE_KEY, LAST_PLAN, LAST_RUN = "zone_id", "zone_key", "last_plan", "last_run"
+ZONE_NAME, PREVIOUS_ZONE = "zone_name", "previous_zone"  # the cached zone's name; the zone left by a domain change
 HEALTH, HOST_V6 = "health", "host_v6"  # WP-203: what the doctor reads (counts and masked labels; the v6 apart)
 REJECTED, REJECTED_KEEP = "rejected", 200  # plan item ids the operator rejected; the id encodes the content
 LOCK_WAIT_S = 30  # an approval waits this long for a running reconcile, then reports busy
@@ -121,15 +122,42 @@ def _zone_id(rt: Any, client: CloudflareClient, zone: str, *, fresh: bool = Fals
     cached = store.get_state(rt.db, ZONE_ID)
     key = _zone_key(zone)
     if not fresh and cached and store.get_state(rt.db, ZONE_KEY) == key:
+        if store.get_state(rt.db, ZONE_NAME) != zone:  # an id cached before the name was kept: no call needed
+            store.set_state(rt.db, ZONE_NAME, zone)
         return cached
     zid = client.zone_id(zone)
     if zid is None:
         raise _Skip("zone not found")
     if store.get_state(rt.db, ZONE_KEY) != key:
         store.set_state(rt.db, LAST_PLAN, None)  # a domain change: the old zone's counts no longer apply
+        _rememberprevious_zone(rt, zone, cached)
     store.set_state(rt.db, ZONE_ID, zid)
     store.set_state(rt.db, ZONE_KEY, key)
+    store.set_state(rt.db, ZONE_NAME, zone)
     return zid
+
+
+def previous_zone(rt: Any) -> dict[str, str] | None:
+    """Return the remembered ``{"zone", "id", "at"}`` note, or ``None`` (absent or unreadable)."""
+    try:
+        got = json.loads(store.get_state(rt.db, PREVIOUS_ZONE) or "null")
+    except ValueError:
+        return None
+    return got if isinstance(got, dict) and got.get("zone") and got.get("id") else None
+
+
+def _rememberprevious_zone(rt: Any, new_zone: str, old_id: str | None) -> None:
+    """Note the zone a domain change leaves (name, id, time) so ``dns old-zone`` can list what it still holds.
+
+    Only when the old name is known: a host that changed domain before the name was kept has nothing to remember.
+    Moving back to the remembered zone clears the note, since that zone is managed again.
+    """
+    if (note := previous_zone(rt)) and note["zone"] == new_zone:
+        store.set_state(rt.db, PREVIOUS_ZONE, None)
+    old_name = store.get_state(rt.db, ZONE_NAME)
+    if not old_name or not old_id or old_name == new_zone:
+        return
+    store.set_state(rt.db, PREVIOUS_ZONE, json.dumps({"zone": old_name, "id": old_id, "at": now_iso()}))
 
 
 def _list(rt: Any, client: CloudflareClient, zone: str) -> tuple[str, list[LiveRecord]]:

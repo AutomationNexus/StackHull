@@ -46,11 +46,22 @@ Every apply is guarded: a write cap per run (`dns.write_cap`, default 20; a rest
 ## Changing the domain
 
 The zone id is cached for the current `edge.domain`, so a new domain is looked up and managed in its own zone.
-Stackhull keeps no memory of the previous zone: the records it created there stay, still tagged with the owner
-comment, and nothing in the new setup lists or cleans them. Review-queue rows from the old zone may still be
-listed until the next run, but applying them cannot touch the old zone. After a domain change, remove
-Stackhull's records from the old zone by hand in Cloudflare — a stale A, AAAA or CNAME can keep pointing at
-this host long after the move.
+The records StackHull created in the previous zone stay there, still tagged with the owner comment. StackHull
+remembers the zone you left (its name, id and the time of the change) and never writes to it. Review-queue rows
+from the old zone may still be listed until the next run, but applying them cannot touch the old zone.
+
+A stale A, AAAA or CNAME in the old zone can keep pointing at this host long after the move, so:
+
+- `cs dns old-zone` lists the old zone's records that carry the owner comment (names masked like the other DNS
+  output). It only reads: the stored token must still be able to read that zone. If it cannot, the command prints
+  the zone id and says so; open that zone in Cloudflare.
+- `cs dns old-zone --export <file>` writes the same records as JSON (mode 0600, no token). The file names the
+  zone and the records, so keep it private.
+- Remove what you no longer want in Cloudflare yourself; StackHull has no delete for the old zone. Then run
+  `cs dns old-zone --forget` to clear the note.
+
+Doctor `dns.old_zone` warns while the note exists. A host that changed its domain before this note was kept has
+nothing remembered; clean that old zone up in Cloudflare by hand.
 
 ## The token
 
