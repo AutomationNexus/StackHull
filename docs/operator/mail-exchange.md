@@ -64,4 +64,9 @@ once a day. A reconcile of Stalwart does not retry it for an hour (then 2 h, 4 h
 not pause the mail server on every run; `cs redeploy stalwart` retries it at once. The activity log has a
 `hook.stalwart.role_migration_failed` row with the attempt count and the reason. The manual fix is in Stalwart's admin
 UI, under Roles: add `sysMailRule*`, `sysBlockedSender*`, `sysSafeSender*` and `sysCalendarSettings*` to the User,
-Group and Administrator roles, and `sysExchangeGet` and `sysExchangeUpdate` to Administrator.
+Group and Administrator roles, and `sysExchangeGet`, `sysExchangeUpdate`, `sysBrandingGet`, `sysBrandingUpdate` and
+`sysMessagingGateway*` to Administrator.
+
+The step runs once per release that adds permissions: a host that took 1.2.0 to 1.2.3 and then updates to 1.2.4 or later
+has its step run again (`cs doctor` warns, naming the marker it found, until it has), by the update itself or the next
+`cs redeploy stalwart`.

@@ -57,7 +57,8 @@ update of generation 0 stops at 0.15.5, and `cs app upgrade stalwart` is the onl
 
 Inside generation 1, an ordinary update (1.1.1 to 1.2.x) runs a `post_update` step once after the health check:
 one extra brief restart of Stalwart migrates the default roles' permissions (a marker file `cs-role-permissions`
-in Stalwart's config directory records it). A failure is a warning, never a rollback, and does not fail the
+in Stalwart's config directory records the release it ran for, so a later 1.2.x release that adds permissions,
+1.2.4 for one, runs it once more). A failure is a warning, never a rollback, and does not fail the
 update; `cs redeploy stalwart` retries it. `cs app upgrade stalwart` runs it once after its verify (one more
 restart); on a host with SnappyMail linked, the link sync that verify triggers may apply the step first, and the
 job's own retry afterwards is idempotent. A fresh install enables Exchange; an upgraded host keeps it off.
