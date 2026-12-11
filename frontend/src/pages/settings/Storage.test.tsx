@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { NAV } from '../../nav'
-import { res, sent, stubEventSource, stubFetch } from '../../test/helpers'
+import { held, res, sent, sentCount, stubEventSource, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { check } from '../../test/stepProps'
 import { Storage } from './Storage'
@@ -118,4 +118,20 @@ test('a 422 from the editor shows under it', async () => {
   open()
   await userEvent.click(await screen.findByRole('button', { name: 'Save categories and libraries' }))
   expect(await screen.findByText('not a folder name')).toBeInTheDocument()
+})
+
+// A double click used to send the same save twice: the button now reports busy and refuses the second click.
+test('Save is busy while the request is out, so a double click saves once', async () => {
+  const put = held()
+  const f = stubFetch(routes({ 'PUT /api/settings/media': put.route }))
+  open()
+  await userEvent.clear(await screen.findByLabelText('PUID'))
+  await userEvent.type(screen.getByLabelText('PUID'), '1000')
+  await userEvent.dblClick(screen.getByRole('button', { name: 'Save' }))
+  expect(sentCount(f, 'PUT /api/settings/media')).toBe(1)
+  expect(screen.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-busy', 'true')
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await put.answer()
+  expect(await screen.findByText('Saved.')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save' })).not.toHaveAttribute('aria-busy')
 })

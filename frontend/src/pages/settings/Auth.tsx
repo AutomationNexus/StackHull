@@ -47,7 +47,7 @@ function TwoFactor({ status }: { status: Query<TotpOut> }) {
   >({ kind: 'idle' })
   const [code, setCode] = useState('')
   const [saved, setSaved] = useState(false)
-  const { error, run } = useAction()
+  const { error, pending, run } = useAction()
   const enabled = status.data?.enabled === true
 
   // The secret and the codes live in this component's state only: they arrive from the enrol and
@@ -269,7 +269,7 @@ function Sessions({ auth, onSaved }: { auth: AuthOut; onSaved: () => void }) {
     Object.fromEntries(FIELDS.map(([k, , unit]) => [k, String(v[k] / unit)])),
   )
   const [saved, setSaved] = useState(false)
-  const { error, run } = useAction()
+  const { error, pending, run } = useAction()
   const save = () =>
     run(async () => {
       const patch = Object.fromEntries(
@@ -290,7 +290,7 @@ function Sessions({ auth, onSaved }: { auth: AuthOut; onSaved: () => void }) {
         ))}
         {error && <p role="alert">{error}</p>}
         <div className="actions row">
-          <Button type="submit">Save</Button>
+          <Button type="submit" busy={pending}>Save</Button>
           {saved && <p role="status">Saved.</p>}
         </div>
       </form>

@@ -51,7 +51,7 @@ function Roots({ paths, media, onSaved }: { paths: Paths; media: Media; onSaved:
     puid: String(media.values.puid), pgid: String(media.values.pgid), umask: media.values.umask,
   })
   const [saved, setSaved] = useState(false)
-  const { error, run } = useAction()
+  const { error, pending, run } = useAction()
   const field = (k: keyof Draft, label: string, why: Record<string, string>) => (
     <Setting label={label} value={d[k]} reason={why[k]} onChange={(v) => { setSaved(false); setD({ ...d, [k]: v }) }} />
   )
@@ -86,7 +86,7 @@ function Roots({ paths, media, onSaved }: { paths: Paths; media: Media; onSaved:
       <div className="save-bar">
         {error && <p role="alert">{error}</p>}
         {saved && <p role="status">Saved.</p>}
-        <Button type="submit" variant="primary">Save</Button>
+        <Button type="submit" variant="primary" busy={pending}>Save</Button>
       </div>
     </form>
   )
