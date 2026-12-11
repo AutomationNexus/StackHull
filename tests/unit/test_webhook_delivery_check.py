@@ -103,6 +103,29 @@ def test_a_symlinked_failure_file_is_not_followed(host, tmp_path):
     assert wd.check_webhook_delivery(host.ctx).status == "ok"
 
 
+def test_nothing_is_reported_when_no_sink_is_linked(host):
+    assert wd.check_webhook_delivery(host.ctx) is None  # no sinks.json yet
+    sinks(host)
+    assert wd.check_webhook_delivery(host.ctx) is None  # an empty list
+
+
+def test_an_unreadable_config_dir_reports_nothing_instead_of_crashing(host, monkeypatch):
+    sinks(host, FULL)
+    fail(host, "crossseed", age_s=60)
+
+    def denied(self):
+        raise PermissionError(13, "denied")
+
+    monkeypatch.setattr(Path, "is_symlink", denied)
+    r = wd.check_webhook_delivery(host.ctx)
+    assert r.status == "ok" and r.data["failed"] == []
+
+
+def test_the_fields_predicate_accepts_only_a_non_empty_mapping():
+    assert wd.has_fields(FULL) and not wd.has_fields(LEGACY)
+    assert not wd.has_fields({**FULL, "fields": {}}) and not wd.has_fields({**FULL, "fields": ["infoHash"]})
+
+
 def test_nothing_is_reported_when_qbittorrent_is_not_installed(tmp_path):
     db = Database(tmp_path / "state.db")
     db.migrate()

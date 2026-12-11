@@ -23,7 +23,7 @@ curl --silent --show-error --fail --max-time 30 \
   --header "X-Api-Key: ${CS_SINK_CROSSSEED_KEY:-}" \
   --data-urlencode "infoHash=$5" \
   "http://crossseed:2468/api/webhook" >/dev/null
-delivered crossseed "$?"
+delivered "crossseed" "$?"
 
 if [ -n "$2" ]; then
   curl --silent --show-error --fail --max-time 30 \
@@ -31,7 +31,7 @@ if [ -n "$2" ]; then
     --data-urlencode "source_path=$1" \
     --data-urlencode "category=$2" \
     "http://sinkbox:2470/api/webhook" >/dev/null
-  delivered sinkbox "$?"
+  delivered "sinkbox" "$?"
 else
   echo "cs-webhook: sinkbox skipped (missing required field)" >&2
 fi

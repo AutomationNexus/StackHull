@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import re
 
-from stackhull.lifecycle.hooks import AdoptResult, LinkFailed, ManagedRef, SlotConflict
+from stackhull.apps.webhook_delivery_check import DELIVERY_DIR, has_fields
+from stackhull.lifecycle.hooks import AdoptResult, LinkFailed, ManagedRef, ScopeError, SlotConflict
 from stackhull.links.harvest import ConfEditor, ensure_secret, qbit_hash_valid, qbit_pbkdf2, qbit_verify
 import stackhull.links.verify as cv
 
@@ -172,11 +173,6 @@ def _var(sink_id):
     return "CS_SINK_" + re.sub(r"[^A-Z0-9]", "_", sink_id.upper()) + "_KEY"
 
 
-def _complete(row):
-    """Whether a ``sinks.json`` row carries the form fields its request needs (older rows have none)."""
-    return isinstance(row.get("fields"), dict) and bool(row["fields"])
-
-
 def _store(ctx, sinks, env):
     """Write the three files; each is a no-op when its bytes are unchanged. No qBittorrent restart (reread).
 
@@ -188,11 +184,11 @@ def _store(ctx, sinks, env):
     ctx.files.write("stack", "webhooks.env", "".join(f"{k}='{env[k]}'\n" for k in sorted(env)),
                     secret=True, reread=True)  # fmt: skip
     for row in rows:
-        if not _complete(row):
+        if not has_fields(row):
             ctx.progress(f"qbittorrent: webhook sink {row.get('id')} has no form fields and is not called: "
                          "sync its link to restore it")  # fmt: skip
     ctx.files.render("stack", "ext_webhooks.sh", "ext_webhooks.sh.j2", executable=True, reread=True,
-                     sinks=[r for r in rows if _complete(r)])  # fmt: skip
+                     sinks=[r for r in rows if has_fields(r)])  # fmt: skip
 
 
 def _prefs(ctx):
@@ -252,6 +248,10 @@ def unlink_webhook_sink(ctx, provider):
     sinks.pop(provider.id, None)
     env.pop(_var(provider.id), None)
     _store(ctx, sinks, env)
+    try:  # the sink's last failed call is no longer news; best effort, an unlink never fails on it
+        ctx.files.remove("config", f"{DELIVERY_DIR}/{provider.id}.failed")
+    except (ScopeError, OSError):
+        pass
     if not sinks:
         _login(ctx)
         prefs = _prefs(ctx)

@@ -37,6 +37,11 @@ _LINE = re.compile(r"^(\d{1,12}) (\d{1,3})\s*$")
 _MAX = 64  # bytes read from a failure file
 
 
+def has_fields(row: dict) -> bool:
+    """Whether a ``sinks.json`` row carries the form fields its request needs (rows from older releases have none)."""
+    return isinstance(row.get("fields"), dict) and bool(row["fields"])
+
+
 def _rows(path: Path) -> list[dict]:
     try:
         data = json.loads(path.read_bytes())
@@ -65,9 +70,9 @@ def _read_small(path: Path) -> tuple[str, float] | None:
 
 def failures(state_dir: Path, linked: set[str], now: float) -> list[dict]:
     """Return ``{"sink", "age_s", "exit"}`` for each linked sink whose last call failed within ``FRESH`` seconds."""
-    if state_dir.is_symlink() or not state_dir.is_dir():
-        return []
-    try:
+    try:  # an unreadable config dir (permissions) means nothing to report, never a crashed check
+        if state_dir.is_symlink() or not state_dir.is_dir():
+            return []
         names = sorted(os.listdir(state_dir))
     except OSError:
         return []
@@ -104,7 +109,9 @@ def check_webhook_delivery(ctx: CheckContext) -> CheckResult | None:
     if app is None or not app.installed:
         return None
     rows = _rows(ctx.paths.stacks / APP / "files" / "sinks.json")
-    legacy = sorted(r["id"] for r in rows if not (isinstance(r.get("fields"), dict) and r["fields"]))
+    if not rows:  # no sink linked: nothing to report
+        return None
+    legacy = sorted(r["id"] for r in rows if not has_fields(r))
     linked = {r["id"] for r in rows} - set(legacy)
     try:
         src = config_dir(ctx.registry.get(APP), ctx.settings.paths.config_root, app.options)

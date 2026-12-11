@@ -34,7 +34,7 @@ curl --silent --show-error --fail --max-time 30 \
   --data-urlencode "{{ name }}={{ value }}" \
 {%- endfor %}
   "http://{{ s.alias }}:{{ s.port }}{{ s.path }}" >/dev/null
-delivered {{ s.id }} "$?"
+delivered "{{ s.id }}" "$?"
 {%- endfilter %}
 {%- if require %}
 else

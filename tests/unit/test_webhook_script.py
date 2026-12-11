@@ -58,7 +58,7 @@ CROSSSEED_ONLY = (
     '  --header "X-Api-Key: ${CS_SINK_CROSSSEED_KEY:-}" \\\n'
     '  --data-urlencode "infoHash=$5" \\\n'
     '  "http://crossseed:2468/api/webhook" >/dev/null\n'
-    'delivered crossseed "$?"\n'
+    'delivered "crossseed" "$?"\n'
     "\n"
     "exit 0\n"
 )
