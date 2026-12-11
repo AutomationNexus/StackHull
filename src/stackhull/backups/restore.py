@@ -400,11 +400,12 @@ def swap(live: Path, stage: Path, pre: Path, mount: bool) -> None:
     out: list[str] = []
     into: list[str] = []
     try:
-        for name in os.listdir(live):  # a mount point cannot be renamed: swap its top-level entries
+        # sorted, so a failed swap undoes its entries in the same order on every filesystem
+        for name in sorted(os.listdir(live)):  # a mount point cannot be renamed: swap its top-level entries
             if name not in (stage.name, pre.name):
                 os.rename(live / name, pre / name)
                 out.append(name)
-        for name in os.listdir(stage):
+        for name in sorted(os.listdir(stage)):
             os.rename(stage / name, live / name)
             into.append(name)
     except BaseException:
