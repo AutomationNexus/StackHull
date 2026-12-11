@@ -437,6 +437,7 @@ def test_a_restamp_patch_sends_only_the_new_note_with_the_live_content_ttl_and_p
     zone = restamp_zone()
     go(rt, zone)
     pend = store.list_pending(rt.db)
+    assert [json.loads(p.record_json).get("restamp") for p in pend] == [True, True]
     before = len(zone.calls)
     res = reconcile.apply_pending(rt, [p.id for p in pend], client=client(zone))
     assert (res.applied, res.failed, res.skipped) == (2, 0, 0)

@@ -239,6 +239,7 @@ def test_restamp_apply_without_yes_and_no_terminal_asks_and_writes_nothing(cli, 
     fake = restamp_fake()
     assert run_with(cli, fake, "dns", "restamp", "--apply") == 2
     assert bodies(fake, "POST", f"{P}/pending/apply") == []
+    assert "not confirmed; pass --yes" in capsys.readouterr().err
 
 
 def test_restamp_apply_asks_on_a_terminal_and_a_no_writes_nothing(cli, monkeypatch):
