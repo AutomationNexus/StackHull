@@ -87,7 +87,7 @@ def lchown_fn() -> Lchown | None:
     return getattr(os, "lchown", None)
 
 
-def _set_dir(rt: Any, set_id: str) -> Path:
+def _set_dir(rt: Any, set_id: str, *, remember: bool = True) -> Path:
     if not run.SET_RE.match(set_id):
         raise RestoreError("unknown backup set")
     conn = rt.db.connection()
@@ -106,7 +106,8 @@ def _set_dir(rt: Any, set_id: str) -> Path:
         alt = next((e for e in entries if e.name == set_id), None)  # picked from the listing, never joined
         if alt is None or alt.is_symlink() or not alt.is_dir() or not (alt / "index.json").is_file():
             raise RestoreError("unknown backup set")
-        run._upsert(rt, set_id, path=str(alt))
+        if remember:  # a preview or an export changes nothing, not even the row's path
+            run._upsert(rt, set_id, path=str(alt))
         d = alt
     return d
 
@@ -169,8 +170,8 @@ def _index(setdir: Path) -> dict[str, Any]:
     raise RestoreError("this backup set has no valid index.json")
 
 
-def _load(rt: Any, set_id: str, name: str) -> tuple[Path, dict[str, Any], dict[str, Any]]:
-    setdir = _set_dir(rt, set_id)
+def _load(rt: Any, set_id: str, name: str, *, remember: bool = True) -> tuple[Path, dict[str, Any], dict[str, Any]]:
+    setdir = _set_dir(rt, set_id, remember=remember)
     idx = _index(setdir)
     return setdir, idx, _entry(idx, name)
 
@@ -290,14 +291,14 @@ def _dependents(rt: Any, app_id: str) -> list[str]:
     return [a for a in records.installed_apps(rt.db) if app_id in rt.registry.get(a).mounts_from_apps()]
 
 
-def check(rt: Any, set_id: str, app_id: str,
-          supplied: bytes | None = None) -> tuple[Any, Path, dict[str, Any], dict[str, Any]]:
+def check(rt: Any, set_id: str, app_id: str, supplied: bytes | None = None, *,
+          remember: bool = True) -> tuple[Any, Path, dict[str, Any], dict[str, Any]]:
     """Refuse an unknown app, set or archive, or an encrypted set; reads only index.json (cheap)."""
     try:
         manifest = rt.registry.get(app_id)
     except ValueError:
         raise RestoreError(f"unknown app {app_id}") from None
-    loaded = _load(rt, set_id, f"apps/{app_id}.tar.gz")
+    loaded = _load(rt, set_id, f"apps/{app_id}.tar.gz", remember=remember)
     _key_for(rt.paths.root, loaded[1], supplied)  # an encrypted set without its key is refused here
     return (manifest, *loaded)
 
@@ -307,7 +308,7 @@ def preview_app(rt: Any, set_id: str, app_id: str, *, recovery: bytes | None = N
 
     ``recovery`` is a recovery key from the operator; it is only tried, never installed.
     """
-    manifest, setdir, idx, entry = check(rt, set_id, app_id, recovery)
+    manifest, setdir, idx, entry = check(rt, set_id, app_id, recovery, remember=False)  # a preview changes nothing
     warnings: list[str] = []
     try:
         path, ok = _verify(setdir, entry), True

@@ -451,6 +451,21 @@ def test_a_crash_between_the_restore_stop_and_start_keeps_the_app_reported_as_do
     assert "app.exited:alpha" in [i.id for i in attention._app_exited(ctx)]
 
 
+def test_a_preview_of_a_moved_set_finds_it_but_changes_no_row(world, tmp_path):  # noqa: F811
+    d = make_set(world)
+    new_target = tmp_path / "new-target"
+    new_target.mkdir()
+    moved = new_target / d.name
+    d.rename(moved)
+    world.conf("paths", backup_target=str(new_target))
+    assert restore.preview_app(world.rt, d.name, "alpha")["app"] == "alpha"
+    row = world.rt.db.connection().execute("SELECT path FROM backups WHERE id = ?", (d.name,)).fetchone()
+    assert row["path"] == str(d)  # the preview found it and wrote nothing
+    assert restore_job(world, d.name).status == "succeeded"  # a real restore records the path
+    row = world.rt.db.connection().execute("SELECT path FROM backups WHERE id = ?", (d.name,)).fetchone()
+    assert row["path"] == str(moved)
+
+
 @pytest.mark.parametrize("bad", ["../../etc", "../x", "a/b", "20260101T000000Z-abcd/../x", ".."])
 def test_a_traversal_shaped_set_id_is_refused(world, tmp_path, bad):  # noqa: F811
     make_set(world)
