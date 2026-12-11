@@ -189,7 +189,7 @@ def test_the_list_carries_the_last_check_and_verified_at(app, monkeypatch):
     got = {c["name"]: c for c in r.json()["credentials"]}
     assert got["pw"]["in_use"] is False and got["pw"]["verified_at"]
     last = dict(got["pw"]["last_check"])
-    assert isinstance(last.pop("job_id"), int)  # S4: the row names the check that wrote it
+    assert isinstance(last.pop("job_id"), int)  # the row names the check that wrote it
     assert last | {"at": None} == {"verdict": "rejected", "reason": "login refused",
                                    "status": "4xx", "at": None}  # fmt: skip
     assert got["made"]["verified_at"] is None and got["made"]["last_check"]["verdict"] == "unknown"

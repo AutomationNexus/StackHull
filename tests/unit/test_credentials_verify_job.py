@@ -354,7 +354,7 @@ def test_a_manual_check_reports_in_the_job_not_as_a_notice(world, sunk):
 
 
 def test_a_link_scoped_sync_of_the_app_is_waited_for(world, monkeypatch):
-    """#31 B1: a sync for one link restarts its two apps, so a check waits for it like an app-scoped one."""
+    """A sync for one link restarts its two apps, so a check waits for it like an app-scoped one."""
     from stackhull.links import reconcile
 
     conn = world.rt.db.connection()
@@ -419,7 +419,7 @@ def test_a_link_scoped_sync_of_another_link_is_not_waited_for(world, monkeypatch
 
 
 def test_an_unscoped_sync_of_apps_without_links_is_not_waited_for(world, monkeypatch):
-    # S2: a full sync iterates the stored links, so an app no link names is not restarted by it.
+    # a full sync iterates the stored links, so an app no link names is not restarted by it.
     from stackhull.links import reconcile
 
     reconcile.request_sync(world.rt, actor="system")  # every link; withsec has none
@@ -542,7 +542,7 @@ def test_a_sync_scoped_to_an_unrelated_app_is_not_waited_for(world, monkeypatch)
 
 
 def test_a_value_held_after_a_refusal_does_not_wait_for_a_sync(world, monkeypatch):
-    # S2: the refusal check runs before the wait: a refused value sends no login anyway, so it must not wait.
+    # the refusal check runs before the wait: a refused value sends no login anyway, so it must not wait.
     from stackhull.links import reconcile
 
     world.answer = answer(pw=Verdict("rejected", "login refused", 401), fixed=Verdict("accepted", "ok", 200))

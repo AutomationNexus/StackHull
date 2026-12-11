@@ -33,6 +33,8 @@ from stackhull.lifecycle.hooks import HookLoadError
 from stackhull.lifecycle.redeploy import (
     LifecycleError, _alloc_lock, _app_lock, _compose, _need_installed, _prepare, refuse_pending_join, stop_app,
 )  # fmt: skip
+from stackhull.render.compose import RenderResult, secret_function
+from stackhull.render.files import render_files
 
 log = logging.getLogger(__name__)
 ROTATE = "rotate"  # #31: the optional hook ``rotate(ctx, name)``
@@ -160,7 +162,24 @@ def _keep_unconfirmed(rt: Any, m: Any, name: str, value: str, source: str) -> bo
 
 
 _WHERE = (("config", "the app's configuration"), ("env", "the stack's environment file"),
-          ("containers", "the app's containers"), ("hook", "the app's own copy"))  # fmt: skip
+          ("files", "the stack's rendered files"), ("containers", "the app's containers"),
+          ("hook", "the app's own copy"))  # fmt: skip
+
+
+def _rendered(m: Any, name: str, result: RenderResult) -> tuple[bool, bool]:
+    """Say whether the stack carries secret ``name``: in its ``.env`` (an ``env:`` mapping), in its ``files/``.
+
+    Read from the render, not from what its write changed: the rotation's render may also rewrite ``.env`` or a
+    file for reasons of its own (a newer Stackhull renders differently), which the restore's render then finds done.
+    """
+    asked: set[str] = set()
+
+    def note(short: str) -> str:
+        asked.add(short)
+        return f"<secret:{short}>"
+
+    render_files(result.files, result.file_context, secret_function(m, note))
+    return f"{m.id}.{name}" in result.env_vars.values(), name in asked
 
 
 def _progress(*, stopped: bool = False) -> dict[str, Any]:
@@ -203,11 +222,12 @@ def _outcome(rt: Any, m: Any, app_id: str, name: str, new: str, source: str, rot
         names = [text for key, text in _WHERE if key in missing]
         where = " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
         held = f"the old value is back except in {where}, which may still hold the new one"
+    current = f"`cs credentials set {app_id} {name} --current`"
+    # the commands lead: a job's error is cut to 500 characters, and the list of places in ``held`` can be long
     if _keep_unconfirmed(rt, m, name, new, source):
-        return (f"{held}; the new value is kept, unconfirmed: reveal it with `cs credentials reveal {app_id} {name}`, "
-                f"or reset the password inside the app and run `cs credentials set {app_id} {name} --current`")
-    return (f"{held}; the new value could not be kept: reset the password inside the app and run "
-            f"`cs credentials set {app_id} {name} --current`")  # fmt: skip
+        return (f"the new value is kept, unconfirmed: reveal it with `cs credentials reveal {app_id} {name}`, or reset "
+                f"the password inside the app and run {current}; {held}")
+    return f"the new value could not be kept: reset the password inside the app and run {current}; {held}"
 
 
 def _recheck(rt: Any, app_id: str) -> None:
@@ -226,18 +246,19 @@ def _apply(ctx: JobContext, m: Any, name: str, value: str, plan: alloc.Plan, *, 
 
     ``hook``: the app ships a ``rotate`` hook; it runs after the gate with ``value`` pending (``ctx.secrets.get``
     returns it) and must write it into the app's own copy. ``state`` (from ``_progress``) records how far ``value``
-    got, for ``_outcome``: ``placed`` names where it was written (``config`` once a harvest hook ran and returned ok,
-    ``env`` once the render finished, ``containers`` once ``up`` returned, ``hook`` once the rotate hook returned
-    ``True``, after which a restore runs that hook again), ``raised`` that the rotate hook failed (it may have
-    written the value first), and ``healthy`` that the app passed its last health gate. For a ``harvest: none``
-    secret only ``hook`` counts: the app reads neither its configuration nor its environment for that value after
-    its first start, so the new value reaches it through the rotate hook alone.
+    got, for ``_outcome``: ``placed`` names where it was written (``config`` once a harvest hook ran and returned ok;
+    ``env`` and ``files`` once the render finished, for a secret the stack carries there; ``containers`` once ``up``
+    returned, for a value in ``.env``, which a container keeps from its creation, while ``files/`` follow the next
+    render; ``hook`` once the rotate hook returned ``True``, after which a restore runs that hook again), ``raised``
+    that the rotate hook failed (it may have written the value first), and ``healthy`` that the app passed its last
+    health gate. For a ``harvest: none`` secret only ``hook`` counts: the app reads neither its configuration nor its
+    environment for that value after its first start, so the new value reaches it through the rotate hook alone.
     Return the overlay to commit and the deployment ``_prepare`` inserted (``None``: the active render was reused).
     """
     rt = ctx.runtime
     app = records.get_app(rt.db, m.id)
     spec = spec_of(m, name)
-    reach = {"hook"} if spec.harvest == "none" else {"config", "env", "containers", "hook"}
+    reach = {"hook"} if spec.harvest == "none" else {key for key, _text in _WHERE}
 
     def placed(where: str) -> None:
         if where in reach:
@@ -250,11 +271,16 @@ def _apply(ctx: JobContext, m: Any, name: str, value: str, plan: alloc.Plan, *, 
     if res.status != "skipped":  # no harvest hook (or a v1 cut-over skips it): nothing was written there
         placed("config")
     ctx.step("render")
-    _sw, dep_id = _prepare(ctx, m, app, records.active_deployment(rt.db, m.id), plan, secrets=overlay)
-    placed("env")
+    sw, dep_id = _prepare(ctx, m, app, records.active_deployment(rt.db, m.id), plan, secrets=overlay)
+    in_env, in_files = _rendered(m, name, sw.render)
+    if in_env:
+        placed("env")
+    if in_files:
+        placed("files")
     ctx.step("up")
     _compose(ctx, "up", rt.docker.compose_up, m.id)
-    placed("containers")  # not at the render: a container holds the value only once ``up`` recreated it
+    if in_env:  # not at the render: a container holds the value only once ``up`` recreated it
+        placed("containers")
     ctx.step("health gate")
     health_gate(ctx, m)
     state["healthy"] = True

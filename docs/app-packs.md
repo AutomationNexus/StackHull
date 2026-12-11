@@ -190,11 +190,14 @@ value is harvested, rendered and started, and the health gate runs. The `rotate`
 value, only when it had returned `True`, since only then had it written the new value into the app's own copy; a
 hook that declined the name (a bare return, any other answer, or a raise) is not run again.
 
-Stackhull then keeps the value the app most likely holds. The new value can reach four places: the app's
-configuration (where a `harvest` hook writes it), the stack's environment file (the render), the app's containers
-(the start that recreates them) and the app's own copy (a `rotate` hook that returned `True`). A step that failed
-counts as having placed nothing. For a `harvest: none` secret only the app's own copy counts, since the app reads
-neither its configuration nor its environment for that value after its first start (see below).
+Stackhull then keeps the value the app most likely holds. The new value can reach these places: the app's
+configuration (where a `harvest` hook writes it); the stack's environment file and its rendered files (the render,
+but only for a secret the stack carries: an `env:` mapping puts it in the environment file, a `secret()` call in a
+template puts it in a file); the app's containers (the start that recreates them, only for a value in the
+environment file, which a container keeps from its creation); and the app's own copy (a `rotate` hook that returned
+`True`). A step that failed counts as having placed nothing. For a `harvest: none` secret only the app's own copy
+counts, since the app reads neither its configuration nor its environment for that value after its first start
+(see below).
 
 - If the new value reached none of them, it is discarded and the stored value is left exactly as it was.
 - If the restore put the old value back everywhere the new one reached, the stored old value stays as it is.

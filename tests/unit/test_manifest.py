@@ -413,7 +413,7 @@ def test_load_manifest_reads_file(tmp_path):
 
 
 def test_secret_rotatable_defaults_unset_and_preseed_still_rotates():
-    # S1: tri-state, so an explicit ``true`` can be told from the default; a preseed secret still rotates.
+    # tri-state, so an explicit ``true`` can be told from the default; a preseed secret still rotates.
     from stackhull.lifecycle import rotate
 
     s = [{"name": "k", "kind": "password", "harvest": "preseed"}]

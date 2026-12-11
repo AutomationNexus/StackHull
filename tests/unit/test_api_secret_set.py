@@ -52,7 +52,7 @@ def test_put_current_stores_the_value_and_resyncs(app):
 
 @pytest.fixture
 def linked(papi):
-    """``withsec`` installed as a link provider: storing a value queues a real ``links.sync`` (#31, B1)."""
+    """``withsec`` installed as a link provider: storing a value queues a real ``links.sync``."""
     install(papi.rt, "withsec")
     papi.rt.secrets.set("withsec.made", SECRET, kind="api_key", owner_app="withsec")
     papi.rt.db.connection().execute(
@@ -63,7 +63,7 @@ def linked(papi):
 
 
 def test_the_check_waits_for_the_link_sync_the_store_queues(linked, monkeypatch):
-    # B1: the store queues ``links.sync`` just before the check, so the app looked busy and no verdict was recorded.
+    # the store queues ``links.sync`` just before the check, so the app looked busy and no verdict was recorded.
     from types import SimpleNamespace
 
     from stackhull.lifecycle import credentials_verify as cv

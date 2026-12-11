@@ -712,6 +712,70 @@ def test_a_harvest_none_value_reaches_the_app_only_through_its_rotate_hook(
     assert (kept == "the-app-s-own") is (store == "old") and asked == ([] if store == "old" else ["web"])
 
 
+@pytest.mark.parametrize(
+    ("carried", "fails", "says"),
+    [
+        ("config", "render", "the old value is back in place and stays stored"),
+        ("config", "up", "the old value is back in place and stays stored"),
+        # an older render left another variable in .env: the rotation's render rewrites the file, the restore's finds it done
+        ("stale-env", "up", "the old value is back in place and stays stored"),
+        ("file", "render", "the old value is back except in the stack's rendered files, which may still hold the new one"),
+        ("file", "up", "the old value is back in place and stays stored"),
+    ],
+)  # fmt: skip
+def test_a_secret_with_no_env_mapping_reaches_the_stack_only_where_a_template_puts_it(
+    life, server, tmp_path, monkeypatch, carried, fails, says
+):
+    # Without an ``env:`` mapping the value never reaches .env or a container's environment: the harvest hook's write
+    # into the app's config is the only place the stack does not render, unless a template calls secret() for it.
+    # The rotation fails at its gate; the restore's harvest puts the old value back, then its render or start fails.
+    from stackhull.lifecycle import credentials_verify
+
+    runtime = life.build(web={"port": server.port, "secrets": SECRETS + [
+        {"name": "cfg", "kind": "password", "harvest": "preseed"}]})  # fmt: skip
+    if carried == "file":
+        (tmp_path / "apps" / "web" / "files").mkdir()
+        (tmp_path / "apps" / "web" / "files" / "app.conf.j2").write_text('password={{ secret("cfg") }}\n')
+        monkeypatch.setattr(runtime.registry, "app_root", lambda app_id: tmp_path / "apps")  # a fixture app's files/
+    runtime.secrets.set("web.made", "made-by-the-app", kind="api_key", owner_app="web")
+    install_app(StubCtx(runtime), "web")
+    if carried == "stale-env":
+        (runtime.paths.stacks / "web" / ".env").write_text(env_text(runtime) + "OLDER_RENDER='1'\n")
+    before, asked, calls, gates = value(runtime, "web.cfg"), [], [], []
+    real = {"up": runtime.docker.compose_up, "render": rotate._prepare}
+
+    def second_fails(*a, **k):
+        calls.append(1)
+        if len(calls) == 2:
+            raise LifecycleError("disk full")
+        return real[fails](*a, **k)
+
+    def gate(ctx, m):
+        gates.append(1)
+        if len(gates) == 1:
+            raise LifecycleError("not healthy")
+
+    monkeypatch.setattr(credentials_verify, "request", lambda rt_, app_id, **k: asked.append(app_id))
+    monkeypatch.setattr(rotate, "has_rotate_hook", lambda r, app_id: False)
+    monkeypatch.setattr(rotate, "run_phase", lambda *a, **k: HookResult(True, "ok"))
+    monkeypatch.setattr(rotate, "health_gate", gate)
+    if fails == "up":
+        monkeypatch.setattr(runtime.docker, "compose_up", second_fails)
+    else:
+        monkeypatch.setattr(rotate, "_prepare", second_fails)
+    with pytest.raises(LifecycleError) as err:
+        rotate.rotate_secret(StubCtx(runtime), "web", "cfg")
+    text = str(err.value)
+    assert says in text and len(calls) == 2 and "environment file" not in text and "containers" not in text
+    kept, rendered = value(runtime, "web.cfg"), runtime.paths.stacks / "web" / "files" / "app.conf"
+    if "back in place" in says:
+        assert kept == before and asked == [] and "reveal" not in text
+    else:
+        assert kept not in (before, "") and asked == ["web"] and "reveal" in text
+    if carried == "file":  # the store holds what the stack's file holds: the old value, or the new one left there
+        assert rendered.read_text().strip() == f"password={kept}"
+
+
 def test_the_recovery_command_survives_the_cut_a_job_makes_to_its_error(rt, rot, synced, monkeypatch):
     # The runner keeps the first 500 characters of "<type>: <message>"; long causes must not push the command out.
     long, gates = "health check failed: " + "the probe got no answer in time; " * 10, []
@@ -728,7 +792,19 @@ def test_the_recovery_command_survives_the_cut_a_job_makes_to_its_error(rt, rot,
         rotate.rotate_secret(ctx, "web", "pw")
     error = f"{type(err.value).__name__}: {err.value}"
     assert len(error) > 500 and "`cs credentials set web pw --current`" in error[:500]
-    assert [ln for ln in ctx.lines if ln.startswith("the old value is back except in the app's own copy")]
+    assert [ln for ln in ctx.lines if ln.startswith("the new value is kept, unconfirmed")
+            and "the old value is back except in the app's own copy" in ln]  # fmt: skip
+
+
+@pytest.mark.parametrize("kept", [True, False])
+def test_the_recovery_command_comes_before_the_places_that_may_still_hold_the_new_value(monkeypatch, kept):
+    # The longest app id and every place but the one the restore reached: the list must not push the command out.
+    monkeypatch.setattr(rotate, "_recheck", lambda rt_, app_id: None)
+    monkeypatch.setattr(rotate, "_keep_unconfirmed", lambda *a: kept)
+    app, every = "a" * 32, {key for key, _text in rotate._WHERE}
+    said = rotate._outcome(None, None, app, "pw", "new", "generated", {"placed": every, "raised": False},
+                           {"placed": {"config"}})  # fmt: skip
+    assert said.index(f"`cs credentials set {app} pw --current`") < said.index("the old value is back except in")
 
 
 def test_a_kept_reset_value_is_recorded_as_the_operator_s(rt, rot, synced):

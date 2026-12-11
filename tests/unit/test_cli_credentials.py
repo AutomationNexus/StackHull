@@ -234,7 +234,7 @@ def test_set_current_follows_the_check_and_prints_the_apps_verdict(cli, monkeypa
 
 
 def test_set_current_ignores_a_verdict_row_from_an_earlier_check(cli, monkeypatch, capsys):
-    # S4: ``last_checks`` used to compare second-precision timestamps with ``>=``, so an earlier row could
+    # ``last_checks`` used to compare second-precision timestamps with ``>=``, so an earlier row could
     # answer for this job -- including an exit 1 from an earlier rejection. Only the row this job wrote counts.
     last = {"verdict": "rejected", "reason": "login refused", "status": "4xx",
             "at": "2026-12-11T00:00:00Z", "job_id": 6}  # fmt: skip
