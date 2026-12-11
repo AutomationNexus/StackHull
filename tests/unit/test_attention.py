@@ -695,3 +695,57 @@ def test_a_queue_that_does_not_move_is_reported_and_clears_when_it_drains(api):
     with rt.db.transaction() as c:
         c.execute("UPDATE jobs SET status = 'succeeded'")
     assert only(rt, "jobs.stalled") == []
+
+
+# -- jobs.overdue ----------------------------------------------------------------------------------------------------
+
+
+def overdue_id(rt):
+    return rt.db.connection().execute("SELECT id FROM jobs").fetchone()[0]
+
+
+def test_a_running_job_past_its_deadline_is_reported_and_clears_when_it_stops(api):
+    rt = api.rt
+    queued(rt, "health.sweep", iso(timedelta(minutes=-20)), status="running", started=iso(timedelta(minutes=-20)))
+    (item,) = only(rt, "jobs.overdue")
+    assert item["id"] == f"jobs.overdue:{overdue_id(rt)}"
+    assert (item["kind"], item["severity"]) == ("jobs.overdue", "warning")
+    assert "health.sweep" in item["title"]
+    assert "20 minutes" in item["detail"] and "15 minutes" in item["detail"]
+    assert "Cancel it from the Jobs page; the job stops at its next step." in item["detail"]
+    assert item["action"] == {"label": "Open jobs", "to": "/jobs"}
+    with rt.db.transaction() as c:
+        c.execute("UPDATE jobs SET status = 'succeeded'")
+    assert only(rt, "jobs.overdue") == []
+
+
+def test_a_running_job_within_its_deadline_is_not_reported(api):
+    queued(api.rt, "app.install", iso(timedelta(minutes=-10)), status="running", started=iso(timedelta(minutes=-10)))
+    assert only(api.rt, "jobs.overdue") == []
+
+
+def test_finished_jobs_are_never_overdue(api):
+    rt = api.rt
+    for status in ("succeeded", "failed", "cancelled", "interrupted"):
+        queued(rt, "health.sweep", iso(timedelta(minutes=-120)), status=status, started=iso(timedelta(minutes=-120)))
+    assert only(rt, "jobs.overdue") == []
+
+
+def test_a_running_kind_without_a_deadline_is_never_reported(api):
+    queued(api.rt, "backup.run", iso(timedelta(hours=-6)), status="running", started=iso(timedelta(hours=-6)))
+    assert only(api.rt, "jobs.overdue") == []
+
+
+def test_a_running_job_with_an_unreadable_start_time_is_skipped(api):
+    queued(api.rt, "health.sweep", iso(timedelta(minutes=-20)), status="running", started="not-a-time")
+    assert only(api.rt, "jobs.overdue") == []
+
+
+def test_overdue_detail_names_the_app(api):
+    rt = api.rt
+    with rt.db.transaction() as c:
+        c.execute("INSERT INTO jobs(kind, app_id, status, created_at, started_at, actor, log_path)"
+                  " VALUES ('app.install','sonarr','running',?,?,'system','l')",
+                  (iso(timedelta(minutes=-90)), iso(timedelta(minutes=-90))))  # fmt: skip
+    (item,) = only(rt, "jobs.overdue")
+    assert item["app_id"] == "sonarr" and "sonarr" in item["detail"] and "60 minutes" in item["detail"]

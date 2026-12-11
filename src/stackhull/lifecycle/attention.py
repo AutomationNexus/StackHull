@@ -258,6 +258,32 @@ def _jobs_stalled(ctx: Ctx) -> list[Item]:
                  oldest["created_at"], ("Open jobs", "/jobs?status=running"))]
 
 
+def _jobs_overdue(ctx: Ctx) -> list[Item]:
+    """Report a running job past the limit its kind declares; it clears by itself once the job stops running."""
+    from stackhull.core.jobs import DEADLINES_S  # noqa: PLC0415
+
+    out = []
+    for row in ctx.rt.db.connection().execute(
+            "SELECT id, kind, app_id, started_at FROM jobs WHERE status = 'running' ORDER BY id"):  # fmt: skip
+        limit = DEADLINES_S.get(row["kind"])
+        if limit is None:
+            continue
+        started = _parse(row["started_at"])
+        if started is None:
+            continue
+        ran = (ctx.now - started).total_seconds()
+        if ran < limit:
+            continue
+        minutes, expected = int(ran // 60), limit // 60
+        who = f"App {row['app_id']} has" if row["app_id"] else "This job has"
+        detail = (f"{who} run {minutes} minutes, past its expected limit of {expected} minutes. "
+                  "Cancel it from the Jobs page; the job stops at its next step.")
+        out.append(Item(f"jobs.overdue:{row['id']}", "jobs.overdue", "warning",
+                        f"Job {row['id']} ({row['kind']}) has run past its expected time", detail,
+                        row["app_id"], _since(row["started_at"]), ("Open jobs", "/jobs")))  # fmt: skip
+    return out
+
+
 def _parse(value: Any) -> datetime | None:
     """Parse a stored ISO timestamp; anything unreadable is ``None``."""
     try:
@@ -397,7 +423,7 @@ for _n, _f in (("app.unhealthy", _app_unhealthy), ("app.exited", _app_exited), (
                ("selfupdate.available", _selfupdate_available), ("selfupdate.failed", _selfupdate_failed),
                ("cert.expiring", _cert_expiring), ("backup.stale", _backup_stale), ("disk.low", _disk_low),
                ("net.segment", _net_segment), ("docker.unreachable", _docker_unreachable),
-               ("jobs.stalled", _jobs_stalled)):  # fmt: skip
+               ("jobs.stalled", _jobs_stalled), ("jobs.overdue", _jobs_overdue)):  # fmt: skip
     register(_n, _f)
 
 
