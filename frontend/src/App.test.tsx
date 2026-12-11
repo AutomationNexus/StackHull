@@ -142,6 +142,27 @@ test('a routed page loads behind the fallback, inside the shell, then shows its 
   expect(screen.queryByText('Loading page')).not.toBeInTheDocument()
 })
 
+test('the tab title names the page and the product, on login, in the shell and on a missing page', async () => {
+  document.cookie = 'cs_csrf=tok'
+  stubFetch({
+    'GET /api/auth/setup': res({ setup_required: false }),
+    'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: null }),
+    'GET /api/system/attention': res(attentionDoc([])),
+  })
+  const view = mount('/attention')
+  expect(await screen.findByRole('heading', { name: 'Needs attention' })).toBeInTheDocument()
+  expect(document.title).toBe('Needs attention - StackHull')
+  view.unmount()
+
+  stubFetch({
+    'GET /api/auth/setup': res({ setup_required: false }),
+    'GET /api/auth/session': res({ code: 'unauthorized', message: 'no' }, 401),
+  })
+  mount('/')
+  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+  expect(document.title).toBe('Sign in - StackHull')
+})
+
 test('a path that is no page still says so, outside any lazy chunk', async () => {
   stubFetch({
     'GET /api/auth/setup': res({ setup_required: false }),
@@ -149,6 +170,7 @@ test('a path that is no page still says so, outside any lazy chunk', async () =>
   })
   mount('/no-such-page')
   expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+  expect(document.title).toBe('Page not found - StackHull')
   expect(screen.queryByText('Loading page')).not.toBeInTheDocument()
 })
 

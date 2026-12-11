@@ -7,6 +7,7 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { Redirect } from './components/Redirect'
 import { PageFallback } from './components/PageFallback'
 import { lazyPage } from './lib/lazyPage'
+import { useRouteTitle } from './lib/routeTitle'
 import { Login } from './pages/Login'
 
 // Every routed page except Login is its own chunk (WP-334), fetched when its route is first visited. Login stays
@@ -63,6 +64,7 @@ function PageBoundary() {
 }
 
 export function App() {
+  useRouteTitle() // every route, inside the shell or not, carries the product name in the tab title
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
