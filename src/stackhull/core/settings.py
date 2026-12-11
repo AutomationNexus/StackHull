@@ -467,8 +467,11 @@ class SettingsStore:
         return Settings(**{name: self.get(name) for name in GROUPS})
 
     def merged(self, group: str, patch: dict[str, Any]) -> tuple[Any, Any, dict[str, Any]]:
-        """Return ``(current, new, patch)``: the stored group, the validated group with ``patch`` merged in, and the
-        patch as applied (a chosen domain also ends "no domain for now"). Raises ``ValidationError``; writes nothing."""
+        """Return ``(current, new, patch)`` for a group update without writing anything.
+
+        ``current`` is the stored group, ``new`` the validated group with ``patch`` merged in, and ``patch`` as
+        applied (a chosen domain also ends "no domain for now"). Raises ``ValidationError``.
+        """
         model = GROUPS[group]
         if group == "edge" and patch.get("domain") and "domain_skipped" not in patch:
             patch = {**patch, "domain_skipped": False}  # choosing a domain ends "no domain for now"

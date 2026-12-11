@@ -352,7 +352,7 @@ def test_edge_put_422_message_carries_the_conflict_and_the_https_port_is_checked
 def test_edge_put_choosing_a_domain_ends_domain_skipped_in_the_check_too(api, monkeypatch):
     _raw_app(monkeypatch)
     c = api.client()
-    r0 = c.put("/api/settings/edge", json={"domain": None, "domain_skipped": True}); assert r0.status_code == 200, r0.text
+    assert c.put("/api/settings/edge", json={"domain": None, "domain_skipped": True}).status_code == 200
     r = c.put("/api/settings/edge", json={"domain": "example.com", "raw_tcp": True,
                                           "tcp_entrypoints": {"testport": 32400}})
     assert r.status_code == 422 and r.json()["detail"]["errors"][0]["loc"] == ["tcp_entrypoints"]
