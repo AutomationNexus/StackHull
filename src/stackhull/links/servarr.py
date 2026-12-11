@@ -280,7 +280,7 @@ def configure(ctx: Any, api: str) -> None:
     identity-provider (OIDC) login are never written, a rotation included: there is no password of ours to set and
     ``OidcClientSecret`` is theirs to keep. A Forms or Basic login that already has a username keeps its method and
     credentials; only the "required" flag is brought to ``enabled``, because ``disabledForLocalAddresses`` lets the
-    edge's own requests in without a login (WP-261i). An app with no login yet (``none``, or no username) gets Forms,
+    edge's own requests in without a login. An app with no login yet (``none``, or no username) gets Forms,
     ``admin`` and the generated password. A rotation rewrites the credentials of a Forms or Basic login (as Forms), as
     before.
     """
