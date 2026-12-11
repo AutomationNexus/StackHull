@@ -106,7 +106,7 @@ def _report_unsynced(rows: list[dict[str, Any]], held: Sequence[str] | None, out
     """Report the stored link state without a sync; always ``True`` (the redeploys and a sync settle it)."""
     broken = _broken(rows)
     _warn_rows(rows, broken, out)
-    why = (f"{len(held)} container(s) still mount the old state dir" if held is not None
+    why = (f"{len(held)} app(s) or container(s) still mount the old state dir" if held is not None
            else "Docker could not tell which containers still mount the old state dir")  # fmt: skip
     out(f"links: {len(rows)} read, {len(broken)} not ok; not synced while {why}")
     if broken:

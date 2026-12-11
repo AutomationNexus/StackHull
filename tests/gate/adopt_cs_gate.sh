@@ -93,7 +93,7 @@ check_network_ids() {  # every baseline network id must still exist; new ones ar
 
 health() { curl -fsS --max-time 5 "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; }
 
-exited_count() {  # managed containers either manager sees that are not running, deduplicated by id
+exited_count() {  # managed containers either manager sees that have exited, deduplicated by id
     { docker ps -aq --filter status=exited --filter label=io.stackhull.managed=true
       docker ps -aq --filter status=exited --filter label=io.cognitivesystems.managed=true
     } | sort -u | wc -l
