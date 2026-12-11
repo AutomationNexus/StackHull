@@ -451,6 +451,26 @@ def test_a_crash_between_the_restore_stop_and_start_keeps_the_app_reported_as_do
     assert "app.exited:alpha" in [i.id for i in attention._app_exited(ctx)]
 
 
+@pytest.mark.parametrize("bad", ["../../etc", "../x", "a/b", "20260101T000000Z-abcd/../x", ".."])
+def test_a_traversal_shaped_set_id_is_refused(world, tmp_path, bad):  # noqa: F811
+    make_set(world)
+    world.conf("paths", backup_target=str(tmp_path / "elsewhere"))  # a target that does exist, one level up
+    (tmp_path / "elsewhere").mkdir()
+    with pytest.raises(restore.RestoreError, match="unknown backup set"):
+        restore._set_dir(world.rt, bad)
+
+
+def test_only_a_dir_listed_under_the_target_is_selected_never_a_joined_path(world, tmp_path):  # noqa: F811
+    d = make_set(world)
+    # a same-named dir outside the target (as `..` would reach) must never be the one that is picked
+    outside = tmp_path / "outside" / d.name
+    outside.mkdir(parents=True)
+    (outside / "index.json").write_text("{}", encoding="utf-8")
+    with world.rt.db.transaction() as conn:
+        conn.execute("UPDATE backups SET path = '' WHERE id = ?", (d.name,))
+    assert restore._set_dir(world.rt, d.name) == d
+
+
 def failing_renames(monkeypatch, *bad):
     """Make the numbered calls of ``os.rename`` in the restore module fail with an I/O error."""
     real, seen = restore.os.rename, []

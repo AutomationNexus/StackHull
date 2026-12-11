@@ -100,10 +100,11 @@ def _set_dir(rt: Any, set_id: str) -> Path:
         # the row's path is stale (the set was moved, or exported and unpacked on a new host): look for it
         # under the configured target, as `cs backup list` does, and remember the path that works
         try:
-            alt = run._target(rt) / set_id
-        except run._Fail:
+            entries = list(run._target(rt).iterdir())
+        except (run._Fail, OSError):
             raise RestoreError("unknown backup set") from None
-        if alt.is_symlink() or not alt.is_dir() or not (alt / "index.json").is_file():
+        alt = next((e for e in entries if e.name == set_id), None)  # picked from the listing, never joined
+        if alt is None or alt.is_symlink() or not alt.is_dir() or not (alt / "index.json").is_file():
             raise RestoreError("unknown backup set")
         run._upsert(rt, set_id, path=str(alt))
         d = alt
