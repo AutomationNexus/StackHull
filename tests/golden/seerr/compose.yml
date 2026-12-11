@@ -7,11 +7,12 @@ services:
   seerr:
     container_name: cs-seerr
     image: ghcr.io/seerr-team/seerr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    init: true
     labels:
       io.stackhull.app: seerr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:e1039d94caa2c0d8639606143ab5a8297ef6836794801e5d481471b027326bd0
+      io.stackhull.render-hash: sha256:7e1fd874c05558a28ba3c01bc30c0c91de59260b3f5f23d5e91681f102c96239
       io.stackhull.rev: '1'
       io.stackhull.service: seerr
       io.stackhull.tag: v3.5.2
