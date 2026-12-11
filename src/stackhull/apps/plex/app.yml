@@ -21,7 +21,6 @@ containers:
     listens: [8324, 32401, 32410, 32412, 32413, 32414, 32469, 32600]
     env:
       VERSION: docker
-      MAP_SERVICE_PORT: "{{ ports.get('32400/tcp') or '32400' }}"
     mounts:
       - { kind: config, subpath: library, target: /config }
       - { kind: config, subpath: transcode, target: /transcode }

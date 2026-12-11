@@ -1,8 +1,9 @@
 """AdGuard Home hooks: the first-run wizard, DNS-over-TLS/QUIC on the Stackhull certificate, and the read-only adoption.
 
 The wizard body (``web`` and ``dns`` as ``{ip, port}``, ``username``, ``password``) matches the
-``InitialConfiguration`` schema of ``POST /control/install/configure`` in AdGuardHome v0.107.80's
-``openapi/openapi.yaml`` (WP-261f; ``language`` is optional, a 422 means the password is too weak).
+``InitialConfiguration`` schema of ``POST /control/install/configure`` in the pinned AdGuardHome v1.0.2's
+``openapi/openapi.yaml`` (the same shape as v0.107.80's; WP-261f; ``language`` is optional, a 422 means the password is
+too weak).
 
 DoT and DoQ (WP-170, ADR-081): AdGuard terminates them itself on container port 853 (tcp and udp), with the
 Stackhull certificate under ``/opt/certs/current/`` and ``server_name`` set to the app's own host

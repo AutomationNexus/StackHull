@@ -59,7 +59,8 @@ def test_list_has_the_row_fields_and_the_policy(api):
                     "held_tag": None, "tags_checked_at": None, "tags_error": None, "notice": None,
                     "release_notes_url": None, "notes_source": None, "risk": None, "ceiling": None,
                     "ceiling_exempt": None, "untested_tag": None, "untested_version": None,
-                    "untested_bump": None, "untested_since": None, "above_ceiling": False}  # fmt: skip
+                    "untested_bump": None, "untested_since": None, "above_ceiling": False, "sidecar": False}  # fmt: skip
+    assert rows[0]["sidecar"] is True  # a container other than main is a helper of its app
     assert rows[0]["last_result"] == "error:network"  # one bad registry stays visible per row
 
 
