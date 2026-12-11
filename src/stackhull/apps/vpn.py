@@ -58,7 +58,7 @@ PF_USER_ENV, PF_PASS_ENV = "CS_PF_USER", "CS_PF_PASS"
 PF_SECRETS = {PF_USER_ENV: f"{FORWARD_APP}.webui_username", PF_PASS_ENV: f"{FORWARD_APP}.webui_password"}
 PF_UP_COMMAND = f"/bin/sh {PF_MOUNT} {{{{PORTS}}}}"  # gluetun fills ``{{PORTS}}`` itself
 PF_UP_SCRIPT = r"""#!/bin/sh
-# stackhull: gluetun's VPN_PORT_FORWARDING_UP_COMMAND. Argument 1 is the forwarded port list.
+# stackhull: gluetun's VPN_PORT_FORWARDING_UP_COMMAND (WP-323b). Argument 1 is the forwarded port list.
 # It sets the qBittorrent listen port through the WebUI API, in gluetun's own namespace (127.0.0.1).
 # The WebUI credentials come from the environment only (CS_PF_USER, CS_PF_PASS); this script never prints them.
 PORT=${1%%,*}

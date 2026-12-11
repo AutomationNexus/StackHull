@@ -117,7 +117,7 @@ def test_text_is_order_independent_and_structurally_safe():
 def test_golden_exact():
     nets = pf.compute([(("cs-arr",), {8080}), (("cs-dl",), {8080, 7000})], SUBNETS, "core")
     assert pf.render(nets) == (
-        "# Stackhull port filter: on each joined network only its members' TCP ports are open; do not edit\n"
+        "# Stackhull port filter (WP-294): on each joined network only its members' TCP ports are open; do not edit\n"
         "# core: tcp 7000,8000,8080\n# cs-arr: tcp 8080\n# cs-dl: tcp 7000,8080\n"
         "iptables -I INPUT 1 -m conntrack --ctstate NEW,INVALID -s 10.2.0.0/24 -j DROP\n"
         "iptables -I INPUT 1 -m conntrack --ctstate NEW -s 10.2.0.0/24 -p tcp -m multiport --dports 7000,8080 -j ACCEPT\n"

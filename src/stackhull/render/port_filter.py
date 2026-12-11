@@ -138,7 +138,7 @@ def render(nets: Sequence[FilterNet]) -> str:
     nets = sorted(nets, key=lambda n: n.name)
     if not nets:
         return ""
-    out = ["# Stackhull port filter: on each joined network only its members' TCP ports are open; do not edit"]
+    out = ["# Stackhull port filter (WP-294): on each joined network only its members' TCP ports are open; do not edit"]
     out += [f"# {n.name}: tcp {_dports(n.ports)}" if n.ports else f"# {n.name}: no open ports (all dropped)"
             for n in nets]  # fmt: skip
     for cmd, pick in (("iptables", lambda n: n.v4), ("ip6tables", lambda n: n.v6)):
