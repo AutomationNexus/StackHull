@@ -17,7 +17,7 @@ UPDATE_USAGE = ("usage: cs update --check [<app>] [--json] | <app> [--yes] | --a
 
 
 def _usage() -> int:
-    say(UPDATE_USAGE)
+    warn(UPDATE_USAGE)
     return 2
 
 

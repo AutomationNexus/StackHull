@@ -67,7 +67,7 @@ def test_a_job_that_does_not_succeed_exits_1(cli, capsys, status):
 def test_without_check_it_prints_usage_and_exits_2(cli, capsys):
     f = fake([])
     assert run_with(cli, f, "update") == 2
-    assert "usage: cs update --check" in capsys.readouterr().out
+    assert "usage: cs update --check" in capsys.readouterr().err
     assert f.calls == []
 
 
@@ -83,5 +83,5 @@ def test_json_on_an_apply_or_rollback_is_refused_before_any_call(cli, capsys, ar
     f = Fake({})
     assert run_with(cli, f, "update", *argv, "--json") == 2
     out, err = capsys.readouterr()
-    assert "--json is offered with --check only" in err and out.startswith("usage: cs update")
+    assert "--json is offered with --check only" in err and out == "" and "usage: cs update" in err
     assert f.calls == []
