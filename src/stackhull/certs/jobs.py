@@ -350,7 +350,7 @@ def _is_next_key(rt: Any, name: str, key: bytes) -> bool:
 
 
 def issue(ctx: JobContext, params: dict[str, Any]) -> None:
-    """Edge, DNS preflight, lego, then store/point/activate (WP-22 turns the last into ``swap.run``).
+    """Edge, DNS preflight, lego, then the store swap (``swap.run``: store, point, edge check, activate).
 
     A usable staged bundle (an earlier issue's swap was interrupted) is swapped in without preflight or
     lego, even by a ``when_due`` job: nothing is spent by finishing it.
