@@ -50,6 +50,9 @@ LOCK = "packs"  # core.locks: serializes every change to the packs on disk
 LOCK_WAIT_S = 120.0
 
 
+CUSTOM_PREFIX = "custom-"  # operator custom apps are named custom-<slug>; a new pack app id may not use it
+
+
 class PackError(ValueError):
     """An app pack is invalid, unsafe or cannot be installed; ``problems`` lists every reason."""
 
@@ -541,8 +544,20 @@ def _confirmed(src: Path, digest: str, expected_digest: str | None) -> None:
                         "review it and run the command again")  # fmt: skip
 
 
-def _source(src: Path, reserved_ids: set[str], claimed_ids: set[str]) -> tuple[PackManifest, str]:
-    """Check a pack source tree (shape, size, manifest, ``min_manager``, apps); return its manifest and digest."""
+def _reserved_prefix(manifest: PackManifest, grandfathered: Iterable[str]) -> list[str]:
+    """Return the problems for app ids that start with the operator custom-app prefix and are not already installed."""
+    return [f"{manifest.id}: app id {app_id!r} starts with {CUSTOM_PREFIX!r}, which is reserved for operator-defined apps"
+            for app_id in manifest.apps if app_id.startswith(CUSTOM_PREFIX) and app_id not in set(grandfathered)]
+
+
+def _source(
+    src: Path, reserved_ids: set[str], claimed_ids: set[str], grandfathered: Iterable[str] = (),
+) -> tuple[PackManifest, str]:  # fmt: skip
+    """Check a pack source tree (shape, size, manifest, ``min_manager``, apps); return its manifest and digest.
+
+    Used only when a pack is installed or replaced (never when one is loaded), so the ``custom-`` id prefix is
+    refused for new ids here while a pack already installed with such an id keeps loading.
+    """
     _check_source_tree(src)
     manifest, parse_problems = _parse_pack_manifest(src)
     if manifest is None:
@@ -550,6 +565,7 @@ def _source(src: Path, reserved_ids: set[str], claimed_ids: set[str]) -> tuple[P
     if why := _min_manager_problem(manifest):
         raise PackError(f"{src}: {why}")
     _apps, app_problems = _validate_apps(src, manifest, reserved_ids, claimed_ids)
+    app_problems = [*app_problems, *_reserved_prefix(manifest, grandfathered)]
     if app_problems:
         raise PackError(app_problems)
     try:
@@ -788,12 +804,12 @@ def _replace_locked(
         recover(root, pack_id)
     state = load_packs(root, bundled_ids=reserved_ids, root_uid=root_uid)
     claimed = {a for info in state.packs if info.id != pack_id for a in info.apps}
-    new, digest = _source(src, reserved_ids, claimed)
-    _confirmed(src, digest, expected_digest)
-    pack_id = new.id
-    old = _old_manifest(root, pack_id)
+    old = _old_manifest(root, pack_id) if pack_id else None
     loaded_old = next((info for info in state.packs if info.id == pack_id), None)
     old_apps = set(old.apps if old else ()) | set(loaded_old.apps if loaded_old else ())
+    new, digest = _source(src, reserved_ids, claimed, grandfathered=old_apps)  # ids the old version has stay legal
+    _confirmed(src, digest, expected_digest)
+    pack_id = new.id
     if old is None:  # an old tree whose pack.yml does not parse: any app it could provide counts
         old_apps |= _app_dirs(root / pack_id)
     if stuck := _vanishing(old_apps, new, set(installed())):

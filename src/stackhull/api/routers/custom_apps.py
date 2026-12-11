@@ -254,6 +254,9 @@ def create_custom_app(body: CustomAppIn, rt: Runtime) -> dict[str, Any]:
     with _LOCK:
         if custom.row_of(rt.db, d.id) is not None:
             raise ApiError(ErrorCode.CONFLICT, f"{d.id} already exists")
+        if rt.registry.holder_of(d.id) is not None:
+            raise ApiError(ErrorCode.CONFLICT, f"{d.id} is already taken by {rt.registry.holder_of(d.id)}; "
+                           "choose another slug")  # fmt: skip
         given, drop = _secrets(rt, d)
         ids = _confirmed(rt, d, body.acknowledge)
         _commit(rt, d.id, _row_values(d, ids, None), given, drop)
