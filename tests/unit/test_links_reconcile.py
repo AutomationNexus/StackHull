@@ -493,6 +493,34 @@ def test_the_prune_replaces_an_unrelated_old_error_with_the_kept_report(rt, monk
     assert link_of(rt, "linkapi")["last_error"] == f"no longer declared by the manifests; {kept.text('linkapi')}"
 
 
+def test_a_kept_row_of_a_consumer_without_an_unlink_step_offers_only_manual(rt, monkeypatch):
+    fake_phase(monkeypatch, ok(ManagedRef("indexer", "7", "Linkprov")))
+    sync(LinkCtx(rt))
+    monkeypatch.setattr(reconcile, "_can_unlink", lambda rt, row: False)
+    _undeclare(monkeypatch, "linkapi")
+    sync(LinkCtx(rt))
+    row = link_of(rt, "linkapi")
+    assert row["last_error"].endswith("stay in linkapi: set the link to manual (linkapi has no unlink step,"
+                                      " so off cannot remove them)")
+    assert kept.is_kept(row) and kept.ADVICE not in row["last_error"]
+
+
+def test_a_kept_row_wanted_again_joins_the_providers_net_before_its_link_hook(rt, monkeypatch):
+    sync(LinkCtx(rt))
+    fake_phase(monkeypatch, failed(RuntimeError("consumer down")))
+    with acquire(*(f"app:{a}" for a in ALL), timeout=1, paths=rt.paths):
+        reconcile.on_app_removing(LinkCtx(rt), "linkprov")  # the remove stopped here: the provider stays installed
+    assert kept.is_kept(link_of(rt, "linkapi"))
+    nets = []
+    monkeypatch.setattr(reconcile, "_reapply",
+                        lambda _rt, *apps: nets.append((apps, kept.is_kept(link_of(rt, "linkapi")))))
+    fake_phase(monkeypatch, ok())
+    sync(LinkCtx(rt), {"app": "linkapi"})
+    assert (("linkapi", "linkprov"), False) in nets  # no longer a report when the nets are planned
+    row = link_of(rt, "linkapi")
+    assert (row["status"], row["last_error"]) == ("ok", None)
+
+
 def test_a_retried_unlink_that_succeeds_removes_the_row_when_the_provider_is_gone(rt):
     sync(LinkCtx(rt))
     linkfile = link_of(rt, "linkfile")

@@ -18,9 +18,15 @@ ADVICE = "set the link to off (this retries the unlink and clears the error) or 
 SQL = "(mode != 'off' AND status = 'error' AND instr(COALESCE(last_error, ''), ?) > 0)"  # is_kept in SQL; bind MARK
 
 
-def text(consumer: str) -> str:
-    """Return the sentence a kept row ends with: where the entries are and how to clear the row."""
-    return f"{MARK}{consumer}: {ADVICE}"
+def text(consumer: str, *, can_unlink: bool = True) -> str:
+    """Return the sentence a kept row ends with: where the entries are and how to clear the row.
+
+    ``can_unlink`` is False when the consumer ships no ``unlink_<cap>`` hook: off can never remove the entries then,
+    so only manual is offered.
+    """
+    if can_unlink:
+        return f"{MARK}{consumer}: {ADVICE}"
+    return f"{MARK}{consumer}: set the link to manual ({consumer} has no unlink step, so off cannot remove them)"
 
 
 def _get(row: Any, key: str) -> Any:

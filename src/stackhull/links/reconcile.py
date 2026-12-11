@@ -225,6 +225,10 @@ def _transient(rt: Any, row: sqlite3.Row, installed: set[str]) -> bool:
     return False
 
 
+def _can_unlink(rt: Any, row: sqlite3.Row) -> bool:
+    return _has_hook(rt, row["consumer"], hook_name_for(row["capability"], "unlink"))
+
+
 def _prune(ctx: Any, desired: list[tuple[str, str, str]]) -> None:
     """Retire the ``auto`` rows the manifests no longer compute, in a sync of every link.
 
@@ -249,7 +253,7 @@ def _prune(ctx: Any, desired: list[tuple[str, str, str]]) -> None:
             continue
         if kept.is_kept(row):
             continue  # already reported: a failed unlink's more specific message, or this one
-        why = f"no longer declared by the manifests; {kept.text(row['consumer'])}"
+        why = f"no longer declared by the manifests; {kept.text(row['consumer'], can_unlink=_can_unlink(rt, row))}"
         _save(rt, row["id"], status="error", last_error=why)
         activity.record(rt.db, actor="system", action="link.error", target=row["consumer"],
                         detail={"provider": row["provider"], "capability": row["capability"], "error": why})  # fmt: skip
@@ -313,7 +317,7 @@ def _keep_unlinked_row(rt: Any, row: sqlite3.Row, why: str) -> bool:
     """
     if not stored_refs(row):
         return False
-    tail = kept.text(row["consumer"])
+    tail = kept.text(row["consumer"], can_unlink=_can_unlink(rt, row))
     _save(rt, row["id"], status="error", last_error=f"{redact(why)[:max(0, 498 - len(tail))]}; {tail}")
     return True
 
@@ -452,6 +456,8 @@ class _Sync:
         if (why := self.health(cons)) is not None:
             return "error", f"consumer {cons} unhealthy: {why}", 0, None, list(stored_refs(row))
         force = self.force or row["last_sync"] is None or _rotated(self.rt, prov, row["last_sync"])
+        if kept.is_kept(row):  # wanted again: no longer a report, so it joins the provider's net below
+            _save(self.rt, row["id"], status="pending", last_error=None)
         _reapply(self.rt, cons, prov)  # the consumer is on the provider's net before the hook fires
         info = LinkInfo(cap, row["mode"], stored_refs(row), takeover=self.takeover, force_secrets=force)
         with self.locked(f"app:{cons}", f"app:{prov}"):
