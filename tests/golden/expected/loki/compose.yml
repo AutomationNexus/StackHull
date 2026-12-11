@@ -13,7 +13,7 @@ services:
       io.stackhull.app: loki
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:911334dd95ff23e34c609346c02488fedfbd85a9c7a2b87db843e6b79dff038e
+      io.stackhull.render-hash: sha256:3e7dbc583d3c7b77cfec6eef5ecefccc78f016aeb2b4903f259059d025ae3cab
       io.stackhull.rev: '1'
       io.stackhull.service: loki
       io.stackhull.tag: 3.7.11
