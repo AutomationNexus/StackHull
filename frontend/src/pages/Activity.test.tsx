@@ -1,5 +1,6 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { Link } from 'react-router'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { Schemas } from '../api/client'
 import { res, stubFetch } from '../test/helpers'
@@ -200,4 +201,38 @@ test('the hidden-entries hint is absent with all=1 and with an actor filter', as
   at('?actor=scheduler')
   expect(await screen.findByText('No activity matches.')).toBeInTheDocument()
   expect(screen.queryByText(new RegExp(HIDDEN))).toBeNull()
+})
+
+// The filter draft was set once, so a link, Back or Forward that changed the address left the inputs showing the old
+// filters beside the new results.
+test('the filter inputs follow the address, and the scheduler toggle keeps text that was typed but not applied', async () => {
+  stubFetch({
+    [`GET /api/activity?action=app.*&${EX}&limit=100`]: res({ items: [item(2, 'app.start')], next_cursor: null }),
+    'GET /api/activity?actor=amy&action=app.stop&limit=100': res({ items: [item(3, 'app.stop')], next_cursor: null }),
+    [`GET /api/activity?${EX}&limit=100`]: res({ items: [item(4, 'app.remove')], next_cursor: null }),
+    'GET /api/activity?limit=100': res({ items: [item(5, 'app.update')], next_cursor: null }),
+  })
+  renderAt(
+    <><Activity /><Where /><Link to="/audit?actor=amy&action=app.stop">By Amy</Link><Link to="/audit">Everything</Link></>,
+    '/audit?action=app.*', '/audit',
+  )
+  expect(await screen.findByText('app.start')).toBeInTheDocument()
+  expect(screen.getByLabelText('Action')).toHaveValue('app.*')
+
+  await userEvent.click(screen.getByRole('link', { name: 'By Amy' }))
+  expect(await screen.findByText('app.stop')).toBeInTheDocument()
+  expect(screen.getByLabelText('Actor')).toHaveValue('amy')
+  expect(screen.getByLabelText('Action')).toHaveValue('app.stop')
+
+  await userEvent.click(screen.getByRole('link', { name: 'Everything' }))
+  expect(await screen.findByText('app.remove')).toBeInTheDocument()
+  expect(screen.getByLabelText('Actor')).toHaveValue('')
+  expect(screen.getByLabelText('Action')).toHaveValue('')
+
+  // Not part of the address yet: lifting the scheduler exclusion must not throw it away.
+  await userEvent.type(screen.getByLabelText('Target'), 'sonarr')
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Show scheduler entries' }))
+  expect(await screen.findByText('app.update')).toBeInTheDocument()
+  expect(screen.getByTestId('where')).toHaveTextContent('/audit?all=1')
+  expect(screen.getByLabelText('Target')).toHaveValue('sonarr')
 })
