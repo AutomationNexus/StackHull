@@ -192,6 +192,31 @@ def test_the_public_entrypoints_allow_a_long_upload_and_no_other_entrypoint_chan
         assert all("transport" not in points[ep] for ep in points if ep not in ("web", "websecure"))
 
 
+# forwardAuth.trustForwardHeader is deprecated at the pinned Traefik (the entry point's forwardedHeaders.trustedIPs
+# replaces it) and is a removal candidate. The middleware keys below were checked against this release's schema; moving
+# the pin trips the test, so they are checked again against the new release before it ships.
+_FORWARD_AUTH_CHECKED_AT = "v3.7.19"
+_FORWARD_AUTH_KEYS = {"address", "trustForwardHeader", "authResponseHeaders"}
+
+
+def test_the_forward_auth_keys_were_checked_against_the_pinned_traefik():
+    from stackhull.docker import images
+
+    tag = images.pin_parts("traefik")[1]
+    assert tag == _FORWARD_AUTH_CHECKED_AT, (
+        f"Traefik moved to {tag}: check that forwardAuth still accepts {sorted(_FORWARD_AUTH_KEYS)} "
+        "(trustForwardHeader is deprecated; drop it and rely on the entry point's forwardedHeaders once it is removed), "
+        "then update _FORWARD_AUTH_CHECKED_AT"
+    )
+    files, _ = edge([])
+    mw = load(files, "_middlewares.yml")["middlewares"]
+    for name in ("cs-sso", "cs-strip"):
+        assert set(mw[name]["forwardAuth"]) == _FORWARD_AUTH_KEYS, name
+        assert mw[name]["forwardAuth"]["trustForwardHeader"] is False, name  # strips what a client sent
+    points = yaml.safe_load(render_static(make_settings()))["entryPoints"]
+    assert all("forwardedHeaders" in points[ep] for ep in ("web", "websecure"))  # the replacement it relies on
+
+
 def test_middlewares_use_the_bridge_gateway_and_filtered_cookie():
     files, _ = edge([])
     mw = load(files, "_middlewares.yml")["middlewares"]
