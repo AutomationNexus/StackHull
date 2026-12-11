@@ -604,7 +604,8 @@ def operator_servarr(api, method, user):
     return serve
 
 
-@pytest.mark.parametrize(("method", "user"), [("forms", "operator"), ("basic", "operator"), ("oidc", "")])
+@pytest.mark.parametrize(("method", "user"),
+                         [("forms", "operator"), ("basic", "operator"), ("oidc", ""), ("external", "")])
 def test_an_operator_managed_login_is_not_tried(env, monkeypatch, method, user):
     monkeypatch.setitem(APPS, "sonarr", (operator_servarr("/api/v3", method, user), "ui_password", None))
     e = env("sonarr", "ok")

@@ -366,8 +366,10 @@ def verify(ctx: Any, api: str) -> dict[str, Any]:
         cfg = cfg if isinstance(cfg, dict) else {}
         method, user = str(cfg.get("authenticationMethod") or "").lower(), cfg.get("username")
         base = "/" + str(cfg.get("urlBase") or "").strip("/") if str(cfg.get("urlBase") or "").strip("/") else ""
-        if method in ("external", "none", ""):
-            out["ui_password"] = v.unknown("auth external" if method == "external" else "auth disabled")
+        if method == "external":  # the operator's proxy answers for the app: no password of ours to try
+            out["ui_password"] = v.unknown(v.OPERATOR_MANAGED)
+        elif method in ("none", ""):
+            out["ui_password"] = v.unknown("auth disabled")
         elif method == "oidc":
             out["ui_password"] = v.unknown(v.OPERATOR_MANAGED)  # the IdP login is the operator's, not ours to try
         elif not isinstance(user, str) or not user:
