@@ -1,6 +1,6 @@
 {
-  "name": "Stackhull",
-  "short_name": "Stackhull",
+  "name": "StackHull",
+  "short_name": "StackHull",
   "description": "Your Docker homeserver, managed from one panel.",
   "id": "/",
   "start_url": "/",

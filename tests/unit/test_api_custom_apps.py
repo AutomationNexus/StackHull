@@ -259,3 +259,66 @@ def test_delete_is_409_while_a_job_for_the_app_is_queued_or_running(papi, status
     with papi.rt.db.transaction() as conn:
         conn.execute("UPDATE jobs SET status = 'succeeded' WHERE app_id = 'custom-demo'")
     assert c.delete(f"{BASE}/custom-demo").status_code == 204
+
+
+def _pack_app(papi, tmp_path, app_id):
+    """Put a pack app with ``app_id`` into the live registry (a loaded pack named ``acme``)."""
+    from _lifecycle_helpers import write_app
+
+    from stackhull.apps.manifest import parse_manifest
+
+    apps = tmp_path / "acme" / "apps"
+    write_app(apps, app_id)
+    m = parse_manifest((apps / app_id / "app.yml").read_text(encoding="utf-8"), f"acme/{app_id}/app.yml")
+    papi.rt.registry.set_packs({app_id: m}, {app_id: apps / app_id})
+
+
+def test_create_refused_when_a_pack_holds_the_id(papi, tmp_path):
+    _pack_app(papi, tmp_path, "custom-demo")
+    r = papi.client().post(BASE, json=body())
+    assert r.status_code == 409 and "acme" in json.dumps(r.json())
+    assert rows(papi.rt) == []
+    assert papi.rt.registry.source_of("custom-demo") == "pack"
+
+
+def test_refresh_keeps_other_custom_apps_on_a_collision(papi, tmp_path):
+    add_row(papi.rt, definition(slug="demo"))
+    add_row(papi.rt, definition(slug="other"))
+    assert papi.rt.registry.source_of("custom-other") == "custom"
+    papi.rt.registry.set_custom({})
+    _pack_app(papi, tmp_path, "custom-demo")  # a pack installed before the prefix was reserved
+    custom.refresh(papi.rt)
+    assert papi.rt.registry.source_of("custom-other") == "custom"
+    assert papi.rt.registry.source_of("custom-demo") == "pack"
+    assert len(rows(papi.rt)) == 2  # the stored definition of the shadowed app is kept
+
+
+def test_the_holder_message_names_who_holds_the_id(papi, tmp_path):
+    add_row(papi.rt, definition(slug="demo"))
+    assert papi.rt.registry.holder_of("custom-demo") == "a custom app"
+    assert papi.rt.registry.holder_of("plain") == "a bundled app"
+    assert papi.rt.registry.holder_of("nothing-here") is None
+    papi.rt.registry.set_custom({})
+    _pack_app(papi, tmp_path, "custom-x")
+    assert papi.rt.registry.holder_of("custom-x") == "the app pack acme"
+
+
+def test_update_refused_while_a_pack_holds_the_id_and_its_secrets_survive(papi, tmp_path):
+    add_row(papi.rt, definition(slug="demo"))
+    papi.rt.registry.set_custom({})
+    _pack_app(papi, tmp_path, "custom-demo")
+    papi.rt.secrets.set("custom-demo-token", VALUE, kind="token", owner_app="custom-demo")
+    r = papi.client().put(f"{BASE}/custom-demo", json=body())
+    assert r.status_code == 409 and "acme" in json.dumps(r.json())
+    assert owned(papi.rt) == ["custom-demo-token"]
+
+
+def test_removing_the_pack_brings_a_shadowed_custom_app_back(papi, tmp_path):
+    add_row(papi.rt, definition(slug="demo"))
+    papi.rt.registry.set_custom({})
+    _pack_app(papi, tmp_path, "custom-demo")
+    custom.refresh(papi.rt)
+    assert papi.rt.registry.source_of("custom-demo") == "pack"
+    papi.rt.registry.set_packs({}, {})
+    custom.refresh(papi.rt)
+    assert papi.rt.registry.source_of("custom-demo") == "custom"

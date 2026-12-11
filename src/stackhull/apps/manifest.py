@@ -489,6 +489,9 @@ class ContainerSpec(_Model):
     network_mode: Literal["host"] | None = None  # custom apps only (WP-35 guardrail ``host_network``)
     mem_limit: Annotated[str, Field(pattern=_SIZE_RE.pattern)] | None = None  # e.g. 2048m, rendered as-is
     shm_size: Annotated[str, Field(pattern=_SIZE_RE.pattern)] | None = None  # e.g. 1gb, rendered as-is (ADR-020)
+    # true renders ``init: true`` (Docker's init process as PID 1), for an image whose upstream asks for it so
+    # orphaned children are reaped and signals are forwarded; unset renders nothing
+    init: bool = False
     image_healthcheck: Literal["keep", "disable"] = "keep"  # disable: ``healthcheck: {disable: true}`` (ADR-053)
     # WP-325: container hardening defaults. ``no_new_privileges: false`` and ``pids_limit: null`` (no limit) are
     # opt-outs for an image proven to break under them, and need ``hardening_note`` (why, and the evidence).

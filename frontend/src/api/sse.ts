@@ -5,6 +5,15 @@
 /** The text shown when a stream keeps sending data that cannot be read. */
 export const UNREADABLE = 'The stream sent data that could not be read.'
 
+/** Waits before each reopen of a dropped stream: 1 s, 2 s, then 4 s. A job stream and an app or daemon log
+    stream share it. A connection that stays up for `RECONNECT_STABLE_MS` starts the delays over; one that dies
+    right after the fresh tail spends them, so a proxy that drops every connection cannot loop for ever. */
+export const RECONNECT_MS = [1000, 2000, 4000]
+
+/** How long a reopened connection must stay up before it counts as healthy and the reconnect delays start over.
+    A proxy that relays the fresh tail and drops the connection at once never reaches it. */
+export const RECONNECT_STABLE_MS = 5000
+
 /** This many bad events in a row end the stream and report it. */
 export const BAD_EVENT_LIMIT = 3
 
