@@ -1,4 +1,4 @@
-# Stackhull release notes
+# StackHull release notes
 
 The panel and `cs self-update` show the sections between the version you updated from and the one you
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog

@@ -1,6 +1,6 @@
-# Adopting a host that runs CognitiveSystems 1.x
+# Adopting a host that runs the predecessor (cognitivesystems) 1.x
 
-Stackhull is the continuation of the predecessor, the `cognitivesystems` package's 1.x line. A host
+StackHull is the continuation of the predecessor, the `cognitivesystems` package's 1.x line. A host
 already running `cognitivesystems` 1.9.1 or newer moves over **in place**: no data is copied
 elsewhere, no container is recreated, and the panel port, the apps, the database and the secrets
 stay exactly where they are. The same Docker engine serves both managers, so container and

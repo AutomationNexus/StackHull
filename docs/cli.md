@@ -199,7 +199,7 @@ Settings are changed in the panel (Settings).
 `--yes` is refused by `cs migrate`: the phrase is always typed. The full procedure is in the
 migration guide, [migration-from-v1.md](migration-from-v1.md).
 
-## Adopting from CognitiveSystems 1.x
+## Adopting from the predecessor (cognitivesystems) 1.x
 
 | Command | What it does |
 |---|---|
