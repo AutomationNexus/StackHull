@@ -651,6 +651,7 @@ def test_an_unlink_on_a_v1_line_image_fails_and_leaves_the_row_on(rt, monkeypatc
     row = link_of(rt, "linkapi")
     assert row["status"] == "error" and row["mode"] == "auto"
     assert "was skipped on this host" in row["last_error"] and "nothing was deleted" in row["last_error"]
+    assert "v1 image" in row["last_error"], "the failure text names why the hook was skipped"
     n = rt.db.connection().execute("SELECT COUNT(*) FROM activity WHERE action = 'link.unlink_failed'")
     assert n.fetchone()[0] == 1
 

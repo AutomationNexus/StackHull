@@ -1,9 +1,12 @@
-"""``stackhull dns old-zone``: what the zone left behind by a domain change still holds (read-only).
+"""``stackhull dns old-zone``: what the zone left behind by a domain change still holds.
+
+Reads Cloudflare and writes only a local export, when asked.
 
 A domain change makes ``dns.reconcile`` manage the new zone; the records Stackhull created in the old one stay
 there. ``reconcile`` remembers the old zone (name, id, time) in ``dns_state``; this module lists the records of
-it whose note parses as ours. It only ever reads: there is no delete, no update, no create. The operator removes
-what they want in Cloudflare. ``forget`` clears the note.
+it whose note parses as ours. It only ever reads from Cloudflare: there is no delete, no update, no create. The
+operator removes what they want in Cloudflare. ``forget`` clears the note. ``export`` writes the listing to a
+local file and touches nothing in the zone.
 """
 
 from __future__ import annotations
@@ -97,12 +100,13 @@ def export(path: str | Path, result: dict[str, Any]) -> None:
             fd = -1
             fh.write(data)
             fh.flush()
+            os.fsync(fh.fileno())
         os.replace(tmp, target)  # a symlink at the target is replaced, never followed
     except BaseException:
         if fd != -1:
             os.close(fd)
         try:
             os.unlink(tmp)
-        except FileNotFoundError:
+        except OSError:
             pass
         raise

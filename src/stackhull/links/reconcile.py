@@ -582,7 +582,9 @@ def unlink(ctx: Any, row: sqlite3.Row, *, lock: bool = True) -> str | None:
         res = run_phase(ctx, cons, name, mode="reconcile", provider=prov,
                         link=LinkInfo(cap, "off", stored_refs(row)))  # fmt: skip
     if res.status == "skipped":  # the hook exists but this host skips it: nothing was deleted
-        return f"the {name} hook of {cons} was skipped on this host: nothing was deleted"
+        reason = (res.message or "").removeprefix(f"{name}: ").strip()
+        text = f"the {name} hook of {cons} was skipped on this host: nothing was deleted"
+        return f"{text} ({reason})" if reason else text
     return None if res.ok else res.message
 
 
