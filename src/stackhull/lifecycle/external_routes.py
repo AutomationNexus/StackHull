@@ -39,7 +39,7 @@ _NUMERIC = re.compile(r"^(0x[0-9a-f]*|[0-9]+)$")  # a label inet_aton would read
 _NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
 _ZERO_NET = ipaddress.IPv4Network("0.0.0.0/8")
 _BROADCAST = ipaddress.IPv4Address("255.255.255.255")
-_HINT = "Fix or remove them in Settings > External routes, or with `cs routes`."
+_HINT = "Fix or remove them in Settings > External routes, or with `cs routes list`."
 
 
 class ExternalRouteError(ValueError):

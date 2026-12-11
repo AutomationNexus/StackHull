@@ -205,6 +205,19 @@ def test_app_group_custom_is_refused(tmp_path, no_safety):
     assert state.manifests == {} and any("group custom is reserved" in p for p in state.problems)
 
 
+def test_a_pack_sink_without_its_webhook_block_still_loads_with_a_warning(tmp_path, no_safety, caplog):
+    root = tmp_path / "packs"
+    pack = build_pack(root, trust=False)
+    path = pack / "apps" / "foo" / "app.yml"
+    path.write_text(path.read_text(encoding="utf-8") + "provides:\n  - {capability: webhook-sink}\n",
+                    encoding="utf-8")  # fmt: skip
+    record_trust(root, "demo")
+    with caplog.at_level("WARNING", logger="stackhull.apps.packs"):
+        state = load_packs(root, bundled_ids=set())
+    assert set(state.manifests) == {"foo"} and state.problems == ()
+    assert any("webhook" in rec.getMessage() for rec in caplog.records)
+
+
 def test_min_manager_too_new_or_unparsable(tmp_path, no_safety, monkeypatch):
     monkeypatch.setattr(packs, "__version__", "1.0.0")
     root = tmp_path / "packs"
@@ -1001,3 +1014,50 @@ def test_remove_locks_and_checks_the_extra_apps_and_names_the_installed_ones(tmp
         packs.remove(root, "demo", installed=installed, paths=state_dir, lock_timeout=2, also=["loaded-only"])
     assert caught.value.apps == ["loaded-only"] and "its apps are installed: loaded-only" in str(caught.value)
     assert seen == [["packs", "app:foo", "app:loaded-only"]] and (root / "demo").is_dir()
+
+
+# --- the custom- id prefix belongs to operator custom apps ----------------------------------------------------------
+
+
+def test_installed_pack_with_reserved_prefix_still_loads(tmp_path, no_safety):
+    build_pack(tmp_path / "packs", "demo", apps=("custom-old", "foo"))
+    state = load_packs(tmp_path / "packs", bundled_ids=set())
+    assert state.problems == () and set(state.manifests) == {"custom-old", "foo"}
+
+
+def test_install_refuses_an_app_id_with_the_reserved_prefix(tmp_path):
+    src = source(tmp_path, "v1", apps=("custom-new",))
+    with pytest.raises(PackError, match="reserved"):
+        install(src, tmp_path / "packs", reserved_ids=set())
+    assert not (tmp_path / "packs" / "demo").exists()
+
+
+def test_replace_keeps_a_reserved_prefix_id_the_old_version_has(tmp_path, state_dir, no_safety):
+    root = tmp_path / "packs"
+    build_pack(root, "demo", apps=("custom-old", "foo"))
+    done = do_replace(source(tmp_path, "v2", apps=("custom-old", "foo")), root, state_dir, installed={"custom-old"})
+    assert done.new.apps == ["custom-old", "foo"]
+    assert set(loaded(root).manifests) == {"custom-old", "foo"}
+
+
+def test_replace_refuses_a_new_app_id_with_the_reserved_prefix(tmp_path, state_dir, no_safety):
+    root = tmp_path / "packs"
+    build_pack(root, "demo", apps=("custom-old", "foo"))
+    with pytest.raises(PackError, match="custom-new"):
+        do_replace(source(tmp_path, "v2", apps=("custom-old", "custom-new")), root, state_dir)
+    assert [p.version for p in loaded(root).packs] == ["1.0.0"]
+
+
+def test_install_over_an_existing_pack_says_to_use_replace_first(tmp_path):
+    root = tmp_path / "packs"
+    install(source(tmp_path, "v1", apps=("foo",)), root, reserved_ids=set())
+    with pytest.raises(PackError, match=r"--replace"):
+        install(source(tmp_path, "v2", apps=("custom-new",)), root, reserved_ids=set())
+
+
+def test_replace_keeps_a_reserved_prefix_id_when_the_old_manifest_does_not_parse(tmp_path, state_dir, no_safety):
+    root = tmp_path / "packs"
+    build_pack(root, "demo", apps=("custom-old", "foo"))
+    (root / "demo" / "pack.yml").write_text("not: [valid", encoding="utf-8")
+    done = do_replace(source(tmp_path, "v2", apps=("custom-old", "foo")), root, state_dir)
+    assert done.new.apps == ["custom-old", "foo"]

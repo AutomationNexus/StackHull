@@ -99,7 +99,7 @@ def test_the_migration_moves_every_own_setting_under_legacy_own(db):
         put(db, app_id, {"vpn": group, "other": 1})
     put(db, "vpn", {"vpn": TUNNEL})
     put(db, "novpn", {"other": 2})
-    assert db.migrate() == [1590, 1870, 1890, 1900, 1920, 1960, 1980, 2000, 2010, 2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170]
+    assert db.migrate() == [1590, 1870, 1890, 1900, 1920, 1960, 1980, 2000, 2010, 2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170, 2180]
     got = rows(db)
     assert {a: got[a]["vpn"] for a in GROUPS} == WANT
     assert all(got[a]["other"] == 1 for a in GROUPS)  # the rest of options is untouched

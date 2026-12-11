@@ -253,10 +253,32 @@ def test_consumes_duplicates_and_unknown_capability():
 
 def test_provides_auth_secret_must_exist():
     auth = {"header": "X-Api-Key", "secret": "api_key"}
-    p = [{"capability": "webhook-sink", "auth": auth}]
+    p = [{"capability": "webhook-sink", "auth": auth, "webhook": {"fields": {"infoHash": "$5"}}}]
     bad(make(provides=p), "unknown secret")
     s = [{"name": "api_key", "kind": "api_key", "harvest": "preseed"}]
     ok(make(provides=p, secrets=s))
+
+
+def _sink(**over):
+    sink = {"capability": "webhook-sink", "auth": {"header": "X-Api-Key", "secret": "api_key"},
+            "webhook": {"fields": {"infoHash": "$5"}}, **over}
+    return make(provides=[sink], secrets=[{"name": "api_key", "kind": "api_key", "harvest": "preseed"}])
+
+
+def test_a_webhook_sink_declares_the_fields_it_accepts():
+    ok(_sink())
+    bad(_sink(webhook=None), "declares the form fields")
+
+
+def test_a_webhook_sink_credential_is_a_bare_key_or_a_scheme():
+    bad(_sink(auth={"header": "Authorization", "secret": "api_key", "value": "Token {secret}"}), "auth.value")
+    ok(_sink(auth={"header": "Authorization", "secret": "api_key", "scheme": "Bearer"}))
+
+
+def test_a_webhook_sink_uses_only_the_tokens_the_script_receives():
+    ok(_sink(webhook={"fields": {"a": "$6"}, "require": ["$6"]}))
+    bad(_sink(webhook={"fields": {"a": "$7"}}), "only $6 arguments")
+    bad(_sink(webhook={"fields": {"a": "$5", "b": "$9"}, "require": ["$5", "$9"]}), "only $6 arguments")
 
 
 def test_provides_one_provider_per_capability():

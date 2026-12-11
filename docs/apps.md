@@ -104,8 +104,10 @@ with the image's own default command (`--serve --port 8080`). The host is `ccfla
   anyone who can reach it. The check reads `api_keys.is_active` from the database read-only and never prints a key.
 - **Clients.** Set `ANTHROPIC_BASE_URL=https://ccflare.<domain>` and `ANTHROPIC_AUTH_TOKEN=btr-...`.
 - **Settings** (`cs app settings better-ccflare`, or the app's Settings tab): `lb_strategy` (default
-  `session-affinity`), `session_duration_ms` (18000000), `show_combos` (on), `disable_combo_session_fallback` (on;
-  legacy, the config file wins once set), `retry_attempts` (3), `retry_delay_ms` (1000), and unset by default
+  `session-affinity`, which is not upstream's default `session`: a client that sends no `metadata.user_id` is routed
+  per request to the least-used account), `session_duration_ms` (18000000), `disable_combo_session_fallback` (on;
+  legacy, the app reads it on the first start only and the config file wins once set), `retry_attempts` (3),
+  `retry_delay_ms` (1000), and unset by default
   `retry_backoff`, `store_payloads`, `data_retention_days`, `request_retention_days`, `log_level`, `log_format`,
   `night_window`, `night_tz`, `health_detail`. Any other upstream variable (`ALERT_*`, ...) goes in as extra
   environment; `PAYLOAD_ENCRYPTION_KEY` belongs there as a secret.
@@ -376,11 +378,13 @@ applies (see [capabilities.md](capabilities.md#3-app-to-app-wiring)).
 `betterdesk`, `cortendesk` and `rustdesk` are the three members of the `remote-desktop` switch group. The group
 is exclusive: install one, and a second is refused until you switch (see [operator/switch.md](operator/switch.md)).
 All three serve the same client ports: forward 21115-21117 TCP and 21116 UDP to the host (BetterDesk also uses
-21118, 21119 and 21122 TCP). Point clients at `desk.<zone>`, the group's own name: it always follows the
-installed member, so a switch needs no client change. The app's own name (`rustdesk.<zone>`, ...) works too, but it
-changes when you switch desk servers, so use `desk.<zone>`. Any of the three switches to any other (all six
-directions): `cs switch <from> <to>` moves the server key across, so clients need no re-keying; the old app is
-parked for 7 days and can be rolled back.
+21118, 21119 and 21122 TCP; its client API on 21114 is the console's own, shares the server with the admin API
+and stays off the host — a client still using an old API URL can go through the console's legacy compat proxy
+by binding 21121, which is not published by default). Point clients at
+`desk.<zone>`, the group's own name: it always follows the installed member, so a switch needs no client
+change. The app's own name (`rustdesk.<zone>`, ...) works too, but it changes when you switch desk servers, so
+use `desk.<zone>`. Any of the three switches to any other (all six directions): `cs switch <from> <to>` moves
+the server key across, so clients need no re-keying; the old app is parked for 7 days and can be rolled back.
 
 CortenDesk is a third-party image from a single maintainer (AGPL-3.0). Stackhull pins it to an exact version and
 digest, but trusting that image is your decision.
@@ -475,14 +479,14 @@ With no domain (none set, or the step skipped) a **new install** therefore takes
 - An app that **needs a domain** is refused: **Stalwart** (it is served on the domain only), **Chrome** and
   **Firefox** (a LAN port would publish an unauthenticated browser, so SSO on a domain is their only gate),
   **Cleanuparr** (it removes downloads, so it is never put on a LAN port), **Vaultwarden** (the web vault needs
-  https, and a LAN port is plain http), and **Heimdall**, **Maintainerr**, **Threadfin**, **Homepage**,
+  https, and a LAN port is plain http), **SnappyMail** (its session cookie is only sent over https, so a login would
+  not stay on a LAN port), and **Heimdall**, **Maintainerr**, **Threadfin**, **Homepage**,
   **Prometheus**, **Loki** and **Alloy** (they have no login of their own, and a LAN port skips the Stackhull
   sign-in, so the app would be open to your network). In the stack checklist and the wizard its row is disabled
   and says "Needs a domain", with a link to Domain settings (in the wizard, back to the Domain step).
   In the Store, Confirm install stays off until you set a domain, or choose another exposure the app allows under
   Advanced. The CLI and the API answer with the same message, and nothing is written.
-- A stack install and the wizard leave those apps unticked, and also SnappyMail, which prefers Stalwart; tick it by
-  hand to use an outside mail server.
+- A stack install and the wizard leave those apps unticked.
 - A **LAN port skips the Stackhull login.** An app with no login of its own may not take one: no bundled app with a web
   port is without either its own login or an internal/domain-only exposure. A custom app that still allows `lan`
   without a login is warned about in the stack checklist, the wizard and the Store's install summary (the summary
@@ -493,9 +497,10 @@ With no domain (none set, or the step skipped) a **new install** therefore takes
   today Better-ccflare, Uptime Kuma, Wizarr and Seerr. Create the account (for Better-ccflare, its first API key)
   right after the install. Stackhull claims Uptime Kuma's admin itself as soon as the app is up, so there only the gap
   before the claim is exposed.
-- A **LAN port is plain http**, and an app that needs https may not work properly there: today Vaultwarden. A browser
-  keeps the vault's encryption off an http page, so it is refused with no domain unless you choose LAN under Advanced,
-  and that choice shows this warning.
+- A **LAN port is plain http**, and an app that needs https may not work properly there: today SnappyMail and
+  Vaultwarden. A browser keeps the vault's encryption off an http page and does not send SnappyMail's secure session
+  cookie back, so each is refused with no domain unless you choose LAN under Advanced, and that choice shows this
+  warning.
 
 ### Acknowledging a risky install
 
