@@ -6,8 +6,10 @@ Stackhull is an all-in-one manager for a self-hosted server, in the spirit of sw
 app from a store of 49 bundled apps across ten app stacks (Arr automation, media servers,
 downloads, mail, files, network, remote access, security, management and Observe), and Stackhull
 renders it, starts it, health-checks it, wires it to the apps it works with, publishes it behind
-one login, gives it a certificate, backs it up and keeps it updated. Everything works from a web
-panel or from the `cs` command line; the two have the same reach.
+one login, gives it a certificate, backs it up and keeps it updated. You run it from a web panel
+or from the `cs` command line. Most operations are available from both; some, notably first-run
+setup, sign-in enrolment (the second factor), app stacks, the service log view and the activity
+feed, are panel-only (see [the command line reference](cli.md)).
 
 ![The Stackhull app store with the install plan for the Media servers stack open](assets/screenshots/store-dark.png)
 
