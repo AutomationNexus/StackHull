@@ -55,7 +55,8 @@ def _manual_only(rt: Any, apps: set[str]) -> set[str]:
 
     A floating tag's recorded digest move (``latest``), a ``track_manual`` offer, a major and a held offer are never
     applied by the schedule (``apply.auto_offer``), nor is anything on a container its manifest pins with
-    ``auto_update: false`` (sftpgo's untested edge image, WP-349 OD3), so neither must read as an automatic update.
+    ``auto_update: false`` (immich's database and ml sidecars, paperless's Gotenberg, WP-349 OD3), so neither
+    must read as an automatic update.
     """
     from stackhull.updates import policy  # noqa: PLC0415 - policy imports the lifecycle
     from stackhull.updates.apply import auto_offer  # noqa: PLC0415 - apply imports the lifecycle
