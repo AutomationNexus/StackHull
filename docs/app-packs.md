@@ -183,21 +183,27 @@ A rotation runs in this order: stop the app, `harvest` hook (`ctx.stage == "rota
 gate, `rotate` hook (a second health gate if the hook restarted a container itself), then the new value is
 stored and links re-sync, and the credentials check runs. The new value is stored only after the `rotate` hook
 returns `True`. If the hook fails, times out (120 s by default, `TIMEOUTS = {"rotate": ...}` changes it), returns
-anything but `True`, or the gate fails, the job fails: the old value is rendered and started again. When the
-hook had returned `True` — it had already written the new value into the app's own copy — it runs once more with
-the old value; a hook that declined the name (a bare return, any other answer, or a raise) is not run again, and
-the stored value is left exactly as it was. A hook that failed (it raised or timed out) may have written the
-value into the app's own copy before failing, so a fresh check is queued once the old value is back. If that
-second run fails too, the job says so: the app runs with
-the old value, but its own copy may still hold the new one. The new value is then kept as
-the stored value, marked unconfirmed, so the operator can recover it: reveal it with
-`cs credentials reveal <app> <name>` and record it with `cs credentials set <app> <name> --current`, or reset
-the password inside the app and record that value the same way. A fresh check is queued afterwards. If the old
-value cannot be started again at all (the gate, a render or a start fails on the way back), the app is left down
-or unhealthy and the job says so; when the hook had returned `True`, the new value is kept in the same way. The
-same holds when the secret had no stored value to go back to. When the hook's second run did put the old value
-back and only the health gate after it failed, the stored old value is left as it is, since it is again the one
-the app's own copy holds, and a fresh check is queued.
+anything but `True`, or any step or gate fails, the job fails and the old value is put back the same way: the app
+is stopped again (a `harvest` hook writes into the app's own config, which a running app may save over), the old
+value is harvested, rendered and started, and the health gate runs. The `rotate` hook runs once more, with the old
+value, only when it had returned `True`, since only then had it written the new value into the app's own copy; a
+hook that declined the name (a bare return, any other answer, or a raise) is not run again.
+
+Stackhull then keeps the value the app most likely holds. The new value can reach three places: the app's
+configuration (where a `harvest` hook writes it), the stack's environment file (the render) and the app's own copy
+(a `rotate` hook that returned `True`). A step that failed counts as having placed nothing.
+
+- If the new value reached none of them, it is discarded and the stored value is left exactly as it was.
+- If the restore put the old value back everywhere the new one reached, the stored old value stays as it is.
+- Otherwise (a step of the restore failed, or the secret had no stored value to go back to), the new value is
+  kept as the stored value, marked unconfirmed, and the job says where it may still be. Recover it with
+  `cs credentials reveal <app> <name>` and record it with `cs credentials set <app> <name> --current`, or reset
+  the password inside the app and record that value the same way. If even that store fails, the job says so and
+  only the reset inside the app is left.
+
+A fresh check is queued whenever a place may still hold the new value, and after a `rotate` hook that failed (it
+raised or timed out), since it may have written the value before failing. The job also says whether the app is
+up, that is whether its last start passed the health gate; an app left down or unhealthy needs the operator.
 
 A `rotate` hook alone does not make a `harvest: none` secret rotatable: that secret must also set
 `rotatable: true` **explicitly** in `app.yml`. Stackhull does not place a `harvest: none` value into the app's

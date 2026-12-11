@@ -7,10 +7,11 @@ goes back the same way. The reset value of an operator travels in memory only (n
 #31: an app's optional ``rotate(ctx, name)`` hook runs after the gate, still with the value pending, so a pack can
 write it into a copy it seeded itself. The order is: stop, harvest hook, render, up, health gate, ``rotate`` hook
 (a second gate if it restarted a container), store, links re-sync; the verify job then checks the stored value.
-A failure restores the old value as a failed gate does. Only a hook that returned ``True`` (it wrote the new value
-into the app's own copy) runs again with the old value on that restore: a hook that declined the name -- a bare
-return, any other answer, or a raise, the documented way to say "not handled" -- wrote nothing, so it is not run
-again and the stored value is left as it was.
+A failure stops the app again and restores the old value as a failed gate does. Only a hook that returned ``True``
+(it wrote the new value into the app's own copy) runs again with the old value on that restore: a hook that
+declined the name -- a bare return, any other answer, or a raise, the documented way to say "not handled" -- wrote
+nothing, so it is not run again. When the restore cannot finish, ``_outcome`` keeps the value the app most likely
+holds.
 """
 
 from __future__ import annotations
@@ -157,24 +158,48 @@ def _keep_unconfirmed(rt: Any, m: Any, name: str, value: str) -> bool:
         return False
 
 
-def _kept_after_failed_restore(rt: Any, m: Any, app_id: str, name: str, new: str, state: dict[str, bool]) -> str:
-    """Say what happens to ``new`` when the old value did not get back into the app's own copy, and how to recover.
+_WHERE = (("config", "the app's configuration"), ("env", "the stack's environment file"),
+          ("hook", "the app's own copy"))  # fmt: skip
 
-    ``state``: the rotation's ``_apply`` state. ``handled`` (the hook returned True): the app's own copy may hold
-    ``new`` and nobody else knows it, so it is kept, unconfirmed. ``raised`` (the hook failed): it may have written
-    ``new`` but never confirmed it, so ``new`` is discarded. Either way a fresh check is queued: the app may accept
-    one value or the other, and only it can tell. Only for a restore that never put the old value back.
+
+def _progress() -> dict[str, Any]:
+    """Return an empty record of how far one ``_apply`` got (see ``_apply``)."""
+    return {"placed": set(), "raised": False, "healthy": False}
+
+
+def _condition(state: dict[str, Any]) -> str:
+    """Say whether the app passed the health gate of the last run that started it."""
+    return "the app is up" if state["healthy"] else "the app is left down or unhealthy"
+
+
+def _outcome(rt: Any, m: Any, app_id: str, name: str, new: str, rot: dict[str, Any],
+             back: dict[str, Any] | None = None) -> str:  # fmt: skip
+    """After a failed rotation, keep the value the app most likely holds, queue a check when unsure, and say so (#31).
+
+    ``rot`` and ``back``: the ``_apply`` progress of the rotation and of its restore (``back`` is ``None`` when there
+    was no earlier value to restore). The old value is back wherever the restore placed it again. Wherever the
+    rotation placed the new value and the restore did not, the app most likely holds the new one and nobody else
+    knows it, so it is kept, unconfirmed, for the operator. A step that failed is taken to have placed nothing,
+    except a rotate hook that failed: it may have written the value first. Either doubt queues a fresh check.
     """
-    if not state["handled"]:
-        if state["raised"]:
-            _recheck(rt, app_id)
-            return "the rotate hook did not confirm the new value; it is discarded"
-        return "the new value is discarded"
-    _recheck(rt, app_id)
+    missing = rot["placed"] - (back["placed"] if back else set())
+    if missing or rot["raised"]:
+        _recheck(rt, app_id)
+    if not rot["placed"]:
+        return "the new value never reached the app and is discarded"
+    if not missing:
+        return "the old value is back in place and stays stored"
+    if back is None:
+        held = "the app most likely holds the new value"
+    elif not back["placed"]:
+        held = "the old value could not be put back, so the app most likely holds the new one"
+    else:
+        where = " and ".join(text for key, text in _WHERE if key in missing)
+        held = f"the old value is back except in {where}, which may still hold the new one"
     if _keep_unconfirmed(rt, m, name, new):
-        return (f"the new value is kept, unconfirmed: reveal it with `cs credentials reveal {app_id} {name}`, "
+        return (f"{held}; the new value is kept, unconfirmed: reveal it with `cs credentials reveal {app_id} {name}`, "
                 f"or reset the password inside the app and run `cs credentials set {app_id} {name} --current`")
-    return (f"the new value could not be kept: reset the password inside the app and run "
+    return (f"{held}; the new value could not be kept: reset the password inside the app and run "
             f"`cs credentials set {app_id} {name} --current`")  # fmt: skip
 
 
@@ -188,14 +213,16 @@ def _recheck(rt: Any, app_id: str) -> None:
         log.warning("credentials check of %s not queued after a failed restore", app_id, exc_info=True)
 
 
-def _apply(ctx: JobContext, m: Any, name: str, value: str, plan: alloc.Plan, *, hook: bool = False,
-           state: dict[str, bool] | None = None) -> tuple[Overlay, int | None]:  # fmt: skip
+def _apply(ctx: JobContext, m: Any, name: str, value: str, plan: alloc.Plan, *, hook: bool,
+           state: dict[str, Any]) -> tuple[Overlay, int | None]:  # fmt: skip
     """Run the harvest hook, re-render with ``value`` pending, start and gate the stopped app, then run ``rotate``.
 
     ``hook``: the app ships a ``rotate`` hook; it runs after the gate with ``value`` pending (``ctx.secrets.get``
-    returns it) and must write it into the app's own copy. ``state["handled"]`` is set once that hook has returned
-    ``True`` (from then on the app's own copy may hold this value, so a restore runs the hook again) and
-    ``state["raised"]`` when it failed instead (it may have written the value before failing).
+    returns it) and must write it into the app's own copy. ``state`` (from ``_progress``) records how far ``value``
+    got, for ``_outcome``: ``placed`` names where it was written (``config`` once a harvest hook ran and returned ok,
+    ``env`` once the render finished, ``hook`` once the rotate hook returned ``True``, after which a restore runs
+    that hook again), ``raised`` that the rotate hook failed (it may have written the value first), and ``healthy``
+    that the app passed its last health gate.
     Return the overlay to commit and the deployment ``_prepare`` inserted (``None``: the active render was reused).
     """
     rt = ctx.runtime
@@ -204,29 +231,34 @@ def _apply(ctx: JobContext, m: Any, name: str, value: str, plan: alloc.Plan, *, 
     res = run_phase(ctx, m.id, "harvest", mode="redeploy", stage="rotate", pending=(name, value))
     if not res.ok:
         raise LifecycleError(f"{m.id} harvest hook {res.status}: {res.message}")
+    if res.status != "skipped":  # no harvest hook (or a v1 cut-over skips it): nothing was written there
+        state["placed"].add("config")
     ctx.step("render")
     _sw, dep_id = _prepare(ctx, m, app, records.active_deployment(rt.db, m.id), plan, secrets=overlay)
+    state["placed"].add("env")
     ctx.step("up")
     _compose(ctx, "up", rt.docker.compose_up, m.id)
     ctx.step("health gate")
     health_gate(ctx, m)
+    state["healthy"] = True
     if hook:
         ctx.step("rotate hook")
         res = run_phase(ctx, m.id, ROTATE, name, mode="redeploy", stage="rotate", pending=(name, value))
+        if res.cycled:  # the hook restarted a container itself: healthy again only once gated again
+            state["healthy"] = False
         if not res.ok:  # it may have written the value before it failed: the caller checks the app after
-            if state is not None:
-                state["raised"] = True
+            state["raised"] = True
             raise _HookFailed(f"{m.id} rotate hook {res.status}: {res.message}")
         if res.value is not True:  # #31: opt in per secret: anything but True means "not handled"
             raise _HookFailed(
                 f"{m.id} rotate hook did not handle {name}: it must return True once it has written the new "
                 f"value into the app's own copy"
             )
-        if state is not None:
-            state["handled"] = True  # from here the app's own copy may hold ``value``: a restore runs the hook again
-        if res.cycled:  # the hook restarted a container itself: prove the app healthy again
+        state["placed"].add("hook")
+        if res.cycled:
             ctx.step("health gate")
             health_gate(ctx, m)
+            state["healthy"] = True
     return overlay, dep_id
 
 
@@ -266,44 +298,28 @@ def rotate_secret(ctx: JobContext, app_id: str, name: str, token: str | None = N
     except alloc.AllocationError as exc:
         raise LifecycleError(str(exc)) from None
     stop_app(ctx, app_id)
-    state = {"handled": False, "raised": False}
+    rot = _progress()
     try:
-        overlay, dep_id = _apply(ctx, m, name, new, plan, hook=hook, state=state)
+        overlay, dep_id = _apply(ctx, m, name, new, plan, hook=hook, state=rot)
     except BaseException as exc:
         if old is None:
-            how = _kept_after_failed_restore(rt, m, app_id, name, new, state)
             raise LifecycleError(
-                f"{app_id}: rotation failed ({exc}) and there was no earlier value; the app is left down or "
-                f"unhealthy; {how}"
+                f"{app_id}: rotation failed ({exc}) and there was no earlier value to put back; {_condition(rot)}; "
+                f"{_outcome(rt, m, app_id, name, new, rot)}"
             ) from exc
         ctx.log(f"rotation failed ({type(exc).__name__}); putting the old value back")
-        back_state = {"handled": False, "raised": False}
-        try:  # the hook runs again (with the old value) only when it returned True: it wrote the new one
-            _apply(_Shielded(ctx), m, name, old, plan, hook=state["handled"], state=back_state)  # a cancel must not strand the app
-        except _HookFailed as back:
-            how = _kept_after_failed_restore(rt, m, app_id, name, new, state)
+        back, shielded = _progress(), _Shielded(ctx)  # a cancel must not strand the app half-changed
+        try:
+            # A harvest hook writes into the app's own config, which a running app may save over: stop it first.
+            stop_app(shielded, app_id, keep_intent=True)
+            # the rotate hook runs again (with the old value) only where it wrote the new one
+            _apply(shielded, m, name, old, plan, hook="hook" in rot["placed"], state=back)
+        except Exception as fail:
             raise LifecycleError(
-                f"{app_id}: rotation failed ({exc}); the app runs with the old value again, but its rotate hook "
-                f"could not put the old value back in the app's own copy, so its login may need the new one; {how}: {back}"
+                f"{app_id}: rotation failed ({exc}) and the restart with the old value failed too ({fail}); "
+                f"{_condition(back)}; {_outcome(rt, m, app_id, name, new, rot, back)}"
             ) from exc
-        except Exception as back:
-            if back_state["handled"]:
-                # The restore's own hook wrote the old value back, and the store still holds it: only the app's
-                # health failed after that. Keeping the new value now would overwrite the one value the app accepts.
-                _recheck(rt, app_id)
-                raise LifecycleError(
-                    f"{app_id}: rotation failed ({exc}); the old value is back in the app's own copy and still "
-                    f"stored, but the app is left down or unhealthy: {back}"
-                ) from exc
-            # The restore never put the old value back into the app's own copy (the gate again, a render or an up
-            # failed first), and the hook may have written the new value there before the rotation failed.
-            how = _kept_after_failed_restore(rt, m, app_id, name, new, state)
-            raise LifecycleError(
-                f"{app_id}: rotation failed and the old value could not be restored; the app is left down or "
-                f"unhealthy; {how}: {back}"
-            ) from exc
-        if state["raised"]:  # it may have written the new value before failing: find out now, not at the next day
-            _recheck(rt, app_id)
+        _outcome(rt, m, app_id, name, new, rot, back)  # the old value is back everywhere: a failed hook still checks
         raise
     for sname, (value, kind) in overlay.pending.items():
         rt.secrets.set(sname, value, kind=kind, owner_app=app_id, source="rotated", in_use=True)
