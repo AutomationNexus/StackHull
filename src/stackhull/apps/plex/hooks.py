@@ -19,6 +19,8 @@ from stackhull.links.formats import poll_until
 
 PREFS = "Library/Application Support/Plex Media Server/Preferences.xml"
 EXPIRED = "claim token expired or rejected; retry with a fresh token"
+STOPPED = "the unclaimed server was stopped"
+CONTAINER = "cs-plex"
 # media.libraries name -> (title, section type, agent, scanner); a fresh Plex has no sections (ADR-056)
 LIBRARIES = {"movies": ("Movies", "movie", "tv.plex.agents.movie", "Plex Movie"),
              "tvshows": ("TV Shows", "show", "tv.plex.agents.series", "Plex TV Series")}  # fmt: skip
@@ -50,13 +52,33 @@ def harvest(ctx):
 
     The image answers ``/identity`` from a first-boot server while it waits for ``Preferences.xml``, and
     only then stops it, claims and starts the real one, so the token shows up after the health probe passed.
+    A fresh install whose claim never went through is stopped before it fails (``_stop_unclaimed``).
     """
     if ctx.stage != "readback":
         return
     token = poll_until(lambda: _token(ctx), timeout=CLAIM_WAIT_S)
     if not token:
-        raise LinkFailed(EXPIRED)
+        raise LinkFailed(f"{EXPIRED}; {STOPPED}" if _stop_unclaimed(ctx) else EXPIRED)
     ctx.secrets.put("token", token)
+
+
+def _stop_unclaimed(ctx):
+    """Stop the server of an install whose claim failed, so nobody else can claim it; return whether it is stopped.
+
+    A Plex that started without a valid claim is an unclaimed server: whoever reaches its web port first can sign
+    in with their own Plex account and own it, and a failed install leaves its containers running. Only an install
+    stops it. A redeploy or a reapply of a server that was claimed before has a working server to keep, and a
+    read-only mode cannot stop anything. A stop that fails is logged, not raised: the claim failure is the answer.
+    """
+    if ctx.mode != "install":
+        return False
+    try:
+        ctx.docker.stop(CONTAINER)
+    except Exception as exc:  # noqa: BLE001 - the claim failure that follows is the result either way
+        ctx.progress(f"plex: could not stop the unclaimed server ({type(exc).__name__})")
+        return False
+    ctx.progress("plex: the claim did not go through; the unclaimed server is stopped until the install is retried")
+    return True
 
 
 def adopt(ctx, v1):
@@ -70,7 +92,7 @@ def adopt(ctx, v1):
 
 def on_cert_renew(ctx, cert):
     """Point Plex at the versioned PFX, then really restart it (it does not reload on its own)."""
-    name = "cs-plex"
+    name = CONTAINER
     if not ((ctx.docker.inspect(name) or {}).get("State") or {}).get("Running"):
         return RenewResult(restarted=False)  # an operator-stopped plex stays stopped
     want = {"customCertificatePath": cert.container_paths["pfx"],
