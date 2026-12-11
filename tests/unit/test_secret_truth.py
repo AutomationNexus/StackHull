@@ -16,6 +16,7 @@ import pytest
 import stackhull.apps as apps_pkg
 from stackhull.apps.manifest import SecretSpec, load_manifest, secret_label
 from stackhull.cli.commands.credentials import state
+from stackhull.core import activity
 from stackhull.core.checks import CheckContext
 from stackhull.core.db import Database, load_migrations, now_iso
 from stackhull.core.secrets import InvalidSecret, SecretStore
@@ -272,7 +273,7 @@ def test_doctor_warns_with_app_names_only(db, store):
         db.connection().execute("INSERT INTO apps(id, installed, created_at, updated_at) VALUES (?,1,?,?)", (a, now, now))
     store.generate("sonarr.ui_password", kind="password", owner_app="sonarr")
     r = check_credentials_in_use(_ctx(db))
-    assert (r.id, r.status, r.data) == (CHECK, "ok", {"apps": [], "unknown": ["sonarr"]})
+    assert (r.id, r.status, r.data) == (CHECK, "ok", {"apps": [], "unknown": ["sonarr"], "operator": []})
     assert "cs credentials verify" in r.hint  # WP-192: the way to settle an unknown state
     store.generate("adguard.admin_password", kind="password", owner_app="adguard")
     store.mark("adguard.admin_password", False)
@@ -282,6 +283,39 @@ def test_doctor_warns_with_app_names_only(db, store):
     assert r.status == "warn" and r.data["apps"] == ["adguard"]
     assert "adguard" in r.summary and "ghost" not in r.summary and "Use as current value" in r.hint
     assert "cs credentials verify <app>" in r.hint
+
+
+def test_doctor_does_not_warn_for_an_operator_managed_login(db, store):
+    now = now_iso()
+    db.connection().execute("INSERT INTO apps(id, installed, created_at, updated_at) VALUES ('sonarr',1,?,?)",
+                            (now, now))  # fmt: skip
+    store.generate("sonarr.ui_password", kind="password", owner_app="sonarr")
+    store.mark("sonarr.ui_password", False)  # configure kept the operator's own login
+    activity.record(db, actor="system", action="secret.verified", target="sonarr",
+                    detail={"name": "ui_password", "verdict": "unknown", "reason": "operator-managed login",
+                            "status": None})  # fmt: skip
+    r = check_credentials_in_use(_ctx(db))
+    assert r.status == "ok" and r.data["apps"] == [] and r.data["operator"] == ["sonarr"]
+    activity.record(db, actor="system", action="secret.verified", target="sonarr",
+                    detail={"name": "ui_password", "verdict": "rejected", "reason": "login refused",
+                            "status": "4xx"})  # fmt: skip
+    r = check_credentials_in_use(_ctx(db))
+    assert r.status == "warn" and r.data["apps"] == ["sonarr"]  # a real refusal still warns
+
+
+def test_an_operator_managed_check_from_before_a_new_value_no_longer_counts(db, store):
+    now = now_iso()
+    db.connection().execute("INSERT INTO apps(id, installed, created_at, updated_at) VALUES ('sonarr',1,?,?)",
+                            (now, now))  # fmt: skip
+    store.generate("sonarr.ui_password", kind="password", owner_app="sonarr")
+    store.mark("sonarr.ui_password", False)
+    activity.record(db, actor="system", action="secret.verified", target="sonarr",
+                    detail={"name": "ui_password", "verdict": "unknown", "reason": "operator-managed login",
+                            "status": None})  # fmt: skip
+    assert check_credentials_in_use(_ctx(db)).data["operator"] == ["sonarr"]
+    db.connection().execute("UPDATE secrets_index SET rotated_at = '2999-01-01T00:00:00Z' WHERE name = 'sonarr.ui_password'")
+    r = check_credentials_in_use(_ctx(db))  # the check judged the value before the rotation
+    assert r.status == "warn" and r.data["apps"] == ["sonarr"] and r.data["operator"] == []
 
 
 def test_cli_state_column():
