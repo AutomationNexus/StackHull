@@ -78,15 +78,15 @@ def _routers(m, mode):
 def test_a_stored_plain_sso_still_renders_the_bypass_router():
     m = Registry.load().get("better-ccflare")
     routers = _routers(m, "sso")  # a row written before WP-244
-    assert routers["app-better-ccflare"]["middlewares"] == ["cs-sso@file"]
+    assert routers["app-better-ccflare"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
     assert "app-better-ccflare-bypass" in routers
-    assert _routers(m, "app")["app-better-ccflare"]["middlewares"] == ["cs-strip@file"]
+    assert _routers(m, "app")["app-better-ccflare"]["middlewares"] == ["cs-hsts@file", "cs-strip@file"]
 
 
 def test_a_stored_bypass_on_an_app_without_paths_renders_plain_sso():
     m = Registry.load().get("heimdall")
     routers = _routers(m, "sso+bypass")
-    assert routers["app-heimdall"]["middlewares"] == ["cs-sso@file"] and "app-heimdall-bypass" not in routers
+    assert routers["app-heimdall"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"] and "app-heimdall-bypass" not in routers
 
 
 def test_a_mode_the_app_never_allows_is_still_refused():

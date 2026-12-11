@@ -78,7 +78,7 @@ def test_only_v1_and_health_bypass_sso_and_not_a_longer_path():
     rule = doc["http"]["routers"]["app-better-ccflare-bypass"]["rule"]
     assert "Path(`/v1`)" in rule and "PathPrefix(`/v1/`)" in rule and "Path(`/health`)" in rule
     assert "PathPrefix(`/v1`)" not in rule  # /v1x stays behind SSO
-    assert doc["http"]["routers"]["app-better-ccflare"]["middlewares"] == ["cs-sso@file"]
+    assert doc["http"]["routers"]["app-better-ccflare"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
 
 
 def _ctx(tmp_path, *, installed=True, exposure="domain"):

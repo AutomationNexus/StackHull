@@ -40,11 +40,12 @@ LOGIN = "own_login: true\nauth: { default: sso, allowed: [sso] }\n"  # one SSO m
 
 
 def write_app(root, app_id, *, port=1, web_port=None, health=None, requires=(), secrets=(), mounts=(), runs_as="image",
-              switch=None, own_login=True, capabilities=(), install_note=None):
+              switch=None, own_login=True, capabilities=(), install_note=None, login=None):
     """Write a minimal manifest; the default probe is ``http`` on ``port`` at ``/``; ``switch`` is a group block.
 
     The app has a login of its own by default, so a LAN install of it is not a ``no_login`` risk (WP-261c) and the many
-    tests that install it need no acknowledgement; ``own_login=False`` writes one that carries the risk.
+    tests that install it need no acknowledgement; ``own_login=False`` writes one that carries the risk. ``login``
+    overrides the whole login block, for an app whose allowed modes differ from the default one SSO mode.
     """
     d = root / app_id
     d.mkdir(parents=True, exist_ok=True)
@@ -54,7 +55,7 @@ def write_app(root, app_id, *, port=1, web_port=None, health=None, requires=(), 
             id=app_id, name=app_id.title(),
             web_port=web_port or 20000 + zlib.crc32(app_id.encode()) % 10000,  # lan binds must not clash
             health=health, requires=list(requires),
-            login=LOGIN if own_login else "",
+            login=login if login is not None else (LOGIN if own_login else ""),
             secrets=list(secrets), mounts=list(mounts), runs_as=runs_as,
         ),
         encoding="utf-8",

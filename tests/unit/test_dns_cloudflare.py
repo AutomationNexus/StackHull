@@ -234,3 +234,10 @@ def test_a_reply_over_the_cap_is_refused(monkeypatch):
         c.verify_token()
     c, _ = client(Resp({"success": True, "result": {"ok": 1}}))
     assert c.verify_token() == {"ok": 1}  # under the cap
+
+
+@pytest.mark.parametrize("word", ["Stackhull", "StackHull"])
+def test_a_live_record_with_either_note_spelling_is_owned(word):
+    lv = from_json({"id": "r1", "type": "A", "name": "a.example.com", "content": "192.0.2.1", "ttl": 300,
+                    "comment": f"managed by {word} [app:demo]"})
+    assert lv.record.owner == "cs" and lv.record.source == "app:demo"

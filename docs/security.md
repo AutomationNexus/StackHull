@@ -96,9 +96,11 @@ the **login mode**:
   login is the only gate.
 
 Stackhull allows "off" only while the app's own login is on, and a guard checks it every 15 minutes: if the
-app's own login turns out to be off, the Stackhull login is turned back on. `cs doctor` warns about every
-app published on its own login only (`edge.app_login_only`) and fails when an app's own login is off
-(`edge.app_login_off`).
+app's own login turns out to be off, the Stackhull login is turned back on. The guard covers only apps that
+allow a Stackhull sign-in mode. An app whose manifest allows its own login only (plex, rustdesk, stalwart) has
+no sign-in to go back to, so the guard skips it and nothing turns a Stackhull sign-in on for it.
+For those apps the signal is `cs doctor`: it warns about every app published on its own login only
+(`edge.app_login_only`) and fails when an app's own login is off (`edge.app_login_off`).
 
 The panel's cookies are stripped from every request before it reaches an app, in every mode.
 
@@ -159,7 +161,7 @@ Every installable app is one of four login classes. The class comes from the app
 | Autobrr | Downloads | Yes | Stackhull sign-in, then own login | Own login, once setup is finished | — | Login switch |
 | Byparr | Downloads | No | No web login | No web login | — | Locked (internal only) |
 | Cleanuparr | Downloads | Yes | Stackhull sign-in, then own login | Own login, once verified | — | Login switch |
-| CrossSeed | Downloads | Yes | Own login | Own login | — | Locked to its own login |
+| CrossSeed | Downloads | No | No web login | No web login | — | Locked (internal only) |
 | FlareSolverr | Downloads | No | No web login | No web login | — | Locked (internal only) |
 | Qbittorrent | Downloads | Yes | Own login | Own login | — | Login switch |
 | SABnzbd | Downloads | Yes | Own login | Own login | /api | Login switch |
@@ -169,7 +171,7 @@ Every installable app is one of four login classes. The class comes from the app
 | Immich | Files and documents | Yes | Stackhull sign-in, then own login | Own login, once verified | — | Login switch |
 | Paperless | Files and documents | Yes | Own login | Own login | — | Login switch |
 | SFTPGo | Files and documents | Yes | Own login | Own login | — | Login switch |
-| AdGuard | Network | Yes | Own login | Own login | — | Login switch |
+| AdGuard | Network | Yes | Own login | Own login | /dns-query, /apple | Login switch |
 | Better-ccflare | Network | Yes | Stackhull sign-in, then own login | Own login, once verified | /v1, /health | Login switch |
 | WG-Easy | Network | Yes | Own login | Own login | — | Login switch |
 | BetterDesk | Remote access | Yes | Own login | Own login | — | Login switch |
@@ -189,7 +191,7 @@ Every installable app is one of four login classes. The class comes from the app
 | Prometheus | Observe | No | Stackhull sign-in only | Stackhull sign-in only | — | Locked to Stackhull sign-in |
 | UptimeKuma | Observe | Yes | Stackhull sign-in, then own login | Own login, once verified | — | Login switch |
 
-**Login switch** is the app's Settings → **Require Stackhull login** switch. Turning it off makes the app's own login the only gate; Stackhull allows that only while that login is on, and a guard checks every 15 minutes and turns the Stackhull sign-in back on if it is off. Changing the mode asks for re-auth. There is no `cs` verb for the login mode today: the panel switch calls `PUT /api/apps/<app>/auth-mode`, and the CLI has none. The other values are fixed by the app's definition — an app with no login of its own can never get one, and an app whose login exists only after its setup (Seerr, Wizarr, Autobrr) starts behind the Stackhull sign-in on a new install and then moves to its own login.
+**Login switch** is the app's Settings → **Require Stackhull login** switch. Turning it off makes the app's own login the only gate; Stackhull allows that only while that login is on, and a guard checks every 15 minutes and turns the Stackhull sign-in back on if it is off. The guard covers only apps that allow a Stackhull sign-in mode; crossseed, plex, rustdesk and stalwart allow their own login only, so the guard skips them and the `edge.app_login_only` doctor warning is the signal for those. Changing the mode asks for re-auth. There is no `cs` verb for the login mode today: the panel switch calls `PUT /api/apps/<app>/auth-mode`, and the CLI has none. The other values are fixed by the app's definition — an app with no login of its own can never get one, and an app whose login exists only after its setup (Seerr, Wizarr, Autobrr) starts behind the Stackhull sign-in on a new install and then moves to its own login.
 
 Stackhull moves a "Stackhull sign-in, then own login" app to its own login once that login (or, for an app with no account until setup, its setup) checks out (retrying every 15 minutes until then). If Stackhull cannot confirm it, the Stackhull sign-in stays on and nothing is left open. An app already installed when this behaviour arrived keeps the mode it has. See [apps.md](apps.md#login-domain-apps).
 
@@ -213,7 +215,7 @@ between containers. Traefik and the manager reach every network by design, becau
 must resolve wherever the app sits.
 
 The manager's bridge listener (`<gateway>:<port>`) answers a container with exactly two things: forwardAuth
-(`GET /api/auth/verify`) and the health probe (`GET /api/health`, `/api/health/...`). Any other request from a
+(`GET /api/auth/verify`) and the health probe (`GET /api/health`, `/api/health/...`). Health answers `{"status": "ok"}` to an unauthenticated caller (and `/api/health/ready` answers 401); the version and the readiness checks (`/api/health/ready`) are for the loopback listener, the local token and a signed-in panel session. Any other request from a
 container, including login, setup, the ACME webroot and the panel itself, is refused with 403 `forbidden`. Only
 Traefik (the edge proxy, found by its core-network address) reaches the whole app over that listener, because it
 proxies the panel and the certificate challenge through it. The loopback listener is unchanged.
@@ -378,3 +380,15 @@ than its general rules, because the feature needs it.
 
 Report a security problem privately to the maintainers, not in a public issue. Include the version
 (`cs --version`) and the output of `cs doctor --json` with any domain and address replaced.
+
+## HTTP Strict Transport Security
+
+Every HTTPS response from the panel, the apps and the external routes carries
+`Strict-Transport-Security: max-age=31536000`, one year, with no `includeSubDomains` and no `preload`. The manager
+adds it only to a request that arrived over HTTPS through the edge, and the edge adds it only on its HTTPS
+entrypoint, so the plain-HTTP redirect, the ACME challenge and loopback calls never carry it. HSTS applies to the
+whole host name, not to one port: once a browser has seen the header for a host, a plain `http://host` request is
+upgraded to `https://host:443` before it is sent, so the plain-HTTP entry's redirect is never reached. With the
+default `edge.https_port` of 443 that upgrade reaches the edge; with any other `edge.https_port`, nothing listens
+on 443, so the plain-HTTP entry dead-ends instead of reaching the redirect, and the host must be used as
+`https://host:<https_port>`.
