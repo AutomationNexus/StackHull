@@ -52,7 +52,8 @@ SOURCES = ("applied", "rollback_failed")  # snapshot outcomes a rollback may alw
 # a rollback source, and the Needs attention item, only while ``_still_open`` holds
 OPEN = ("interrupted", "rolling_back")
 # job kinds whose success since an interruption settles it: the operator redeployed or restored the app
-SETTLES = ("app.redeploy", restore.KIND, ROLLBACK)
+# A backup restore is not here: it puts back the config only, never the stack on disk or the images.
+SETTLES = ("app.redeploy", ROLLBACK)
 
 
 def _now() -> datetime:
@@ -1024,7 +1025,7 @@ def _stack_compose(rt: Any, app_id: str) -> str | None:
 
 
 def _settled_since(conn: Any, app_id: str, job_id: int) -> bool:
-    """Return True when a redeploy, a backup restore or a rollback of ``app_id`` succeeded after job ``job_id``.
+    """Return True when a redeploy or a rollback of ``app_id`` succeeded after job ``job_id``.
 
     Read from the ``job.<kind>.end`` activity rows, which are never pruned (the jobs table is).
     """
@@ -1048,8 +1049,8 @@ def _still_open(rt: Any, app_id: str, data: dict[str, Any], outcome: str, active
 
     * the app's active deployment is still the one the update started from (``source_rev``): a later deployment
       (an applied update, a redeploy onto a new render, a rollback that swapped rows) means the app runs that one;
-    * no redeploy, backup restore or rollback of the app succeeded since the update died, or since its rollback
-      started (``rolling_back_job``);
+    * no redeploy or rollback of the app succeeded since the update died, or since its rollback started
+      (``rolling_back_job``). A backup restore does not count: it puts back the config only;
     * for ``interrupted`` only: the stack on disk is not back on its recorded render. A redeploy that reused the
       active deployment, or a death before the new stack was written, leaves it there. ``rolling_back`` skips this
       check: the update's own rollback puts the stack back first, and the config and containers after it.

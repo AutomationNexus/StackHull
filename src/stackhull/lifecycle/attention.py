@@ -264,8 +264,9 @@ def _update_interrupted(ctx: Ctx) -> list[Item]:
     The manager died during the update, or while the update's rollback put the old version back, so the stack on
     disk, the config and the containers may be any mix of the two while the database still names the old one.
     Nothing restores it on its own. The item is exactly ``--rollback``'s source being an open interrupted snapshot
-    (``apply.interrupted_restore_point``): a rollback, a later update that applies, a redeploy or a backup restore
-    that succeeds clears it, as does the stack being back on its recorded render before any rollback started.
+    (``apply.interrupted_restore_point``): a rollback, a later update that applies or a redeploy that succeeds
+    clears it (a backup restore does not: it puts back the config only), as does the stack being back on its
+    recorded render before any rollback started.
     """
     from stackhull.updates import apply  # inside: updates imports lifecycle
 

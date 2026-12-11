@@ -141,8 +141,10 @@ An interrupted update stays the restore point, and the item stays, only while al
 
 - the app's active deployment is still the one the update started from. A later update that applies, a
   redeploy that puts the app on a newer deployment, or a rollback that swaps deployments ends it;
-- no redeploy, backup restore or rollback of the app has succeeded since the update stopped (or since a
-  rollback of it started). A rollback that does not finish leaves it in place, so you can run it again;
+- no redeploy or rollback of the app has succeeded since the update stopped (or since a rollback of it
+  started). A rollback that does not finish leaves it in place, so you can run it again. A backup restore
+  does not end it: a restore puts back the config only, never the stack or the images. A redeploy never
+  puts the old config back either; only the rollback does;
 - when the manager stopped during the update itself (not during its rollback): the stack on disk is not
   back on its recorded render. A redeploy that reused the active deployment puts it back there, as does a
   stop before the new stack was written.

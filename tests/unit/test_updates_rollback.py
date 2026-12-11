@@ -438,6 +438,14 @@ def test_a_failed_redeploy_does_not_settle_it(upd):
     assert apply.source_snapshot(upd.rt, "web") == b and interrupted_items(upd)
 
 
+def test_a_backup_restore_does_not_settle_it(upd):
+    from stackhull.backups import restore
+
+    _a, b = updates_then_interrupted(upd)
+    settled(upd, restore.KIND, 10_000)  # it puts back the config only: the new stack and images stay
+    assert apply.source_snapshot(upd.rt, "web") == b and interrupted_items(upd)
+
+
 def die_putting_the_config_back(monkeypatch):
     """The manager dies the next time a snapshot's config is being put back (once)."""
     real = apply._Update._put_config
