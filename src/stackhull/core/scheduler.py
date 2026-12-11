@@ -292,6 +292,8 @@ class Scheduler:
                     ran.append(entry.name)
                     try:
                         entry.last_job = entry.action(self.runtime)
+                    except JobConflict as exc:  # a twin is queued or running (one replayed after a restart, say)
+                        log.info("schedule %s skipped: %s", entry.name, exc)
                     except Exception:
                         log.exception("schedule %s failed", entry.name)
                 self._reschedule(entry, now, force=True, mono=mono)
