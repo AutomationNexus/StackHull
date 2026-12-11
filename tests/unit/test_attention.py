@@ -439,11 +439,30 @@ def test_update_available(api, monkeypatch):
         c.execute("INSERT INTO updates(app_id, container, image, tag, available_digest) VALUES ('nope','main','i','1','sha256:x')")
     items = only(rt, "update.available")
     assert len(items) == 1 and items[0]["id"] == "update.available" and items[0]["severity"] == "info"
-    assert "1 app" in items[0]["detail"]
+    assert items[0]["detail"] == "1 app has an update \u2014 0 auto, 1 manual only, 0 auto-update off"  # a digest-only move
     from stackhull.lifecycle import status as lc_status
 
-    monkeypatch.setattr(lc_status, "_manual_only", lambda rt_, apps: set(apps))
-    assert "1 manual only" in only(rt, "update.available")[0]["detail"]
+    monkeypatch.setattr(lc_status, "_manual_only", lambda rt_, apps: set())
+    assert only(rt, "update.available")[0]["detail"] == "1 app has an update \u2014 1 auto, 0 manual only, 0 auto-update off"
+    from stackhull.updates import policy
+
+    monkeypatch.setattr(policy, "profile_of", lambda rt_, app: "notify")
+    assert only(rt, "update.available")[0]["detail"] == "1 app has an update \u2014 0 auto, 0 manual only, 1 auto-update off"
+
+
+def test_update_available_accounts_for_every_app(api, monkeypatch):
+    rt = api.rt
+    from stackhull.lifecycle import status as lc_status
+    from stackhull.updates import policy
+
+    for app in ("a", "b", "c"):
+        install(rt, app)
+        with rt.db.transaction() as c:
+            c.execute("INSERT INTO updates(app_id, container, image, tag, available_digest)"
+                      " VALUES (?, 'main', 'i', '1', 'sha256:x')", (app,))
+    monkeypatch.setattr(lc_status, "_manual_only", lambda rt_, apps: {"c"} & set(apps))
+    monkeypatch.setattr(policy, "profile_of", lambda rt_, app: "safe" if app == "a" else "notify")
+    assert only(rt, "update.available")[0]["detail"] == "3 apps have an update \u2014 1 auto, 1 manual only, 1 auto-update off"
 
 
 def test_selfupdate_available_never_asks_the_network(api, monkeypatch):

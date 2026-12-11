@@ -122,7 +122,7 @@ def check_aliases(ctx: CheckContext) -> CheckResult | None:
     text = ", ".join(f"{a.host_label} ({gid})" for gid, a in rows)
     return CheckResult(
         ALIAS, "ok", f"switch aliases kept: {text}",
-        "remove one when no client uses it: cs switch alias remove <group> <label> "
+        "remove one when no client uses it: cs switch alias rm <group> <label> "
         "(DELETE /api/switch-groups/<group>/aliases/<label>)",
         {"aliases": [{"group": gid, "label": a.host_label, "from_app": a.from_app, "switch_id": a.switch_id}
                      for gid, a in rows]},
