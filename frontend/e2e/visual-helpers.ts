@@ -182,10 +182,10 @@ export async function cases(page: Page, info: TestInfo, name: string, open?: () 
       failures.push(...(await axe(page)).map((f) => `${tag}: ${f}`))
       if (width === 1440) failures.push(...(await hoverContrast(page)).map((f) => `${tag}: ${f}`))
     }
-    if (open) {
-      await page.keyboard.press('Escape')
-      await page.setViewportSize({ width: 1440, height: 900 })
-    }
+    if (open) await page.keyboard.press('Escape')
+    // Leave the page at the desktop size the spec set up. At 390 px an expanded sidebar is an overlay drawer,
+    // so a later interaction (a tab, a radio) must not run underneath it.
+    await page.setViewportSize({ width: 1440, height: 900 })
   }
   return failures
 }
