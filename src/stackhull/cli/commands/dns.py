@@ -144,7 +144,7 @@ def _long_call(client: LocalClient, path: str, body: dict[str, Any], timeout: fl
         warn(f"no answer within {timeout:.0f}s; the server may still be applying; run `cs dns status`")
         try:
             last = client.get(f"{_P}/status")["last_run"]
-        except Exception:  # noqa: BLE001 - best effort: the status read must not mask the timeout
+        except Exception:  # best effort: the status read must not mask the timeout
             last = None
         if last:
             say(f"last run: {last['status']} at {last['at'] or '-'}")

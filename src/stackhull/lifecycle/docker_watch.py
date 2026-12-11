@@ -44,7 +44,7 @@ def note_ok() -> None:
 
 def note_down() -> None:
     """Record a check that could not reach the daemon; open the episode and notify once when it starts."""
-    from stackhull.notify import events  # noqa: PLC0415 - notify imports lifecycle elsewhere
+    from stackhull.notify import events  # notify imports lifecycle elsewhere
 
     with _LOCK:
         _STATE["fails"] += 1

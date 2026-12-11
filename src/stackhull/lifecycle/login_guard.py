@@ -126,7 +126,7 @@ def _staged_row_active(rt: Any, app_id: str) -> bool:
     try:
         row = rt.db.connection().execute(
             "SELECT state FROM login_policy WHERE app_id = ?", (app_id,)).fetchone()
-    except Exception:  # noqa: BLE001 - no answer is "not active": the guard stays inert
+    except Exception:  # no answer is "not active": the guard stays inert
         return False
     return row is not None and row[0] in ACTIVE_ROWS
 
@@ -204,7 +204,7 @@ def _submit_if_needed(rt: Any) -> int | None:
     try:
         if not _needed(rt):
             return None
-    except Exception:  # noqa: BLE001 - when unsure, run the job
+    except Exception:  # when unsure, run the job
         log.debug("login guard precheck failed; submitting", exc_info=True)
     return rt.runner.submit(KIND, {}, actor="scheduler")
 

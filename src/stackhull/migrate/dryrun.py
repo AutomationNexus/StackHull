@@ -332,7 +332,7 @@ class _Ctx:
         if key not in self._cache:
             try:
                 self._cache[key] = (fn(), None)
-            except Exception as exc:  # noqa: BLE001 - each section reports its own failure
+            except Exception as exc:  # each section reports its own failure
                 self._cache[key] = (None, exc)
         value, exc = self._cache[key]
         if exc is not None:
@@ -800,7 +800,7 @@ def _hardlinks(ctx: _Ctx, s: Section) -> None:
 def _squash(ctx: _Ctx, s: Section) -> None:
     try:
         roots = ctx.owners()
-    except Exception:  # noqa: BLE001 - the evidence is optional
+    except Exception:  # the evidence is optional
         s.warnings.append("ownership scan failed: root squash not inferred")
         return
     for r in roots:
@@ -1050,7 +1050,7 @@ def _s5(ctx: _Ctx, s: Section, plan: Plan) -> None:
         acme, lines, warns = cert_settings.dry_run(trow["info"] if trow else None,
                                                    ctx.mounts(trow) if trow else [], certs, domain,
                                                    current=ctx.certs, now=now)  # fmt: skip
-    except Exception as exc:  # noqa: BLE001 - like the v1 file routes: report, never abort the dry-run
+    except Exception as exc:  # like the v1 file routes: report, never abort the dry-run
         acme, lines = {"error": type(exc).__name__}, []
         warns = [f"v1's ACME settings could not be read ({type(exc).__name__}); after the migration set the "
                  "challenge and the ACME account email under Networking → Domain & certs"]  # fmt: skip
@@ -1371,7 +1371,7 @@ def _run(ctx: _Ctx, n: int, fn: Callable[..., None], *args: Any) -> Section:
     s = Section(n, SECTION_NAMES[n - 1])
     try:
         fn(ctx, s, *args)
-    except Exception as exc:  # noqa: BLE001 - the report is still produced
+    except Exception as exc:  # the report is still produced
         s.status, s.error = "error", type(exc).__name__
     else:
         has_blocker = any(b["section"] == n for b in ctx.blockers)

@@ -91,7 +91,7 @@ def configure(ctx):
     """
     try:
         token = ctx.secrets.get("token").reveal()
-    except Exception:  # noqa: BLE001 - not claimed yet: nothing to do
+    except Exception:  # not claimed yet: nothing to do
         return
     ctx.http.headers.update({"X-Plex-Token": token, "Accept": "application/json"})
     got = _sections(ctx)
@@ -143,7 +143,7 @@ def _remote_access_logged(ctx):
         changed = _remote_access(ctx)
     except HookRevoked:
         raise
-    except Exception as exc:  # noqa: BLE001 - the libraries matter more than the advertised URL
+    except Exception as exc:  # the libraries matter more than the advertised URL
         msg = f"the remote-access preferences were not set: {exc}"
         ctx.progress(f"plex: {msg}; the next configure retries")
         try:
@@ -151,7 +151,7 @@ def _remote_access_logged(ctx):
             ctx.files.write("config", VPN_FAILED, msg)
         except HookRevoked:
             raise
-        except Exception as again:  # noqa: BLE001 - nothing else to report it through
+        except Exception as again:  # nothing else to report it through
             ctx.progress(f"plex: the failure could not be recorded: {again}")
         return
     if ctx.files.read("config", VPN_FAILED) is not None:

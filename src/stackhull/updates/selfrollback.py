@@ -289,7 +289,7 @@ SECURITY_CHANGED = ("security_changed: the admin password, TOTP, recovery codes 
                     "update; restoring the database would bring the old ones back")  # fmt: skip
 
 
-class RollbackRefused(selfupdate.SelfUpdateError):  # noqa: N818 - the refusal shown to the operator
+class RollbackRefused(selfupdate.SelfUpdateError):  # the refusal shown to the operator
     """The rollback cannot run; the message says why."""
 
 
@@ -537,7 +537,7 @@ def run_job(ctx: JobContext, params: dict[str, Any], opt: Path) -> None:
         raise RollbackRefused(str(p.refused_reason))
     ctx.log(f"self-update rollback {p.from_version} -> {p.to_version}: {p.warning}")
     if p.segment_revert:  # WP-292: the host must be the 1.6.1 layout before the venv and database go back
-        from stackhull.lifecycle import segment  # noqa: PLC0415 - lifecycle imports the updates tree
+        from stackhull.lifecycle import segment  # lifecycle imports the updates tree
 
         ctx.step("segment_revert")
         try:

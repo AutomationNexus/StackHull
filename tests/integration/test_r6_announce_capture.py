@@ -130,7 +130,7 @@ def announce_class(client, prefs, private=False):
         for obj in reversed(made):
             try:
                 obj.remove(force=True) if hasattr(obj, "stop") else obj.remove()
-            except Exception:  # noqa: BLE001, S110 - cleanup only
+            except Exception:  # noqa: S110 - cleanup only
                 pass
 
 

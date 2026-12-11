@@ -167,7 +167,7 @@ class HookContext:
             from stackhull.notify import events  # lazily: the catalogue imports the job runner
 
             events.emit(event, **fields)
-        except Exception:  # noqa: BLE001 - a notification never fails a hook
+        except Exception:  # a notification never fails a hook
             pass
 
     def revoke(self) -> None:
@@ -895,7 +895,7 @@ def _generation(rt: Any, app_id: str) -> int:
     """
     if len(rt.registry.generations_of(app_id)) < 2:
         return 0
-    from stackhull.apps.generations import generation_for  # noqa: PLC0415 - keep the import graph as it is
+    from stackhull.apps.generations import generation_for  # keep the import graph as it is
 
     return generation_for(rt, app_id)
 
@@ -920,7 +920,7 @@ def _own_network(rt: Any, m: Any) -> tuple[str, Any]:
     Hooks that build trusted networks (Stalwart) or whitelists (qBittorrent) and the bootstrap helper
     (``Container.helper`` joins ``settings.network``) must use the network the app truly shares (WP-289).
     """
-    from stackhull.lifecycle import stack_net  # noqa: PLC0415 - stack_net imports the lifecycle tree
+    from stackhull.lifecycle import stack_net  # stack_net imports the lifecycle tree
 
     name = stack_net.app_network(rt.db, m)
     row = stack_net.get_by_name(rt.db, name) if name else None
@@ -967,7 +967,7 @@ def build_context(jctx: Any, app_id: str, *, mode: str, stage: str | None = None
     m = vpn.effective(m, options)  # as rendered: the shared VPN's fixed alternate ports (ADR-077)
     cfg = render_config_dir(m, s.paths.config_root, dict(options))
     paths = PathsView(rt.paths.stacks / app_id / "files", Path(cfg) if cfg else None)
-    from stackhull.lifecycle.edge import app_fqdn, route_domain  # noqa: PLC0415 - edge imports the lifecycle
+    from stackhull.lifecycle.edge import app_fqdn, route_domain  # edge imports the lifecycle
 
     dep = records.active_deployment(rt.db, app_id)
     view = AppView(app_id, m.name, options, rec.exposure if rec else m.exposure.default, m.http_port,
@@ -1039,7 +1039,7 @@ def _installed_views(rt: Any) -> tuple[InstalledView, ...]:
     app has none. A row whose manifest left the catalog is skipped: there is nothing to link to.
     """
     from stackhull.lifecycle import records, status  # both import health; neither imports this module
-    from stackhull.lifecycle.edge import app_fqdn  # noqa: PLC0415 - edge imports install, which imports this
+    from stackhull.lifecycle.edge import app_fqdn  # edge imports install, which imports this
 
     edge = rt.settings.edge
     lan_host = edge.lan_domain or (f"{edge.panel_host}.{edge.domain}" if edge.domain else None)

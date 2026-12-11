@@ -211,7 +211,7 @@ def _doh_probe(ctx):
                           headers={"Content-Type": "application/dns-message"}, auth=True)  # fmt: skip
     except (HookRevoked, ScopeError):
         raise
-    except Exception:  # noqa: BLE001 - refused, reset or a timeout: DoH did not answer
+    except Exception:  # refused, reset or a timeout: DoH did not answer
         return False, None
     return r.status == 200, r.status
 
@@ -249,14 +249,14 @@ def _doh_logged(ctx):
         detail = _doh(ctx)
     except (HookRevoked, ScopeError):
         raise
-    except Exception as exc:  # noqa: BLE001 - DNS on 53 and DoT/DoQ matter more than this setting
+    except Exception as exc:  # DNS on 53 and DoT/DoQ matter more than this setting
         error = ctx.scrub(str(exc))
         ctx.progress(f"adguard: the DoH setting was not applied: {error}")
         try:
             ctx.activity.log(DOH, {"insecure_enabled": None, "error": error})
         except (HookRevoked, ScopeError):
             raise
-        except Exception as again:  # noqa: BLE001 - nothing else to report it through
+        except Exception as again:  # nothing else to report it through
             ctx.progress(f"adguard: the DoH state could not be recorded: {again}")
         return
     ctx.activity.log(DOH, detail)
@@ -291,7 +291,7 @@ def _wait_up(ctx):
             s = ctx.http.get("/").status
         except (HookRevoked, ScopeError):
             raise
-        except Exception:  # noqa: BLE001 - refused, reset or no bridge address yet: not up
+        except Exception:  # refused, reset or no bridge address yet: not up
             return None
         return s if s < 500 else None
 
@@ -504,7 +504,7 @@ def _tls_logged(ctx, *, wait=False):
         detail = _tls(ctx, wait=wait)
     except (HookRevoked, ScopeError):
         raise
-    except Exception as exc:  # noqa: BLE001 - DNS on 53 and DoH matter more than DoT/DoQ
+    except Exception as exc:  # DNS on 53 and DoH matter more than DoT/DoQ
         foreign = isinstance(exc, ForeignTLS)
         error = ctx.scrub(str(exc))
         msg = f"DoT/DoQ were not set: {error}"
@@ -519,7 +519,7 @@ def _tls_logged(ctx, *, wait=False):
             ctx.files.write("config", TLS_FAILED, ctx.scrub(msg))
         except (HookRevoked, ScopeError):
             raise
-        except Exception as again:  # noqa: BLE001 - nothing else to report it through
+        except Exception as again:  # nothing else to report it through
             ctx.progress(f"adguard: the failure could not be recorded: {again}")
         return
     if detail is None:
