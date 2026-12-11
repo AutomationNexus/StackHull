@@ -34,8 +34,11 @@ from stackhull.apps import dockerapi
 from stackhull.apps.stacks import STACK_IDS, STACKS
 from stackhull.core.secrets import SecretNotFound
 from stackhull.lifecycle.hooks import SlotConflict
+from stackhull.links.markers import CURRENT, NAMES
 
-MANAGED = "# managed by Stackhull"
+MANAGED = f"# managed by {CURRENT}"
+# every spelling a managed file may carry: the current one, the adopted one and the predecessor's
+MANAGED_HEADERS = tuple(f"# managed by {name}\n".encode() for name in NAMES)
 TITLE = "Stackhull"
 OTHER = "Apps"  # the group for an app in no Stackhull stack: a custom app, or a ``builtin`` one such as Traefik
 FILES = ("docker.yaml", "settings.yaml", "services.yaml")
@@ -114,7 +117,7 @@ def layout(tiles: list[dict[str, Any]]) -> dict[str, Any]:
 def guard(ctx: Any, rel: str) -> None:
     """Refuse an operator's file (no managed header) before anything is written: never overwrite it."""
     current = ctx.files.read("config", rel)
-    if current is not None and not current.startswith(MANAGED.encode() + b"\n"):
+    if current is not None and not current.startswith(MANAGED_HEADERS):
         raise SlotConflict(f"homepage's {rel} does not carry the managed header: it is the operator's file")
 
 

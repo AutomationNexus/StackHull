@@ -98,9 +98,11 @@ function RouteForm({ route, onSaved, onCancel }: { route: Route | null; onSaved:
   const [auth, setAuth] = useState<Auth>(route?.auth ?? 'sso')
   const [fields, setFields] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   async function save() {
     setFields({})
     setError(null)
+    setBusy(true)
     const common = { backend_url: backend.trim(), tls_verify: verify, auth }
     try {
       if (route) await api(path(route.host), { method: 'PUT', body: common })
@@ -111,6 +113,8 @@ function RouteForm({ route, onSaved, onCancel }: { route: Route | null; onSaved:
       if (e instanceof ApiError && e.status === 409) f.host = e.message
       setFields(f)
       if (!Object.keys(f).length) setError(e instanceof ApiError ? e.message : 'Request failed')
+    } finally {
+      setBusy(false)
     }
   }
   const bad = (k: string) => fields[k] && <small className="field-error" role="alert">{fields[k]}</small>
@@ -137,7 +141,7 @@ function RouteForm({ route, onSaved, onCancel }: { route: Route | null; onSaved:
       <div className="save-bar">
         {error && <p role="alert">{error}</p>}
         <Button onClick={onCancel}>Cancel</Button>
-        <Button type="submit" variant="primary">Save</Button>
+        <Button type="submit" variant="primary" busy={busy}>Save</Button>
       </div>
     </form>
   )

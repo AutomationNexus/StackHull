@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { configureClient } from '../../api/client'
 import { NAV } from '../../nav'
-import { res, sent, stubEventSource, stubFetch } from '../../test/helpers'
+import { held, res, sent, sentCount, stubEventSource, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { Backups } from './Backups'
 
@@ -339,4 +339,20 @@ test('a malformed recovery key shows its message, and a failed checksum blocks A
   await userEvent.click(d.getByRole('button', { name: 'Preview', ...hid }))
   expect(await d.findByText(/checksum FAILED/)).toBeInTheDocument()
   expect(d.getByRole('button', { name: 'Apply restore', ...hid })).toBeDisabled()
+})
+
+test('Save on the policy form is busy while the request is out, so a double click saves once', async () => {
+  const put = held()
+  const f = stubFetch(base(false, { 'PUT /api/settings/backups': put.route }))
+  open()
+  await row()
+  await userEvent.clear(screen.getByLabelText('Keep daily'))
+  await userEvent.type(screen.getByLabelText('Keep daily'), '9')
+  await userEvent.dblClick(screen.getByRole('button', { name: 'Save' }))
+  expect(sentCount(f, 'PUT /api/settings/backups')).toBe(1)
+  expect(screen.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-busy', 'true')
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await put.answer()
+  expect(await screen.findByText('Saved.')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save' })).not.toHaveAttribute('aria-busy')
 })

@@ -1,9 +1,17 @@
 /* One reader for both log streams (WP-329, UI-1/UI-11/UI-14). Frames are parsed by WP-318's guarded parser,
    batched into one commit per animation frame (with a 250 ms timer for a hidden tab), capped with a count of
    what was dropped, and never keyed by array index. The app log tab, the job view and the Logs page share this
-   one hook; a daemon-journal frame (WP-340b) also carries a timestamp and a journald priority. */
+   one hook; a daemon-journal frame (WP-340b) also carries a timestamp and a journald priority.
+
+   An app or daemon stream that drops is reopened by the hook itself, with the delays a job stream uses (1 s, 2 s,
+   4 s), and shows `reconnecting` meanwhile. The delays are a real budget: a connection must stay up for
+   `RECONNECT_STABLE_MS` before it counts as healthy and starts them over, so a proxy that relays the fresh tail
+   and then drops every connection ends in the stopped state instead of reopening every second. Only a job
+   stream's server replays (`Last-Event-ID`), and a native EventSource cannot send that header, so a reopen asks
+   for a fresh tail and the lines start over. A stream the route refused on its first connection is not retried:
+   the probe says why. */
 import { useEffect, useRef, useState } from 'react'
-import { UNREADABLE, guardedParser } from '../api/sse'
+import { RECONNECT_MS, RECONNECT_STABLE_MS, UNREADABLE, guardedParser } from '../api/sse'
 
 export interface LogEntry {
   /** A running counter, never an array index and never reset for the life of the hook. */
@@ -47,6 +55,8 @@ export interface LogStream {
   failed: boolean
   /** What to tell the operator when the stream ended badly. */
   problem: string | null
+  /** An app or daemon stream dropped and is being reopened (a fresh tail); cleared by the next frame. */
+  reconnecting: boolean
 }
 
 interface Event {
@@ -64,7 +74,7 @@ interface Event {
   priority?: unknown
 }
 
-interface Snapshot extends Omit<LogStream, 'lines'> {
+interface Snapshot extends Omit<LogStream, 'lines' | 'reconnecting'> {
   url: string
   lines: LogEntry[]
 }
@@ -77,9 +87,15 @@ const terminal = (status: string | null): boolean => status !== null && TERMINAL
 
 export function useLogStream(url: string | null, opts: LogStreamOptions = {}): LogStream {
   const { cap = 2000, paused = false, kind = 'app', probe, attempt = 0 } = opts
+  // An app or daemon stream reopens itself: `again` counts its reopens for the URL it is on. A job stream is
+  // reopened by its caller through `attempt`, so only one of the two is ever above zero.
+  const [again, setAgain] = useState<{ url: string | null; n: number }>({ url: null, n: 0 })
+  const generation = attempt + (again.url === url ? again.n : 0)
   // The snapshot answers one connection: its URL, and which reconnect of it.
-  const id = url === null ? '' : attempt > 0 ? `${url}#${String(attempt)}` : url
+  const id = url === null ? '' : generation > 0 ? `${url}#${String(generation)}` : url
   const [state, setState] = useState<Snapshot>(() => empty(id))
+  const [waiting, setWaiting] = useState<string | null>(null) // the URL whose dropped stream waits to reopen
+  const budget = useRef<{ url: string | null; used: number }>({ url: null, used: 0 })
   const nextId = useRef(0)
   const pausedRef = useRef(paused)
   const probeRef = useRef(probe)
@@ -98,6 +114,8 @@ export function useLogStream(url: string | null, opts: LogStreamOptions = {}): L
     if (url === null) return
     let live = true
     let finished = false
+    let retryTimer: ReturnType<typeof setTimeout> | null = null
+    if (budget.current.url !== url) budget.current = { url, used: 0 }
     const buffer: LogEntry[] = []
     let heldDropped = 0
     let raf = 0
@@ -135,6 +153,10 @@ export function useLogStream(url: string | null, opts: LogStreamOptions = {}): L
     }
 
     const es = new EventSource(url)
+    // A connection counts as healthy only after it has stayed up for RECONNECT_STABLE_MS; until then a frame only
+    // ends the reconnecting banner and never refills the budget, so a proxy that relays the tail and drops at once
+    // cannot reopen for ever.
+    const steady = setTimeout(() => { budget.current.used = 0 }, RECONNECT_STABLE_MS)
     const parse = guardedParser<Event>(() => {
       // A run of unreadable frames ends the stream; closing stops the replay of the same bad frames.
       finished = true
@@ -142,9 +164,13 @@ export function useLogStream(url: string | null, opts: LogStreamOptions = {}): L
       apply((s) => ({ ...s, problem: UNREADABLE, failed: kind === 'job' ? true : s.failed }))
     })
 
+    const healthy = () => setWaiting(null)
+    es.onopen = healthy
+
     es.onmessage = (e: MessageEvent<string>) => {
       const ev = parse(e.data)
       if (!ev || !live) return
+      healthy()
       if (ev.type === 'log') {
         buffer.push({
           id: nextId.current++,
@@ -183,22 +209,39 @@ export function useLogStream(url: string | null, opts: LogStreamOptions = {}): L
     }
     es.onerror = () => {
       if (!live || finished) return
-      if (kind !== 'job') {
-        finished = true
-        es.close()
-        const ask = probeRef.current
-        void (ask ? ask(url) : Promise.resolve('The log stream was interrupted.')).then((m) => {
-          apply((s) => ({ ...s, problem: m }))
-        })
-      } else if (es.readyState === EventSource.CLOSED) {
+      if (kind === 'job') {
         // CONNECTING means the browser retries by itself; CLOSED without a terminal state is a failure.
-        apply((s) => ({ ...s, failed: true }))
+        if (es.readyState === EventSource.CLOSED) apply((s) => ({ ...s, failed: true }))
+        return
       }
+      // CLOSED on the first connection is the route refusing the stream (its 429, say), which a retry only repeats;
+      // a drop, or any failure while reopening (a proxy answering 502 as the daemon restarts), is worth a retry.
+      const refused = es.readyState === EventSource.CLOSED && id === url
+      es.close() // the browser's own retry would replay the tail on top of the lines already shown
+      clearTimeout(steady) // this connection is over; it will not become healthy now
+      if (!refused && budget.current.used < RECONNECT_MS.length) {
+        const delay = RECONNECT_MS[budget.current.used]
+        budget.current.used += 1
+        setWaiting(url)
+        retryTimer = setTimeout(() => {
+          retryTimer = null
+          setAgain((a) => ({ url, n: (a.url === url ? a.n : 0) + 1 }))
+        }, delay)
+        return
+      }
+      finished = true
+      setWaiting(null)
+      const ask = probeRef.current
+      void (ask ? ask(url) : Promise.resolve('The log stream was interrupted.')).then((m) => {
+        apply((s) => ({ ...s, problem: m }))
+      })
     }
     return () => {
       live = false
       if (raf) cancelAnimationFrame(raf)
       if (timer !== null) clearTimeout(timer)
+      if (retryTimer !== null) clearTimeout(retryTimer)
+      clearTimeout(steady)
       es.close()
       if (flushRef.current === flush) flushRef.current = () => undefined
     }
@@ -214,5 +257,6 @@ export function useLogStream(url: string | null, opts: LogStreamOptions = {}): L
     ended: cur.ended,
     failed: cur.failed,
     problem: cur.problem,
+    reconnecting: waiting !== null && waiting === url,
   }
 }

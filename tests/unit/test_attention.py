@@ -439,11 +439,30 @@ def test_update_available(api, monkeypatch):
         c.execute("INSERT INTO updates(app_id, container, image, tag, available_digest) VALUES ('nope','main','i','1','sha256:x')")
     items = only(rt, "update.available")
     assert len(items) == 1 and items[0]["id"] == "update.available" and items[0]["severity"] == "info"
-    assert "1 app" in items[0]["detail"]
+    assert items[0]["detail"] == "1 app has an update \u2014 0 auto, 1 manual only, 0 auto-update off"  # a digest-only move
     from stackhull.lifecycle import status as lc_status
 
-    monkeypatch.setattr(lc_status, "_manual_only", lambda rt_, apps: set(apps))
-    assert "1 manual only" in only(rt, "update.available")[0]["detail"]
+    monkeypatch.setattr(lc_status, "_manual_only", lambda rt_, apps: set())
+    assert only(rt, "update.available")[0]["detail"] == "1 app has an update \u2014 1 auto, 0 manual only, 0 auto-update off"
+    from stackhull.updates import policy
+
+    monkeypatch.setattr(policy, "profile_of", lambda rt_, app: "notify")
+    assert only(rt, "update.available")[0]["detail"] == "1 app has an update \u2014 0 auto, 0 manual only, 1 auto-update off"
+
+
+def test_update_available_accounts_for_every_app(api, monkeypatch):
+    rt = api.rt
+    from stackhull.lifecycle import status as lc_status
+    from stackhull.updates import policy
+
+    for app in ("a", "b", "c"):
+        install(rt, app)
+        with rt.db.transaction() as c:
+            c.execute("INSERT INTO updates(app_id, container, image, tag, available_digest)"
+                      " VALUES (?, 'main', 'i', '1', 'sha256:x')", (app,))
+    monkeypatch.setattr(lc_status, "_manual_only", lambda rt_, apps: {"c"} & set(apps))
+    monkeypatch.setattr(policy, "profile_of", lambda rt_, app: "safe" if app == "a" else "notify")
+    assert only(rt, "update.available")[0]["detail"] == "3 apps have an update \u2014 1 auto, 1 manual only, 1 auto-update off"
 
 
 def test_selfupdate_available_never_asks_the_network(api, monkeypatch):
@@ -650,3 +669,29 @@ def test_openapi_and_types_carry_attention():
 
     types = Path(__file__).resolve().parents[2] / "frontend" / "src" / "api" / "types.ts"
     assert "Attention" in types.read_text(encoding="utf-8")
+
+
+# -- jobs.stalled ----------------------------------------------------------------------------------------------------
+
+
+def queued(rt, kind, created, status="queued", started=None):
+    with rt.db.transaction() as c:
+        c.execute("INSERT INTO jobs(kind, status, created_at, started_at, actor, log_path)"
+                  " VALUES (?,?,?,?,'system','l')", (kind, status, created, started))  # fmt: skip
+
+
+def test_a_queue_that_does_not_move_is_reported_and_clears_when_it_drains(api):
+    rt = api.rt
+    queued(rt, "backup.run", iso(timedelta(minutes=-120)), status="running", started=iso(timedelta(minutes=-120)))
+    queued(rt, "app.update", iso(timedelta(minutes=-10)))
+    assert only(rt, "jobs.stalled") == []  # a short wait is normal
+    queued(rt, "app.restart", iso(timedelta(minutes=-45)))
+    (item,) = only(rt, "jobs.stalled")
+    assert (item["id"], item["severity"], item["action"]["to"]) == ("jobs.stalled", "warning", "/jobs?status=running")
+    assert "app.restart job has waited 45 minutes" in item["detail"]
+    # a long job is named with its runtime and the item says it may simply still be working
+    assert "backup.run has been running for 120 minutes" in item["detail"]
+    assert "normally takes this long" in item["detail"]
+    with rt.db.transaction() as c:
+        c.execute("UPDATE jobs SET status = 'succeeded'")
+    assert only(rt, "jobs.stalled") == []

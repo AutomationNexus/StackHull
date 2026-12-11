@@ -22,7 +22,7 @@ services:
       io.stackhull.app: alloy
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:9202c2cdb8aa5e484bc09773380e0ac9f12df6aace7c17f3cee1500504bbb9e1
+      io.stackhull.render-hash: sha256:75aad34a6809d8a3d177d0d118a00d749e26b94a64601838a117006f5d813748
       io.stackhull.rev: '1'
       io.stackhull.service: alloy
       io.stackhull.tag: v1.22.0
@@ -70,13 +70,15 @@ services:
     - -allowGET=^(?:/v[0-9]+\.[0-9]+)?(?:/_ping|/containers/json|/networks|/containers/[0-9a-f]{64}/(?:json|logs))(\?[A-Za-z0-9%=&._~:+,-]*)?$$
     - -proxysocketendpoint=/run/cs-dockerapi/docker.sock
     - -proxysocketendpointfilemode=438
+    - -watchdoginterval=30
+    - -stoponwatchdog
     container_name: cs-alloy-dockerapi
     image: docker.io/wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
     labels:
       io.stackhull.app: alloy
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:9202c2cdb8aa5e484bc09773380e0ac9f12df6aace7c17f3cee1500504bbb9e1
+      io.stackhull.render-hash: sha256:75aad34a6809d8a3d177d0d118a00d749e26b94a64601838a117006f5d813748
       io.stackhull.rev: '1'
       io.stackhull.service: alloy-dockerapi
       io.stackhull.tag: 1.14.0

@@ -25,6 +25,8 @@ containers:
     # DISABLE_IPV6 keeps the tunnel IPv4-only: v15's IPv6 path runs ip6tables, whose module it can only load with
     # SYS_MODULE (banned here) plus a /lib/modules bind, so on a host without ip6_tables preloaded wg-quick fails
     # and the app crash-loops (VM gate 2026-12-07).
+    # TRUSTED_PROXIES is left unset: the app refuses to start on a value it cannot parse, and Traefik's address on
+    # this app's stack network is not one the manifest can name, so a wrong list would take the tunnel down.
     env:
       INSECURE: "true"
       # without this the app trusts forwarded client addresses from every peer, so a failed login is logged against
@@ -70,6 +72,8 @@ checklist:
       empty Endpoint. INIT_HOST and INIT_PORT only apply to an unattended first start.
   - id: wg-forward-udp
     title: Forward UDP 5369 to the host.
+# v15 keeps users, clients and the server keys in /etc/wireguard/wg-easy.db: declared so a backup copies it online
+snapshot: { sqlite: [wg-easy.db] }  # relative to the app config root, the one mount
 auto_update: { default: true }
 v1: { container_names: [WG-Easy] }
 vpn_unsupported: "It is a VPN server, and Docker rejects its sysctls/NET_ADMIN in a container: namespace"
