@@ -210,12 +210,12 @@ def test_the_rollup_counts_each_link_once_per_stack_by_tone(bundled, monkeypatch
     link(rt, "prowlarr", "flaresolverr", "cf-solver", "pending", "the provider did not answer")  # arr warn
     link(rt, "autobrr", "qbittorrent", "torrent-client", "exists-unmanaged")  # downloads warn
     link(rt, "sonarr", "plex", "media-server", "pending", LINK_DEFERRED)  # deferred: not counted
-    link(rt, "radarr", "plex", "media-server", "pending", JOIN_DEFERRED)  # deferred: not counted
+    link(rt, "radarr", "plex", "media-server", "pending", JOIN_DEFERRED)  # waits for the consumer's redeploy: arr warn
     link(rt, "prowlarr", "whisparr", "arr:adult", "inactive")  # inactive: not counted
     link(rt, "bazarr", "stash", "media-server", "error", "boom")  # neither end installed: not counted
     found = stacks(bundled)
     pick = ("links_ok", "links_warn", "links_fail")
-    assert [found["arr"]["rollup"][k] for k in pick] == [1, 2, 2]
+    assert [found["arr"]["rollup"][k] for k in pick] == [1, 3, 2]
     assert [found["downloads"]["rollup"][k] for k in pick] == [1, 1, 1]
     for quiet in ("media", "mail", "files", "network", "remote", "security", "manage"):
         assert [found[quiet]["rollup"][k] for k in pick] == [0, 0, 0], quiet
@@ -228,7 +228,7 @@ def test_the_rollup_counts_each_link_once_per_stack_by_tone(bundled, monkeypatch
     ("pending", None, None),  # not attempted yet: the doctor and cs links sync call it intended
     ("pending", "the provider did not answer", "warn"),
     ("pending", LINK_DEFERRED, None),
-    ("pending", JOIN_DEFERRED, None),
+    ("pending", JOIN_DEFERRED, "warn"),  # only a redeploy ends it
     ("pending", "deferred: something else entirely", "warn"),  # a deferral is matched by equality
     ("checklist", None, "warn"),
     ("exists-unmanaged", None, "warn"),

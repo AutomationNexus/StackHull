@@ -443,7 +443,44 @@ def test_test_link_is_read_only_and_reports_a_rejected_key(rt, monkeypatch):
 
     monkeypatch.setattr(reconcile, "build_context", build)
     out = reconcile.test_link(rt, link)
-    assert out == {"ok": False, "message": "linkprov returned 401 → Re-harvest key", "writes": 0}
+    assert out == {"ok": False, "message": "linkprov returned 401 → Re-harvest key", "writes": 0, "checked": True}
+
+
+def _provides(monkeypatch, entry):
+    monkeypatch.setattr(reconcile, "parse_provides", lambda manifest: (entry,))
+
+
+def _no_request(monkeypatch):
+    def refuse(*a, **k):
+        raise AssertionError("the Test issued a request")
+
+    monkeypatch.setattr(reconcile, "build_context", refuse)
+
+
+def test_test_link_of_a_webhook_sink_issues_no_request_and_says_it_checked_nothing(rt, monkeypatch):
+    from stackhull.apps.manifest import ProvideAuth
+    from stackhull.links.capabilities import ProvidesEntry
+
+    sync(LinkCtx(rt))
+    link = link_of(rt, "linkapi")["id"]  # the sink's capability is stood in by this row's
+    entry = ProvidesEntry("arr:tv", 1, "/api/webhook", ProvideAuth(header="X-Api-Key", secret="api_key"))
+    _provides(monkeypatch, entry)
+    monkeypatch.setattr(reconcile, "Capability", SimpleNamespace(WEBHOOK_SINK="arr:tv"))
+    _no_request(monkeypatch)
+    out = reconcile.test_link(rt, link)
+    assert out == {"ok": True, "message": reconcile.NOT_CHECKABLE, "writes": 0, "checked": False}
+
+
+def test_test_link_without_a_probe_reports_that_nothing_was_checked(rt, monkeypatch):
+    from stackhull.links.capabilities import ProvidesEntry
+
+    sync(LinkCtx(rt))
+    link = link_of(rt, "linkapi")["id"]
+    _provides(monkeypatch, ProvidesEntry("arr:tv", 1, None, None))
+    monkeypatch.setattr(reconcile, "_has_hook", lambda rt, app, name: False)
+    _no_request(monkeypatch)
+    out = reconcile.test_link(rt, link)
+    assert out["checked"] is False and out["message"] == reconcile.NOT_CHECKABLE
 
 
 # --- WP-82: a link that failed on an unhealthy app heals when that app passes a health gate ------------------

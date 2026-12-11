@@ -9627,9 +9627,14 @@ export interface components {
         };
         /**
          * TestOut
-         * @description The read-only link test (``writes`` is always 0).
+         * @description The read-only link test (``writes`` is always 0); ``checked`` is false when no probe could run.
          */
         TestOut: {
+            /**
+             * Checked
+             * @default true
+             */
+            checked: boolean;
             /** Message */
             message: string;
             /** Ok */

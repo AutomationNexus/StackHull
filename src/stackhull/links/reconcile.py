@@ -41,13 +41,14 @@ from stackhull.lifecycle.hooks import (
     SlotConflict,
     hook_name_for,
 )
-from stackhull.links.capabilities import parse_provides, providers_of
+from stackhull.links.capabilities import Capability, parse_provides, providers_of
 from stackhull.notify import emit, managed
 
 log = logging.getLogger(__name__)
 KIND = "links.sync"
 NOTIFY_AT = 3  # the failed sync that emits ``link_error`` (once)
 HINT_TAKEOVER = "Take over in the panel, or set the link to manual"
+HINT_JOIN = "Redeploy the consumer: its redeploy joins the shared VPN and loads the new config"
 MODES = ("auto", "manual", "off")
 PROBE_WAIT_S = 60.0  # how long a failing manifest probe is retried when the manifest sets no health timeout
 PROBE_POLL_S = 2.0
@@ -232,7 +233,7 @@ JOIN_DEFERRED = ("deferred: the consumer has not joined the shared VPN yet; its 
                  "the new config")  # REV-614 re-review #3: kept pending, retried once it has joined
 
 
-def _join_deferred(row: Any) -> bool:
+def join_deferred(row: Any) -> bool:
     """Return True for a link kept ``pending`` because its consumer had not joined the shared VPN (REV-614)."""
     return row["status"] == "pending" and row["last_error"] == JOIN_DEFERRED
 
@@ -435,7 +436,7 @@ def sync(ctx: Any, scope: dict[str, Any] | None = None, *, force_secrets: bool =
                 st.healthy.pop(cons, None)
                 cycled = True
             done.append((row, status, err, writes, refs))
-        if pending_join(rt, cons) and (restart or any(s == "ok" and _join_deferred(r) for r, s, *_ in done)):
+        if pending_join(rt, cons) and (restart or any(s == "ok" and join_deferred(r) for r, s, *_ in done)):
             # its restart is its join, which a link sync never runs (REV-614): the new config is written but not
             # loaded, so the link stays pending (no last_sync) and is synced again once the join's gate passed
             ctx.log(f"{cons} has not joined the shared VPN yet: restart skipped; its redeploy "
@@ -686,12 +687,20 @@ def set_provider(rt: Any, consumer: str, capability: str, provider: str, *,
     return rt.runner.submit(KIND, {"switch": want}, app_id=consumer, actor=actor)
 
 
+NOT_CHECKABLE = "auth not checkable for this provider"
+
+
 def test_link(rt: Any, link_id: int) -> dict[str, Any]:
-    """Check both apps and the stored key without running a link hook (writes stay 0)."""
+    """Check both apps and the stored key without running a link hook (writes stay 0).
+
+    ``checked`` says whether anything beyond the two apps' health was looked at. A provider with no GET-able probe
+    (a ``webhook-sink`` endpoint takes POSTs only and answers 405 to a GET before it reads the key) is not called:
+    the result is ``ok`` with ``checked`` false, which the panel shows apart from a verified key.
+    """
     row = _row(rt, link_id)
     cons, prov, cap = row["consumer"], row["provider"], row["capability"]
     jctx = SimpleNamespace(runtime=rt, log=lambda _m: None)
-    out = {"ok": False, "message": "", "writes": 0}
+    out: dict[str, Any] = {"ok": False, "message": "", "writes": 0, "checked": True}
     for role, app in (("provider", prov), ("consumer", cons)):
         try:
             why = _health_error(rt, jctx, app)
@@ -701,7 +710,7 @@ def test_link(rt: Any, link_id: int) -> dict[str, Any]:
             out["message"] = f"{role} {app} unhealthy: {redact(why)}"
             return out
     entry = next((e for e in parse_provides(rt.registry.get(prov)) if e.capability == cap), None)
-    if entry and entry.auth and entry.path:
+    if entry and entry.auth and entry.path and entry.capability != Capability.WEBHOOK_SINK:
         ctx = None
         try:
             ctx = build_context(jctx, cons, mode="check", provider=prov)
@@ -723,7 +732,7 @@ def test_link(rt: Any, link_id: int) -> dict[str, Any]:
         res = run_phase(jctx, prov, "health", mode="check")
         out.update(ok=res.ok, message="health hook ok" if res.ok else res.message, writes=res.writes)
     else:
-        out.update(ok=True, message="auth not checkable for this provider")
+        out.update(ok=True, message=NOT_CHECKABLE, checked=False)
     return out
 
 

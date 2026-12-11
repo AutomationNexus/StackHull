@@ -13949,8 +13949,13 @@
         "type": "object"
       },
       "TestOut": {
-        "description": "The read-only link test (``writes`` is always 0).",
+        "description": "The read-only link test (``writes`` is always 0); ``checked`` is false when no probe could run.",
         "properties": {
+          "checked": {
+            "default": true,
+            "title": "Checked",
+            "type": "boolean"
+          },
           "message": {
             "title": "Message",
             "type": "string"
