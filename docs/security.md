@@ -135,7 +135,7 @@ published while its app is on the shared VPN.
 Every installable app is one of four login classes. The class comes from the app's own definition, not from you:
 
 - **Own login** — the app has its own login and the Stackhull sign-in is off from its first start.
-- **Stackhull sign-in, then own login** — a new install starts behind the Stackhull sign-in while Stackhull sets the app's login up, then moves to the app's own login once Stackhull has verified it works.
+- **Stackhull sign-in, then own login** — a new install starts behind the Stackhull sign-in while Stackhull sets the app's login up, then moves to the app's own login once Stackhull has verified it works. AdGuard also starts there but stays there (see [AdGuard signs in twice](#adguard-signs-in-twice)).
 - **Stackhull sign-in only** — the app has no login of its own; the panel login protects it.
 - **No web login** — the app has no login of its own and stays on an internal network.
 
@@ -171,7 +171,7 @@ Every installable app is one of four login classes. The class comes from the app
 | Immich | Files and documents | Yes | Stackhull sign-in, then own login | Own login, once verified | — | Login switch |
 | Paperless | Files and documents | Yes | Own login | Own login | — | Login switch |
 | SFTPGo | Files and documents | Yes | Own login | Own login | — | Login switch |
-| AdGuard | Network | Yes | Own login | Own login | /dns-query, /apple | Login switch |
+| AdGuard | Network | Yes | Stackhull sign-in, then own login | Stackhull sign-in, then own login | /dns-query, /apple | Login switch |
 | Better-ccflare | Network | Yes | Stackhull sign-in, then own login | Own login, once verified | /v1, /health | Login switch |
 | WG-Easy | Network | Yes | Own login | Own login | — | Login switch |
 | BetterDesk | Remote access | Yes | Own login | Own login | — | Login switch |
@@ -193,11 +193,30 @@ Every installable app is one of four login classes. The class comes from the app
 
 **Login switch** is the app's Settings → **Require Stackhull login** switch. Turning it off makes the app's own login the only gate; Stackhull allows that only while that login is on, and a guard checks every 15 minutes and turns the Stackhull sign-in back on if it is off. The guard covers only apps that allow a Stackhull sign-in mode; crossseed, plex, rustdesk and stalwart allow their own login only, so the guard skips them and the `edge.app_login_only` doctor warning is the signal for those. Changing the mode asks for re-auth. There is no `cs` verb for the login mode today: the panel switch calls `PUT /api/apps/<app>/auth-mode`, and the CLI has none. The other values are fixed by the app's definition — an app with no login of its own can never get one, and an app whose login exists only after its setup (Seerr, Wizarr, Autobrr) starts behind the Stackhull sign-in on a new install and then moves to its own login.
 
-Stackhull moves a "Stackhull sign-in, then own login" app to its own login once that login (or, for an app with no account until setup, its setup) checks out (retrying every 15 minutes until then). If Stackhull cannot confirm it, the Stackhull sign-in stays on and nothing is left open. An app already installed when this behaviour arrived keeps the mode it has. See [apps.md](apps.md#login-domain-apps).
+Stackhull moves a "Stackhull sign-in, then own login" app to its own login once that login (or, for an app with no account until setup, its setup) checks out (retrying every 15 minutes until then). If Stackhull cannot confirm it, the Stackhull sign-in stays on and nothing is left open. An app already installed when this behaviour arrived keeps the mode it has. AdGuard is the exception: it starts behind the Stackhull sign-in and stays there (see below). See [apps.md](apps.md#login-domain-apps).
 
 `cs doctor` covers the result: `auth.login_policy` (an app still waiting for its own login), `edge.lan_without_login` (an app with no login of its own on a LAN port), `edge.app_login_only` (an app published on its own login only) and `edge.app_login_off` (an app's own login is off, so the Stackhull sign-in is forced back on).
 
 Traefik is the built-in edge: it has no login of its own, is not an app you install, and is not in the table.
+
+### AdGuard signs in twice
+
+AdGuard's own sign-in limiter sees every visitor as the proxy address, so failed sign-ins from anyone pause everyone's
+sign-in, the admin's included. A new AdGuard install therefore starts on `sso+bypass`: the StackHull sign-in goes first,
+AdGuard's own login stays on behind it, and only the DNS client paths skip the StackHull sign-in because DNS clients cannot
+sign in to the panel: DoH (`/dns-query`, and the ClientID form `/dns-query/<id>`) and the Apple profile downloads
+(`/apple/...`). They stay reachable.
+
+The trade-offs:
+
+- The admin signs in twice: the StackHull sign-in, then AdGuard's own login.
+- A client that signs in to the AdGuard panel host with Basic auth (a mobile app, a script) no longer has the direct path:
+  the StackHull sign-in answers it first.
+- Turning **Require StackHull login** off puts AdGuard back on `app` mode (its own login only) and restores that direct
+  path. It also brings the exposure above back, so failed sign-ins from anyone pause the admin's sign-in again.
+- Only a new install starts this way. An AdGuard that is already installed keeps the mode it has stored, and nothing
+  changes on upgrade. While an installed AdGuard on the domain runs on its own login only, `cs doctor` names it under
+  `edge.app_login_only`.
 
 ## Network isolation
 

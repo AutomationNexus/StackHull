@@ -101,9 +101,14 @@ def find_table(text: str, first_header: str) -> tuple[list[str], list[list[str]]
     raise AssertionError(f"no table whose first column is {first_header!r}")
 
 
+def signin_first(m) -> bool:
+    """An own-login app a new install puts behind the sign-in and keeps there (no later switch to its own login)."""
+    return m.own_login and not m.staged_signin and m.install_auth_mode != "app"
+
+
 def login_class(m) -> str:
     """The class the security.md table states, from the manifest the way the code decides it."""
-    if m.staged_signin:
+    if m.staged_signin or signin_first(m):
         return "Stackhull sign-in, then own login"
     if m.own_login:
         return "Own login"
