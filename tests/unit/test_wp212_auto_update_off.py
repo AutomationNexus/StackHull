@@ -44,7 +44,7 @@ def activity(d):
 
 def test_the_migration_switches_every_app_off_once_and_a_reopen_is_a_no_op(db):
     add_apps(db)
-    assert db.migrate() == [2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170]  # WP-211 forward_cells follows
+    assert db.migrate() == [2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170, 2180]  # the forward_cells table comes from a later migration
     assert toggles(db) == [0, 0, 0, 0]  # the removed row too: a reinstall keeps its toggle
     assert activity(db) == [("updates.auto_off_default", {"apps": 3})]
     assert db.migrate() == []  # never re-run

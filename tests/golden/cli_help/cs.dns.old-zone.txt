@@ -1,0 +1,6 @@
+usage: cs dns old-zone [-h] [--export FILE] [--forget]
+
+options:
+  -h, --help     show this help message and exit
+  --export FILE  write them as JSON (mode 0600, no token)
+  --forget       clear the remembered previous zone

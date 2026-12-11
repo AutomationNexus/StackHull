@@ -6,6 +6,7 @@ import sys
 
 import pytest
 from _api_helpers import make_api
+from _auth_helpers import PASSWORD, Browser, freeze, setup_admin
 
 from stackhull.api.routers import settings as settings_router
 from stackhull.core import activity
@@ -259,6 +260,21 @@ def test_a_second_ownership_job_is_409_job_conflict(api):
     assert (j.kind, j.actor) == ("storage.ownership", "operator")
     again = c.post("/api/settings/storage/ownership")
     assert (again.status_code, again.json()["code"]) == (409, "job_conflict")
+
+
+@pytest.mark.usefixtures("cheap_hash")
+@pytest.mark.parametrize("route", ["/api/settings/storage/layout", "/api/settings/storage/ownership"])
+def test_the_storage_jobs_need_a_fresh_reauth(api, monkeypatch, route):
+    clock = freeze(monkeypatch)
+    setup_admin(api)
+    b = Browser(api)
+    assert b.login().status_code == 200
+    clock.advance(seconds=400)
+    stale = b.post(route)
+    assert (stale.status_code, stale.json()["code"]) == (403, "reauth_required")
+    assert api.rt.runner.list(status="queued") == []
+    assert b.post("/api/auth/reauth", {"password": PASSWORD}).status_code == 200
+    assert b.post(route).status_code == 202
 
 
 def test_certs_consumers_must_be_known_apps(api):

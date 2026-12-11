@@ -53,6 +53,20 @@ test('an error clears at the start of the next run, and its id comes along', asy
   expect(result.current.errorId).toBeNull()
 })
 
+test('failure keeps the thrown error for field messages, and the next run clears it', async () => {
+  const { result } = renderHook(() => useAction())
+  const boom = new ApiError(422, 'validation_error', 'invalid')
+  await act(async () => {
+    await result.current.run(() => Promise.reject(boom))
+  })
+  expect(result.current.failure).toBe(boom)
+
+  await act(async () => {
+    await result.current.run(() => Promise.resolve())
+  })
+  expect(result.current.failure).toBeNull()
+})
+
 test('a failure that is not an ApiError reads as the generic message', async () => {
   const { result } = renderHook(() => useAction())
   await act(async () => {

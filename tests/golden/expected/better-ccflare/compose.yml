@@ -13,7 +13,6 @@ services:
     environment:
       BETTER_CCFLARE_DB_PATH: /data/better-ccflare.db
       BETTER_CCFLARE_LOG_DIR: /data/logs
-      BETTER_CCFLARE_SHOW_COMBOS: 'true'
       CCFLARE_DISABLE_COMBO_SESSION_FALLBACK: 'true'
       LB_STRATEGY: session-affinity
       NODE_ENV: production
@@ -28,7 +27,7 @@ services:
       io.stackhull.app: better-ccflare
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:197de6cc18ceffecd9574bd9f649487ccbe3300cbc0af30c17d01b9a4896fcc9
+      io.stackhull.render-hash: sha256:91e2daa8c9e0e4f1076f175e093d4c505bad0ee720ce65dcac63decb40d05511
       io.stackhull.rev: '1'
       io.stackhull.service: better-ccflare
       io.stackhull.tag: 3.6.23
