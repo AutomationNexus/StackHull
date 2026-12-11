@@ -10,20 +10,24 @@ git diff --check
 
 CI runs `tests/unit tests/contract tests/golden` on Python 3.12 and 3.13, with coverage
 and the floor from `[tool.coverage.report] fail_under` in `pyproject.toml`; a separate
-job runs `tests/integration` against the runner's Docker daemon, and a `bandit -ll -r src`
-job is the security-lint gate (`ruff check` is the other). The tiers below are not part of
-CI. `tests/unit/test_gate_m5.py` is known to flake under a parallel full run; rerun that
+`integration (docker)` job runs the light `tests/integration` set against the runner's
+Docker daemon (20-minute timeout), and a `bandit -ll -r src` job is the security-lint
+gate (`ruff check` is the other). The tiers below are not part of CI.
+`tests/unit/test_gate_m5.py` is known to flake under a parallel full run; rerun that
 file alone to confirm before chasing it.
 
 ## Integration tests (`tests/integration/`)
 
 These exercise the Docker network, lifecycle and update paths against a real daemon. Every
 test is marked `linux` and/or `docker`; without `CS_TEST_DOCKER=1`, or when no daemon answers
-a ping, they skip. CI sets `CS_TEST_DOCKER=1` in the `integration` job. To run them locally
-on Linux with a daemon:
+a ping, they skip. CI sets `CS_TEST_DOCKER=1` in the `integration (docker)` job, which runs
+only the light set: tests also marked `docker_heavy` skip with a reason there, because they
+need root, iptables or long image pulls (`test_r6_announce_capture.py`,
+`test_migrate_adopted_network_probe.py`, `test_vpn_killswitch.py`). To run the heavy set too,
+set `CS_TEST_DOCKER_HEAVY=1`. To run everything locally on Linux with a daemon:
 
 ```
-CS_TEST_DOCKER=1 PYTHONPATH=./src python -m pytest tests/integration -q --no-cov
+CS_TEST_DOCKER=1 CS_TEST_DOCKER_HEAVY=1 PYTHONPATH=./src python -m pytest tests/integration -q --no-cov
 ```
 
 ## Real-Docker network tests (`tests/realdocker/`)

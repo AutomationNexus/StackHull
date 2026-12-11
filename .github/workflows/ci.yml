@@ -75,8 +75,11 @@ jobs:
   integration:
     name: integration (docker)
     # GitHub's ubuntu runners provide a Docker daemon; the integration tier is the
-    # Docker-network coverage the fake-runtime unit tests cannot exercise.
+    # Docker-network coverage the fake-runtime unit tests cannot exercise. Tests
+    # marked docker_heavy (root, iptables, long image pulls) skip unless
+    # CS_TEST_DOCKER_HEAVY=1, which this job deliberately does not set.
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       CS_TEST_DOCKER: "1"
     steps:
