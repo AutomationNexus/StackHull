@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 
 from stackhull.api.auth import require_recent_reauth
 from stackhull.api.deps import get_runtime
-from stackhull.api.errors import ApiError, ErrorCode
+from stackhull.api.errors import ApiError, ErrorCode, field_errors
 from stackhull.api.routers.apps import JobAccepted, accepted
 from stackhull.api.routers.system import Doctor
 from stackhull.certs import swap
@@ -20,6 +20,8 @@ from stackhull.core.setup import domain_step_ever_done
 from stackhull.core.settings import AUTH_CAPS, GROUPS
 from stackhull.docker.controller import DockerUnavailable
 from stackhull.lifecycle import media_needs, records
+from stackhull.lifecycle.edge import edge_apps
+from stackhull.render.traefik import EdgeRenderError, check_raw_route_ports
 from stackhull.storage import layout_job as _layout_job  # noqa: F401  (registers the kind)
 from stackhull.storage import ownership
 from stackhull.storage.layout import create_layout, validate_segment
@@ -88,6 +90,30 @@ def _self_update_sensitive(patch: dict[str, Any], now: dict[str, Any]) -> bool:
     """
     turning_on = bool(patch.get("self_update_auto")) and not now["self_update_auto"]
     return turning_on or ("window" in patch and patch["window"] != now["window"])
+
+
+EDGE_PORT_FIELDS = ("tcp_entrypoints", "raw_tcp", "http_port", "https_port")  # what a raw route's host port depends on
+
+
+def _check_edge_ports(rt: Any, patch: dict[str, Any]) -> None:
+    """Refuse an ``edge`` patch whose raw TCP host port collides with another edge listener (the render's own rule).
+
+    Without this the save answers 200 and only the later apply job fails. An invalid patch is left to the store's
+    validation, which names the field.
+    """
+    keys = [k for k in EDGE_PORT_FIELDS if k in patch]
+    if not keys:
+        return
+    try:
+        cur = rt.store.get("edge")
+        new = GROUPS["edge"].model_validate({**{k: getattr(cur, k) for k in type(cur).model_fields}, **patch})
+        prospective = rt.settings.model_copy(update={"edge": new})
+        check_raw_route_ports(prospective, edge_apps(rt))
+    except ValidationError:
+        return
+    except EdgeRenderError as exc:
+        field = "tcp_entrypoints" if "tcp_entrypoints" in keys else keys[0]
+        raise field_errors({field: [str(exc)]}, "invalid edge settings") from None
 
 
 def _patch_model(model: type[BaseModel]) -> type[BaseModel]:
@@ -170,6 +196,8 @@ def _routes(group: str) -> None:
                 swap.validate_consumers(rt, patch["consumers"])
             except ValueError as exc:
                 raise ApiError(ErrorCode.VALIDATION_ERROR, f"invalid certs settings: {exc}") from None
+        if group == "edge":
+            _check_edge_ports(rt, patch)
         try:
             rt.store.update(group, patch, actor="operator")
         except ValidationError as exc:  # never echo the input values

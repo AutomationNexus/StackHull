@@ -305,3 +305,35 @@ def test_stalwart_group_is_gone_and_a_stale_stored_row_is_harmless(api):
     assert c.get("/api/settings/stalwart").status_code == 404
     assert c.put("/api/settings/stalwart", json={"upgrade_enabled": True}).status_code in (404, 405)
     assert c.get("/api/settings/backups").status_code == 200
+
+
+def _raw_app(monkeypatch):
+    from _render_helpers import FIXTURES
+
+    from stackhull.apps.registry import Registry
+    from stackhull.render.traefik import AppEdge
+
+    m = Registry.load(FIXTURES / "traefik").get("appraw")
+    monkeypatch.setattr(settings_router, "edge_apps", lambda rt: [AppEdge(m, "domain", "app")])
+
+
+def test_edge_put_refuses_a_raw_port_that_another_entrypoint_uses(api, monkeypatch):
+    _raw_app(monkeypatch)
+    c = api.client()
+    assert c.put("/api/settings/edge", json={"domain": "example.com", "raw_tcp": True}).status_code == 200
+    r = c.put("/api/settings/edge", json={"tcp_entrypoints": {"testport": 32400}})
+    assert r.status_code == 422 and r.json()["code"] == "validation_error"
+    err = r.json()["detail"]["errors"][0]
+    assert err["loc"] == ["tcp_entrypoints"] and "32400 is the testport entrypoint" in err["msg"]
+    assert "testport" not in api.rt.store.get("edge").tcp_entrypoints  # nothing was saved
+    assert c.put("/api/settings/edge", json={"tcp_entrypoints": {"testport": 32401}}).status_code == 200
+
+
+def test_edge_put_refuses_turning_raw_tcp_on_over_a_taken_port(api, monkeypatch):
+    _raw_app(monkeypatch)
+    c = api.client()
+    assert c.put("/api/settings/edge", json={"domain": "example.com",
+                                             "tcp_entrypoints": {"testport": 32400}}).status_code == 200
+    r = c.put("/api/settings/edge", json={"raw_tcp": True})
+    assert r.status_code == 422 and r.json()["detail"]["errors"][0]["loc"] == ["raw_tcp"]
+    assert api.rt.store.get("edge").raw_tcp is False
