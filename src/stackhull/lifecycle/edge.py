@@ -700,9 +700,8 @@ def _queue_teardown(rt: Any) -> None:
     ``apply_edge`` makes the empty-domain decision itself. No links sync follows: there is no host to point them at.
     """
     runner = getattr(rt, "runner", None)
-    if runner is not None and runner.accepting:
-        with contextlib.suppress(JobConflict):  # an apply already queued reads the cleared domain too
-            runner.submit("edge.apply", {}, actor="system")
+    if runner is not None and runner.accepting:  # no dedupe: an apply queued before this reads the cleared domain too
+        runner.submit("edge.apply", {}, actor="system")
 
 
 def start_triggers(rt: Any) -> None:
