@@ -30,9 +30,16 @@ jobs:
         run: |
           version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
           tag="${TAG#v}"
-          # A PEP 440 local version (for example 1.0.2+gate10) is part of the
-          # version and must appear in the tag exactly (v1.0.2+gate10). Only the
-          # leading "v" is stripped, so a missing or different suffix fails.
+          # PyPI rejects PEP 440 local versions, so a tag carrying a "+" suffix
+          # (for example v1.0.2+gate10) would fail after the build. Reject it here
+          # with a clear message; gate builds with a local version use the manual
+          # TestPyPI workflow instead.
+          case "$tag" in
+            *+*)
+              echo "::error::tag v$tag has a PEP 440 local version (+...); PyPI rejects it. Use the TestPyPI workflow for gate builds and tag a final version here."
+              exit 1
+              ;;
+          esac
           if [ "$tag" != "$version" ]; then
             echo "::error::tag v$tag does not match pyproject.toml version $version"
             exit 1
