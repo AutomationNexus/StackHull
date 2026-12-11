@@ -22,7 +22,7 @@ services:
       io.stackhull.app: homepage
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:bd5d53c3fc7582661b77c8e7da8fd1e13b54b7637ffba692ede36d0185b02272
+      io.stackhull.render-hash: sha256:45d21ed7b15ef039c72482407257e23dd2cfa690eb309e90a3be8eb7bf1d4f45
       io.stackhull.rev: '1'
       io.stackhull.service: homepage
       io.stackhull.tag: v2.9.1
@@ -67,13 +67,15 @@ services:
     - -allowGET=^(?:/v[0-9]+\.[0-9]+)?(?:/_ping|/containers/json|/networks|/containers/[0-9a-f]{64}/(?:stats))(\?[A-Za-z0-9%=&._~:+,-]*)?$$
     - -proxysocketendpoint=/run/cs-dockerapi/docker.sock
     - -proxysocketendpointfilemode=438
+    - -watchdoginterval=30
+    - -stoponwatchdog
     container_name: cs-homepage-dockerapi
     image: docker.io/wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
     labels:
       io.stackhull.app: homepage
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:bd5d53c3fc7582661b77c8e7da8fd1e13b54b7637ffba692ede36d0185b02272
+      io.stackhull.render-hash: sha256:45d21ed7b15ef039c72482407257e23dd2cfa690eb309e90a3be8eb7bf1d4f45
       io.stackhull.rev: '1'
       io.stackhull.service: homepage-dockerapi
       io.stackhull.tag: 1.14.0

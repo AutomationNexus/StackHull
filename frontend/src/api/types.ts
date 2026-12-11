@@ -1961,7 +1961,7 @@ export interface paths {
         };
         /**
          * Health
-         * @description Report liveness and the installed version.
+         * @description Report liveness; the installed version only to a loopback, token or signed-in caller.
          */
         get: operations["health_api_health_get"];
         put?: never;
@@ -1982,6 +1982,8 @@ export interface paths {
         /**
          * Readiness
          * @description Report readiness; 503 with the same body when the database, the workers or the scheduler is down.
+         *
+         *     Only a loopback, token or signed-in caller may read it; anyone else is answered 401.
          */
         get: operations["readiness_api_health_ready_get"];
         put?: never;
@@ -3039,7 +3041,7 @@ export interface paths {
         put?: never;
         /**
          * Storage Layout
-         * @description Queue the job that creates the data tree.
+         * @description Queue the job that creates the data tree (re-auth needed).
          */
         post: operations["storage_layout_api_settings_storage_layout_post"];
         delete?: never;
@@ -3059,7 +3061,7 @@ export interface paths {
         put?: never;
         /**
          * Storage Ownership
-         * @description Queue the ownership job; a second one while it runs is a 409 ``job_conflict``.
+         * @description Queue the ownership job (re-auth needed); a second one while it runs is a 409 ``job_conflict``.
          */
         post: operations["storage_ownership_api_settings_storage_ownership_post"];
         delete?: never;
@@ -4511,6 +4513,11 @@ export interface components {
             /** State */
             state: string;
             switch?: components["schemas"]["SwitchInfo"] | null;
+            /**
+             * Unhealthy
+             * @default false
+             */
+            unhealthy: boolean;
             /**
              * Update Available
              * @default false
@@ -6858,7 +6865,7 @@ export interface components {
         };
         /**
          * Health
-         * @description Liveness: the process answers. Public, like ``/api/health/ready``.
+         * @description Liveness: the process answers. Public; ``version`` is sent only to a loopback, token or signed-in caller.
          */
         Health: {
             /**
@@ -6867,7 +6874,7 @@ export interface components {
              */
             status: "ok";
             /** Version */
-            version: string;
+            version?: string | null;
         };
         /**
          * HopOut
@@ -7276,7 +7283,7 @@ export interface components {
         };
         /**
          * LinkOut
-         * @description One link row; ``hint`` is set for the two states the operator resolves.
+         * @description One link row; ``hint`` is set for the states the operator resolves (take over, or redeploy the consumer).
          */
         LinkOut: {
             /** Capability */
@@ -9627,9 +9634,14 @@ export interface components {
         };
         /**
          * TestOut
-         * @description The read-only link test (``writes`` is always 0).
+         * @description The read-only link test (``writes`` is always 0); ``checked`` is false when no probe could run.
          */
         TestOut: {
+            /**
+             * Checked
+             * @default true
+             */
+            checked: boolean;
             /** Message */
             message: string;
             /** Ok */
@@ -9792,6 +9804,11 @@ export interface components {
             /** Release Notes Url */
             release_notes_url?: string | null;
             risk?: components["schemas"]["Risk"] | null;
+            /**
+             * Sidecar
+             * @default false
+             */
+            sidecar: boolean;
             /** Skipped Tag */
             skipped_tag: string | null;
             /** Tag */
@@ -13265,6 +13282,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Ready"];
                 };
+            };
+            /** @description not a loopback, token or signed-in caller */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Service Unavailable */
             503: {

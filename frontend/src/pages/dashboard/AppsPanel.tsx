@@ -83,11 +83,13 @@ export function AppsPanel({ apps, stats }: { apps: Query<Schemas['AppList']>; st
 }
 
 export function State({ app }: { app: Tile }) {
-  // The dot never carries the meaning alone: the API's state word sits beside it.
+  // The dot never carries the meaning alone: the state word sits beside it. `absent` on an installed app reads
+  // as "missing" (the same word the counters use), since it should be there but no container exists.
   // A pending update that only a manual apply takes (a floating tag's digest move) never reads as an auto update.
+  const label = app.state === 'absent' ? 'missing' : app.state
   return (
     <span className="app-state">
-      <StatusDot tone={STATE_TONE[app.state] ?? 'info'} />{app.state}
+      <StatusDot tone={STATE_TONE[app.state] ?? 'info'} />{label}
       {app.update_available && app.update_manual_only && <Badge>manual only</Badge>}
     </span>
   )

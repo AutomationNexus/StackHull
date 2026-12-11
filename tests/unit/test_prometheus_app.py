@@ -35,11 +35,16 @@ def test_the_tag_fits_its_update_series_and_the_notes_link_keeps_the_v(manifest)
 
 def test_nothing_can_change_it_over_http_and_retention_is_fixed(manifest):
     cmd = manifest.containers.main.command
-    assert cmd == (
-        "--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus",
-        "--storage.tsdb.retention.time=15d")  # fmt: skip
+    assert cmd == ("--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus")
     assert not [c for c in cmd if "lifecycle" in c or "admin" in c]
-    assert not manifest.settings  # a setting reaches an env var only; `command` takes no template
+    assert not manifest.settings  # retention is fixed in the rendered config, not an operator setting
+
+
+def test_retention_is_in_the_rendered_config_and_the_deprecated_flag_is_gone(manifest):
+    """The pinned release deprecates ``--storage.tsdb.retention.time`` in favour of the config file's field."""
+    assert not [c for c in manifest.containers.main.command if "retention" in c]
+    doc = yaml.safe_load(_render_config())
+    assert doc["storage"]["tsdb"]["retention"] == {"time": "15d"}  # the 15 days the flag used to set
 
 
 def test_the_tsdb_is_app_data_that_a_snapshot_skips_and_the_config_is_the_stack_files(manifest):
@@ -71,11 +76,14 @@ def test_it_holds_no_secret_and_no_env(manifest):
     assert not manifest.secrets and not manifest.containers.main.env and manifest.auto_update.default
 
 
-def test_the_rendered_config_scrapes_itself_and_reads_the_scrape_directory():
+def _render_config() -> str:
     templates = load_templates("prometheus")
     assert sorted(templates) == ["prometheus.yml"]
-    text = render_files(templates, {"app": {"id": "prometheus"}}, lambda n: pytest.fail("no secret"))["prometheus.yml"]
-    doc = yaml.safe_load(text)
+    return render_files(templates, {"app": {"id": "prometheus"}}, lambda n: pytest.fail("no secret"))["prometheus.yml"]
+
+
+def test_the_rendered_config_scrapes_itself_and_reads_the_scrape_directory():
+    doc = yaml.safe_load(_render_config())
     assert doc["global"]["scrape_interval"] == "30s"
     assert doc["scrape_config_files"] == ["/etc/prometheus/scrape/*.yml"]
     (job,) = doc["scrape_configs"]

@@ -84,7 +84,8 @@ class Zone:
                 raise urllib.error.HTTPError(req.full_url, 500, "bad", {}, io.BytesIO(err.encode()))
             return Resp({"success": True, "result": {"status": self.dnssec}})
         if url.path.endswith("/zones"):
-            return Resp({"success": True, "result": [{"id": "z1"}]})
+            name = urllib.parse.parse_qs(url.query).get("name", [""])[0]
+            return Resp({"success": True, "result": [{"id": "z1" if name == Z else f"z-{name}"}]})
         if method == "GET":
             return Resp({"success": True, "result": list(self.records.values()), "result_info": {"total_pages": 1}})
         if method == "POST":

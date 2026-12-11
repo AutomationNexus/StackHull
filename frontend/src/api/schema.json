@@ -887,6 +887,11 @@
               }
             ]
           },
+          "unhealthy": {
+            "default": false,
+            "title": "Unhealthy",
+            "type": "boolean"
+          },
           "update_available": {
             "default": false,
             "title": "Update Available",
@@ -6892,7 +6897,7 @@
         "type": "object"
       },
       "Health": {
-        "description": "Liveness: the process answers. Public, like ``/api/health/ready``.",
+        "description": "Liveness: the process answers. Public; ``version`` is sent only to a loopback, token or signed-in caller.",
         "properties": {
           "status": {
             "const": "ok",
@@ -6900,13 +6905,19 @@
             "type": "string"
           },
           "version": {
-            "title": "Version",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
-          "status",
-          "version"
+          "status"
         ],
         "title": "Health",
         "type": "object"
@@ -7880,7 +7891,7 @@
         "type": "object"
       },
       "LinkOut": {
-        "description": "One link row; ``hint`` is set for the two states the operator resolves.",
+        "description": "One link row; ``hint`` is set for the states the operator resolves (take over, or redeploy the consumer).",
         "properties": {
           "capability": {
             "title": "Capability",
@@ -13949,8 +13960,13 @@
         "type": "object"
       },
       "TestOut": {
-        "description": "The read-only link test (``writes`` is always 0).",
+        "description": "The read-only link test (``writes`` is always 0); ``checked`` is false when no probe could run.",
         "properties": {
+          "checked": {
+            "default": true,
+            "title": "Checked",
+            "type": "boolean"
+          },
           "message": {
             "title": "Message",
             "type": "string"
@@ -14418,6 +14434,11 @@
                 "type": "null"
               }
             ]
+          },
+          "sidecar": {
+            "default": false,
+            "title": "Sidecar",
+            "type": "boolean"
           },
           "skipped_tag": {
             "anyOf": [
@@ -19347,7 +19368,7 @@
     },
     "/api/health": {
       "get": {
-        "description": "Report liveness and the installed version.",
+        "description": "Report liveness; the installed version only to a loopback, token or signed-in caller.",
         "operationId": "health_api_health_get",
         "responses": {
           "200": {
@@ -19366,7 +19387,7 @@
     },
     "/api/health/ready": {
       "get": {
-        "description": "Report readiness; 503 with the same body when the database, the workers or the scheduler is down.",
+        "description": "Report readiness; 503 with the same body when the database, the workers or the scheduler is down.\n\nOnly a loopback, token or signed-in caller may read it; anyone else is answered 401.",
         "operationId": "readiness_api_health_ready_get",
         "responses": {
           "200": {
@@ -19378,6 +19399,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "not a loopback, token or signed-in caller"
           },
           "503": {
             "content": {
@@ -21584,7 +21608,7 @@
     },
     "/api/settings/storage/layout": {
       "post": {
-        "description": "Queue the job that creates the data tree.",
+        "description": "Queue the job that creates the data tree (re-auth needed).",
         "operationId": "storage_layout_api_settings_storage_layout_post",
         "responses": {
           "202": {
@@ -21598,12 +21622,13 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Storage Layout"
+        "summary": "Storage Layout",
+        "x-sensitive": true
       }
     },
     "/api/settings/storage/ownership": {
       "post": {
-        "description": "Queue the ownership job; a second one while it runs is a 409 ``job_conflict``.",
+        "description": "Queue the ownership job (re-auth needed); a second one while it runs is a 409 ``job_conflict``.",
         "operationId": "storage_ownership_api_settings_storage_ownership_post",
         "requestBody": {
           "content": {
@@ -21639,7 +21664,8 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Storage Ownership"
+        "summary": "Storage Ownership",
+        "x-sensitive": true
       }
     },
     "/api/settings/storage/ownership/preview": {

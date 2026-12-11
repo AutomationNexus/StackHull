@@ -47,7 +47,7 @@ export function MediaEditor({ initial, onSaved }: { initial: { categories: strin
   const [libraries, setLibraries] = useState(initial.libraries)
   const [result, setResult] = useState<Put | null>(null)
   const [errors, setErrors] = useState<string[]>([])
-  const { error, run } = useAction()
+  const { error, pending, run } = useAction()
 
   const save = () =>
     run(async () => {
@@ -71,7 +71,7 @@ export function MediaEditor({ initial, onSaved }: { initial: { categories: strin
       {errors.map((m) => <p key={m} role="alert">{m}</p>)}
       {error && errors.length === 0 && <p role="alert">{error}</p>}
       <div className="save-bar">
-        <Button type="submit" variant="primary">Save categories and libraries</Button>
+        <Button type="submit" variant="primary" busy={pending}>Save categories and libraries</Button>
       </div>
       {result && (
         <div role="status">

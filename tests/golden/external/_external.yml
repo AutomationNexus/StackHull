@@ -4,6 +4,7 @@ http:
       entryPoints:
       - websecure
       middlewares:
+      - cs-hsts@file
       - cs-strip@file
       priority: 100
       rule: Host(`nas.example.com`)
@@ -13,6 +14,7 @@ http:
       entryPoints:
       - websecure
       middlewares:
+      - cs-hsts@file
       - cs-sso@file
       priority: 100
       rule: Host(`pve.example.com`)
@@ -22,6 +24,7 @@ http:
       entryPoints:
       - websecure
       middlewares:
+      - cs-hsts@file
       - cs-sso@file
       priority: 100
       rule: Host(`router.example.com`)

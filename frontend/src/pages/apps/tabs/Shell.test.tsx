@@ -16,6 +16,8 @@ interface FakeTerm {
   dispose: ReturnType<typeof vi.fn>
   loadAddon: ReturnType<typeof vi.fn>
   feed: (d: string) => void
+  keys: ((e: KeyboardEvent) => boolean) | null
+  attachCustomKeyEventHandler: (f: (e: KeyboardEvent) => boolean) => void
   opts?: { theme?: Record<string, string>; fontFamily?: string }
 }
 
@@ -30,6 +32,8 @@ vi.mock('@xterm/xterm', () => ({
     cb: ((d: string) => void) | null = null
     onData = (f: (d: string) => void) => { this.cb = f }
     feed = (d: string) => this.cb?.(d)
+    keys: ((e: KeyboardEvent) => boolean) | null = null
+    attachCustomKeyEventHandler = (f: (e: KeyboardEvent) => boolean) => { this.keys = f }
     constructor(public opts?: Record<string, unknown>) { mocks.terms.push(this as unknown as FakeTerm) }
   },
 }))
@@ -104,6 +108,19 @@ test('keystrokes go out as binary frames and received binary is written to the t
   sock().onmessage?.({ data: new TextEncoder().encode('hello').buffer })
   expect(Array.from(term().write.mock.calls[0][0] as Uint8Array)).toEqual(Array.from(new TextEncoder().encode('hello')))
   expect(await screen.findByRole('timer')).toHaveTextContent('Idle timeout in 15:00')
+})
+
+// Keyboard focus must not be trapped in the terminal (WCAG 2.1.2): Tab leaves it, and Ctrl+I still sends a tab.
+test('Tab leaves the terminal and Shift+Tab comes back out; Ctrl+I still types a tab, and the hint says so', async () => {
+  stubFetch({ ...setup, 'POST /api/apps/sonarr/exec/ticket': ticket() })
+  show()
+  await opened()
+  const key = (over: Partial<KeyboardEvent>) => ({ key: 'Tab', ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...over }) as KeyboardEvent
+  expect(term().keys).not.toBeNull()
+  expect(term().keys?.(key({}))).toBe(false)
+  expect(term().keys?.(key({ shiftKey: true }))).toBe(false)
+  expect(term().keys?.(key({ ctrlKey: true }))).toBe(true)
+  expect(await screen.findByText(/Press Ctrl\+I to send a Tab/)).toBeInTheDocument()
 })
 
 test('a resize frame follows the connect and a debounced container resize', async () => {

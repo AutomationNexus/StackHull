@@ -109,7 +109,7 @@ def test_traefik_dashboard_on_is_one_router_behind_cs_sso():
     assert list(doc) == ["http"] and list(doc["http"]) == ["routers"]
     assert doc["http"]["routers"] == {"cs-traefik-dashboard": {
         "entryPoints": ["websecure"], "rule": "Host(`traefik.example.com`)", "priority": 100, "tls": {},
-        "middlewares": ["cs-sso@file"], "service": "api@internal",
+        "middlewares": ["cs-hsts@file", "cs-sso@file"], "service": "api@internal",
     }}
     assert load(files, "_middlewares.yml")["middlewares"]["cs-sso"]["forwardAuth"]["address"].endswith(
         "/api/auth/verify")  # the SSO guard itself, not the strip variant
@@ -182,6 +182,41 @@ def test_trusted_ips_follow_the_subnets():
     assert got["trustedIPs"] == ["10.99.0.0/24"]
 
 
+def test_the_public_entrypoints_allow_a_long_upload_and_no_other_entrypoint_changes():
+    """Traefik's own 60 s read timeout ends a video upload to Immich with a 499; web and websecure read for 10 minutes."""
+    for tcp in (None, {"imaps": 993}):
+        points = yaml.safe_load(render_static(make_settings(), tcp))["entryPoints"]
+        for ep in ("web", "websecure"):
+            assert points[ep]["transport"] == {"respondingTimeouts": {"readTimeout": "600s", "idleTimeout": "600s"}}
+            assert set(points[ep]) == {"address", "forwardedHeaders", "transport"}  # nothing else moved
+        assert all("transport" not in points[ep] for ep in points if ep not in ("web", "websecure"))
+
+
+# forwardAuth.trustForwardHeader is deprecated at the pinned Traefik (the entry point's forwardedHeaders.trustedIPs
+# replaces it) and is a removal candidate. The middleware keys below were checked against this release's schema; moving
+# the pin trips the test, so they are checked again against the new release before it ships.
+_FORWARD_AUTH_CHECKED_AT = "v3.7.19"
+_FORWARD_AUTH_KEYS = {"address", "trustForwardHeader", "authResponseHeaders"}
+
+
+def test_the_forward_auth_keys_were_checked_against_the_pinned_traefik():
+    from stackhull.docker import images
+
+    tag = images.pin_parts("traefik")[1]
+    assert tag == _FORWARD_AUTH_CHECKED_AT, (
+        f"Traefik moved to {tag}: check that forwardAuth still accepts {sorted(_FORWARD_AUTH_KEYS)} "
+        "(trustForwardHeader is deprecated; drop it and rely on the entry point's forwardedHeaders once it is removed), "
+        "then update _FORWARD_AUTH_CHECKED_AT"
+    )
+    files, _ = edge([])
+    mw = load(files, "_middlewares.yml")["middlewares"]
+    for name in ("cs-sso", "cs-strip"):
+        assert set(mw[name]["forwardAuth"]) == _FORWARD_AUTH_KEYS, name
+        assert mw[name]["forwardAuth"]["trustForwardHeader"] is False, name  # strips what a client sent
+    points = yaml.safe_load(render_static(make_settings()))["entryPoints"]
+    assert all("forwardedHeaders" in points[ep] for ep in ("web", "websecure"))  # the replacement it relies on
+
+
 def test_middlewares_use_the_bridge_gateway_and_filtered_cookie():
     files, _ = edge([])
     mw = load(files, "_middlewares.yml")["middlewares"]
@@ -210,23 +245,23 @@ def test_middlewares_use_the_bridge_gateway_and_filtered_cookie():
 def test_each_auth_mode_renders_its_middleware(name, mode, guard, bypass):
     files, _ = edge([AppEdge(app(name), "domain", mode)])
     rs = routers(files)
-    assert rs[f"app-{name}"]["middlewares"] == [guard]
+    assert rs[f"app-{name}"]["middlewares"] == ["cs-hsts@file", guard]
     assert (f"app-{name}-bypass" in rs) is bypass
     assert all(
-        r["middlewares"][0] in ("cs-sso@file", "cs-strip@file")
+        r["middlewares"][-1] in ("cs-sso@file", "cs-strip@file")
         for n, r in rs.items()
         if n.startswith("app-")
     )
     if bypass:
-        assert rs[f"app-{name}-bypass"]["middlewares"] == ["cs-strip@file"]
+        assert rs[f"app-{name}-bypass"]["middlewares"] == ["cs-hsts@file", "cs-strip@file"]
 
 
 def test_login_toggle_changes_only_that_apps_file():
     a, b = app("appown"), app("appsso")
     sso, _ = edge([AppEdge(a, "domain", "sso"), AppEdge(b, "domain", "sso")])
     only, _ = edge([AppEdge(a, "domain", "app"), AppEdge(b, "domain", "sso")])
-    assert load(sso, "appown.yml")["routers"]["app-appown"]["middlewares"] == ["cs-sso@file"]
-    assert load(only, "appown.yml")["routers"]["app-appown"]["middlewares"] == ["cs-strip@file"]
+    assert load(sso, "appown.yml")["routers"]["app-appown"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
+    assert load(only, "appown.yml")["routers"]["app-appown"]["middlewares"] == ["cs-hsts@file", "cs-strip@file"]
     assert {k for k in sso if sso[k] != only[k]} == {"appown.yml"}
     back, _ = edge([AppEdge(a, "domain", "sso"), AppEdge(b, "domain", "sso")])
     assert back == sso
@@ -332,7 +367,7 @@ def test_acme_outranks_every_router_on_web_and_panel_has_no_forward_auth():
     assert all(r["priority"] < rs["cs-acme"]["priority"] for n, r in web.items() if n != "cs-acme")
     assert "middlewares" not in rs["cs-acme"] and rs["cs-acme"]["service"] == "cs-manager@file"
     assert rs["cs-panel"]["rule"] == "Host(`cs.example.com`)"
-    assert "middlewares" not in rs["cs-panel"] and rs["cs-panel"]["tls"] == {}
+    assert rs["cs-panel"]["middlewares"] == ["cs-hsts@file"] and rs["cs-panel"]["tls"] == {}
     assert rs["cs-redirect"]["priority"] == 1 and rs["cs-redirect"]["service"] == "noop@internal"
 
 
@@ -394,7 +429,7 @@ def test_cs_cookies_stripped_before_upstream(cli, monkeypatch):
     for name, router in ((n, r) for f in renders for n, r in routers(f).items()):
         if not name.startswith("app-"):
             continue
-        fa = mw[router["middlewares"][0].removesuffix("@file")]["forwardAuth"]
+        fa = mw[router["middlewares"][-1].removesuffix("@file")]["forwardAuth"]
         assert fa["authResponseHeaders"] == ["Cookie"], name
         url = urlsplit(fa["address"])  # the verifier the middleware names
         r = api.client(base=BRIDGE, peer=PROXY, token=False).get(
