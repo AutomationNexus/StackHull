@@ -196,3 +196,11 @@ def test_hardware_reports_the_setup_figures(cli):
     assert set(body) == {"cpu_count", "memory", "disks", "gpu"}
     if body["memory"] is not None:  # Linux: the real host; Windows: /proc is missing and it is null
         assert body["memory"]["total"] >= body["memory"]["available"] >= 0
+
+
+def test_every_manager_answer_carries_hsts(cli):
+    api = make_api(cli)
+    for r in (api.client(token=False).get("/api/health"), api.client().get("/api/system/info"),
+              api.client(token=False).get("/api/nope")):
+        assert r.headers["strict-transport-security"] == "max-age=31536000"
+        assert "includesubdomains" not in r.headers["strict-transport-security"].lower()
