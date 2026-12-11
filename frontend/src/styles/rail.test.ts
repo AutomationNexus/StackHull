@@ -22,6 +22,52 @@ test('the rail never hides the brand with display none', () => {
   }
 })
 
+/**
+ * The `--nav-w` the app layout ends up with at a ≤1024 px viewport. jsdom has no cascade, so collect every rule
+ * that sets it, keep the ones matching the nav state, and let the most specific, then the last, win — which is
+ * what the browser does. The rail media query must not outrank the operator's expanded state.
+ */
+function winningNavWidth(css: string, state: 'rail' | 'full'): string | undefined {
+  const source = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const rules: { selector: string; specificity: number; order: number; value: string }[] = []
+  let narrow = 0
+  let start = 0
+  for (let i = 0; i < source.length; i++) {
+    if (source[i] === '}') {
+      if (narrow > 0) narrow--
+      start = i + 1
+      continue
+    }
+    if (source[i] !== '{') continue
+    const selector = source.slice(start, i).trim()
+    if (selector.startsWith('@media')) {
+      if (/\(max-width:\s*1024px\)/.test(selector)) narrow++
+      start = i + 1
+      continue
+    }
+    const close = source.indexOf('}', i)
+    const value = /(?:^|[;\s])--nav-w\s*:\s*([^;]+)/.exec(source.slice(i + 1, close))?.[1].trim()
+    if (value && /^\.app(\[|$)/.test(selector)) {
+      // Every rule here applies at a narrow viewport; the media query only narrows *when*, not *whether*.
+      const attrs = [...selector.matchAll(/\[data-nav="([^"]+)"\]/g)].map((m) => m[1])
+      if (attrs.every((a) => a === state)) {
+        const specificity = (selector.match(/\.[\w-]+|\[[^\]]+\]/g) ?? []).length
+        rules.push({ selector, specificity, order: rules.length, value })
+      }
+    }
+    i = close
+    start = close + 1
+  }
+  rules.sort((a, b) => a.specificity - b.specificity || a.order - b.order)
+  return rules.at(-1)?.value
+}
+
+test('below 1024 px the expanded sidebar wins over the rail media query', () => {
+  const css = read('./components.css')
+  expect(winningNavWidth(css, 'rail')).toBe('var(--rail-w)')
+  expect(winningNavWidth(css, 'full')).toBe('var(--sidebar-w)')
+})
+
 test('the rail clips the label visually instead of removing it, and stacks the mark over the toggle', () => {
   const components = railBlocks(read('./components.css')).join('\n')
   expect(components).toMatch(/\.sidenav \.label[^{]*\{[^}]*clip-path:\s*inset\(50%\)/)

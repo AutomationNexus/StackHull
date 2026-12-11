@@ -2,9 +2,11 @@
    legacy classes the unconverted pages still use (.content, .auth-*, .job, .tiles, ...) follow, restyled
    to the same tokens. Class inventory: docs/design-system.md. */
 
-/* App layout: sidebar and topbar around the page; the sidebar becomes a 56 px rail below 1024 px. */
+/* App layout: sidebar and topbar around the page; below 1024 px the sidebar is the 56 px rail unless the
+   operator expands it. The explicit state rules outrank the viewport default so the toggle works at any width. */
 .app { --nav-w: var(--sidebar-w); display: grid; grid-template-columns: var(--nav-w) minmax(0, 1fr); min-height: 100vh; }
 .app[data-nav="rail"] { --nav-w: var(--rail-w); }
+.app[data-nav="full"] { --nav-w: var(--sidebar-w); }
 .sidenav {
   position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: var(--sp-1);
   padding: var(--sp-2); overflow: hidden auto; container-type: inline-size;
