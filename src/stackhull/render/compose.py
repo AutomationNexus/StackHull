@@ -756,6 +756,8 @@ def _service(
         c["mem_limit"] = spec.mem_limit
     if spec.shm_size:
         c["shm_size"] = spec.shm_size
+    if spec.init:
+        c["init"] = True
     if spec.image_healthcheck == "disable":  # the image's HEALTHCHECK is broken (ADR-053)
         c["healthcheck"] = {"disable": True}
     hosts = _extra_hosts(manifest, spec, ctx)

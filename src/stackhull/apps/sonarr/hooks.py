@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from stackhull.links.markers import with_suffix
 from stackhull.links.servarr import adopt as _adopt
 from stackhull.links.servarr import configure as _configure
 from stackhull.links.servarr import delete_refs, ensure_download_client, ensure_root_folder
@@ -37,7 +38,7 @@ def link_torrent_client(ctx, provider):
     values = {"host": provider.alias, "port": provider.port, "useSsl": False,
               "username": provider.secret("webui_username").reveal(), "password": password,
               "tvCategory": CATEGORY}  # fmt: skip
-    return ensure_download_client(ctx, API, name="Qbittorrent (CS)", implementation="QBittorrent", values=values)
+    return ensure_download_client(ctx, API, name=with_suffix("Qbittorrent"), implementation="QBittorrent", values=values)
 
 
 def unlink_torrent_client(ctx, provider):

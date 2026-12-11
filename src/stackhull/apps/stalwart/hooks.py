@@ -43,6 +43,7 @@ from stackhull.lifecycle.hooks import AdoptResult, HookRevoked, LinkFailed, Scop
 from stackhull.links.formats import edit_config, toml_del, toml_get, toml_set, trusted_networks
 from stackhull.links.mail_policy import mail_host, mta_sts_jmap, mta_sts_keys
 from stackhull.links.stalwart_jmap import LISTENERS, JmapError, JmapPlan, JmapRefused, StalwartJmap
+import stackhull.links.stalwart_roles as roles
 import stackhull.links.verify as cv
 
 CFG = "etc/config.toml"
@@ -68,11 +69,11 @@ TIMEOUTS = {"configure": 600, "post_update": 600, "exchange": 600}  # two starts
 # Stackhull owns certificates and DNS, not Stalwart; 1.1.1 takes these as typed objects (a bare "Manual" is invalidPatch)
 MANUAL = {"certificateManagement": {"@type": "Manual"}, "dnsManagement": {"@type": "Manual"}}
 # WP-348a (Stalwart 1.2): the default roles gain permissions only through one start with this variable. The marker file
-# records that the step ran (config root, so a snapshot restore takes it back with the store); no probe of Stalwart's
-# state decides the step. The shapes behind it are modelled on the 1.2.0 release notes: UNVERIFIED (gate).
+# records the release the step last ran for (config root, so a snapshot restore takes it back with the store); no probe
+# of Stalwart's state decides the step. Which releases add permissions lives in ``links/stalwart_roles.py``. The shapes
+# behind it are modelled on the 1.2.0 release notes: UNVERIFIED (gate).
 ROLE_ENV = "STALWART_UPDATE_ROLE_PERMISSIONS"
 ROLE_MARK = "cs-role-permissions"
-ROLE_STEP = (1, 2)
 ROLE_FAIL = "cs-role-permissions-failed"  # "<epoch> <attempts>": the last failed role step (L1 back-off, doctor)
 ROLE_FAIL_ROW = "stalwart.role_migration_failed"  # activity ``hook.stalwart.role_migration_failed`` (N4)
 BACKOFF_FIRST, BACKOFF_MAX = 3600, 86400  # seconds: the first retry wait, doubling per failure up to a day
@@ -86,8 +87,8 @@ RETRY = "cs redeploy stalwart"  # always runs configure (``cs links sync`` only 
 # would reach the operator, the audit rows and the job log scrubbed
 MANUAL_ROLES = ("Stalwart's default role permissions could not be migrated automatically. In Stalwart's admin UI, open "
                 "Roles and add sysMailRule*, sysBlockedSender*, sysSafeSender* and sysCalendarSettings* to the User, "
-                "Group and Administrator roles, and sysExchangeGet and sysExchangeUpdate to Administrator; or retry the "
-                f"automatic step with `{RETRY}`")
+                "Group and Administrator roles, and sysExchangeGet, sysExchangeUpdate, sysBrandingGet, sysBrandingUpdate "
+                f"and sysMessagingGateway* to Administrator; or retry the automatic step with `{RETRY}`")
 
 
 def _ver(tag):
@@ -360,24 +361,40 @@ def _configure_g1(ctx):
         ctx.progress("stalwart: the default role permissions are migrated once the upgrade has verified")
         return
     try:  # WP-348a: the backstop of post_update (a host that skipped it); it never fails a configure
-        _ensure_roles(ctx, zone, pw, crossing=False, backoff=ctx.mode == "reconcile")
+        auto = ctx.mode == "reconcile"  # the nightly link reconcile: nobody is watching the pause
+        _ensure_roles(ctx, zone, pw, crossing=False, backoff=auto, unattended=auto)
     except (HookRevoked, ScopeError):
         raise
     except Exception as exc:  # noqa: BLE001 - a verify that fails rolls an upgrade back and loses mail
         ctx.progress(f"stalwart: warning: {exc}")  # the distinct failure row was written by _ensure_roles
 
 
-def _marked(ctx):
-    """Say whether the role-permission step is recorded as done for this release."""
+def _marked(ctx, running):
+    """Say whether the marker records the role-permission step for the newest release ``running`` needs."""
     raw = ctx.files.read("config", ROLE_MARK)
     try:
-        return raw is not None and tuple(int(x) for x in raw.decode("ascii").strip().split(".")) >= ROLE_STEP
+        return raw is not None and roles.is_current(raw.decode("ascii"), running)
     except ValueError:
         return False
 
 
-def _mark_roles(ctx):
-    ctx.files.write("config", ROLE_MARK, ".".join(str(x) for x in ROLE_STEP) + "\n", reread=True)
+def _has_marker(ctx):
+    """Say whether a readable role-permission marker exists, whatever release it names."""
+    raw = ctx.files.read("config", ROLE_MARK)
+    try:
+        return raw is not None and roles.parse(raw.decode("ascii")) is not None
+    except ValueError:
+        return False
+
+
+def _mark_roles(ctx, running):
+    """Record the step as done for ``running``; an unreadable tag leaves the marker absent, never a forward claim."""
+    marker = roles.marker_for(running)
+    if marker is None:
+        ctx.progress("stalwart: the running release's tag cannot be read, so the role-permission marker is left "
+                     "absent; the step runs again on the next deploy that reports its tag")
+        return
+    ctx.files.write("config", ROLE_MARK, marker + "\n", reread=True)
 
 
 def _running_tag(ctx):
@@ -385,18 +402,35 @@ def _running_tag(ctx):
     return labels.get(TAG_LABEL)
 
 
-def _roles_due(ctx, crossing):
+def _roles_due(ctx, crossing, *, unattended=False):
     """Say whether the role-permission start must run now.
 
-    A crossing (an update from below 1.2.0 to 1.2.0 or later) always runs it. Otherwise it runs once: when the running
-    release is 1.2.0 or later (a tag that cannot be read counts as later) and the marker is absent or older.
+    A crossing (an update from below 1.2.0 to 1.2.0 or later) always runs it. Otherwise it runs when the running
+    release can be read, is 1.2.0 or later and the marker is absent or older than the newest release that added
+    permissions, so an in-series update to such a release runs it again. A tag that cannot be read is never guessed
+    at: the step waits for a deploy that reports its tag, rather than running blind and recording a false marker.
+
+    ``unattended`` (a link reconcile, which also runs nightly) only runs the step when no marker exists, as before
+    markers named a release. A marker that is present but older is not rerun there: an older StackHull wrote ``1.2``
+    whichever 1.2.x it ran on, so on a 1.2.4 host that marker cannot tell a step that is due from one that already ran,
+    and the step pauses the mail server for minutes. An update, ``cs redeploy stalwart`` or turning Exchange on runs it.
     """
     if crossing:
         return True
     running = _ver(_running_tag(ctx))
-    if running is not None and running < (*ROLE_STEP, 0):
+    if running is None:
+        ctx.progress("stalwart: the running release's tag cannot be read; the role-permission step waits for the "
+                     "next deploy that reports its tag")
+        return False
+    if running < roles.FIRST:
         return False  # still on 1.1.x: the update that crosses 1.2.0 runs post_update
-    return not _marked(ctx)
+    if _marked(ctx, running):
+        return False
+    if unattended and _has_marker(ctx):
+        ctx.progress(f"stalwart: the role permissions were last migrated for an older release; the step for this "
+                     f"release pauses the mail server, so a reconcile leaves it to the next update or `{RETRY}`")
+        return False
+    return True
 
 
 def _now():
@@ -444,16 +478,17 @@ def _record_failure(ctx, reason):
         notify("role_migration_failed", app="stalwart", attempts=str(n))
 
 
-def _ensure_roles(ctx, zone, pw, *, crossing, backoff=False):
+def _ensure_roles(ctx, zone, pw, *, crossing, backoff=False, unattended=False):
     """Run Stalwart once with the role-migration variable set when it is due, then record it (WP-348a).
 
     Nothing is asked of Stalwart afterwards but that it answers again. One attempt per run, never a loop. ``backoff``
     (a reconcile configure) skips the step while the last failure is younger than its bounded wait (L1): the helper
     pauses Stalwart for minutes. An operator-initiated run never sets it. The Exchange toggle does not force it: on a
     1.2.x host a missing marker already makes it due, and below 1.2.0 ``exchange`` refuses before this runs (the
-    role step cannot succeed there).
+    role step cannot succeed there). ``unattended`` (a reconcile configure) never reruns it over an older marker
+    (``_roles_due``).
     """
-    if getattr(ctx, "dry_run", False) or not _roles_due(ctx, crossing):
+    if getattr(ctx, "dry_run", False) or not _roles_due(ctx, crossing, unattended=unattended):
         return
     if backoff and (left := _backed_off(ctx)):
         ctx.progress(f"stalwart: the role-permission step failed recently; not retried for {left // 60 + 1} more "
@@ -482,7 +517,7 @@ def _ensure_roles(ctx, zone, pw, *, crossing, backoff=False):
     except LinkFailed as exc:
         _record_failure(ctx, exc)
         raise
-    _mark_roles(ctx)
+    _mark_roles(ctx, _ver(_running_tag(ctx)))
     if _failure(ctx) is not None:
         ctx.files.write("config", ROLE_FAIL, "", reread=True)
     ctx.activity.log(ROLE_ROW, {"ran": True})
@@ -498,10 +533,11 @@ def post_update(ctx, previous):
         return
     before = _ver((previous or {}).get("main"))
     running = _ver(_running_tag(ctx))
-    crossing = "main" in (previous or {}) and (before is None or before < (*ROLE_STEP, 0)) and (
-        running is None or running >= (*ROLE_STEP, 0))
+    crossing = "main" in (previous or {}) and (before is None or before < roles.FIRST) and (
+        running is None or running >= roles.FIRST)
     if not _roles_due(ctx, crossing):
-        ctx.progress("stalwart: the role permissions are already migrated; nothing to migrate")
+        if running is not None:  # an unreadable tag already logged why the step waits
+            ctx.progress("stalwart: the role permissions are already migrated; nothing to migrate")
         return
     _ensure_roles(ctx, zone, pw, crossing=crossing)
 
@@ -550,7 +586,7 @@ def _bootstrap(ctx, zone, pw):
     if _login(ctx, zone, pw) != 200:
         raise LinkFailed(f"{ADMIN_USER}@{zone} cannot log in after the first-start setup")
     if fresh:  # a new store starts with current roles: nothing to migrate
-        _mark_roles(ctx)
+        _mark_roles(ctx, _ver(_running_tag(ctx)))
     return fresh
 
 
@@ -583,7 +619,7 @@ def _running_version(ctx):
 def _prereq(ctx):
     """Return ``(zone, pw)``, or raise the operator text when Exchange cannot be toggled here."""
     running = _running_version(ctx)
-    if running is not None and running < (*ROLE_STEP, 0):
+    if running is not None and running < roles.FIRST:
         raise LinkFailed("Stalwart 1.2 is needed for Exchange: run `cs update stalwart` first")
     zone, pw = _zone(ctx), cv.stored(ctx, "admin_password")
     if _generation(ctx) < 1:
@@ -636,8 +672,8 @@ def exchange_status(ctx):
     """
     zone, pw = _zone(ctx), cv.stored(ctx, "admin_password")
     running = _running_version(ctx)
-    out = {"enabled": None, "roles_current": _marked(ctx), "role_failure": None, "autodiscover": None,
-           "applicable": running is None or running >= (*ROLE_STEP, 0)}  # fmt: skip
+    out = {"enabled": None, "roles_current": _marked(ctx, running), "role_failure": None, "autodiscover": None,
+           "applicable": running is None or running >= roles.FIRST}  # fmt: skip
     if not out["applicable"]:
         return out
     fail = _failure(ctx)

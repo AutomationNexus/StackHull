@@ -377,7 +377,7 @@ def g1(env, monkeypatch, *, zone=ZONE, dns_mode="review", certs=True, password=N
     pw = password or env.key("stalwart", "admin_password")
     fake = FakeStalwartJmap(f"cs-admin@{zone}", pw)
     fake.add("Domain", name=zone)
-    seed_marker(env, "1.2\n")  # WP-348a: the role step is done on this host
+    seed_marker(env, "1.2.4\n")  # the role step is done on this host for the newest release that adds permissions
     monkeypatch.setattr(hookctx, "_transport", fake.transport)
     return fake
 

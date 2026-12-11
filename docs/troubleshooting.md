@@ -163,13 +163,14 @@ See [storage.md](storage.md).
 | Check | Meaning | Fix |
 |---|---|---|
 | `edge.external_routes` | An external route is not served because its host is taken by the panel or an app, or its backend no longer validates (fail); or an enabled route has no Stackhull login (warn) | Remove or fix the route with `cs routes`, or switch it to SSO with `cs routes set <host> --auth sso`. |
-| `edge.app_login_only` | An app is published on the domain behind its own login only (warn) | Turn "Require Stackhull login" back on in app detail, Settings, Login, unless that is what you want. |
+| `edge.app_login_only` | An app is published on the domain behind its own login only (warn) | Turn "Require Stackhull login" on in app detail, Settings, Login, unless that is what you want (new installs now start behind it). |
 | `edge.app_login_off` | An app set to its own login has that login turned off (fail) | Turn the app's own login on; the login guard has already switched it back to panel SSO. |
 | `edge.raw_tcp` | Raw TCP routes are on but an entrypoint, router or Traefik publish is missing (fail); or an app still publishes its direct host port beside the raw route (warn) | Apply the edge again from Settings > Domain & certs; remove the direct host port once the raw route works. |
 | `apps.drift` | An app's running containers, or its stack files (`compose.yml`, `.env`, `files/`), differ from its active deployment (warn). A deployment from before the check has no file baseline and reads unchecked (not a warning). Stale after 48 hours | `cs redeploy <app>`; `cs schedule run system.drift_check` checks again now. |
 | `apps.restarts` | A container restarted 3 or more times | Read `cs logs <app>`. |
 | `apps.pending_redeploy` | An app runs what an older Stackhull rendered: its definition gained a container or a setting since its last deploy (warn). It lists names only, and says whether an app is pending because its definition changed or because it was deployed before the edge domain was set (an app that embeds its own URL, such as Grafana or ntfy, keeps the old URL until redeployed). Traefik is not listed, because the nightly edge check redeploys it | `cs redeploy <app>` for each app listed. An update never redeploys apps by itself, so a container it adds (for example a metrics exporter) only appears at the app's next redeploy, and the app's metrics link shows a checklist step until then. |
 | `apps.crossseed_dirs` | A crossseed `dataDirs` or `linkDirs` entry is missing on the host, outside its mounts, or not usable by the media user (a link directory must be writable) (warn) | Create the directory, or fix its owner or mode, then `cs restart crossseed`. Stackhull changes nothing. |
+| `apps.webhook_delivery` | A qBittorrent webhook sink row has no form fields (written by an older release), so the AutoRun script leaves it out; or the last call to a linked sink failed in the past seven days (warn, with the sink, its age and curl's exit code; never a key or URL). Silent when qBittorrent is not installed or no sink is linked | Sync the sink's link (its Connections tab, or `cs links sync`); a sink app that declares no webhook fields needs an update from its author. For a failed call, check that the sink app is running and its API key is current; the record clears on the next successful call or when the sink is unlinked. |
 | `links.status` | An `auto` link is in `error` or `conflict`, or it is `pending` with an error other than a deferral (fail); an entry Stackhull did not create needs a decision (`exists-unmanaged`, warn). `ok`, `checklist`, `inactive`, a link not yet synced, a link deferred until its consumer's update or its shared-VPN join, and every `manual` or `off` link is silent | Fix the app's error and run `cs links sync` (or the app's Connections tab); a `conflict` or an `exists-unmanaged` entry is adopted with Take over, or the link is set to manual. |
 
 ## DNS
@@ -231,7 +232,7 @@ masked names (`<label>.<zone>`) and counts only, never the token, an address or 
 ## Stalwart Exchange and role permissions
 
 - **`cs doctor` says `apps.stalwart_exchange` warns.** Stalwart 1.2 runs with stale role permissions (the step never
-  ran or failed): run `cs redeploy stalwart`; if it keeps failing, add the permissions by hand (see
+  ran, failed, or last ran for an older 1.2.x release than the one now running): run `cs redeploy stalwart`; if it keeps failing, add the permissions by hand (see
   `docs/operator/mail-exchange.md`). The activity log row `hook.stalwart.role_migration_failed` has the attempt count
   and reason; a reconcile does not retry for an hour (up to a day after repeated failures).
 - **`cs stalwart exchange enable` fails with the role text.** The roles are old and Stalwart refused the read: nothing
@@ -287,7 +288,12 @@ severity. Each item has `id` (stable across polls, for example `app.unhealthy:so
 `app.unhealthy`, `app.exited`, `vpn.namespace`, `job.failed`, `update.available`, `selfupdate.available`,
 `selfupdate.failed`, `cert.expiring`, `backup.stale`, `disk.low`, `net.segment`, `jobs.stalled` (a queued
 job has waited more than 30 minutes to start; the detail names it and how long the running job has
-been going, so a legitimately long job is not mistaken for a fault) and
+been going, so a legitimately long job is not mistaken for a fault), `update.interrupted` (an app update
+stopped part way and was not restored since; `cs update <app> --rollback` or the app's Roll back action
+clears it, as does a later update that applies, a redeploy of the app that succeeds, or the
+stack being back on its recorded render; see [updates and backups](updates-and-backups.md)), `jobs.interrupted`
+(a job a manager stop or restart cut off in the last 24 hours, grouped by kind and app; it says whether the job
+had started and how to repeat it, and clears once the same kind succeeds for that app) and
 `source.error` (a check that
 could not run; the cause is in the manager log, never in the response). The answer is cached for 15 seconds, so
 polling it is cheap; it writes nothing and never asks the network.

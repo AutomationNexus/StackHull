@@ -50,6 +50,7 @@ from stackhull.apps import generation_upgrade_check as _generation_upgrade_check
 from stackhull.updates import ceiling_check as _ceiling_check  # noqa: F401  (registers updates.ceiling)
 from stackhull.core import cli_link as _cli_link  # noqa: F401  (registers install.cli_link)
 from stackhull.apps import ccflare_keys_check as _ccflare_keys_check  # noqa: F401  (registers apps.ccflare_api_keys)
+from stackhull.apps import webhook_delivery_check as _webhook_delivery_check  # noqa: F401  (registers apps.webhook_delivery)
 from stackhull.apps import stalwart_exchange as _stalwart_exchange  # noqa: F401  (registers stalwart.exchange)
 from stackhull.apps import stalwart_exchange_check as _stalwart_exchange_check  # noqa: F401  (registers apps.stalwart_exchange)
 from stackhull.certs import adguard_tls as _adguard_tls  # noqa: F401  (registers apps.adguard_tls)
