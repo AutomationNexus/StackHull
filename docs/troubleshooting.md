@@ -289,7 +289,7 @@ severity. Each item has `id` (stable across polls, for example `app.unhealthy:so
 job has waited more than 30 minutes to start; the detail names it and how long the running job has
 been going, so a legitimately long job is not mistaken for a fault), `update.interrupted` (an app update
 stopped part way and was not restored since; `cs update <app> --rollback` or the app's Roll back action
-clears it, as does a later update that applies) and
+clears it, as does a later update that applies or a redeploy that puts the app on a newer deployment) and
 `source.error` (a check that
 could not run; the cause is in the manager log, never in the response). The answer is cached for 15 seconds, so
 polling it is cheap; it writes nothing and never asks the network.

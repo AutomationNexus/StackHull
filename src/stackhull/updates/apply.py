@@ -947,14 +947,16 @@ def recover_interrupted(rt: Any) -> None:
     """
     db = rt.db.connection()
     for r in db.execute("SELECT id, app_id, snapshot_path FROM deployments WHERE status = 'pending'").fetchall():
-        records.fail(rt.db, r["id"])
         job = db.execute("SELECT id FROM jobs WHERE kind = ? AND app_id = ? AND status = 'interrupted' "
                          "ORDER BY id DESC LIMIT 1", (KIND, r["app_id"])).fetchone()  # fmt: skip
         job_id = job["id"] if job else None
         snap = Path(r["snapshot_path"]) if r["snapshot_path"] else _job_snapshot(rt, r["app_id"], job_id)
-        if snap is not None:
-            with contextlib.suppress(OSError, ValueError):
+        if snap is not None:  # before the row is failed: a crash between the two leaves it pending and retried
+            try:
                 _set_outcome(snap, "interrupted")
+            except (OSError, ValueError) as exc:
+                log.warning("could not mark the interrupted snapshot of %s: %s", r["app_id"], exc)
+        records.fail(rt.db, r["id"])
         activity.record(rt.db, actor="system", action="update.interrupted", target=r["app_id"],
                         detail={"job": job_id, "deployment": r["id"]})  # fmt: skip
         try:
@@ -992,9 +994,17 @@ def interrupted_restore_point(rt: Any, app_id: str) -> dict[str, Any] | None:
 
     Walking the snapshots newest first, an ``interrupted`` one counts only when no later update applied, no
     rollback restored a snapshot and no later rollback failed (that snapshot is then the restore point). A newer
-    ``pending`` (a running job) or ``rolled_back`` attempt does not hide it. The answer is always the snapshot
-    ``source_snapshot`` returns, so the restore the operator is told to run uses exactly this one.
+    ``pending`` (a running job) or ``rolled_back`` attempt does not hide it. Nothing is reported while a new update
+    of the app is queued or running (its own outcome decides), nor after any later deployment became active (a
+    redeploy or a restore put the app on that render, so the mix is gone and the rollback advice would undo it).
     """
+    conn = rt.db.connection()
+    busy = conn.execute("SELECT 1 FROM jobs WHERE kind = ? AND app_id = ? AND status IN ('queued','running')"
+                        " LIMIT 1", (KIND, app_id)).fetchone()  # fmt: skip
+    if busy is not None:
+        return None
+    active = conn.execute("SELECT rev FROM deployments WHERE app_id = ? AND status = 'active'",
+                          (app_id,)).fetchone()  # fmt: skip
     for d in _snapshot_dirs(rt, app_id):
         try:
             data = _read(d)
@@ -1002,6 +1012,8 @@ def interrupted_restore_point(rt: Any, app_id: str) -> dict[str, Any] | None:
         except (OSError, ValueError, KeyError, TypeError):
             continue
         if outcome == "interrupted":
+            if active is not None and "source_rev" in data and active["rev"] != data["source_rev"]:
+                return None  # deployed since the interruption: the app runs that render, not the interrupted one
             return data
         if outcome in ("applied", "rollback_failed", "restored"):
             return None

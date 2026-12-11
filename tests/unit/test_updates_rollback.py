@@ -330,6 +330,29 @@ def test_a_later_applied_update_clears_the_interrupted_item(upd):
     assert interrupted_items(upd) == []
 
 
+def test_a_redeploy_after_the_interruption_clears_the_item(upd):
+    interrupted_update(upd)
+    assert interrupted_items(upd)
+    dep = records.insert_deployment(upd.rt.db, "web", image_refs=ref(OTHER), render_hash="r")
+    records.activate(upd.rt.db, dep)  # a plain redeploy: the app now runs the new render, not the interrupted one
+    assert interrupted_items(upd) == []
+    assert apply.interrupted_restore_point(upd.rt, "web") is None
+
+
+def test_a_new_update_in_flight_hides_the_item_until_it_finishes(upd):
+    from stackhull.core.db import now_iso
+
+    interrupted_update(upd)
+    assert interrupted_items(upd)
+    with upd.rt.db.transaction() as conn:
+        conn.execute("INSERT INTO jobs(kind, app_id, params_json, status, created_at, actor, log_path)"
+                     " VALUES (?, 'web', '{}', 'queued', ?, 'operator', '')", (apply.KIND, now_iso()))
+    assert interrupted_items(upd) == []
+    with upd.rt.db.transaction() as conn:
+        conn.execute("UPDATE jobs SET status = 'interrupted' WHERE status = 'queued'")  # the new update died too
+    assert interrupted_items(upd)
+
+
 @pytest.mark.parametrize(("newer", "shown"), [("pending", True), ("rolled_back", True), ("applied", False),
                                               ("restored", False), ("rollback_failed", False)])
 def test_what_a_newer_snapshot_does_to_the_interrupted_item(upd, newer, shown):
