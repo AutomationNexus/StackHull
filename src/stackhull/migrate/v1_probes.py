@@ -30,6 +30,7 @@ import yaml
 from stackhull.apps.prowlarr import hooks as prowlarr_hooks
 from stackhull.core.auth import argon2id_verify
 from stackhull.core.secrets import Secret
+from stackhull.links.markers import NAMES
 from stackhull.migrate.readonly import private_copy, read_file
 from stackhull.migrate.v1_names import V1_PROJECT
 
@@ -61,8 +62,8 @@ _ENDPOINTS = {  # kind -> (API path, table)
     "root_folders": ("rootfolder", "RootFolders"),
 }  # fmt: skip
 _PROWLARR_ONLY = ("applications", "indexer_proxies")
-# autobrr's api_key(name, key) is assumed until WP-28.
-_AUTOBRR = ("SELECT key FROM api_key WHERE name = ?", "autobrr.db")
+# autobrr's api_key(name, key) is assumed until WP-28; a predecessor host names its key under an earlier spelling.
+_AUTOBRR = (f"SELECT name, key FROM api_key WHERE name IN ({','.join('?' * len(NAMES))})", "autobrr.db")
 
 
 class ProbeError(Exception):
@@ -146,10 +147,11 @@ def read_key(app: str, dirs: Sequence[Path], tmp: Path) -> tuple[str, Secret | N
     try:
         if app == "autobrr":
             sql, db = _AUTOBRR
-            rows = query(dirs, db, tmp, sql, ("Stackhull",))
-            raw = None if rows is None else (rows[0][0] if rows else "")
+            rows = query(dirs, db, tmp, sql, NAMES)
             if rows is None:
                 return UNREADABLE, None
+            found = {str(name): key for name, key in rows}
+            raw = next((found[name] for name in NAMES if name in found and found[name] is not None), None)
         else:
             names, fn = _FILE_KEYS[app]
             text = read_text(dirs, names)
@@ -158,7 +160,9 @@ def read_key(app: str, dirs: Sequence[Path], tmp: Path) -> tuple[str, Secret | N
             raw = fn(text)
     except (ValueError, TypeError, AttributeError, yaml.YAMLError, configparser.Error):
         return UNREADABLE, None
-    val = raw.strip() if isinstance(raw, str) else ""
+    if isinstance(raw, bytes):
+        raw = raw.decode("utf-8", "replace")
+    val = raw.strip() if isinstance(raw, str) else ("" if raw is None else str(raw).strip())
     return (PRESENT, Secret(f"{app}.api_key", val)) if val else (MISSING, None)
 
 

@@ -132,7 +132,7 @@ function PolicyForm({ p, onChanged }: { p: Policy; onChanged: () => void }) {
     manager: v.include_manager_db,
   })
   const [saved, setSaved] = useState(false)
-  const { error, run } = useAction()
+  const { error, pending, run } = useAction()
   const set = (k: keyof typeof d, x: string | boolean) => { setSaved(false); setD({ ...d, [k]: x }) }
   const save = () =>
     run(async () => {
@@ -160,7 +160,7 @@ function PolicyForm({ p, onChanged }: { p: Policy; onChanged: () => void }) {
         </div>
         {error && <p role="alert">{error}</p>}
         <div className="actions row">
-          <Button type="submit">Save</Button>
+          <Button type="submit" busy={pending}>Save</Button>
           {saved && <p role="status">Saved.</p>}
         </div>
       </form>

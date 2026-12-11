@@ -1,9 +1,10 @@
-# Adopting a host that runs CognitiveSystems 1.x
+# Adopting a host that runs the predecessor (cognitivesystems) 1.x
 
-Stackhull is the continuation of CognitiveSystems (CS) 1.x. A host already running CS 1.9.1 or
-newer moves over **in place**: no data is copied elsewhere, no container is recreated, and the
-panel port, the apps, the database and the secrets stay exactly where they are. The same
-Docker engine serves both managers, so container and network ids survive.
+StackHull is the continuation of the predecessor, the `cognitivesystems` package's 1.x line. A host
+already running `cognitivesystems` 1.9.1 or newer moves over **in place**: no data is copied
+elsewhere, no container is recreated, and the panel port, the apps, the database and the secrets
+stay exactly where they are. The same Docker engine serves both managers, so container and
+network ids survive.
 
 This is separate from [migration-from-v1.md](migration-from-v1.md): that guide takes a v1
 (`schema 7`, `state.json`) host to Stackhull and is run by the migration verb, `cs migrate`.
@@ -101,10 +102,11 @@ restores from.
   dir; do these before the [purge](#7-purge-the-old-install).
 - **DNS:** the predecessor's Cloudflare records carry its own owner comment, so StackHull reads them
   as foreign, not as its own. After you switch DNS on (Settings → DNS), run `cs dns run` first, wait
-  for the dns.reconcile job to finish (`cs jobs`), then open the review queue with `cs dns pending` (it
+  for the dns.reconcile job to finish (watch it on the Jobs page in the panel), then open the review queue with `cs dns pending` (it
   only lists the queue) and approve with `cs dns apply --all`. Only records that conflict with a
   StackHull record, or are exact duplicates, become review items; the rest are listed as foreign.
-  Nothing is re-tagged or written before you approve it.
+  `cs dns status` shows the mode, the last run and how many items wait for review. Nothing is
+  re-tagged or written before you approve it.
 
 **The first start converges the per-stack networks.** On a host with per-stack Docker networks
 (1.7 and later) the new manager finds and reuses them — container ids are unchanged, as above.

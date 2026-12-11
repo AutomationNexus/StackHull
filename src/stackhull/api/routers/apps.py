@@ -291,6 +291,9 @@ def list_apps(rt: Runtime, installed: bool | None = None) -> dict[str, Any]:
              for r in rt.db.connection().execute("SELECT id, publish_legacy FROM apps")}  # fmt: skip
     for a in apps:
         a["publish_legacy"] = flags.get(a["id"], False)  # WP-323a: the row's flag, which the summary does not carry
+        if a["state"] == status.DEFINITION_MISSING:  # an installed app the registry no longer ships has no manifest facts
+            a["capabilities"], a["install_note"] = [], None
+            continue
         m = manifest_for(rt, a["id"])  # from the in-memory registry: the manifest facts the store badges read
         a["capabilities"], a["install_note"] = list(m.capabilities), m.install_note
     return {"apps": [a for a in apps if installed is None or a["installed"] == installed]}
