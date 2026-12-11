@@ -318,6 +318,35 @@ def _jobs_stalled(ctx: Ctx) -> list[Item]:
                  oldest["created_at"], ("Open jobs", "/jobs?status=running"))]
 
 
+def _update_interrupted(ctx: Ctx) -> list[Item]:
+    """Report each installed app whose newest update stopped mid-flight and was not restored since.
+
+    The manager died during the update, or while the update's rollback put the old version back, so the stack on
+    disk, the config and the containers may be any mix of the two while the database still names the old one.
+    Nothing restores it on its own. The item is exactly ``--rollback``'s source being an open interrupted snapshot
+    (``apply.interrupted_restore_point``): a rollback, a later update that applies or a redeploy that succeeds
+    clears it (a backup restore does not: it puts back the config only), as does the stack being back on its
+    recorded render before any rollback started.
+    """
+    from stackhull.updates import apply  # inside: updates imports lifecycle
+
+    out = []
+    for app_id in sorted(records.installed_apps(ctx.rt.db)):
+        snap = apply.interrupted_restore_point(ctx.rt, app_id)
+        if snap is None:
+            continue
+        job = snap.get("job_id")
+        how = "was being rolled back when the manager stopped" if snap.get("outcome") == "rolling_back" \
+            else "stopped before it finished"  # fmt: skip
+        detail = (f"The update of {app_id}{f' (job {job})' if job else ''} {how}, so the app may "
+                  f"run a mix of the old and new version. Restore the previous version with "
+                  f"`cs update {app_id} --rollback`, or Roll back on the app's Actions tab.")  # fmt: skip
+        out.append(Item(f"update.interrupted:{app_id}", "update.interrupted", "warning",
+                        f"Update of {app_id} was interrupted", detail, app_id, snap.get("created_at"),
+                        ("Open app", f"/apps/{app_id}")))  # fmt: skip
+    return out
+
+
 def _parse(value: Any) -> datetime | None:
     """Parse a stored ISO timestamp; anything unreadable is ``None``."""
     try:
@@ -458,7 +487,8 @@ for _n, _f in (("app.unhealthy", _app_unhealthy), ("app.exited", _app_exited), (
                ("selfupdate.available", _selfupdate_available), ("selfupdate.failed", _selfupdate_failed),
                ("cert.expiring", _cert_expiring), ("backup.stale", _backup_stale), ("disk.low", _disk_low),
                ("net.segment", _net_segment), ("docker.unreachable", _docker_unreachable),
-               ("jobs.stalled", _jobs_stalled), ("jobs.interrupted", _jobs_interrupted)):  # fmt: skip
+               ("jobs.stalled", _jobs_stalled), ("jobs.interrupted", _jobs_interrupted),
+               ("update.interrupted", _update_interrupted)):  # fmt: skip
     register(_n, _f)
 
 
