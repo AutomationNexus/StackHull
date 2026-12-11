@@ -1,5 +1,8 @@
 http:
   middlewares:
+    cs-hsts:
+      headers:
+        stsSeconds: 31536000
     cs-https-redirect:
       redirectScheme:
         scheme: https

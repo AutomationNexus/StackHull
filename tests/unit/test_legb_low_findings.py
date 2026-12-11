@@ -64,6 +64,7 @@ def hd(world, tmp_path):  # noqa: F811
     activity.record(rt.db, actor="scheduler", action=drift.ACTION,
                     detail={"apps": "none", "skipped": [], "cancelled": False})  # fmt: skip
     host = Host(tmp_path, world)
+    host.host.defined = lambda state: {"alpha", "beta"}  # this host defines both; the search is not on trial
     host.dep = dep
     return host
 

@@ -9,7 +9,6 @@ services:
     environment:
       CUSTOM_HTTPS_PORT: '3011'
       CUSTOM_PORT: '3010'
-      CUSTOM_WS_PORT: '8092'
       PGID: '911'
       PUID: '911'
       UMASK: '002'
@@ -18,7 +17,7 @@ services:
       io.stackhull.app: firefox
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:14d190487fcad680af7b6ce0c44e78aca5f952ab3a9f088c02d2fd76a1038fb6
+      io.stackhull.render-hash: sha256:e36d3f44f574899547df5a9139084a6df2a4f3c06755e7d561ac8a534990daa9
       io.stackhull.rev: '1'
       io.stackhull.service: firefox
       io.stackhull.tag: 1161.0.1

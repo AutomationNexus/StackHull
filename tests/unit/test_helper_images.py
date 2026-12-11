@@ -108,3 +108,19 @@ def test_docker_api_proxy_pin_is_a_multi_arch_index_digest_owned_by_wp256():
     entry = HELPER_IMAGES["docker-api-proxy"]
     assert entry.owner_wp == "WP-256" and "docker_api" in entry.purpose
     assert validate_pinned_ref(entry.ref)
+
+
+def test_every_helper_image_has_a_call_site():
+    """An entry nothing reads is a pin that looks maintained and is not (the probe pins went stale that way)."""
+    from pathlib import Path
+
+    from stackhull.net import probe_v6
+
+    root = Path(images.__file__).resolve().parent.parent
+    texts = [p.read_text(encoding="utf-8") for p in root.rglob("*.py") if p.name != "images.py"]
+    # the doctor IPv6 probe builds ``probe-<libc>`` at run time, once per libc
+    assert 'helper_image(f"probe-{libc}")' in (root / "net" / "probe_v6.py").read_text(encoding="utf-8")
+    dynamic = {f"probe-{libc}" for libc in probe_v6.LIBCS}
+    assert dynamic == {"probe-musl", "probe-glibc"}
+    for name in HELPER_IMAGES:
+        assert name in dynamic or any(f'"{name}"' in text for text in texts), f"{name} has no call site"

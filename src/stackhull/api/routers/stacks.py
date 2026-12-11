@@ -136,13 +136,16 @@ def link_bucket(link_status: str, last_error: str | None) -> Literal["ok", "warn
     The tones of ``frontend/src/components/links/linkStatus.ts``: ``ok`` is ok; ``error`` and ``conflict`` are fail;
     ``checklist`` and ``exists-unmanaged`` are warn; ``inactive`` is not counted. A ``pending`` link is judged by
     ``reconcile.needs_attention`` — the rule the doctor and ``cs links sync`` read — so a deferral or a link not
-    attempted yet is not counted, and any other pending error is a warn.
+    attempted yet is not counted, and any other pending error is a warn. A link waiting on its consumer's redeploy
+    to join the shared VPN is a warn too: only the operator ends it.
     """
     if link_status == "ok":
         return "ok"
     if link_status in ("error", "conflict"):
         return "fail"
     if link_status == "pending":
+        if last_error == reconcile.JOIN_DEFERRED:  # intended, but the operator's redeploy ends it: shown, not failed
+            return "warn"
         return "warn" if reconcile.needs_attention(link_status, last_error) else None
     return "warn" if link_status in ("checklist", "exists-unmanaged") else None
 

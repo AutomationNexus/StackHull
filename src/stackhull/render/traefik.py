@@ -40,7 +40,13 @@ __all__ = [
 ]
 
 STATIC_FILE = "static.yml"
+# The two public HTTP entrypoints read a request for at most this long and keep an idle connection this long. Traefik's
+# own defaults (60 s read, 180 s idle) end a large upload that outlasts a minute (a video sent to Immich) with a 499.
+RESPONDING_TIMEOUTS = {"readTimeout": "600s", "idleTimeout": "600s"}
 MIDDLEWARES_FILE = "_middlewares.yml"
+HSTS_NAME = "cs-hsts"
+HSTS_SECONDS = 31536000  # Traefik adds the header on TLS requests only, so the plain-http entrypoint never carries it
+_HSTS = f"{HSTS_NAME}@file"
 PING_ALLOW = "cs-ping-allow@file"  # the ``ping`` entrypoint's source filter (WP-326)
 _LOOPBACK = ("127.0.0.1/32", "::1/128")
 EDGE_FILE = "_edge.yml"
@@ -83,16 +89,24 @@ class IPAllowList(_M):
     sourceRange: tuple[str, ...]
 
 
+class Headers(_M):
+    """The response-header middleware: HSTS only, never ``includeSubdomains`` or ``preload``."""
+
+    stsSeconds: int
+
+
 class Middleware(_M):
     """One middleware; exactly one kind."""
 
     forwardAuth: ForwardAuth | None = None
     redirectScheme: RedirectScheme | None = None
     ipAllowList: IPAllowList | None = None
+    headers: Headers | None = None
 
     @model_validator(mode="after")
     def _one(self) -> Middleware:
-        if sum(m is not None for m in (self.forwardAuth, self.redirectScheme, self.ipAllowList)) != 1:
+        kinds = (self.forwardAuth, self.redirectScheme, self.ipAllowList, self.headers)
+        if sum(m is not None for m in kinds) != 1:
             raise ValueError("a middleware needs exactly one kind")
         return self
 
@@ -297,12 +311,18 @@ def dashboard_on(settings: Settings) -> bool:
 def render_static(settings: Settings, tcp: Mapping[str, int] | None = None) -> bytes:
     """Render ``static.yml``: no Docker provider, no API, no dashboard (S14), Prometheus metrics on ``ping``.
 
+    ``web`` and ``websecure`` carry ``RESPONDING_TIMEOUTS``; ``ping`` and the TCP entrypoints keep Traefik's own.
+
     ``tcp`` is ``tcp_in_use``: only entrypoints some app uses are opened. With ``edge.traefik_dashboard``
     on (and a domain) the only addition is ``api: {dashboard: true}``: never ``insecure`` (which would open
     ``:8080``), never ``debug``, no new entrypoint; the API is reachable only through ``_dashboard.yml``.
     """
     def entry(address: str) -> dict[str, Any]:  # a fresh dict each: no YAML anchors
-        return {"address": address, "forwardedHeaders": {"trustedIPs": trusted_cidrs(settings)}}
+        return {
+            "address": address,
+            "forwardedHeaders": {"trustedIPs": trusted_cidrs(settings)},
+            "transport": {"respondingTimeouts": dict(RESPONDING_TIMEOUTS)},
+        }
 
     api = {"api": {"dashboard": True}} if dashboard_on(settings) else {}
     return _dump(
@@ -346,6 +366,7 @@ def _middlewares(settings: Settings, manager: tuple[str, int], ping_sources: Seq
                 "cs-sso": auth(base),
                 "cs-strip": auth(base + "?mode=strip"),
                 "cs-https-redirect": Middleware(redirectScheme=redirect),
+                HSTS_NAME: Middleware(headers=Headers(stsSeconds=HSTS_SECONDS)),
                 PING_ALLOW.partition("@")[0]: Middleware(
                     ipAllowList=IPAllowList(sourceRange=tuple(sorted({*_LOOPBACK, *ping_sources})))
                 ),
@@ -369,7 +390,7 @@ def _edge(settings: Settings, manager: tuple[str, int]) -> DynamicFile:
                 ),
                 "cs-panel": Router(
                     entryPoints=("websecure",), rule=f"Host(`{panel}.{_domain(settings)}`)",
-                    service="cs-manager@file", tls={},
+                    service="cs-manager@file", tls={}, middlewares=(_HSTS,),
                 ),
             },
             services={"cs-manager": _service(f"http://{manager[0]}:{manager[1]}")},
@@ -384,7 +405,7 @@ def _dashboard(settings: Settings) -> DynamicFile:
             routers={
                 DASHBOARD_ROUTER: Router(
                     entryPoints=("websecure",), rule=f"Host(`{TRAEFIK_DASHBOARD_HOST}.{_domain(settings)}`)",
-                    priority=100, tls={}, middlewares=("cs-sso@file",), service="api@internal",
+                    priority=100, tls={}, middlewares=(_HSTS, "cs-sso@file"), service="api@internal",
                 ),
             }
         )
@@ -429,13 +450,13 @@ def _app_file(app: AppEdge, domain: str) -> DynamicFile:
     routers = {
         name: Router(
             entryPoints=("websecure",), rule=hosts, priority=100, tls={},
-            middlewares=(guard,), service=f"{name}@file",
+            middlewares=(_HSTS, guard), service=f"{name}@file",
         )
     }
     if mode == "sso+bypass" and m.auth.bypass_paths:
         routers[f"{name}-bypass"] = Router(
             entryPoints=("websecure",), rule=_bypass_rule(app, hosts), priority=200, tls={},
-            middlewares=("cs-strip@file",), service=f"{name}@file",
+            middlewares=(_HSTS, "cs-strip@file"), service=f"{name}@file",
         )
     return DynamicFile(
         http=Http(
@@ -593,7 +614,7 @@ def render_external(settings: Settings, routes: Sequence[ExternalEdge]) -> bytes
         name = f"ext-{_label(r.host, 'external route')}"
         http.routers[name] = Router(
             entryPoints=("websecure",), rule=f"Host(`{r.host}.{domain}`)", priority=100, tls={},
-            middlewares=("cs-sso@file",) if r.sso else ("cs-strip@file",), service=f"{name}@file",
+            middlewares=(_HSTS, "cs-sso@file" if r.sso else "cs-strip@file"), service=f"{name}@file",
         )  # fmt: skip
         transport = f"{name}@file" if r.insecure else None
         http.services[name] = _service(r.backend_url, transport)

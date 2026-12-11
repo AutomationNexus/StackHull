@@ -170,10 +170,27 @@ def test_both_browsers_count_their_selkies_ports_and_firefox_moves_them_on_the_s
 
     ff, chrome = manifest("firefox"), manifest("chrome")
     assert chrome.vpn_shared is None and ff.vpn_shared is not None
-    for m in (ff, chrome):
-        assert {3000, 3001, 8082} <= vpn.main_ports(m)  # Selkies' HTTP, HTTPS and websocket
-    assert vpn.main_ports(ff, shared=True) == {3010, 3011, 8092}
+    assert vpn.main_ports(ff) == {3000, 3001}
+    # chrome's pinned release also keeps nginx's loopback-only /api proxy open in its namespace
+    assert vpn.main_ports(chrome) == {3000, 3001, 8082}
+    assert vpn.main_ports(ff, shared=True) == {3010, 3011}
     assert vpn.clashes(ff, {"chrome": vpn.main_ports(chrome, shared=True)}) == []
+
+
+def test_each_browser_counts_only_the_ports_its_pinned_release_opens():
+    from test_vpn_every_app import render, services
+
+    from stackhull.apps import vpn
+
+    ff, chrome = manifest("firefox"), manifest("chrome")
+    # firefox's pin uses the single-port base: Selkies starts with --port (CUSTOM_PORT) and --https-port only.
+    # chrome's pin ships the nginx proxy that answers /api on 127.0.0.1:8082, so its namespace holds it too
+    assert tuple(chrome.containers.main.listens) == (3000, 8082)
+    assert tuple(ff.containers.main.listens) == (3000,)
+    assert "ports" not in services(render("chrome", {"enabled": False}, exposure="domain"))["chrome"]
+    assert dict(ff.vpn_shared.ports) == {3000: 3010, 3001: 3011}
+    assert set(ff.vpn_shared.env) == {"CUSTOM_PORT", "CUSTOM_HTTPS_PORT"}
+    assert vpn.moves(ff, {"vpn": {"enabled": True}}) == {3000: 3010, 3001: 3011}
 
 
 # --- 5: a custom app that could get around the tunnel is refused, each with its own reason ---------------
