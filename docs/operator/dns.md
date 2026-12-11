@@ -114,14 +114,27 @@ TTL and MX priority) and the note names the same source, its adopt is queued wit
 
 - `cs dns restamp` lists those queued adopts (count, totals per type, names masked). It writes nothing.
 - `cs dns restamp --apply` prints the count, asks for confirmation (`--yes` skips the question; without a
-  terminal `--yes` is required) and approves exactly those queue ids. The approval goes through the ordinary
-  queue apply: a backup is taken first and each row is checked against the live record, then skipped if it
-  changed since review.
+  terminal `--yes` is required, exit 2; answering no also exits 2) and approves exactly the listed items. It
+  approves them by their item key, which covers the action, the wanted record and the live record, not by
+  queue id: a queue id can be reused by a different change queued while you read the list, and that change is
+  never approved this way. A backup is taken first and each row is checked against the live record, then
+  skipped if it changed since review. A row under an approved key that is not a re-stamp is refused unwritten.
 - The write sends the new note alone (a comment-only PATCH), so content, TTL and the proxied state are never
   touched. Right before it, the fresh live record is checked once more; a record that is no longer an exact
   copy is skipped with the reason and stays queued.
-- `cs dns restore` cannot undo a re-stamp. The previous note text is kept only in the backup file taken before
-  the apply.
+- Every row that was not applied is printed with its reason (no longer queued, changed since review, refused,
+  or the Cloudflare error). The command exits 0 only when every listed row was re-stamped, and 1 when any was
+  skipped or failed (exit 3: no answer in time). Run `cs dns run`, then `cs dns restamp` again to see what is left.
+- The write cap (`dns.write_cap`) does not limit an approval from the queue, so `--apply` writes every listed
+  row. The CLI on the host does not ask for a re-auth; the API asks a panel session for one.
+- `cs dns restore` cannot put a previous note back. The pre-apply backup (a database row, listed by
+  `cs dns backups`) holds the records with their old notes, but a restore only writes records that carry
+  StackHull's note in the backup: in that backup the re-stamped records were foreign, so they are not restored.
+  **Restoring a backup taken before a re-stamp deletes the re-stamped records**: they now carry StackHull's
+  note and the backup has no StackHull record of that identity, so the restore treats them as records to
+  remove (a DKIM record, or a TLSA pin an approval could not delete either, is kept). The names stop resolving
+  until a run creates them again (in `review` mode only after you approve the create). The deletes count toward
+  the restore's write cap.
 - While DNS is `off` the command approves nothing and Cloudflare is not called.
 
 Run `--apply` only when you mean it: it writes your zone.

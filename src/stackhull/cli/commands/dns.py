@@ -162,8 +162,11 @@ def _restamp(client: LocalClient, a: Any) -> int:
     """``cs dns restamp [--apply] [--yes]``: the queued adopts that only swap a previous owner's note for ours.
 
     Without ``--apply`` it only lists them (count, per-type totals, masked names). ``--apply`` approves exactly
-    those queue ids through ``/pending/apply`` (a backup first, each row re-checked against the live record), after a
-    confirmation unless ``--yes``. While DNS is off nothing is approved, so no Cloudflare call is made.
+    the listed items by their item key through ``/pending/restamp`` (never by queue id: a row dropped while the
+    list is read frees its id for another change), after a confirmation unless ``--yes``. The server takes a backup,
+    re-checks each row against the live record and refuses any row that is not a re-stamp. Every row not applied is
+    printed with its reason, and the exit is 1 unless all were applied. While DNS is off nothing is approved, so
+    no Cloudflare call is made.
     """
     settings = client.get("/api/settings")
     zone = fqdn((settings.get("edge") or {}).get("values", {}).get("domain") or "")
@@ -171,33 +174,39 @@ def _restamp(client: LocalClient, a: Any) -> int:
         say("DNS management is off, so nothing is re-stamped and Cloudflare is not called. "
             "Switch DNS to review, let a run queue the records, then try again.")  # fmt: skip
         return 1 if a.apply else 0
-    rows = [p for p in client.get(f"{_P}/pending")
-            if p["action"] == "adopt" and str(p.get("reason") or "").startswith(RESTAMP_NOTE)]  # fmt: skip
+    rows = [p for p in client.get(f"{_P}/pending") if p["action"] == "adopt" and p.get("item")
+            and str(p.get("reason") or "").startswith(RESTAMP_NOTE)]  # fmt: skip
     if not rows:
         say("no queued record carries a previous owner's note (run `cs dns run` to refresh the queue)")
         return 0
     types = Counter((p.get("record") or {}).get("type", "?") for p in rows)
     say(f"{len(rows)} record(s) carry a previous owner's note and match what StackHull wants "
         f"({', '.join(f'{t} {n}' for t, n in sorted(types.items()))}); re-stamping changes only the note:")  # fmt: skip
+    label: dict[str, str] = {}
     for p in rows:
         rec = p.get("record") or {}
-        say(f"  {p['id']:>4} {rec.get('type', '?'):<6} {mask(fqdn(rec.get('name') or ''), zone)}")
+        label[p["item"]] = f"{rec.get('type', '?'):<6} {mask(fqdn(rec.get('name') or ''), zone)}"
+        say(f"  {p['id']:>4} {label[p['item']]}")
     if not a.apply:
         say("nothing written; run `cs dns restamp --apply` to re-stamp them")
         return 0
     if not a.yes:
         if not _common.interactive():
             warn("not confirmed; pass --yes to re-stamp without a terminal")
-            return 2
+            return _common.DECLINED
         if not ask(f"Re-stamp {len(rows)} record(s) with StackHull's note? [y/N] "):
             warn("not confirmed; nothing written")
-            return 1
-    ids = [p["id"] for p in rows]
-    r = _long_call(client, f"{_P}/pending/apply", {"ids": ids}, min(600, 30 + 3 * len(ids)))
+            return _common.DECLINED
+    items = list(label)
+    r = _long_call(client, f"{_P}/pending/restamp", {"items": items}, min(600, 30 + 3 * len(items)))
     if r is None:
         return EXIT_TIMEOUT
     say(_run_line(r))
-    return 0 if r["status"] == "ok" and r["applied"] else 1
+    for row in r.get("rows") or []:
+        if row.get("status") != "applied":
+            say(f"  {row.get('status')} {label.get(row.get('item') or '', row.get('item') or '?')}: "
+                f"{row.get('reason') or '-'}")  # fmt: skip
+    return 0 if r["status"] == "ok" and not r["failed"] and not r["skipped"] and r["applied"] else 1
 
 
 def dns(client: LocalClient, a: Any) -> int:
