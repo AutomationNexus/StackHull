@@ -104,6 +104,10 @@ For those apps the signal is `cs doctor`: it warns about every app published on 
 
 The panel's cookies are stripped from every request before it reaches an app, in every mode.
 
+An app's own session cookie is outside Stackhull's control. wg-easy, for example, answers plain HTTP behind
+the edge's TLS and therefore sets its cookie without `Secure`; the cookie never travels over plain HTTP
+from the edge, HSTS covers the browser, and the app's own login is the only gate.
+
 **Host ports follow the exposure.** An `internal` app publishes no host port: no manifest default and no
 operator bind. Apps reach each other by container alias on the Docker network, so nothing depends on a host
 port. The reason is Docker: it writes its own DNAT rules, which take a packet before ufw's rules see it, so a
