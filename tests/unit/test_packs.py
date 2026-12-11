@@ -205,6 +205,19 @@ def test_app_group_custom_is_refused(tmp_path, no_safety):
     assert state.manifests == {} and any("group custom is reserved" in p for p in state.problems)
 
 
+def test_a_pack_sink_without_its_webhook_block_still_loads_with_a_warning(tmp_path, no_safety, caplog):
+    root = tmp_path / "packs"
+    pack = build_pack(root, trust=False)
+    path = pack / "apps" / "foo" / "app.yml"
+    path.write_text(path.read_text(encoding="utf-8") + "provides:\n  - {capability: webhook-sink}\n",
+                    encoding="utf-8")  # fmt: skip
+    record_trust(root, "demo")
+    with caplog.at_level("WARNING", logger="stackhull.apps.packs"):
+        state = load_packs(root, bundled_ids=set())
+    assert set(state.manifests) == {"foo"} and state.problems == ()
+    assert any("webhook" in rec.getMessage() for rec in caplog.records)
+
+
 def test_min_manager_too_new_or_unparsable(tmp_path, no_safety, monkeypatch):
     monkeypatch.setattr(packs, "__version__", "1.0.0")
     root = tmp_path / "packs"

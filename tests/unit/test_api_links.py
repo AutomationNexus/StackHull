@@ -66,6 +66,21 @@ def test_the_list_has_exactly_the_fields_and_a_hint_on_conflicts(rt, c):
     assert c.get("/api/apps/nope/links").status_code == 404
 
 
+def test_a_join_deferred_link_keeps_its_error_and_hints_a_redeploy_while_a_v1_deferral_has_none(rt, c):
+    from stackhull.lifecycle.hooks import LINK_DEFERRED
+
+    def mark(consumer, error):
+        with rt.db.transaction() as conn:
+            conn.execute("UPDATE links SET status = 'pending', last_error = ? WHERE consumer = ?", (error, consumer))
+
+    mark("linkapi", reconcile.JOIN_DEFERRED)
+    mark("linkfile", LINK_DEFERRED)
+    by = {r["consumer"]: r for r in c.get("/api/links").json()}
+    assert by["linkapi"]["last_error"] == reconcile.JOIN_DEFERRED
+    assert by["linkapi"]["hint"] == reconcile.HINT_JOIN and "Redeploy" in by["linkapi"]["hint"]
+    assert by["linkfile"]["hint"] is None
+
+
 def test_sync_and_sync_all_queue_a_job_with_the_forced_flag(rt, c):
     link = link_id(rt)
     one = c.post(f"/api/links/{link}/sync", json={"force_secrets": True})
@@ -141,7 +156,7 @@ def test_test_is_synchronous_and_writes_nothing(rt, c, monkeypatch):
 
     monkeypatch.setattr(reconcile, "build_context", build)
     r = c.post(f"/api/links/{link_id(rt)}/test")
-    assert r.status_code == 200 and r.json() == {"ok": True, "message": "linkprov answered 200", "writes": 0}
+    assert r.status_code == 200 and r.json() == {"ok": True, "message": "linkprov answered 200", "writes": 0, "checked": True}
     assert rt.runner.list(status="queued") == []
     assert c.post("/api/links/999/test").status_code == 404
 
@@ -152,6 +167,7 @@ def test_test_link_turns_an_unbuildable_context_into_a_result(rt, c, monkeypatch
 
     monkeypatch.setattr(reconcile, "build_context", boom)
     out = reconcile.test_link(rt, link_id(rt))
-    assert out == {"ok": False, "message": "linkprov could not be checked: RuntimeError", "writes": 0}
+    assert out == {"ok": False, "message": "linkprov could not be checked: RuntimeError", "writes": 0,
+                   "checked": True}
     r = c.post(f"/api/links/{link_id(rt)}/test")
     assert r.status_code == 200 and r.json()["ok"] is False
