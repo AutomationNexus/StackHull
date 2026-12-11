@@ -169,3 +169,17 @@ def test_peer_cache_refreshes_on_a_miss_at_most_every_ten_seconds(monkeypatch):
         assert web.trusted_peer(req("172.30.0.5")) is False and web.trusted_proxy_peers() == frozenset()
     finally:
         web.set_peer_source(None)
+
+
+def test_a_loopback_peer_is_never_looked_up():
+    calls = []
+    web.set_peer_source(lambda: calls.append(1) or frozenset({"172.30.0.5"}))
+    try:
+        conn = SimpleNamespace(
+            client=SimpleNamespace(host="127.0.0.1"), headers={"x-forwarded-proto": "https"}
+        )
+        assert web.trusted_peer(conn) is False
+        assert web.request_is_https(conn) is False
+        assert calls == []  # no Docker-backed peer read on the loopback path
+    finally:
+        web.set_peer_source(None)

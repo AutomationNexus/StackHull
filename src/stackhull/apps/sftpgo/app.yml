@@ -5,13 +5,16 @@ manifest_version: 1
 containers:
   main:
     image: drakkan/sftpgo
-    # stays on edge: the newest stable (v2.7.6) is older than this edge build, so moving to it is a downgrade;
-    # digest-only, no update block (WP-210)
-    tag: edge-alpine-slim
-    # the edge image is rebuilt from main at any time (an untested build by definition), and a tag with no update
-    # block is not shielded by the R5 floating-tag guard, so even the schedule's digest move waits for a manual
-    # update (WP-349 OD3)
-    auto_update: false
+    # the alpine-slim variant of the 2.8 release line; it replaces the rolling edge build this bundle used to follow.
+    # upgrading to 2.8 is supported from 2.7.x only, and its SQLite database now runs in WAL mode
+    tag: v2.8.0-alpine-slim
+    update:
+      ceiling: "2.8"
+      scheme: semver
+      series: '^v\d+\.\d+\.\d+-alpine-slim$'
+      release_notes: https://github.com/drakkan/sftpgo/releases/tag/v{version}
+      notes:
+        repo: drakkan/sftpgo
     runs_as: uid
     web_port: 1111
     env:
