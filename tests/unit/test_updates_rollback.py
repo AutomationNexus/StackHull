@@ -318,7 +318,7 @@ def test_the_interrupted_update_shows_in_attention_until_rolled_back(upd):
     interrupted_update(upd)
     (item,) = interrupted_items(upd)
     assert (item["id"], item["severity"], item["app_id"]) == ("update.interrupted:web", "warning", "web")
-    assert "stackhull update web --rollback" in item["detail"] and item["action"]["to"] == "/apps/web"
+    assert "cs update web --rollback" in item["detail"] and item["action"]["to"] == "/apps/web"
     assert run_rollback(upd).status == "succeeded"
     assert interrupted_items(upd) == []
 
