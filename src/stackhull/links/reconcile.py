@@ -180,17 +180,43 @@ def _ensure_rows(rt: Any, triples: list[tuple[str, str, str]]) -> None:
                          triples)  # fmt: skip
 
 
+def _transient(rt: Any, row: sqlite3.Row, installed: set[str]) -> bool:
+    """Say whether a row looks undeclared only because an installed app or its hook module failed to load now.
+
+    A pack or hook that fails to load for a moment leaves an installed app out of ``desired_links``; deleting the
+    row (or marking it ``error``) then would be undone by no one until the app loads again. A row of an app that is
+    no longer installed is not transient: nothing of it can come back.
+    """
+    for app_id in (row["consumer"], row["provider"]):
+        if app_id not in installed:
+            continue
+        try:
+            rt.registry.get(app_id)
+        except RegistryError:
+            return True
+    if row["consumer"] in installed:
+        try:
+            loader_for(rt.registry).function(row["consumer"], hook_name_for(row["capability"], "link"))
+        except HookLoadError:
+            return True
+    return False
+
+
 def _prune(ctx: Any, desired: list[tuple[str, str, str]]) -> None:
     """Retire the ``auto`` rows the manifests no longer compute, in a sync of every link.
 
     A row that created nothing is deleted. One that still owns entries in its consumer is kept and reported
     ``error``: a hook that may be gone cannot remove them, so the operator is told they stay. A ``manual`` or ``off``
-    row is the operator's own and is left alone.
+    row is the operator's own and is left alone, and so is a row whose installed app or hook module failed to load
+    now (that is not the manifest saying it is gone).
     """
     rt, want = ctx.runtime, set(desired)
+    installed = set(records.installed_apps(rt.db))
     for row in _rows(rt, "WHERE mode = 'auto'"):
         if (row["consumer"], row["capability"], row["provider"]) in want:
             continue
+        if _transient(rt, row, installed):
+            continue  # its triple may be missing only because an app or its hooks did not load: keep the row
         if not stored_refs(row):
             with rt.db.transaction() as conn:
                 conn.execute("DELETE FROM links WHERE id = ?", (row["id"],))

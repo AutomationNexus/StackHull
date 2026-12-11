@@ -111,6 +111,21 @@ def test_a_link_hook_that_is_absent_is_never_recorded_ok(rt, monkeypatch):
     assert all(r["status"] == "error" and "nothing was linked" in r["last_error"] for r in rows(rt))
 
 
+def test_a_full_sync_keeps_rows_while_a_hook_module_fails_to_load(rt, monkeypatch):
+    from stackhull.lifecycle.hooks import HookLoadError
+
+    fake_phase(monkeypatch, ok(ManagedRef("indexer", "7", "Linkprov (CS)")))
+    sync(LinkCtx(rt))
+    before = {r["consumer"]: (r["status"], r["managed_refs_json"]) for r in rows(rt)}
+
+    def boom(*_a, **_k):
+        raise HookLoadError("the module does not import")
+
+    monkeypatch.setattr(reconcile, "loader_for", boom)
+    sync(LinkCtx(rt))
+    assert {r["consumer"]: (r["status"], r["managed_refs_json"]) for r in rows(rt)} == before
+
+
 def test_the_row_exists_pending_before_the_first_hook(rt, monkeypatch):
     seen = []
 
