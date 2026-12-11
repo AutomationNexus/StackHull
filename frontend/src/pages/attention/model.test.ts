@@ -43,6 +43,7 @@ test('every kind the server sends today has its own icon', () => {
   const kinds = [
     'app.unhealthy', 'app.exited', 'vpn.namespace', 'job.failed', 'update.available', 'selfupdate.available',
     'selfupdate.failed', 'cert.expiring', 'backup.stale', 'doctor.failing', 'disk.low', 'net.segment', 'source.error',
+    'jobs.stalled', 'jobs.overdue',
   ]
   for (const kind of kinds) expect(kindIcon(kind), kind).not.toBe(generic)
 })

@@ -4,7 +4,7 @@
 import { safeNext, type Schemas } from '../../api/client'
 import type { Tone } from '../../components/ui/Badge'
 import {
-  Activity, AlertTriangle, Bell, Box, CircleCheck, ClipboardList, Database, Download, Globe, HardDrive, Info,
+  Activity, AlertTriangle, Bell, Box, CircleCheck, ClipboardList, Clock, Database, Download, Globe, HardDrive, Info,
   Network, OctagonAlert, RefreshCw, Search, ShieldCheck,
 } from '../../components/ui/icons'
 import type { NavIcon } from '../../nav'
@@ -54,6 +54,8 @@ const KIND_ICONS: ReadonlyMap<string, NavIcon> = new Map<string, NavIcon>([
   ['disk.low', HardDrive],
   ['net.segment', Network],
   ['source.error', Search],
+  ['jobs.stalled', Clock],
+  ['jobs.overdue', Clock],
 ])
 
 /** The glyph for a kind; any kind not in the table (a newer server's) gets the generic one. */

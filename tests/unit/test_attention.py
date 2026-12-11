@@ -720,8 +720,20 @@ def test_a_running_job_past_its_deadline_is_reported_and_clears_when_it_stops(ap
 
 
 def test_a_running_job_within_its_deadline_is_not_reported(api):
-    queued(api.rt, "app.install", iso(timedelta(minutes=-10)), status="running", started=iso(timedelta(minutes=-10)))
+    queued(api.rt, "health.sweep", iso(timedelta(minutes=-14)), status="running", started=iso(timedelta(minutes=-14)))
     assert only(api.rt, "jobs.overdue") == []
+
+
+def test_the_deadline_boundary_itself_is_reported(api):
+    queued(api.rt, "health.sweep", iso(timedelta(minutes=-15)), status="running", started=iso(timedelta(minutes=-15)))
+    (item,) = only(api.rt, "jobs.overdue")
+    assert "15 minutes" in item["detail"]
+
+
+def test_just_past_the_deadline_is_reported(api):
+    queued(api.rt, "health.sweep", iso(timedelta(minutes=-16)), status="running", started=iso(timedelta(minutes=-16)))
+    (item,) = only(api.rt, "jobs.overdue")
+    assert "16 minutes" in item["detail"]
 
 
 def test_finished_jobs_are_never_overdue(api):
@@ -745,7 +757,7 @@ def test_overdue_detail_names_the_app(api):
     rt = api.rt
     with rt.db.transaction() as c:
         c.execute("INSERT INTO jobs(kind, app_id, status, created_at, started_at, actor, log_path)"
-                  " VALUES ('app.install','sonarr','running',?,?,'system','l')",
+                  " VALUES ('app.redeploy','sonarr','running',?,?,'system','l')",
                   (iso(timedelta(minutes=-90)), iso(timedelta(minutes=-90))))  # fmt: skip
     (item,) = only(rt, "jobs.overdue")
     assert item["app_id"] == "sonarr" and "sonarr" in item["detail"] and "60 minutes" in item["detail"]

@@ -39,11 +39,12 @@ RETRIABLE = frozenset({
     "system.drift_check", "update.apply", "update.check", "vpn.redeploy",
 })  # fmt: skip
 # A job kind that should never run longer than this is reported as overdue while it is still running (report only:
-# nothing cancels it). Kinds not listed may legitimately run long (backups, restores, migrations, installs).
+# nothing cancels it). The limits are deliberately generous. Kinds whose runtime depends on the link or on
+# someone else's code stay out (first installs pull every layer; backups, restores and migrations are long by nature).
 DEADLINES_S = {
     "health.sweep": 900, "links.sync": 900, "system.drift_check": 900,
     "cert.issue": 1500, "update.check": 1800, "edge.apply": 1800,
-    "app.install": 3600, "app.redeploy": 3600, "update.apply": 3600, "backup.verify": 3600,
+    "app.redeploy": 3600, "update.apply": 3600, "backup.verify": 3600,
 }
 # new status -> the statuses it may be written from (the whole state machine)
 _FROM = {
