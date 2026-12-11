@@ -376,8 +376,9 @@ applies (see [capabilities.md](capabilities.md#3-app-to-app-wiring)).
 `betterdesk`, `cortendesk` and `rustdesk` are the three members of the `remote-desktop` switch group. The group
 is exclusive: install one, and a second is refused until you switch (see [operator/switch.md](operator/switch.md)).
 All three serve the same client ports: forward 21115-21117 TCP and 21116 UDP to the host (BetterDesk also uses
-21118, 21119 and 21122 TCP; its client API is a separate port that is not published by default — upstream
-prefers 21114 for new clients and keeps 21121 as the legacy compat proxy). Point clients at
+21118, 21119 and 21122 TCP; its client API on 21114 is the console's own, shares the server with the admin API
+and stays off the host — a client still using an old API URL can go through the console's legacy compat proxy
+by binding 21121, which is not published by default). Point clients at
 `desk.<zone>`, the group's own name: it always follows the installed member, so a switch needs no client
 change. The app's own name (`rustdesk.<zone>`, ...) works too, but it changes when you switch desk servers, so
 use `desk.<zone>`. Any of the three switches to any other (all six directions): `cs switch <from> <to>` moves

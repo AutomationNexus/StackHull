@@ -24,16 +24,17 @@ UPSTREAM_SERVER = {
 }
 UPSTREAM_CONSOLE = {(5000, "tcp"), (21121, "tcp")}
 
-# upstream publishes these but this bundle deliberately keeps them off the host, with the reason
+# upstream declares these but this bundle deliberately keeps them off the host, with the reason
 KEPT_OFF_THE_HOST = {
     (21114, "tcp"): "the admin API: upstream says never to expose it to the internet; the console reaches it by alias",
     (5000, "tcp"): "the web console: served through the edge, never as a host port",
 }
-# the bundle publishes these beyond the upstream list
+# the bundle declares these beyond the upstream list
 PUBLISHED_BEYOND_UPSTREAM = {(21122, "tcp"): "CDAP, the Support Agent / device bridge port"}
 
 
-def published(container: str) -> set[tuple[int, str]]:
+def declared(container: str) -> set[tuple[int, str]]:
+    # every port row the bundle declares; a null default_host row is declared but binds nothing
     spec = M.sidecars["server"] if container == "server" else M.containers.main
     return {(p.container, p.proto) for p in spec.ports}
 
@@ -44,15 +45,15 @@ def test_the_comparison_below_is_for_the_release_the_bundle_pins():
 
 
 def test_every_upstream_port_is_published_or_kept_off_on_purpose():
-    ours = published("server") | published("main")
+    ours = declared("server") | declared("main")
     upstream = UPSTREAM_SERVER | UPSTREAM_CONSOLE
     assert upstream - ours == set(KEPT_OFF_THE_HOST)
     assert ours - upstream == set(PUBLISHED_BEYOND_UPSTREAM)
 
 
-def test_the_console_publishes_the_client_api_and_the_server_the_signal_and_relay_ports():
-    assert published("main") == {(21121, "tcp")}
-    assert published("server") == (UPSTREAM_SERVER - {(21114, "tcp")}) | {(21122, "tcp")}
+def test_the_console_declares_the_client_api_and_the_server_the_signal_and_relay_ports():
+    assert declared("main") == {(21121, "tcp")}
+    assert declared("server") == (UPSTREAM_SERVER - {(21114, "tcp")}) | {(21122, "tcp")}
 
 
 def test_the_client_api_is_an_optional_forward_and_the_rest_are_required():
