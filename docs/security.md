@@ -234,6 +234,16 @@ The boundary is **container to container only**. Host-published ports (`lan`) an
 between containers. Traefik and the manager reach every network by design, because a route and a probe
 must resolve wherever the app sits.
 
+The boundary runs between stacks, not inside one: containers of the same stack reach each other's ports. One
+port worth knowing is SnappyMail's PHP FastCGI listener on 9000. The image's own web server talks to it over
+loopback, but the image's php-fpm listens on every address and has no login, so any container on the Mail
+stack's network can hand it a request directly and make it run PHP code in SnappyMail's container. The image
+fixes that listener (changing it would drift from upstream on every update), so StackHull leaves it as it is and
+relies on the stack boundary. What reaches it: the Mail stack's own containers, the main container of any app
+linked to a Mail app (a linked consumer joins the provider's stack network while the link is active), a tool you
+grant temporary access to that network, Traefik and the manager by design, and, with the VPN on for SnappyMail,
+every other VPN member (see the VPN trust zone below).
+
 The manager's bridge listener (`<gateway>:<port>`) answers a container with exactly two things: forwardAuth
 (`GET /api/auth/verify`) and the health probe (`GET /api/health`, `/api/health/...`). Health answers `{"status": "ok"}` to an unauthenticated caller (and `/api/health/ready` answers 401); the version and the readiness checks (`/api/health/ready`) are for the loopback listener, the local token and a signed-in panel session. Any other request from a
 container, including login, setup, the ACME webroot and the panel itself, is refused with 403 `forbidden`. Only
@@ -364,6 +374,10 @@ than its general rules, because the feature needs it.
   [networking.md](networking.md#the-observe-network).
 - **wg-easy** runs as root with `NET_ADMIN`, and **gluetun** (the VPN tunnels) has `NET_ADMIN` and
   `/dev/net/tun`. A VPN cannot work without them.
+- **Chrome and Firefox** (the browser desktops) have no login of their own, so the StackHull sign-in is their only
+  gate. Behind it is a desktop with a profile that persists across restarts (cookies, saved logins, history) and
+  the network reach of the host, LAN included, so anyone signed in to StackHull can use that browser with its
+  saved logins and its LAN reach. Neither is ever offered on a LAN port.
 - **A custom app may ask for privileges** (privileged mode, host networking, the Docker socket,
   added capabilities, host paths outside Stackhull's directories). The custom-app form shows each one
   with its risk, and you must acknowledge it (`--acknowledge` on the CLI). Editing the definition

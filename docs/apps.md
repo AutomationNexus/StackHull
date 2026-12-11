@@ -586,6 +586,20 @@ Some apps are locked to one mode (chrome and firefox to SSO; plex, seerr and wiz
 CrossSeed has no web login and stays internal-only. Changing the mode asks for re-auth. See
 [security.md](security.md#which-apps-use-which-login) for the app-by-app table.
 
+Chrome and Firefox are more than a browser tab behind that sign-in. Each is a full desktop in its container: the
+profile (cookies, saved logins, history) survives restarts, and the browser reaches whatever the host's network
+reaches, your LAN included. Anyone signed in to StackHull can therefore use that browser with its saved logins
+and its LAN reach. Treat the panel login as the key to it, and remove the app when you no longer need it
+([security.md](security.md#documented-exceptions)).
+
+SnappyMail shows why a new install can wait behind the StackHull sign-in. Its own login is the admin password the
+app generates on the first visit to its admin page, which StackHull makes at install and then stores under
+Credentials. Until the app has that password, its admin page would let anyone in without one, so the app's login
+check never reads `on` (it reads `unknown` before the app has written its configuration file, then `off`), the
+StackHull sign-in stays on, and `cs doctor` lists the app under `auth.login_policy`. On a
+domain nothing is reachable without a login in that window. The check runs right after the install, then every
+15 minutes, and moves the app to its own login once the password is set.
+
 Plex can additionally be served on its own client port through the edge: turn on **Settings → Domain & certs →
 Raw TCP routes** and Traefik publishes 32400 on its own entrypoint, forwarding the connection to Plex without
 terminating TLS. The direct host port (64209 at install) keeps working beside it until you remove it; the route
