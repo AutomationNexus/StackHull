@@ -71,12 +71,16 @@ def send(rt: Any, *, actor: str, job_id: int | None = None) -> dict[str, int]:
 
 
 def _job(ctx: JobContext, params: dict[str, Any]) -> None:
-    """Send the digest unless a week has passed since the last one."""
+    """Send the digest when one is owed; a send that raises fails the job instead of reading as sent.
+
+    Nothing is recorded for a failed send, so the digest stays owed and the next daily trigger tries again.
+    """
     try:
         if due(ctx.runtime, datetime.now(UTC)):
             send(ctx.runtime, actor="scheduler", job_id=ctx.job_id)
-    except Exception:
-        log.exception("the update digest was not sent")
+    except Exception as exc:
+        ctx.log(f"the update digest was not sent ({type(exc).__name__}); the next daily run tries again")
+        raise
 
 
 def scheduled(rt: Any) -> int | None:

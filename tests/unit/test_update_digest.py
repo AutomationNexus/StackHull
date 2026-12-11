@@ -67,3 +67,19 @@ def test_nothing_available_sends_nothing_but_still_records(api, sunk):
     assert digest.send(api.rt, actor="scheduler") == {"available": 0, "safe": 0, "manual": 0}
     assert sunk == []
     assert len(activity.list_recent(api.rt.db, action="updates.digest")) == 1
+
+
+def test_a_send_that_raises_fails_the_job_and_stays_owed(api, monkeypatch):
+    """A broken send must not read as a sent digest: the job fails, says why, and nothing is recorded."""
+    def broken(event, data):
+        raise RuntimeError("the sink is down")
+
+    monkeypatch.setattr(notify, "SINKS", [broken])
+    put_row(api.rt)
+    offer(api.rt)
+    runner = JobRunner(api.rt)
+    job = runner.run_inline(digest.KIND, {}, actor="scheduler")
+    assert job.status == "failed" and "RuntimeError" in (job.error or "")
+    assert any("the update digest was not sent" in line for line in runner.read_log(job.id)[0])
+    assert activity.list_recent(api.rt.db, action="updates.digest") == []
+    assert digest.due(api.rt) is True  # the next daily trigger tries again
