@@ -14,7 +14,7 @@ export function Where() {
 
 export function auth(over: Partial<Auth> = {}): Auth {
   return {
-    status: 'authed', username: 'admin', refresh: vi.fn(), logout: vi.fn(), login: vi.fn(), ...over,
+    status: 'authed', username: 'admin', error: null, refresh: vi.fn(), logout: vi.fn(), login: vi.fn(), ...over,
   }
 }
 

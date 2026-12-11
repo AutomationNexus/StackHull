@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -54,6 +55,7 @@ def rt(life, tmp_path, monkeypatch):
     monkeypatch.setattr(store, "chown", lambda *a: None)
     if os.name == "nt":  # symlinks need a privilege here; a file holding the target is enough
         monkeypatch.setattr(store.os, "symlink", lambda src, dst: Path(dst).write_text(src))
+        monkeypatch.setattr(swap.os, "readlink", lambda p: Path(p).read_text())  # and reads it back
     monkeypatch.setattr(jobs, "dns_preflight", lambda rt_, names: [CheckResult("certs.dns", "ok", "fine")])
     monkeypatch.setattr(edge, "apply_edge", lambda ctx, **kw: rt.applies.append((kw, edge_held(rt))))
     monkeypatch.setattr(store, "apply_edge", lambda ctx: rt.applies.append(({"point": True}, edge_held(rt))))
@@ -153,7 +155,7 @@ def test_a_preflight_fail_ends_the_job_before_lego_runs(rt, monkeypatch):
     assert row["status"] == "failed" and row["version"] == 0 and CertStore(rt).active() is None
 
 
-def test_cancel_before_the_store_step_writes_nothing_and_cleans_up(rt, monkeypatch):
+def test_cancel_after_lego_stores_no_version_and_keeps_the_issued_certificate(rt, monkeypatch):
     real = jobs.run_lego
 
     def cancelling(rt_, req):
@@ -163,8 +165,10 @@ def test_cancel_before_the_store_step_writes_nothing_and_cleans_up(rt, monkeypat
 
     monkeypatch.setattr(jobs, "run_lego", cancelling)
     job = run(rt)
+    cs = CertStore(rt)
     assert job.status == "cancelled"
-    assert CertStore(rt).versions() == [] and CertStore(rt).row() is None
+    assert cs.versions() == [] and cs.active() is None
+    assert cs.has_issued("default")  # the CA's certificate waits for the next issue, not a new order
     assert not list(lego_dir(rt).glob("default.*"))
 
 
@@ -389,3 +393,375 @@ def test_the_daily_check_restores_a_row_a_failure_demoted_before_wp189(rt):
     daily_check(rt)
     row = CertStore(rt).row()
     assert (row["status"], row["last_error"]) == ("active", "PreflightError: x")
+
+
+# ------------------------------------------------------------------ an issued certificate survives an interrupted swap
+
+
+class ManagerDied(BaseException):
+    """Stands in for the manager process dying: nothing in the job catches it."""
+
+
+def cancel_after_lego(rt, monkeypatch):
+    real = jobs.run_lego
+
+    def cancelling(rt_, req):
+        out = real(rt_, req)
+        rt.runner.cancel(next(iter(rt.runner._running)))
+        return out
+
+    monkeypatch.setattr(jobs, "run_lego", cancelling)
+    return real
+
+
+def failing_lock(exc):
+    @contextmanager
+    def locked(ctx, extra=()):
+        raise exc
+        yield  # a generator, so this is a context manager like the real one
+
+    return locked
+
+
+def staged_serial(rt) -> str:
+    meta = json.loads((CertStore(rt).issued_dir("default") / "meta.json").read_text())
+    return meta["serial"]
+
+
+def test_interrupted_swap_reuses_the_issued_certificate(rt, monkeypatch):
+    real = cancel_after_lego(rt, monkeypatch)
+    assert run(rt).status == "cancelled" and len(rt.docker.lego_runs) == 1
+    serial = staged_serial(rt)
+    monkeypatch.setattr(jobs, "run_lego", real)
+    job = run(rt)
+    cs = CertStore(rt)
+    assert job.status == "succeeded", job.error
+    assert len(rt.docker.lego_runs) == 1  # no second order
+    assert cs.row()["serial"] == serial and cs.active() == 1 and not cs.has_issued("default")
+    assert "no new order" in logtext(rt, job)
+
+
+def test_a_failed_lock_wait_keeps_the_issued_certificate(rt, monkeypatch):
+    real_locked = swap.locked
+    monkeypatch.setattr(swap, "locked", failing_lock(LockBusy("edge is held")))
+    job = run(rt)
+    assert job.status == "failed" and CertStore(rt).has_issued("default")
+    assert jobs.in_backoff(rt) and daily_check(rt) is None  # a recorded failure backs off, bundle or not
+    assert not jobs.in_backoff(rt, now=datetime.now(UTC) + timedelta(hours=25))
+    monkeypatch.setattr(swap, "locked", real_locked)
+    assert run(rt).status == "succeeded" and len(rt.docker.lego_runs) == 1
+
+
+def test_a_death_in_the_lock_wait_is_swapped_after_start_without_a_new_order(rt, monkeypatch):
+    seed(rt, staging=True)  # an active certificate that is not due: a due-only job alone would do nothing
+    assert needs_issue(rt) is None
+    real_locked = swap.locked
+    monkeypatch.setattr(swap, "locked", failing_lock(ManagerDied()))
+    with pytest.raises(ManagerDied):
+        run(rt)
+    assert CertStore(rt).has_issued("default") and len(rt.docker.lego_runs) == 1
+    monkeypatch.setattr(swap, "locked", real_locked)
+    jobs.start_staged_issues(rt)
+    row = rt.db.connection().execute("SELECT params_json FROM jobs WHERE status='queued'").fetchone()
+    assert json.loads(row["params_json"]) == {"name": "default", "when_due": True}
+    serial = staged_serial(rt)
+    job = rt.runner.run_inline("cert.issue", {"name": "default", "when_due": True}, actor="system")
+    cs = CertStore(rt)
+    assert job.status == "succeeded", job.error
+    assert len(rt.docker.lego_runs) == 1 and cs.row()["serial"] == serial and cs.active() == 2
+    assert not cs.has_issued("default")
+
+
+def test_the_start_hook_is_registered_after_the_safety_net():
+    from stackhull.api import lifespan
+    from stackhull.certs import swap as cert_swap
+
+    hooks = lifespan.STARTUP_HOOKS
+    assert hooks.index(cert_swap.start_safety_net) < hooks.index(jobs.start_staged_issues)
+
+
+def test_the_start_hook_queues_nothing_without_a_staged_certificate(rt):
+    jobs.start_staged_issues(rt)
+    assert queued(rt) == []
+
+
+def test_the_daily_check_queues_a_staged_certificate_that_is_not_due(rt, monkeypatch):
+    seed(rt, staging=True)
+    assert daily_check(rt) is None  # nothing due
+    crt, key = throwaway_bundle(NAMES)
+    CertStore(rt).stage_issued("default", crt, key, {"staging": True})
+    assert daily_check(rt) is not None
+
+
+@pytest.mark.parametrize("bad", ["mismatched key", "expired", "other staging", "names missing"])
+def test_an_unusable_staged_certificate_is_discarded_and_ordered_afresh(rt, bad):
+    crt, key = throwaway_bundle(NAMES, days=-1 if bad == "expired" else 90)
+    if bad == "mismatched key":
+        key = throwaway_bundle(NAMES)[1]
+    if bad == "names missing":
+        crt, key = throwaway_bundle(("other.example.com",))
+    CertStore(rt).stage_issued("default", crt, key, {"staging": bad != "other staging"})
+    job = run(rt)
+    assert job.status == "succeeded", job.error
+    assert len(rt.docker.lego_runs) == 1 and not CertStore(rt).has_issued("default")
+    assert "is not used" in logtext(rt, job)
+
+
+def test_a_staged_certificate_already_stored_is_discarded_without_an_order(rt):
+    assert run(rt).status == "succeeded"
+    cs = CertStore(rt)
+    d = cs.version_dir("default", 1)  # a death after the swap, before the staged copy was removed
+    cs.stage_issued("default", (d / "fullchain.pem").read_bytes(), (d / "privkey.pem").read_bytes(),
+                    {"staging": True})
+    with rt.db.transaction() as conn:  # make it not due, so a due-only job has nothing else to do
+        conn.execute("UPDATE certs SET staging=1")
+    job = rt.runner.run_inline("cert.issue", {"name": "default", "when_due": True}, actor="system")
+    assert job.status == "succeeded" and len(rt.docker.lego_runs) == 1
+    assert not cs.has_issued("default") and cs.versions() == [1]
+    assert "already stored" in logtext(rt, job)
+
+
+def stage_v1_with_current_lagging(rt) -> CertStore:
+    """A death after the row referenced v1 and before ``current`` served it, with the bundle still staged."""
+    assert run(rt).status == "succeeded"
+    cs = CertStore(rt)
+    d = cs.version_dir("default", 1)
+    cs.stage_issued("default", (d / "fullchain.pem").read_bytes(), (d / "privkey.pem").read_bytes(),
+                    {"staging": True})
+    (cs.root / "default" / "current").unlink()
+    with rt.db.transaction() as conn:  # not due, so a due-only job has nothing else to do
+        conn.execute("UPDATE certs SET staging=1")
+    return cs
+
+
+def test_a_referenced_certificate_that_is_not_served_yet_is_kept_and_swapped(rt):
+    cs = stage_v1_with_current_lagging(rt)
+    job = rt.runner.run_inline("cert.issue", {"name": "default", "when_due": True}, actor="system")
+    assert job.status == "succeeded", job.error
+    assert len(rt.docker.lego_runs) == 1 and current(cs) == "v2" and not cs.has_issued("default")
+    assert "is not used" not in logtext(rt, job)
+
+
+def test_a_swap_the_safety_net_finished_during_the_lock_wait_is_not_written_again(rt, monkeypatch):
+    cs = stage_v1_with_current_lagging(rt)
+    real_locked = swap.locked
+
+    @contextmanager
+    def net_finishes_first(ctx, extra=()):
+        cs.activate("default", 1)  # the safety net held the locks first and completed v1
+        with real_locked(ctx, extra):
+            yield
+
+    monkeypatch.setattr(swap, "locked", net_finishes_first)
+    job = rt.runner.run_inline("cert.issue", {"name": "default", "when_due": True}, actor="system")
+    assert job.status == "succeeded", job.error
+    assert cs.versions() == [1] and current(cs) == "v1" and not cs.has_issued("default")
+    assert "already stored as v1" in logtext(rt, job)
+
+
+def test_a_failed_swap_keeps_the_certificate_once_and_discards_it_the_second_time(rt, monkeypatch):
+    def broken(ctx, name, fullchain, key, names=()):
+        raise swap.SwapError("the edge does not serve the new certificate")
+
+    monkeypatch.setattr(swap, "run", broken)
+    cs = CertStore(rt)
+    assert run(rt).status == "failed" and cs.has_issued("default")  # a transient failure keeps it
+    assert jobs.in_backoff(rt) and not jobs.swap_pending(cs, "default")
+    assert run(rt).status == "failed" and not cs.has_issued("default")
+    assert len(rt.docker.lego_runs) == 1 and jobs.in_backoff(rt)
+
+
+def test_a_bad_bundle_in_the_swap_is_discarded_at_once(rt, monkeypatch):
+    def broken(ctx, name, fullchain, key, names=()):
+        raise store.CertError("the key does not match the certificate")
+
+    monkeypatch.setattr(swap, "run", broken)
+    assert run(rt).status == "failed" and not CertStore(rt).has_issued("default")
+
+
+def test_a_consumer_failure_after_the_swap_removes_the_stored_copy(rt, monkeypatch):
+    real = swap.run
+
+    def consumer_fails(ctx, name, fullchain, key, names=()):
+        real(ctx, name, fullchain, key, names)
+        raise swap.SwapError("1 consumer check(s) failed: appsso: handshake")
+
+    monkeypatch.setattr(swap, "run", consumer_fails)
+    job = run(rt)
+    cs = CertStore(rt)
+    assert job.status == "failed" and cs.active() == 1 and not cs.has_issued("default")
+    assert "its staged copy is removed" in logtext(rt, job)
+
+
+def test_a_bad_bundle_whose_revert_requeues_it_stops_after_the_second_swap(rt, monkeypatch, accepting):
+    seed(rt, staging=True)
+    add_app(rt, "appsso")  # uncovered: every edge apply would queue an issue
+
+    def reverting(ctx, name, fullchain, key, names=()):
+        on_edge_applied(rt)  # the revert re-applies the edge, which runs the post-apply hooks
+        raise swap.SwapError("the edge does not serve the new certificate")
+
+    monkeypatch.setattr(swap, "run", reverting)
+    assert run(rt).status == "failed" and len(rt.docker.lego_runs) == 1
+    for _ in range(10):  # bounded: a loop would keep queueing
+        ids = [j.id for j in rt.runner.list(status="queued")]
+        if not ids:
+            break
+        with rt.db.transaction() as conn:  # run_inline stands in for the runner picking the queued job up
+            for job_id in ids:
+                conn.execute("UPDATE jobs SET status='cancelled' WHERE id=?", (job_id,))
+        rt.runner.run_inline("cert.issue", {"name": "default", "when_due": True}, actor="system")
+    assert queued(rt) == [] and len(rt.docker.lego_runs) == 1
+    assert not CertStore(rt).has_issued("default")
+
+
+def test_unfinished_issue_engages_the_backoff(rt, monkeypatch):
+    real = jobs.run_lego
+    seen = []
+
+    def dies(rt_, req):
+        seen.append(dict(CertStore(rt).row() or {}))
+        raise ManagerDied
+
+    monkeypatch.setattr(jobs, "run_lego", dies)
+    with pytest.raises(ManagerDied):
+        run(rt)
+    assert seen[0]["last_error"] == jobs.UNFINISHED  # written before lego started
+    with rt.db.transaction() as conn:  # the restart sweep ends the job the dead manager left running
+        conn.execute("UPDATE jobs SET status='interrupted' WHERE status='running'")
+    row = CertStore(rt).row()
+    assert row["last_error"] == jobs.UNFINISHED and row["last_attempt_at"]
+    assert jobs.in_backoff(rt) and daily_check(rt) is None
+    monkeypatch.setattr(jobs, "run_lego", real)
+    assert run(rt).status == "succeeded"  # a manual issue ignores the backoff
+    row = CertStore(rt).row()
+    assert row["last_error"] is None and not jobs.in_backoff(rt)
+
+
+def test_an_issue_in_flight_is_not_a_failure_and_a_new_host_still_queues(rt, monkeypatch, accepting):
+    seed(rt, staging=True)
+    real = jobs.run_lego
+    seen = []
+
+    def lego(rt_, req):
+        seen.append((CertStore(rt).row()["last_error"], jobs.in_backoff(rt)))
+        add_app(rt, "appsso")  # a host the running issue does not cover is added meanwhile
+        on_edge_applied(rt)
+        return real(rt_, req)
+
+    monkeypatch.setattr(jobs, "run_lego", lego)
+    assert run(rt).status == "succeeded"
+    assert seen == [(jobs.UNFINISHED, False)]
+    assert queued(rt) == ["cert.issue"]  # the new host gets its own issue, not a 24 h wait
+
+
+def test_a_due_only_issue_with_nothing_due_clears_an_unfinished_marker(rt):
+    seed(rt, staging=True)
+    jobs._mark_attempt(rt, "default")  # left by an issue that died inside lego
+    job = rt.runner.run_inline("cert.issue", {"name": "default", "when_due": True}, actor="system")
+    assert job.status == "succeeded" and not rt.docker.lego_runs
+    row = CertStore(rt).row()
+    assert row["last_error"] is None and row["status"] == "active" and not jobs.in_backoff(rt)
+
+
+def test_a_staged_certificate_that_cannot_be_checked_is_discarded_and_ordered_afresh(rt, monkeypatch):
+    crt, key = throwaway_bundle(NAMES)
+    CertStore(rt).stage_issued("default", crt, key, {"staging": True})
+
+    def broken(rt_, name, staged):
+        raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(jobs, "_unusable", broken)
+    job = run(rt)
+    assert job.status == "succeeded", job.error
+    assert len(rt.docker.lego_runs) == 1 and not CertStore(rt).has_issued("default")
+    assert "could not be checked: RuntimeError" in logtext(rt, job)
+
+
+def test_a_failing_staged_check_records_the_failure(rt, monkeypatch):
+    def broken(ctx, name):
+        raise OSError("disk went away")
+
+    monkeypatch.setattr(jobs, "_staged", broken)
+    assert run(rt).status == "failed" and not rt.docker.lego_runs
+    row = CertStore(rt).row()
+    assert row is not None and "OSError" in row["last_error"] and jobs.in_backoff(rt)
+
+
+def test_a_staged_next_tlsa_key_is_swapped_in_and_rotated(rt, monkeypatch):
+    from cryptography.hazmat.primitives import serialization
+
+    from stackhull.dns.extras import spki_sha256
+
+    crt, key = throwaway_bundle(NAMES)
+    CertStore(rt).stage_issued("default", crt, key, {"staging": True})
+    spki = spki_sha256(serialization.load_pem_private_key(key, None).public_key())
+    rotated = []
+    monkeypatch.setattr(jobs.tlsa_keys, "next_spki", lambda rt_, name: spki)
+    monkeypatch.setattr(jobs.tlsa_keys, "rotate", lambda rt_, name: rotated.append(name))
+    job = run(rt)
+    assert job.status == "succeeded", job.error
+    assert not rt.docker.lego_runs and rotated == ["default"]
+
+
+def test_one_certificate_failing_in_the_start_hook_does_not_skip_another(rt, monkeypatch):
+    cs = CertStore(rt)
+    crt, key = throwaway_bundle(NAMES)
+    for name in ("broken", "default"):
+        cs.stage_issued(name, crt, key, {"staging": True})
+    seen = []
+
+    def queue(rt_, name, actor="operator", when_due=False):
+        if name == "broken":
+            raise RuntimeError("boom")
+        seen.append((name, when_due))
+
+    monkeypatch.setattr(jobs, "all_names", lambda rt_: ["broken", "default"])
+    monkeypatch.setattr(jobs, "queue_issue", queue)
+    jobs.start_staged_issues(rt)
+    assert seen == [("default", True)]
+
+
+def test_the_staged_certificate_is_ignored_by_version_listing_and_prune(rt):
+    for _ in range(3):
+        seed(rt)
+    cs = CertStore(rt)
+    crt, key = throwaway_bundle(NAMES)
+    cs.stage_issued("default", crt, key, {"staging": True})
+    assert cs.versions() == [2, 3]  # prune kept two versions
+    cs.prune("default")
+    assert cs.has_issued("default") and cs.staged_issued("default").fullchain == crt
+    assert cs.versions() == [2, 3]
+
+
+def test_a_failed_restage_keeps_the_bundle_staged_before(rt, monkeypatch):
+    cs = CertStore(rt)
+    old_crt, old_key = throwaway_bundle(NAMES)
+    cs.stage_issued("default", old_crt, old_key, {"staging": True})
+    real = Path.rename
+
+    def rename(self, target):
+        if self.name.startswith(".issued.tmp-"):
+            raise OSError("disk went away")
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "rename", rename)
+    crt, key = throwaway_bundle(NAMES)
+    with pytest.raises(OSError):
+        cs.stage_issued("default", crt, key, {"staging": True})
+    monkeypatch.setattr(Path, "rename", real)
+    assert cs.staged_issued("default").fullchain == old_crt
+    assert sorted(p.name for p in (cs.root / "default").iterdir() if p.name.startswith(".issued")) == []
+
+
+def test_clearing_the_staged_bundle_removes_half_written_copies(rt):
+    cs = CertStore(rt)
+    crt, key = throwaway_bundle(NAMES)
+    cs.stage_issued("default", crt, key, {"staging": True})
+    base = cs.root / "default"
+    for left in (".issued.tmp-0001", ".issued.old-0002"):  # a death between the two renames leaves these
+        (base / left).mkdir()
+        (base / left / "privkey.pem").write_bytes(key)
+    cs.clear_issued("default")
+    assert not cs.has_issued("default")
+    assert [p.name for p in base.iterdir() if p.name.startswith(".issued")] == []
