@@ -410,6 +410,23 @@ def test_a_failed_start_on_a_mount_point_restores_the_entries(world, calls, monk
     assert (live(world) / "config.txt").read_text(encoding="utf-8") == "changed\n"
 
 
+def test_a_set_moved_under_the_configured_target_is_found_and_its_path_updated(world, tmp_path):  # noqa: F811
+    d = make_set(world)
+    new_target = tmp_path / "new-target"
+    new_target.mkdir()
+    moved = new_target / d.name
+    d.rename(moved)
+    world.conf("paths", backup_target=str(new_target))
+    assert restore._set_dir(world.rt, d.name) == moved
+    row = world.rt.db.connection().execute("SELECT path FROM backups WHERE id = ?", (d.name,)).fetchone()
+    assert row["path"] == str(moved)
+    (moved / "index.json").unlink()  # a dir that is not a set is still refused
+    with world.rt.db.transaction() as conn:
+        conn.execute("UPDATE backups SET path = ? WHERE id = ?", (str(d), d.name))
+    with pytest.raises(restore.RestoreError, match="unknown backup set"):
+        restore._set_dir(world.rt, d.name)
+
+
 def failing_renames(monkeypatch, *bad):
     """Make the numbered calls of ``os.rename`` in the restore module fail with an I/O error."""
     real, seen = restore.os.rename, []

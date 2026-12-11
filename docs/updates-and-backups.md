@@ -360,6 +360,10 @@ mkdir <set> && tar xf <set>.tar -C <set>
 cs backup restore <set> --manager     # or --app, run on the new host as root
 ```
 
+Unpack it under the configured backup target (`paths.backup_target`). After a manager restore the
+database still holds the old host's paths for its sets; an `--app` restore that does not find a set
+at its recorded path looks for it under the configured target and records the new path.
+
 ### Copying app databases
 
 An app that keeps SQLite databases is copied online, without stopping it. The copy runs in an

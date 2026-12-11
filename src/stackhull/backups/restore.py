@@ -97,7 +97,16 @@ def _set_dir(rt: Any, set_id: str) -> Path:
         row = conn.execute("SELECT path FROM backups WHERE id = ?", (set_id,)).fetchone()
     d = Path(row["path"]) if row and row["path"] else None
     if d is None or d.name != set_id or d.is_symlink() or not d.is_dir():
-        raise RestoreError("unknown backup set")
+        # the row's path is stale (the set was moved, or exported and unpacked on a new host): look for it
+        # under the configured target, as `cs backup list` does, and remember the path that works
+        try:
+            alt = run._target(rt) / set_id
+        except run._Fail:
+            raise RestoreError("unknown backup set") from None
+        if alt.is_symlink() or not alt.is_dir() or not (alt / "index.json").is_file():
+            raise RestoreError("unknown backup set")
+        run._upsert(rt, set_id, path=str(alt))
+        d = alt
     return d
 
 
