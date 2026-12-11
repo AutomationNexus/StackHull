@@ -23,6 +23,7 @@ import stat
 import time
 from pathlib import Path
 
+from stackhull.apps.qbittorrent.sinks import DELIVERY_DIR, has_fields
 from stackhull.apps.registry import RegistryError
 from stackhull.core.checks import CheckContext, CheckResult, register_check
 from stackhull.lifecycle import records
@@ -30,16 +31,10 @@ from stackhull.render.compose import config_dir
 
 CHECK = "apps.webhook_delivery"
 APP = "qbittorrent"
-DELIVERY_DIR = "webhook-delivery"  # under the config mount (/config in the container); the script names it too
 FRESH = 7 * 24 * 3600
 _FAILED = re.compile(r"^([a-z][a-z0-9-]{0,31})\.failed$")
 _LINE = re.compile(r"^(\d{1,12}) (\d{1,3})\s*$")
 _MAX = 64  # bytes read from a failure file
-
-
-def has_fields(row: dict) -> bool:
-    """Whether a ``sinks.json`` row carries the form fields its request needs (rows from older releases have none)."""
-    return isinstance(row.get("fields"), dict) and bool(row["fields"])
 
 
 def _rows(path: Path) -> list[dict]:

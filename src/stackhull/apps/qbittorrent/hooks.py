@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 
-from stackhull.apps.webhook_delivery_check import DELIVERY_DIR, has_fields
+from stackhull.apps.qbittorrent.sinks import DELIVERY_DIR, has_fields
 from stackhull.lifecycle.hooks import AdoptResult, LinkFailed, ManagedRef, ScopeError, SlotConflict
 from stackhull.links.harvest import ConfEditor, ensure_secret, qbit_hash_valid, qbit_pbkdf2, qbit_verify
 import stackhull.links.verify as cv
