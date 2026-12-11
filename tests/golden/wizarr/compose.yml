@@ -8,12 +8,13 @@ services:
     container_name: cs-wizarr
     environment:
       HOME: /tmp
+      TRUST_PROXY_HEADERS: 'true'
     image: ghcr.io/wizarrrr/wizarr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: wizarr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:a012c0a4c020a7c6c31fafa71dbf9bd7d3fad67f361fbf31d923fd41c216f7be
+      io.stackhull.render-hash: sha256:63806ba4d7b212b7f5a53c0192890cbb1b2168675ba94e14e1ecce53d47cc5ba
       io.stackhull.rev: '1'
       io.stackhull.service: wizarr
       io.stackhull.tag: v2026.12.0
@@ -37,12 +38,6 @@ services:
       read_only: false
       source: /srv/stackhull/config/Wizarr/database
       target: /data/database
-      type: bind
-    - bind:
-        create_host_path: false
-      read_only: false
-      source: /srv/stackhull/config/Wizarr/wizard_steps
-      target: /data/wizard_steps
       type: bind
     - bind:
         create_host_path: false

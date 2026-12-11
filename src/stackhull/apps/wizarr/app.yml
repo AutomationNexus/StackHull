@@ -18,9 +18,12 @@ containers:
     env:
       # uv writes its cache under $HOME; as 911 the image's HOME is "/", which 911 cannot write (WP-38a)
       HOME: /tmp
+      # Wizarr only believes X-Forwarded-For / X-Forwarded-Proto when told to. Behind Traefik (domain) that is the
+      # real client address and scheme; at lan the web port is published straight to the host, where a client could
+      # forge the header, so it stays off there (and at internal, which has no proxy in front either)
+      TRUST_PROXY_HEADERS: "{{ 'true' if ports.exposure == 'domain' else 'false' }}"
     mounts:
       - { kind: config, subpath: database, target: /data/database }
-      - { kind: config, subpath: wizard_steps, target: /data/wizard_steps }
 capabilities: [vpn]
 exposure: { default: domain, allowed: [internal, lan, domain] }
 auth: { default: app, allowed: [app] }
@@ -29,7 +32,9 @@ own_login: true
 install_auth: sso
 setup_check: { path: /setup/, expect: ["3xx"], location: /settings/ }
 first_visitor_admin: true  # Wizarr's /setup/ makes the first visitor its admin when none exists, and Stackhull preseeds none
-health: { http: { container: main, port: 5690, path: /, expect: [200, "3xx"] }, timeout: 120 }
+# /health answers 200 once a first admin exists; until then Wizarr's onboarding redirect sends every path but /setup to
+# /setup/ (302), and the install health gate runs before anyone has created that admin, so a 3xx has to pass too
+health: { http: { container: main, port: 5690, path: /health, expect: [200, "3xx"] }, timeout: 120 }
 consumes:
   - { capability: media-server, need: optional, cardinality: one, prefer: [plex] }  # Plex only (WP-269)
 checklist:
