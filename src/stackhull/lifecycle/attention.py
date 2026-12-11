@@ -184,6 +184,25 @@ def _vpn_namespace(ctx: Ctx) -> list[Item]:
             for a in sorted(stuck)]  # fmt: skip
 
 
+def _vpn_tunnel(ctx: Ctx) -> list[Item]:
+    """Report a running shared tunnel whose health check reads ``unhealthy`` once, not once per member.
+
+    ``starting`` is deliberately silent: a tunnel that is still starting while it boots is normal, and the member
+    source reports apps that are actually off the tunnel. A stopped tunnel stays the boot check's concern.
+    """
+    from stackhull.apps import vpn  # noqa: PLC0415
+    from stackhull.lifecycle import shared_vpn  # noqa: PLC0415
+
+    if not shared_vpn.deployed(ctx.rt):  # no member uses it: nothing to warn about
+        return []
+    state = ((ctx.rt.docker.inspect_container(vpn.SHARED_CONTAINER) or {}).get("State") or {})
+    if not state.get("Running") or (state.get("Health") or {}).get("Status") != "unhealthy":
+        return []
+    return [Item("vpn.tunnel", "vpn.tunnel", "warning", "Shared VPN tunnel is unhealthy",
+                 "The shared VPN tunnel is running but its health check reports unhealthy; apps routed through "
+                 "it may lose connectivity.", None, None, ("Open apps", "/apps"))]  # fmt: skip
+
+
 def _docker_unreachable(ctx: Ctx) -> list[Item]:
     """Report a lost Docker daemon as an alarm, from the one episode state the scheduler tick also feeds.
 
@@ -393,6 +412,7 @@ def _net_segment(ctx: Ctx) -> list[Item]:
 
 
 for _n, _f in (("app.unhealthy", _app_unhealthy), ("app.exited", _app_exited), ("vpn.namespace", _vpn_namespace),
+               ("vpn.tunnel", _vpn_tunnel),
                ("job.failed", _job_failed), ("update.available", _update_available),
                ("selfupdate.available", _selfupdate_available), ("selfupdate.failed", _selfupdate_failed),
                ("cert.expiring", _cert_expiring), ("backup.stale", _backup_stale), ("disk.low", _disk_low),

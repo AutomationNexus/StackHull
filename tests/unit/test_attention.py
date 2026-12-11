@@ -397,6 +397,22 @@ def test_vpn_namespace_real_wrapper_and_no_members_means_no_inspect(api, monkeyp
     assert only(rt, "vpn.namespace") == []
 
 
+def test_an_unhealthy_tunnel_is_reported_once(api, monkeypatch):
+    from stackhull.lifecycle import shared_vpn
+
+    monkeypatch.setattr(shared_vpn, "deployed", lambda rt: ["a", "b"])
+    state = {"Running": True, "StartedAt": "2026-12-01T00:00:00Z", "Health": {"Status": "unhealthy"}}
+    monkeypatch.setattr(api.rt.docker, "inspect_container", lambda name, **kw: {"Id": "g", "State": state})
+    items = only(api.rt, "vpn.tunnel")
+    assert [i["id"] for i in items] == ["vpn.tunnel"]  # one item for the tunnel, not one per member
+    assert items[0]["severity"] == "warning" and items[0]["app_id"] is None
+    assert "VPN" in items[0]["title"] and items[0]["action"]["to"] == "/apps"
+    state["Health"]["Status"] = "starting"  # normal while it boots: deliberately silent
+    assert only(api.rt, "vpn.tunnel") == []
+    state["Health"]["Status"] = "healthy"
+    assert only(api.rt, "vpn.tunnel") == []
+
+
 def test_job_failed_grouping_clearing_and_window(api):
     rt = api.rt
     for h in (1, 2):
