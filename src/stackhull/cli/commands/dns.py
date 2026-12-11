@@ -1,6 +1,7 @@
 """``cs dns``: DNS management through the local API (WP-199): status, plan, review, manual rows, import, restore.
 
 The human output masks nothing (the operator's own terminal) and never prints the token (no answer carries it).
+``old-zone`` is the exception: it masks the zone name in what it prints, like the other DNS output.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from typing import Any
 
 from stackhull.cli.client import LocalClient
 from stackhull.cli.output import say, say_json, warn
+from stackhull.dns import old_zone as _old_zone
 
 _P = "/api/dns"
 EXIT_TIMEOUT = 3  # the call outlived the client's wait; the server may still be working
@@ -186,7 +188,7 @@ def dns(client: LocalClient, a: Any) -> int:
             return 0 if r["valid"] and r["zone_found"] else 1
         return 0
     if act == "apply":
-        ids = [int(i) for i in a.ids] if not a.all else [p["id"] for p in client.get(f"{_P}/pending")]
+        ids = list(a.ids) if not a.all else [p["id"] for p in client.get(f"{_P}/pending")]
         if not ids:
             warn("nothing to approve: give queue ids (see `cs dns pending`) or --all")
             return 2
@@ -196,7 +198,7 @@ def dns(client: LocalClient, a: Any) -> int:
         say(_run_line(r))
         return 0 if r["status"] in ("ok",) else 1
     if act == "reject":
-        r = client.post(f"{_P}/pending/reject", {"ids": [int(i) for i in a.ids]})
+        r = client.post(f"{_P}/pending/reject", {"ids": list(a.ids)})
         say(f"rejected {r['rejected']} item(s); they come back only if their content changes")
         return 0
     if act == "accept":
@@ -216,6 +218,41 @@ def dns(client: LocalClient, a: Any) -> int:
         return 0 if r["status"] == "ok" else 1
     r = client.post(f"{_P}/run")
     say(f"queued dns.reconcile as job {r['job_id']}")
+    return 0
+
+
+def dns_old_zone(rt: Any, a: Any) -> int:
+    """``cs dns old-zone`` (in-process, read-only): the records the previous zone still holds with our note.
+
+    ``--export FILE`` writes them as JSON (mode 0600, no token); ``--forget`` clears the remembered zone.
+    Nothing here writes to Cloudflare.
+    """
+    if a.forget and not a.export:
+        say("forgot the previous zone" if _old_zone.forget(rt) else "no previous zone is remembered")
+        return 0
+    got = _old_zone.read(rt)
+    if got is None:
+        say("no previous zone is remembered (it is noted when the domain changes)")
+        return 0
+    if got["off"]:
+        say(f"DNS management is off, so nothing is read; the previous zone has id {got['zone_id']} "
+            f"(noted {got['at'] or '-'}). Switch DNS to review to list its records.")  # fmt: skip
+        return 0
+    if not got["readable"]:
+        warn(f"the previous zone has id {got['zone_id']} (noted {got['at'] or '-'}), but StackHull could not read "
+             "it (no token stored, or Cloudflare refused or did not answer); open that zone in Cloudflare")  # fmt: skip
+        return 1
+    say(f"previous zone {got['zone_id']} (noted {got['at'] or '-'}): {len(got['masked'])} record(s) with our note")
+    for r in got["masked"]:
+        say(f"  {r['type']:<6} {r['name']}  {r['content']}")
+    if a.export:
+        _old_zone.export(a.export, got)
+        say(f"wrote {a.export} (owner-only; it names the zone)")
+    if a.forget:
+        _old_zone.forget(rt)
+        say("forgot the previous zone")
+    elif got["masked"]:
+        say("remove what you no longer want in Cloudflare; then run `cs dns old-zone --forget`")
     return 0
 
 
@@ -256,10 +293,10 @@ def register(sub: argparse._SubParsersAction) -> None:
     read("pending", "the review queue")
     ap = act.add_parser("apply", help="approve review items (writes the zone)",
                         epilog=_EXIT3)
-    ap.add_argument("ids", nargs="*", metavar="id", help="queue ids, as `cs dns pending` shows them")
+    ap.add_argument("ids", nargs="*", type=int, metavar="id", help="queue ids, as `cs dns pending` shows them")
     ap.add_argument("--all", action="store_true", help="approve everything pending")
     rj = act.add_parser("reject", help="reject review items (not queued again unless they change)")
-    rj.add_argument("ids", nargs="+", metavar="id")
+    rj.add_argument("ids", nargs="+", type=int, metavar="id")
     m = act.add_parser("manual", help="manual records: ls, add, set, rm")
     mact = m.add_subparsers(dest="manual_action", required=True)
     mact.add_parser("ls", help="the manual rows").add_argument("--json", action="store_true",
@@ -282,6 +319,9 @@ def register(sub: argparse._SubParsersAction) -> None:
     rs.add_argument("--force", action="store_true", help="go past the write cap")
     act.add_parser("run", help="queue a reconcile now")
     read("verify", "check the Cloudflare token and the zone")
+    oz = act.add_parser("old-zone", help="list the records the previous zone still holds (read-only)")
+    oz.add_argument("--export", metavar="FILE", help="write them as JSON (mode 0600, no token)")
+    oz.add_argument("--forget", action="store_true", help="clear the remembered previous zone")
 
 
 CLIENT_HANDLERS = {"dns": dns}

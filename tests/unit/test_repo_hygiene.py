@@ -62,6 +62,12 @@ ALLOW_V4 = {
     # the retired SnappyMail v3.0.1.2 pin, named where its retirement is recorded (WP-273a): a four-part
     # version, not an address
     "src/stackhull/apps/snappymail/app.yml": {_v4(3, 0, 1, 2)},
+    # the Paperless Tika sidecar pin (3.3.1.0) and the releases its test names: four-part image versions,
+    # not addresses (the same four-part shape as the SnappyMail pin above)
+    "src/stackhull/apps/paperless/app.yml": {_v4(3, 3, 1, 0)},
+    "tests/golden/paperless/compose.yml": {_v4(3, 3, 1, 0)},
+    "tests/golden/paperless-vpn-shared/compose.yml": {_v4(3, 3, 1, 0)},
+    "tests/unit/test_paperless_tika_pin.py": {_v4(3, 3, 0, 0), _v4(3, 3, 1, 0), _v4(3, 3, 3, 0), _v4(3, 3, 3, 1)},
 }
 _CF6 = _v6(0x2606, 0x4700)
 ALLOW_V6 = {

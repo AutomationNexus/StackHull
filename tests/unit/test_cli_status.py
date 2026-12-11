@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 from _cli_helpers import configure
@@ -34,13 +35,13 @@ def out_json(capsys):
 def test_list_before_and_after_install(world, capsys):
     assert world.run("list", "--json") == 0
     assert out_json(capsys) == {"apps": [
-        {"id": "alpha", "name": "Alpha", "group": "manage", "installed": False, "state": "absent",
+        {"id": "alpha", "name": "Alpha", "group": "manage", "installed": False, "state": "absent", "unhealthy": False,
          "url": None, "lan_port": None,
          "update_available": False, "update_manual_only": False, "source": "bundled", "has_icon": False, "switch": None,
          "capabilities": [],
          "install_exposure": "lan", "install_note": None, "needs_domain": False, "lan_risks": [], "lan_risk_messages": {}, "domain_risk_messages": {},
          "publish_legacy": False},
-        {"id": "beta", "name": "Beta", "group": "manage", "installed": False, "state": "absent",
+        {"id": "beta", "name": "Beta", "group": "manage", "installed": False, "state": "absent", "unhealthy": False,
          "url": None, "lan_port": None,
          "update_available": False, "update_manual_only": False, "source": "bundled", "has_icon": False, "switch": None,
          "capabilities": [],
@@ -138,6 +139,31 @@ def test_logs_follow_polls_non_overlapping_windows(world, capsys, monkeypatch):
     polls = [c.args for c in world.rt.docker.calls if c.method == "logs"][1:]
     assert len(polls) == 2
     assert polls[1]["since"] == polls[0]["until"] and polls[0]["since"] <= polls[0]["until"]
+
+
+def _with_sidecar(world, monkeypatch):
+    real = world.rt.registry.get("alpha")
+    side = SimpleNamespace(all_containers={**real.all_containers, "exporter": real.all_containers["main"]})
+    monkeypatch.setattr(world.rt.registry, "get", lambda app: side if app == "alpha" else real)
+
+
+@pytest.mark.parametrize("name", ["exporter", "cs-alpha-exporter"])
+def test_logs_container_reads_a_sidecar(world, capsys, monkeypatch, name):
+    world.run("install", "alpha")
+    _with_sidecar(world, monkeypatch)
+    world.rt.docker.add_log_lines("cs-alpha", ["main line"])
+    world.rt.docker.add_container("cs-alpha-exporter")
+    world.rt.docker.add_log_lines("cs-alpha-exporter", ["exporter line"])
+    capsys.readouterr()
+    assert world.run("logs", "alpha", "--container", name) == 0
+    assert capsys.readouterr().out.splitlines() == ["exporter line"]
+
+
+def test_logs_unknown_container_is_a_usage_error_that_names_the_containers(world, capsys, monkeypatch):
+    _with_sidecar(world, monkeypatch)
+    assert world.run("logs", "alpha", "--container", "db") == 2
+    assert "alpha has no container 'db'; its containers: main, exporter" in capsys.readouterr().err
+    assert not [c for c in world.rt.docker.calls if c.method == "logs"]
 
 
 def test_logs_for_a_missing_container_is_exit_1(world, capsys):

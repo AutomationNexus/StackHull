@@ -318,7 +318,7 @@ check_11() {
 
 check_12() {
     local name="remove keeps config" out rc reason=""
-    out="$(timeout 600 cs remove "$APP" 2>&1)"
+    out="$(timeout 600 cs remove "$APP" --yes 2>&1)"
     rc=$?
     [ "$rc" -eq 0 ] || reason="cs remove exited ${rc}: $(tail_of "$out"); "
     docker inspect "$CONTAINER" >/dev/null 2>&1 && reason="${reason}container still exists; "
@@ -336,7 +336,7 @@ check_13() {
     rc=$?
     [ "$rc" -eq 0 ] || reason="cs install exited ${rc}: $(tail_of "$out"); "
     [ -e "${CONFIG_DIR}/.m1-gate-marker" ] || reason="${reason}config dir was not reused (marker gone); "
-    out="$(timeout 600 cs remove "$APP" 2>&1)"
+    out="$(timeout 600 cs remove "$APP" --yes 2>&1)"
     rc=$?
     [ "$rc" -eq 0 ] || reason="${reason}cs remove exited ${rc}: $(tail_of "$out"); "
     rm -f -- "${CONFIG_DIR}/.m1-gate-marker"

@@ -49,7 +49,7 @@ def _doctor_fix(rt: Any, a: Any) -> int:
             return 2
         if not ask("Apply? [y/N] "):
             say("aborted; nothing was changed")
-            return 1
+            return _common.DECLINED
     try:
         fix_accept_ra(devs, confirm=True, host=rt.host, db=rt.db)
     except PermissionError:

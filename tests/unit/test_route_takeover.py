@@ -378,6 +378,25 @@ def test_a_normal_removal_closes_the_open_takeover(life, server, tmp_path, appli
         route_takeover.check_undo(rt, "web")
 
 
+def test_a_remove_that_dies_after_the_app_is_gone_never_gets_its_route_restored(life, server, tmp_path, applies,
+                                                                                  monkeypatch):
+    from stackhull.lifecycle import remove, watchers
+
+    rt = build(life, server, tmp_path)
+    run(rt, take_over_route="web")
+    before = row(rt)
+
+    def died(ctx):  # the manager stops once the app is removed, before the job finishes
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(watchers, "after_change", died)
+    with pytest.raises(KeyboardInterrupt):
+        remove._remove_job(JobCtx(rt), {"app": "web"})
+    assert takeovers(rt)[0]["restored_at"] is not None  # the undo window ended with the removal
+    route_takeover.recover(rt)  # the next start
+    assert row(rt) == before  # the external route the app took over stays deleted
+
+
 def test_a_new_takeover_keeps_an_older_open_row_for_recovery(life, server, tmp_path, applies):
     rt = build(life, server, tmp_path)
     route_takeover.begin(JobCtx(rt), "web", "web")

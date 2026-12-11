@@ -236,7 +236,7 @@ def test_backfill_on_a_migrated_host(old):
     _secret(old, "radarr.ui_password", owner="radarr")
     _secret(old, "bazarr.admin_password", owner="bazarr", rotated=True)  # entered with --current later
     _secret(old, "cloudflare.dns_token", kind="token")
-    assert old.migrate() == [1900, 1920, 1960, 1980, 2000, 2010, 2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170]
+    assert old.migrate() == [1900, 1920, 1960, 1980, 2000, 2010, 2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170, 2180]
     got = {r["name"]: (r["source"], r["in_use"])
            for r in old.connection().execute("SELECT name, source, in_use FROM secrets_index")}  # fmt: skip
     assert got == {

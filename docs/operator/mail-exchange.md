@@ -51,7 +51,7 @@ host and never black-hole it (an apex that refuses or answers 404 is the intent,
 
 ## Upgrade impact
 
-An ordinary `cs update stalwart` moves 1.1.1 to 1.2.3 with Exchange **off** and runs the role-permission step (one
+An ordinary `cs update stalwart` moves 1.1.1 to 1.2.x with Exchange **off** and runs the role-permission step (one
 brief extra restart) inside the update job. Check with `cs stalwart exchange status` and `cs doctor`. An update
 snapshots the data first and restores it if its health check fails; a later manual `cs update stalwart --rollback`
 restores that pre-update snapshot, and mail received after the update is lost.

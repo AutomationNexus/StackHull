@@ -296,7 +296,7 @@ def _take(token: str, set_id: str) -> None:
 def export_ticket(set_id: str, rt: Runtime) -> dict[str, Any]:
     """Mint a one-time link for ``GET …/export`` (needs a recent re-auth); a browser download cannot re-auth."""
     try:
-        restore._set_dir(rt, set_id)
+        restore._set_dir(rt, set_id, remember=False)
     except restore.RestoreError as exc:
         raise _refused(exc) from None
     return {"ticket": _issue(set_id), "expires_in": int(TICKET_TTL)}
@@ -360,7 +360,7 @@ def export_set(set_id: str, request: Request, rt: Runtime) -> StreamingResponse:
     if (token := request.query_params.get("ticket")) is not None:
         _take(token, set_id)
     try:
-        setdir = restore._set_dir(rt, set_id)
+        setdir = restore._set_dir(rt, set_id, remember=False)
         idx = restore._index(setdir)
     except restore.RestoreError as exc:
         raise _refused(exc) from None

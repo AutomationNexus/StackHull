@@ -46,13 +46,15 @@ sidecars:
     health: { http: { container: gotenberg, port: 3000, path: /health, expect: [200] } }
   tika:
     image: docker.io/apache/tika
-    tag: 4.2.0
+    # Tika 3: the tika-client that Paperless ships calls the /tika/form routes, which Tika 4 removed, so a Tika 4
+    # sidecar cannot parse a document for it. Upstream's own compose file pairs this release with Paperless 3.5
+    tag: 3.3.1.0
     update:
-      ceiling: "4.2"
+      ceiling: "3"
       scheme: semver
-      series: '^\d+\.\d+\.\d+$'
+      series: '^3\.\d+\.\d+(?:\.\d+)?$'
       blocks:
-        - { from_below: "4.0.0", reason: "never offered to a deployment below Tika 4" }
+        - { from_below: "4.0.0", reason: "Tika 4 drops the /tika/form routes the bundled Paperless client calls; take it with a Paperless that ships a client for it" }
     runs_as: uid
     health: { tcp: { container: tika, port: 9998 } }
   redis:

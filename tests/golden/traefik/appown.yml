@@ -4,6 +4,7 @@ http:
       entryPoints:
       - websecure
       middlewares:
+      - cs-hsts@file
       - cs-strip@file
       priority: 100
       rule: Host(`appown.example.com`)

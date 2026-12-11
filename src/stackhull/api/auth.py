@@ -21,7 +21,7 @@ from fastapi import Request, Response
 from starlette.requests import HTTPConnection
 
 from stackhull.api.errors import ApiError, ErrorCode
-from stackhull.api.hosts import split_host
+from stackhull.api.hosts import LOOPBACK_ADDR, split_host
 from stackhull.core import auth
 
 log = logging.getLogger(__name__)
@@ -85,9 +85,14 @@ def refresh_peers_forced() -> None:
 
 
 def trusted_peer(request: HTTPConnection) -> bool:
-    """Return whether the TCP peer is the edge proxy, whose forwarded headers may be believed."""
+    """Return whether the TCP peer is the edge proxy, whose forwarded headers may be believed.
+
+    A loopback peer is never the edge proxy: forwarded headers from it can never be believed, so
+    the lookup (and the Docker inspect behind it) is skipped outright. This keeps the installer's
+    frequent loopback health polls off the event loop when the daemon is slow or down.
+    """
     peer = request.client.host if request.client else None
-    if peer is None:
+    if peer is None or peer == LOOPBACK_ADDR:
         return False
     if peer not in trusted_proxy_peers():
         _refresh_peers()  # a miss: Traefik may have been recreated with a new address
@@ -104,6 +109,13 @@ def client_ip(request: HTTPConnection) -> str:
 def request_is_https(request: HTTPConnection) -> bool:
     """Return whether the client spoke HTTPS to the edge (the listeners are plain HTTP)."""
     return trusted_peer(request) and request.headers.get("x-forwarded-proto", "").lower() == "https"
+
+
+def hsts_headers(request: HTTPConnection) -> dict[str, str]:
+    """Return the HSTS header when the request arrived over https (directly or via the edge), else nothing."""
+    from stackhull.api.errors import HSTS  # noqa: PLC0415
+
+    return dict(HSTS) if request.url.scheme == "https" or request_is_https(request) else {}
 
 
 def check_origin(request: HTTPConnection) -> None:

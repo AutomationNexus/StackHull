@@ -47,7 +47,15 @@ def _line(r: dict[str, Any]) -> str:
     return head + "".join(f"  | {e}" for e in extra)
 
 
+def _pending(r: dict[str, Any]) -> bool:
+    """Return True for a stored move that was not rolled back (the panel's pending rule, matching ``hasPending``)."""
+    return ((r.get("available_digest") is not None and r.get("available_digest") != r.get("held_digest"))
+            or (r.get("available_tag") is not None and r.get("available_tag") != r.get("held_tag")))
+
+
 def _ls(client: LocalClient, a: Any) -> int:
+    from stackhull.updates.policy import ANNOUNCING  # keeps the parser import light
+
     rows = [r for r in client.get("/api/updates") if not a.app or r["app"] == a.app]
     if a.json:
         say_json(rows)
@@ -56,6 +64,9 @@ def _ls(client: LocalClient, a: Any) -> int:
             say(_line(r))
         if not rows:
             say("no update results")
+        elif pending := sorted({r["app"] for r in rows if r.get("profile") in ANNOUNCING and _pending(r)}):
+            n = len(pending)
+            say(f"{n} app{' has' if n == 1 else 's have'} an update")
     return 0
 
 
@@ -105,7 +116,7 @@ def _apply(client: LocalClient, a: Any) -> int:
     if (a.allow_major or a.allow_untested) and not (
             a.yes or (_common.interactive() and ask(f"Apply {a.app} including {what}? [y/N] "))):
         warn("not done; confirm with --yes")
-        return 1
+        return _common.DECLINED
     body = {"app": a.app, "allow_major": bool(a.allow_major), **({"allow_untested": True} if a.allow_untested else {})}
     out = client.post("/api/updates/apply", body)
     worst = 0

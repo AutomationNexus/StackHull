@@ -17,7 +17,7 @@ UPDATE_USAGE = ("usage: cs update --check [<app>] [--json] | <app> [--yes] | --a
 
 
 def _usage() -> int:
-    say(UPDATE_USAGE)
+    warn(UPDATE_USAGE)
     return 2
 
 
@@ -145,7 +145,7 @@ def _rollback(client: LocalClient, a: Any) -> int:
         say("dry run: nothing was changed")
         return 0
     if not _confirm(a, f"Roll {a.app} back? [y/N] "):
-        return 1
+        return _common.DECLINED
     job = client.post(f"/api/updates/rollback/{a.app}")
     return _show_job(client, job, "update.rollback", a)
 
@@ -164,7 +164,7 @@ def _safe_all(client: LocalClient, a: Any) -> int:
         say("dry run: nothing was changed")
         return 0
     if not _confirm(a, "Update these apps? [y/N] "):
-        return 1
+        return _common.DECLINED
     out = client.post("/api/updates/apply", {"all": True, "safe": True})
     if not out["job_ids"]:
         say("nothing queued")
@@ -195,7 +195,7 @@ def _update_apps(client: LocalClient, a: Any) -> int:
         say("dry run: nothing was changed")
         return 0
     if not _confirm(a, "Update " + (a.app or "these apps") + "? [y/N] "):
-        return 1
+        return _common.DECLINED
     out = client.post("/api/updates/apply", {"all": True} if a.all else {"app": a.app})
     if not out["job_ids"]:
         say("nothing queued")  # WP-214 review S2: the server found nothing to apply (it moved since the list)
@@ -207,7 +207,14 @@ def _update_apps(client: LocalClient, a: Any) -> int:
 
 
 def update(client: LocalClient, a: Any) -> int:
-    """``cs update``: ``--check`` runs the digest check; ``APP`` or ``--all`` applies; ``--rollback`` undoes."""
+    """``cs update``: ``--check`` runs the digest check; ``APP`` or ``--all`` applies; ``--rollback`` undoes.
+
+    ``--json`` is offered with ``--check`` only: an apply or a rollback prints text, so it is refused there (exit 2)
+    rather than printing text to a caller that asked for JSON.
+    """
+    if a.json and not a.check:
+        warn("--json is offered with --check only")
+        return _usage()
     if a.rollback:
         return _rollback(client, a) if a.app and not (a.all or a.check) else _usage()
     if a.all or (a.app and not a.check):
@@ -247,7 +254,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     s.add_argument("--dry-run", action="store_true", help="show what would happen; change nothing")
     s.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     s.add_argument("--no-wait", action="store_true", help="print the job id(s) and return")
-    s.add_argument("--json", action="store_true")
+    s.add_argument("--json", action="store_true", help="with --check: print the results as JSON (refused otherwise)")
 
 
 CLIENT_HANDLERS = {"update": update}

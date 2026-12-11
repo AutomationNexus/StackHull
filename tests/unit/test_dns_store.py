@@ -32,7 +32,7 @@ def test_migration_applies_after_everything_before_it(tmp_path):
     d = Database(tmp_path / "x.db")
     old = [m for m in load_migrations() if m[0] < 1960]
     d.migrate(old)
-    assert d.migrate() == [1960, 1980, 2000, 2010, 2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170]
+    assert d.migrate() == [1960, 1980, 2000, 2010, 2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170, 2180]
     d.close()
 
 
@@ -81,7 +81,7 @@ def test_migration_2010_keeps_the_oldest_of_existing_duplicates(tmp_path):
         "INSERT INTO dns_manual(name, kind, value, created_at, updated_at) "
         "VALUES ('@', 'txt', 'v=spf1 -all', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
     )
-    assert d.migrate() == [2010, 2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170]
+    assert d.migrate() == [2010, 2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170, 2180]
     rows = [tuple(r) for r in conn.execute("SELECT name, kind, v6_suffix, value FROM dns_manual ORDER BY id")]
     assert rows == [("a", "host", "::1", None), ("b", "host", "::3", None), ("@", "txt", None, "v=spf1 -all")]
     d.close()
@@ -132,6 +132,12 @@ def test_pending_is_unique_per_action_and_record(db):
     items = store.list_pending(db)
     assert len(items) == 2
     assert store.drop_pending(db, items[0].id) and len(store.list_pending(db)) == 1
+
+
+def test_the_retired_foreign_update_action_cannot_be_queued(db):
+    with pytest.raises(store.DnsStoreError):
+        store.queue_pending(db, action="update_foreign", record_json="{}", reason="x")
+    assert store.list_pending(db) == []
 
 
 def test_dns_settings_defaults_and_validation(db):
