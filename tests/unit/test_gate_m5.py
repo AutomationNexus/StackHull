@@ -125,7 +125,6 @@ def test_phase_list_and_dispatch_agree() -> None:
     assert _dispatch_phases() == expected
 
 
-
 def _function_body(name: str) -> str:
     m = re.search(rf"^{name}\(\) \{{(.*?)^\}}", TEXT, re.M | re.S)
     assert m, name

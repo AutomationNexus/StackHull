@@ -11,8 +11,10 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# the pinned helper-image table carries an internal owner column that no command prints
-ALLOWED = {"src/stackhull/docker/images.py"}
+# the pinned helper-image table carries an internal owner column that no command prints; only those exact
+# owner values are exempt, not every literal in the file
+OWNER_FILE = "src/stackhull/docker/images.py"
+OWNER_VALUE = re.compile(r"WP-\d{2,3}[a-z]?")
 TAG = re.compile(r"\b(?:WP|ADR)-\d+")
 
 
@@ -29,13 +31,14 @@ def _docstring_nodes(tree: ast.AST) -> set[int]:
 def test_no_executed_string_literal_in_src_carries_a_planning_tag():
     hits: list[str] = []
     for path in sorted((ROOT / "src" / "stackhull").rglob("*.py")):
-        if path.relative_to(ROOT).as_posix() in ALLOWED:
-            continue
+        owner_file = path.relative_to(ROOT).as_posix() == OWNER_FILE
         tree = ast.parse(path.read_text(encoding="utf-8"))
         skip = _docstring_nodes(tree)
         for node in ast.walk(tree):
             if (isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skip
                     and TAG.search(node.value)):  # fmt: skip
+                if owner_file and OWNER_VALUE.fullmatch(node.value):
+                    continue
                 hits.append(f"{path.relative_to(ROOT)}:{node.lineno}")
     assert not hits, "planning tags in string literals: " + ", ".join(hits)
 
