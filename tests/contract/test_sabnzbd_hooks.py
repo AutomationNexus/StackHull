@@ -167,12 +167,16 @@ def test_preseed_leaves_an_inet_exposure_the_operator_set_alone(pilot):
         assert misc(env, "inet_exposure") == mine
 
 
-def test_configure_does_not_rewrite_an_inet_exposure_already_in_the_ini(pilot):
+def test_configure_repairs_a_broken_zero_exposure_and_leaves_any_other_value_alone(pilot):
     env = pilot("sabnzbd")
     preseed(env)
     put(env, re.sub(r"(?m)^inet_exposure = .*$", "inet_exposure = 0", text(env)))
-    configure(env)
-    assert misc(env, "inet_exposure") == "0"
+    configure(env)  # an install that predates the preseed kept the stock 0 and got a 403 after the upgrade
+    assert misc(env, "inet_exposure") == "4"
+    for mine in ("1", "3", "5", "7"):
+        put(env, re.sub(r"(?m)^inet_exposure = .*$", f"inet_exposure = {mine}", text(env)))
+        configure(env)
+        assert misc(env, "inet_exposure") == mine  # the operator's or SABnzbd's own value is never overwritten
 
 
 def test_preseed_without_a_domain_whitelists_only_the_cs_alias_and_its_port(pilot):

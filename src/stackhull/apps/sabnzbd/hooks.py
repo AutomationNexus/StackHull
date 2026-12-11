@@ -5,8 +5,9 @@ Notes
 ``sabnzbd.ini`` is the one source of truth, written before the first start (``harvest`` preseed) and kept right by
 ``configure`` (``edit_config``: stop, edit, start, only when the text really changes). ``[misc]`` carries ``api_key``,
 ``username``, ``password`` (plain, SABnzbd's own form), ``host_whitelist``, ``download_dir``, ``complete_dir`` and
-``inet_exposure`` (preseed only, and only when the ini has none: an operator's own value stays); every key name and
-value shape here was proved against the pinned image (the WP-265 smoke).
+``inet_exposure`` (preseeded when the ini has none; ``configure`` repairs the stock ``0`` an older install never
+replaced, and any other value is the operator's or SABnzbd's own and stays); every key name and value shape here was
+proved against the pinned image (the WP-265 smoke).
 
 The login: SABnzbd lets anyone in while the account is empty, so ``admin`` and the stored ``ui_password`` are seeded
 while the ini has no password; an operator's own account is left alone (the stored value then counts as kept). The
@@ -124,7 +125,11 @@ def _folders(ctx):
 
 
 def _preseed(ctx, text):
-    """Write the first ``sabnzbd.ini``: key, login, folders, whitelist; a key or a setting already there stays."""
+    """Write the first ``sabnzbd.ini``: key, login, folders, whitelist; a key or a setting already there stays.
+
+    ``inet_exposure`` is written at 4 ("login required for local clients too"); ``configure`` repairs a stock 0 on an
+    install that predates this preseed.
+    """
     key = _follow_key(ctx, text)
     if not _bare(ini_get(text, SECTION, "api_key")):
         text = ini_set(text, SECTION, "api_key", key)
@@ -176,6 +181,10 @@ def configure(ctx):
         text = _whitelist(ctx, text)
         if not _bare(ini_get(text, SECTION, "api_key")):
             text = ini_set(text, SECTION, "api_key", key)
+        if _bare(ini_get(text, SECTION, "inet_exposure")) == "0":
+            # an older install never preseeded this, so it runs the stock 0 (a 403 to every routed request): repair it
+            # here, on the upgrade's redeploy. Any other value is the operator's or SABnzbd's own and stays as it is
+            text = ini_set(text, SECTION, "inet_exposure", INET_EXPOSURE)
         return _login(text, password, seen)
 
     changed = edit_config(ctx, CFG, edit)
