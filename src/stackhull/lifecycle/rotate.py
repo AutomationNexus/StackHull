@@ -149,8 +149,9 @@ def _keep_unconfirmed(rt: Any, m: Any, name: str, value: str) -> bool:
         rt.secrets.set(f"{m.id}.{name}", value, kind=spec_of(m, name).kind, owner_app=m.id,
                        source="generated", in_use=None)
         return True
-    except Exception:  # noqa: BLE001 - the original failure is what the job reports
-        log.warning("the generated value of %s.%s could not be kept", m.id, name, exc_info=True)
+    except Exception as err:  # noqa: BLE001 - the original failure is what the job reports
+        # Type only, no traceback: the exception was raised while storing this value and can quote it.
+        log.warning("the generated value of %s.%s could not be kept (%s)", m.id, name, type(err).__name__)
         return False
 
 
