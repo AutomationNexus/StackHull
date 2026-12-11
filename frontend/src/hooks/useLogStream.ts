@@ -4,11 +4,14 @@
    one hook; a daemon-journal frame (WP-340b) also carries a timestamp and a journald priority.
 
    An app or daemon stream that drops is reopened by the hook itself, with the delays a job stream uses (1 s, 2 s,
-   4 s), and shows `reconnecting` meanwhile. Only a job stream's server replays (`Last-Event-ID`), and a native
-   EventSource cannot send that header, so a reopen asks for a fresh tail and the lines start over. A stream the
-   route refused on its first connection is not retried: the probe says why. */
+   4 s), and shows `reconnecting` meanwhile. The delays are a real budget: a connection must stay up for
+   `RECONNECT_STABLE_MS` before it counts as healthy and starts them over, so a proxy that relays the fresh tail
+   and then drops every connection ends in the stopped state instead of reopening every second. Only a job
+   stream's server replays (`Last-Event-ID`), and a native EventSource cannot send that header, so a reopen asks
+   for a fresh tail and the lines start over. A stream the route refused on its first connection is not retried:
+   the probe says why. */
 import { useEffect, useRef, useState } from 'react'
-import { RECONNECT_MS, UNREADABLE, guardedParser } from '../api/sse'
+import { RECONNECT_MS, RECONNECT_STABLE_MS, UNREADABLE, guardedParser } from '../api/sse'
 
 export interface LogEntry {
   /** A running counter, never an array index and never reset for the life of the hook. */
@@ -150,6 +153,10 @@ export function useLogStream(url: string | null, opts: LogStreamOptions = {}): L
     }
 
     const es = new EventSource(url)
+    // A connection counts as healthy only after it has stayed up for RECONNECT_STABLE_MS; until then a frame only
+    // ends the reconnecting banner and never refills the budget, so a proxy that relays the tail and drops at once
+    // cannot reopen for ever.
+    const steady = setTimeout(() => { budget.current.used = 0 }, RECONNECT_STABLE_MS)
     const parse = guardedParser<Event>(() => {
       // A run of unreadable frames ends the stream; closing stops the replay of the same bad frames.
       finished = true
@@ -157,12 +164,7 @@ export function useLogStream(url: string | null, opts: LogStreamOptions = {}): L
       apply((s) => ({ ...s, problem: UNREADABLE, failed: kind === 'job' ? true : s.failed }))
     })
 
-    // A connection that opens or delivers a frame is healthy again: the next blip starts from the first delay.
-    const healthy = () => {
-      if (budget.current.used === 0) return
-      budget.current.used = 0
-      setWaiting(null)
-    }
+    const healthy = () => setWaiting(null)
     es.onopen = healthy
 
     es.onmessage = (e: MessageEvent<string>) => {
@@ -216,6 +218,7 @@ export function useLogStream(url: string | null, opts: LogStreamOptions = {}): L
       // a drop, or any failure while reopening (a proxy answering 502 as the daemon restarts), is worth a retry.
       const refused = es.readyState === EventSource.CLOSED && id === url
       es.close() // the browser's own retry would replay the tail on top of the lines already shown
+      clearTimeout(steady) // this connection is over; it will not become healthy now
       if (!refused && budget.current.used < RECONNECT_MS.length) {
         const delay = RECONNECT_MS[budget.current.used]
         budget.current.used += 1
@@ -238,6 +241,7 @@ export function useLogStream(url: string | null, opts: LogStreamOptions = {}): L
       if (raf) cancelAnimationFrame(raf)
       if (timer !== null) clearTimeout(timer)
       if (retryTimer !== null) clearTimeout(retryTimer)
+      clearTimeout(steady)
       es.close()
       if (flushRef.current === flush) flushRef.current = () => undefined
     }

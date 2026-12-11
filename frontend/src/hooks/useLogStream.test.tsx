@@ -285,7 +285,7 @@ describe.each(['app', 'daemon'] as const)('a dropped %s stream', (kind) => {
     expect(ES.instances).toHaveLength(4)
   })
 
-  test('a frame on the new connection ends the reconnecting state and refills the budget', () => {
+  test('a frame on the new connection ends the reconnecting state, but does not refill the budget by itself', () => {
     vi.useFakeTimers()
     const frames = stubFrames()
     let state: LogStream | null = null
@@ -296,11 +296,51 @@ describe.each(['app', 'daemon'] as const)('a dropped %s stream', (kind) => {
     frames.run()
     expect(state!.reconnecting).toBe(false)
     expect(state!.lines.map((l) => l.text)).toEqual(['tail line'])
-    drop(ES.instances[1]) // a later blip starts from the first delay again
-    act(() => { vi.advanceTimersByTime(999) })
+    // the tail alone does not prove the connection healthy: the next drop takes the second delay
+    drop(ES.instances[1])
+    act(() => { vi.advanceTimersByTime(1999) })
     expect(ES.instances).toHaveLength(2)
     act(() => { vi.advanceTimersByTime(1) })
     expect(ES.instances).toHaveLength(3)
+  })
+
+  test('a connection that stays up for a while refills the budget when it drops', () => {
+    vi.useFakeTimers()
+    let state: LogStream | null = null
+    render(<Probe url={url} opts={{ kind }} onState={(s) => { state = s }} />)
+    drop(ES.instances[0]) // the first delay is spent
+    act(() => { vi.advanceTimersByTime(1000) }) // the new connection opens here
+    act(() => { vi.advanceTimersByTime(5000) }) // and stays up long enough to count as healthy
+    drop(ES.instances[1])
+    act(() => { vi.advanceTimersByTime(999) })
+    expect(ES.instances).toHaveLength(2)
+    act(() => { vi.advanceTimersByTime(1) }) // a later blip starts from the first delay again
+    expect(ES.instances).toHaveLength(3)
+  })
+
+  test('a proxy that drops every connection right after the fresh tail spends the budget and stops', async () => {
+    vi.useFakeTimers()
+    const frames = stubFrames()
+    const probe = vi.fn(async () => 'The log stream was interrupted.')
+    let state: LogStream | null = null
+    render(<Probe url={url} opts={{ kind, probe }} onState={(s) => { state = s }} />)
+    // every connection relays the same tail, then dies at once: none is ever healthy
+    for (const [at, delay] of [[0, 1000], [1, 2000], [2, 4000]] as const) {
+      emit(ES.instances[at], { type: 'log', line: 'same tail' })
+      frames.run()
+      drop(ES.instances[at])
+      expect(state!.reconnecting).toBe(true)
+      act(() => { vi.advanceTimersByTime(delay) })
+      expect(ES.instances).toHaveLength(at + 2)
+    }
+    emit(ES.instances[3], { type: 'log', line: 'same tail' })
+    frames.run()
+    await act(async () => { ES.instances[3].onerror?.() })
+    expect(probe).toHaveBeenCalledOnce()
+    expect(state!.problem).toBe('The log stream was interrupted.')
+    expect(state!.reconnecting).toBe(false)
+    act(() => { vi.advanceTimersByTime(60_000) })
+    expect(ES.instances).toHaveLength(4) // the stopped state holds: nothing reopens
   })
 
   test('a terminal end frame closes without any retry', () => {
