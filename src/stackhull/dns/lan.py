@@ -36,6 +36,7 @@ import ipaddress
 import json
 import logging
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
@@ -265,6 +266,17 @@ def with_block(rest: list[str], at: int, block: list[str]) -> list[str]:
     return rest[:at] + [BEGIN, *block, END] + rest[at:]
 
 
+def _dropped(cur: list[str], old: list[str], lines: list[str]) -> int:
+    """Count the rule and marker lines a rewrite drops, including a collapsed duplicate block.
+
+    Rule lines compare as multisets, so a duplicate managed block's repeated rules count, and every managed
+    marker beyond the single block that is written is an operator-visible removal even when the rules match.
+    """
+    rules = sum((Counter(old) - Counter(lines)).values())
+    marks = max(0, sum(1 for r in cur if r.strip() in BEGINS or r.strip() in ENDS) - 2)
+    return rules + marks
+
+
 def _hook(jctx: Any, action: str, pairs: list[Pair]) -> dict[str, Any]:
     return _call(jctx, action, [list(p) for p in pairs])
 
@@ -421,7 +433,7 @@ def _write_block(rt: Any, jctx: Any, cur: list[str], lines: list[str], res: LanR
         res.reason = str(got.get("reason") or "set_rules failed")
         res.added = 0
         return
-    res.removed += len(set(old) - set(lines))
+    res.removed += _dropped(cur, old, lines)
     store.set_state(rt.db, RULES, json.dumps(lines))
 
 
