@@ -55,10 +55,10 @@ def test_media_golden(app_id):
         pytest.fail("\n".join(diff))
 
 
-def test_the_claim_is_only_a_placeholder_and_the_port_is_mapped():
+def test_the_claim_is_only_a_placeholder_and_the_image_gets_no_service_port_variable():
     text = render("plex").compose_yaml.decode()
     assert "PLEX_CLAIM: ${CS_SECRET__CLAIM:-}" in text
-    assert "MAP_SERVICE_PORT: '64209'" in text and "VERSION: docker" in text
+    assert "VERSION: docker" in text and "MAP_SERVICE_PORT" not in text
     assert "/transcode" in text and "/ssl" in text
 
 
@@ -96,9 +96,11 @@ def test_trawl_golden_has_the_redis_sidecar_and_publishes_nothing():
     assert "- redis-server" in text and "shm_size: 2gb" in text
 
 
-def test_byparr_mounts_its_screenshots_under_the_config_root():
+def test_byparr_sets_only_the_env_it_reads_and_mounts_nothing_of_its_own():
     text = render("byparr").compose_yaml.decode()
-    assert "config/Byparr/screenshots" in text and "target: /app/screenshots" in text and "shm_size: 2gb" in text
+    assert "LOG_LEVEL: info" in text and "shm_size: 2gb" in text
+    assert "LOG_HTML" not in text and "CAPTCHA_SOLVER" not in text
+    assert "/app/screenshots" not in text and "config/Byparr" not in text
 
 
 def test_crossseed_mounts_the_bt_backup_read_only_and_runs_the_daemon():

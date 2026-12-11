@@ -139,6 +139,25 @@ def _need_installed(rt: Any, app_id: str) -> AppManifest:
     return manifest_for(rt, app_id)
 
 
+def repair_auth_mode(ctx: JobContext, m: AppManifest, app: records.AppRecord) -> records.AppRecord:
+    """Move a stored ``app`` mode to the manifest default once the manifest no longer allows a login.
+
+    A row written by a manifest that declared its own login stays ``app`` after that login is removed, so the login
+    guard would probe an app with no login and warn every 15 minutes. Only the exact ``app`` value is repaired, and
+    only when the manifest no longer allows it; every other row (an SSO mode, or a mode the manifest still allows) is
+    left alone, so an operator's choice is never overwritten. The caller runs this on every redeploy; a repaired row
+    no longer matches, so it is a one-time write.
+    """
+    if app.auth_mode != "app" or "app" in m.auth_allowed:
+        return app
+    target = m.auth.default
+    records.upsert_app(ctx.runtime.db, app.id, options=app.options, exposure=app.exposure, auth_mode=target)
+    activity.record(ctx.runtime.db, actor="system", action="app.auth_mode", target=app.id,
+                    detail={"from": "app", "to": target, "reason": "the manifest no longer declares a login"})  # fmt: skip
+    ctx.log(f"{app.id}: its manifest no longer declares a login; the stored app mode becomes {target!r}")
+    return records.get_app(ctx.runtime.db, app.id) or app
+
+
 # -- declared external mounts (WP-66, R59): gate every manager-initiated create/start, hold what
 # -- already ran against a mount that is gone, and release only what this manager itself held.
 
@@ -948,6 +967,7 @@ def redeploy_app(
     # D32: a fresh install takes the newest generation the settings unlock; a failed one gives the pick back
     pinned = pin_fresh_generation(rt, app_id) if installing else False
     m = manifest_for(rt, app_id)
+    app = repair_auth_mode(ctx, m, app)
     from stackhull.lifecycle import shared_vpn  # shared_vpn imports this module
 
     # a join or a leave moves a vpn_shared app's ports: the route and its links follow them (ADR-077)

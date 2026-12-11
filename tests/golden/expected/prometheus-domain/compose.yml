@@ -11,14 +11,13 @@ services:
     command:
     - --config.file=/etc/prometheus/prometheus.yml
     - --storage.tsdb.path=/prometheus
-    - --storage.tsdb.retention.time=15d
     container_name: cs-prometheus
     image: docker.io/prom/prometheus@sha256:3ccd15422f6eb15817d61b1253f128303754aa389f27461794f562fe5566c60f
     labels:
       io.stackhull.app: prometheus
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:209d207cde04ae8e52c168035f134004bda62c922d011d18a6da1bde92a14310
+      io.stackhull.render-hash: sha256:a977d7a8aaedd84e2e9e4c86e5f8fe2be95394565ac8ea70d52972ca11479b5f
       io.stackhull.rev: '1'
       io.stackhull.service: prometheus
       io.stackhull.tag: v3.16.0

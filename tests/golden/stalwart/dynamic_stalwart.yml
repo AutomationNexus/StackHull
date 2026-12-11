@@ -4,6 +4,7 @@ http:
       entryPoints:
       - websecure
       middlewares:
+      - cs-hsts@file
       - cs-strip@file
       priority: 100
       rule: Host(`stalwart.example.com`) || Host(`mail.example.com`) || Host(`autodiscover.example.com`) || Host(`autoconfig.example.com`) || Host(`mta-sts.example.com`)

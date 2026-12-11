@@ -2,7 +2,8 @@
 
 ``PortMap`` is the ``ports`` a template sees. ``ports.get(key)`` is the read for a port that an exposure may leave
 unpublished (it answers ``None``); ``ports[key]`` on such a port is a render error that names the app, the port and
-the exposure. Plex is the one bundled app that names its own host port: it falls back to its container port.
+the exposure. No bundled app reads a port map today; the Plex bundle used to, until it dropped the variable the
+image never read (the last test pins that).
 """
 
 from __future__ import annotations
@@ -52,14 +53,19 @@ def test_a_template_that_asks_gets_its_fallback_and_one_that_indexes_is_refused(
 
 
 @pytest.mark.parametrize(
-    ("exposure", "legacy", "port"),
-    [("internal", False, "32400"), ("internal", True, "64209"), ("lan", False, "64209"), ("domain", False, "64209")],
+    ("exposure", "legacy", "published_64209"),
+    [("internal", False, False), ("internal", True, True), ("lan", False, True), ("domain", False, True)],
 )
-def test_plex_names_its_container_port_only_when_its_host_port_is_not_published(exposure, legacy, port):
+def test_plex_sets_no_service_port_variable_and_publishes_its_host_port_only_where_the_exposure_does(
+    exposure, legacy, published_64209
+):
     m = Registry.load().get("plex")
     c = ctx(exposure=exposure, options={}, digests={k: digest(k) for k in m.all_containers})
     binds = desired_binds(m, {}, exposure, c.settings, publish_legacy=legacy)
     doc = yaml.safe_load(render_app(m, replace(c, binds=binds), load_templates(m.id)).compose_yaml)
-    assert str(doc["services"]["plex"]["environment"]["MAP_SERVICE_PORT"]) == port
+    env = doc["services"]["plex"]["environment"]
+    # the linuxserver image does not read MAP_SERVICE_PORT, so the bundle must not carry it (it only looked like a setting)
+    assert "MAP_SERVICE_PORT" not in env
+    assert env["VERSION"] == "docker"
     published = [str(p) for p in doc["services"]["plex"].get("ports", [])]
-    assert any("64209" in p for p in published) is (port == "64209")
+    assert any("64209" in p for p in published) is published_64209

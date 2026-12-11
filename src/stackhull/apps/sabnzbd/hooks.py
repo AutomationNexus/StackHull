@@ -4,8 +4,15 @@ Notes
 -----
 ``sabnzbd.ini`` is the one source of truth, written before the first start (``harvest`` preseed) and kept right by
 ``configure`` (``edit_config``: stop, edit, start, only when the text really changes). ``[misc]`` carries ``api_key``,
-``username``, ``password`` (plain, SABnzbd's own form), ``host_whitelist``, ``download_dir`` and ``complete_dir``; every
-key name and value shape here was proved against the pinned image (the WP-265 smoke).
+``username``, ``password`` (plain, SABnzbd's own form), ``host_whitelist``, ``download_dir``, ``complete_dir`` and
+``inet_exposure`` (preseeded when the ini has none; ``configure`` repairs the stock ``0`` an older install never
+replaced, and any other value is the operator's or SABnzbd's own and stays); every key name and value shape here was
+proved against the pinned image (the WP-265 smoke).
+
+A stock ``inet_exposure`` of 0 is raised to 4 on the next ``configure``: at 0 a local client gets the UI without
+signing in (a 200, which the login probe reads as "no login"). An operator who deliberately wants no external web
+UI sets the app's exposure to ``lan`` or ``internal`` in StackHull; a value edited back to 0 in SABnzbd's own
+settings is raised again at the next redeploy.
 
 The login: SABnzbd lets anyone in while the account is empty, so ``admin`` and the stored ``ui_password`` are seeded
 while the ini has no password; an operator's own account is left alone (the stored value then counts as kept). The
@@ -45,6 +52,11 @@ CATEGORY = re.compile(r"[A-Za-z0-9._-]+")
 # the ini holds the UI password and the API key: 0660 (owner + media group) instead of the config default 0664, and
 # SABnzbd writes it as 911:911 itself (WP-273a, audit L2)
 MODE = 0o660
+# SABnzbd's own default (0) denies the web UI to any request whose ``X-Forwarded-For`` names a public address, and Traefik
+# always sets that header, so a domain exposure would answer 403 "External internet access denied" before the login page.
+# 4 is "web UI, login required for local clients too": external traffic is admitted and every client must sign in. 5 would
+# let a local client in without the sign-in (Traefik's own address is local), so the login probe would see an open UI
+INET_EXPOSURE = "4"
 
 
 def _bare(value):
@@ -118,12 +130,16 @@ def _folders(ctx):
 
 
 def _preseed(ctx, text):
-    """Write the first ``sabnzbd.ini``: key, login, folders, whitelist; a key or a setting already there stays."""
+    """Write the first ``sabnzbd.ini``: key, login, folders, whitelist; a key or a setting already there stays.
+
+    ``inet_exposure`` is written at 4 ("login required for local clients too"); ``configure`` repairs a stock 0 on an
+    install that predates this preseed.
+    """
     key = _follow_key(ctx, text)
     if not _bare(ini_get(text, SECTION, "api_key")):
         text = ini_set(text, SECTION, "api_key", key)
     text = _login(text, ensure_secret(ctx, "ui_password", kind="password"), {})
-    for name, value in (("download_dir", INCOMPLETE), ("complete_dir", COMPLETE)):
+    for name, value in (("download_dir", INCOMPLETE), ("complete_dir", COMPLETE), ("inet_exposure", INET_EXPOSURE)):
         if not _bare(ini_get(text, SECTION, name)):
             text = ini_set(text, SECTION, name, value)
     _folders(ctx)
@@ -170,6 +186,10 @@ def configure(ctx):
         text = _whitelist(ctx, text)
         if not _bare(ini_get(text, SECTION, "api_key")):
             text = ini_set(text, SECTION, "api_key", key)
+        if _bare(ini_get(text, SECTION, "inet_exposure")) == "0":
+            # an older install never preseeded this, so it runs the stock 0 (a 403 to every routed request): repair it
+            # here, on the upgrade's redeploy. Any other value is the operator's or SABnzbd's own and stays as it is
+            text = ini_set(text, SECTION, "inet_exposure", INET_EXPOSURE)
         return _login(text, password, seen)
 
     changed = edit_config(ctx, CFG, edit)

@@ -122,6 +122,7 @@ test('a digest-only move shows the digests moving under the same tag, and counts
   render(<OfferSummary r={r} />)
   expect(screen.getByText(/4\.0\.1 digest aaaaaaaaaaaa → bbbbbbbbbbbb/)).toBeInTheDocument()
   expect(screen.getByText('same tag')).toBeInTheDocument()
+  expect(screen.getByText('Upstream rebuilt this tag; no release notes exist for it.')).toBeInTheDocument()
 })
 
 test('a row with nothing to say is not a summary and renders no digest line (WP-2)', () => {

@@ -98,7 +98,7 @@ def container_auto_update(rt: Any, app_id: str, container: str) -> bool:
     """Return the container's own manifest flag, whatever the app toggle says (WP-24).
 
     A sidecar inherits the app toggle unless its manifest sets ``auto_update: false``; a main container can pin
-    itself the same way (sftpgo's untested edge image, WP-349 OD3). False for an unknown app or container.
+    itself the same way (whisparr's unparseable hotio tag). False for an unknown app or container.
     """
     try:
         return manifest_for(rt, app_id).all_containers[container].auto_update

@@ -15,7 +15,6 @@ services:
             count: all
             driver: nvidia
     environment:
-      MAP_SERVICE_PORT: '64209'
       NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
       NVIDIA_VISIBLE_DEVICES: all
       PGID: '911'
@@ -28,7 +27,7 @@ services:
       io.stackhull.app: plex
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:8f93b28a7b7da79767c573a7320c39f6bfb338cfb8ef0f5bf146c6fcc1e6b42f
+      io.stackhull.render-hash: sha256:cba57823f61f6254146d36d84ba4733b799d75be15497813f17a1482527b6f1c
       io.stackhull.rev: '1'
       io.stackhull.service: plex
       io.stackhull.tag: 1.43.6.11212-fa660d0cd-ls336

@@ -35,6 +35,9 @@ export function OfferSummary({ r, label }: { r: Row; label?: string }) {
           <Badge>same tag</Badge>
         </p>
       )}
+      {!offer && r.available_digest && !notes && (
+        <p className="nu-meta muted">Upstream rebuilt this tag; no release notes exist for it.</p>
+      )}
       {offer && r.risk && (
         <Alert tone="fail" label={RISK_LABEL[r.risk.kind]}>{r.risk.note}</Alert>
       )}

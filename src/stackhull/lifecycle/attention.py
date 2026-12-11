@@ -278,12 +278,12 @@ def _update_available(ctx: Ctx) -> list[Item]:
     apps = {a for a in apps if policy.profile_of(rt, a) in policy.ANNOUNCING}  # a manual or pinned app stays quiet
     if not apps:
         return []
-    from stackhull.updates import apply  # noqa: PLC0415
-
-    safe = {e["app"] for e in apply.safe_plan(rt)} & apps
-    manual = status._manual_only(rt, apps) - safe
-    detail = (f"{len(apps)} app(s) have an update, {len(safe)} safe to apply"
-              + (f"; {len(manual)} manual only." if manual else "."))
+    manual = status._manual_only(rt, apps)  # every offer is one the schedule never applies
+    safe = {a for a in apps - manual if policy.profile_of(rt, a) == "safe"}  # the schedule applies them
+    off = apps - manual - safe  # offers the schedule would take, on apps whose auto-update is off
+    n = len(apps)
+    detail = (f"{n} app{' has' if n == 1 else 's have'} an update"
+              f" \u2014 {len(safe)} auto, {len(manual)} manual only, {len(off)} auto-update off")
     return [Item("update.available", "update.available", "info", "App updates available", detail, None, None,
                  ("Review updates", "/settings/updates"))]  # fmt: skip
 
