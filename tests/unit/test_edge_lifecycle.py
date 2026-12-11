@@ -524,3 +524,11 @@ def test_the_raw_tcp_check_warns_while_the_direct_host_port_remains(env):
     bind(env, "appraw", "main", 32400, host_port=64209)
     r = _doctor(env)
     assert r.status == "warn" and "appraw: 64209/tcp" in r.summary
+
+
+def test_the_shared_middlewares_are_written_before_any_router_file(env):
+    add(env, "appsso")
+    written = run(env).written
+    assert "dynamic/_middlewares.yml" in written and "dynamic/_edge.yml" in written
+    assert written.index("dynamic/_middlewares.yml") < min(
+        written.index(p) for p in written if p.startswith("dynamic/") and p != "dynamic/_middlewares.yml")

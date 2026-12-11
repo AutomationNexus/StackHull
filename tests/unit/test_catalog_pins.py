@@ -26,8 +26,6 @@ CONTAINERS = [
 
 # containers allowed to have no update block, each with its reason
 NO_UPDATE_BLOCK = {
-    "sftpgo/main": "stays on edge-alpine-slim: the newest stable (v2.7.6) is older than that edge build; "
-                   "digest-only, auto_update off (WP-349 OD3)",
     "whisparr/main": "hotio's `v2-2.3.0-release.455` carries a `v2-` prefix the version parser cannot read; digest-only",
     "immich/database": "the immich vectorchord/pgvectors Postgres tag (14-vectorchord0.4.3-pgvectors0.2.0) is not a "
                        "version of one series; pinned by tag with auto_update off, digest-only (WP-271)",
@@ -40,9 +38,7 @@ NO_UPDATE_BLOCK_AUTO = {
 }
 
 # containers allowed an exact-version-less tag, each with its reason
-FLOATING_TAG = {
-    "sftpgo/main": "edge-alpine-slim is the deliberate stay-on-edge pin (see above)",
-}
+FLOATING_TAG: dict[str, str] = {}
 
 # the pin must read as a dotted version of at least three numbers somewhere in the tag
 EXACT = re.compile(r"\d+\.\d+\.\d+")
@@ -141,14 +137,21 @@ def test_the_digest_only_containers_carry_no_ceiling():
     assert all(s.update is None for n, s in CONTAINERS if n in NO_UPDATE_BLOCK)
 
 
-def test_sftpgo_never_auto_moves_its_untested_edge_digest():  # WP-349 OD3
-    """No update block means no R5 floating-tag guard, so only the container flag keeps the schedule off it."""
-    by = dict(CONTAINERS)
-    assert by["sftpgo/main"].auto_update is False
+def test_sftpgo_is_pinned_to_a_stable_release_of_its_alpine_slim_line():
+    """SFTPGo used to follow a rolling edge build with the schedule held off; it is a pinned 2.8 release now."""
+    spec = dict(CONTAINERS)["sftpgo/main"]
+    assert spec.tag == "v2.8.0-alpine-slim" and spec.auto_update is not False
+    u = spec.update
+    assert u is not None and u.scheme == "semver" and u.ceiling == "2.8"
+    ceiling = versions.parse_ceiling(u.ceiling, u.scheme)
+    reads = lambda tag: versions.parse(tag, u.scheme, u.series)  # noqa: E731
+    assert reads(spec.tag) is not None and versions.within_ceiling(reads(spec.tag), ceiling)
+    assert reads("v2.8.1-alpine-slim") is not None and versions.within_ceiling(reads("v2.8.1-alpine-slim"), ceiling)
+    assert not versions.within_ceiling(reads("v2.9.0-alpine-slim"), ceiling)  # a new minor waits for a tested pin
+    for other in ("edge-alpine-slim", "v2.8.0", "v2.8.0-alpine", "v2.8.0-slim", "v2.8-alpine-slim", "v2.8.0-plugins"):
+        assert reads(other) is None, f"{other} is another variant of the image and must not read as a release"
     text = (resources.files("stackhull.apps") / "sftpgo" / "app.yml").read_text(encoding="utf-8")
-    lines = text.splitlines()
-    at = lines.index("    auto_update: false")
-    assert lines[at - 1].lstrip().startswith("#")  # the reason rides above the flag
+    assert "auto_update: false" not in text and "edge" not in spec.tag
 
 
 def test_a_follower_shares_its_mains_ceiling_in_the_catalog():
