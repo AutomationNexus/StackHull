@@ -26,11 +26,11 @@ KEYS = {
 }
 
 
-def _env(app_id: str, **over) -> dict:
+def _env(app_id: str, exposure: str = "internal", **over) -> dict:
     s = settings()
     m = load_manifest(BUNDLED / app_id / "app.yml")
     ctx = RenderContext(settings=s, state=STATE, digests=dict.fromkeys(m.all_containers, "sha256:" + "a" * 64),
-                        rev=1, options={}, exposure="internal", binds=desired_binds(m, {}, "internal", s), **over)
+                        rev=1, options={}, exposure=exposure, binds=desired_binds(m, {}, exposure, s), **over)
     out = render_app(m, ctx, load_templates(app_id, BUNDLED))
     return yaml.safe_load(out.compose_yaml)["services"][app_id]["environment"]
 
@@ -52,8 +52,10 @@ def test_sftpgo_reads_the_client_address_from_the_proxy_header_from_the_rightmos
     assert not any(k.startswith("SFTPGO_SFTPD__BINDINGS__0__PROXY") for k in env)  # the SFTP port is no proxy path
 
 
-def test_paperless_pins_the_hop_count_to_the_one_edge_hop():
-    env = _env("paperless")
-    assert env["PAPERLESS_ALLAUTH_TRUSTED_PROXY_COUNT"] == "1"
+@pytest.mark.parametrize(("exposure", "hops"), [("domain", "1"), ("lan", "0"), ("internal", "0")])
+def test_paperless_counts_the_edge_hop_only_when_the_edge_is_its_only_path(exposure, hops):
+    # on lan a client reaches the host port directly: a hop count would take its own X-Forwarded-For entry
+    env = _env("paperless", exposure)
+    assert env["PAPERLESS_ALLAUTH_TRUSTED_PROXY_COUNT"] == hops
     assert "PAPERLESS_TRUSTED_PROXIES" not in env  # a CIDR list would never match the login log's per-hop prefix check
     assert "PAPERLESS_ALLAUTH_TRUSTED_CLIENT_IP_HEADER" not in env

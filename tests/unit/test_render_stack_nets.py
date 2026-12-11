@@ -12,7 +12,12 @@ from stackhull.apps import linknet, stacknet, vpn
 from stackhull.apps.manifest import load_manifest
 from stackhull.core.paths import StatePaths
 from stackhull.core.settings import Settings
+from stackhull.lifecycle import options as app_options
+from stackhull.lifecycle import records as app_records
+from stackhull.lifecycle import stack_net as ledger
 from stackhull.lifecycle.alloc import desired_binds
+from stackhull.lifecycle.redeploy import redeploy_app as deploy
+from stackhull.render import compose as render_compose
 from stackhull.render.compose import RenderContext, RenderError, SharedMember, render_app, render_shared_vpn
 
 ROOT = Path(__file__).parents[2]
@@ -206,23 +211,19 @@ def test_the_flag_alone_changes_nothing_without_stack_nets():
 
 
 def test_app_subnets_are_empty_on_core_and_the_stack_rows_when_segmented(lrt):  # noqa: F811
-    from stackhull.lifecycle import stack_net  # noqa: PLC0415
-
     m = lrt.registry.get("grafana")
-    stack_net.allocate_all(lrt)
-    assert stack_net.app_subnets(lrt.db, m) == ()  # still on the core network
-    row = stack_net.get(lrt.db, stacknet.stack_of(m))
+    ledger.allocate_all(lrt)
+    assert ledger.app_subnets(lrt.db, m) == ()  # still on the core network
+    row = ledger.get(lrt.db, stacknet.stack_of(m))
     lrt.docker.network_create(row["network"], driver="bridge", enable_ipv6=False, ipam=[], labels={})
-    stack_net.set_app_state(lrt.db, "grafana", stacknet.stack_of(m), row["network"], "segmented")
-    own = stack_net.app_subnets(lrt.db, m)
+    ledger.set_app_state(lrt.db, "grafana", stacknet.stack_of(m), row["network"], "segmented")
+    own = ledger.app_subnets(lrt.db, m)
     assert own[0] == row["v4_subnet"]
     assert own[1:] == ((row["v6_subnet"],) if row["v6_subnet"] else ())
 
 
 def test_the_render_hands_the_own_subnets_to_the_template_context(monkeypatch):
-    from stackhull.render import compose as render_compose  # noqa: PLC0415
-
-    own = ("10.89.5.0/24", "2001:db8:89:5::/64")
+    own = ("198.51.100.0/24", "2001:db8:89:5::/64")
     seen = []
     real = render_compose.template_context
     monkeypatch.setattr(render_compose, "template_context",
@@ -235,23 +236,20 @@ def test_the_render_hands_the_own_subnets_to_the_template_context(monkeypatch):
 @pytest.mark.parametrize("state", ["legacy", "segmented"])
 def test_dry_and_real_render_feed_the_same_trusted_subnets(lrt, state, monkeypatch):  # noqa: F811
     """Both render paths take the app's own subnets from the one ledger helper, so the env they build agrees."""
-    from stackhull.lifecycle import options, records, stack_net  # noqa: PLC0415
-    from stackhull.lifecycle.redeploy import redeploy_app  # noqa: PLC0415
-    from stackhull.render import compose as render_compose  # noqa: PLC0415
-
     m = lrt.registry.get("grafana")
-    stack_net.allocate_all(lrt)
+    ledger.allocate_all(lrt)
     if state == "segmented":
-        net = stack_net.get(lrt.db, stacknet.stack_of(m))["network"]
-        stack_net.set_app_state(lrt.db, "grafana", stacknet.stack_of(m), net, "segmented")
+        net = ledger.get(lrt.db, stacknet.stack_of(m))["network"]
+        ledger.set_app_state(lrt.db, "grafana", stacknet.stack_of(m), net, "segmented")
     put(lrt, "grafana")
     seen = []
     real = render_compose.template_context
     monkeypatch.setattr(render_compose, "template_context",
                         lambda *a, **kw: seen.append(tuple(kw.get("trusted_subnets", ()))) or real(*a, **kw))
-    redeploy_app(StubCtx(lrt), "grafana")
-    app = records.get_app(lrt.db, "grafana")
-    options._hash(lrt, m, app.options, "internal")  # noqa: SLF001
-    want = stack_net.app_subnets(lrt.db, m)
+    deploy(StubCtx(lrt), "grafana")  # the real render
+    real_calls = len(seen)
+    assert app_records.active_deployment(lrt.db, "grafana") is not None
+    assert app_options.has_pending(lrt, m) is False  # the dry render, which matches the deployed hash
+    want = ledger.app_subnets(lrt.db, m)
     assert (want == ()) == (state == "legacy")
-    assert seen and set(seen) == {want}
+    assert real_calls and len(seen) > real_calls and set(seen) == {want}

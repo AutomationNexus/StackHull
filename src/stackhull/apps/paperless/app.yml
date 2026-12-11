@@ -25,9 +25,11 @@ containers:
       PAPERLESS_URL: "{{ app.url }}"
       PAPERLESS_ADMIN_USER: admin
       PAPERLESS_EMAIL_TASK_CRON: "*/1 * * * *"
-      # allauth skips this many proxy hops from the right of X-Forwarded-For: pinned to the one edge hop, so a
-      # client-supplied entry is never taken for the client address
-      PAPERLESS_ALLAUTH_TRUSTED_PROXY_COUNT: "1"
+      # allauth skips this many proxy hops from the right of X-Forwarded-For and never checks the peer. On `domain`
+      # only the edge reaches the app, so one hop is the edge's entry. On `lan` a client connects to the host port
+      # itself and would name its own address, so the count is 0 there (the app's default when unset: it uses the
+      # connecting address). Never empty: the app reads the value with int() and an empty string stops it.
+      PAPERLESS_ALLAUTH_TRUSTED_PROXY_COUNT: "{{ '1' if ports.exposure == 'domain' else '0' }}"
     mounts:
       - { kind: config, subpath: data, target: /usr/src/paperless/data }
       - { kind: config, subpath: media, target: /usr/src/paperless/media }

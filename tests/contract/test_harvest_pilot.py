@@ -46,12 +46,16 @@ def test_qbittorrent_preseed_writes_a_conf_the_fake_accepts_at_login(pilot):
 def test_qbittorrent_preseed_trusts_the_bridge_subnets_as_reverse_proxies(pilot):
     env = pilot("qbittorrent")
     s = env.rt.settings
-    net = s.network.model_copy(update={"v4_subnet": "172.30.0.0/24", "v6_subnet": "fd00:cafe::/64"})
+    # as `cs setup` leaves it: subnets recorded, gateways not (the network is created on each subnet's first address)
+    net = s.network.model_copy(update={"v4_subnet": "198.51.100.0/24", "v4_gateway": None,
+                                       "v6_subnet": "2001:db8:cafe::/64", "v6_gateway": None})  # fmt: skip
     env.rt.settings = s.model_copy(update={"network": net})
     assert phase(env, "qbittorrent", "harvest", stage="preseed", mode="install").ok
     conf = ConfEditor((env.dir("qbittorrent") / CONF).read_text(encoding="utf-8"))
-    v4 = ";".join(open_subnets("172.30.0.0/24", "172.30.0.1"))  # the core v4 gateway is never trusted
-    assert conf.get(r"WebUI\TrustedReverseProxiesList") == f"{v4};fd00:cafe::/64"
+    # neither gateway is trusted, recorded or not
+    want = (*open_subnets("198.51.100.0/24", "198.51.100.1"), *open_subnets("2001:db8:cafe::/64", "2001:db8:cafe::1"))
+    assert conf.get(r"WebUI\TrustedReverseProxiesList") == ";".join(want)
+    assert "198.51.100.0/24" not in want and "2001:db8:cafe::/64" not in want
     assert conf.get(r"WebUI\ReverseProxySupportEnabled") == "true"
 
 

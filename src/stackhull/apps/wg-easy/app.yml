@@ -18,10 +18,9 @@ containers:
         repo: wg-easy/wg-easy
     runs_as: image
     web_port: 51821
-    # v15 removed the v14 environment: INSECURE lets the UI answer plain HTTP behind the edge's TLS (so its session
-    # cookie is not marked Secure; the edge's HSTS, sent over HTTPS only, and the app's own login are the
-    # mitigations), and the INIT_* group seeds an unattended first start only (admin user, client endpoint, WireGuard
-    # listen port). INIT_ENABLED is the operator's switch (``settings`` below): off leaves the app at its setup wizard.
+    # v15 removed the v14 environment: INSECURE lets the UI answer plain HTTP behind the edge's TLS, and the
+    # INIT_* group seeds an unattended first start only (admin user, client endpoint, WireGuard listen port).
+    # INIT_ENABLED is the operator's switch (``settings`` below): off leaves the app at its setup wizard.
     # DISABLE_IPV6 keeps the tunnel IPv4-only: v15's IPv6 path runs ip6tables, whose module it can only load with
     # SYS_MODULE (banned here) plus a /lib/modules bind, so on a host without ip6_tables preloaded wg-quick fails
     # and the app crash-loops (VM gate 2026-12-07).
@@ -29,10 +28,6 @@ containers:
     # this app's stack network is not one the manifest can name, so a wrong list would take the tunnel down.
     env:
       INSECURE: "true"
-      # without this the app trusts forwarded client addresses from every peer, so a failed login is logged against
-      # the edge's address; the list is comma-joined and a value the app cannot parse stops it, so a bad render fails
-      # the redeploy's health gate and rolls back
-      TRUSTED_PROXIES: "{{ network.trusted_cidrs }}"
       DISABLE_IPV6: "true"
       INIT_USERNAME: admin
       INIT_HOST: "{{ app.fqdn }}"

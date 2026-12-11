@@ -97,10 +97,26 @@ def open_subnets(subnet: str, gateway: Any) -> list[str]:
     return [str(p) for p in sorted(net.address_exclude(one), key=lambda n: n.network_address)]
 
 
+def open_network(subnet: str, recorded: Any = None) -> list[str]:
+    """Return ``open_subnets`` for a network StackHull created: around its recorded gateway, else ``ipam.gateway_for``.
+
+    ``cs setup`` records no gateway for the core network, and ``net.network`` then creates it on ``gateway_for``; a
+    stack network is created on it too. So a missing record still names the real gateway. The file templates and the
+    hooks both go through here, so they leave out the same address.
+    """
+    gateway = recorded
+    if gateway is None:
+        try:
+            gateway = ipam.gateway_for(ipaddress.ip_network(subnet))
+        except ValueError:
+            gateway = None
+    return open_subnets(subnet, gateway)
+
+
 def app_trusted_cidrs(settings: Any, own: Iterable[str] = ()) -> tuple[str, ...]:
     """Return the networks an app trusts forwarded client addresses from: its own stack net, then core, no duplicates.
 
-    Each network's gateway is left out (``open_subnets``). Never empty: with no network known the loopback-only
+    Each network's gateway is left out (``open_network``). Never empty: with no network known the loopback-only
     ``TRUSTED_FALLBACK`` applies, which trusts no other peer.
     """
     net = settings.network
@@ -108,13 +124,7 @@ def app_trusted_cidrs(settings: Any, own: Iterable[str] = ()) -> tuple[str, ...]
     recorded = {str(net.v4_subnet): net.v4_gateway, str(net.v6_subnet): net.v6_gateway}
     opened: list[str] = []
     for cidr in cidrs:
-        gateway = recorded.get(cidr)
-        if gateway is None:
-            try:
-                gateway = ipam.gateway_for(ipaddress.ip_network(cidr))  # a stack network is created on it
-            except ValueError:
-                gateway = None
-        opened.extend(open_subnets(cidr, gateway))
+        opened.extend(open_network(cidr, recorded.get(cidr)))
     return tuple(opened) or TRUSTED_FALLBACK
 
 

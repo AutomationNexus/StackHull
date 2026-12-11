@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import ipaddress
 import re
+from types import SimpleNamespace
 
 import pytest
 from _lifecycle_helpers import StubCtx, hold
@@ -462,13 +461,18 @@ def hrt(life, tmp_path, monkeypatch, bad):
     """One app whose ``configure`` stage is observed through the real hook context (``hookctx.build_context``)."""
     rt = build(life, tmp_path, monkeypatch, only=("demo",))
     install(rt, "demo")
+    built: list[dict] = []  # the template context ``build_context`` hands the hook's file templates
+    real = hookctx.template_context
+    monkeypatch.setattr(hookctx, "template_context", lambda *a, **kw: built.append(c := real(*a, **kw)) or c)
 
     def spy(jctx, app_id, phase, *a, mode="install", **kw):
         if phase == "configure":
+            built.clear()
             ctx = hookctx.build_context(jctx, app_id, mode=mode)
+            files = built[-1]["network"]["trusted_subnets"]
             jctx.log("subnets=" + ",".join(ctx.settings.subnets))
-            jctx.log("files=" + ",".join(ctx.files._tctx["network"]["trusted_subnets"]))  # noqa: SLF001
-            RAW[:] = [tuple(ctx.settings.subnets), tuple(ctx.files._tctx["network"]["trusted_subnets"])]  # noqa: SLF001
+            jctx.log("files=" + ",".join(files))
+            RAW[:] = [tuple(ctx.settings.subnets), tuple(files)]
         return OK
 
     monkeypatch.setattr(redeploy, "run_phase", spy)
