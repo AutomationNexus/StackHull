@@ -562,7 +562,7 @@ def _journal_open(ctx: JobContext, kind: str, rec: Any, target: dict[str, Any]) 
 
     It is written before the row, so a manager that dies at any later point leaves it behind. A write that fails
     raises: nothing has changed yet, and a change with no record could not be settled after a stop. An earlier
-    record is never overwritten here: ``_settle_earlier`` runs first.
+    record is overwritten only by a change ``_replace_stuck`` let through: ``_settle_earlier`` runs first.
     """
     value = {"kind": kind, "before": _row_fields(rec), "target": target, "job_id": getattr(ctx, "job_id", None),
              "started_at": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")}  # fmt: skip
@@ -570,28 +570,91 @@ def _journal_open(ctx: JobContext, kind: str, rec: Any, target: dict[str, Any]) 
     return value
 
 
-def _settle_earlier(ctx: JobContext, rec: Any) -> Any:
-    """Settle an earlier change of the app that never finished (``recover_move``, under the same locks); return the row.
+@dataclass(frozen=True)
+class _Stuck:
+    """An earlier change's record that its recovery could not settle: the record and why (None: it was kept)."""
 
-    Its record is the only thing that knows where the containers may be, so a new change never overwrites it: the
-    earlier one is finished or put back first, and a new change waits until that worked.
+    value: Any
+    error: Exception | None
+
+
+def _settle_earlier(ctx: JobContext, rec: Any) -> tuple[Any, _Stuck | None]:
+    """Settle an earlier change of the app that never finished (``recover_move``, under the same locks).
+
+    Return the row as it is now, and the record when the recovery could not settle it (``_Stuck``). Its record is the
+    only thing that knows where the containers may be, so the caller lets a new change through only when
+    ``_replace_stuck`` says it is narrower than both ends of the earlier one.
     """
     rt = ctx.runtime
     key = MOVE_PREFIX + rec.id
     if key not in runtime_state.keys(rt.db, key):
-        return rec
+        return rec, None
     ctx.log(f"{rec.id}: an earlier exposure change never finished; settling it first")
+    error: Exception | None = None
     try:
         recover_move(ctx, rec.id)
     except (JobCancelled, KeyboardInterrupt, SystemExit):
         raise
     except Exception as exc:
-        raise LifecycleError(f"an earlier exposure change for {rec.id} could not be finished; see the failed job "
-                             f"({exc})") from exc  # fmt: skip
+        error = exc
     now = records.get_app(rt.db, rec.id)
     if now is None or not now.installed:
         raise LifecycleError(f"{rec.id} is not installed")
-    return now
+    left = runtime_state.get(rt.db, key)
+    return now, (None if left is None else _Stuck(left, error))
+
+
+def _replace_stuck(ctx: JobContext, m: Any, rec: Any, stuck: _Stuck | None, target: dict[str, Any]) -> None:
+    """Let a new change replace a record its recovery could not settle, or raise.
+
+    A recovery that keeps failing (a port taken, say) would otherwise refuse every later change, closing the app's
+    ports and moving it to ``internal`` included. So a change is let through when it leaves the app no more exposed
+    than either end of the earlier change (``_narrows`` against its before and its target), and the row already says
+    where the recovery was taking the app (its ``_restore`` writes the row first): putting this change back then lands
+    on that same place. The caller redeploys and checks the ports, wherever the earlier change left the containers.
+    """
+    if stuck is None:
+        return
+    value = stuck.value if isinstance(stuck.value, dict) else {}
+    before, earlier = _recorded(value.get("before")), _recorded(value.get("target"))
+    if before is None or earlier is None:
+        raise _refused(rec.id, stuck)
+    dest = earlier if _narrows(m, before, earlier) else before
+    if _row_fields(rec) != dest or not (_narrows(m, before, target) and _narrows(m, earlier, target)):
+        raise _refused(rec.id, stuck)
+    why = f" ({stuck.error})" if stuck.error is not None else ""
+    ctx.log(f"{rec.id}: the earlier change could not be settled{why}; this change leaves the app no more exposed than "
+            "either end of it, so it takes its place")  # fmt: skip
+
+
+def _refused(app_id: str, stuck: _Stuck) -> LifecycleError:
+    why = f" ({stuck.error})" if stuck.error is not None else ""
+    return LifecycleError(f"an earlier exposure change for {app_id} could not be finished; see the failed job{why}")
+
+
+def _clear_or_keep(ctx: JobContext, app_id: str, journal: dict[str, Any]) -> Exception | None:
+    """Clear the record of a narrowing change that went through; on failure keep both, and return the error.
+
+    Undoing a narrowing change because its record could not be cleared would leave the app wider than the operator
+    asked. The change stays; the kept record makes the next start finish it the same way (``recover_move``).
+    """
+    try:
+        _journal_clear(ctx.runtime.db, app_id, journal)
+    except Exception as exc:  # the database refused twice; the caller reports it after the change's follow-up
+        log.exception("could not clear the exposure change record of %s", app_id)
+        ctx.log(f"warning: {app_id}: the change is in place, but its record could not be cleared "
+                f"({type(exc).__name__}); the next manager start finishes it again")  # fmt: skip
+        return exc
+    return None
+
+
+def change_locks(rt: Any, app_id: str) -> list[str]:
+    """Return the locks an exposure or sign-in change of ``app_id`` takes (the ``edge.set_app`` set).
+
+    A caller outside the edge jobs (the login guard and policy) takes these too: settling an earlier unfinished change
+    can redeploy the app and rewrite the watchers' tiles.
+    """
+    return _set_locks({"app": app_id}, rt)
 
 
 def _journal_settle(ctx: JobContext, app_id: str, value: dict[str, Any], residual: list[str]) -> None:
@@ -630,14 +693,17 @@ def set_app_edge(
 
     The change is recorded (``MOVE_PREFIX``) before the row is written and the record is cleared once the check
     passed, or once a rollback completed; a manager that dies in between has the change settled at its next start
-    (``recover_move``). A record left by an earlier change that never finished is settled first (``_settle_earlier``).
+    (``recover_move``). A record left by an earlier change that never finished is settled first (``_settle_earlier``);
+    when that fails, only a change no wider than either end of it may go ahead (``_replace_stuck``). A record that
+    cannot be cleared undoes a widening change at once, but never a narrowing one: that change stays, the record too,
+    and the job fails saying so (``_clear_or_keep``).
     """
     rt = ctx.runtime
     m = rt.registry.get(app_id)
     rec = records.get_app(rt.db, app_id)
     if rec is None or not rec.installed:
         raise LifecycleError(f"{app_id} is not installed")
-    rec = _settle_earlier(ctx, rec)
+    rec, stuck = _settle_earlier(ctx, rec)
     move = _planned(rt, m, rec, exposure, acknowledge) if exposure is not None and exposure != rec.exposure else None
     new_exposure = move.exposure_to if move else rec.exposure
     new_auth = auth or (_settled_auth(ctx, m, move) if move else m.effective_auth_mode(rec.auth_mode))
@@ -646,8 +712,10 @@ def set_app_edge(
     moved = new_exposure != rec.exposure
     target = _row_fields(rec, exposure=new_exposure, auth_mode=new_auth,
                          **({"publish_legacy": False} if moved else {}))  # fmt: skip
+    _replace_stuck(ctx, m, rec, stuck, target)
+    narrows = _narrows(m, _row_fields(rec), target)
     journal = _journal_open(ctx, "move", rec, target)
-    redeploy = moved
+    redeploy = moved or stuck is not None  # after a stuck recovery the containers may be anywhere: redeploy, check
     try:  # the row writes too: one that fails half-way is put back like any later step
         records.upsert_app(rt.db, app_id, options=rec.options, exposure=new_exposure, auth_mode=new_auth)
         if moved:
@@ -656,7 +724,7 @@ def set_app_edge(
             redeploy_app(ctx, app_id)  # the published ports changed
         apply_edge(ctx)
         problems = check_app_edge(rt, m, new_exposure, new_auth, ports=redeploy)
-        if not problems:  # inside the try: a record that cannot be cleared undoes the change now, not at the next start
+        if not problems and not narrows:  # a widening change whose record cannot be cleared is undone now
             _journal_clear(rt.db, app_id, journal)
     except BaseException as exc:
         residual = _restore(ctx, m, rec, redeploy=redeploy)
@@ -674,12 +742,17 @@ def set_app_edge(
             raise LifecycleError(f"{m.name} was put back on {rec.exposure}, but not completely: "
                                  + "; ".join([*problems, *residual]))  # fmt: skip
         raise LifecycleError(f"{m.name} was put back on {rec.exposure}: " + "; ".join(problems))
+    kept = _clear_or_keep(ctx, app_id, journal) if narrows else None  # a narrowing change stays either way
     if app_id == "ntfy":  # the managed ntfy-local channel follows its exposure (a redeploy never reaches the links hooks)
         from stackhull.notify import managed  # noqa: PLC0415 - the notify package imports the lifecycle
 
         ctx.log(managed.sync_ntfy(rt))
     if moved:
         _after_move(ctx, app_id, rec)
+    if kept is not None:
+        raise LifecycleError(f"{m.name} is on {new_exposure} ({new_auth}) now, but the record of the change could not "
+                             f"be cleared ({type(kept).__name__}: {kept}); the next manager start finishes it again, "
+                             "or retry this job") from kept  # fmt: skip
 
 
 def _close_restore(ctx: JobContext, m: Any, before: Any) -> list[str]:
@@ -710,16 +783,21 @@ def close_ports(ctx: JobContext, app_id: str) -> None:
     rec = records.get_app(rt.db, app_id)
     if rec is None or not rec.installed:
         raise LifecycleError(f"{app_id} is not installed")
-    rec = _settle_earlier(ctx, rec)
+    rec, stuck = _settle_earlier(ctx, rec)
+    target = _row_fields(rec, publish_legacy=False)
     if not rec.publish_legacy:
+        if stuck is not None:  # nothing to close, and the earlier change is still not settled
+            raise _refused(app_id, stuck)
         ctx.log(f"{app_id}: it publishes no legacy host ports")
         return
-    journal = _journal_open(ctx, "close", rec, _row_fields(rec, publish_legacy=False))
+    _replace_stuck(ctx, m, rec, stuck, target)  # a close always redeploys and checks the ports
+    narrows = _narrows(m, _row_fields(rec), target)
+    journal = _journal_open(ctx, "close", rec, target)
     try:  # the flag write too: one that fails is put back like any later step
         records.set_publish_legacy(rt.db, app_id, 0)
         redeploy_app(ctx, app_id)
         problems = check_app_edge(rt, m, rec.exposure, m.effective_auth_mode(rec.auth_mode), ports=True)
-        if not problems:  # inside the try: a record that cannot be cleared undoes the close now
+        if not problems and not narrows:  # only a close the ranks cannot read lands here; it is undone now
             _journal_clear(rt.db, app_id, journal)
     except BaseException as exc:
         residual = _close_restore(ctx, m, rec)
@@ -738,6 +816,10 @@ def close_ports(ctx: JobContext, app_id: str) -> None:
                                  + "; ".join([*problems, *residual]))  # fmt: skip
         raise LifecycleError(f"{m.name}'s host ports were put back: " + "; ".join(problems))
     ctx.log(f"{app_id}: stopped publishing its legacy host ports")
+    if narrows and (kept := _clear_or_keep(ctx, app_id, journal)) is not None:  # the close stays either way
+        raise LifecycleError(f"{m.name}'s legacy host ports are closed, but the record of the change could not be "
+                             f"cleared ({type(kept).__name__}: {kept}); the next manager start finishes it again, "
+                             "or retry this job") from kept  # fmt: skip
 
 
 _EXPOSURE_RANK = {"internal": 0, "lan": 1, "domain": 2}  # who can reach the app: wider to the right
@@ -805,7 +887,8 @@ def recover_move(ctx: JobContext, app_id: str) -> None:
 
     A record that cannot be read, or that names neither the app's current exposure as its before nor as its target
     (an older install's), is dropped with an ``edge.move_discarded`` row, and the app is left alone. An app removed
-    meanwhile has nothing to settle.
+    meanwhile has nothing to settle. An app whose definition is missing keeps its record and is left alone: the job
+    logs a warning and ends, and the next start (or a new change) tries again.
     """
     rt = ctx.runtime
     key = MOVE_PREFIX + app_id
@@ -830,7 +913,13 @@ def recover_move(ctx: JobContext, app_id: str) -> None:
     if rec.exposure not in (before["exposure"], target["exposure"]):
         _drop_journal(ctx, app_id, f"the app is on {rec.exposure}, which the record never named (an earlier install's)")
         return
-    m = rt.registry.get(app_id)
+    try:
+        m = rt.registry.get(app_id)
+    except RegistryError as exc:  # an installed app whose definition is gone: nothing can be rendered for it
+        log.warning("the exposure change of %s cannot be settled without its app definition: %s", app_id, exc)
+        ctx.log(f"warning: {app_id}: its app definition is missing, so its unfinished exposure change cannot be "
+                "settled; the record is kept until the definition is back")  # fmt: skip
+        return
     what = "port close" if kind == "close" else "exposure change"
     forward = _narrows(m, before, target)
     dest = target if forward else before

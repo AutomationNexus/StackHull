@@ -15,7 +15,7 @@ from stackhull.apps import dockerapi
 from stackhull.apps.generations import clear_generation
 from stackhull.core import activity, runtime_state
 from stackhull.core.jobs import JobContext, register_kind
-from stackhull.lifecycle import alloc, records, shared_vpn, switch_paths
+from stackhull.lifecycle import alloc, edge, records, shared_vpn, switch_paths
 from stackhull.lifecycle.health import PROJECT_LABEL
 from stackhull.lifecycle.order import removal_blockers
 from stackhull.links import reconcile
@@ -93,8 +93,6 @@ def remove_app(ctx: JobContext, app_id: str) -> None:
     if app:  # a half-installed app may have no row
         records.mark_removed(rt.db, app_id)
         activity.record(rt.db, actor="system", action="app.removed", target=app_id, detail={})
-    from stackhull.lifecycle import edge  # noqa: PLC0415 - edge imports the lifecycle
-
     if runtime_state.delete(rt.db, edge.MOVE_PREFIX + app_id):
         # a change that never finished describes a row the reinstall will not have
         ctx.log(f"cleared an unfinished exposure change record of {app_id}")

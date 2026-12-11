@@ -16,6 +16,7 @@ import pytest
 from _lifecycle_helpers import StubCtx
 from _move_helpers import binds, declared, make_world, place, state
 
+from stackhull.apps.registry import RegistryError
 from stackhull.core import activity, jobs, runtime_state
 from stackhull.lifecycle import alloc, attention, edge, records
 from stackhull.lifecycle.redeploy import LifecycleError
@@ -173,14 +174,38 @@ def test_the_journal_is_kept_when_the_rollback_does_not_complete(world, monkeypa
     assert journal(world, "prometheus")["before"]["exposure"] == "internal"
 
 
-def test_a_failed_journal_clear_rolls_the_move_back(world, monkeypatch):
-    """A move whose journal cannot be cleared is undone now, so the next start never rolls back a reported success."""
-    m = place(world, "sonarr", "domain")
+def test_a_failed_journal_clear_keeps_a_narrowing_move_and_its_journal(world, monkeypatch):
+    """Undoing a narrowing move because its journal cannot be cleared would widen the app: both stay, the job fails."""
+    place(world, "sonarr", "domain")
+    with monkeypatch.context() as mp:
+        mp.setattr(runtime_state, "compare_delete", lambda *a: (_ for _ in ()).throw(RuntimeError("db locked")))
+        with pytest.raises(LifecycleError, match="could not be cleared"):
+            edge.set_app_edge(StubCtx(world), "sonarr", exposure="lan")
+    assert records.get_app(world.db, "sonarr").exposure == "lan"
+    kept = journal(world, "sonarr")
+    assert kept["before"]["exposure"] == "domain" and kept["target"]["exposure"] == "lan"
+    edge.recover_move(StubCtx(world), "sonarr")  # the next start finishes it the same way
+    assert records.get_app(world.db, "sonarr").exposure == "lan" and journal(world, "sonarr") is None
+    assert recovered(world)[0]["direction"] == "completed"
+
+
+def test_a_failed_journal_clear_rolls_a_widening_move_back(world, monkeypatch):
+    """A widening move whose journal cannot be cleared is undone now, so the next start never undoes a reported success."""
+    m = place(world, "sonarr", "lan")
     before = state(world, m)
     monkeypatch.setattr(runtime_state, "compare_delete", lambda *a: (_ for _ in ()).throw(RuntimeError("db locked")))
     with pytest.raises(RuntimeError, match="db locked"):
-        edge.set_app_edge(StubCtx(world), "sonarr", exposure="lan")
-    assert state(world, m) == before and journal(world, "sonarr")["before"]["exposure"] == "domain"
+        edge.set_app_edge(StubCtx(world), "sonarr", exposure="domain")
+    assert state(world, m) == before and journal(world, "sonarr")["before"]["exposure"] == "lan"
+
+
+def test_a_failed_journal_clear_keeps_a_port_close(world, monkeypatch):
+    grandfather(world)
+    monkeypatch.setattr(runtime_state, "compare_delete", lambda *a: (_ for _ in ()).throw(RuntimeError("db locked")))
+    with pytest.raises(LifecycleError, match="could not be cleared"):
+        edge.close_ports(StubCtx(world), "plex")
+    assert not records.get_app(world.db, "plex").publish_legacy
+    assert journal(world, "plex")["target"]["publish_legacy"] is False
 
 
 def test_a_journal_clear_that_fails_once_is_retried(world, monkeypatch):
@@ -209,17 +234,62 @@ def test_a_pending_journal_is_settled_before_a_new_change(world, monkeypatch):
     assert not binds(world, m) & declared(m)
 
 
-def test_a_new_change_waits_when_the_pending_journal_cannot_be_settled(world, monkeypatch):
+def test_a_wider_change_waits_when_the_pending_journal_cannot_be_settled(world, monkeypatch):
     place(world, "sonarr", "lan")
     die_mid_move(world, monkeypatch, "sonarr", exposure="domain")
     pending = journal(world, "sonarr")
     monkeypatch.setattr(edge, "redeploy_app", lambda ctx, app: (_ for _ in ()).throw(RuntimeError("compose up failed")))
     with pytest.raises(LifecycleError, match="an earlier exposure change for sonarr could not be finished"):
-        edge.set_app_edge(StubCtx(world), "sonarr", exposure="internal")
+        edge.set_app_edge(StubCtx(world), "sonarr", exposure="domain")  # wider than the earlier change's start
     assert journal(world, "sonarr") == pending and records.get_app(world.db, "sonarr").exposure == "lan"
     with pytest.raises(LifecycleError, match="could not be finished"):
         edge.close_ports(StubCtx(world), "sonarr")
     assert journal(world, "sonarr") == pending
+
+
+def test_a_narrower_change_replaces_a_journal_whose_recovery_keeps_failing(world, monkeypatch):
+    """A port taken (say) fails every recovery; moving the app to internal must still be possible."""
+    m = place(world, "sonarr", "lan")
+    die_mid_move(world, monkeypatch, "sonarr", exposure="domain")
+    real, calls = edge.redeploy_app, []
+
+    def flaky(ctx, app):
+        calls.append(app)
+        if len(calls) == 1:  # the settle's redeploy: the port is taken
+            raise RuntimeError("port is already allocated")
+        return real(ctx, app)
+
+    monkeypatch.setattr(edge, "redeploy_app", flaky)
+    edge.set_app_edge(StubCtx(world), "sonarr", exposure="internal")
+    assert records.get_app(world.db, "sonarr").exposure == "internal" and journal(world, "sonarr") is None
+    assert calls == ["sonarr", "sonarr"]  # the new change redeployed wherever the earlier one left the containers
+    assert not binds(world, m) & declared(m)
+
+
+def test_a_narrower_change_that_fails_keeps_the_app_where_the_recovery_was_taking_it(world, monkeypatch):
+    place(world, "sonarr", "lan")
+    die_mid_move(world, monkeypatch, "sonarr", exposure="domain")
+    monkeypatch.setattr(edge, "redeploy_app", lambda ctx, app: (_ for _ in ()).throw(RuntimeError("compose up failed")))
+    with pytest.raises(LifecycleError, match="could not be fully put back on lan"):
+        edge.set_app_edge(StubCtx(world), "sonarr", exposure="internal")
+    kept = journal(world, "sonarr")  # the replacing change's record: the next start finishes it to internal
+    assert kept["before"]["exposure"] == "lan" and kept["target"]["exposure"] == "internal"
+    assert records.get_app(world.db, "sonarr").exposure == "lan"
+
+
+def test_a_recovery_without_the_app_definition_keeps_the_journal(world, monkeypatch):
+    place(world, "sonarr", "lan")
+    die_mid_move(world, monkeypatch, "sonarr", exposure="domain")
+    pending = journal(world, "sonarr")
+
+    def gone(app_id):
+        raise RegistryError(f"unknown app {app_id}")
+
+    monkeypatch.setattr(world.registry, "get", gone)
+    ctx = StubCtx(world)
+    edge.recover_move(ctx, "sonarr")  # no failure at every start: a warning, and the record waits
+    assert journal(world, "sonarr") == pending and world.acts == []
+    assert any("definition is missing" in line for line in ctx.lines)
 
 
 # -- recovery at the next start ------------------------------------------------------------------------------------
