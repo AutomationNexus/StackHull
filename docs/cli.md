@@ -141,9 +141,9 @@ See [apps.md](apps.md#app-generations-and-the-one-way-upgrade).
 
 | Command | What it does |
 |---|---|
-| `cs switch <from> <to> [--preview] [--keep-days N] [--yes]` | Switch an installed app for another of its group (for example `betterdesk` to `rustdesk`). Always prints the preview; `--preview` stops there; otherwise it asks (or `--yes`) and follows the job |
+| `cs switch <from> <to> [--preview] [--keep-days N] [--yes]` | Switch an installed app for another of its group (for example `betterdesk` to `rustdesk`). Always prints the preview; `--preview` stops there (`--preview --json` prints it as JSON instead); otherwise it asks (or `--yes`) and follows the job. `--json` is refused (exit 2) without `--preview` |
 | `cs switch ls [--json]`, `cs switch show <id> [--json]` | List the switches (id, group, from to, state, window end), or show one |
-| `cs switch rollback <id> [--yes]` | Roll a parked switch back: the old app returns exactly as parked, data created on the new app is lost |
+| `cs switch rollback <id> [--yes]` | Roll a parked switch back: the old app returns exactly as parked, data created on the new app is lost (`--json` is refused here and on finalize, exit 2) |
 | `cs switch finalize <id> --confirm "FINALIZE <app>"` | Delete the parked app's retained config and snapshot (typed phrase; `--yes` is not enough) |
 | `cs switch alias rm <group> <label>` | Stop routing a kept alias; its DNS record waits in the DNS review |
 
@@ -153,7 +153,7 @@ See [operator/switch.md](operator/switch.md).
 
 | Command | What it does |
 |---|---|
-| `cs update --check [app] [--json]` | Check the registries for newer images and list the results |
+| `cs update --check [app] [--json]` | Check the registries for newer images and list the results. `--json` is offered with `--check` only; on an update or a rollback it is refused (exit 2) |
 | `cs update <app> [--dry-run] [--yes]` | Update one app now |
 | `cs update --all [--dry-run] [--yes]` | Update every app that has an update, respecting the toggles |
 | `cs update --all --safe [--dry-run] [--yes]` | Apply only safe version offers: patch/minor/track at or below the tested ceiling, never held, never digest-only |

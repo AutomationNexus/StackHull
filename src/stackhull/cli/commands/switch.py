@@ -91,8 +91,7 @@ def _do_switch(client: LocalClient, a: Any, src: str, dst: str) -> int:
     if a.json and a.preview:
         say_json(p)
         return 0
-    if not a.json:
-        _show_preview(p)
+    _show_preview(p)
     if a.preview:
         return 0
     if not _ask(a, f"Switch {src} to {dst}?"):
@@ -119,6 +118,10 @@ def switch(client: LocalClient, a: Any) -> int:
     """Run ``cs switch``: the verb is the first word when it is one of ``VERBS``, else ``<from> <to>``."""
     args: list[str] = list(a.args)
     verb = args[0] if args and args[0] in VERBS else None
+    if a.json and (verb in ("rollback", "finalize") or (verb is None and not a.preview)):
+        warn("--json is offered with --preview, ls, show and alias rm only: a switch, rollback or finalize prints text")
+        warn(USAGE)
+        return 2
     if verb is None:
         if len(args) != 2:
             warn(USAGE)
@@ -176,7 +179,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     s.add_argument("--yes", action="store_true", help="do not ask (never accepted for finalize)")
     s.add_argument("--confirm", metavar="PHRASE", help="the typed phrase for finalize: FINALIZE <parked app>")
     s.add_argument("--no-wait", action="store_true", help="print the job id and return")
-    s.add_argument("--json", action="store_true")
+    s.add_argument("--json", action="store_true",
+                   help="with --preview, ls, show or alias rm: print the answer as JSON (refused otherwise)")
 
 
 CLIENT_HANDLERS = {"switch": switch}

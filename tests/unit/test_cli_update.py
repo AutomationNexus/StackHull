@@ -75,3 +75,13 @@ def test_a_server_404_is_the_usual_usage_error(cli, capsys):
     f = Fake({CHECK: [jdoc({"code": "not_found", "message": "a is not installed"}, 404)]})
     assert run_with(cli, f, "update", "--check", "nope") == 2
     assert "unknown app 'nope'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("argv", [("a", "--yes"), ("--all", "--yes"), ("--all", "--safe", "--yes"),
+                                  ("a", "--rollback", "--yes"), ("a", "--dry-run")])
+def test_json_on_an_apply_or_rollback_is_refused_before_any_call(cli, capsys, argv):
+    f = Fake({})
+    assert run_with(cli, f, "update", *argv, "--json") == 2
+    out, err = capsys.readouterr()
+    assert "--json is offered with --check only" in err and out.startswith("usage: cs update")
+    assert f.calls == []
