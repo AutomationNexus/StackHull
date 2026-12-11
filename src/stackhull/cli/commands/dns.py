@@ -1,6 +1,7 @@
 """``cs dns``: DNS management through the local API (WP-199): status, plan, review, manual rows, import, restore.
 
 The human output masks nothing (the operator's own terminal) and never prints the token (no answer carries it).
+``old-zone`` is the exception: it masks the zone name in what it prints, like the other DNS output.
 """
 
 from __future__ import annotations
@@ -233,9 +234,13 @@ def dns_old_zone(rt: Any, a: Any) -> int:
     if got is None:
         say("no previous zone is remembered (it is noted when the domain changes)")
         return 0
+    if got["off"]:
+        say(f"DNS management is off, so nothing is read; the previous zone has id {got['zone_id']} "
+            f"(noted {got['at'] or '-'}). Switch DNS to review to list its records.")  # fmt: skip
+        return 0
     if not got["readable"]:
-        warn(f"the previous zone has id {got['zone_id']} (noted {got['at'] or '-'}), but the stored token cannot "
-             "read it (or none is stored); open that zone in Cloudflare to see its records")  # fmt: skip
+        warn(f"the previous zone has id {got['zone_id']} (noted {got['at'] or '-'}), but StackHull could not read "
+             "it (no token stored, or Cloudflare refused or did not answer); open that zone in Cloudflare")  # fmt: skip
         return 1
     say(f"previous zone {got['zone_id']} (noted {got['at'] or '-'}): {len(got['masked'])} record(s) with our note")
     for r in got["masked"]:

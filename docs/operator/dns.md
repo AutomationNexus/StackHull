@@ -52,7 +52,7 @@ from the old zone may still be listed until the next run, but applying them cann
 
 A stale A, AAAA or CNAME in the old zone can keep pointing at this host long after the move, so:
 
-- `cs dns old-zone` lists the old zone's records that carry the owner comment (names masked like the other DNS
+- `cs dns old-zone` (needs DNS in `review` or `auto`; while it is `off` nothing is read and the command only prints the zone id) lists the old zone's records that carry the owner comment (names masked like the other DNS
   output). It only reads: the stored token must still be able to read that zone. If it cannot, the command prints
   the zone id and says so; open that zone in Cloudflare.
 - `cs dns old-zone --export <file>` writes the same records as JSON (mode 0600, no token). The file names the
@@ -194,5 +194,6 @@ Cloudflare call is made for this.
 | `dns.tlsa` | Live probe of `_25._tcp.mail.<zone>`: no served pin matches the served mail key (fail), the record is absent or invalid (fail), the next rotation pin is not published (warn), or a key change is held (warn). See the rollover above. |
 | `dns.lan_rewrites` | Unscoped legacy rewrites from Stackhull still exist (the next run removes them), the LAN subnet is unknown, the rules are not in sync, or a foreign rewrite conflicts. |
 | `dns.mail` | A mail record does not follow Stalwart (a DKIM read failed, MTA-STS not served). |
+| `dns.old_zone` | A domain change left a zone behind that may still hold StackHull records (warn; silent while DNS is `off`). List them with `cs dns old-zone`, remove what you no longer want in Cloudflare, then `cs dns old-zone --forget`. |
 
 A check that says the DNS run is stale or has not run means the schedule has not fired yet: `cs dns run`.

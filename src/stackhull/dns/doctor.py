@@ -23,7 +23,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from stackhull.core.checks import CheckContext, CheckResult, register_check
-from stackhull.dns import extras, lan, live, mail, reconcile, store
+from stackhull.dns import extras, lan, live, mail, old_zone, reconcile, store
 from stackhull.dns.cloudflare import TOKEN_SECRET, CloudflareClient, CloudflareError
 from stackhull.dns.model import fqdn
 
@@ -448,11 +448,11 @@ def check_lan_rewrites(ctx: CheckContext) -> CheckResult | None:
 
 
 def check_old_zone(ctx: CheckContext) -> CheckResult | None:
-    """``dns.old_zone``: a domain change left a zone behind (silent until one is remembered; no Cloudflare call).
+    """``dns.old_zone``: a domain change left a zone behind (silent until one is remembered, and while ``dns.mode`` is ``off``; no Cloudflare call).
 
     The zone is not named (the doctor output ends up in support pastes); ``cs dns old-zone`` lists its records.
     """
-    if ctx.db is None or (note := reconcile.previous_zone(ctx)) is None:
+    if not _on(ctx) or (note := old_zone.note(ctx)) is None:
         return None
     return CheckResult(OLD_ZONE, "warn", "the previous DNS zone may still hold Stackhull records after the domain change",
                        "list them with `cs dns old-zone`, remove what you no longer want in Cloudflare, "

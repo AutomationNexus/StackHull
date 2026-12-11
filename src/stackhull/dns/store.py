@@ -279,6 +279,17 @@ def set_state(db: Database, key: str, value: str | None) -> None:
         )
 
 
+def set_states(db: Database, values: dict[str, str | None]) -> None:
+    """Upsert several state values in one transaction (all or none)."""
+    with db.transaction() as conn:
+        for key, value in values.items():
+            conn.execute(
+                "INSERT INTO dns_state(key, value, updated_at) VALUES (?,?,?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                (key, value, now_iso()),
+            )
+
+
 def queue_pending(
     db: Database, *, action: str, record_json: str, reason: str, live_id: str | None = None
 ) -> bool:

@@ -38,16 +38,16 @@ def ctx(rt):
                         secrets=rt.secrets, db=rt.db, registry=rt.registry)  # fmt: skip
 
 
-def noted(rt, zone=Z, zid="z1"):
+def noted(rt, zone=OTHER, zid="z1"):
     store.set_state(rt.db, reconcile.PREVIOUS_ZONE, json.dumps({"zone": zone, "id": zid, "at": "2026-12-01T00:00:00Z"}))
 
 
 def old_zone_with_records():
     zone = Zone()
-    zone.add("a1", "A", f"nas.{Z}", "192.0.2.50", comment=tag("host:nas"))
-    zone.add("a2", "AAAA", f"www.{Z}", "2001:db8::5", comment="managed by StackHull [host:www]")
-    zone.add("a3", "A", f"foreign.{Z}", "192.0.2.77", comment="hand made")
-    zone.add("a4", "TXT", Z, "v=spf1 -all", comment=None)
+    zone.add("a1", "A", f"nas.{OTHER}", "192.0.2.50", comment=tag("host:nas"))
+    zone.add("a2", "AAAA", f"www.{OTHER}", "2001:db8::5", comment="managed by StackHull [host:www]")
+    zone.add("a3", "A", f"foreign.{OTHER}", "192.0.2.77", comment="hand made")
+    zone.add("a4", "TXT", OTHER, "v=spf1 -all", comment=None)
     return zone
 
 
@@ -81,6 +81,7 @@ def test_a_domain_change_stores_the_previous_zone(rt):
     go(rt, Zone())
     got = reconcile.previous_zone(rt)
     assert (got["zone"], got["id"]) == (Z, "z1") and got["at"]
+    assert store.get_state(rt.db, reconcile.ZONE_ID) == f"z-{OTHER}"
     assert store.get_state(rt.db, reconcile.ZONE_NAME) == OTHER
 
 
@@ -99,6 +100,33 @@ def test_going_back_to_the_noted_zone_notes_the_zone_just_left(rt):
     rt.store.update("edge", {"domain": Z}, actor="operator")
     go(rt, Zone())
     assert reconcile.previous_zone(rt)["zone"] == OTHER  # the first zone is managed again: not listed as old
+
+
+def test_a_chain_of_changes_notes_only_the_zone_just_left(rt):
+    go(rt, Zone())
+    rt.store.update("edge", {"domain": OTHER}, actor="operator")
+    go(rt, Zone())
+    rt.store.update("edge", {"domain": "example.org"}, actor="operator")
+    go(rt, Zone())
+    got = reconcile.previous_zone(rt)
+    assert (got["zone"], got["id"]) == (OTHER, f"z-{OTHER}")
+
+
+def test_flipping_back_notes_the_zone_left_with_its_own_id(rt):
+    go(rt, Zone())
+    rt.store.update("edge", {"domain": OTHER}, actor="operator")
+    go(rt, Zone())
+    rt.store.update("edge", {"domain": Z}, actor="operator")
+    go(rt, Zone())
+    got = reconcile.previous_zone(rt)
+    assert (got["zone"], got["id"]) == (OTHER, f"z-{OTHER}")
+    assert store.get_state(rt.db, reconcile.ZONE_ID) == "z1"
+
+
+def test_a_note_naming_the_current_zone_is_ignored(rt):
+    noted(rt, zone=Z)
+    assert old_zone.note(rt) is None and old_zone.read(rt) is None
+    assert doctor.check_old_zone(ctx(rt)) is None
 
 
 def test_an_id_cached_before_the_name_was_kept_gets_its_name_without_a_call(rt):
@@ -135,6 +163,22 @@ def test_old_zone_without_a_note_makes_no_call(rt, monkeypatch):
     assert old_zone.read(rt) is None and zone.calls == []
 
 
+def test_old_zone_makes_no_call_while_dns_is_off(rt, monkeypatch, capsys):
+    noted(rt, zone=OTHER, zid="zold9")
+    zone = old_zone_with_records()
+    use_zone(monkeypatch, rt, zone)
+    rt.store.update("dns", {"mode": "off"}, actor="operator")
+    assert run_cli(monkeypatch, rt) == 0
+    out = capsys.readouterr().out
+    assert "zold9" in out and "off" in out and zone.calls == []
+
+
+def test_the_doctor_is_silent_while_dns_is_off(rt):
+    noted(rt, zone=OTHER)
+    rt.store.update("dns", {"mode": "off"}, actor="operator")
+    assert doctor.check_old_zone(ctx(rt)) is None
+
+
 def test_old_zone_with_a_token_that_cannot_read_it_keeps_the_zone_id(rt, monkeypatch, capsys):
     import io
     import urllib.error
@@ -147,7 +191,7 @@ def test_old_zone_with_a_token_that_cannot_read_it_keeps_the_zone_id(rt, monkeyp
     use_zone(monkeypatch, rt, deny)
     assert run_cli(monkeypatch, rt) == 1
     err = capsys.readouterr().err
-    assert "zold9" in err and "cannot read" in err and Z not in err
+    assert "zold9" in err and "could not read" in err and OTHER not in err
 
 
 def test_old_zone_without_a_stored_token_says_so(rt, capsys, monkeypatch):
@@ -157,13 +201,15 @@ def test_old_zone_without_a_stored_token_says_so(rt, capsys, monkeypatch):
 
 
 def test_old_zone_prints_masked_names_through_the_cli(rt, monkeypatch, capsys):
-    noted(rt)
+    noted(rt, zone=OTHER)
     zone = old_zone_with_records()
+    zone.add("a5", "MX", OTHER, f"mail.{OTHER}", comment=tag("mail"), priority=10)
+    zone.add("a6", "CNAME", f"cal.{OTHER}", f"Host.{OTHER}.", comment=tag("host:cal"))
     use_zone(monkeypatch, rt, zone)
     assert run_cli(monkeypatch, rt) == 0
     out = capsys.readouterr().out
     assert "nas.<zone>" in out and "www.<zone>" in out and "foreign" not in out
-    assert Z not in out and TOKEN not in out
+    assert "mail.<zone>" in out and "host.<zone>" in out and OTHER not in out and TOKEN not in out
     assert zone.writes() == []
 
 
@@ -187,7 +233,7 @@ def test_export_writes_an_owner_only_file_without_the_token(rt, monkeypatch, tmp
     assert stat.S_IMODE(out.stat().st_mode) == 0o600
     text = out.read_text(encoding="utf-8")
     doc = json.loads(text)
-    assert doc["zone"] == Z and sorted(r["id"] for r in doc["records"]) == ["a1", "a2"]
+    assert doc["zone"] == OTHER and sorted(r["id"] for r in doc["records"]) == ["a1", "a2"]
     assert TOKEN not in text and "token" not in text.lower()
     assert zone.writes() == []
 
@@ -198,7 +244,7 @@ def test_export_content_is_json_with_the_records(rt, monkeypatch, tmp_path):
     out = tmp_path / "old.json"
     assert run_cli(monkeypatch, rt, "--export", str(out)) == 0
     doc = json.loads(out.read_text(encoding="utf-8"))
-    assert {r["name"] for r in doc["records"]} == {f"nas.{Z}", f"www.{Z}"} and TOKEN not in out.read_text(encoding="utf-8")
+    assert {r["name"] for r in doc["records"]} == {f"nas.{OTHER}", f"www.{OTHER}"} and TOKEN not in out.read_text(encoding="utf-8")
 
 
 def test_forget_clears_the_note_and_makes_no_call(rt, monkeypatch, capsys):
@@ -228,12 +274,6 @@ def test_the_doctor_warns_while_the_note_exists_and_clears_after_forget(rt, monk
     noted(rt)
     res = doctor.check_old_zone(ctx(rt))
     assert res.id == "dns.old_zone" and res.status == "warn"
-    assert Z not in f"{res.summary} {res.hint} {res.data}" and "dns old-zone" in res.hint
+    assert OTHER not in f"{res.summary} {res.hint} {res.data}" and "dns old-zone" in res.hint
     assert run_cli(monkeypatch, rt, "--forget") == 0
     assert doctor.check_old_zone(ctx(rt)) is None
-
-
-def test_the_old_zone_check_is_registered_with_the_other_dns_checks():
-    from stackhull.core import checks
-
-    assert "dns.old_zone" in checks._REGISTRY

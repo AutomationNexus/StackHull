@@ -128,12 +128,11 @@ def _zone_id(rt: Any, client: CloudflareClient, zone: str, *, fresh: bool = Fals
     zid = client.zone_id(zone)
     if zid is None:
         raise _Skip("zone not found")
+    changes: dict[str, str | None] = {ZONE_ID: zid, ZONE_KEY: key, ZONE_NAME: zone}
     if store.get_state(rt.db, ZONE_KEY) != key:
-        store.set_state(rt.db, LAST_PLAN, None)  # a domain change: the old zone's counts no longer apply
-        _rememberprevious_zone(rt, zone, cached)
-    store.set_state(rt.db, ZONE_ID, zid)
-    store.set_state(rt.db, ZONE_KEY, key)
-    store.set_state(rt.db, ZONE_NAME, zone)
+        changes[LAST_PLAN] = None  # a domain change: the old zone's counts no longer apply
+        changes.update(_previous_zone_change(rt, zone, cached))
+    store.set_states(rt.db, changes)  # one transaction: the id, the name and the note never disagree
     return zid
 
 
@@ -146,18 +145,20 @@ def previous_zone(rt: Any) -> dict[str, str] | None:
     return got if isinstance(got, dict) and got.get("zone") and got.get("id") else None
 
 
-def _rememberprevious_zone(rt: Any, new_zone: str, old_id: str | None) -> None:
-    """Note the zone a domain change leaves (name, id, time) so ``dns old-zone`` can list what it still holds.
+def _previous_zone_change(rt: Any, new_zone: str, old_id: str | None) -> dict[str, str | None]:
+    """Return the ``dns_state`` change that notes the zone a domain change leaves (name, id, time).
 
-    Only when the old name is known: a host that changed domain before the name was kept has nothing to remember.
-    Moving back to the remembered zone clears the note, since that zone is managed again.
+    ``dns old-zone`` lists what that zone still holds. Only when the old name is known: a host that changed domain
+    before the name was kept has nothing to remember. Moving back to the remembered zone clears its note (that
+    zone is managed again); the zone just left is noted in its place.
     """
+    out: dict[str, str | None] = {}
     if (note := previous_zone(rt)) and note["zone"] == new_zone:
-        store.set_state(rt.db, PREVIOUS_ZONE, None)
+        out[PREVIOUS_ZONE] = None
     old_name = store.get_state(rt.db, ZONE_NAME)
-    if not old_name or not old_id or old_name == new_zone:
-        return
-    store.set_state(rt.db, PREVIOUS_ZONE, json.dumps({"zone": old_name, "id": old_id, "at": now_iso()}))
+    if old_name and old_id and old_name != new_zone:
+        out[PREVIOUS_ZONE] = json.dumps({"zone": old_name, "id": old_id, "at": now_iso()})
+    return out
 
 
 def _list(rt: Any, client: CloudflareClient, zone: str) -> tuple[str, list[LiveRecord]]:

@@ -190,6 +190,7 @@ masked names (`<label>.<zone>`) and counts only, never the token, an address or 
 | `dns.tlsa` | Live probe of what the zone serves, independent of Cloudflare: no served pin matches the served mail key (fail), the record is absent or invalid (fail), the next rotation pin is not published (warn), or a key change is held (warn); TLSA off with pins still published (warn) | `cs dns run`; approve every pin delete together under pending review. |
 | `dns.lan_rewrites` | With AdGuard: unscoped legacy Stackhull rewrites, an unknown LAN subnet, conflicts with foreign rewrites at Stackhull names, or failed writes (warn). The wildcard is never a LAN rewrite. | Remove the foreign rewrite in AdGuard. |
 | `dns.mail` | With Stalwart: the DKIM read failed, another MX sits at the apex, or Stalwart still serves the old MTA-STS mode (warn) | Check Stalwart's admin credentials, remove the stray MX by hand, or `cs redeploy stalwart`. |
+| `dns.old_zone` | A domain change left a zone behind that may still hold StackHull records (warn). | `cs dns old-zone` lists them; remove what you no longer want in Cloudflare, then `cs dns old-zone --forget`. |
 
 ## Backups, auth and development
 
