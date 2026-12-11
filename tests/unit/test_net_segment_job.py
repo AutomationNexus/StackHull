@@ -464,6 +464,7 @@ def hrt(life, tmp_path, monkeypatch, bad):
         if phase == "configure":
             ctx = hookctx.build_context(jctx, app_id, mode=mode)
             jctx.log("subnets=" + ",".join(ctx.settings.subnets))
+            jctx.log("files=" + ",".join(ctx.files._tctx["network"]["trusted_subnets"]))  # noqa: SLF001
         return OK
 
     monkeypatch.setattr(redeploy, "run_phase", spy)
@@ -492,6 +493,13 @@ def test_a_moving_app_configure_hook_sees_stack_then_core_subnets(hrt):
     # the job masks addresses in its log, so the count is what proves the hook saw both layouts: stack v4+v6 then core v4+v6
     assert "subnets=<addr>,<addr>,<addr>,<addr>" in hook_subnets(ctx)
     assert status(hrt, "demo") == "segmented"
+
+
+def test_a_moving_app_file_templates_trust_the_same_subnets_as_its_hooks(hrt):
+    ctx = Ctx(hrt)
+    run_job(ctx, {})
+    lines = [line for line in ctx.lines if "files=" in line]
+    assert "files=<addr>,<addr>,<addr>,<addr>" in lines  # stack v4+v6 then core v4+v6, as the hook's settings
 
 
 def test_after_a_rollback_the_hook_sees_core_only_and_the_ledger_never_said_segmented(hrt, bad, monkeypatch):

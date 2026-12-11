@@ -990,7 +990,8 @@ def build_context(jctx: Any, app_id: str, *, mode: str, stage: str | None = None
     ctx.checklist = _Checklist(ctx, lambda item: checklist.is_done(rt, app_id, item))
     ctx.files = Files(ctx, {"stack": paths.stack_files, "config": paths.config_dir, "source": source},
                       load_templates(app_id, rt.registry.app_root(app_id)),
-                      template_context(m, s, options, route_domain(rt, app_id)), s.media.pgid, s.media.puid)  # fmt: skip
+                      template_context(m, s, options, route_domain(rt, app_id), trusted_subnets=sview.subnets),
+                      s.media.pgid, s.media.puid)  # fmt: skip
     ctx.http = Http(ctx, _bridge(rt, app_id, live.http_port), transport=transport)
     ctx.installed = _Installed(ctx, lambda: _installed_views(rt))
     if provider:
