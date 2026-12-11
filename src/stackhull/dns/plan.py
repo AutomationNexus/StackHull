@@ -136,7 +136,8 @@ def restamp_drift(want: Record, live: LiveRecord | None) -> str | None:
 
     A candidate carries a previous owner's note (``model.previous_owner``) naming ``want``'s source, and is an
     exact copy of ``want``: type, name, content (structured data included), TTL and the MX priority.
-    Re-stamping it changes the note only. The plan uses this to flag an adopt; the apply checks it again
+    Re-stamping it changes the note only: the write sends the comment alone, so the proxied flag is never
+    touched (and is not compared). The plan uses this to flag an adopt; the apply checks it again
     against the fresh live record right before the write.
     """
     if live is None:
@@ -151,8 +152,6 @@ def restamp_drift(want: Record, live: LiveRecord | None) -> str | None:
         return "the live TTL differs"
     if want.type == "MX" and want.priority != have.priority:  # SRV: the priority is in the data compared above
         return "the live priority differs"
-    if want.proxied is not None and want.proxied != have.proxied:
-        return "the live proxied state differs"
     return None
 
 

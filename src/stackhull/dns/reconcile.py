@@ -26,7 +26,7 @@ from stackhull.dns import extras as X
 from stackhull.dns import facts as F
 from stackhull.dns import guard, lan, mail, store
 from stackhull.dns.cloudflare import TOKEN_SECRET, CloudflareClient, CloudflareError, LiveRecord
-from stackhull.dns.model import Record, fqdn, normalize_content
+from stackhull.dns.model import Record, comment_for, fqdn, normalize_content
 from stackhull.dns.plan import (AUTO, DKIM_GONE, DKIM_PREFIX, REVIEW, Plan, PlanItem, build_plan, mask,
                                       record_dict, restamp_drift)  # fmt: skip
 
@@ -437,8 +437,8 @@ def _write(client: CloudflareClient, zid: str, action: str, rec: Record, live_id
     """Apply one approved or automatic item; an update keeps the live record's proxied state.
 
     ``restamp`` (an adopt flagged by the plan): the fresh live record must still be an exact copy under a
-    previous owner's note, else ``WriteRefused``; the PATCH then sends the live content, TTL, priority and
-    proxied state back with our note, so only the note changes.
+    previous owner's note, else ``WriteRefused``; the PATCH then carries the new note alone (no content, TTL,
+    priority or proxied state), so only the note changes and a concurrent edit is never overwritten.
     """
     if action == "create":
         client.create(zid, rec)
@@ -446,7 +446,7 @@ def _write(client: CloudflareClient, zid: str, action: str, rec: Record, live_id
         if (why := restamp_drift(rec, live)) is not None or live is None:
             raise WriteRefused(why or "the live record is unknown")
         ours = replace(live.record, owner="cs", source=rec.source, proxied=None)
-        client.update(zid, str(live_id), ours, proxied=live.record.proxied)
+        client.set_comment(zid, str(live_id), comment_for(ours))
     elif action in ("update", "adopt"):  # adopt: the owner comment and the desired content
         client.update(zid, str(live_id), rec, proxied=None if live is None else live.record.proxied)
     elif action == "delete":

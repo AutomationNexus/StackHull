@@ -162,7 +162,7 @@ def _restamp(client: LocalClient, a: Any) -> int:
     """``cs dns restamp [--apply] [--yes]``: the queued adopts that only swap a previous owner's note for ours.
 
     Without ``--apply`` it only lists them (count, per-type totals, masked names). ``--apply`` approves exactly
-    those queue ids through ``/pending/apply`` (backup, write cap, stale-fact and review guards), after a
+    those queue ids through ``/pending/apply`` (a backup first, each row re-checked against the live record), after a
     confirmation unless ``--yes``. While DNS is off nothing is approved, so no Cloudflare call is made.
     """
     settings = client.get("/api/settings")
@@ -197,7 +197,7 @@ def _restamp(client: LocalClient, a: Any) -> int:
     if r is None:
         return EXIT_TIMEOUT
     say(_run_line(r))
-    return 0 if r["status"] == "ok" else 1
+    return 0 if r["status"] == "ok" and r["applied"] else 1
 
 
 def dns(client: LocalClient, a: Any) -> int:

@@ -41,7 +41,9 @@ The tag is read with the product name spelled either `Stackhull` or `StackHull` 
 | `auto` | Applies the automatic changes (create, update of its own records). Deletes, adopts and anything touching a foreign record still wait for review. |
 
 Every apply is guarded: a write cap per run (`dns.write_cap`, default 20; a restore past the cap needs
-`--force`), a backup of the Stackhull records before each apply, and no apply while the plan is unsafe.
+`--force`), a backup of the Stackhull records before each apply, and no apply while the plan is unsafe. Applying
+queued review items takes a backup first, checks each item against the live record and skips it if the record
+changed since review; nothing in the queue applies without an explicit approval.
 
 ## Changing the domain
 
@@ -100,7 +102,7 @@ the apex):
 
 Everything Stackhull will not do by itself waits in the queue (Settings, DNS, Review; `cs dns pending`): deletes,
 adopts and changes that touch a foreign record. A queued item is tied to the exact live record, so an approval
-never moves to a record that changed since. Approving needs a recent re-auth. Doctor `dns.pending_review`
+never moves to a record that changed since. Approving in the panel needs a recent re-auth; the CLI on the host does not ask for one. Doctor `dns.pending_review`
 counts the waiting items.
 
 ### Records a previous owner's note marks
@@ -108,15 +110,18 @@ counts the waiting items.
 A record that another tool tagged with a note in the same shape (`managed by <one word> [<source>]`, the word not
 StackHull's own) is foreign. When it is an exact copy of a record StackHull wants (same type, name, content,
 TTL and MX priority) and the note names the same source, its adopt is queued with the reason
-"carries a previous owner's note (<word>)". It is still a review item; nothing re-stamps it by itself.
+"carries a previous owner's note (`<word>`)". It is still a review item; nothing re-stamps it by itself.
 
 - `cs dns restamp` lists those queued adopts (count, totals per type, names masked). It writes nothing.
 - `cs dns restamp --apply` prints the count, asks for confirmation (`--yes` skips the question; without a
   terminal `--yes` is required) and approves exactly those queue ids. The approval goes through the ordinary
-  apply: the pre-apply backup, the write cap, the changed-since-review check and the re-auth all apply.
-- The write sends the live content, TTL and proxied state back with StackHull's note, so only the note changes.
-  Right before it, the fresh live record is checked once more; a record that is no longer an exact copy is
-  skipped with the reason and stays queued.
+  queue apply: a backup is taken first and each row is checked against the live record, then skipped if it
+  changed since review.
+- The write sends the new note alone (a comment-only PATCH), so content, TTL and the proxied state are never
+  touched. Right before it, the fresh live record is checked once more; a record that is no longer an exact
+  copy is skipped with the reason and stays queued.
+- `cs dns restore` cannot undo a re-stamp. The previous note text is kept only in the backup file taken before
+  the apply.
 - While DNS is `off` the command approves nothing and Cloudflare is not called.
 
 Run `--apply` only when you mean it: it writes your zone.

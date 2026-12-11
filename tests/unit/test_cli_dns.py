@@ -260,3 +260,11 @@ def test_restamp_while_dns_is_off_approves_nothing(cli, capsys):
     assert run_with(cli, fake, "dns", "restamp", "--apply", "--yes") == 1
     assert "DNS management is off" in capsys.readouterr().out
     assert [p for m, p, _, _ in fake.calls if p.startswith(P)] == []
+
+
+def test_restamp_apply_exits_one_when_nothing_was_applied(cli, capsys):
+    fake = Fake({("GET", "/api/settings"): [jdoc(SETTINGS)],
+                 ("GET", f"{P}/pending"): [jdoc([FORMER_ROW])],
+                 ("POST", f"{P}/pending/apply"): [jdoc({**RUN, "applied": 0, "skipped": 1})]})  # fmt: skip
+    assert run_with(cli, fake, "dns", "restamp", "--apply", "--yes") == 1
+    assert "ok: 0 applied" in capsys.readouterr().out
