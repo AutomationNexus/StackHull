@@ -880,6 +880,18 @@ def test_reindex_readds_an_orphan_set_with_a_valid_index(world):
     assert (r["status"], r["pinned"], r["scope"], r["path"]) == ("ok", 1, "alpha", str(world.target / orphan))
 
 
+def test_reindex_counts_an_imported_set_with_a_manager_archive_as_a_full_set(world):
+    world.conf("backups", retention=Retention(daily=1, weekly=0, monthly=0))
+    full = fake_set(world, "20260610T030000Z", row_too=False)
+    (world.target / full / "index.json").write_text(json.dumps(
+        {"set_id": full, "apps": ["alpha"], "files": [{"file": "manager.tar.gz"}]}), encoding="utf-8")
+    scoped = fake_set(world, "20260611T030000Z", row_too=False, suffix="cd34")
+    assert run.reindex(world.rt) == 2
+    assert (row(world.rt, full)["scope"], row(world.rt, scoped)["scope"]) == ("all", "alpha")
+    assert run.prune(world.rt) == []  # the newer single-app set must not evict the imported full one
+    assert (world.target / full).is_dir() and row(world.rt, full)["retention_class"] == "daily"
+
+
 def test_list_reindexes_and_has_exactly_the_cli_fields(world):
     orphan = fake_set(world, "20260610T030000Z", row_too=False)
     bare = fake_set(world, "20260611T030000Z", status="incomplete", index_file=False)

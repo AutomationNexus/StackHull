@@ -538,11 +538,14 @@ def reindex(rt: Any) -> int:
         status = idx.get("status") if idx.get("status") in ("ok", "partial") else "ok"
         apps = idx.get("apps") or []
         size = sum(int(f.get("size", 0)) for f in idx["files"])
-        if d.name in known:  # the restored set: its final status, size and path, from the index
-            _upsert(rt, d.name, path=str(d), size=size, status=status)
+        # a set that holds the manager is a full set; an index does not carry the word "all", only its files
+        files = [f.get("file") for f in idx["files"] if isinstance(f, dict)]
+        scope = "all" if not apps or "manager.tar.gz" in files else ",".join(apps)
+        if d.name in known:  # the restored set: its final status, size, scope and path, from the index
+            _upsert(rt, d.name, path=str(d), size=size, status=status, scope=scope)
             continue
         _upsert(
-            rt, d.name, ts=idx.get("started_at") or now_iso(), scope=",".join(apps) or "all",
+            rt, d.name, ts=idx.get("started_at") or now_iso(), scope=scope,
             path=str(d), size=size, status=status, pinned=int(bool(idx.get("pinned"))),
         )  # fmt: skip
         added += 1
