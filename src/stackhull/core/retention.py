@@ -139,6 +139,8 @@ def _classify() -> None:
         Entry("net_segmentation", "permanent", "one row per stack"),
         Entry("notify_channels", "permanent", "configuration; one row per channel"),
         Entry("ports", "permanent", "installed state: one row per port"),
+        Entry("runtime_state", "permanent",
+              "small durable facts; each row is deleted by the module that owns its key"),
         Entry("schema_version", "permanent", "one row per applied migration"),
         Entry("secrets_index", "permanent", "names and metadata; one row per secret"),
         Entry("sessions", "prune", "expired sessions; a live session never matches",

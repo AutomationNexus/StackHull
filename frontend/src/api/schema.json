@@ -887,6 +887,11 @@
               }
             ]
           },
+          "unhealthy": {
+            "default": false,
+            "title": "Unhealthy",
+            "type": "boolean"
+          },
           "update_available": {
             "default": false,
             "title": "Update Available",
@@ -6892,7 +6897,7 @@
         "type": "object"
       },
       "Health": {
-        "description": "Liveness: the process answers. Public, like ``/api/health/ready``.",
+        "description": "Liveness: the process answers. Public; ``version`` is sent only to a loopback, token or signed-in caller.",
         "properties": {
           "status": {
             "const": "ok",
@@ -6900,13 +6905,19 @@
             "type": "string"
           },
           "version": {
-            "title": "Version",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
-          "status",
-          "version"
+          "status"
         ],
         "title": "Health",
         "type": "object"
@@ -14419,6 +14430,11 @@
               }
             ]
           },
+          "sidecar": {
+            "default": false,
+            "title": "Sidecar",
+            "type": "boolean"
+          },
           "skipped_tag": {
             "anyOf": [
               {
@@ -19347,7 +19363,7 @@
     },
     "/api/health": {
       "get": {
-        "description": "Report liveness and the installed version.",
+        "description": "Report liveness; the installed version only to a loopback, token or signed-in caller.",
         "operationId": "health_api_health_get",
         "responses": {
           "200": {
@@ -19366,7 +19382,7 @@
     },
     "/api/health/ready": {
       "get": {
-        "description": "Report readiness; 503 with the same body when the database, the workers or the scheduler is down.",
+        "description": "Report readiness; 503 with the same body when the database, the workers or the scheduler is down.\n\nOnly a loopback, token or signed-in caller may read it; anyone else is answered 401.",
         "operationId": "readiness_api_health_ready_get",
         "responses": {
           "200": {
@@ -19378,6 +19394,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "not a loopback, token or signed-in caller"
           },
           "503": {
             "content": {

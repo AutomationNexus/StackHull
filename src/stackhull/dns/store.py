@@ -12,8 +12,8 @@ from stackhull.core.db import Database, now_iso
 
 KINDS = ("host", "cname", "txt", "mx", "srv", "caa")
 V4_MODES = ("nat", "none", "fixed")
-# update_foreign is legacy, never written (its handler was removed); the SQL CHECKs still accept it.
-PENDING_ACTIONS = ("create", "update", "delete", "adopt", "update_foreign")  # create/update: migration 1980
+# The legacy ``update_foreign`` action is never queued (its handler was removed); the SQL CHECKs still allow it.
+PENDING_ACTIONS = ("create", "update", "delete", "adopt")  # create/update: migration 1980
 BACKUP_KEEP = 20
 
 _LABEL = r"[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?"
@@ -277,6 +277,17 @@ def set_state(db: Database, key: str, value: str | None) -> None:
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
             (key, value, now_iso()),
         )
+
+
+def set_states(db: Database, values: dict[str, str | None]) -> None:
+    """Upsert several state values in one transaction (all or none)."""
+    with db.transaction() as conn:
+        for key, value in values.items():
+            conn.execute(
+                "INSERT INTO dns_state(key, value, updated_at) VALUES (?,?,?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                (key, value, now_iso()),
+            )
 
 
 def queue_pending(

@@ -14,7 +14,7 @@ from typing import Any
 
 from stackhull.dns.cloudflare import LiveRecord
 from stackhull.dns.desired import DesiredSet
-from stackhull.dns.model import Record, comment_for, key, normalize_content
+from stackhull.dns.model import Record, comment_matches, key, normalize_content
 
 AUTO, REVIEW, LISTED = "auto", "review", "listed"
 KEPT = "kept"  # the class of an in-sync record, listed only on request (``Plan.in_sync``; never in ``items``)
@@ -151,7 +151,7 @@ def _drift(want: Record, live: LiveRecord) -> str | None:
     """Why a matched live record still needs an update (TTL or comment), else ``None``."""
     if want.ttl != live.record.ttl:
         return "ttl"
-    if (live.comment or "") != comment_for(want):
+    if not comment_matches(live.comment, want):
         return "comment"
     return None
 

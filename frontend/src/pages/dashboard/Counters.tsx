@@ -4,7 +4,7 @@
 import { Link } from 'react-router'
 import type { Schemas } from '../../api/client'
 import { Badge } from '../../components/ui/Badge'
-import { hasPending } from '../../components/updates/versions'
+import { countsAsAvailable } from '../../components/updates/versions'
 import { StatTile } from '../../components/ui/StatTile'
 import type { SystemInfoState } from '../../hooks/useSystemInfo'
 import { certLevel, soonest } from './cert'
@@ -23,12 +23,14 @@ export function Counters({ apps, updates, certs, info }: {
   const list = apps.data?.apps ?? []
   const running = list.filter((a) => a.state === 'running').length
   const stopped = list.filter((a) => a.state === 'stopped').length
-  // `partial` is the API's word for "some containers are up" (lifecycle/status.py): the app needs a look.
-  const unhealthy = list.filter((a) => a.state === 'partial').length
+  // `absent` on an installed app: it should be there, but no container exists.
+  const missing = list.filter((a) => a.installed && a.state === 'absent').length
+  // `partial` is the API's word for "some containers are up"; a running app can also carry an unhealthy container.
+  const unhealthy = list.filter((a) => a.state === 'partial' || (a.state === 'running' && a.unhealthy)).length
 
-  // The server's own pending definition (updates/apply.py): a newer digest that was not rolled back.
-  const pending = (updates.data ?? []).filter(hasPending).length
-  const checked = updates.data?.length ?? 0
+  // The attention item's own scope: an announcing profile with a move that was not rolled back, rolled up by app.
+  const pending = new Set((updates.data ?? []).filter(countsAsAvailable).map((r) => r.app)).size
+  const checked = new Set((updates.data ?? []).map((r) => r.app)).size
 
   const cert = soonest(certs.data)
   const expires = cert
@@ -39,10 +41,10 @@ export function Counters({ apps, updates, certs, info }: {
     <ul className="stat-grid counters">
       <StatTile as="li" label={<Link to="/apps">Apps</Link>}
         value={apps.error ? '—' : `${running} running`}
-        meta={apps.error ? 'state unavailable' : `${stopped} stopped · ${unhealthy} unhealthy`} />
+        meta={apps.error ? 'state unavailable' : `${stopped} stopped · ${unhealthy} unhealthy${missing ? ` · ${missing} missing` : ''}`} />
       <StatTile as="li" label={<Link to="/settings/updates">Updates</Link>}
         value={updates.error ? '—' : `${pending} available`}
-        meta={updates.error ? 'check unavailable' : `${plural(checked, 'image')} checked`} />
+        meta={updates.error ? 'check unavailable' : `${plural(checked, 'app')} checked`} />
       <StatTile as="li" label={<Link to="/settings/domain">Certificate</Link>}
         value={expires}
         meta={cert ? cert.name : certs.error ? certs.error : 'none issued yet'}>
