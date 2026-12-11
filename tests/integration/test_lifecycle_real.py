@@ -36,9 +36,9 @@ pytestmark = [pytest.mark.linux, pytest.mark.docker]
 
 
 def _locked(ctx, app_id, fn, *args, **kwargs):
-    """Call a lifecycle function under the locks its job kind holds (``_alloc_lock``): network, then the app."""
+    """Call ``fn(ctx, app_id, ...)`` under the locks its job kind holds (``_alloc_lock``): network, then the app."""
     with ctx.locked("network", f"app:{app_id}"):
-        return fn(ctx, *args, **kwargs)
+        return fn(ctx, app_id, *args, **kwargs)
 
 
 def test_install_restart_stop_start_remove(state_dir, tmp_path, busybox, monkeypatch):
@@ -80,7 +80,7 @@ def test_install_restart_stop_start_remove(state_dir, tmp_path, busybox, monkeyp
     container = f"cs-{app_id}"
     try:
         ctx = StubCtx(rt)
-        _locked(ctx, app_id, install_app, app_id)
+        _locked(ctx, app_id, install_app)
         assert ctx.text.count("health gate passed") == 1
         assert records.get_app(db, app_id).installed
 
