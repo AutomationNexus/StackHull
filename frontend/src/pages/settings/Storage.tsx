@@ -52,7 +52,7 @@ function Roots({ paths, media, onSaved }: { paths: Paths; media: Media; onSaved:
   })
   const [saved, setSaved] = useState(false)
   const { error, failure, pending, run } = useAction()
-  const field =(k: keyof Draft, label: string, why: Record<string, string>) => (
+  const field = (k: keyof Draft, label: string, why: Record<string, string>) => (
     <Setting label={label} value={d[k]} reason={why[k]} error={fieldMessage(failure, k)}
       onChange={(v) => { setSaved(false); setD({ ...d, [k]: v }) }} />
   )
