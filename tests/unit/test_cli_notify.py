@@ -251,7 +251,7 @@ def test_rm_needs_yes_off_a_terminal_and_asks_on_one(cli, monkeypatch, capsys):
     monkeypatch.setattr(commands._common, "interactive", lambda: True)
     answers = iter(["n", "y"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
-    assert run_with(cli, fake, "notify", "channels", "rm", "ch") == 1 and fake.calls == []
+    assert run_with(cli, fake, "notify", "channels", "rm", "ch") == 2 and fake.calls == []
     assert run_with(cli, fake, "notify", "channels", "rm", "ch") == 0
     assert fake.paths("DELETE") == [f"{BASE}/channels/ch"]
     monkeypatch.setattr(commands._common, "interactive", lambda: False)

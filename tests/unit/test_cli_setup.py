@@ -62,7 +62,7 @@ def test_interactive_no_aborts_without_changes(cli, monkeypatch, capsys):
     cli.build()
     monkeypatch.setattr(commands._common, "interactive", lambda: True)
     monkeypatch.setattr("builtins.input", lambda prompt="": "n")
-    assert cli.run("setup") == 1
+    assert cli.run("setup") == 2
     out = capsys.readouterr().out
     assert "network:" in out and "aborted; nothing was changed" in out
     assert cli.rt.runner.list() == []

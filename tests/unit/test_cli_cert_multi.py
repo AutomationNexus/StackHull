@@ -50,7 +50,7 @@ def test_rm_asks_on_a_terminal_and_an_explicit_yes_is_required(cli, capsys, monk
     monkeypatch.setattr(_common, "interactive", lambda: True)
     monkeypatch.setattr("builtins.input", lambda _prompt="": answer)
     fake = Fake({("DELETE", "/api/certs/apps"): [(204, [])]})
-    assert run_with(cli, fake, "cert", "rm", "apps") == (0 if sent else 1)
+    assert run_with(cli, fake, "cert", "rm", "apps") == (0 if sent else 2)
     assert fake.paths("DELETE") == (["/api/certs/apps"] if sent else [])
 
 

@@ -30,7 +30,7 @@ def available(*apps, effective=True):
 
 def test_all_without_yes_does_not_apply(cli, capsys):
     f = Fake({LIST: [jdoc(available("a", "b"))]})
-    assert run_with(cli, f, "update", "--all") == 1
+    assert run_with(cli, f, "update", "--all") == 2
     assert [c[1] for c in f.calls] == ["/api/updates"]
     assert "confirm with --yes" in capsys.readouterr().err
 
@@ -75,7 +75,7 @@ def test_rollback_dry_run_shows_the_preview_only(cli, capsys):
 
 def test_rollback_needs_yes_then_runs(cli, capsys):
     f = Fake({PREVIEW: [jdoc(PREVIEW_DOC)]})
-    assert run_with(cli, f, "update", "a", "--rollback") == 1
+    assert run_with(cli, f, "update", "a", "--rollback") == 2
     assert [c[1] for c in f.calls] == ["/api/updates/rollback/a/preview"]
     f = Fake({PREVIEW: [jdoc(PREVIEW_DOC)], ROLLBACK: [jdoc({"job_id": 7}, 202)], **jobs(7)})
     assert run_with(cli, f, "update", "a", "--rollback", "--yes") == 0

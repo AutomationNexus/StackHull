@@ -145,7 +145,7 @@ def test_fix_non_interactive_without_yes_is_exit_2_and_changes_nothing(cli, caps
     assert "--yes" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize(("answer", "code", "applied"), [("y", 0, True), ("n", 1, False)])
+@pytest.mark.parametrize(("answer", "code", "applied"), [("y", 0, True), ("n", 2, False)])
 def test_fix_interactive_asks(cli, monkeypatch, capsys, answer, code, applied):
     host = RaHost()
     cli.build(host=host)

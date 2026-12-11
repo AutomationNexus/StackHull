@@ -12,4 +12,4 @@ options:
   --dry-run   show what would happen; change nothing
   --yes       do not ask for confirmation
   --no-wait   print the job id(s) and return
-  --json
+  --json      with --check: print the results as JSON (refused otherwise)

@@ -111,7 +111,7 @@ def _typed(pack_id: str, verb: str, a: Any) -> int | None:
         given = ""
     if given != pack_id:
         warn("cancelled; nothing was changed")
-        return 1
+        return _common.DECLINED
     return None
 
 
@@ -154,7 +154,7 @@ def _add(rt: Any, a: Any) -> int:
                 given = ""
             if given != manifest.id:
                 warn("cancelled; nothing was changed")
-                return 1
+                return _common.DECLINED
         root = rt.paths.packs
         if a.replace:
             try:

@@ -132,7 +132,7 @@ def test_restore_dry_run_never_applies(cli, capsys):
 
 def test_restore_without_yes_and_without_a_terminal_does_not_apply(cli, capsys):
     f = restore_fake()
-    assert run_with(cli, f, "backup", "restore", SET, "--app", "a") == 1
+    assert run_with(cli, f, "backup", "restore", SET, "--app", "a") == 2
     assert [c[:2] for c in f.calls] == [PREVIEW] and "--yes" in capsys.readouterr().err
 
 

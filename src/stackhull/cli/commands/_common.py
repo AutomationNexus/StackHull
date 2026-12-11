@@ -27,6 +27,9 @@ from stackhull.migrate.v1_reader import HostEnv, V1Install, detect_v1, retired_v
 POLL_SECONDS = 2
 MAX_FOLLOW = 5000
 TERMINAL = ("succeeded", "failed", "cancelled", "interrupted")
+# The exit code of a confirmation that was declined, or not given off a terminal: "needs a human", never
+# "done" (0) nor "failed" (1), the same for every verb, so a wrapper script can tell the three apart.
+DECLINED = 2
 LOG_STAMP = re.compile(r"^\S+Z ")  # the stored line starts with its UTC timestamp
 
 

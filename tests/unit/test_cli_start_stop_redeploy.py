@@ -91,7 +91,7 @@ def test_stop_on_a_terminal_declines_and_posts_nothing(cli, capsys, monkeypatch,
     monkeypatch.setattr(commands._common, "interactive", lambda: True)
     monkeypatch.setattr("builtins.input", lambda prompt="": print(prompt, end="") or answer)
     fake = Fake({DEPS: [jdoc(ALONE)]})
-    assert run_with(cli, fake, "stop", "a") == 1
+    assert run_with(cli, fake, "stop", "a") == 2
     assert "cancelled" in capsys.readouterr().err
     assert fake.paths("POST") == []
 
@@ -103,7 +103,7 @@ def test_stop_on_a_terminal_treats_eof_as_no(cli, capsys, monkeypatch):
     monkeypatch.setattr(commands._common, "interactive", lambda: True)
     monkeypatch.setattr("builtins.input", eof)
     fake = Fake({DEPS: [jdoc(ALONE)]})
-    assert run_with(cli, fake, "stop", "a") == 1
+    assert run_with(cli, fake, "stop", "a") == 2
     assert "cancelled" in capsys.readouterr().err
     assert fake.paths("POST") == []
 
@@ -149,7 +149,7 @@ def test_restart_with_dependents_on_a_terminal_can_be_declined(cli, capsys, monk
     monkeypatch.setattr(commands._common, "interactive", lambda: True)
     monkeypatch.setattr("builtins.input", lambda prompt="": "n")
     fake = Fake({DEPS: [jdoc(NEEDED)]})
-    assert run_with(cli, fake, "restart", "a") == 1
+    assert run_with(cli, fake, "restart", "a") == 2
     assert fake.paths("POST") == []
 
 

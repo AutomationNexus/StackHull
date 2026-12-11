@@ -2,15 +2,23 @@
 
 `cs` runs on the host as root. Most verbs talk to the running service through its local API with
 the local token (readable by root only), so they need the service running; `cs setup`, `cs serve`,
-`cs doctor`, `cs selftest`, `cs migrate`, `cs adopt`, `cs uninstall`, `cs self-update` and the
-manager restore work on the host directly. The local token counts as re-authenticated (see
-[security.md](security.md)).
+`cs doctor`, `cs selftest`, `cs migrate --dry-run`, `cs adopt`, `cs uninstall` and the manager
+restore (`cs backup restore <set> --manager`) work on the host directly. `cs self-update` and the
+other `cs migrate` modes need the running service: with it stopped they exit 1 and say so. The
+local token counts as re-authenticated (see [security.md](security.md)).
 
 Common options:
 
 - `--json` prints machine-readable output where offered.
 - `--no-wait` prints the job id and returns instead of following the job.
 - `--yes` skips a plain confirmation prompt. It never satisfies a typed phrase (migration, purge).
+- Exit codes, so a wrapper script can tell the cases apart:
+  - `0` done.
+  - `1` failed: the job failed, the service refused the request, or it is not reachable.
+  - `2` a usage error, or a confirmation that was declined or that was needed off a terminal and not given
+    (nothing was changed). `cs links sync` also exits 2 when the sync job failed.
+  - `3` a timeout: the service, the DNS provider or the certificate authority did not answer in time.
+    `cs dns apply` reports which stage timed out.
 - `cs --version` prints the version. `cs <verb> --help` prints the full help of any verb.
 
 A secret is never taken as a command-line value. Where a verb takes `--secret NAME=-|NAME`,
@@ -42,10 +50,10 @@ A secret is never taken as a command-line value. Where a verb takes `--secret NA
 | `cs list [--json]` | List the apps |
 | `cs status [app] [--json]` | System status, or one app's status |
 | `cs install <app> [--yes] [--secret NAME=-\|NAME] [--take-over-route HOST] [--import TAR] [--no-wait]` | Install an app; `--yes` also installs the apps it requires. `--secret` passes a one-shot install input such as the Plex claim |
-| `cs remove <app> [--no-wait]` | Remove an app; its config, data and secrets are kept (refused while another app requires it) |
-| `cs start <app>`, `cs stop <app> [--yes]`, `cs restart <app> [--yes]` | Start, stop or restart an app. `cs stop` asks `[y/N]` and names the apps that need this one (or needs `--yes` off a terminal, exit 2); `cs restart` asks only when other apps require it or link to it, and `--yes` skips the question and confirms. Off a terminal `cs restart` needs `--yes` when it would ask, otherwise it exits 2. Answering no exits 1 |
+| `cs remove <app> [--yes] [--no-wait]` | Remove an app; its config, data and secrets are kept (refused while another app requires it). Prints what the remove does and keeps (containers, links, ports), then asks `[y/N]`; off a terminal it needs `--yes` (exit 2) |
+| `cs start <app>`, `cs stop <app> [--yes]`, `cs restart <app> [--yes]` | Start, stop or restart an app. `cs stop` asks `[y/N]` and names the apps that need this one (or needs `--yes` off a terminal, exit 2); `cs restart` asks only when other apps require it or link to it, and `--yes` skips the question and confirms. Off a terminal `cs restart` needs `--yes` when it would ask, otherwise it exits 2. Answering no exits 2 |
 | `cs redeploy <app> [--no-wait]` | Render the app's compose project again and recreate it |
-| `cs logs <app> [--tail N] [-f]` | Show the app's container logs |
+| `cs logs <app> [--tail N] [-f] [--container NAME]` | Show the app's container logs. `--container` picks a sidecar by its key or its `cs-` name (`cs status <app>` lists them; the default is the main container); an unknown name exits 2 and lists the app's containers |
 | `cs credentials list <app> [--json]` | List an app's secrets (names and facts, never a value) |
 | `cs credentials reveal <app> <name>` | Print one value alone on stdout; the reveal is recorded |
 | `cs credentials rotate <app> <name> [--yes]` | Generate a new value and restart the app with it |
@@ -141,11 +149,11 @@ See [apps.md](apps.md#app-generations-and-the-one-way-upgrade).
 
 | Command | What it does |
 |---|---|
-| `cs switch <from> <to> [--preview] [--keep-days N] [--yes]` | Switch an installed app for another of its group (for example `betterdesk` to `rustdesk`). Always prints the preview; `--preview` stops there; otherwise it asks (or `--yes`) and follows the job |
+| `cs switch <from> <to> [--preview] [--keep-days N] [--yes]` | Switch an installed app for another of its group (for example `betterdesk` to `rustdesk`). Always prints the preview; `--preview` stops there (`--preview --json` prints it as JSON instead); otherwise it asks (or `--yes`) and follows the job. `--json` is refused (exit 2) without `--preview` |
 | `cs switch ls [--json]`, `cs switch show <id> [--json]` | List the switches (id, group, from to, state, window end), or show one |
-| `cs switch rollback <id> [--yes]` | Roll a parked switch back: the old app returns exactly as parked, data created on the new app is lost |
+| `cs switch rollback <id> [--yes]` | Roll a parked switch back: the old app returns exactly as parked, data created on the new app is lost (`--json` is refused here and on finalize, exit 2) |
 | `cs switch finalize <id> --confirm "FINALIZE <app>"` | Delete the parked app's retained config and snapshot (typed phrase; `--yes` is not enough) |
-| `cs switch alias rm <group> <label>` | Stop routing a kept alias; its DNS record waits in the DNS review |
+| `cs switch alias rm <group> <label> [--json]` | Stop routing a kept alias; its DNS record waits in the DNS review |
 
 See [operator/switch.md](operator/switch.md).
 
@@ -153,7 +161,7 @@ See [operator/switch.md](operator/switch.md).
 
 | Command | What it does |
 |---|---|
-| `cs update --check [app] [--json]` | Check the registries for newer images and list the results |
+| `cs update --check [app] [--json]` | Check the registries for newer images and list the results. `--json` is offered with `--check` only; on an update or a rollback it is refused (exit 2) |
 | `cs update <app> [--dry-run] [--yes]` | Update one app now |
 | `cs update --all [--dry-run] [--yes]` | Update every app that has an update, respecting the toggles |
 | `cs update --all --safe [--dry-run] [--yes]` | Apply only safe version offers: patch/minor/track at or below the tested ceiling, never held, never digest-only |

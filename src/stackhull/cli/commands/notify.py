@@ -183,7 +183,7 @@ def _rm(client: LocalClient, a: Any) -> int:
             return 2
         if not ask(f"Delete the channel {a.channel} and its secrets? [y/N] "):
             warn("cancelled")
-            return 1
+            return _common.DECLINED
     client.call("DELETE", f"{BASE}/channels/{a.channel}")
     say(f"channel {a.channel} removed")
     return 0

@@ -9,7 +9,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from stackhull.cli import commands
-from stackhull.cli.client import ApiFailure, DaemonDown, LocalClient
+from stackhull.cli.client import ApiFailure, CallTimeout, DaemonDown, LocalClient
 from stackhull.cli.output import warn
 from stackhull.cli.parser import build_parser
 from stackhull.core.logsetup import configure_logging
@@ -47,6 +47,11 @@ def _serve(args: Any) -> int:
 
 
 DAEMON_DOWN = "the stackhull service is not running; start it with: systemctl start stackhull"
+
+
+def _timeout_message(exc: CallTimeout) -> str:
+    return (f"the stackhull service did not answer within {exc.timeout:.0f}s; it may be busy and may still finish "
+            "the request: check with cs status, then try again")
 
 
 def main(
@@ -97,6 +102,8 @@ def main(
             return commands.api_error(exc, args)
         except BootstrapError as exc:
             warn(str(exc))
+        except CallTimeout as exc:
+            warn(_timeout_message(exc))
         except DockerUnavailable:
             warn("Docker is not reachable; is the docker service running?")
         except KeyboardInterrupt:

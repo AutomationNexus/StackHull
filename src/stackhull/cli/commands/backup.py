@@ -118,7 +118,7 @@ def _restore_app(client: LocalClient, a: Any) -> int:
         return 1
     if not a.yes and not (_common.interactive() and ask(f"Restore {a.app} from {a.set}? [y/N] ")):
         warn("not restored; confirm with --yes")
-        return 1
+        return _common.DECLINED
     job = client.post(f"{base}/apply", {"app": a.app})
     return _show_job(client, job, "backup.restore", SimpleNamespace(app=a.app, no_wait=a.no_wait))
 

@@ -54,7 +54,10 @@ def install(client: LocalClient, a: Any) -> int:
     preview = client.post(f"/api/apps/{a.app}/install/preview")
     missing = preview["missing_requires"]
     if missing and not a.yes and _common.interactive():
-        with_requires = ask(f"{a.app} requires: {', '.join(missing)}. Install them too? [y/N] ")
+        if not ask(f"{a.app} requires: {', '.join(missing)}. Install them too? [y/N] "):
+            warn(f"cancelled: {a.app} cannot be installed without {', '.join(missing)}")
+            return _common.DECLINED
+        with_requires = True
     asked = preview.get("one_shot", [])  # an input whose purpose is met is left out (WP-78)
     try:  # each value is registered for masking as it is read
         given = {n: stdin_line() if piped else prompt_secret(f"{a.app} {n} token") for n, piped in sources if n in asked}
@@ -159,12 +162,47 @@ def takeover_undo(client: LocalClient, a: Any) -> int:
             return 2
         if not ask(f"Remove {a.app} and restore its external route? [y/N] "):
             warn("cancelled")
-            return 1
+            return _common.DECLINED
     return _show_job(client, client.post(f"/api/apps/{a.app}/takeover/undo"), "app.takeover_undo", a)
 
 
+def _show_remove_preview(p: dict[str, Any]) -> None:
+    """Print what a remove does and keeps: the server's lines, the links it deletes and what it releases."""
+    say(f"remove {p['app']}:")
+    for line in p.get("lines") or []:
+        say(f"  {line}")
+    for link in p.get("links") or []:
+        refs = ", ".join(r["name"] for r in link.get("managed_refs") or [])
+        say(f"  link deleted: {link['consumer']} -> {link['provider']} ({link['capability']})"
+            + (f"; its entries removed: {refs}" if refs else ""))  # fmt: skip
+    releases = p.get("releases") or {}
+    for port in releases.get("ports") or []:
+        say(f"  port released: {port}")
+    for address in releases.get("addresses") or []:
+        say(f"  address released: {address}")
+    if p.get("keeps"):
+        say(f"  kept: {p['keeps']}")
+
+
+def remove_app(client: LocalClient, a: Any) -> int:
+    """``cs remove <app>``: print the preview, then confirm (``--yes``, or ``[y/N]`` on a terminal) before the job."""
+    p = client.post(f"/api/apps/{a.app}/remove/preview")
+    _show_remove_preview(p)
+    if p.get("required_by"):
+        warn(f"{a.app} is required by: {', '.join(p['required_by'])}")
+        return 1
+    if not a.yes:
+        if not _common.interactive():
+            warn(f"remove {a.app} is destructive: pass --yes to confirm")
+            return 2
+        if not ask(f"Remove {a.app}? Its config and data are kept. [y/N] "):
+            warn("cancelled")
+            return _common.DECLINED
+    return _show_job(client, client.post(f"/api/apps/{a.app}/remove"), "app.remove", a)
+
+
 def lifecycle(verb: str) -> Callable[[LocalClient, Any], int]:
-    """Build the handler for a one-app verb (``remove``, ``restart``, ``start``, ``redeploy``)."""
+    """Build the handler for a one-app verb (``start``, ``redeploy``)."""
 
     def handler(client: LocalClient, a: Any) -> int:
         return _show_job(client, client.post(f"/api/apps/{a.app}/{verb}"), f"app.{verb}", a)
@@ -194,7 +232,7 @@ def _guarded(client: LocalClient, a: Any, verb: str, *, always_ask: bool) -> int
             return 2
         if not ask(f"{verb.capitalize()} {a.app}?{why} [y/N] "):
             warn("cancelled")
-            return 1
+            return _common.DECLINED
     suffix = "?confirm=true" if a.yes or needed or always_ask else ""
     return _show_job(client, client.post(f"/api/apps/{a.app}/{verb}{suffix}"), f"app.{verb}", a)
 
@@ -240,10 +278,18 @@ def show_status(client: LocalClient, a: Any) -> int:
 
 
 def logs(rt: Any, a: Any) -> int:
-    """``cs logs <app>``."""
+    """``cs logs <app> [--container NAME]``: the main container, or a sidecar by its key or its ``cs-`` name."""
+    from stackhull.lifecycle.health import container_name  # noqa: PLC0415 - the lifecycle is loaded only here
+
     if not _known(rt, a.app):
         return 2
-    name = f"cs-{a.app}"
+    keys = list(rt.registry.get(a.app).all_containers)
+    names = {container_name(a.app, k): k for k in keys}
+    key = names.get(a.container, a.container)
+    if key not in keys:
+        warn(f"{a.app} has no container {a.container!r}; its containers: {', '.join(keys)}")
+        return 2
+    name = container_name(a.app, key)
     try:
         for line in rt.docker.logs(name, tail=a.tail):
             say(line)
@@ -341,10 +387,11 @@ def register(sub: argparse._SubParsersAction) -> None:
         s = sub.add_parser(verb, help=text)
         s.add_argument("app")
         s.add_argument("--no-wait", action="store_true", help="print the job id and return")
-        if verb in ("stop", "restart"):
-            s.add_argument("--yes", action="store_true",
-                           help="confirm the stop; required when not on a terminal" if verb == "stop"
-                           else "confirm when other apps depend on it; required when not on a terminal")
+        if verb in ("remove", "stop", "restart"):
+            s.add_argument("--yes", action="store_true", help={
+                "remove": "confirm the remove after its preview; required when not on a terminal",
+                "stop": "confirm the stop; required when not on a terminal",
+            }.get(verb, "confirm when other apps depend on it; required when not on a terminal"))
 
     s = sub.add_parser("list", help="list apps")
     s.add_argument("--json", action="store_true")
@@ -357,6 +404,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     s.add_argument("app")
     s.add_argument("--tail", type=_tail, default=100)
     s.add_argument("-f", "--follow", action="store_true")
+    s.add_argument("--container", default="main", metavar="NAME",
+                   help="a sidecar by its key or its cs- name, as cs status <app> lists them (default: main)")
 
     s = sub.add_parser("app", help="app operations: generation upgrades, settings, takeover undo and legacy ports")
     act = s.add_subparsers(dest="action", required=True)
@@ -393,7 +442,7 @@ def app_verb(client: LocalClient, a: Any) -> int:
 
 HANDLERS = {"logs": logs}
 CLIENT_HANDLERS = {
-    "install": install, "remove": lifecycle("remove"), "restart": restart_app,
+    "install": install, "remove": remove_app, "restart": restart_app,
     "start": lifecycle("start"), "stop": stop_app, "redeploy": lifecycle("redeploy"),
     "list": list_apps, "status": show_status, "app": app_verb,
 }

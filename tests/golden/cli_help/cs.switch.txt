@@ -10,4 +10,4 @@ options:
   --yes             do not ask (never accepted for finalize)
   --confirm PHRASE  the typed phrase for finalize: FINALIZE <parked app>
   --no-wait         print the job id and return
-  --json
+  --json            with --preview, ls, show or alias rm: print the answer as JSON (refused otherwise)

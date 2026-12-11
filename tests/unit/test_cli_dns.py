@@ -189,3 +189,18 @@ def test_a_client_timeout_is_honest_reads_status_and_exits_3(cli, capsys, argv, 
     assert "internal error" not in cap.err
     assert "last run: ok at 2026-11-20" in cap.out
     assert fake.paths("GET") == [f"{P}/status"]
+
+
+@pytest.mark.parametrize("verb", ["apply", "reject"])
+def test_a_non_numeric_id_is_a_usage_error(cli, capsys, verb):
+    fake = Fake({})
+    assert run_with(cli, fake, "dns", verb, "abc") == 2
+    err = capsys.readouterr().err
+    assert "invalid int value: 'abc'" in err and "internal error" not in err
+    assert fake.calls == []
+
+
+def test_reject_sends_the_ids_as_integers(cli, capsys):
+    fake = Fake({("POST", f"{P}/pending/reject"): [jdoc({"rejected": 2})]})
+    assert run_with(cli, fake, "dns", "reject", "3", "4") == 0
+    assert bodies(fake, "POST", f"{P}/pending/reject") == [{"ids": [3, 4]}]

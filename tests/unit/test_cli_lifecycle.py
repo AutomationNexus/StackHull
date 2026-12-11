@@ -51,7 +51,7 @@ def test_yes_installs_the_requires_too(world, capsys):
     assert "installing required app base" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize(("answer", "code", "apps"), [("y", 0, {"base", "web"}), ("n", 1, set())])
+@pytest.mark.parametrize(("answer", "code", "apps"), [("y", 0, {"base", "web"}), ("n", 2, set())])
 def test_interactive_prompt_for_requires(world, monkeypatch, capsys, answer, code, apps):
     monkeypatch.setattr(commands._common, "interactive", lambda: True)
     monkeypatch.setattr("builtins.input", lambda prompt="": print(prompt, end="") or answer)
@@ -77,7 +77,7 @@ def test_unknown_app_is_a_usage_error(world, capsys):
 def test_remove_and_restart(world, capsys):
     assert world.run("install", "base") == 0
     assert world.run("restart", "base") == 0
-    assert world.run("remove", "base") == 0
+    assert world.run("remove", "base", "--yes") == 0
     out = capsys.readouterr().out
     assert "app.restart base" in out and "app.remove base" in out
     assert installed(world.rt) == set()
@@ -93,8 +93,8 @@ def test_remove_is_blocked_by_a_dependent(world, capsys):
 
 def test_second_remove_still_exits_0(world):
     assert world.run("install", "base") == 0
-    assert world.run("remove", "base") == 0
-    assert world.run("remove", "base") == 0
+    assert world.run("remove", "base", "--yes") == 0
+    assert world.run("remove", "base", "--yes") == 0
 
 
 def test_restart_with_a_frozen_container_fails(world, capsys):
