@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, post, type Schemas } from '../../api/client'
+import { api, fieldMessage, post, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
 import { JobView } from '../../components/JobView'
@@ -51,9 +51,10 @@ function Roots({ paths, media, onSaved }: { paths: Paths; media: Media; onSaved:
     puid: String(media.values.puid), pgid: String(media.values.pgid), umask: media.values.umask,
   })
   const [saved, setSaved] = useState(false)
-  const { error, pending, run } = useAction()
+  const { error, failure, pending, run } = useAction()
   const field =(k: keyof Draft, label: string, why: Record<string, string>) => (
-    <Setting label={label} value={d[k]} reason={why[k]} onChange={(v) => { setSaved(false); setD({ ...d, [k]: v }) }} />
+    <Setting label={label} value={d[k]} reason={why[k]} error={fieldMessage(failure, k)}
+      onChange={(v) => { setSaved(false); setD({ ...d, [k]: v }) }} />
   )
 
   // only what changed, and never a read-only field

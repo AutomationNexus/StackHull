@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { stubFetch, res, sent } from '../test/helpers'
-import { ApiError, api, configureClient, describeError, errorIdOf, loginUrl, post, safeNext } from './client'
+import { ApiError, api, configureClient, describeError, errorIdOf, fieldMessage, loginUrl, post, safeNext } from './client'
 
 const onUnauthorized = vi.fn()
 const requestReauth = vi.fn()
@@ -118,6 +118,24 @@ test('the signal reaches fetch', async () => {
   const controller = new AbortController()
   await api('/api/x', { signal: controller.signal })
   expect(sent(f, 'GET /api/x')?.signal).toBe(controller.signal)
+})
+
+test('fieldMessage reads the 422 entry whose path names the field, and a list item counts for its list', () => {
+  const e = new ApiError(422, 'validation_error', 'invalid', { errors: [
+    { loc: ['body', 'puid'], msg: 'must be at least 1', type: 'value_error' },
+    { loc: ['body', 'ipam_exclude', '0'], msg: 'not a CIDR range', type: 'value_error' },
+  ] })
+  expect(fieldMessage(e, 'puid')).toBe('must be at least 1')
+  expect(fieldMessage(e, 'ipam_exclude')).toBe('not a CIDR range')
+  expect(fieldMessage(e, 'pgid')).toBeUndefined()
+})
+
+test('fieldMessage is undefined for anything that carries no error list', () => {
+  expect(fieldMessage(new ApiError(500, 'internal', 'boom'), 'puid')).toBeUndefined()
+  expect(fieldMessage(new ApiError(422, 'validation_error', 'bad', { errors: 'nope' }), 'puid')).toBeUndefined()
+  expect(fieldMessage(new ApiError(422, 'validation_error', 'bad', { errors: [{ msg: 'x' }, null] }), 'puid')).toBeUndefined()
+  expect(fieldMessage(new Error('socket closed'), 'puid')).toBeUndefined()
+  expect(fieldMessage(null, 'puid')).toBeUndefined()
 })
 
 test('an aborted request is not wrapped and never redirects to login', async () => {

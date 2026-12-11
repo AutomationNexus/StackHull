@@ -176,6 +176,26 @@ test('a 422 from the editor shows under it', async () => {
   expect(await screen.findByText('not a folder name')).toBeInTheDocument()
 })
 
+// The 422 names the field it is about; the message belongs at that field, not only in the save bar.
+test('a 422 on the folders form shows its message at the field it names and marks only that field invalid', async () => {
+  stubFetch(routes({
+    'PUT /api/settings/media': res({
+      code: 'validation_error', message: 'invalid media settings',
+      detail: { errors: [{ loc: ['body', 'puid'], msg: 'must be a number from 1 to 2147483647', type: 'value_error' }] },
+    }, 422),
+  }))
+  open()
+  const puid = await screen.findByLabelText('PUID')
+  await userEvent.clear(puid)
+  await userEvent.type(puid, '0')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('must be a number from 1 to 2147483647')).toBeInTheDocument()
+  expect(puid).toHaveAttribute('aria-invalid', 'true')
+  expect(puid).toHaveAccessibleDescription(/must be a number from 1 to 2147483647/)
+  expect(screen.getByLabelText('PGID')).not.toHaveAttribute('aria-invalid')
+  expect(screen.getByText('invalid media settings')).toBeInTheDocument()
+})
+
 // A double click used to send the same save twice: the button now reports busy and refuses the second click.
 test('Save is busy while the request is out, so a double click saves once', async () => {
   const put = held()

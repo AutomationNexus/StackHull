@@ -67,6 +67,20 @@ export function describeError(e: unknown): string {
   return id ? `${e.message} (Error id: ${id})` : e.message
 }
 
+/**
+ * The API's own message for one field of a 422: the first `detail.errors` entry whose path names it, a list item
+ * counting for its list (`body.ipam_exclude.0` is a message about `ipam_exclude`). Undefined when there is none.
+ */
+export function fieldMessage(e: unknown, field: string): string | undefined {
+  const list = e instanceof ApiError ? e.detail?.errors : undefined
+  if (!Array.isArray(list)) return undefined
+  const hit = list.find((x: unknown) => {
+    const loc = (x as { loc?: unknown } | null)?.loc
+    return Array.isArray(loc) && loc.map(String).includes(field)
+  }) as { msg?: unknown } | undefined
+  return typeof hit?.msg === 'string' ? hit.msg : undefined
+}
+
 export interface Handlers {
   onUnauthorized: () => void
   /** Resolves true after a successful re-auth, false when the operator cancelled. */
