@@ -72,7 +72,7 @@ CONF_MAX = 4 * 1024 * 1024  # a larger AdGuardHome.yaml is not read
 TRIGGERS = ("app.install", "app.redeploy", "cert.issue")
 CHALLENGE = "dns01_cloudflare"
 STALE_S = 3600  # the doctor warns once a waiting step is older than this
-REQUEUE_MAX = 3  # attach redeploys Stackhull re-queues when the consumer step stalls
+REQUEUE_MAX = 3  # attach redeploys StackHull re-queues when the consumer step stalls
 
 
 # -- state ----------------------------------------------------------------------------------------------------
@@ -107,7 +107,7 @@ def _audit(rt: Any, action: str, detail: dict[str, Any]) -> None:
 
 
 def _tls_ready(rt: Any, since: int) -> bool:
-    """AdGuard reported ``valid_pair`` on Stackhull's files with ``*.<adguard host>`` covered (the newest row)."""
+    """AdGuard reported ``valid_pair`` on StackHull's files with ``*.<adguard host>`` covered (the newest row)."""
     row = rt.db.connection().execute(
         "SELECT detail_json FROM activity WHERE action = ? AND target = ? AND id > ? ORDER BY id DESC LIMIT 1",
         (TLS_ROW, APP, since)).fetchone()  # fmt: skip
@@ -244,7 +244,7 @@ def reconcile(rt: Any, log_line: Callable[[str], None] = log.info) -> str:
     if BOUND in done:
         if not _bound_853(rec) and UNBOUND not in done and STOPPED not in done:
             _audit(rt, UNBOUND, {"ports": [f"{PORT}/{p}" for p in PROTOS]})  # the operator's choice: recorded, kept
-            log_line("adguard: 853 was unbound after Stackhull bound it; Stackhull leaves it so")
+            log_line("adguard: 853 was unbound after StackHull bound it; StackHull leaves it so")
         return "done"
     if STOPPED in done:
         return "stopped"
@@ -258,7 +258,7 @@ def reconcile(rt: Any, log_line: Callable[[str], None] = log.info) -> str:
 
     def stop(reason: str) -> str:
         _audit(rt, STOPPED, {"reason": reason})
-        log_line(f"adguard: automatic DoT/DoQ stopped ({reason}); Stackhull leaves it to the operator")
+        log_line(f"adguard: automatic DoT/DoQ stopped ({reason}); StackHull leaves it to the operator")
         return "stopped"
 
     if not s.certs.wildcard:
@@ -371,9 +371,9 @@ def _redeploy(rt: Any, rec: Any, detail: dict[str, Any], restore: dict[str, Any]
 
 NOTES = {
     "http01": ("ok", "adguard: automatic DoT/DoQ waits for the dns01_cloudflare challenge (ClientIDs need the "
-                     "wildcard certificate); Stackhull never changes the challenge",
-               "switch the certificate challenge to DNS-01 (Cloudflare) to let Stackhull set up DoT/DoQ"),
-    "no_clients": ("ok", "adguard: DoT/DoQ are ready; Stackhull binds 853 once AdGuard's allowed clients hold a ClientID",
+                     "wildcard certificate); StackHull never changes the challenge",
+               "switch the certificate challenge to DNS-01 (Cloudflare) to let StackHull set up DoT/DoQ"),
+    "no_clients": ("ok", "adguard: DoT/DoQ are ready; StackHull binds 853 once AdGuard's allowed clients hold a ClientID",
                    "add your devices' ClientIDs and your LAN subnet(s) to AdGuard's allowed clients (Settings, DNS settings)"),
     "allowlist": ("warn", "adguard: its allowed clients hold ClientIDs but no LAN subnet, so AdGuard runs as an "
                            "allowlist and refuses your other LAN clients",
@@ -387,7 +387,7 @@ NOTES = {
     "bound_no_clients": ("warn", "adguard: 853 is bound for DoT/DoQ but AdGuard's allowed clients hold no ClientID, "
                                  "so any client can use it",
                          "add a ClientID to AdGuard's allowed clients, or unbind 853 in adguard's network options"),
-    "tls_pending": ("warn", "adguard: DoT/DoQ has waited over an hour for AdGuard to accept Stackhull's wildcard certificate",
+    "tls_pending": ("warn", "adguard: DoT/DoQ has waited over an hour for AdGuard to accept StackHull's wildcard certificate",
                     "check adguard's last redeploy job and its encryption settings"),
     "issuing": ("warn", "adguard: DoT/DoQ has waited over an hour for the wildcard certificate",
                 "check the certificate status and the DNS-01 (Cloudflare) setup"),

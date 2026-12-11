@@ -320,7 +320,7 @@ def test_a_stale_untested_tag_the_manifest_ceiling_now_covers_is_hidden(ceil_api
     put_row(ceil_api.rt, tag="1.2.3")
     offer(ceil_api.rt, "1.2.4", "patch", **UNTESTED)
     assert main(ceil_api)["untested_tag"] == "1.3.0"
-    set_update_block(ceil_api, tmp_path, "{scheme: semver, series: '" + SERIES + "', ceiling: '1.3'}")  # Stackhull raised it
+    set_update_block(ceil_api, tmp_path, "{scheme: semver, series: '" + SERIES + "', ceiling: '1.3'}")  # StackHull raised it
     row = main(ceil_api)
     assert (row["untested_tag"], row["untested_version"], row["untested_bump"], row["untested_since"]) == (None,) * 4
     assert row["ceiling"] == "1.3" and row["available_tag"] == "1.2.4"
@@ -390,7 +390,7 @@ def test_the_untested_refusal_has_its_own_mapped_sentence(api):
                             "container": "main", "tag": "2.1.0"})  # fmt: skip
     note = main(api)["notice"]
     assert note["error_class"] == "untested_requires_allow"
-    assert note["message"] == "This version is newer than Stackhull has tested: confirm it to apply it anyway."
+    assert note["message"] == "This version is newer than StackHull has tested: confirm it to apply it anyway."
 
 
 def test_the_blocked_refusal_points_to_a_stackhull_update(api):  # D9
@@ -399,4 +399,4 @@ def test_the_blocked_refusal_points_to_a_stackhull_update(api):  # D9
     activity.record(api.rt.db, actor="operator", action="update.refused", target="a",
                     detail={"job": 1, "error": "blocked", "message": "raw", "container": "main", "tag": "2.1.0"})  # fmt: skip
     assert main(api)["notice"]["message"].endswith(
-        "Update Stackhull; a release that handles this raises the tested version.")
+        "Update StackHull; a release that handles this raises the tested version.")

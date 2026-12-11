@@ -138,7 +138,7 @@ def test_rotate_yes_follows_the_job_and_no_wait_prints_its_id(cli, capsys):
 
 
 @pytest.mark.parametrize(("code", "message"), [
-    ("not_rotatable", "a.pw cannot be rotated by Stackhull"),
+    ("not_rotatable", "a.pw cannot be rotated by StackHull"),
     ("conflict", "a has option changes not deployed yet; redeploy it first"),
 ])  # fmt: skip
 def test_rotate_prints_the_apis_refusal_as_worded(cli, capsys, code, message):

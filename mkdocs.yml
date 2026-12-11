@@ -1,10 +1,10 @@
-site_name: Stackhull
+site_name: StackHull
 site_description: Install and run self-hosted apps on one Linux host with Docker.
 site_url: https://automationnexus.github.io/StackHull/
 repo_url: https://github.com/AutomationNexus/StackHull
 repo_name: AutomationNexus/StackHull
 edit_uri: edit/main/docs/
-copyright: Stackhull contributors, MIT licensed.
+copyright: StackHull contributors, MIT licensed.
 
 docs_dir: docs
 strict: true
@@ -42,7 +42,7 @@ extra_css:
 
 nav:
   - Home: index.md
-  - Why Stackhull: comparison.md
+  - Why StackHull: comparison.md
   - Getting started:
       - Install: install.md
       - Migrating from v1: migration-from-v1.md

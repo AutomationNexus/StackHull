@@ -4,6 +4,7 @@ import { api, type Schemas } from '../../api/client'
 import { useAuth } from '../../auth/context'
 import { Brand } from '../../components/Brand'
 import { CircleCheck } from '../../components/ui/icons'
+import { PRODUCT_NAME } from '../../lib/brand'
 import { newShared, STEPS, type SetupStatus, type WizardStep } from './steps'
 
 /**
@@ -55,7 +56,7 @@ export function Wizard({ steps = STEPS }: { steps?: WizardStep[] }) {
     <main className="setup">
       <header className="setup-head">
         <Brand />
-        <h1>Set up Stackhull</h1>
+        <h1>Set up {PRODUCT_NAME}</h1>
       </header>
       <div className="setup-grid">
         <div className="setup-rail glass">

@@ -2,11 +2,11 @@
 
 Notes
 -----
-``secrets_index.in_use`` is 0 when Stackhull knows the app kept its own login (an app adopted from v1 that never
+``secrets_index.in_use`` is 0 when StackHull knows the app kept its own login (an app adopted from v1 that never
 took the generated value, or a hook that found another login set). The panel then shows the stored value as
 "not the app's current password"; this check names those apps (names only, never a value) so the operator
-records the real one with "Use as current value" or lets Stackhull set one with "Rotate". Unknown states are counted
-in ``data`` but do not warn: Stackhull never claims either way without evidence. ``cs credentials verify`` (WP-192)
+records the real one with "Use as current value" or lets StackHull set one with "Rotate". Unknown states are counted
+in ``data`` but do not warn: StackHull never claims either way without evidence. ``cs credentials verify`` (WP-192)
 turns either into a known state with one login per stored value; the hint names it. Read-only.
 """
 
@@ -40,7 +40,7 @@ def check_credentials_in_use(ctx: CheckContext) -> CheckResult | None:
         CHECK, "warn", f"stored password not in use by: {', '.join(sorted(stale))}",
         "run cs credentials verify <app> to re-check it against the running app; if the app kept the password "
         "it had before, enter it with Use as current value (cs credentials set <app> <name> --current) "
-        "or Rotate to let Stackhull set a new one", data,
+        "or Rotate to let StackHull set a new one", data,
     )  # fmt: skip
 
 

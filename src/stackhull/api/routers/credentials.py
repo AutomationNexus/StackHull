@@ -159,7 +159,7 @@ def _before_apply(rt: Any, app_id: str, name: str) -> dict[str, Any] | None:
 
 def _need_rotatable(spec: Any, app_id: str) -> None:
     if not rotate.rotatable(spec):
-        raise ApiError(ErrorCode.NOT_ROTATABLE, f"{app_id}.{spec.name} cannot be rotated by Stackhull")
+        raise ApiError(ErrorCode.NOT_ROTATABLE, f"{app_id}.{spec.name} cannot be rotated by StackHull")
     if spec.harvest == "readback":
         raise ApiError(ErrorCode.CONFLICT, f"{spec.name} is made by the app: rotate it inside the app, then Re-harvest")
 
@@ -167,7 +167,7 @@ def _need_rotatable(spec: Any, app_id: str) -> None:
 def _no_pending(rt: Any, m: Any) -> None:
     """Refuse a rotation while the app is pending a redeploy: its re-render would apply the change too.
 
-    The message names a container a Stackhull update added (D49) when that is a cause, else the saved options.
+    The message names a container a StackHull update added (D49) when that is a cause, else the saved options.
     """
     if not options.has_pending(rt, m):
         return

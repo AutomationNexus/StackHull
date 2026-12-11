@@ -10,13 +10,13 @@ variable names the templates use. Never a blocker: an unreadable provider is a w
 Each mappable route's backend is probed (the ``Probes.resolve`` and ``Probes.tcp`` seams; nothing is
 sent on a connection). A route is skipped only when its backend is, or resolves to, an IP address
 that refuses or times out the TCP connect (``CONNECT_TIMEOUT``); the operator adds it later with
-``cs routes add``. A name the Stackhull host cannot resolve is imported with a warning, and once the whole
+``cs routes add``. A name the StackHull host cannot resolve is imported with a warning, and once the whole
 probe budget (``PROBE_DEADLINE``) is spent the remaining routes are imported unprobed, with a
 warning. The probe outcome lives in the step data only, never in the hashed plan: only the skip
 decision itself (``importable``) can move the plan hash.
 
 An entry point that carries middlewares or TLS options in v1 applied them to every router on it;
-Stackhull does not carry them, so every route on such an entry point is listed for recreating by hand.
+StackHull does not carry them, so every route on such an entry point is listed for recreating by hand.
 """
 
 from __future__ import annotations
@@ -291,7 +291,7 @@ def _transport_insecure(name: Any, transports: dict[str, Any], bad: set[str]) ->
     if spec is None:
         return False, f"serversTransport {t} is not defined"
     if not isinstance(spec, dict) or set(spec) - {"insecureSkipVerify"} or not isinstance(spec.get("insecureSkipVerify", False), bool):
-        return False, f"serversTransport {t} has settings Stackhull does not carry"
+        return False, f"serversTransport {t} has settings StackHull does not carry"
     return bool(spec.get("insecureSkipVerify")), None
 
 
@@ -337,7 +337,7 @@ def _router(r: Any, domain: str | None, st: _Static, services: dict[str, Any], b
         return host, None, None, "weighted, mirroring or failover service"
     extra = sorted(set(lb) - _LB_KEYS - ({"passHostHeader"} if lb.get("passHostHeader") is True else set()))
     if extra:
-        return host, None, None, f"load balancer settings Stackhull does not carry: {', '.join(extra)}"
+        return host, None, None, f"load balancer settings StackHull does not carry: {', '.join(extra)}"
     servers = lb.get("servers")
     if not isinstance(servers, list) or len(servers) != 1 or not isinstance(servers[0], dict):
         return host, None, None, "the service needs exactly one server"
@@ -355,7 +355,7 @@ def _router(r: Any, domain: str | None, st: _Static, services: dict[str, Any], b
 
 
 def _owners(ctx: Any, plan: Any) -> dict[str, str]:
-    """Return the owners: the panel, the apps Stackhull already runs (``ctx.cs_hosts``), then the plan's apps (SNI too)."""
+    """Return the owners: the panel, the apps StackHull already runs (``ctx.cs_hosts``), then the plan's apps (SNI too)."""
     owners = {ctx.edge.panel_host: "the panel"}
     owners.setdefault(PANEL_HOST, "the panel")
     for h, app_id in (getattr(ctx, "cs_hosts", None) or {}).items():
@@ -479,7 +479,7 @@ def section(ctx: Any, s: Any, plan: Any) -> None:
             s.lines.append(f"external {e['host']}: {scheme} backend, tls verify {'on' if e['tls_verify'] else 'off'}"
                            " -> imported with auth none (as in v1)")  # fmt: skip
             if e["probe"] == UNRESOLVED:
-                s.warnings.append(f"{e['file']}:{e['router']}: the backend could not resolve from the Stackhull host; "
+                s.warnings.append(f"{e['file']}:{e['router']}: the backend could not resolve from the StackHull host; "
                                   "imported anyway")  # fmt: skip
             elif e["probe"] == NOT_PROBED:
                 s.warnings.append(f"{e['file']}:{e['router']}: not probed (the {PROBE_DEADLINE:g}s probe budget "

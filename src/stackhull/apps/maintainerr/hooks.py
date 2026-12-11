@@ -71,7 +71,7 @@ PLEX_ONLY = "media-server-plex-only"
 def link_media_server(ctx, provider):
     """Fill the Plex slot with the provider; a slot that names another host is the operator's."""
     if provider.id != "plex":
-        # WP-269: ``plex_*`` settings and the token Stackhull posts are Plex's (Jellyfin has no ``token`` secret here); the
+        # WP-269: ``plex_*`` settings and the token StackHull posts are Plex's (Jellyfin has no ``token`` secret here); the
         # operator wires another server in Maintainerr's own settings, and this note says so instead of crashing
         raise ChecklistPending(PLEX_ONLY, f"Maintainerr works with Plex only: connect {provider.name} in its own "
                                           "settings by hand")  # fmt: skip

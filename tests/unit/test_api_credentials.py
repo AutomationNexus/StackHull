@@ -42,7 +42,7 @@ def test_the_list_has_facts_and_never_a_value(app):
         "rotated_at": None, "links": [], "derived_from": None, "in_use": True, "source": "operator",
         "verified_at": None, "last_check": None}  # fmt: skip
     assert r.json()["verifiable"] is False  # the fixture app ships no verify_credentials hook
-    assert got["fixed"]["rotatable"] is False and got["made"]["rotatable"] is False  # readback: not Stackhull-rotatable
+    assert got["fixed"]["rotatable"] is False and got["made"]["rotatable"] is False  # readback: not StackHull-rotatable
     assert got["pw_hash"]["derived_from"] == "pw" and got["pw_hash"]["set"] is False
     assert app.client().get("/api/apps/nope/credentials").status_code == 404
 

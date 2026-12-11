@@ -216,7 +216,7 @@ def test_the_login_check_sends_the_manifests_host_header(monkeypatch):
 
 
 def test_the_security_doc_names_exactly_the_apps_the_guard_cannot_cover():
-    """The apps whose manifest allows no Stackhull sign-in mode are the ones the guard skips (and the doc lists)."""
+    """The apps whose manifest allows no StackHull sign-in mode are the ones the guard skips (and the doc lists)."""
     import re
     from pathlib import Path
 

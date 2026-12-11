@@ -97,7 +97,7 @@ function Basics({ net, onSaved }: { net: Net; onSaved: () => void }) {
           help={`The host address LAN and Domain ports bind to over IPv6. Empty binds every address; a set address needs an IPv6 mode other than off. ${PUBLISH_SCOPE}`}
           onChange={(x) => set('publish_ip_v6', x)} />
         <div className="setting-row">
-          <Field label="Keep Stackhull off these ranges" id={exId} help="One CIDR per line, for a remote LAN the host has no route to. New networks never pick inside them.">
+          <Field label="Keep StackHull off these ranges" id={exId} help="One CIDR per line, for a remote LAN the host has no route to. New networks never pick inside them.">
             <textarea id={exId} rows={3} value={ex} onChange={(e) => { setSaved(false); setEx(e.target.value) }} />
           </Field>
         </div>

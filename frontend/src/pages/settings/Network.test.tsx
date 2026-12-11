@@ -130,7 +130,7 @@ test('the exclusion list is one CIDR per line; saving sends it as a list, and an
     'PUT /api/settings/network': net({ ipam_exclude: ['192.168.77.0/24', '172.20.0.0/16'] }),
   }))
   open()
-  const box = await screen.findByLabelText('Keep Stackhull off these ranges')
+  const box = await screen.findByLabelText('Keep StackHull off these ranges')
   expect(box).toHaveValue('192.168.77.0/24')
   await userEvent.type(box, '{Enter}172.20.0.0/16')
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))

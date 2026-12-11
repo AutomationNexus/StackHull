@@ -154,7 +154,7 @@ def _login_policy_safe(conn: sqlite3.Connection, since: str) -> str | None:
     """``auth.login_policy`` (WP-261i) runs at every daemon start and every 15 minutes (WP-307, the NETSEG gate).
 
     A run that only enrolled or re-judged apps writes ``login_policy`` rows a restored database re-judges; one that
-    moved an app to its own login changed the edge, which a restore would put back behind the Stackhull sign-in.
+    moved an app to its own login changed the edge, which a restore would put back behind the StackHull sign-in.
     An operator's manual switch writes a reasonless ``app.auth_mode`` row too (``app_settings``), but the operator's
     choice is not an app's login being verified, so only a reasonless ``system`` row is refused.
     """

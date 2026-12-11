@@ -5,7 +5,7 @@ import { Brand } from './Brand'
 
 test('the wordmark is real text and the mark is hidden from assistive tech', () => {
   const { container } = render(<Brand />)
-  expect(screen.getByText('Stackhull')).toBeInTheDocument()
+  expect(screen.getByText('StackHull')).toBeInTheDocument()
   const svg = container.querySelector('svg')
   expect(svg).toHaveAttribute('aria-hidden', 'true')
   expect(container.querySelector('.brand')).not.toHaveClass('brand-large')
@@ -14,5 +14,5 @@ test('the wordmark is real text and the mark is hidden from assistive tech', () 
 test('the large variant is only a class, not a second name', () => {
   const { container } = render(<Brand large />)
   expect(container.querySelector('.brand')).toHaveClass('brand-large')
-  expect(screen.getAllByText('Stackhull')).toHaveLength(1)
+  expect(screen.getAllByText('StackHull')).toHaveLength(1)
 })

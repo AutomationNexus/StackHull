@@ -86,7 +86,7 @@ def test_watches_apps_defaults_off_and_parses():
 
 
 def test_watches_apps_is_refused_for_a_bundled_namesake_outside_the_allowlist(tmp_path):
-    """WP-272: only the named app may ask Stackhull to run its ``configure`` hook on every install and removal."""
+    """WP-272: only the named app may ask StackHull to run its ``configure`` hook on every install and removal."""
     d = tmp_path / "other"
     d.mkdir()
     (d / "app.yml").write_text(yaml.safe_dump(make(id="other", watches_apps=True)), encoding="utf-8")

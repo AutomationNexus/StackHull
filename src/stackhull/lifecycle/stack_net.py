@@ -77,7 +77,7 @@ def moving_network(app_id: str) -> str | None:
 
 
 class StackNetworkConflict(link_net.LinkNetworkConflict):
-    """A network with a stack network's name exists and is not one Stackhull made for it."""
+    """A network with a stack network's name exists and is not one StackHull made for it."""
 
 
 def stack_ids() -> tuple[str, ...]:
@@ -325,7 +325,7 @@ def _legacy_observe(rt: Any, say: Any, prefix: str = linknet.PREFIX) -> tuple[st
         if not linknet.is_ours(net, "observe"):
             raise link_net._conflict(name)
         if why := link_net.drift(net):
-            say(f"warning: {name} differs from what Stackhull creates ({', '.join(why)}); it is kept while "
+            say(f"warning: {name} differs from what StackHull creates ({', '.join(why)}); it is kept while "
                 f"its members use it (cs doctor reports it)")  # fmt: skip
         return name, False
     say(f"creating {name}: the private link network of observe")
@@ -364,7 +364,7 @@ def ensure_app(ctx: Any, m: Any, *, name_prefix: str = linknet.PREFIX) -> list[s
     rt, made = ctx.runtime, []
     db = getattr(rt, "db", None)
     with _network_lock(rt, create=False):  # an app-only scope is allowed: it accepts a network another job made first
-        if db is not None:  # a stack id added by a later Stackhull version: give it a row now, never fall back to core
+        if db is not None:  # a stack id added by a later StackHull version: give it a row now, never fall back to core
             stack = stacknet.stack_of(m)
             if stack and get(db, stack) is None and phase(db) in EDGE_PHASES and link_net.LOCK in locks.held():
                 allocate_all(rt)  # a new row is the allocator's, so only under ``network``
@@ -588,10 +588,10 @@ class Bridge:
 
 
 def bridge_core(rt: Any, m: Any, home: str) -> Bridge:
-    """Join each Stackhull-attached container of ``m`` that is on ``home`` to core live, with its home aliases.
+    """Join each StackHull-attached container of ``m`` that is on ``home`` to core live, with its home aliases.
 
     The temporary bridge (WP-291) that lets an app not moved yet still reach ``m``: ``docker network connect``,
-    never rendered (WP-306). The selection is ``reapply``'s: no ``network_mode`` container, nothing off Stackhull, nothing
+    never rendered (WP-306). The selection is ``reapply``'s: no ``network_mode`` container, nothing off StackHull, nothing
     not on ``home`` (a VPN member's main, an isolated sidecar, a container put back on core). A container whose
     ``extra_hosts`` target declares core (WP-295) has it from compose already and is skipped. Core is pinned below
     the home net (``JOIN_GW_PRIORITY``, WP-303). Works on a created (stopped) container too. Each join is verified by

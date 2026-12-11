@@ -1,4 +1,4 @@
-"""AdGuard behind the Stackhull sign-in keeps DoH and the Apple profile downloads reachable.
+"""AdGuard behind the StackHull sign-in keeps DoH and the Apple profile downloads reachable.
 
 DoH clients cannot sign in to the panel, so a plain ``sso`` router (the sign-in on every path) would break every one of
 them. The manifest declares the paths and the Login switch lands on ``sso+bypass``; ``app`` mode is unchanged.

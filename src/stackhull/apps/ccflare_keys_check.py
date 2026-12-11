@@ -2,7 +2,7 @@
 
 Notes
 -----
-``/v1`` bypasses Stackhull SSO (``auth.bypass_paths``) because API clients cannot log in through it; better-ccflare's own
+``/v1`` bypasses StackHull SSO (``auth.bypass_paths``) because API clients cannot log in through it; better-ccflare's own
 ``btr-`` keys protect it, and with no active key it accepts every request. The check opens the app's SQLite file
 read-only (``mode=ro``), counts ``api_keys`` rows with ``is_active`` set (upstream's column, default 1) and never reads
 or prints a key value. A missing file, table or column is ``ok``: the check cannot tell, so it does not warn.

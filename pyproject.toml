@@ -4,12 +4,12 @@ build-backend = "hatchling.build"
 
 [project]
 name = "stackhull"
-description = "Stackhull: self-hosted Docker app deployer with a web panel, app store, edge and backups."
+description = "StackHull: self-hosted Docker app deployer with a web panel, app store, edge and backups."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [{ name = "Stackhull contributors" }]
+authors = [{ name = "StackHull contributors" }]
 keywords = ["docker", "compose", "homeserver", "deploy", "self-hosted"]
 classifiers = [
     "Programming Language :: Python :: 3",

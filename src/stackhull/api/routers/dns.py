@@ -512,7 +512,7 @@ def dns_backups(rt: Runtime) -> list[dict[str, Any]]:
 
 @router.post("/backups/{backup_id}/restore", response_model=DnsRunOut, **_SENSITIVE)
 def dns_restore(backup_id: int, rt: Runtime, body: DnsRestoreBody | None = None) -> dict[str, Any]:
-    """Restore the Stackhull records of a backup; needs a recent re-auth. Over the write cap is a 409 unless ``force``."""
+    """Restore the StackHull records of a backup; needs a recent re-auth. Over the write cap is a 409 unless ``force``."""
     if store.get_backup(rt.db, backup_id) is None:
         raise ApiError(ErrorCode.NOT_FOUND, "no such DNS backup")
     res = restore.restore(rt, backup_id, force=bool(body and body.force))

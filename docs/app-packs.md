@@ -1,12 +1,12 @@
 # App packs
 
-A **pack** adds app definitions to Stackhull without changing the package: apps that are not in
+A **pack** adds app definitions to StackHull without changing the package: apps that are not in
 the bundled catalog, or a private set you distribute by hand. Pack apps are first-class once
 loaded — they install, update, render, link, back up and appear in the store exactly like bundled
 apps.
 
 Packs live in the state directory (`/var/lib/stackhull/packs/<id>` by default) and load at
-service start. They are not downloaded by Stackhull; you place them there with `cs pack add`.
+service start. They are not downloaded by StackHull; you place them there with `cs pack add`.
 
 ## Why packs exist
 
@@ -37,7 +37,7 @@ id: mypack             # also the directory name
 name: My apps
 version: 0.2.2
 description: Private apps for this host.
-min_manager: 1.0.0     # optional: refuse to load on an older Stackhull
+min_manager: 1.0.0     # optional: refuse to load on an older StackHull
 apps: [myapp]
 ```
 
@@ -94,7 +94,7 @@ refused, with nothing changed, if that job does not finish in time.
 
 Removing a pack does not remove installed apps: remove those first (`cs remove <app>`), so their
 config and data are handled by the normal uninstall path. A pack app removed from the catalog
-while installed would leave its stack unrenderable — Stackhull refuses that.
+while installed would leave its stack unrenderable — StackHull refuses that.
 
 ## Upgrading a pack
 

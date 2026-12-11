@@ -51,7 +51,7 @@ _SCHED = ("cadence", "interval", "schedule", "enabled", "time")
 
 @dataclass(frozen=True)
 class SecretRow:
-    """One v1 secret and Stackhull secret it becomes (first present of ``v1_keys`` wins)."""
+    """One v1 secret and StackHull secret it becomes (first present of ``v1_keys`` wins)."""
 
     new_name: str
     v1_keys: tuple[str, ...]

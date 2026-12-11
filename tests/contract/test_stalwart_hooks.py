@@ -511,7 +511,7 @@ MOUNTS = {"Mounts": [
 
 
 def fresh(env, monkeypatch):
-    """A just-installed generation-1 host: main is up on the Stackhull network, the store has no account yet."""
+    """A just-installed generation-1 host: main is up on the StackHull network, the store has no account yet."""
     with_zone(env)
     set_generation(env.rt.db, "stalwart", 1)
     docker, net = env.rt.docker, env.rt.settings.network.name

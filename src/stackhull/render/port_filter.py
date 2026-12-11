@@ -78,7 +78,7 @@ def compute(members: Iterable[tuple[Iterable[str], Iterable[int]]], subnets: Map
         return ()
     # core carries the UNION of every member's ports plus the control port, not just 8000: render_shared_vpn gives
     # gluetun every member's alias on core, so Traefik (on core and every net) may resolve an alias to gluetun's
-    # core address; host-published ports (docker-proxy) and Stackhull's own health probes arrive from the core gateway;
+    # core address; host-published ports (docker-proxy) and StackHull's own health probes arrive from the core gateway;
     # and legacy (not yet segmented) apps reach members via core during the migration.
     union = set().union(*ports.values())
     # N2: the port gluetun really listens on. The trigger is ``apps.vpn.moves_listeners`` -- a member holding

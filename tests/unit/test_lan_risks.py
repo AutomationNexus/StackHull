@@ -19,7 +19,7 @@ from stackhull.lifecycle import exposure_default as ed
 # the audit of WP-261c: no preseeded admin, first visitor wins; better-ccflare joined in WP-261f (open until its first key)
 FIRST_VISITOR_ADMIN = {"uptime-kuma", "wizarr", "seerr", "better-ccflare"}
 # WP-261i moved heimdall, maintainerr and threadfin to internal/domain: an app with a web port and no login of its own
-# may not allow a LAN port, so an install without a domain cannot land them where the Stackhull sign-in is skipped
+# may not allow a LAN port, so an install without a domain cannot land them where the StackHull sign-in is skipped
 NO_LOGIN_ON_A_LAN_PORT = set()  # only traefik still allows a LAN port, and it serves no web UI of its own
 NEEDS_HTTPS_ON_A_LAN_PORT = {"snappymail", "vaultwarden"}
 
@@ -268,13 +268,13 @@ def test_the_flag_is_set_on_the_audited_apps_only(catalog):
 
 
 def test_the_apps_on_a_risky_domain_default_are_the_ones_with_no_sso_in_front(catalog):
-    """WP-261g: Seerr and Wizarr have no Stackhull sign-in (``auth: app``), so on their default domain the first visitor is admin.
+    """WP-261g: Seerr and Wizarr have no StackHull sign-in (``auth: app``), so on their default domain the first visitor is admin.
 
     WP-261i: a new install of a login-policy app renders its SSO mode first (``install_auth_mode``), so Uptime Kuma and
-    better-ccflare, which default to ``app``, need no acknowledgement on the domain: the Stackhull sign-in stands in front.
+    better-ccflare, which default to ``app``, need no acknowledgement on the domain: the StackHull sign-in stands in front.
     """
     by_default = {i for i, m in catalog.items() if ed.exposure_risks(m, "domain", m.install_auth_mode)}
-    assert by_default == set()  # D1: Seerr, Wizarr and Autobrr start behind the Stackhull sign-in on a first install
+    assert by_default == set()  # D1: Seerr, Wizarr and Autobrr start behind the StackHull sign-in on a first install
     assert {i for i, m in catalog.items() if ed.exposure_risks(m, "domain", "sso")} == set()  # behind SSO: none
     # an app whose login can be switched on has the risk once it is: Uptime Kuma and better-ccflare
     assert {i for i, m in catalog.items() if ed.exposure_risks(m, "domain", "app")} == FIRST_VISITOR_ADMIN

@@ -16,7 +16,7 @@ describe('the PWA shell', () => {
   }
 
   test('the manifest names the app and opens the dashboard standalone', () => {
-    expect(manifest.name).toBe('Stackhull')
+    expect(manifest.name).toBe('StackHull')
     expect(manifest.start_url).toBe('/')
     expect(manifest.scope).toBe('/')
     expect(manifest.display).toBe('standalone')

@@ -65,7 +65,7 @@ def test_switching_solvers_leaves_exactly_one_proxy_on_the_new_host(pilot):
 def test_an_existing_managed_proxy_is_updated_in_place_when_the_host_differs(pilot):
     env = pilot("prowlarr", "flaresolverr")
     run(env)
-    only_proxy(env)["fields"][0]["value"] = "http://byparr:8191/"  # edited outside Stackhull
+    only_proxy(env)["fields"][0]["value"] = "http://byparr:8191/"  # edited outside StackHull
     first_id = next(iter(env.prowlarr.proxy.items))
     assert run(env).writes_total == 1
     assert list(env.prowlarr.proxy.items) == [first_id] and host(only_proxy(env)) == "http://flaresolverr:8191/"

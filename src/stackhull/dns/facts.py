@@ -113,7 +113,7 @@ def host_v6(rt: Any) -> ipaddress.IPv6Address | None:
             except ValueError:
                 continue
             if cs_net is not None and ip in ipaddress.IPv6Network(str(cs_net)):
-                continue  # the Stackhull Docker network's gateway, not the host
+                continue  # the StackHull Docker network's gateway, not the host
             if forward.routable(ip):
                 found.append(ip)
     return min(found) if found else None

@@ -53,7 +53,7 @@ def test_stack_of_never_raises_without_a_group():
 
 def test_name_prefixes_a_stack_and_keeps_core():
     assert [stacknet.name(s) for s in ("arr", "observe", "custom")] == ["cs-arr", "cs-observe", "cs-custom"]
-    assert stacknet.name(stacknet.CORE) == stacknet.CORE  # the caller supplies the Stackhull network's real name
+    assert stacknet.name(stacknet.CORE) == stacknet.CORE  # the caller supplies the StackHull network's real name
     assert stacknet.name("arr", prefix="x-") == "x-arr"
 
 

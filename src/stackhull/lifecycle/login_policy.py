@@ -1,15 +1,15 @@
-"""The login-default policy: an app with its own login starts behind the Stackhull sign-in, then moves to it (WP-261i).
+"""The login-default policy: an app with its own login starts behind the StackHull sign-in, then moves to it (WP-261i).
 
 Notes
 -----
-The rule (``apps/registry.py``) makes every app with its own login default to ``app``; Stackhull sets that login up itself
+The rule (``apps/registry.py``) makes every app with its own login default to ``app``; StackHull sets that login up itself
 (the app's hooks: seeded credentials, a claimed first-admin). This module closes the window between the container
-starting and that setup finishing (``docs``: the 2026-11-29 decision "start behind Stackhull sign-in, switch once verified"):
+starting and that setup finishing (``docs``: the 2026-11-29 decision "start behind StackHull sign-in, switch once verified"):
 
 1. a first install of a ``login_policy`` app renders its SSO mode (``AppManifest.install_auth_mode``);
 2. after the install job succeeds, the app's ``login_check`` runs; when it says ``on`` the stored mode moves to
    ``app`` through the normal edge path (one re-render, activity ``app.auth_mode``, reason "own login verified"),
-   otherwise Stackhull sign-in stays on and the doctor and the app's checklist say why;
+   otherwise StackHull sign-in stays on and the doctor and the app's checklist say why;
 3. an installed app from before the policy is judged once per host: only a row on its old SSO mode is a candidate,
    any other stored mode (the operator's) is left alone, and an app that is not running is retried per app.
 
@@ -17,7 +17,7 @@ The per-app row in ``login_policy`` (migration 2100) is the flag of the spec (``
 exists is never enrolled again, so the sweep never re-runs and never fights a later operator choice, while a retry
 for one app stays one app. The 15-minute schedule retries rows that are still ``pending`` or ``unconfirmed``.
 
-``login_guard.py`` keeps its job: an ``app``-mode app whose own login turns off goes back behind the Stackhull sign-in.
+``login_guard.py`` keeps its job: an ``app``-mode app whose own login turns off goes back behind the StackHull sign-in.
 """
 
 from __future__ import annotations
@@ -170,7 +170,7 @@ def _process(ctx: JobContext, app_id: str) -> None:
         return
     if detail is not None:
         _set(rt, app_id, UNCONFIRMED, detail)
-        ctx.log(f"{app_id}: its own login is not confirmed ({detail}); the Stackhull sign-in stays on")
+        ctx.log(f"{app_id}: its own login is not confirmed ({detail}); the StackHull sign-in stays on")
         return
     reason = "setup finished" if m.install_auth is not None else "own login verified"
     with ctx.locked("edge", "network", f"app:{app_id}", f"app:{edge.TRAEFIK}"):
@@ -253,7 +253,7 @@ def register_schedule(scheduler: Any) -> None:
 
 
 def check_policy(ctx: CheckContext) -> CheckResult:
-    """``auth.login_policy``: an app whose own login Stackhull could not confirm still sits behind the Stackhull sign-in."""
+    """``auth.login_policy``: an app whose own login StackHull could not confirm still sits behind the StackHull sign-in."""
     if ctx.db is None:
         return CheckResult(CHECK, "ok", "no app is waiting for its own login to be confirmed")
     installed = set(records.installed_apps(ctx.db))
@@ -263,9 +263,9 @@ def check_policy(ctx: CheckContext) -> CheckResult:
         return CheckResult(CHECK, "ok", "every app with its own login is confirmed or not judged yet", data=data)
     names = ", ".join(found)
     return CheckResult(
-        CHECK, "warn", f"{names}: Stackhull could not confirm the app's own login, so the Stackhull sign-in stays on",
+        CHECK, "warn", f"{names}: StackHull could not confirm the app's own login, so the StackHull sign-in stays on",
         "finish the app's login setup (its admin, password or first key), then it moves on the next check; "
-        "turn the Stackhull sign-in off by hand in the app's Login switch once the login works", data,
+        "turn the StackHull sign-in off by hand in the app's Login switch once the login works", data,
     )  # fmt: skip
 
 
@@ -286,7 +286,7 @@ def check_lan_without_login(ctx: CheckContext) -> CheckResult:
     if not found:
         return CheckResult(LAN_CHECK, "ok", "no app without a login of its own is on a LAN port", data=data)
     summary = " ".join(
-        f"{name} is on a LAN port, which skips Stackhull sign-in: move it to your domain (App → Settings → Address)."
+        f"{name} is on a LAN port, which skips StackHull sign-in: move it to your domain (App → Settings → Address)."
         for _, name in found
     )
     return CheckResult(LAN_CHECK, "warn", summary,

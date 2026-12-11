@@ -30,7 +30,7 @@ containers:
       - { container: 853, proto: udp, default_host: null, forward: required, probe: quic }
 exposure: { default: domain, allowed: [internal, lan, domain] }
 # DoH clients (/dns-query, the ClientID form /dns-query/<id>) and the Apple profile downloads (/apple/...) cannot sign in to
-# the panel, so behind the Stackhull sign-in (the Login switch, or the login guard) those paths keep AdGuard's own answer
+# the panel, so behind the StackHull sign-in (the Login switch, or the login guard) those paths keep AdGuard's own answer
 auth: { default: app, bypass_paths: [/dns-query, /apple] }
 own_login: true
 login_check: { path: /, expect: ["3xx"], location: login.html }

@@ -171,9 +171,9 @@ def retired_v1(v1: V1Install | None, env: HostEnv) -> Path | None:
 
 
 V1_HINT = (
-    "This interpreter is not Stackhull's install (/opt/stackhull) and a v1 install is on this host. "
+    "This interpreter is not StackHull's install (/opt/stackhull) and a v1 install is on this host. "
     "Reinstall v1 from a saved wheel (for example: pipx install --force cognitivesystems==0.1.5), "
-    "then install Stackhull with install.sh."
+    "then install StackHull with install.sh."
 )
 
 

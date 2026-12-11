@@ -48,7 +48,7 @@ def items(rt: Any, manifest: Any) -> list[dict[str, Any]]:
     ]  # fmt: skip
     if login_unconfirmed(rt, manifest.id):
         out.insert(0, {"id": LOGIN_UNCONFIRMED, "url": None, "done": is_done(rt, manifest.id, LOGIN_UNCONFIRMED, since),
-                       "title": f"Stackhull could not confirm {manifest.name}'s own login; Stackhull sign-in stays on"})  # fmt: skip
+                       "title": f"StackHull could not confirm {manifest.name}'s own login; StackHull sign-in stays on"})  # fmt: skip
     return out
 
 

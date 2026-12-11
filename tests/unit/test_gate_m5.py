@@ -825,7 +825,7 @@ def test_manifest_facts_helper_reads_runs_as_and_sso_from_the_manifests() -> Non
     lines = set(proc.stdout.splitlines())
     assert {"RUNAS adguard", "RUNAS snappymail", "RUNAS profilarr"} <= lines
     assert not any(ln.startswith("RUNAS") and ln.split()[1] in ("bazarr", "chrome", "plex", "sonarr") for ln in lines)
-    # WP-261i: an app with its own login defaults to ``app``; only an app without one defaults to Stackhull SSO
+    # WP-261i: an app with its own login defaults to ``app``; only an app without one defaults to StackHull SSO
     assert {"SSO chrome chrome"} <= lines
     assert not any(ln.startswith(("SSO adguard", "SSO plex", "SSO snappymail")) for ln in lines)
     assert not any(ln.startswith(("SSO bazarr", "SSO sonarr", "SSO profilarr")) for ln in lines)
@@ -1099,7 +1099,7 @@ def test_v7_skips_an_intermediate_v1_dir_but_fails_a_root_owned_file_inside_a_mo
 
 
 def test_rb_certs_served_holds_stalwarts_managed_keys_to_the_baseline_hash(tmp_path: Path) -> None:
-    """WP-138: MAILCFG_PY hashes the keys configure manages; a restored file hashes like v1's, Stackhull's does not."""
+    """WP-138: MAILCFG_PY hashes the keys configure manages; a restored file hashes like v1's, StackHull's does not."""
     from test_migrate_stalwart_config import V1, V1_SECRET, cs_of
 
     from stackhull.migrate.stalwart_config import _render

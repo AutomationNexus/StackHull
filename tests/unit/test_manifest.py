@@ -421,7 +421,7 @@ def test_secret_rotatable_defaults_true():
     bad(make(secrets=s), "rotatable")
 
 
-# -- raw TCP routes: a client-facing route outside the Stackhull sign-in (edge.raw_tcp)
+# -- raw TCP routes: a client-facing route outside the StackHull sign-in (edge.raw_tcp)
 
 
 def raw(route=None, **over):

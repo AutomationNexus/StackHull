@@ -27,7 +27,7 @@ TOKEN_SECRET = "cloudflare.dns_token"
 LEGO_UID = LEGO_GID = 65534
 TIMEOUT = 600  # a DNS-01 order waits for propagation
 TOKEN_FILE = "/run/cs/cf_token"
-CSR_FILE = "/run/cs/cert.csr"  # WP-201: a CSR from a Stackhull-held key (DANE); lego then writes no .key
+CSR_FILE = "/run/cs/cert.csr"  # WP-201: a CSR from a StackHull-held key (DANE); lego then writes no .key
 LEGO_DATA = "/data"  # not /lego: the image's entrypoint binary lives there
 LE_SERVERS = ("letsencrypt", "letsencrypt-staging")  # the CAs lego_argv can pick (its default and --server)
 
@@ -48,12 +48,12 @@ class LegoRequest:
     job_id: int
     name: str = store.DEFAULT
     provider_ref: str | None = None  # the DNS token's secret name; None is the shared token
-    csr: bytes | None = None  # WP-201: a PEM CSR from a Stackhull-held key (public data; the key never enters lego)
+    csr: bytes | None = None  # WP-201: a PEM CSR from a StackHull-held key (public data; the key never enters lego)
 
 
 @dataclass(frozen=True)
 class LegoOutput:
-    """The full chain and private key lego wrote (``key`` is ``b""`` for a CSR issue: Stackhull holds that key)."""
+    """The full chain and private key lego wrote (``key`` is ``b""`` for a CSR issue: StackHull holds that key)."""
 
     fullchain: bytes
     key: bytes
@@ -77,10 +77,10 @@ def lego_argv(req: LegoRequest) -> list[str]:
 
 
 def acme_server(rt: Any) -> str | None:
-    """Return the ACME server Stackhull issues from (``letsencrypt`` or ``letsencrypt-staging``), or ``None``.
+    """Return the ACME server StackHull issues from (``letsencrypt`` or ``letsencrypt-staging``), or ``None``.
 
-    ``None`` means Stackhull issues nothing (no challenge set). ``lego_argv`` never passes another ``--server``, so
-    every Stackhull issue is from Let's Encrypt; CAA (WP-201) is emitted only for a server in ``LE_SERVERS``.
+    ``None`` means StackHull issues nothing (no challenge set). ``lego_argv`` never passes another ``--server``, so
+    every StackHull issue is from Let's Encrypt; CAA (WP-201) is emitted only for a server in ``LE_SERVERS``.
     """
     certs = rt.settings.certs
     if not certs.challenge:
@@ -179,7 +179,7 @@ def run_lego(rt: Any, req: LegoRequest) -> LegoOutput:
     if result.exit_code != 0:
         raise LegoError(redact(f"lego exited {result.exit_code}: {_failure_detail(result)}")[:500])
     out = root / "lego" / "certificates"
-    if req.csr is not None:  # lego wrote no .key: Stackhull holds the key the CSR was built from
+    if req.csr is not None:  # lego wrote no .key: StackHull holds the key the CSR was built from
         try:
             return LegoOutput((out / f"{req.name}.crt").read_bytes(), b"")
         except OSError:

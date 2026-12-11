@@ -200,7 +200,7 @@ def test_an_item_id_never_moves_to_a_changed_live_record():
 def test_a_manual_a_is_not_held_by_an_unknown_cs_proof():
     p = plan([want("A", PANEL, V4B, "manual:3", "manual")], [live("r1", "A", PANEL, V4, "panel")],
              unknown=[PANEL])
-    assert acts(p) == [("auto", "create", "A", V4B)] and p.kept == 1  # the unproven Stackhull A is only kept
+    assert acts(p) == [("auto", "create", "A", V4B)] and p.kept == 1  # the unproven StackHull A is only kept
     assert plan([], [live("r1", "A", PANEL, V4, "panel")], unknown=[PANEL]).items == []
 
 

@@ -21,11 +21,11 @@ capabilities: [vpn]
 exposure: { default: domain, allowed: [internal, lan, domain] }
 auth: { default: app, allowed: [app] }
 own_login: true
-# a first install has no account until the operator's Plex sign-in finishes the wizard: start behind Stackhull's sign-in
+# a first install has no account until the operator's Plex sign-in finishes the wizard: start behind StackHull's sign-in
 # and switch to Seerr's own login once ``initialized`` is true (D1, new installs only)
 install_auth: sso
 setup_check: hook
-first_visitor_admin: true  # with no user yet, the first Plex sign-in becomes Seerr's admin, and Stackhull preseeds none
+first_visitor_admin: true  # with no user yet, the first Plex sign-in becomes Seerr's admin, and StackHull preseeds none
 health: { http: { container: main, port: 5055, path: /api/v1/status, expect: [200] }, timeout: 120 }
 consumes:
   - { capability: media-server, need: optional, cardinality: one, prefer: [plex] }  # Plex only (WP-269)

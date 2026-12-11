@@ -160,8 +160,8 @@ run. One `## X.Y.Z` heading per release, newest first. The full notes are in the
 
 ## 1.4.0
 
-- Stackhull can update itself automatically (off by default): Settings, Updates,
-  "Update Stackhull automatically" (`updates.self_update_auto`). Only patch and minor releases at
+- StackHull can update itself automatically (off by default): Settings, Updates,
+  "Update StackHull automatically" (`updates.self_update_auto`). Only patch and minor releases at
   least 24 hours old are taken, inside the update window with at least 10 minutes left, and never while a
   job, a migration, an app switch or an app generation upgrade is in progress. A major release is always
   manual.
@@ -171,7 +171,7 @@ run. One `## X.Y.Z` heading per release, newest first. The full notes are in the
   database is backed up first. A rollback is refused after an app install or removal, an app switch, an
   app generation upgrade or a v1 migration.
 - These notes ship inside the package and are shown once after an update. You get one notification per
-  new Stackhull release.
+  new StackHull release.
 
 ## 1.3.1
 

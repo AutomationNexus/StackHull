@@ -29,7 +29,7 @@ _TRANSCODE_WARN_PCT, _TRANSCODE_CRIT_PCT = 75.0, 90.0
 _TRANSCODE = ("Plex", "transcode")  # ADR-019: the config subpath Plex mounts at /transcode
 _MOUNT_HINT = (
     "mount the declared filesystem at the path in the message, or change the declaration in "
-    "Settings -> Storage; Stackhull never creates or mounts it"
+    "Settings -> Storage; StackHull never creates or mounts it"
 )
 _FS_OK = {"ext4", "xfs", "btrfs", "zfs", "nfs", "nfs4"}
 _FS_WARN = {

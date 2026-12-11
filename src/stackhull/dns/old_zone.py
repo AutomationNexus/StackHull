@@ -1,6 +1,6 @@
 """``stackhull dns old-zone``: what the zone left behind by a domain change still holds (read-only).
 
-A domain change makes ``dns.reconcile`` manage the new zone; the records Stackhull created in the old one stay
+A domain change makes ``dns.reconcile`` manage the new zone; the records StackHull created in the old one stay
 there. ``reconcile`` remembers the old zone (name, id, time) in ``dns_state``; this module lists the records of
 it whose note parses as ours. It only ever reads: there is no delete, no update, no create. The operator removes
 what they want in Cloudflare. ``forget`` clears the note.

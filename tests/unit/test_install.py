@@ -224,7 +224,7 @@ def test_a_reinstall_replaces_a_kept_strict_key_its_exporter_refuses(life, serve
     # and rotation needs an installed app, so the reinstall replaces it. An installed app's key is never replaced.
     from stackhull.lifecycle.remove import remove_app
 
-    old = "a" * 21 + "-" + "b" * 21  # the 43-character URL-safe form an older Stackhull generated
+    old = "a" * 21 + "-" + "b" * 21  # the 43-character URL-safe form an older StackHull generated
     spec = [{"name": "api_key", "kind": "api_key", "harvest": "preseed", "format": "api_key_alnum"},
             {"name": "loose", "kind": "api_key", "harvest": "preseed"}]  # fmt: skip
     rt = life.build(web={"port": server.port, "secrets": spec})

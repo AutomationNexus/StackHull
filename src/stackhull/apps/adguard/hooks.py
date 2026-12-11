@@ -1,4 +1,4 @@
-"""AdGuard Home hooks: the first-run wizard, DNS-over-TLS/QUIC on the Stackhull certificate, and the read-only adoption.
+"""AdGuard Home hooks: the first-run wizard, DNS-over-TLS/QUIC on the StackHull certificate, and the read-only adoption.
 
 The wizard body (``web`` and ``dns`` as ``{ip, port}``, ``username``, ``password``) matches the
 ``InitialConfiguration`` schema of ``POST /control/install/configure`` in the pinned AdGuardHome v1.0.2's
@@ -6,13 +6,13 @@ The wizard body (``web`` and ``dns`` as ``{ip, port}``, ``username``, ``password
 too weak).
 
 DoT and DoQ (WP-170, ADR-081): AdGuard terminates them itself on container port 853 (tcp and udp), with the
-Stackhull certificate under ``/opt/certs/current/`` and ``server_name`` set to the app's own host
+StackHull certificate under ``/opt/certs/current/`` and ``server_name`` set to the app's own host
 (``adguard.<domain>``, WP-357), so a client's ``<clientid>.adguard.<domain>`` SNI is its ClientID (the
 default certificate carries that nested SAN, ``certs.store``). The TLS settings go through AdGuard's own API
 (``GET /control/tls/status`` then ``POST /control/tls/configure``, AdGuardHome v0.107 openapi and
 ``internal/home/tls.go``); ``AdGuardHome.yaml`` is never edited while AdGuard runs (only read, to see whether a
-Stackhull-owned setup needs releasing). Stackhull applies them only on ``domain`` exposure with the certificate mounted. It
-takes over TLS that is off with no certificate of its own, on with Stackhull's files, or on with no certificate or key
+StackHull-owned setup needs releasing). StackHull applies them only on ``domain`` exposure with the certificate mounted. It
+takes over TLS that is off with no certificate of its own, on with StackHull's files, or on with no certificate or key
 at all (a setup that never served anything); a setup with its own certificate or key is foreign and never
 overwritten. It never touches the access lists. A TLS failure is logged (``hook.adguard.tls``) for the doctor
 instead of failing the job; only an AdGuard that does not come back after the renewal restart fails the step.
@@ -35,7 +35,7 @@ write it, so an adopted or migrated v1 is never touched.
 LAN rewrites (WP-202, ``dns/lan.py``): ``dns_rewrites`` lists, adds or deletes rewrite pairs through
 ``GET /control/rewrite/list`` and ``POST /control/rewrite/add`` / ``/control/rewrite/delete`` (AdGuardHome
 openapi, ``RewriteEntry``: ``domain``, ``answer`` and an optional ``enabled`` that defaults to true on add). The
-core decides which pairs are Stackhull's (a ledger); this hook only carries them. Failures are reasons, never values.
+core decides which pairs are StackHull's (a ledger); this hook only carries them. Failures are reasons, never values.
 
 WP-229: the same phase also carries the user rules (``rules_get`` / ``rules_set``, ``/control/filtering/status``
 and ``/control/filtering/set_rules``); the scoped ``$dnsrewrite`` rules replace plain rewrites, which answered
@@ -76,7 +76,7 @@ CHAIN = f"{CERTS}/current/fullchain.pem"
 KEY = f"{CERTS}/current/privkey.pem"
 DOT_PORT = 853
 DOQ_PORT = 853
-# read-only fields of the status response; everything else is echoed back so a field Stackhull does not set is kept
+# read-only fields of the status response; everything else is echoed back so a field StackHull does not set is kept
 STATUS_KEYS = frozenset({"valid_cert", "valid_chain", "valid_key", "valid_pair", "dns_names", "not_after",
                          "not_before", "subject", "issuer", "key_type", "warning_validation"})  # fmt: skip
 LOGIN_WAIT = 120.0  # seconds AdGuard gets to serve its login again after a restart
@@ -264,7 +264,7 @@ def _doh_logged(ctx):
 
 
 def configure(ctx):
-    """Apply plain-HTTP DoH and Traefik trust (D5), then DoT/DoQ on the Stackhull certificate (WP-170)."""
+    """Apply plain-HTTP DoH and Traefik trust (D5), then DoT/DoQ on the StackHull certificate (WP-170)."""
     _doh_logged(ctx)
     _tls_logged(ctx)
 
@@ -322,8 +322,8 @@ def _owner(tls):
 
     ``foreign``: a certificate or key of its own, enabled or not (a path outside ``/opt/certs/``, a pasted PEM, or
     a saved key). ``none``: switched on with no certificate and no key at all, a setup that never served anything,
-    which Stackhull takes over (a v1 shape: on, a server name, 443/853/853, every certificate field empty). ``cs``: off
-    with nothing of its own, or on with Stackhull's files.
+    which StackHull takes over (a v1 shape: on, a server name, 443/853/853, every certificate field empty). ``cs``: off
+    with nothing of its own, or on with StackHull's files.
     """
     cert, key = tls.get("certificate_path"), tls.get("private_key_path")
     own_cert = bool(tls.get("certificate_chain")) or (bool(cert) and not _cs_path(cert))
@@ -340,7 +340,7 @@ def _owner(tls):
 
 
 def _cs_enabled(tls):
-    """Whether TLS is on with Stackhull's own files (what needs releasing once the certificate is unmounted)."""
+    """Whether TLS is on with StackHull's own files (what needs releasing once the certificate is unmounted)."""
     return (
         bool(tls.get("enabled"))
         and _owner(tls) == "cs"
@@ -398,7 +398,7 @@ def _post(ctx, body):
 
 
 def _merge(cur, want):
-    """GET, then merge: every non-status field AdGuard returned is kept, Stackhull's own fields win."""
+    """GET, then merge: every non-status field AdGuard returned is kept, StackHull's own fields win."""
     body = {k: v for k, v in cur.items() if k not in STATUS_KEYS}
     body.update(want)
     return body
@@ -413,7 +413,7 @@ def _yaml_tls(ctx):
 
 
 def _release(ctx):
-    """Switch a Stackhull-owned TLS setup off once the certificate is unmounted; None when there is nothing to do.
+    """Switch a StackHull-owned TLS setup off once the certificate is unmounted; None when there is nothing to do.
 
     Decided from the stored yaml first, so an adguard that is no certificate consumer (an adopted v1 whose
     password may not be recorded yet) is never logged into.
@@ -454,9 +454,9 @@ def _tls(ctx, *, wait=False):
     owner = _owner(cur)
     if owner == "foreign":
         raise ForeignTLS(f"AdGuard already serves TLS with its own certificate or key (server name "
-                         f"{cur.get('server_name') or 'unset'}); Stackhull leaves it as it is")  # fmt: skip
+                         f"{cur.get('server_name') or 'unset'}); StackHull leaves it as it is")  # fmt: skip
     if owner == "none":
-        ctx.progress("adguard: TLS had no certificate; Stackhull now provides it")
+        ctx.progress("adguard: TLS had no certificate; StackHull now provides it")
     want = _want(parent)
     status = cur
     if any(cur.get(k) != want[k] for k in COMPARED) or not cur.get("valid_pair"):
@@ -493,7 +493,7 @@ class ForeignTLS(RuntimeError):
 
 
 class ReleaseFailed(RuntimeError):
-    """A Stackhull-owned TLS setup could not be switched off after the certificate was unmounted."""
+    """A StackHull-owned TLS setup could not be switched off after the certificate was unmounted."""
 
 
 def _tls_logged(ctx, *, wait=False):
@@ -545,15 +545,15 @@ def adopt(ctx, v1):
     ctx.secrets.kept("admin_password")  # WP-190: a generated value is not AdGuard's login
     tls = conf.get("tls") if isinstance(conf, dict) else None
     if isinstance(tls, dict) and _owner(tls) == "foreign":
-        checklist.append("AdGuard: v1 already serves TLS with its own certificate, so Stackhull leaves it; "
-                         "to use the Stackhull certificate for DoT/DoQ, turn encryption off in AdGuard and redeploy")  # fmt: skip
+        checklist.append("AdGuard: v1 already serves TLS with its own certificate, so StackHull leaves it; "
+                         "to use the StackHull certificate for DoT/DoQ, turn encryption off in AdGuard and redeploy")  # fmt: skip
     return AdoptResult(checklist=checklist)
 
 
 def verify_credentials(ctx):
     """One ``/control/login`` as ``admin`` (WP-192); an open first-run wizard checks nothing.
 
-    Only when ``AdGuardHome.yaml``'s ``users`` list has ``admin`` (the user Stackhull's wizard answer creates): a v1
+    Only when ``AdGuardHome.yaml``'s ``users`` list has ``admin`` (the user StackHull's wizard answer creates): a v1
     install kept its own admin, so another name is not checked (no request).
     """
 

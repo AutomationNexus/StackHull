@@ -108,7 +108,7 @@ def _check_target(layout: Layout, install: Install, systemd: Systemd) -> None:
     """Refuse before anything changes: destination data, another manager, cross-fs renames."""
     if not layout.target_exec.is_file():
         raise AdoptError(
-            f"no {layout.target_exec}; install Stackhull first: `sudo sh install.sh --no-start`"
+            f"no {layout.target_exec}; install StackHull first: `sudo sh install.sh --no-start`"
         )
     if not is_skeleton(layout.target_state):
         raise AdoptError(

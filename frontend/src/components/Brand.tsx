@@ -1,3 +1,5 @@
+import { PRODUCT_NAME } from '../lib/brand'
+
 /** Product mark + name on the WP-51a design: the Glacier accent gradient, inline SVG only (the CSP
  *  allows no external images). The wordmark carries `.label`, so the sidebar's rail hides it visually
  *  while the text stays in the accessibility tree. */
@@ -17,7 +19,7 @@ export function Brand({ large = false }: { large?: boolean }) {
         <circle cx="24.5" cy="21.5" r="2.3" fill="#fff" />
         <circle cx="7.5" cy="21.5" r="2.3" fill="#fff" />
       </svg>
-      <span className="label">Stackhull</span>
+      <span className="label">{PRODUCT_NAME}</span>
     </span>
   )
 }

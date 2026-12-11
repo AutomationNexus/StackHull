@@ -315,7 +315,7 @@ SOLVERS = {"flaresolverr": "flaresolverr", "172.30.0.9": "flaresolverr"}
     ({"name": "FS", "implementation": "FlareSolverr", "host": "http://FlareSolverr:8191"},
      ("takeover", "flaresolverr", "FlareSolverr (CS)")),
     ({"name": "FlareSolverr (CS)", "implementation": "FlareSolverr", "host": "http://flaresolverr:8191/"},
-     ("untouched", None, None)),  # already Stackhull's
+     ("untouched", None, None)),  # already StackHull's
     ({"name": "FS", "implementation": "FlareSolverr", "host": "http://172.30.0.9:8191/"}, ("untouched", None, None)),
     ({"name": "FS", "implementation": "FlareSolverr", "host": "http://byparr:8191/"}, ("untouched", None, None)),
     ({"name": "Socks", "implementation": "Socks5", "host": "flaresolverr"}, ("untouched", None, None)),

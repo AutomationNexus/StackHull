@@ -275,7 +275,7 @@ def _sidecar_subnets(rt: Any, m: SharedMember) -> tuple[str | None, str | None]:
     the ones the allocation persisted (``alloc.vpn_subnets``), the same rows ``ensure_sidecar_networks`` creates
     the network from; nothing is derived from the live network, which the filter render must not need Docker for.
     """
-    subs = sidecar_net.wanted_subnets(rt, m.id)  # v4 always, v6 only while the Stackhull network wants IPv6
+    subs = sidecar_net.wanted_subnets(rt, m.id)  # v4 always, v6 only while the StackHull network wants IPv6
     v4 = next((s for s in subs if ":" not in s), None)
     v6 = next((s for s in subs if ":" in s), None)
     return v4, v6
@@ -392,7 +392,7 @@ def ensure_sidecar_networks(ctx: JobContext, ids: list[str]) -> list[str]:
             ctx.log(f"recreating {name}: it differs from what {a} needs ({', '.join(why)})")
             try:
                 rt.docker.network_remove(name)
-            except Exception as exc:  # noqa: BLE001 - e.g. a network Stackhull does not manage: report, keep going
+            except Exception as exc:  # noqa: BLE001 - e.g. a network StackHull does not manage: report, keep going
                 ctx.log(f"warning: {name} could not be recreated: {type(exc).__name__}: {exc}")
                 continue
             try:
@@ -1126,7 +1126,7 @@ FORWARD_FAILS = 3  # consecutive transient failures before the tick backs off
 FORWARD_BACKOFF = 15  # ticks skipped after that (about 30 minutes at the two-minute interval)
 FORWARD_RECHECK = 15  # an unchanged port is re-read from qBittorrent every this many ticks (about 30 minutes)
 REFUSED = "login refused"  # in a hook's failure text: qBittorrent said no (401, "Fails.") to the stored credentials
-BANNED = "login banned"  # in a hook's failure text: qBittorrent banned Stackhull's address (HTTP 403) after failed logins
+BANNED = "login banned"  # in a hook's failure text: qBittorrent banned StackHull's address (HTTP 403) after failed logins
 REFUSED_PAUSE_TICKS = 30  # a refusal pauses the logins this long (about 1 h), then one probe login is sent
 BAN_PAUSE_TICKS = 32  # a ban pauses them a little longer than qBittorrent's default 1 h ban; a credentials change is no help
 # the tick's state, guarded by ``_heal_lock`` (the tick and a member's redeploy run on different threads):
@@ -1177,7 +1177,7 @@ def actual_port(rt: Any) -> int | None:
 
 
 def _creds_key(rt: Any) -> str:
-    """Return a digest of the WebUI credentials Stackhull holds, to notice a change; the values never leave this function."""
+    """Return a digest of the WebUI credentials StackHull holds, to notice a change; the values never leave this function."""
     h = hashlib.sha256()
     for name in vpn.PF_SECRETS.values():
         try:

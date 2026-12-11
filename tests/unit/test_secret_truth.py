@@ -225,7 +225,7 @@ def test_backfill_on_a_migrated_host(old):
     _app(old, "sonarr", {"main": {"ref": "example.com/img:1", "v1": True}})
     _app(old, "stalwart", adopted)
     _app(old, "code-server", adopted)
-    _app(old, "radarr", {"main": {"ref": "example.com/img:1"}})  # a fresh Stackhull install
+    _app(old, "radarr", {"main": {"ref": "example.com/img:1"}})  # a fresh StackHull install
     _app(old, "bazarr", adopted)
     _secret(old, "adguard.admin_password", owner="adguard")  # generated at cutover, AdGuard kept v1's
     _secret(old, "sonarr.ui_password", owner="sonarr")  # may or may not have been taken

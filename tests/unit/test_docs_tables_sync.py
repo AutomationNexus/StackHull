@@ -44,7 +44,7 @@ OPERATIONS = [
     "Set or clear a static address",
     "Add an `extra_hosts` target",
     "Add a custom app",
-    "A Stackhull update changes an app's stack",
+    "A StackHull update changes an app's stack",
     "Roll back the stack-network migration",
 ]
 
@@ -104,12 +104,12 @@ def find_table(text: str, first_header: str) -> tuple[list[str], list[list[str]]
 def login_class(m) -> str:
     """The class the security.md table states, from the manifest the way the code decides it."""
     if m.staged_signin:
-        return "Stackhull sign-in, then own login"
+        return "StackHull sign-in, then own login"
     if m.own_login:
         return "Own login"
     if list(m.exposure.allowed) == ["internal"]:
         return "No web login"
-    return "Stackhull sign-in only"
+    return "StackHull sign-in only"
 
 
 def after_install(m) -> str:
@@ -127,7 +127,7 @@ def how_to_change(m) -> str:
         return "Locked to its own login"
     if list(m.exposure.allowed) == ["internal"]:
         return "Locked (internal only)"
-    return "Locked to Stackhull sign-in"
+    return "Locked to StackHull sign-in"
 
 
 @pytest.fixture(scope="module")

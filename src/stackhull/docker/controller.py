@@ -322,7 +322,7 @@ class DockerController(Protocol):
         """Return the network inspect dict or ``None``."""
 
     def network_subnets(self) -> list[str]:
-        """Every Docker network's IPAM subnets (read-only; the Stackhull network is included)."""
+        """Every Docker network's IPAM subnets (read-only; the StackHull network is included)."""
 
     def network_create(
         self,
@@ -1051,7 +1051,7 @@ class Docker:
             return copy.deepcopy(net.attrs)
 
     def network_subnets(self) -> list[str]:
-        """Every Docker network's IPAM subnets (read-only; the Stackhull network is included)."""
+        """Every Docker network's IPAM subnets (read-only; the StackHull network is included)."""
         with self._errors():
             nets = [copy.deepcopy(n.attrs) for n in self._sdk().networks.list()]
         return [
@@ -1182,7 +1182,7 @@ class Docker:
         silent command, and it is always cancelled and joined before this method returns or raises. Create, start
         and inspect cannot be interrupted; each is itself bounded only by the SDK client timeout, and the deadline
         is checked as soon as it returns. Known limit:
-        the process started by the exec cannot be killed through the SDK; on a timeout Stackhull stops reading and
+        the process started by the exec cannot be killed through the SDK; on a timeout StackHull stops reading and
         closes the stream, and the process runs on until it exits.
         """
         with self._errors():

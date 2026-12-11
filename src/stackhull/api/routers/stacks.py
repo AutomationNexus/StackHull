@@ -53,8 +53,8 @@ class StackMember(BaseModel):
     domain_risk_messages: dict[str, str] = {}
     skip_without_domain: bool = False
     # WP-261i: where the app's login leaves it. ``install_auth_mode`` is the mode a NEW install renders (a
-    # login-policy app starts behind Stackhull's sign-in and moves to ``app`` once Stackhull confirms its own login); an app with
-    # its own login keeps it, and ``creates_admin`` says Stackhull makes its first admin (its ``admin_password`` secret).
+    # login-policy app starts behind StackHull's sign-in and moves to ``app`` once StackHull confirms its own login); an app with
+    # its own login keeps it, and ``creates_admin`` says StackHull makes its first admin (its ``admin_password`` secret).
     own_login: bool = False
     install_auth_mode: Literal["sso", "sso+bypass", "app"] | None = None
     login_policy: bool = False

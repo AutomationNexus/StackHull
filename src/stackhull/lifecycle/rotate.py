@@ -97,7 +97,7 @@ def spec_of(m: Any, name: str) -> Any:
 
 
 def rotatable(spec: Any) -> bool:
-    """Say whether Stackhull can rotate ``spec`` itself (a generated, non-derived, non-install-input secret)."""
+    """Say whether StackHull can rotate ``spec`` itself (a generated, non-derived, non-install-input secret)."""
     return spec.rotatable and spec.harvest == "preseed" and spec.kind != "derived" and not spec.one_shot
 
 

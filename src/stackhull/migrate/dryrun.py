@@ -505,7 +505,7 @@ def _mount_sources(ctx: _Ctx, row: dict[str, Any]) -> tuple[dict[str, str], list
     """Propose ``options.mount_sources`` for the app's config mounts that v1 keeps outside ``config_root``.
 
     A source that passes ``mount_source_problems`` is proposed (WP-40 writes it); one that does not is
-    reported with its reason and Stackhull's default applies.
+    reported with its reason and StackHull's default applies.
     """
     man = ctx.manifest(row["app"]) if row["kind"] == "app" else None
     if man is None or not ctx.config_root:
@@ -894,9 +894,9 @@ def _s4(ctx: _Ctx, s: Section) -> None:
         ok, added = _covered(theirs, derived)
         s.data[code] = {"v1": theirs, "rendered": derived, "added": added, "ok": ok}
         if ok:
-            s.lines.append(f"{label}: ok" + (f", Stackhull adds {', '.join(added)}" if added else ""))
+            s.lines.append(f"{label}: ok" + (f", StackHull adds {', '.join(added)}" if added else ""))
         else:
-            ctx.blocker(4, code, f"{label}: v1 has {', '.join(theirs)}; Stackhull renders {', '.join(derived)}", hint)
+            ctx.blocker(4, code, f"{label}: v1 has {', '.join(theirs)}; StackHull renders {', '.join(derived)}", hint)
     if stal is None:
         s.warnings.append("Stalwart's config.toml was not found: trusted-networks not recorded")
     _firewall(ctx, s, [str(adopted.v4_subnet), str(adopted.v6_subnet)])
@@ -973,7 +973,7 @@ def _s3(ctx: _Ctx, s: Section) -> None:
             continue
         proposed, refused = ctx.cached(f"mount_sources:{row['name']}", lambda r=row: _mount_sources(ctx, r))
         for key, src in proposed.items():
-            s.lines.append(f"{row['app']}: {key} keeps its v1 source {src} (mount source; outside Stackhull backups)")
+            s.lines.append(f"{row['app']}: {key} keeps its v1 source {src} (mount source; outside StackHull backups)")
         covered, why_not = _workspace_configs_state(ctx, row)
         if covered and why_not:
             s.warnings.append(
@@ -1025,7 +1025,7 @@ def _s5(ctx: _Ctx, s: Section, plan: Plan) -> None:
             if why:
                 s.warnings.append(f"router {p[3]} cannot be mapped: {why}")
             elif changed:
-                s.warnings.append(f"router {p[3]}: host {host} changes in Stackhull")
+                s.warnings.append(f"router {p[3]}: host {host} changes in StackHull")
     plan.edge["mappings"] = sorted(maps, key=lambda x: x["router"])
     s.lines.append(f"{len(maps)} router(s), {sum(x['mappable'] for x in maps)} mappable")
     for app in sorted(set(plan.edge.get("routers", {}).values()) - {"traefik"}):  # WP-117: step 6 skips these
@@ -1269,7 +1269,7 @@ def _compose_files(d: Path) -> list[Path]:
 
 
 def _run_dir_labels(ctx: _Ctx, s: Section, project: list[dict[str, Any]]) -> set[str]:
-    """Flag v1 containers whose ``config_files`` label names a Stackhull snapshot copy (WP-130); return the originals found.
+    """Flag v1 containers whose ``config_files`` label names a StackHull snapshot copy (WP-130); return the originals found.
 
     A rollback before WP-130 recreated v1 from ``<state>/migration/<run>/v1/compose/``. The snapshot maps such a
     label back to v1's own file (a warning); with no original left, the apply could not restore the container
@@ -1286,10 +1286,10 @@ def _run_dir_labels(ctx: _Ctx, s: Section, project: list[dict[str, Any]]) -> set
             rows.append({"container": r["name"], "label": src.as_posix(), "original": orig.as_posix() if orig else None})
             if orig is not None:
                 found.add(_posix(orig))
-                s.warnings.append(f"{r['name']}: its compose label names a Stackhull snapshot copy "
+                s.warnings.append(f"{r['name']}: its compose label names a StackHull snapshot copy "
                                   f"({'/'.join(src.parts[-4:])}); the snapshot and the rollback use v1's {orig.as_posix()}")
             else:
-                ctx.blocker(9, "v1_compose_in_run_dir", f"{r['name']}: its compose label names a Stackhull "
+                ctx.blocker(9, "v1_compose_in_run_dir", f"{r['name']}: its compose label names a StackHull "
                             f"snapshot copy ({'/'.join(src.parts[-4:])}) and no v1 compose file defines its service",
                             f"put its compose file back in {wdir or 'its v1 working dir'}, recreate it from there, "
                             "then re-run the dry-run")  # fmt: skip
@@ -1397,7 +1397,7 @@ def run_dry_run(
     ``edge`` is the manager's edge settings (the ports step 6 binds); the defaults without one.
     ``backup_target`` and ``include_manager_db`` are the backup settings the pinned sets use (WP-129);
     without them, ``<state_dir>/backups`` and the database included. ``cs_hosts`` is ``{label: app_id}``
-    for the hosts the apps Stackhull already runs serve (WP-187: a v1 file route on one is not imported).
+    for the hosts the apps StackHull already runs serve (WP-187: a v1 file route on one is not imported).
     ``certs`` is the manager's certs settings (WP-189: a key already set is shown as kept); the defaults without one.
     """
     probes = probes or Probes()

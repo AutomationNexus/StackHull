@@ -63,10 +63,10 @@ def _undo_apps(env: Env) -> None:
         with env.ctx.locked(f"app:{aid}"):
             if aid == "crossseed":  # step 5's configure split v1's own config.js in place (WP-118)
                 s08_links.restore_config_js(env)
-            if aid == plex_prefs.APP:  # step 6's cert hook set Stackhull's prefs in v1's own Preferences.xml (WP-136)
+            if aid == plex_prefs.APP:  # step 6's cert hook set StackHull's prefs in v1's own Preferences.xml (WP-136)
                 cutover.targets(env, app)  # first: with no restore path cs-plex stays up, as before
                 plex_prefs.restore(env, app)
-            if aid == stalwart_config.APP:  # step 5's configure set Stackhull's keys in v1's own config.toml (WP-138)
+            if aid == stalwart_config.APP:  # step 5's configure set StackHull's keys in v1's own config.toml (WP-138)
                 cutover.targets(env, app)  # first: with no restore path cs-stalwart stays up, as before
                 stalwart_config.restore(env, app)
             if not cutover.restore(env, app, cutover.targets(env, app)):

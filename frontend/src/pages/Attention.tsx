@@ -9,11 +9,12 @@ import { EmptyState } from '../components/ui/EmptyState'
 import { PageHeader } from '../components/ui/PageHeader'
 import { Panel } from '../components/ui/Panel'
 import { useAttention } from '../hooks/useAttention'
+import { PRODUCT_NAME } from '../lib/brand'
 import { AttentionList } from './attention/AttentionList'
 import { SEVERITY_LABEL, groupBySeverity } from './attention/model'
 import { ago } from './dashboard/format'
 
-const TITLE = 'Needs attention - Stackhull'
+const TITLE = `Needs attention - ${PRODUCT_NAME}`
 
 /** "2 critical, 1 warning, 3 info" for the header (no closing period); only the severities that have items. */
 function summary(counts: { critical: number; warning: number; info: number }): string {

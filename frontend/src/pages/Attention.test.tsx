@@ -186,10 +186,10 @@ test('a row action is a router link, a hostile one is not a link at all', async 
 
 test('the document title names the page while it is open and is restored when it closes', async () => {
   stubFetch({ [URL]: res(QUIET_ATTENTION) })
-  document.title = 'Stackhull Dashboard'
+  document.title = 'StackHull Dashboard'
   const view = renderAt(<Attention />, '/attention')
   await flush()
-  expect(document.title).toBe('Needs attention - Stackhull')
+  expect(document.title).toBe('Needs attention - StackHull')
   view.unmount()
-  expect(document.title).toBe('Stackhull Dashboard')
+  expect(document.title).toBe('StackHull Dashboard')
 })

@@ -36,7 +36,7 @@ class Taken:
     routes: tuple[IPNet, ...] = ()
     addrs: tuple[IPNet, ...] = ()
     docker: tuple[IPNet, ...] = ()
-    avoid: tuple[IPNet, ...] = ()  # ``network.ipam_exclude``: Stackhull never picks inside it; an operator may still choose it
+    avoid: tuple[IPNet, ...] = ()  # ``network.ipam_exclude``: StackHull never picks inside it; an operator may still choose it
 
     def clash(self, net: IPNet) -> IPNet | None:
         """Return a used network overlapping ``net``, or ``None``."""
@@ -44,7 +44,7 @@ class Taken:
         return next((u for u in used if u.version == net.version and u.overlaps(net)), None)
 
     def blocks(self, net: IPNet) -> IPNet | None:
-        """Return what stops Stackhull from picking ``net``: a used network or an ``avoid`` entry, or ``None``."""
+        """Return what stops StackHull from picking ``net``: a used network or an ``avoid`` entry, or ``None``."""
         used = (*self.routes, *self.addrs, *self.docker, *self.avoid)
         return next((u for u in used if u.version == net.version and u.overlaps(net)), None)
 
@@ -116,7 +116,7 @@ def exclusions(rt: Any) -> tuple[IPNet, ...]:
 
 
 def stored_subnets(rt: Any, conn: Any) -> list[tuple[str, IPNet]]:
-    """Return ``(owner, subnet)`` for every subnet Stackhull has stored: stack rows, sidecar rows, core and extra networks.
+    """Return ``(owner, subnet)`` for every subnet StackHull has stored: stack rows, sidecar rows, core and extra networks.
 
     Owners read ``stack media``, ``sidecar app``, ``core``, ``extra name``: ids only, never an address.
     """

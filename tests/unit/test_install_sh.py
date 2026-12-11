@@ -236,7 +236,7 @@ def test_happy_path(box):
     assert shebang == f"#!{box.opt}/venv-{VERSION}/bin/sh"  # repointed at the final venv, not the .tmp build dir
     assert os.readlink(box.root / "usr/local/bin/cs") == "/opt/stackhull/current/bin/cs"
     assert os.readlink(box.root / "usr/local/bin/stackhull") == "/opt/stackhull/current/bin/cs"
-    assert f"Installed Stackhull {VERSION}" in res.stdout
+    assert f"Installed StackHull {VERSION}" in res.stdout
     assert "AAAA-FAKE" in res.stdout
     calls = box.calls()
     assert "systemctl enable --now stackhull.service" in calls

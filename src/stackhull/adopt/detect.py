@@ -220,7 +220,7 @@ def probe(layout: Layout = Layout(), *, docker: Any = None) -> Probe:  # noqa: A
             blockers.append(f"cannot read {db} ({type(exc).__name__}); stop the predecessor service and retry")
 
     if not layout.target_exec.is_file():
-        blockers.append(f"no {layout.target_exec}; install Stackhull first with `install.sh --no-start`")
+        blockers.append(f"no {layout.target_exec}; install StackHull first with `install.sh --no-start`")
 
     if not blockers:
         install = Install(
