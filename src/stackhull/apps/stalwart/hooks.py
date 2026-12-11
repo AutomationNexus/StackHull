@@ -398,6 +398,12 @@ def _mark_roles(ctx, running):
 
 
 def _running_tag(ctx):
+    """Return the tag the running container was rendered with, or ``None`` when the container is not there.
+
+    The container is looked up in the app's own list first: inspecting a missing one would be a scope violation.
+    """
+    if MAIN not in ctx.docker.containers():
+        return None
     labels = ((ctx.docker.inspect(MAIN) or {}).get("Config") or {}).get("Labels") or {}
     return labels.get(TAG_LABEL)
 
