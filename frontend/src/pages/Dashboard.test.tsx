@@ -98,7 +98,7 @@ test('the counters read the fixture data and each labeled tile links to its page
   expect(screen.getByText('1 stopped · 1 unhealthy')).toBeInTheDocument()
   // one newer digest, one rolled back (held), one current: the server's pending definition
   expect(screen.getByText('1 available')).toBeInTheDocument()
-  expect(screen.getByText('3 images checked')).toBeInTheDocument()
+  expect(screen.getByText('3 apps checked')).toBeInTheDocument()
   expect(screen.getByText('20 days left')).toBeInTheDocument()
   expect(screen.getByText('1 running')).toBeInTheDocument()
   expect(screen.getByText('2 interrupted')).toBeInTheDocument()
