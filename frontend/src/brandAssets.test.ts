@@ -185,6 +185,47 @@ describe('the icon files', () => {
   })
 })
 
+describe('the reader-facing images', () => {
+  const asset = (name: string) => readFileSync(join(repo, 'docs/assets', name))
+
+  test('the social card is an opaque 1280 x 640 PNG under 1 MB', () => {
+    const png = asset('social-card.png')
+    expect(png.length).toBeLessThan(1_000_000)
+    const img = decodePng(png)
+    expect([img.width, img.height]).toEqual([1280, 640])
+    expect(img.at(0, 0)).toEqual([0x0b, 0x0f, 0x17, 255]) // the dark page colour
+    for (let i = 3; i < img.rgba.length; i += 4) if (img.rgba[i] !== 255) throw new Error('transparent pixel in the card')
+  })
+
+  test('the README lockups sit on a transparent ground', () => {
+    for (const name of ['lockup-light.png', 'lockup-dark.png']) {
+      const img = decodePng(asset(name))
+      expect([img.width, img.height], name).toEqual([544, 128])
+      expect(img.at(0, 0)[3], name).toBe(0)
+      expect(img.rgba.some((v, i) => i % 4 === 3 && v === 255), `${name} has a drawn glyph`).toBe(true)
+    }
+  })
+
+  test('the README header names the product and uses absolute raw URLs (the package index renders it too)', () => {
+    const readme = root('README.md')
+    const base = 'https://raw.githubusercontent.com/AutomationNexus/StackHull/main/docs/assets/'
+    const head = readme.slice(0, readme.indexOf('\n# '))
+    expect(head).toContain('<picture>')
+    expect(head).toContain('alt="StackHull"')
+    const urls = [...head.matchAll(/(?:src|srcset)="([^"]+)"/g)].map((m) => m[1])
+    expect(urls).toEqual([`${base}lockup-dark.png`, `${base}lockup-light.png`])
+    for (const url of urls) expect(existsSync(join(repo, 'docs/assets', url.slice(base.length))), url).toBe(true)
+  })
+
+  test('the docs pages offer the social card to link previews', () => {
+    expect(root('mkdocs.yml')).toMatch(/^ {2}custom_dir: overrides$/m)
+    const template = root('overrides/main.html')
+    expect(template).toContain('assets/social-card.png')
+    expect(template).toContain('property="og:image"')
+    expect(template).toContain('name="twitter:card" content="summary_large_image"')
+  })
+})
+
 describe('contrast of the mark against what it is drawn on (3:1, the design system rule for non-text UI)', () => {
   const MIN = 3
 
