@@ -48,7 +48,7 @@ services:
       io.stackhull.app: betterdesk
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:3a5388626bd08f03c0edbfef13263b9e902a476830d558b100623ce9c5d9f242
+      io.stackhull.render-hash: sha256:b3d864d98045fffe3bfeaf526202cf95c7c2d460ff53af25a382325b1b9adff8
       io.stackhull.rev: '1'
       io.stackhull.service: betterdesk
       io.stackhull.tag: 3.6.20
@@ -62,6 +62,15 @@ services:
         aliases:
         - betterdesk
     pids_limit: 1024
+    ports:
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '21121'
+      target: 21121
+    - host_ip: '::'
+      protocol: tcp
+      published: '21121'
+      target: 21121
     restart: unless-stopped
     security_opt:
     - no-new-privileges:true
@@ -126,7 +135,7 @@ services:
       io.stackhull.app: betterdesk
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:3a5388626bd08f03c0edbfef13263b9e902a476830d558b100623ce9c5d9f242
+      io.stackhull.render-hash: sha256:b3d864d98045fffe3bfeaf526202cf95c7c2d460ff53af25a382325b1b9adff8
       io.stackhull.rev: '1'
       io.stackhull.service: betterdesk-server
       io.stackhull.tag: 3.6.20

@@ -20,6 +20,14 @@ containers:
     mounts:
       - { kind: config, subpath: server, target: /opt/rustdesk }
       - { kind: config, subpath: console, target: /app/data }
+    ports:
+      # the console's client-API proxy: the port RustDesk clients use to sign in to the console's accounts and
+      # address book. The admin API on 21114 stays inside the stack network on purpose. Optional: the server's relay
+      # and signal ports are what a client needs to connect at all
+      - { container: 21121, default_host: 21121, forward: optional, probe: tcp }
+    # TRUST_PROXY is left unset, so behind the edge the console sees Traefik as the client: Traefik's address on
+    # this app's stack network is not one the manifest can name, and a hop count would let a client that reaches
+    # the console directly on the LAN forge its source address with X-Forwarded-For
     env:
       PORT: "5000"
       BETTERDESK_API_URL: http://betterdesk-server:21114/api
@@ -78,6 +86,8 @@ sidecars:
       - { container: 21117, default_host: 21117, forward: required, probe: tcp }
       - { container: 21118, default_host: 21118, forward: required, probe: tcp }
       - { container: 21119, default_host: 21119, forward: required, probe: tcp }
+      # CDAP is the upstream bridge for its Support Agent and IoT devices and is on in the image. It is left on:
+      # switching it off would silently cut those devices on a host that already uses it
       - { container: 21122, default_host: 21122, forward: required, probe: tcp }
     env:
       ENCRYPTED_ONLY: "1"
@@ -114,11 +124,13 @@ secrets:
 checklist:
   - id: forward-ports
     title: >-
-      Clients connect straight to the host ports: forward 21115-21119 and 21122 TCP and 21116 UDP,
-      and point the app's DNS name (RELAY_SERVERS) at the host as a DNS-only record. Without a
-      domain RELAY_SERVERS is empty and clients need the host address by hand.
+      Clients connect straight to the host ports: forward 21115-21119 and 21122 TCP and 21116 UDP
+      (21121 TCP too for console sign-in), and point the app's DNS name (RELAY_SERVERS) at the host
+      as a DNS-only record. Without a domain RELAY_SERVERS is empty and clients need the host address.
 # the console and the server keep SQLite files in two config subdirectories, which one
-# config-relative glob cannot declare, so a backup stops the app briefly (ADR-020)
+# config-relative glob cannot declare, so a backup stops the app briefly (ADR-020). The server/ directory also
+# holds the first-start admin login in a plain file the image's bootstrap script reads back, so a backup archive
+# carries that login: keep the archives where only the operator can read them
 snapshot: { stop: true }
 auto_update: { default: true }
 v1:

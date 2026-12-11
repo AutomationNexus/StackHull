@@ -475,7 +475,8 @@ With no domain (none set, or the step skipped) a **new install** therefore takes
 - An app that **needs a domain** is refused: **Stalwart** (it is served on the domain only), **Chrome** and
   **Firefox** (a LAN port would publish an unauthenticated browser, so SSO on a domain is their only gate),
   **Cleanuparr** (it removes downloads, so it is never put on a LAN port), **Vaultwarden** (the web vault needs
-  https, and a LAN port is plain http), and **Heimdall**, **Maintainerr**, **Threadfin**, **Homepage**,
+  https, and a LAN port is plain http), **SnappyMail** (its session cookie is only sent over https, so a login would
+  not stay on a LAN port), and **Heimdall**, **Maintainerr**, **Threadfin**, **Homepage**,
   **Prometheus**, **Loki** and **Alloy** (they have no login of their own, and a LAN port skips the Stackhull
   sign-in, so the app would be open to your network). In the stack checklist and the wizard its row is disabled
   and says "Needs a domain", with a link to Domain settings (in the wizard, back to the Domain step).
