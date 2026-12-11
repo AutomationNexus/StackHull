@@ -96,3 +96,13 @@ test('the login route says unreachable too while the server does not answer', as
   expect(await screen.findByRole('heading', { name: 'Cannot reach the server' })).toBeInTheDocument()
   expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
 })
+
+test('the setup wizard says the server is unreachable instead of staying on its loading line', async () => {
+  stubFetch({ 'GET /api/auth/setup': down })
+  mount('/setup')
+  // the wizard is its own lazy chunk; a cold module graph on a busy runner can take a few seconds
+  expect(await screen.findByRole('heading', { name: 'Cannot reach the server' }, { timeout: 10_000 })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
+  expect(screen.queryByText('Loading...')).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Set up Stackhull' })).not.toBeInTheDocument()
+})
