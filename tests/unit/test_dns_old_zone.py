@@ -247,6 +247,17 @@ def test_export_content_is_json_with_the_records(rt, monkeypatch, tmp_path):
     assert {r["name"] for r in doc["records"]} == {f"nas.{OTHER}", f"www.{OTHER}"} and TOKEN not in out.read_text(encoding="utf-8")
 
 
+def test_a_failed_export_leaves_an_existing_file_untouched(rt, tmp_path):
+    out = tmp_path / "old.json"
+    out.write_bytes(b"known contents\n")
+    payload = {"zone": OTHER, "zone_id": "z1", "at": None,
+               "records": [{"name": "x", "value": {"not", "serialisable"}}]}  # fmt: skip
+    with pytest.raises(TypeError):
+        old_zone.export(out, payload)
+    assert out.read_bytes() == b"known contents\n"
+    assert not list(tmp_path.glob(".old.json.*"))  # no stray temp file
+
+
 def test_forget_clears_the_note_and_makes_no_call(rt, monkeypatch, capsys):
     noted(rt)
     zone = old_zone_with_records()

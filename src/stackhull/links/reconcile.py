@@ -566,8 +566,9 @@ def unlink(ctx: Any, row: sqlite3.Row, *, lock: bool = True) -> str | None:
     """Run the consumer's ``unlink_<cap>``; return the failure message, else ``None``.
 
     A missing hook is a failure, not a success: the objects the link created stay in the app while the row would be
-    marked inactive, so the run reports it instead of silently skipping. A hook that exists but is skipped on this
-    host (the v1 cutover defers it) is reported the same way: nothing was deleted, so nothing may claim it was.
+    marked inactive, so the run reports it instead of silently skipping. A hook that is skipped on this host (an
+    unlink hook is deferred while the app runs its v1 image) is reported as a failure: nothing was deleted, so
+    nothing may claim it was.
     """
     cons, prov, cap = row["consumer"], row["provider"], row["capability"]
     try:
@@ -598,6 +599,9 @@ def _unlink_job(ctx: Any, link_id: int) -> None:
         raise LinkError("invalid", f"unlink failed: {why}")
     if (why := unlink(ctx, row)) is not None:
         _save(rt, link_id, status="error", last_error=redact(why)[:500])
+        activity.record(rt.db, actor="system", action="link.unlink_failed", target=row["consumer"],
+                        detail={"provider": row["provider"], "capability": row["capability"],
+                                "error": redact(why)[:200]})  # fmt: skip
         raise LinkError("invalid", f"unlink failed: {why}")
     _save(rt, link_id, mode="off", status="inactive", managed_refs_json="[]", last_error=None)
     activity.record(rt.db, actor="system", action="link.off", target=row["consumer"],
