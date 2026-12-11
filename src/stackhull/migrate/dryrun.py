@@ -938,10 +938,6 @@ def _path_sources(ctx: _Ctx) -> dict[str, list[str] | None]:
     return {a: p for a, p in out.items() if ctx.row(a)}
 
 
-def _pack(app: str) -> str:
-    return "apply"
-
-
 def _s3(ctx: _Ctx, s: Section) -> None:
     res: dict[str, Any] = {}
     for app, paths in ctx.cached("paths", lambda: _path_sources(ctx)).items():
@@ -965,7 +961,7 @@ def _s3(ctx: _Ctx, s: Section) -> None:
             elif r["result"] == "warn":
                 s.warnings.append(f"{app}: {r['path']} is on no v1 mount")
         defer = any(r["result"] == "deferred" for r in rows)
-        res[app] = {"paths": rows, **({"deferred_to": _pack(app)} if defer else {})}
+        res[app] = {"paths": rows, **({"deferred_to": "apply"} if defer else {})}
         s.lines.append(f"{app}: {len(rows)} path(s) checked" + ("; some deferred to apply (no manifest yet)" if defer else ""))
     s.data["apps"] = res
     for row in ctx.rows:

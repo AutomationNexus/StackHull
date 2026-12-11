@@ -61,12 +61,24 @@ def _literal_hits() -> list[tuple[str, int, tuple[str, str] | None]]:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         skip = _docstring_nodes(tree)
         for node in ast.walk(tree):
-            if (isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skip
-                    and TAG.search(node.value)):  # fmt: skip
-                if rel == OWNER_FILE and OWNER_VALUE.fullmatch(node.value):
-                    continue
-                hits.append((rel, node.lineno, _host_written(rel, node.value)))
+            if not isinstance(node, ast.Constant) or id(node) in skip:
+                continue
+            value = node.value
+            text = (value if isinstance(value, str)
+                    else value.decode("utf-8", "replace") if isinstance(value, bytes) else None)  # fmt: skip
+            if text is None or not TAG.search(text):
+                continue
+            if rel == OWNER_FILE and isinstance(value, str) and OWNER_VALUE.fullmatch(value):
+                continue
+            hits.append((rel, node.lineno, _host_written(rel, text)))
     return hits
+
+
+def test_the_owner_value_exemption_still_matches_a_tagged_literal():
+    tree = ast.parse((ROOT / OWNER_FILE).read_text(encoding="utf-8"))
+    values = [n.value for n in ast.walk(tree)
+              if isinstance(n, ast.Constant) and isinstance(n.value, str) and OWNER_VALUE.fullmatch(n.value)]
+    assert values, f"the owner-value exemption in {OWNER_FILE} matches nothing any more; drop it"
 
 
 def test_no_executed_string_literal_in_src_carries_a_planning_tag():
