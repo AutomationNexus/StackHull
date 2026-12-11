@@ -410,6 +410,54 @@ def test_a_failed_start_on_a_mount_point_restores_the_entries(world, calls, monk
     assert (live(world) / "config.txt").read_text(encoding="utf-8") == "changed\n"
 
 
+def failing_renames(monkeypatch, *bad):
+    """Make the numbered calls of ``os.rename`` in the restore module fail with an I/O error."""
+    real, seen = restore.os.rename, []
+
+    def rename(a, b):
+        seen.append(1)
+        if len(seen) in bad:
+            raise OSError(5, "synthetic I/O error")
+        return real(a, b)
+
+    monkeypatch.setattr(restore.os, "rename", rename)
+
+
+def test_a_swap_that_fails_half_way_puts_the_live_config_back_before_the_start(world, calls, monkeypatch):  # noqa: F811
+    d = make_set(world)
+    (live(world) / "config.txt").write_text("changed\n", encoding="utf-8")
+    failing_renames(monkeypatch, 2)  # live -> pre works, stage -> live fails
+    rec = restore_job(world, d.name)
+    assert rec.status == "failed" and "the previous config was put back" in rec.error
+    assert (live(world) / "config.txt").read_text(encoding="utf-8") == "changed\n"
+    assert leftovers(world) == ["Alpha", "Beta"]
+    assert calls == ["stop", "stop", "start", "gate"]  # started again only on its own, intact config
+
+
+def test_a_swap_that_cannot_undo_itself_says_so_and_starts_nothing(world, calls, monkeypatch):  # noqa: F811
+    d = make_set(world)
+    (live(world) / "config.txt").write_text("changed\n", encoding="utf-8")
+    failing_renames(monkeypatch, 2, 3)  # stage -> live fails, and so does pre -> live
+    rec = restore_job(world, d.name)
+    assert rec.status == "failed" and "could not be put back" in rec.error
+    assert "was put back" not in rec.error and "start" not in calls
+    (pre,) = [n for n in leftovers(world) if n.startswith(".cs-pre-restore-Alpha-")]
+    assert pre in rec.error and (world.cfg / pre / "config.txt").read_text(encoding="utf-8") == "changed\n"
+
+
+def test_a_mount_point_swap_that_fails_half_way_moves_every_entry_back(world, calls, monkeypatch):  # noqa: F811
+    d = make_set(world)
+    (live(world) / "config.txt").write_text("changed\n", encoding="utf-8")
+    (live(world) / "extra.txt").write_text("only live\n", encoding="utf-8")
+    real = restore.os.path.ismount
+    monkeypatch.setattr(restore.os.path, "ismount", lambda p: str(p) == str(live(world)) or real(p))
+    failing_renames(monkeypatch, 3)  # both live entries moved out; the first stage entry fails
+    rec = restore_job(world, d.name)
+    assert rec.status == "failed" and "the previous config was put back" in rec.error
+    assert sorted(p.name for p in live(world).iterdir()) == ["config.txt", "extra.txt"]
+    assert (live(world) / "config.txt").read_text(encoding="utf-8") == "changed\n"
+
+
 def test_a_mount_point_restore_never_carries_its_own_stage_dir(world, calls, monkeypatch):  # noqa: F811
     d = make_set(world)
     idx = index(d)

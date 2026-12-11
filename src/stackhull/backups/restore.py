@@ -358,18 +358,41 @@ class Committed:
 
 
 def swap(live: Path, stage: Path, pre: Path, mount: bool) -> None:
-    """Put ``stage`` in place of ``live`` and keep the old content at ``pre``."""
+    """Put ``stage`` in place of ``live`` and keep the old content at ``pre``.
+
+    A swap that fails half way undoes its own moves before it re-raises, so the live config is the old
+    one again and ``pre`` is gone. Only when that undo fails too does ``pre`` remain (the caller checks).
+    """
     if not mount:
+        moved = False
         if live.exists():
             os.rename(live, pre)
-        os.rename(stage, live)
+            moved = True
+        try:
+            os.rename(stage, live)
+        except BaseException:
+            if moved:
+                os.rename(pre, live)
+            raise
         return
     pre.mkdir(mode=0o700)
-    for name in os.listdir(live):  # a mount point cannot be renamed: swap its top-level entries
-        if name not in (stage.name, pre.name):
-            os.rename(live / name, pre / name)
-    for name in os.listdir(stage):
-        os.rename(stage / name, live / name)
+    out: list[str] = []
+    into: list[str] = []
+    try:
+        for name in os.listdir(live):  # a mount point cannot be renamed: swap its top-level entries
+            if name not in (stage.name, pre.name):
+                os.rename(live / name, pre / name)
+                out.append(name)
+        for name in os.listdir(stage):
+            os.rename(stage / name, live / name)
+            into.append(name)
+    except BaseException:
+        for name in reversed(into):
+            os.rename(live / name, stage / name)
+        for name in reversed(out):
+            os.rename(pre / name, live / name)
+        pre.rmdir()
+        raise
     stage.rmdir()
 
 
@@ -463,6 +486,10 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
                     stop_app(nc, app_id)
             if swapped:
                 _swap_back(live, stage, pre, mount)
+            elif pre.exists():  # the swap failed half way and could not undo itself: nothing is started
+                ctx.log(f"the previous config could not be put back; it is kept in {pre.name}")
+                raise LifecycleError(f"restore of {app_id} failed and the previous config could not be put "
+                                     f"back; it is kept in {pre.name} next to the config dir") from exc  # fmt: skip
             else:
                 shutil.rmtree(stage, ignore_errors=True)
             if was_running:
