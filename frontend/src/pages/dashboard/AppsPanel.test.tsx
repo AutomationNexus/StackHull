@@ -104,3 +104,9 @@ test('a later Start clears the previous verb failure', async () => {
   expect(await screen.findByText('Start of Alpha queued (job 14).')).toBeInTheDocument()
   expect(screen.queryByRole('alert')).toBeNull()
 })
+
+test('an absent app reads as missing, not the raw state word', () => {
+  panel([tile({ state: 'absent' })])
+  expect(screen.getByText('missing')).toBeInTheDocument()
+  expect(screen.queryByText('absent')).toBeNull()
+})
