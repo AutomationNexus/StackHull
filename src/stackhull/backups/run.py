@@ -207,7 +207,9 @@ def _stopper(ctx: JobContext, rt: Any, app_id: str, manifest: Any, health: list[
     """Return a ``stop`` for the archiver: stop, then start in a ``finally`` and run the health gate.
 
     A failed gate is noted in ``health`` rather than raised, so the finished archive is kept. An app
-    that is not running (the operator stopped it) is archived as it is and left stopped.
+    that is not running (the operator stopped it) is archived as it is and left stopped. An app
+    recorded as stopped is never started again by the backup, even when a sidecar kept it up: the
+    stop happens for a consistent copy, and the start follows the recorded intent.
     """
 
     @contextlib.contextmanager
@@ -223,12 +225,15 @@ def _stopper(ctx: JobContext, rt: Any, app_id: str, manifest: Any, health: list[
                 raise _StopFailed(f"compose stop did not stop {app_id}")
             yield
         finally:
-            rt.docker.compose_start(proj, sd, on_line=ctx.log)
-            stack_net.reapply_app(rt, app_id)  # best effort: a start keeps the joins, a restore's recreate did not
-            try:
-                health_gate(ctx, manifest)
-            except HealthGateFailed:
-                health.append(True)
+            if records.wants_running(rt.db, app_id):
+                rt.docker.compose_start(proj, sd, on_line=ctx.log)
+                stack_net.reapply_app(rt, app_id)  # best effort: a start keeps the joins, a restore's recreate did not
+                try:
+                    health_gate(ctx, manifest)
+                except HealthGateFailed:
+                    health.append(True)
+            else:
+                ctx.log(f"{app_id}: recorded as stopped; left stopped")
 
     return stop
 
@@ -512,6 +517,14 @@ def _read_index(d: Path) -> dict[str, Any] | None:
     return idx if ok else None
 
 
+def _size(f: Any) -> int:
+    """One file's size from an index entry; a corrupt entry counts as 0 rather than stopping retention."""
+    try:
+        return int(f.get("size") or 0) if isinstance(f, dict) else 0
+    except (TypeError, ValueError):
+        return 0
+
+
 def reindex(rt: Any) -> int:
     """Re-add sets that have a valid ``index.json`` and no row, and settle an ``incomplete`` row its index finishes.
 
@@ -537,7 +550,7 @@ def reindex(rt: Any) -> int:
             continue
         status = idx.get("status") if idx.get("status") in ("ok", "partial") else "ok"
         apps = idx.get("apps") or []
-        size = sum(int(f.get("size", 0)) for f in idx["files"])
+        size = sum(_size(f) for f in idx["files"])
         # a set that holds the manager is a full set; an index does not carry the word "all", only its files
         files = [f.get("file") for f in idx["files"] if isinstance(f, dict)]
         scope = "all" if not apps or "manager.tar.gz" in files else ",".join(apps)

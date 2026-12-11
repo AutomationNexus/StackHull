@@ -26,6 +26,7 @@ from stackhull.core.locks import LockBusy
 from stackhull.core.scheduler import Daily
 from stackhull.core.settings import Retention, Settings
 from stackhull.docker.controller import ComposeResult, ContainerSummary
+from stackhull.lifecycle import records
 from stackhull.lifecycle.health import HealthGateFailed
 
 KEY = b"synthetic-backups-key-bytes-0001"
@@ -756,6 +757,17 @@ def test_a_running_sidecar_counts_as_the_app_running(world, monkeypatch):
     assert "not running" not in log_text(world.rt, rec)
 
 
+def test_an_app_recorded_as_stopped_is_not_started_again_by_the_backup(world, monkeypatch):
+    calls = []
+    world.rt.docker = Docker(calls, running=False, sidecar_running=True)  # main down, a sidecar still up
+    records.set_desired_state(world.rt.db, "alpha", "stopped")
+    monkeypatch.setattr(run, "health_gate", lambda ctx, manifest, **k: calls.append(("gate", manifest.id)))
+    force_stop_alpha(monkeypatch)
+    rec = go(world.rt)
+    assert rec.status == "succeeded" and [c[0] for c in calls] == ["stop"]  # stopped for the copy, not restarted
+    assert "alpha: recorded as stopped; left stopped" in log_text(world.rt, rec)
+
+
 def test_an_app_the_operator_stopped_is_archived_and_left_stopped(world, monkeypatch):
     calls = []
     world.rt.docker = Docker(calls, running=False)
@@ -878,6 +890,17 @@ def test_reindex_readds_an_orphan_set_with_a_valid_index(world):
     assert run.reindex(world.rt) == 1 and run.reindex(world.rt) == 0
     r = row(world.rt, orphan)
     assert (r["status"], r["pinned"], r["scope"], r["path"]) == ("ok", 1, "alpha", str(world.target / orphan))
+
+
+def test_reindex_survives_a_corrupt_file_entry_and_still_settles_the_row(world):
+    s = fake_set(world, "20260610T030000Z", status="incomplete")
+    (world.target / s / "index.json").write_text(json.dumps(
+        {"set_id": s, "status": "ok", "apps": ["alpha"],
+         "files": ["not-an-entry", {"file": "alpha.tar.gz", "size": None}, {"file": "b", "size": "x"}]}),
+        encoding="utf-8")  # fmt: skip
+    run.prune(world.rt)  # a corrupt size must not stop retention
+    r = row(world.rt, s)
+    assert (r["status"], r["scope"]) == ("ok", "alpha")
 
 
 def test_reindex_counts_an_imported_set_with_a_manager_archive_as_a_full_set(world):
