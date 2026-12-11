@@ -41,6 +41,21 @@ class AdoptError(RuntimeError):
     """The adoption stopped; the message says what happened and what to run next."""
 
 
+class LinksBroken(AdoptError):
+    """The adoption is applied, but the link check after it found a broken app link."""
+
+
+# links(out) -> False when an app link is broken; it prints its own report through ``out``.
+LinkCheck = Callable[[Callable[[str], None]], bool]
+
+
+def check_links(ledger: Ledger, links: LinkCheck | None, out: Callable[[str], None]) -> None:
+    """Run the post-adoption link check; raise ``LinksBroken`` (the ledger stays ``applied``) when it fails."""
+    if links is not None and not links(out):
+        raise LinksBroken(f"the adoption is applied ({ledger.run_dir}), but app links are broken (listed above); "
+                          "fix them, then run `cs links sync`")
+
+
 @dataclass(frozen=True)
 class Context:
     """Everything one apply/resume/rollback run needs (all injected for tests)."""
@@ -406,9 +421,9 @@ def make_context(
 def apply(
     *, layout: Layout = Layout(), root: Path | str = ROOT, systemd: Systemd | None = None,
     docker: Any = None, health: Callable[[int], bool] | None = None,
-    out: Callable[[str], None] | None = None,
+    out: Callable[[str], None] | None = None, links: LinkCheck | None = None,
 ) -> Ledger:  # fmt: skip
-    """Run the whole adoption; returns the applied ledger."""
+    """Run the whole adoption; returns the applied ledger (``LinksBroken`` when ``links`` finds a broken link)."""
     sysd = systemd or Systemd()
     _refuse_prior(Ledger.newest(root))  # before detection: an adopted host no longer detects
     result = probe(layout)
@@ -432,13 +447,17 @@ def apply(
     out("adoption complete; the predecessor unit and /opt/cognitivesystems stay on disk until "
         "`cs adopt --purge-old`")
     report_redeploys(ledger, out)
+    check_links(ledger, links, out)
     return ledger
 
 
 __all__ = [
     "AdoptError",
     "Context",
+    "LinkCheck",
+    "LinksBroken",
     "apply",
+    "check_links",
     "default_health",
     "install_from_ledger",
     "is_skeleton",

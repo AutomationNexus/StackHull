@@ -17,6 +17,8 @@ from typing import Any
 
 from stackhull.adopt.apply import (
     AdoptError,
+    LinkCheck,
+    check_links,
     install_from_ledger,
     make_context,
     report_dns,
@@ -48,9 +50,9 @@ def refuse_if_incomplete(root: Path | str = ROOT) -> None:
 def resume(
     *, layout: Layout = Layout(), root: Path | str = ROOT, systemd: Systemd | None = None,
     docker: Any = None, health: Callable[[int], bool] | None = None,
-    out: Callable[[str], None] | None = None,
+    out: Callable[[str], None] | None = None, links: LinkCheck | None = None,
 ) -> Ledger:  # fmt: skip
-    """Continue the newest ``running`` run from the first step that is not done."""
+    """Continue the newest ``running`` run from the first step that is not done; ``links`` as in ``apply``."""
     led = Ledger.newest(root)
     if led is None:
         raise AdoptError("no adoption run found on this host; start one with `cs adopt --apply`")
@@ -64,4 +66,5 @@ def resume(
     report_dns(ctx.out)
     ctx.out("adoption complete")
     report_redeploys(led, ctx.out)
+    check_links(led, links, ctx.out)
     return led
