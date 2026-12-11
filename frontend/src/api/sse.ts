@@ -5,6 +5,10 @@
 /** The text shown when a stream keeps sending data that cannot be read. */
 export const UNREADABLE = 'The stream sent data that could not be read.'
 
+/** Waits before each reopen of a dropped stream: 1 s, 2 s, then 4 s. A job stream and an app or daemon log
+    stream share it, so the three reconnects are the whole budget and never an endless loop. */
+export const RECONNECT_MS = [1000, 2000, 4000]
+
 /** This many bad events in a row end the stream and report it. */
 export const BAD_EVENT_LIMIT = 3
 
