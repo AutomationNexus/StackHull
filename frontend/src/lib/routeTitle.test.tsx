@@ -23,6 +23,10 @@ describe('the title map', () => {
     ['/jobs/9f2c', 'Job details'],
     ['/apps/sonarr', 'App details'],
     ['/store/custom/sonarr', 'Custom app'],
+    // Old addresses redirect, but they must never flash the not-found title first.
+    ['/activity', 'Audit log'],
+    ['/system/connections', 'App links'],
+    ['/system/migration', 'v1 import'],
   ])('%s is titled %s', (path, page) => {
     expect(routeTitle(path)).toBe(`${page} - StackHull`)
   })

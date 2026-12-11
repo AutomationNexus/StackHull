@@ -7,13 +7,17 @@ import { NAV } from '../nav'
 
 export const PRODUCT = 'StackHull'
 
-/** Routes that are not in the sidebar (detail pages and the two outside the shell), most specific first. */
+/** Routes that are not in the sidebar (detail pages and the two outside the shell), most specific first. The old
+ *  addresses redirect before they render, but they still get the destination's title for the first paint. */
 const EXTRA: readonly (readonly [pattern: string, page: string])[] = [
   ['/login', 'Sign in'],
   ['/setup', 'Set up'],
   ['/jobs/:id', 'Job details'],
   ['/apps/:id', 'App details'],
   ['/store/custom/:id', 'Custom app'],
+  ['/activity', 'Audit log'],
+  ['/system/connections', 'App links'],
+  ['/system/migration', 'v1 import'],
 ]
 
 const NOT_FOUND = 'Page not found'
