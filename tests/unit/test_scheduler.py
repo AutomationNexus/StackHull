@@ -463,7 +463,7 @@ def test_alive_follows_the_loop_thread(make):
 # -- catch-up after a restart ----------------------------------------------------------------------
 
 
-def catch_up_runtime(state_dir, last_run=None, actor="scheduler"):
+def catch_up_runtime(state_dir, last_run=None, actor="scheduler", status="succeeded"):
     """A runtime with a migrated database holding at most one ``demo.tick`` job created at ``last_run``."""
     from stackhull.core.db import Database
 
@@ -474,16 +474,16 @@ def catch_up_runtime(state_dir, last_run=None, actor="scheduler"):
         with db.transaction() as conn:
             conn.execute(
                 "INSERT INTO jobs(kind, params_json, status, created_at, actor, log_path) "
-                "VALUES ('demo.tick', '{}', 'succeeded', ?, ?, '')", (stamp, actor))
+                "VALUES ('demo.tick', '{}', ?, ?, ?, '')", (status, stamp, actor))
     rt = runtime()
     rt.db = db
     return rt
 
 
 @pytest.mark.parametrize(("ago", "expected"), [
-    (timedelta(hours=2), 60),  # overdue: soon after start
+    (timedelta(hours=2), 300),  # overdue: soon after start
     (timedelta(minutes=5), 3300),  # not overdue: the normal remainder of the hour
-    (None, 60),  # never ran
+    (None, 300),  # never ran
 ])
 def test_overdue_schedule_runs_soon_after_start(make, state_dir, ago, expected):
     clock = Clock(local(2026, 6, 1, 12, 0))
@@ -504,7 +504,7 @@ def test_catch_up_ignores_jobs_an_operator_started(make, state_dir):
     try:
         s = make(rt=rt, clock=clock)
         start(s, "demo.tick", Interval(3600, catch_up=True))
-        assert s.next_runs()["demo.tick"] == clock.t + timedelta(seconds=60)
+        assert s.next_runs()["demo.tick"] == clock.t + timedelta(seconds=300)
     finally:
         rt.db.close()
 
@@ -525,3 +525,26 @@ def test_catch_up_without_a_database_falls_back_to_the_normal_first_run(make):
     s = make(clock=clock)  # the plain test runtime has no db
     start(s, "demo.tick", Interval(3600, catch_up=True))
     assert s.next_runs()["demo.tick"] == clock.t + timedelta(seconds=3600)
+
+
+@pytest.mark.parametrize("status", ["interrupted", "cancelled"])
+def test_catch_up_does_not_count_a_job_that_never_finished(make, state_dir, status):
+    clock = Clock(local(2026, 6, 1, 12, 0))
+    rt = catch_up_runtime(state_dir, clock.t - timedelta(minutes=5), status=status)
+    try:
+        s = make(rt=rt, clock=clock)
+        start(s, "demo.tick", Interval(3600, catch_up=True))
+        assert s.next_runs()["demo.tick"] == clock.t + timedelta(seconds=300)
+    finally:
+        rt.db.close()
+
+
+def test_catch_up_wait_is_never_longer_than_one_interval(make, state_dir):
+    clock = Clock(local(2026, 6, 1, 12, 0))
+    rt = catch_up_runtime(state_dir, clock.t + timedelta(hours=5))  # the clock stepped back since the job
+    try:
+        s = make(rt=rt, clock=clock)
+        start(s, "demo.tick", Interval(3600, catch_up=True))
+        assert s.next_runs()["demo.tick"] == clock.t + timedelta(seconds=3600)
+    finally:
+        rt.db.close()

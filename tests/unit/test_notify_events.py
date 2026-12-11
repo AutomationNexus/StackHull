@@ -372,6 +372,52 @@ def test_saved_sweep_state_of_a_removed_app_is_pruned(sweep_rt, sunk, monkeypatc
     assert runtime_state.get(sweep_rt.db, sweep.ALERTED_KEY) == []
 
 
+def test_unreadable_saved_state_starts_empty(sweep_rt, sunk, monkeypatch):
+    probes(monkeypatch, {"linkprov": False})
+    with sweep_rt.db.transaction() as conn:
+        conn.execute("INSERT INTO runtime_state(key, value_json, updated_at) VALUES (?, '{oops', 'x')",
+                     (sweep.STRIKES_KEY,))
+    assert sweep.sweep(sweep_rt) == []
+    assert runtime_state.get(sweep_rt.db, sweep.STRIKES_KEY) == {"linkprov": 1}
+
+
+def test_a_failed_read_keeps_the_saved_rows_and_is_retried(sweep_rt, sunk, monkeypatch):
+    probes(monkeypatch, {"linkprov": False})
+    runtime_state.put(sweep_rt.db, sweep.STRIKES_KEY, {"linkprov": 1})
+    real = runtime_state.get
+
+    def broken(*a):
+        raise RuntimeError("db busy")
+
+    monkeypatch.setattr(runtime_state, "get", broken)
+    sweep.sweep(sweep_rt)
+    assert sweep._loaded is False
+    assert real(sweep_rt.db, sweep.STRIKES_KEY) == {"linkprov": 1}  # not overwritten
+    monkeypatch.setattr(runtime_state, "get", real)
+    assert sweep.sweep(sweep_rt) == ["linkprov"]  # the saved strike is used once the read works
+
+
+def test_a_skipped_probe_keeps_its_saved_strike(sweep_rt, sunk, monkeypatch):
+    runtime_state.put(sweep_rt.db, sweep.STRIKES_KEY, {"linkprov": 1})
+
+    def boom(m, rt, *a):
+        raise RuntimeError("docker down")
+
+    monkeypatch.setattr(sweep.health, "probe_once", boom)
+    sweep.sweep(sweep_rt)
+    assert runtime_state.get(sweep_rt.db, sweep.STRIKES_KEY) == {"linkprov": 1}
+
+
+def test_the_alert_is_saved_right_after_it_is_sent(sweep_rt, monkeypatch):
+    probes(monkeypatch, {"linkprov": False})
+    sweep.sweep(sweep_rt)
+    seen = []
+    monkeypatch.setattr(sweep, "emit", lambda *a, **k: seen.append(runtime_state.get(sweep_rt.db, sweep.ALERTED_KEY)))
+    monkeypatch.setattr(sweep, "_save", lambda rt: seen.append("saved"))
+    sweep.sweep(sweep_rt)
+    assert seen[:2] == [[], "saved"]  # sent first, saved before the sweep moves on
+
+
 def test_unchanged_sweep_state_is_not_written_again(sweep_rt, monkeypatch):
     probes(monkeypatch, {"linkprov": False})
     sweep.sweep(sweep_rt)

@@ -65,8 +65,9 @@ def _save(rt: Any) -> None:
     if now == _saved:
         return
     try:
-        runtime_state.put(rt.db, STRIKES_KEY, now[0])
-        runtime_state.put(rt.db, ALERTED_KEY, now[1])
+        with rt.db.transaction():
+            runtime_state.put(rt.db, STRIKES_KEY, now[0])
+            runtime_state.put(rt.db, ALERTED_KEY, now[1])
     except Exception:
         log.exception("health sweep: saving the state failed")
         return
@@ -117,6 +118,7 @@ def sweep(rt: Any, ctx: JobContext | None = None) -> list[str]:
                     emit("health_failed", app=app_id, container=result.container)
                 except Exception:
                     log.exception("health_failed sink failed")
+                _save(rt)  # keep the repeat-alert window to the emit itself
     finally:
         _save(rt)
     return raised

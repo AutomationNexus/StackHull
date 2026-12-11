@@ -26,7 +26,7 @@ from stackhull.core.jobs import JobConflict
 log = logging.getLogger(__name__)
 
 REEVALUATE_SECONDS = 300
-CATCH_UP_DELAY = 60
+CATCH_UP_DELAY = 300  # long enough for apps that are still starting after a boot
 _NAME = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$")
 _HHMM = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 _LIVE = ("queued", "running")
@@ -249,7 +249,8 @@ class Scheduler:
     def _last_scheduled_run(self, name: str) -> float | None:
         """Epoch of the newest job the scheduler submitted under ``name``; ``None`` when there is none."""
         row = self.runtime.db.connection().execute(
-            "SELECT MAX(created_at) AS at FROM jobs WHERE kind = ? AND actor = 'scheduler'", (name,)
+            "SELECT MAX(created_at) AS at FROM jobs WHERE kind = ? AND actor = 'scheduler' "
+            "AND status NOT IN ('interrupted', 'cancelled')", (name,)
         ).fetchone()
         if row is None or row["at"] is None:
             return None
@@ -257,7 +258,7 @@ class Scheduler:
 
     def _first_delay(self, trigger: Interval, name: str, now: datetime) -> float:
         """Seconds until a first run: one interval, or the catch-up delay when the last run is overdue."""
-        normal = trigger.seconds + trigger.offset
+        normal = trigger.seconds + trigger.offset  # with catch_up, offset is ignored
         if not trigger.catch_up:
             return normal
         try:
@@ -267,7 +268,7 @@ class Scheduler:
             return normal
         if last is None or now.timestamp() - last >= trigger.seconds:
             return CATCH_UP_DELAY
-        return max(0.0, last + trigger.seconds - now.timestamp())
+        return min(trigger.seconds, max(0.0, last + trigger.seconds - now.timestamp()))  # a future stamp waits one interval at most
 
     def _compute(self, trigger: Trigger, now: datetime, *, first: bool = False, name: str = "") -> float:
         if isinstance(trigger, Interval):
