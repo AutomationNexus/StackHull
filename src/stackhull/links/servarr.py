@@ -106,8 +106,7 @@ def ensure_entry(ctx: Any, api: str, resource: str, kind: str, *, implementation
         made = _check(ctx, send("POST", path, body), f"POST {path}").json()
         cur = made
         if mine:
-            ctx.activity.log("link.recreated",
-                             {"text": f"re-created {name} in {ctx.app.id} (deleted outside StackHull)"})
+            ctx.activity.log("link.recreated", {"text": f"re-created {name} in {ctx.app.id} (deleted outside StackHull)"})
     elif _differs(cur, name, values, top, link.force_secrets):
         _check(ctx, send("PUT", f"{path}/{cur['id']}", body), f"PUT {path}/{cur['id']}")
     return [ManagedRef(kind, str(cur["id"]), name)]
