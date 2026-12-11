@@ -38,13 +38,14 @@ RETRIABLE = frozenset({
     "edge.apply", "edge.reconcile", "edge.set_app", "health.sweep", "links.sync",
     "system.drift_check", "update.apply", "update.check", "vpn.redeploy",
 })  # fmt: skip
-# Kinds whose still-queued rows survive a manager restart and run at the next start. Each re-reads live state and
-# converges, so running it late is the same as running it on time; an operator decision (install, redeploy, a
-# restore, a secret change) is never replayed: it is interrupted and shown to the operator instead. A subset of
-# ``RETRIABLE`` (a unit test enforces it); widening it is a one-line change.
+# Kinds whose still-queued system rows survive a manager restart and run at the next start. Each re-reads live state
+# and converges, so running it late is the same as running it on time. Only a scheduler or system row is replayed:
+# an operator's row of any kind (a link switch or unlink, a forced certificate issue) is a decision made by someone
+# who may no longer be there, so it is interrupted and shown to the operator instead. ``health.sweep`` stays out: its
+# failure counts live in memory and restart empty, and a sweep run at start probes apps that are still booting. A
+# subset of ``RETRIABLE`` (a unit test enforces it); widening it is a one-line change.
 REQUEUE_KINDS = frozenset({
-    "cert.issue", "edge.apply", "edge.reconcile", "health.sweep", "links.sync",
-    "system.drift_check", "update.check",
+    "cert.issue", "edge.apply", "edge.reconcile", "links.sync", "system.drift_check", "update.check",
 })  # fmt: skip
 REQUEUE_MAX_AGE_S = 1800  # a queued row older than this is stale intent: interrupted, never replayed
 # new status -> the statuses it may be written from (the whole state machine)
@@ -271,9 +272,10 @@ def _replayable(row: Mapping[str, Any], now: datetime | None = None) -> bool:
     """Return whether a still-queued row may wait for the next start instead of being interrupted.
 
     The stored params are a redacted copy, so a row replays only when that copy is complete: no mask in it and it
-    parses as JSON. The kind must be one of ``REQUEUE_KINDS`` and the row younger than ``REQUEUE_MAX_AGE_S``.
+    parses as JSON. The kind must be one of ``REQUEUE_KINDS``, the actor a scheduler or system one (an operator's
+    row is never replayed, whatever its kind) and the row younger than ``REQUEUE_MAX_AGE_S``.
     """
-    if row["kind"] not in REQUEUE_KINDS:
+    if row["kind"] not in REQUEUE_KINDS or row["actor"] not in _LOW_ACTORS:
         return False
     text = row["params_json"]
     if not isinstance(text, str) or MASK in text:
@@ -616,7 +618,7 @@ class JobRunner:
         try:
             now = datetime.now(UTC)
             rows = self.db.connection().execute(
-                "SELECT id, kind, params_json, created_at FROM jobs WHERE status = 'queued' ORDER BY id"
+                "SELECT id, kind, actor, params_json, created_at FROM jobs WHERE status = 'queued' ORDER BY id"
             ).fetchall()
             for row in rows:
                 if _replayable(row, now):
@@ -652,7 +654,8 @@ class JobRunner:
         """
         swept: list[int] = []
         rows = self.db.connection().execute(
-            "SELECT id, kind, status, params_json, created_at FROM jobs WHERE status IN ('queued','running') ORDER BY id"
+            "SELECT id, kind, actor, status, params_json, created_at FROM jobs"
+            " WHERE status IN ('queued','running') ORDER BY id"
         ).fetchall()
         now = datetime.now(UTC)
         runner_free = self._runner_fd is not None

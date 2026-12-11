@@ -252,8 +252,10 @@ def _jobs_interrupted(ctx: Ctx) -> list[Item]:
             continue
         n = len(rows)
         lost = ("it had started, so part of its work may be done and part not"
-                if any(r["started_at"] for r in rows)
+                if rows[-1]["started_at"]
                 else "it had not started, so none of its work was done")  # fmt: skip
+        if not rows[-1]["started_at"] and any(r["started_at"] for r in rows[:-1]):
+            lost += "; an earlier one had started, so its work may be partial"
         masked = MASK in str(rows[-1]["params_json"])  # its stored copy is redacted: a retry would run the mask
         again = ("Retry it from the Jobs page" if kind in RETRIABLE and not masked
                  else "Repeat the action that started it")  # fmt: skip

@@ -84,14 +84,16 @@ def test_queued_system_job_runs_after_a_restart(kinds, rt):
 
 
 def test_operator_job_is_not_replayed_after_a_restart(kinds, rt):
+    """A replayable kind queued by the operator (a link switch) is interrupted: only the actor rules it out."""
     gate = threading.Event()
     kinds.register_kind("t.gate", lambda ctx, p: gate.wait(10), locks=no_locks)
-    ran = recorder(kinds, "app.redeploy")
+    ran = recorder(kinds, "links.sync")
+    assert "links.sync" in jobs.REQUEUE_KINDS
     first = started(rt, workers=1, reserved=0)
     try:
         busy = first.submit("t.gate", {}, actor="operator")
         assert wait_for(lambda: first.get(busy).status == "running")
-        job_id = first.submit("app.redeploy", {"app": "web"}, app_id="web", actor="operator")
+        job_id = first.submit("links.sync", {"switch": {"provider": "b"}}, app_id="web", actor="operator")
         first.stop(timeout=0.3)
     finally:
         gate.set()
@@ -113,10 +115,11 @@ def test_stop_interrupts_queued_rows_that_cannot_be_replayed(kinds, rt):
     broken = row(rt, "edge.reconcile", params="{not json")
     old = row(rt, "edge.apply", age_s=jobs.REQUEUE_MAX_AGE_S + 60)
     other = row(rt, "app.redeploy", params='{"app": "web"}', actor="operator")
+    manual = row(rt, "cert.issue", params='{"force": true}', actor="operator")
     r.stop(timeout=0.1)
-    got = {i: r.get(i).status for i in (ok, masked, broken, old, other)}
+    got = {i: r.get(i).status for i in (ok, masked, broken, old, other, manual)}
     assert got == {ok: "queued", masked: "interrupted", broken: "interrupted", old: "interrupted",
-                   other: "interrupted"}  # fmt: skip
+                   other: "interrupted", manual: "interrupted"}  # fmt: skip
 
 
 def test_start_interrupts_rows_that_cannot_be_replayed(kinds, rt):
@@ -156,16 +159,17 @@ def test_unregistered_kind_is_interrupted_at_start(kinds, rt):
     assert r.get(job_id).status == "interrupted"
 
 
-def test_replayed_rows_take_the_lane_their_actor_picks(kinds, rt):
+def test_only_system_rows_are_replayed_into_the_low_lane(kinds, rt):
     recorder(kinds, "edge.apply", "update.check")
     low_s = row(rt, "edge.apply", actor="scheduler")
     low_y = row(rt, "edge.apply", actor="system")
-    high = row(rt, "update.check", actor="operator")
+    operator = row(rt, "update.check", actor="operator")  # a replayable kind, but an operator's decision
     r = jobs.JobRunner(rt, workers=0, reserved=0)  # no workers: the lanes stay as start() built them
     r.start()
     try:
-        assert list(r._high) == [high] and list(r._low) == [low_s, low_y]
-        assert r._pending[high] == ("update.check", {}, None, "operator")
+        assert list(r._high) == [] and list(r._low) == [low_s, low_y]
+        assert operator not in r._pending
+        assert r.get(operator).status == "interrupted"
     finally:
         r.stop(timeout=1)
 
@@ -185,20 +189,25 @@ def test_sweep_by_a_process_without_the_pool_leaves_replayable_rows(kinds, runne
     keep = row(rt, "edge.apply")
     drop = row(rt, "app.redeploy", params='{"app": "web"}', actor="operator")
     stale = row(rt, "edge.apply", age_s=jobs.REQUEUE_MAX_AGE_S + 60)
+    switch = row(rt, "links.sync", params='{"switch": {"provider": "b"}}', actor="operator")
     assert runner._runner_fd is None  # the CLI's inline runner, and the daemon before its pool starts
-    assert runner.sweep() == [drop, stale]
+    assert runner.sweep() == [drop, stale, switch]
     assert runner.get(keep).status == "queued"
 
 
-def test_replayable_checks_kind_mask_json_and_age():
+def test_replayable_checks_kind_actor_mask_json_and_age():
     now = datetime.now(UTC)
 
-    def r(kind="edge.apply", params="{}", age_s=0.0, created=None):
-        return {"kind": kind, "params_json": params,
+    def r(kind="edge.apply", params="{}", age_s=0.0, created=None, actor="system"):
+        return {"kind": kind, "actor": actor, "params_json": params,
                 "created_at": created or (now - timedelta(seconds=age_s)).isoformat()}  # fmt: skip
 
     assert jobs._replayable(r(), now)
+    assert jobs._replayable(r(actor="scheduler"), now)
     assert jobs._replayable(r(params='{"links": true}'), now)
+    assert not jobs._replayable(r(actor="operator"), now)
+    assert not jobs._replayable(r(kind="links.sync", params='{"unlink": true}', actor="operator"), now)
+    assert not jobs._replayable(r(kind="health.sweep"), now)  # its counts restart empty; the schedule runs it
     assert not jobs._replayable(r(kind="app.redeploy"), now)
     assert not jobs._replayable(r(params='{"key": "****"}'), now)
     assert not jobs._replayable(r(params="{bad"), now)

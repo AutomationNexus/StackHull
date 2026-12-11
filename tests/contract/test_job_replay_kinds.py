@@ -28,6 +28,7 @@ def test_a_masked_row_of_a_replayed_kind_is_never_replayed():
     """The stored params are a redacted copy: a mask means the row cannot carry what it needs to run again."""
     now = datetime.now(UTC)
     for kind in sorted(jobs.REQUEUE_KINDS):
-        row = {"kind": kind, "params_json": '{"name": "****"}', "created_at": now.isoformat()}
+        row = {"kind": kind, "actor": "system", "params_json": '{"name": "****"}', "created_at": now.isoformat()}
         assert jobs._replayable({**row, "params_json": '{"name": "web"}'}, now)
         assert not jobs._replayable(row, now)
+        assert not jobs._replayable({**row, "params_json": '{"name": "web"}', "actor": "operator"}, now)

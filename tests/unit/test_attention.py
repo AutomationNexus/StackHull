@@ -733,5 +733,17 @@ def test_an_interrupted_job_that_had_started_says_its_work_may_be_partial(api):
     assert "Repeat the action that started it" in item["detail"]  # not a kind the Jobs page can retry
 
 
+def test_an_interrupted_group_describes_its_latest_job(api):
+    rt = api.rt
+    interrupted(rt, "app.redeploy", iso(-timedelta(hours=2)), "web", started=iso(-timedelta(hours=2, minutes=1)))
+    interrupted(rt, "app.redeploy", iso(-timedelta(hours=1)), "web")  # the latest never started
+    (item,) = only(rt, "jobs.interrupted")
+    assert "latest: it had not started" in item["detail"]
+    assert "an earlier one had started" in item["detail"]
+    interrupted(rt, "app.redeploy", iso(-timedelta(minutes=30)), "web", started=iso(-timedelta(minutes=31)))
+    (item,) = only(rt, "jobs.interrupted")
+    assert "latest: it had started" in item["detail"] and "an earlier one" not in item["detail"]
+
+
 def test_interrupted_jobs_sit_beside_the_stalled_queue_source():
     assert {"jobs.stalled", "jobs.interrupted"} <= set(attention._SOURCES)
