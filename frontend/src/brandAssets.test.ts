@@ -103,7 +103,7 @@ describe('one drawing everywhere', () => {
 describe('icon links', () => {
   test('the panel page links the ICO first, then the SVG, then the touch icon and the manifest', () => {
     const html = front('index.html')
-    const ico = html.indexOf('<link rel="icon" href="/favicon.ico" sizes="32x32"')
+    const ico = html.indexOf('<link rel="icon" href="/favicon.ico" sizes="any"')
     const svg = html.indexOf('<link rel="icon" type="image/svg+xml" href="/favicon.svg"')
     expect(ico).toBeGreaterThan(-1)
     expect(svg).toBeGreaterThan(ico)

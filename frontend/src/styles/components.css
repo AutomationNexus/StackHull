@@ -21,7 +21,7 @@
 .sidenav .brand { height: var(--h-row); margin-bottom: var(--sp-1); color: var(--fg); }
 .sidenav a:hover { background: var(--glass-2); color: var(--fg); text-decoration: none; }
 .sidenav a[aria-current="page"] { background: var(--accent-tint); color: var(--accent-text); }
-.sidenav svg, .topbar svg, button svg { width: 16px; height: 16px; flex: none; }
+.sidenav svg:not(.brand-mark), .topbar svg, button svg { width: 16px; height: 16px; flex: none; }
 .sidenav-foot { margin-top: auto; padding-top: var(--sp-2); border-top: 1px solid var(--edge); }
 @container (max-width: 120px) {
   .sidenav .label, .sidenav h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

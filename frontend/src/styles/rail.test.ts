@@ -62,6 +62,12 @@ function winningNavWidth(css: string, state: 'rail' | 'full'): string | undefine
   return rules.at(-1)?.value
 }
 
+test('the 16 px glyph rule leaves the brand mark at its own 20 px', () => {
+  const css = read('./components.css')
+  expect(css).toMatch(/\.sidenav svg:not\(\.brand-mark\)[^{]*\{[^}]*width:\s*16px/)
+  expect(css).toMatch(/\.brand-mark\s*\{[^}]*width:\s*20px/)
+})
+
 test('below 1024 px the expanded sidebar wins over the rail media query', () => {
   const css = read('./components.css')
   expect(winningNavWidth(css, 'rail')).toBe('var(--rail-w)')
