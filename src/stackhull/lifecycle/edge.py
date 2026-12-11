@@ -16,7 +16,7 @@ import stat
 import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +30,7 @@ from stackhull.core.checks import CheckContext, CheckResult, register_check
 from stackhull.core.jobs import JobCancelled, JobConflict, JobContext, register_kind
 from stackhull.core.paths import ensure_dir
 from stackhull.docker.controller import DockerUnavailable
-from stackhull.lifecycle import alloc, exposure_default, exposure_move, external_routes, records, status
+from stackhull.lifecycle import alloc, attention, exposure_default, exposure_move, external_routes, records, status
 from stackhull.lifecycle.health import container_name, running
 from stackhull.lifecycle.install import install_app
 from stackhull.lifecycle.switch_names import group_hosts
@@ -456,16 +456,17 @@ def _residual(rt: Any, m: Any, before: Any, *, redeploy: bool) -> list[str]:
         return [f"its edge could not be checked after the rollback ({type(exc).__name__}: {exc})"]
 
 
-def _restore(ctx: JobContext, m: Any, before: Any, *, redeploy: bool) -> list[str]:
+def _restore(ctx: JobContext, m: Any, before: Any, *, redeploy: bool, say: str | None = None) -> list[str]:
     """Put the row back as it was, then redeploy (a move changed the ports) and re-apply the edge, shielded from a cancel.
 
     Return the failures of the restore itself plus what is still wrong after it (empty: the app is back as it was), so
-    a rollback that did not complete is never reported as one that did.
+    a rollback that did not complete is never reported as one that did. ``say`` replaces the log line (the recovery
+    also uses this to finish a change).
     """
     rt = ctx.runtime
     records.upsert_app(rt.db, m.id, options=before.options, exposure=before.exposure, auth_mode=before.auth_mode)
     records.set_publish_legacy(rt.db, m.id, bool(getattr(before, "publish_legacy", False)))  # WP-323a: and its ports
-    ctx.log(f"{m.id}: putting it back on {before.exposure}")
+    ctx.log(say or f"{m.id}: putting it back on {before.exposure}")
     out: list[str] = []
     with ctx.shielded():
         if redeploy and (why := _best_effort(ctx, "the redeploy", redeploy_app, ctx, m.id)):
@@ -577,9 +578,18 @@ def _journal_settle(ctx: JobContext, app_id: str, value: dict[str, Any], residua
         ctx.log(f"{app_id}: the next manager start puts it back again")
         return
     try:
-        runtime_state.compare_delete(ctx.runtime.db, MOVE_PREFIX + app_id, value)
+        _journal_clear(ctx.runtime.db, app_id, value)
     except Exception:  # the app is back already; a kept record only redoes that at the next start
         log.exception("could not clear the exposure change record of %s", app_id)
+
+
+def _journal_clear(db: Any, app_id: str, value: dict[str, Any]) -> None:
+    """Clear the record once the change is settled; a failed try is retried once before the failure is raised."""
+    try:
+        runtime_state.compare_delete(db, MOVE_PREFIX + app_id, value)
+    except Exception:  # a locked database is often free a moment later
+        log.warning("could not clear the exposure change record of %s; trying once more", app_id, exc_info=True)
+        runtime_state.compare_delete(db, MOVE_PREFIX + app_id, value)
 
 
 def set_app_edge(
@@ -625,7 +635,7 @@ def set_app_edge(
         apply_edge(ctx)
         problems = check_app_edge(rt, m, new_exposure, new_auth, ports=redeploy)
         if not problems:  # inside the try: a record that cannot be cleared undoes the change now, not at the next start
-            runtime_state.compare_delete(rt.db, MOVE_PREFIX + app_id, journal)
+            _journal_clear(rt.db, app_id, journal)
     except BaseException as exc:
         residual = _restore(ctx, m, rec, redeploy=redeploy)
         _journal_settle(ctx, app_id, journal, residual)
@@ -686,7 +696,7 @@ def close_ports(ctx: JobContext, app_id: str) -> None:
         redeploy_app(ctx, app_id)
         problems = check_app_edge(rt, m, rec.exposure, m.effective_auth_mode(rec.auth_mode), ports=True)
         if not problems:  # inside the try: a record that cannot be cleared undoes the close now
-            runtime_state.compare_delete(rt.db, MOVE_PREFIX + app_id, journal)
+            _journal_clear(rt.db, app_id, journal)
     except BaseException as exc:
         residual = _close_restore(ctx, m, rec)
         _journal_settle(ctx, app_id, journal, residual)
@@ -706,46 +716,151 @@ def close_ports(ctx: JobContext, app_id: str) -> None:
     ctx.log(f"{app_id}: stopped publishing its legacy host ports")
 
 
-def _recorded_before(value: Any, rec: Any) -> dict[str, Any]:
-    """Return the recorded ``before`` fields; an unreadable record falls back to the row (the redeploy then aligns)."""
-    before = value.get("before") if isinstance(value, dict) else None
-    if (isinstance(before, dict) and isinstance(before.get("exposure"), str) and isinstance(before.get("auth_mode"), str)
-            and isinstance(before.get("publish_legacy"), bool)):  # fmt: skip
-        return {k: before[k] for k in ("exposure", "auth_mode", "publish_legacy")}
-    log.warning("the exposure change record of %s is unreadable; its containers are aligned with its row", rec.id)
-    return _row_fields(rec)
+_EXPOSURE_RANK = {"internal": 0, "lan": 1, "domain": 2}  # who can reach the app: wider to the right
+_AUTH_RANK = {"app": 0, "sso+bypass": 1, "sso": 2}  # what stands in front of it: stronger to the right
+
+
+def _recorded(raw: Any) -> dict[str, Any] | None:
+    """Return a recorded ``before`` or ``target`` as the three row fields, or None when it is not readable."""
+    if not isinstance(raw, dict):
+        return None
+    exposure, auth, legacy = raw.get("exposure"), raw.get("auth_mode"), raw.get("publish_legacy")
+    if not (isinstance(exposure, str) and exposure in _EXPOSURE_RANK and isinstance(auth, str)
+            and isinstance(legacy, bool)):  # fmt: skip
+        return None
+    return {"exposure": exposure, "auth_mode": auth, "publish_legacy": legacy}
+
+
+def _narrows(m: Any, before: dict[str, Any], target: dict[str, Any]) -> bool:
+    """Say whether the change, once finished, leaves the app no more exposed than before it, in every dimension.
+
+    Reach may only shrink (internal < lan < domain), the sign-in in front may only get stronger (app < sso+bypass <
+    sso; an unknown mode counts as weaker) and the legacy host ports may only close. A port close always passes.
+    """
+    auth_before = _AUTH_RANK.get(m.effective_auth_mode(before["auth_mode"]))
+    auth_target = _AUTH_RANK.get(m.effective_auth_mode(target["auth_mode"]))
+    if auth_before is None or auth_target is None:
+        return False
+    return (_EXPOSURE_RANK[target["exposure"]] <= _EXPOSURE_RANK[before["exposure"]] and auth_target >= auth_before
+            and target["publish_legacy"] <= before["publish_legacy"])  # fmt: skip
+
+
+def _drop_journal(ctx: JobContext, app_id: str, why: str) -> None:
+    """Drop a record that cannot be applied to this install; the app row and its containers stay as they are."""
+    rt = ctx.runtime
+    runtime_state.delete(rt.db, MOVE_PREFIX + app_id)
+    log.warning("the exposure change record of %s was dropped: %s", app_id, why)
+    ctx.log(f"warning: {app_id}: the exposure change record was dropped: {why}")
+    activity.record(rt.db, actor="system", action="edge.move_discarded", target=app_id, detail={"reason": why})
+
+
+def _after_recovery(ctx: JobContext, app_id: str, before: Any) -> None:
+    """After a finished move: record it, queue the links sync, rewrite the watchers and the ntfy channel (best effort)."""
+    from stackhull.lifecycle import watchers  # watchers imports hookctx, which imports this module
+
+    _after_move(ctx, app_id, before)
+    try:
+        watchers.after_change(ctx)  # the tile's href follows the exposure; the job's lock set holds each watcher
+        if app_id == "ntfy":
+            from stackhull.notify import managed  # the notify package imports the lifecycle
+
+            ctx.log(managed.sync_ntfy(ctx.runtime))
+    except Exception as exc:  # the move is done; the nightly reconcile catches these up
+        ctx.log(f"warning: the follow-up of the finished move failed: {type(exc).__name__}: {exc}")
 
 
 def recover_move(ctx: JobContext, app_id: str) -> None:
-    """``edge.recover_move``: put back an exposure change or a port close that a manager stop cut off.
+    """``edge.recover_move``: settle an exposure change or a port close that a manager stop cut off.
 
-    The app row goes back to what was recorded before the change (its options are the row's own), then the app is
-    redeployed (``compose up`` recreates only what differs) and the edge re-applied, as any failed move is rolled
-    back. A row that never changed is redeployed all the same. Once the app is back, the record is cleared and an
-    ``edge.move_recovered`` activity row says so; a rollback that does not complete fails the job and keeps the
-    record, so the next start tries again. An app removed meanwhile has nothing to put back.
+    The record names the app as it was before the change and as the change wanted it. A change that leaves the app no
+    more exposed in any dimension (``_narrows``: less reach, a stronger sign-in, a port close) is finished; any other
+    change, a mixed one included, is put back. Either way the row is written, the app is redeployed when its ports
+    can differ (``compose up`` recreates only what does) and the edge is re-applied and checked. Once that holds, the
+    record is cleared and an ``edge.move_recovered`` activity row says which way it went. A recovery that does not
+    complete fails the job and keeps the record, so the next start tries again; it never falls back to a wider state.
+
+    A record that cannot be read, or that names neither the app's current exposure as its before nor as its target
+    (an older install's), is dropped with an ``edge.move_discarded`` row, and the app is left alone. An app removed
+    meanwhile has nothing to settle.
     """
     rt = ctx.runtime
     key = MOVE_PREFIX + app_id
     value = runtime_state.get(rt.db, key)
     if value is None:
-        ctx.log(f"{app_id}: no unfinished exposure change to put back")
+        if key in runtime_state.keys(rt.db, key):  # there, but not JSON: it would come back at every start
+            _drop_journal(ctx, app_id, "the record is unreadable")
+        else:
+            ctx.log(f"{app_id}: no unfinished exposure change to settle")
         return
     rec = records.get_app(rt.db, app_id)
     if rec is None or not rec.installed:
         runtime_state.compare_delete(rt.db, key, value)
-        ctx.log(f"{app_id}: it is not installed any more; nothing to put back")
+        ctx.log(f"{app_id}: it is not installed any more; nothing to settle")
+        return
+    kind = value.get("kind") if isinstance(value, dict) else None
+    before = _recorded(value.get("before")) if isinstance(value, dict) else None
+    target = _recorded(value.get("target")) if isinstance(value, dict) else None
+    if kind not in ("move", "close") or before is None or target is None:
+        _drop_journal(ctx, app_id, "the record is unreadable")
+        return
+    if rec.exposure not in (before["exposure"], target["exposure"]):
+        _drop_journal(ctx, app_id, f"the app is on {rec.exposure}, which the record never named (an earlier install's)")
         return
     m = rt.registry.get(app_id)
-    before = replace(rec, **_recorded_before(value, rec))
-    ctx.log(f"{app_id}: an exposure change was cut off by a manager stop; putting it back on {before.exposure}")
-    residual = _restore(ctx, m, before, redeploy=True)
+    what = "port close" if kind == "close" else "exposure change"
+    forward = _narrows(m, before, target)
+    dest = target if forward else before
+    row = _row_fields(rec)
+    # the ports follow the exposure and the legacy flag: the row may already say ``dest`` while the containers do not
+    redeploy = any(row[f] != dest[f] or before[f] != target[f] for f in ("exposure", "publish_legacy"))
+    say = (f"{app_id}: a {what} was cut off by a manager stop; it leaves the app no more exposed, so it is finished "
+           f"({dest['exposure']}, {dest['auth_mode']})" if forward else
+           f"{app_id}: a {what} was cut off by a manager stop; putting it back on {dest['exposure']} "
+           f"({dest['auth_mode']})")  # fmt: skip
+    residual = _restore(ctx, m, replace(rec, **dest), redeploy=redeploy, say=say)
+    if residual and forward:
+        raise LifecycleError(f"{m.name}'s interrupted {what} could not be finished on {dest['exposure']}: "
+                             + "; ".join(residual))  # fmt: skip
     if residual:
-        raise LifecycleError(f"{m.name} could not be fully put back on {before.exposure}: " + "; ".join(residual))
-    runtime_state.compare_delete(rt.db, key, value)
+        raise LifecycleError(f"{m.name} could not be fully put back on {dest['exposure']}: " + "; ".join(residual))
+    _journal_clear(rt.db, app_id, value)  # a second failure fails the job; the next start settles the same way
     activity.record(rt.db, actor="system", action="edge.move_recovered", target=app_id,
-                    detail={"kind": value.get("kind") if isinstance(value, dict) else None, "from": rec.exposure,
-                            "to": before.exposure, "auth_from": rec.auth_mode, "auth_to": before.auth_mode})  # fmt: skip
+                    detail={"kind": kind, "direction": "completed" if forward else "rolled_back",
+                            "changed": row != before, "from": rec.exposure, "to": dest["exposure"],
+                            "auth_from": rec.auth_mode, "auth_to": dest["auth_mode"],
+                            "publish_legacy": dest["publish_legacy"]})  # fmt: skip
+    if forward and before["exposure"] != target["exposure"]:
+        _after_recovery(ctx, app_id, replace(rec, **before))
+
+
+def _rolled_back_items(actx: Any) -> list[Any]:
+    """Attention source: a change that the next start undid, shown until the operator changes the app again.
+
+    Only the newest recovery of an app counts, only one that undid a change the row already carried, and only for a
+    week; a later ``edge.set_app`` or ``app.close_ports`` that succeeded hides it.
+    """
+    db = actx.rt.db
+    since = (actx.now - timedelta(days=7)).isoformat(timespec="seconds").replace("+00:00", "Z")
+    out, seen = [], set()
+    for row in activity.list_recent(db, 200, action="edge.move_recovered", since=since):
+        if row.target in seen:
+            continue
+        seen.add(row.target)
+        detail = row.detail if isinstance(row.detail, dict) else {}
+        if detail.get("direction") != "rolled_back" or not detail.get("changed"):
+            continue
+        if db.connection().execute(
+                "SELECT 1 FROM jobs WHERE app_id = ? AND kind IN ('edge.set_app', 'app.close_ports')"
+                " AND status = 'succeeded' AND finished_at >= ? LIMIT 1", (row.target, row.ts)).fetchone():  # fmt: skip
+            continue
+        what = "port close" if detail.get("kind") == "close" else "exposure change"
+        out.append(attention.Item(
+            f"exposure.rolled_back:{row.target}", "exposure.rolled_back", "info",
+            f"An interrupted {what} of {row.target} was undone",
+            f"The manager stopped during the change, so {row.target} was put back on {detail.get('to')}. "
+            "Make the change again if you still want it.", row.target, row.ts, ("Open app", f"/apps/{row.target}"),
+        ))  # fmt: skip
+    return out
 
 
 def recover_interrupted_moves(rt: Any) -> None:
@@ -1077,5 +1192,6 @@ register_kind("edge.set_app", _verified(_set_job, _set_locks), locks=lambda p, r
 register_kind("app.close_ports", _verified(lambda ctx, p: close_ports(ctx, p["app"]), _set_locks), locks=lambda p, rt: [])
 register_kind("edge.recover_move", _verified(lambda ctx, p: recover_move(ctx, p["app"]), _set_locks),
               locks=lambda p, rt: [])  # fmt: skip
+attention.register("exposure.rolled_back", _rolled_back_items)
 register_check("edge.app_login_only", check_app_login_only, order=60, phases=["doctor"])
 register_check("edge.raw_tcp", check_raw_tcp, order=61, phases=["doctor"])
