@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -26,12 +27,15 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from stackhull import __version__
+from stackhull.apps import custom
 from stackhull.apps.fixtures import _chain, _tree
 from stackhull.apps.manifest import ID_RE, AppManifest, ManifestError, parse_manifest
 from stackhull.apps.registry import Registry, RegistryError
 from stackhull.core import locks
 from stackhull.core.atomic import atomic_write
 from stackhull.core.checks import CheckContext, CheckResult, register_check
+
+log = logging.getLogger(__name__)
 
 PACK_FILE = "pack.yml"
 APPS = "apps"
@@ -269,15 +273,18 @@ def _validate_apps(
         if not app_yml.is_file():
             problems.append(f"{app_dir}: app.yml is missing")
             continue
+        warnings: list[str] = []
         try:
             app_manifest = parse_manifest(app_yml.read_text(encoding="utf-8"),
-                                          f"{manifest.id}/{app_id}/app.yml")  # fmt: skip
+                                          f"{manifest.id}/{app_id}/app.yml", warnings=warnings)  # fmt: skip
         except ManifestError as exc:
             problems.extend(f"{app_dir}: {error}" for error in exc.errors)
             continue
         except (OSError, UnicodeDecodeError) as exc:
             problems.append(f"{app_dir}: cannot read app.yml: {type(exc).__name__}")
             continue
+        for warning in warnings:  # kept loaded: the app may already be installed and linked
+            log.warning("%s/%s/app.yml: %s", manifest.id, app_id, warning)
         if app_manifest.group == "custom":
             problems.append(f"{app_dir}: group custom is reserved for operator-defined apps")
         elif app_manifest.id != app_id:
@@ -541,8 +548,21 @@ def _confirmed(src: Path, digest: str, expected_digest: str | None) -> None:
                         "review it and run the command again")  # fmt: skip
 
 
-def _source(src: Path, reserved_ids: set[str], claimed_ids: set[str]) -> tuple[PackManifest, str]:
-    """Check a pack source tree (shape, size, manifest, ``min_manager``, apps); return its manifest and digest."""
+def _reserved_prefix(manifest: PackManifest, grandfathered: Iterable[str]) -> list[str]:
+    """Return the problems for app ids that start with the operator custom-app prefix and are not already installed."""
+    kept = set(grandfathered)
+    return [f"{manifest.id}: app id {app_id!r} starts with {custom.PREFIX!r}, which is reserved for operator-defined apps"
+            for app_id in manifest.apps if app_id.startswith(custom.PREFIX) and app_id not in kept]
+
+
+def _source(
+    src: Path, reserved_ids: set[str], claimed_ids: set[str], grandfathered: Iterable[str] = (),
+) -> tuple[PackManifest, str]:  # fmt: skip
+    """Check a pack source tree (shape, size, manifest, ``min_manager``, apps); return its manifest and digest.
+
+    Used only when a pack is installed or replaced (never when one is loaded), so the ``custom-`` id prefix is
+    refused for new ids here while a pack already installed with such an id keeps loading.
+    """
     _check_source_tree(src)
     manifest, parse_problems = _parse_pack_manifest(src)
     if manifest is None:
@@ -550,6 +570,7 @@ def _source(src: Path, reserved_ids: set[str], claimed_ids: set[str]) -> tuple[P
     if why := _min_manager_problem(manifest):
         raise PackError(f"{src}: {why}")
     _apps, app_problems = _validate_apps(src, manifest, reserved_ids, claimed_ids)
+    app_problems = [*app_problems, *_reserved_prefix(manifest, grandfathered)]
     if app_problems:
         raise PackError(app_problems)
     try:
@@ -582,6 +603,12 @@ def install(
         if root.is_dir():
             manifest_id = getattr(_parse_pack_manifest(src)[0], "id", "")
             claimed_ids = claimed_by_others(root, manifest_id, reserved_ids=reserved_ids, root_uid=root_uid)
+    early = _parse_pack_manifest(src)[0]
+    if early is not None and ID.fullmatch(early.id) and root.is_dir():
+        recover(root, early.id)
+        early_dest = root / early.id
+        if early_dest.exists() or early_dest.is_symlink():  # say so before any other complaint about the source
+            raise PackError(f"{early_dest}: already exists; remove it first (--replace)")
     manifest, digest = _source(src, reserved_ids, claimed_ids)
     _confirmed(src, digest, expected_digest)
     if root.is_dir():
@@ -788,14 +815,15 @@ def _replace_locked(
         recover(root, pack_id)
     state = load_packs(root, bundled_ids=reserved_ids, root_uid=root_uid)
     claimed = {a for info in state.packs if info.id != pack_id for a in info.apps}
-    new, digest = _source(src, reserved_ids, claimed)
-    _confirmed(src, digest, expected_digest)
-    pack_id = new.id
-    old = _old_manifest(root, pack_id)
+    old = _old_manifest(root, pack_id) if pack_id else None
     loaded_old = next((info for info in state.packs if info.id == pack_id), None)
     old_apps = set(old.apps if old else ()) | set(loaded_old.apps if loaded_old else ())
-    if old is None:  # an old tree whose pack.yml does not parse: any app it could provide counts
+    if old is None and pack_id:  # an old tree whose pack.yml does not parse: any app it could provide counts
         old_apps |= _app_dirs(root / pack_id)
+    new, digest = _source(src, reserved_ids, claimed, grandfathered=old_apps)  # ids the old version has stay legal
+    if new.id != pack_id:
+        raise PackError(f"{src}: the pack id changed while it was being read; nothing was changed")
+    _confirmed(src, digest, expected_digest)
     if stuck := _vanishing(old_apps, new, set(installed())):
         raise PackError(f"cannot replace {pack_id}: the new pack no longer provides installed apps: "
                         f"{', '.join(stuck)}; cs remove <app> first")  # fmt: skip

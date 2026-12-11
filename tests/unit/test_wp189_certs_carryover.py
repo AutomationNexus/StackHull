@@ -250,7 +250,7 @@ def test_migration_1890_repairs_a_stuck_row_on_upgrade(tmp_path):
     db.migrate([m for m in load_migrations() if m[0] < 1890])
     _row(db, "default", "failed", 1, FUTURE)
     _row(db, "expired", "failed", 1, PAST)
-    assert db.migrate() == [1890, 1900, 1920, 1960, 1980, 2000, 2010, 2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170]
+    assert db.migrate() == [1890, 1900, 1920, 1960, 1980, 2000, 2010, 2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170, 2180]
     got = _status(db)
     assert got["default"] == ("active", "PreflightError: x") and got["expired"][0] == "failed"
     db.close()

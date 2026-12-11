@@ -1,13 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import { api, configureClient, loginUrl, post, type Schemas } from '../api/client'
+import { api, ApiError, configureClient, describeError, isTransportError, loginUrl, post, type Schemas } from '../api/client'
 import { ReauthDialog } from '../components/ReauthDialog'
 import { AuthContext, type Auth, type AuthStatus } from './context'
+
+/** A gateway's own answer while the daemon behind it is down or restarting: nobody at the app produced it. */
+const GATEWAY = [502, 503, 504]
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading')
   const [username, setUsername] = useState<string | null>(null)
-  const [reauth, setReauth] = useState<((ok: boolean) => void) | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  // Every call that hit `reauth_required` while the dialog is open waits here, and the one answer settles
+  // them all. A single slot let a second gated call replace the first resolver, so the first never settled.
+  const waiting = useRef<((ok: boolean) => void)[]>([])
+  const [reauthOpen, setReauthOpen] = useState(false)
   const navigate = useNavigate()
   const loc = useLocation()
   const here = useRef(loc.pathname + loc.search)
@@ -19,15 +26,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const s = await api<Schemas['SetupState']>('/api/auth/setup', { mode: 'public' })
       if (s.setup_required) {
+        setError(null)
         setStatus('setup')
         return
       }
       const me = await api<Schemas['SessionInfo']>('/api/auth/session', { mode: 'inline' })
       setUsername(me.username)
+      setError(null)
       setStatus('authed')
-    } catch {
+    } catch (e) {
       setUsername(null)
-      setStatus('anon')
+      // Only a 401 on the probe means "signed out". A probe that got no answer at all (a rejected fetch, an
+      // unreadable body, or a proxy's own 502/503/504) is a server that is not listening, and sending that
+      // visitor to the login form would misreport it. Any other answer is the live server's own failure: show
+      // its message and error id instead of hiding them behind a "cannot reach" page.
+      if (e instanceof ApiError && e.status === 401) {
+        setError(null)
+        setStatus('anon')
+      } else if (isTransportError(e) || (e instanceof ApiError && GATEWAY.includes(e.status))) {
+        setError(null)
+        setStatus('unreachable')
+      } else {
+        setError(describeError(e))
+        setStatus('error')
+      }
     }
   }, [])
 
@@ -35,10 +57,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     configureClient({
       onUnauthorized: () => {
         setUsername(null)
+        setError(null)
         setStatus('anon')
         navigate(loginUrl(here.current), { replace: true })
       },
-      requestReauth: () => new Promise<boolean>((resolve) => setReauth(() => resolve)),
+      requestReauth: () => new Promise<boolean>((resolve) => {
+        waiting.current.push(resolve)
+        setReauthOpen(true)
+      }),
     })
   }, [navigate])
 
@@ -51,6 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       status,
       username,
+      error,
       refresh,
       login: async (body) => {
         const r = await post<Schemas['LoginResult']>('/api/auth/login', body, 'public')
@@ -66,17 +93,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       },
     }),
-    [status, username, refresh],
+    [status, username, error, refresh],
   )
 
   return (
     <AuthContext.Provider value={value}>
       {children}
-      {reauth && (
+      {reauthOpen && (
         <ReauthDialog
           onDone={(ok) => {
-            reauth(ok)
-            setReauth(null)
+            const answered = waiting.current
+            waiting.current = []
+            setReauthOpen(false)
+            for (const resolve of answered) resolve(ok)
           }}
         />
       )}

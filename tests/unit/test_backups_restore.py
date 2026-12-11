@@ -410,6 +410,148 @@ def test_a_failed_start_on_a_mount_point_restores_the_entries(world, calls, monk
     assert (live(world) / "config.txt").read_text(encoding="utf-8") == "changed\n"
 
 
+def test_a_set_moved_under_the_configured_target_is_found_and_its_path_updated(world, tmp_path):  # noqa: F811
+    d = make_set(world)
+    new_target = tmp_path / "new-target"
+    new_target.mkdir()
+    moved = new_target / d.name
+    d.rename(moved)
+    world.conf("paths", backup_target=str(new_target))
+    assert restore._set_dir(world.rt, d.name) == moved
+    row = world.rt.db.connection().execute("SELECT path FROM backups WHERE id = ?", (d.name,)).fetchone()
+    assert row["path"] == str(moved)
+    (moved / "index.json").unlink()  # a dir that is not a set is still refused
+    with world.rt.db.transaction() as conn:
+        conn.execute("UPDATE backups SET path = ? WHERE id = ?", (str(d), d.name))
+    with pytest.raises(restore.RestoreError, match="unknown backup set"):
+        restore._set_dir(world.rt, d.name)
+
+
+class Died(BaseException):
+    """Stands for the process ending."""
+
+
+def test_a_crash_between_the_restore_stop_and_start_keeps_the_app_reported_as_down(world, calls, monkeypatch):  # noqa: F811
+    from datetime import UTC, datetime
+
+    from stackhull.lifecycle import attention, records
+
+    d = make_set(world)
+    records.set_desired_state(world.rt.db, "alpha", "running")
+
+    def die(*a, **k):
+        raise Died
+
+    monkeypatch.setattr(restore, "swap", die)  # the process ends right after `compose stop`
+    with pytest.raises(Died):
+        restore_job(world, d.name)
+    assert calls == ["stop"] and records.wants_running(world.rt.db, "alpha") is True
+    stopped = SimpleNamespace(name="cs-alpha-main-1", state="exited", health=None, started_at=None, labels={})
+    ctx = attention.Ctx(world.rt, datetime.now(UTC), memo={"containers": {"alpha": [stopped]}})
+    assert "app.exited:alpha" in [i.id for i in attention._app_exited(ctx)]
+
+
+def test_a_preview_of_a_moved_set_finds_it_but_changes_no_row(world, tmp_path):  # noqa: F811
+    d = make_set(world)
+    new_target = tmp_path / "new-target"
+    new_target.mkdir()
+    moved = new_target / d.name
+    d.rename(moved)
+    world.conf("paths", backup_target=str(new_target))
+    assert restore.preview_app(world.rt, d.name, "alpha")["app"] == "alpha"
+    row = world.rt.db.connection().execute("SELECT path FROM backups WHERE id = ?", (d.name,)).fetchone()
+    assert row["path"] == str(d)  # the preview found it and wrote nothing
+    assert restore_job(world, d.name).status == "succeeded"  # a real restore records the path
+    row = world.rt.db.connection().execute("SELECT path FROM backups WHERE id = ?", (d.name,)).fetchone()
+    assert row["path"] == str(moved)
+
+
+@pytest.mark.parametrize("bad", ["../../etc", "../x", "a/b", "20260101T000000Z-abcd/../x", ".."])
+def test_a_traversal_shaped_set_id_is_refused(world, tmp_path, bad):  # noqa: F811
+    make_set(world)
+    world.conf("paths", backup_target=str(tmp_path / "elsewhere"))  # a target that does exist, one level up
+    (tmp_path / "elsewhere").mkdir()
+    with pytest.raises(restore.RestoreError, match="unknown backup set"):
+        restore._set_dir(world.rt, bad)
+
+
+def test_only_a_dir_listed_under_the_target_is_selected_never_a_joined_path(world, tmp_path):  # noqa: F811
+    d = make_set(world)
+    # a same-named dir outside the target (as `..` would reach) must never be the one that is picked
+    outside = tmp_path / "outside" / d.name
+    outside.mkdir(parents=True)
+    (outside / "index.json").write_text("{}", encoding="utf-8")
+    with world.rt.db.transaction() as conn:
+        conn.execute("UPDATE backups SET path = '' WHERE id = ?", (d.name,))
+    assert restore._set_dir(world.rt, d.name) == d
+
+
+def failing_renames(monkeypatch, *bad):
+    """Make the numbered calls of ``os.rename`` in the restore module fail with an I/O error."""
+    real, seen = restore.os.rename, []
+
+    def rename(a, b):
+        seen.append(1)
+        if len(seen) in bad:
+            raise OSError(5, "synthetic I/O error")
+        return real(a, b)
+
+    monkeypatch.setattr(restore.os, "rename", rename)
+
+
+def test_a_swap_that_fails_half_way_puts_the_live_config_back_before_the_start(world, calls, monkeypatch):  # noqa: F811
+    d = make_set(world)
+    (live(world) / "config.txt").write_text("changed\n", encoding="utf-8")
+    failing_renames(monkeypatch, 2)  # live -> pre works, stage -> live fails
+    rec = restore_job(world, d.name)
+    assert rec.status == "failed" and "the previous config was put back" in rec.error
+    assert (live(world) / "config.txt").read_text(encoding="utf-8") == "changed\n"
+    assert leftovers(world) == ["Alpha", "Beta"]
+    assert calls == ["stop", "stop", "start", "gate"]  # started again only on its own, intact config
+
+
+def test_a_swap_that_cannot_undo_itself_says_so_and_starts_nothing(world, calls, monkeypatch):  # noqa: F811
+    d = make_set(world)
+    (live(world) / "config.txt").write_text("changed\n", encoding="utf-8")
+    failing_renames(monkeypatch, 2, 3)  # stage -> live fails, and so does pre -> live
+    rec = restore_job(world, d.name)
+    assert rec.status == "failed" and "could not be put back" in rec.error
+    assert "was put back" not in rec.error and "start" not in calls
+    (pre,) = [n for n in leftovers(world) if n.startswith(".cs-pre-restore-Alpha-")]
+    assert pre in rec.error and (world.cfg / pre / "config.txt").read_text(encoding="utf-8") == "changed\n"
+
+
+def test_a_mount_point_swap_that_fails_half_way_moves_every_entry_back(world, calls, monkeypatch):  # noqa: F811
+    d = make_set(world)
+    (live(world) / "config.txt").write_text("changed\n", encoding="utf-8")
+    (live(world) / "extra.txt").write_text("only live\n", encoding="utf-8")
+    real = restore.os.path.ismount
+    monkeypatch.setattr(restore.os.path, "ismount", lambda p: str(p) == str(live(world)) or real(p))
+    failing_renames(monkeypatch, 3)  # both live entries moved out; the first stage entry fails
+    rec = restore_job(world, d.name)
+    assert rec.status == "failed" and "the previous config was put back" in rec.error
+    assert sorted(p.name for p in live(world).iterdir()) == ["config.txt", "extra.txt"]
+    assert (live(world) / "config.txt").read_text(encoding="utf-8") == "changed\n"
+
+
+def test_a_mount_point_undo_that_fails_partly_names_the_mixed_live_dir(world, calls, monkeypatch):  # noqa: F811
+    d = make_set(world)
+    (live(world) / "config.txt").write_text("changed\n", encoding="utf-8")
+    (live(world) / "extra.txt").write_text("only live\n", encoding="utf-8")
+    real = restore.os.path.ismount
+    monkeypatch.setattr(restore.os.path, "ismount", lambda p: str(p) == str(live(world)) or real(p))
+    failing_renames(monkeypatch, 3, 4)  # the swap fails, and the first undo rename fails too
+    rec = restore_job(world, d.name)
+    assert rec.status == "failed"
+    assert "mix old and new" in rec.error and "start" not in calls
+    (pre,) = [p for p in live(world).iterdir() if p.name.startswith(".cs-pre-restore-Alpha-")]
+    assert pre.name in rec.error
+    # the second undo rename still ran: config.txt is old again; extra.txt stayed in the kept pre dir
+    assert (live(world) / "config.txt").read_text(encoding="utf-8") == "changed\n"
+    assert not (live(world) / "extra.txt").exists()
+    assert (pre / "extra.txt").read_text(encoding="utf-8") == "only live\n"
+
+
 def test_a_mount_point_restore_never_carries_its_own_stage_dir(world, calls, monkeypatch):  # noqa: F811
     d = make_set(world)
     idx = index(d)

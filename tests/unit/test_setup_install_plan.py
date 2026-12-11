@@ -259,7 +259,7 @@ def test_0490_applies_on_a_database_already_at_0350(state_dir):
         table = "SELECT 1 FROM sqlite_master WHERE type='table' AND name = 'setup_install_plan'"
         assert db.connection().execute(table).fetchone() is None
         # 0530 (WP-53a), 0540 (WP-54a), 0620 (WP-62a) and 0670 (WP-67) sort after 0350
-        assert db.migrate() == [490, 530, 540, 620, 670, 1590, 1870, 1890, 1900, 1920, 1960, 1980, 2000, 2010, 2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170]
+        assert db.migrate() == [490, 530, 540, 620, 670, 1590, 1870, 1890, 1900, 1920, 1960, 1980, 2000, 2010, 2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170, 2180]
         assert db.connection().execute(table).fetchone() is not None
     finally:
         db.close()
@@ -428,7 +428,7 @@ def test_2080_adds_the_source_column_and_an_old_plan_stays_the_wizards(state_dir
         with db.transaction() as conn:  # a plan stored by the release before this one
             conn.execute("INSERT INTO setup_install_plan(position, app, status, updated_at) "
                          "VALUES (0, 'solo', 'pending', '2026-01-01T00:00:00Z')")
-        assert db.migrate() == [2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170]
+        assert db.migrate() == [2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170, 2180]
         assert "source" in columns() and sources() == ["setup"]
         assert [r.source for r in si.rows(db)] == ["setup"] and si.is_live(db, "setup")
         with db.transaction() as conn:  # NOT NULL with a default: a plain insert is the wizard's
@@ -505,7 +505,7 @@ def test_2090_adds_the_acknowledged_column_and_an_old_plan_has_none_acknowledged
         with db.transaction() as conn:
             conn.execute("INSERT INTO setup_install_plan(position, app, status, updated_at) "
                          "VALUES (0, 'solo', 'failed', '2026-01-01T00:00:00Z')")
-        assert db.migrate() == [2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170]
+        assert db.migrate() == [2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170, 2180]
         assert "acknowledged" in columns()
         assert [(r.app, r.acknowledged) for r in si.rows(db)] == [("solo", False)]
     finally:

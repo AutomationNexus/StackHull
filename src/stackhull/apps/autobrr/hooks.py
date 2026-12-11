@@ -20,10 +20,11 @@ from __future__ import annotations
 from stackhull.lifecycle.hooks import (
     AdoptResult, ChecklistPending, ExistsUnmanaged, LinkFailed, ManagedRef, SqliteQueryError,
 )
+from stackhull.links.markers import CURRENT, NAMES
 from stackhull.links.servarr import SUFFIX, _check, delete_refs
 
 DB = "autobrr.db"
-KEY_NAME = "Stackhull"
+KEY_NAME = CURRENT  # the API key's name, written under the current spelling
 ITEM = "api-key"  # declared in app.yml's checklist
 API = "/api"
 RES = "downloaders"  # the pre-v1.86.0 name of this route is gone
@@ -33,13 +34,16 @@ SCOPES = ["downloaders:write"]  # the only resource these hooks touch; write imp
 
 def _db_key(ctx):
     """Return the clear key a pre-hashing autobrr stored in ``api_key.key``; None since keys are kept as ``key_hash``."""
+    marks = ",".join("?" * len(NAMES))
     try:
-        rows = ctx.files.sqlite_query("config", DB, "SELECT key FROM api_key WHERE name = ?", (KEY_NAME,))
+        sql = f"SELECT name, key FROM api_key WHERE name IN ({marks})"  # nosec B608 - only ? placeholders
+        rows = ctx.files.sqlite_query("config", DB, sql, NAMES)
     except FileNotFoundError:
         return None
     except SqliteQueryError:  # migration 101 renamed the column: the clear value is not in the file any more
         return None
-    return rows[0][0] if rows else None
+    found = {str(name): key for name, key in rows}
+    return next((found[name] for name in NAMES if found.get(name)), None)
 
 
 def _known(ctx):

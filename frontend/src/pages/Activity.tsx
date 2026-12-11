@@ -51,7 +51,17 @@ export function Activity() {
   const quiet = !all && !params.get('actor') // the default exclusion is in force
   if (quiet) for (const a of QUIET_ACTORS) query.append('exclude_actor', a)
   const key = query.toString()
-  const [draft, setDraft] = useState<Record<Filter, string>>(() => Object.fromEntries(FILTERS.map((f) => [f, params.get(f) ?? ''])) as Record<Filter, string>)
+  // The inputs follow the address: a back button, a link or a shared view sets them, while the scheduler toggle
+  // (which is not a filter) leaves text that was typed but not applied alone.
+  const at = (p: URLSearchParams) =>
+    Object.fromEntries(FILTERS.map((f) => [f, p.get(f) ?? ''])) as Record<Filter, string>
+  const address = JSON.stringify(FILTERS.map((f) => params.get(f) ?? ''))
+  const [draft, setDraft] = useState<Record<Filter, string>>(() => at(params))
+  const [shownAt, setShownAt] = useState(address)
+  if (shownAt !== address) {
+    setShownAt(address)
+    setDraft(at(params))
+  }
   // One result per filter set: a changed query shows "loading" until its own answer lands.
   const [res, setRes] = useState<{ key: string; items: List['items']; next: string | null; errors: Record<string, string>; failure: string | null } | null>(null)
   const cur = res?.key === key ? res : null

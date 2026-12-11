@@ -167,10 +167,11 @@ def _remove_job(ctx: JobContext, p: dict[str, Any]) -> None:
     # a normal removal ends the takeover undo window, at once: a job that dies in the steps below must not
     # leave an open row, or the next start would restore the external route of an app that is gone
     close_open(ctx.runtime, p["app"])
+    # the route file must go even if the manager stops while the watchers are rewritten: record and queue it first
+    trigger_apply(ctx.runtime)  # drop the app's route file
     from stackhull.lifecycle import watchers  # watchers imports hookctx, which imports this
 
     watchers.after_change(ctx)  # a watcher's own tiles drop the app that is gone (WP-272); its lock is in _remove_locks
-    trigger_apply(ctx.runtime)  # drop the app's route file
 
 
 def _remove_locks(p: dict[str, Any], rt: Any) -> list[str]:

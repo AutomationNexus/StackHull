@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router'
 import { api, type Schemas } from '../../api/client'
 import { useAuth } from '../../auth/context'
 import { Brand } from '../../components/Brand'
+import { ServerUnreachable } from '../../components/ServerUnreachable'
 import { CircleCheck } from '../../components/ui/icons'
 import { newShared, STEPS, type SetupStatus, type WizardStep } from './steps'
 
@@ -12,7 +13,7 @@ import { newShared, STEPS, type SetupStatus, type WizardStep } from './steps'
  * after a reload. The rail's items are exactly the step titles; the done state is an icon with a label.
  */
 export function Wizard({ steps = STEPS }: { steps?: WizardStep[] }) {
-  const { status } = useAuth()
+  const { status, error } = useAuth()
   const navigate = useNavigate()
   const [shared] = useState(newShared)
   const [at, setAt] = useState<number | null>(null)
@@ -20,7 +21,7 @@ export function Wizard({ steps = STEPS }: { steps?: WizardStep[] }) {
   const [v1, setV1] = useState<string | null | false>(false) // false: none found; else the v1 version
 
   useEffect(() => {
-    if (at !== null || status === 'loading' || status === 'anon') return
+    if (at !== null || status === 'loading' || status === 'anon' || status === 'unreachable') return
     if (status === 'setup') {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- start at the first step
       setAt(0)
@@ -42,6 +43,8 @@ export function Wizard({ steps = STEPS }: { steps?: WizardStep[] }) {
   }, [at, status, steps])
 
   if (status === 'anon' || done) return <Navigate to="/" replace />
+  if (status === 'unreachable') return <ServerUnreachable />
+  if (status === 'error') return <ServerUnreachable problem={error} />
   if (at === null) return <p className="loading">Loading...</p>
   const step = steps[at]
   // After the admin account a v1 install is migrated in place: skip storage, network, domain and apps (ARCH 22).
@@ -77,7 +80,7 @@ export function Wizard({ steps = STEPS }: { steps?: WizardStep[] }) {
           <section className="panel setup-step" aria-label="v1 install found">
             <div className="panel-head"><h2>A v1 install was found</h2></div>
             <div className="panel-body">
-              <p>{`Stackhull v1${v1 ? ` ${v1}` : ''} is installed on this host. The migration imports its storage, network, domain and apps, so those setup steps are skipped.`}</p>
+              <p>{`The predecessor (cognitivesystems${v1 ? ` ${v1}` : ' 0.1.x'}) is installed on this host. The migration imports its storage, network, domain and apps, so those setup steps are skipped.`}</p>
               <Link to="/system/v1-import">Continue to System, v1 import</Link>
             </div>
           </section>

@@ -46,7 +46,13 @@ privilege allowlist, login policy, host-collision rules and dependency graph. Tw
 
 - a pack app may not use `group: custom` (that group is reserved for `cs custom`);
 - app generations (`app.g<N>.yml`) are not supported in packs yet;
+- a new pack app id may not start with `custom-` (that prefix belongs to operator custom apps); an id a
+  pack already provides keeps working when the pack is replaced;
 - a pack app id may never shadow a bundled app, a dev fixture app or another pack's app.
+
+A `webhook-sink` provide declares the `webhook:` block its endpoint accepts (`fields`, optionally
+`require`); a pack whose sink omits it still loads, with a warning in the log, so an app that is
+already installed and linked keeps working.
 
 Because pack apps are not in the bundled privilege allowlists, they cannot add capabilities, set
 sysctls, bind the Docker socket, open the Docker API, join link networks or use `config_root`. A

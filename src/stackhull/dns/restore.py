@@ -19,7 +19,7 @@ from stackhull.dns import extras as X
 from stackhull.dns import reconcile as R
 from stackhull.dns import store
 from stackhull.dns.cloudflare import CloudflareClient, LiveRecord
-from stackhull.dns.model import Record, key
+from stackhull.dns.model import Record, is_ours, key
 from stackhull.dns.plan import DKIM_GONE, DKIM_PREFIX, conflicts, mask, same
 
 log = logging.getLogger(__name__)
@@ -51,9 +51,9 @@ def _differs(want: Record, have: Record) -> bool:
 def plan_restore(backup: list[dict[str, Any]], live: list[LiveRecord],
                  zone: str) -> tuple[list[tuple[str, Record, str | None]], list[str]]:  # fmt: skip
     """Return ``(writes, skipped reasons)``; a write is ``(create | update | delete, record, live id)``."""
-    mine = [lv for lv in live if lv.record.owner == "cs"]
-    foreign = [lv for lv in live if lv.record.owner != "cs"]
-    wanted = [(d.get("id"), _record(d)) for d in backup if d.get("owner") == "cs"]
+    mine = [lv for lv in live if is_ours(lv.record.owner)]
+    foreign = [lv for lv in live if not is_ours(lv.record.owner)]
+    wanted = [(d.get("id"), _record(d)) for d in backup if is_ours(d.get("owner"))]
     free = {lv.id: lv for lv in mine}
     writes: list[tuple[str, Record, str | None]] = []
     skipped: list[str] = []

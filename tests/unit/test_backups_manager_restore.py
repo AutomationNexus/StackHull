@@ -377,3 +377,18 @@ def test_a_tampered_encrypted_archive_is_refused(enc):
     p.write_bytes(bytes(raw))
     before = enc.snapshot()
     assert enc.go() == 1 and enc.calls == [] and enc.snapshot() == before
+
+
+def test_a_restore_names_the_installed_apps_this_host_cannot_define(world, tmp_path):  # noqa: F811
+    h = Host(tmp_path, world)
+    h.host.defined = lambda state: {"alpha"}  # beta came from a pack this host does not have
+    assert h.go() == 0, h.text
+    i = h.out.index(next(line for line in h.out if "no definition for" in line))
+    assert "cs pack add" in h.out[i] and h.out[i + 1:] == ["  beta"]
+
+
+def test_a_restore_where_every_app_is_defined_adds_no_report(world, tmp_path):  # noqa: F811
+    h = Host(tmp_path, world)
+    h.host.defined = lambda state: {"alpha", "beta"}
+    assert h.go() == 0, h.text
+    assert not any("no definition for" in line or "definition check" in line for line in h.out)

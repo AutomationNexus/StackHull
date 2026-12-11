@@ -24,9 +24,10 @@ to (somebody claimed it first), the hooks leave it alone: the password is marked
 from __future__ import annotations
 
 from stackhull.lifecycle.hooks import LinkFailed
+from stackhull.links.markers import CURRENT, NAMES
 
 USER = "admin"  # the account Stackhull claims; its password is under Credentials
-KEY_NAME = "Stackhull"  # the API key's name in Audiobookshelf
+KEY_NAME = CURRENT  # the API key's name in Audiobookshelf, written under the current spelling
 DATA = "/homeserver/data"  # where the data mount lands in the container
 # (name, mediaType, folder under media/): the folders are in the manifest's media.libraries, so the layout job made them
 LIBRARIES = (("Audiobooks", "book", "audiobooks"), ("Podcasts", "podcast", "podcasts"))
@@ -109,7 +110,7 @@ def _drop_stale(ctx, keep):
         ctx.progress(f"Audiobookshelf: could not list the API keys (HTTP {listed.status}); old Stackhull keys stay")
         return
     for item in _json(listed, "/api/api-keys").get("apiKeys") or []:
-        if isinstance(item, dict) and item.get("name") == KEY_NAME and str(item.get("id")) != keep:
+        if isinstance(item, dict) and item.get("name") in NAMES and str(item.get("id")) != keep:
             gone = ctx.http.request("DELETE", f"/api/api-keys/{item['id']}")
             if gone.status != 200:
                 ctx.progress(f"Audiobookshelf: an old Stackhull API key was not deleted (HTTP {gone.status})")

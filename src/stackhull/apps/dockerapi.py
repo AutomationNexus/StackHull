@@ -29,6 +29,7 @@ __all__ = [
     "SOCKET_DIR",
     "SOCKET_MODE",
     "VOLUME_KEY",
+    "WATCHDOG_SECONDS",
     "allow_get",
     "allow_get_for",
     "enabled",
@@ -47,6 +48,10 @@ MEM_LIMIT = "64m"  # the proxy idles at about 3 MiB
 PIDS_LIMIT = 256  # a small fixed Go proxy (WP-325)
 # 0666: the volume is private to this one app, and the app image may run as any uid (0660 refuses a non-root client)
 SOCKET_MODE = 0o666
+# How often the proxy checks that the host socket still accepts a connection. After a Docker engine update the
+# connection may break (upstream's own note); the proxy then stops (``-stoponwatchdog``) and the restart policy starts
+# it on the new socket. The check is one local connect, so 30 s costs nothing.
+WATCHDOG_SECONDS = 30
 
 # The base read set every ``docker_api: read`` app gets: the liveness ping, the container list (status, names,
 # labels) and the network list. Neither carries a container's ``Config.Env``.
@@ -61,9 +66,11 @@ def allow_get(endpoints: tuple[str, ...]) -> str:
     """Return the proxy's allow regex: the base read set plus ``endpoints`` on one container, by full 64-hex id.
 
     The proxy matches ``^`` + regex + ``$`` but does not group alternation, so the alternation is wrapped in
-    ``(?:...)``; the anchors are repeated here on purpose. The query string is a plain character class, so a
-    path cannot hide in it. ``endpoints`` is a subset of ``CONTAINER_ENDPOINTS``; an empty tuple adds no
-    container sub-path at all.
+    ``(?:...)``; the anchors are repeated here on purpose. The proxy matches the request *path* only (it hands
+    its matcher ``r.URL.Path``), so the query string is never tested: it is unrestricted, but it cannot change which
+    endpoint is reached. The optional query group at the end therefore never matches anything in practice; it is
+    kept so the regex, and with it every rendered proxy command, stays byte for byte what it was.
+    ``endpoints`` is a subset of ``CONTAINER_ENDPOINTS``; an empty tuple adds no container sub-path at all.
     """
     unknown = set(endpoints) - CONTAINER_ENDPOINTS
     if unknown:

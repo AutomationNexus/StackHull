@@ -41,13 +41,14 @@ from stackhull.lifecycle.hooks import (
     SlotConflict,
     hook_name_for,
 )
-from stackhull.links.capabilities import parse_provides, providers_of
+from stackhull.links.capabilities import Capability, parse_provides, providers_of
 from stackhull.notify import emit, managed
 
 log = logging.getLogger(__name__)
 KIND = "links.sync"
 NOTIFY_AT = 3  # the failed sync that emits ``link_error`` (once)
 HINT_TAKEOVER = "Take over in the panel, or set the link to manual"
+HINT_JOIN = "Redeploy the consumer: its redeploy joins the shared VPN and loads the new config"
 MODES = ("auto", "manual", "off")
 PROBE_WAIT_S = 60.0  # how long a failing manifest probe is retried when the manifest sets no health timeout
 PROBE_POLL_S = 2.0
@@ -179,6 +180,56 @@ def _ensure_rows(rt: Any, triples: list[tuple[str, str, str]]) -> None:
                          triples)  # fmt: skip
 
 
+def _transient(rt: Any, row: sqlite3.Row, installed: set[str]) -> bool:
+    """Say whether a row looks undeclared only because an installed app or its hook module failed to load now.
+
+    A pack or hook that fails to load for a moment leaves an installed app out of ``desired_links``; deleting the
+    row (or marking it ``error``) then would be undone by no one until the app loads again. A row of an app that is
+    no longer installed is not transient: nothing of it can come back.
+    """
+    for app_id in (row["consumer"], row["provider"]):
+        if app_id not in installed:
+            continue
+        try:
+            rt.registry.get(app_id)
+        except RegistryError:
+            return True
+    if row["consumer"] in installed:
+        try:
+            loader_for(rt.registry).function(row["consumer"], hook_name_for(row["capability"], "link"))
+        except HookLoadError:
+            return True
+    return False
+
+
+def _prune(ctx: Any, desired: list[tuple[str, str, str]]) -> None:
+    """Retire the ``auto`` rows the manifests no longer compute, in a sync of every link.
+
+    A row that created nothing is deleted. One that still owns entries in its consumer is kept and reported
+    ``error``: a hook that may be gone cannot remove them, so the operator is told they stay. A ``manual`` or ``off``
+    row is the operator's own and is left alone, and so is a row whose installed app or hook module failed to load
+    now (that is not the manifest saying it is gone).
+    """
+    rt, want = ctx.runtime, set(desired)
+    installed = set(records.installed_apps(rt.db))
+    for row in _rows(rt, "WHERE mode = 'auto'"):
+        if (row["consumer"], row["capability"], row["provider"]) in want:
+            continue
+        if _transient(rt, row, installed):
+            continue  # its triple may be missing only because an app or its hooks did not load: keep the row
+        if not stored_refs(row):
+            with rt.db.transaction() as conn:
+                conn.execute("DELETE FROM links WHERE id = ?", (row["id"],))
+            ctx.log(f"{row['consumer']} ← {row['provider']} ({row['capability']}): no longer declared, row removed")
+            continue
+        why = (f"no longer declared by the manifests; the entries it created stay in {row['consumer']}: "
+               "remove them there")
+        if row["status"] != "error" or row["last_error"] != why:
+            _save(rt, row["id"], status="error", last_error=why)
+            activity.record(rt.db, actor="system", action="link.error", target=row["consumer"],
+                            detail={"provider": row["provider"], "capability": row["capability"], "error": why})  # fmt: skip
+
+
 def _scope_rows(rt: Any, scope: dict[str, Any]) -> list[sqlite3.Row]:
     if scope.get("link_id"):
         return [_row(rt, int(scope["link_id"]))]
@@ -232,7 +283,7 @@ JOIN_DEFERRED = ("deferred: the consumer has not joined the shared VPN yet; its 
                  "the new config")  # REV-614 re-review #3: kept pending, retried once it has joined
 
 
-def _join_deferred(row: Any) -> bool:
+def join_deferred(row: Any) -> bool:
     """Return True for a link kept ``pending`` because its consumer had not joined the shared VPN (REV-614)."""
     return row["status"] == "pending" and row["last_error"] == JOIN_DEFERRED
 
@@ -244,6 +295,8 @@ def is_deferred(row: Any) -> bool:
 
 def _map(res: Any, consumer: str) -> tuple[str, str | None]:
     """Map a hook result to ``(status, last_error)`` (LINKS rule 9)."""
+    if res.ok and res.status == "skipped":  # no hook ran: nothing was linked, so nothing may be called ok
+        return "error", f"{consumer} has no link hook for this capability: nothing was linked"
     if res.ok:
         return "ok", None
     exc, text = res.error, res.message.partition(": ")[2] or res.message
@@ -415,9 +468,14 @@ def sync(ctx: Any, scope: dict[str, Any] | None = None, *, force_secrets: bool =
     ``lock=False`` is for a caller that already holds the app locks (a remove job).
     """
     rt, scope = ctx.runtime, scope or {}
-    _ensure_rows(rt, desired_links(rt, ctx.log))
+    desired = desired_links(rt, ctx.log)
+    _ensure_rows(rt, desired)
+    if not any(scope.get(k) for k in ("link_id", "capability", "provider", "app")):
+        _prune(ctx, desired)
     st, report = _Sync(ctx, force_secrets, takeover, lock), SyncReport()
-    rows = _scope_rows(rt, scope)
+    want = set(desired)  # an auto row the manifests no longer compute is never relinked
+    rows = [r for r in _scope_rows(rt, scope)
+            if r["mode"] != "auto" or (r["consumer"], r["capability"], r["provider"]) in want]
     for cons in sorted({r["consumer"] for r in rows}):
         done, restart, cycled = [], False, False
         for row in (r for r in rows if r["consumer"] == cons):
@@ -435,7 +493,7 @@ def sync(ctx: Any, scope: dict[str, Any] | None = None, *, force_secrets: bool =
                 st.healthy.pop(cons, None)
                 cycled = True
             done.append((row, status, err, writes, refs))
-        if pending_join(rt, cons) and (restart or any(s == "ok" and _join_deferred(r) for r, s, *_ in done)):
+        if pending_join(rt, cons) and (restart or any(s == "ok" and join_deferred(r) for r, s, *_ in done)):
             # its restart is its join, which a link sync never runs (REV-614): the new config is written but not
             # loaded, so the link stays pending (no last_sync) and is synced again once the join's gate passed
             ctx.log(f"{cons} has not joined the shared VPN yet: restart skipped; its redeploy "
@@ -686,12 +744,20 @@ def set_provider(rt: Any, consumer: str, capability: str, provider: str, *,
     return rt.runner.submit(KIND, {"switch": want}, app_id=consumer, actor=actor)
 
 
+NOT_CHECKABLE = "auth not checkable for this provider"
+
+
 def test_link(rt: Any, link_id: int) -> dict[str, Any]:
-    """Check both apps and the stored key without running a link hook (writes stay 0)."""
+    """Check both apps and the stored key without running a link hook (writes stay 0).
+
+    ``checked`` says whether anything beyond the two apps' health was looked at. A provider with no GET-able probe
+    (a ``webhook-sink`` endpoint takes POSTs only and answers 405 to a GET before it reads the key) is not called:
+    the result is ``ok`` with ``checked`` false, which the panel shows apart from a verified key.
+    """
     row = _row(rt, link_id)
     cons, prov, cap = row["consumer"], row["provider"], row["capability"]
     jctx = SimpleNamespace(runtime=rt, log=lambda _m: None)
-    out = {"ok": False, "message": "", "writes": 0}
+    out: dict[str, Any] = {"ok": False, "message": "", "writes": 0, "checked": True}
     for role, app in (("provider", prov), ("consumer", cons)):
         try:
             why = _health_error(rt, jctx, app)
@@ -701,7 +767,7 @@ def test_link(rt: Any, link_id: int) -> dict[str, Any]:
             out["message"] = f"{role} {app} unhealthy: {redact(why)}"
             return out
     entry = next((e for e in parse_provides(rt.registry.get(prov)) if e.capability == cap), None)
-    if entry and entry.auth and entry.path:
+    if entry and entry.auth and entry.path and entry.capability != Capability.WEBHOOK_SINK:
         ctx = None
         try:
             ctx = build_context(jctx, cons, mode="check", provider=prov)
@@ -723,7 +789,7 @@ def test_link(rt: Any, link_id: int) -> dict[str, Any]:
         res = run_phase(jctx, prov, "health", mode="check")
         out.update(ok=res.ok, message="health hook ok" if res.ok else res.message, writes=res.writes)
     else:
-        out.update(ok=True, message="auth not checkable for this provider")
+        out.update(ok=True, message=NOT_CHECKABLE, checked=False)
     return out
 
 

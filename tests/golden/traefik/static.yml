@@ -10,12 +10,20 @@ entryPoints:
       trustedIPs:
       - 172.30.0.0/24
       - 2001:db8:30::/64
+    transport:
+      respondingTimeouts:
+        idleTimeout: 600s
+        readTimeout: 600s
   websecure:
     address: :443
     forwardedHeaders:
       trustedIPs:
       - 172.30.0.0/24
       - 2001:db8:30::/64
+    transport:
+      respondingTimeouts:
+        idleTimeout: 600s
+        readTimeout: 600s
 global:
   checkNewVersion: false
   sendAnonymousUsage: false

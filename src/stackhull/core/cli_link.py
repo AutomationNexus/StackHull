@@ -80,7 +80,7 @@ def check_cli_link(ctx: CheckContext) -> CheckResult | None:
         return CheckResult(CHECK, "warn", f"{found} exists but is not a working command (a dangling link, a directory "
                            "or a file that cannot run)",
                            f"remove {found} by hand, then run: cs doctor --fix {CHECK}")  # fmt: skip
-    return CheckResult(CHECK, "warn", "no stackhull command is on this host's PATH (cs works)",
+    return CheckResult(CHECK, "warn", "no stackhull command is on this host's PATH",
                        f"cs doctor --fix {CHECK}")  # fmt: skip
 
 
