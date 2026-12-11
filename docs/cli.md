@@ -196,6 +196,7 @@ See [updates-and-backups.md](updates-and-backups.md).
 | `cs dns verify [--json]`, `cs dns import [--json]` | Verify the records against the resolver, or import existing ones |
 | `cs dns backups [--json]`, `cs dns restore <id> [--force]` | List the backups taken before changes and restore one |
 | `cs dns old-zone [--export FILE] [--forget]` | Show the previous zone StackHull remembers and the records still in it, export them as JSON, or forget it |
+| `cs dns restamp [--apply] [--yes]` | Rewrite the ownership note on records StackHull already owns to the current spelling (a dry run unless `--apply`; nothing else in the zone changes) |
 | `cs dns manual add <name> [--kind host\|cname\|txt\|mx\|srv\|caa] [--value V] [--priority N] [--v4 nat\|none\|IPV4] [--v6-suffix IID] [--lan ADDR] [--enable\|--disable]` | Add a manual record |
 | `cs dns manual ls`, `cs dns manual set <id> [options as add, --name RENAME]`, `cs dns manual rm <id>` | List, change or remove manual records |
 
