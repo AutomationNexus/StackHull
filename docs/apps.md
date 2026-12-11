@@ -51,7 +51,7 @@ with a second generation. The generation an installed app runs is recorded per h
 ## Stalwart: two generations and the upgrade
 
 Stalwart (the mail server) has two generations. Generation 0 is Stalwart 0.15.5 (a `config.toml`, a REST `/api`).
-Generation 1 is Stalwart 1.2.x (pinned to 1.2.3; no `config.toml`; settings are objects managed over JMAP, with the `cs-admin@<mail
+Generation 1 is Stalwart 1.2.x (pinned to 1.2.4; no `config.toml`; settings are objects managed over JMAP, with the `cs-admin@<mail
 domain>` account that Stackhull keeps for itself). The generation is recorded per host. Updates never cross it: an
 update of generation 0 stops at 0.15.5, and `cs app upgrade stalwart` is the only way to 1.2.x (`cs stalwart upgrade` is the same command).
 
@@ -64,7 +64,7 @@ job's own retry afterwards is idempotent. A fresh install enables Exchange; an u
 Generation 1 also publishes the SRV `_autodiscover._tcp` (`0 1 443 mail.<domain>`).
 
 - **Which generation you get.** A fresh install always takes the newest generation an app ships (Stalwart
-  1.2.3); no setting gates it. A host that already runs generation 0 (0.15.5) stays on it, fully supported, and is
+  1.2.4); no setting gates it. A host that already runs generation 0 (0.15.5) stays on it, fully supported, and is
   never moved automatically. The upgrade is one-way and manual, offered per app; `cs app upgrade stalwart` is always
   available to a generation-0 Stalwart host. `cs doctor` (`apps.generation_upgrade`) says when one is available.
 - **Run it:** `cs app upgrade stalwart --dry-run` shows the preflight (every refusal with its fix, nothing
