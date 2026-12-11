@@ -119,7 +119,7 @@ def test_no_active_key_fails_while_the_mode_leaves_v1_open(tmp_path, mode):
     _make_db(tmp_path, [("a", "hash-secret-1", 0)])
     r = cc.check_ccflare_api_keys(_ctx(tmp_path, mode=mode))
     assert r.status == "fail" and "hash-secret-1" not in r.summary + str(r.data)
-    assert mode in r.summary and "cs app login better-ccflare sso" in r.hint
+    assert mode in r.summary and "Require Stackhull login" in r.hint and "cs app login" not in r.hint
 
 
 def test_no_active_key_is_ok_under_the_strict_sign_in(tmp_path):
