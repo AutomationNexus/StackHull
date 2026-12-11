@@ -283,7 +283,6 @@ def test_two_blocks_with_the_same_rules_are_still_reported_as_a_change(rt, agh):
     assert agh.rules == [FOREIGN, lan.BEGIN, *same, lan.END]
 
 
-
 # -- the sync: scoped rules, foreign rules untouched, legacy clean-up ------------------------------------------
 
 
