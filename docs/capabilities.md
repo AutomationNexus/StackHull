@@ -220,6 +220,8 @@ next success; the check warns for a failure in the past seven days and for a row
 
 - **Managed entries are named `<Provider> (CS)`** and tracked by id. The operator can rename one;
   the next sync restores the name.
+- **A managed entry is recognised by either of its display suffixes**, so an entry an earlier
+  install of the product created is reused in place, never duplicated.
 - **Operator entries are never touched.** If an entry the operator made already points at the
   provider, the link reports "exists unmanaged" and offers **Take over** instead of creating a
   duplicate.
