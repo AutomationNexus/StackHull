@@ -22,10 +22,10 @@ def test_the_manifest_is_in_the_registry_with_its_settings():
     m = Registry.load().get("better-ccflare")
     assert m.containers.main.tag == "3.6.23" and m.http_port == 8080
     assert m.containers.main.command == ("--serve", "--port", "8080")
-    # WP-261i: its own login is the default; a first install renders the strict sign-in first and moves once
-    # login_check passes. The bypass is an opt-in mode, never the one a fresh install starts on.
-    assert m.auth.default == "app" and m.login_policy and m.sso_mode == "sso" and m.install_auth_mode == "sso"
-    assert "sso+bypass" in m.auth_allowed
+    # its own login is the default; a first install renders the strict sign-in first and moves once login_check
+    # passes. The bypass is a second SSO mode, never the one a fresh install starts on.
+    assert m.auth.default == "app" and m.login_policy and m.sso_mode == "sso+strict"
+    assert m.install_auth_mode == "sso+strict" and "sso+bypass" in m.auth_allowed
     assert m.auth.bypass_paths == ("/v1", "/health")
     assert m.settings_extra_env.enabled and len(m.settings) == 14
 
@@ -76,7 +76,7 @@ def test_the_health_probe_reads_an_answer_that_does_not_need_an_account():
 def test_a_first_install_renders_the_strict_sign_in_and_no_bypass_router():
     """The opt-in bypass is not what a fresh install gets: every path, /v1 included, starts behind the sign-in."""
     m = Registry.load().get("better-ccflare")
-    assert m.install_auth_mode == "sso"
+    assert m.install_auth_mode == "sso+strict"
     out = render_edge(make_settings(), [AppEdge(m, "domain", m.install_auth_mode)], ("172.30.0.1", 8800))
     doc = yaml.safe_load(next(v for k, v in out.files.items() if k.endswith("better-ccflare.yml")))
     assert "app-better-ccflare-bypass" not in doc["http"]["routers"]
@@ -119,13 +119,21 @@ def test_no_active_key_fails_while_the_mode_leaves_v1_open(tmp_path, mode):
     _make_db(tmp_path, [("a", "hash-secret-1", 0)])
     r = cc.check_ccflare_api_keys(_ctx(tmp_path, mode=mode))
     assert r.status == "fail" and "hash-secret-1" not in r.summary + str(r.data)
-    assert mode in r.summary and "Require Stackhull login" in r.hint and "cs app login" not in r.hint
+    assert mode in r.summary and "Require Stackhull login" not in r.hint and "cs app login" not in r.hint
+    assert "PUT /api/apps/better-ccflare/auth-mode" in r.hint and "sso+strict" in r.hint
 
 
 def test_no_active_key_is_ok_under_the_strict_sign_in(tmp_path):
     _make_db(tmp_path, [])
+    r = cc.check_ccflare_api_keys(_ctx(tmp_path, mode="sso+strict"))
+    assert r.status == "ok" and r.data == {"active_keys": 0, "auth_mode": "sso+strict"}
+
+
+def test_a_plain_sso_row_from_an_earlier_release_counts_as_the_open_bypass(tmp_path):
+    """A stored plain ``sso`` renders the bypass, so with no key the check must not call it safe."""
+    _make_db(tmp_path, [])
     r = cc.check_ccflare_api_keys(_ctx(tmp_path, mode="sso"))
-    assert r.status == "ok" and r.data == {"active_keys": 0, "auth_mode": "sso"}
+    assert r.status == "fail" and r.data == {"active_keys": 0, "auth_mode": "sso+bypass"}
 
 
 def test_an_empty_table_fails_on_the_open_bypass_mode(tmp_path):

@@ -45,10 +45,11 @@ login_check: { path: /api/accounts, expect: [401] }
 # first visitor takes control. CS preseeds none; the doctor check apps.ccflare_api_keys fails while one is missing
 # and the mode leaves /v1 open
 first_visitor_admin: true
-# a first install starts behind the CS sign-in for EVERY path: /v1 and /health are only opened by the opt-in
-# sso+bypass mode, and the login policy moves the app to its own login (where its btr- API keys protect /v1) once
-# login_check passes. The bypass matches Path /v1 and PathPrefix /v1/ only: /v1x is never opened.
-auth: { default: app, allowed: [sso, app, sso+bypass], bypass_paths: [/v1, /health] }
+# a first install starts on sso+strict, the CS sign-in for EVERY path, and the login policy moves the app to its own
+# login (where its btr- API keys protect /v1) once login_check passes. /v1 and /health are only opened by
+# sso+bypass, which every host that installed it before strict existed keeps: a stored plain sso from an earlier
+# release resolves to sso+bypass, never to strict. The bypass matches Path /v1 and PathPrefix /v1/ only.
+auth: { default: app, allowed: [sso+strict, app, sso+bypass], bypass_paths: [/v1, /health] }
 # /health reports 503 while there are zero accounts, which is every fresh install (the first visit adds one), so
 # liveness is /api/accounts: 200 with zero keys, 401 once one exists (WP-279, found on the gate VM)
 health: { http: { container: main, port: 8080, path: /api/accounts, expect: [200, 401] }, timeout: 120 }

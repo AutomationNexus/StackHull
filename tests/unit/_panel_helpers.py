@@ -72,7 +72,7 @@ APPS = {
     # a policy app with both SSO variants allowed: the first is the strict mode a fresh install starts on, the
     # bypass is the second, and an installed host may still have it stored
     "policybypass": (
-        "own_login: true\nauth: { default: app, allowed: [sso, app, sso+bypass], bypass_paths: [/api] }\n"
+        "own_login: true\nauth: { default: app, allowed: [sso+strict, app, sso+bypass], bypass_paths: [/api] }\n"
         "login_check: hook\nlogin_policy: true"
     ),
     # two SSO variants allowed: the guard must fall back to the first (strict), never to the bypass

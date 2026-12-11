@@ -96,17 +96,19 @@ as `apps.stalwart_exchange`. See `docs/operator/mail-exchange.md`.
 and has a web dashboard. Stackhull runs the upstream image `ghcr.io/tombii/better-ccflare` (pinned, semver `3.x`)
 with the image's own default command (`--serve --port 8080`). The host is `ccflare.<domain>`.
 
-- **Login split.** A fresh install starts strict: the Stackhull sign-in covers every path, `/v1` now included, until the
-  app's own login is verified. The login policy then moves it to `app`, where `/v1` (the proxy API) and `/health` are
-  reachable by clients that authenticate with better-ccflare's own `btr-` API keys, while the dashboard and `/api`
-  keep the app's login. Create a key in the dashboard before you point a client at it. The optional `sso+bypass`
+- **Login split.** A fresh install starts on `sso+strict`: the Stackhull sign-in covers every path, `/v1` included,
+  until the app's own login is verified. The login policy then moves it to `app`, where `/v1` (the proxy API) and
+  `/health` are reachable by clients that authenticate with better-ccflare's own `btr-` API keys, while the dashboard
+  and `/api` keep the app's login. Create a key in the dashboard before you point a client at it. The `sso+bypass`
   mode does the reverse: the dashboard and `/api` keep the Stackhull sign-in while `/v1` and `/health` bypass it,
   because API clients cannot sign in through a browser flow. The bypass matches exactly `/v1` and paths under `/v1/`,
-  so `/v1x` stays behind SSO. It is opt-in and never chosen on a fresh install, the panel's switch does not
-  offer it (on sets plain `sso`), and it is transitional: the policy moves a row stored as `sso+bypass` to
-  `app` once a key exists, so an existing `sso+bypass` install with a key ends on the app's own login. `cs doctor` fails
+  so `/v1x` stays behind SSO. A fresh install never chooses it and the panel's switch does not offer it (on sets
+  `sso+strict`); it is what a host that installed better-ccflare before `sso+strict` existed keeps, and a plain `sso`
+  stored by such a release also still renders the bypass. The bypass is not temporary: the login policy only moves a
+  row it is still checking (`pending` or `unconfirmed`), so a host whose policy row is already settled stays on
+  `sso+bypass` until the operator changes it through `PUT /api/apps/better-ccflare/auth-mode`. `cs doctor` fails
   (`apps.ccflare_api_keys`) when the app is on the domain, has no active key and its mode leaves `/v1` open
-  (`sso+bypass` or `app`); under strict `sso` it reports ok, because nothing is reachable. The check reads
+  (`sso+bypass` or `app`); under `sso+strict` it reports ok, because nothing is reachable. The check reads
   `api_keys.is_active` from the database read-only and never prints a key.
 - **Clients.** Set `ANTHROPIC_BASE_URL=https://ccflare.<domain>` and `ANTHROPIC_AUTH_TOKEN=btr-...`.
 - **Settings** (`cs app settings better-ccflare`, or the app's Settings tab): `lb_strategy` (default
@@ -550,13 +552,15 @@ On the command line `cs install <app>` prints the same sentences and asks `Insta
 
 ## Login (domain apps)
 
-Each app has one Stackhull login mode that the panel switch turns on: `sso`. An app that declares
-`bypass_paths` (paths such as `/api` that skip the panel check, so mobile apps and other services can use the
-app's own key) also allows `sso+bypass`, which only the API and an install request can set — the switch
-does not offer it.
+Each app has one Stackhull login mode that the panel switch turns on. For most apps it is `sso`. An app that
+declares `bypass_paths` (paths such as `/api` that skip the panel check, so mobile apps and other services can use
+the app's own key) uses `sso+bypass` instead: adguard, audiobookshelf, bazarr, jackett, jellyfin, lidarr, prowlarr,
+radarr, sabnzbd, sonarr, tautulli and whisparr. Better-ccflare is the exception: its switch sets `sso+strict` (the
+sign-in on every path, its bypass paths included), and `sso+bypass` is a second mode only the API and an install
+request can set.
 An app with its own login gets one **Require Stackhull login** switch in its Settings:
 
-- **On**: the Stackhull login applies (plain `sso`; a mode set through the API is kept as it was).
+- **On**: the Stackhull login applies (the app's mode above; a mode set through the API is kept as it was).
 - **Off** (`app`): the Stackhull login is skipped and only the app's own login protects it. Allowed only while
   that login is on; a guard checks every 15 minutes and turns the Stackhull login back on if it is off.
 

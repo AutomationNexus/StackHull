@@ -89,7 +89,8 @@ Each app has an **exposure**: `internal` (only other apps reach it), `lan` (a ho
 `domain` (`<app>.<domain>` through the built-in Traefik, with TLS). For a `domain` app you choose
 the **login mode**:
 
-- **Stackhull login on** (`sso`, or `sso+bypass` where the app declares `bypass_paths` such as `/api`):
+- **Stackhull login on** (`sso`, or `sso+bypass` where the app declares `bypass_paths` such as `/api`;
+  better-ccflare also has `sso+strict`, the sign-in on every path including its bypass paths):
   you must be logged in to the panel to reach the app; a bypass path skips the panel check so other
   apps and mobile clients can use them with the app's own key.
 - **Stackhull login off** (`app`, the "Require Stackhull login" switch): the panel check is removed; the app's own
@@ -195,7 +196,7 @@ Every installable app is one of four login classes. The class comes from the app
 
 Stackhull moves a "Stackhull sign-in, then own login" app to its own login once that login (or, for an app with no account until setup, its setup) checks out (retrying every 15 minutes until then). If Stackhull cannot confirm it, the Stackhull sign-in stays on and nothing is left open. An app already installed when this behaviour arrived keeps the mode it has. See [apps.md](apps.md#login-domain-apps).
 
-Better-ccflare starts strict on a new install: its bypass paths (`/v1`, `/health`) are only opened by the opt-in `sso+bypass` mode, so until the app's own login is verified the Stackhull sign-in covers every path and `/v1` is not reachable. The policy moves it to its own login once a `btr-` API key exists (the app answers 401 on `/api/accounts`), after which `/v1` is guarded by that key. An upgrade does not restyle a stored mode: a host that already stored `sso+bypass` keeps its bypass and a stored `app` is unchanged, and the policy moves either SSO row to `app` once the key check passes. `cs doctor` reports `apps.ccflare_api_keys` as a failure while the app is on the domain, has no active key and its mode leaves `/v1` open.
+Better-ccflare starts on `sso+strict` on a new install: the Stackhull sign-in covers every path, its bypass paths (`/v1`, `/health`) included, so until the app's own login is verified `/v1` is not reachable. The policy moves it to its own login once a `btr-` API key exists (the app answers 401 on `/api/accounts`), after which `/v1` is guarded by that key. An upgrade does not restyle a stored mode: a host that stored `sso+bypass`, or a plain `sso` from an earlier release, keeps its bypass, and a stored `app` is unchanged. Only a policy row that is still `pending` or `unconfirmed` is moved to `app` once the key check passes; a settled row stays where it is until the operator changes it. `cs doctor` reports `apps.ccflare_api_keys` as a failure while the app is on the domain, has no active key and its mode leaves `/v1` open.
 
 `cs doctor` covers the result: `auth.login_policy` (an app still waiting for its own login), `edge.lan_without_login` (an app with no login of its own on a LAN port), `edge.app_login_only` (an app published on its own login only) and `edge.app_login_off` (an app's own login is off, so the Stackhull sign-in is forced back on).
 
