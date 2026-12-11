@@ -11,6 +11,7 @@ import anyio
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.requests import HTTPConnection
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -23,6 +24,7 @@ from stackhull.api.lifespan import lifespan
 from stackhull.api.reqid import RequestId
 from stackhull.api.shell_sessions import ShellSessions
 from stackhull.api.sse import StreamLimiter
+from stackhull.api.auth import hsts_headers
 from stackhull.core.auth import LoginLimiter
 from stackhull.core.hoststats import HostStats
 from stackhull.api.routers import (
@@ -112,7 +114,7 @@ class SecurityHeaders:
             if message["type"] == "http.response.start":
                 headers = message.setdefault("headers", [])
                 present = {k.lower() for k, _ in headers}
-                extra = dict(SECURITY_HEADERS)
+                extra = {**SECURITY_HEADERS, **hsts_headers(HTTPConnection(scope))}
                 if api:
                     extra["Cache-Control"] = "no-store"
                 for key, value in extra.items():

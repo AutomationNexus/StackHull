@@ -4,6 +4,7 @@ http:
       entryPoints:
       - websecure
       middlewares:
+      - cs-hsts@file
       - cs-sso@file
       priority: 100
       rule: Host(`appbypass.example.com`)
@@ -13,6 +14,7 @@ http:
       entryPoints:
       - websecure
       middlewares:
+      - cs-hsts@file
       - cs-strip@file
       priority: 200
       rule: Host(`appbypass.example.com`) && (Path(`/api`) || PathPrefix(`/api/`) || Path(`/hook`) || PathPrefix(`/hook/`))
