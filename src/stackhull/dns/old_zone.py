@@ -12,12 +12,11 @@ local file and touches nothing in the zone.
 from __future__ import annotations
 
 import json
-import os
 import re
-import tempfile
 from pathlib import Path
 from typing import Any
 
+from stackhull.core.atomic import atomic_write
 from stackhull.dns import reconcile, store
 from stackhull.dns.cloudflare import TOKEN_SECRET, CloudflareClient, CloudflareError, LiveRecord
 from stackhull.dns.model import fqdn, is_ours
@@ -84,29 +83,10 @@ def read(rt: Any, client: CloudflareClient | None = None) -> dict[str, Any] | No
 def export(path: str | Path, result: dict[str, Any]) -> None:
     """Write the listing as JSON, mode 0600 (it carries the zone and record names); never a token.
 
-    The document is serialised first and the file is replaced atomically, so a serialisation or write error
-    leaves an existing export byte-identical instead of truncating it.
+    The document is serialised first and written through the shared atomic writer, so a serialisation or write
+    error leaves an existing export byte-identical instead of truncating it.
     """
     doc = {"zone": result["zone"], "zone_id": result["zone_id"], "noted_at": result["at"],
            "records": result["records"]}  # fmt: skip
     data = (json.dumps(doc, indent=2, sort_keys=True) + "\n").encode("utf-8")
-    target = os.fspath(path)
-    parent = os.path.dirname(os.path.abspath(target))
-    fd, tmp = tempfile.mkstemp(prefix=f".{os.path.basename(target)}.", suffix=".tmp", dir=parent)
-    try:
-        if hasattr(os, "fchmod"):
-            os.fchmod(fd, 0o600)  # mkstemp already uses 0600; make it explicit on every platform
-        with os.fdopen(fd, "wb") as fh:
-            fd = -1
-            fh.write(data)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, target)  # a symlink at the target is replaced, never followed
-    except BaseException:
-        if fd != -1:
-            os.close(fd)
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    atomic_write(path, data)

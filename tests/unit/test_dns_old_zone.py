@@ -265,10 +265,11 @@ def test_a_failed_rename_leaves_the_old_file_and_no_temp_behind(rt, monkeypatch,
     def broken_replace(src, dst):
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(old_zone.os, "replace", broken_replace)
+    monkeypatch.setattr(os, "replace", broken_replace)
     payload = {"zone": OTHER, "zone_id": "z1", "at": None, "records": []}
-    with pytest.raises(OSError):
+    with pytest.raises(OSError) as caught:
         old_zone.export(out, payload)
+    assert caught.value.errno == 28, "the write error surfaces unchanged"
     assert out.read_bytes() == b"known contents\n"
     assert not list(tmp_path.glob(".old.json.*")), "the temp file must not be left behind"
 
