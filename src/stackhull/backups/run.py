@@ -411,7 +411,7 @@ def _job(ctx: JobContext, params: dict[str, Any]) -> None:
     if status in ("ok", "partial"):  # a partial night still holds sets; retention must not stall behind it
         try:
             prune(rt)
-        except Exception:  # noqa: BLE001 - a failed prune must not hide the run's own result
+        except Exception:  # a failed prune must not hide the run's own result
             if status == "ok":
                 raise
             ctx.log("retention: failed")

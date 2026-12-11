@@ -819,9 +819,9 @@ def _apply_manager(setdir: Path, host: ManagerHost, out: Callable[[str], None], 
 
 def defined_ids(state: Path, bootstrap: Any = None) -> set[str]:
     """Return the app ids this host can define: the bundled manifests, the bootstrap's fixtures, the packs."""
-    from stackhull.apps.fixtures import apply_fixtures, load_fixtures  # noqa: PLC0415
-    from stackhull.apps.packs import load_packs  # noqa: PLC0415
-    from stackhull.apps.registry import Registry  # noqa: PLC0415
+    from stackhull.apps.fixtures import apply_fixtures, load_fixtures
+    from stackhull.apps.packs import load_packs
+    from stackhull.apps.registry import Registry
 
     registry = Registry.load()
     if bootstrap is not None:
@@ -842,7 +842,7 @@ def _undefined(host: ManagerHost, state: Path) -> list[str]:
         return []
     try:
         known = (host.defined or defined_ids)(state)
-    except Exception as exc:  # noqa: BLE001 - the restore is done; the report is best effort
+    except Exception as exc:  # the restore is done; the report is best effort
         return [f"the app-definition check failed ({type(exc).__name__})"]
     known |= {r["id"] for r in _live(state, "SELECT id FROM custom_apps")}
     missing = sorted(installed - known)
@@ -881,7 +881,7 @@ def _drift(host: ManagerHost, paths: StatePaths) -> list[str]:
         drift.record(db, report, actor="operator")
         lines += [f"{a} ({', '.join(k)})" for a, k in sorted(report.drift.items())]
         lines += [f"{a}: {drift.BUSY}" for a in report.skipped]
-    except Exception as exc:  # noqa: BLE001 - the restore is done; the report is best effort
+    except Exception as exc:  # the restore is done; the report is best effort
         lines.append(f"the drift check failed ({type(exc).__name__})")
     finally:
         db.close()
