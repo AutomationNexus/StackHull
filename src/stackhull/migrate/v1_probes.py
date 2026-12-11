@@ -151,7 +151,7 @@ def read_key(app: str, dirs: Sequence[Path], tmp: Path) -> tuple[str, Secret | N
             if rows is None:
                 return UNREADABLE, None
             found = {str(name): key for name, key in rows}
-            raw = next((found[name] for name in NAMES if found.get(name)), None)
+            raw = next((found[name] for name in NAMES if name in found and found[name] is not None), None)
         else:
             names, fn = _FILE_KEYS[app]
             text = read_text(dirs, names)
@@ -160,7 +160,9 @@ def read_key(app: str, dirs: Sequence[Path], tmp: Path) -> tuple[str, Secret | N
             raw = fn(text)
     except (ValueError, TypeError, AttributeError, yaml.YAMLError, configparser.Error):
         return UNREADABLE, None
-    val = raw.strip() if isinstance(raw, str) else ""
+    if isinstance(raw, bytes):
+        raw = raw.decode("utf-8", "replace")
+    val = raw.strip() if isinstance(raw, str) else ("" if raw is None else str(raw).strip())
     return (PRESENT, Secret(f"{app}.api_key", val)) if val else (MISSING, None)
 
 
