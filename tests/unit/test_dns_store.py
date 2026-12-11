@@ -134,6 +134,12 @@ def test_pending_is_unique_per_action_and_record(db):
     assert store.drop_pending(db, items[0].id) and len(store.list_pending(db)) == 1
 
 
+def test_the_retired_foreign_update_action_cannot_be_queued(db):
+    with pytest.raises(store.DnsStoreError):
+        store.queue_pending(db, action="update_foreign", record_json="{}", reason="x")
+    assert store.list_pending(db) == []
+
+
 def test_dns_settings_defaults_and_validation(db):
     s = DnsSettings()
     assert (s.mode, s.ttl, s.report_address, s.caa, s.tlsa, s.lan_rewrites, s.write_cap, s.mta_sts_mode) == (
