@@ -28,6 +28,7 @@ KINDS = ("missing", "extra", "labels", "digest", "stack_file", "files")
 MAX_PATHS = 10  # relative paths kept in the activity row and named in the job log (never contents/digests)
 _REV, _HASH = "io.stackhull.rev", "io.stackhull.render-hash"
 RESTARTS = "apps.restarts"
+DEFINITION_MISSING = "apps.definition_missing"
 V1_IMAGE = "apps.v1_image"
 PENDING_REDEPLOY = "apps.pending_redeploy"
 LOOP_COUNT = 3  # RestartCount on the container as it runs now; a recreate (every deploy) resets it to 0
@@ -253,6 +254,24 @@ def check_apps_restarts(ctx: CheckContext) -> CheckResult | None:
     return CheckResult(RESTARTS, "warn", summary, hint, {"containers": looping})
 
 
+def check_apps_definition_missing(ctx: CheckContext) -> CheckResult | None:
+    """Doctor check ``apps.definition_missing``: installed apps whose manifest the registry no longer ships.
+
+    Such an app keeps its row, its containers and its stored options, but nothing can render or manage it until its
+    definition is back: reinstall the pack that carried it, or remove the app.
+    """
+    if ctx.db is None or ctx.registry is None:
+        return None
+    shipped = {m.id for m in ctx.registry.all()}
+    missing = [a for a in records.installed_apps(ctx.db) if a not in shipped]
+    if not missing:
+        return None
+    return CheckResult(DEFINITION_MISSING, "fail",
+                       f"installed app(s) with no definition: {', '.join(missing)}",
+                       "reinstall the app's pack (cs pack add <path>) or remove the app (cs remove <app>)",
+                       {"apps": missing})  # fmt: skip
+
+
 def check_apps_v1_image(ctx: CheckContext) -> CheckResult | None:
     """Doctor check ``apps.v1_image``: apps still on the v1 image adopted at cutover, and its user (WP-116).
 
@@ -341,5 +360,6 @@ def register_schedule(scheduler: Any) -> None:
 register_kind(KIND, _job, locks=lambda params, rt: [])
 register_check(ACTION, check_apps_drift, order=62, phases=["doctor"])
 register_check(RESTARTS, check_apps_restarts, order=62, phases=["doctor"])
+register_check(DEFINITION_MISSING, check_apps_definition_missing, order=62, phases=["doctor"])
 register_check(V1_IMAGE, check_apps_v1_image, order=62, phases=["doctor"])
 register_check(PENDING_REDEPLOY, check_apps_pending_redeploy, order=62, phases=["doctor"])

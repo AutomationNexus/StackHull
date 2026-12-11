@@ -38,6 +38,19 @@ def test_list_apps_and_the_installed_filter(api):
     assert [a["id"] for a in c.get("/api/apps?installed=false").json()["apps"]] == ["solo", "web"]
 
 
+def test_an_installed_app_without_a_definition_is_named(api):
+    from stackhull.core.checks import run_checks
+    from stackhull.lifecycle import drift
+
+    install_rows(api, "ghost")  # the registry ships no definition for this id
+    rows = {a["id"]: a for a in api.client().get("/api/apps?installed=true").json()["apps"]}
+    assert rows["ghost"]["installed"] is True
+    assert rows["ghost"]["state"] == "definition-missing"
+    failed = run_checks(api.rt.check_context, phase="doctor", ids=[drift.DEFINITION_MISSING])
+    assert [(r.id, r.status) for r in failed] == [(drift.DEFINITION_MISSING, "fail")]
+    assert "ghost" in failed[0].summary and failed[0].hint
+
+
 def test_get_app_adds_the_manifest_facts(api):
     body = api.client().get("/api/apps/web").json()
     assert (body["id"], body["name"], body["group"], body["requires"]) == (
