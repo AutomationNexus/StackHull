@@ -30,4 +30,3 @@ def test_a_keyword_without_the_marker_is_never_skipped(monkeypatch):
     conftest.pytest_collection_modifyitems(SimpleNamespace(), [*plain, *marked])
     assert all(not i.added for i in plain)
     assert all(i.added for i in marked)
-
