@@ -311,7 +311,7 @@ def test_tautulli_starts_on_sso_then_keeps_only_api_open_to_its_own_login():
     for k, v in out.files.items():
         if k != "static.yml":
             rs |= yaml.safe_load(v)["http"].get("routers") or {}
-    assert rs["app-tautulli"]["middlewares"] == ["cs-sso@file"]
+    assert rs["app-tautulli"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
     byp = rs["app-tautulli-bypass"]
-    assert byp["middlewares"] == ["cs-strip@file"] and byp["priority"] > rs["app-tautulli"]["priority"]
+    assert byp["middlewares"] == ["cs-hsts@file", "cs-strip@file"] and byp["priority"] > rs["app-tautulli"]["priority"]
     assert "Path(`/api`)" in byp["rule"] and "PathPrefix(`/api/`)" in byp["rule"] and "/home" not in byp["rule"]
