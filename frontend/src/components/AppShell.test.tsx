@@ -46,7 +46,7 @@ function renderShell(value: Auth) {
 describe('the shell', () => {
   test('renders the Main navigation landmark, the page and the log-out control', () => {
     mount()
-    const nav = screen.getByRole('navigation', { name: 'Main' })
+    const nav = screen.getByRole('navigation', { name: 'StackHull main' })
     expect(within(nav).getAllByRole('link')).toHaveLength(NAV.length)
     expect(screen.getByText('home page')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Log out' })).toBeInTheDocument()
@@ -89,7 +89,7 @@ describe('the shell', () => {
       throw new Error('storage blocked')
     })
     mount()
-    expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'StackHull main' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Log out' })).toBeInTheDocument()
     expect(document.querySelector('.app')).toHaveAttribute('data-nav', 'full')
     expect(document.documentElement.dataset.theme).toBe('dark')

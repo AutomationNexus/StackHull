@@ -1,6 +1,7 @@
 /* Sidebar (WP-52): the nav.ts sections with their icons, collapsing to the 56 px rail. In the rail the
    labels are clipped visually only (`components.css` container query), so every link keeps its accessible
-   name — the `aria-label` makes that explicit for assistive technology too. */
+   name — the `aria-label` makes that explicit for assistive technology too. The brand keeps its mark in the
+   rail, and the navigation's own name carries the product name even where the wordmark is clipped. */
 import { NavLink } from 'react-router'
 import { useAttention } from '../../hooks/useAttention'
 import { NAV, NAV_ICONS } from '../../nav'
@@ -24,7 +25,7 @@ export function Sidebar({ rail, onToggleRail }: { rail: boolean; onToggleRail: (
           aria-label={toggleLabel} aria-expanded={!rail} aria-controls="main-nav" title={toggleLabel}
           icon={<Menu />} />
       </div>
-      <nav aria-label="Main" id="main-nav">
+      <nav aria-label="StackHull main" id="main-nav">
         {sections.map((s) => (
           <div key={s} className="nav-section">
             <h2>{s}</h2>

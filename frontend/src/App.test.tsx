@@ -48,7 +48,7 @@ test('a signed-in visitor gets the shell with the nav, and can log out', async (
     ...dashboard,
   })
   mount('/')
-  const nav = await screen.findByRole('navigation', { name: 'Main' })
+  const nav = await screen.findByRole('navigation', { name: 'StackHull main' })
   expect(nav).toHaveTextContent('Dashboard')
   expect(nav).toHaveTextContent('Store')
   await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
@@ -109,7 +109,7 @@ test('/network/map renders the Network map page inside the shell', async () => {
     () => expect(screen.getByRole('region', { name: 'Network segmentation' })).toBeInTheDocument(),
     { timeout: 10_000 },
   )
-  expect(screen.getByRole('navigation', { name: 'Main' })).toHaveTextContent('Network map')
+  expect(screen.getByRole('navigation', { name: 'StackHull main' })).toHaveTextContent('Network map')
 })
 
 test('before setup every route goes to the wizard path', async () => {
@@ -135,7 +135,7 @@ test('a routed page loads behind the fallback, inside the shell, then shows its 
   mount('/settings/storage')
   expect(await screen.findByText('Loading page')).toBeInTheDocument()
   // the shell is already up while the page chunk loads
-  expect(await screen.findByRole('navigation', { name: 'Main' })).toBeInTheDocument()
+  expect(await screen.findByRole('navigation', { name: 'StackHull main' })).toBeInTheDocument()
   expect(screen.getByText('Loading page')).toBeInTheDocument()
   storageGate.open()
   expect(await screen.findByRole('heading', { name: 'Storage' }, { timeout: 10_000 })).toBeInTheDocument()
