@@ -295,8 +295,8 @@ stopped part way and was not restored since; `cs update <app> --rollback` or the
 clears it, as does a later update that applies, a redeploy of the app that succeeds, or the
 stack being back on its recorded render; see [updates and backups](updates-and-backups.md)), `jobs.interrupted`
 (a job a manager stop or restart cut off in the last 24 hours, grouped by kind and app; it says whether the job
-had started and how to repeat it, and clears once the same kind succeeds for that app; an update or rollback that
-had started is reported by `update.interrupted` alone) and
+had started and how to repeat it, and clears once the same kind succeeds for that app; a started update or
+rollback of an app that `update.interrupted` already reports is left to that item, any other one is listed here) and
 `source.error` (a check that
 could not run; the cause is in the manager log, never in the response). The answer is cached for 15 seconds, so
 polling it is cheap; it writes nothing and never asks the network.

@@ -702,6 +702,32 @@ def test_a_daemon_error_after_a_list_that_answered_opens_no_episode(api, monkeyp
     assert not docker_watch.down() and events == []
 
 
+def test_a_slow_daemon_does_not_end_an_open_episode_each_build(api, monkeypatch):
+    """The list answers but an inspect cannot reach the daemon: the episode the tick opened stays open, no new event."""
+    from stackhull import notify
+    from stackhull.lifecycle import docker_watch, shared_vpn
+
+    events: list[str] = []
+    monkeypatch.setattr(notify, "SINKS", [lambda event, data: events.append(event)])
+
+    def down(*a, **k):
+        raise DockerUnavailable("The Docker daemon is not reachable.")
+
+    docker_watch.note_down()  # the scheduled check opened the episode
+    install(api.rt, "a")
+    monkeypatch.setattr(api.rt.docker, "list_containers", lambda labels, all=True: [])
+    monkeypatch.setattr(api.rt.docker, "inspect_container", down)
+    monkeypatch.setattr(shared_vpn, "deployed", lambda r: ["a"])
+    for _ in range(2):
+        doc = attention.collect(api.rt, now=NOW)
+        assert docker_watch.down()
+        assert [i["id"] for i in doc["items"] if i["kind"] == "docker.unreachable"] == ["docker.unreachable"]
+    assert events == ["docker_unreachable"]  # opened once; never ended and reopened
+    monkeypatch.setattr(api.rt.docker, "inspect_container", lambda name, **k: None)
+    attention.collect(api.rt, now=NOW)  # every call answered: the episode ends
+    assert not docker_watch.down()
+
+
 def test_a_raising_daemon_source_is_a_source_error_not_a_failed_route(api):
     def bad(ctx):
         raise RuntimeError("boom")
@@ -803,16 +829,46 @@ def test_an_interrupted_group_describes_its_latest_job(api):
     assert "latest: it had started" in item["detail"] and "an earlier one" not in item["detail"]
 
 
-def test_a_started_update_or_rollback_is_left_to_its_own_item(api):
-    """One warning for an update cut off mid-flight (the rollback advice), not a second one saying to retry it."""
+def test_a_started_update_is_left_to_the_update_item_only_while_that_item_shows(api, monkeypatch):
+    """One warning for an update the rollback advice covers; any other started update still shows here."""
+    from stackhull.updates import apply
+
     rt = api.rt
+    install(rt, "web")
+    install(rt, "db")
+    monkeypatch.setattr(apply, "interrupted_restore_point",  # an open restore point for web only
+                        lambda r, app_id: {"job_id": 1, "outcome": "interrupted"} if app_id == "web" else None)
     started = iso(-timedelta(hours=1, minutes=5))
     interrupted(rt, "update.apply", iso(-timedelta(hours=1)), "web", started=started)
-    interrupted(rt, "update.rollback", iso(-timedelta(minutes=50)), "web", started=started)
-    assert only(rt, "jobs.interrupted") == []
-    interrupted(rt, "update.apply", iso(-timedelta(minutes=40)), "db")  # cut off while queued: no work, no snapshot
+    interrupted(rt, "update.rollback", iso(-timedelta(minutes=55)), "web", started=started)
+    interrupted(rt, "update.apply", iso(-timedelta(minutes=50)), "db", started=started)  # no restore point left open
+    interrupted(rt, "update.rollback", iso(-timedelta(minutes=45)), "db", started=started)  # e.g. of an applied one
+    ids = sorted(i["id"] for i in only(rt, "jobs.interrupted"))
+    assert ids == ["jobs.interrupted:update.apply:db", "jobs.interrupted:update.rollback:db"]
+    assert [i["id"] for i in only(rt, "update.interrupted")] == ["update.interrupted:web"]
+
+
+def test_a_queued_update_cut_off_before_it_started_is_still_listed(api, monkeypatch):
+    from stackhull.updates import apply
+
+    rt = api.rt
+    install(rt, "web")
+    monkeypatch.setattr(apply, "interrupted_restore_point", lambda r, app_id: {"job_id": 1, "outcome": "interrupted"})
+    interrupted(rt, "update.apply", iso(-timedelta(minutes=40)), "web")
     (item,) = only(rt, "jobs.interrupted")
-    assert item["id"] == "jobs.interrupted:update.apply:db" and "none of its work was done" in item["detail"]
+    assert item["id"] == "jobs.interrupted:update.apply:web" and "none of its work was done" in item["detail"]
+
+
+def test_a_failing_update_check_hides_no_interrupted_row(api, monkeypatch):
+    from stackhull.updates import apply
+
+    def boom(r, app_id):
+        raise RuntimeError("unreadable snapshot")
+
+    install(api.rt, "web")
+    monkeypatch.setattr(apply, "interrupted_restore_point", boom)
+    interrupted(api.rt, "update.apply", iso(-timedelta(hours=1)), "web", started=iso(-timedelta(hours=1, minutes=5)))
+    assert [i["id"] for i in only(api.rt, "jobs.interrupted")] == ["jobs.interrupted:update.apply:web"]
 
 
 def test_interrupted_jobs_sit_beside_the_stalled_queue_source():
