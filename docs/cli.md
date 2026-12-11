@@ -2,9 +2,10 @@
 
 `cs` runs on the host as root. Most verbs talk to the running service through its local API with
 the local token (readable by root only), so they need the service running; `cs setup`, `cs serve`,
-`cs doctor`, `cs selftest`, `cs migrate`, `cs adopt`, `cs uninstall`, `cs self-update` and the
-manager restore work on the host directly. The local token counts as re-authenticated (see
-[security.md](security.md)).
+`cs doctor`, `cs selftest`, `cs migrate --dry-run`, `cs adopt`, `cs uninstall` and the manager
+restore (`cs backup restore <set> --manager`) work on the host directly. `cs self-update` and the
+other `cs migrate` modes need the running service: with it stopped they exit 1 and say so. The
+local token counts as re-authenticated (see [security.md](security.md)).
 
 Common options:
 
