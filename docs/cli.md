@@ -153,7 +153,7 @@ See [apps.md](apps.md#app-generations-and-the-one-way-upgrade).
 | `cs switch ls [--json]`, `cs switch show <id> [--json]` | List the switches (id, group, from to, state, window end), or show one |
 | `cs switch rollback <id> [--yes]` | Roll a parked switch back: the old app returns exactly as parked, data created on the new app is lost (`--json` is refused here and on finalize, exit 2) |
 | `cs switch finalize <id> --confirm "FINALIZE <app>"` | Delete the parked app's retained config and snapshot (typed phrase; `--yes` is not enough) |
-| `cs switch alias rm <group> <label>` | Stop routing a kept alias; its DNS record waits in the DNS review |
+| `cs switch alias rm <group> <label> [--json]` | Stop routing a kept alias; its DNS record waits in the DNS review |
 
 See [operator/switch.md](operator/switch.md).
 
