@@ -169,7 +169,7 @@ Every installable app is one of four login classes. The class comes from the app
 | Immich | Files and documents | Yes | Stackhull sign-in, then own login | Own login, once verified | — | Login switch |
 | Paperless | Files and documents | Yes | Own login | Own login | — | Login switch |
 | SFTPGo | Files and documents | Yes | Own login | Own login | — | Login switch |
-| AdGuard | Network | Yes | Own login | Own login | — | Login switch |
+| AdGuard | Network | Yes | Own login | Own login | /dns-query, /apple | Login switch |
 | Better-ccflare | Network | Yes | Stackhull sign-in, then own login | Own login, once verified | /v1, /health | Login switch |
 | WG-Easy | Network | Yes | Own login | Own login | — | Login switch |
 | BetterDesk | Remote access | Yes | Own login | Own login | — | Login switch |

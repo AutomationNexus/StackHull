@@ -29,7 +29,9 @@ containers:
       - { container: 853, proto: tcp, default_host: null, forward: required, probe: tls }
       - { container: 853, proto: udp, default_host: null, forward: required, probe: quic }
 exposure: { default: domain, allowed: [internal, lan, domain] }
-auth: { default: app }
+# DoH clients (/dns-query, the ClientID form /dns-query/<id>) and the Apple profile downloads (/apple/...) cannot sign in to
+# the panel, so behind the Stackhull sign-in (the Login switch, or the login guard) those paths keep AdGuard's own answer
+auth: { default: app, bypass_paths: [/dns-query, /apple] }
 own_login: true
 login_check: { path: /, expect: ["3xx"], location: login.html }
 # verify_ports stays empty: the swap handshakes 853 on every renewal and attach, which would fail while CS does
