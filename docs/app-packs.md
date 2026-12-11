@@ -181,17 +181,20 @@ three hooks in its `hooks.py` for that; each is optional, and Stackhull never ca
 
 A rotation runs in this order: stop the app, `harvest` hook (`ctx.stage == "rotate"`), render, start, health
 gate, `rotate` hook (a second health gate if the hook restarted a container itself), then the new value is
-stored and links re-sync, and the credentials check runs. The new value is stored only after the `rotate` hook
-returns `True`. If the hook fails, times out (120 s by default, `TIMEOUTS = {"rotate": ...}` changes it), returns
+stored and links re-sync, and the credentials check runs. The new value is stored as the app's confirmed value
+only after every step has passed, the `rotate` hook returning `True` included; a failed rotation may still keep it,
+marked unconfirmed (see below). If the hook fails, times out (120 s by default, `TIMEOUTS = {"rotate": ...}` changes it), returns
 anything but `True`, or any step or gate fails, the job fails and the old value is put back the same way: the app
 is stopped again (a `harvest` hook writes into the app's own config, which a running app may save over), the old
 value is harvested, rendered and started, and the health gate runs. The `rotate` hook runs once more, with the old
 value, only when it had returned `True`, since only then had it written the new value into the app's own copy; a
 hook that declined the name (a bare return, any other answer, or a raise) is not run again.
 
-Stackhull then keeps the value the app most likely holds. The new value can reach three places: the app's
-configuration (where a `harvest` hook writes it), the stack's environment file (the render) and the app's own copy
-(a `rotate` hook that returned `True`). A step that failed counts as having placed nothing.
+Stackhull then keeps the value the app most likely holds. The new value can reach four places: the app's
+configuration (where a `harvest` hook writes it), the stack's environment file (the render), the app's containers
+(the start that recreates them) and the app's own copy (a `rotate` hook that returned `True`). A step that failed
+counts as having placed nothing. For a `harvest: none` secret only the app's own copy counts, since the app reads
+neither its configuration nor its environment for that value after its first start (see below).
 
 - If the new value reached none of them, it is discarded and the stored value is left exactly as it was.
 - If the restore put the old value back everywhere the new one reached, the stored old value stays as it is.
@@ -202,8 +205,11 @@ configuration (where a `harvest` hook writes it), the stack's environment file (
   only the reset inside the app is left.
 
 A fresh check is queued whenever a place may still hold the new value, and after a `rotate` hook that failed (it
-raised or timed out), since it may have written the value before failing. The job also says whether the app is
-up, that is whether its last start passed the health gate; an app left down or unhealthy needs the operator.
+raised or timed out), since it may have written the value before failing. The job log has a line of its own that
+says where the value is now and whether the app is up (whether its last start passed the health gate). When the
+restore finished, the job fails with the rotation's own error; when it did not, or there was no earlier value, the
+job's error starts with that same text and gives the causes after it. An app left down or unhealthy, or one the
+restore could not stop (its state is then unknown), needs the operator.
 
 A `rotate` hook alone does not make a `harvest: none` secret rotatable: that secret must also set
 `rotatable: true` **explicitly** in `app.yml`. Stackhull does not place a `harvest: none` value into the app's
