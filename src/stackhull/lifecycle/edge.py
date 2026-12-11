@@ -685,10 +685,24 @@ def _apply_job(ctx: JobContext, p: dict[str, Any]) -> EdgeResult:
 
 def _on_settings(rt: Any) -> Callable[[str, list[str], str], None]:
     def listener(group: str, changed: list[str], actor: str) -> None:
+        domain_changed = group == "edge" and "domain" in changed
         if group in ("edge", "network"):
-            trigger_apply(rt, links=group == "edge" and "domain" in changed)
+            trigger_apply(rt, links=domain_changed)
+        if domain_changed and not rt.settings.edge.domain:
+            _queue_teardown(rt)
 
     return listener
+
+
+def _queue_teardown(rt: Any) -> None:
+    """Queue ``edge.apply`` once the domain is cleared, so the routes, TLS and certificate stop being served.
+
+    ``apply_edge`` makes the empty-domain decision itself. No links sync follows: there is no host to point them at.
+    """
+    runner = getattr(rt, "runner", None)
+    if runner is not None and runner.accepting:
+        with contextlib.suppress(JobConflict):  # an apply already queued reads the cleared domain too
+            runner.submit("edge.apply", {}, actor="system")
 
 
 def start_triggers(rt: Any) -> None:
