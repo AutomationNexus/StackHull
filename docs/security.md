@@ -385,5 +385,8 @@ Every HTTPS response from the panel, the apps and the external routes carries
 `Strict-Transport-Security: max-age=31536000`, one year, with no `includeSubDomains` and no `preload`. The manager
 adds it only to a request that arrived over HTTPS through the edge, and the edge adds it only on its HTTPS
 entrypoint, so the plain-HTTP redirect, the ACME challenge and loopback calls never carry it. HSTS applies to the
-whole host name, not to one port: when `edge.https_port` is not 443, a browser that has seen the header for a host
-also upgrades plain-HTTP requests to that host on every port.
+whole host name, not to one port: once a browser has seen the header for a host, a plain `http://host` request is
+upgraded to `https://host:443` before it is sent, so the plain-HTTP entry's redirect is never reached. With the
+default `edge.https_port` of 443 that upgrade reaches the edge; with any other `edge.https_port`, nothing listens
+on 443, so the plain-HTTP entry dead-ends instead of reaching the redirect, and the host must be used as
+`https://host:<https_port>`.
