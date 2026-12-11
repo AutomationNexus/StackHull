@@ -195,6 +195,8 @@ Every installable app is one of four login classes. The class comes from the app
 
 Stackhull moves a "Stackhull sign-in, then own login" app to its own login once that login (or, for an app with no account until setup, its setup) checks out (retrying every 15 minutes until then). If Stackhull cannot confirm it, the Stackhull sign-in stays on and nothing is left open. An app already installed when this behaviour arrived keeps the mode it has. See [apps.md](apps.md#login-domain-apps).
 
+Better-ccflare starts strict on a new install: its bypass paths (`/v1`, `/health`) are only opened by the opt-in `sso+bypass` mode, so until the app's own login is verified the Stackhull sign-in covers every path and `/v1` is not reachable. The policy moves it to its own login once a `btr-` API key exists (the app answers 401 on `/api/accounts`), after which `/v1` is guarded by that key. A host that already stored `sso+bypass` keeps that mode and its bypass, and a stored `app` is unchanged; the policy still moves an installed `sso+bypass` row to `app` when the key check passes. `cs doctor` reports `apps.ccflare_api_keys` as a failure while the app is on the domain, has no active key and its mode leaves `/v1` open.
+
 `cs doctor` covers the result: `auth.login_policy` (an app still waiting for its own login), `edge.lan_without_login` (an app with no login of its own on a LAN port), `edge.app_login_only` (an app published on its own login only) and `edge.app_login_off` (an app's own login is off, so the Stackhull sign-in is forced back on).
 
 RustDeskServer has no web interface and no login at all. Its **Own login** row only mirrors a flag its sign-in mode needs; its clients authenticate with the server key pair, not a password.

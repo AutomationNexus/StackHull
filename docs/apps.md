@@ -96,12 +96,16 @@ as `apps.stalwart_exchange`. See `docs/operator/mail-exchange.md`.
 and has a web dashboard. Stackhull runs the upstream image `ghcr.io/tombii/better-ccflare` (pinned, semver `3.x`)
 with the image's own default command (`--serve --port 8080`). The host is `ccflare.<domain>`.
 
-- **Login split.** The default login mode is `sso+bypass`: the dashboard and `/api` need the Stackhull sign-in. `/v1` (the
-  proxy API) and `/health` bypass it, because API clients cannot sign in through a browser flow. The bypass matches
-  exactly `/v1` and paths under `/v1/`, so `/v1x` stays behind SSO. `/v1` is protected by better-ccflare's own
-  `btr-` API keys: create one in the dashboard before you point a client at it. `cs doctor` warns
-  (`apps.ccflare_api_keys`) when the app is on the domain and no active key exists, because then `/v1` is open to
-  anyone who can reach it. The check reads `api_keys.is_active` from the database read-only and never prints a key.
+- **Login split.** A fresh install starts strict: the Stackhull sign-in covers every path, `/v1` now included, until the
+  app's own login is verified. The login policy then moves it to `app`, where `/v1` (the proxy API) and `/health` are
+  reachable by clients that authenticate with better-ccflare's own `btr-` API keys, while the dashboard and `/api`
+  keep the app's login. Create a key in the dashboard before you point a client at it. The optional `sso+bypass`
+  mode does the reverse: the dashboard and `/api` keep the Stackhull sign-in while `/v1` and `/health` bypass it,
+  because API clients cannot sign in through a browser flow. The bypass matches exactly `/v1` and paths under `/v1/`,
+  so `/v1x` stays behind SSO. It is opt-in and never chosen on a fresh install. `cs doctor` fails
+  (`apps.ccflare_api_keys`) when the app is on the domain, has no active key and its mode leaves `/v1` open
+  (`sso+bypass` or `app`); under strict `sso` it reports ok, because nothing is reachable. The check reads
+  `api_keys.is_active` from the database read-only and never prints a key.
 - **Clients.** Set `ANTHROPIC_BASE_URL=https://ccflare.<domain>` and `ANTHROPIC_AUTH_TOKEN=btr-...`.
 - **Settings** (`cs app settings better-ccflare`, or the app's Settings tab): `lb_strategy` (default
   `session-affinity`, which is not upstream's default `session`: a client that sends no `metadata.user_id` is routed

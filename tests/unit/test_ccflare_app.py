@@ -22,8 +22,10 @@ def test_the_manifest_is_in_the_registry_with_its_settings():
     m = Registry.load().get("better-ccflare")
     assert m.containers.main.tag == "3.6.23" and m.http_port == 8080
     assert m.containers.main.command == ("--serve", "--port", "8080")
-    # WP-261i: its own login is the default; a first install renders SSO first and moves once login_check passes
-    assert m.auth.default == "app" and m.login_policy and m.install_auth_mode == "sso+bypass"
+    # WP-261i: its own login is the default; a first install renders the strict sign-in first and moves once
+    # login_check passes. The bypass is an opt-in mode, never the one a fresh install starts on.
+    assert m.auth.default == "app" and m.login_policy and m.sso_mode == "sso" and m.install_auth_mode == "sso"
+    assert "sso+bypass" in m.auth_allowed
     assert m.auth.bypass_paths == ("/v1", "/health")
     assert m.settings_extra_env.enabled and len(m.settings) == 14
 
@@ -71,6 +73,16 @@ def test_the_health_probe_reads_an_answer_that_does_not_need_an_account():
     assert probe.path == "/api/accounts" and probe.expect == (200, 401)
 
 
+def test_a_first_install_renders_the_strict_sign_in_and_no_bypass_router():
+    """The opt-in bypass is not what a fresh install gets: every path, /v1 included, starts behind the sign-in."""
+    m = Registry.load().get("better-ccflare")
+    assert m.install_auth_mode == "sso"
+    out = render_edge(make_settings(), [AppEdge(m, "domain", m.install_auth_mode)], ("172.30.0.1", 8800))
+    doc = yaml.safe_load(next(v for k, v in out.files.items() if k.endswith("better-ccflare.yml")))
+    assert "app-better-ccflare-bypass" not in doc["http"]["routers"]
+    assert doc["http"]["routers"]["app-better-ccflare"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
+
+
 def test_only_v1_and_health_bypass_sso_and_not_a_longer_path():
     m = Registry.load().get("better-ccflare")
     out = render_edge(make_settings(), [AppEdge(m, "domain", "sso+bypass")], ("172.30.0.1", 8800))
@@ -81,11 +93,11 @@ def test_only_v1_and_health_bypass_sso_and_not_a_longer_path():
     assert doc["http"]["routers"]["app-better-ccflare"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
 
 
-def _ctx(tmp_path, *, installed=True, exposure="domain"):
+def _ctx(tmp_path, *, installed=True, exposure="domain", mode="sso+bypass"):
     db = Database(tmp_path / "cs.db")
     db.migrate()
     if installed:
-        records.upsert_app(db, "better-ccflare", options={}, exposure=exposure, auth_mode="sso+bypass")
+        records.upsert_app(db, "better-ccflare", options={}, exposure=exposure, auth_mode=mode)
         records.mark_installed(db, "better-ccflare", 1)
     settings = SimpleNamespace(paths=SimpleNamespace(config_root=str(tmp_path / "cfg")))
     return SimpleNamespace(db=db, settings=settings, registry=Registry.load())
@@ -102,15 +114,23 @@ def _make_db(tmp_path, rows, *, table=True):
     conn.close()
 
 
-def test_no_active_key_warns_without_printing_a_key(tmp_path):
+@pytest.mark.parametrize("mode", ["sso+bypass", "app"])
+def test_no_active_key_fails_while_the_mode_leaves_v1_open(tmp_path, mode):
     _make_db(tmp_path, [("a", "hash-secret-1", 0)])
-    r = cc.check_ccflare_api_keys(_ctx(tmp_path))
-    assert r.status == "warn" and "hash-secret-1" not in r.summary + str(r.data)
+    r = cc.check_ccflare_api_keys(_ctx(tmp_path, mode=mode))
+    assert r.status == "fail" and "hash-secret-1" not in r.summary + str(r.data)
+    assert mode in r.summary and "cs app login better-ccflare sso" in r.hint
 
 
-def test_an_empty_table_warns(tmp_path):
+def test_no_active_key_is_ok_under_the_strict_sign_in(tmp_path):
     _make_db(tmp_path, [])
-    assert cc.check_ccflare_api_keys(_ctx(tmp_path)).status == "warn"
+    r = cc.check_ccflare_api_keys(_ctx(tmp_path, mode="sso"))
+    assert r.status == "ok" and r.data == {"active_keys": 0, "auth_mode": "sso"}
+
+
+def test_an_empty_table_fails_on_the_open_bypass_mode(tmp_path):
+    _make_db(tmp_path, [])
+    assert cc.check_ccflare_api_keys(_ctx(tmp_path)).status == "fail"
 
 
 def test_an_active_key_is_ok(tmp_path):

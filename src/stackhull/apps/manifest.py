@@ -1426,9 +1426,14 @@ class AppManifest(_Model):
         return allowed
 
     @property
+    def sso_modes(self) -> tuple[str, ...]:
+        """Every allowed mode except ``app``, in order: the SSO variants the Login switch can start behind."""
+        return tuple(a for a in self.auth_allowed if a != "app")
+
+    @property
     def sso_mode(self) -> str | None:
         """The app's SSO mode under the Login switch: the first allowed mode that is not ``app`` (WP-244)."""
-        return next((a for a in self.auth_allowed if a != "app"), None)
+        return next(iter(self.sso_modes), None)
 
     def effective_auth_mode(self, stored: str) -> str:
         """Return the mode in force for a stored ``auth_mode`` (WP-244).
