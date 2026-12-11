@@ -765,7 +765,7 @@ def test_an_app_recorded_as_stopped_is_not_started_again_by_the_backup(world, mo
     force_stop_alpha(monkeypatch)
     rec = go(world.rt)
     assert rec.status == "succeeded" and [c[0] for c in calls] == ["stop"]  # stopped for the copy, not restarted
-    assert "alpha: recorded as stopped; left stopped" in log_text(world.rt, rec)
+    assert "alpha: not restarted; recorded as stopped" in log_text(world.rt, rec)
 
 
 def test_an_app_the_operator_stopped_is_archived_and_left_stopped(world, monkeypatch):
@@ -896,11 +896,12 @@ def test_reindex_survives_a_corrupt_file_entry_and_still_settles_the_row(world):
     s = fake_set(world, "20260610T030000Z", status="incomplete")
     (world.target / s / "index.json").write_text(json.dumps(
         {"set_id": s, "status": "ok", "apps": ["alpha"],
-         "files": ["not-an-entry", {"file": "alpha.tar.gz", "size": None}, {"file": "b", "size": "x"}]}),
+         "files": ["not-an-entry", {"file": "alpha.tar.gz", "size": None}, {"file": "b", "size": "x"},
+                   {"file": "c", "size": 1234}, {"file": "d", "size": float("inf")}]}),
         encoding="utf-8")  # fmt: skip
     run.prune(world.rt)  # a corrupt size must not stop retention
     r = row(world.rt, s)
-    assert (r["status"], r["scope"]) == ("ok", "alpha")
+    assert (r["status"], r["scope"], r["size"]) == ("ok", "alpha", 1234)  # valid sizes still count
 
 
 def test_reindex_counts_an_imported_set_with_a_manager_archive_as_a_full_set(world):

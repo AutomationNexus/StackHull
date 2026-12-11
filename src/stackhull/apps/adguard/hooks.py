@@ -63,7 +63,7 @@ TLS = "adguard.tls"
 TLS_FAILED = "cs-tls.failed"
 # WP-173 (ADR-082 g): written only on the wizard path of post_install; certs/adguard_dot.py reads it
 FRESH = "adguard.fresh"
-# D5: the doctor's ``apps.adguard_doh`` check reads the newest ``hook.adguard.doh`` row (insecure_enabled + probe)
+# the doctor's ``apps.adguard_doh`` check reads the newest ``hook.adguard.doh`` row (insecure_enabled + probe)
 DOH = "adguard.doh"
 DOH_PATH = "/dns-query"
 # a minimal RFC 1035 query for example.com A (id 0, RD): a 200 proves AdGuard serves the plain-HTTP DoH endpoint
@@ -264,7 +264,7 @@ def _doh_logged(ctx):
 
 
 def configure(ctx):
-    """Apply plain-HTTP DoH and Traefik trust (D5), then DoT/DoQ on the Stackhull certificate (WP-170)."""
+    """Apply plain-HTTP DoH and Traefik trust, then DoT/DoQ on the Stackhull certificate (WP-170)."""
     _doh_logged(ctx)
     _tls_logged(ctx)
 

@@ -233,7 +233,7 @@ def _stopper(ctx: JobContext, rt: Any, app_id: str, manifest: Any, health: list[
                 except HealthGateFailed:
                     health.append(True)
             else:
-                ctx.log(f"{app_id}: recorded as stopped; left stopped")
+                ctx.log(f"{app_id}: not restarted; recorded as stopped")
 
     return stop
 
@@ -521,7 +521,7 @@ def _size(f: Any) -> int:
     """One file's size from an index entry; a corrupt entry counts as 0 rather than stopping retention."""
     try:
         return int(f.get("size") or 0) if isinstance(f, dict) else 0
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
