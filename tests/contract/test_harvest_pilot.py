@@ -8,8 +8,10 @@ from fakes.qbittorrent import FakeQbit
 from stackhull.lifecycle import hookctx
 from stackhull.lifecycle.hooks import V1App
 from stackhull.links.harvest import ConfEditor, qbit_pbkdf2, qbit_verify
+from stackhull.render.files import open_subnets
 
 CONF = "qBittorrent/qBittorrent.conf"
+OPEN_CORE = (*open_subnets("172.30.0.0/24", "172.30.0.1"), *open_subnets("2001:db8:30::/64", "2001:db8:30::1"))
 DECLARED = {
     r"WebUI\Username", r"WebUI\Password_PBKDF2", r"WebUI\Port", r"WebUI\HostHeaderValidation",
     r"WebUI\ReverseProxySupportEnabled", r"Downloads\SavePath", r"WebUI\TrustedReverseProxiesList",
@@ -48,7 +50,8 @@ def test_qbittorrent_preseed_trusts_the_bridge_subnets_as_reverse_proxies(pilot)
     env.rt.settings = s.model_copy(update={"network": net})
     assert phase(env, "qbittorrent", "harvest", stage="preseed", mode="install").ok
     conf = ConfEditor((env.dir("qbittorrent") / CONF).read_text(encoding="utf-8"))
-    assert conf.get(r"WebUI\TrustedReverseProxiesList") == "172.30.0.0/24;fd00:cafe::/64"
+    v4 = ";".join(open_subnets("172.30.0.0/24", "172.30.0.1"))  # the core v4 gateway is never trusted
+    assert conf.get(r"WebUI\TrustedReverseProxiesList") == f"{v4};fd00:cafe::/64"
     assert conf.get(r"WebUI\ReverseProxySupportEnabled") == "true"
 
 
@@ -114,7 +117,7 @@ def test_hook_writes_stay_inside_the_declared_key_set(pilot):
     assert env.qb.writes == len(cats) + 2
     assert env.qb.prefs == {"autorun_enabled": False, "autorun_program": "", "auto_tmm_enabled": True,
                             "web_ui_reverse_proxy_enabled": True,
-                            "web_ui_reverse_proxies_list": "172.30.0.0/24;2001:db8:30::/64"}  # fmt: skip
+                            "web_ui_reverse_proxies_list": ";".join(OPEN_CORE)}  # fmt: skip
 
     before = path.read_bytes()
     v1 = V1App("qBittorrent", "/old", {}, "sha256:0", picked_password=env.key("qbittorrent", "webui_password"))

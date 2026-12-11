@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import traceback
 from collections.abc import Callable, Iterable, Mapping
 from importlib import resources
@@ -15,6 +16,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from stackhull.apps.manifest import AppManifest, Subpath
 from stackhull.apps.switch import GROUPS
+from stackhull.net import ipam
 
 _SUBPATH = TypeAdapter(Subpath)
 # Proxy trust when no network is known yet (before setup, tests, previews): only the app itself, never every peer.
@@ -74,13 +76,46 @@ def load_templates(app_id: str, root: Path | Traversable | None = None) -> dict[
     return _walk(files) if files.is_dir() else {}
 
 
+def open_subnets(subnet: str, gateway: Any) -> list[str]:
+    """Return ``subnet`` split around ``gateway``: a network's own gateway is never a proxy peer.
+
+    Docker sends a connection it proxies itself (host loopback, container-to-published-port, the IPv6 userland
+    proxy) from the network's gateway, so a peer that is the gateway could set the forwarded client address. The
+    remaining pieces cover the same addresses as ``subnet`` does minus the one. An unknown gateway, or one outside
+    the subnet, keeps the subnet whole.
+    """
+    try:
+        net = ipaddress.ip_network(subnet)
+        gw = ipaddress.ip_address(str(gateway))
+    except ValueError:
+        return [subnet]
+    if gw not in net:
+        return [subnet]
+    one = ipaddress.ip_network(f"{gw}/{net.max_prefixlen}")
+    if one == net:
+        return []
+    return [str(p) for p in sorted(net.address_exclude(one), key=lambda n: n.network_address)]
+
+
 def app_trusted_cidrs(settings: Any, own: Iterable[str] = ()) -> tuple[str, ...]:
     """Return the networks an app trusts forwarded client addresses from: its own stack net, then core, no duplicates.
 
-    Never empty: with no network known the loopback-only ``TRUSTED_FALLBACK`` applies, which trusts no other peer.
+    Each network's gateway is left out (``open_subnets``). Never empty: with no network known the loopback-only
+    ``TRUSTED_FALLBACK`` applies, which trusts no other peer.
     """
-    cidrs = tuple(dict.fromkeys((*own, *settings.network.trusted_proxy_cidrs)))
-    return cidrs or TRUSTED_FALLBACK
+    net = settings.network
+    cidrs = tuple(dict.fromkeys((*own, *net.trusted_proxy_cidrs)))
+    recorded = {str(net.v4_subnet): net.v4_gateway, str(net.v6_subnet): net.v6_gateway}
+    opened: list[str] = []
+    for cidr in cidrs:
+        gateway = recorded.get(cidr)
+        if gateway is None:
+            try:
+                gateway = ipam.gateway_for(ipaddress.ip_network(cidr))  # a stack network is created on it
+            except ValueError:
+                gateway = None
+        opened.extend(open_subnets(cidr, gateway))
+    return tuple(opened) or TRUSTED_FALLBACK
 
 
 def template_context(

@@ -12,12 +12,13 @@ from stackhull.apps.manifest import load_manifest
 from stackhull.core.paths import StatePaths
 from stackhull.lifecycle.alloc import desired_binds
 from stackhull.render.compose import RenderContext, render_app
-from stackhull.render.files import load_templates
+from stackhull.render.files import load_templates, open_subnets
 
 BUNDLED = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
 STATE = StatePaths(PurePosixPath("/var/lib/stackhull"))  # type: ignore[arg-type]
-CORE = "172.30.0.0/24,2001:db8:30::/64"
+CORE = ",".join(open_subnets("172.30.0.0/24", "172.30.0.1") + open_subnets("2001:db8:30::/64", "2001:db8:30::1"))
 OWN = ("10.89.5.0/24", "2001:db8:89:5::/64")
+OWN_CIDRS = ",".join(open_subnets("10.89.5.0/24", "10.89.5.1") + open_subnets("2001:db8:89:5::/64", "2001:db8:89:5::1"))
 KEYS = {
     "sftpgo": "SFTPGO_HTTPD__BINDINGS__0__PROXY_ALLOWED",
     "immich": "IMMICH_TRUSTED_PROXIES",
@@ -41,7 +42,7 @@ def test_an_app_on_the_core_network_trusts_the_core_subnets(app_id):
 
 @pytest.mark.parametrize("app_id", sorted(KEYS))
 def test_a_segmented_app_trusts_its_stack_network_first(app_id):
-    assert _env(app_id, trusted_subnets=OWN)[KEYS[app_id]] == f"{','.join(OWN)},{CORE}"
+    assert _env(app_id, trusted_subnets=OWN)[KEYS[app_id]] == f"{OWN_CIDRS},{CORE}"
 
 
 def test_sftpgo_reads_the_client_address_from_the_proxy_header_from_the_rightmost_entry():

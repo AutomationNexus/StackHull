@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import ipaddress
+import re
+
 import pytest
 from _lifecycle_helpers import StubCtx, hold
 
@@ -494,8 +497,9 @@ def test_override_is_visible_to_app_network_and_cleared_after(srt):
 def test_a_moving_app_configure_hook_sees_stack_then_core_subnets(hrt):
     ctx = Ctx(hrt)
     run_job(ctx, {})
-    # the job masks addresses in its log, so the count is what proves the hook saw both layouts: stack v4+v6 then core v4+v6
-    assert "subnets=<addr>,<addr>,<addr>,<addr>" in hook_subnets(ctx)
+    # the job masks addresses in its log, so the count is what proves the hook saw both layouts: stack v4+v6 then core
+    # v4+v6, each network split around its gateway
+    assert sum(line.startswith("subnets=") and line.count("<addr>") > 4 for line in hook_subnets(ctx)) == 1
     assert status(hrt, "demo") == "segmented"
 
 
@@ -503,11 +507,22 @@ def test_a_moving_app_file_templates_trust_the_same_subnets_as_its_hooks(hrt):
     ctx = Ctx(hrt)
     run_job(ctx, {})
     lines = [line for line in ctx.lines if "files=" in line]
-    assert "files=<addr>,<addr>,<addr>,<addr>" in lines
+    assert any(line.startswith("files=") and line.count("<addr>") > 4 for line in lines)
     row = stack_net.get(hrt.db, "arr")  # demo is an arr app: its own stack subnets come first, then core's
     core = hrt.settings.network
-    want = (row["v4_subnet"], row["v6_subnet"], str(core.v4_subnet), str(core.v6_subnet))
-    assert RAW == [want, want]  # the hook's settings and the file templates agree, in order, with no duplicates
+    hook, files = RAW
+    assert hook == files  # the hook's settings and the file templates agree, in order, with no duplicates
+    nets = [ipaddress.ip_network(c) for c in hook]  # every address of the own stack net, then of core, minus gateways
+    own = ipaddress.ip_network(row["v4_subnet"])
+    own_last = max(i for i, n in enumerate(nets) if n.version == 4 and n.subnet_of(own))
+    assert own_last < min(i for i, n in enumerate(nets) if n.version == 4 and not n.subnet_of(own))
+    for gateway in (row["v4_gateway"], row["v6_gateway"], core.v4_gateway, core.v6_gateway):
+        assert not any(ipaddress.ip_address(str(gateway)) in n for n in nets)
+    for subnet in (row["v4_subnet"], row["v6_subnet"], str(core.v4_subnet), str(core.v6_subnet)):
+        net = ipaddress.ip_network(subnet)
+        covered = net.address_exclude(ipaddress.ip_network(f"{net[1]}/{net.max_prefixlen}"))
+        same = [n for n in nets if n.version == net.version]
+        assert all(any(piece.subnet_of(n) for n in same) for piece in covered), subnet
 
 
 def test_after_a_rollback_the_hook_sees_core_only_and_the_ledger_never_said_segmented(hrt, bad, monkeypatch):
@@ -523,7 +538,10 @@ def test_after_a_rollback_the_hook_sees_core_only_and_the_ledger_never_said_segm
     ctx = Ctx(hrt)
     run_job(ctx, {})
     lines = hook_subnets(ctx)
-    assert lines[-1] == "subnets=<addr>,<addr>"  # the rollback's re-run: core only (v4+v6, masked)
+    core_only = lines[-1].count("<addr>")
+    assert re.fullmatch("subnets=" + ",".join(["<addr>"] * core_only), lines[-1])
+    # a core /24 (8) and /64 (64), split around their gateways; a core net without v6 keeps 8
+    assert core_only in (8, 72), core_only  # the rollback's re-run is core only
     assert "segmented" not in seen and seen[-1] == "rolled_back"
     assert status(hrt, "demo") == "rolled_back"
 
