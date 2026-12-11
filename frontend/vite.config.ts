@@ -26,11 +26,11 @@ export default defineConfig({
       // and other non-code files, which the v8 provider cannot parse.
       include: ['src/**/*.{ts,tsx}'],
       exclude: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'src/**/*.d.ts'],
-      // Conservative bootstrap floor, matching the backend policy in pyproject.toml:
-      // below the current total, raised to the first CI-reported total minus two
-      // points, never lowered. `npm test` in CI runs without coverage; the workflow
-      // runs `npm run test:coverage`, which applies these thresholds.
-      thresholds: { lines: 60, statements: 60, functions: 60, branches: 60 },
+      // Measured locally with `npm run test:coverage` (2026-12-11): statements
+      // 93.76, branches 88.67, functions 90.63, lines 95.95. Each floor sits about
+      // two points below its measured total so normal environment noise does not
+      // fail the build; raise a floor if the total rises, never lower one.
+      thresholds: { lines: 94, statements: 92, functions: 89, branches: 87 },
     },
   },
 })
