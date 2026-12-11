@@ -7,8 +7,6 @@ services:
   byparr:
     container_name: cs-byparr
     environment:
-      CAPTCHA_SOLVER: none
-      LOG_HTML: 'false'
       LOG_LEVEL: info
     healthcheck:
       disable: true
@@ -17,7 +15,7 @@ services:
       io.stackhull.app: byparr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:897bdb2be9fb3c24190be67aaa3a393aff82f57054e5835d1d58ced2141c38bf
+      io.stackhull.render-hash: sha256:d49e905600e9a604ec081e630b6a2940a8c8c94defbc75331ab4a6fd49832537
       io.stackhull.rev: '1'
       io.stackhull.service: byparr
       io.stackhull.tag: 3.1.1
@@ -37,12 +35,6 @@ services:
     shm_size: 2gb
     user: 911:911
     volumes:
-    - bind:
-        create_host_path: false
-      read_only: false
-      source: /srv/stackhull/config/Byparr/screenshots
-      target: /app/screenshots
-      type: bind
     - bind:
         create_host_path: false
       read_only: true

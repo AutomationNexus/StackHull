@@ -89,6 +89,22 @@ def test_an_app_sets_own_login_only_when_it_has_a_login_to_check():
     assert crossseed.own_login is False and crossseed.auth_allowed == ("sso",) and crossseed.auth.default == "sso"
 
 
+# The env an app's manifest sets must be one the image reads: a settings class that ignores unknown names makes a
+# copied-over key silently do nothing. Per app, the names verified in the pinned upstream source; extend it with a
+# verified key, never to make the test pass.
+_UPSTREAM_ENV = {
+    "byparr": {"LOG_LEVEL"},  # v3.1.1 src/consts.py: log_level, port, proxy_*, block_media, ... (extra="ignore")
+}
+
+
+def test_the_env_an_app_declares_is_one_its_image_reads():
+    reg = Registry.load()
+    for app_id, known in _UPSTREAM_ENV.items():
+        m = reg.get(app_id)
+        declared = set(m.containers.main.env)
+        assert declared <= known, f"{app_id}: env the image does not read: {sorted(declared - known)}"
+
+
 def test_the_staged_signin_apps_declare_their_first_install_and_setup_check():
     """D1: Seerr, Wizarr and Autobrr have no login until their setup is finished, so a first install stages them."""
     reg = Registry.load()
