@@ -58,7 +58,7 @@ PF_USER_ENV, PF_PASS_ENV = "CS_PF_USER", "CS_PF_PASS"
 PF_SECRETS = {PF_USER_ENV: f"{FORWARD_APP}.webui_username", PF_PASS_ENV: f"{FORWARD_APP}.webui_password"}
 PF_UP_COMMAND = f"/bin/sh {PF_MOUNT} {{{{PORTS}}}}"  # gluetun fills ``{{PORTS}}`` itself
 PF_UP_SCRIPT = r"""#!/bin/sh
-# stackhull: gluetun's VPN_PORT_FORWARDING_UP_COMMAND (WP-323b). Argument 1 is the forwarded port list.
+# stackhull: gluetun's VPN_PORT_FORWARDING_UP_COMMAND. Argument 1 is the forwarded port list.
 # It sets the qBittorrent listen port through the WebUI API, in gluetun's own namespace (127.0.0.1).
 # The WebUI credentials come from the environment only (CS_PF_USER, CS_PF_PASS); this script never prints them.
 PORT=${1%%,*}
@@ -526,7 +526,7 @@ def clashes(m: Any, others: Mapping[str, set[int]]) -> list[tuple[str, str]]:
     """Return the ports ``m`` would share with another member of the one shared namespace (ADR-074)."""
     mine = main_ports(m, shared=True)
     return [("vpn.mode", f"port {p} is also used by {other}, which is on the shared VPN; {m.id} cannot join it: "
-                         "use the app's alternate port (vpn_shared.ports, ADR-077) or turn this app's VPN off")
+                         "use the app's alternate port (vpn_shared.ports) or turn this app's VPN off")
             for other, ports in sorted(others.items()) for p in sorted(mine & ports)]  # fmt: skip
 
 

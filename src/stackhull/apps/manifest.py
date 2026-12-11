@@ -580,16 +580,16 @@ class ContainerSpec(_Model):
         if len(set(keys)) != len(keys):
             raise ValueError("duplicate (container, proto) in ports")
         if self.docker_api is not None and self.docker_socket:
-            raise ValueError("docker_api and docker_socket are mutually exclusive (ADR-091)")
+            raise ValueError("docker_api and docker_socket are mutually exclusive")
         if self.update is not None and re.fullmatch(self.update.series, self.tag) is None:
             raise ValueError(f"tag {self.tag!r} does not match update.series")
         if self.update is not None and self.update.ceiling is not None and not self._pin_within_ceiling():
             raise ValueError(f"tag {self.tag!r} is above update.ceiling {self.update.ceiling!r} "
                              "(or reads as no version)")
         if not self.on_default_network and not self.link_networks:
-            raise ValueError("on_default_network: false needs at least one link_networks entry (ADR-093)")
+            raise ValueError("on_default_network: false needs at least one link_networks entry")
         if self.network_mode and (self.link_networks or not self.on_default_network):
-            raise ValueError("link_networks and on_default_network do not go with network_mode (ADR-093)")
+            raise ValueError("link_networks and on_default_network do not go with network_mode")
         if self.owner is not None and self.runs_as != "image":
             raise ValueError("owner is only for runs_as: image (lsio and uid already run as the media ids)")
         if self.pids_limit is not None and not PIDS_LIMIT_MIN <= self.pids_limit <= PIDS_LIMIT_MAX:
@@ -1385,11 +1385,11 @@ class AppManifest(_Model):
             if not _SIDECAR_RE.match(key) or key == "main":
                 raise ValueError(f"invalid sidecar key {key!r}")
             if key == _DOCKER_API_KEY:
-                raise ValueError(f"sidecar key {key!r} is reserved for the docker_api proxy (ADR-091)")
+                raise ValueError(f"sidecar key {key!r} is reserved for the docker_api proxy")
             if spec.web_port is not None:
                 raise ValueError(f"sidecar {key!r} must not set web_port")
             if spec.docker_api is not None:
-                raise ValueError(f"sidecar {key!r} must not set docker_api (main only, ADR-091)")
+                raise ValueError(f"sidecar {key!r} must not set docker_api (main only)")
         return v
 
     @property
@@ -1617,7 +1617,7 @@ class AppManifest(_Model):
             # ADR-093 amendment (WP-267): a sidecar may join a link network beside the Stackhull network (the registry allowlist
             # says which); it never leaves the Stackhull network, publishes a port or runs in another namespace
             if not c.on_default_network:
-                yield f"sidecars.{key}: on_default_network is for the main container only (ADR-093)"
+                yield f"sidecars.{key}: on_default_network is for the main container only"
             if c.link_networks and (c.ports or c.network_mode or c.devices):
                 yield f"sidecars.{key}: a sidecar on a link network publishes no port and takes no device"
             # WP-278: owner names who owns the app's config dirs, which only the main container decides
@@ -1625,7 +1625,7 @@ class AppManifest(_Model):
                 yield f"sidecars.{key}.owner: owner is for the main container only"
         main = self.containers.main
         if "vpn" in self.capabilities and (main.link_networks or not main.on_default_network):
-            yield "containers.main.link_networks: an app with capability vpn cannot join a link network (ADR-093)"
+            yield "containers.main.link_networks: an app with capability vpn cannot join a link network"
         yield from self._setting_problems(refs)
         if self.raw_tcp:
             yield from self._raw_tcp_problems()
