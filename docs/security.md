@@ -159,7 +159,7 @@ Every installable app is one of four login classes. The class comes from the app
 | Autobrr | Downloads | Yes | Stackhull sign-in, then own login | Own login, once setup is finished | — | Login switch |
 | Byparr | Downloads | No | No web login | No web login | — | Locked (internal only) |
 | Cleanuparr | Downloads | Yes | Stackhull sign-in, then own login | Own login, once verified | — | Login switch |
-| CrossSeed | Downloads | Yes | Own login | Own login | — | Locked to its own login |
+| CrossSeed | Downloads | No | No web login | No web login | — | Locked (internal only) |
 | FlareSolverr | Downloads | No | No web login | No web login | — | Locked (internal only) |
 | Qbittorrent | Downloads | Yes | Own login | Own login | — | Login switch |
 | SABnzbd | Downloads | Yes | Own login | Own login | /api | Login switch |

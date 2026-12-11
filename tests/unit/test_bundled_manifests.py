@@ -70,6 +70,25 @@ def test_the_own_login_pack_declares_logins():
         assert reg.get(app_id).auth_allowed == ("sso", "app"), app_id  # WP-244: one SSO mode
 
 
+# Apps that set ``own_login`` with no probe of the login (no ``login_check``, no staged ``setup_check``), each with why.
+_OWN_LOGIN_WITHOUT_PROBE = {
+    "plex": "the sign-in is the plex.tv account claim; Plex has no local password for a probe to try",
+    "rustdesk": "no web UI: own_login is its client password, which Stackhull never claims",
+}
+
+
+def test_an_app_sets_own_login_only_when_it_has_a_login_to_check():
+    """``own_login`` means the app serves a sign-in page. An API-key-only daemon has none: it must not claim one."""
+    reg = Registry.load()
+    claims = sorted(
+        m.id for m in reg.all()
+        if m.own_login and m.login_check is None and m.setup_check is None and m.id not in _OWN_LOGIN_WITHOUT_PROBE
+    )  # fmt: skip
+    assert not claims, f"own_login: true without a login_check or setup_check (and no recorded reason): {claims}"
+    crossseed = reg.get("crossseed")  # the API-key-only daemon: no page, no session, internal only
+    assert crossseed.own_login is False and crossseed.auth_allowed == ("sso",) and crossseed.auth.default == "sso"
+
+
 def test_the_staged_signin_apps_declare_their_first_install_and_setup_check():
     """D1: Seerr, Wizarr and Autobrr have no login until their setup is finished, so a first install stages them."""
     reg = Registry.load()
