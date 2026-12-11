@@ -4,7 +4,7 @@
    name carries the product name even where the wordmark is clipped.
 
    On a narrow viewport the expanded sidebar is an overlay drawer; the shell passes `onCloseDrawer` while it is
-   open. Escape, a click outside the sidebar and a click on one of its links then close it. */
+   open. Escape, a click outside the sidebar, focus moving out of it and a click on one of its links then close it. */
 import { useEffect, useRef } from 'react'
 import { NavLink } from 'react-router'
 import { useAttention } from '../../hooks/useAttention'
@@ -45,11 +45,19 @@ export function Sidebar({ rail, onToggleRail, onCloseDrawer }: {
       if (e.target instanceof Node && aside.current?.contains(e.target)) return
       close() // the click goes on to its target, so focus lands where the operator clicked
     }
+    function onFocus(e: FocusEvent) {
+      // Tab past the last link lands in the page, under the drawer, where the focused control would be hidden.
+      // A dialog taking focus is left alone: it sits above the drawer and owns the keyboard, as for Escape.
+      if (!(e.target instanceof Element) || aside.current?.contains(e.target) || e.target.closest('dialog')) return
+      close()
+    }
     document.addEventListener('keydown', onKey)
     document.addEventListener('pointerdown', onPointer)
+    document.addEventListener('focusin', onFocus)
     return () => {
       document.removeEventListener('keydown', onKey)
       document.removeEventListener('pointerdown', onPointer)
+      document.removeEventListener('focusin', onFocus)
     }
   }, [onCloseDrawer])
 

@@ -1,6 +1,7 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { Link, MemoryRouter, Route, Routes } from 'react-router'
+import { useEffect } from 'react'
+import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Auth } from '../auth/context'
 import { AuthContext } from '../auth/context'
@@ -62,12 +63,26 @@ function stubViewport(narrow: boolean) {
   }
 }
 
+/** Navigates on a `test-go` window event: a route change with no click and no focus move, like back/forward. */
+function GoOnEvent() {
+  const go = useNavigate()
+  useEffect(() => {
+    const onGo = (e: Event) => void go((e as CustomEvent<string>).detail)
+    window.addEventListener('test-go', onGo)
+    return () => window.removeEventListener('test-go', onGo)
+  }, [go])
+  return null
+}
+
+const goTo = (to: string) => act(() => { window.dispatchEvent(new CustomEvent('test-go', { detail: to })) })
+
 /** The shell on a few pages, with a page link outside the sidebar. */
 function mountPages() {
   return render(
     <AuthContext.Provider value={auth()}>
       <SystemInfoProvider>
         <MemoryRouter initialEntries={['/']}>
+          <GoOnEvent />
           <Routes>
             <Route element={<AppShell />}>
               <Route index element={<><p>home page</p><Link to="/store">open the store</Link><input aria-label="search" /></>} />
@@ -135,9 +150,11 @@ describe('the sidebar on a narrow viewport', () => {
   test('Escape with focus in the page closes the drawer and leaves focus there', async () => {
     stubViewport(true)
     mountPages()
-    await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
     const search = screen.getByRole('textbox', { name: 'search' })
     search.focus()
+    // A pointer click that does not move focus (as some browsers do for buttons) opens it with focus in the page.
+    fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    expect(nav()).toBe('full')
     await userEvent.keyboard('{Escape}')
     expect(nav()).toBe('rail')
     expect(search).toHaveFocus()
@@ -160,15 +177,35 @@ describe('the sidebar on a narrow viewport', () => {
     expect(nav()).toBe('rail')
   })
 
-  test('navigation from outside the sidebar closes the drawer', async () => {
+  test('a route change from outside the sidebar closes the drawer, and coming back does not reopen it', async () => {
     stubViewport(true)
     mountPages()
     await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
-    // A keyboard press on a page link navigates without a pointer event, so only the route change closes it.
-    screen.getByRole('link', { name: 'open the store' }).focus()
-    await userEvent.keyboard('{Enter}')
+    goTo('/store')
     expect(screen.getByText('store page')).toBeInTheDocument()
     expect(nav()).toBe('rail')
+    goTo('/')
+    expect(screen.getByText('home page')).toBeInTheDocument()
+    expect(nav()).toBe('rail')
+  })
+
+  test('a route change that only rewrites the query string keeps the drawer open', async () => {
+    stubViewport(true)
+    mountPages()
+    await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    goTo('/?tab=two')
+    expect(nav()).toBe('full')
+  })
+
+  test('focus moving into the page closes the drawer; focus moving within it does not', async () => {
+    stubViewport(true)
+    mountPages()
+    await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    act(() => screen.getByRole('link', { name: 'Store' }).focus())
+    expect(nav()).toBe('full')
+    act(() => screen.getByRole('link', { name: 'open the store' }).focus())
+    expect(nav()).toBe('rail')
+    expect(screen.getByRole('link', { name: 'open the store' })).toHaveFocus()
   })
 
   test('a click outside the drawer closes it; a click inside does not', async () => {

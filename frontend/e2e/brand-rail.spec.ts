@@ -84,20 +84,24 @@ test('the 390 px drawer closes on Escape, on a click outside and on navigation',
     await expect(app).toHaveAttribute('data-nav', 'full')
   }
 
-  // Escape: focus was in the drawer, so it returns to the toggle.
+  const drawerNav = page.getByRole('navigation', { name: /StackHull/ })
+
+  // Escape with focus on a link in the drawer: focus returns to the toggle.
   await open()
+  await drawerNav.getByRole('link', { name: 'Installed', exact: true }).focus()
   await page.keyboard.press('Escape')
   await expect(app).toHaveAttribute('data-nav', 'rail')
   await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeFocused()
 
-  // A click on the page beside the drawer (which is 224 px wide).
+  // A click in the page's right-hand padding, beside the 224 px drawer, where nothing reacts to it.
   await open()
-  await page.mouse.click(320, 600)
+  await page.mouse.click(386, 600)
   await expect(app).toHaveAttribute('data-nav', 'rail')
+  await expect(page).toHaveURL(/\/$/)
 
   // Following a link in the drawer.
   await open()
-  await page.getByRole('navigation', { name: /StackHull/ }).getByRole('link', { name: 'Installed', exact: true }).click()
+  await drawerNav.getByRole('link', { name: 'Installed', exact: true }).click()
   await expect(page).toHaveURL(/\/apps$/)
   await expect(app).toHaveAttribute('data-nav', 'rail')
 })
