@@ -50,6 +50,16 @@ def test_qbit_key_is_the_stored_hash_presence(fx):
     assert status == "present" and fx.pw not in secret.reveal()
 
 
+def test_an_autobrr_key_under_the_predecessors_spelling_is_read(fx):
+    db = fx.config_root / "Autobrr" / "autobrr.db"
+    conn = sqlite3.connect(str(db))
+    conn.execute("UPDATE api_key SET name = 'CognitiveSystems'")
+    conn.commit()
+    conn.close()
+    status, secret = v1_probes.read_key("autobrr", dirs(fx, "Autobrr"), fx.tmp)
+    assert status == "present" and secret.reveal() == fx.keys["autobrr"]
+
+
 def test_key_status_missing_and_unreadable(fx):
     (fx.config_root / "Sonarr" / "config.xml").write_text("<Config><ApiKey> </ApiKey></Config>", encoding="utf-8")
     assert v1_probes.read_key("sonarr", dirs(fx, "Sonarr"), fx.tmp) == ("missing", None)
