@@ -51,6 +51,22 @@ def test_external_authentication_is_never_rewritten(pilot, app, stage):
 
 
 @pytest.mark.parametrize("app", SERVARR)
+@pytest.mark.parametrize("stage", [None, "rotate"])
+def test_an_oidc_login_is_never_overwritten(pilot, app, stage):
+    env = pilot(app)
+    fake = getattr(env, app)
+    env.rt.secrets.generate(f"{app}.ui_password", kind="password", owner_app=app)  # an unconfirmed value
+    fake.host.update(authenticationMethod="oidc", authenticationRequired="enabled", username="",
+                     oidcClientSecret="idp-client-secret")
+    extra = {"stage": stage} if stage else {}
+    res = hookctx.run_phase(LinkCtx(env.rt), app, "configure", mode="install", **extra)
+    assert res.ok, res.message
+    assert fake.host_puts == []  # the IdP login and its client secret are the operator's: no PUT at all
+    assert fake.host["authenticationMethod"] == "oidc" and fake.host["oidcClientSecret"] == "idp-client-secret"
+    assert env.rt.secrets.meta(f"{app}.ui_password").in_use is False  # recorded as kept, never the app's password
+
+
+@pytest.mark.parametrize("app", SERVARR)
 @pytest.mark.parametrize("method", ["forms", "basic"])
 def test_an_operator_login_keeps_its_method_and_credentials_but_must_require_every_address(pilot, app, method):
     env = pilot(app)

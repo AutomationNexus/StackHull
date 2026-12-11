@@ -275,16 +275,21 @@ def adopt(ctx: Any, v1: Any) -> Any:
 def configure(ctx: Any, api: str) -> None:
     """Forms login, required for all addresses (ADR-009, S23); the password goes only where it must.
 
-    A login the operator chose stays theirs. External authentication (their own proxy answers for the app) is never
-    written. A Forms or Basic login that already has a username keeps its method and credentials; only the "required"
-    flag is brought to ``enabled``, because ``disabledForLocalAddresses`` lets the edge's own requests in without a
-    login (WP-261i). An app with no login yet (``none``, or no username) gets Forms, ``admin`` and the generated
-    password. A rotation rewrites the credentials of a Forms or Basic login (as Forms), as before.
+    A login the operator chose stays theirs. External authentication (their own proxy answers for the app) and an
+    identity-provider (OIDC) login are never written, a rotation included: there is no password of ours to set and
+    ``OidcClientSecret`` is theirs to keep. A Forms or Basic login that already has a username keeps its method and
+    credentials; only the "required" flag is brought to ``enabled``, because ``disabledForLocalAddresses`` lets the
+    edge's own requests in without a login (WP-261i). An app with no login yet (``none``, or no username) gets Forms,
+    ``admin`` and the generated password. A rotation rewrites the credentials of a Forms or Basic login (as Forms), as
+    before.
     """
     ctx.http.headers["X-Api-Key"] = ctx.secrets.get("api_key").reveal()
     cur = _check(ctx, ctx.http.get(f"{api}/config/host"), f"GET {api}/config/host").json()
     method = str(cur.get("authenticationMethod") or "").lower()
     if method == "external":  # in every stage, a rotation included: there is no password of ours to write
+        ctx.secrets.kept("ui_password")
+        return
+    if method == "oidc":  # the operator's IdP login is theirs: never overwritten, ``OidcClientSecret`` untouched
         ctx.secrets.kept("ui_password")
         return
     own = method in ("forms", "basic") and bool(cur.get("username"))
