@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from stackhull.core import runtime_state
 from stackhull.core.jobs import JobContext, register_kind
 from stackhull.core.locks import LockBusy, acquire
 from stackhull.core.scheduler import Interval
@@ -24,6 +25,52 @@ FAILS_TO_ALERT = 2
 STOPPED = ("exited", "created")  # not "dead": that is a failure
 _fails: dict[str, int] = {}
 _alerted: set[str] = set()
+_loaded = False  # the persisted state is read once per process, on the first sweep
+_saved: tuple[dict[str, int], list[str]] = ({}, [])
+STRIKES_KEY = "sweep.strikes"
+ALERTED_KEY = "sweep.alerted"
+
+
+def _snapshot() -> tuple[dict[str, int], list[str]]:
+    return dict(sorted(_fails.items())), sorted(_alerted)
+
+
+def _load(rt: Any) -> None:
+    """Read the failure counts and the alerted set a previous process saved (once per process)."""
+    global _loaded, _saved
+    if _loaded:
+        return
+    try:
+        strikes = runtime_state.get(rt.db, STRIKES_KEY)
+        alerted = runtime_state.get(rt.db, ALERTED_KEY)
+    except Exception:
+        log.exception("health sweep: reading the saved state failed")
+        return  # try again on the next sweep; this one starts empty
+    _loaded = True
+    if isinstance(strikes, dict):
+        for app_id, n in strikes.items():
+            if isinstance(app_id, str) and isinstance(n, int) and not isinstance(n, bool) and n > 0:
+                _fails.setdefault(app_id, n)
+    if isinstance(alerted, list):
+        _alerted.update(a for a in alerted if isinstance(a, str))
+    _saved = _snapshot()
+
+
+def _save(rt: Any) -> None:
+    """Write the state back when it differs from what was last read or written."""
+    global _saved
+    if not _loaded:
+        return  # never overwrite state that could not be read
+    now = _snapshot()
+    if now == _saved:
+        return
+    try:
+        runtime_state.put(rt.db, STRIKES_KEY, now[0])
+        runtime_state.put(rt.db, ALERTED_KEY, now[1])
+    except Exception:
+        log.exception("health sweep: saving the state failed")
+        return
+    _saved = now
 
 
 def _probe(rt: Any, app_id: str) -> health.ProbeResult | None:
@@ -45,29 +92,33 @@ def _probe(rt: Any, app_id: str) -> health.ProbeResult | None:
 
 def sweep(rt: Any, ctx: JobContext | None = None) -> list[str]:
     """Probe every installed app once; return the apps that raised ``health_failed`` now."""
+    _load(rt)
     installed = records.installed_apps(rt.db)
-    for gone in set(_fails) - set(installed):
+    for gone in (set(_fails) | _alerted) - set(installed):
         _fails.pop(gone, None)
         _alerted.discard(gone)
-    raised = []
-    for app_id in installed:
-        if ctx is not None:
-            ctx.step(f"probe {app_id}")
-        result = _probe(rt, app_id)
-        if result is None:
-            continue
-        if result.ok:
-            _fails.pop(app_id, None)
-            _alerted.discard(app_id)
-            continue
-        _fails[app_id] = _fails.get(app_id, 0) + 1
-        if _fails[app_id] >= FAILS_TO_ALERT and app_id not in _alerted:
-            _alerted.add(app_id)
-            raised.append(app_id)
-            try:
-                emit("health_failed", app=app_id, container=result.container)
-            except Exception:
-                log.exception("health_failed sink failed")
+    raised: list[str] = []
+    try:
+        for app_id in installed:
+            if ctx is not None:
+                ctx.step(f"probe {app_id}")
+            result = _probe(rt, app_id)
+            if result is None:
+                continue
+            if result.ok:
+                _fails.pop(app_id, None)
+                _alerted.discard(app_id)
+                continue
+            _fails[app_id] = min(_fails.get(app_id, 0) + 1, FAILS_TO_ALERT)  # capped: a long outage writes nothing
+            if _fails[app_id] >= FAILS_TO_ALERT and app_id not in _alerted:
+                _alerted.add(app_id)
+                raised.append(app_id)
+                try:
+                    emit("health_failed", app=app_id, container=result.container)
+                except Exception:
+                    log.exception("health_failed sink failed")
+    finally:
+        _save(rt)
     return raised
 
 

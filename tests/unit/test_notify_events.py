@@ -12,6 +12,7 @@ from test_updates_check import FakeClient, deploy
 from stackhull import notify
 from stackhull.certs import jobs as cert_jobs
 from stackhull.certs import swap
+from stackhull.core import runtime_state
 from stackhull.core.jobs import JobEvent, JobRunner
 from stackhull.docker.controller import ComposeResult
 from stackhull.lifecycle.health import ProbeResult
@@ -260,12 +261,18 @@ def test_job_failed_through_a_real_runner(rt, kinds, sunk):
 @pytest.fixture
 def sweep_rt(state_dir, tmp_path, monkeypatch):
     rt = link_runtime(state_dir, tmp_path, "linkprov", "linkapi", "linkfile")
-    sweep._fails.clear()
-    sweep._alerted.clear()
+    restart()
     yield rt
+    restart()
+    rt.db.close()
+
+
+def restart():
+    """Forget the in-memory sweep state as a new process would."""
     sweep._fails.clear()
     sweep._alerted.clear()
-    rt.db.close()
+    sweep._loaded = False
+    sweep._saved = ({}, [])
 
 
 def probes(monkeypatch, state):
@@ -327,6 +334,55 @@ def test_a_busy_app_or_a_broken_probe_is_skipped_not_counted(sweep_rt, sunk, mon
     for _ in range(3):
         assert sweep.sweep(sweep_rt) == []
     assert sunk == [] and sweep._fails == {}
+
+
+def test_failure_count_survives_a_restart(sweep_rt, sunk, monkeypatch):
+    probes(monkeypatch, {"linkprov": False})
+    assert sweep.sweep(sweep_rt) == []  # one failure counted, nothing sent yet
+    restart()
+    assert sweep.sweep(sweep_rt) == ["linkprov"]  # the second failure alerts although the process is new
+    assert names(sunk) == ["health_failed"]
+
+
+def test_alert_is_not_repeated_after_a_restart(sweep_rt, sunk, monkeypatch):
+    state = {"linkprov": False}
+    probes(monkeypatch, state)
+    sweep.sweep(sweep_rt)
+    assert sweep.sweep(sweep_rt) == ["linkprov"]
+    restart()
+    assert sweep.sweep(sweep_rt) == []  # still failing, same episode: no second alert
+    assert names(sunk) == ["health_failed"]
+    restart()
+    state["linkprov"] = True
+    sweep.sweep(sweep_rt)  # recovery ends the episode and clears the saved state
+    assert runtime_state.get(sweep_rt.db, sweep.ALERTED_KEY) == []
+    restart()
+    state["linkprov"] = False
+    assert sweep.sweep(sweep_rt) == []
+    assert sweep.sweep(sweep_rt) == ["linkprov"]  # a new episode alerts again
+    assert names(sunk) == ["health_failed", "health_failed"]
+
+
+def test_saved_sweep_state_of_a_removed_app_is_pruned(sweep_rt, sunk, monkeypatch):
+    probes(monkeypatch, {"linkprov": True})
+    runtime_state.put(sweep_rt.db, sweep.STRIKES_KEY, {"gone": 1, "linkprov": 1})
+    runtime_state.put(sweep_rt.db, sweep.ALERTED_KEY, ["gone"])
+    sweep.sweep(sweep_rt)
+    assert runtime_state.get(sweep_rt.db, sweep.STRIKES_KEY) == {}
+    assert runtime_state.get(sweep_rt.db, sweep.ALERTED_KEY) == []
+
+
+def test_unchanged_sweep_state_is_not_written_again(sweep_rt, monkeypatch):
+    probes(monkeypatch, {"linkprov": False})
+    sweep.sweep(sweep_rt)
+    puts = []
+    real = runtime_state.put
+    monkeypatch.setattr(runtime_state, "put", lambda *a: (puts.append(a[1]), real(*a))[1])
+    sweep.sweep(sweep_rt)  # second failure changes the alerted set
+    assert puts
+    puts.clear()
+    sweep.sweep(sweep_rt)
+    assert puts == []
 
 
 def test_the_sweep_is_scheduled_hourly_and_only_reports(sweep_rt, monkeypatch):
