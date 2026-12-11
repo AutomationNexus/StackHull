@@ -44,7 +44,7 @@ checklist:
   - id: admin-config-json
     title: >-
       If you saved settings on Vaultwarden's admin page, data/config.json overrides ADMIN_TOKEN, and a
-      rotation in CS will not take effect until that key is removed there.
+      rotation in StackHull will not take effect until that key is removed there.
 snapshot: { sqlite: [data/db.sqlite3] }
 auto_update: { default: true }
 v1: { container_names: [Vaultwarden] }
