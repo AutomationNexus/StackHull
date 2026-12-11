@@ -192,11 +192,16 @@ second run fails too, the job says so: the app runs with
 the old value, but its own copy may still hold the new one. The new value is then kept as
 the stored value, marked unconfirmed, so the operator can recover it: reveal it with
 `cs credentials reveal <app> <name>` and record it with `cs credentials set <app> <name> --current`, or reset
-the password inside the app and record that value the same way. A fresh check is queued afterwards.
+the password inside the app and record that value the same way. A fresh check is queued afterwards. If the old
+value cannot be started again at all (the gate, a render or a start fails on the way back), the app is stopped
+and the job says so; when the hook had returned `True`, the new value is kept in the same way. The same holds
+when the secret had no stored value to go back to.
 
 A `rotate` hook alone does not make a `harvest: none` secret rotatable: that secret must also set
-`rotatable: true` **explicitly** in `app.yml`, because the app reads no environment value for it and only the
-hook can carry the new value into the app's own copy. Without the explicit `true` the secret stays
+`rotatable: true` **explicitly** in `app.yml`. Stackhull does not place a `harvest: none` value into the app's
+own copy, and even when the secret maps an environment variable nothing shows the app reads a changed value
+after its first start; only the hook can carry the new value there, and only the pack knows which names its
+hook handles. Without the explicit `true` the secret stays
 not-rotatable even with a hook, so a hook that handles one name cannot silently make every other name rotatable.
 A `readback` secret is made by the app and is still changed inside the app, then re-harvested.
 

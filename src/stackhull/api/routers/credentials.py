@@ -98,7 +98,7 @@ class SecretIn(BaseModel):
 
 
 class SecretSaved(BaseModel):
-    """The result of a ``PUT``; ``job_id`` is set for ``reset``."""
+    """The result of a ``PUT``; ``job_id`` is the reset job for ``reset``, the queued credential check for ``current``."""
 
     app: str
     secret: str

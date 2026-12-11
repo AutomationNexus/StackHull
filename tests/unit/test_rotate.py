@@ -423,7 +423,10 @@ def rot(rt, monkeypatch):
     w = SimpleNamespace(order=[], plan={})
 
     def fake(jctx, app_id, phase, *a, mode="install", stage=None, pending=None, **k):
-        stored = jctx.runtime.secrets.get("web.pw").reveal()
+        try:
+            stored = jctx.runtime.secrets.get("web.pw").reveal()
+        except KeyError:  # a test that starts with no stored value
+            stored = None
         w.order.append((phase, *a, pending[1] if pending else None, stored))
         queue = w.plan.get(phase)
         return queue.pop(0) if queue else HookResult(True, "ok", value=True if phase == "rotate" else None)
@@ -508,6 +511,42 @@ def test_the_keep_path_logs_nothing_about_the_value_it_failed_to_store(caplog):
         kept = rotate._keep_unconfirmed(SimpleNamespace(secrets=Refusing()), m, "pw", "s3cr3t-value")  # noqa: SLF001
     assert kept is False
     assert not [r for r in caplog.records if "s3cr3t-value" in r.getMessage()] and not caplog.records
+
+
+def test_a_restore_failing_outside_the_hook_keeps_the_value_the_hook_may_have_written(rt, rot, synced, monkeypatch):
+    # R1: the hook returned True, then the app did not come back healthy and the restore failed at its own gate;
+    # the generic branch used to drop the new value although the app's own copy may hold it.
+    from stackhull.lifecycle import credentials_verify
+
+    asked = []
+    monkeypatch.setattr(credentials_verify, "request", lambda rt_, app_id, **k: asked.append(app_id))
+    old = value(rt)
+    rot.plan["rotate"] = [HookResult(True, "ok", value=True, cycled=True)]
+    rot.plan["gate"] = [None, True, True]  # initial ok; the hook's re-gate fails; the restore's gate fails too
+    with pytest.raises(LifecycleError, match="the old value could not be restored") as err:
+        rotate.rotate_secret(StubCtx(rt), "web", "pw")
+    assert "reveal" in str(err.value) and "--current" in str(err.value)
+    assert value(rt) != old  # the new value is kept, unconfirmed
+    meta = {s.name: s for s in rt.secrets.list()}["web.pw"]
+    assert meta.source == "generated" and meta.in_use is None
+    assert asked == ["web"] and synced == []  # a check is queued: only the app can say which value it accepts
+
+
+def test_no_earlier_value_and_a_handled_hook_still_keeps_the_new_value(rt, rot, synced, monkeypatch):
+    # Same hole on the no-old-value branch: the hook wrote the new value, then the rotation failed.
+    from stackhull.lifecycle import credentials_verify
+
+    asked = []
+    monkeypatch.setattr(credentials_verify, "request", lambda rt_, app_id, **k: asked.append(app_id))
+    rt.secrets.delete("web.pw")
+    rot.plan["rotate"] = [HookResult(True, "ok", value=True, cycled=True)]
+    rot.plan["gate"] = [None, True]  # the initial gate passes; the hook's re-gate fails
+    with pytest.raises(LifecycleError, match="no earlier value") as err:
+        rotate.rotate_secret(StubCtx(rt), "web", "pw")
+    assert "reveal" in str(err.value) and "--current" in str(err.value)
+    meta = {s.name: s for s in rt.secrets.list()}["web.pw"]
+    assert meta.source == "generated" and meta.in_use is None
+    assert asked == ["web"] and synced == []
 
 
 def test_a_rotate_hook_failing_on_the_restore_too_queues_a_fresh_check(rt, rot, synced, monkeypatch):

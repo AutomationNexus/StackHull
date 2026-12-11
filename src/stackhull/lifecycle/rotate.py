@@ -124,9 +124,10 @@ def rotatable(spec: Any, hook: bool = False) -> bool:
     """Say whether Stackhull can rotate ``spec`` itself (a generated, non-derived, non-install-input secret).
 
     ``hook``: the app ships a ``rotate`` hook (``has_rotate_hook``). A ``harvest: none`` secret is then rotatable
-    only when its manifest entry says ``rotatable: true`` *explicitly* (#31): the app reads no env value for it, so
-    the hook carries the new value into the app's own copy, and one that handles only some names must not make
-    every unset default look rotatable.
+    only when its manifest entry says ``rotatable: true`` *explicitly* (#31): Stackhull never places that value in
+    the app's own copy (an ``env`` mapping does not show the app reads a changed value after its first start), so
+    only the hook carries it there, and one that handles only some names must not make every unset default look
+    rotatable.
     """
     if spec.rotatable is False or spec.kind == "derived" or spec.one_shot:
         return False
@@ -154,6 +155,23 @@ def _keep_unconfirmed(rt: Any, m: Any, name: str, value: str) -> bool:
         # the app and secret names trace back to the job payload's ``secret`` field, which CodeQL treats as
         # sensitive. The caller's error carries both the cause and the fact that nothing was kept.
         return False
+
+
+def _kept_after_failed_restore(rt: Any, m: Any, app_id: str, name: str, new: str, handled: bool) -> str:
+    """Keep ``new`` for the operator when the rotate hook may have written it, and say how to recover.
+
+    ``handled``: ``state["handled"]`` — the hook returned True, so the app's own copy may hold ``new`` while the
+    store keeps the earlier value and nobody else knows ``new``. A fresh check is queued: the app may accept one
+    value or the other, and only it can tell.
+    """
+    if not handled:  # the hook never claimed the value: the app's own copy got none of it
+        return "the new value was not written into the app and is discarded"
+    _recheck(rt, app_id)
+    if _keep_unconfirmed(rt, m, name, new):
+        return (f"the new value is kept, unconfirmed: reveal it with `cs credentials reveal {app_id} {name}`, "
+                f"or reset the password inside the app and run `cs credentials set {app_id} {name} --current`")
+    return (f"the new value could not be kept: reset the password inside the app and run "
+            f"`cs credentials set {app_id} {name} --current`")  # fmt: skip
 
 
 def _recheck(rt: Any, app_id: str) -> None:
@@ -249,27 +267,25 @@ def rotate_secret(ctx: JobContext, app_id: str, name: str, token: str | None = N
         overlay, dep_id = _apply(ctx, m, name, new, plan, hook=hook, state=state)
     except BaseException as exc:
         if old is None:
+            how = _kept_after_failed_restore(rt, m, app_id, name, new, state["handled"])
             raise LifecycleError(
-                f"{app_id}: rotation failed ({exc}) and there was no earlier value; the app is stopped"
+                f"{app_id}: rotation failed ({exc}) and there was no earlier value; the app is stopped; {how}"
             ) from exc
         ctx.log(f"rotation failed ({type(exc).__name__}); putting the old value back")
         try:  # the hook runs again (with the old value) only when it returned True: it wrote the new one
             _apply(_Shielded(ctx), m, name, old, plan, hook=state["handled"])  # a cancel must not strand the app
         except _HookFailed as back:
-            kept = _keep_unconfirmed(rt, m, name, new)
-            _recheck(rt, app_id)
-            how = (f"the new value is kept, unconfirmed: reveal it with `cs credentials reveal {app_id} {name}`, "
-                   f"or reset the password inside the app and run `cs credentials set {app_id} {name} --current`"
-                   if kept else
-                   f"the new value could not be kept: reset the password inside the app and run "
-                   f"`cs credentials set {app_id} {name} --current`")  # fmt: skip
+            how = _kept_after_failed_restore(rt, m, app_id, name, new, state["handled"])
             raise LifecycleError(
                 f"{app_id}: rotation failed ({exc}); the app runs with the old value again, but its rotate hook "
                 f"could not put the old value back in the app's own copy, so its login may need the new one; {how}: {back}"
             ) from exc
         except Exception as back:
+            # Not the hook: the restore itself failed (the gate again, a render or an up), and the hook may still
+            # have written the new value into the app's own copy before the rotation failed.
+            how = _kept_after_failed_restore(rt, m, app_id, name, new, state["handled"])
             raise LifecycleError(
-                f"{app_id}: rotation failed and the old value could not be restored, the app is stopped: {back}"
+                f"{app_id}: rotation failed and the old value could not be restored, the app is stopped; {how}: {back}"
             ) from exc
         if state["raised"]:  # it may have written the new value before failing: find out now, not at the next day
             _recheck(rt, app_id)
