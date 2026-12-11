@@ -195,3 +195,144 @@ def test_a_manual_update_applies_the_held_digest_and_clears_the_hold(upd):
     assert run_rollback(upd).status == "succeeded"
     assert upd.run(manual=True).status == "succeeded"
     assert (held(upd)["current_digest"], held(upd)["held_digest"]) == (NEW, None)
+
+
+# -- an update the manager died in the middle of ------------------------------------------------------------------
+
+from stackhull.lifecycle import attention  # noqa: E402
+
+
+class Died(BaseException):
+    """The manager process going away mid-update: nothing in the job or the runner catches it."""
+
+
+def interrupted_update(upd, *, forget_path=False):
+    """Die right after ``compose up`` moved the app onto NEW (config already rewritten), then restart.
+
+    ``forget_path`` clears the pending row's ``snapshot_path``, as a death before it was recorded leaves it.
+    The restart marks the job ``interrupted`` (the sweep's verdict once the dead process let go of its lock) and
+    runs the startup hook.
+    """
+    orig = upd.rt.docker.compose_up
+
+    def up(*a, **k):
+        res = orig(*a, **k)
+        if not k.get("pull_never"):
+            (upd.cfg / "settings.json").write_text('{"v": 2}', encoding="utf-8")
+            raise Died
+        return res
+
+    upd.rt.docker.compose_up = up
+    with pytest.raises(Died):
+        upd.run()
+    upd.rt.docker.compose_up = orig
+    if forget_path:
+        with upd.rt.db.transaction() as conn:
+            conn.execute("UPDATE deployments SET snapshot_path = NULL WHERE status = 'pending'")
+    (job,) = upd.jobs(apply.KIND)
+    assert job["status"] == "running"
+    upd.rt.runner._running.pop(job["id"], None)  # the dead process's in-memory state is gone with it
+    assert upd.rt.runner._set_status(job["id"], "interrupted")
+    apply.recover_interrupted(upd.rt)
+
+
+def interrupted_items(upd):
+    saved = dict(attention._SOURCES)
+    try:
+        attention._SOURCES.clear()
+        attention._SOURCES["update.interrupted"] = saved["update.interrupted"]
+        return attention.collect(upd.rt)["items"]
+    finally:
+        attention._SOURCES.clear()
+        attention._SOURCES.update(saved)
+
+
+def test_interrupted_update_can_be_rolled_back(upd):
+    before = (tree_hash(upd.stack), tree_hash(upd.cfg))
+    interrupted_update(upd)
+    assert tree_hash(upd.stack) != before[0]  # the new render is on disk ...
+    assert upd.rt.docker.inspect_container("cs-web")["Config"]["Image"].endswith(NEW)  # ... and running
+    assert [d["status"] for d in upd.deployments()] == ["active", "failed"]  # ... but the old row is active
+    (snap,) = upd.snaps()
+    assert upd.read_snap(snap)["outcome"] == "interrupted"
+    p = roll(upd, dry_run=True)
+    assert p["source_rev"] == 1 and p["restored"] == {"main": OLD}
+    assert any("interrupted" in w for w in p["warnings"])
+    rec = run_rollback(upd)
+    assert rec.status == "succeeded", rec.error
+    assert (tree_hash(upd.stack), tree_hash(upd.cfg)) == before
+    assert upd.rt.docker.inspect_container("cs-web")["Config"]["Image"].endswith(OLD)
+    assert [d["status"] for d in upd.deployments()] == ["active", "failed"]  # nothing to swap: rev 1 stayed active
+    assert upd.read_snap(snap)["outcome"] == "restored"
+    row = upd.rt.db.connection().execute("SELECT * FROM activity WHERE action = 'update.restored'").fetchone()
+    assert row["target"] == "web" and f'"source": {upd.read_snap(snap)["job_id"]}' in row["detail_json"]
+    assert (held(upd)["current_digest"], held(upd)["held_digest"]) == (OLD, None)  # never applied, so not held
+    with pytest.raises(apply.NothingToRollBack):
+        roll(upd)
+
+
+def test_interrupted_snapshot_found_without_a_stored_path(upd):
+    interrupted_update(upd, forget_path=True)
+    (snap,) = upd.snaps()
+    assert upd.read_snap(snap)["outcome"] == "interrupted"
+    assert [d["status"] for d in upd.deployments()] == ["active", "failed"]
+    assert roll(upd, dry_run=True)["snapshot_job"] == int(snap.name)
+
+
+def test_a_pending_snapshot_of_another_job_is_left_alone(upd):
+    dep = records.insert_deployment(upd.rt.db, "web", image_refs=ref(PENDING), render_hash="h")
+    snap = upd.rt.paths.root / "snapshots" / "web" / "9"
+    snap.mkdir(parents=True)
+    (snap / "snapshot.json").write_text('{"job_id": 9, "outcome": "pending"}', encoding="utf-8")
+    assert dep is not None  # no snapshot_path and no interrupted job to name a dir
+    apply.recover_interrupted(upd.rt)
+    assert upd.read_snap(snap)["outcome"] == "pending"
+
+
+def fake_snap(upd, job, outcome):
+    d = upd.rt.paths.root / "snapshots" / "web" / str(job)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "snapshot.json").write_text(f'{{"job_id": {job}, "outcome": "{outcome}"}}', encoding="utf-8")
+    return d
+
+
+@pytest.mark.parametrize(("outcome", "source"), [("applied", True), ("rollback_failed", True), ("interrupted", True),
+                                                 ("pending", False), ("rolled_back", False), ("restored", False)])
+def test_which_outcomes_a_rollback_may_use(upd, outcome, source):
+    d = fake_snap(upd, 5, outcome)
+    assert apply.source_snapshot(upd.rt, "web") == (d if source else None)
+
+
+def test_prune_keeps_an_interrupted_snapshot_that_is_the_newest_restore_point(upd):
+    fake_snap(upd, 1, "applied")
+    kept = fake_snap(upd, 2, "interrupted")
+    for job in (3, 4, 5):
+        fake_snap(upd, job, "rolled_back")
+    apply.prune_snapshots(upd.rt, "web", 6)
+    assert [d.name for d in upd.snaps()] == ["2", "3", "4", "5"]
+    assert apply.source_snapshot(upd.rt, "web") == kept
+
+
+def test_the_interrupted_update_shows_in_attention_until_rolled_back(upd):
+    assert interrupted_items(upd) == []
+    interrupted_update(upd)
+    (item,) = interrupted_items(upd)
+    assert (item["id"], item["severity"], item["app_id"]) == ("update.interrupted:web", "warning", "web")
+    assert "stackhull update web --rollback" in item["detail"] and item["action"]["to"] == "/apps/web"
+    assert run_rollback(upd).status == "succeeded"
+    assert interrupted_items(upd) == []
+
+
+def test_a_later_applied_update_clears_the_interrupted_item(upd):
+    interrupted_update(upd)
+    assert interrupted_items(upd)
+    assert upd.run().status == "succeeded"
+    assert interrupted_items(upd) == []
+
+
+@pytest.mark.parametrize(("newer", "shown"), [("pending", True), ("rolled_back", True), ("applied", False),
+                                              ("restored", False), ("rollback_failed", False)])
+def test_what_a_newer_snapshot_does_to_the_interrupted_item(upd, newer, shown):
+    fake_snap(upd, 5, "interrupted")
+    fake_snap(upd, 6, newer)
+    assert bool(interrupted_items(upd)) is shown

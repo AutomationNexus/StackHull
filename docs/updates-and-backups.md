@@ -131,7 +131,10 @@ it.
 cs update <app> --rollback
 ```
 
-This re-applies the newest snapshot of a completed update.
+This re-applies the newest snapshot of a completed update, or of an update the manager stopped in the
+middle of (a crash or restart while it ran). An interrupted update is never restored on its own: the stack on
+disk and the containers may already be the new version while the app's record still names the old one. Needs
+attention shows "Update of `<app>` was interrupted" until you roll back, or until a later update applies.
 
 Image cleanup keeps the digests of the current and the previous deployment, so a rollback never
 needs a pull. It never runs a blind `docker image prune`.

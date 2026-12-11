@@ -47,7 +47,8 @@ ROLLBACK = "update.rollback"
 KEEP = 3  # newest snapshot dirs kept per app, plus the rollback source if older
 QUARANTINE_BASE = 15  # minutes; doubles per failure
 QUARANTINE_MAX = 24 * 60
-SOURCES = ("applied", "rollback_failed")  # snapshot outcomes a rollback may use
+# snapshot outcomes a rollback may use; ``interrupted``: the manager died mid-update, its source is still active
+SOURCES = ("applied", "rollback_failed", "interrupted")
 
 
 def _now() -> datetime:
@@ -880,10 +881,12 @@ def apply_update(rt: Any, app_id: str, *, actor: str, manual: bool, allow_major:
 
 
 def prune_snapshots(rt: Any, app_id: str, current: int) -> None:
-    """Keep the newest ``KEEP`` dirs plus the rollback source and ``current``; null the pruned paths."""
-    root = rt.paths.root / "snapshots" / app_id
-    dirs = sorted((d for d in root.iterdir() if d.name.isdigit()), key=lambda d: int(d.name), reverse=True) \
-        if root.is_dir() else []  # fmt: skip
+    """Keep the newest ``KEEP`` dirs plus the rollback source and ``current``; null the pruned paths.
+
+    The rollback source is the newest dir whose outcome is in ``SOURCES``, so an interrupted update's snapshot is
+    kept for as long as it is the newest restore point.
+    """
+    dirs = _snapshot_dirs(rt, app_id)
     keep = {d.name for d in dirs[:KEEP]} | {str(current)}
     for d in dirs:
         with contextlib.suppress(OSError, ValueError):
@@ -919,10 +922,28 @@ def protected_image_refs(rt: Any) -> set[str]:
     return refs
 
 
+def _job_snapshot(rt: Any, app_id: str, job_id: int | None) -> Path | None:
+    """Return the still-``pending`` snapshot dir the update job ``job_id`` wrote, or ``None``.
+
+    Used when the deployment row never got its ``snapshot_path`` (the manager died between the render and
+    recording it): the dir is found by the job id it is named after, and only when its own record agrees.
+    """
+    if job_id is None:
+        return None
+    snap = rt.paths.root / "snapshots" / app_id / str(job_id)
+    try:
+        data = _read(snap)
+    except (OSError, ValueError):
+        return None
+    return snap if data.get("job_id") == job_id and data.get("outcome") == "pending" else None
+
+
 def recover_interrupted(rt: Any) -> None:
     """Startup hook: a ``pending`` row left by an interrupted update becomes ``failed`` and is reported.
 
-    Nothing resumes. An interruption during the pull left no row, so there is nothing to report.
+    Nothing resumes and nothing is restored here. The update's snapshot is marked ``interrupted``, which makes it a
+    rollback source: the operator restores the previous version with ``update --rollback`` (or the panel), and the
+    attention list says so until then. An interruption during the pull left no row, so there is nothing to report.
     """
     db = rt.db.connection()
     for r in db.execute("SELECT id, app_id, snapshot_path FROM deployments WHERE status = 'pending'").fetchall():
@@ -930,9 +951,10 @@ def recover_interrupted(rt: Any) -> None:
         job = db.execute("SELECT id FROM jobs WHERE kind = ? AND app_id = ? AND status = 'interrupted' "
                          "ORDER BY id DESC LIMIT 1", (KIND, r["app_id"])).fetchone()  # fmt: skip
         job_id = job["id"] if job else None
-        if r["snapshot_path"]:
+        snap = Path(r["snapshot_path"]) if r["snapshot_path"] else _job_snapshot(rt, r["app_id"], job_id)
+        if snap is not None:
             with contextlib.suppress(OSError, ValueError):
-                _set_outcome(Path(r["snapshot_path"]), "interrupted")
+                _set_outcome(snap, "interrupted")
         activity.record(rt.db, actor="system", action="update.interrupted", target=r["app_id"],
                         detail={"job": job_id, "deployment": r["id"]})  # fmt: skip
         try:
@@ -942,18 +964,47 @@ def recover_interrupted(rt: Any) -> None:
 
 
 class NothingToRollBack(Exception):  # noqa: N818 - the 409 answer's message
-    """No snapshot of this app has an ``applied`` or ``rollback_failed`` outcome."""
+    """No snapshot of this app has an ``applied``, ``rollback_failed`` or ``interrupted`` outcome."""
+
+
+def _snapshot_dirs(rt: Any, app_id: str) -> list[Path]:
+    """Return the app's snapshot dirs, newest job first."""
+    root = rt.paths.root / "snapshots" / app_id
+    return sorted((d for d in root.iterdir() if d.name.isdigit()), key=lambda d: int(d.name), reverse=True) \
+        if root.is_dir() else []  # fmt: skip
 
 
 def source_snapshot(rt: Any, app_id: str) -> Path | None:
-    """Return the newest snapshot dir a rollback may restore, or ``None``."""
-    root = rt.paths.root / "snapshots" / app_id
-    dirs = sorted((d for d in root.iterdir() if d.name.isdigit()), key=lambda d: int(d.name), reverse=True) \
-        if root.is_dir() else []  # fmt: skip
-    for d in dirs:
+    """Return the newest snapshot dir a rollback may restore, or ``None``.
+
+    An ``interrupted`` snapshot qualifies: it holds the stack, config and image refs of the deployment that is
+    still the active one, so restoring it puts the files and containers back in line with the database.
+    """
+    for d in _snapshot_dirs(rt, app_id):
         with contextlib.suppress(OSError, ValueError, KeyError):
             if _read(d)["outcome"] in SOURCES:
                 return d
+    return None
+
+
+def interrupted_restore_point(rt: Any, app_id: str) -> dict[str, Any] | None:
+    """Return the record of an interrupted update the operator has not restored yet, or ``None``.
+
+    Walking the snapshots newest first, an ``interrupted`` one counts only when no later update applied, no
+    rollback restored a snapshot and no later rollback failed (that snapshot is then the restore point). A newer
+    ``pending`` (a running job) or ``rolled_back`` attempt does not hide it. The answer is always the snapshot
+    ``source_snapshot`` returns, so the restore the operator is told to run uses exactly this one.
+    """
+    for d in _snapshot_dirs(rt, app_id):
+        try:
+            data = _read(d)
+            outcome = data["outcome"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if outcome == "interrupted":
+            return data
+        if outcome in ("applied", "rollback_failed", "restored"):
+            return None
     return None
 
 
@@ -972,7 +1023,12 @@ class _Rollback(_Update):
         self.snap, self.data = src, _read(src)
 
     def run(self) -> bool:
-        """Restore the snapshot and swap the deployment statuses; the snapshot becomes ``restored``."""
+        """Restore the snapshot and swap the deployment statuses; the snapshot becomes ``restored``.
+
+        An ``interrupted`` snapshot's ``source_rev`` is the deployment still active (the update never committed), so
+        unless something was deployed since, nothing is swapped and no digest is held: only the stack, config and
+        containers come back in line with the database.
+        """
         ctx, rt, snap = self.ctx, self.rt, self.data
         if self.app is None or not self.app.installed or self.active is None:
             raise UpdateFailed(f"{self.id} is not installed")
@@ -1036,11 +1092,15 @@ def rollback_preview(rt: Any, app_id: str) -> dict[str, Any]:
         raise NothingToRollBack(f"nothing to roll back to for {app_id}")
     snap = _read(src)
     age = (_now() - datetime.fromisoformat(snap["created_at"])).total_seconds()
+    warnings = ["config changes made since the snapshot are lost"]
+    if snap.get("outcome") == "interrupted":  # the recorded digests are the old ones; the containers may not be
+        warnings.append(f"update job {snap['job_id']} was interrupted before it finished; the containers may run "
+                        "the new images even where the current digest shows the old one")  # fmt: skip
     return {"app": app_id, "snapshot_job": snap["job_id"], "source_rev": snap["source_rev"],
             "created_at": snap["created_at"], "age_seconds": max(0, int(age)),
             "current": {k: r["digest"] for k, r in active.image_refs.items()},
             "restored": {k: r["digest"] for k, r in snap["image_refs"].items()},
-            "warnings": ["config changes made since the snapshot are lost"]}  # fmt: skip
+            "warnings": warnings}  # fmt: skip
 
 
 def rollback_to_previous(rt: Any, app_id: str, *, dry_run: bool = False,
