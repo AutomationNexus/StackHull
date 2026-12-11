@@ -150,10 +150,9 @@ def _keep_unconfirmed(rt: Any, m: Any, name: str, value: str) -> bool:
                        source="generated", in_use=None)
         return True
     except Exception:  # noqa: BLE001 - the original failure is what the job reports
-        # Nothing derived from the exception is logged: it was raised while storing this value and can quote
-        # it, and CodeQL tracks any part of it (even the type) as sensitive. The rotation's own failure is
-        # what the job reports to the operator.
-        log.warning("the generated value of %s.%s could not be kept", m.id, name)
+        # Logged nowhere on purpose: the exception was raised while storing this value and can quote it, and even
+        # the app and secret names trace back to the job payload's ``secret`` field, which CodeQL treats as
+        # sensitive. The caller's error carries both the cause and the fact that nothing was kept.
         return False
 
 
