@@ -7283,7 +7283,7 @@ export interface components {
         };
         /**
          * LinkOut
-         * @description One link row; ``hint`` is set for the two states the operator resolves.
+         * @description One link row; ``hint`` is set for the states the operator resolves (take over, or redeploy the consumer).
          */
         LinkOut: {
             /** Capability */
@@ -9634,9 +9634,14 @@ export interface components {
         };
         /**
          * TestOut
-         * @description The read-only link test (``writes`` is always 0).
+         * @description The read-only link test (``writes`` is always 0); ``checked`` is false when no probe could run.
          */
         TestOut: {
+            /**
+             * Checked
+             * @default true
+             */
+            checked: boolean;
             /** Message */
             message: string;
             /** Ok */
