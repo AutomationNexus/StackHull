@@ -39,6 +39,7 @@ DEFAULT = "default"
 # carry ``*.<app host>`` as well.
 CLIENT_APPS = ("adguard",)
 KEEP = 2
+ISSUED = "issued"  # the staged bundle's directory: never ``v<N>``, so version listing and prune skip it
 PFX_SECRET = "certs.pfx_passphrase"
 CHALLENGES = ("http01", "dns01_cloudflare")
 _VERSION = re.compile(r"^v(\d+)$")
@@ -59,6 +60,15 @@ class BundleInfo:
     sans: tuple[str, ...]
     issuer: str
     staging: bool
+
+
+@dataclass(frozen=True)
+class StagedBundle:
+    """A bundle the CA issued that no swap has stored yet (``meta`` holds no secret)."""
+
+    fullchain: bytes
+    key: bytes
+    meta: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -487,6 +497,89 @@ class CertStore:
             raise
         return n
 
+    # -- the staged bundle: an issued certificate survives an interrupted swap, so it is never ordered twice
+
+    def issued_dir(self, name: str) -> Path:
+        """Return the directory of the staged bundle (``certs/<name>/issued``)."""
+        return self.root / name / ISSUED
+
+    def stage_issued(self, name: str, fullchain: bytes, key: bytes, meta: Mapping[str, Any]) -> None:
+        """Keep a bundle the CA issued until a swap stores it; written whole or not at all.
+
+        Same modes and owner as a version (the key is as protected as ``v<N>/privkey.pem``). A bundle
+        staged earlier is renamed aside first and removed only once the new one is in place; a failed
+        rename puts it back.
+        """
+        base, final = self.root / name, self.issued_dir(name)
+        self._dir(self.root)
+        self._dir(base)
+        self._clear_leftovers(base)
+        token = secrets.token_hex(4)
+        tmp, old = base / f".{ISSUED}.tmp-{token}", base / f".{ISSUED}.old-{token}"
+        self._dir(tmp)
+        try:
+            self._put(tmp / "fullchain.pem", fullchain)
+            self._put(tmp / "privkey.pem", key)
+            self._put(tmp / "meta.json", json.dumps(dict(meta), sort_keys=True).encode())
+            if final.is_dir():
+                final.rename(old)
+            try:
+                tmp.rename(final)
+            except BaseException:
+                if old.is_dir() and not final.exists():
+                    old.rename(final)
+                raise
+        except BaseException:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise
+        shutil.rmtree(old, ignore_errors=True)
+
+    def note_issued_failure(self, name: str, swap: bool = False) -> int:
+        """Record a failed attempt with the staged bundle in its ``meta.json``; return its failed swaps.
+
+        ``failed_at`` marks that a failure was recorded after staging (the backoff applies again);
+        ``failures`` counts the swaps that ran with this bundle and failed.
+        """
+        d = self.issued_dir(name)
+        meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+        if not isinstance(meta, dict):
+            raise CertError("the staged certificate is unreadable (meta.json is not an object)")
+        meta["failed_at"] = now_iso()
+        if swap:
+            meta["failures"] = int(meta.get("failures", 0)) + 1
+        self._put(d / "meta.json", json.dumps(meta, sort_keys=True).encode())
+        return int(meta.get("failures", 0))
+
+    @staticmethod
+    def _clear_leftovers(base: Path) -> None:
+        """Remove half-written or set-aside bundles (each may hold a full key)."""
+        for pattern in (f".{ISSUED}.tmp-*", f".{ISSUED}.old-*"):
+            for stale in base.glob(pattern):
+                shutil.rmtree(stale, ignore_errors=True)
+
+    def has_issued(self, name: str) -> bool:
+        """Return whether a staged bundle exists (no file is read)."""
+        return self.issued_dir(name).is_dir()
+
+    def staged_issued(self, name: str) -> StagedBundle | None:
+        """Return the staged bundle, or None; raise ``CertError`` when it is there but unreadable."""
+        d = self.issued_dir(name)
+        if not d.is_dir():
+            return None
+        try:
+            meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+            if not isinstance(meta, dict):
+                raise ValueError("meta.json is not an object")
+            return StagedBundle((d / "fullchain.pem").read_bytes(), (d / "privkey.pem").read_bytes(), meta)
+        except (OSError, ValueError) as exc:
+            raise CertError(f"the staged certificate is unreadable ({type(exc).__name__})") from None
+
+    def clear_issued(self, name: str) -> None:
+        """Delete the staged bundle (stored, rejected or replaced) and any half-written copy."""
+        shutil.rmtree(self.issued_dir(name), ignore_errors=True)
+        if (base := self.root / name).is_dir():
+            self._clear_leftovers(base)
+
     def set_row(self, name: str, n: int) -> dict[str, Any] | None:
         """Upsert the row to reference version ``n`` (status ``pending``); return the previous row."""
         d = self.version_dir(name, n)
@@ -559,5 +652,5 @@ def tls_provider(rt: Any) -> dict[str, bytes]:
 
 
 register_edge_provider("tls", tls_provider)
-__all__ = ["BundleInfo", "CertError", "CertSpec", "CertStore", "all_names", "base_domain",
+__all__ = ["BundleInfo", "CertError", "CertSpec", "CertStore", "StagedBundle", "all_names", "base_domain",
            "covers", "parse_bundle", "render_tls", "render_tls_all", "repair_status", "serving"]  # fmt: skip

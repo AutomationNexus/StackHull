@@ -315,11 +315,15 @@ def refresh(rt: Any) -> None:
                 found[row["id"]] = to_manifest(load(row))
             except ValueError:
                 log.warning("custom app %s: its stored definition is no longer valid; not listed", row["id"])
+        for app_id in list(found):  # an app pack that holds the id wins; the stored definition is kept
+            holder = rt.registry.holder_of(app_id)
+            if holder is not None and rt.registry.source_of(app_id) != "custom":
+                log.warning("custom app %s is not listed: its id is taken by %s", app_id, holder)
+                del found[app_id]
         try:
             rt.registry.set_custom(found)
-        except RegistryError as exc:
-            log.warning("custom apps not listed: %s", exc.errors)
-            rt.registry.set_custom({})
+        except RegistryError as exc:  # keep the custom apps listed so far rather than dropping them all
+            log.warning("custom apps not refreshed: %s", exc.errors)  # one bad definition is a known limit
 
 
 def unconfirmed(rt: Any, app_id: str) -> list[Guardrail]:

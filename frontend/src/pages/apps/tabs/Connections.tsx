@@ -40,7 +40,7 @@ export function Connections({ app, busy, onJob }: Props) {
   const test = (l: Link) =>
     run(async () => {
       const r = await post<Schemas['TestOut']>(`/api/links/${l.id}/test`)
-      setTests((cur) => ({ ...cur, [l.id]: r.ok ? 'ok' : r.message }))
+      setTests((cur) => ({ ...cur, [l.id]: r.checked === false ? `not checked: ${r.message}` : r.ok ? 'ok' : r.message }))
     })
 
   if (links.error) return <p role="alert">{links.error}</p>
