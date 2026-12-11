@@ -566,7 +566,7 @@ def test_the_rollback_locks_include_the_shared_tunnel_and_fail_closed(host, monk
     records.mark_installed(host.db, "zulu", 1)
     locks = su._locks({"action": "rollback"}, host.rt)
     assert locks == ["self_update", "network", "app:sonarr", "app:traefik", f"app:{shared_vpn.ID}", "app:zulu"]
-    assert locks[1:] == segment._lock_names(host.rt)  # WP-350: the one source, app:traefik included
+    assert locks[1:] == segment._lock_names(host.rt)  # the one source, app:traefik included
 
     def boom(db):
         raise RuntimeError("ledger unreadable")

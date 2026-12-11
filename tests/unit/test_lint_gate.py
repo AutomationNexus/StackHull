@@ -1,4 +1,4 @@
-"""WP-342 lint gate: keep ruff and pyright clean inside the existing pytest CI job.
+"""Lint gate: keep ruff and pyright clean inside the existing pytest CI job.
 
 This is a gate, not a workflow edit: it skips cleanly when the tools are not
 installed (so a plain ``pip install -e .`` without the dev extra still passes) and
@@ -84,9 +84,12 @@ def test_lint_tool_pins_match_the_ci_workflow() -> None:
 # else silences a rule that is not selected and is therefore misleading. Every
 # directive on a line is checked, including one after an earlier directive; a
 # directive that names no rule suppresses everything and is an offender. The
-# leading code run is checked even when an explanation follows it.
-NOQA_DIRECTIVE = re.compile(r"#\s*noqa\b")
-NOQA_CODES = re.compile(r"[A-Z]+\d+(?:\s*,\s*[A-Z]+\d+)*")
+# leading code run is checked even when an explanation follows it. Codes may be
+# separated by commas, spaces or both, as ruff reads them, and the file-level
+# form (the directive after ``ruff:`` or ``flake8:``) is checked the same way.
+NOQA_DIRECTIVE = re.compile(r"#\s*(?:(?:ruff|flake8)\s*:\s*)?noqa\b")
+NOQA_CODES = re.compile(r"[A-Z]+\d+(?:(?:\s*,\s*|\s+)[A-Z]+\d+)*")
+CODE_SEPARATOR = re.compile(r"[\s,]+")
 RULE_CODE = re.compile(r"([A-Z]+)(\d+)")
 
 
@@ -103,7 +106,7 @@ def _noqa_codes(line: str) -> list[str | None]:
         body = tail[1:].strip()
         codes = NOQA_CODES.match(body)
         if codes:
-            found.extend(part.strip() for part in codes.group(0).split(","))
+            found.extend(CODE_SEPARATOR.split(codes.group(0)))
         elif not body:
             found.append(None)
         # else: prose that mentions a directive, not a live one
@@ -141,6 +144,49 @@ def test_noqa_comments_name_selected_rules() -> None:
                     elif not _rule_is_selected(code):
                         offenders.append(f"{path.relative_to(ROOT)}:{number}: {code}")
     assert not offenders, "noqa names a rule outside ruff's select:\n" + "\n".join(offenders)
+
+
+NOQA = "no" + "qa"
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        (f"import os  # {NOQA}: F401", ["F401"]),
+        (f"import os  # {NOQA}: F401, S101", ["F401", "S101"]),
+        (f"import os  # {NOQA}: F401 S101", ["F401", "S101"]),
+        (f"import os  # {NOQA}: F401,S101 kept for the re-export", ["F401", "S101"]),
+        (f"import os  # {NOQA}", [None]),
+        (f"# ruff: {NOQA}: F401", ["F401"]),
+        (f"# ruff: {NOQA}: F401 S101", ["F401", "S101"]),
+        (f"# ruff: {NOQA}", [None]),
+        (f"# flake8: {NOQA}", [None]),
+        (f"x = 1  # {NOQA}: F401  # {NOQA}: S101", ["F401", "S101"]),
+        (f"# the {NOQA}: comment above is prose", []),
+    ],
+)
+def test_noqa_parser_reads_every_spelling(line: str, expected: list[str | None]) -> None:
+    """Comma- and space-separated codes, bare and file-level directives, prose that only mentions one."""
+    assert _noqa_codes(line) == expected
+
+
+def test_ci_builds_with_the_release_build_pin() -> None:
+    """The package CI builds on every PR is built by the same ``build`` the release uses."""
+    workflows = ROOT / ".github" / "workflows"
+    pins = {
+        name: re.findall(r"build==([0-9][0-9.]*)", (workflows / name).read_text(encoding="utf-8"))
+        for name in ("ci.yml", "release.yml")
+    }
+    assert all(pins.values()), f"each workflow must install build pinned with ==, got {pins}"
+    assert pins["ci.yml"] == pins["release.yml"], f"ci.yml and release.yml pin different build versions: {pins}"
+
+
+def test_release_refuses_a_tag_off_main() -> None:
+    """The release verify job checks the tagged commit is on main, with the history it needs to tell."""
+    workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    verify = workflow.split("\n  build:", 1)[0]
+    assert "fetch-depth: 0" in verify
+    assert 'merge-base --is-ancestor "$GITHUB_SHA"' in verify
 
 
 @pytest.mark.skipif(not _installed("bandit"), reason="bandit is not installed (dev extra missing)")

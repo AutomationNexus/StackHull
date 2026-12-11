@@ -492,7 +492,7 @@ def _recreate_observe(ctx: Any) -> None:
         rt.docker.network_create(name, **stacknet.spec("observe", **stack_net._spec_args(rt, row)))
     except Exception as exc:  # put the members back and hand the job the reason
         if net is not None:
-            shared_vpn._recreate_as_was(rt, name, net)  # the WP-288 pattern
+            shared_vpn._recreate_as_was(rt, name, net)  # the old network back, as it was
         _bring_back(ctx, members)
         raise redeploy.LifecycleError(f"{name} could not be recreated ({type(exc).__name__}: {_mask(exc)}); "
                                       "it was restored as it was and no app was moved") from None

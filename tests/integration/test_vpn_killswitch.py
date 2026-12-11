@@ -1,4 +1,4 @@
-"""WP-31 kill-switch proof on a real daemon (Linux + Docker, run as root). Marked ``docker_heavy``,
+"""Kill-switch proof on a real daemon (Linux + Docker, run as root). Marked ``docker_heavy``,
 so it needs ``CS_TEST_DOCKER_HEAVY=1`` and is skipped in CI.
 
 A busybox probe joins gluetun's namespace (``container:<gluetun>``), the way a VPN-routed app does.
