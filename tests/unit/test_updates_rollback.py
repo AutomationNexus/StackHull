@@ -339,6 +339,16 @@ def test_a_redeploy_after_the_interruption_clears_the_item(upd):
     assert apply.interrupted_restore_point(upd.rt, "web") is None
 
 
+def test_the_item_is_hidden_once_the_stack_on_disk_is_the_recorded_render_again(upd):
+    interrupted_update(upd)
+    assert interrupted_items(upd)
+    snap = upd.rt.paths.root / "snapshots" / "web"
+    (dir_,) = list(snap.iterdir())
+    old = (dir_ / "stack" / "compose.yml").read_text(encoding="utf-8")
+    (upd.rt.paths.stacks / "web" / "compose.yml").write_text(old, encoding="utf-8")  # a plain redeploy
+    assert interrupted_items(upd) == []
+
+
 def test_a_new_update_in_flight_hides_the_item_until_it_finishes(upd):
     from stackhull.core.db import now_iso
 

@@ -1014,6 +1014,11 @@ def interrupted_restore_point(rt: Any, app_id: str) -> dict[str, Any] | None:
         if outcome == "interrupted":
             if active is not None and "source_rev" in data and active["rev"] != data["source_rev"]:
                 return None  # deployed since the interruption: the app runs that render, not the interrupted one
+            try:  # the stack on disk back on its recorded render: nothing is mixed (a death before the render, or a
+                if data.get("render_hash") and data["render_hash"] in (rt.paths.stacks / app_id / "compose.yml").read_text(encoding="utf-8"):
+                    return None  # redeploy that reused the active row put the old stack back)
+            except OSError:
+                pass
             return data
         if outcome in ("applied", "rollback_failed", "restored"):
             return None
