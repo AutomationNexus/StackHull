@@ -30,6 +30,8 @@ SEVERITIES = ("critical", "warning", "info")
 _clock: Callable[[], float] = time.monotonic  # test seam
 _STALE_BACKUP = timedelta(hours=48)  # twice the daily schedule
 _JOB_WINDOW = timedelta(hours=24)
+# a queued job older than this means the workers are held by something that is not finishing
+_QUEUE_STALL = timedelta(minutes=30)
 
 
 @dataclass(frozen=True)
@@ -225,6 +227,46 @@ def _job_failed(ctx: Ctx) -> list[Item]:
     return out
 
 
+def _jobs_stalled(ctx: Ctx) -> list[Item]:
+    """Report the oldest queued job once it waits past :data:`_QUEUE_STALL`, with what holds the workers."""
+    conn = ctx.rt.db.connection()
+    oldest = conn.execute("SELECT kind, created_at FROM jobs WHERE status = 'queued' ORDER BY created_at, id LIMIT 1"
+                          ).fetchone()  # fmt: skip
+    if oldest is None or not oldest["created_at"]:
+        return []
+    since = _parse(oldest["created_at"])
+    if since is None:
+        return []
+    waited = ctx.now - since
+    if waited < _QUEUE_STALL:
+        return []
+    running = conn.execute("SELECT kind, started_at FROM jobs WHERE status = 'running' ORDER BY started_at, id"
+                           ).fetchall()  # fmt: skip
+    minutes = int(waited.total_seconds() // 60)
+    if not running:
+        held = "no job is running"
+    else:
+        # a long job is not a fault: say how long it has run, so the operator can judge it before acting
+        started = _parse(running[0]["started_at"])
+        run_min = int((ctx.now - started).total_seconds() // 60) if started else None
+        held = f"{running[0]['kind']} has been running" + (f" for {run_min} minutes" if run_min is not None else "")
+        if len(running) > 1:
+            held += f" (with {', '.join(r['kind'] for r in running[1:])})"
+    detail = (f"A {oldest['kind']} job has waited {minutes} minutes to start while {held}; if that job normally "
+              f"takes this long, this clears when it finishes.")  # fmt: skip
+    return [Item("jobs.stalled", "jobs.stalled", "warning", "Jobs are waiting to start", detail, None,
+                 oldest["created_at"], ("Open jobs", "/jobs?status=running"))]
+
+
+def _parse(value: Any) -> datetime | None:
+    """Parse a stored ISO timestamp; anything unreadable is ``None``."""
+    try:
+        when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return when.replace(tzinfo=UTC) if when.tzinfo is None else when
+
+
 def _update_available(ctx: Ctx) -> list[Item]:
     from stackhull.updates import policy  # noqa: PLC0415
 
@@ -354,7 +396,8 @@ for _n, _f in (("app.unhealthy", _app_unhealthy), ("app.exited", _app_exited), (
                ("job.failed", _job_failed), ("update.available", _update_available),
                ("selfupdate.available", _selfupdate_available), ("selfupdate.failed", _selfupdate_failed),
                ("cert.expiring", _cert_expiring), ("backup.stale", _backup_stale), ("disk.low", _disk_low),
-               ("net.segment", _net_segment), ("docker.unreachable", _docker_unreachable)):  # fmt: skip
+               ("net.segment", _net_segment), ("docker.unreachable", _docker_unreachable),
+               ("jobs.stalled", _jobs_stalled)):  # fmt: skip
     register(_n, _f)
 
 

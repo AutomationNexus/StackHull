@@ -669,3 +669,29 @@ def test_openapi_and_types_carry_attention():
 
     types = Path(__file__).resolve().parents[2] / "frontend" / "src" / "api" / "types.ts"
     assert "Attention" in types.read_text(encoding="utf-8")
+
+
+# -- jobs.stalled ----------------------------------------------------------------------------------------------------
+
+
+def queued(rt, kind, created, status="queued", started=None):
+    with rt.db.transaction() as c:
+        c.execute("INSERT INTO jobs(kind, status, created_at, started_at, actor, log_path)"
+                  " VALUES (?,?,?,?,'system','l')", (kind, status, created, started))  # fmt: skip
+
+
+def test_a_queue_that_does_not_move_is_reported_and_clears_when_it_drains(api):
+    rt = api.rt
+    queued(rt, "backup.run", iso(timedelta(minutes=-120)), status="running", started=iso(timedelta(minutes=-120)))
+    queued(rt, "app.update", iso(timedelta(minutes=-10)))
+    assert only(rt, "jobs.stalled") == []  # a short wait is normal
+    queued(rt, "app.restart", iso(timedelta(minutes=-45)))
+    (item,) = only(rt, "jobs.stalled")
+    assert (item["id"], item["severity"], item["action"]["to"]) == ("jobs.stalled", "warning", "/jobs?status=running")
+    assert "app.restart job has waited 45 minutes" in item["detail"]
+    # a long job is named with its runtime and the item says it may simply still be working
+    assert "backup.run has been running for 120 minutes" in item["detail"]
+    assert "normally takes this long" in item["detail"]
+    with rt.db.transaction() as c:
+        c.execute("UPDATE jobs SET status = 'succeeded'")
+    assert only(rt, "jobs.stalled") == []
