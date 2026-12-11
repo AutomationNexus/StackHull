@@ -786,7 +786,7 @@ def check_raw_tcp(ctx: CheckContext) -> CheckResult:
     data = {"routes": sorted(routed), "missing": missing, "direct": sorted(set(direct))}
     if missing:
         return CheckResult("edge.raw_tcp", "fail", "a raw TCP route is not being served: " + "; ".join(missing),
-                           "Apply the edge again from Settings > Domain & certs (or run `cs edge apply`).", data)  # fmt: skip
+                           "Apply the edge again from Settings > Domain & certs.", data)  # fmt: skip
     if direct:
         return CheckResult("edge.raw_tcp", "warn",
                            "raw TCP routes are served in parallel with a direct host port: " + ", ".join(data["direct"]),
