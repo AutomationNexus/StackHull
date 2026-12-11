@@ -44,7 +44,7 @@ secrets:
 checklist:
   - id: dns-records
     title: >-
-      CS publishes the mail DNS records when DNS management is on (Settings, DNS); otherwise create
+      StackHull publishes the mail DNS records when DNS management is on (Settings, DNS); otherwise create
       them by hand: A/AAAA for mail, CNAMEs for autodiscover, autoconfig and mta-sts, plus MX, SPF,
       DKIM, DMARC, TLS-RPT, MTA-STS and SRV _autodiscover._tcp (0 1 443 mail.<domain>).
   - id: exchange-clients

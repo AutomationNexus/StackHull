@@ -1,9 +1,10 @@
 # Adopting a host that runs CognitiveSystems 1.x
 
-Stackhull is the continuation of CognitiveSystems (CS) 1.x. A host already running CS 1.9.1 or
-newer moves over **in place**: no data is copied elsewhere, no container is recreated, and the
-panel port, the apps, the database and the secrets stay exactly where they are. The same
-Docker engine serves both managers, so container and network ids survive.
+Stackhull is the continuation of the predecessor, the `cognitivesystems` package's 1.x line. A host
+already running `cognitivesystems` 1.9.1 or newer moves over **in place**: no data is copied
+elsewhere, no container is recreated, and the panel port, the apps, the database and the secrets
+stay exactly where they are. The same Docker engine serves both managers, so container and
+network ids survive.
 
 This is separate from [migration-from-v1.md](migration-from-v1.md): that guide takes a v1
 (`schema 7`, `state.json`) host to Stackhull and is run by the migration verb, `cs migrate`.

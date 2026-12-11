@@ -16,18 +16,18 @@ run. One `## X.Y.Z` heading per release, newest first. The full notes are in the
 
 - Stalwart (generation 1) moves to 1.2.3. A fresh install gets 1.2.3 with Exchange (ActiveSync) switched on; an
   existing 1.1.1 host updates to 1.2.3 by an ordinary `cs update stalwart` with Exchange **off**. Do not apply a
-  1.2.x update to Stalwart on a CS older than 1.7.3: those versions have no stop-gap block, so the checker offers
+  1.2.x update to Stalwart on StackHull older than 1.7.3: those versions have no stop-gap block, so the checker offers
   every 1.x release and applying one early runs 1.2.x without this step (the next configure of Stalwart then migrates it).
 - The update adds the permissions Stalwart 1.2 needs to its **default** roles: mail rules, junk-mail lists and calendar
   settings for users, groups and administrators; Exchange settings for administrators; and the passkey permissions
-  Stalwart 1.1 needed, which CS had never added. Without them a user's mail rules, junk lists and calendar settings
+  Stalwart 1.1 needed, which StackHull had never added. Without them a user's mail rules, junk lists and calendar settings
   fail on 1.2 (mail delivery keeps working). It runs once, automatically, inside the update job right after the
   health check (a new generic `post_update` step that only Stalwart uses; every other app is unaffected), through
   upstream's documented one-shot start of the image: Stalwart restarts briefly twice (the update, then this step).
   Custom roles and anything else in the store are left alone. It is idempotent and visible as the activity row
-  `hook.stalwart.role_migration`. Hosts already running 1.2.x get it at the next configure of Stalwart after the CS update (the link sync when
+  `hook.stalwart.role_migration`. Hosts already running 1.2.x get it at the next configure of Stalwart after the StackHull update (the link sync when
   SnappyMail is linked, or `cs redeploy stalwart`).
-- If that step fails the update is **not** rolled back: CS logs a warning and an `update.post_update_failed` entry and
+- If that step fails the update is **not** rolled back: StackHull logs a warning and an `update.post_update_failed` entry and
   a later `post_update`, or the link sync when SnappyMail is linked, retries it; otherwise run
   `cs redeploy stalwart`. A role-step failure never fails a 0.15 upgrade: it is a warning in the job log
   and a `hook.stalwart.role_migration_failed` entry with the message, and the marker stays unset (a reconcile then waits an hour, doubling to a day, before it tries again; `cs redeploy stalwart` tries at once; `cs doctor` shows it). The message names the manual fix: in Stalwart's
@@ -36,10 +36,10 @@ run. One `## X.Y.Z` heading per release, newest first. The full notes are in the
 - The 0.15 to 1.x upgrade (`cs app upgrade stalwart`) does not run this step during the cutover (it must not fail it):
   the upgrade job retries it once after verify (one more brief restart); with SnappyMail linked the link sync also
   retries it; otherwise run `cs redeploy stalwart`. A failure there is a warning, never a rollback.
-- Upstream also asks 1.2 hosts to use WebUI 2.1.1. CS pins no Stalwart web-admin resource, so Stalwart's own resource
-  setting decides which WebUI it serves; check the admin UI's version after the update. Two upstream manual steps CS
+- Upstream also asks 1.2 hosts to use WebUI 2.1.1. StackHull pins no Stalwart web-admin resource, so Stalwart's own resource
+  setting decides which WebUI it serves; check the admin UI's version after the update. Two upstream manual steps StackHull
   does not perform: re-running the spam-filter rule update (1.2.2) and re-entering relay-route credentials (1.2.2)
-  if you configured relay routes yourself. CS itself sets neither.
+  if you configured relay routes yourself. StackHull itself sets neither.
 - Rollback: an update snapshots Stalwart's data and a failed health check restores it. A later manual
   `cs update stalwart --rollback` restores that same pre-update snapshot, so **mail received since the update is
   lost**; take a VM snapshot first.
@@ -56,13 +56,13 @@ run. One `## X.Y.Z` heading per release, newest first. The full notes are in the
   drifted.
 - It needs Docker Engine 28 or newer and Compose 2.33 or newer; on an older host the migration preflight refuses and
   the host stays on the shared network (`cs doctor` says why).
-- In `network.v6_mode = routed` the upgrade migration is refused (CS invents no per-network prefix): switch to `ula`
+- In `network.v6_mode = routed` the upgrade migration is refused (StackHull invents no per-network prefix): switch to `ula`
   or `nat66`, then run `cs net segment`. A fresh install in `routed` still segments, IPv4-only.
 - One network per stack, named `cs-<stack>`; a consumer joins a provider's network only while an active link exists,
   applied live, so adding or removing a link never leaves the app pending a redeploy. A browser or remote desktop can
   no longer reach Vaultwarden's or Stalwart's internal ports, while a linked consumer still resolves its provider by
   name.
-- Addresses are dynamic by default: Docker DNS plus the CS aliases carry reach, so nothing depends on an address. An
+- Addresses are dynamic by default: Docker DNS plus the StackHull aliases carry reach, so nothing depends on an address. An
   operator-set static address still renders and is checked against its network's pool.
 - A host upgraded from 1.6.1 keeps its IPv4-only `cs-observe`; a fresh host gets a dual-stack one.
 - The VPN tunnel joins the core network, each member's stack network, its members' providers' networks and each
@@ -74,8 +74,8 @@ run. One `## X.Y.Z` heading per release, newest first. The full notes are in the
 - `cs self-update --rollback` to 1.6.1 is supported and fail-closed: the snapshots are re-upped (Traefik and the
   tunnel included), `cs-observe` is recreated IPv4-only, the stack networks are removed, then the 1.6.1 database is
   restored. The new reconcile and grant-expiry jobs, and a login-policy sweep that moved no app, do not block it.
-- Immich and Profilarr prove their own login where CS holds no stored password or the app keeps a v1
-  database, so they are no longer left behind the CS sign-in. Maintainerr links Tautulli explicitly, and qBittorrent
+- Immich and Profilarr prove their own login where StackHull holds no stored password or the app keeps a v1
+  database, so they are no longer left behind the StackHull sign-in. Maintainerr links Tautulli explicitly, and qBittorrent
   keeps its trusted reverse-proxy list through the move.
 - This is a minor release and inside the automatic self-updater's set: with `updates.self_update_auto` on it applies
   inside the update window. Because every app restarts once, run `cs self-update` yourself during a quiet period.
@@ -91,15 +91,15 @@ run. One `## X.Y.Z` heading per release, newest first. The full notes are in the
   step.
 - App stacks: the Store, Installed apps, Dashboard ("By stack"), setup wizard and command palette group apps by
   stack, and "Install stack" installs a stack's core apps as one plan (a second plan is refused while one runs).
-- The Observe stack: Prometheus, Grafana (with a "CS overview" dashboard), Loki, Alloy, ntfy and, if you want it,
+- The Observe stack: Prometheus, Grafana (with an overview dashboard), Loki, Alloy, ntfy and, if you want it,
   Uptime Kuma, wired together by links, on a private `cs-observe` network. Alloy and Homepage read Docker through a
   read-only proxy, never the socket.
 - New apps: Lidarr, SABnzbd, Cleanuparr, Jellyfin, Audiobookshelf, Immich (about 2 GB of RAM or more) and Homepage.
-- Apps with their own login now use it by default; CS creates the first admin (Credentials).
-- CS-generated API keys are 32 letters and digits. An older key a metrics exporter refuses becomes a "rotate
+- Apps with their own login now use it by default; StackHull creates the first admin (Credentials).
+- StackHull-generated API keys are 32 letters and digits. An older key a metrics exporter refuses becomes a "rotate
   api-key" step on the metrics link, never a silent change. A broken exporter no longer marks its app unhealthy.
 - A taken LAN web port moves to the next free one on a first install (SABnzbd 8081 beside qBittorrent 8080).
-- Better-ccflare no longer fails a first install: its health checks (CS's and the image's own) read a page that
+- Better-ccflare no longer fails a first install: its health checks (StackHull's and the image's own) read a page that
   answers 503 until an account exists.
 - An image lookup tries every registry address (IPv4 first, then alternating), so a host
   whose IPv6 goes nowhere no longer fails an install with "registry unreachable".
@@ -141,7 +141,7 @@ run. One `## X.Y.Z` heading per release, newest first. The full notes are in the
 - Version moves are coloured: patch plain, minor blue, major amber. Red is kept for a move that carries a
   breaking change or a required migration, so a routine major never looks broken. Same on the app updates
   and on System, Self-update.
-- New guide: `docs/capabilities.md` (what CS automates, and the map of which app is linked to which).
+- New guide: `docs/capabilities.md` (what StackHull automates, and the map of which app is linked to which).
 
 ## 1.5.1
 
