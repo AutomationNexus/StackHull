@@ -5193,11 +5193,13 @@ export interface components {
         };
         /**
          * CredentialCheckOut
-         * @description The latest ``credentials.verify`` answer for one secret (WP-192): a verdict and a reason keyword only.
+         * @description The latest ``credentials.verify`` answer for one secret (WP-192): a verdict, a reason keyword and the check job.
          */
         CredentialCheckOut: {
             /** At */
             at: string;
+            /** Job Id */
+            job_id?: number | null;
             /** Reason */
             reason: string;
             /** Status */

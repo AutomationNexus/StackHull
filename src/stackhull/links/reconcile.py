@@ -632,6 +632,56 @@ def _busy(rt: Any, link_id: int | None = None, consumer: str | None = None, *, r
     return False
 
 
+def pending_for(rt: Any, app_id: str) -> bool:
+    """Say whether a queued or running ``links.sync`` covers ``app_id`` (#31).
+
+    A sync can restart the app itself (a consumer whose files changed, or a provider whose ``configure`` hook
+    cycles it), so a credentials check waits for it instead of logging in beside it. A sync is scoped to the
+    app, to the provider, or to one link: the link's own row names the two apps it covers. A scoped sync also
+    restarts the consumers of the rows it processes (their link hook wrote files) and, for an app-scoped sync,
+    the providers of those rows (their ``configure`` hook can cycle them), so those apps wait too. An
+    unscoped sync (every link) restarts only apps a link names, so it covers ``app_id`` only when it has a row.
+    """
+    with_links: bool | None = None
+    for j in rt.db.connection().execute(
+        "SELECT params_json FROM jobs WHERE kind = ? AND status IN ('queued', 'running')", (KIND,)
+    ):
+        try:
+            p = json.loads(j["params_json"] or "{}")
+        except (ValueError, AttributeError):
+            continue  # a sync whose params cannot be read is treated as one that covers nothing
+        if not isinstance(p, dict):
+            continue
+        if p.get("link_id"):
+            rows = _rows(rt, "WHERE id = ?", (p["link_id"],))  # gone link: nothing left to restart
+            if rows and app_id in (rows[0]["consumer"], rows[0]["provider"]):
+                return True
+            continue
+        switch = p.get("switch")
+        named: set[Any] = set()
+        if isinstance(switch, dict):
+            named = {switch.get("consumer"), switch.get("provider")}
+            named.discard(None)
+        app_scope, prov_scope = p.get("app"), p.get("provider")
+        if not app_scope and not prov_scope and not named:
+            if with_links is None:
+                with_links = bool(_rows(rt, "WHERE consumer = ? OR provider = ?", (app_id, app_id)))
+            if with_links:
+                return True
+            continue
+        if app_id in named or app_id in (app_scope, prov_scope):
+            return True
+        # A scoped sync also restarts apps next to the rows it processes: a consumer whose link hook wrote
+        # files, and the provider of an app-scoped row, which its ``configure`` hook can cycle.
+        for s in ({app_scope} if app_scope else set()) | named:
+            if _rows(rt, "WHERE consumer = ? AND provider = ? AND mode != 'off'", (s, app_id)):
+                return True
+        for s in ({app_scope, prov_scope} - {None}) | named:
+            if _rows(rt, "WHERE provider = ? AND consumer = ? AND mode != 'off'", (s, app_id)):
+                return True
+    return False
+
+
 def request_sync(rt: Any, scope: dict[str, Any] | None = None, *, force_secrets: bool = False,
                  actor: str = "operator") -> int:  # fmt: skip
     """Queue a ``links.sync`` job for ``scope`` and return its id."""

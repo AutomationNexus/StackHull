@@ -58,7 +58,7 @@ A secret is never taken as a command-line value. Where a verb takes `--secret NA
 | `cs credentials reveal <app> <name>` | Print one value alone on stdout; the reveal is recorded |
 | `cs credentials rotate <app> <name> [--yes]` | Generate a new value and restart the app with it |
 | `cs credentials reharvest <app> <name>` | Read a value the app generated back from the running app |
-| `cs credentials set <app> <name> (--current\|--reset) [--yes]` | Store a value read from stdin: `--current` is the value the app already uses, `--reset` makes the app use it |
+| `cs credentials set <app> <name> (--current\|--reset) [--yes] [--no-wait]` | Store a value read from stdin: `--current` is the value the app already uses, `--reset` makes the app use it. For an app with a check, `--current` waits for the check it starts and prints the verdict (a rejection exits 1 and the value stays stored; `not checked; run cs credentials verify <app>` when the check could not run); `--no-wait` prints its job id instead |
 | `cs custom list`, `cs custom show <id>` | List or show custom apps (secret values are never shown) |
 | `cs custom preview --file DEF [--json]` | Render a definition's compose and its guardrail warnings; writes nothing |
 | `cs custom add --file DEF [--acknowledge ID]` | Add a custom app; each triggered guardrail must be acknowledged |

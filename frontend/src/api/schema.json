@@ -2572,11 +2572,22 @@
         "type": "object"
       },
       "CredentialCheckOut": {
-        "description": "The latest ``credentials.verify`` answer for one secret (WP-192): a verdict and a reason keyword only.",
+        "description": "The latest ``credentials.verify`` answer for one secret (WP-192): a verdict, a reason keyword and the check job.",
         "properties": {
           "at": {
             "title": "At",
             "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
           },
           "reason": {
             "title": "Reason",

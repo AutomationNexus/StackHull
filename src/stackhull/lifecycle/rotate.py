@@ -3,25 +3,38 @@
 A rotation never stores the new value before the app proves healthy with it: the hook gets it as a
 pending value and the stack is written from an overlay of the store. On a failed gate the old value
 goes back the same way. The reset value of an operator travels in memory only (never in job params).
+
+#31: an app's optional ``rotate(ctx, name)`` hook runs after the gate, still with the value pending, so a pack can
+write it into a copy it seeded itself. The order is: stop, harvest hook, render, up, health gate, ``rotate`` hook
+(a second gate if it restarted a container), store, links re-sync; the verify job then checks the stored value.
+A failure restores the old value as a failed gate does. Only a hook that returned ``True`` (it wrote the new value
+into the app's own copy) runs again with the old value on that restore: a hook that declined the name -- a bare
+return, any other answer, or a raise, the documented way to say "not handled" -- wrote nothing, so it is not run
+again and the stored value is left as it was.
 """
 
 from __future__ import annotations
 
+import logging
 import secrets as _secrets
 import threading
 import time
 from typing import Any
 
+from stackhull.apps.registry import RegistryError
 from stackhull.core import redaction
 from stackhull.core.jobs import JobContext, register_kind
 from stackhull.core.secrets import Secret, SecretNotFound, api_key_conforms, generated_value
 from stackhull.lifecycle import alloc, records, stackfiles
 from stackhull.lifecycle.health import health_gate
-from stackhull.lifecycle.hookctx import run_phase
+from stackhull.lifecycle.hookctx import loader_for, run_phase
+from stackhull.lifecycle.hooks import HookLoadError
 from stackhull.lifecycle.redeploy import (
     LifecycleError, _alloc_lock, _app_lock, _compose, _need_installed, _prepare, refuse_pending_join, stop_app,
 )  # fmt: skip
 
+log = logging.getLogger(__name__)
+ROTATE = "rotate"  # #31: the optional hook ``rotate(ctx, name)``
 _PENDING: dict[str, tuple[str, float]] = {}  # one-time token -> (an operator's reset value, when held)
 _GUARD = threading.Lock()
 _TTL = 3600.0  # a value whose job never ran (cancelled while queued) is dropped after this long
@@ -96,14 +109,69 @@ def spec_of(m: Any, name: str) -> Any:
     raise KeyError(name)
 
 
-def rotatable(spec: Any) -> bool:
-    """Say whether Stackhull can rotate ``spec`` itself (a generated, non-derived, non-install-input secret)."""
-    return spec.rotatable and spec.harvest == "preseed" and spec.kind != "derived" and not spec.one_shot
+def has_rotate_hook(rt: Any, app_id: str) -> bool:
+    """Say whether the app ships a ``rotate`` hook (#31); a hook that fails to load has none."""
+    try:
+        return loader_for(rt.registry).function(app_id, ROTATE) is not None
+    except (HookLoadError, RegistryError):
+        return False
+    except Exception:
+        log.warning("hooks of %s failed to load", app_id, exc_info=True)
+        return False
 
 
-def _apply(ctx: JobContext, m: Any, name: str, value: str, plan: alloc.Plan) -> tuple[Overlay, int | None]:
-    """Run the hook, re-render with ``value`` pending, start and gate the stopped app.
+def rotatable(spec: Any, hook: bool = False) -> bool:
+    """Say whether Stackhull can rotate ``spec`` itself (a generated, non-derived, non-install-input secret).
 
+    ``hook``: the app ships a ``rotate`` hook (``has_rotate_hook``). A ``harvest: none`` secret is then rotatable
+    only when its manifest entry says ``rotatable: true`` *explicitly* (#31): the app reads no env value for it, so
+    the hook carries the new value into the app's own copy, and one that handles only some names must not make
+    every unset default look rotatable.
+    """
+    if spec.rotatable is False or spec.kind == "derived" or spec.one_shot:
+        return False
+    if spec.harvest == "preseed":
+        return True
+    return spec.harvest == "none" and hook and spec.rotatable is True
+
+
+class _HookFailed(LifecycleError):
+    """The app's ``rotate`` hook failed (the app itself started and passed its gate)."""
+
+
+def _keep_unconfirmed(rt: Any, m: Any, name: str, value: str) -> bool:
+    """Keep a generated value the app's own copy may hold, so the operator can retrieve it (#31).
+
+    Stored under the secret's own name with ``in_use=None`` (unconfirmed), through the ordinary reveal route:
+    the app runs with the old value, but its own copy may now hold this one, and nobody else knows it.
+    """
+    try:
+        rt.secrets.set(f"{m.id}.{name}", value, kind=spec_of(m, name).kind, owner_app=m.id,
+                       source="generated", in_use=None)
+        return True
+    except Exception:  # noqa: BLE001 - the original failure is what the job reports
+        log.warning("the generated value of %s.%s could not be kept", m.id, name, exc_info=True)
+        return False
+
+
+def _recheck(rt: Any, app_id: str) -> None:
+    """Queue a fresh check after a failed restore: the app may accept one value or the other, and nobody knows which."""
+    try:
+        from stackhull.lifecycle import credentials_verify
+
+        credentials_verify.request(rt, app_id, actor="system", manual=True)
+    except Exception:  # noqa: BLE001 - never masks the rotation's own failure
+        log.warning("credentials check of %s not queued after a failed restore", app_id, exc_info=True)
+
+
+def _apply(ctx: JobContext, m: Any, name: str, value: str, plan: alloc.Plan, *, hook: bool = False,
+           state: dict[str, bool] | None = None) -> tuple[Overlay, int | None]:  # fmt: skip
+    """Run the harvest hook, re-render with ``value`` pending, start and gate the stopped app, then run ``rotate``.
+
+    ``hook``: the app ships a ``rotate`` hook; it runs after the gate with ``value`` pending (``ctx.secrets.get``
+    returns it) and must write it into the app's own copy. ``state["handled"]`` is set once that hook has returned
+    ``True`` (from then on the app's own copy may hold this value, so a restore runs the hook again) and
+    ``state["raised"]`` when it failed instead (it may have written the value before failing).
     Return the overlay to commit and the deployment ``_prepare`` inserted (``None``: the active render was reused).
     """
     rt = ctx.runtime
@@ -118,6 +186,23 @@ def _apply(ctx: JobContext, m: Any, name: str, value: str, plan: alloc.Plan) -> 
     _compose(ctx, "up", rt.docker.compose_up, m.id)
     ctx.step("health gate")
     health_gate(ctx, m)
+    if hook:
+        ctx.step("rotate hook")
+        res = run_phase(ctx, m.id, ROTATE, name, mode="redeploy", stage="rotate", pending=(name, value))
+        if not res.ok:  # it may have written the value before it failed: the caller checks the app after
+            if state is not None:
+                state["raised"] = True
+            raise _HookFailed(f"{m.id} rotate hook {res.status}: {res.message}")
+        if res.value is not True:  # #31: opt in per secret: anything but True means "not handled"
+            raise _HookFailed(
+                f"{m.id} rotate hook did not handle {name}: it must return True once it has written the new "
+                f"value into the app's own copy"
+            )
+        if state is not None:
+            state["handled"] = True  # from here the app's own copy may hold ``value``: a restore runs the hook again
+        if res.cycled:  # the hook restarted a container itself: prove the app healthy again
+            ctx.step("health gate")
+            health_gate(ctx, m)
     return overlay, dep_id
 
 
@@ -131,7 +216,8 @@ def rotate_secret(ctx: JobContext, app_id: str, name: str, token: str | None = N
         spec = spec_of(m, name)
     except KeyError:
         raise LifecycleError(f"{app_id} has no secret {name}") from None
-    if not rotatable(spec):
+    hook = has_rotate_hook(rt, app_id)
+    if not rotatable(spec, hook):
         raise LifecycleError(f"{app_id}.{name} cannot be rotated")
     full = f"{app_id}.{name}"
     if held is not None and spec.format == "api_key_alnum" and not api_key_conforms(held):
@@ -144,6 +230,11 @@ def rotate_secret(ctx: JobContext, app_id: str, name: str, token: str | None = N
         old = rt.secrets.get(full).reveal()
     except SecretNotFound:
         old = None
+    if hook and spec.harvest == "none" and old is None:  # #31: nothing to put back if the hook fails
+        raise LifecycleError(
+            f"{full} has no stored value to rotate: the app's own copy holds it, so its rotate hook has no current "
+            f"value to restore; record the app's value first (cs credentials set {app_id} {name} --current)"
+        )
     ctx.check_cancel()  # the last point where cancelling leaves the app untouched
     rec = records.get_app(rt.db, app_id)
     try:
@@ -151,20 +242,35 @@ def rotate_secret(ctx: JobContext, app_id: str, name: str, token: str | None = N
     except alloc.AllocationError as exc:
         raise LifecycleError(str(exc)) from None
     stop_app(ctx, app_id)
+    state = {"handled": False, "raised": False}
     try:
-        overlay, dep_id = _apply(ctx, m, name, new, plan)
+        overlay, dep_id = _apply(ctx, m, name, new, plan, hook=hook, state=state)
     except BaseException as exc:
         if old is None:
             raise LifecycleError(
                 f"{app_id}: rotation failed ({exc}) and there was no earlier value; the app is stopped"
             ) from exc
         ctx.log(f"rotation failed ({type(exc).__name__}); putting the old value back")
-        try:
-            _apply(_Shielded(ctx), m, name, old, plan)  # a cancel must not strand the app half-changed
+        try:  # the hook runs again (with the old value) only when it returned True: it wrote the new one
+            _apply(_Shielded(ctx), m, name, old, plan, hook=state["handled"])  # a cancel must not strand the app
+        except _HookFailed as back:
+            kept = _keep_unconfirmed(rt, m, name, new)
+            _recheck(rt, app_id)
+            how = (f"the new value is kept, unconfirmed: reveal it with `cs credentials reveal {app_id} {name}`, "
+                   f"or reset the password inside the app and run `cs credentials set {app_id} {name} --current`"
+                   if kept else
+                   f"the new value could not be kept: reset the password inside the app and run "
+                   f"`cs credentials set {app_id} {name} --current`")  # fmt: skip
+            raise LifecycleError(
+                f"{app_id}: rotation failed ({exc}); the app runs with the old value again, but its rotate hook "
+                f"could not put the old value back in the app's own copy, so its login may need the new one; {how}: {back}"
+            ) from exc
         except Exception as back:
             raise LifecycleError(
                 f"{app_id}: rotation failed and the old value could not be restored, the app is stopped: {back}"
             ) from exc
+        if state["raised"]:  # it may have written the new value before failing: find out now, not at the next day
+            _recheck(rt, app_id)
         raise
     for sname, (value, kind) in overlay.pending.items():
         rt.secrets.set(sname, value, kind=kind, owner_app=app_id, source="rotated", in_use=True)

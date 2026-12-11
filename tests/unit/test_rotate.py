@@ -1,12 +1,17 @@
-"""WP-34a2: ``secret.rotate`` / ``secret.reharvest`` (pending value, restore on a failed gate, derived, cancel)."""
+"""WP-34a2: ``secret.rotate`` / ``secret.reharvest`` (pending value, restore on a failed gate, derived, cancel).
+
+#31: the optional ``rotate`` hook (after the gate, before the store, run again on a restore).
+"""
 
 from __future__ import annotations
 
 import hashlib
+from types import SimpleNamespace
 
 import pytest
 from _lifecycle_helpers import StubCtx, serve
 
+from stackhull.core import activity
 from stackhull.core.jobs import JobCancelled
 from stackhull.core.secrets import api_key_conforms
 from stackhull.lifecycle import records, rotate, stackfiles
@@ -262,6 +267,62 @@ def test_a_cancel_with_no_old_value_says_the_app_is_stopped(rt, hooks):
         rotate.rotate_secret(ctx, "web", "pw")
 
 
+def test_a_cancel_at_the_rotate_hook_step_restores_before_the_hook_starts(rt, rot, synced):
+    old = value(rt)
+    ctx = StickyCtx(rt)
+    ctx.cancel_on = "rotate hook"
+    with pytest.raises(JobCancelled):
+        rotate.rotate_secret(ctx, "web", "pw")
+    assert value(rt) == old and old in env_text(rt) and synced == []
+    assert not [o for o in rot.order if o[0] == "rotate"]  # it never started, so there is nothing to put back
+
+
+def test_a_second_gate_failing_after_the_hook_restarted_a_container_restores_the_old_value(rt, rot, synced):
+    old = value(rt)
+    rot.plan["rotate"] = [HookResult(True, "ok", value=True, cycled=True)]
+    rot.plan["gate"] = [False, True]  # the first gate passes; the second, after the hook restarted a container, fails
+    with pytest.raises(LifecycleError, match="not healthy"):
+        rotate.rotate_secret(StubCtx(rt), "web", "pw")
+    assert value(rt) == old and synced == []
+    hooked = [o for o in rot.order if o[0] == "rotate"]
+    assert len(hooked) == 2 and hooked[0][2] != old and hooked[1][2] == old  # the restore re-ran it with the old value
+
+
+def test_the_follow_up_check_waits_for_the_link_sync_the_rotation_queues(rt, rot, monkeypatch):
+    # B1: on_secret_rotated queues ``links.sync`` just before the follow-up check, so the check used to skip as busy.
+    from types import SimpleNamespace
+
+    from stackhull.core.jobs import JobRunner
+    from stackhull.lifecycle import credentials_verify as cv
+    from stackhull.lifecycle.hooks import Verdict
+
+    rt.runner = JobRunner(rt)  # this fixture's runtime has none; a link sync still needs a queue to land in
+    rt.db.connection().execute(
+        "INSERT INTO links(consumer, provider, capability, mode, status) "
+        "VALUES ('other', 'web', 'api', 'auto', 'ok')")  # fmt: skip
+    rt.db.connection().commit()
+    rotate.rotate_secret(StubCtx(rt), "web", "pw")  # no ``on_secret_rotated`` stub: a real link row queues the sync
+    sync = rt.db.connection().execute(
+        "SELECT id FROM jobs WHERE kind = 'links.sync' AND status = 'queued'").fetchone()  # fmt: skip
+    assert sync is not None
+    monkeypatch.setattr(cv, "has_verifier", lambda r, app_id: app_id == "web")
+    monkeypatch.setattr(cv, "run_phase", lambda ctx, a, ph: SimpleNamespace(
+        ok=True, status="succeeded", value={"pw": Verdict("accepted", "ok", 200)}))
+    ticked = []
+
+    def tick(_seconds):
+        if not ticked:
+            ticked.append(1)
+            rt.db.connection().execute("UPDATE jobs SET status = 'succeeded' WHERE id = ?", (sync[0],))
+            rt.db.connection().commit()
+
+    monkeypatch.setattr(cv.time, "sleep", tick)
+    job = rt.runner.run_inline(cv.KIND, {"app": "web", "manual": True}, actor="operator")
+    assert ticked and "waiting for its links.sync" in rt.runner.log_path(job.id).read_text(encoding="utf-8")
+    rows = [r.detail for r in activity.list_recent(rt.db, 50, action=cv.ACTION, target="web")]
+    assert rows and rows[-1]["name"] == "pw" and rows[-1]["verdict"] == "accepted"
+
+
 def test_a_held_value_is_dropped_when_the_job_refuses_the_secret(rt, hooks):
     token = rotate.hold("operator-chosen-value")
     with pytest.raises(LifecycleError):
@@ -351,3 +412,184 @@ def test_a_rotated_password_keeps_its_earlier_length(exported, hooks, synced):
     # WP-274 review: only an api_key changed shape; every other kind rotates to token_urlsafe(24) as before
     rotate.rotate_secret(StubCtx(exported), "exported", "pw")
     assert len(value(exported, "exported.pw")) == 32
+
+
+# -- #31: the optional ``rotate(ctx, name)`` hook ------------------------------------------------------------------
+
+
+@pytest.fixture
+def rot(rt, monkeypatch):
+    """``web`` with a ``rotate`` hook: ``order`` has (phase, *args, pending value, stored value) and gates; ``plan`` queues answers."""
+    w = SimpleNamespace(order=[], plan={})
+
+    def fake(jctx, app_id, phase, *a, mode="install", stage=None, pending=None, **k):
+        stored = jctx.runtime.secrets.get("web.pw").reveal()
+        w.order.append((phase, *a, pending[1] if pending else None, stored))
+        queue = w.plan.get(phase)
+        return queue.pop(0) if queue else HookResult(True, "ok", value=True if phase == "rotate" else None)
+
+    def gate(ctx, m):
+        w.order.append(("gate",))
+        if (queue := w.plan.get("gate")) and queue.pop(0):
+            raise LifecycleError("not healthy")
+
+    monkeypatch.setattr(rotate, "run_phase", fake)
+    monkeypatch.setattr(rotate, "health_gate", gate)
+    monkeypatch.setattr(rotate, "has_rotate_hook", lambda r, app_id: app_id == "web")
+    return w
+
+
+def test_the_rotate_hook_runs_after_the_gate_with_the_pending_value_before_the_store(rt, rot, synced):
+    old = value(rt)
+    rotate.rotate_secret(StubCtx(rt), "web", "pw")
+    new = value(rt)
+    assert new != old
+    assert rot.order == [("harvest", new, old), ("gate",), ("rotate", "pw", new, old)]  # stored: still the old one
+    assert synced == [("web", "pw")]
+
+
+def test_a_rotate_hook_that_handled_the_name_runs_again_with_the_old_value_when_the_gate_then_fails(rt, rot, synced):
+    old = value(rt)
+    rot.plan["rotate"] = [HookResult(True, "ok", value=True, cycled=True)]  # it wrote the new value, then cycled
+    rot.plan["gate"] = [None, True]  # the first gate passes; the one after the hook does not
+    with pytest.raises(LifecycleError, match="not healthy"):
+        rotate.rotate_secret(StubCtx(rt), "web", "pw")
+    assert value(rt) == old and synced == []  # nothing stored, nothing re-synced
+    hooked = [o for o in rot.order if o[0] == "rotate"]
+    assert len(hooked) == 2 and hooked[0][2] != old and hooked[1][2] == old  # the pending value: new, then old
+
+
+def test_a_raise_from_the_rotate_hook_is_a_decline_the_store_is_left_alone(rt, rot, synced, monkeypatch):
+    # B2: "Raise for a name you do not handle" -- a raise declines on both runs, so the hook is not run again
+    # and the old value is never overwritten. It may have written the value before failing, so a check is queued.
+    from stackhull.lifecycle import credentials_verify
+
+    asked = []
+    monkeypatch.setattr(credentials_verify, "request", lambda rt, app_id, **k: asked.append(app_id))
+    old = value(rt)
+    rot.plan["rotate"] = [HookResult(False, "failed", "seed write refused")]
+    with pytest.raises(LifecycleError, match="rotate hook failed: seed write refused"):
+        rotate.rotate_secret(StubCtx(rt), "web", "pw")
+    assert value(rt) == old and synced == [] and asked == ["web"]
+    assert len([o for o in rot.order if o[0] == "rotate"]) == 1
+
+
+def test_a_gate_failing_before_the_rotate_hook_does_not_run_it_on_the_restore(rt, rot, synced):
+    old = value(rt)
+    rot.plan["gate"] = [True]
+    with pytest.raises(LifecycleError, match="not healthy"):
+        rotate.rotate_secret(StubCtx(rt), "web", "pw")
+    assert value(rt) == old and not [o for o in rot.order if o[0] == "rotate"]
+
+
+def test_a_rotate_hook_failing_on_the_restore_too_keeps_the_new_value_for_the_operator(rt, rot, synced):
+    old = value(rt)
+    rot.plan["rotate"] = [HookResult(True, "ok", value=True, cycled=True), HookResult(False, "timeout", "second")]
+    rot.plan["gate"] = [None, True]  # handled, then the app came back unhealthy: the restore's hook fails too
+    with pytest.raises(LifecycleError, match="runs with the old value again") as err:
+        rotate.rotate_secret(StubCtx(rt), "web", "pw")
+    assert "the app is stopped" not in str(err.value) and synced == []
+    # S2: the app's copy may hold the new value, so it is kept (marked unconfirmed) and the message says how to get it
+    new = rt.secrets.get("web.pw").reveal()
+    assert new not in (old, "") and "reveal" in str(err.value) and "--current" in str(err.value)
+    meta = {s.name: s for s in rt.secrets.list()}["web.pw"]
+    assert meta.source == "generated" and meta.in_use is None
+    assert "the app runs with the old value again" in str(err.value)
+
+
+def test_a_rotate_hook_failing_on_the_restore_too_queues_a_fresh_check(rt, rot, synced, monkeypatch):
+    from stackhull.lifecycle import credentials_verify
+
+    asked = []
+    monkeypatch.setattr(credentials_verify, "request", lambda rt, app_id, **k: asked.append(app_id))
+    rot.plan["rotate"] = [HookResult(True, "ok", value=True, cycled=True), HookResult(False, "timeout", "second")]
+    rot.plan["gate"] = [None, True]
+    with pytest.raises(LifecycleError):
+        rotate.rotate_secret(StubCtx(rt), "web", "pw")
+    assert asked == ["web"]
+
+
+def test_a_rotate_hook_that_does_not_claim_the_secret_fails_and_the_old_value_stays(rt, rot, synced, monkeypatch):
+    # S1: returning anything but True means "not handled" -- never store a value the app never accepted.
+    from stackhull.lifecycle import credentials_verify
+
+    asked = []
+    monkeypatch.setattr(credentials_verify, "request", lambda rt, app_id, **k: asked.append(app_id))
+    old = value(rt)
+    rot.plan["rotate"] = [HookResult(True, "ok"), HookResult(True, "ok")]  # the hook returned None, on both runs
+    with pytest.raises(LifecycleError, match="did not handle pw"):
+        rotate.rotate_secret(StubCtx(rt), "web", "pw")
+    assert value(rt) == old and synced == [] and asked == []  # it wrote nothing: no check to queue
+    assert len([o for o in rot.order if o[0] == "rotate"]) == 1  # a declined name is not asked again
+
+
+def test_a_hooked_harvest_none_secret_with_no_stored_value_is_refused_before_the_stop(life, server, monkeypatch):
+    # S3: there is nothing to put back if the hook fails; today's message claimed the app was stopped.
+    runtime = life.build(web={"port": server.port, "secrets": SECRETS + [
+        {"name": "bare", "kind": "password", "harvest": "none", "rotatable": True}]})  # fmt: skip
+    runtime.secrets.set("web.made", "made-by-the-app", kind="api_key", owner_app="web")
+    install_app(StubCtx(runtime), "web")
+    runtime.docker.calls.clear()
+    monkeypatch.setattr(rotate, "has_rotate_hook", lambda r, app_id: app_id == "web")
+    with pytest.raises(LifecycleError, match="has no stored value to rotate") as err:
+        rotate.rotate_secret(StubCtx(runtime), "web", "bare")
+    assert "--current" in str(err.value) and methods(runtime) == []  # nothing stopped, no hook ran
+
+
+def test_a_rotate_hook_that_restarted_a_container_is_gated_again(rt, rot, synced):
+    rot.plan["rotate"] = [HookResult(True, "ok", value=True, cycled=True)]
+    rotate.rotate_secret(StubCtx(rt), "web", "pw")
+    assert [o[0] for o in rot.order] == ["harvest", "gate", "rotate", "gate"]
+
+
+def test_without_a_rotate_hook_nothing_extra_runs(rt, hooks, synced, monkeypatch):
+    monkeypatch.setattr(rotate, "has_rotate_hook", lambda r, app_id: False)
+    rotate.rotate_secret(StubCtx(rt), "web", "pw")
+    assert hooks == [("rotate", "pw", value(rt))]  # the harvest hook only
+
+
+@pytest.mark.parametrize(
+    ("spec", "plain", "with_hook"),
+    [
+        ({"harvest": "preseed"}, True, True),
+        # S1: a value the app's copy holds is opt-in on both sides -- explicit ``rotatable: true`` AND a hook
+        ({"harvest": "none"}, False, False),
+        ({"harvest": "none", "rotatable": True}, False, True),
+        ({"harvest": "none", "rotatable": False}, False, False),
+        ({"harvest": "readback", "rotatable": True}, False, False),  # the app makes it: rotate inside, re-harvest
+        ({"harvest": "preseed", "one_shot": True}, False, False),
+        ({"harvest": "none", "kind": "derived", "rotatable": True}, False, False),
+    ],
+)
+def test_rotatable_admits_harvest_none_only_with_a_rotate_hook(spec, plain, with_hook):
+    s = SimpleNamespace(**{"kind": "password", "rotatable": None, "one_shot": False, **spec})
+    assert (rotate.rotatable(s), rotate.rotatable(s, True)) == (plain, with_hook)
+
+
+def test_no_bundled_app_secret_changes_its_rotatable_answer():
+    # S1 keeps the preseed default: every bundled secret answers exactly as before, with or without a hook --
+    # none of them ships a ``rotate`` hook, and none pairs ``harvest: none`` with an explicit ``rotatable: true``.
+    from stackhull.apps.registry import Registry
+
+    before = lambda s: s.rotatable is not False and s.harvest == "preseed" and s.kind != "derived" and not s.one_shot  # noqa: E731
+    changed = [(m.id, s.name) for m in Registry.load().all() for s in m.secrets
+               if rotate.rotatable(s) != before(s) or rotate.rotatable(s, True) != before(s)]  # fmt: skip
+    assert changed == []
+
+
+def test_has_rotate_hook_reads_the_loader_and_a_broken_hook_file_has_none(monkeypatch):
+    from stackhull.lifecycle.hooks import HookLoadError
+
+    class Loader:
+        def __init__(self, fn):
+            self.fn = fn
+
+        def function(self, app_id, phase):
+            if isinstance(self.fn, Exception):
+                raise self.fn
+            return self.fn if phase == "rotate" else None
+
+    r = SimpleNamespace(registry=None)
+    for fn, want in ((lambda ctx, name: None, True), (None, False), (HookLoadError("bad"), False)):
+        monkeypatch.setattr(rotate, "loader_for", lambda reg, fn=fn: Loader(fn))
+        assert rotate.has_rotate_hook(r, "web") is want
