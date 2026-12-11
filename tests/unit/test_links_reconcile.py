@@ -72,6 +72,45 @@ def test_rows_follow_the_manifests_and_a_consumer_without_a_hook_gets_none(rt, t
     assert "plain has no link_arr:tv hook" in ctx.text
 
 
+def _undeclare(monkeypatch, consumer):
+    real = reconcile.desired_links
+    monkeypatch.setattr(reconcile, "desired_links",
+                        lambda rt, log=None: [t for t in real(rt, log) if t[0] != consumer])
+
+
+def test_a_full_sync_removes_a_row_the_manifests_no_longer_compute_when_it_created_nothing(rt, monkeypatch):
+    fake_phase(monkeypatch, ok())
+    sync(LinkCtx(rt))
+    assert {r["consumer"] for r in rows(rt)} == {"linkapi", "linkfile"}
+    _undeclare(monkeypatch, "linkfile")
+    sync(LinkCtx(rt))
+    assert {r["consumer"] for r in rows(rt)} == {"linkapi"}
+
+
+def test_a_full_sync_reports_a_row_that_still_owns_entries_instead_of_calling_it_ok(rt, monkeypatch):
+    fake_phase(monkeypatch, ok(ManagedRef("indexer", "7", "Linkprov (CS)")))
+    sync(LinkCtx(rt))
+    _undeclare(monkeypatch, "linkapi")
+    report = sync(LinkCtx(rt))
+    row = link_of(rt, "linkapi")
+    assert row["status"] == "error" and "no longer declared" in row["last_error"]
+    assert all(r.consumer != "linkapi" for r in report.results)  # not relinked
+    assert reconcile.needs_attention(row["status"], row["last_error"])
+
+
+def test_a_sync_still_prunes_nothing_while_the_capability_is_declared(rt, monkeypatch):
+    fake_phase(monkeypatch, ok())
+    sync(LinkCtx(rt))
+    sync(LinkCtx(rt))
+    assert {r["consumer"] for r in rows(rt)} == {"linkapi", "linkfile"}
+
+
+def test_a_link_hook_that_is_absent_is_never_recorded_ok(rt, monkeypatch):
+    fake_phase(monkeypatch, HookResult(True, "skipped"))
+    sync(LinkCtx(rt))
+    assert all(r["status"] == "error" and "nothing was linked" in r["last_error"] for r in rows(rt))
+
+
 def test_the_row_exists_pending_before_the_first_hook(rt, monkeypatch):
     seen = []
 

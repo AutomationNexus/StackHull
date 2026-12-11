@@ -180,6 +180,30 @@ def _ensure_rows(rt: Any, triples: list[tuple[str, str, str]]) -> None:
                          triples)  # fmt: skip
 
 
+def _prune(ctx: Any, desired: list[tuple[str, str, str]]) -> None:
+    """Retire the ``auto`` rows the manifests no longer compute, in a sync of every link.
+
+    A row that created nothing is deleted. One that still owns entries in its consumer is kept and reported
+    ``error``: a hook that may be gone cannot remove them, so the operator is told they stay. A ``manual`` or ``off``
+    row is the operator's own and is left alone.
+    """
+    rt, want = ctx.runtime, set(desired)
+    for row in _rows(rt, "WHERE mode = 'auto'"):
+        if (row["consumer"], row["capability"], row["provider"]) in want:
+            continue
+        if not stored_refs(row):
+            with rt.db.transaction() as conn:
+                conn.execute("DELETE FROM links WHERE id = ?", (row["id"],))
+            ctx.log(f"{row['consumer']} ← {row['provider']} ({row['capability']}): no longer declared, row removed")
+            continue
+        why = (f"no longer declared by the manifests; the entries it created stay in {row['consumer']}: "
+               "remove them there")
+        if row["status"] != "error" or row["last_error"] != why:
+            _save(rt, row["id"], status="error", last_error=why)
+            activity.record(rt.db, actor="system", action="link.error", target=row["consumer"],
+                            detail={"provider": row["provider"], "capability": row["capability"], "error": why})  # fmt: skip
+
+
 def _scope_rows(rt: Any, scope: dict[str, Any]) -> list[sqlite3.Row]:
     if scope.get("link_id"):
         return [_row(rt, int(scope["link_id"]))]
@@ -245,6 +269,8 @@ def is_deferred(row: Any) -> bool:
 
 def _map(res: Any, consumer: str) -> tuple[str, str | None]:
     """Map a hook result to ``(status, last_error)`` (LINKS rule 9)."""
+    if res.ok and res.status == "skipped":  # no hook ran: nothing was linked, so nothing may be called ok
+        return "error", f"{consumer} has no link hook for this capability: nothing was linked"
     if res.ok:
         return "ok", None
     exc, text = res.error, res.message.partition(": ")[2] or res.message
@@ -416,9 +442,14 @@ def sync(ctx: Any, scope: dict[str, Any] | None = None, *, force_secrets: bool =
     ``lock=False`` is for a caller that already holds the app locks (a remove job).
     """
     rt, scope = ctx.runtime, scope or {}
-    _ensure_rows(rt, desired_links(rt, ctx.log))
+    desired = desired_links(rt, ctx.log)
+    _ensure_rows(rt, desired)
+    if not any(scope.get(k) for k in ("link_id", "capability", "provider", "app")):
+        _prune(ctx, desired)
     st, report = _Sync(ctx, force_secrets, takeover, lock), SyncReport()
-    rows = _scope_rows(rt, scope)
+    want = set(desired)  # an auto row the manifests no longer compute is never relinked
+    rows = [r for r in _scope_rows(rt, scope)
+            if r["mode"] != "auto" or (r["consumer"], r["capability"], r["provider"]) in want]
     for cons in sorted({r["consumer"] for r in rows}):
         done, restart, cycled = [], False, False
         for row in (r for r in rows if r["consumer"] == cons):
