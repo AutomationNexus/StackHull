@@ -371,6 +371,9 @@ def _px(name, cls):
     ([_px("FlareSolverr (CS)", "untouched"), _px("A", "takeover")], [None, None]),  # the hook renames none again
     ([_px("FlareSolverr (StackHull)", "untouched"), _px("A", "takeover")], [None, None]),
     ([_px("A", "takeover")], ["FlareSolverr (CS)"]),
+    # a suffixed proxy that is not FlareSolverr is never the one the hook adopts: the takeover keeps its rename
+    ([_px("Other (CS)", "untouched"), _px("A", "takeover")], [None, "FlareSolverr (CS)"]),
+    ([_px("Other (StackHull)", "untouched"), _px("A", "takeover")], [None, "FlareSolverr (CS)"]),
 ])  # fmt: skip
 def test_only_the_first_proxy_takeover_keeps_the_rename(links, want):
     """WP-140: the hook renames one proxy; the other takeovers are retargeted under their own name."""
