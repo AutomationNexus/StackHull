@@ -33,10 +33,10 @@ Runtime = Annotated[Any, Depends(get_runtime)]
 
 
 class Health(BaseModel):
-    """Liveness: the process answers. Public, like ``/api/health/ready``."""
+    """Liveness: the process answers. Public; ``version`` is sent only to a loopback, token or signed-in caller."""
 
     status: Literal["ok"]
-    version: str
+    version: str | None = None
 
 
 class ReadyChecks(BaseModel):
@@ -296,7 +296,7 @@ def _readiness(request: Request) -> Ready:
     return Ready(status="ready" if ready else "not_ready", version=__version__, checks=checks)
 
 
-@router.get("/health/ready", response_model=Ready, responses={503: {"model": Ready}})
+@router.get("/health/ready", response_model=Ready, responses={503: {"model": Ready}, 401: {"description": "not a loopback, token or signed-in caller"}})
 def readiness(request: Request) -> Any:
     """Report readiness; 503 with the same body when the database, the workers or the scheduler is down.
 

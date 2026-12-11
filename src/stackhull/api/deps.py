@@ -129,7 +129,8 @@ def _token_problem(request: Request) -> str | None:
     if not client or client[0] != LOOPBACK_ADDR:
         return "peer is not 127.0.0.1"
     scheme, _, secret = request.headers.get("authorization", "").partition(" ")
-    expected = request.app.state.token_cache.value()
+    cache = getattr(request.app.state, "token_cache", None)
+    expected = cache.value() if cache is not None else b""
     if scheme.lower() != "bearer" or not expected:
         return "no bearer token"
     if not hmac.compare_digest(secret.strip().encode(), expected):

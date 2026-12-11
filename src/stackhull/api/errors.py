@@ -122,12 +122,15 @@ DOMAIN_ERRORS: dict[type[BaseException], tuple[ErrorCode, str | None]] = {
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
-    "Strict-Transport-Security": "max-age=31536000",
     "Content-Security-Policy": (
         "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
         "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     ),
 }
+
+
+# RFC 6797 7.2: only over a secure transport, so it is not in SECURITY_HEADERS (see auth.hsts_headers).
+HSTS = {"Strict-Transport-Security": "max-age=31536000"}
 
 
 def error_response(
@@ -181,7 +184,9 @@ async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
             return error_response(code, message or str(exc))
     error_id = secrets.token_hex(6)
     log.error("unhandled %s error_id=%s", type(exc).__name__, error_id, exc_info=exc)
-    headers = {**SECURITY_HEADERS}  # the outer ServerErrorMiddleware skips our middleware
+    from stackhull.api.auth import hsts_headers  # noqa: PLC0415
+
+    headers = {**SECURITY_HEADERS, **hsts_headers(request)}  # the outer ServerErrorMiddleware skips our middleware
     if (req := logctx.current("req")) is not None:  # WP-338: RequestId does not reset on this path
         headers["X-Request-Id"] = str(req)
     if request.url.path.startswith("/api/"):

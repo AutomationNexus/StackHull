@@ -14,7 +14,7 @@ from stackhull.api.deps import PUBLIC_ROUTES
 VERIFY_LIKE = {("GET", "/api/auth/verify")}
 EXPECTED_PUBLIC = {
     ("GET", "/api/health"),
-    ("GET", "/api/health/ready"),  # WP-327b: readiness, public like liveness
+    ("GET", "/api/health/ready"),  # a public route; the detail is for loopback, token and session callers (401 otherwise)
     ("GET", "/api/auth/setup"),
     ("POST", "/api/auth/setup"),
     ("POST", "/api/auth/login"),
