@@ -36,6 +36,7 @@ import ipaddress
 import json
 import logging
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
@@ -52,6 +53,11 @@ log = logging.getLogger(__name__)
 APP, PHASE = "adguard", "dns_rewrites"
 LEDGER, LAST, RULES = "lan_rewrites", "lan_last", "lan_rules"  # LEDGER: the legacy plain rewrites (pre WP-229)
 BEGIN, END = "! Stackhull-BEGIN lan-rewrites (managed by Stackhull)", "! Stackhull-END lan-rewrites"
+# Every block spelling the splitter treats as ours: the current one, the display-cased spelling a rename adopts,
+# and the predecessor's own block. Writes keep the current spelling until both changes land together.
+BEGINS = frozenset({BEGIN, "! StackHull-BEGIN lan-rewrites (managed by StackHull)",
+                    "! CS-BEGIN lan-rewrites (managed by CognitiveSystems)"})
+ENDS = frozenset({END, "! StackHull-END lan-rewrites", "! CS-END lan-rewrites"})
 Pair = tuple[str, str]
 
 
@@ -234,18 +240,23 @@ def render_rules(pairs: list[Pair], nets: list[str]) -> list[str]:
 
 
 def split_block(rules: list[str]) -> tuple[list[str], list[str], int] | None:
-    """Split user rules into ``(rules without the Stackhull block, the block's rule lines, its index)``.
+    """Split user rules into ``(rules without the Stackhull blocks, all their rule lines, the first index)``.
 
-    ``None`` when the markers are unbalanced (a BEGIN without an END, or the reverse): Stackhull then writes nothing.
+    A host adopted from the predecessor (or renamed for display) can carry more than one complete managed
+    block: every accepted spelling is ours, so they are all removed and the caller writes exactly one current
+    block, converging the host. ``None`` when the markers are unbalanced -- a BEGIN without a matching END, a
+    stray END, two BEGINs with no END between them -- so Stackhull writes nothing rather than guess.
     """
-    begins = [i for i, r in enumerate(rules) if r.strip() == BEGIN]
-    ends = [i for i, r in enumerate(rules) if r.strip() == END]
-    if not begins and not ends:
+    marks = [(i, r.strip()) for i, r in enumerate(rules) if r.strip() in BEGINS or r.strip() in ENDS]
+    if not marks:
         return list(rules), [], len(rules)
-    if len(begins) != 1 or len(ends) != 1 or ends[0] < begins[0]:
-        return None
-    b, e = begins[0], ends[0]
-    return rules[:b] + rules[e + 1 :], rules[b + 1 : e], b
+    kinds = [r in BEGINS for _, r in marks]  # True: BEGIN, False: END
+    if not kinds[0] or kinds[-1] or any(a == b for a, b in zip(kinds, kinds[1:], strict=False)):
+        return None  # must strictly alternate BEGIN, END, BEGIN, END
+    spans = [(marks[i][0], marks[i + 1][0]) for i in range(0, len(marks), 2)]
+    drop = {i for b, e in spans for i in range(b, e + 1)}
+    rest = [r for i, r in enumerate(rules) if i not in drop]
+    return rest, [r for b, e in spans for r in rules[b + 1 : e]], spans[0][0]
 
 
 def with_block(rest: list[str], at: int, block: list[str]) -> list[str]:
@@ -253,6 +264,17 @@ def with_block(rest: list[str], at: int, block: list[str]) -> list[str]:
     if not block:
         return list(rest)
     return rest[:at] + [BEGIN, *block, END] + rest[at:]
+
+
+def _dropped(cur: list[str], old: list[str], lines: list[str]) -> int:
+    """Count the rule and marker lines a rewrite drops, including a collapsed duplicate block.
+
+    Rule lines compare as multisets, so a duplicate managed block's repeated rules count, and every managed
+    marker beyond the single block that is written is an operator-visible removal even when the rules match.
+    """
+    rules = sum((Counter(old) - Counter(lines)).values())
+    marks = max(0, sum(1 for r in cur if r.strip() in BEGINS or r.strip() in ENDS) - 2)
+    return rules + marks
 
 
 def _hook(jctx: Any, action: str, pairs: list[Pair]) -> dict[str, Any]:
@@ -411,7 +433,7 @@ def _write_block(rt: Any, jctx: Any, cur: list[str], lines: list[str], res: LanR
         res.reason = str(got.get("reason") or "set_rules failed")
         res.added = 0
         return
-    res.removed += len(set(old) - set(lines))
+    res.removed += _dropped(cur, old, lines)
     store.set_state(rt.db, RULES, json.dumps(lines))
 
 

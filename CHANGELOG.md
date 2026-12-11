@@ -6,6 +6,11 @@ All notable changes to Stackhull are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The authenticator issuer stays `Stackhull`; an authenticator enrolled before a display rename of the
+  product keeps its label, with no re-enrolment needed.
+
 ## [1.0.2] - 2026-12-09
 
 Follow-ups from the first in-place adopt of a production host. No migrations, no pin changes.
