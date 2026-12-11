@@ -22,7 +22,7 @@ def test_a_marker_or_tag_reads_as_three_numbers(text, step):
     assert roles.parse(text) == step
 
 
-@pytest.mark.parametrize("text", [None, "", "  ", "latest", "1.2.x", "1.2.3.4", "-1.2", "1..2", "v1.2.4-rc1", "١.٢"])
+@pytest.mark.parametrize("text", [None, "", "  ", "latest", "1.2.x", "1.2.3.4000", "-1.2", "1..2", "v1.2.4-rc1", "١.٢"])
 def test_a_text_that_is_not_a_release_does_not_parse(text):
     assert roles.parse(text) is None
 
