@@ -39,7 +39,8 @@ class Interval:
     ``offset`` delays only the first run, so one schedule can start after another of the same interval.
     ``catch_up`` makes the first run follow the last scheduled job of the same name: when that is older than one
     interval (or there is none) the first run comes ``CATCH_UP_DELAY`` seconds after start instead, so a manager
-    restarted more often than the interval still runs the schedule; a first run is never sooner than that delay.
+    restarted more often than the interval still runs the schedule; a first run is never sooner than that delay
+    (or the interval, when the interval is shorter).
     ``offset`` is added to the first run in every case.
     """
 
@@ -261,8 +262,9 @@ class Scheduler:
         """Seconds until a first run, ``offset`` included: one interval, or less with ``catch_up``.
 
         With ``catch_up`` an overdue schedule runs ``CATCH_UP_DELAY`` after start; one that is not overdue runs when
-        its interval since the last run is up, but never sooner than ``CATCH_UP_DELAY`` after start (apps may still be
-        starting) and never later than one interval (a last run stamped in the future, after a clock step back).
+        its interval since the last run is up, but never sooner than ``CATCH_UP_DELAY`` (or the interval, when
+        shorter) after start (apps may still be starting) and never later than one interval (a last run stamped in
+        the future, after a clock step back).
         """
         if not trigger.catch_up:
             return trigger.seconds + trigger.offset

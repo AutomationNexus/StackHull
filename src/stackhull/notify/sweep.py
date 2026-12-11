@@ -34,7 +34,9 @@ _struck: dict[str, int] = {}  # epoch seconds of each app's last counted failure
 _alerted: set[str] = set()
 _loaded = False  # the persisted state is read once per process, on the first sweep
 UPTIME_FILE = "/proc/uptime"
-BOOT_GRACE_S = 900  # Docker health "starting" this soon after a host boot is not counted as a failure
+# Docker health "starting" this soon after a host boot is not counted as a failure. It outlasts the first catch-up
+# sweep after a boot (CATCH_UP_DELAY plus up to 300 s of jitter) with room to spare.
+BOOT_GRACE_S = 1500
 _saved: tuple[dict[str, dict[str, int]], list[str]] = ({}, [])
 STRIKES_KEY = "sweep.strikes"  # {app: {"n": count, "at": epoch seconds of the last counted failure}}
 ALERTED_KEY = "sweep.alerted"
