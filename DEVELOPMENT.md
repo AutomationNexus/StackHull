@@ -64,9 +64,12 @@ On Windows, use `python -I -X utf8` for helper scripts (`-I` ignores `PYTHONIOEN
 (`.github/workflows/ci.yml`) run; a maintainer merges it. Never push directly to `main`.
 
 A release is a signed-off `vX.Y.Z` tag on `main` with `pyproject.toml`'s `version` set to the same
-`X.Y.Z` in the commit being tagged. The tag triggers `.github/workflows/release.yml`, which builds
-the wheel and sdist, publishes to PyPI through Trusted Publishing (OIDC — no token secret), and
-attaches the archives to a GitHub release.
+`X.Y.Z` in the commit being tagged. A PEP 440 local version (for example `1.0.2+gate10`) is part of
+the version and must appear in the tag exactly. The tag triggers `.github/workflows/release.yml`,
+which refuses to build unless the tag (minus its leading `v`) equals that version, runs the test
+suite, builds the wheel and sdist, checks that the wheel contains the built dashboard, publishes
+to PyPI through Trusted Publishing (OIDC — no token secret), and attaches the archives to a GitHub
+release titled `StackHull <tag>`.
 
 ## Writing app hooks
 

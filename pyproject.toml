@@ -1,5 +1,7 @@
 [build-system]
-requires = ["hatchling"]
+# Pinned exactly so the release builds with the same backend every time; the
+# release workflows install the matching `hatchling==` version explicitly too.
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [project]
