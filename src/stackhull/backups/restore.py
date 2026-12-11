@@ -479,7 +479,7 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
         swapped = False
         try:
             if running:
-                stop_app(nc, app_id)
+                stop_app(nc, app_id, keep_intent=True)
             nc.step("swap")
             swap(live, stage, pre, mount)
             swapped = True
@@ -492,7 +492,7 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
             log_tail(rt, app_id, ctx)
             with contextlib.suppress(Exception):
                 if running:
-                    stop_app(nc, app_id)
+                    stop_app(nc, app_id, keep_intent=True)
             if swapped:
                 _swap_back(live, stage, pre, mount)
             elif pre.exists():  # the swap failed half way and could not undo itself: nothing is started

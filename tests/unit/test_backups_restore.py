@@ -427,6 +427,30 @@ def test_a_set_moved_under_the_configured_target_is_found_and_its_path_updated(w
         restore._set_dir(world.rt, d.name)
 
 
+class Died(BaseException):
+    """Stands for the process ending."""
+
+
+def test_a_crash_between_the_restore_stop_and_start_keeps_the_app_reported_as_down(world, calls, monkeypatch):  # noqa: F811
+    from datetime import UTC, datetime
+
+    from stackhull.lifecycle import attention, records
+
+    d = make_set(world)
+    records.set_desired_state(world.rt.db, "alpha", "running")
+
+    def die(*a, **k):
+        raise Died
+
+    monkeypatch.setattr(restore, "swap", die)  # the process ends right after `compose stop`
+    with pytest.raises(Died):
+        restore_job(world, d.name)
+    assert calls == ["stop"] and records.wants_running(world.rt.db, "alpha") is True
+    stopped = SimpleNamespace(name="cs-alpha-main-1", state="exited", health=None, started_at=None, labels={})
+    ctx = attention.Ctx(world.rt, datetime.now(UTC), memo={"containers": {"alpha": [stopped]}})
+    assert "app.exited:alpha" in [i.id for i in attention._app_exited(ctx)]
+
+
 def failing_renames(monkeypatch, *bad):
     """Make the numbered calls of ``os.rename`` in the restore module fail with an I/O error."""
     real, seen = restore.os.rename, []

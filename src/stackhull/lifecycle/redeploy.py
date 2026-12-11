@@ -623,10 +623,16 @@ def refuse_pending_join(rt: Any, app_id: str, what: str) -> None:
                              f"{what} is refused until then")  # fmt: skip
 
 
-def stop_app(ctx: JobContext, app_id: str) -> None:
-    """``compose stop``; an explicit stop also drops the manager's holds for the app (never starts)."""
+def stop_app(ctx: JobContext, app_id: str, *, keep_intent: bool = False) -> None:
+    """``compose stop``; an explicit stop also drops the manager's holds for the app (never starts).
+
+    ``keep_intent`` is for a stop the job itself undoes (a restore's swap): the recorded intent is left
+    as it is, so a crash before the start leaves an app that should run reported as exited, not as
+    stopped on purpose.
+    """
     _need_installed(ctx.runtime, app_id)
-    records.set_desired_state(ctx.runtime.db, app_id, "stopped")  # intent first: a crash stays stopped
+    if not keep_intent:
+        records.set_desired_state(ctx.runtime.db, app_id, "stopped")  # intent first: a crash stays stopped
     ctx.step("stop")
     _compose(ctx, "stop", ctx.runtime.docker.compose_stop, app_id)
     # an old own tunnel is not in the render, so compose stop never sees it: stopped too, never removed (REV-614)
