@@ -66,7 +66,7 @@ def check_ccflare_api_keys(ctx: CheckContext) -> CheckResult | None:
         return CheckResult(
             CHECK, "fail",
             f"better-ccflare is on the domain with no active API key and its login mode {mode} leaves /v1 open",
-            "create an API key in its dashboard (behind the Stackhull sign-in), then point clients at it; on a bypass "
+            "create an API key in its dashboard, then point clients at it; on a bypass "
             "host, turn on Require Stackhull login on the app's page in the panel to put the sign-in in front of "
             "every path",
             {"active_keys": 0, "auth_mode": mode},

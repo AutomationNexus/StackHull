@@ -102,7 +102,9 @@ with the image's own default command (`--serve --port 8080`). The host is `ccfla
   keep the app's login. Create a key in the dashboard before you point a client at it. The optional `sso+bypass`
   mode does the reverse: the dashboard and `/api` keep the Stackhull sign-in while `/v1` and `/health` bypass it,
   because API clients cannot sign in through a browser flow. The bypass matches exactly `/v1` and paths under `/v1/`,
-  so `/v1x` stays behind SSO. It is opt-in and never chosen on a fresh install. `cs doctor` fails
+  so `/v1x` stays behind SSO. It is opt-in and never chosen on a fresh install, the panel's switch does not
+  offer it (on sets plain `sso`), and it is transitional: the policy moves a row stored as `sso+bypass` to
+  `app` once a key exists, so an existing `sso+bypass` install with a key ends on the app's own login. `cs doctor` fails
   (`apps.ccflare_api_keys`) when the app is on the domain, has no active key and its mode leaves `/v1` open
   (`sso+bypass` or `app`); under strict `sso` it reports ok, because nothing is reachable. The check reads
   `api_keys.is_active` from the database read-only and never prints a key.
@@ -548,11 +550,13 @@ On the command line `cs install <app>` prints the same sentences and asks `Insta
 
 ## Login (domain apps)
 
-Each app has exactly one Stackhull login mode: `sso`, or `sso+bypass` when it declares `bypass_paths` (paths
-such as `/api` that skip the panel check, so mobile apps and other services can use the app's own key).
+Each app has one Stackhull login mode that the panel switch turns on: `sso`. An app that declares
+`bypass_paths` (paths such as `/api` that skip the panel check, so mobile apps and other services can use the
+app's own key) also allows `sso+bypass`, which only the API and an install request can set — the switch
+does not offer it.
 An app with its own login gets one **Require Stackhull login** switch in its Settings:
 
-- **On**: the Stackhull login applies (the app's single SSO mode).
+- **On**: the Stackhull login applies (plain `sso`; a mode set through the API is kept as it was).
 - **Off** (`app`): the Stackhull login is skipped and only the app's own login protects it. Allowed only while
   that login is on; a guard checks every 15 minutes and turns the Stackhull login back on if it is off.
 
