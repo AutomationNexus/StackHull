@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -153,7 +154,7 @@ def test_a_preflight_fail_ends_the_job_before_lego_runs(rt, monkeypatch):
     assert row["status"] == "failed" and row["version"] == 0 and CertStore(rt).active() is None
 
 
-def test_cancel_before_the_store_step_writes_nothing_and_cleans_up(rt, monkeypatch):
+def test_cancel_after_lego_stores_no_version_and_keeps_the_issued_certificate(rt, monkeypatch):
     real = jobs.run_lego
 
     def cancelling(rt_, req):
@@ -163,8 +164,10 @@ def test_cancel_before_the_store_step_writes_nothing_and_cleans_up(rt, monkeypat
 
     monkeypatch.setattr(jobs, "run_lego", cancelling)
     job = run(rt)
+    cs = CertStore(rt)
     assert job.status == "cancelled"
-    assert CertStore(rt).versions() == [] and CertStore(rt).row() is None
+    assert cs.versions() == [] and cs.active() is None
+    assert cs.has_issued("default")  # the CA's certificate waits for the next issue, not a new order
     assert not list(lego_dir(rt).glob("default.*"))
 
 
@@ -389,3 +392,171 @@ def test_the_daily_check_restores_a_row_a_failure_demoted_before_wp189(rt):
     daily_check(rt)
     row = CertStore(rt).row()
     assert (row["status"], row["last_error"]) == ("active", "PreflightError: x")
+
+
+# ------------------------------------------------------------------ an issued certificate survives an interrupted swap
+
+
+class ManagerDied(BaseException):
+    """Stands in for the manager process dying: nothing in the job catches it."""
+
+
+def cancel_after_lego(rt, monkeypatch):
+    real = jobs.run_lego
+
+    def cancelling(rt_, req):
+        out = real(rt_, req)
+        rt.runner.cancel(next(iter(rt.runner._running)))
+        return out
+
+    monkeypatch.setattr(jobs, "run_lego", cancelling)
+    return real
+
+
+def failing_lock(exc):
+    @contextmanager
+    def locked(ctx, extra=()):
+        raise exc
+        yield  # a generator, so this is a context manager like the real one
+
+    return locked
+
+
+def staged_serial(rt) -> str:
+    meta = json.loads((CertStore(rt).issued_dir("default") / "meta.json").read_text())
+    return meta["serial"]
+
+
+def test_interrupted_swap_reuses_the_issued_certificate(rt, monkeypatch):
+    real = cancel_after_lego(rt, monkeypatch)
+    assert run(rt).status == "cancelled" and len(rt.docker.lego_runs) == 1
+    serial = staged_serial(rt)
+    monkeypatch.setattr(jobs, "run_lego", real)
+    job = run(rt)
+    cs = CertStore(rt)
+    assert job.status == "succeeded", job.error
+    assert len(rt.docker.lego_runs) == 1  # no second order
+    assert cs.row()["serial"] == serial and cs.active() == 1 and not cs.has_issued("default")
+    assert "no new order" in logtext(rt, job)
+
+
+def test_a_failed_lock_wait_keeps_the_issued_certificate(rt, monkeypatch):
+    real_locked = swap.locked
+    monkeypatch.setattr(swap, "locked", failing_lock(LockBusy("edge is held")))
+    job = run(rt)
+    assert job.status == "failed" and CertStore(rt).has_issued("default")
+    assert not jobs.in_backoff(rt)  # finishing the swap places no order, so nothing waits 24 h
+    monkeypatch.setattr(swap, "locked", real_locked)
+    assert run(rt).status == "succeeded" and len(rt.docker.lego_runs) == 1
+
+
+def test_a_death_in_the_lock_wait_is_swapped_after_start_without_a_new_order(rt, monkeypatch):
+    seed(rt, staging=True)  # an active certificate that is not due: a due-only job alone would do nothing
+    assert needs_issue(rt) is None
+    real_locked = swap.locked
+    monkeypatch.setattr(swap, "locked", failing_lock(ManagerDied()))
+    with pytest.raises(ManagerDied):
+        run(rt)
+    assert CertStore(rt).has_issued("default") and len(rt.docker.lego_runs) == 1
+    monkeypatch.setattr(swap, "locked", real_locked)
+    jobs.start_staged_issues(rt)
+    row = rt.db.connection().execute("SELECT params_json FROM jobs WHERE status='queued'").fetchone()
+    assert json.loads(row["params_json"]) == {"name": "default", "when_due": True}
+    serial = staged_serial(rt)
+    job = rt.runner.run_inline("cert.issue", {"name": "default", "when_due": True}, actor="system")
+    cs = CertStore(rt)
+    assert job.status == "succeeded", job.error
+    assert len(rt.docker.lego_runs) == 1 and cs.row()["serial"] == serial and cs.active() == 2
+    assert not cs.has_issued("default")
+
+
+def test_the_start_hook_is_registered_after_the_safety_net():
+    from stackhull.api import lifespan
+    from stackhull.certs import swap as cert_swap
+
+    hooks = lifespan.STARTUP_HOOKS
+    assert hooks.index(cert_swap.start_safety_net) < hooks.index(jobs.start_staged_issues)
+
+
+def test_the_start_hook_queues_nothing_without_a_staged_certificate(rt):
+    jobs.start_staged_issues(rt)
+    assert queued(rt) == []
+
+
+def test_the_daily_check_queues_a_staged_certificate_that_is_not_due(rt, monkeypatch):
+    seed(rt, staging=True)
+    assert daily_check(rt) is None  # nothing due
+    crt, key = throwaway_bundle(NAMES)
+    CertStore(rt).stage_issued("default", crt, key, {"staging": True})
+    assert daily_check(rt) is not None
+
+
+@pytest.mark.parametrize("bad", ["mismatched key", "expired", "other staging", "names missing"])
+def test_an_unusable_staged_certificate_is_discarded_and_ordered_afresh(rt, bad):
+    crt, key = throwaway_bundle(NAMES, days=-1 if bad == "expired" else 90)
+    if bad == "mismatched key":
+        key = throwaway_bundle(NAMES)[1]
+    if bad == "names missing":
+        crt, key = throwaway_bundle(("other.example.com",))
+    CertStore(rt).stage_issued("default", crt, key, {"staging": bad != "other staging"})
+    job = run(rt)
+    assert job.status == "succeeded", job.error
+    assert len(rt.docker.lego_runs) == 1 and not CertStore(rt).has_issued("default")
+    assert "is not used" in logtext(rt, job)
+
+
+def test_a_staged_certificate_already_stored_is_discarded_without_an_order(rt):
+    assert run(rt).status == "succeeded"
+    cs = CertStore(rt)
+    d = cs.version_dir("default", 1)  # a death after the swap, before the staged copy was removed
+    cs.stage_issued("default", (d / "fullchain.pem").read_bytes(), (d / "privkey.pem").read_bytes(),
+                    {"staging": True})
+    with rt.db.transaction() as conn:  # make it not due, so a due-only job has nothing else to do
+        conn.execute("UPDATE certs SET staging=1")
+    job = rt.runner.run_inline("cert.issue", {"name": "default", "when_due": True}, actor="system")
+    assert job.status == "succeeded" and len(rt.docker.lego_runs) == 1
+    assert not cs.has_issued("default") and cs.versions() == [1]
+    assert "already stored" in logtext(rt, job)
+
+
+def test_a_failed_swap_discards_the_staged_certificate(rt, monkeypatch):
+    def broken(ctx, name, fullchain, key, names=()):
+        raise swap.SwapError("the edge does not serve the new certificate")
+
+    monkeypatch.setattr(swap, "run", broken)
+    job = run(rt)
+    assert job.status == "failed" and not CertStore(rt).has_issued("default")
+    assert jobs.in_backoff(rt)  # a bad bundle backs off like any failure instead of looping
+
+
+def test_unfinished_issue_engages_the_backoff(rt, monkeypatch):
+    real = jobs.run_lego
+    seen = []
+
+    def dies(rt_, req):
+        seen.append(dict(CertStore(rt).row() or {}))
+        raise ManagerDied
+
+    monkeypatch.setattr(jobs, "run_lego", dies)
+    with pytest.raises(ManagerDied):
+        run(rt)
+    assert seen[0]["last_error"] == jobs.UNFINISHED  # written before lego started
+    row = CertStore(rt).row()
+    assert row["last_error"] == jobs.UNFINISHED and row["last_attempt_at"]
+    assert jobs.in_backoff(rt) and daily_check(rt) is None
+    monkeypatch.setattr(jobs, "run_lego", real)
+    assert run(rt).status == "succeeded"  # a manual issue ignores the backoff
+    row = CertStore(rt).row()
+    assert row["last_error"] is None and not jobs.in_backoff(rt)
+
+
+def test_the_staged_certificate_is_ignored_by_version_listing_and_prune(rt):
+    for _ in range(3):
+        seed(rt)
+    cs = CertStore(rt)
+    crt, key = throwaway_bundle(NAMES)
+    cs.stage_issued("default", crt, key, {"staging": True})
+    assert cs.versions() == [2, 3]  # prune kept two versions
+    cs.prune("default")
+    assert cs.has_issued("default") and cs.staged_issued("default").fullchain == crt
+    assert cs.versions() == [2, 3]
