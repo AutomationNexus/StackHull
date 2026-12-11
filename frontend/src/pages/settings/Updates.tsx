@@ -173,7 +173,7 @@ function byApp(rows: Row[]): Row[] {
 }
 
 /** One container's update state: the image, the digest change, the last check and the hold. Apply is per app, so
-    only the app's first row carries it, labelled as the app; a helper container is marked and has none. */
+    only the app's first row carries it, labelled as the app; a supporting container is marked and has none. */
 function UpdateRow({ r, first, appCanApply, running, confirmAs, onlyUntested, untested, showUnhold, onApply, onSkip, onHold, onUnhold }: {
   r: Row; running: boolean
   /** The app's first row: the one that carries its single Apply control. */
@@ -203,7 +203,7 @@ function UpdateRow({ r, first, appCanApply, running, confirmAs, onlyUntested, un
     <li className="nu-row" aria-label={name} data-available={canApply ? true : undefined}>
       <div className="nu-head">
         <strong className="nu-name">{r.sidecar ? `${r.app} / ${r.container}` : r.app}</strong>
-        {r.sidecar && <Badge>helper container</Badge>}
+        {r.sidecar && <Badge>supporting container</Badge>}
         {badge && <Badge tone={canApply ? 'info' : undefined}>{badge}</Badge>}
         <Badge tone={r.auto_update_effective ? 'ok' : undefined} dot>{`auto-update ${r.auto_update_effective ? 'on' : 'off'}`}</Badge>
         <Badge tone={r.profile === 'safe' ? 'ok' : undefined}>{PROFILE_LABEL[r.profile] ?? r.profile}</Badge>

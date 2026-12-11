@@ -94,7 +94,7 @@ class UpdateOut(BaseModel):
     untested_bump: str | None = None
     untested_since: str | None = None  # when this tag was first seen above the ceiling (UTC)
     above_ceiling: bool = False  # the running release is above the ceiling (supported; never downgraded)
-    sidecar: bool = False  # a helper container (not main, or essential: false): it updates with its app
+    sidecar: bool = False  # a supporting container (not main, or essential: false): it updates with its app
 
 
 class CheckBody(BaseModel):
@@ -262,7 +262,7 @@ def notes_source(rt: Any, row: Any) -> str | None:
 
 
 def is_sidecar(rt: Any, row: Any) -> bool:
-    """Return whether the row's container is a helper: not ``main``, or an ``essential: false`` sidecar."""
+    """Return whether the row's container is supporting: not ``main``, or an ``essential: false`` sidecar."""
     if row["container"] != "main":
         return True
     try:

@@ -503,7 +503,7 @@ test('a version offer shows no "up to date" badge and keeps the v of both tags; 
   expect(within(radarr).queryByText('up_to_date')).toBeNull()
 })
 
-test('helper containers sit under their app with one Apply for the app and a helper marker', async () => {
+test('supporting containers sit under their app with one Apply for the app and a marker', async () => {
   const f = stubFetch(routes([
     row({ app: 'prowlarr', container: 'exporter', sidecar: true, available_digest: null }),
     row({ app: 'prowlarr', container: 'main', sidecar: false }),
@@ -511,8 +511,8 @@ test('helper containers sit under their app with one Apply for the app and a hel
   open()
   await screen.findByLabelText('prowlarr main')
   expect(screen.getAllByRole('button', { name: /^Apply prowlarr/ })).toHaveLength(1)
-  expect(screen.getByLabelText('prowlarr exporter')).toHaveTextContent('helper container')
-  expect(screen.getByLabelText('prowlarr main')).not.toHaveTextContent('helper container')
+  expect(screen.getByLabelText('prowlarr exporter')).toHaveTextContent('supporting container')
+  expect(screen.getByLabelText('prowlarr main')).not.toHaveTextContent('supporting container')
   await userEvent.click(screen.getByRole('button', { name: 'Apply prowlarr' }))
   expect(body(f, 'POST /api/updates/apply')).toEqual({ app: 'prowlarr' })
 })
