@@ -54,7 +54,7 @@ def _pending(r: dict[str, Any]) -> bool:
 
 
 def _ls(client: LocalClient, a: Any) -> int:
-    from stackhull.updates.policy import ANNOUNCING  # noqa: PLC0415 - keeps the parser import light
+    from stackhull.updates.policy import ANNOUNCING  # keeps the parser import light
 
     rows = [r for r in client.get("/api/updates") if not a.app or r["app"] == a.app]
     if a.json:
