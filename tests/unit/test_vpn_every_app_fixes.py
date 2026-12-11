@@ -171,9 +171,21 @@ def test_both_browsers_count_their_selkies_ports_and_firefox_moves_them_on_the_s
     ff, chrome = manifest("firefox"), manifest("chrome")
     assert chrome.vpn_shared is None and ff.vpn_shared is not None
     for m in (ff, chrome):
-        assert {3000, 3001, 8082} <= vpn.main_ports(m)  # Selkies' HTTP, HTTPS and websocket
-    assert vpn.main_ports(ff, shared=True) == {3010, 3011, 8092}
+        assert vpn.main_ports(m) == {3000, 3001}  # Selkies' HTTP and HTTPS: its start script opens no other port
+    assert vpn.main_ports(ff, shared=True) == {3010, 3011}
     assert vpn.clashes(ff, {"chrome": vpn.main_ports(chrome, shared=True)}) == []
+
+
+def test_neither_browser_reserves_or_sets_a_port_the_selkies_start_script_never_opens():
+    from stackhull.apps import vpn
+
+    ff, chrome = manifest("firefox"), manifest("chrome")
+    # the base image starts Selkies with --port (CUSTOM_PORT) and --https-port (CUSTOM_HTTPS_PORT) and no third port
+    for m in (ff, chrome):
+        assert tuple(m.containers.main.listens) == (3000,)
+    assert dict(ff.vpn_shared.ports) == {3000: 3010, 3001: 3011}
+    assert set(ff.vpn_shared.env) == {"CUSTOM_PORT", "CUSTOM_HTTPS_PORT"}
+    assert vpn.moves(ff, {"vpn": {"enabled": True}}) == {3000: 3010, 3001: 3011}
 
 
 # --- 5: a custom app that could get around the tunnel is refused, each with its own reason ---------------

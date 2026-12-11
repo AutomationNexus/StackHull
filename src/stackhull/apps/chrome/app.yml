@@ -16,9 +16,10 @@ containers:
         repo: linuxserver/docker-chrome
     runs_as: lsio
     web_port: 3001
-    # Selkies also listens on 3000 (HTTP) and 8082 (its websocket): never published or routed, counted by the
-    # VPN checks (ADR-077). Its X display is not fixed: Xwayland takes the first free one (ARCH section 18)
-    listens: [3000, 8082]
+    # Selkies also serves plain HTTP on 3000, beside the 3001 HTTPS port: never published or routed, counted by the
+    # VPN checks (ADR-077); its start script opens no other port. Its X display is not fixed: Xwayland takes the
+    # first free one (ARCH section 18)
+    listens: [3000]
     shm_size: 1gb
     mem_limit: 2048m
     mounts:
