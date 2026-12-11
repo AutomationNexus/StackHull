@@ -1,4 +1,4 @@
-usage: cs remove [-h] [--no-wait] app
+usage: cs remove [-h] [--no-wait] [--yes] app
 
 positional arguments:
   app
@@ -6,3 +6,4 @@ positional arguments:
 options:
   -h, --help  show this help message and exit
   --no-wait   print the job id and return
+  --yes       confirm the remove after its preview; required when not on a terminal

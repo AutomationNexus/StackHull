@@ -163,8 +163,43 @@ def takeover_undo(client: LocalClient, a: Any) -> int:
     return _show_job(client, client.post(f"/api/apps/{a.app}/takeover/undo"), "app.takeover_undo", a)
 
 
+def _show_remove_preview(p: dict[str, Any]) -> None:
+    """Print what a remove does and keeps: the server's lines, the links it deletes and what it releases."""
+    say(f"remove {p['app']}:")
+    for line in p.get("lines") or []:
+        say(f"  {line}")
+    for link in p.get("links") or []:
+        refs = ", ".join(r["name"] for r in link.get("managed_refs") or [])
+        say(f"  link deleted: {link['consumer']} -> {link['provider']} ({link['capability']})"
+            + (f"; its entries removed: {refs}" if refs else ""))  # fmt: skip
+    releases = p.get("releases") or {}
+    for port in releases.get("ports") or []:
+        say(f"  port released: {port}")
+    for address in releases.get("addresses") or []:
+        say(f"  address released: {address}")
+    if p.get("keeps"):
+        say(f"  kept: {p['keeps']}")
+
+
+def remove_app(client: LocalClient, a: Any) -> int:
+    """``cs remove <app>``: print the preview, then confirm (``--yes``, or ``[y/N]`` on a terminal) before the job."""
+    p = client.post(f"/api/apps/{a.app}/remove/preview")
+    _show_remove_preview(p)
+    if p.get("required_by"):
+        warn(f"{a.app} is required by: {', '.join(p['required_by'])}")
+        return 1
+    if not a.yes:
+        if not _common.interactive():
+            warn(f"remove {a.app} is destructive: pass --yes to confirm")
+            return 2
+        if not ask(f"Remove {a.app}? Its config and data are kept. [y/N] "):
+            warn("cancelled")
+            return 2
+    return _show_job(client, client.post(f"/api/apps/{a.app}/remove"), "app.remove", a)
+
+
 def lifecycle(verb: str) -> Callable[[LocalClient, Any], int]:
-    """Build the handler for a one-app verb (``remove``, ``restart``, ``start``, ``redeploy``)."""
+    """Build the handler for a one-app verb (``start``, ``redeploy``)."""
 
     def handler(client: LocalClient, a: Any) -> int:
         return _show_job(client, client.post(f"/api/apps/{a.app}/{verb}"), f"app.{verb}", a)
@@ -341,10 +376,11 @@ def register(sub: argparse._SubParsersAction) -> None:
         s = sub.add_parser(verb, help=text)
         s.add_argument("app")
         s.add_argument("--no-wait", action="store_true", help="print the job id and return")
-        if verb in ("stop", "restart"):
-            s.add_argument("--yes", action="store_true",
-                           help="confirm the stop; required when not on a terminal" if verb == "stop"
-                           else "confirm when other apps depend on it; required when not on a terminal")
+        if verb in ("remove", "stop", "restart"):
+            s.add_argument("--yes", action="store_true", help={
+                "remove": "confirm the remove after its preview; required when not on a terminal",
+                "stop": "confirm the stop; required when not on a terminal",
+            }.get(verb, "confirm when other apps depend on it; required when not on a terminal"))
 
     s = sub.add_parser("list", help="list apps")
     s.add_argument("--json", action="store_true")
@@ -393,7 +429,7 @@ def app_verb(client: LocalClient, a: Any) -> int:
 
 HANDLERS = {"logs": logs}
 CLIENT_HANDLERS = {
-    "install": install, "remove": lifecycle("remove"), "restart": restart_app,
+    "install": install, "remove": remove_app, "restart": restart_app,
     "start": lifecycle("start"), "stop": stop_app, "redeploy": lifecycle("redeploy"),
     "list": list_apps, "status": show_status, "app": app_verb,
 }
