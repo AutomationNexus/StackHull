@@ -219,9 +219,10 @@ port worth knowing is SnappyMail's PHP FastCGI listener on 9000. The image's own
 loopback, but the image's php-fpm listens on every address and has no login, so any container on the Mail
 stack's network can hand it a request directly and make it run PHP code in SnappyMail's container. The image
 fixes that listener (changing it would drift from upstream on every update), so StackHull leaves it as it is and
-relies on the stack boundary. What reaches it: the Mail stack's own containers, a tool you grant temporary access
-to that network, Traefik and the manager by design, and, with the VPN on for SnappyMail, every other VPN member
-(see the VPN trust zone below).
+relies on the stack boundary. What reaches it: the Mail stack's own containers, the main container of any app
+linked to a Mail app (a linked consumer joins the provider's stack network while the link is active), a tool you
+grant temporary access to that network, Traefik and the manager by design, and, with the VPN on for SnappyMail,
+every other VPN member (see the VPN trust zone below).
 
 The manager's bridge listener (`<gateway>:<port>`) answers a container with exactly two things: forwardAuth
 (`GET /api/auth/verify`) and the health probe (`GET /api/health`, `/api/health/...`). Health answers `{"status": "ok"}` to an unauthenticated caller (and `/api/health/ready` answers 401); the version and the readiness checks (`/api/health/ready`) are for the loopback listener, the local token and a signed-in panel session. Any other request from a

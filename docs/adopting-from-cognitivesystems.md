@@ -105,7 +105,8 @@ restores from.
   for the dns.reconcile job to finish (watch it on the Jobs page in the panel), then open the review queue with `cs dns pending` (it
   only lists the queue) and approve with `cs dns apply --all`. Only records that conflict with a
   StackHull record, or are exact duplicates, become review items; the rest are listed as foreign.
-  Nothing is re-tagged or written before you approve it.
+  `cs dns status` shows the mode, the last run and how many items wait for review. Nothing is
+  re-tagged or written before you approve it.
 
 **The first start converges the per-stack networks.** On a host with per-stack Docker networks
 (1.7 and later) the new manager finds and reuses them — container ids are unchanged, as above.

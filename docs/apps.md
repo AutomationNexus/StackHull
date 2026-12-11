@@ -574,7 +574,8 @@ and its LAN reach. Treat the panel login as the key to it, and remove the app wh
 SnappyMail shows why a new install can wait behind the StackHull sign-in. Its own login is the admin password the
 app generates on the first visit to its admin page, which StackHull makes at install and then stores under
 Credentials. Until the app has that password, its admin page would let anyone in without one, so the app's login
-check reads `off`, the StackHull sign-in stays on, and `cs doctor` lists the app under `auth.login_policy`. On a
+check never reads `on` (it reads `unknown` before the app has written its configuration file, then `off`), the
+StackHull sign-in stays on, and `cs doctor` lists the app under `auth.login_policy`. On a
 domain nothing is reachable without a login in that window. The check runs right after the install, then every
 15 minutes, and moves the app to its own login once the password is set.
 

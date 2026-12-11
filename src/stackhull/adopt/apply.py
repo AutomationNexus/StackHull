@@ -318,7 +318,7 @@ def report_dns(out: Callable[[str], None]) -> None:
         "run `cs dns run` first, wait for the dns.reconcile job to finish (watch it on the Jobs page in the panel), then open the review "
         "queue with `cs dns pending` (it only lists it) and approve with `cs dns apply --all`. Only records "
         "that conflict with a StackHull record, or are exact duplicates, become review items; the rest are "
-        "listed as foreign.")
+        "listed as foreign. `cs dns status` shows the mode, the last run and how many items wait for review.")
 
 
 def _step_finalize(ctx: Context) -> None:
