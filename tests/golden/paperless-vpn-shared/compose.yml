@@ -32,7 +32,6 @@ services:
       PAPERLESS_TIKA_ENABLED: '1'
       PAPERLESS_TIKA_ENDPOINT: http://paperless-tika:9998
       PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://paperless-gotenberg:3000
-      PAPERLESS_TRUSTED_PROXIES: 172.30.0.0/24,2001:db8:30::/64
       PAPERLESS_URL: https://paperless.example.com
     healthcheck:
       disable: true
@@ -41,7 +40,7 @@ services:
       io.stackhull.app: paperless
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:aadce39287be1a115445edeba9a241d4140cd0bcbf2a2f154d19079d78ee4a0e
+      io.stackhull.render-hash: sha256:ffed140a55009cfdf09db14888b783525cbb5a7e672d932ecb131274cde009ca
       io.stackhull.rev: '1'
       io.stackhull.service: paperless
       io.stackhull.tag: 3.5.1
@@ -100,7 +99,7 @@ services:
       io.stackhull.app: paperless
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:aadce39287be1a115445edeba9a241d4140cd0bcbf2a2f154d19079d78ee4a0e
+      io.stackhull.render-hash: sha256:ffed140a55009cfdf09db14888b783525cbb5a7e672d932ecb131274cde009ca
       io.stackhull.rev: '1'
       io.stackhull.service: paperless-gotenberg
       io.stackhull.tag: 8.7.0
@@ -140,7 +139,7 @@ services:
       io.stackhull.app: paperless
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:aadce39287be1a115445edeba9a241d4140cd0bcbf2a2f154d19079d78ee4a0e
+      io.stackhull.render-hash: sha256:ffed140a55009cfdf09db14888b783525cbb5a7e672d932ecb131274cde009ca
       io.stackhull.rev: '1'
       io.stackhull.service: paperless-redis
       io.stackhull.tag: 7.4.12
@@ -174,7 +173,7 @@ services:
       io.stackhull.app: paperless
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:aadce39287be1a115445edeba9a241d4140cd0bcbf2a2f154d19079d78ee4a0e
+      io.stackhull.render-hash: sha256:ffed140a55009cfdf09db14888b783525cbb5a7e672d932ecb131274cde009ca
       io.stackhull.rev: '1'
       io.stackhull.service: paperless-tika
       io.stackhull.tag: 3.3.1.0

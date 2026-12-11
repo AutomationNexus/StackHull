@@ -25,9 +25,8 @@ containers:
       PAPERLESS_URL: "{{ app.url }}"
       PAPERLESS_ADMIN_USER: admin
       PAPERLESS_EMAIL_TASK_CRON: "*/1 * * * *"
-      # forwarded client addresses are trusted from the edge network only; the list is just counted by allauth, so the
-      # hop count is pinned to the one edge hop (a dual-stack list has two entries)
-      PAPERLESS_TRUSTED_PROXIES: "{{ network.trusted_cidrs }}"
+      # allauth skips this many proxy hops from the right of X-Forwarded-For: pinned to the one edge hop, so a
+      # client-supplied entry is never taken for the client address
       PAPERLESS_ALLAUTH_TRUSTED_PROXY_COUNT: "1"
     mounts:
       - { kind: config, subpath: data, target: /usr/src/paperless/data }

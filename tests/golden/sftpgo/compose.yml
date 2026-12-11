@@ -15,7 +15,7 @@ services:
       SFTPGO_DATA_PROVIDER__CREATE_DEFAULT_ADMIN: 'true'
       SFTPGO_DEFAULT_ADMIN_PASSWORD: ${CS_SECRET__ADMIN_PASSWORD:?missing}
       SFTPGO_DEFAULT_ADMIN_USERNAME: admin
-      SFTPGO_HTTPD__BINDINGS__0__CLIENT_IP_HEADER_DEPTH: '1'
+      SFTPGO_HTTPD__BINDINGS__0__CLIENT_IP_HEADER_DEPTH: '0'
       SFTPGO_HTTPD__BINDINGS__0__CLIENT_IP_PROXY_HEADER: X-Forwarded-For
       SFTPGO_HTTPD__BINDINGS__0__PORT: '1111'
       SFTPGO_HTTPD__BINDINGS__0__PROXY_ALLOWED: 172.30.0.0/24,2001:db8:30::/64
@@ -25,7 +25,7 @@ services:
       io.stackhull.app: sftpgo
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:7b084b30930dfee999ec8137986e88742a83c127140fc793606ab0b0bb7d6c01
+      io.stackhull.render-hash: sha256:7200906646a7ff67479a23a1ee00e8f23603c61374db813a4476add3b3743c1f
       io.stackhull.rev: '1'
       io.stackhull.service: sftpgo
       io.stackhull.tag: v2.8.0-alpine-slim

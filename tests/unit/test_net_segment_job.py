@@ -465,10 +465,14 @@ def hrt(life, tmp_path, monkeypatch, bad):
             ctx = hookctx.build_context(jctx, app_id, mode=mode)
             jctx.log("subnets=" + ",".join(ctx.settings.subnets))
             jctx.log("files=" + ",".join(ctx.files._tctx["network"]["trusted_subnets"]))  # noqa: SLF001
+            RAW[:] = [tuple(ctx.settings.subnets), tuple(ctx.files._tctx["network"]["trusted_subnets"])]  # noqa: SLF001
         return OK
 
     monkeypatch.setattr(redeploy, "run_phase", spy)
     return rt
+
+
+RAW: list = []  # the unmasked (hook subnets, file-template subnets) of the last configure run
 
 
 def hook_subnets(ctx):
@@ -499,7 +503,11 @@ def test_a_moving_app_file_templates_trust_the_same_subnets_as_its_hooks(hrt):
     ctx = Ctx(hrt)
     run_job(ctx, {})
     lines = [line for line in ctx.lines if "files=" in line]
-    assert "files=<addr>,<addr>,<addr>,<addr>" in lines  # stack v4+v6 then core v4+v6, as the hook's settings
+    assert "files=<addr>,<addr>,<addr>,<addr>" in lines
+    row = stack_net.get(hrt.db, "arr")  # demo is an arr app: its own stack subnets come first, then core's
+    core = hrt.settings.network
+    want = (row["v4_subnet"], row["v6_subnet"], str(core.v4_subnet), str(core.v6_subnet))
+    assert RAW == [want, want]  # the hook's settings and the file templates agree, in order, with no duplicates
 
 
 def test_after_a_rollback_the_hook_sees_core_only_and_the_ledger_never_said_segmented(hrt, bad, monkeypatch):

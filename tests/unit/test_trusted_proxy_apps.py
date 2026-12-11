@@ -21,8 +21,7 @@ OWN = ("10.89.5.0/24", "2001:db8:89:5::/64")
 KEYS = {
     "sftpgo": "SFTPGO_HTTPD__BINDINGS__0__PROXY_ALLOWED",
     "immich": "IMMICH_TRUSTED_PROXIES",
-    "autobrr": "TRUSTED_PROXIES",
-    "paperless": "PAPERLESS_TRUSTED_PROXIES",
+    "autobrr": "AUTOBRR__TRUSTED_PROXIES",
 }
 
 
@@ -45,14 +44,15 @@ def test_a_segmented_app_trusts_its_stack_network_first(app_id):
     assert _env(app_id, trusted_subnets=OWN)[KEYS[app_id]] == f"{','.join(OWN)},{CORE}"
 
 
-def test_sftpgo_reads_the_client_address_from_the_proxy_header_one_hop_deep():
+def test_sftpgo_reads_the_client_address_from_the_proxy_header_from_the_rightmost_entry():
     env = _env("sftpgo")
     assert env["SFTPGO_HTTPD__BINDINGS__0__CLIENT_IP_PROXY_HEADER"] == "X-Forwarded-For"
-    assert env["SFTPGO_HTTPD__BINDINGS__0__CLIENT_IP_HEADER_DEPTH"] == "1"
+    assert env["SFTPGO_HTTPD__BINDINGS__0__CLIENT_IP_HEADER_DEPTH"] == "0"
     assert not any(k.startswith("SFTPGO_SFTPD__BINDINGS__0__PROXY") for k in env)  # the SFTP port is no proxy path
 
 
 def test_paperless_pins_the_hop_count_to_the_one_edge_hop():
     env = _env("paperless")
     assert env["PAPERLESS_ALLAUTH_TRUSTED_PROXY_COUNT"] == "1"
+    assert "PAPERLESS_TRUSTED_PROXIES" not in env  # a CIDR list would never match the login log's per-hop prefix check
     assert "PAPERLESS_ALLAUTH_TRUSTED_CLIENT_IP_HEADER" not in env
