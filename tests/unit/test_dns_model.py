@@ -8,6 +8,7 @@ from stackhull.dns.model import (
     OWNER_TAG,
     Record,
     comment_for,
+    comment_matches,
     is_ours,
     key,
     normalize_content,
@@ -70,3 +71,12 @@ def test_the_written_note_and_owner_stay_on_the_current_spelling():
 def test_both_owner_values_are_ours_and_other_values_are_not():
     assert is_ours("cs") and is_ours("hull")
     assert not any(is_ours(o) for o in ("foreign", "manual", "", None, "Hull"))
+
+
+@pytest.mark.parametrize("comment,ok", [
+    (None, False), ("", False), ("managed by stackhull [panel]", False), ("managed by Stackhull [other]", False),
+    (" managed by Stackhull [panel] ", False), ("managed by Stackhull [panel]", True),
+    ("managed by StackHull [panel]", True),
+])
+def test_comment_matches_needs_the_exact_note_in_either_spelling(comment, ok):
+    assert comment_matches(comment, Record("A", "a.example.com", "192.0.2.1", source="panel")) is ok

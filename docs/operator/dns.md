@@ -20,7 +20,7 @@ Stackhull manages only records it **owns**. Ownership is a tag in the record's C
 
 Records are matched by `(type, name, source)`; a changed TTL or comment is an update in place.
 
-The tag is read with the product name spelled either `Stackhull` or `StackHull` (`managed by StackHull [<source>]`), so a record carrying either spelling is owned and is not rewritten just to change the spelling. Backups written with either owner value restore the same way. New writes keep the current spelling.
+The tag is read with the product name spelled either `Stackhull` or `StackHull` (`managed by StackHull [<source>]`), so a record carrying either spelling is owned and is not rewritten just to change the spelling. Backups written with either owner value restore the same way. An update rewrites the note in the current spelling; new writes use it too.
 
 ## Families: IPv6 and IPv4
 

@@ -15,7 +15,7 @@ OWNER_TAG = "managed by Stackhull"  # the spelling written today
 PRODUCT_WORDS = ("Stackhull", "StackHull")  # both spellings are read as ours
 OURS = ("cs", "hull")  # owner values read as ours; only the first is written today
 MAX_COMMENT = 100  # Cloudflare's free-plan comment limit
-MAX_SOURCE = MAX_COMMENT - len(OWNER_TAG) - 3  # " [" + "]"
+MAX_SOURCE = MAX_COMMENT - len("managed by ") - max(map(len, PRODUCT_WORDS)) - 3  # " [" + "]"
 _COMMENT = re.compile(rf"managed by (?:{'|'.join(map(re.escape, PRODUCT_WORDS))}) \[([^\]\s]{{1,{MAX_SOURCE}}})\]")
 
 
