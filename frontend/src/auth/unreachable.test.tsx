@@ -56,7 +56,7 @@ test('Retry asks again and opens the shell once the server answers', async () =>
   expect(await screen.findByText('Still no answer from the server.')).toBeInTheDocument()
   up = true
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
-  expect(await screen.findByRole('navigation', { name: 'Main' })).toBeInTheDocument()
+  expect(await screen.findByRole('navigation', { name: 'StackHull main' })).toBeInTheDocument()
   expect(screen.queryByRole('heading', { name: 'Cannot reach the server' })).not.toBeInTheDocument()
 })
 
