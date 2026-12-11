@@ -4,14 +4,14 @@ group: network
 manifest_version: 1
 containers:
   main:
-    # a load-balancing proxy for Claude/Codex accounts (MIT); upstream tags carry no v
+    # a load-balancing proxy for Claude/Codex accounts (MIT); the image tags carry no v, the GitHub release tags do
     image: ghcr.io/tombii/better-ccflare
     tag: 3.6.23
     update:
       ceiling: "3.6"
       scheme: semver
       series: '^3\.\d+\.\d+$'
-      release_notes: https://github.com/tombii/better-ccflare/releases/tag/{tag}
+      release_notes: https://github.com/tombii/better-ccflare/releases/tag/v{tag}
       notes:
         repo: tombii/better-ccflare
     runs_as: uid
