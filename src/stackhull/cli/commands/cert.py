@@ -27,7 +27,7 @@ def cert(client: LocalClient, a: Any) -> int:
                 return 2
             if not ask(f"Remove certificate {a.name}? [y/N] "):
                 say("aborted; nothing was changed")
-                return 1
+                return _common.DECLINED
         client.call("DELETE", f"/api/certs/{a.name}")
         say(f"certificate {a.name} removed")
         return 0

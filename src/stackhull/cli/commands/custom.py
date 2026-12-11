@@ -195,7 +195,7 @@ def _rm(client: LocalClient, a: Any) -> int:
             return 2
         if not ask(f"Delete the custom app {a.app} and its secrets? [y/N] "):
             warn("cancelled")
-            return 1
+            return _common.DECLINED
     client.call("DELETE", f"{BASE}/{a.app}")
     say(f"{a.app} removed")
     return 0

@@ -34,16 +34,16 @@ def test_the_install_window_is_pure_sso_with_no_bypass_path():
 def test_the_install_mode_renders_one_router_behind_the_cs_sign_in_and_no_bypass_router():
     rs = routers(M.install_auth_mode)
     assert set(rs) == {"app-immich"}
-    assert rs["app-immich"]["middlewares"] == ["cs-sso@file"]
+    assert rs["app-immich"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
     assert "/api" not in rs["app-immich"]["rule"]
 
 
 def test_its_own_login_mode_renders_the_strip_router_and_still_no_bypass_router():
     rs = routers("app")  # where the login policy moves it once the hook proves Stackhull holds the admin
-    assert set(rs) == {"app-immich"} and rs["app-immich"]["middlewares"] == ["cs-strip@file"]
+    assert set(rs) == {"app-immich"} and rs["app-immich"]["middlewares"] == ["cs-hsts@file", "cs-strip@file"]
 
 
 def test_a_stored_sso_bypass_mode_resolves_to_plain_sso_never_to_a_bypass_router():
     assert M.effective_auth_mode("sso+bypass") == "sso"  # a row written under the old manifest renders pure sso
     rs = routers("sso+bypass")
-    assert set(rs) == {"app-immich"} and rs["app-immich"]["middlewares"] == ["cs-sso@file"]
+    assert set(rs) == {"app-immich"} and rs["app-immich"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]

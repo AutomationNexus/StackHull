@@ -160,3 +160,21 @@ def test_the_job_kind_runs_under_the_app_lock(life, server):
     finally:
         runner.stop(timeout=5)
     assert records.installed_apps(rt.db) == []
+
+
+def test_a_remove_that_dies_in_the_watcher_step_still_owes_the_route_removal(life, server, monkeypatch):
+    from types import SimpleNamespace
+
+    from stackhull.core import runtime_state
+    from stackhull.lifecycle import edge, remove, watchers
+
+    rt = installed(life, server)
+    rt.runner = SimpleNamespace(accepting=False, submit=lambda *a, **k: None)  # the manager is going down
+
+    def died(ctx):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(watchers, "after_change", died)
+    with pytest.raises(KeyboardInterrupt):
+        remove._remove_job(StubCtx(rt), {"app": "web"})
+    assert runtime_state.get(rt.db, edge.PENDING_KEY) is not None  # the next start drops the route file

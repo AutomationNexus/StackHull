@@ -9,7 +9,6 @@ services:
     devices:
     - /dev/dri:/dev/dri
     environment:
-      MAP_SERVICE_PORT: '64209'
       PGID: '911'
       PLEX_CLAIM: ${CS_SECRET__CLAIM:-}
       PUID: '911'
@@ -23,7 +22,7 @@ services:
       io.stackhull.app: plex
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:7411b227b39d93395526e0b186d0bdffc8de474482004f09a4c11415ec83db6d
+      io.stackhull.render-hash: sha256:1a68b0ad06c4a8ddc7b5fa403b665357bb77f7368a5958e159f053dba9b7a6bc
       io.stackhull.rev: '1'
       io.stackhull.service: plex
       io.stackhull.tag: 1.43.6.11212-fa660d0cd-ls336

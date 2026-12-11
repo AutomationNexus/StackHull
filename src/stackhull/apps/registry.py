@@ -263,8 +263,8 @@ class Registry:
         with self._lock:  # the new mapping is built whole, then swapped in with one assignment
             base = {i: m for i, m in self._apps.items() if m.group != "custom"}
             merged = {**base, **manifests}
-            errors = [f"{m.id}: not a custom app, or the id is taken" for m in manifests.values()
-                      if m.group != "custom" or m.id in base]  # fmt: skip
+            errors = [f"{m.id}: not a custom app" if m.group != "custom" else f"{m.id}: the id is taken by {self.holder_of(m.id)}"
+                      for m in manifests.values() if m.group != "custom" or m.id in base]  # fmt: skip
             if errors or (errors := list(self._cross_references(merged))):
                 raise RegistryError(errors)
             self._state = (merged, self._edges_of(merged))
@@ -288,11 +288,22 @@ class Registry:
         """
         base = {i: m for i, m in self._apps.items() if self.source_of(i) != "pack"}
         merged = {**base, **manifests}
-        errors = [f"{m.id}: the id is taken by a bundled or fixture app" for m in manifests.values()
+        errors = [f"{m.id}: the id is taken by {self.holder_of(m.id)}" for m in manifests.values()
                   if m.id in base]  # fmt: skip
         if errors or (errors := list(self._cross_references(merged))):
             raise RegistryError(errors)
         return merged
+
+    def holder_of(self, app_id: str) -> str | None:
+        """Say who holds ``app_id`` (``a bundled app``, ``the app pack <name>`` ...), or ``None`` when it is free."""
+        if app_id not in self._apps:
+            return None
+        source = self.source_of(app_id)
+        if source == "pack":
+            d = self._packs.get(app_id)
+            name = d.parent.parent.name if d is not None else ""
+            return f"the app pack {name}" if name else "an app pack"
+        return {"fixture": "a fixture app", "custom": "a custom app"}.get(source, "a bundled app")
 
     def source_of(self, app_id: str) -> str:
         """Where the app comes from: ``fixture``, ``pack``, ``custom`` or ``bundled``."""

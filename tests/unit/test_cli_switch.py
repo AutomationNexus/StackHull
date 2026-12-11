@@ -140,3 +140,12 @@ def test_alias_rm_prints_the_dns_note(cli, capsys):
 def test_wrong_usage_exits_2(cli, capsys):
     assert run_with(cli, Fake({}), "switch", "betterdesk") == 2
     assert "usage: cs switch" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("argv", [("betterdesk", "rustdesk", "--yes"), ("rollback", "3", "--yes"),
+                                  ("finalize", "3", "--confirm", "FINALIZE betterdesk")])
+def test_json_on_a_switch_rollback_or_finalize_is_refused_before_any_call(cli, capsys, argv):
+    t = Fake({})
+    assert run_with(cli, t, "switch", *argv, "--json") == 2
+    assert "--json is offered with --preview, ls, show and alias rm only" in capsys.readouterr().err
+    assert t.calls == []

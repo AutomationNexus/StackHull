@@ -290,7 +290,7 @@ def test_rm_off_a_terminal_needs_yes(api, tmp_path, capsys):
     assert rows(api.rt) == []
 
 
-@pytest.mark.parametrize(("answer", "code", "left"), [("y", 0, 0), ("YES", 0, 0), ("n", 1, 1), ("", 1, 1)])
+@pytest.mark.parametrize(("answer", "code", "left"), [("y", 0, 0), ("YES", 0, 0), ("n", 2, 1), ("", 2, 1)])
 def test_rm_on_a_terminal_asks(api, tmp_path, capsys, monkeypatch, answer, code, left):
     assert api.run("custom", "add", "--file", write(tmp_path, YAML)) == 0
     terminal(monkeypatch, answer)

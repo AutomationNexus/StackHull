@@ -311,6 +311,12 @@ def _manager_part(ctx: JobContext, rt: Any, setdir: Path, run: _Run) -> None:
         run.files.append(_entry(res, "manager.tar.gz", ex))
         run.methods.update({f"manager/{k}": v for k, v in res.methods.items()})
         _refused_db(ctx, run, res, None)
+        if res.methods.get("cs.db", "online") != "online":
+            # The checked online copy failed (a damaged or unreadable database): the raw file is in the
+            # archive, but nothing proved it is usable, so the set must not read as a good one.
+            run.errors.append(("manager_db", None))
+            ctx.log("manager: failed (manager_db): cs.db did not pass the checked copy; the raw file was "
+                    "archived unchecked; run `cs doctor` and check db.integrity")  # fmt: skip
     except LockBusy:
         run.errors.append(("lock_busy", None))
         ctx.log("manager: skipped (busy)")
@@ -402,8 +408,14 @@ def _job(ctx: JobContext, params: dict[str, Any]) -> None:
     for app_id in apps:  # sorted; one app lock at a time
         _app_part(ctx, rt, app_id, setdir, run)
     status = _finish(ctx, rt, set_id, setdir, started, run, pinned=pinned, label=params.get("label"), actor=actor)
+    if status in ("ok", "partial"):  # a partial night still holds sets; retention must not stall behind it
+        try:
+            prune(rt)
+        except Exception:  # a failed prune must not hide the run's own result
+            if status == "ok":
+                raise
+            ctx.log("retention: failed")
     if status == "ok":
-        prune(rt)
         return
     err, app = (run.errors or [("archive", None)])[0]  # one failure, one message (WP-33)
     _notify(ctx, err, app)
@@ -450,22 +462,26 @@ def prune(rt: Any) -> list[str]:
     except _Fail:
         return []
     ret = rt.settings.backups.retention
-    rows = rt.db.connection().execute("SELECT id, status, pinned, path FROM backups ORDER BY id DESC").fetchall()
+    rows = rt.db.connection().execute(
+        "SELECT id, status, pinned, path, scope FROM backups ORDER BY id DESC").fetchall()  # fmt: skip
     keep: dict[str, str] = {}
     live = [r for r in rows if r["status"] in ("ok", "partial") and not r["pinned"]]
-    for r in live[: ret.daily]:
-        keep[r["id"]] = "daily"
-    for label, count, key in (
-        ("weekly", ret.weekly, lambda d: d.isocalendar()[:2]),
-        ("monthly", ret.monthly, lambda d: (d.year, d.month)),
-    ):
-        seen: list[Any] = []
-        for r in live:
-            k = key(_when(r["id"]))
-            if k not in seen:
-                seen.append(k)
-                if len(seen) <= count:
-                    keep[r["id"]] = label
+    # Full sets and single-app sets are counted apart: a burst of app snapshots (pre-update, manual)
+    # must never use up the slots that keep the full sets a manager restore needs.
+    for bucket in ([r for r in live if r["scope"] == "all"], [r for r in live if r["scope"] != "all"]):
+        for r in bucket[: ret.daily]:
+            keep[r["id"]] = "daily"
+        for label, count, key in (
+            ("weekly", ret.weekly, lambda d: d.isocalendar()[:2]),
+            ("monthly", ret.monthly, lambda d: (d.year, d.month)),
+        ):
+            seen: list[Any] = []
+            for r in bucket:
+                k = key(_when(r["id"]))
+                if k not in seen:
+                    seen.append(k)
+                    if len(seen) <= count:
+                        keep[r["id"]] = label
     now, gone = datetime.now(UTC), []
     for r in rows:
         if r["pinned"]:
@@ -522,11 +538,14 @@ def reindex(rt: Any) -> int:
         status = idx.get("status") if idx.get("status") in ("ok", "partial") else "ok"
         apps = idx.get("apps") or []
         size = sum(int(f.get("size", 0)) for f in idx["files"])
-        if d.name in known:  # the restored set: its final status, size and path, from the index
-            _upsert(rt, d.name, path=str(d), size=size, status=status)
+        # a set that holds the manager is a full set; an index does not carry the word "all", only its files
+        files = [f.get("file") for f in idx["files"] if isinstance(f, dict)]
+        scope = "all" if not apps or "manager.tar.gz" in files else ",".join(apps)
+        if d.name in known:  # the restored set: its final status, size, scope and path, from the index
+            _upsert(rt, d.name, path=str(d), size=size, status=status, scope=scope)
             continue
         _upsert(
-            rt, d.name, ts=idx.get("started_at") or now_iso(), scope=",".join(apps) or "all",
+            rt, d.name, ts=idx.get("started_at") or now_iso(), scope=scope,
             path=str(d), size=size, status=status, pinned=int(bool(idx.get("pinned"))),
         )  # fmt: skip
         added += 1

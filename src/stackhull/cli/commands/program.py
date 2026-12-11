@@ -151,7 +151,7 @@ def rollback(client: LocalClient, a: Any) -> int:
     if not (a.confirm or (_common.interactive() and ask(
             f"Roll back {rb['from_version']} to {rb['to_version']}? The service restarts. [y/N] "))):  # fmt: skip
         warn("pass --confirm to roll back" if not _common.interactive() else "cancelled")
-        return 0 if _common.interactive() else 2
+        return _common.DECLINED
     job = client.post(f"{STATUS}/rollback", {"confirm": True})
     JobPrinter("system.self_update", None).header(job["job_id"])
     status = None
@@ -205,7 +205,7 @@ def self_update(client: LocalClient, a: Any) -> int:
         warn(f"{target} is a major release: read its notes first (cs self-update --check)")
     if not (a.yes or (_common.interactive() and ask(f"Update {info['current']} to {target}? The service restarts. [y/N] "))):
         warn("pass --yes to confirm" if not _common.interactive() else "cancelled")
-        return 0 if _common.interactive() else 2
+        return _common.DECLINED
     body = {k: v for k, v in {"version": a.version or pinned, "wheel": a.wheel and str(Path(a.wheel).resolve()),
                               "find_links": a.find_links and str(Path(a.find_links).resolve())}.items() if v}  # fmt: skip
     job = client.post(STATUS, body)

@@ -19,12 +19,11 @@ containers:
     link_networks: [observe]
     on_default_network: false
     web_port: 9090
-    # no --web.enable-lifecycle and no --web.enable-admin-api: nothing can change it over HTTP. Retention is fixed:
-    # a setting only reaches an env var and `command` takes no template (the option is a follow-up, see WP-258)
+    # no --web.enable-lifecycle and no --web.enable-admin-api: nothing can change it over HTTP. Retention is fixed
+    # at 15 days in the rendered prometheus.yml (storage.tsdb.retention): the command-line flag is deprecated
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
-      - --storage.tsdb.retention.time=15d
     mounts:
       - { kind: config, subpath: data, target: /prometheus }
       # prometheus.yml (a template) and scrape/<provider>.yml (written by the metrics link hook), read-only

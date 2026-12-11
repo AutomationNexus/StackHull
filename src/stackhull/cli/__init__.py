@@ -9,7 +9,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from stackhull.cli import commands
-from stackhull.cli.client import ApiFailure, DaemonDown, LocalClient
+from stackhull.cli.client import ApiFailure, CallTimeout, DaemonDown, LocalClient
 from stackhull.cli.output import warn
 from stackhull.cli.parser import build_parser
 from stackhull.core.logsetup import configure_logging
@@ -47,6 +47,11 @@ def _serve(args: Any) -> int:
 
 
 DAEMON_DOWN = "the stackhull service is not running; start it with: systemctl start stackhull"
+
+
+def _timeout_message(exc: CallTimeout) -> str:
+    return (f"the stackhull service did not answer within {exc.timeout:.0f}s; it may be busy and may still finish "
+            "the request: check with cs status, then try again")
 
 
 def main(
@@ -87,6 +92,9 @@ def main(
                 return commands.adopt(args)
             if args.command == "backup" and args.action == "restore" and args.manager:
                 return commands.restore_manager(args)  # in-process: the restore stops the service itself
+            if args.command == "dns" and args.action == "old-zone":  # read-only, in-process: no API route
+                rt = runtime_factory()
+                return commands.dns_old_zone(rt, args)
             if args.command in commands.CLIENT_HANDLERS:  # no in-process fallback: two runners race
                 return commands.CLIENT_HANDLERS[args.command](client_factory(), args)
             rt = runtime_factory()
@@ -97,6 +105,8 @@ def main(
             return commands.api_error(exc, args)
         except BootstrapError as exc:
             warn(str(exc))
+        except CallTimeout as exc:
+            warn(_timeout_message(exc))
         except DockerUnavailable:
             warn("Docker is not reachable; is the docker service running?")
         except KeyboardInterrupt:

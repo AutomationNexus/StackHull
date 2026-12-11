@@ -9,7 +9,7 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 
-from stackhull.api.auth import admin_session, csrf_ok, set_peer_source, trusted_peer
+from stackhull.api.auth import ADMIN_COOKIE, admin_session, csrf_ok, set_peer_source, trusted_peer
 from stackhull.api.errors import ApiError, ErrorCode
 from stackhull.api.hosts import LOOPBACK_ADDR
 from stackhull.core.localtoken import TOKEN_FILE
@@ -129,12 +129,33 @@ def _token_problem(request: Request) -> str | None:
     if not client or client[0] != LOOPBACK_ADDR:
         return "peer is not 127.0.0.1"
     scheme, _, secret = request.headers.get("authorization", "").partition(" ")
-    expected = request.app.state.token_cache.value()
+    cache = getattr(request.app.state, "token_cache", None)
+    expected = cache.value() if cache is not None else b""
     if scheme.lower() != "bearer" or not expected:
         return "no bearer token"
     if not hmac.compare_digest(secret.strip().encode(), expected):
         return "wrong token"
     return None
+
+
+def health_detail_allowed(request: Request) -> bool:
+    """Return whether the caller may read the version and the readiness flags of the health routes.
+
+    Yes for a direct call on the loopback listener (the installer, the self-update probe and the CLI;
+    the edge only ever reaches the bridge listener and always adds a forwarded header), the local token
+    and a live admin session. No for everyone else, who gets liveness only.
+    """
+    server, client = request.scope.get("server"), request.scope.get("client")
+    headers = request.headers
+    if (server and client and server[0] == LOOPBACK_ADDR and client[0] == LOOPBACK_ADDR
+            and "x-forwarded-for" not in headers and "forwarded" not in headers):  # fmt: skip
+        return True
+    if _token_problem(request) is None:
+        return True
+    if not request.cookies.get(ADMIN_COOKIE):
+        return False  # no session cookie, so no store lookup and no database read
+    rt = request.app.state.runtime
+    return rt is not None and admin_session(request, rt) is not None
 
 
 def require_admin(request: Request) -> None:

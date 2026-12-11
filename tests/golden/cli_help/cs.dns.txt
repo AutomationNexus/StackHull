@@ -1,7 +1,7 @@
-usage: cs dns [-h] {status,plan,pending,apply,reject,manual,import,accept,backups,restore,run,verify} ...
+usage: cs dns [-h] {status,plan,pending,apply,reject,manual,import,accept,backups,restore,run,verify,old-zone} ...
 
 positional arguments:
-  {status,plan,pending,apply,reject,manual,import,accept,backups,restore,run,verify}
+  {status,plan,pending,apply,reject,manual,import,accept,backups,restore,run,verify,old-zone}
     status              mode, token, facts, the last run and the review count
     plan                the last run's plan
     pending             the review queue
@@ -14,6 +14,7 @@ positional arguments:
     restore             restore the Stackhull records of a backup
     run                 queue a reconcile now
     verify              check the Cloudflare token and the zone
+    old-zone            list the records the previous zone still holds (read-only)
 
 options:
   -h, --help            show this help message and exit

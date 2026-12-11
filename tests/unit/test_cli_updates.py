@@ -39,6 +39,15 @@ def test_ls_json_and_one_app(cli, capsys):
     assert [r["app"] for r in json.loads(capsys.readouterr().out)] == ["b"]
 
 
+def test_ls_header_counts_only_announcing_profiles_and_live_offers(cli, capsys):
+    rows = [vrow("a", profile="safe"), vrow("b", profile="manual"),
+            vrow("c", profile="safe", available_digest="sha256:x", held_digest="sha256:x", available_tag=None)]
+    assert run_with(cli, Fake({LIST: [jdoc(rows)]}), "updates", "ls") == 0
+    out = capsys.readouterr().out
+    assert "1 app has an update" in out  # the manual offer and the rolled-back digest stay out of the header
+    assert "b" in out  # the manual app's row is still listed
+
+
 def test_skip_and_hold_post_the_tag_and_unhold_deletes(cli, capsys):
     f = Fake({("POST", "/api/updates/a/skip"): [jdoc({"app": "a", "skipped_tag": "1.3.0"})],
               ("POST", "/api/updates/a/hold"): [jdoc({"app": "a", "held_tag": "1.3.0"})],
@@ -61,14 +70,14 @@ def test_apply_a_major_needs_allow_major_and_confirmation(cli, capsys):
     f = Fake({LIST: [jdoc([major])], APPLY: [jdoc({"job_ids": [5]}, 202)], **jobs(5)})
     assert run_with(cli, f, "updates", "apply", "a") == 1
     assert "--allow-major" in capsys.readouterr().err and APPLY[1] not in [c[1] for c in f.calls]
-    assert run_with(cli, f, "updates", "apply", "a", "--allow-major") == 1  # no tty: confirm with --yes
+    assert run_with(cli, f, "updates", "apply", "a", "--allow-major") == 2  # no tty: confirm with --yes
     assert run_with(cli, f, "updates", "apply", "a", "--allow-major", "--yes") == 0
     assert json.loads(next(c for c in f.calls if c[1] == "/api/updates/apply")[3]) == {"app": "a", "allow_major": True}
 
 
 def test_allow_major_needs_confirmation_even_when_no_major_is_known(cli, capsys):
     f = Fake({LIST: [jdoc([vrow()])], APPLY: [jdoc({"job_ids": [5]}, 202)], **jobs(5)})
-    assert run_with(cli, f, "updates", "apply", "a", "--allow-major") == 1  # no tty and no --yes: not done
+    assert run_with(cli, f, "updates", "apply", "a", "--allow-major") == 2  # no tty and no --yes: not done
     assert APPLY[1] not in [c[1] for c in f.calls] and "--yes" in capsys.readouterr().err
     assert run_with(cli, f, "updates", "apply", "a", "--allow-major", "--yes") == 0
 
@@ -78,7 +87,7 @@ def test_apply_an_unidentified_track_move_needs_allow_major_and_confirmation(cli
     assert run_with(cli, f, "updates", "apply", "a") == 1
     err = capsys.readouterr().err
     assert "could not be identified" in err and "--allow-major" in err and APPLY[1] not in [c[1] for c in f.calls]
-    assert run_with(cli, f, "updates", "apply", "a", "--allow-major") == 1  # no tty: confirm with --yes
+    assert run_with(cli, f, "updates", "apply", "a", "--allow-major") == 2  # no tty: confirm with --yes
     assert run_with(cli, f, "updates", "apply", "a", "--allow-major", "--yes") == 0
     assert json.loads(next(c for c in f.calls if c[1] == "/api/updates/apply")[3]) == {"app": "a", "allow_major": True}
 
@@ -192,7 +201,7 @@ def test_a_combined_move_names_both_flags_whichever_one_was_already_passed(cli, 
 
 def test_apply_allow_untested_needs_confirmation_then_sends_the_flag(cli, capsys):
     f = Fake({LIST: [jdoc([vrow(**UNT)])], APPLY: [jdoc({"job_ids": [5]}, 202)], **jobs(5)})
-    assert run_with(cli, f, "updates", "apply", "a", "--allow-untested") == 1  # no tty: confirm with --yes
+    assert run_with(cli, f, "updates", "apply", "a", "--allow-untested") == 2  # no tty: confirm with --yes
     assert "--yes" in capsys.readouterr().err and APPLY[1] not in [c[1] for c in f.calls]
     assert run_with(cli, f, "updates", "apply", "a", "--allow-untested", "--yes") == 0
     sent = json.loads(next(c for c in f.calls if c[1] == "/api/updates/apply")[3])

@@ -49,21 +49,23 @@ def validate_table(entries: Iterable[HelperImage]) -> list[str]:
 
 
 # Each owning WP adds its entries in its own PR (WP-06, WP-14, WP-15, WP-31, WP-215e, WP-256).
-# Probe pins (WP-06): index digests of python:3.12.15-{alpine,slim}, resolved 2026-10-14 from the
-# Docker Hub registry API (HEAD /v2/library/python/manifests/<tag>, Docker-Content-Digest).
+# Probe pins (WP-06): index digests of python:3.12.15-{alpine,slim}, re-resolved 2026-12-11 from the
+# Docker Hub registry API (HEAD /v2/library/python/manifests/<tag>, Docker-Content-Digest). Both tags were
+# last pushed 2026-10-22 (a rebuild of the same Python release), which the first resolution (2026-10-14) predates.
+# Both are used: ``net/probe_v6.py`` runs the doctor IPv6 probe in each, naming the image ``probe-<libc>``.
 HELPER_IMAGES: Mapping[str, HelperImage] = MappingProxyType(
     {
         "probe-musl": HelperImage(
             "probe-musl",
             "docker.io/library/python:3.12.15-alpine"
-            "@sha256:1b668429b3511ab407d8e00648891631b0b1a4d7e15e3ca70f38ab5b91ad4ab4",
+            "@sha256:b658b05ce9c4eb97ec6fc19424818a1f31993659c2b505a532f470e83807815d",
             "doctor IPv6 and bridge-to-host probe (musl)",
             "WP-06",
         ),
         "probe-glibc": HelperImage(
             "probe-glibc",
             "docker.io/library/python:3.12.15-slim"
-            "@sha256:a6e34c598f2467ed0e9a8d349809fcd8b5c603269512df273a0bb1784edc11b1",
+            "@sha256:a0f57064cbdcd6285fa45f51237ab0b35ea8ebaed06a1f5973e89e19dfb86704",
             "doctor IPv6 probe (glibc, debian-slim)",
             "WP-06",
         ),

@@ -189,7 +189,7 @@ def test_an_interrupted_row_from_the_sweep_fails_with_roll_back(env):
 
 def test_the_alias_check_lists_the_remove_command(parked):
     res = switch_checks.check_aliases(ctx(parked.rt))
-    assert res.status == "ok" and "olddesk" in res.summary and "alias remove" in res.hint
+    assert res.status == "ok" and "olddesk" in res.summary and "alias rm" in res.hint
 
 
 def test_purge_retained_refuses_a_mount_point_below_the_dir(parked, monkeypatch):

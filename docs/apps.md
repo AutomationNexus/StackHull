@@ -51,7 +51,7 @@ with a second generation. The generation an installed app runs is recorded per h
 ## Stalwart: two generations and the upgrade
 
 Stalwart (the mail server) has two generations. Generation 0 is Stalwart 0.15.5 (a `config.toml`, a REST `/api`).
-Generation 1 is Stalwart 1.2.x (pinned to 1.2.3; no `config.toml`; settings are objects managed over JMAP, with the `cs-admin@<mail
+Generation 1 is Stalwart 1.2.x (pinned to 1.2.4; no `config.toml`; settings are objects managed over JMAP, with the `cs-admin@<mail
 domain>` account that Stackhull keeps for itself). The generation is recorded per host. Updates never cross it: an
 update of generation 0 stops at 0.15.5, and `cs app upgrade stalwart` is the only way to 1.2.x (`cs stalwart upgrade` is the same command).
 
@@ -64,7 +64,7 @@ job's own retry afterwards is idempotent. A fresh install enables Exchange; an u
 Generation 1 also publishes the SRV `_autodiscover._tcp` (`0 1 443 mail.<domain>`).
 
 - **Which generation you get.** A fresh install always takes the newest generation an app ships (Stalwart
-  1.2.3); no setting gates it. A host that already runs generation 0 (0.15.5) stays on it, fully supported, and is
+  1.2.4); no setting gates it. A host that already runs generation 0 (0.15.5) stays on it, fully supported, and is
   never moved automatically. The upgrade is one-way and manual, offered per app; `cs app upgrade stalwart` is always
   available to a generation-0 Stalwart host. `cs doctor` (`apps.generation_upgrade`) says when one is available.
 - **Run it:** `cs app upgrade stalwart --dry-run` shows the preflight (every refusal with its fix, nothing
@@ -104,8 +104,10 @@ with the image's own default command (`--serve --port 8080`). The host is `ccfla
   anyone who can reach it. The check reads `api_keys.is_active` from the database read-only and never prints a key.
 - **Clients.** Set `ANTHROPIC_BASE_URL=https://ccflare.<domain>` and `ANTHROPIC_AUTH_TOKEN=btr-...`.
 - **Settings** (`cs app settings better-ccflare`, or the app's Settings tab): `lb_strategy` (default
-  `session-affinity`), `session_duration_ms` (18000000), `show_combos` (on), `disable_combo_session_fallback` (on;
-  legacy, the config file wins once set), `retry_attempts` (3), `retry_delay_ms` (1000), and unset by default
+  `session-affinity`, which is not upstream's default `session`: a client that sends no `metadata.user_id` is routed
+  per request to the least-used account), `session_duration_ms` (18000000), `disable_combo_session_fallback` (on;
+  legacy, the app reads it on the first start only and the config file wins once set), `retry_attempts` (3),
+  `retry_delay_ms` (1000), and unset by default
   `retry_backoff`, `store_payloads`, `data_retention_days`, `request_retention_days`, `log_level`, `log_format`,
   `night_window`, `night_tz`, `health_detail`. Any other upstream variable (`ALERT_*`, ...) goes in as extra
   environment; `PAYLOAD_ENCRYPTION_KEY` belongs there as a secret.
@@ -296,7 +298,9 @@ its login, and links it to the apps that are there (see [capabilities.md](capabi
   linked apps, which show it masked. **SABnzbd never runs behind the VPN:** it listens on 8080 like qBittorrent,
   and two apps cannot share the tunnel's one 8080; a Usenet account is a TLS login with your provider, not a swarm
   that needs a tunnel. If you turn the Stackhull sign-in on for SABnzbd, `/api` still skips it, because the API key
-  guards it and the Arrs and the phone clients use it.
+  guards it and the Arrs and the phone clients use it. To keep the web UI off the internet, set SABnzbd's exposure
+  to `lan` or `internal` in StackHull rather than editing its own `inet_exposure`: a stock `0` there is raised to
+  `4` (every client signs in) at the next configure, because at `0` a local client gets the UI without signing in.
 - **Cleanuparr** ([project](https://github.com/Cleanuparr/Cleanuparr)) runs `ghcr.io/cleanuparr/cleanuparr`
   (pinned, on port 11011). It removes downloads, so Stackhull is careful with it:
   - **It starts in dry run, with every cleaning rule off.** Stackhull makes the account, closes Cleanuparr's first-run setup
@@ -374,11 +378,13 @@ applies (see [capabilities.md](capabilities.md#3-app-to-app-wiring)).
 `betterdesk`, `cortendesk` and `rustdesk` are the three members of the `remote-desktop` switch group. The group
 is exclusive: install one, and a second is refused until you switch (see [operator/switch.md](operator/switch.md)).
 All three serve the same client ports: forward 21115-21117 TCP and 21116 UDP to the host (BetterDesk also uses
-21118, 21119 and 21122 TCP). Point clients at `desk.<zone>`, the group's own name: it always follows the
-installed member, so a switch needs no client change. The app's own name (`rustdesk.<zone>`, ...) works too, but it
-changes when you switch desk servers, so use `desk.<zone>`. Any of the three switches to any other (all six
-directions): `cs switch <from> <to>` moves the server key across, so clients need no re-keying; the old app is
-parked for 7 days and can be rolled back.
+21118, 21119 and 21122 TCP; its client API on 21114 is the console's own, shares the server with the admin API
+and stays off the host — a client still using an old API URL can go through the console's legacy compat proxy
+by binding 21121, which is not published by default). Point clients at
+`desk.<zone>`, the group's own name: it always follows the installed member, so a switch needs no client
+change. The app's own name (`rustdesk.<zone>`, ...) works too, but it changes when you switch desk servers, so
+use `desk.<zone>`. Any of the three switches to any other (all six directions): `cs switch <from> <to>` moves
+the server key across, so clients need no re-keying; the old app is parked for 7 days and can be rolled back.
 
 CortenDesk is a third-party image from a single maintainer (AGPL-3.0). Stackhull pins it to an exact version and
 digest, but trusting that image is your decision.
@@ -473,14 +479,14 @@ With no domain (none set, or the step skipped) a **new install** therefore takes
 - An app that **needs a domain** is refused: **Stalwart** (it is served on the domain only), **Chrome** and
   **Firefox** (a LAN port would publish an unauthenticated browser, so SSO on a domain is their only gate),
   **Cleanuparr** (it removes downloads, so it is never put on a LAN port), **Vaultwarden** (the web vault needs
-  https, and a LAN port is plain http), and **Heimdall**, **Maintainerr**, **Threadfin**, **Homepage**,
+  https, and a LAN port is plain http), **SnappyMail** (its session cookie is only sent over https, so a login would
+  not stay on a LAN port), and **Heimdall**, **Maintainerr**, **Threadfin**, **Homepage**,
   **Prometheus**, **Loki** and **Alloy** (they have no login of their own, and a LAN port skips the Stackhull
   sign-in, so the app would be open to your network). In the stack checklist and the wizard its row is disabled
   and says "Needs a domain", with a link to Domain settings (in the wizard, back to the Domain step).
   In the Store, Confirm install stays off until you set a domain, or choose another exposure the app allows under
   Advanced. The CLI and the API answer with the same message, and nothing is written.
-- A stack install and the wizard leave those apps unticked, and also SnappyMail, which prefers Stalwart; tick it by
-  hand to use an outside mail server.
+- A stack install and the wizard leave those apps unticked.
 - A **LAN port skips the Stackhull login.** An app with no login of its own may not take one: no bundled app with a web
   port is without either its own login or an internal/domain-only exposure. A custom app that still allows `lan`
   without a login is warned about in the stack checklist, the wizard and the Store's install summary (the summary
@@ -491,9 +497,10 @@ With no domain (none set, or the step skipped) a **new install** therefore takes
   today Better-ccflare, Uptime Kuma, Wizarr and Seerr. Create the account (for Better-ccflare, its first API key)
   right after the install. Stackhull claims Uptime Kuma's admin itself as soon as the app is up, so there only the gap
   before the claim is exposed.
-- A **LAN port is plain http**, and an app that needs https may not work properly there: today Vaultwarden. A browser
-  keeps the vault's encryption off an http page, so it is refused with no domain unless you choose LAN under Advanced,
-  and that choice shows this warning.
+- A **LAN port is plain http**, and an app that needs https may not work properly there: today SnappyMail and
+  Vaultwarden. A browser keeps the vault's encryption off an http page and does not send SnappyMail's secure session
+  cookie back, so each is refused with no domain unless you choose LAN under Advanced, and that choice shows this
+  warning.
 
 ### Acknowledging a risky install
 
@@ -554,9 +561,9 @@ its old SSO default moves to its own login once it is confirmed, and a mode you 
 
 An app with only one possible state (no own login, or only its own login) shows a one-line note instead.
 
-Some apps are locked to one mode (chrome and firefox to SSO; plex, seerr, wizarr and crossseed to
-their own login). Changing the mode asks for re-auth. See [security.md](security.md#which-apps-use-which-login)
-for the app-by-app table.
+Some apps are locked to one mode (chrome and firefox to SSO; plex, seerr and wizarr to their own login).
+CrossSeed has no web login and stays internal-only. Changing the mode asks for re-auth. See
+[security.md](security.md#which-apps-use-which-login) for the app-by-app table.
 
 Plex can additionally be served on its own client port through the edge: turn on **Settings → Domain & certs →
 Raw TCP routes** and Traefik publishes 32400 on its own entrypoint, forwarding the connection to Plex without

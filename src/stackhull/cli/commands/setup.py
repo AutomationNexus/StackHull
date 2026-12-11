@@ -38,7 +38,7 @@ def _reset_admin(rt: Any, a: Any) -> int:
             return 2
         if not ask("Delete the admin account and sign out every session? [y/N] "):
             say("aborted; nothing was changed")
-            return 1
+            return _common.DECLINED
     core_auth.reset_admin(rt.db)
     activity.record(rt.db, actor="operator", action="auth.admin_reset", detail={"via": "cli"})
     return _issue_token(rt, "cli")
@@ -70,7 +70,7 @@ def setup(rt: Any, a: Any) -> int:
             say(line)
         if not ask("Proceed? [y/N] "):
             say("aborted; nothing was changed")
-            return 1
+            return _common.DECLINED
     code = run_job(rt, "system.setup", values.model_dump(exclude_none=True))
     if code == 0 and core_auth.admin_row(rt.db) is None:
         return _issue_token(rt, "setup")

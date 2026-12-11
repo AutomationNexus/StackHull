@@ -33,7 +33,7 @@ def _confirm(a: Any, what: str, question: str) -> int | None:
         return 2
     if not ask(question):
         warn("cancelled")
-        return 1
+        return _common.DECLINED
     return None
 
 

@@ -1695,11 +1695,11 @@ cleanup_run() {
     step "drop the adguard bind" "$CS" network bind adguard 53/tcp --remove --yes
     step "drop the adguard udp bind" "$CS" network bind adguard 53/udp --remove --yes
     if [ -f "$GATE_HOME/adguard-gate-install" ]; then
-        step "remove adguard (check 12 installed it)" "$CS" remove adguard
+        step "remove adguard (check 12 installed it)" "$CS" remove adguard --yes
     else
         echo "left in place: adguard (it pre-existed this gate's check 12)"
     fi
-    step "remove tls-echo" "$CS" remove tls-echo
+    step "remove tls-echo" "$CS" remove tls-echo --yes
     body="$(cs_api GET /api/settings 2>/dev/null | pyrun "$CONSUMERS_PY" drop tls-echo 2>/dev/null)"
     if [ -n "$body" ]; then step "drop tls-echo from certs.consumers" cs_api PUT /api/settings/certs "$body"; fi
     step "delete tls-echo's config dir" rm -rf -- "${CONFIG_ROOT:?}/TlsEcho"

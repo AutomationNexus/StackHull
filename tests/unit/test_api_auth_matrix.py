@@ -14,7 +14,7 @@ from stackhull.api.deps import PUBLIC_ROUTES
 VERIFY_LIKE = {("GET", "/api/auth/verify")}
 EXPECTED_PUBLIC = {
     ("GET", "/api/health"),
-    ("GET", "/api/health/ready"),  # WP-327b: readiness, public like liveness
+    ("GET", "/api/health/ready"),  # a public route; the detail is for loopback, token and session callers (401 otherwise)
     ("GET", "/api/auth/setup"),
     ("POST", "/api/auth/setup"),
     ("POST", "/api/auth/login"),
@@ -103,14 +103,26 @@ def test_health_is_public_on_both_listeners(cli):
     assert api.client(base=BRIDGE, token=False).get("/api/health").status_code == 200
 
 
-def test_ready_is_public_on_both_listeners(cli):
-    """WP-327b: readiness needs no token on either listener (503 is still a public answer, not a 401)."""
+def test_ready_detail_is_not_public_on_the_bridge(cli):
+    """Readiness is answered on loopback and to a signed-in caller; the bridge and the edge get a 401."""
     api = make_api(cli)
     loopback = api.client(token=False).get("/api/health/ready")
-    bridge = api.client(base=BRIDGE, token=False).get("/api/health/ready")
-    assert loopback.status_code in (200, 503) and bridge.status_code in (200, 503)
-    assert "unauthorized" not in loopback.text and "unauthorized" not in bridge.text
-    assert loopback.json() == bridge.json()
+    assert loopback.status_code in (200, 503) and "version" in loopback.json()
+    assert api.client(base=BRIDGE, token=False).get("/api/health/ready").status_code == 401
+    edge = api.client(token=False).get("/api/health/ready", headers={"X-Forwarded-For": "203.0.113.9"})
+    assert edge.status_code == 401
+    assert api.client(token=True).get("/api/health/ready", headers={"X-Forwarded-For": "203.0.113.9"}).status_code in (200, 503)
+
+
+def test_health_hides_the_version_from_anonymous_edge_and_bridge_callers(cli):
+    api = make_api(cli)
+    assert api.client(token=False).get("/api/health").json()["version"]  # loopback: the installer's poll
+    for client, headers in (
+        (api.client(base=BRIDGE, token=False), {}),
+        (api.client(token=False), {"X-Forwarded-For": "203.0.113.9"}),
+    ):
+        r = client.get("/api/health", headers=headers)
+        assert r.status_code == 200 and r.json() == {"status": "ok"}
 
 
 def test_runtime_not_ready_answers_503():
