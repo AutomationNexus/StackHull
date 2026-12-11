@@ -41,7 +41,7 @@ def test_every_vpn_capable_app_but_one_php_fpm_app_can_be_a_shared_member_at_onc
 
 def test_firefox_moves_its_selkies_ports_and_chrome_keeps_its_own():
     ff, chrome = manifest("firefox"), manifest("chrome")
-    assert chrome.vpn_shared is None and vpn.main_ports(chrome, shared=True) == {3000, 3001}
+    assert chrome.vpn_shared is None and vpn.main_ports(chrome, shared=True) == {3000, 3001, 8082}
     moved = vpn.effective(ff, {"vpn": SHARED})
     main = moved.containers.main
     assert {k: main.env[k] for k in SELKIES} == SELKIES
