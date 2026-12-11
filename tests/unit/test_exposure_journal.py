@@ -380,6 +380,8 @@ def test_an_interrupted_switch_away_from_sign_in_is_rolled_back(world, monkeypat
     assert recovered(world)[0]["direction"] == "rolled_back"
     items = undone(world)
     assert [(i.severity, i.app_id, i.action) for i in items] == [("info", "sonarr", ("Open app", "/apps/sonarr"))]
+    assert items[0].title == "An interrupted sign-in change of sonarr was undone"
+    assert "put back on the sso+bypass sign-in" in items[0].detail
 
 
 def test_an_interrupted_mixed_change_is_rolled_back(world, monkeypatch):
@@ -391,6 +393,8 @@ def test_an_interrupted_mixed_change_is_rolled_back(world, monkeypatch):
     edge.recover_move(StubCtx(world), "sonarr")
     assert state(world, m) == before and journal(world, "sonarr") is None
     assert recovered(world)[0]["direction"] == "rolled_back"
+    body = undone(world)[0].detail
+    assert "put back on domain with the sso+bypass sign-in" in body
 
 
 def test_the_undone_notice_goes_once_the_app_is_changed_again(world, monkeypatch):

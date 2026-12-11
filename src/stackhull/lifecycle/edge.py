@@ -976,11 +976,18 @@ def _rolled_back_items(actx: Any) -> list[Any]:
                 "SELECT 1 FROM jobs WHERE app_id = ? AND kind IN ('edge.set_app', 'app.close_ports')"
                 " AND status = 'succeeded' AND finished_at >= ? LIMIT 1", (row.target, row.ts)).fetchone():  # fmt: skip
             continue
-        what = "port close" if detail.get("kind") == "close" else "exposure change"
+        moved_exposure = detail.get("from") != detail.get("to")
+        moved_auth = detail.get("auth_from") != detail.get("auth_to")
+        what = "port close" if detail.get("kind") == "close" else (
+            "exposure change" if moved_exposure else "sign-in change")  # fmt: skip
+        where = detail.get("to") if moved_exposure or not moved_auth else None
+        if moved_auth:
+            where = (f"{where} with the {detail.get('auth_to')} sign-in" if where
+                     else f"the {detail.get('auth_to')} sign-in")  # fmt: skip
         out.append(attention.Item(
             f"exposure.rolled_back:{row.target}", "exposure.rolled_back", "info",
             f"An interrupted {what} of {row.target} was undone",
-            f"The manager stopped during the change, so {row.target} was put back on {detail.get('to')}. "
+            f"The manager stopped during the change, so {row.target} was put back on {where}. "
             "Make the change again if you still want it.", row.target, row.ts, ("Open app", f"/apps/{row.target}"),
         ))  # fmt: skip
     return out
