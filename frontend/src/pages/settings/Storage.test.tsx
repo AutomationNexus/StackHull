@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -142,6 +142,28 @@ test('both jobs go through the password prompt and run once it is answered', asy
   await screen.findByRole('region', { name: 'Job 6' })
   expect(layout).toBe(2)
   expect(sentCount(f, 'POST /api/auth/reauth')).toBe(1)
+})
+
+test('the confirm text only promises a password prompt when one is actually coming', async () => {
+  const f = stubFetch(routes({
+    'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: new Date(Date.now() + 60_000).toISOString() }),
+  }))
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Re-create layout' }))
+  const ask = await screen.findByRole('alertdialog', { name: 'Re-create the folder layout?' })
+  await waitFor(() => expect(sentCount(f, 'GET /api/auth/session')).toBe(1))
+  await waitFor(() => expect(ask).toHaveTextContent('no password is asked'))
+  expect(ask).not.toHaveTextContent('You confirm your password first')
+})
+
+test('the confirm text asks for the password when the sign-in has lapsed', async () => {
+  const f = stubFetch(routes({ 'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: null }) }))
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Fix ownership' }))
+  const ask = await screen.findByRole('alertdialog', { name: 'Fix ownership?' })
+  await waitFor(() => expect(sentCount(f, 'GET /api/auth/session')).toBe(1))
+  await waitFor(() => expect(ask).toHaveTextContent('You confirm your password first.'))
+  expect(ask).not.toHaveTextContent('no password is asked')
 })
 
 test('removing a category shows what was left in place; a new one shows what was created', async () => {

@@ -103,6 +103,10 @@ function Health({ busy, onJob, paths, media }: { busy: boolean; onJob: (id: numb
   const [ask, setAsk] = useState<Job | null>(null)
   const { error, pending, run } = useAction()
   const probe = useAction()
+  const session = useApi<Schemas['SessionInfo']>('/api/auth/session')
+  // The jobs need a recent sign-in; the client asks for the password only when the last one has lapsed.
+  const until = session.data?.reauth_valid_until
+  const askPassword = until === undefined || until === null || Date.parse(until) <= Date.now()
   const job = (path: string, body?: unknown) =>
     run(async () => {
       onJob((await post<Schemas['JobAccepted']>(path, body)).job_id)
@@ -134,7 +138,7 @@ function Health({ busy, onJob, paths, media }: { busy: boolean; onJob: (id: numb
             <p>
               {`Sets the owner of every file and folder under ${data}, and of the app folders in ${config}, to ${owner}. `}
               {cross ? 'Other mounts are included. ' : 'Other mounts are left alone. '}
-              You confirm your password first.
+              {askPassword ? 'You confirm your password first.' : 'Your recent sign-in still covers this, so no password is asked.'}
             </p>
             <div className="actions row">
               <Button size="sm" variant="danger" busy={pending} disabled={busy} onClick={() => void job('/api/settings/storage/ownership', { cross_mounts: cross })}>
@@ -148,7 +152,7 @@ function Health({ busy, onJob, paths, media }: { busy: boolean; onJob: (id: numb
           <div className="nu-confirm" role="alertdialog" aria-label="Re-create the folder layout?">
             <p>
               {`Creates the missing category and library folders under ${data} as ${owner} with mode 0775, and raises the mode of existing ones that are below it. Nothing is deleted. `}
-              You confirm your password first.
+              {askPassword ? 'You confirm your password first.' : 'Your recent sign-in still covers this, so no password is asked.'}
             </p>
             <div className="actions row">
               <Button size="sm" variant="danger" busy={pending} disabled={busy} onClick={() => void job('/api/settings/storage/layout')}>
