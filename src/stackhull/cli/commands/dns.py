@@ -1,18 +1,23 @@
 """``cs dns``: DNS management through the local API (WP-199): status, plan, review, manual rows, import, restore.
 
 The human output masks nothing (the operator's own terminal) and never prints the token (no answer carries it).
-``old-zone`` is the exception: it masks the zone name in what it prints, like the other DNS output.
+``old-zone`` and ``restamp`` are the exceptions: they mask the zone name in what they print, like the other DNS
+output.
 """
 
 from __future__ import annotations
 
 import argparse
 import ipaddress
+from collections import Counter
 from typing import Any
 
 from stackhull.cli.client import LocalClient
-from stackhull.cli.output import say, say_json, warn
+from stackhull.cli.commands import _common
+from stackhull.cli.output import ask, say, say_json, warn
 from stackhull.dns import old_zone as _old_zone
+from stackhull.dns.model import fqdn
+from stackhull.dns.plan import RESTAMP_NOTE, mask
 
 _P = "/api/dns"
 EXIT_TIMEOUT = 3  # the call outlived the client's wait; the server may still be working
@@ -153,11 +158,55 @@ def _long_call(client: LocalClient, path: str, body: dict[str, Any], timeout: fl
         return None
 
 
+def _restamp(client: LocalClient, a: Any) -> int:
+    """``cs dns restamp [--apply] [--yes]``: the queued adopts that only swap a previous owner's note for ours.
+
+    Without ``--apply`` it only lists them (count, per-type totals, masked names). ``--apply`` approves exactly
+    those queue ids through ``/pending/apply`` (backup, write cap, stale-fact and review guards), after a
+    confirmation unless ``--yes``. While DNS is off nothing is approved, so no Cloudflare call is made.
+    """
+    settings = client.get("/api/settings")
+    zone = fqdn((settings.get("edge") or {}).get("values", {}).get("domain") or "")
+    if (settings.get("dns") or {}).get("values", {}).get("mode") == "off":
+        say("DNS management is off, so nothing is re-stamped and Cloudflare is not called. "
+            "Switch DNS to review, let a run queue the records, then try again.")  # fmt: skip
+        return 1 if a.apply else 0
+    rows = [p for p in client.get(f"{_P}/pending")
+            if p["action"] == "adopt" and str(p.get("reason") or "").startswith(RESTAMP_NOTE)]  # fmt: skip
+    if not rows:
+        say("no queued record carries a previous owner's note (run `cs dns run` to refresh the queue)")
+        return 0
+    types = Counter((p.get("record") or {}).get("type", "?") for p in rows)
+    say(f"{len(rows)} record(s) carry a previous owner's note and match what StackHull wants "
+        f"({', '.join(f'{t} {n}' for t, n in sorted(types.items()))}); re-stamping changes only the note:")  # fmt: skip
+    for p in rows:
+        rec = p.get("record") or {}
+        say(f"  {p['id']:>4} {rec.get('type', '?'):<6} {mask(fqdn(rec.get('name') or ''), zone)}")
+    if not a.apply:
+        say("nothing written; run `cs dns restamp --apply` to re-stamp them")
+        return 0
+    if not a.yes:
+        if not _common.interactive():
+            warn("not confirmed; pass --yes to re-stamp without a terminal")
+            return 2
+        if not ask(f"Re-stamp {len(rows)} record(s) with StackHull's note? [y/N] "):
+            warn("not confirmed; nothing written")
+            return 1
+    ids = [p["id"] for p in rows]
+    r = _long_call(client, f"{_P}/pending/apply", {"ids": ids}, min(600, 30 + 3 * len(ids)))
+    if r is None:
+        return EXIT_TIMEOUT
+    say(_run_line(r))
+    return 0 if r["status"] == "ok" else 1
+
+
 def dns(client: LocalClient, a: Any) -> int:
     """``cs dns <action>``; every read takes ``--json``."""
     act = a.action
     if act == "manual":
         return _manual(client, a)
+    if act == "restamp":
+        return _restamp(client, a)
     if act in _READS:
         path = {"status": "/status", "plan": "/plan?fresh=true" if getattr(a, "fresh", False) else "/plan",
                 "pending": "/pending", "backups": "/backups", "verify": "/token/verify"}.get(act)  # fmt: skip
@@ -322,6 +371,10 @@ def register(sub: argparse._SubParsersAction) -> None:
     oz = act.add_parser("old-zone", help="list the records the previous zone still holds (read-only)")
     oz.add_argument("--export", metavar="FILE", help="write them as JSON (mode 0600, no token)")
     oz.add_argument("--forget", action="store_true", help="clear the remembered previous zone")
+    rt = act.add_parser("restamp", help="re-stamp records a previous owner's note marks (lists; --apply writes)",
+                        epilog=_EXIT3)  # fmt: skip
+    rt.add_argument("--apply", action="store_true", help="approve them now (writes the zone; only the note changes)")
+    rt.add_argument("--yes", action="store_true", help="do not ask for confirmation")
 
 
 CLIENT_HANDLERS = {"dns": dns}

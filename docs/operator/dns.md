@@ -103,6 +103,24 @@ adopts and changes that touch a foreign record. A queued item is tied to the exa
 never moves to a record that changed since. Approving needs a recent re-auth. Doctor `dns.pending_review`
 counts the waiting items.
 
+### Records a previous owner's note marks
+
+A record that another tool tagged with a note in the same shape (`managed by <one word> [<source>]`, the word not
+StackHull's own) is foreign. When it is an exact copy of a record StackHull wants (same type, name, content,
+TTL and MX priority) and the note names the same source, its adopt is queued with the reason
+"carries a previous owner's note (<word>)". It is still a review item; nothing re-stamps it by itself.
+
+- `cs dns restamp` lists those queued adopts (count, totals per type, names masked). It writes nothing.
+- `cs dns restamp --apply` prints the count, asks for confirmation (`--yes` skips the question; without a
+  terminal `--yes` is required) and approves exactly those queue ids. The approval goes through the ordinary
+  apply: the pre-apply backup, the write cap, the changed-since-review check and the re-auth all apply.
+- The write sends the live content, TTL and proxied state back with StackHull's note, so only the note changes.
+  Right before it, the fresh live record is checked once more; a record that is no longer an exact copy is
+  skipped with the reason and stays queued.
+- While DNS is `off` the command approves nothing and Cloudflare is not called.
+
+Run `--apply` only when you mean it: it writes your zone.
+
 ## Backups and restore
 
 Before each apply Stackhull stores a snapshot of its own records (the newest 20 are kept). List them with

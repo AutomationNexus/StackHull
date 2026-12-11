@@ -204,3 +204,58 @@ def test_reject_sends_the_ids_as_integers(cli, capsys):
     fake = Fake({("POST", f"{P}/pending/reject"): [jdoc({"rejected": 2})]})
     assert run_with(cli, fake, "dns", "reject", "3", "4") == 0
     assert bodies(fake, "POST", f"{P}/pending/reject") == [{"ids": [3, 4]}]
+
+
+SETTINGS = {"dns": {"values": {"mode": "review"}}, "edge": {"values": {"domain": "example.com"}}}
+FORMER_ROW = {"id": 8, "action": "adopt", "item": "def", "live": {"id": "f1", "comment": "managed by Formerapp [panel]"},
+              "record": REC, "created_at": "2026-11-20T00:00:00Z",
+              "reason": "carries a previous owner's note (Formerapp): a foreign A blocks a Stackhull A at cs.<zone>"}
+PLAIN_ROW = {**FORMER_ROW, "id": 9, "reason": "a foreign A blocks a Stackhull A at cs.<zone>: adopt it"}
+
+
+def restamp_fake(settings=SETTINGS):
+    return Fake({("GET", "/api/settings"): [jdoc(settings)],
+                 ("GET", f"{P}/pending"): [jdoc([FORMER_ROW, PLAIN_ROW, *PENDING])],
+                 ("POST", f"{P}/pending/apply"): [jdoc(RUN)]})  # fmt: skip
+
+
+def test_restamp_without_apply_lists_masked_rows_and_approves_nothing(cli, capsys):
+    fake = restamp_fake()
+    assert run_with(cli, fake, "dns", "restamp") == 0
+    out = capsys.readouterr().out
+    assert "1 record(s) carry a previous owner's note" in out and "(A 1)" in out
+    assert "   8 A      cs.<zone>" in out and "example.com" not in out
+    assert bodies(fake, "POST", f"{P}/pending/apply") == []
+
+
+def test_restamp_apply_with_yes_approves_only_the_flagged_rows(cli, capsys):
+    fake = restamp_fake()
+    assert run_with(cli, fake, "dns", "restamp", "--apply", "--yes") == 0
+    assert bodies(fake, "POST", f"{P}/pending/apply") == [{"ids": [8]}]
+    assert "ok: 1 applied" in capsys.readouterr().out
+
+
+def test_restamp_apply_without_yes_and_no_terminal_asks_and_writes_nothing(cli, capsys):
+    fake = restamp_fake()
+    assert run_with(cli, fake, "dns", "restamp", "--apply") == 2
+    assert bodies(fake, "POST", f"{P}/pending/apply") == []
+
+
+def test_restamp_apply_asks_on_a_terminal_and_a_no_writes_nothing(cli, monkeypatch):
+    from stackhull.cli.commands import _common
+
+    monkeypatch.setattr(_common, "interactive", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt: "n")
+    fake = restamp_fake()
+    assert run_with(cli, fake, "dns", "restamp", "--apply") == 1
+    assert bodies(fake, "POST", f"{P}/pending/apply") == []
+    monkeypatch.setattr("builtins.input", lambda prompt: "y")
+    assert run_with(cli, fake, "dns", "restamp", "--apply") == 0
+    assert bodies(fake, "POST", f"{P}/pending/apply") == [{"ids": [8]}]
+
+
+def test_restamp_while_dns_is_off_approves_nothing(cli, capsys):
+    fake = restamp_fake({**SETTINGS, "dns": {"values": {"mode": "off"}}})
+    assert run_with(cli, fake, "dns", "restamp", "--apply", "--yes") == 1
+    assert "DNS management is off" in capsys.readouterr().out
+    assert [p for m, p, _, _ in fake.calls if p.startswith(P)] == []
