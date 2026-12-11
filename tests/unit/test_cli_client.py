@@ -339,6 +339,17 @@ def test_a_read_that_outlives_the_client_wait_is_reported_as_a_timeout(cli, caps
         assert "internal error" not in err and DAEMON_DOWN not in err
 
 
+def test_a_download_that_stops_arriving_is_reported_as_a_timeout(cli, capsys, tmp_path):
+    def stalled():
+        yield b"half"
+        raise TimeoutError("timed out")
+
+    cli.build()
+    assert run_with(cli, Fake({("GET", "/api/backups/nightly/export"): [(200, stalled)]}),
+                    "backup", "export", "nightly", "--out", str(tmp_path / "set.tar")) == 1
+    assert "did not answer within 45s" in capsys.readouterr().err
+
+
 def test_a_body_that_stops_arriving_is_reported_as_a_timeout(cli, capsys):
     def stalled():
         raise TimeoutError("timed out")

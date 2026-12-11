@@ -146,10 +146,13 @@ class LocalClient:
         if status >= 400:
             raise self._failure(status, lines)
         n = 0
-        with dest.open("wb") as f:
-            for chunk in lines:
-                f.write(chunk)
-                n += len(chunk)
+        try:
+            with dest.open("wb") as f:
+                for chunk in lines:
+                    f.write(chunk)
+                    n += len(chunk)
+        except TimeoutError as exc:  # the body started arriving but stopped
+            raise CallTimeout(STREAM_TIMEOUT) from exc
         return n
 
     def events(self, job_id: int, last_id: int = 0) -> Iterator[tuple[int | None, dict[str, Any]]]:
