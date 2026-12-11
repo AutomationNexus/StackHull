@@ -121,8 +121,9 @@ def test_the_config_is_mounted_read_only_from_the_stack_files(compose):
 
 
 def test_the_proxy_allows_listing_and_logs_and_nothing_a_stop_or_an_exec_needs(compose):
-    allow = " ".join(compose["alloy-dockerapi"]["command"])
-    assert "-allowGET=" in allow and not re.search(r"-allow(?!GET=)", allow)  # one method: GET
+    command = compose["alloy-dockerapi"]["command"]
+    allow = next(c for c in command if c.startswith("-allowGET="))
+    assert not [c for c in command if c.startswith("-allow") and not c.startswith("-allowGET=")]  # one method: GET
     assert "/containers/json" in allow and "json|logs" in allow
     assert not re.search(r"exec|stop|kill|restart|create|attach|\bPOST\b", allow)
 

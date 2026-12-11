@@ -13,7 +13,7 @@ import json
 import logging
 import threading
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -26,9 +26,9 @@ from stackhull.dns import extras as X
 from stackhull.dns import facts as F
 from stackhull.dns import guard, lan, mail, store
 from stackhull.dns.cloudflare import TOKEN_SECRET, CloudflareClient, CloudflareError, LiveRecord
-from stackhull.dns.model import Record, fqdn, normalize_content
+from stackhull.dns.model import Record, comment_for, fqdn, normalize_content
 from stackhull.dns.plan import (AUTO, DKIM_GONE, DKIM_PREFIX, REVIEW, Plan, PlanItem, build_plan, mask,
-                                      record_dict)  # fmt: skip
+                                      record_dict, restamp_drift)  # fmt: skip
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +39,7 @@ TRIGGERS = ("app.install", "app.remove", "app.redeploy", "edge.apply", "edge.set
 RECONCILED, PENDING_APPLIED = "dns.reconciled", "dns.pending_applied"
 _PLAN_FALLBACK_ACTIONS = (PENDING_APPLIED, "dns.restored")  # an apply or restore has no plan of its own
 ZONE_ID, ZONE_KEY, LAST_PLAN, LAST_RUN = "zone_id", "zone_key", "last_plan", "last_run"
+ZONE_NAME, PREVIOUS_ZONE = "zone_name", "previous_zone"  # the cached zone's name; the zone left by a domain change
 HEALTH, HOST_V6 = "health", "host_v6"  # WP-203: what the doctor reads (counts and masked labels; the v6 apart)
 REJECTED, REJECTED_KEEP = "rejected", 200  # plan item ids the operator rejected; the id encodes the content
 LOCK_WAIT_S = 30  # an approval waits this long for a running reconcile, then reports busy
@@ -63,6 +64,7 @@ class RunResult:
     plan: Plan | None = None
     survey: Survey | None = None  # the zone run's survey, for the LAN rewrites (WP-202)
     lan: Any = None  # the ``lan.LanResult`` of the run's LAN step
+    rows: list[dict[str, str]] = field(default_factory=list)  # a queue apply: per item, its outcome and why
 
     def summary(self) -> dict[str, Any]:
         """Return the counts recorded in activity and ``dns_state``."""
@@ -71,6 +73,14 @@ class RunResult:
 
 
 class _Skip(Exception):
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class WriteRefused(RuntimeError):
+    """A write checked right before it is sent and not made; the item is skipped and stays queued."""
+
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
@@ -121,15 +131,43 @@ def _zone_id(rt: Any, client: CloudflareClient, zone: str, *, fresh: bool = Fals
     cached = store.get_state(rt.db, ZONE_ID)
     key = _zone_key(zone)
     if not fresh and cached and store.get_state(rt.db, ZONE_KEY) == key:
+        if store.get_state(rt.db, ZONE_NAME) != zone:  # an id cached before the name was kept: no call needed
+            store.set_state(rt.db, ZONE_NAME, zone)
         return cached
     zid = client.zone_id(zone)
     if zid is None:
         raise _Skip("zone not found")
+    changes: dict[str, str | None] = {ZONE_ID: zid, ZONE_KEY: key, ZONE_NAME: zone}
     if store.get_state(rt.db, ZONE_KEY) != key:
-        store.set_state(rt.db, LAST_PLAN, None)  # a domain change: the old zone's counts no longer apply
-    store.set_state(rt.db, ZONE_ID, zid)
-    store.set_state(rt.db, ZONE_KEY, key)
+        changes[LAST_PLAN] = None  # a domain change: the old zone's counts no longer apply
+        changes.update(_previous_zone_change(rt, zone, cached))
+    store.set_states(rt.db, changes)  # one transaction: the id, the name and the note never disagree
     return zid
+
+
+def previous_zone(rt: Any) -> dict[str, str] | None:
+    """Return the remembered ``{"zone", "id", "at"}`` note, or ``None`` (absent or unreadable)."""
+    try:
+        got = json.loads(store.get_state(rt.db, PREVIOUS_ZONE) or "null")
+    except ValueError:
+        return None
+    return got if isinstance(got, dict) and got.get("zone") and got.get("id") else None
+
+
+def _previous_zone_change(rt: Any, new_zone: str, old_id: str | None) -> dict[str, str | None]:
+    """Return the ``dns_state`` change that notes the zone a domain change leaves (name, id, time).
+
+    ``dns old-zone`` lists what that zone still holds. Only when the old name is known: a host that changed domain
+    before the name was kept has nothing to remember. Moving back to the remembered zone clears its note (that
+    zone is managed again); the zone just left is noted in its place.
+    """
+    out: dict[str, str | None] = {}
+    if (note := previous_zone(rt)) and note["zone"] == new_zone:
+        out[PREVIOUS_ZONE] = None
+    old_name = store.get_state(rt.db, ZONE_NAME)
+    if old_name and old_id and old_name != new_zone:
+        out[PREVIOUS_ZONE] = json.dumps({"zone": old_name, "id": old_id, "at": now_iso()})
+    return out
 
 
 def _list(rt: Any, client: CloudflareClient, zone: str) -> tuple[str, list[LiveRecord]]:
@@ -297,6 +335,8 @@ def _backup(rt: Any, live: list[LiveRecord], reason: str = "pre-apply") -> int:
 
 def _pending_json(item: PlanItem) -> str:
     body = {"item": item.id, "record": record_dict(item.record), "live": _live_dict(item.live)}
+    if item.restamp:  # only then, so every other queued row keeps its stored body (and its queue id)
+        body["restamp"] = True
     return json.dumps(body, sort_keys=True, separators=(",", ":"))
 
 
@@ -394,10 +434,20 @@ def _finish(rt: Any, res: RunResult, actor: str, action: str, log_line: Callable
 
 
 def _write(client: CloudflareClient, zid: str, action: str, rec: Record, live_id: str | None,
-           live: LiveRecord | None = None) -> None:  # fmt: skip
-    """Apply one approved or automatic item; an update keeps the live record's proxied state."""
+           live: LiveRecord | None = None, *, restamp: bool = False) -> None:  # fmt: skip
+    """Apply one approved or automatic item; an update keeps the live record's proxied state.
+
+    ``restamp`` (an adopt flagged by the plan): the fresh live record must still be an exact copy under a
+    previous owner's note, else ``WriteRefused``; the PATCH then carries the new note alone (no content, TTL,
+    priority or proxied state), so only the note changes and a concurrent edit is never overwritten.
+    """
     if action == "create":
         client.create(zid, rec)
+    elif action == "adopt" and restamp:
+        if (why := restamp_drift(rec, live)) is not None or live is None:
+            raise WriteRefused(why or "the live record is unknown")
+        ours = replace(live.record, owner="cs", source=rec.source, proxied=None)
+        client.set_comment(zid, str(live_id), comment_for(ours))
     elif action in ("update", "adopt"):  # adopt: the owner comment and the desired content
         client.update(zid, str(live_id), rec, proxied=None if live is None else live.record.proxied)
     elif action == "delete":
@@ -496,27 +546,62 @@ def apply_pending(
         _LOCK.release()
 
 
-def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str,
-                  log_line: Callable[[str], None]) -> RunResult:  # fmt: skip
+def restamp_pending(
+    rt: Any, items: Iterable[str], *, client: CloudflareClient | None = None, actor: str = "operator",
+    log_line: Callable[[str], None] = log.info,
+) -> RunResult:
+    """Approve re-stamp rows by their plan item key only (never a queue id) and refuse any row that is not one.
+
+    A queue id can be reused after a row is dropped, so the key (over the action, the wanted record and the live
+    target) is what the operator saw. A key no longer queued is skipped (``rows`` says why); a queued row under
+    the key that is not a re-stamp adopt is refused unwritten. Everything else is the ordinary queue apply.
+    """
+    wanted = {str(i) for i in items}
+    if not _LOCK.acquire(timeout=LOCK_WAIT_S):
+        return RunResult("skipped", "a DNS run is in progress, try again")
+    try:
+        return _apply_locked(rt, wanted, client, actor, log_line, restamp_only=True)
+    finally:
+        _LOCK.release()
+
+
+def _is_restamp(p: store.Pending, body: dict[str, Any]) -> bool:
+    return p.action == "adopt" and body.get("restamp") is True
+
+
+def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: Callable[[str], None], *,
+                  restamp_only: bool = False) -> RunResult:  # fmt: skip
     try:
         zone, client = _open(rt, client)
     except _Skip as skip:
         return RunResult("skipped", skip.reason)
-    chosen = [p for p in store.list_pending(rt.db) if str(p.id) in wanted or (_pending_item(p) or "") in wanted]
+    if restamp_only:  # by item key only: a reused queue id never matches
+        chosen = [p for p in store.list_pending(rt.db) if (_pending_item(p) or "") in wanted]
+    else:
+        chosen = [p for p in store.list_pending(rt.db) if str(p.id) in wanted or (_pending_item(p) or "") in wanted]
+    gone_keys = sorted(wanted - {_pending_item(p) for p in chosen}) if restamp_only else []
+    lost = [{"item": k, "status": "skipped", "reason": "no longer queued: the record or the plan changed since "
+             "the list"} for k in gone_keys]  # fmt: skip
+    if gone_keys:
+        log_line(f"dns restamp: {len(gone_keys)} approved item(s) no longer queued, skipped")
     if not chosen:
-        return RunResult("ok", "nothing approved")
+        return RunResult("ok", "nothing approved", skipped=len(lost), rows=lost)
     try:
         zid, live = _list(rt, client, zone)
     except Exception as exc:  # noqa: BLE001
         reason = exc.reason if isinstance(exc, _Skip) else _why(exc)
         return _finish(rt, RunResult("failed", reason), actor, PENDING_APPLIED, log_line)
     by_id = {lv.id: lv for lv in live}
-    res = RunResult("ok")
+    res = RunResult("ok", skipped=len(lost), rows=lost)
+
+    def row(p: store.Pending, status: str, reason: str = "") -> None:
+        res.rows.append({"item": _pending_item(p) or "", "status": status, "reason": reason})
+
     gone = {str(p.live_id) for p in chosen if p.action == "delete"}
     pin_ids = {lv.id for lv in live if lv.record.type == "TLSA" and lv.record.owner != "foreign"
                and lv.record.name == X.tlsa_name(zone)}  # fmt: skip
     all_pins = bool(pin_ids) and pin_ids <= gone  # the approval removes every Stackhull pin at once (WP-203)
-    ready: list[tuple[store.Pending, Record]] = []
+    ready: list[tuple[store.Pending, Record, bool]] = []  # the row, its record, whether it is a re-stamp
     for p in chosen:
         try:
             body = json.loads(p.record_json)
@@ -524,15 +609,24 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str,
         except (ValueError, TypeError, KeyError):
             res.skipped += 1
             log_line(f"dns apply: queue row {p.id} is unreadable, skipped")
+            row(p, "skipped", "the queue row is unreadable")
+            continue
+        if restamp_only and not _is_restamp(p, body):  # defence in depth: this path writes a note, nothing else
+            res.skipped += 1
+            why = f"refused: the queued {p.action} is not a re-stamp; review it on its own (`cs dns pending`)"
+            log_line(f"dns restamp: {p.action} {rec.type} at {mask(rec.name, zone)} {why}")
+            row(p, "skipped", why)
             continue
         if p.action == "delete" and rec.source.startswith(DKIM_PREFIX):  # WP-200: never by an approval
             res.skipped += 1
             log_line(f"dns apply: delete {rec.type} at {mask(rec.name, zone)} refused: "
                      + DKIM_GONE.format(mask(rec.name, zone)))  # fmt: skip
+            row(p, "skipped", "refused: " + DKIM_GONE.format(mask(rec.name, zone)))
             continue
         if p.action == "delete" and (why := _tlsa_delete_refusal(rt, rec, all_pins=all_pins)):
             res.skipped += 1
             log_line(f"dns apply: delete {rec.type} at {mask(rec.name, zone)} refused: {why}")
+            row(p, "skipped", f"refused: {why}")
             continue
         if p.action == "create":
             stale = any(lv.record.type == rec.type and lv.record.name == rec.name
@@ -543,23 +637,30 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str,
         if stale:
             res.skipped += 1
             log_line(f"dns apply: {p.action} {rec.type} at {mask(rec.name, zone)} skipped: changed since review")
+            row(p, "skipped", "changed since review")
             continue
-        ready.append((p, rec))
+        ready.append((p, rec, _is_restamp(p, body)))
     ready.sort(key=lambda pr: pr[0].action != "delete")  # a delete frees the name a create needs (CNAME)
     if ready:
         try:
             res.backup_id = _backup(rt, live)
         except Exception as exc:  # noqa: BLE001 - no backup, no write
             return _finish(rt, RunResult("failed", f"backup: {_why(exc)}"), actor, PENDING_APPLIED, log_line)
-    for p, rec in ready:
+    for p, rec, restamp in ready:
         try:
-            _write(client, zid, p.action, rec, p.live_id, by_id.get(str(p.live_id)))
+            _write(client, zid, p.action, rec, p.live_id, by_id.get(str(p.live_id)), restamp=restamp)
             store.drop_pending(rt.db, p.id)
             res.applied += 1
+            row(p, "applied")
+        except WriteRefused as exc:  # nothing was sent; the row stays queued for the next run to refresh
+            res.skipped += 1
+            log_line(f"dns apply: {p.action} {rec.type} at {mask(rec.name, zone)} skipped: {exc.reason}")
+            row(p, "skipped", exc.reason)
         except Exception as exc:  # noqa: BLE001
             res.failed += 1
             log_line(f"dns apply: {p.action} {rec.type} at {mask(rec.name, zone)} failed: {_why(exc)}")
-    if any(rec.type == "TLSA" for _, rec in ready):
+            row(p, "failed", _why(exc))
+    if any(rec.type == "TLSA" for _, rec, _r in ready):
         _relist_pins(rt, client, zone, zid)
     if res.failed:
         res.status = "failed" if not res.applied else "partial"

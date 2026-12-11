@@ -184,5 +184,5 @@ def test_test_link_sends_the_templated_header_and_stays_read_only(state_dir, tmp
 
     monkeypatch.setattr(reconcile, "build_context", build)
     out = reconcile.test_link(rt, link)
-    assert out == {"ok": True, "message": "linkvalue answered 200", "writes": 0}
+    assert out == {"ok": True, "message": "linkvalue answered 200", "writes": 0, "checked": True}
     rt.db.close()

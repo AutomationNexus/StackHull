@@ -12,7 +12,7 @@ containers:
       # lsio's own line only: its unstable-* tags carry no version at all
       series: '^\d+\.\d+\.\d+-ls\d+$'
       blocks:
-        - { from_below: "6.0.0", reason: "a new major SABnzbd can change sabnzbd.ini and its API; CS hooks verified on 5.1, take it by hand after review" }
+        - { from_below: "6.0.0", reason: "a new major SABnzbd can change sabnzbd.ini and its API; StackHull hooks verified on 5.1, take it by hand after review" }
       release_notes: https://github.com/linuxserver/docker-sabnzbd/releases/tag/{tag}
       notes:
         repo: linuxserver/docker-sabnzbd

@@ -13,10 +13,10 @@ from stackhull.lifecycle import records
 from stackhull.lifecycle import setup_install as si
 
 # WP-261i: an app with no login of its own no longer allows a LAN port, so with no domain it needs one
-NEEDS_DOMAIN = {"stalwart", "vaultwarden", "chrome", "firefox", "heimdall", "maintainerr", "threadfin",
+NEEDS_DOMAIN = {"stalwart", "vaultwarden", "snappymail", "chrome", "firefox", "heimdall", "maintainerr", "threadfin",
                 "cleanuparr", "homepage", "prometheus", "loki", "alloy"}
 LAN_WITHOUT_LOGIN: set[str] = set()
-SKIP_WITHOUT_DOMAIN = NEEDS_DOMAIN | {"snappymail"}
+SKIP_WITHOUT_DOMAIN = NEEDS_DOMAIN
 FALLBACK_TO_LAN = {"jellyfin", "plex", "grafana"}  # a domain default that lan allows: these changed default in WP-262/269
 
 
@@ -189,7 +189,7 @@ def start_stack(api, stack_id, app_ids):
 
 
 def test_a_stack_plan_that_picks_stalwart_with_no_domain_is_a_422(no_domain):
-    r = start_stack(no_domain, "mail", ["stalwart", "snappymail"])
+    r = start_stack(no_domain, "mail", ["stalwart"])
     assert r.status_code == 422 and r.json()["code"] == "validation_error", r.text
     assert r.json()["detail"] == {"apps": ["stalwart"]} and "Stalwart" in r.json()["message"]
     assert "needs a domain" in r.json()["message"] and "Networking" in r.json()["message"]
@@ -220,10 +220,11 @@ def test_the_wizard_plan_refuses_an_app_that_needs_a_domain_too(no_domain):
 
 
 def test_an_installed_app_in_the_plan_is_not_a_needs_a_domain_app(no_domain):
-    """Only the apps the plan would install count: an installed Stalwart (it has its row) is skipped, not refused."""
-    records.upsert_app(no_domain.rt.db, "stalwart", options={}, exposure="domain", auth_mode="sso")
-    records.mark_installed(no_domain.rt.db, "stalwart", 1)
-    r = start_stack(no_domain, "mail", ["snappymail"])
+    """Only the apps the plan would install count: an installed Chrome (it has its row) is skipped, not refused."""
+    records.upsert_app(no_domain.rt.db, "chrome", options={}, exposure="domain", auth_mode="sso")
+    records.mark_installed(no_domain.rt.db, "chrome", 1)
+    assert start_stack(no_domain, "remote", ["chrome", "firefox"]).status_code == 422  # firefox is not installed
+    r = start_stack(no_domain, "remote", ["chrome", "rustdesk"])
     assert r.status_code == 202, r.text
 
 

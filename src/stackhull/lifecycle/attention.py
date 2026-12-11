@@ -30,6 +30,8 @@ SEVERITIES = ("critical", "warning", "info")
 _clock: Callable[[], float] = time.monotonic  # test seam
 _STALE_BACKUP = timedelta(hours=48)  # twice the daily schedule
 _JOB_WINDOW = timedelta(hours=24)
+# a queued job older than this means the workers are held by something that is not finishing
+_QUEUE_STALL = timedelta(minutes=30)
 
 
 @dataclass(frozen=True)
@@ -182,6 +184,25 @@ def _vpn_namespace(ctx: Ctx) -> list[Item]:
             for a in sorted(stuck)]  # fmt: skip
 
 
+def _vpn_tunnel(ctx: Ctx) -> list[Item]:
+    """Report a running shared tunnel whose health check reads ``unhealthy`` once, not once per member.
+
+    ``starting`` is deliberately silent: a tunnel that is still starting while it boots is normal, and the member
+    source reports apps that are actually off the tunnel. A stopped tunnel stays the boot check's concern.
+    """
+    from stackhull.apps import vpn  # noqa: PLC0415
+    from stackhull.lifecycle import shared_vpn  # noqa: PLC0415
+
+    if not shared_vpn.deployed(ctx.rt):  # no member uses it: nothing to warn about
+        return []
+    state = ((ctx.rt.docker.inspect_container(vpn.SHARED_CONTAINER) or {}).get("State") or {})
+    if not state.get("Running") or (state.get("Health") or {}).get("Status") != "unhealthy":
+        return []
+    return [Item("vpn.tunnel", "vpn.tunnel", "warning", "Shared VPN tunnel is unhealthy",
+                 "The shared VPN tunnel is running but its health check reports unhealthy; apps routed through "
+                 "it may lose connectivity.", None, None, ("Open apps", "/apps"))]  # fmt: skip
+
+
 def _docker_unreachable(ctx: Ctx) -> list[Item]:
     """Report a lost Docker daemon as an alarm, from the one episode state the scheduler tick also feeds.
 
@@ -223,6 +244,87 @@ def _job_failed(ctx: Ctx) -> list[Item]:
                         detail, app_id, min(r["finished_at"] for r in rows),
                         ("Open jobs", f"/jobs?{urlencode(query)}")))  # fmt: skip
     return out
+
+
+def _jobs_interrupted(ctx: Ctx) -> list[Item]:
+    """Report jobs a manager stop or restart cut off, grouped by (kind, app) like ``_job_failed``.
+
+    A queued system job of a replayable kind runs again at the next start and never lands here; what does is an
+    operator's queued action, a job that had already started, or a row too old or too redacted to run again. A
+    later success of the same kind for the same app clears the group.
+    """
+    from stackhull.core.jobs import RETRIABLE
+    from stackhull.core.redaction import MASK
+
+    conn = ctx.rt.db.connection()
+    cutoff = (ctx.now - _JOB_WINDOW).isoformat(timespec="seconds").replace("+00:00", "Z")
+    groups: dict[tuple[str, str | None], list[Any]] = {}
+    for r in conn.execute("SELECT id, kind, app_id, params_json, started_at, finished_at FROM jobs"
+                          " WHERE status = 'interrupted' AND finished_at >= ? ORDER BY id", (cutoff,)):  # fmt: skip
+        groups.setdefault((r["kind"], r["app_id"]), []).append(r)
+    out = []
+    for (kind, app_id), rows in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")):
+        later = conn.execute(
+            "SELECT 1 FROM jobs WHERE kind = ? AND app_id IS ? AND status = 'succeeded' AND id > ? LIMIT 1",
+            (kind, app_id, rows[-1]["id"])).fetchone()  # fmt: skip
+        if later:
+            continue
+        n = len(rows)
+        lost = ("it had started, so part of its work may be done and part not"
+                if rows[-1]["started_at"]
+                else "it had not started, so none of its work was done")  # fmt: skip
+        if not rows[-1]["started_at"] and any(r["started_at"] for r in rows[:-1]):
+            lost += "; an earlier one had started, so its work may be partial"
+        masked = MASK in str(rows[-1]["params_json"])  # its stored copy is redacted: a retry would run the mask
+        again = ("Retry it from the Jobs page" if kind in RETRIABLE and not masked
+                 else "Repeat the action that started it")  # fmt: skip
+        detail = (f"{n} interrupted by a manager stop or restart in the last 24 hours; latest: {lost}. "
+                  f"{again} if it is still wanted.")  # fmt: skip
+        query = {"status": "interrupted", "kind": kind, **({"app_id": app_id} if app_id else {})}
+        out.append(Item(f"jobs.interrupted:{kind}:{app_id or ''}".rstrip(":"), "jobs.interrupted", "warning",
+                        f"{kind} was interrupted", detail, app_id, min(r["finished_at"] for r in rows),
+                        ("Open jobs", f"/jobs?{urlencode(query)}")))  # fmt: skip
+    return out
+
+
+def _jobs_stalled(ctx: Ctx) -> list[Item]:
+    """Report the oldest queued job once it waits past :data:`_QUEUE_STALL`, with what holds the workers."""
+    conn = ctx.rt.db.connection()
+    oldest = conn.execute("SELECT kind, created_at FROM jobs WHERE status = 'queued' ORDER BY created_at, id LIMIT 1"
+                          ).fetchone()  # fmt: skip
+    if oldest is None or not oldest["created_at"]:
+        return []
+    since = _parse(oldest["created_at"])
+    if since is None:
+        return []
+    waited = ctx.now - since
+    if waited < _QUEUE_STALL:
+        return []
+    running = conn.execute("SELECT kind, started_at FROM jobs WHERE status = 'running' ORDER BY started_at, id"
+                           ).fetchall()  # fmt: skip
+    minutes = int(waited.total_seconds() // 60)
+    if not running:
+        held = "no job is running"
+    else:
+        # a long job is not a fault: say how long it has run, so the operator can judge it before acting
+        started = _parse(running[0]["started_at"])
+        run_min = int((ctx.now - started).total_seconds() // 60) if started else None
+        held = f"{running[0]['kind']} has been running" + (f" for {run_min} minutes" if run_min is not None else "")
+        if len(running) > 1:
+            held += f" (with {', '.join(r['kind'] for r in running[1:])})"
+    detail = (f"A {oldest['kind']} job has waited {minutes} minutes to start while {held}; if that job normally "
+              f"takes this long, this clears when it finishes.")  # fmt: skip
+    return [Item("jobs.stalled", "jobs.stalled", "warning", "Jobs are waiting to start", detail, None,
+                 oldest["created_at"], ("Open jobs", "/jobs?status=running"))]
+
+
+def _parse(value: Any) -> datetime | None:
+    """Parse a stored ISO timestamp; anything unreadable is ``None``."""
+    try:
+        when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return when.replace(tzinfo=UTC) if when.tzinfo is None else when
 
 
 def _update_available(ctx: Ctx) -> list[Item]:
@@ -351,10 +453,12 @@ def _net_segment(ctx: Ctx) -> list[Item]:
 
 
 for _n, _f in (("app.unhealthy", _app_unhealthy), ("app.exited", _app_exited), ("vpn.namespace", _vpn_namespace),
+               ("vpn.tunnel", _vpn_tunnel),
                ("job.failed", _job_failed), ("update.available", _update_available),
                ("selfupdate.available", _selfupdate_available), ("selfupdate.failed", _selfupdate_failed),
                ("cert.expiring", _cert_expiring), ("backup.stale", _backup_stale), ("disk.low", _disk_low),
-               ("net.segment", _net_segment), ("docker.unreachable", _docker_unreachable)):  # fmt: skip
+               ("net.segment", _net_segment), ("docker.unreachable", _docker_unreachable),
+               ("jobs.stalled", _jobs_stalled), ("jobs.interrupted", _jobs_interrupted)):  # fmt: skip
     register(_n, _f)
 
 

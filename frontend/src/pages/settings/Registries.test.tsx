@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { res, sent, stubFetch } from '../../test/helpers'
+import { held, res, sent, sentCount, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { Registries } from './Registries'
 
@@ -93,4 +93,23 @@ test('no password is prefilled when editing; a stored one shows only as saved', 
   expect(pw).toHaveValue('')
   expect(pw).not.toBeRequired()
   expect(screen.getByRole('list', { name: 'Registries' })).toHaveTextContent('bob, password saved')
+})
+
+// The edit form: its password is optional, so a second submit would not be stopped by the form itself.
+test('Save is busy while the request is out, so a double click saves once', async () => {
+  const put = held(res({ host: 'ghcr.io', username: 'rob', password_set: true }))
+  const f = stubFetch({
+    'GET /api/registries': res([{ host: 'ghcr.io', username: 'bob', password_set: true }]),
+    'PUT /api/registries/ghcr.io': put.route,
+  })
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit ghcr.io' }))
+  await userEvent.clear(screen.getByLabelText('Username'))
+  await userEvent.type(screen.getByLabelText('Username'), 'rob')
+  await userEvent.dblClick(screen.getByRole('button', { name: 'Save' }))
+  expect(sentCount(f, 'PUT /api/registries/ghcr.io')).toBe(1)
+  expect(screen.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-busy', 'true')
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await put.answer()
+  expect(await screen.findByRole('button', { name: 'Add registry' })).toBeInTheDocument()
 })

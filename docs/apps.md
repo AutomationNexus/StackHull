@@ -104,8 +104,10 @@ with the image's own default command (`--serve --port 8080`). The host is `ccfla
   anyone who can reach it. The check reads `api_keys.is_active` from the database read-only and never prints a key.
 - **Clients.** Set `ANTHROPIC_BASE_URL=https://ccflare.<domain>` and `ANTHROPIC_AUTH_TOKEN=btr-...`.
 - **Settings** (`cs app settings better-ccflare`, or the app's Settings tab): `lb_strategy` (default
-  `session-affinity`), `session_duration_ms` (18000000), `show_combos` (on), `disable_combo_session_fallback` (on;
-  legacy, the config file wins once set), `retry_attempts` (3), `retry_delay_ms` (1000), and unset by default
+  `session-affinity`, which is not upstream's default `session`: a client that sends no `metadata.user_id` is routed
+  per request to the least-used account), `session_duration_ms` (18000000), `disable_combo_session_fallback` (on;
+  legacy, the app reads it on the first start only and the config file wins once set), `retry_attempts` (3),
+  `retry_delay_ms` (1000), and unset by default
   `retry_backoff`, `store_payloads`, `data_retention_days`, `request_retention_days`, `log_level`, `log_format`,
   `night_window`, `night_tz`, `health_detail`. Any other upstream variable (`ALERT_*`, ...) goes in as extra
   environment; `PAYLOAD_ENCRYPTION_KEY` belongs there as a secret.
@@ -115,6 +117,26 @@ with the image's own default command (`--serve --port 8080`). The host is `ccfla
 - **Moving from a standalone install.** Stop the old instance first: the OAuth refresh tokens rotate, so two
   instances on one database log each other out. The takeover and import of the old data is
   `cs install better-ccflare --take-over-route <host> --import <tar>`.
+
+## AdGuard: the StackHull sign-in goes first
+
+AdGuard's own sign-in limiter sees every visitor as the proxy address, so failed sign-ins from anyone pause everyone's
+sign-in, the admin's included. A new AdGuard install therefore starts on `sso+bypass`, the **Require Stackhull login**
+switch on: the StackHull sign-in is in front of the panel, and AdGuard's own login stays on behind it. The DNS client
+paths bypass the StackHull sign-in because DNS clients cannot sign in to it: DoH at `/dns-query` (also
+`/dns-query/<clientid>`) and the Apple profile downloads under `/apple/`. They keep answering with no session.
+
+- **Two sign-ins.** The admin signs in to StackHull, then to AdGuard (`cs credentials reveal adguard admin_password`).
+- **Basic-auth clients.** An AdGuard mobile app or script that signs in to the panel host directly (Basic auth) is
+  answered by the StackHull sign-in first and loses that path.
+- **Switching back.** Turn **Require Stackhull login** off in the app's Settings (this is `app` mode, AdGuard's own login
+  only; it asks for re-auth). That restores the direct path and brings the exposure above back. Choosing `app` mode in the
+  install dialog's advanced settings does the same for a new install.
+- **Installed hosts.** Nothing changes on upgrade: an AdGuard stored on `app` stays on `app`, and one stored on `sso+bypass`
+  stays there. Only a new install takes the new default, unless a stored login setting survived from a previous install
+  (a removed and reinstalled AdGuard keeps the login it had stored).
+
+See [security.md](security.md#adguard-signs-in-twice) for the login table.
 
 ## App logs in the dashboard
 
@@ -376,11 +398,13 @@ applies (see [capabilities.md](capabilities.md#3-app-to-app-wiring)).
 `betterdesk`, `cortendesk` and `rustdesk` are the three members of the `remote-desktop` switch group. The group
 is exclusive: install one, and a second is refused until you switch (see [operator/switch.md](operator/switch.md)).
 All three serve the same client ports: forward 21115-21117 TCP and 21116 UDP to the host (BetterDesk also uses
-21118, 21119 and 21122 TCP). Point clients at `desk.<zone>`, the group's own name: it always follows the
-installed member, so a switch needs no client change. The app's own name (`rustdesk.<zone>`, ...) works too, but it
-changes when you switch desk servers, so use `desk.<zone>`. Any of the three switches to any other (all six
-directions): `cs switch <from> <to>` moves the server key across, so clients need no re-keying; the old app is
-parked for 7 days and can be rolled back.
+21118, 21119 and 21122 TCP; its client API on 21114 is the console's own, shares the server with the admin API
+and stays off the host — a client still using an old API URL can go through the console's legacy compat proxy
+by binding 21121, which is not published by default). Point clients at
+`desk.<zone>`, the group's own name: it always follows the installed member, so a switch needs no client
+change. The app's own name (`rustdesk.<zone>`, ...) works too, but it changes when you switch desk servers, so
+use `desk.<zone>`. Any of the three switches to any other (all six directions): `cs switch <from> <to>` moves
+the server key across, so clients need no re-keying; the old app is parked for 7 days and can be rolled back.
 
 CortenDesk is a third-party image from a single maintainer (AGPL-3.0). Stackhull pins it to an exact version and
 digest, but trusting that image is your decision.
@@ -475,14 +499,14 @@ With no domain (none set, or the step skipped) a **new install** therefore takes
 - An app that **needs a domain** is refused: **Stalwart** (it is served on the domain only), **Chrome** and
   **Firefox** (a LAN port would publish an unauthenticated browser, so SSO on a domain is their only gate),
   **Cleanuparr** (it removes downloads, so it is never put on a LAN port), **Vaultwarden** (the web vault needs
-  https, and a LAN port is plain http), and **Heimdall**, **Maintainerr**, **Threadfin**, **Homepage**,
+  https, and a LAN port is plain http), **SnappyMail** (its session cookie is only sent over https, so a login would
+  not stay on a LAN port), and **Heimdall**, **Maintainerr**, **Threadfin**, **Homepage**,
   **Prometheus**, **Loki** and **Alloy** (they have no login of their own, and a LAN port skips the Stackhull
   sign-in, so the app would be open to your network). In the stack checklist and the wizard its row is disabled
   and says "Needs a domain", with a link to Domain settings (in the wizard, back to the Domain step).
   In the Store, Confirm install stays off until you set a domain, or choose another exposure the app allows under
   Advanced. The CLI and the API answer with the same message, and nothing is written.
-- A stack install and the wizard leave those apps unticked, and also SnappyMail, which prefers Stalwart; tick it by
-  hand to use an outside mail server.
+- A stack install and the wizard leave those apps unticked.
 - A **LAN port skips the Stackhull login.** An app with no login of its own may not take one: no bundled app with a web
   port is without either its own login or an internal/domain-only exposure. A custom app that still allows `lan`
   without a login is warned about in the stack checklist, the wizard and the Store's install summary (the summary
@@ -493,9 +517,10 @@ With no domain (none set, or the step skipped) a **new install** therefore takes
   today Better-ccflare, Uptime Kuma, Wizarr and Seerr. Create the account (for Better-ccflare, its first API key)
   right after the install. Stackhull claims Uptime Kuma's admin itself as soon as the app is up, so there only the gap
   before the claim is exposed.
-- A **LAN port is plain http**, and an app that needs https may not work properly there: today Vaultwarden. A browser
-  keeps the vault's encryption off an http page, so it is refused with no domain unless you choose LAN under Advanced,
-  and that choice shows this warning.
+- A **LAN port is plain http**, and an app that needs https may not work properly there: today SnappyMail and
+  Vaultwarden. A browser keeps the vault's encryption off an http page and does not send SnappyMail's secure session
+  cookie back, so each is refused with no domain unless you choose LAN under Advanced, and that choice shows this
+  warning.
 
 ### Acknowledging a risky install
 
@@ -547,7 +572,8 @@ An app with its own login gets one **Require Stackhull login** switch in its Set
 - **Off** (`app`): the Stackhull login is skipped and only the app's own login protects it. Allowed only while
   that login is on; a guard checks every 15 minutes and turns the Stackhull login back on if it is off.
 
-An app with its own login keeps it by default: Stackhull sets the login up (a generated or seeded
+An app with its own login keeps it by default (AdGuard is the one exception: a new install starts behind the
+StackHull sign-in, see [AdGuard](#adguard-the-stackhull-sign-in-goes-first)): Stackhull sets the login up (a generated or seeded
 password, a claimed first admin) and shows it under Credentials. A **new install** of an app whose login Stackhull
 sets up renders with the Stackhull login in front first, and moves to the app's own login once Stackhull has verified it
 works. If the check cannot confirm the login, the Stackhull login stays on, the app's checklist says so, and
@@ -559,6 +585,20 @@ An app with only one possible state (no own login, or only its own login) shows 
 Some apps are locked to one mode (chrome and firefox to SSO; plex, seerr and wizarr to their own login).
 CrossSeed has no web login and stays internal-only. Changing the mode asks for re-auth. See
 [security.md](security.md#which-apps-use-which-login) for the app-by-app table.
+
+Chrome and Firefox are more than a browser tab behind that sign-in. Each is a full desktop in its container: the
+profile (cookies, saved logins, history) survives restarts, and the browser reaches whatever the host's network
+reaches, your LAN included. Anyone signed in to StackHull can therefore use that browser with its saved logins
+and its LAN reach. Treat the panel login as the key to it, and remove the app when you no longer need it
+([security.md](security.md#documented-exceptions)).
+
+SnappyMail shows why a new install can wait behind the StackHull sign-in. Its own login is the admin password the
+app generates on the first visit to its admin page, which StackHull makes at install and then stores under
+Credentials. Until the app has that password, its admin page would let anyone in without one, so the app's login
+check never reads `on` (it reads `unknown` before the app has written its configuration file, then `off`), the
+StackHull sign-in stays on, and `cs doctor` lists the app under `auth.login_policy`. On a
+domain nothing is reachable without a login in that window. The check runs right after the install, then every
+15 minutes, and moves the app to its own login once the password is set.
 
 Plex can additionally be served on its own client port through the edge: turn on **Settings → Domain & certs →
 Raw TCP routes** and Traefik publishes 32400 on its own entrypoint, forwarding the connection to Plex without
