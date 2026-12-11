@@ -25,7 +25,7 @@ test('the rail never hides the brand with display none', () => {
 /**
  * The `--nav-w` the app layout ends up with at a ≤1024 px viewport. jsdom has no cascade, so collect every rule
  * that sets it, keep the ones matching the nav state, and let the most specific, then the last, win — which is
- * what the browser does. The rail media query must not outrank the operator's expanded state.
+ * what the browser does. The page column keeps the rail track in both states; an expanded sidebar is an overlay.
  */
 function winningNavWidth(css: string, state: 'rail' | 'full'): string | undefined {
   const source = css.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -68,10 +68,11 @@ test('the 16 px glyph rule leaves the brand mark at its own 20 px', () => {
   expect(css).toMatch(/\.brand-mark\s*\{[^}]*width:\s*20px/)
 })
 
-test('below 1024 px the expanded sidebar wins over the rail media query', () => {
+test('below 1024 px the expanded sidebar is an overlay drawer and the page keeps the rail track', () => {
   const css = read('./components.css')
   expect(winningNavWidth(css, 'rail')).toBe('var(--rail-w)')
-  expect(winningNavWidth(css, 'full')).toBe('var(--sidebar-w)')
+  expect(winningNavWidth(css, 'full')).toBe('var(--rail-w)')
+  expect(css).toMatch(/@media \(max-width: 1024px\) \{[\s\S]*?\.app\[data-nav="full"\] \.sidenav \{[^}]*position:\s*fixed[^}]*width:\s*var\(--sidebar-w\)/)
 })
 
 test('the rail clips the label visually instead of removing it, and stacks the mark over the toggle', () => {

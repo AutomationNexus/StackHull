@@ -6,7 +6,6 @@
    operator expands it. The explicit state rules outrank the viewport default so the toggle works at any width. */
 .app { --nav-w: var(--sidebar-w); display: grid; grid-template-columns: var(--nav-w) minmax(0, 1fr); min-height: 100vh; }
 .app[data-nav="rail"] { --nav-w: var(--rail-w); }
-.app[data-nav="full"] { --nav-w: var(--sidebar-w); }
 .sidenav {
   position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: var(--sp-1);
   padding: var(--sp-2); overflow: hidden auto; container-type: inline-size;
@@ -35,7 +34,15 @@
     background: linear-gradient(var(--status-warn-tint), var(--status-warn-tint)), var(--bg-solid);
   }
 }
-@media (max-width: 1024px) { .app { --nav-w: var(--rail-w); } }
+@media (max-width: 1024px) {
+  .app { --nav-w: var(--rail-w); }
+  /* The expanded sidebar is an overlay drawer here: it keeps its full width but leaves the page column at the
+     rail width, so the content never inherits the sidebar's width and the page cannot scroll sideways. */
+  .app[data-nav="full"] .sidenav {
+    position: fixed; top: 0; bottom: 0; left: 0; width: var(--sidebar-w); z-index: 3; box-shadow: var(--shadow-1);
+  }
+  .app[data-nav="full"] .app-main { grid-column: 2; }
+}
 .topbar {
   position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: var(--sp-3); height: var(--topbar-h);
   padding: 0 var(--sp-6); background: var(--glass-3); border-bottom: 1px solid var(--edge);
