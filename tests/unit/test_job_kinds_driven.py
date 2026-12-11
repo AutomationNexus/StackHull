@@ -1,12 +1,15 @@
 """Job kinds run through the real runner over the fake runtime (the companion of ``test_job_kind_contract``).
 
-Every test names the kinds it drives with ``@drives``; the contract test pins that list to its ``DRIVEN`` set. A kind
-whose right answer on this fake host is a refusal asserts the refusal's text, so the body is proven to have run and to
-have stopped for the right reason; the rest assert ``succeeded`` and a line only the body writes.
+Every test names the kinds it drives with ``@drives``; the contract test pins those names to its ``DRIVEN`` set.
+``Driver.run`` records each kind it actually runs, and the ``world`` fixture fails a test that declared a kind it never
+ran, so a declaration cannot stand in for a run. A kind whose right answer on this fake host is a refusal asserts the
+refusal's text, so the body is proven to have run and to have stopped for the right reason; the rest assert
+``succeeded`` and a line only the body writes. Nothing here reaches the network: registry and DNS lookups are stubbed.
 """
 
 from __future__ import annotations
 
+import functools
 import re
 import shutil
 from pathlib import Path
@@ -18,11 +21,16 @@ from _lifecycle_helpers import serve
 import stackhull.api.lifespan  # noqa: F401  (importing the package registers every kind)
 from stackhull.apps import generation_upgrade as gu
 from stackhull.apps import generations
+from stackhull.apps import stalwart_exchange as sx
 from stackhull.apps.generation_upgrade import Provider, Report, state
+from stackhull.certs import jobs as cert_jobs
+from stackhull.certs import preflight as cert_preflight
 from stackhull.core import jobs
 from stackhull.lifecycle import install, records, redeploy
+from stackhull.net import forward
+from stackhull.updates import check as update_check
 
-DRIVEN_HERE: set[str] = set()
+RAN: set[str] = set()  # every kind Driver.run actually ran in this session
 SHIPPED = Path(__file__).resolve().parents[2] / "src" / "stackhull" / "apps"
 SECRETS = [
     {"name": "pw", "kind": "password", "harvest": "preseed", "env": "APP_PW"},
@@ -31,8 +39,11 @@ SECRETS = [
 
 
 def drives(*kinds: str):
-    """Declare the job kinds a test runs through the runner (and check the test only runs those)."""
-    DRIVEN_HERE.update(kinds)
+    """Declare the job kinds a test runs through the runner.
+
+    The declaration is only a claim: ``Driver.run`` refuses a kind the test did not declare, and the ``world`` fixture
+    fails the test when a declared kind (narrowed by the test for one parameter) was never run.
+    """
 
     def mark(fn):
         fn.drives = set(kinds)
@@ -41,16 +52,23 @@ def drives(*kinds: str):
     return mark
 
 
+def declared() -> set[str]:
+    """Every kind a test in this module declares with ``@drives``."""
+    return {kind for fn in list(globals().values()) for kind in getattr(fn, "drives", ())}
+
+
 class Driver:
     """A full runtime over fakes with ``web`` (an app with secrets) in the catalog, and a way to run a kind."""
 
     def __init__(self, rt, allowed):
-        self.rt, self.allowed = rt, allowed
+        self.rt, self.allowed, self.ran = rt, set(allowed), set()
 
     def run(self, kind, params=None, *, actor="operator"):
-        """Run ``kind`` inline through the runner; return ``(record, log text)``."""
+        """Run ``kind`` inline through the runner, record it as run, and return ``(record, log text)``."""
         assert kind in self.allowed, f"{kind} is not declared with @drives on this test"
         rec = self.rt.runner.run_inline(kind, params or {}, actor=actor)
+        self.ran.add(kind)
+        RAN.add(kind)
         return rec, "\n".join(self.rt.runner.read_log(rec.id)[0])
 
     def ok(self, kind, params=None, *, actor="operator"):
@@ -75,7 +93,7 @@ def world(request, state_dir, tmp_path, monkeypatch):
     monkeypatch.setattr(redeploy, "write_docker_config", lambda *a: None)
     monkeypatch.setattr(install, "run_checks", lambda ctx, phase: [])
     monkeypatch.setenv("CS_INSTALL_ROOT", str(tmp_path / "install"))
-    opened = []
+    opened, drivers = [], []
 
     def build(shipped=(), installed=True):
         srv, port = serve()
@@ -92,6 +110,7 @@ def world(request, state_dir, tmp_path, monkeypatch):
         opened.append(rt.db)
         rt.secrets.set("web.made", "made-by-the-app", kind="api_key", owner_app="web")
         driver = Driver(rt, getattr(request.function, "drives", set()))
+        drivers.append(driver)
         if installed:
             rec = rt.runner.run_inline("app.install", {"app": "web"}, actor="operator")
             assert rec.status == "succeeded", rec.error
@@ -100,6 +119,8 @@ def world(request, state_dir, tmp_path, monkeypatch):
     yield build
     for thing in opened:
         thing.shutdown() if hasattr(thing, "shutdown") else thing.close()
+    for driver in drivers:
+        assert driver.allowed <= driver.ran, f"declared with @drives but never run: {sorted(driver.allowed - driver.ran)}"
 
 
 # --- app lifecycle ---------------------------------------------------------------------------------------------
@@ -125,6 +146,7 @@ def test_stop_start_and_restart_jobs_move_the_container(world):
                                   "app.close_ports"])
 def test_an_app_job_of_an_app_that_is_not_installed_is_refused(world, kind):
     d = world(installed=False)
+    d.allowed = {kind}
     params = {"app": "web", "secret": "pw"}
     d.refused(kind, params, "web is not installed")
 
@@ -251,10 +273,12 @@ QUIET = [
     ("vpn.ipv6_watch", "vpn ipv6 watch done, 0 new drop(s)"),
     ("vpn.redeploy", "no changes"),
     ("vpn.verify", "no VPN app is installed and wanted running"),
+    ("jobs.prune", "wal checkpointed and truncated"),
+    ("net.grant_expire", "expired grants: none"),
 ]
-drives(*(k for k, _ in QUIET))
 
 
+@drives(*(k for k, _ in QUIET))
 @pytest.mark.parametrize(("kind", "line"), QUIET)
 def test_a_reconciler_with_nothing_to_do_succeeds_and_says_so(world, kind, line):
     d = world()
@@ -269,10 +293,19 @@ def test_a_health_sweep_probes_every_installed_app(world):
 
 
 @drives("net.forward_check", "edge.apply")
-def test_a_forward_check_reports_each_port_it_looked_at(world):
+def test_a_forward_check_resolves_each_target_and_counts_it_inconclusive_without_an_answer(world, monkeypatch):
+    asked, touched = [], []
+    monkeypatch.setattr(forward, "Prober", functools.partial(  # the check builds its own prober: give it stub seams
+        forward.Prober, resolver=lambda name: asked.append(name) or [],
+        leaf=lambda *a, **k: touched.append("leaf"), fetch=lambda *a: touched.append("fetch"),
+        connect=lambda *a: touched.append("connect") or False))  # fmt: skip
     d = world(shipped=("traefik",))
     d.ok("edge.apply")
-    assert re.search(r"forward check: \d+ target\(s\)", d.ok("net.forward_check", actor="scheduler"))
+    log = d.ok("net.forward_check", actor="scheduler")
+    assert "could not run" not in log  # the job swallows errors: prove the check itself completed
+    assert "forward check: 2 target(s), 2 open, 0 newly verified, 0 broken, 2 inconclusive" in log
+    assert asked == ["cs.example.com", "cs.example.com", "example.com"]  # both edge ports, then the apex
+    assert touched == []  # with no address there is nothing to connect to
 
 
 @drives("net.segment")
@@ -310,5 +343,124 @@ def test_a_self_update_job_refuses_a_version_that_is_not_higher(world):
               "0.0.1 is not higher than the running version")
 
 
+# --- backups, updates, certificates, removal ---------------------------------------------------------------------
+
+@drives("backup.run", "backup.verify")
+def test_a_backup_job_writes_a_set_that_the_verify_job_reads_back(world):
+    d = world()
+    log = d.ok("backup.run")
+    assert "sqlite manager cs.db: method=online quick_check=ok" in log
+    set_id = d.rt.db.connection().execute("SELECT id FROM backups").fetchone()["id"]
+    assert "all 1 archive(s) verified" in d.ok("backup.verify", {"set": set_id})
+
+
+@pytest.fixture
+def registry_up_to_date(monkeypatch):
+    """Answer every registry check with ``up_to_date``, so no update job reaches the network."""
+    def head(client, app_id, key, repo, tag, pinned, limited):
+        return update_check.CheckResult(app_id, key, repo, tag, pinned, None, "up_to_date", True)
+
+    monkeypatch.setattr(update_check, "head", head)
+
+
+@drives("update.apply", "update.check")
+def test_update_jobs_check_the_registry_and_find_the_app_current(world, registry_up_to_date):
+    d = world()
+    assert "web is up to date" in d.ok("update.apply", {"app": "web", "manual": True, "actor": "operator"})
+    assert "checked 1 app(s): 1 request(s), 0 failed" in d.ok("update.check", actor="scheduler")
+
+
+@drives("update.rollback")
+def test_an_update_rollback_job_with_no_earlier_update_is_refused(world):
+    d = world()
+    d.refused("update.rollback", {"app": "web"}, "nothing to roll back to for web")
+
+
+@drives("cert.issue")
+def test_a_cert_issue_job_prepares_the_edge_and_stops_at_the_dns_preflight(world, monkeypatch):
+    asked = []
+    monkeypatch.setattr(cert_jobs, "dns_preflight", functools.partial(
+        cert_preflight.dns_preflight, resolver=lambda name: asked.append(name) or []))
+    d = world(shipped=("traefik",))
+    log = d.refused("cert.issue", {}, "DNS preflight failed")
+    assert "-- install traefik" in log and "cs.example.com has no A or AAAA record" in log
+    assert asked == ["cs.example.com"]
+
+
+@drives("app.remove")
+def test_a_remove_job_takes_the_app_down_and_keeps_its_data(world):
+    d = world()
+    log = d.ok("app.remove", {"app": "web"})
+    assert "removed web; config, data and secrets are kept" in log
+    assert "web" not in records.installed_apps(d.rt.db)
+    assert "cs-web" not in d.rt.docker.containers
+
+
+# --- operator jobs with nothing to act on --------------------------------------------------------------------
+
+@drives("credentials.verify")
+def test_a_credentials_verify_job_of_an_app_without_a_login_has_nothing_to_check(world):
+    d = world()
+    assert "web: nothing to check" in d.ok("credentials.verify", {"app": "web"})
+
+
+@drives("system.drift_check")
+def test_a_drift_check_job_looks_at_every_installed_app(world):
+    d = world()
+    assert "-- check web" in d.ok("system.drift_check", actor="scheduler")
+
+
+@drives("migrate.dryrun")
+def test_a_migrate_dryrun_job_stores_its_report(world):
+    d = world()
+    assert re.search(r"stored report [0-9a-f-]{36}: \d+ blockers, 10 sections", d.ok("migrate.dryrun"))
+
+
+@drives("system.cleanup")
+def test_a_cleanup_job_with_an_unknown_preview_is_refused(world):
+    d = world()
+    d.refused("system.cleanup", {"preview_id": "nope"}, "the cleanup preview is unknown or expired")
+
+
+@drives("app.takeover_undo")
+def test_a_takeover_undo_job_with_no_takeover_is_refused(world):
+    d = world()
+    d.refused("app.takeover_undo", {"app": "web"}, "web has no route takeover to undo")
+
+
+# --- Stalwart Exchange: a missing install or container is a plain error, never a scope violation ---------------
+
+def _violations(rt):
+    return rt.db.connection().execute("SELECT COUNT(*) FROM activity WHERE action = 'hook.scope_violation'").fetchone()[0]
+
+
+@drives("stalwart.exchange")
+def test_an_exchange_job_when_stalwart_is_not_installed_is_refused(world):
+    d = world(shipped=("stalwart",))
+    d.refused("stalwart.exchange", {"enable": True}, "Stalwart is not installed")
+    assert _violations(d.rt) == 0
+
+
+@drives("stalwart.exchange")
+def test_an_exchange_job_whose_container_is_gone_names_the_redeploy(world):
+    d = world(shipped=("stalwart",))
+    records.upsert_app(d.rt.db, "stalwart", options={}, exposure="lan", auth_mode="app")
+    records.mark_installed(d.rt.db, "stalwart", 1)  # recorded as installed, but no container exists
+    rec, _log = d.run("stalwart.exchange", {"enable": False})
+    assert rec.status == "failed"
+    assert rec.error.endswith("container missing: run `cs redeploy stalwart`"), rec.error
+    assert "ScopeError" not in rec.error
+    assert _violations(d.rt) == 0
+
+
+def test_the_exchange_status_read_without_a_container_is_not_a_scope_violation(world):
+    d = world(shipped=("stalwart",))
+    records.upsert_app(d.rt.db, "stalwart", options={}, exposure="lan", auth_mode="app")
+    records.mark_installed(d.rt.db, "stalwart", 1)
+    got = sx.status(d.rt)  # the hook reads the running tag first; with no container that is "unknown", not a violation
+    assert got["applicable"] is True and got["enabled"] is None
+    assert _violations(d.rt) == 0
+
+
 def test_every_kind_declared_here_is_registered():
-    assert DRIVEN_HERE <= set(jobs._KINDS)
+    assert declared() <= set(jobs._KINDS)
