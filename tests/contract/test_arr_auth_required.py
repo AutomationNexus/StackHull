@@ -35,3 +35,41 @@ def test_an_operator_login_already_on_is_kept_but_the_required_flag_stays_enable
     assert res.ok, res.message
     assert fake.host["authenticationRequired"] == "enabled" and fake.host["username"] == "operator"
     assert fake.host_puts == []  # its own login stays: nothing was written
+
+
+@pytest.mark.parametrize("app", SERVARR)
+@pytest.mark.parametrize("stage", [None, "rotate"])
+def test_external_authentication_is_never_rewritten(pilot, app, stage):
+    env = pilot(app)
+    fake = getattr(env, app)
+    fake.host.update(authenticationMethod="external", authenticationRequired="enabled", username="")
+    extra = {"stage": stage} if stage else {}
+    res = hookctx.run_phase(LinkCtx(env.rt), app, "configure", mode="install", **extra)
+    assert res.ok, res.message
+    assert fake.host_puts == []  # the operator's own proxy answers for the app: no PUT at all
+    assert fake.host["authenticationMethod"] == "external" and fake.host["username"] == ""
+
+
+@pytest.mark.parametrize("app", SERVARR)
+@pytest.mark.parametrize("method", ["forms", "basic"])
+def test_an_operator_login_keeps_its_method_and_credentials_but_must_require_every_address(pilot, app, method):
+    env = pilot(app)
+    fake = getattr(env, app)
+    fake.host.update(authenticationMethod=method, authenticationRequired="disabledForLocalAddresses", username="operator")
+    res = hookctx.run_phase(LinkCtx(env.rt), app, "configure", mode="install")
+    assert res.ok, res.message
+    (put,) = fake.host_puts  # one PUT, and it only brings the required flag to enabled
+    assert put["authenticationMethod"] == method and put["username"] == "operator"
+    assert "passwordConfirmation" not in put and put["authenticationRequired"] == "enabled"
+    assert fake.host["authenticationRequired"] == "enabled" and fake.host["username"] == "operator"
+
+
+@pytest.mark.parametrize("app", SERVARR)
+def test_a_basic_login_with_no_username_is_replaced_by_the_forms_login(pilot, app):
+    env = pilot(app)
+    fake = getattr(env, app)
+    fake.host.update(authenticationMethod="basic", authenticationRequired="enabled", username="")
+    res = hookctx.run_phase(LinkCtx(env.rt), app, "configure", mode="install")
+    assert res.ok, res.message
+    assert fake.host["authenticationMethod"] == "forms" and fake.host["username"] == "admin"
+    assert fake.host["authenticationRequired"] == "enabled"

@@ -273,18 +273,29 @@ def adopt(ctx: Any, v1: Any) -> Any:
 
 
 def configure(ctx: Any, api: str) -> None:
-    """Forms login, required for all addresses (ADR-009, S23); the password goes only where it must."""
+    """Forms login, required for all addresses (ADR-009, S23); the password goes only where it must.
+
+    A login the operator chose stays theirs. External authentication (their own proxy answers for the app) is never
+    written. A Forms or Basic login that already has a username keeps its method and credentials; only the "required"
+    flag is brought to ``enabled``, because ``disabledForLocalAddresses`` lets the edge's own requests in without a
+    login (WP-261i). An app with no login yet (``none``, or no username) gets Forms, ``admin`` and the generated
+    password. A rotation rewrites the credentials of a Forms or Basic login (as Forms), as before.
+    """
     ctx.http.headers["X-Api-Key"] = ctx.secrets.get("api_key").reveal()
     cur = _check(ctx, ctx.http.get(f"{api}/config/host"), f"GET {api}/config/host").json()
-    forms = cur.get("authenticationMethod") == "forms"
-    if forms and cur.get("authenticationRequired") == "enabled" and cur.get("username") and ctx.stage != "rotate":
+    method = str(cur.get("authenticationMethod") or "").lower()
+    if method == "external":  # in every stage, a rotation included: there is no password of ours to write
+        ctx.secrets.kept("ui_password")
+        return
+    own = method in ("forms", "basic") and bool(cur.get("username"))
+    if own and cur.get("authenticationRequired") == "enabled" and ctx.stage != "rotate":
         ctx.secrets.kept("ui_password")  # the app's own login stays (WP-190)
         return
-    body = {**cur, "authenticationMethod": "forms", "authenticationRequired": "enabled"}
-    applied = not (forms and cur.get("username")) or ctx.stage == "rotate"
+    body = {**cur, "authenticationRequired": "enabled"}
+    applied = not own or ctx.stage == "rotate"
     if applied:
         pw = ctx.secrets.get("ui_password").reveal()
-        body.update(username="admin", password=pw, passwordConfirmation=pw)
+        body.update(authenticationMethod="forms", username="admin", password=pw, passwordConfirmation=pw)
     _check(ctx, ctx.http.request("PUT", f"{api}/config/host/{cur['id']}", json=body), f"PUT {api}/config/host")
     if applied:
         ctx.secrets.applied("ui_password")
