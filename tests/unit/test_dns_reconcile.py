@@ -405,3 +405,234 @@ def test_a_drifted_record_with_the_other_spelling_is_patched_with_the_current_no
     patched = [b for m, path, b in zone.writes() if m == "PATCH" and path.endswith("/c1")]
     assert len(patched) == 1 and patched[0]["comment"] == "managed by Stackhull [panel]"
     assert zone.records["c1"]["content"] == V4 and zone.records["c1"]["ttl"] == 300
+
+
+FORMER = "managed by Formerapp [panel]"  # a previous owner's note: one word, our source charset
+
+
+def restamp_zone():
+    zone = Zone()
+    zone.add("f1", "A", PANEL, V4, FORMER, proxied=True)
+    zone.add("f2", "AAAA", PANEL, A6, FORMER, proxied=False)
+    return zone
+
+
+def test_only_a_restamp_adopt_carries_the_flag_in_its_queue_row(rt):
+    zone = restamp_zone()
+    zone.add("f3", "A", f"other.{Z}", "198.51.100.9")  # unrelated foreign: listed, not queued
+    rt.store.update("dns", {"mode": "review"}, actor="operator")
+    go(rt, zone)
+    rows = {json.loads(p.record_json)["live"]["id"]: p for p in store.list_pending(rt.db)}
+    assert set(rows) == {"f1", "f2"} and zone.writes() == []
+    assert all(json.loads(p.record_json).get("restamp") is True and p.action == "adopt" for p in rows.values())
+    assert all(p.reason.startswith("carries a previous owner's note (Formerapp)") for p in rows.values())
+    zone.add("f9", "A", f"plain.{Z}", "198.51.100.9")
+    zone.records["f1"]["content"] = "198.51.100.7"  # no longer an exact copy: a plain adopt
+    go(rt, zone)
+    by_live = {json.loads(p.record_json)["live"]["id"]: json.loads(p.record_json) for p in store.list_pending(rt.db)}
+    assert "restamp" not in by_live["f1"] and by_live["f2"]["restamp"] is True
+
+
+def test_a_restamp_patch_sends_the_new_note_alone(rt):
+    zone = restamp_zone()
+    go(rt, zone)
+    pend = store.list_pending(rt.db)
+    assert [json.loads(p.record_json).get("restamp") for p in pend] == [True, True]
+    before = len(zone.calls)
+    res = reconcile.apply_pending(rt, [p.id for p in pend], client=client(zone))
+    assert (res.applied, res.failed, res.skipped) == (2, 0, 0)
+    patches = {path.rsplit("/", 1)[1]: body for m, path, body in zone.calls[before:] if m == "PATCH"}
+    assert patches == {"f1": {"comment": tag("panel")}, "f2": {"comment": tag("panel")}}
+    assert (zone.records["f1"]["proxied"], zone.records["f2"]["proxied"]) == (True, False)
+    backup = json.loads(store.get_backup(rt.db, res.backup_id).payload)
+    assert sorted(r["comment"] for r in backup) == [FORMER, FORMER]  # the pre-apply backup holds the old notes
+    after = go(rt, zone)
+    assert after.applied == 0 and not [i for i in after.plan.items if i.action in ("adopt", "foreign")]
+    assert store.list_pending(rt.db) == []
+
+
+def test_a_restamp_whose_queued_record_no_longer_equals_the_live_one_is_skipped_unwritten(rt):
+    zone = restamp_zone()
+    go(rt, zone)
+    p = next(p for p in store.list_pending(rt.db) if json.loads(p.record_json)["live"]["id"] == "f1")
+    body = json.loads(p.record_json)
+    body["record"]["ttl"] = 600  # the approved record would change the TTL: not a note-only write
+    with rt.db.transaction() as conn:
+        conn.execute("UPDATE dns_pending SET record_json = ? WHERE id = ?", (json.dumps(body), p.id))
+    before = len(zone.calls)
+    lines = []
+    res = reconcile.apply_pending(rt, [p.id], client=client(zone), log_line=lines.append)
+    assert (res.applied, res.skipped) == (0, 1)
+    assert [c for c in zone.calls[before:] if c[0] != "GET"] == []
+    assert any("skipped: the live TTL differs" in line for line in lines)
+    assert [q.id for q in store.list_pending(rt.db) if q.id == p.id] == [p.id]  # stays queued
+
+
+def test_a_restamp_write_refuses_a_live_record_that_is_not_an_exact_copy():
+    from stackhull.dns.cloudflare import from_json
+    from stackhull.dns.model import Record
+
+    zone = Zone()
+    lv = from_json({"id": "f1", "type": "A", "name": PANEL, "content": "198.51.100.9", "ttl": 300,
+                    "comment": FORMER})  # fmt: skip
+    with pytest.raises(reconcile.WriteRefused, match="content differs"):
+        reconcile._write(client(zone), "z1", "adopt", Record("A", PANEL, V4), "f1", lv, restamp=True)
+    with pytest.raises(reconcile.WriteRefused, match="unknown"):
+        reconcile._write(client(zone), "z1", "adopt", Record("A", PANEL, V4), "f1", None, restamp=True)
+    assert zone.calls == []
+
+
+def _queued_restamp(rt, zone):
+    go(rt, zone)
+    return next(p for p in store.list_pending(rt.db) if json.loads(p.record_json)["live"]["id"] == "f1")
+
+
+def _change_ttl(zone):
+    zone.records["f1"]["ttl"] = 600
+
+
+def _change_content(zone):
+    zone.records["f1"]["content"] = "198.51.100.7"
+
+
+def _note_other_word(zone):
+    zone.records["f1"]["comment"] = "managed by Otherapp [panel]"
+
+
+def _note_free_text(zone):
+    zone.records["f1"]["comment"] = "hand edited"
+
+
+def _note_ours(zone):
+    zone.records["f1"]["comment"] = tag("panel")
+
+
+def _delete(zone):
+    zone.records.pop("f1")
+
+
+@pytest.mark.parametrize("change", [_change_ttl, _change_content, _note_other_word, _note_free_text, _note_ours,
+                                    _delete])  # fmt: skip
+def test_a_restamp_is_skipped_unwritten_when_the_live_record_changed_after_queueing(rt, change):
+    zone = restamp_zone()
+    p = _queued_restamp(rt, zone)
+    change(zone)
+    before = len(zone.calls)
+    res = reconcile.apply_pending(rt, [p.id], client=client(zone))
+    assert (res.applied, res.skipped) == (0, 1)
+    assert [c for c in zone.calls[before:] if c[0] != "GET"] == []
+
+
+def test_an_adopt_without_the_restamp_flag_takes_the_plain_adopt_path(rt):
+    zone = restamp_zone()
+    p = _queued_restamp(rt, zone)
+    body = json.loads(p.record_json)
+    body.pop("restamp")
+    with rt.db.transaction() as conn:
+        conn.execute("UPDATE dns_pending SET record_json = ? WHERE id = ?", (json.dumps(body), p.id))
+    before = len(zone.calls)
+    res = reconcile.apply_pending(rt, [p.id], client=client(zone))
+    assert res.applied == 1
+    (patch,) = [b for m, path, b in zone.calls[before:] if m == "PATCH"]
+    assert patch["content"] == V4 and patch["comment"] == tag("panel")  # the full record, not a comment alone
+
+
+def test_a_restamp_row_queued_before_the_upgrade_is_requeued_and_a_rejected_one_stays_rejected(rt):
+    zone = restamp_zone()
+    go(rt, zone)
+    rows = {json.loads(p.record_json)["live"]["id"]: p for p in store.list_pending(rt.db)}
+    for p in rows.values():  # the stored bodies as an older version wrote them: no flag
+        body = json.loads(p.record_json)
+        body.pop("restamp")
+        with rt.db.transaction() as conn:
+            conn.execute("UPDATE dns_pending SET record_json = ? WHERE id = ?", (json.dumps(body), p.id))
+    assert reconcile.reject_pending(rt, [rows["f2"].id]) == 1
+    go(rt, zone)
+    now = {json.loads(p.record_json)["live"]["id"]: p for p in store.list_pending(rt.db)}
+    assert set(now) == {"f1"}  # the old-format row was dropped and queued again (row ids may be reused)
+    assert json.loads(now["f1"].record_json)["restamp"] is True
+    assert zone.writes() == []
+
+
+def test_a_restamp_of_txt_mx_and_srv_sends_a_comment_only_body_and_keeps_the_content(rt):
+    zone = Zone()
+    txt = f'"v=spf1 ip4:{V4} -all"'
+    zone.add("t1", "TXT", Z, txt, FORMER)
+    zone.add("m1", "MX", Z, f"mail.{Z}", FORMER, priority=10)
+    srv = {"priority": 0, "weight": 5, "port": 25, "target": f"mail.{Z}"}
+    zone.add("s1", "SRV", f"_submission._tcp.{Z}", "0 5 25 mail", FORMER, data=srv)
+    from stackhull.dns.cloudflare import from_json
+    from stackhull.dns.model import Record
+
+    before_records = {i: dict(r) for i, r in zone.records.items()}
+    lives = {i: from_json(r) for i, r in before_records.items()}
+    wanted = {"t1": Record("TXT", Z, lives["t1"].record.content, source="panel"),
+              "m1": Record("MX", Z, f"mail.{Z}", priority=10, source="panel"),
+              "s1": Record("SRV", f"_submission._tcp.{Z}", lives["s1"].record.content, data=srv, source="panel")}  # fmt: skip
+    for rid, rec in wanted.items():
+        reconcile._write(client(zone), "z1", "adopt", rec, rid, lives[rid], restamp=True)
+    patches = [(path.rsplit("/", 1)[1], b) for m, path, b in zone.calls if m == "PATCH"]
+    assert patches == [(rid, {"comment": tag("panel")}) for rid in ("t1", "m1", "s1")]
+    for rid, rec in zone.records.items():
+        assert {k: v for k, v in rec.items() if k != "comment"} == {
+            k: v for k, v in before_records[rid].items() if k != "comment"}
+
+
+def test_a_restamp_approval_by_key_skips_a_row_whose_reused_queue_id_now_holds_another_change(rt):
+    """The highest re-stamp row is dropped while the list is read and a content-changing adopt takes its id."""
+    zone = restamp_zone()
+    zone.add("f9", "A", f"plain.{Z}", "198.51.100.9")
+    go(rt, zone)
+    listed = {json.loads(p.record_json)["live"]["id"]: p for p in store.list_pending(rt.db)}
+    keys = [json.loads(p.record_json)["item"] for p in listed.values()]
+    old = max(listed.values(), key=lambda p: p.id)
+    store.drop_pending(rt.db, old.id)
+    body = json.loads(old.record_json)
+    body.pop("restamp")
+    body["item"] = "00000000000000aa"
+    body["record"]["content"] = "198.51.100.7"
+    body["live"] = {**body["live"], "id": "f9", "name": f"plain.{Z}", "content": "198.51.100.9", "comment": None}
+    assert store.queue_pending(rt.db, action="adopt", record_json=json.dumps(body), reason="adopt it", live_id="f9")
+    (new,) = [p for p in store.list_pending(rt.db) if p.live_id == "f9"]
+    assert new.id == old.id  # SQLite reused the id: an approval by queue id would now apply this row
+    before = len(zone.calls)
+    res = reconcile.restamp_pending(rt, keys, client=client(zone))
+    assert (res.applied, res.skipped, res.failed) == (1, 1, 0)
+    writes = [(m, path.rsplit("/", 1)[1], b) for m, path, b in zone.calls[before:] if m != "GET"]
+    assert len(writes) == 1 and writes[0][0] == "PATCH" and writes[0][2] == {"comment": tag("panel")}
+    assert writes[0][1] != "f9" and zone.records["f9"]["content"] == "198.51.100.9"
+    lost = [r for r in res.rows if r["status"] == "skipped"]
+    assert [r["item"] for r in lost] == [json.loads(old.record_json)["item"]]
+    assert lost[0]["reason"].startswith("no longer queued")
+    assert [p.id for p in store.list_pending(rt.db) if p.live_id == "f9"] == [new.id]  # untouched, still queued
+
+
+def test_the_restamp_path_refuses_a_row_that_is_not_a_restamp(rt):
+    zone = restamp_zone()
+    p = _queued_restamp(rt, zone)
+    body = json.loads(p.record_json)
+    body.pop("restamp")  # the same key, now an ordinary adopt (a full PATCH on the plain path)
+    with rt.db.transaction() as conn:
+        conn.execute("UPDATE dns_pending SET record_json = ? WHERE id = ?", (json.dumps(body), p.id))
+    before, lines = len(zone.calls), []
+    res = reconcile.restamp_pending(rt, [body["item"]], client=client(zone), log_line=lines.append)
+    assert (res.applied, res.skipped, res.backup_id) == (0, 1, None)
+    assert [c for c in zone.calls[before:] if c[0] != "GET"] == []
+    assert res.rows == [{"item": body["item"], "status": "skipped",
+                         "reason": "refused: the queued adopt is not a re-stamp; review it on its own "
+                                   "(`cs dns pending`)"}]  # fmt: skip
+    assert any("refused: the queued adopt is not a re-stamp" in line for line in lines)
+    assert [q.id for q in store.list_pending(rt.db) if q.id == p.id] == [p.id]
+    assert reconcile.restamp_pending(rt, [str(p.id)], client=client(zone)).applied == 0  # a queue id never matches
+
+
+def test_restoring_the_backup_taken_before_a_restamp_deletes_the_restamped_records(rt):
+    from stackhull.dns import restore
+
+    zone = restamp_zone()
+    go(rt, zone)
+    keys = [json.loads(p.record_json)["item"] for p in store.list_pending(rt.db)]
+    res = reconcile.restamp_pending(rt, keys, client=client(zone))
+    assert res.applied == 2 and res.backup_id
+    back = restore.restore(rt, res.backup_id, client=client(zone))
+    assert back.applied == 2 and "f1" not in zone.records and "f2" not in zone.records

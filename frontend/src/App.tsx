@@ -6,8 +6,11 @@ import { AppShell } from './components/AppShell'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Redirect } from './components/Redirect'
 import { PageFallback } from './components/PageFallback'
+import { ServerUnreachable } from './components/ServerUnreachable'
 import { lazyPage } from './lib/lazyPage'
+import { useRouteTitle } from './lib/routeTitle'
 import { Login } from './pages/Login'
+import { NotFound } from './pages/NotFound'
 
 // Every routed page except Login is its own chunk (WP-334), fetched when its route is first visited. Login stays
 // in the entry chunk: it is where an anonymous visitor lands, so it needs no extra round trip for code.
@@ -46,10 +49,12 @@ const CustomAppForm = lazyPage(() => import('./pages/store/CustomAppForm'), 'Cus
 const StyleGuide = import.meta.env.DEV ? lazy(() => import('./dev/StyleGuide')) : () => null
 
 function RequireAuth() {
-  const { status } = useAuth()
+  const { status, error } = useAuth()
   const loc = useLocation()
   if (status === 'loading') return <p className="loading">Loading...</p>
   if (status === 'setup') return <Navigate to="/setup" replace />
+  if (status === 'error') return <ServerUnreachable problem={error} />
+  if (status === 'unreachable') return <ServerUnreachable />
   if (status === 'anon') return <Navigate to={loginUrl(loc.pathname + loc.search)} replace />
   return <AppShell />
 }
@@ -63,6 +68,7 @@ function PageBoundary() {
 }
 
 export function App() {
+  useRouteTitle() // every route, inside the shell or not, carries the product name in the tab title
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
@@ -104,9 +110,11 @@ export function App() {
           <Route path="system/connections" element={<Redirect to="/links" />} />
           <Route path="system/migration" element={<Redirect to="/system/v1-import" />} />
           <Route path="activity" element={<Redirect to="/audit" />} />
+          {/* Last, and inside the gate and the shell: an unknown address keeps the nav, and a visitor without a
+              session signs in first, like on any other address. */}
+          <Route path="*" element={<NotFound />} />
         </Route>
       </Route>
-      <Route path="*" element={<main><h1>Page not found</h1></main>} />
     </Routes>
   )
 }

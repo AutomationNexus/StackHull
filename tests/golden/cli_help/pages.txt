@@ -94,6 +94,8 @@ cs.dns.backups.txt
 cs.dns.restore.txt
 cs.dns.run.txt
 cs.dns.verify.txt
+cs.dns.old-zone.txt
+cs.dns.restamp.txt
 cs.vpn.txt
 cs.vpn.verify.txt
 cs.update.txt

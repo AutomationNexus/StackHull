@@ -20,10 +20,11 @@ from __future__ import annotations
 from stackhull.lifecycle.hooks import (
     AdoptResult, ChecklistPending, ExistsUnmanaged, LinkFailed, ManagedRef, SqliteQueryError,
 )
-from stackhull.links.servarr import SUFFIX, _check, delete_refs
+from stackhull.links.markers import CURRENT, NAMES, is_ours_name, strip_suffix, with_suffix
+from stackhull.links.servarr import _check, delete_refs
 
 DB = "autobrr.db"
-KEY_NAME = "Stackhull"
+KEY_NAME = CURRENT  # the API key's name, written under the current spelling
 ITEM = "api-key"  # declared in app.yml's checklist
 API = "/api"
 RES = "downloaders"  # the pre-v1.86.0 name of this route is gone
@@ -33,13 +34,15 @@ SCOPES = ["downloaders:write"]  # the only resource these hooks touch; write imp
 
 def _db_key(ctx):
     """Return the clear key a pre-hashing autobrr stored in ``api_key.key``; None since keys are kept as ``key_hash``."""
+    marks = ",".join("?" * len(NAMES))
     try:
-        rows = ctx.files.sqlite_query("config", DB, "SELECT key FROM api_key WHERE name = ?", (KEY_NAME,))
+        rows = ctx.files.sqlite_query("config", DB, f"SELECT name, key FROM api_key WHERE name IN ({marks})", NAMES)
     except FileNotFoundError:
         return None
     except SqliteQueryError:  # migration 101 renamed the column: the clear value is not in the file any more
         return None
-    return rows[0][0] if rows else None
+    found = {str(name): key for name, key in rows}
+    return next((found[name] for name in NAMES if found.get(name)), None)
 
 
 def _known(ctx):
@@ -109,7 +112,7 @@ def _token(ctx):
 
 
 def _want(provider, kind, user=None, password=None, key=None):
-    want = {"name": provider.name + SUFFIX, "enabled": True, "type": kind, "host": provider.url}
+    want = {"name": with_suffix(provider.name), "enabled": True, "type": kind, "host": provider.url}
     if kind == "QBITTORRENT":
         want |= {"username": user, "password": password}
     return want, ({"apikey": key} if key else {})
@@ -128,10 +131,12 @@ def _link(ctx, provider, kind, **creds):
     items = _check(ctx, ctx.http.get(f"{API}/{RES}"), f"GET {API}/{RES}").json() or []
     by_id = {str(i["id"]): i for i in items}
     cur = next((by_id[r.id] for r in ctx.link.managed_refs if r.id in by_id), None)
-    cur = cur or next((i for i in sorted(items, key=lambda i: i["id"]) if i.get("name") == want["name"]), None)
+    base = strip_suffix(want["name"])  # an orphan of ours may carry either spelling; the lowest id wins
+    cur = cur or next((i for i in sorted(items, key=lambda i: i["id"])
+                       if is_ours_name(i.get("name")) and strip_suffix(i["name"]) == base), None)  # fmt: skip
     if cur is None:
         foreign = [i for i in items if i.get("type") == kind and str(i.get("host", "")).lower() == provider.url.lower()
-                   and not str(i.get("name", "")).endswith(SUFFIX)]  # fmt: skip
+                   and not is_ours_name(i.get("name"))]  # fmt: skip
         if foreign and not ctx.link.takeover:
             raise ExistsUnmanaged(f"autobrr already has a {kind} client {foreign[0]['name']!r} for {provider.url}")
         cur = foreign[0] if foreign else None

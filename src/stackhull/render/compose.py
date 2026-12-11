@@ -754,6 +754,8 @@ def _service(
         c["mem_limit"] = spec.mem_limit
     if spec.shm_size:
         c["shm_size"] = spec.shm_size
+    if spec.init:
+        c["init"] = True
     if spec.image_healthcheck == "disable":  # the image's HEALTHCHECK is broken (ADR-053)
         c["healthcheck"] = {"disable": True}
     hosts = _extra_hosts(manifest, spec, ctx)
@@ -772,7 +774,9 @@ def _dockerapi_service(manifest: AppManifest) -> tuple[str, dict[str, Any]]:
     It is on no network (``network_mode: none``), holds the host socket read-only and listens on a unix socket
     in the app's private volume, which only main mounts. It runs as root with every capability dropped: a
     root-owned host socket is then readable without the docker gid and the volume is writable without an image
-    uid. The socket is a plain file in a volume, so no port, address or hostname reaches the proxy.
+    uid. The socket is a plain file in a volume, so no port, address or hostname reaches the proxy. The watchdog
+    checks the host socket every ``WATCHDOG_SECONDS`` and stops the proxy when it no longer accepts a connection (it
+    may break after a Docker engine update), so the restart policy starts the proxy again on the new socket.
     """
     svc = dockerapi.service(manifest.id)
     c: dict[str, Any] = {
@@ -789,6 +793,8 @@ def _dockerapi_service(manifest: AppManifest) -> tuple[str, dict[str, Any]]:
             f"-allowGET={dockerapi.allow_get_for(manifest)}",
             f"-proxysocketendpoint={dockerapi.SOCKET}",
             f"-proxysocketendpointfilemode={dockerapi.SOCKET_MODE}",
+            f"-watchdoginterval={dockerapi.WATCHDOG_SECONDS}",
+            "-stoponwatchdog",
         ],
         "network_mode": "none",
         "volumes": [

@@ -48,7 +48,9 @@ log = logging.getLogger(__name__)
 STARTUP_HOOKS: list[Callable[[Runtime], None]] = [
     helper_sweep.sweep_helpers,  # first: a crashed first-start helper is removed and its app started again (D33)
     alloc.backfill_startup, edge.start_triggers, fixtures.record_loaded,
-    cert_swap.start_safety_net, update_apply.recover_interrupted, segment.start_triggers,  # resume net.segment (WP-291)
+    cert_swap.start_safety_net,
+    cert_jobs.start_staged_issues,  # after the safety net: an issued certificate no swap stored is swapped, not reordered
+    update_apply.recover_interrupted, segment.start_triggers,  # an interrupted network segmentation resumes
     notify_dispatch.start, login_guard.start_triggers, login_policy.start_triggers,  # WP-261i: enrolls, then judges
     credentials_verify.start_triggers, selfupdate.start_collector,
     links_reconcile.start_triggers,  # a start, restart or redeploy re-checks the app's auto links (WP-346)

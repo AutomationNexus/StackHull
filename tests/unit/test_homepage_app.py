@@ -110,8 +110,9 @@ def test_only_the_proxy_touches_the_host_socket_and_only_read_only(compose):
 
 
 def test_the_proxy_allows_a_container_list_and_stats_and_nothing_a_write_needs(compose):
-    allow = " ".join(compose["services"]["homepage-dockerapi"]["command"])
-    assert "-allowGET=" in allow and not re.search(r"-allow(?!GET=)", allow)  # one method: GET
+    command = compose["services"]["homepage-dockerapi"]["command"]
+    allow = next(c for c in command if c.startswith("-allowGET="))
+    assert not [c for c in command if c.startswith("-allow") and not c.startswith("-allowGET=")]  # one method: GET
     assert "/containers/json" in allow and "/(?:stats)" in allow
     assert not re.search(r"json\|logs|inspect|exec|logs|start|stop|kill|restart|create|attach", allow)
     assert dockerapi.DOCKER_HOST in yaml.safe_dump(compose)  # the main container's only way to the daemon

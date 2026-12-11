@@ -6,8 +6,9 @@ import type { Tone } from '../ui/Badge'
 
 type Link = Pick<Schemas['LinkOut'], 'status' | 'last_error'>
 
-/** The prefix of `lifecycle.hooks.LINK_DEFERRED`; no other last error starts with it. */
-export const DEFERRED_PREFIX = 'deferred:'
+/** `lifecycle.hooks.LINK_DEFERRED`, compared whole: the shared-VPN join deferral also starts with "deferred:" but
+ * is a step the operator takes (a redeploy), so it keeps its error text and its hint. */
+export const LINK_DEFERRED = 'deferred: the consumer runs its v1 image until its upgrade (MIGRATION section 9)'
 export const DEFERRED_NOTE = "until the app's first update"
 
 const TONE: Record<string, Tone> = {
@@ -15,7 +16,7 @@ const TONE: Record<string, Tone> = {
   deferred: 'info',
 }
 
-export const isDeferred = (l: Link) => l.status === 'pending' && !!l.last_error?.startsWith(DEFERRED_PREFIX)
+export const isDeferred = (l: Link) => l.status === 'pending' && l.last_error === LINK_DEFERRED
 
 /** The word and tone to render for a link's status. */
 export function linkStatus(l: Link): { label: string; tone: Tone; deferred: boolean } {

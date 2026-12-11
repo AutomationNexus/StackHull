@@ -110,6 +110,9 @@ and is removed, at most 5000 per run. `runner.lock`, a symlink and any other nam
   pages are reused by new rows.
 - `cs doctor` reports `db.size`: the database, `-wal` and free-page bytes. It warns when the WAL is over
   256 MiB (the checkpoint is being starved), and never fails.
+- `cs doctor` reports `db.integrity`: SQLite's `quick_check` on the database. It fails when the file is
+  damaged. A backup run whose copy of the database fails the same check still archives the raw file, but
+  marks the set `partial` (error `manager_db`) so it never looks like a good set.
 
 ## Free space
 

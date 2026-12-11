@@ -124,6 +124,33 @@ test('each publish address says it applies at the next redeploy and spares forwa
   }
 })
 
+// The 422 names each field it is about (a list item counts for its list); the message belongs at that field.
+test('a 422 shows each message at the field it names, including the exclusion list, and marks only those invalid', async () => {
+  stubFetch(routes({
+    'PUT /api/settings/network': res({
+      code: 'validation_error', message: 'invalid network settings',
+      detail: { errors: [
+        { loc: ['body', 'publish_ip_v4'], msg: 'not an address on this host', type: 'value_error' },
+        { loc: ['body', 'ipam_exclude', '0'], msg: 'not a CIDR range', type: 'value_error' },
+      ] },
+    }, 422),
+  }))
+  open()
+  const v4 = await screen.findByLabelText('IPv4 publish address')
+  const box = screen.getByLabelText('Keep Stackhull off these ranges')
+  await userEvent.type(v4, '10.99.0.9')
+  await userEvent.type(box, 'nonsense')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('not an address on this host')).toBeInTheDocument()
+  expect(screen.getByText('not a CIDR range')).toBeInTheDocument()
+  for (const [field, msg] of [[v4, /not an address on this host/], [box, /not a CIDR range/]] as const) {
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+    expect(field).toHaveAccessibleDescription(msg)
+  }
+  expect(screen.getByLabelText('IPv6 publish address')).not.toHaveAttribute('aria-invalid')
+  expect(screen.getByText('invalid network settings')).toBeInTheDocument()
+})
+
 test('the exclusion list is one CIDR per line; saving sends it as a list, and an unrelated edit does not', async () => {
   const f = stubFetch(routes({
     'GET /api/settings/network': net({ ipam_exclude: ['192.168.77.0/24'] }),

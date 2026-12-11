@@ -131,7 +131,27 @@ it.
 cs update <app> --rollback
 ```
 
-This re-applies the newest snapshot of a completed update.
+This re-applies the newest snapshot of a completed update, or of an update the manager stopped in the
+middle of (a crash or restart while it ran, including while the update's own rollback was putting the old
+version back). An interrupted update is never restored on its own: the stack on disk, the config and the
+containers may be any mix of the old and new version while the app's record still names the old one. Needs
+attention shows "Update of `<app>` was interrupted", and the rollback preview warns about it.
+
+An interrupted update stays the restore point, and the item stays, only while all of these hold:
+
+- the app's active deployment is still the one the update started from. A later update that applies, a
+  redeploy that puts the app on a newer deployment, or a rollback that swaps deployments ends it;
+- no redeploy or rollback of the app has succeeded since the update stopped (or since a rollback of it
+  started). A rollback that does not finish leaves it in place, so you can run it again. A backup restore
+  does not end it: a restore puts back the config only, never the stack or the images. A redeploy never
+  puts the old config back either; only the rollback does;
+- when the manager stopped during the update itself (not during its rollback): the stack on disk is not
+  back on its recorded render. A redeploy that reused the active deployment puts it back there, as does a
+  stop before the new stack was written.
+
+Once one of these no longer holds, `--rollback` uses the newest completed update's snapshot, as if the
+interrupted update had never run, and its snapshot is removed by the usual cleanup. The item is hidden
+while an update or a rollback of the app is queued or running.
 
 Image cleanup keeps the digests of the current and the previous deployment, so a rollback never
 needs a pull. It never runs a blind `docker image prune`.
@@ -331,6 +351,11 @@ cs backup list
 
 **Pinned** sets (`--pin`, and the backup the migration takes) are never pruned.
 
+Retention runs after every run that leaves a set (`ok` or `partial`). It counts full sets (every app
+and the manager) apart from single-app sets (`--app`, and the snapshots taken before an update), so
+a burst of single-app sets never pushes out the full sets a manager restore needs. "7 daily" keeps
+the 7 newest sets of each kind, not 7 calendar days.
+
 ### Verify, export and copy a set
 
 ```
@@ -355,11 +380,17 @@ mkdir <set> && tar xf <set>.tar -C <set>
 cs backup restore <set> --manager     # or --app, run on the new host as root
 ```
 
+Unpack it under the configured backup target (`paths.backup_target`). After a manager restore the
+database still holds the old host's paths for its sets; an `--app` restore that does not find a set
+at its recorded path looks for it under the configured target and records the new path.
+
 ### Copying app databases
 
 An app that keeps SQLite databases is copied online, without stopping it. The copy runs in an
 isolated child process. When it cannot prove that the database files belong to the app, or the copy
-times out, the app is stopped for the copy instead, and the set is marked `partial`. A symlinked app
+times out, the app is stopped for the copy instead and started again afterwards. That set stays `ok`;
+the index records the method `stop` for those files. The set is marked `partial` only when the stop
+itself fails (no copy is taken) or the app does not come back healthy after it. A symlinked app
 config root is never followed: that app's archive fails with an `ArchiveError`.
 
 ### Encryption and the recovery key
@@ -411,3 +442,7 @@ manager does not come up, the previous state is put back. It keeps a copy of the
 set's directory name is its id: a copied set under another name is refused, with the name to rename
 it to. After the restore, `cs doctor` shows the apps whose running state differs from the restored
 definitions (`apps.drift`); redeploy them.
+
+A set holds no app packs. On a new host, the restore lists the installed apps that no bundled app,
+custom app or pack on this host defines. Add the pack that provides each with `cs pack add`, then
+redeploy the app or restore its config.
