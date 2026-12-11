@@ -498,16 +498,16 @@ def test_a_rotate_hook_failing_on_the_restore_too_keeps_the_new_value_for_the_op
 
 
 def test_the_keep_path_logs_no_part_of_the_value_it_failed_to_store(caplog):
-    # The exception was raised while storing this very value and can quote it; only its type is logged.
+    # The exception was raised while storing this very value and can quote it; nothing of it is logged.
     class Refusing:
         def set(self, _key, value, **_k):
-            raise ValueError(f"refused {value}")
+            raise ValueError(f"refused {value} s3cr3t-value")
 
     m = SimpleNamespace(id="web", secrets=[SimpleNamespace(name="pw", kind="password")])
     with caplog.at_level("WARNING"):
         kept = rotate._keep_unconfirmed(SimpleNamespace(secrets=Refusing()), m, "pw", "s3cr3t-value")  # noqa: SLF001
     assert kept is False
-    assert "could not be kept (ValueError)" in caplog.text
+    assert "could not be kept" in caplog.text
     assert "s3cr3t-value" not in caplog.text and "refused" not in caplog.text
 
 
