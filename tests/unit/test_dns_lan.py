@@ -252,6 +252,29 @@ def test_a_block_written_after_a_display_rename_is_ours():
     assert lan.split_block(renamed) == ([], [RULE4], 0)
 
 
+OLD_BEGIN, OLD_END = "! CS-BEGIN lan-rewrites (managed by CognitiveSystems)", "! CS-END lan-rewrites"
+RENAMED_BEGIN, RENAMED_END = "! StackHull-BEGIN lan-rewrites (managed by StackHull)", "! StackHull-END lan-rewrites"
+
+
+def test_every_complete_managed_block_is_ours_and_removed_together():
+    old_rule = f"|old.{Z}^$dnsrewrite=NOERROR;A;10.0.0.9,client={NET4}"
+    rules = [FOREIGN, OLD_BEGIN, old_rule, OLD_END, "! note", RENAMED_BEGIN, RULE4, RENAMED_END]
+    rest, old, at = lan.split_block(rules)
+    assert rest == [FOREIGN, "! note"] and old == [old_rule, RULE4] and at == 1  # user rules outside both stay
+    assert lan.with_block(rest, at, [RULE6]) == [FOREIGN, lan.BEGIN, RULE6, lan.END, "! note"]
+
+
+def test_two_blocks_old_and_current_converge_to_one_current_block(rt, agh):
+    old_rule = f"|old.{Z}^$dnsrewrite=NOERROR;A;10.0.0.9,client={NET4}"
+    agh.rules = [FOREIGN, OLD_BEGIN, old_rule, OLD_END, "! note", RENAMED_BEGIN, RULE6, RENAMED_END]
+    res = lan.sync_rewrites(rt, survey=survey(want(PANEL)))
+    assert res.status == "ok" and res.removed == 1 and res.added == 1
+    assert agh.rules == [FOREIGN, lan.BEGIN, *sorted([RULE4, RULE6]), lan.END, "! note"]
+    assert not any(m in agh.rules for m in (OLD_BEGIN, OLD_END, RENAMED_BEGIN, RENAMED_END)) and old_rule not in agh.rules
+    assert lan.rules_state(rt) == sorted([RULE4, RULE6])
+
+
+
 # -- the sync: scoped rules, foreign rules untouched, legacy clean-up ------------------------------------------
 
 
