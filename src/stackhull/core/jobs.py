@@ -41,9 +41,9 @@ RETRIABLE = frozenset({
 # Kinds whose still-queued system rows survive a manager restart and run at the next start. Each re-reads live state
 # and converges, so running it late is the same as running it on time. Only a scheduler or system row is replayed:
 # an operator's row of any kind (a link switch or unlink, a forced certificate issue) is a decision made by someone
-# who may no longer be there, so it is interrupted and shown to the operator instead. ``health.sweep`` stays out: its
-# failure counts live in memory and restart empty, and a sweep run at start probes apps that are still booting. A
-# subset of ``RETRIABLE`` (a unit test enforces it); widening it is a one-line change.
+# who may no longer be there, so it is interrupted and shown to the operator instead. ``health.sweep`` stays out: a
+# sweep run at start probes apps that are still booting, and its own schedule runs it again soon enough. A subset
+# of ``RETRIABLE`` (a unit test enforces it); widening it is a one-line change.
 REQUEUE_KINDS = frozenset({
     "cert.issue", "edge.apply", "edge.reconcile", "links.sync", "system.drift_check", "update.check",
 })  # fmt: skip
