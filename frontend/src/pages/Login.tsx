@@ -16,7 +16,7 @@ import { useTheme } from '../components/shell/useTheme'
  * attaches it to the second request and this code never reads or stores it.
  */
 export function Login() {
-  const { status, login, refresh } = useAuth()
+  const { status, error: probeError, login, refresh } = useAuth()
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const [username, setUsername] = useState('')
@@ -44,6 +44,7 @@ export function Login() {
   if (status === 'setup') return <Navigate to="/setup" replace />
   if (status === 'authed') return <Navigate to={safeNext(params.get('next'))} replace />
   if (status === 'unreachable') return <ServerUnreachable />
+  if (status === 'error') return <ServerUnreachable problem={probeError} />
 
   const wait = Math.max(0, Math.ceil((lockedUntil - now) / 1000))
 

@@ -48,10 +48,11 @@ const CustomAppForm = lazyPage(() => import('./pages/store/CustomAppForm'), 'Cus
 const StyleGuide = import.meta.env.DEV ? lazy(() => import('./dev/StyleGuide')) : () => null
 
 function RequireAuth() {
-  const { status } = useAuth()
+  const { status, error } = useAuth()
   const loc = useLocation()
   if (status === 'loading') return <p className="loading">Loading...</p>
   if (status === 'setup') return <Navigate to="/setup" replace />
+  if (status === 'error') return <ServerUnreachable problem={error} />
   if (status === 'unreachable') return <ServerUnreachable />
   if (status === 'anon') return <Navigate to={loginUrl(loc.pathname + loc.search)} replace />
   return <AppShell />

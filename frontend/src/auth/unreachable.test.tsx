@@ -60,6 +60,26 @@ test('Retry asks again and opens the shell once the server answers', async () =>
   expect(screen.queryByRole('heading', { name: 'Cannot reach the server' })).not.toBeInTheDocument()
 })
 
+test('a 500 on the session probe shows the server error, with its id, not the unreachable page', async () => {
+  stubFetch({
+    'GET /api/auth/setup': res({ setup_required: false }),
+    'GET /api/auth/session': res({ code: 'internal', message: 'the database is locked', detail: { error_id: 'abcdef123456' } }, 500),
+  })
+  mount('/')
+  expect(await screen.findByRole('heading', { name: 'The server answered with an error' })).toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent('the database is locked (Error id: abcdef123456)')
+  expect(screen.queryByRole('heading', { name: 'Cannot reach the server' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument()
+})
+
+test('a 500 on the setup probe shows the server error too', async () => {
+  stubFetch({ 'GET /api/auth/setup': res({ code: 'internal', message: 'setup failed' }, 500) })
+  mount('/')
+  expect(await screen.findByRole('heading', { name: 'The server answered with an error' })).toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent('setup failed')
+  expect(screen.queryByRole('heading', { name: 'Cannot reach the server' })).not.toBeInTheDocument()
+})
+
 test('a genuine 401 on the session probe is still a signed-out visitor', async () => {
   stubFetch({
     'GET /api/auth/setup': res({ setup_required: false }),
