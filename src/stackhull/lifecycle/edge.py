@@ -8,6 +8,7 @@ changed (0600) and deletes what nothing claims. It runs as a job under the ``edg
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import os
 import re
@@ -705,23 +706,36 @@ def trigger_apply(rt: Any, *, links: bool = False) -> None:
         runner.submit("edge.apply", {"links": True} if links else {}, actor="system")
 
 
+def _links_param(params_json: str | None) -> bool:
+    """Say whether a stored ``edge.apply`` row asks for the links sync (unreadable params count as no)."""
+    try:
+        params = json.loads(params_json or "{}")
+    except ValueError:
+        return False
+    return isinstance(params, dict) and bool(params.get("links"))
+
+
 def recover_pending_apply(rt: Any) -> None:
     """Startup hook: queue the edge apply a previous manager recorded but never finished.
 
-    Nothing happens without a recorded request, without ``edge.domain``, or while an ``edge.apply`` is already
-    queued or running. A failure is logged and never stops the start; the nightly reconcile still catches up.
+    Nothing happens without a recorded request, without ``edge.domain``, or while an ``edge.apply`` that covers it
+    is already queued or running (one carrying the links sync when the request owes one). The job is submitted as
+    is, so the stored request keeps its ``id`` and ``since`` and the apply settles exactly that request. A failure is
+    logged and never stops the start; the nightly reconcile still catches up.
     """
     try:
         seen = runtime_state.get(rt.db, PENDING_KEY)
-        if seen is None or not rt.settings.edge.domain:
-            return
-        if rt.db.connection().execute(
-            "SELECT 1 FROM jobs WHERE kind = 'edge.apply' AND status IN ('queued','running') LIMIT 1"
-        ).fetchone():
+        runner = getattr(rt, "runner", None)
+        if seen is None or not rt.settings.edge.domain or runner is None or not runner.accepting:
             return
         links = isinstance(seen, dict) and bool(seen.get("links"))
-        log.info("an edge apply requested before the last stop never finished; queueing it now")
-        trigger_apply(rt, links=links)
+        active = [_links_param(r["params_json"]) for r in rt.db.connection().execute(
+            "SELECT params_json FROM jobs WHERE kind = 'edge.apply' AND status IN ('queued','running')")]  # fmt: skip
+        if active and (not links or any(active)):
+            return
+        # accepted: a links-owed request outlives plain applies and the reconcile until an apply with links succeeds
+        log.warning("an edge apply requested before the last stop never finished; queueing it now")
+        runner.submit("edge.apply", {"links": True} if links else {}, actor="system")
     except Exception:  # a startup hook never stops the start
         log.exception("the pending edge apply could not be queued; the nightly reconcile catches up")
 

@@ -675,3 +675,38 @@ def test_the_pending_apply_hook_runs_after_the_route_takeover_recovery():
     hooks = lifespan.STARTUP_HOOKS
     assert hooks.index(route_takeover.recover) < hooks.index(edge.recover_pending_apply)
     assert hooks.index(edge.recover_pending_apply) < hooks.index(startup_reconcile.start_reconcile)
+
+
+def queue_row(rt, params_json):
+    with rt.db.transaction() as conn:
+        conn.execute("INSERT INTO jobs(kind, params_json, status, created_at, actor, log_path) "
+                     "VALUES ('edge.apply', ?, 'queued', '2026-01-01T00:00:00Z', 'system', 'x.log')", (params_json,))
+
+
+def test_a_queued_plain_apply_does_not_hide_an_owed_links_sync(env):
+    env.runner = FakeRunner(accepting=False)
+    edge.trigger_apply(env, links=True)
+    queue_row(env, "{}")
+    env.runner = FakeRunner()
+    edge.recover_pending_apply(env)
+    assert env.runner.submitted == [("edge.apply", {"links": True}, "system")]
+    queue_row(env, '{"links": true}')
+    env.runner = FakeRunner()
+    edge.recover_pending_apply(env)
+    assert env.runner.submitted == []  # an apply carrying the links sync is already queued
+
+
+def test_the_recovered_apply_settles_the_original_request(env, monkeypatch, caplog):
+    from stackhull.links import reconcile
+
+    monkeypatch.setattr(reconcile, "on_domain_changed", lambda rt: None)
+    env.runner = FakeRunner(accepting=False)
+    edge.trigger_apply(env)
+    before = pending(env)
+    env.runner = FakeRunner()
+    with caplog.at_level("WARNING", logger=edge.log.name):
+        edge.recover_pending_apply(env)
+    assert pending(env) == before  # not restamped: the same id and since
+    assert any(r.levelname == "WARNING" and "never finished" in r.getMessage() for r in caplog.records)
+    edge._apply_job(StubCtx(env), env.runner.submitted[0][1])
+    assert pending(env) is None
