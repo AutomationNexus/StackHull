@@ -286,7 +286,9 @@ severity. Each item has `id` (stable across polls, for example `app.unhealthy:so
 `app.unhealthy`, `app.exited`, `vpn.namespace`, `job.failed`, `update.available`, `selfupdate.available`,
 `selfupdate.failed`, `cert.expiring`, `backup.stale`, `disk.low`, `net.segment`, `jobs.stalled` (a queued
 job has waited more than 30 minutes to start; the detail names it and how long the running job has
-been going, so a legitimately long job is not mistaken for a fault) and
+been going, so a legitimately long job is not mistaken for a fault), `jobs.interrupted` (a job a manager stop or
+restart cut off in the last 24 hours, grouped by kind and app; it says whether the job had started and how to
+repeat it, and clears once the same kind succeeds for that app) and
 `source.error` (a check that
 could not run; the cause is in the manager log, never in the response). The answer is cached for 15 seconds, so
 polling it is cheap; it writes nothing and never asks the network.

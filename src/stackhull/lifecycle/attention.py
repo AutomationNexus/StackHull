@@ -227,6 +227,42 @@ def _job_failed(ctx: Ctx) -> list[Item]:
     return out
 
 
+def _jobs_interrupted(ctx: Ctx) -> list[Item]:
+    """Report jobs a manager stop or restart cut off, grouped by (kind, app) like ``_job_failed``.
+
+    A queued system job of a replayable kind runs again at the next start and never lands here; what does is an
+    operator's queued action, a job that had already started, or a row too old or too redacted to run again. A
+    later success of the same kind for the same app clears the group.
+    """
+    from stackhull.core.jobs import RETRIABLE  # noqa: PLC0415
+
+    conn = ctx.rt.db.connection()
+    cutoff = (ctx.now - _JOB_WINDOW).isoformat(timespec="seconds").replace("+00:00", "Z")
+    groups: dict[tuple[str, str | None], list[Any]] = {}
+    for r in conn.execute("SELECT id, kind, app_id, started_at, finished_at FROM jobs WHERE status = 'interrupted'"
+                          " AND finished_at >= ? ORDER BY id", (cutoff,)):  # fmt: skip
+        groups.setdefault((r["kind"], r["app_id"]), []).append(r)
+    out = []
+    for (kind, app_id), rows in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")):
+        later = conn.execute(
+            "SELECT 1 FROM jobs WHERE kind = ? AND app_id IS ? AND status = 'succeeded' AND id > ? LIMIT 1",
+            (kind, app_id, rows[-1]["id"])).fetchone()  # fmt: skip
+        if later:
+            continue
+        n = len(rows)
+        lost = ("it had started, so part of its work may be done and part not" if rows[-1]["started_at"]
+                else "it had not started, so none of its work was done")  # fmt: skip
+        again = ("Retry it from the Jobs page" if kind in RETRIABLE
+                 else "Repeat the action that started it")  # fmt: skip
+        detail = (f"{n} interrupted by a manager stop or restart in the last 24 hours; latest: {lost}. "
+                  f"{again} if it is still wanted.")  # fmt: skip
+        query = {"status": "interrupted", "kind": kind, **({"app_id": app_id} if app_id else {})}
+        out.append(Item(f"jobs.interrupted:{kind}:{app_id or ''}".rstrip(":"), "jobs.interrupted", "warning",
+                        f"{kind} was interrupted", detail, app_id, min(r["finished_at"] for r in rows),
+                        ("Open jobs", f"/jobs?{urlencode(query)}")))  # fmt: skip
+    return out
+
+
 def _jobs_stalled(ctx: Ctx) -> list[Item]:
     """Report the oldest queued job once it waits past :data:`_QUEUE_STALL`, with what holds the workers."""
     conn = ctx.rt.db.connection()
@@ -397,7 +433,7 @@ for _n, _f in (("app.unhealthy", _app_unhealthy), ("app.exited", _app_exited), (
                ("selfupdate.available", _selfupdate_available), ("selfupdate.failed", _selfupdate_failed),
                ("cert.expiring", _cert_expiring), ("backup.stale", _backup_stale), ("disk.low", _disk_low),
                ("net.segment", _net_segment), ("docker.unreachable", _docker_unreachable),
-               ("jobs.stalled", _jobs_stalled)):  # fmt: skip
+               ("jobs.stalled", _jobs_stalled), ("jobs.interrupted", _jobs_interrupted)):  # fmt: skip
     register(_n, _f)
 
 
