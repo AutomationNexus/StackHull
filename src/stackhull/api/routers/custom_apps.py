@@ -254,9 +254,8 @@ def create_custom_app(body: CustomAppIn, rt: Runtime) -> dict[str, Any]:
     with _LOCK:
         if custom.row_of(rt.db, d.id) is not None:
             raise ApiError(ErrorCode.CONFLICT, f"{d.id} already exists")
-        if rt.registry.holder_of(d.id) is not None:
-            raise ApiError(ErrorCode.CONFLICT, f"{d.id} is already taken by {rt.registry.holder_of(d.id)}; "
-                           "choose another slug")  # fmt: skip
+        if holder := rt.registry.holder_of(d.id):
+            raise ApiError(ErrorCode.CONFLICT, f"{d.id} is already taken by {holder}; choose another slug")
         given, drop = _secrets(rt, d)
         ids = _confirmed(rt, d, body.acknowledge)
         _commit(rt, d.id, _row_values(d, ids, None), given, drop)
@@ -280,6 +279,8 @@ def update_custom_app(app_id: str, body: CustomAppIn, rt: Runtime) -> dict[str, 
         row = _row(rt, app_id)
         if d.id != app_id:
             raise field_errors({"body.slug": [f"must be {app_id.removeprefix(custom.PREFIX)!r}"]}, "the slug is fixed")
+        if (holder := rt.registry.holder_of(d.id)) and rt.registry.source_of(d.id) != "custom":
+            raise ApiError(ErrorCode.CONFLICT, f"{d.id} is shadowed by {holder}; remove that first to edit it")
         given, drop = _secrets(rt, d)
         ids = _confirmed(rt, d, body.acknowledge)
         _commit(rt, app_id, _row_values(d, ids, row["created_at"]), given, drop)

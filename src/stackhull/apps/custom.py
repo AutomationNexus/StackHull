@@ -323,7 +323,7 @@ def refresh(rt: Any) -> None:
         try:
             rt.registry.set_custom(found)
         except RegistryError as exc:  # keep the custom apps listed so far rather than dropping them all
-            log.warning("custom apps not refreshed: %s", exc.errors)
+            log.warning("custom apps not refreshed: %s", exc.errors)  # one bad definition is a known limit
 
 
 def unconfirmed(rt: Any, app_id: str) -> list[Guardrail]:

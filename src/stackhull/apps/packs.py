@@ -26,6 +26,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from stackhull import __version__
+from stackhull.apps import custom
 from stackhull.apps.fixtures import _chain, _tree
 from stackhull.apps.manifest import ID_RE, AppManifest, ManifestError, parse_manifest
 from stackhull.apps.registry import Registry, RegistryError
@@ -48,9 +49,6 @@ REPLACED = ".replaced-"  # root/.replaced-<id>-<hex>: the old tree, set aside wh
 SUFFIX_HEX = 8  # the random hex suffix of a .stage-/.replaced- directory
 LOCK = "packs"  # core.locks: serializes every change to the packs on disk
 LOCK_WAIT_S = 120.0
-
-
-CUSTOM_PREFIX = "custom-"  # operator custom apps are named custom-<slug>; a new pack app id may not use it
 
 
 class PackError(ValueError):
@@ -546,8 +544,9 @@ def _confirmed(src: Path, digest: str, expected_digest: str | None) -> None:
 
 def _reserved_prefix(manifest: PackManifest, grandfathered: Iterable[str]) -> list[str]:
     """Return the problems for app ids that start with the operator custom-app prefix and are not already installed."""
-    return [f"{manifest.id}: app id {app_id!r} starts with {CUSTOM_PREFIX!r}, which is reserved for operator-defined apps"
-            for app_id in manifest.apps if app_id.startswith(CUSTOM_PREFIX) and app_id not in set(grandfathered)]
+    kept = set(grandfathered)
+    return [f"{manifest.id}: app id {app_id!r} starts with {custom.PREFIX!r}, which is reserved for operator-defined apps"
+            for app_id in manifest.apps if app_id.startswith(custom.PREFIX) and app_id not in kept]
 
 
 def _source(
@@ -598,6 +597,12 @@ def install(
         if root.is_dir():
             manifest_id = getattr(_parse_pack_manifest(src)[0], "id", "")
             claimed_ids = claimed_by_others(root, manifest_id, reserved_ids=reserved_ids, root_uid=root_uid)
+    early = _parse_pack_manifest(src)[0]
+    if early is not None and ID.fullmatch(early.id) and root.is_dir():
+        recover(root, early.id)
+        early_dest = root / early.id
+        if early_dest.exists() or early_dest.is_symlink():  # say so before any other complaint about the source
+            raise PackError(f"{early_dest}: already exists; remove it first (--replace)")
     manifest, digest = _source(src, reserved_ids, claimed_ids)
     _confirmed(src, digest, expected_digest)
     if root.is_dir():
@@ -807,11 +812,12 @@ def _replace_locked(
     old = _old_manifest(root, pack_id) if pack_id else None
     loaded_old = next((info for info in state.packs if info.id == pack_id), None)
     old_apps = set(old.apps if old else ()) | set(loaded_old.apps if loaded_old else ())
-    new, digest = _source(src, reserved_ids, claimed, grandfathered=old_apps)  # ids the old version has stay legal
-    _confirmed(src, digest, expected_digest)
-    pack_id = new.id
-    if old is None:  # an old tree whose pack.yml does not parse: any app it could provide counts
+    if old is None and pack_id:  # an old tree whose pack.yml does not parse: any app it could provide counts
         old_apps |= _app_dirs(root / pack_id)
+    new, digest = _source(src, reserved_ids, claimed, grandfathered=old_apps)  # ids the old version has stay legal
+    if new.id != pack_id:
+        raise PackError(f"{src}: the pack id changed while it was being read; nothing was changed")
+    _confirmed(src, digest, expected_digest)
     if stuck := _vanishing(old_apps, new, set(installed())):
         raise PackError(f"cannot replace {pack_id}: the new pack no longer provides installed apps: "
                         f"{', '.join(stuck)}; cs remove <app> first")  # fmt: skip

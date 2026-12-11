@@ -1033,3 +1033,18 @@ def test_replace_refuses_a_new_app_id_with_the_reserved_prefix(tmp_path, state_d
     with pytest.raises(PackError, match="custom-new"):
         do_replace(source(tmp_path, "v2", apps=("custom-old", "custom-new")), root, state_dir)
     assert [p.version for p in loaded(root).packs] == ["1.0.0"]
+
+
+def test_install_over_an_existing_pack_says_to_use_replace_first(tmp_path):
+    root = tmp_path / "packs"
+    install(source(tmp_path, "v1", apps=("foo",)), root, reserved_ids=set())
+    with pytest.raises(PackError, match=r"--replace"):
+        install(source(tmp_path, "v2", apps=("custom-new",)), root, reserved_ids=set())
+
+
+def test_replace_keeps_a_reserved_prefix_id_when_the_old_manifest_does_not_parse(tmp_path, state_dir, no_safety):
+    root = tmp_path / "packs"
+    build_pack(root, "demo", apps=("custom-old", "foo"))
+    (root / "demo" / "pack.yml").write_text("not: [valid", encoding="utf-8")
+    done = do_replace(source(tmp_path, "v2", apps=("custom-old", "foo")), root, state_dir)
+    assert done.new.apps == ["custom-old", "foo"]

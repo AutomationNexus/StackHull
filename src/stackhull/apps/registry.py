@@ -301,7 +301,8 @@ class Registry:
         source = self.source_of(app_id)
         if source == "pack":
             d = self._packs.get(app_id)
-            return f"the app pack {d.parent.parent.name}" if d is not None else "an app pack"
+            name = d.parent.parent.name if d is not None else ""
+            return f"the app pack {name}" if name else "an app pack"
         return {"fixture": "a fixture app", "custom": "a custom app"}.get(source, "a bundled app")
 
     def source_of(self, app_id: str) -> str:

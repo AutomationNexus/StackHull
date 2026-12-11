@@ -301,3 +301,24 @@ def test_the_holder_message_names_who_holds_the_id(papi, tmp_path):
     papi.rt.registry.set_custom({})
     _pack_app(papi, tmp_path, "custom-x")
     assert papi.rt.registry.holder_of("custom-x") == "the app pack acme"
+
+
+def test_update_refused_while_a_pack_holds_the_id_and_its_secrets_survive(papi, tmp_path):
+    add_row(papi.rt, definition(slug="demo"))
+    papi.rt.registry.set_custom({})
+    _pack_app(papi, tmp_path, "custom-demo")
+    papi.rt.secrets.set("custom-demo-token", VALUE, kind="token", owner_app="custom-demo")
+    r = papi.client().put(f"{BASE}/custom-demo", json=body())
+    assert r.status_code == 409 and "acme" in json.dumps(r.json())
+    assert owned(papi.rt) == ["custom-demo-token"]
+
+
+def test_removing_the_pack_brings_a_shadowed_custom_app_back(papi, tmp_path):
+    add_row(papi.rt, definition(slug="demo"))
+    papi.rt.registry.set_custom({})
+    _pack_app(papi, tmp_path, "custom-demo")
+    custom.refresh(papi.rt)
+    assert papi.rt.registry.source_of("custom-demo") == "pack"
+    papi.rt.registry.set_packs({}, {})
+    custom.refresh(papi.rt)
+    assert papi.rt.registry.source_of("custom-demo") == "custom"
