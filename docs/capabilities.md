@@ -253,7 +253,7 @@ restart the consumer, undoing the stop. Its links are re-checked when it starts 
 
 | Situation | What Stackhull does |
 |---|---|
-| The provider is not installed | No link exists. The consumer runs unconfigured; nothing to undo. Installing the provider later creates and applies the link automatically. If the provider is removed (or switched away) while the consumer's unlink fails, the row is kept as "error" saying which entries stay in the consumer: remove them there, then sync again |
+| The provider is not installed | No link exists. The consumer runs unconfigured; nothing to undo. Installing the provider later creates and applies the link automatically. If the provider is removed (or switched away) while the consumer's unlink fails, the row is kept as "error" saying which entries stay in the consumer. A sync never clears it, and it joins the consumer to no provider network and never wins the provider slot: set the link to off (this retries the unlink and clears the error) or to manual |
 | The provider is installed after the consumer | The link is created on that install and applied straight away |
 | A managed entry was deleted inside the app | Re-created on the next sync, with an activity row saying it was deleted outside Stackhull |
 | The operator already made an equivalent entry by hand | Status "exists unmanaged"; Stackhull offers **Take over**, never a duplicate |

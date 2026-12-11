@@ -27,6 +27,7 @@ from stackhull.core.jobs import register_kind
 from stackhull.lifecycle import link_net, net_grants, records
 from stackhull.lifecycle.health import container_name
 from stackhull.lifecycle.link_net import _network_lock
+from stackhull.links import kept
 from stackhull.net import ipam
 
 log = logging.getLogger(__name__)
@@ -426,7 +427,7 @@ def providers(rt: Any, m: Any) -> list[Any]:
     out = {}
     for r in link_rows:
         p = apps.get(r["provider"])
-        if r["consumer"] != m.id or p is None or r["mode"] == "off" or r["status"] == "inactive":
+        if r["consumer"] != m.id or p is None or r["mode"] == "off" or r["status"] == "inactive" or kept.is_kept(r):
             continue
         if stacknet.stack_of(p) in stacks:
             out[p.id] = p
