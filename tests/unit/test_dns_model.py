@@ -8,6 +8,7 @@ from stackhull.dns.model import (
     OWNER_TAG,
     Record,
     comment_for,
+    is_ours,
     key,
     normalize_content,
     parse_comment,
@@ -48,3 +49,24 @@ def test_normalize_txt_unquotes_and_joins():
 def test_normalize_targets_lowercase_without_trailing_dot():
     assert normalize_content("CNAME", "Host.Example.COM.") == "host.example.com"
     assert normalize_content("MX", "Mail.Example.com.") == "mail.example.com"
+
+
+@pytest.mark.parametrize("word", ["Stackhull", "StackHull"])
+def test_both_spellings_of_the_owner_note_parse_to_the_same_source(word):
+    assert parse_comment(f"managed by {word} [app:demo]") == "app:demo"
+
+
+@pytest.mark.parametrize("c", ["managed by stackhull [a]", "managed by STACKHULL [a]", "managed by Other [a]",
+                               "managed by StackHull [a] extra", "managed by StackHull[a]"])
+def test_a_note_with_another_word_or_shape_stays_foreign(c):
+    assert parse_comment(c) is None
+
+
+def test_the_written_note_and_owner_stay_on_the_current_spelling():
+    r = Record("A", "a.example.com", "192.0.2.1", source="panel")
+    assert comment_for(r) == "managed by Stackhull [panel]" and r.owner == "cs"
+
+
+def test_both_owner_values_are_ours_and_other_values_are_not():
+    assert is_ours("cs") and is_ours("hull")
+    assert not any(is_ours(o) for o in ("foreign", "manual", "", None, "Hull"))

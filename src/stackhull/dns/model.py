@@ -9,12 +9,14 @@ from typing import Any, Literal
 
 RecordType = Literal["A", "AAAA", "CNAME", "TXT", "MX", "SRV", "CAA", "TLSA"]
 RECORD_TYPES: tuple[str, ...] = ("A", "AAAA", "CNAME", "TXT", "MX", "SRV", "CAA", "TLSA")
-Owner = Literal["cs", "manual", "foreign"]  # foreign: a live record without the owner comment
+Owner = Literal["cs", "hull", "manual", "foreign"]  # foreign: a live record without the owner comment
 
-OWNER_TAG = "managed by Stackhull"
+OWNER_TAG = "managed by Stackhull"  # the spelling written today
+PRODUCT_WORDS = ("Stackhull", "StackHull")  # both spellings are read as ours
+OURS = ("cs", "hull")  # owner values read as ours; only the first is written today
 MAX_COMMENT = 100  # Cloudflare's free-plan comment limit
 MAX_SOURCE = MAX_COMMENT - len(OWNER_TAG) - 3  # " [" + "]"
-_COMMENT = re.compile(re.escape(OWNER_TAG) + rf" \[([^\]\s]{{1,{MAX_SOURCE}}})\]")
+_COMMENT = re.compile(rf"managed by (?:{'|'.join(map(re.escape, PRODUCT_WORDS))}) \[([^\]\s]{{1,{MAX_SOURCE}}})\]")
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,11 @@ class Record:
         return hash((self.type, self.name, self.content, self.ttl, self.priority, self.source))
 
 
+def is_ours(owner: str | None) -> bool:
+    """Whether an owner value (a live record's or a backup row's) marks a record Stackhull manages."""
+    return owner in OURS
+
+
 def key(record: Record) -> tuple[str, str, str]:
     """Return the identity used to match a desired record with a live one."""
     return (record.type, record.name, record.source)
@@ -51,6 +58,11 @@ def comment_for(record: Record) -> str:
     if len(text) > MAX_COMMENT or parse_comment(text) != record.source:
         raise ValueError("record source does not fit the owner comment")
     return text
+
+
+def comment_matches(comment: str | None, record: Record) -> bool:
+    """Whether a live comment is the owner note for ``record`` in either product spelling (no rewrite needed)."""
+    return (comment or "") in {f"managed by {w} [{record.source}]" for w in PRODUCT_WORDS}
 
 
 def parse_comment(comment: str | None) -> str | None:

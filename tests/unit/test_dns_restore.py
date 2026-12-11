@@ -9,6 +9,8 @@ from _dns_helpers import PANEL, V4, Z, Zone, client, setup, tag
 from _forward_helpers import A6, widen
 
 from stackhull.dns import reconcile, restore, store
+from stackhull.dns.cloudflare import LiveRecord, from_json
+from stackhull.dns.model import Record
 
 
 @pytest.fixture(autouse=True)
@@ -194,3 +196,26 @@ def test_a_rolled_pin_under_the_same_id_is_not_patched_either(rt):
     res = restore.restore(rt, bid, client=client(zone))
     assert all(m != "PATCH" for m, _, _ in zone.writes()) and res.skipped == 1
     assert zone.records["t1"]["data"]["certificate"] == "bb" * 32
+
+
+@pytest.mark.parametrize("owner", ["cs", "hull"])
+def test_a_backup_row_with_either_owner_value_is_restored(owner):
+    live = [from_json({"id": "c1", "type": "A", "name": PANEL, "content": V4, "ttl": 300,
+                       "comment": "managed by StackHull [panel]"})]
+    row = {"id": "c9", "type": "A", "name": PANEL, "content": "192.0.2.77", "ttl": 300, "priority": None,
+           "data": None, "source": "panel", "owner": owner}
+    writes, skipped = restore.plan_restore([row], live, Z)
+    assert [(w[0], w[1].content, w[2]) for w in writes] == [("update", "192.0.2.77", "c1")] and skipped == []
+
+
+def test_a_backup_row_of_another_owner_is_not_restored_and_a_foreign_live_record_is_kept():
+    live = [from_json({"id": "f1", "type": "A", "name": PANEL, "content": V4, "ttl": 300, "comment": "managed by Other [panel]"})]
+    row = {"id": "c9", "type": "A", "name": PANEL, "content": V4, "ttl": 300, "priority": None, "data": None,
+           "source": "panel", "owner": "foreign"}
+    assert restore.plan_restore([row], live, Z) == ([], [])
+
+
+def test_a_live_record_marked_with_the_new_owner_value_is_deleted_when_the_backup_lacks_it():
+    live = [LiveRecord(Record("A", PANEL, V4, source="panel", owner="hull"), "c1", None)]
+    writes, _ = restore.plan_restore([], live, Z)
+    assert [(w[0], w[2]) for w in writes] == [("delete", "c1")]
