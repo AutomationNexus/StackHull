@@ -218,6 +218,20 @@ def app_network(db: Any, m: Any) -> str | None:
     return str(srow["network"]) if phase(db) == "done" else None
 
 
+def app_subnets(db: Any, m: Any) -> tuple[str, ...]:
+    """Return the v4 then v6 subnet of the stack network an app runs on, ``()`` while it is on the core network.
+
+    These are the app's own share of ``network.trusted_cidrs``: the edge joins every stack network, so proxy trust
+    for a segmented app is its stack network (the render adds the core network's after them).
+    """
+    row = get_by_name(db, name) if (name := app_network(db, m)) else None
+    if row is None:
+        return ()
+    net = view(row)
+    v6 = net.v6_subnet if net.v6_mode != "off" else None
+    return tuple(str(n) for n in (net.v4_subnet, v6) if n is not None)
+
+
 def app_states(db: Any) -> list[dict[str, Any]]:
     """Return every app's ``net_segmentation`` row, sorted by app id."""
     return [dict(r) for r in db.connection().execute("SELECT * FROM net_segmentation ORDER BY app_id")]
