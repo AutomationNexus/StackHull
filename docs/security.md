@@ -197,6 +197,8 @@ Stackhull moves a "Stackhull sign-in, then own login" app to its own login once 
 
 `cs doctor` covers the result: `auth.login_policy` (an app still waiting for its own login), `edge.lan_without_login` (an app with no login of its own on a LAN port), `edge.app_login_only` (an app published on its own login only) and `edge.app_login_off` (an app's own login is off, so the Stackhull sign-in is forced back on).
 
+RustDeskServer has no web interface and no login at all. Its **Own login** row only mirrors a flag its sign-in mode needs; its clients authenticate with the server key pair, not a password.
+
 Traefik is the built-in edge: it has no login of its own, is not an app you install, and is not in the table.
 
 ## Network isolation

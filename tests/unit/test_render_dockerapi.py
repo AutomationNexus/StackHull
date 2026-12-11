@@ -64,9 +64,43 @@ def test_the_proxy_forwards_get_with_the_exact_allow_regex_and_nothing_else():
         f"-allowGET={ALLOW}",
         "-proxysocketendpoint=/run/cs-dockerapi/docker.sock",
         "-proxysocketendpointfilemode=438",  # decimal 0666: the volume is private, the image's uid is unknown
+        "-watchdoginterval=30",
+        "-stoponwatchdog",
     ]
     assert not [a for a in cmd if a.startswith("-allow") and not a.startswith("-allowGET=")]  # no other method
     assert "-allowfrom" not in " ".join(cmd) and "-proxyport" not in " ".join(cmd)  # the unix socket only: no TCP
+
+
+def test_the_proxy_watches_the_host_socket_and_stops_so_the_restart_policy_can_act():
+    p = doc()["services"]["goldenfix-dockerapi"]
+    assert "-watchdoginterval=30" in p["command"] and "-stoponwatchdog" in p["command"]
+    assert p["restart"] == "unless-stopped"  # the stop is only useful because something starts the proxy again
+
+
+def test_every_bundled_docker_api_app_gets_the_watchdog_on_its_proxy():
+    """A consumer that loses the flags would fail quietly after a Docker engine update (Alloy ships nothing)."""
+    from stackhull.apps.registry import Registry
+    from stackhull.render.files import load_templates
+
+    consumers = [m for m in Registry.load().all() if dockerapi.enabled(m)]
+    assert {m.id for m in consumers} >= {"alloy", "homepage"}
+    for m in consumers:
+        digests = {k: "sha256:" + "a" * 64 for k in m.all_containers}
+        rendered = render_app(m, ctx(digests=digests), load_templates(m.id))
+        cmd = yaml.safe_load(rendered.compose_yaml)["services"][dockerapi.service(m.id)]["command"]
+        assert f"-watchdoginterval={dockerapi.WATCHDOG_SECONDS}" in cmd and "-stoponwatchdog" in cmd, m.id
+
+
+def test_the_proxy_never_gains_a_network_a_capability_or_a_writable_host_path():
+    """It runs as root, which is only acceptable while everything around it stays closed."""
+    p = doc()["services"]["goldenfix-dockerapi"]
+    assert p["network_mode"] == "none" and "networks" not in p and "ports" not in p
+    assert p["cap_drop"] == ["ALL"] and "cap_add" not in p and "privileged" not in p
+    assert p["security_opt"] == ["no-new-privileges:true"] and p["read_only"] is True
+    host = [v for v in p["volumes"] if v["type"] == "bind"]
+    assert host and all(v["read_only"] is True for v in host)  # every host path is read-only
+    assert [v for v in p["volumes"] if v["type"] != "bind"] == [
+        {"type": "volume", "source": "dockerapi", "target": "/run/cs-dockerapi"}]  # fmt: skip
 
 
 def test_the_proxy_holds_the_host_socket_read_only_and_the_private_volume():

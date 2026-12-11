@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 from stackhull.apps.registry import Registry
+from stackhull.backups.archive import archive_dir
 
 DOCS = Path(__file__).parents[2] / "docs"
 M = Registry.load().get("wg-easy")
@@ -52,3 +54,21 @@ def test_the_operator_docs_route_the_rotation_into_the_app():
     assert "cli db:admin:reset" in text and "cli db:admin:reset --password" in text
     assert "at least 12 characters" in text and "clears two-factor authentication" in text
     assert "cs credentials set wg-easy password --current" in text
+
+
+def test_a_backup_copies_the_database_online_without_an_undeclared_file_warning(tmp_path):
+    assert M.snapshot.sqlite == ("wg-easy.db",)
+    src = tmp_path / "WG-Easy"  # what the one config mount (/etc/wireguard) holds under v15
+    src.mkdir()
+    conn = sqlite3.connect(src / "wg-easy.db")
+    conn.execute("CREATE TABLE users_table (id INTEGER PRIMARY KEY, username TEXT)")
+    conn.execute("INSERT INTO users_table(username) VALUES ('admin')")
+    conn.commit()
+    conn.close()
+    (src / "wg0.conf").write_text("[Interface]\n", encoding="utf-8")
+    lines: list[str] = []
+    res = archive_dir(src, tmp_path / "a.tar.gz", sqlite_globs=list(M.snapshot.sqlite), label="wg-easy",
+                      log=lines.append)
+    assert not [ln for ln in lines if "undeclared" in ln]
+    assert res.methods == {"wg-easy.db": "online"} and res.quick_checks == {"wg-easy.db": "ok"}
+    assert not res.stopped  # a consistent copy, so no stop of the VPN server
