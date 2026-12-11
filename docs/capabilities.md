@@ -207,6 +207,15 @@ What each link actually creates:
 | Grafana ← ntfy | A provisioned contact point `ntfy` (webhook to the topic `cs-grafana`, Bearer token); never a notification policy, so choosing it as the default contact point stays a checklist step |
 | Alloy ← Loki | `config.alloy` with the log pipeline pushing to Loki's push URL; unlinked, a comment only |
 
+**Webhook sinks.** A `webhook-sink` provide declares a `webhook:` block: `fields` maps each form field to a
+qBittorrent token (`$1`-`$9`) or a literal word, and `require` lists the tokens that must be non-empty before the
+call is made. A sink without fields is a link error. A row in `sinks.json` that has no fields (written by an older
+release) is kept but left out of the script until the sink's own link syncs and rewrites it. A webhook-sink link
+being `ok` means the script and its files are written; it does not mean a call reached the sink. Delivery is
+reported by the doctor check `apps.webhook_delivery`: the script records the time and curl's exit code of a failed
+call in `webhook-delivery/<sink>.failed` under qBittorrent's config dir (never a key or URL) and removes it on the
+next success; the check warns for a failure in the past seven days and for a row without fields.
+
 **The safety rules that make this usable day to day:**
 
 - **Managed entries are named `<Provider> (CS)`** and tracked by id. The operator can rename one;

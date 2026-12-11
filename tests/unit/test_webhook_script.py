@@ -6,6 +6,7 @@ token is empty and never skips any other sink.
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import sys
@@ -28,7 +29,7 @@ SINKS = [
 ]
 ARGS = ["/data/torrents/tv/x", "tv", "My Show", "https://tracker.example.com/announce", "abc123", "1000"]
 SKIP_LINE = "cs-webhook: sinkbox skipped (missing required field)"
-# The crossseed-only render of the template as it was before WP-47, byte for byte.
+# The crossseed-only render of the template, byte for byte (no required-field guard around it).
 CROSSSEED_ONLY = (
     "#!/bin/sh\n"
     "# Managed by Stackhull: qBittorrent's \"run on torrent finished\" program. Rendered from the linked"
@@ -40,11 +41,24 @@ CROSSSEED_ONLY = (
     "  exit 0\n"
     "fi\n"
     "[ -r /scripts/webhooks.env ] && . /scripts/webhooks.env\n"
+    '# a failed delivery leaves "<epoch> <exit code>" in <sink>.failed (read by the doctor); a success removes it\n'
+    "DELIVERY_DIR=/config/webhook-delivery\n"
+    "delivered() {\n"
+    '  if [ "$2" -eq 0 ]; then\n'
+    '    rm -f "$DELIVERY_DIR/$1.failed" 2>/dev/null\n'
+    "  else\n"
+    '    echo "cs-webhook: $1 failed" >&2\n'
+    '    { mkdir -p "$DELIVERY_DIR" && printf \'%s %s\\n\' "$(date +%s)" "$2" > "$DELIVERY_DIR/$1.failed"; }'
+    " 2>/dev/null\n"
+    "  fi\n"
+    "  return 0\n"
+    "}\n"
     "\n"
     "curl --silent --show-error --fail --max-time 30 \\\n"
     '  --header "X-Api-Key: ${CS_SINK_CROSSSEED_KEY:-}" \\\n'
     '  --data-urlencode "infoHash=$5" \\\n'
-    '  "http://crossseed:2468/api/webhook" >/dev/null || echo "cs-webhook: crossseed failed" >&2\n'
+    '  "http://crossseed:2468/api/webhook" >/dev/null\n'
+    'delivered "crossseed" "$?"\n'
     "\n"
     "exit 0\n"
 )
@@ -68,7 +82,9 @@ def run(tmp_path, sinks, args, fail=()):
     env_file = tmp_path / "webhooks.env"
     env_file.write_text("CS_SINK_CROSSSEED_KEY='cs-secret-1'\nCS_SINK_SINKBOX_KEY='ua-secret-2'\n", encoding="utf-8")
     script = tmp_path / "ext.sh"
-    script.write_text(render(sinks).replace("/scripts/webhooks.env", str(env_file)), encoding="utf-8", newline="\n")
+    text = render(sinks).replace("/scripts/webhooks.env", str(env_file))
+    script.write_text(text.replace("/config/webhook-delivery", str(tmp_path / "delivery")), encoding="utf-8",
+                      newline="\n")  # fmt: skip
     res = subprocess.run(["sh", str(script), *args], capture_output=True, text=True, check=False,
                          env={"PATH": f"{bin_dir}:/usr/bin:/bin", "CALLS": str(log)})  # noqa: S603
     calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
@@ -125,6 +141,38 @@ def test_a_present_required_token_calls_both_sinks_and_skips_nothing(tmp_path):
     res, calls = run(failing, SINKS, ARGS, fail=("sinkbox:2469",))
     assert res.returncode == 0 and len(calls) == 2
     assert res.stderr.splitlines() == ["cs-webhook: sinkbox failed"]
+
+
+@POSIX_SH
+def test_a_failed_call_leaves_one_failure_file_and_a_later_success_removes_it(tmp_path):
+    failed = tmp_path / "delivery" / "sinkbox.failed"
+    res, _ = run(tmp_path, SINKS, ARGS, fail=("sinkbox:2469",))
+    assert res.returncode == 0 and failed.is_file()
+    assert re.fullmatch(r"\d+ 22\n", failed.read_text(encoding="utf-8"))  # epoch, curl's exit code; no key, no URL
+    assert sorted(p.name for p in failed.parent.iterdir()) == ["sinkbox.failed"]
+    res, _ = run(tmp_path, SINKS, ARGS)
+    assert res.returncode == 0 and not failed.exists()
+
+
+@POSIX_SH
+def test_a_skipped_sink_writes_no_failure_file(tmp_path):
+    run(tmp_path, SINKS, [ARGS[0], "", *ARGS[2:]], fail=("sinkbox:2469",))
+    assert not (tmp_path / "delivery" / "sinkbox.failed").exists()
+
+
+def test_the_script_and_the_doctor_check_agree_on_the_failure_directory():
+    from stackhull.apps import webhook_delivery_check as check
+    from stackhull.apps.registry import Registry
+
+    mounts = Registry.load().get("qbittorrent").containers.main.mounts
+    target = next(m.target for m in mounts if m.kind == "config")
+    assert f"DELIVERY_DIR={target}/{check.DELIVERY_DIR}\n" in render(SINKS)
+
+
+def test_a_row_without_fields_cannot_render_a_bodyless_request():
+    row = {k: v for k, v in SINKS[0].items() if k not in ("fields", "require")}
+    with pytest.raises(jinja2.UndefinedError):
+        render([row])
 
 
 def test_the_crossseed_only_render_is_unchanged_by_the_required_field_guard():
