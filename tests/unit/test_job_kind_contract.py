@@ -14,22 +14,46 @@ import pytest
 
 import stackhull.api.lifespan  # noqa: F401  (importing the package registers every kind)
 from stackhull.core import jobs
+from test_job_kinds_driven import DRIVEN_HERE
 
 REGISTERED = dict(jobs._KINDS)  # copied at import, before any test swaps the registry
 
-DRIVEN = {"update.digest"}
+DRIVEN = {
+    "adguard.dot_reconcile",
+    "app.close_ports",
+    "app.generation_upgrade",
+    "app.install",
+    "app.redeploy",
+    "app.restart",
+    "app.start",
+    "app.stop",
+    "dns.reconcile",
+    "edge.apply",
+    "edge.reconcile",
+    "health.sweep",
+    "links.sync",
+    "migrate.apply",
+    "migrate.finalize",
+    "migrate.rollback",
+    "net.forward_check",
+    "net.segment",
+    "net.stack_reconcile",
+    "secret.reharvest",
+    "secret.rotate",
+    "system.self_update",
+    "update.digest",
+    "vpn.boot_check",
+    "vpn.ipv6_watch",
+    "vpn.redeploy",
+    "vpn.verify",
+}
 NOT_YET_DRIVEN = {
-    "adguard.dot_reconcile", "app.close_ports", "app.generation_upgrade", "app.install", "app.pcd_check",
-    "app.redeploy", "app.remove", "app.restart", "app.start", "app.stop", "app.switch", "app.switch.finalize",
-    "app.switch.rollback", "app.takeover_undo", "auth.login_check", "auth.login_guard", "auth.login_policy",
-    "auth.setup_check", "backup.restore", "backup.run", "backup.verify", "cert.issue", "cert.safety_net",
-    "credentials.verify", "dns.reconcile", "edge.apply", "edge.reconcile", "edge.recover_move", "edge.set_app",
-    "health.sweep", "jobs.prune", "links.sync", "migrate.apply", "migrate.dryrun", "migrate.finalize",
-    "migrate.rollback", "mounts.reconcile", "net.forward_check", "net.grant_expire", "net.segment",
-    "net.stack_reconcile", "network.extra_create", "network.extra_delete", "network.extra_update", "secret.reharvest",
-    "secret.rotate", "stalwart.exchange", "storage.layout", "storage.ownership", "system.cleanup", "system.drift_check",
-    "system.self_update", "system.setup", "update.apply", "update.check", "update.rollback", "vpn.boot_check",
-    "vpn.ipv6_watch", "vpn.redeploy", "vpn.verify",
+    "app.pcd_check", "app.remove", "app.switch", "app.switch.finalize", "app.switch.rollback", "app.takeover_undo",
+    "auth.login_check", "auth.login_guard", "auth.login_policy", "auth.setup_check", "backup.restore",
+    "backup.run", "backup.verify", "cert.issue", "cert.safety_net", "credentials.verify", "edge.set_app",
+    "jobs.prune", "migrate.dryrun", "mounts.reconcile", "net.grant_expire", "network.extra_create",
+    "network.extra_delete", "network.extra_update", "stalwart.exchange", "storage.layout", "storage.ownership",
+    "system.cleanup", "system.drift_check", "system.setup", "update.apply", "update.check", "update.rollback",
 }
 
 
@@ -62,3 +86,7 @@ def test_every_kind_the_table_names_is_registered_and_the_lists_do_not_overlap()
 def test_update_digest_runs_to_a_terminal_status_through_the_runner(runner):
     rec = runner.run_inline("update.digest", {}, actor="scheduler")
     assert rec.status == "succeeded"
+
+
+def test_every_kind_the_driven_module_runs_is_listed_as_driven():
+    assert DRIVEN == DRIVEN_HERE | {"update.digest"}
