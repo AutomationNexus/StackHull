@@ -9,6 +9,7 @@ import { PageFallback } from './components/PageFallback'
 import { ServerUnreachable } from './components/ServerUnreachable'
 import { lazyPage } from './lib/lazyPage'
 import { Login } from './pages/Login'
+import { NotFound } from './pages/NotFound'
 
 // Every routed page except Login is its own chunk (WP-334), fetched when its route is first visited. Login stays
 // in the entry chunk: it is where an anonymous visitor lands, so it needs no extra round trip for code.
@@ -106,9 +107,11 @@ export function App() {
           <Route path="system/connections" element={<Redirect to="/links" />} />
           <Route path="system/migration" element={<Redirect to="/system/v1-import" />} />
           <Route path="activity" element={<Redirect to="/audit" />} />
+          {/* Last, and inside the gate and the shell: an unknown address keeps the nav, and a visitor without a
+              session signs in first, like on any other address. */}
+          <Route path="*" element={<NotFound />} />
         </Route>
       </Route>
-      <Route path="*" element={<main><h1>Page not found</h1></main>} />
     </Routes>
   )
 }
