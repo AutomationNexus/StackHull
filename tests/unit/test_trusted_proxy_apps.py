@@ -17,8 +17,8 @@ from stackhull.render.files import load_templates, open_subnets
 BUNDLED = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
 STATE = StatePaths(PurePosixPath("/var/lib/stackhull"))  # type: ignore[arg-type]
 CORE = ",".join(open_subnets("172.30.0.0/24", "172.30.0.1") + open_subnets("2001:db8:30::/64", "2001:db8:30::1"))
-OWN = ("10.89.5.0/24", "2001:db8:89:5::/64")
-OWN_CIDRS = ",".join(open_subnets("10.89.5.0/24", "10.89.5.1") + open_subnets("2001:db8:89:5::/64", "2001:db8:89:5::1"))
+OWN = ("198.51.100.0/24", "2001:db8:89:5::/64")
+OWN_CIDRS = ",".join(open_subnets("198.51.100.0/24", "198.51.100.1") + open_subnets("2001:db8:89:5::/64", "2001:db8:89:5::1"))
 KEYS = {
     "sftpgo": "SFTPGO_HTTPD__BINDINGS__0__PROXY_ALLOWED",
     "immich": "IMMICH_TRUSTED_PROXIES",
