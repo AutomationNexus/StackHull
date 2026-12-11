@@ -647,6 +647,10 @@ def test_a_lost_docker_daemon_is_a_warning_that_turns_critical(api, monkeypatch)
     def down(*a, **k):
         raise DockerUnavailable("The Docker daemon is not reachable.")
 
+    from stackhull.lifecycle import docker_watch
+
+    clock = [1000.0]
+    monkeypatch.setattr(docker_watch, "_clock", lambda: clock[0])
     install(api.rt, "a")
     for name in ("list_containers", "inspect_container"):
         monkeypatch.setattr(api.rt.docker, name, down)
@@ -656,8 +660,11 @@ def test_a_lost_docker_daemon_is_a_warning_that_turns_critical(api, monkeypatch)
     assert first["counts"]["warning"] == 1 and first["counts"]["critical"] == 0
     assert [e for e in events] == ["docker_unreachable"]  # one event as the episode opens
 
-    second = attention.collect(api.rt, now=NOW)
-    assert [i["severity"] for i in second["items"] if i["kind"] == "docker.unreachable"] == ["warning"]
+    for _ in range(4):  # a busy panel rebuilds every 15 s: a minute of builds is not the escalation window
+        clock[0] += 15
+        busy = attention.collect(api.rt, now=NOW)
+        assert [i["severity"] for i in busy["items"] if i["kind"] == "docker.unreachable"] == ["warning"]
+    clock[0] = 1000.0 + docker_watch.CRITICAL_AFTER_S  # the episode has now lasted the whole window
     third = attention.collect(api.rt, now=NOW)
     assert [i["severity"] for i in third["items"] if i["kind"] == "docker.unreachable"] == ["critical"]
     assert events == ["docker_unreachable"]  # the escalation does not repeat the event
@@ -672,6 +679,27 @@ def test_a_lost_docker_daemon_is_a_warning_that_turns_critical(api, monkeypatch)
     again = attention.collect(api.rt, now=NOW)
     assert [i["severity"] for i in again["items"] if i["kind"] == "docker.unreachable"] == ["warning"]
     assert events == ["docker_unreachable", "docker_unreachable"]
+
+
+def test_a_daemon_error_after_a_list_that_answered_opens_no_episode(api, monkeypatch):
+    """The container list reached Docker this build: one inspect's DockerUnavailable is that source's error only."""
+    from stackhull import notify
+    from stackhull.lifecycle import docker_watch, shared_vpn
+
+    events: list[str] = []
+    monkeypatch.setattr(notify, "SINKS", [lambda event, data: events.append(event)])
+
+    def down(*a, **k):
+        raise DockerUnavailable("The Docker daemon is not reachable.")
+
+    install(api.rt, "a")
+    monkeypatch.setattr(api.rt.docker, "list_containers", lambda labels, all=True: [])
+    monkeypatch.setattr(api.rt.docker, "inspect_container", down)
+    monkeypatch.setattr(shared_vpn, "deployed", lambda r: ["a"])
+    doc = attention.collect(api.rt, now=NOW)
+    assert [i for i in doc["items"] if i["kind"] == "docker.unreachable"] == []
+    assert "source.error:vpn.tunnel" in [i["id"] for i in doc["items"]]
+    assert not docker_watch.down() and events == []
 
 
 def test_a_raising_daemon_source_is_a_source_error_not_a_failed_route(api):

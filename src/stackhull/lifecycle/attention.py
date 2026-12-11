@@ -538,7 +538,10 @@ def collect(rt: Any, *, now: datetime | None = None) -> dict[str, Any]:
             docs.extend([_check(i) for i in fn(ctx)])  # all of a source's items or none
         except Exception as exc:  # a source must never take the route down
             failed(name, exc)
-            if isinstance(exc, DockerUnavailable) and daemon is not None:
+            # the daemon is down only when the container list itself failed; another call's DockerUnavailable after
+            # a list that answered (a one-off inspect error) is that source's own error, not an episode step
+            listed = isinstance(ctx.memo.get("containers"), dict)
+            if isinstance(exc, DockerUnavailable) and daemon is not None and not listed:
                 if not daemon_down:
                     docker_watch.note_down()  # one episode step per build, not one per failing source
                 daemon_down = True
