@@ -603,6 +603,14 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
     all_pins = bool(pin_ids) and pin_ids <= gone  # the approval removes every Stackhull pin at once (WP-203)
     ready: list[tuple[store.Pending, Record, bool]] = []  # the row, its record, whether it is a re-stamp
     for p in chosen:
+        if p.action not in store.PENDING_ACTIONS:  # a legacy row (``update_foreign``) no handler writes any more
+            store.drop_pending(rt.db, p.id)  # settled once: it would fail every apply; the next run re-plans it
+            res.skipped += 1
+            why = (f"dropped: the queued action {p.action!r} is no longer supported; the next DNS run plans "
+                   "this record again")  # fmt: skip
+            log_line(f"dns apply: queue row {p.id} {why}")
+            row(p, "skipped", why)
+            continue
         try:
             body = json.loads(p.record_json)
             rec = Record(**body["record"])
