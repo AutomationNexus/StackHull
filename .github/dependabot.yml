@@ -1,7 +1,8 @@
 version: 2
-# One grouped minor/patch PR per ecosystem each week; majors are held back
-# until they have been tested deliberately (the 1.0.0 pin set is gated on a
-# real host). Security updates do not depend on this file.
+# One grouped minor/patch PR per ecosystem each week. pip and npm majors are held
+# back until they have been tested deliberately (the 1.0.0 pin set is gated on a
+# real host). Action majors arrive on the same weekly schedule for a deliberate
+# review and are never auto-merged. Security updates do not depend on this file.
 updates:
   - package-ecosystem: pip
     directory: /

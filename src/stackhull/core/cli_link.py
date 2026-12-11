@@ -106,7 +106,8 @@ def fix_cli_link(*, euid: int) -> str:
     try:
         if not link.parent.is_dir():
             os.makedirs(link.parent, mode=0o755, exist_ok=True)
-            os.chmod(link.parent, 0o755)  # nosec B103 - the mode makedirs would have used
+            # the mode makedirs would have used
+            os.chmod(link.parent, 0o755)  # nosec B103
         os.symlink(_TARGET, link)
     except FileExistsError:
         raise RuntimeError(f"{_LINK} appeared meanwhile; it was left alone") from None

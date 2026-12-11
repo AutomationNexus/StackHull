@@ -65,7 +65,8 @@ def default_health(port: int, *, timeout: float = 90.0) -> bool:
     url = f"http://127.0.0.1:{port}/api/health"
     while time.monotonic() < deadline:
         try:
-            with urllib.request.urlopen(url, timeout=3) as reply:  # nosec B310 - loopback health probe
+            # the URL is a loopback health probe built above
+            with urllib.request.urlopen(url, timeout=3) as reply:  # nosec B310
                 if reply.status == 200:
                     return True
         except (OSError, urllib.error.URLError):

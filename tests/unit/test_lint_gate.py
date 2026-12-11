@@ -81,9 +81,33 @@ def test_lint_tool_pins_match_the_ci_workflow() -> None:
 # Ruff reports a rule code as a family letter (or two) followed by a number. The
 # `select` block names prefixes (`E4`, `E7`, `E9`) and whole families (`F`, `D`,
 # `B`, `S`) or two-letter families (`UP`, `SIM`); a suppression naming anything
-# else silences a rule that is not selected and is therefore misleading.
-NOQA_DIRECTIVE = re.compile(r"#\s*noqa:\s*([A-Z0-9]+(?:\s*,\s*[A-Z0-9]+)*)")
+# else silences a rule that is not selected and is therefore misleading. Every
+# directive on a line is checked, including one after an earlier directive; a
+# directive that names no rule suppresses everything and is an offender. The
+# leading code run is checked even when an explanation follows it.
+NOQA_DIRECTIVE = re.compile(r"#\s*noqa\b")
+NOQA_CODES = re.compile(r"[A-Z]+\d+(?:\s*,\s*[A-Z]+\d+)*")
 RULE_CODE = re.compile(r"([A-Z]+)(\d+)")
+
+
+def _noqa_codes(line: str) -> list[str | None]:
+    """Each directive's rule codes; ``None`` marks a directive that names none."""
+    matches = list(NOQA_DIRECTIVE.finditer(line))
+    found: list[str | None] = []
+    for index, match in enumerate(matches):
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(line)
+        tail = line[match.end():end].lstrip()
+        if not tail.startswith(":"):
+            found.append(None)
+            continue
+        body = tail[1:].strip()
+        codes = NOQA_CODES.match(body)
+        if codes:
+            found.extend(part.strip() for part in codes.group(0).split(","))
+        elif not body:
+            found.append(None)
+        # else: prose that mentions a directive, not a live one
+    return found
 
 
 def _selectors() -> list[str]:
@@ -111,11 +135,10 @@ def test_noqa_comments_name_selected_rules() -> None:
     for tree in ("src", "tests"):
         for path in sorted((ROOT / tree).rglob("*.py")):
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-                match = NOQA_DIRECTIVE.search(line)
-                if not match:
-                    continue
-                for code in (part.strip() for part in match.group(1).split(",")):
-                    if RULE_CODE.fullmatch(code) and not _rule_is_selected(code):
+                for code in _noqa_codes(line):
+                    if code is None:
+                        offenders.append(f"{path.relative_to(ROOT)}:{number}: no rule named")
+                    elif not _rule_is_selected(code):
                         offenders.append(f"{path.relative_to(ROOT)}:{number}: {code}")
     assert not offenders, "noqa names a rule outside ruff's select:\n" + "\n".join(offenders)
 
