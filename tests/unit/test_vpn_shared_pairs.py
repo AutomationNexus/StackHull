@@ -14,7 +14,7 @@ from test_vpn_every_app import SHARED, manifest, member, render, tunnel
 from stackhull.apps import vpn
 from stackhull.apps.registry import Registry
 
-SELKIES = {"CUSTOM_PORT": "3010", "CUSTOM_HTTPS_PORT": "3011", "CUSTOM_WS_PORT": "8092"}
+SELKIES = {"CUSTOM_PORT": "3010", "CUSTOM_HTTPS_PORT": "3011"}
 OFF = {"enabled": False}
 
 
@@ -45,15 +45,15 @@ def test_firefox_moves_its_selkies_ports_and_chrome_keeps_its_own():
     moved = vpn.effective(ff, {"vpn": SHARED})
     main = moved.containers.main
     assert {k: main.env[k] for k in SELKIES} == SELKIES
-    assert (main.web_port, moved.health.probe().port, tuple(main.listens)) == (3011, 3011, (3010, 8092))
+    assert (main.web_port, moved.health.probe().port, tuple(main.listens)) == (3011, 3011, (3010,))
     http = moved.routes.http
     assert (http.port, http.backend_scheme, http.tls_verify) == (3011, "https", False)
-    assert vpn.main_ports(ff, shared=True) == {3010, 3011, 8092}
+    assert vpn.main_ports(ff, shared=True) == {3010, 3011}
     assert vpn.clashes(ff, {"chrome": vpn.main_ports(chrome, shared=True)}) == []
     assert vpn.clashes(chrome, {"firefox": vpn.main_ports(ff, shared=True)}) == []
 
 
-def test_firefoxs_shared_render_carries_the_three_env_vars_and_its_other_renders_none():
+def test_firefoxs_shared_render_carries_the_two_port_env_vars_and_its_other_renders_none():
     shared = services(render("firefox", SHARED, exposure="domain"))["firefox"]["environment"]
     assert {k: shared[k] for k in SELKIES} == SELKIES
     env = services(render("firefox", OFF, exposure="domain"))["firefox"]["environment"]

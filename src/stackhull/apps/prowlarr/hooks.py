@@ -37,7 +37,8 @@ def _link(ctx, provider, implementation):
     ctx.http.headers["X-Api-Key"] = ctx.secrets.get("api_key").reveal()
     key = provider.secret("api_key").reveal()
     ctx.remember(key)
-    values = {"prowlarrUrl": "http://prowlarr:9696",
+    own = f"http://{ctx.app.id}:{ctx.app.http_port}"  # Prowlarr's own alias and port (a shared VPN moves the port)
+    values = {"prowlarrUrl": own,
               "baseUrl": f"http://{provider.alias}:{provider.port}", "apiKey": key}  # fmt: skip
     return ensure_application(ctx, API, name=f"{implementation} (CS)", implementation=implementation, values=values)
 

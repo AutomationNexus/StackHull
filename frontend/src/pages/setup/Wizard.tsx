@@ -80,7 +80,7 @@ export function Wizard({ steps = STEPS }: { steps?: WizardStep[] }) {
           <section className="panel setup-step" aria-label="v1 install found">
             <div className="panel-head"><h2>A v1 install was found</h2></div>
             <div className="panel-body">
-              <p>{`Stackhull v1${v1 ? ` ${v1}` : ''} is installed on this host. The migration imports its storage, network, domain and apps, so those setup steps are skipped.`}</p>
+              <p>{`The predecessor (cognitivesystems${v1 ? ` ${v1}` : ' 0.1.x'}) is installed on this host. The migration imports its storage, network, domain and apps, so those setup steps are skipped.`}</p>
               <Link to="/system/v1-import">Continue to System, v1 import</Link>
             </div>
           </section>

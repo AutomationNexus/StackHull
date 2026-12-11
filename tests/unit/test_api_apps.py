@@ -29,7 +29,7 @@ def test_list_apps_and_the_installed_filter(api):
     c = api.client()
     body = c.get("/api/apps").json()
     assert [a["id"] for a in body["apps"]] == ["base", "solo", "web"]
-    assert set(body["apps"][0]) == {"id", "name", "group", "installed", "state", "url", "lan_port",
+    assert set(body["apps"][0]) == {"id", "name", "group", "installed", "state", "unhealthy", "url", "lan_port",
                                    "update_available", "update_manual_only", "source", "has_icon", "switch",
                                    "install_exposure", "needs_domain", "lan_risks", "lan_risk_messages", "domain_risk_messages",
                                    "publish_legacy", "capabilities", "install_note"}  # WP-323a, Phase 5 badges
@@ -222,3 +222,14 @@ def test_list_apps_carries_the_store_badges(cli):
     assert rows["gpuapp"]["capabilities"] == ["gpu"]
     assert rows["gpuapp"]["install_note"] == "Needs 4 GiB of RAM."
     assert rows["base"]["capabilities"] == [] and rows["base"]["install_note"] is None
+
+
+def test_a_running_app_with_an_unhealthy_container_is_flagged():
+    from stackhull.lifecycle import status
+
+    ok = {"Name": "a-main", "State": "running", "Health": "healthy"}
+    sick = {"Name": "a-db", "State": "running", "Health": "unhealthy"}
+    assert not status._sick([ok])
+    assert status._sick([ok, sick])
+    assert not status._sick([ok, sick], frozenset({"a-db"}))  # an essential: false sidecar is not judged
+    assert not status._sick([{"Name": "a-db", "State": "exited", "Health": "unhealthy"}])

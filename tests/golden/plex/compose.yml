@@ -7,7 +7,6 @@ services:
   plex:
     container_name: cs-plex
     environment:
-      MAP_SERVICE_PORT: '64209'
       PGID: '911'
       PLEX_CLAIM: ${CS_SECRET__CLAIM:-}
       PUID: '911'
@@ -18,7 +17,7 @@ services:
       io.stackhull.app: plex
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:8e89646e2d69213eae0d64a4837b8636c14b056889c7ff1c3c6acedac8a6f95b
+      io.stackhull.render-hash: sha256:23a16a755d099a0ada3eaef053de459a4a9b6325e5118b2266741d5162cd07d5
       io.stackhull.rev: '1'
       io.stackhull.service: plex
       io.stackhull.tag: 1.43.6.11212-fa660d0cd-ls336
