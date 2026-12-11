@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from _links_helpers import LinkCtx
 
 from stackhull.apps.manifest import load_manifest
+from stackhull.apps.plex import hooks
 from stackhull.lifecycle import hookctx
 from stackhull.lifecycle.hooks import CertInfo, V1App
 
@@ -155,6 +157,33 @@ def test_configure_creates_the_movie_and_tv_libraries_on_a_plex_with_none(pilot)
         "show", "tv.plex.agents.series", "Plex TV Series", "/homeserver/data/media/tvshows")
     again = phase(env, "configure", mode="reconcile")
     assert again.ok and again.writes == 0 and len(env.plex.creates) == 2
+
+
+def test_configure_retries_a_create_the_fresh_claim_still_refuses(pilot, fake_config_wait):
+    """Reads are served a little before writes right after the claim: a refused create is retried, not failed."""
+    env = pilot("plex")
+    env.plex.refused_creates = 2  # the next two section POSTs answer 403, as the signing-in server does
+    res = phase(env, "configure", mode="reconcile")
+    assert res.ok and res.writes == 4  # two refused attempts, then each library created
+    assert sorted(c["name"] for c in env.plex.creates) == ["Movies", "TV Shows"]
+    assert 0 < fake_config_wait[0] < hooks.SIGNIN_WAIT_S
+
+
+def test_configure_gives_up_on_a_create_that_stays_refused(pilot, fake_config_wait):
+    env = pilot("plex")
+    env.plex.refused_creates = 10_000  # the sign-in window never ends for writes
+    res = phase(env, "configure", mode="reconcile")
+    assert not res.ok and "POST /library/sections (" in res.message and "answered 403" in res.message
+    assert fake_config_wait[0] >= hooks.SIGNIN_WAIT_S and env.plex.creates == []
+
+
+def test_configure_fails_at_once_on_a_hard_create_error(pilot, fake_config_wait):
+    """Only the sign-in refusals are waited out: any other answer fails the create at once, without the wait."""
+    env = pilot("plex")
+    env.plex.create_error = 500
+    res = phase(env, "configure", mode="reconcile")
+    assert not res.ok and re.fullmatch(r"LinkFailed: POST /library/sections \((TV Shows|Movies)\) answered 500", res.message)
+    assert fake_config_wait[0] == 0 and env.plex.creates == []
 
 
 def test_configure_leaves_an_operators_existing_sections_alone(pilot):
