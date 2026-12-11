@@ -532,3 +532,146 @@ def test_the_shared_middlewares_are_written_before_any_router_file(env):
     assert "dynamic/_middlewares.yml" in written and "dynamic/_edge.yml" in written
     assert written.index("dynamic/_middlewares.yml") < min(
         written.index(p) for p in written if p.startswith("dynamic/") and p != "dynamic/_middlewares.yml")
+
+
+# -- a pending edge apply survives a manager restart -------------------------------------------------------------------
+
+
+class FakeRunner:
+    def __init__(self, accepting=True):
+        self.accepting, self.submitted = accepting, []
+
+    def submit(self, kind, params, *, actor):
+        self.submitted.append((kind, params, actor))
+        return len(self.submitted)
+
+
+def pending(rt):
+    from stackhull.core import runtime_state
+
+    return runtime_state.get(rt.db, edge.PENDING_KEY)
+
+
+def test_apply_request_survives_a_restart(env):
+    env.runner = FakeRunner(accepting=False)  # the manager is stopping (or a CLI process): nothing can be queued
+    edge.trigger_apply(env)
+    assert env.runner.submitted == [] and pending(env)["links"] is False
+    env.runner = FakeRunner()  # the next start
+    edge.recover_pending_apply(env)
+    assert env.runner.submitted == [("edge.apply", {}, "system")]
+
+
+def test_a_recorded_links_request_is_replayed_with_the_links_sync(env):
+    env.runner = FakeRunner(accepting=False)
+    edge._on_settings(env)("edge", ["domain"], "operator")
+    edge.trigger_apply(env)  # a plain request after it keeps the links sync that is still owed
+    assert pending(env)["links"] is True
+    env.runner = FakeRunner()
+    edge.recover_pending_apply(env)
+    assert env.runner.submitted == [("edge.apply", {"links": True}, "system")]
+
+
+def test_a_successful_apply_clears_the_pending_request(env):
+    env.runner = FakeRunner()
+    add(env, "appsso")
+    edge.trigger_apply(env)
+    assert pending(env) is not None
+    edge._apply_job(StubCtx(env), {})
+    assert pending(env) is None
+    edge.recover_pending_apply(env)
+    assert len(env.runner.submitted) == 1  # nothing owed at the next start
+
+
+def test_a_failed_apply_keeps_the_pending_request(env, monkeypatch):
+    env.runner = FakeRunner()
+    add(env, "appsso")
+    edge.trigger_apply(env)
+    monkeypatch.setattr(edge, "render_edge", lambda *a, **kw: (_ for _ in ()).throw(EdgeRenderError("appsso: dup")))
+    with pytest.raises(EdgeRenderError):
+        edge._apply_job(StubCtx(env), {})
+    assert pending(env) is not None
+
+
+def test_newer_apply_request_is_not_cleared_by_an_older_apply(env, monkeypatch):
+    env.runner = FakeRunner()
+    edge.trigger_apply(env)
+    real = edge.apply_edge
+
+    def apply_with_a_trigger_during_it(ctx, **kw):
+        edge.trigger_apply(env)  # an install committed while this apply was running
+        return real(ctx, **kw)
+
+    monkeypatch.setattr(edge, "apply_edge", apply_with_a_trigger_during_it)
+    edge._apply_job(StubCtx(env), {})
+    assert pending(env) is not None
+    env.runner = FakeRunner()
+    edge.recover_pending_apply(env)
+    assert env.runner.submitted == [("edge.apply", {}, "system")]
+
+
+def test_an_apply_without_links_keeps_a_request_for_the_links_sync(env, monkeypatch):
+    from stackhull.links import reconcile
+
+    monkeypatch.setattr(reconcile, "on_domain_changed", lambda rt: None)
+    env.runner = FakeRunner()
+    edge.trigger_apply(env, links=True)
+    edge._apply_job(StubCtx(env), {})
+    assert pending(env)["links"] is True
+    edge._apply_job(StubCtx(env), {"links": True})
+    assert pending(env) is None
+
+
+def test_the_nightly_reconcile_settles_a_plain_request(env):
+    env.runner = FakeRunner()
+    edge.trigger_apply(env)
+    edge._reconcile_job(StubCtx(env), {})
+    assert pending(env) is None
+
+
+def test_the_pending_apply_hook_needs_a_domain(env, monkeypatch):
+    env.runner = FakeRunner(accepting=False)
+    edge.trigger_apply(env)
+    env.runner = FakeRunner()
+    monkeypatch.setattr(env, "settings", SimpleNamespace(edge=SimpleNamespace(domain="")))
+    edge.recover_pending_apply(env)
+    edge.trigger_apply(env)  # nothing to apply without a domain: nothing is recorded or queued either
+    assert env.runner.submitted == []
+
+
+def test_the_pending_apply_hook_leaves_a_queued_apply_alone(env):
+    env.runner = FakeRunner(accepting=False)
+    edge.trigger_apply(env)
+    with env.db.transaction() as conn:
+        conn.execute("INSERT INTO jobs(kind, status, created_at, actor, log_path) "
+                     "VALUES ('edge.apply', 'queued', '2026-01-01T00:00:00Z', 'system', 'x.log')")
+    env.runner = FakeRunner()
+    edge.recover_pending_apply(env)
+    assert env.runner.submitted == []
+
+
+def test_the_pending_apply_hook_never_raises(env, monkeypatch, caplog):
+    from stackhull.core import runtime_state
+
+    monkeypatch.setattr(runtime_state, "get", lambda *a: (_ for _ in ()).throw(RuntimeError("db gone")))
+    env.runner = FakeRunner()
+    edge.recover_pending_apply(env)
+    assert env.runner.submitted == [] and "pending edge apply could not be queued" in caplog.text
+
+
+def test_a_failed_record_still_queues_the_apply(env, monkeypatch, caplog):
+    from stackhull.core import runtime_state
+
+    monkeypatch.setattr(runtime_state, "put", lambda *a: (_ for _ in ()).throw(RuntimeError("db locked")))
+    env.runner = FakeRunner()
+    edge.trigger_apply(env)
+    assert env.runner.submitted == [("edge.apply", {}, "system")] and "could not record" in caplog.text
+
+
+def test_the_pending_apply_hook_runs_after_the_route_takeover_recovery():
+    from stackhull.api import lifespan
+    from stackhull.lifecycle import route_takeover
+    from stackhull.lifecycle import startup as startup_reconcile
+
+    hooks = lifespan.STARTUP_HOOKS
+    assert hooks.index(route_takeover.recover) < hooks.index(edge.recover_pending_apply)
+    assert hooks.index(edge.recover_pending_apply) < hooks.index(startup_reconcile.start_reconcile)

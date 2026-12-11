@@ -12,8 +12,10 @@ import logging
 import os
 import re
 import stat
+import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +23,7 @@ import yaml
 
 from stackhull.apps import linknet
 from stackhull.apps.registry import RegistryError
-from stackhull.core import activity
+from stackhull.core import activity, runtime_state
 from stackhull.core.atomic import atomic_write
 from stackhull.core.checks import CheckContext, CheckResult, register_check
 from stackhull.core.jobs import JobCancelled, JobConflict, JobContext, register_kind
@@ -645,15 +647,83 @@ def close_ports(ctx: JobContext, app_id: str) -> None:
     ctx.log(f"{app_id}: stopped publishing its legacy host ports")
 
 
+PENDING_KEY = "edge.apply_pending"  # runtime_state: {"since": iso, "id": hex, "links": bool} while an apply is due
+
+
+def _mark_pending(rt: Any, links: bool) -> None:
+    """Record durably that an edge apply is due, so a manager that dies before it finishes still owes it.
+
+    ``links`` is OR-ed with an earlier request; every write gets a fresh ``id``, so an apply that read an older
+    request never settles this one. Best effort: a failed write is logged and the apply is still queued.
+    """
+    try:
+        with rt.db.transaction():
+            seen = runtime_state.get(rt.db, PENDING_KEY)
+            links = links or (isinstance(seen, dict) and bool(seen.get("links")))
+            runtime_state.put(rt.db, PENDING_KEY, {
+                "since": datetime.now(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z"),
+                "id": uuid.uuid4().hex, "links": bool(links),
+            })  # fmt: skip
+    except Exception:  # the in-process apply below still runs; the nightly reconcile catches up
+        log.exception("could not record the pending edge apply")
+
+
+def _settle_pending(rt: Any, seen: Any, *, links: bool) -> None:
+    """Clear the pending request an apply read before it started, unless a newer one replaced it meanwhile.
+
+    An apply without ``links`` leaves a request that asked for the links sync: the apply that carries it settles it.
+    """
+    if seen is None or (isinstance(seen, dict) and seen.get("links") and not links):
+        return
+    try:
+        runtime_state.compare_delete(rt.db, PENDING_KEY, seen)
+    except Exception:  # a kept request only costs one more apply at the next start
+        log.exception("could not clear the pending edge apply")
+
+
+def _read_pending(rt: Any) -> Any:
+    try:
+        return runtime_state.get(rt.db, PENDING_KEY)
+    except Exception:  # nothing to settle then; the request (if any) stays for the next start
+        log.exception("could not read the pending edge apply")
+        return None
+
+
 def trigger_apply(rt: Any, *, links: bool = False) -> None:
-    """Queue ``edge.apply`` after an install, remove or settings change (daemon only).
+    """Record and queue ``edge.apply`` after an install, remove or settings change.
 
     ``links``: the domain changed, so the job queues a sync of every link once the apply succeeded (WP-109).
-    Without job workers (the CLI) nothing is queued; the nightly reconcile catches up.
+    The request is stored first (``edge.apply_pending``), so a manager that dies before the apply finishes
+    queues it again at its next start (``recover_pending_apply``). Without job workers (the CLI) only the
+    request is stored; the next manager start or the nightly reconcile catches up.
     """
+    if not rt.settings.edge.domain:
+        return
+    _mark_pending(rt, links)
     runner = getattr(rt, "runner", None)
-    if runner is not None and runner.accepting and rt.settings.edge.domain:
+    if runner is not None and runner.accepting:
         runner.submit("edge.apply", {"links": True} if links else {}, actor="system")
+
+
+def recover_pending_apply(rt: Any) -> None:
+    """Startup hook: queue the edge apply a previous manager recorded but never finished.
+
+    Nothing happens without a recorded request, without ``edge.domain``, or while an ``edge.apply`` is already
+    queued or running. A failure is logged and never stops the start; the nightly reconcile still catches up.
+    """
+    try:
+        seen = runtime_state.get(rt.db, PENDING_KEY)
+        if seen is None or not rt.settings.edge.domain:
+            return
+        if rt.db.connection().execute(
+            "SELECT 1 FROM jobs WHERE kind = 'edge.apply' AND status IN ('queued','running') LIMIT 1"
+        ).fetchone():
+            return
+        links = isinstance(seen, dict) and bool(seen.get("links"))
+        log.info("an edge apply requested before the last stop never finished; queueing it now")
+        trigger_apply(rt, links=links)
+    except Exception:  # a startup hook never stops the start
+        log.exception("the pending edge apply could not be queued; the nightly reconcile catches up")
 
 
 def trigger_reconcile(rt: Any) -> None:
@@ -666,7 +736,12 @@ def trigger_reconcile(rt: Any) -> None:
 
 
 def _apply_job(ctx: JobContext, p: dict[str, Any]) -> EdgeResult:
-    """``edge.apply``; with ``links`` a links sync follows a successful apply, as its own job (never raises)."""
+    """``edge.apply``; with ``links`` a links sync follows a successful apply, as its own job (never raises).
+
+    The pending request read before the apply is cleared once everything succeeded; a failure leaves it for the
+    next start, and a request recorded during the apply survives (it is newer than the one read here).
+    """
+    seen = _read_pending(ctx.runtime)
     result = apply_edge(ctx)
     if p.get("links"):
         from stackhull.links import reconcile as links  # links imports the lifecycle
@@ -682,6 +757,15 @@ def _apply_job(ctx: JobContext, p: dict[str, Any]) -> EdgeResult:
         from stackhull.lifecycle import watchers  # noqa: PLC0415 - watchers imports hookctx, which imports this
 
         watchers.after_change(ctx)  # every tile's href is on the new domain; the lock set holds each watcher
+    _settle_pending(ctx.runtime, seen, links=bool(p.get("links")))
+    return result
+
+
+def _reconcile_job(ctx: JobContext, p: dict[str, Any]) -> EdgeResult:
+    """``edge.reconcile``: a full apply too, so it settles a pending request that needs no links sync."""
+    seen = _read_pending(ctx.runtime)
+    result = reconcile_edge(ctx)
+    _settle_pending(ctx.runtime, seen, links=False)
     return result
 
 
@@ -832,7 +916,7 @@ def _verified(job: Callable[[JobContext, dict[str, Any]], Any],
 
 
 register_kind("edge.apply", _verified(_apply_job, _edge_locks), locks=lambda p, rt: [])
-register_kind("edge.reconcile", _verified(lambda ctx, p: reconcile_edge(ctx), _edge_locks), locks=lambda p, rt: [])
+register_kind("edge.reconcile", _verified(_reconcile_job, _edge_locks), locks=lambda p, rt: [])
 
 
 def _set_job(ctx: JobContext, p: dict[str, Any]) -> None:
