@@ -186,7 +186,7 @@ def dns(client: LocalClient, a: Any) -> int:
             return 0 if r["valid"] and r["zone_found"] else 1
         return 0
     if act == "apply":
-        ids = [int(i) for i in a.ids] if not a.all else [p["id"] for p in client.get(f"{_P}/pending")]
+        ids = list(a.ids) if not a.all else [p["id"] for p in client.get(f"{_P}/pending")]
         if not ids:
             warn("nothing to approve: give queue ids (see `cs dns pending`) or --all")
             return 2
@@ -196,7 +196,7 @@ def dns(client: LocalClient, a: Any) -> int:
         say(_run_line(r))
         return 0 if r["status"] in ("ok",) else 1
     if act == "reject":
-        r = client.post(f"{_P}/pending/reject", {"ids": [int(i) for i in a.ids]})
+        r = client.post(f"{_P}/pending/reject", {"ids": list(a.ids)})
         say(f"rejected {r['rejected']} item(s); they come back only if their content changes")
         return 0
     if act == "accept":
@@ -256,10 +256,10 @@ def register(sub: argparse._SubParsersAction) -> None:
     read("pending", "the review queue")
     ap = act.add_parser("apply", help="approve review items (writes the zone)",
                         epilog=_EXIT3)
-    ap.add_argument("ids", nargs="*", metavar="id", help="queue ids, as `cs dns pending` shows them")
+    ap.add_argument("ids", nargs="*", type=int, metavar="id", help="queue ids, as `cs dns pending` shows them")
     ap.add_argument("--all", action="store_true", help="approve everything pending")
     rj = act.add_parser("reject", help="reject review items (not queued again unless they change)")
-    rj.add_argument("ids", nargs="+", metavar="id")
+    rj.add_argument("ids", nargs="+", type=int, metavar="id")
     m = act.add_parser("manual", help="manual records: ls, add, set, rm")
     mact = m.add_subparsers(dest="manual_action", required=True)
     mact.add_parser("ls", help="the manual rows").add_argument("--json", action="store_true",
