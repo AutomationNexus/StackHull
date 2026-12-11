@@ -195,6 +195,8 @@ Stackhull moves a "Stackhull sign-in, then own login" app to its own login once 
 
 `cs doctor` covers the result: `auth.login_policy` (an app still waiting for its own login), `edge.lan_without_login` (an app with no login of its own on a LAN port), `edge.app_login_only` (an app published on its own login only) and `edge.app_login_off` (an app's own login is off, so the Stackhull sign-in is forced back on).
 
+**Bypass paths differ between the Arr apps.** Sonarr, Lidarr and Prowlarr bypass `/api` and `/ping`; Radarr and Whisparr bypass `/api` only. Every one of them answers `/ping` without a login itself, so a monitor pointed at `https://<app>.<domain>/ping` gets the app's answer from Sonarr, Lidarr and Prowlarr but the StackHull sign-in redirect from Radarr and Whisparr while their StackHull login is on. StackHull's own health check reads `/ping` inside the container and is not affected; an external monitor of Radarr or Whisparr should call `/api/v3/system/status` with the app's API key instead.
+
 Traefik is the built-in edge: it has no login of its own, is not an app you install, and is not in the table.
 
 ## Network isolation
