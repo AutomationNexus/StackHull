@@ -239,6 +239,42 @@ def test_the_manager_part_holds_exactly_the_explicit_list(world):
     copy.unlink()
 
 
+def test_a_manager_db_that_fails_the_checked_copy_makes_the_set_partial(world, monkeypatch, events):
+    monkeypatch.setattr(archive, "online_copy", lambda source, dest: False)
+    monkeypatch.setattr(archive, "_pinned_copy", lambda dirs, entry, tmp, say: False)
+    rec = go(world.rt)
+    text = log_text(world.rt, rec)
+    assert rec.status == "failed", text
+    (d,) = world.set_dirs()
+    assert index(d)["status"] == "partial" and index(d)["sqlite"]["manager/cs.db"] == "plain"
+    assert row(world.rt, d.name)["status"] == "partial"
+    assert "manager: failed (manager_db)" in text and "db.integrity" in text
+    assert ("backup_failed", {"job_id": rec.id, "error": "manager_db"}) in events
+
+
+def test_the_db_integrity_check_passes_a_sound_database_and_fails_a_damaged_one(tmp_path):
+    from stackhull.core import checks, hostchecks
+
+    assert set(checks._REGISTRY["db.integrity"].phases) == {"doctor"}
+    db = tmp_path / "cs.db"
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, x TEXT)")
+    conn.execute("CREATE INDEX ix ON t(x)")
+    conn.executemany("INSERT INTO t(x) VALUES (?)", [(f"row-{i:06d}" * 8,) for i in range(4000)])
+    conn.commit()
+    page = conn.execute("PRAGMA page_size").fetchone()[0]
+    conn.close()
+    ctx = SimpleNamespace(db=None, paths=SimpleNamespace(db=db))
+    assert hostchecks.check_db_integrity(ctx).status == "ok"
+    with open(db, "r+b") as f:  # overwrite three pages in the middle of the file
+        f.seek(page * 5)
+        f.write(b"\xff" * page * 3)
+    res = hostchecks.check_db_integrity(ctx)
+    assert res.status == "fail" and res.hint and str(tmp_path) not in res.summary
+    missing = SimpleNamespace(db=None, paths=SimpleNamespace(db=tmp_path / "no.db"))
+    assert hostchecks.check_db_integrity(missing).status == "ok"
+
+
 def test_the_backups_key_never_reaches_the_target_with_encryption_off(world):
     go(world.rt)
     (d,) = world.set_dirs()

@@ -311,6 +311,12 @@ def _manager_part(ctx: JobContext, rt: Any, setdir: Path, run: _Run) -> None:
         run.files.append(_entry(res, "manager.tar.gz", ex))
         run.methods.update({f"manager/{k}": v for k, v in res.methods.items()})
         _refused_db(ctx, run, res, None)
+        if res.methods.get("cs.db", "online") != "online":
+            # The checked online copy failed (a damaged or unreadable database): the raw file is in the
+            # archive, but nothing proved it is usable, so the set must not read as a good one.
+            run.errors.append(("manager_db", None))
+            ctx.log("manager: failed (manager_db): cs.db did not pass the checked copy; the raw file was "
+                    "archived unchecked; run `cs doctor` and check db.integrity")  # fmt: skip
     except LockBusy:
         run.errors.append(("lock_busy", None))
         ctx.log("manager: skipped (busy)")
