@@ -66,7 +66,7 @@ def test_a_fresh_install_enables_exchange_and_marks_the_roles_without_a_second_h
     res = phase(env, "configure", mode="install")
     assert res.ok, res.message
     assert fake.single["Exchange"]["enable"] is True and fake.set_calls["Exchange"] == 1
-    assert marker(env) == "1.2.4"  # no tag label on the pilot's container: the newest step the hook knows
+    assert marker(env) is None  # no tag label: no forward marker; the step waits for a deploy that reports its tag
     assert len(helper_calls(env)) == 1 and fake.migrations == 0  # only the bootstrap helper ran
 
 
@@ -219,7 +219,8 @@ def test_a_g0_hop_leaves_exchange_off_and_the_step_to_the_next_reconcile(pilot, 
     assert len(helper_calls(env)) == 1 and not role_helpers(env) and fake.migrations == 0  # only the bootstrap
     assert fake.single["Exchange"]["enable"] is False and "Exchange" not in fake.set_calls
     assert marker(env) is None
-    assert phase(env, "configure", mode="reconcile").ok  # the next reconcile does it, once
+    run_on(env, "v1.2.4")  # a deploy that reports its tag lets the next reconcile do it, once
+    assert phase(env, "configure", mode="reconcile").ok
     assert len(role_helpers(env)) == 1 and fake.migrations == 1 and marker(env) == "1.2.4"
     assert phase(env, "configure", mode="reconcile").ok and fake.migrations == 1
 
@@ -370,8 +371,15 @@ def test_a_crossing_straight_to_1_2_4_marks_the_newest_step(pilot, monkeypatch):
     assert len(role_helpers(env)) == 1 and marker(env) == "1.2.4"
 
 
-def test_a_tag_that_cannot_be_read_is_judged_against_the_newest_step(pilot, monkeypatch):
+@pytest.mark.parametrize(("tag", "start"), [(None, None), ("not-a-release", "1.2\n")])
+def test_a_tag_that_cannot_be_read_waits_for_a_tag_visible_deploy(pilot, monkeypatch, tag, start):
     env = pilot("stalwart")
-    existing(env, monkeypatch, tag="not-a-release", marker="1.2\n")
+    existing(env, monkeypatch, tag=tag, marker=start)
+    jctx = LinkCtx(env.rt)
+    assert hookctx.run_phase(jctx, "stalwart", "configure", mode="reconcile").ok
+    assert not role_helpers(env)  # nothing guessed: no helper start and no forward marker
+    assert marker(env) == (None if start is None else "1.2")
+    assert any("cannot be read" in line and "next deploy" in line for line in jctx.lines)
+    run_on(env, "v1.2.4")  # the next deploy reports its tag: the step runs then, and is marked
     assert phase(env, "configure", mode="reconcile").ok
     assert len(role_helpers(env)) == 1 and marker(env) == "1.2.4"

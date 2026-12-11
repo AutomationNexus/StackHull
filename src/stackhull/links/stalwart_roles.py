@@ -48,8 +48,14 @@ def text(step: Step) -> str:
     return "1.2" if step == FIRST else ".".join(str(x) for x in step)
 
 
-def marker_for(running: Step | None) -> str:
-    """Return the marker text to record after the step ran on ``running``."""
+def marker_for(running: Step | None) -> str | None:
+    """Return the marker text to record after the step ran on ``running`` (``None`` when its release is unreadable).
+
+    A tag that cannot be read is never recorded: a forward marker would claim a step that never ran, so the caller
+    leaves the marker absent and the step runs again on the next deploy that reports its tag.
+    """
+    if running is None:
+        return None
     return text(required(running) or FIRST)
 
 

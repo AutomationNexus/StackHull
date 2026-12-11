@@ -377,8 +377,13 @@ def _marked(ctx, running):
 
 
 def _mark_roles(ctx, running):
-    """Record the step as done for ``running``: the marker names the newest release that added permissions."""
-    ctx.files.write("config", ROLE_MARK, roles.marker_for(running) + "\n", reread=True)
+    """Record the step as done for ``running``; an unreadable tag leaves the marker absent, never a forward claim."""
+    marker = roles.marker_for(running)
+    if marker is None:
+        ctx.progress("stalwart: the running release's tag cannot be read, so the role-permission marker is left "
+                     "absent; the step runs again on the next deploy that reports its tag")
+        return
+    ctx.files.write("config", ROLE_MARK, marker + "\n", reread=True)
 
 
 def _running_tag(ctx):
@@ -390,13 +395,18 @@ def _roles_due(ctx, crossing):
     """Say whether the role-permission start must run now.
 
     A crossing (an update from below 1.2.0 to 1.2.0 or later) always runs it. Otherwise it runs when the running
-    release is 1.2.0 or later (a tag that cannot be read counts as the newest) and the marker is absent or older than
-    the newest release that added permissions, so an in-series update to such a release runs it again.
+    release can be read, is 1.2.0 or later and the marker is absent or older than the newest release that added
+    permissions, so an in-series update to such a release runs it again. A tag that cannot be read is never guessed
+    at: the step waits for a deploy that reports its tag, rather than running blind and recording a false marker.
     """
     if crossing:
         return True
     running = _ver(_running_tag(ctx))
-    if running is not None and running < roles.FIRST:
+    if running is None:
+        ctx.progress("stalwart: the running release's tag cannot be read; the role-permission step waits for the "
+                     "next deploy that reports its tag")
+        return False
+    if running < roles.FIRST:
         return False  # still on 1.1.x: the update that crosses 1.2.0 runs post_update
     return not _marked(ctx, running)
 
@@ -503,7 +513,8 @@ def post_update(ctx, previous):
     crossing = "main" in (previous or {}) and (before is None or before < roles.FIRST) and (
         running is None or running >= roles.FIRST)
     if not _roles_due(ctx, crossing):
-        ctx.progress("stalwart: the role permissions are already migrated; nothing to migrate")
+        if running is not None:  # an unreadable tag already logged why the step waits
+            ctx.progress("stalwart: the role permissions are already migrated; nothing to migrate")
         return
     _ensure_roles(ctx, zone, pw, crossing=crossing)
 
