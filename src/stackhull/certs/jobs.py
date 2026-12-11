@@ -43,8 +43,9 @@ RENEW_DAYS = 30
 BACKOFF = timedelta(hours=24)
 LOCK_WAIT = 300
 LAST_CHECK: dict[str, str] = {}  # in memory: the status route shows when the daily check last ran
-# Written before lego runs; a failure record or a successful activation replaces it, so it survives only an
-# issue that never finished (a manager death inside lego) and then engages the backoff.
+# Written before lego runs; a failure record, a successful activation or a due-only issue that finds nothing
+# due replaces it, so it survives only an issue that never finished (a manager death inside lego) and then
+# engages the backoff. While the issue that wrote it is still running, it is not a failure (``in_backoff``).
 UNFINISHED = "an issue was started and has not finished"
 SWAP_TRIES = 2  # a staged bundle whose swap failed this often is discarded (it never loops)
 _QUEUE = threading.Lock()
@@ -98,8 +99,23 @@ def in_backoff(rt: Any, name: str = DEFAULT, now: datetime | None = None) -> boo
     row = store.row(name)
     if not row or not row["last_attempt_at"] or (row["status"] != "failed" and not row["last_error"]):
         return False
-    at = datetime.fromisoformat(row["last_attempt_at"].replace("Z", "+00:00"))
+    if row["last_error"] == UNFINISHED and issue_running(rt, name):
+        return False  # the marker of the issue in flight, not a failure: a manager death leaves no running job
+    at =datetime.fromisoformat(row["last_attempt_at"].replace("Z", "+00:00"))
     return (now or datetime.now(UTC)) - at < BACKOFF
+
+
+def issue_running(rt: Any, name: str) -> bool:
+    """Return whether a ``cert.issue`` job of certificate ``name`` is running (the restart sweep ends a dead one)."""
+    rows = rt.db.connection().execute("SELECT params_json FROM jobs WHERE kind='cert.issue' AND status='running'")
+    for row in rows:
+        try:
+            params = json.loads(row["params_json"] or "{}")
+        except ValueError:
+            continue
+        if isinstance(params, dict) and params.get("name", DEFAULT) == name:
+            return True
+    return False
 
 
 def swap_pending(store: CertStore, name: str) -> bool:
@@ -231,6 +247,13 @@ def _mark_attempt(rt: Any, name: str) -> None:
         )  # fmt: skip
 
 
+def _clear_unfinished(rt: Any, name: str) -> None:
+    """Drop an unfinished-attempt marker once nothing is due: the certificate it was for is fine now."""
+    with rt.db.transaction() as conn:
+        conn.execute("UPDATE certs SET last_error=NULL, updated_at=? WHERE name=? AND last_error=?",
+                     (now_iso(), name, UNFINISHED))  # fmt: skip
+
+
 def _staged(ctx: JobContext, name: str) -> tuple[StagedBundle, BundleInfo] | None:
     """Return the staged bundle when it can still be swapped in; discard one that cannot.
 
@@ -335,6 +358,7 @@ def issue(ctx: JobContext, params: dict[str, Any]) -> None:
         why = needs_issue(ctx.runtime, name)
         if why is None:
             ctx.log(f"{name} already covers every name and is not due; nothing to issue")
+            _clear_unfinished(ctx.runtime, name)
             return
         ctx.log(f"due: {why}")
     try:

@@ -627,6 +627,8 @@ def test_unfinished_issue_engages_the_backoff(rt, monkeypatch):
     with pytest.raises(ManagerDied):
         run(rt)
     assert seen[0]["last_error"] == jobs.UNFINISHED  # written before lego started
+    with rt.db.transaction() as conn:  # the restart sweep ends the job the dead manager left running
+        conn.execute("UPDATE jobs SET status='interrupted' WHERE status='running'")
     row = CertStore(rt).row()
     assert row["last_error"] == jobs.UNFINISHED and row["last_attempt_at"]
     assert jobs.in_backoff(rt) and daily_check(rt) is None
@@ -634,6 +636,32 @@ def test_unfinished_issue_engages_the_backoff(rt, monkeypatch):
     assert run(rt).status == "succeeded"  # a manual issue ignores the backoff
     row = CertStore(rt).row()
     assert row["last_error"] is None and not jobs.in_backoff(rt)
+
+
+def test_an_issue_in_flight_is_not_a_failure_and_a_new_host_still_queues(rt, monkeypatch, accepting):
+    seed(rt, staging=True)
+    real = jobs.run_lego
+    seen = []
+
+    def lego(rt_, req):
+        seen.append((CertStore(rt).row()["last_error"], jobs.in_backoff(rt)))
+        add_app(rt, "appsso")  # a host the running issue does not cover is added meanwhile
+        on_edge_applied(rt)
+        return real(rt_, req)
+
+    monkeypatch.setattr(jobs, "run_lego", lego)
+    assert run(rt).status == "succeeded"
+    assert seen == [(jobs.UNFINISHED, False)]
+    assert queued(rt) == ["cert.issue"]  # the new host gets its own issue, not a 24 h wait
+
+
+def test_a_due_only_issue_with_nothing_due_clears_an_unfinished_marker(rt):
+    seed(rt, staging=True)
+    jobs._mark_attempt(rt, "default")  # left by an issue that died inside lego
+    job = rt.runner.run_inline("cert.issue", {"name": "default", "when_due": True}, actor="system")
+    assert job.status == "succeeded" and not rt.docker.lego_runs
+    row = CertStore(rt).row()
+    assert row["last_error"] is None and row["status"] == "active" and not jobs.in_backoff(rt)
 
 
 def test_the_staged_certificate_is_ignored_by_version_listing_and_prune(rt):
