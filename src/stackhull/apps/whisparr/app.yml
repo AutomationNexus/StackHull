@@ -34,8 +34,11 @@ consumes:
   - { capability: torrent-client, need: optional, cardinality: one }
   - { capability: usenet-client, need: optional, cardinality: one }
 secrets:
-  - { name: api_key, kind: api_key, harvest: preseed, env: WHISPARR__AUTH__APIKEY }
+  # Whisparr v2 binds no API-key environment variable (unlike Sonarr and Radarr), so none is passed: the app writes its
+  # own key into config.xml on first start and the readback stage adopts it; a rotation writes the new key into config.xml
+  - { name: api_key, kind: api_key, harvest: preseed }
   - { name: ui_password, kind: password, harvest: preseed }
-snapshot: { exclude: [config/logs, "config/logs.db*", config/MediaCover, config/Backups], sqlite: [config/whisparr.db] }
+# v2 keeps its database in whisparr2.db; whisparr.db is the v1 name, kept so an older config dir is still covered
+snapshot: { exclude: [config/logs, "config/logs.db*", config/MediaCover, config/Backups], sqlite: [config/whisparr.db, config/whisparr2.db] }
 auto_update: { default: true }
 v1: { container_names: [Whisparr] }
