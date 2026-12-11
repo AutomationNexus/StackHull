@@ -688,6 +688,40 @@ def test_a_failing_staged_check_records_the_failure(rt, monkeypatch):
     assert row is not None and "OSError" in row["last_error"] and jobs.in_backoff(rt)
 
 
+def test_a_staged_next_tlsa_key_is_swapped_in_and_rotated(rt, monkeypatch):
+    from cryptography.hazmat.primitives import serialization
+
+    from stackhull.dns.extras import spki_sha256
+
+    crt, key = throwaway_bundle(NAMES)
+    CertStore(rt).stage_issued("default", crt, key, {"staging": True})
+    spki = spki_sha256(serialization.load_pem_private_key(key, None).public_key())
+    rotated = []
+    monkeypatch.setattr(jobs.tlsa_keys, "next_spki", lambda rt_, name: spki)
+    monkeypatch.setattr(jobs.tlsa_keys, "rotate", lambda rt_, name: rotated.append(name))
+    job = run(rt)
+    assert job.status == "succeeded", job.error
+    assert not rt.docker.lego_runs and rotated == ["default"]
+
+
+def test_one_certificate_failing_in_the_start_hook_does_not_skip_another(rt, monkeypatch):
+    cs = CertStore(rt)
+    crt, key = throwaway_bundle(NAMES)
+    for name in ("broken", "default"):
+        cs.stage_issued(name, crt, key, {"staging": True})
+    seen = []
+
+    def queue(rt_, name, actor="operator", when_due=False):
+        if name == "broken":
+            raise RuntimeError("boom")
+        seen.append((name, when_due))
+
+    monkeypatch.setattr(jobs, "all_names", lambda rt_: ["broken", "default"])
+    monkeypatch.setattr(jobs, "queue_issue", queue)
+    jobs.start_staged_issues(rt)
+    assert seen == [("default", True)]
+
+
 def test_the_staged_certificate_is_ignored_by_version_listing_and_prune(rt):
     for _ in range(3):
         seed(rt)
