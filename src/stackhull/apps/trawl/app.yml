@@ -45,6 +45,7 @@ sidecars:
     health: { tcp: { container: redis, port: 6379 } }
 capabilities: [vpn]
 exposure: { default: internal, allowed: [internal] }
-health: { tcp: { container: main, port: 8191 }, timeout: 120 }
+# /health answers 503 until a browser is warm and again while the pool is stalled: an open socket says nothing about it
+health: { http: { container: main, port: 8191, path: /health, expect: [200] }, timeout: 120 }
 auto_update: { default: true }
 v1: { container_names: [Trawl] }

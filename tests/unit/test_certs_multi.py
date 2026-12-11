@@ -81,7 +81,7 @@ def test_migration_0620_is_additive_on_a_database_at_0350(tmp_path):
             "3,'active',0,'2026-10-01T00:00:00Z')",
             (json.dumps(["cs.example.com"]),),
         )
-    assert db.migrate() == [490, 530, 540, 620, 670, 1590, 1870, 1890, 1900, 1920, 1960, 1980, 2000, 2010, 2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170]
+    assert db.migrate() == [490, 530, 540, 620, 670, 1590, 1870, 1890, 1900, 1920, 1960, 1980, 2000, 2010, 2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170, 2180]
     conn = db.connection()
     row = dict(conn.execute("SELECT * FROM certs WHERE name='default'").fetchone())  # no row rewritten
     assert (row["domains_json"], row["challenge"], row["version"]) == (

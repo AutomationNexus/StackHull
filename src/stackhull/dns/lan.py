@@ -44,7 +44,7 @@ from typing import Any
 from stackhull.core.db import now_iso
 from stackhull.dns import facts as F
 from stackhull.dns import store
-from stackhull.dns.model import fqdn
+from stackhull.dns.model import fqdn, is_ours
 from stackhull.dns.plan import mask
 from stackhull.net import forward
 
@@ -183,7 +183,7 @@ def desired_rewrites(rt: Any, desired: Any, facts: F.Facts, lan_v4: str | None =
         return []
     out: set[Pair] = set()
     for r in desired.records:
-        if r.owner == "cs" and r.type in ("A", "AAAA") and not r.name.startswith("*."):
+        if is_ours(r.owner) and r.type in ("A", "AAAA") and not r.name.startswith("*."):
             out.add((r.name, lan_v4))
             if facts.host_v6 is not None:
                 out.add((r.name, str(facts.host_v6)))

@@ -88,6 +88,17 @@ test('Test shows ok or the message, Sync and Re-sync hand the job over', async (
   expect(JSON.parse(sent(f, 'POST /api/links/sync-all')?.body as string)).toEqual({ app: 'sonarr' })
 })
 
+test('Test says "not checked" apart from "ok" when the provider has no probe', async () => {
+  stubFetch({
+    'GET /api/apps/sonarr/links': res([link(4, 'ok')]),
+    'POST /api/links/4/test': res({ ok: true, checked: false, message: 'auth not checkable for this provider', writes: 0 }),
+  })
+  render(<Connections app={app} busy={false} onJob={vi.fn()} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Test' }))
+  expect(await screen.findByRole('status')).toHaveTextContent('not checked: auth not checkable for this provider')
+  expect(screen.getByRole('status')).not.toHaveTextContent(/: ok$/)
+})
+
 test('job buttons are disabled while a job runs and an API refusal is shown', async () => {
   stubFetch({
     'GET /api/apps/sonarr/links': res([link(4, 'conflict')]),
@@ -99,6 +110,17 @@ test('job buttons are disabled while a job runs and an API refusal is shown', as
   rerender(<Connections app={app} busy onJob={vi.fn()} />)
   for (const n of ['Sync', 'Take over', 'Re-sync']) expect(screen.getByRole('button', { name: n })).toBeDisabled()
   expect(screen.getByLabelText('Mode of sonarr to prov4')).toBeDisabled()
+})
+
+test('a link deferred until the consumer joins the shared VPN keeps its error text and its redeploy hint', async () => {
+  const join = 'deferred: the consumer has not joined the shared VPN yet; its redeploy joins it and loads the new config'
+  stubFetch({ 'GET /api/apps/sonarr/links': res([link(1, 'pending', { last_error: join, hint: 'Redeploy the consumer: its redeploy joins the shared VPN and loads the new config' })]) })
+  render(<Connections app={app} busy={false} onJob={vi.fn()} />)
+  const r = within(await screen.findByRole('listitem', { name: 'sonarr to prov1' }))
+  expect(r.queryByText("until the app's first update")).toBeNull()
+  expect(r.getByRole('alert')).toHaveTextContent(join)
+  expect(r.getByText(/Redeploy the consumer/)).toBeInTheDocument()
+  expect(r.getByText('pending')).toBeInTheDocument()
 })
 
 test("WP-120: a link deferred by WP-116 shows \"deferred\" until the app's first update, not pending or an alert", async () => {

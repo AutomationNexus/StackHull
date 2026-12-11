@@ -19,7 +19,7 @@ BUNDLED = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
 def test_manifest_shape():
     m = load_manifest(BUNDLED / "wizarr" / "app.yml")
     assert m.own_login and m.auth.allowed == ("app",) and [c.id for c in m.checklist] == ["plex-setup"]
-    assert [mount.subpath for mount in m.containers.main.mounts] == ["database", "wizard_steps"]
+    assert [mount.subpath for mount in m.containers.main.mounts] == ["database"]
     assert m.snapshot.sqlite == ("database/database.db",)
     (media,) = m.consumes  # WP-269: the setup wizard is given Plex when both media servers exist
     assert str(media.capability) == "media-server" and media.prefer == ("plex",)

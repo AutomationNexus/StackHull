@@ -166,7 +166,8 @@ def restore_manager(a: Any) -> int:
 
     cfg = _common.load_bootstrap_config()
     host = _restore.ManagerHost(state=cfg.state_dir, is_root=_common.is_root, healthy=_restore.health_probe(cfg.port),
-                                recovery=lambda: _recovery_key(a.key_file))  # fmt: skip
+                                recovery=lambda: _recovery_key(a.key_file),
+                                defined=lambda state: _restore.defined_ids(state, cfg))  # fmt: skip
     with contextlib.suppress(Exception):
         host.docker = _common.make_docker()
 

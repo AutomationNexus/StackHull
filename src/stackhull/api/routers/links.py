@@ -31,7 +31,7 @@ class ManagedRefOut(BaseModel):
 
 
 class LinkOut(BaseModel):
-    """One link row; ``hint`` is set for the two states the operator resolves."""
+    """One link row; ``hint`` is set for the states the operator resolves (take over, or redeploy the consumer)."""
 
     id: int
     consumer: str
@@ -81,18 +81,20 @@ class LinkJob(BaseModel):
 
 
 class TestOut(BaseModel):
-    """The read-only link test (``writes`` is always 0)."""
+    """The read-only link test (``writes`` is always 0); ``checked`` is false when no probe could run."""
 
     __test__ = False
     ok: bool
     message: str
     writes: int
+    checked: bool = True
 
 
 def _out(row: Any) -> dict[str, Any]:
     d: dict[str, Any] = {k: row[k] for k in LinkOut.model_fields if k not in ("hint", "managed")}
     d["managed"] = [{"kind": r.kind, "id": r.id, "name": r.name} for r in reconcile.stored_refs(row)]
-    d["hint"] = reconcile.HINT_TAKEOVER if row["status"] in ("conflict", "exists-unmanaged") else None
+    d["hint"] = (reconcile.HINT_TAKEOVER if row["status"] in ("conflict", "exists-unmanaged")
+                 else reconcile.HINT_JOIN if reconcile.join_deferred(row) else None)
     return d
 
 

@@ -70,6 +70,41 @@ def test_the_own_login_pack_declares_logins():
         assert reg.get(app_id).auth_allowed == ("sso", "app"), app_id  # WP-244: one SSO mode
 
 
+# Apps that set ``own_login`` with no probe of the login (no ``login_check``, no staged ``setup_check``), each with why.
+_OWN_LOGIN_WITHOUT_PROBE = {
+    "plex": "the sign-in is the plex.tv account claim; Plex has no local password for a probe to try",
+    "rustdesk": "no web UI: own_login is its client password, which Stackhull never claims",
+}
+
+
+def test_an_app_sets_own_login_only_when_it_has_a_login_to_check():
+    """``own_login`` means the app serves a sign-in page. An API-key-only daemon has none: it must not claim one."""
+    reg = Registry.load()
+    claims = sorted(
+        m.id for m in reg.all()
+        if m.own_login and m.login_check is None and m.setup_check is None and m.id not in _OWN_LOGIN_WITHOUT_PROBE
+    )  # fmt: skip
+    assert not claims, f"own_login: true without a login_check or setup_check (and no recorded reason): {claims}"
+    crossseed = reg.get("crossseed")  # the API-key-only daemon: no page, no session, internal only
+    assert crossseed.own_login is False and crossseed.auth_allowed == ("sso",) and crossseed.auth.default == "sso"
+
+
+# The env an app's manifest sets must be one the image reads: a settings class that ignores unknown names makes a
+# copied-over key silently do nothing. Per app, the names verified in the pinned upstream source; extend it with a
+# verified key, never to make the test pass.
+_UPSTREAM_ENV = {
+    "byparr": {"LOG_LEVEL"},  # v3.1.1 src/consts.py: log_level, port, proxy_*, block_media, ... (extra="ignore")
+}
+
+
+def test_the_env_an_app_declares_is_one_its_image_reads():
+    reg = Registry.load()
+    for app_id, known in _UPSTREAM_ENV.items():
+        m = reg.get(app_id)
+        declared = set(m.containers.main.env)
+        assert declared <= known, f"{app_id}: env the image does not read: {sorted(declared - known)}"
+
+
 def test_the_staged_signin_apps_declare_their_first_install_and_setup_check():
     """D1: Seerr, Wizarr and Autobrr have no login until their setup is finished, so a first install stages them."""
     reg = Registry.load()

@@ -10,6 +10,7 @@ from stackhull.links.servarr import verify as _verify
 from stackhull.links.servarr import link_plex, link_sab, unlink_plex
 
 API = "/api/v3"
+CATEGORY = "tv-sonarr"  # the download category Sonarr's clients use; one of the default media.categories
 
 
 def harvest(ctx):
@@ -35,7 +36,7 @@ def link_torrent_client(ctx, provider):
     ctx.remember(password)
     values = {"host": provider.alias, "port": provider.port, "useSsl": False,
               "username": provider.secret("webui_username").reveal(), "password": password,
-              "tvCategory": "tv-sonarr"}  # fmt: skip
+              "tvCategory": CATEGORY}  # fmt: skip
     return ensure_download_client(ctx, API, name="Qbittorrent (CS)", implementation="QBittorrent", values=values)
 
 
@@ -47,7 +48,7 @@ def unlink_torrent_client(ctx, provider):
 
 def link_usenet_client(ctx, provider):
     """Ensure the managed SABnzbd download client in Sonarr."""
-    return link_sab(ctx, provider, API, "tv-sonarr")
+    return link_sab(ctx, provider, API, CATEGORY)
 
 
 def unlink_usenet_client(ctx, provider):

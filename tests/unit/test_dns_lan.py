@@ -151,6 +151,12 @@ def test_desired_pairs_v4_and_v6_for_cs_names_never_the_wildcard(rt):
     assert lan.desired_rewrites(rt, ds, Facts(), LAN4) == [(PANEL, LAN4)]  # no host v6
 
 
+def test_a_record_with_the_new_owner_value_gets_a_lan_rewrite(rt):
+    ds = want(f"*.{Z}")
+    ds.records.append(Record("A", PANEL, "192.0.2.9", owner="hull", source="panel"))
+    assert lan.desired_rewrites(rt, ds, Facts(), LAN4) == [(PANEL, LAN4)]
+
+
 def test_manual_host_rows_with_and_without_lan_addr(rt):
     store.add_manual(rt.db, name="nas", kind="host", v6_suffix="::7", lan_addr="10.0.0.7")
     store.add_manual(rt.db, name="cam", kind="host", lan_addr="10.0.0.8")

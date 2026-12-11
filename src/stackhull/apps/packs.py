@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -32,6 +33,8 @@ from stackhull.apps.registry import Registry, RegistryError
 from stackhull.core import locks
 from stackhull.core.atomic import atomic_write
 from stackhull.core.checks import CheckContext, CheckResult, register_check
+
+log = logging.getLogger(__name__)
 
 PACK_FILE = "pack.yml"
 APPS = "apps"
@@ -269,15 +272,18 @@ def _validate_apps(
         if not app_yml.is_file():
             problems.append(f"{app_dir}: app.yml is missing")
             continue
+        warnings: list[str] = []
         try:
             app_manifest = parse_manifest(app_yml.read_text(encoding="utf-8"),
-                                          f"{manifest.id}/{app_id}/app.yml")  # fmt: skip
+                                          f"{manifest.id}/{app_id}/app.yml", warnings=warnings)  # fmt: skip
         except ManifestError as exc:
             problems.extend(f"{app_dir}: {error}" for error in exc.errors)
             continue
         except (OSError, UnicodeDecodeError) as exc:
             problems.append(f"{app_dir}: cannot read app.yml: {type(exc).__name__}")
             continue
+        for warning in warnings:  # kept loaded: the app may already be installed and linked
+            log.warning("%s/%s/app.yml: %s", manifest.id, app_id, warning)
         if app_manifest.group == "custom":
             problems.append(f"{app_dir}: group custom is reserved for operator-defined apps")
         elif app_manifest.id != app_id:
