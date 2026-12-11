@@ -9,6 +9,11 @@ Notes
 replaced, and any other value is the operator's or SABnzbd's own and stays); every key name and value shape here was
 proved against the pinned image (the WP-265 smoke).
 
+A stock ``inet_exposure`` of 0 is raised to 4 on the next ``configure``: at 0 a local client gets the UI without
+signing in (a 200, which the login probe reads as "no login"). An operator who deliberately wants no external web
+UI sets the app's exposure to ``lan`` or ``internal`` in StackHull; a value edited back to 0 in SABnzbd's own
+settings is raised again at the next redeploy.
+
 The login: SABnzbd lets anyone in while the account is empty, so ``admin`` and the stored ``ui_password`` are seeded
 while the ini has no password; an operator's own account is left alone (the stored value then counts as kept). The
 login is required from a local address too: ``local_ranges`` does not skip it (a range that held the client still

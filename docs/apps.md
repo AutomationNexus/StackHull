@@ -296,7 +296,9 @@ its login, and links it to the apps that are there (see [capabilities.md](capabi
   linked apps, which show it masked. **SABnzbd never runs behind the VPN:** it listens on 8080 like qBittorrent,
   and two apps cannot share the tunnel's one 8080; a Usenet account is a TLS login with your provider, not a swarm
   that needs a tunnel. If you turn the Stackhull sign-in on for SABnzbd, `/api` still skips it, because the API key
-  guards it and the Arrs and the phone clients use it.
+  guards it and the Arrs and the phone clients use it. To keep the web UI off the internet, set SABnzbd's exposure
+  to `lan` or `internal` in StackHull rather than editing its own `inet_exposure`: a stock `0` there is raised to
+  `4` (every client signs in) at the next configure, because at `0` a local client gets the UI without signing in.
 - **Cleanuparr** ([project](https://github.com/Cleanuparr/Cleanuparr)) runs `ghcr.io/cleanuparr/cleanuparr`
   (pinned, on port 11011). It removes downloads, so Stackhull is careful with it:
   - **It starts in dry run, with every cleaning rule off.** Stackhull makes the account, closes Cleanuparr's first-run setup
