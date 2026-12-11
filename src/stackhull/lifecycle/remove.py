@@ -164,10 +164,12 @@ def _remove_job(ctx: JobContext, p: dict[str, Any]) -> None:
     from stackhull.lifecycle.route_takeover import close_open  # route_takeover imports this module
 
     remove_app(ctx, p["app"])
+    # a normal removal ends the takeover undo window, at once: a job that dies in the steps below must not
+    # leave an open row, or the next start would restore the external route of an app that is gone
+    close_open(ctx.runtime, p["app"])
     from stackhull.lifecycle import watchers  # noqa: PLC0415 - watchers imports hookctx, which imports this
 
     watchers.after_change(ctx)  # a watcher's own tiles drop the app that is gone (WP-272); its lock is in _remove_locks
-    close_open(ctx.runtime, p["app"])  # a normal removal ends the takeover undo window (WP-240)
     trigger_apply(ctx.runtime)  # drop the app's route file
 
 
