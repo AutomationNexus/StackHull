@@ -651,7 +651,7 @@ def set_app_edge(
     try:  # the row writes too: one that fails half-way is put back like any later step
         records.upsert_app(rt.db, app_id, options=rec.options, exposure=new_exposure, auth_mode=new_auth)
         if moved:
-            records.set_publish_legacy(rt.db, app_id, 0)  # WP-323a: ports follow the exposure, the grandfather flag ends
+            records.set_publish_legacy(rt.db, app_id, 0)  # ports follow the exposure; the grandfather flag ends
         if redeploy:
             redeploy_app(ctx, app_id)  # the published ports changed
         apply_edge(ctx)
