@@ -212,10 +212,11 @@ The trade-offs:
 - The admin signs in twice: the StackHull sign-in, then AdGuard's own login.
 - A client that signs in to the AdGuard panel host with Basic auth (a mobile app, a script) no longer has the direct path:
   the StackHull sign-in answers it first.
-- Turning **Require StackHull login** off puts AdGuard back on `app` mode (its own login only) and restores that direct
+- Turning **Require Stackhull login** off puts AdGuard back on `app` mode (its own login only) and restores that direct
   path. It also brings the exposure above back, so failed sign-ins from anyone pause the admin's sign-in again.
-- Only a new install starts this way. An AdGuard that is already installed keeps the mode it has stored, and nothing
-  changes on upgrade. While an installed AdGuard on the domain runs on its own login only, `cs doctor` names it under
+- Only a new install starts this way, unless a stored login setting survived from a previous install (a removed and
+  reinstalled AdGuard keeps the login it had stored). An AdGuard that is already installed keeps the mode it has stored,
+  and nothing changes on upgrade. While an installed AdGuard on the domain runs on its own login only, `cs doctor` names it under
   `edge.app_login_only`.
 
 ## Network isolation

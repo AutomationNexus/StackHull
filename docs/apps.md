@@ -119,7 +119,7 @@ with the image's own default command (`--serve --port 8080`). The host is `ccfla
 ## AdGuard: the StackHull sign-in goes first
 
 AdGuard's own sign-in limiter sees every visitor as the proxy address, so failed sign-ins from anyone pause everyone's
-sign-in, the admin's included. A new AdGuard install therefore starts on `sso+bypass`, the **Require StackHull login**
+sign-in, the admin's included. A new AdGuard install therefore starts on `sso+bypass`, the **Require Stackhull login**
 switch on: the StackHull sign-in is in front of the panel, and AdGuard's own login stays on behind it. The DNS client
 paths bypass the StackHull sign-in because DNS clients cannot sign in to it: DoH at `/dns-query` (also
 `/dns-query/<clientid>`) and the Apple profile downloads under `/apple/`. They keep answering with no session.
@@ -127,11 +127,12 @@ paths bypass the StackHull sign-in because DNS clients cannot sign in to it: DoH
 - **Two sign-ins.** The admin signs in to StackHull, then to AdGuard (`cs credentials reveal adguard admin_password`).
 - **Basic-auth clients.** An AdGuard mobile app or script that signs in to the panel host directly (Basic auth) is
   answered by the StackHull sign-in first and loses that path.
-- **Switching back.** Turn **Require StackHull login** off in the app's Settings (this is `app` mode, AdGuard's own login
+- **Switching back.** Turn **Require Stackhull login** off in the app's Settings (this is `app` mode, AdGuard's own login
   only; it asks for re-auth). That restores the direct path and brings the exposure above back. Choosing `app` mode in the
   install dialog's advanced settings does the same for a new install.
 - **Installed hosts.** Nothing changes on upgrade: an AdGuard stored on `app` stays on `app`, and one stored on `sso+bypass`
-  stays there. Only a new install takes the new default.
+  stays there. Only a new install takes the new default, unless a stored login setting survived from a previous install
+  (a removed and reinstalled AdGuard keeps the login it had stored).
 
 See [security.md](security.md#adguard-signs-in-twice) for the login table.
 
