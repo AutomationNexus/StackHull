@@ -827,7 +827,8 @@ def test_manifest_facts_helper_reads_runs_as_and_sso_from_the_manifests() -> Non
     assert not any(ln.startswith("RUNAS") and ln.split()[1] in ("bazarr", "chrome", "plex", "sonarr") for ln in lines)
     # WP-261i: an app with its own login defaults to ``app``; only an app without one defaults to Stackhull SSO
     assert {"SSO chrome chrome"} <= lines
-    assert not any(ln.startswith(("SSO adguard", "SSO plex", "SSO snappymail")) for ln in lines)
+    assert "SSO adguard adguard" in lines  # the named exception: its default is the sign-in with the DNS client paths bypassed
+    assert not any(ln.startswith(("SSO plex", "SSO snappymail")) for ln in lines)
     assert not any(ln.startswith(("SSO bazarr", "SSO sonarr", "SSO profilarr")) for ln in lines)
 
 

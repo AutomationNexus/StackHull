@@ -204,3 +204,87 @@ def test_reject_sends_the_ids_as_integers(cli, capsys):
     fake = Fake({("POST", f"{P}/pending/reject"): [jdoc({"rejected": 2})]})
     assert run_with(cli, fake, "dns", "reject", "3", "4") == 0
     assert bodies(fake, "POST", f"{P}/pending/reject") == [{"ids": [3, 4]}]
+
+
+SETTINGS = {"dns": {"values": {"mode": "review"}}, "edge": {"values": {"domain": "example.com"}}}
+KEY = "0123456789abcdef"  # a plan item key: what a re-stamp approval sends, never the queue id
+FORMER_ROW = {"id": 8, "action": "adopt", "item": KEY, "live": {"id": "f1", "comment": "managed by Formerapp [panel]"},
+              "record": REC, "created_at": "2026-11-20T00:00:00Z",
+              "reason": "carries a previous owner's note (Formerapp): a foreign A blocks a Stackhull A at cs.<zone>"}
+PLAIN_ROW = {**FORMER_ROW, "id": 9, "item": "fedcba9876543210",
+             "reason": "a foreign A blocks a Stackhull A at cs.<zone>: adopt it"}
+RESTAMP_RUN = {**RUN, "rows": [{"item": KEY, "status": "applied", "reason": ""}]}
+
+
+def restamp_fake(settings=SETTINGS, run=RESTAMP_RUN, pending=(FORMER_ROW, PLAIN_ROW, *PENDING)):
+    return Fake({("GET", "/api/settings"): [jdoc(settings)],
+                 ("GET", f"{P}/pending"): [jdoc(list(pending))],
+                 ("POST", f"{P}/pending/restamp"): [jdoc(run)]})  # fmt: skip
+
+
+def test_restamp_without_apply_lists_masked_rows_and_approves_nothing(cli, capsys):
+    fake = restamp_fake()
+    assert run_with(cli, fake, "dns", "restamp") == 0
+    out = capsys.readouterr().out
+    assert "1 record(s) carry a previous owner's note" in out and "(A 1)" in out
+    assert "   8 A      cs.<zone>" in out and "example.com" not in out
+    assert bodies(fake, "POST", f"{P}/pending/restamp") == []
+
+
+def test_restamp_apply_with_yes_approves_only_the_flagged_rows_by_item_key(cli, capsys):
+    fake = restamp_fake()
+    assert run_with(cli, fake, "dns", "restamp", "--apply", "--yes") == 0
+    assert bodies(fake, "POST", f"{P}/pending/restamp") == [{"items": [KEY]}]
+    assert bodies(fake, "POST", f"{P}/pending/apply") == []  # never the queue-id path
+    assert "ok: 1 applied" in capsys.readouterr().out
+
+
+def test_restamp_apply_without_yes_and_no_terminal_asks_and_writes_nothing(cli, capsys):
+    fake = restamp_fake()
+    assert run_with(cli, fake, "dns", "restamp", "--apply") == 2
+    assert bodies(fake, "POST", f"{P}/pending/restamp") == []
+    assert "not confirmed; pass --yes" in capsys.readouterr().err
+
+
+def test_restamp_apply_asks_on_a_terminal_and_a_no_writes_nothing(cli, monkeypatch):
+    from stackhull.cli.commands import _common
+
+    monkeypatch.setattr(_common, "interactive", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt: "n")
+    fake = restamp_fake()
+    assert run_with(cli, fake, "dns", "restamp", "--apply") == 2  # a declined confirmation, like every verb
+    assert bodies(fake, "POST", f"{P}/pending/restamp") == []
+    monkeypatch.setattr("builtins.input", lambda prompt: "y")
+    assert run_with(cli, fake, "dns", "restamp", "--apply") == 0
+    assert bodies(fake, "POST", f"{P}/pending/restamp") == [{"items": [KEY]}]
+
+
+def test_restamp_while_dns_is_off_approves_nothing(cli, capsys):
+    fake = restamp_fake({**SETTINGS, "dns": {"values": {"mode": "off"}}})
+    assert run_with(cli, fake, "dns", "restamp", "--apply", "--yes") == 1
+    assert "DNS management is off" in capsys.readouterr().out
+    assert [p for m, p, _, _ in fake.calls if p.startswith(P)] == []
+
+
+def test_restamp_apply_exits_one_when_nothing_was_applied(cli, capsys):
+    run = {**RUN, "applied": 0, "skipped": 1,
+           "rows": [{"item": KEY, "status": "skipped", "reason": "the live TTL differs"}]}  # fmt: skip
+    fake = restamp_fake(run=run, pending=[FORMER_ROW])
+    assert run_with(cli, fake, "dns", "restamp", "--apply", "--yes") == 1
+    out = capsys.readouterr().out
+    assert "ok: 0 applied" in out and "  skipped A      cs.<zone>: the live TTL differs" in out
+
+
+def test_restamp_apply_prints_each_row_not_applied_and_exits_one_when_partly_done(cli, capsys):
+    other = {**FORMER_ROW, "id": 10, "item": "00000000000000aa", "record": {**REC, "type": "AAAA",
+             "name": "www.example.com", "content": "2001:db8::10"}}  # fmt: skip
+    run = {**RUN, "applied": 1, "skipped": 1, "failed": 0,
+           "rows": [{"item": KEY, "status": "applied", "reason": ""},
+                    {"item": other["item"], "status": "skipped",
+                     "reason": "no longer queued: the record or the plan changed since the list"}]}  # fmt: skip
+    fake = restamp_fake(run=run, pending=[FORMER_ROW, other])
+    assert run_with(cli, fake, "dns", "restamp", "--apply", "--yes") == 1
+    out = capsys.readouterr().out
+    assert "ok: 1 applied, 0 failed, 1 skipped" in out
+    assert "  skipped AAAA   www.<zone>: no longer queued" in out and "  applied" not in out
+    assert "example.com" not in out

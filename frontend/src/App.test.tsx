@@ -48,7 +48,7 @@ test('a signed-in visitor gets the shell with the nav, and can log out', async (
     ...dashboard,
   })
   mount('/')
-  const nav = await screen.findByRole('navigation', { name: 'Main' })
+  const nav = await screen.findByRole('navigation', { name: 'StackHull main' })
   expect(nav).toHaveTextContent('Dashboard')
   expect(nav).toHaveTextContent('Store')
   await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
@@ -109,7 +109,7 @@ test('/network/map renders the Network map page inside the shell', async () => {
     () => expect(screen.getByRole('region', { name: 'Network segmentation' })).toBeInTheDocument(),
     { timeout: 10_000 },
   )
-  expect(screen.getByRole('navigation', { name: 'Main' })).toHaveTextContent('Network map')
+  expect(screen.getByRole('navigation', { name: 'StackHull main' })).toHaveTextContent('Network map')
 })
 
 test('before setup every route goes to the wizard path', async () => {
@@ -135,11 +135,32 @@ test('a routed page loads behind the fallback, inside the shell, then shows its 
   mount('/settings/storage')
   expect(await screen.findByText('Loading page')).toBeInTheDocument()
   // the shell is already up while the page chunk loads
-  expect(await screen.findByRole('navigation', { name: 'Main' })).toBeInTheDocument()
+  expect(await screen.findByRole('navigation', { name: 'StackHull main' })).toBeInTheDocument()
   expect(screen.getByText('Loading page')).toBeInTheDocument()
   storageGate.open()
   expect(await screen.findByRole('heading', { name: 'Storage' }, { timeout: 10_000 })).toBeInTheDocument()
   expect(screen.queryByText('Loading page')).not.toBeInTheDocument()
+})
+
+test('the tab title names the page and the product, on login and in the shell', async () => {
+  document.cookie = 'cs_csrf=tok'
+  stubFetch({
+    'GET /api/auth/setup': res({ setup_required: false }),
+    'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: null }),
+    'GET /api/system/attention': res(attentionDoc([])),
+  })
+  const view = mount('/attention')
+  expect(await screen.findByRole('heading', { name: 'Needs attention' })).toBeInTheDocument()
+  expect(document.title).toBe('Needs attention - StackHull')
+  view.unmount()
+
+  stubFetch({
+    'GET /api/auth/setup': res({ setup_required: false }),
+    'GET /api/auth/session': res({ code: 'unauthorized', message: 'no' }, 401),
+  })
+  mount('/')
+  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+  expect(document.title).toBe('Sign in - StackHull')
 })
 
 // A signed-in visitor who mistypes an address keeps the shell: the nav is there to get back, and the page needs
@@ -152,11 +173,12 @@ test.each(['/no-such-page', '/settings/no-such-tab'])('a signed-in visitor at %s
   })
   mount(path)
   expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument()
-  expect(screen.getByRole('navigation', { name: 'Main' })).toHaveTextContent('Dashboard')
+  expect(screen.getByRole('navigation', { name: 'StackHull main' })).toHaveTextContent('Dashboard')
   expect(screen.getByRole('main')).toContainElement(screen.getByRole('heading', { name: 'Page not found' }))
   expect(screen.getAllByRole('main')).toHaveLength(1)
   expect(screen.getByRole('link', { name: 'Go to the dashboard' })).toHaveAttribute('href', '/')
   expect(screen.queryByText('Loading page')).not.toBeInTheDocument()
+  expect(document.title).toBe('Page not found - StackHull')
 })
 
 // ...and one who is not signed in meets the same gate as on any other address, instead of a page that

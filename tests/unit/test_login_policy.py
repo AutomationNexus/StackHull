@@ -61,7 +61,9 @@ def test_every_login_policy_app_has_its_own_login_and_starts_behind_the_cs_sign_
 
 
 def test_the_exceptions_carry_their_reasons():
-    assert set(LOGIN_DEFAULT_EXCEPTIONS) == {"rustdesk"} and "no web UI" in LOGIN_DEFAULT_EXCEPTIONS["rustdesk"]
+    assert set(LOGIN_DEFAULT_EXCEPTIONS) == {"adguard", "rustdesk"}
+    assert "no web UI" in LOGIN_DEFAULT_EXCEPTIONS["rustdesk"]
+    assert "sign-in limiter" in LOGIN_DEFAULT_EXCEPTIONS["adguard"]
     assert LAN_LOGIN_EXCEPTIONS == {}
 
 
@@ -219,6 +221,20 @@ def test_a_verified_own_login_moves_the_app_to_it_once(world):
     world.edge.clear()
     world.run()
     assert world.edge == [] and len(activity(world.rt)) == 1
+
+
+def test_a_stored_bypass_row_also_moves_to_the_apps_own_login(world):
+    """An installed host kept ``sso+bypass``; it is one of the app's SSO variants, so the policy still judges it."""
+    up(world, mode="sso+bypass", app="policybypass")
+    world.status = "on"
+    assert world.run(app="policybypass").status == "succeeded"
+    assert world.edge == [("policybypass", "app")]
+    assert records.get_app(world.rt.db, "policybypass").auth_mode == "app"
+    assert world.rows() == {"policybypass": {"state": "switched", "detail": "own login verified"}}
+    (row,) = activity(world.rt)
+    # the activity row and the log name the mode actually stored, not the app's first SSO mode
+    assert json.loads(row["detail_json"]) == {"from": "sso+bypass", "to": "app", "reason": "own login verified"}
+    assert "moved from sso+bypass to app" in world.text()
 
 
 @pytest.mark.parametrize("state", ["off", "unknown"])
