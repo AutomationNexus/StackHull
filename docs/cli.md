@@ -12,8 +12,13 @@ Common options:
 - `--json` prints machine-readable output where offered.
 - `--no-wait` prints the job id and returns instead of following the job.
 - `--yes` skips a plain confirmation prompt. It never satisfies a typed phrase (migration, purge).
-- A confirmation that is declined, or that is needed off a terminal and not given, exits 2 and changes
-  nothing, for every verb. Exit 0 means done and exit 1 means failed.
+- Exit codes, so a wrapper script can tell the cases apart:
+  - `0` done.
+  - `1` failed: the job failed, the service refused the request, or it is not reachable.
+  - `2` a usage error, or a confirmation that was declined or that was needed off a terminal and not given
+    (nothing was changed). `cs links sync` also exits 2 when the sync job failed.
+  - `3` a timeout: the service, the DNS provider or the certificate authority did not answer in time.
+    `cs dns apply` reports which stage timed out.
 - `cs --version` prints the version. `cs <verb> --help` prints the full help of any verb.
 
 A secret is never taken as a command-line value. Where a verb takes `--secret NAME=-|NAME`,
