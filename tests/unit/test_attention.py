@@ -711,8 +711,10 @@ def test_a_running_job_past_its_deadline_is_reported_and_clears_when_it_stops(ap
     assert item["id"] == f"jobs.overdue:{overdue_id(rt)}"
     assert (item["kind"], item["severity"]) == ("jobs.overdue", "warning")
     assert "health.sweep" in item["title"]
-    assert "20 minutes" in item["detail"] and "15 minutes" in item["detail"]
-    assert "Cancel it from the Jobs page; the job stops at its next step." in item["detail"]
+    assert "worked 20 minutes" in item["detail"] and "15 minutes" in item["detail"]
+    assert "waiting for a lock" not in item["detail"]
+    # no worker of this manager runs it, so the Jobs page cannot cancel it: the advice says so
+    assert "another process" in item["detail"] and "cannot cancel it" in item["detail"]
     assert item["action"] == {"label": "Open jobs", "to": "/jobs"}
     with rt.db.transaction() as c:
         c.execute("UPDATE jobs SET status = 'succeeded'")
@@ -757,7 +759,41 @@ def test_overdue_detail_names_the_app(api):
     rt = api.rt
     with rt.db.transaction() as c:
         c.execute("INSERT INTO jobs(kind, app_id, status, created_at, started_at, actor, log_path)"
-                  " VALUES ('app.redeploy','sonarr','running',?,?,'system','l')",
+                  " VALUES ('links.sync','sonarr','running',?,?,'system','l')",
                   (iso(timedelta(minutes=-90)), iso(timedelta(minutes=-90))))  # fmt: skip
     (item,) = only(rt, "jobs.overdue")
-    assert item["app_id"] == "sonarr" and "sonarr" in item["detail"] and "60 minutes" in item["detail"]
+    assert item["app_id"] == "sonarr" and "sonarr" in item["detail"] and "15 minutes" in item["detail"]
+
+
+def test_kinds_whose_runtime_grows_with_data_or_link_speed_have_no_limit(api):
+    rt = api.rt
+    for kind in ("backup.verify", "backup.run", "update.apply", "app.redeploy", "app.install"):
+        queued(rt, kind, iso(timedelta(hours=-6)), status="running", started=iso(timedelta(hours=-6)))
+    assert only(rt, "jobs.overdue") == []
+
+
+def overdue_log(rt, *lines):
+    """Write the running job's log as ``JobContext.log`` would: ``<time> <text>`` per line."""
+    rt.runner.log_path(overdue_id(rt)).write_text("".join(f"{iso(d)} {t}\n" for d, t in lines))
+
+
+def test_time_spent_waiting_for_a_lock_does_not_count(api):
+    rt = api.rt
+    queued(rt, "links.sync", iso(timedelta(minutes=-40)), status="running", started=iso(timedelta(minutes=-40)))
+    overdue_log(rt, (timedelta(minutes=-40), "waiting for lock app:web"))  # still waiting: a backup holds it
+    assert only(rt, "jobs.overdue") == []
+    overdue_log(rt, (timedelta(minutes=-40), "waiting for lock app:web"),
+                (timedelta(minutes=-12), "got lock app:web"))  # fmt: skip
+    assert only(rt, "jobs.overdue") == []  # 40 minutes running, 28 of them waiting: 12 worked, inside the 15
+    overdue_log(rt, (timedelta(minutes=-40), "waiting for lock app:web"),
+                (timedelta(minutes=-38), "got lock app:web"))  # fmt: skip
+    (item,) = only(rt, "jobs.overdue")
+    assert "worked 38 minutes (not counting 2 minutes waiting for a lock)" in item["detail"]
+
+
+def test_a_job_this_manager_runs_is_cancelled_from_the_jobs_page(api, monkeypatch):
+    rt = api.rt
+    queued(rt, "health.sweep", iso(timedelta(minutes=-20)), status="running", started=iso(timedelta(minutes=-20)))
+    monkeypatch.setattr(rt.runner, "runs_here", lambda job_id: job_id == overdue_id(rt))
+    (item,) = only(rt, "jobs.overdue")
+    assert "If it is stuck, cancel it from the Jobs page; the job stops at its next step." in item["detail"]

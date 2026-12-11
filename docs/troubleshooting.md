@@ -288,9 +288,11 @@ severity. Each item has `id` (stable across polls, for example `app.unhealthy:so
 `selfupdate.failed`, `cert.expiring`, `backup.stale`, `disk.low`, `net.segment`, `jobs.stalled` (a queued
 job has waited more than 30 minutes to start; the detail names it and how long the running job has
 been going, so a legitimately long job is not mistaken for a fault), `jobs.overdue` (a running job past
-the expected limit for its kind is a warning naming the job, the kind and how long it has run; StackHull
+the expected limit for its kind is a warning naming the job, the kind and how long it has worked; time it
+spent waiting for a lock another job held does not count, and kinds whose runtime grows with data size or
+link speed, such as backups, verifies, installs, redeploys and update applies, have no limit; StackHull
 does not stop it, the item clears by itself once the job stops running, and a cancel takes effect at the
-job's next step) and
+job's next step; a job run from the command line is cancelled there, not from the Jobs page) and
 `source.error` (a check that
 could not run; the cause is in the manager log, never in the response). The answer is cached for 15 seconds, so
 polling it is cheap; it writes nothing and never asks the network.

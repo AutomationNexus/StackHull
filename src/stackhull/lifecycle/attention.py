@@ -259,9 +259,14 @@ def _jobs_stalled(ctx: Ctx) -> list[Item]:
 
 
 def _jobs_overdue(ctx: Ctx) -> list[Item]:
-    """Report a running job past the limit its kind declares; it clears by itself once the job stops running."""
-    from stackhull.core.jobs import DEADLINES_S  # noqa: PLC0415
+    """Report a running job past the limit its kind declares; it clears by itself once the job stops running.
 
+    Only the time the job worked counts: the waits for a lock its log records (it runs, but another job holds what
+    it needs) are left out, so a job queued behind a long backup is not called overdue.
+    """
+    from stackhull.core.jobs import DEADLINES_S, lock_wait_s
+
+    runner = getattr(ctx.rt, "runner", None)
     out = []
     for row in ctx.rt.db.connection().execute(
             "SELECT id, kind, app_id, started_at FROM jobs WHERE status = 'running' ORDER BY id"):  # fmt: skip
@@ -274,10 +279,24 @@ def _jobs_overdue(ctx: Ctx) -> list[Item]:
         ran = (ctx.now - started).total_seconds()
         if ran < limit:
             continue
+        try:  # the log is read only for a job already past its limit by the wall clock
+            waited = lock_wait_s(runner.read_log(row["id"])[0], ctx.now) if runner is not None else 0.0
+        except OSError:
+            waited = 0.0
+        ran -= waited
+        if ran < limit:
+            continue
         minutes, expected = int(ran // 60), limit // 60
         who = f"App {row['app_id']} has" if row["app_id"] else "This job has"
-        detail = (f"{who} run {minutes} minutes, past its expected limit of {expected} minutes. "
-                  "Cancel it from the Jobs page; the job stops at its next step.")
+        lock = f" (not counting {int(waited // 60)} minutes waiting for a lock)" if waited >= 60 else ""
+        if runner is None:
+            advice = "If it is stuck, cancel it where it runs."
+        elif runner.runs_here(row["id"]):
+            advice = "If it is stuck, cancel it from the Jobs page; the job stops at its next step."
+        else:
+            advice = ("It runs in another process (a command-line run), so the Jobs page cannot cancel it; "
+                      "if it is stuck, stop that command.")  # fmt: skip
+        detail = f"{who} worked {minutes} minutes{lock}, past its expected limit of {expected} minutes. {advice}"
         out.append(Item(f"jobs.overdue:{row['id']}", "jobs.overdue", "warning",
                         f"Job {row['id']} ({row['kind']}) has run past its expected time", detail,
                         row["app_id"], _since(row["started_at"]), ("Open jobs", "/jobs")))  # fmt: skip
