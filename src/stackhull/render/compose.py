@@ -112,6 +112,8 @@ class RenderContext:
     # every stack network, sorted; set only for the app that must reach them all (the edge). Each service on the
     # app's own network also joins these, with the same aliases, and the core attachment gets gw_priority 100.
     stack_nets: tuple[str, ...] = ()
+    # the app's own stack-network CIDRs (``lifecycle.stack_net.app_subnets``); ``network.trusted_cidrs`` adds core's
+    trusted_subnets: tuple[str, ...] = ()
     # WP-295: container key -> the networks its ``extra_hosts`` app targets live on. The container joins each in
     # compose (external, with its normal alias): an ``extra_hosts`` app target is a static dependency, not a link.
     extra_nets: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
@@ -754,6 +756,8 @@ def _service(
         c["mem_limit"] = spec.mem_limit
     if spec.shm_size:
         c["shm_size"] = spec.shm_size
+    if spec.init:
+        c["init"] = True
     if spec.image_healthcheck == "disable":  # the image's HEALTHCHECK is broken (ADR-053)
         c["healthcheck"] = {"disable": True}
     hosts = _extra_hosts(manifest, spec, ctx)
@@ -875,7 +879,8 @@ def render_app(
     manifest = vpn.effective(manifest, ctx.options)  # the shared VPN's fixed alternate ports (ADR-077)
     _check_inputs(manifest, ctx)
     net = ctx.settings.network.name
-    tctx = template_context(manifest, ctx.settings, ctx.options, ctx.route_domain)
+    tctx = template_context(manifest, ctx.settings, ctx.options, ctx.route_domain,
+                            trusted_subnets=ctx.trusted_subnets)
     tctx["ports"] = PortMap({f"{b.container_port}/{b.proto}": b.host_port for b in ctx.binds if b.container == "main"},
                             app=manifest.id, exposure=ctx.exposure)  # fmt: skip
     services: dict[str, Any] = {}

@@ -117,6 +117,17 @@ def test_a_second_run_writes_nothing(pilot):
     assert env.ab.writes == writes
 
 
+def test_a_client_named_with_the_adopted_suffix_is_still_ours(pilot):
+    env = pilot("autobrr", "sonarr")
+    harvest(env)
+    run(env, "sonarr")
+    (cid,) = env.ab.clients
+    env.ab.clients[cid]["name"] = env.ab.clients[cid]["name"].replace(" (CS)", " (StackHull)")
+    (res,) = run(env, "sonarr")
+    assert res.status == "ok", res.error
+    assert len(env.ab.clients) == 1  # reused in place, not duplicated
+
+
 def test_a_drifted_client_is_put_back_by_id(pilot):
     env = pilot("autobrr", "sonarr")
     harvest(env)
@@ -168,6 +179,16 @@ def test_unlink_deletes_only_the_managed_client(pilot):
     (link,) = [r for r in rows(env.rt) if r["consumer"] == "autobrr"]
     assert unlink(LinkCtx(env.rt), link) is None
     assert list(env.ab.clients) == [keep]
+
+
+@pytest.mark.parametrize("name", ["Stackhull", "StackHull", "CognitiveSystems"])
+def test_a_clear_key_under_any_product_spelling_is_taken_without_a_request(pilot, name):
+    env = pilot("autobrr")
+    db = env.dir("autobrr") / "autobrr.db"
+    db.unlink()
+    build_db(db, {name: "legacy-clear-key"}, legacy=True)
+    assert harvest(env) == "legacy-clear-key"
+    assert not env.ab.requests
 
 
 def test_adopt_takes_a_clear_key_only_from_a_pre_hashing_db(pilot):

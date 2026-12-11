@@ -23,8 +23,8 @@ ROLE_ENV = "STALWART_UPDATE_ROLE_PERMISSIONS"
 PREV = {"main": "v1.1.1"}
 MANUAL = ("Stalwart's default role permissions could not be migrated automatically. In Stalwart's admin UI, open Roles "
           "and add sysMailRule*, sysBlockedSender*, sysSafeSender* and sysCalendarSettings* to the User, Group and "
-          "Administrator roles, and sysExchangeGet and sysExchangeUpdate to Administrator; or retry the automatic step "
-          "with `cs redeploy stalwart`")
+          "Administrator roles, and sysExchangeGet, sysExchangeUpdate, sysBrandingGet, sysBrandingUpdate and "
+          "sysMessagingGateway* to Administrator; or retry the automatic step with `cs redeploy stalwart`")
 
 
 def existing(env, monkeypatch, *, tag="v1.2.3", roles=False, marker=None):
@@ -66,7 +66,7 @@ def test_a_fresh_install_enables_exchange_and_marks_the_roles_without_a_second_h
     res = phase(env, "configure", mode="install")
     assert res.ok, res.message
     assert fake.single["Exchange"]["enable"] is True and fake.set_calls["Exchange"] == 1
-    assert marker(env) == "1.2"
+    assert marker(env) is None  # no tag label: no forward marker; the step waits for a deploy that reports its tag
     assert len(helper_calls(env)) == 1 and fake.migrations == 0  # only the bootstrap helper ran
 
 
@@ -219,8 +219,9 @@ def test_a_g0_hop_leaves_exchange_off_and_the_step_to_the_next_reconcile(pilot, 
     assert len(helper_calls(env)) == 1 and not role_helpers(env) and fake.migrations == 0  # only the bootstrap
     assert fake.single["Exchange"]["enable"] is False and "Exchange" not in fake.set_calls
     assert marker(env) is None
-    assert phase(env, "configure", mode="reconcile").ok  # the next reconcile does it, once
-    assert len(role_helpers(env)) == 1 and fake.migrations == 1 and marker(env) == "1.2"
+    run_on(env, "v1.2.4")  # a deploy that reports its tag lets the next reconcile do it, once
+    assert phase(env, "configure", mode="reconcile").ok
+    assert len(role_helpers(env)) == 1 and fake.migrations == 1 and marker(env) == "1.2.4"
     assert phase(env, "configure", mode="reconcile").ok and fake.migrations == 1
 
 
@@ -305,3 +306,95 @@ def test_a_failing_role_step_never_fails_configure_in_any_mode(pilot, monkeypatc
     assert marker(env) is None and not rows(env, "hook.stalwart.role_migration")
     assert fake.single["Exchange"]["enable"] is False and "Exchange" not in fake.set_calls  # spec 5: stays off
     assert env.rt.docker.containers["cs-stalwart"].status == "running"
+
+
+# ---- a release that adds permissions after 1.2.0 runs the step again ------------------------------------------
+
+
+def run_on(env, tag):
+    """Make the running container report ``tag``, as an in-series update does."""
+    env.rt.docker.containers["cs-stalwart"].labels[TAG_LABEL] = tag
+
+
+def test_an_update_from_1_2_3_to_1_2_4_runs_the_step_again_and_marks_it(pilot, monkeypatch):
+    env = pilot("stalwart")
+    fake = existing(env, monkeypatch, tag="v1.2.4", marker="1.2\n")  # the step ran for 1.2.0 on this host
+    res = phase(env, "post_update", {"main": "v1.2.3"}, mode="update")
+    assert res.ok, res.message
+    assert len(role_helpers(env)) == 1 and fake.migrations == 1 and fake.roles_current
+    assert marker(env) == "1.2.4"
+    assert phase(env, "post_update", {"main": "v1.2.3"}, mode="update").ok
+    assert phase(env, "configure", mode="reconcile").ok
+    assert len(role_helpers(env)) == 1 and fake.migrations == 1  # recorded: not a loop
+
+
+def test_a_reconcile_never_reruns_the_step_over_an_older_marker(pilot, monkeypatch):
+    """An older StackHull wrote 1.2 on every 1.2.x, so on 1.2.4 the marker may already cover the step: the nightly
+    reconcile does not pause the mail server for it; a redeploy (an operator-started run) does, once."""
+    env = pilot("stalwart")
+    fake = existing(env, monkeypatch, tag="v1.2.4", marker="1.2\n")
+    jctx = LinkCtx(env.rt)
+    for _ in range(2):
+        assert hookctx.run_phase(jctx, "stalwart", "configure", mode="reconcile").ok
+    assert not role_helpers(env) and fake.migrations == 0 and marker(env) == "1.2"
+    assert any("older release" in line and "cs redeploy stalwart" in line for line in jctx.lines)
+    assert phase(env, "configure", mode="redeploy").ok
+    assert len(role_helpers(env)) == 1 and fake.migrations == 1 and marker(env) == "1.2.4"
+    assert phase(env, "configure", mode="redeploy").ok and len(role_helpers(env)) == 1
+
+
+def test_a_reconcile_still_runs_the_step_when_no_marker_exists(pilot, monkeypatch):
+    env = pilot("stalwart")
+    fake = existing(env, monkeypatch, tag="v1.2.4")
+    assert phase(env, "configure", mode="reconcile").ok
+    assert len(role_helpers(env)) == 1 and fake.migrations == 1 and marker(env) == "1.2.4"
+
+
+def test_a_step_run_on_1_2_3_is_marked_1_2_and_runs_again_after_the_update_to_1_2_4(pilot, monkeypatch):
+    env = pilot("stalwart")
+    fake = existing(env, monkeypatch, tag="v1.2.3")
+    assert phase(env, "configure", mode="reconcile").ok
+    assert marker(env) == "1.2" and fake.migrations == 1
+    run_on(env, "v1.2.4")
+    fake.roles_current = False  # 1.2.4 brings permissions the migrated 1.2.3 roles do not have
+    assert phase(env, "post_update", {"main": "v1.2.3"}, mode="update").ok
+    assert marker(env) == "1.2.4" and fake.migrations == 2 and len(role_helpers(env)) == 2
+
+
+@pytest.mark.parametrize("tag", ["v1.2.4", "v1.2.5", "v1.3.0"])
+def test_a_marker_for_1_2_4_is_current_on_that_release_and_later_ones(pilot, monkeypatch, tag):
+    env = pilot("stalwart")
+    fake = existing(env, monkeypatch, tag=tag, marker="1.2.4\n")
+    assert phase(env, "post_update", {"main": "v1.2.4"}, mode="update").ok
+    assert phase(env, "configure", mode="reconcile").ok
+    assert not role_helpers(env) and fake.migrations == 0 and marker(env) == "1.2.4"
+
+
+def test_the_old_marker_stays_current_while_the_host_still_runs_1_2_3(pilot, monkeypatch):
+    env = pilot("stalwart")
+    existing(env, monkeypatch, tag="v1.2.3", marker="1.2\n")
+    assert phase(env, "post_update", {"main": "v1.2.2"}, mode="update").ok
+    assert phase(env, "configure", mode="reconcile").ok
+    assert not role_helpers(env) and marker(env) == "1.2"
+
+
+def test_a_crossing_straight_to_1_2_4_marks_the_newest_step(pilot, monkeypatch):
+    env = pilot("stalwart")
+    existing(env, monkeypatch, tag="v1.2.4")
+    assert phase(env, "post_update", PREV, mode="update").ok
+    assert len(role_helpers(env)) == 1 and marker(env) == "1.2.4"
+
+
+@pytest.mark.parametrize(("tag", "start"), [(None, None), ("not-a-release", "1.2\n")])
+def test_a_tag_that_cannot_be_read_waits_for_a_tag_visible_deploy(pilot, monkeypatch, tag, start):
+    env = pilot("stalwart")
+    existing(env, monkeypatch, tag=tag, marker=start)
+    jctx = LinkCtx(env.rt)
+    assert hookctx.run_phase(jctx, "stalwart", "configure", mode="reconcile").ok
+    assert not role_helpers(env)  # nothing guessed: no helper start and no forward marker
+    assert marker(env) == (None if start is None else "1.2")
+    assert any("cannot be read" in line and "next deploy" in line for line in jctx.lines)
+    run_on(env, "v1.2.4")  # the next deploy reports its tag: the step runs then, and is marked
+    # with no marker a reconcile runs it; over an older marker only an operator-started run does
+    assert phase(env, "configure", mode="reconcile" if start is None else "redeploy").ok
+    assert len(role_helpers(env)) == 1 and marker(env) == "1.2.4"

@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 from stackhull.lifecycle.hooks import ManagedRef
+from stackhull.links.markers import CURRENT_PROXY_TAG, is_ours_name, is_ours_tag, with_suffix
 from stackhull.links.servarr import _check, ensure_entry
 from stackhull.links.servarr import adopt as _adopt
 from stackhull.links.servarr import configure as _configure
-from stackhull.links.servarr import SUFFIX, delete_refs, ensure_application, tested_save
+from stackhull.links.servarr import delete_refs, ensure_application, tested_save
 from stackhull.links.servarr import harvest as _harvest
 from stackhull.links.servarr import verify as _verify
 
 API = "/api/v1"
-PROXY_TAG = "cs-cf"
-PROXY_NAME = "FlareSolverr (CS)"
+PROXY_TAG = CURRENT_PROXY_TAG
+PROXY_NAME = with_suffix("FlareSolverr")
 SOLVER_HOSTS = ("flaresolverr", "byparr", "trawl")
 # a proxy write first waits for Prowlarr's own proxy test (up to 60 s), and a refused save waits and retries once (WP-140)
 TIMEOUTS = {"link_cf_solver": 300}
@@ -37,9 +38,10 @@ def _link(ctx, provider, implementation):
     ctx.http.headers["X-Api-Key"] = ctx.secrets.get("api_key").reveal()
     key = provider.secret("api_key").reveal()
     ctx.remember(key)
-    values = {"prowlarrUrl": "http://prowlarr:9696",
+    own = f"http://{ctx.app.id}:{ctx.app.http_port}"  # Prowlarr's own alias and port (a shared VPN moves the port)
+    values = {"prowlarrUrl": own,
               "baseUrl": f"http://{provider.alias}:{provider.port}", "apiKey": key}  # fmt: skip
-    return ensure_application(ctx, API, name=f"{implementation} (CS)", implementation=implementation, values=values)
+    return ensure_application(ctx, API, name=with_suffix(implementation), implementation=implementation, values=values)
 
 
 def _unlink(ctx):
@@ -94,7 +96,7 @@ def _tag(ctx):
     mine = [r for r in ctx.link.managed_refs if r.kind == "tag"]
     cur = next((by_id[r.id] for r in mine if r.id in by_id), None)
     if cur is None:
-        cur = next(iter(sorted((t for t in tags if t["label"] == PROXY_TAG), key=lambda t: t["id"])), None)
+        cur = next(iter(sorted((t for t in tags if is_ours_tag(t.get("label"))), key=lambda t: t["id"])), None)
     if cur is None:
         cur = _check(ctx, ctx.http.post(f"{API}/tag", json={"label": PROXY_TAG}), f"POST {API}/tag").json()
     return cur["id"], ManagedRef("tag", str(cur["id"]), PROXY_TAG)
@@ -119,7 +121,7 @@ def _solver_proxy(item):
 
     Step 8's snapshot saves every such proxy (WP-140).
     """
-    return item.get("implementation") == "FlareSolverr" and not str(item.get("name")).endswith(SUFFIX) and _names_solver(item)
+    return item.get("implementation") == "FlareSolverr" and not is_ours_name(item.get("name")) and _names_solver(item)
 
 
 def _retarget_others(ctx, managed_id, host, save):

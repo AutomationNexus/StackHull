@@ -9,6 +9,7 @@ from __future__ import annotations
 import ipaddress
 import re
 from collections.abc import Iterator, Mapping
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -494,6 +495,9 @@ class ContainerSpec(_Model):
     network_mode: Literal["host"] | None = None  # custom apps only (WP-35 guardrail ``host_network``)
     mem_limit: Annotated[str, Field(pattern=_SIZE_RE.pattern)] | None = None  # e.g. 2048m, rendered as-is
     shm_size: Annotated[str, Field(pattern=_SIZE_RE.pattern)] | None = None  # e.g. 1gb, rendered as-is (ADR-020)
+    # true renders ``init: true`` (Docker's init process as PID 1), for an image whose upstream asks for it so
+    # orphaned children are reaped and signals are forwarded; unset renders nothing
+    init: bool = False
     image_healthcheck: Literal["keep", "disable"] = "keep"  # disable: ``healthcheck: {disable: true}`` (ADR-053)
     # WP-325: container hardening defaults. ``no_new_privileges: false`` and ``pids_limit: null`` (no limit) are
     # opt-outs for an image proven to break under them, and need ``hardening_note`` (why, and the evidence).
@@ -829,8 +833,8 @@ class ProvideAuth(_Model):
 class ProvideWebhook(_Model):
     """How a consumer builds this sink's webhook request (qBittorrent runs one script for every sink).
 
-    ``fields`` map a form field to a qBittorrent script token (``$1``-``$9``) or a literal word; ``require`` lists
-    the tokens whose value must be non-empty before the call is made.
+    ``fields`` map a form field to a qBittorrent script token (``$1``-``$6``, the arguments the script receives) or a
+    literal word; ``require`` lists the tokens whose value must be non-empty before the call is made.
     """
 
     fields: dict[Annotated[str, Field(pattern=r"^[A-Za-z0-9_.-]{1,64}$")],
@@ -843,6 +847,24 @@ class ProvideWebhook(_Model):
         if not set(self.require) <= used:
             raise ValueError("require names a token that no field sends")
         return self
+
+
+SOFT = "soft: "  # a problem a pack manifest only warns about: the app may already be installed and linked
+_SOFT_SKIPPED: ContextVar[list[str] | None] = ContextVar("soft_manifest_problems", default=None)
+WEBHOOK_TOKENS = 6  # the script qBittorrent runs per sink receives <F> <L> <N> <T> <I> <Z>: $1 to $6
+
+
+def _sink_problems(p: ProvideSpec) -> Iterator[str]:
+    """Yield what a ``webhook-sink`` provide declares that qBittorrent's script cannot honour at link time."""
+    where = f"provides.{p.capability}"
+    if p.webhook is None:
+        yield f"{where}.webhook: a webhook-sink provide declares the form fields its endpoint accepts"
+        return
+    if p.auth is not None and p.auth.value is not None:
+        yield f"{where}.auth.value: a webhook-sink sends the bare key or '<scheme> <key>', not a header value of its own"
+    tokens = [*p.webhook.fields.values(), *p.webhook.require]
+    if any(t.startswith("$") and int(t[1]) > WEBHOOK_TOKENS for t in tokens):
+        yield f"{where}.webhook: the script receives only ${WEBHOOK_TOKENS} arguments: use $1 to ${WEBHOOK_TOKENS}"
 
 
 class ProvideSpec(_Model):
@@ -1596,6 +1618,8 @@ class AppManifest(_Model):
                 yield f"provides.{p.capability}.scrape_interval: for a metrics provide only"
             if p.webhook is not None and str(p.capability) != "webhook-sink":
                 yield f"provides.{p.capability}.webhook: for a webhook-sink provide only"
+            if str(p.capability) == "webhook-sink":
+                yield from (SOFT + x for x in _sink_problems(p))
         provided = [p.capability for p in self.provides]
         if len(set(provided)) != len(provided):
             yield "provides: duplicate capability"
@@ -1764,6 +1788,11 @@ class AppManifest(_Model):
     @model_validator(mode="after")
     def _cross_checks(self) -> AppManifest:
         problems = list(self._problems())
+        skipped = _SOFT_SKIPPED.get()
+        if skipped is not None:
+            soft = [p.removeprefix(SOFT) for p in problems if p.startswith(SOFT)]
+            problems = [p for p in problems if not p.startswith(SOFT)]
+            skipped.extend(soft)
         if problems:
             raise ValueError("; ".join(problems))
         return self
@@ -1783,23 +1812,34 @@ def _loc(parts: tuple[int | str, ...]) -> str:
     return out
 
 
-def parse_manifest(text: str, source: str = "<string>") -> AppManifest:
-    """Parse and validate manifest YAML text (``yaml.safe_load`` only)."""
+def parse_manifest(text: str, source: str = "<string>", warnings: list[str] | None = None) -> AppManifest:
+    """Parse and validate manifest YAML text (``yaml.safe_load`` only).
+
+    ``warnings`` diverts the sink-shape problems a pack manifest only warns about (``SOFT``) into it; a manifest
+    that ships in the repository passes ``None`` and any such problem fails it. Every other problem always fails.
+    """
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as exc:
         raise ManifestError(source, [f"invalid YAML: {exc}"]) from exc
     if not isinstance(data, dict):
         raise ManifestError(source, ["manifest must be a mapping"])
+    collected: list[str] | None = [] if warnings is not None else None
+    token = _SOFT_SKIPPED.set(collected)
     try:
-        return AppManifest.model_validate(data)
+        out = AppManifest.model_validate(data)
     except ValidationError as exc:
         errors = []
         for e in exc.errors():
             msg = e["msg"].removeprefix("Value error, ")
             where = _loc(e["loc"])
-            errors.append(f"{where}: {msg}" if where else msg)
+            errors.append(f"{where}: {msg.removeprefix(SOFT)}" if where else msg.removeprefix(SOFT))
         raise ManifestError(source, errors) from None
+    finally:
+        _SOFT_SKIPPED.reset(token)
+    if warnings is not None and collected:
+        warnings.extend(collected)
+    return out
 
 
 def load_manifest(path: Path | str) -> AppManifest:

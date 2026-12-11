@@ -30,6 +30,7 @@ import yaml
 from stackhull.apps.prowlarr import hooks as prowlarr_hooks
 from stackhull.core.auth import argon2id_verify
 from stackhull.core.secrets import Secret
+from stackhull.links.markers import NAMES, is_ours_name, strip_suffix, with_suffix
 from stackhull.migrate.readonly import private_copy, read_file
 from stackhull.migrate.v1_names import V1_PROJECT
 
@@ -61,8 +62,8 @@ _ENDPOINTS = {  # kind -> (API path, table)
     "root_folders": ("rootfolder", "RootFolders"),
 }  # fmt: skip
 _PROWLARR_ONLY = ("applications", "indexer_proxies")
-# autobrr's api_key(name, key) is assumed until WP-28.
-_AUTOBRR = ("SELECT key FROM api_key WHERE name = ?", "autobrr.db")
+# autobrr's api_key(name, key) is assumed until WP-28; a predecessor host names its key under an earlier spelling.
+_AUTOBRR = (f"SELECT name, key FROM api_key WHERE name IN ({','.join('?' * len(NAMES))})", "autobrr.db")
 
 
 class ProbeError(Exception):
@@ -146,10 +147,11 @@ def read_key(app: str, dirs: Sequence[Path], tmp: Path) -> tuple[str, Secret | N
     try:
         if app == "autobrr":
             sql, db = _AUTOBRR
-            rows = query(dirs, db, tmp, sql, ("Stackhull",))
-            raw = None if rows is None else (rows[0][0] if rows else "")
+            rows = query(dirs, db, tmp, sql, NAMES)
             if rows is None:
                 return UNREADABLE, None
+            found = {str(name): key for name, key in rows}
+            raw = next((found[name] for name in NAMES if name in found and found[name] is not None), None)
         else:
             names, fn = _FILE_KEYS[app]
             text = read_text(dirs, names)
@@ -158,7 +160,9 @@ def read_key(app: str, dirs: Sequence[Path], tmp: Path) -> tuple[str, Secret | N
             raw = fn(text)
     except (ValueError, TypeError, AttributeError, yaml.YAMLError, configparser.Error):
         return UNREADABLE, None
-    val = raw.strip() if isinstance(raw, str) else ""
+    if isinstance(raw, bytes):
+        raw = raw.decode("utf-8", "replace")
+    val = raw.strip() if isinstance(raw, str) else ("" if raw is None else str(raw).strip())
     return (PRESENT, Secret(f"{app}.api_key", val)) if val else (MISSING, None)
 
 
@@ -394,7 +398,7 @@ def classify_link(item: Mapping[str, Any], targets: Mapping[str, str], kind: str
     if kind == "indexer_proxies":
         alias = prowlarr_hooks._solver_alias(item.get("host"))
         app = targets.get(alias) if alias else None
-        if app and item.get("implementation") == "FlareSolverr" and not str(item.get("name")).endswith(" (CS)"):
+        if app and item.get("implementation") == "FlareSolverr" and not is_ours_name(item.get("name")):
             return {"class": "takeover", "target": app, "rename": prowlarr_hooks.PROXY_NAME}
         return {"class": "untouched", "target": None, "rename": None}
     host = str(item.get("host") or "").lower()
@@ -402,7 +406,7 @@ def classify_link(item: Mapping[str, Any], targets: Mapping[str, str], kind: str
         return {"class": "remove", "target": None, "rename": None}
     app = targets.get(host)
     if app:
-        return {"class": "takeover", "target": app, "rename": f"{app.title()} (CS)"}
+        return {"class": "takeover", "target": app, "rename": with_suffix(app.title())}
     return {"class": "untouched", "target": None, "rename": None}
 
 
@@ -413,7 +417,9 @@ def name_proxy_takeovers(links: list[dict[str, Any]]) -> None:
     retargets the other v1 solver proxies under their own name and tags (WP-140).
     """
     px = [x for x in links if x.get("app") == "prowlarr" and x.get("kind") == "indexer_proxies"]
-    renamed = any(x.get("name") == prowlarr_hooks.PROXY_NAME for x in px)
+    base = strip_suffix(prowlarr_hooks.PROXY_NAME)
+    # only a FlareSolverr proxy under either display suffix is the one the hook adopts; another suffixed proxy is not
+    renamed = any(is_ours_name(x.get("name")) and strip_suffix(str(x.get("name"))) == base for x in px)
     for x in px:
         if x["class"] == "takeover":
             if renamed:

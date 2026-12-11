@@ -10,6 +10,7 @@ from stackhull.apps.profilarr import pcd
 from stackhull.lifecycle.hooks import HookRevoked, LinkFailed, ManagedRef, ScopeError
 from stackhull.links.formats import form_encode
 from stackhull.links.harvest import ensure_secret
+from stackhull.links.markers import is_ours_name, strip_suffix, with_suffix
 import stackhull.links.verify as cv
 
 ORIGIN = "http://profilarr:6868"
@@ -85,12 +86,20 @@ def _sign_in(ctx):
         raise LinkFailed(f"profilarr refused the admin sign-in ({r.status})", r.status, ENTER)
 
 
+def _ours(value, base):
+    """Return True when ``value`` is one of our display names for ``base`` (either suffix spelling).
+
+    Profilarr keys an Arr entry by its name, so both spellings are accepted here and an entry is never renamed.
+    """
+    return is_ours_name(value) and strip_suffix(value) == base
+
+
 def _link(ctx, provider, kind):
-    name, url = f"{kind} (CS)", f"http://{provider.alias}:{provider.port}"
+    name, url = with_suffix(kind), f"http://{provider.alias}:{provider.port}"
     listed = ctx.http.get("/api/v1/arr", headers=_key(ctx))
     if listed.status >= 400:
         raise LinkFailed(f"profilarr /api/v1/arr returned {listed.status}", listed.status)
-    have = next((e for e in listed.json() if e.get("name") == name), None)
+    have = next((e for e in listed.json() if _ours(e.get("name"), kind)), None)
     if have is None:
         key = provider.secret("api_key").reveal()
         ctx.remember(key)
@@ -101,7 +110,8 @@ def _link(ctx, provider, kind):
             raise LinkFailed(f"profilarr /arr/new returned {r.status}", r.status)
     elif have.get("url") != url:
         raise LinkFailed(f"profilarr already has {name} at another address")
-    return [ManagedRef("arr", name, name)]
+    ref = str(have["name"]) if have is not None else name
+    return [ManagedRef("arr", ref, ref)]
 
 
 def link_arr_tv(ctx, provider):
@@ -122,14 +132,14 @@ def _unlink(ctx, provider, kind):
     headers (SvelteKit's CSRF check) and answers 303 → ``/arr``; a client that follows the redirect may see 200.
     Only an entry at the address ``_link`` writes is removed: an operator's row with the same name is left alone.
     """
-    name, url = f"{kind} (CS)", f"http://{provider.alias}:{provider.port}"
+    name, url = with_suffix(kind), f"http://{provider.alias}:{provider.port}"
 
     def listed():
-        """Return the current entry with the managed name, or ``None``."""
+        """Return the current entry with one of the managed names, or ``None``."""
         r = ctx.http.get("/api/v1/arr", headers=_key(ctx))
         if r.status >= 400:
             raise LinkFailed(f"profilarr /api/v1/arr returned {r.status}", r.status)
-        return next((e for e in r.json() if e.get("name") == name), None)
+        return next((e for e in r.json() if _ours(e.get("name"), kind)), None)
 
     have = listed()
     attempts = deleted = 0

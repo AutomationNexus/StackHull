@@ -36,7 +36,7 @@ secrets:
   - { name: admin_password, kind: password, harvest: preseed, rotatable: false }
 checklist:
   - id: docker-control
-    title: Portainer controls all of Docker. CS overwrites changes made to CS stacks on the next redeploy.
+    title: Portainer controls all of Docker. StackHull overwrites changes made to its stacks on the next redeploy.
   - id: v1-admin
     title: >-
       On an adopted host the v1 admin is kept. If the imported password does not log in, use

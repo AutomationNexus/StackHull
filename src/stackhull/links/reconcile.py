@@ -41,13 +41,15 @@ from stackhull.lifecycle.hooks import (
     SlotConflict,
     hook_name_for,
 )
-from stackhull.links.capabilities import parse_provides, providers_of
+from stackhull.links import kept
+from stackhull.links.capabilities import Capability, parse_provides, providers_of
 from stackhull.notify import emit, managed
 
 log = logging.getLogger(__name__)
 KIND = "links.sync"
 NOTIFY_AT = 3  # the failed sync that emits ``link_error`` (once)
 HINT_TAKEOVER = "Take over in the panel, or set the link to manual"
+HINT_JOIN = "Redeploy the consumer: its redeploy joins the shared VPN and loads the new config"
 MODES = ("auto", "manual", "off")
 PROBE_WAIT_S = 60.0  # how long a failing manifest probe is retried when the manifest sets no health timeout
 PROBE_POLL_S = 2.0
@@ -146,15 +148,37 @@ def _has_hook(rt: Any, app_id: str, name: str) -> bool:
         return False
 
 
+def _slot_rank(row: Any) -> int:
+    """Rank a row for its ``cardinality: one`` slot; the highest rank holds the stored provider.
+
+    3: wanted and not failing (``mode != 'off'``, not ``error``/``inactive``). 2: wanted but in error — the
+    provider the operator switched to, whose link failed. 1: turned off. 0: a row kept only to report the entries a
+    failed unlink left (``kept.is_kept``): it ranks below every other row whatever its id, so a switch back to an
+    older row, or a failed link of the chosen one, never hands the slot to the provider the operator left.
+    """
+    if kept.is_kept(row):
+        return 0
+    if row["mode"] == "off" or row["status"] == "inactive":
+        return 1
+    return 2 if row["status"] == "error" else 3
+
+
 def desired_links(rt: Any, log: Any = None) -> list[tuple[str, str, str]]:
     """Return the ``(consumer, capability, provider)`` triples that should exist (LINKS rules 1, 5).
 
     ``cardinality: one`` keeps the stored provider while it is installed, else the first
-    installed one of ``prefer``, else the lowest id. A consumer without a ``link_<cap>`` hook gets
-    no row (``log`` is told once).
+    installed one of ``prefer``, else the lowest id. A failed provider switch leaves two rows for one slot, so the
+    stored provider is taken from the row that ranks highest (``_slot_rank``), never from a row kept only to report
+    an old provider's leftovers. A consumer without a ``link_<cap>`` hook gets no row (``log`` told once).
     """
     manifests = _manifests(rt)
-    kept = {(r["consumer"], r["capability"]): r["provider"] for r in _rows(rt)}
+    best: dict[tuple[str, str], tuple[tuple[int, int], str]] = {}
+    for r in _rows(rt):
+        key = (r["consumer"], r["capability"])
+        rank = (_slot_rank(r), r["id"])
+        if key not in best or rank > best[key][0]:
+            best[key] = (rank, r["provider"])
+    stored = {key: provider for key, (_rank, provider) in best.items()}
     out = []
     for m in manifests:
         for c in m.consumes:
@@ -167,7 +191,7 @@ def desired_links(rt: Any, log: Any = None) -> list[tuple[str, str, str]]:
                     log(f"{m.id} has no link_{cap} hook: no link for {cap}")
                 continue
             if c.cardinality == "one":
-                cur = kept.get((m.id, cap))
+                cur = stored.get((m.id, cap))
                 ids = [cur if cur in ids else next((p for p in (c.prefer or ()) if p in ids), ids[0])]
             out += [(m.id, cap, p) for p in ids]
     return out
@@ -177,6 +201,65 @@ def _ensure_rows(rt: Any, triples: list[tuple[str, str, str]]) -> None:
     with rt.db.transaction() as conn:  # rows exist before the first hook (provider secret scoping)
         conn.executemany("INSERT OR IGNORE INTO links(consumer, capability, provider) VALUES (?,?,?)",
                          triples)  # fmt: skip
+
+
+def _transient(rt: Any, row: sqlite3.Row, installed: set[str]) -> bool:
+    """Say whether a row looks undeclared only because an installed app or its hook module failed to load now.
+
+    A pack or hook that fails to load for a moment leaves an installed app out of ``desired_links``; deleting the
+    row (or marking it ``error``) then would be undone by no one until the app loads again. A row of an app that is
+    no longer installed is not transient: nothing of it can come back.
+    """
+    for app_id in (row["consumer"], row["provider"]):
+        if app_id not in installed:
+            continue
+        try:
+            rt.registry.get(app_id)
+        except RegistryError:
+            return True
+    if row["consumer"] in installed:
+        try:
+            loader_for(rt.registry).function(row["consumer"], hook_name_for(row["capability"], "link"))
+        except HookLoadError:
+            return True
+    return False
+
+
+def _can_unlink(rt: Any, row: sqlite3.Row) -> bool:
+    try:
+        return _has_hook(rt, row["consumer"], hook_name_for(row["capability"], "unlink"))
+    except RegistryError:  # the consumer left the catalog: there is no hook to offer
+        return False
+
+
+def _prune(ctx: Any, desired: list[tuple[str, str, str]]) -> None:
+    """Retire the ``auto`` rows the manifests no longer compute, in a sync of every link.
+
+    A row that created nothing is deleted. One that still owns entries in its consumer is kept and reported
+    ``error``: a hook that may be gone cannot remove them, so the operator is told they stay and how to clear the
+    row (a sync never does). A row already kept (``kept.is_kept``: a failed unlink, or this same report) keeps its
+    text; any other old error is replaced by this report. A ``manual`` or ``off``
+    row is the operator's own and is left alone, and so is a row whose installed app or hook module failed to load
+    now (that is not the manifest saying it is gone).
+    """
+    rt, want = ctx.runtime, set(desired)
+    installed = set(records.installed_apps(rt.db))
+    for row in _rows(rt, "WHERE mode = 'auto'"):
+        if (row["consumer"], row["capability"], row["provider"]) in want:
+            continue
+        if _transient(rt, row, installed):
+            continue  # its triple may be missing only because an app or its hooks did not load: keep the row
+        if not stored_refs(row):
+            with rt.db.transaction() as conn:
+                conn.execute("DELETE FROM links WHERE id = ?", (row["id"],))
+            ctx.log(f"{row['consumer']} ← {row['provider']} ({row['capability']}): no longer declared, row removed")
+            continue
+        if kept.is_kept(row):
+            continue  # already reported: a failed unlink's more specific message, or this one
+        why = f"no longer declared by the manifests; {kept.text(row['consumer'], can_unlink=_can_unlink(rt, row))}"
+        _save(rt, row["id"], status="error", last_error=why)
+        activity.record(rt.db, actor="system", action="link.error", target=row["consumer"],
+                        detail={"provider": row["provider"], "capability": row["capability"], "error": why})  # fmt: skip
 
 
 def _scope_rows(rt: Any, scope: dict[str, Any]) -> list[sqlite3.Row]:
@@ -228,11 +311,25 @@ def stored_refs(row: sqlite3.Row) -> tuple[ManagedRef, ...]:
     return tuple(ManagedRef(**r) for r in json.loads(row["managed_refs_json"]))
 
 
+def _keep_unlinked_row(rt: Any, row: sqlite3.Row, why: str) -> bool:
+    """Keep a row whose unlink failed as ``error`` when it still owns entries; return True when the row stays.
+
+    The row is deleted only when the unlink succeeded or the link created nothing. Otherwise it keeps its refs and
+    its mode, so ``links.status``, the doctor and the panel report the entries the consumer still holds, with the
+    reason the unlink failed, where those entries are and how to clear the row (``kept.text``, never cut off).
+    """
+    if not stored_refs(row):
+        return False
+    tail = kept.text(row["consumer"], can_unlink=_can_unlink(rt, row))
+    _save(rt, row["id"], status="error", last_error=f"{redact(why)[:max(0, 498 - len(tail))]}; {tail}")
+    return True
+
+
 JOIN_DEFERRED = ("deferred: the consumer has not joined the shared VPN yet; its redeploy joins it and loads "
                  "the new config")  # REV-614 re-review #3: kept pending, retried once it has joined
 
 
-def _join_deferred(row: Any) -> bool:
+def join_deferred(row: Any) -> bool:
     """Return True for a link kept ``pending`` because its consumer had not joined the shared VPN (REV-614)."""
     return row["status"] == "pending" and row["last_error"] == JOIN_DEFERRED
 
@@ -244,6 +341,8 @@ def is_deferred(row: Any) -> bool:
 
 def _map(res: Any, consumer: str) -> tuple[str, str | None]:
     """Map a hook result to ``(status, last_error)`` (LINKS rule 9)."""
+    if res.ok and res.status == "skipped":  # no hook ran: nothing was linked, so nothing may be called ok
+        return "error", f"{consumer} has no link hook for this capability: nothing was linked"
     if res.ok:
         return "ok", None
     exc, text = res.error, res.message.partition(": ")[2] or res.message
@@ -360,6 +459,8 @@ class _Sync:
         if (why := self.health(cons)) is not None:
             return "error", f"consumer {cons} unhealthy: {why}", 0, None, list(stored_refs(row))
         force = self.force or row["last_sync"] is None or _rotated(self.rt, prov, row["last_sync"])
+        if kept.is_kept(row):  # wanted again: no longer a report, so it joins the provider's net below
+            _save(self.rt, row["id"], status="pending")  # the message stays until a retry replaces it
         _reapply(self.rt, cons, prov)  # the consumer is on the provider's net before the hook fires
         info = LinkInfo(cap, row["mode"], stored_refs(row), takeover=self.takeover, force_secrets=force)
         with self.locked(f"app:{cons}", f"app:{prov}"):
@@ -415,9 +516,14 @@ def sync(ctx: Any, scope: dict[str, Any] | None = None, *, force_secrets: bool =
     ``lock=False`` is for a caller that already holds the app locks (a remove job).
     """
     rt, scope = ctx.runtime, scope or {}
-    _ensure_rows(rt, desired_links(rt, ctx.log))
+    desired = desired_links(rt, ctx.log)
+    _ensure_rows(rt, desired)
+    if not any(scope.get(k) for k in ("link_id", "capability", "provider", "app")):
+        _prune(ctx, desired)
     st, report = _Sync(ctx, force_secrets, takeover, lock), SyncReport()
-    rows = _scope_rows(rt, scope)
+    want = set(desired)  # an auto row the manifests no longer compute is never relinked
+    rows = [r for r in _scope_rows(rt, scope)
+            if r["mode"] != "auto" or (r["consumer"], r["capability"], r["provider"]) in want]
     for cons in sorted({r["consumer"] for r in rows}):
         done, restart, cycled = [], False, False
         for row in (r for r in rows if r["consumer"] == cons):
@@ -435,7 +541,7 @@ def sync(ctx: Any, scope: dict[str, Any] | None = None, *, force_secrets: bool =
                 st.healthy.pop(cons, None)
                 cycled = True
             done.append((row, status, err, writes, refs))
-        if pending_join(rt, cons) and (restart or any(s == "ok" and _join_deferred(r) for r, s, *_ in done)):
+        if pending_join(rt, cons) and (restart or any(s == "ok" and join_deferred(r) for r, s, *_ in done)):
             # its restart is its join, which a link sync never runs (REV-614): the new config is written but not
             # loaded, so the link stays pending (no last_sync) and is synced again once the join's gate passed
             ctx.log(f"{cons} has not joined the shared VPN yet: restart skipped; its redeploy "
@@ -498,6 +604,11 @@ def _clear_degraded(rt: Any, scope: dict[str, Any], errored: set[str]) -> None:
         log.debug("degraded flag not cleared: %s", exc)
 
 
+CATALOG_GONE = ("an app of this link left the catalog and its unlink hook cannot run: the entries the link created "
+                "may still be in the consumer; reinstall the app's pack, then set the link to off to retry the "
+                "unlink, or set it to manual to keep them")  # fmt: skip
+
+
 def _missing_unlink(consumer: str, capability: str) -> str:
     """Return the report for a consumer that ships ``link_<cap>`` but no usable ``unlink_<cap>``."""
     return (f"{consumer} ships no working {hook_name_for(capability, 'unlink')} hook: "
@@ -515,7 +626,7 @@ def unlink(ctx: Any, row: sqlite3.Row, *, lock: bool = True) -> str | None:
     try:
         _ = (ctx.runtime.registry.get(cons), ctx.runtime.registry.get(prov))
     except RegistryError:
-        return None  # an app left the catalog: nothing to clean up
+        return CATALOG_GONE  # its hook cannot run: the entries may still be there (off clears it once it is back)
     name = hook_name_for(cap, "unlink")
     if not _has_hook(ctx.runtime, cons, name):
         return _missing_unlink(cons, cap)
@@ -527,20 +638,35 @@ def unlink(ctx: Any, row: sqlite3.Row, *, lock: bool = True) -> str | None:
     return None if res.ok else res.message
 
 
+def _unlink_failed(rt: Any, row: sqlite3.Row, why: str) -> None:
+    """Store a failed ``off``: a kept row stays kept (its leftovers are still reported), any other row is in error."""
+    if not (kept.is_kept(row) and _keep_unlinked_row(rt, row, why)):
+        _save(rt, row["id"], status="error", last_error=redact(why)[:500])
+
+
 def _unlink_job(ctx: Any, link_id: int) -> None:
     rt, row = ctx.runtime, _row(ctx.runtime, link_id)
     ctx.step(f"unlink {row['consumer']} ← {row['provider']} ({row['capability']})")
     if not _has_hook(rt, row["consumer"], hook_name_for(row["capability"], "unlink")):
         why = _missing_unlink(row["consumer"], row["capability"])
         ctx.step(f"{row['consumer']} has no working unlink hook: the entries stay; remove them there or update it")
-        _save(rt, link_id, status="error", last_error=redact(why)[:500])
+        _unlink_failed(rt, row, why)
         activity.record(rt.db, actor="system", action="link.unlink_failed", target=row["consumer"],
                         detail={"provider": row["provider"], "capability": row["capability"],
                                 "error": redact(why)[:200]})  # fmt: skip
         raise LinkError("invalid", f"unlink failed: {why}")
     if (why := unlink(ctx, row)) is not None:
-        _save(rt, link_id, status="error", last_error=redact(why)[:500])
+        _unlink_failed(rt, row, why)
         raise LinkError("invalid", f"unlink failed: {why}")
+    if row["provider"] not in records.installed_apps(rt.db):  # a provider removed while its row was kept: it is whole now
+        with rt.db.transaction() as conn:
+            conn.execute("DELETE FROM links WHERE id = ?", (link_id,))
+        activity.record(rt.db, actor="system", action="link.off", target=row["consumer"],
+                        detail={"provider": row["provider"], "capability": row["capability"]})  # fmt: skip
+        _reapply(rt, row["consumer"])
+        ctx.log(f"{row['consumer']} ← {row['provider']} ({row['capability']}): unlinked; "
+                f"{row['provider']} is no longer installed, row removed")  # fmt: skip
+        return
     _save(rt, link_id, mode="off", status="inactive", managed_refs_json="[]", last_error=None)
     activity.record(rt.db, actor="system", action="link.off", target=row["consumer"],
                     detail={"provider": row["provider"], "capability": row["capability"]})  # fmt: skip
@@ -559,10 +685,19 @@ def _switch_job(ctx: Any, want: dict[str, str]) -> None:
         if (why := unlink(ctx, row)) is not None:
             activity.record(rt.db, actor="system", action="link.unlink_failed", target=cons,
                             detail={"provider": row["provider"], "error": redact(why)[:200]})  # fmt: skip
+            if _keep_unlinked_row(rt, row, why):  # the old provider's entries are still in the consumer
+                ctx.log(f"unlink {cons} ← {row['provider']} ({cap}) failed, row kept: {redact(why)}")
+                continue
         with rt.db.transaction() as conn:
             conn.execute("DELETE FROM links WHERE id = ?", (row["id"],))
     _ensure_rows(rt, [(cons, cap, new)])
-    _reapply(rt, *changed)  # the consumer joins the new provider's net and leaves the old one's
+    with rt.db.transaction() as conn:  # the operator's choice is no longer a kept leftover report
+        conn.execute("UPDATE links SET status = 'pending', last_error = NULL"
+                     " WHERE consumer = ? AND capability = ? AND provider = ?"
+                     f" AND (mode = 'auto' OR (mode = 'manual' AND {kept.SQL}))",  # a manual row keeps its own status
+                     (cons, cap, new, kept.MARK))  # fmt: skip
+    # the consumer joins the new provider's net and leaves the old one's: a kept row joins nothing (kept.is_kept)
+    _reapply(rt, *changed)
     activity.record(rt.db, actor="system", action="link.provider", target=cons,
                     detail={"capability": cap, "provider": new})  # fmt: skip
     new_id = _rows(rt, "WHERE consumer = ? AND capability = ? AND provider = ?", (cons, cap, new))[0]["id"]
@@ -686,12 +821,20 @@ def set_provider(rt: Any, consumer: str, capability: str, provider: str, *,
     return rt.runner.submit(KIND, {"switch": want}, app_id=consumer, actor=actor)
 
 
+NOT_CHECKABLE = "auth not checkable for this provider"
+
+
 def test_link(rt: Any, link_id: int) -> dict[str, Any]:
-    """Check both apps and the stored key without running a link hook (writes stay 0)."""
+    """Check both apps and the stored key without running a link hook (writes stay 0).
+
+    ``checked`` says whether anything beyond the two apps' health was looked at. A provider with no GET-able probe
+    (a ``webhook-sink`` endpoint takes POSTs only and answers 405 to a GET before it reads the key) is not called:
+    the result is ``ok`` with ``checked`` false, which the panel shows apart from a verified key.
+    """
     row = _row(rt, link_id)
     cons, prov, cap = row["consumer"], row["provider"], row["capability"]
     jctx = SimpleNamespace(runtime=rt, log=lambda _m: None)
-    out = {"ok": False, "message": "", "writes": 0}
+    out: dict[str, Any] = {"ok": False, "message": "", "writes": 0, "checked": True}
     for role, app in (("provider", prov), ("consumer", cons)):
         try:
             why = _health_error(rt, jctx, app)
@@ -701,7 +844,7 @@ def test_link(rt: Any, link_id: int) -> dict[str, Any]:
             out["message"] = f"{role} {app} unhealthy: {redact(why)}"
             return out
     entry = next((e for e in parse_provides(rt.registry.get(prov)) if e.capability == cap), None)
-    if entry and entry.auth and entry.path:
+    if entry and entry.auth and entry.path and entry.capability != Capability.WEBHOOK_SINK:
         ctx = None
         try:
             ctx = build_context(jctx, cons, mode="check", provider=prov)
@@ -723,7 +866,7 @@ def test_link(rt: Any, link_id: int) -> dict[str, Any]:
         res = run_phase(jctx, prov, "health", mode="check")
         out.update(ok=res.ok, message="health hook ok" if res.ok else res.message, writes=res.writes)
     else:
-        out.update(ok=True, message="auth not checkable for this provider")
+        out.update(ok=True, message=NOT_CHECKABLE, checked=False)
     return out
 
 
@@ -896,13 +1039,17 @@ def on_app_removing(ctx: Any, app_id: str) -> None:
     """Remove step 1 (the removed app's and its consumers' locks are already held).
 
     A consumer whose row appeared after the remove job took its locks (an install's step 10)
-    is not locked by this job: its unlink hook is not run, the row is dropped all the same.
+    is not locked by this job: its unlink hook is not run. When that row, or one whose unlink failed, still owns
+    entries in the consumer, it is kept as ``error`` with the reason, so the doctor and the panel report them; a
+    row that created nothing is dropped. Every row of the removed consumer is dropped (the app takes its own state
+    with it).
     """
     rt, held = ctx.runtime, locks.held()
     if app_id == managed.APP:
         ctx.log(managed.drop_ntfy(rt))  # Stackhull's own channel to the app that is going away
     rows = _rows(rt, "WHERE provider = ? OR consumer = ?", (app_id, app_id))
-    for row in _rows(rt, "WHERE provider = ?", (app_id,)):
+    retained: set[int] = set()
+    for row in (r for r in rows if r["provider"] == app_id):
         if row["mode"] != "off" and f"app:{row['consumer']}" not in held:
             why = "linked after the remove started; its lock is not held, the unlink hook was not run"
         elif row["mode"] != "off":
@@ -913,8 +1060,12 @@ def on_app_removing(ctx: Any, app_id: str) -> None:
             activity.record(rt.db, actor="system", action="link.unlink_failed", target=row["consumer"],
                             detail={"provider": app_id, "error": redact(why)[:200]})  # fmt: skip
             ctx.log(f"unlink {row['consumer']}: {redact(why)} (continuing)")
+            if _keep_unlinked_row(rt, row, why):
+                retained.add(row["id"])
     with rt.db.transaction() as conn:
-        conn.execute("DELETE FROM links WHERE provider = ? OR consumer = ?", (app_id, app_id))
+        conn.execute("DELETE FROM links WHERE consumer = ?", (app_id,))
+        conn.executemany("DELETE FROM links WHERE id = ?",
+                         ((r["id"],) for r in rows if r["provider"] == app_id and r["id"] not in retained))
     # the consumers of the removed provider leave its net; the removed consumer's providers are re-judged
     _reapply(rt, *sorted({x for r in rows for x in (r["consumer"], r["provider"]) if x != app_id}))
 
@@ -976,7 +1127,9 @@ def check_links(ctx: CheckContext) -> CheckResult | None:
             return CheckResult(CHECK, "ok", "no auto link is configured")
         return CheckResult(CHECK, "ok", f"every one of the {len(found)} auto link(s) is ok or intended")
     parts = [_link_text(r) for r in bad + warn]
-    hint = ("fix the app's error and run cs links sync (or open the app's Connections tab); "
+    hint = ("fix the app's error and run cs links sync (or open the app's Connections tab); a link kept after a "
+            "failed unlink, or no longer declared, names the entries the consumer still holds — a sync never "
+            f"clears it: {kept.ADVICE}; "
             "a conflict or an exists-unmanaged entry is adopted with Take over in the panel, "
             "or the link is set to manual to manage it yourself")
     return CheckResult(

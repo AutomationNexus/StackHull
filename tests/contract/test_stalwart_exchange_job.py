@@ -273,3 +273,19 @@ def test_the_exchange_predicate_refuses_while_exchange_is_on_and_passes_after_a_
     conn.execute("INSERT INTO activity (ts, action, detail_json) VALUES ('2026-12-05T02:00:00Z', ?, ?)",
                  ("hook.stalwart.exchange", "{not json"))
     assert sr._stalwart_exchange_safe(conn, "2026-12-01T00:00:00Z")  # a row it cannot read fails closed
+
+
+def test_exchange_status_says_the_roles_are_not_current_when_the_marker_predates_the_running_release(pilot, monkeypatch):
+    env = pilot("stalwart")
+    existing(env, monkeypatch, tag="v1.2.4", roles=True, marker="1.2")
+    assert phase(env, "exchange_status", mode="check").value["roles_current"] is False
+    (env.dir("stalwart") / "g1" / "etc" / "cs-role-permissions").write_text("1.2.4\n", encoding="utf-8")
+    assert phase(env, "exchange_status", mode="check").value["roles_current"] is True
+
+
+def test_enable_on_1_2_4_with_the_1_2_marker_runs_the_step_first(pilot, monkeypatch):
+    env = pilot("stalwart")
+    fake = existing(env, monkeypatch, tag="v1.2.4", marker="1.2")
+    res = phase(env, "exchange", True, mode="reconcile")
+    assert res.ok, res.message
+    assert len(role_helpers(env)) == 1 and marker(env) == "1.2.4" and fake.set_calls["Exchange"] == 1

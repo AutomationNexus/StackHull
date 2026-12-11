@@ -1,4 +1,4 @@
-site_name: Stackhull
+site_name: StackHull
 site_description: Install and run self-hosted apps on one Linux host with Docker.
 site_url: https://automationnexus.github.io/StackHull/
 repo_url: https://github.com/AutomationNexus/StackHull
@@ -14,7 +14,8 @@ exclude_docs: |
 
 theme:
   name: material
-  logo: assets/favicon.svg
+  custom_dir: overrides
+  logo: assets/logo.svg
   favicon: assets/favicon.svg
   features:
     - navigation.sections

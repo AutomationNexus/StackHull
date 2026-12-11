@@ -243,6 +243,52 @@ def test_block_swap_keeps_every_foreign_rule_in_place():
         assert lan.split_block(bad) is None
 
 
+def test_a_block_written_under_the_predecessors_spelling_is_ours():
+    old_begin = "! CS-BEGIN lan-rewrites (managed by CognitiveSystems)"
+    old_end = "! CS-END lan-rewrites"
+    rest, old, at = lan.split_block([FOREIGN, old_begin, RULE4, old_end])
+    assert rest == [FOREIGN] and old == [RULE4] and at == 1
+    # one block, rewritten under the current markers: the old block is never left behind
+    assert lan.with_block(rest, at, [RULE6]) == [FOREIGN, lan.BEGIN, RULE6, lan.END]
+    assert lan.with_block(rest, at, []) == [FOREIGN]  # switching LAN rewrites off removes the old block
+
+
+def test_a_block_written_after_a_display_rename_is_ours():
+    renamed = ["! StackHull-BEGIN lan-rewrites (managed by StackHull)", RULE4, "! StackHull-END lan-rewrites"]
+    assert lan.split_block(renamed) == ([], [RULE4], 0)
+
+
+OLD_BEGIN, OLD_END = "! CS-BEGIN lan-rewrites (managed by CognitiveSystems)", "! CS-END lan-rewrites"
+RENAMED_BEGIN, RENAMED_END = "! StackHull-BEGIN lan-rewrites (managed by StackHull)", "! StackHull-END lan-rewrites"
+
+
+def test_every_complete_managed_block_is_ours_and_removed_together():
+    old_rule = f"|old.{Z}^$dnsrewrite=NOERROR;A;10.0.0.9,client={NET4}"
+    rules = [FOREIGN, OLD_BEGIN, old_rule, OLD_END, "! note", RENAMED_BEGIN, RULE4, RENAMED_END]
+    rest, old, at = lan.split_block(rules)
+    assert rest == [FOREIGN, "! note"] and old == [old_rule, RULE4] and at == 1  # user rules outside both stay
+    assert lan.with_block(rest, at, [RULE6]) == [FOREIGN, lan.BEGIN, RULE6, lan.END, "! note"]
+
+
+def test_two_blocks_old_and_current_converge_to_one_current_block(rt, agh):
+    old_rule = f"|old.{Z}^$dnsrewrite=NOERROR;A;10.0.0.9,client={NET4}"
+    agh.rules = [FOREIGN, OLD_BEGIN, old_rule, OLD_END, "! note", RENAMED_BEGIN, RULE6, RENAMED_END]
+    res = lan.sync_rewrites(rt, survey=survey(want(PANEL)))
+    assert res.status == "ok" and (res.added, res.removed) == (1, 3)  # one rule plus the extra block's markers
+    assert agh.rules == [FOREIGN, lan.BEGIN, *sorted([RULE4, RULE6]), lan.END, "! note"]
+    assert not any(m in agh.rules for m in (OLD_BEGIN, OLD_END, RENAMED_BEGIN, RENAMED_END)) and old_rule not in agh.rules
+    assert lan.rules_state(rt) == sorted([RULE4, RULE6])
+
+
+def test_two_blocks_with_the_same_rules_are_still_reported_as_a_change(rt, agh):
+    same = sorted([RULE4, RULE6])
+    agh.rules = [FOREIGN, OLD_BEGIN, *same, OLD_END, RENAMED_BEGIN, *same, RENAMED_END]
+    res = lan.sync_rewrites(rt, survey=survey(want(PANEL)))
+    assert res.status == "ok" and (res.added, res.removed) == (0, 4)  # two duplicate rules and two extra markers
+    assert last(rt)["removed"] == 4  # the collapse is stored as an operator-visible change
+    assert agh.rules == [FOREIGN, lan.BEGIN, *same, lan.END]
+
+
 # -- the sync: scoped rules, foreign rules untouched, legacy clean-up ------------------------------------------
 
 

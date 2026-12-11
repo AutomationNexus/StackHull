@@ -61,7 +61,9 @@ def test_every_login_policy_app_has_its_own_login_and_starts_behind_the_cs_sign_
 
 
 def test_the_exceptions_carry_their_reasons():
-    assert set(LOGIN_DEFAULT_EXCEPTIONS) == {"rustdesk"} and "no web UI" in LOGIN_DEFAULT_EXCEPTIONS["rustdesk"]
+    assert set(LOGIN_DEFAULT_EXCEPTIONS) == {"adguard", "rustdesk"}
+    assert "no web UI" in LOGIN_DEFAULT_EXCEPTIONS["rustdesk"]
+    assert "sign-in limiter" in LOGIN_DEFAULT_EXCEPTIONS["adguard"]
     assert LAN_LOGIN_EXCEPTIONS == {}
 
 

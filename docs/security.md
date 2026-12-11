@@ -136,7 +136,7 @@ published while its app is on the shared VPN.
 Every installable app is one of four login classes. The class comes from the app's own definition, not from you:
 
 - **Own login** — the app has its own login and the Stackhull sign-in is off from its first start.
-- **Stackhull sign-in, then own login** — a new install starts behind the Stackhull sign-in while Stackhull sets the app's login up, then moves to the app's own login once Stackhull has verified it works.
+- **Stackhull sign-in, then own login** — a new install starts behind the Stackhull sign-in while Stackhull sets the app's login up, then moves to the app's own login once Stackhull has verified it works. AdGuard also starts there but stays there (see [AdGuard signs in twice](#adguard-signs-in-twice)).
 - **Stackhull sign-in only** — the app has no login of its own; the panel login protects it.
 - **No web login** — the app has no login of its own and stays on an internal network.
 
@@ -172,7 +172,7 @@ Every installable app is one of four login classes. The class comes from the app
 | Immich | Files and documents | Yes | Stackhull sign-in, then own login | Own login, once verified | — | Login switch |
 | Paperless | Files and documents | Yes | Own login | Own login | — | Login switch |
 | SFTPGo | Files and documents | Yes | Own login | Own login | — | Login switch |
-| AdGuard | Network | Yes | Own login | Own login | /dns-query, /apple | Login switch |
+| AdGuard | Network | Yes | Stackhull sign-in, then own login | Stackhull sign-in, then own login | /dns-query, /apple | Login switch |
 | Better-ccflare | Network | Yes | Stackhull sign-in, then own login | Own login, once verified | /v1, /health | Login switch |
 | WG-Easy | Network | Yes | Own login | Own login | — | Login switch |
 | BetterDesk | Remote access | Yes | Own login | Own login | — | Login switch |
@@ -194,15 +194,37 @@ Every installable app is one of four login classes. The class comes from the app
 
 **Login switch** is the app's Settings → **Require Stackhull login** switch. Turning it off makes the app's own login the only gate; Stackhull allows that only while that login is on, and a guard checks every 15 minutes and turns the Stackhull sign-in back on if it is off. The guard covers only apps that allow a Stackhull sign-in mode; crossseed, plex, rustdesk and stalwart allow their own login only, so the guard skips them and the `edge.app_login_only` doctor warning is the signal for those. Changing the mode asks for re-auth. There is no `cs` verb for the login mode today: the panel switch calls `PUT /api/apps/<app>/auth-mode`, and the CLI has none. The other values are fixed by the app's definition — an app with no login of its own can never get one, and an app whose login exists only after its setup (Seerr, Wizarr, Autobrr) starts behind the Stackhull sign-in on a new install and then moves to its own login.
 
-Stackhull moves a "Stackhull sign-in, then own login" app to its own login once that login (or, for an app with no account until setup, its setup) checks out (retrying every 15 minutes until then). If Stackhull cannot confirm it, the Stackhull sign-in stays on and nothing is left open. An app already installed when this behaviour arrived keeps the mode it has. See [apps.md](apps.md#login-domain-apps).
+Stackhull moves a "Stackhull sign-in, then own login" app to its own login once that login (or, for an app with no account until setup, its setup) checks out (retrying every 15 minutes until then). If Stackhull cannot confirm it, the Stackhull sign-in stays on and nothing is left open. An app already installed when this behaviour arrived keeps the mode it has. AdGuard is the exception: it starts behind the Stackhull sign-in and stays there (see below). See [apps.md](apps.md#login-domain-apps).
 
 Better-ccflare starts on `sso+strict` on a new install: the Stackhull sign-in covers every path, its bypass paths (`/v1`, `/health`) included, so until the app's own login is verified `/v1` is not reachable. The policy moves it to its own login once a `btr-` API key exists (the app answers 401 on `/api/accounts`), after which `/v1` is guarded by that key. An upgrade does not restyle a stored mode: a host that stored `sso+bypass`, or a plain `sso` from an earlier release, keeps its bypass, and a stored `app` is unchanged. Only a policy row that is still `pending` or `unconfirmed` is moved to `app` once the key check passes; a settled row stays where it is until the operator changes it. `cs doctor` reports `apps.ccflare_api_keys` as a failure while the app is on the domain, has no active key and its mode leaves `/v1` open.
 
 `cs doctor` covers the result: `auth.login_policy` (an app still waiting for its own login), `edge.lan_without_login` (an app with no login of its own on a LAN port), `edge.app_login_only` (an app published on its own login only) and `edge.app_login_off` (an app's own login is off, so the Stackhull sign-in is forced back on).
 
+**Bypass paths differ between the Arr apps.** Sonarr, Lidarr and Prowlarr bypass `/api` and `/ping`; Radarr and Whisparr bypass `/api` only. Every one of them answers `/ping` without a login itself, so a monitor pointed at `https://<app>.<domain>/ping` gets the app's answer from Sonarr, Lidarr and Prowlarr but the StackHull sign-in redirect from Radarr and Whisparr while their StackHull login is on. StackHull's own health check reads `/ping` inside the container and is not affected; an external monitor of Radarr or Whisparr should call `/api/v3/system/status` with the app's API key instead.
+
 RustDeskServer has no web interface and no login at all. Its **Own login** row only mirrors a flag its sign-in mode needs; its clients authenticate with the server key pair, not a password.
 
 Traefik is the built-in edge: it has no login of its own, is not an app you install, and is not in the table.
+
+### AdGuard signs in twice
+
+AdGuard's own sign-in limiter sees every visitor as the proxy address, so failed sign-ins from anyone pause everyone's
+sign-in, the admin's included. A new AdGuard install therefore starts on `sso+bypass`: the StackHull sign-in goes first,
+AdGuard's own login stays on behind it, and only the DNS client paths skip the StackHull sign-in because DNS clients cannot
+sign in to the panel: DoH (`/dns-query`, and the ClientID form `/dns-query/<id>`) and the Apple profile downloads
+(`/apple/...`). They stay reachable.
+
+The trade-offs:
+
+- The admin signs in twice: the StackHull sign-in, then AdGuard's own login.
+- A client that signs in to the AdGuard panel host with Basic auth (a mobile app, a script) no longer has the direct path:
+  the StackHull sign-in answers it first.
+- Turning **Require Stackhull login** off puts AdGuard back on `app` mode (its own login only) and restores that direct
+  path. It also brings the exposure above back, so failed sign-ins from anyone pause the admin's sign-in again.
+- Only a new install starts this way, unless a stored login setting survived from a previous install (a removed and
+  reinstalled AdGuard keeps the login it had stored). An AdGuard that is already installed keeps the mode it has stored,
+  and nothing changes on upgrade. While an installed AdGuard on the domain runs on its own login only, `cs doctor` names it under
+  `edge.app_login_only`.
 
 ## Network isolation
 
@@ -216,6 +238,16 @@ The boundary is **container to container only**. Host-published ports (`lan`) an
 (`domain`) are unchanged, so this is not a perimeter against the internet or the LAN; it is a boundary
 between containers. Traefik and the manager reach every network by design, because a route and a probe
 must resolve wherever the app sits.
+
+The boundary runs between stacks, not inside one: containers of the same stack reach each other's ports. One
+port worth knowing is SnappyMail's PHP FastCGI listener on 9000. The image's own web server talks to it over
+loopback, but the image's php-fpm listens on every address and has no login, so any container on the Mail
+stack's network can hand it a request directly and make it run PHP code in SnappyMail's container. The image
+fixes that listener (changing it would drift from upstream on every update), so StackHull leaves it as it is and
+relies on the stack boundary. What reaches it: the Mail stack's own containers, the main container of any app
+linked to a Mail app (a linked consumer joins the provider's stack network while the link is active), a tool you
+grant temporary access to that network, Traefik and the manager by design, and, with the VPN on for SnappyMail,
+every other VPN member (see the VPN trust zone below).
 
 The manager's bridge listener (`<gateway>:<port>`) answers a container with exactly two things: forwardAuth
 (`GET /api/auth/verify`) and the health probe (`GET /api/health`, `/api/health/...`). Health answers `{"status": "ok"}` to an unauthenticated caller (and `/api/health/ready` answers 401); the version and the readiness checks (`/api/health/ready`) are for the loopback listener, the local token and a signed-in panel session. Any other request from a
@@ -347,6 +379,10 @@ than its general rules, because the feature needs it.
   [networking.md](networking.md#the-observe-network).
 - **wg-easy** runs as root with `NET_ADMIN`, and **gluetun** (the VPN tunnels) has `NET_ADMIN` and
   `/dev/net/tun`. A VPN cannot work without them.
+- **Chrome and Firefox** (the browser desktops) have no login of their own, so the StackHull sign-in is their only
+  gate. Behind it is a desktop with a profile that persists across restarts (cookies, saved logins, history) and
+  the network reach of the host, LAN included, so anyone signed in to StackHull can use that browser with its
+  saved logins and its LAN reach. Neither is ever offered on a LAN port.
 - **A custom app may ask for privileges** (privileged mode, host networking, the Docker socket,
   added capabilities, host paths outside Stackhull's directories). The custom-app form shows each one
   with its risk, and you must acknowledge it (`--acknowledge` on the CLI). Editing the definition

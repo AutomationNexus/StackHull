@@ -50,6 +50,48 @@ def test_qbit_key_is_the_stored_hash_presence(fx):
     assert status == "present" and fx.pw not in secret.reveal()
 
 
+def test_an_autobrr_key_under_the_predecessors_spelling_is_read(fx):
+    db = fx.config_root / "Autobrr" / "autobrr.db"
+    conn = sqlite3.connect(str(db))
+    conn.execute("UPDATE api_key SET name = 'CognitiveSystems'")
+    conn.commit()
+    conn.close()
+    status, secret = v1_probes.read_key("autobrr", dirs(fx, "Autobrr"), fx.tmp)
+    assert status == "present" and secret.reveal() == fx.keys["autobrr"]
+
+
+def test_an_empty_autobrr_key_under_the_current_spelling_is_not_replaced_by_an_older_one(fx):
+    db = fx.config_root / "Autobrr" / "autobrr.db"
+    conn = sqlite3.connect(str(db))
+    conn.execute("INSERT INTO api_key VALUES ('CognitiveSystems', ?)", (fx.keys["autobrr"],))
+    conn.execute("UPDATE api_key SET key = '' WHERE name = 'Stackhull'")
+    conn.commit()
+    conn.close()
+    status, secret = v1_probes.read_key("autobrr", dirs(fx, "Autobrr"), fx.tmp)
+    assert (status, secret) == ("missing", None)  # the current row is read; an empty key is not a key
+
+
+def test_a_null_autobrr_key_falls_back_to_another_accepted_spelling(fx):
+    db = fx.config_root / "Autobrr" / "autobrr.db"
+    conn = sqlite3.connect(str(db))
+    conn.execute("UPDATE api_key SET key = NULL WHERE name = 'Stackhull'")
+    conn.execute("INSERT INTO api_key VALUES ('CognitiveSystems', ?)", (fx.keys["autobrr"],))
+    conn.commit()
+    conn.close()
+    status, secret = v1_probes.read_key("autobrr", dirs(fx, "Autobrr"), fx.tmp)
+    assert status == "present" and secret.reveal() == fx.keys["autobrr"]
+
+
+def test_a_non_text_autobrr_key_is_read_rather_than_reported_missing(fx):
+    db = fx.config_root / "Autobrr" / "autobrr.db"
+    conn = sqlite3.connect(str(db))
+    conn.execute("UPDATE api_key SET key = x'313233343536' WHERE name = 'Stackhull'")  # a blob, not text
+    conn.commit()
+    conn.close()
+    status, secret = v1_probes.read_key("autobrr", dirs(fx, "Autobrr"), fx.tmp)
+    assert status == "present" and secret.reveal() == "123456"
+
+
 def test_key_status_missing_and_unreadable(fx):
     (fx.config_root / "Sonarr" / "config.xml").write_text("<Config><ApiKey> </ApiKey></Config>", encoding="utf-8")
     assert v1_probes.read_key("sonarr", dirs(fx, "Sonarr"), fx.tmp) == ("missing", None)
@@ -274,6 +316,8 @@ SOLVERS = {"flaresolverr": "flaresolverr", "172.30.0.9": "flaresolverr"}
      ("takeover", "flaresolverr", "FlareSolverr (CS)")),
     ({"name": "FlareSolverr (CS)", "implementation": "FlareSolverr", "host": "http://flaresolverr:8191/"},
      ("untouched", None, None)),  # already Stackhull's
+    ({"name": "FlareSolverr (StackHull)", "implementation": "FlareSolverr", "host": "http://flaresolverr:8191/"},
+     ("untouched", None, None)),  # either display suffix counts as ours
     ({"name": "FS", "implementation": "FlareSolverr", "host": "http://172.30.0.9:8191/"}, ("untouched", None, None)),
     ({"name": "FS", "implementation": "FlareSolverr", "host": "http://byparr:8191/"}, ("untouched", None, None)),
     ({"name": "Socks", "implementation": "Socks5", "host": "flaresolverr"}, ("untouched", None, None)),
@@ -325,7 +369,11 @@ def _px(name, cls):
 @pytest.mark.parametrize("links,want", [
     ([_px("A", "takeover"), _px("Socks", "untouched"), _px("B", "takeover")], ["FlareSolverr (CS)", None, None]),
     ([_px("FlareSolverr (CS)", "untouched"), _px("A", "takeover")], [None, None]),  # the hook renames none again
+    ([_px("FlareSolverr (StackHull)", "untouched"), _px("A", "takeover")], [None, None]),
     ([_px("A", "takeover")], ["FlareSolverr (CS)"]),
+    # a suffixed proxy that is not FlareSolverr is never the one the hook adopts: the takeover keeps its rename
+    ([_px("Other (CS)", "untouched"), _px("A", "takeover")], [None, "FlareSolverr (CS)"]),
+    ([_px("Other (StackHull)", "untouched"), _px("A", "takeover")], [None, "FlareSolverr (CS)"]),
 ])  # fmt: skip
 def test_only_the_first_proxy_takeover_keeps_the_rename(links, want):
     """WP-140: the hook renames one proxy; the other takeovers are retargeted under their own name."""

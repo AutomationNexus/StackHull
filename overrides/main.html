@@ -1,0 +1,11 @@
+{#- Link previews: the social card (1280 x 640) for chat, mail and social clients. -#}
+{% extends "base.html" %}
+
+{% block extrahead %}
+  {% set card = config.site_url ~ "assets/social-card.png" %}
+  <meta property="og:image" content="{{ card }}" />
+  <meta property="og:image:width" content="1280" />
+  <meta property="og:image:height" content="640" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="{{ card }}" />
+{% endblock %}

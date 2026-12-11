@@ -7,6 +7,8 @@ in the one POST answer, so a lost key can only be replaced by a new one.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from _links_helpers import LinkCtx
 
 from stackhull.lifecycle import hookctx
@@ -137,6 +139,29 @@ def test_no_audiobookshelf_hook_logs_the_password_or_the_key(pilot):
         assert hookctx.run_phase(ctx, "audiobookshelf", name, mode=mode).ok
     assert env.key("audiobookshelf", "admin_password") not in ctx.text
     assert env.key("audiobookshelf", "api_key") not in ctx.text
+
+
+def test_stale_keys_under_any_product_spelling_are_deleted_and_the_live_one_kept():
+    from stackhull.apps.audiobookshelf import hooks as abs_hooks
+
+    class Http:
+        def __init__(self):
+            self.deleted = []
+
+        def get(self, path):
+            return SimpleNamespace(status=200, json=lambda: {"apiKeys": [
+                {"id": 1, "name": "CognitiveSystems"},
+                {"id": 2, "name": "StackHull"},
+                {"id": 9, "name": "Stackhull"},
+            ]})  # fmt: skip
+
+        def request(self, method, path):
+            self.deleted.append(path)
+            return SimpleNamespace(status=200)
+
+    http = Http()
+    abs_hooks._drop_stale(SimpleNamespace(http=http), "9")
+    assert http.deleted == ["/api/api-keys/1", "/api/api-keys/2"]  # either spelling, never the key just made
 
 
 def test_the_install_is_a_dry_run_no_mutation_at_all(pilot, monkeypatch):
