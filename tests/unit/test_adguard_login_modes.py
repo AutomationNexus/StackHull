@@ -45,7 +45,8 @@ def test_the_sign_in_mode_is_sso_with_the_doh_paths_bypassed():
 def test_sso_mode_renders_a_bypass_router_for_dns_query_and_the_apple_profiles():
     rs = routers("sso+bypass")
     main, bypass = rs["app-adguard"], rs["app-adguard-bypass"]
-    assert main["middlewares"] == ["cs-sso@file"] and bypass["middlewares"] == ["cs-strip@file"]
+    assert main["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
+    assert bypass["middlewares"] == ["cs-hsts@file", "cs-strip@file"]
     assert bypass["priority"] > main["priority"]
     for path in ("/dns-query", "/dns-query/", "/dns-query/phone", "/apple/doh.mobileconfig", "/apple/dot.mobileconfig"):
         assert matches(bypass["rule"], path), path
@@ -55,4 +56,4 @@ def test_sso_mode_renders_a_bypass_router_for_dns_query_and_the_apple_profiles()
 
 def test_app_mode_renders_no_bypass_router():
     rs = routers("app")
-    assert set(rs) == {"app-adguard"} and rs["app-adguard"]["middlewares"] == ["cs-strip@file"]
+    assert set(rs) == {"app-adguard"} and rs["app-adguard"]["middlewares"] == ["cs-hsts@file", "cs-strip@file"]

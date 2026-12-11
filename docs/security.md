@@ -97,8 +97,8 @@ the **login mode**:
 
 Stackhull allows "off" only while the app's own login is on, and a guard checks it every 15 minutes: if the
 app's own login turns out to be off, the Stackhull login is turned back on. The guard covers only apps that
-allow a Stackhull sign-in mode. An app whose manifest allows its own login only (crossseed, plex, rustdesk,
-stalwart) has no sign-in to go back to, so the guard skips it and nothing turns a Stackhull sign-in on for it.
+allow a Stackhull sign-in mode. An app whose manifest allows its own login only (plex, rustdesk, stalwart) has
+no sign-in to go back to, so the guard skips it and nothing turns a Stackhull sign-in on for it.
 For those apps the signal is `cs doctor`: it warns about every app published on its own login only
 (`edge.app_login_only`) and fails when an app's own login is off (`edge.app_login_off`).
 
