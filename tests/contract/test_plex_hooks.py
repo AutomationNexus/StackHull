@@ -9,7 +9,7 @@ from _links_helpers import LinkCtx
 
 from stackhull.apps.manifest import load_manifest
 from stackhull.apps.plex import hooks
-from stackhull.lifecycle import hookctx
+from stackhull.lifecycle import hookctx, records
 from stackhull.lifecycle.hooks import CertInfo, V1App
 
 BUNDLED = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
@@ -206,3 +206,40 @@ def test_configure_without_a_token_does_nothing(pilot):
     env.rt.secrets.delete("plex.token")
     res = phase(env, "configure", mode="reconcile")
     assert res.ok and env.plex.requests == [] and env.plex.creates == []
+
+
+def _behind_vpn(env):
+    """Plex behind a VPN on the domain: configure advertises the edge URL through a prefs PUT."""
+    records.upsert_app(env.rt.db, "plex", options={"vpn": {"enabled": True, "mode": "shared"}}, exposure="domain",
+                       auth_mode="sso")
+    s = env.rt.settings
+    env.rt.settings = s.model_copy(update={"edge": s.edge.model_copy(update={"domain": "example.com"})})
+    env.plex.sections.append({"key": "1", "title": "Mine", "type": "movie"})  # libraries exist: only the prefs matter
+
+
+def test_configure_retries_a_prefs_put_the_fresh_claim_still_refuses(pilot, fake_config_wait):
+    env = pilot("plex")
+    _behind_vpn(env)
+    env.plex.refused_puts = 2
+    res = phase(env, "configure", mode="reconcile")
+    assert res.ok and env.plex.prefs["customConnections"] == "https://plex.example.com:443"
+    assert len(env.plex.puts) == 1 and 0 < fake_config_wait[0] < hooks.SIGNIN_WAIT_S
+    assert sum(1 for m, _ in env.plex.requests if m == "PUT") == 3  # two refused, then the write
+
+
+def test_configure_gives_up_on_a_prefs_put_that_stays_refused(pilot, fake_config_wait):
+    env = pilot("plex")
+    _behind_vpn(env)
+    env.plex.refused_puts = 10_000
+    res = phase(env, "configure", mode="reconcile")
+    assert res.ok and env.plex.puts == [] and fake_config_wait[0] >= hooks.SIGNIN_WAIT_S
+    assert env.plex.prefs.get("customConnections") is None  # the next configure retries
+
+
+def test_configure_does_not_retry_a_prefs_put_with_another_error(pilot, fake_config_wait):
+    env = pilot("plex")
+    _behind_vpn(env)
+    env.plex.put_error = 500
+    res = phase(env, "configure", mode="reconcile")
+    assert res.ok and env.plex.puts == [] and fake_config_wait[0] == 0
+    assert sum(1 for m, p in env.plex.requests if m == "PUT") == 1
