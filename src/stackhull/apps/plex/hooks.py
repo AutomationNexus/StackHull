@@ -78,7 +78,7 @@ def _stop_unclaimed(ctx):
         return False
     try:
         ctx.docker.stop(CONTAINER)
-    except Exception as exc:  # noqa: BLE001 - the claim failure that follows is the result either way
+    except Exception as exc:  # the claim failure that follows is the result either way
         ctx.progress(f"plex: could not stop the unclaimed server ({type(exc).__name__})")
         return False
     ctx.progress("plex: the claim did not go through; the unclaimed server is stopped until the install is retried")
