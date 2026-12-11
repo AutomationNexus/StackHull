@@ -129,3 +129,20 @@ test('back to password leaves the code step and discards the code', async () => 
   await screen.findByLabelText('Username')
   expect(screen.queryByLabelText('Code')).not.toBeInTheDocument()
 })
+
+test('a transport failure says the server cannot be reached, not "Sign-in failed"', async () => {
+  const login = vi.fn<Auth['login']>().mockRejectedValue(new TypeError('Failed to fetch'))
+  renderAt(<Login />, '/login', '/login', anon(login))
+  await fill()
+  expect(await screen.findByRole('alert')).toHaveTextContent('Cannot reach the server')
+  expect(screen.queryByText('Sign-in failed')).not.toBeInTheDocument()
+})
+
+test('a code step that cannot reach the server says so too', async () => {
+  stubFetch({ 'POST /api/auth/login/totp': () => { throw new TypeError('Failed to fetch') } })
+  const { login } = pending()
+  await reachCodeStep(login)
+  await userEvent.type(screen.getByLabelText('Code'), '123456')
+  await userEvent.click(screen.getByRole('button', { name: 'Verify' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Cannot reach the server')
+})
