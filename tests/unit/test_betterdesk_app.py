@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from stackhull.apps.registry import Registry
+from stackhull.core.settings import Settings
+from stackhull.lifecycle import alloc
 
 M = Registry.load().get("betterdesk")
 DOCS = Path(__file__).parents[2] / "docs"
@@ -59,6 +61,14 @@ def test_the_client_api_is_an_optional_forward_and_the_rest_are_required():
     assert {k for k, v in forwards.items() if v == "required"} == (
         (UPSTREAM_SERVER - {(21114, "tcp")}) | {(21122, "tcp")}
     )
+
+
+def test_the_console_publishes_no_host_port_until_an_operator_binds_one():
+    # the console's API proxy is a compatibility surface, not a default: a domain install must gain no new host port
+    assert ("main", 21121, "tcp") in alloc.forward_ports(M)  # a bind of it keeps the wildcard, like the edge
+    assert ("main", 21121, "tcp") not in alloc.default_ports(M, "domain")
+    assert all(b.container_port != 21121 for b in alloc.desired_binds(M, {}, "domain", Settings()))
+    assert any(p.container == 21121 and p.default_host is None for p in M.containers.main.ports)  # still bindable
 
 
 def test_the_checklist_and_the_group_note_name_the_client_api_port():

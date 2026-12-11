@@ -162,9 +162,9 @@ def test_betterdesk_server_publishes_the_seven_host_ports():
         (21118, "tcp"), (21119, "tcp"), (21122, "tcp"),
     }
     assert all(str(p["published"]) == str(p["target"]) for p in ports)
-    # the console publishes only the client API proxy; its web port 5000 stays behind the edge
-    console = svcs["betterdesk"]["ports"]
-    assert {(p["target"], p["protocol"], str(p["published"])) for p in console} == {(21121, "tcp", "21121")}
+    # the console publishes nothing on its own: the client API and the web console stay behind the edge until an
+    # operator binds a port for them
+    assert "ports" not in svcs["betterdesk"]
 
 
 def test_betterdesk_console_names_the_server_by_its_alias():

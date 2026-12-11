@@ -24,7 +24,7 @@ containers:
       # the console's client-API proxy: the port RustDesk clients use to sign in to the console's accounts and
       # address book. The admin API on 21114 stays inside the stack network on purpose. Optional: the server's relay
       # and signal ports are what a client needs to connect at all
-      - { container: 21121, default_host: 21121, forward: optional, probe: tcp }
+      - { container: 21121, default_host: null, forward: optional, probe: tcp }
     # TRUST_PROXY is left unset, so behind the edge the console sees Traefik as the client: Traefik's address on
     # this app's stack network is not one the manifest can name, and a hop count would let a client that reaches
     # the console directly on the LAN forge its source address with X-Forwarded-For
