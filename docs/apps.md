@@ -57,7 +57,8 @@ update of generation 0 stops at 0.15.5, and `cs app upgrade stalwart` is the onl
 
 Inside generation 1, an ordinary update (1.1.1 to 1.2.x) runs a `post_update` step once after the health check:
 one extra brief restart of Stalwart migrates the default roles' permissions (a marker file `cs-role-permissions`
-in Stalwart's config directory records it). A failure is a warning, never a rollback, and does not fail the
+in Stalwart's config directory records the release it ran for, so a later 1.2.x release that adds permissions,
+1.2.4 for one, runs it once more). A failure is a warning, never a rollback, and does not fail the
 update; `cs redeploy stalwart` retries it. `cs app upgrade stalwart` runs it once after its verify (one more
 restart); on a host with SnappyMail linked, the link sync that verify triggers may apply the step first, and the
 job's own retry afterwards is idempotent. A fresh install enables Exchange; an upgraded host keeps it off.
@@ -300,8 +301,11 @@ its login, and links it to the apps that are there (see [capabilities.md](capabi
 | Cleanuparr | Downloads | Removes stalled, failed and blocked downloads from qBittorrent, SABnzbd and the Arrs | `domain`, or `internal`; never `lan` | Its own login (`admin`, generated password); the Stackhull sign-in can be added |
 
 - **Lidarr** ([project](https://github.com/Lidarr/Lidarr)) runs the LinuxServer image `lscr.io/linuxserver/lidarr`
-  (pinned, on port 8686). It is an Arr like Sonarr: Stackhull sets its API key and its login before the first start (a
-  Forms login, required from every address), links it to qBittorrent, SABnzbd and Plex, and Prowlarr gets a
+  (pinned, on port 8686). It is an Arr like Sonarr: StackHull passes it its API key at the first start and sets its login
+  during install, once the app answers (a Forms login, required from every address). With a domain the app starts behind
+  the StackHull sign-in. With no domain yet it is published on the host's LAN address and has no login until that step
+  has run, so anyone on the LAN who reaches it in that short window could set one first; install it on a network you
+  trust. StackHull links it to qBittorrent, SABnzbd and Plex, and Prowlarr gets a
   `Lidarr (CS)` application that syncs indexers to it. It can run behind the shared VPN. It saves into the `music`
   library (`<data_root>/media/music`) and sends downloads to the category `lidarr`. On a host that predates
   Lidarr, installing it adds both names to Settings, Media and creates the folders (names already there are never

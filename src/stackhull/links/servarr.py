@@ -19,6 +19,7 @@ from stackhull.links.harvest import ensure_secret, servarr_config_key, servarr_s
 
 MASK = "********"
 SUFFIX = " (CS)"
+ADMIN_USER = "admin"  # the username StackHull's own Forms login is given (see ``configure``)
 READY_WAIT_S = 60.0  # how long a tested save waits for the app's own test of the entry to pass (WP-140)
 READY_POLL_S = 5.0
 
@@ -273,18 +274,34 @@ def adopt(ctx: Any, v1: Any) -> Any:
 
 
 def configure(ctx: Any, api: str) -> None:
-    """Forms login, required for all addresses (ADR-009, S23); the password goes only where it must."""
+    """Forms login, required for all addresses (ADR-009, S23); the password goes only where it must.
+
+    A login the operator chose stays theirs. External authentication (their own proxy answers for the app) and an
+    identity-provider (OIDC) login are never written, a rotation included: there is no password of ours to set and
+    ``OidcClientSecret`` is theirs to keep. A Forms or Basic login that already has a username keeps its method and
+    credentials; only the "required" flag is brought to ``enabled``, because ``disabledForLocalAddresses`` lets the
+    edge's own requests in without a login. An app with no login yet (``none``, or no username) gets Forms,
+    ``admin`` and the generated password. A rotation rewrites the credentials of a Forms or Basic login (as Forms), as
+    before.
+    """
     ctx.http.headers["X-Api-Key"] = ctx.secrets.get("api_key").reveal()
     cur = _check(ctx, ctx.http.get(f"{api}/config/host"), f"GET {api}/config/host").json()
-    forms = cur.get("authenticationMethod") == "forms"
-    if forms and cur.get("authenticationRequired") == "enabled" and cur.get("username") and ctx.stage != "rotate":
+    method = str(cur.get("authenticationMethod") or "").lower()
+    if method == "external":  # in every stage, a rotation included: there is no password of ours to write
+        ctx.secrets.kept("ui_password")
+        return
+    if method == "oidc":  # the operator's IdP login is theirs: never overwritten, ``OidcClientSecret`` untouched
+        ctx.secrets.kept("ui_password")
+        return
+    own = method in ("forms", "basic") and bool(cur.get("username"))
+    if own and cur.get("authenticationRequired") == "enabled" and ctx.stage != "rotate":
         ctx.secrets.kept("ui_password")  # the app's own login stays (WP-190)
         return
-    body = {**cur, "authenticationMethod": "forms", "authenticationRequired": "enabled"}
-    applied = not (forms and cur.get("username")) or ctx.stage == "rotate"
+    body = {**cur, "authenticationRequired": "enabled"}
+    applied = not own or ctx.stage == "rotate"
     if applied:
         pw = ctx.secrets.get("ui_password").reveal()
-        body.update(username="admin", password=pw, passwordConfirmation=pw)
+        body.update(authenticationMethod="forms", username=ADMIN_USER, password=pw, passwordConfirmation=pw)
     _check(ctx, ctx.http.request("PUT", f"{api}/config/host/{cur['id']}", json=body), f"PUT {api}/config/host")
     if applied:
         ctx.secrets.applied("ui_password")
@@ -327,7 +344,9 @@ def verify(ctx: Any, api: str) -> dict[str, Any]:
 
     Forms: ``POST <urlBase>/login`` answers a redirect; ``loginFailed`` in it is a refusal, a new cookie a
     success. Basic: one ``system/status`` with the header only (never when local addresses skip auth). External
-    or no authentication checks nothing: the password is not what guards the app.
+    or no authentication checks nothing: the password is not what guards the app. An identity-provider login, or a
+    Forms/Basic login under a name StackHull does not write, is the operator's own: the stored password is not the
+    app's, so the login is not tried and the row is recorded as operator-managed (never a refusal).
     """
     from stackhull.links import verify as v
 
@@ -347,10 +366,16 @@ def verify(ctx: Any, api: str) -> dict[str, Any]:
         cfg = cfg if isinstance(cfg, dict) else {}
         method, user = str(cfg.get("authenticationMethod") or "").lower(), cfg.get("username")
         base = "/" + str(cfg.get("urlBase") or "").strip("/") if str(cfg.get("urlBase") or "").strip("/") else ""
-        if method in ("external", "none", ""):
-            out["ui_password"] = v.unknown("auth external" if method == "external" else "auth disabled")
+        if method == "external":  # the operator's proxy answers for the app: no password of ours to try
+            out["ui_password"] = v.unknown(v.OPERATOR_MANAGED)
+        elif method in ("none", ""):
+            out["ui_password"] = v.unknown("auth disabled")
+        elif method == "oidc":
+            out["ui_password"] = v.unknown(v.OPERATOR_MANAGED)  # the IdP login is the operator's, not ours to try
         elif not isinstance(user, str) or not user:
             out["ui_password"] = v.unknown("no username")
+        elif method in ("forms", "basic") and user != ADMIN_USER:
+            out["ui_password"] = v.unknown(v.OPERATOR_MANAGED)  # the operator's own login: never a refusal
         elif method == "forms":
             before = set(ctx.http.cookies)
             r = ctx.http.post(f"{base}/login", data=v.form({"username": user, "password": pw, "rememberMe": "false"}),
