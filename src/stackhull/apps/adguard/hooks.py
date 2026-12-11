@@ -82,15 +82,37 @@ LOGIN_WAIT = 120.0  # seconds AdGuard gets to serve its login again after a rest
 UP_WAIT = 120.0  # seconds AdGuard gets to answer HTTP again after the renewal restart
 
 
+def _admin_name(ctx):
+    """Return the user name the stored password belongs to.
+
+    ``admin`` (the user StackHull's wizard answer creates) when ``AdGuardHome.yaml`` lists it or cannot be read; an
+    adopted install that kept its own admin has another name, and the first user listed is then the one whose password
+    was recorded. AdGuard logs in by name, so a wrong name fails every login the hooks make.
+    """
+    files = getattr(ctx, "files", None)  # a context without file access has no config to read
+    try:
+        raw = files.read("config", CONF) if files is not None else None
+        conf = yaml_load(raw.decode("utf-8", "replace")) if raw else {}
+    except ValueError:
+        return "admin"
+    users = conf.get("users")
+    names = []
+    for user in users if isinstance(users, list) else []:
+        if isinstance(user, dict) and isinstance(user.get("name"), str) and user["name"]:
+            names.append(user["name"])
+    return "admin" if not names or "admin" in names else names[0]
+
+
 def _login(ctx, *, wait=False):
-    """Log in as ``admin`` with the stored password (the session cookie stays in the run's jar)."""
+    """Log in with the stored password as ``admin``, or as the config's own admin (the cookie stays in the run's jar)."""
     password = ctx.secrets.get("admin_password").reveal()
     ctx.remember(password)
+    name = _admin_name(ctx)
 
     def attempt():
         try:
             return ctx.http.post(
-                "/control/login", json={"name": "admin", "password": password}
+                "/control/login", json={"name": name, "password": password}
             ).status
         except (HookRevoked, ScopeError):
             raise
@@ -122,7 +144,7 @@ def post_install(ctx):
         ctx.activity.log(FRESH, {"wizard": True})  # WP-173: only this path marks a fresh install
         _enable_plain_doh(ctx)
         return
-    r = ctx.http.post("/control/login", json={"name": "admin", "password": password})
+    r = ctx.http.post("/control/login", json={"name": _admin_name(ctx), "password": password})
     if r.status >= 400:
         raise RuntimeError(
             "AdGuard is already configured with another admin: use Enter current value, "

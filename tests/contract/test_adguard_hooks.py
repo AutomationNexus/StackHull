@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from _links_helpers import LinkCtx
 
@@ -127,3 +129,62 @@ def test_an_adopted_v1_never_gets_the_fresh_marker_and_the_reconcile_leaves_it(i
     assert adguard_dot.marker_id(env.rt) is None and adguard_dot.reconcile(env.rt) == "no_marker"
     assert (env.dir("adguard") / "AdGuardHome.yaml").read_text(encoding="utf-8") == text  # byte for byte
     assert activity.list_recent(env.rt.db, 50, action="adguard.dot.*") == []
+
+
+OWN_ADMIN_CONF = (
+    "http:\n  address: 0.0.0.0:3000\n"
+    "users:\n  - name: operator\n    password: $2a$10$notarealhashnotarealhashnotarealhashnotarealhash\n"
+)
+
+
+def login_names(env):
+    """The user names posted to /control/login, in order (the fake records only the path, so spy on the body)."""
+    seen = []
+    real = env.adguard.handle
+
+    def spy(method, path, headers, body):
+        if path.endswith("/control/login") and body:
+            seen.append(json.loads(body).get("name"))
+        return real(method, path, headers, body)
+
+    env.adguard.handle = spy
+    return seen
+
+
+def test_an_adopted_admin_with_another_name_logs_in_when_the_wizard_is_closed(infra):
+    env = infra("adguard")
+    put_conf(env, OWN_ADMIN_CONF)
+    env.adguard.claim("operator", env.key("adguard", "admin_password"))
+    names = login_names(env)
+    res = phase(env, "post_install", mode="install")
+    assert res.ok, res.message
+    assert names == ["operator"] and not env.adguard.configures
+
+
+def test_a_rewrite_sync_logs_in_as_the_configs_own_admin(infra):
+    env = infra("adguard")
+    put_conf(env, OWN_ADMIN_CONF)
+    env.adguard.claim("operator", env.key("adguard", "admin_password"))
+    names = login_names(env)
+    res = phase(env, "dns_rewrites", "list", [])
+    assert res.ok and names == ["operator"]
+    assert ("GET", "/control/rewrite/list") in env.adguard.requests  # past the login: the next request was made
+
+
+@pytest.mark.parametrize(
+    "conf",
+    [
+        "http:\n  address: 0.0.0.0:3000\n",  # no users block
+        "users:\n  - name: admin\n  - name: other\n",  # admin is listed, so it is used
+        "users: []\n",
+        "users: nope\n",
+        "users: [unclosed\n",  # not YAML: the default name, never a failure
+    ],
+)
+def test_the_default_admin_name_is_kept_when_the_config_lists_it_or_names_no_user(infra, conf):
+    env = infra("adguard")
+    put_conf(env, conf)
+    env.adguard.claim("admin", env.key("adguard", "admin_password"))
+    names = login_names(env)
+    assert phase(env, "post_install", mode="install").ok
+    assert names == ["admin"]
