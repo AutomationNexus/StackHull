@@ -133,7 +133,7 @@ def test_preseed_writes_key_login_folders_and_the_whitelist_before_the_first_sta
     assert (misc(env, "username"), misc(env, "password")) == ("admin", env.key("sabnzbd", "ui_password"))
     assert misc(env, "download_dir") == "/homeserver/data/usenet/incomplete"
     assert misc(env, "complete_dir") == "/homeserver/data/usenet/complete"
-    assert misc(env, "inet_exposure") == "5"  # the web UI is open to external clients, behind its login
+    assert misc(env, "inet_exposure") == "4"  # external traffic is admitted, and every client still signs in
     assert whitelist(env) == ["sabnzbd", "sabnzbd:8080", "sabnzbd.example.com"]
     assert (usenet(env) / "complete").is_dir() and (usenet(env) / "incomplete").is_dir()
     assert "[misc]" in text(env) and "local_ranges" not in text(env)  # the account is the only thing that guards the UI
@@ -146,14 +146,17 @@ def test_preseed_writes_key_login_folders_and_the_whitelist_before_the_first_sta
 def test_domain_exposure_allows_external_access_and_still_asks_for_the_login(pilot):
     """Traefik sets ``X-Forwarded-For`` to the real client: SABnzbd's own default (0) answers 403 to a public one."""
     env = pilot("sabnzbd")
-    external = {"X-Forwarded-For": "203.0.113.9"}
+    external, local = {"X-Forwarded-For": "203.0.113.9"}, {"X-Forwarded-For": "10.0.0.5"}
     status, _headers, body = env.sab.handle("GET", "/", external, b"")
     assert status == 403 and b"External internet access denied" in body  # the stock setting, before the preseed
     preseed(env)
     env.sab.inet_exposure = int(misc(env, "inet_exposure") or 0)  # what the pinned app would read from the ini
-    status, headers, _body = env.sab.handle("GET", "/", external, b"")
-    assert (status, dict(headers)["Location"]) == (303, "/login/")  # the login is still required, not a 403
-    assert env.sab.handle("GET", "/", {"X-Forwarded-For": "10.0.0.5"}, b"")[0] == 303  # a local client is unchanged
+    for headers in (external, local):  # 4 admits the external client and still demands the sign-in from both
+        status, got, _body = env.sab.handle("GET", "/", headers, b"")
+        assert (status, dict(got)["Location"]) == (303, "/login/")
+    env.sab.inet_exposure = 5  # 5 skips the sign-in for a local client: the login probe would then see an open UI
+    assert env.sab.handle("GET", "/", local, b"")[0] == 200
+    assert env.sab.handle("GET", "/", external, b"")[0] == 303
 
 
 def test_preseed_leaves_an_inet_exposure_the_operator_set_alone(pilot):

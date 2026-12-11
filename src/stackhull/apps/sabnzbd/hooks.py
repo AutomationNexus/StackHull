@@ -48,8 +48,9 @@ CATEGORY = re.compile(r"[A-Za-z0-9._-]+")
 MODE = 0o660
 # SABnzbd's own default (0) denies the web UI to any request whose ``X-Forwarded-For`` names a public address, and Traefik
 # always sets that header, so a domain exposure would answer 403 "External internet access denied" before the login page.
-# 5 is "web UI, login required for external access": the sign-in is still demanded, the page is no longer refused
-INET_EXPOSURE = "5"
+# 4 is "web UI, login required for local clients too": external traffic is admitted and every client must sign in. 5 would
+# let a local client in without the sign-in (Traefik's own address is local), so the login probe would see an open UI
+INET_EXPOSURE = "4"
 
 
 def _bare(value):

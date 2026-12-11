@@ -6,8 +6,9 @@ with the stock ``*, movies, tv, audio, software`` first, a good login is a 303 t
 bad one is the login page again (200). ``set_config`` on the ``categories`` section adds a category and counts a write.
 
 ``inet_exposure`` models SABnzbd's ``check_access``: a request whose ``X-Forwarded-For`` names a public address is let
-through only when the setting reaches the level the page needs (2 for ``/api``, 4 for the web UI; 5 is the web UI with
-a login for external clients), otherwise it is a plain-text 403 before any login page. The stock value is 0.
+through only when the setting reaches the level the page needs (2 for ``/api``, 4 for the web UI, which still demands
+the sign-in), otherwise it is a plain-text 403 before any login page. At 5 the sign-in is skipped for a local client
+(the proxy's own address included), so the web UI answers 200 without a session; the stock value is 0.
 """
 
 from __future__ import annotations
@@ -41,14 +42,20 @@ class FakeSab:
         if u.path == "/api":
             return self._api(form)
         if u.path == "/" and self.creds:
+            if self._local(headers) and self.inet_exposure >= 5:  # 5 skips the sign-in for a local client
+                return 200, [("Content-Type", "text/html")], b"<html>SABnzbd</html>"
             return 303, [("Location", "/login/")], b""
         return 404, [], b"Not Found"
 
-    def _external_allowed(self, path, headers):
-        """The remote address is always local here (the proxy's); only a public ``X-Forwarded-For`` entry can deny."""
+    def _local(self, headers):
+        """Report whether every ``X-Forwarded-For`` entry is local; a request without one comes from the proxy itself."""
         xff = next((v for k, v in (headers or {}).items() if k.lower() == "x-forwarded-for"), "")
         ips = [ipaddress.ip_address(p.strip()) for p in xff.split(",") if p.strip()]
-        if all(any(ip in net for net in LOCAL) for ip in ips):
+        return all(any(ip in net for net in LOCAL) for ip in ips)
+
+    def _external_allowed(self, path, headers):
+        """The remote address is always local here (the proxy's); only a public ``X-Forwarded-For`` entry can deny."""
+        if self._local(headers):
             return True
         return self.inet_exposure >= (2 if path == "/api" else 4)
 
