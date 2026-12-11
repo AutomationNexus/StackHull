@@ -182,6 +182,16 @@ def test_trusted_ips_follow_the_subnets():
     assert got["trustedIPs"] == ["10.99.0.0/24"]
 
 
+def test_the_public_entrypoints_allow_a_long_upload_and_no_other_entrypoint_changes():
+    """Traefik's own 60 s read timeout ends a video upload to Immich with a 499; web and websecure read for 10 minutes."""
+    for tcp in (None, {"imaps": 993}):
+        points = yaml.safe_load(render_static(make_settings(), tcp))["entryPoints"]
+        for ep in ("web", "websecure"):
+            assert points[ep]["transport"] == {"respondingTimeouts": {"readTimeout": "600s", "idleTimeout": "600s"}}
+            assert set(points[ep]) == {"address", "forwardedHeaders", "transport"}  # nothing else moved
+        assert all("transport" not in points[ep] for ep in points if ep not in ("web", "websecure"))
+
+
 def test_middlewares_use_the_bridge_gateway_and_filtered_cookie():
     files, _ = edge([])
     mw = load(files, "_middlewares.yml")["middlewares"]

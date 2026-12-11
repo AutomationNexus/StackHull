@@ -40,6 +40,9 @@ __all__ = [
 ]
 
 STATIC_FILE = "static.yml"
+# The two public HTTP entrypoints read a request for at most this long and keep an idle connection this long. Traefik's
+# own defaults (60 s read, 180 s idle) end a large upload that outlasts a minute (a video sent to Immich) with a 499.
+RESPONDING_TIMEOUTS = {"readTimeout": "600s", "idleTimeout": "600s"}
 MIDDLEWARES_FILE = "_middlewares.yml"
 PING_ALLOW = "cs-ping-allow@file"  # the ``ping`` entrypoint's source filter (WP-326)
 _LOOPBACK = ("127.0.0.1/32", "::1/128")
@@ -297,12 +300,18 @@ def dashboard_on(settings: Settings) -> bool:
 def render_static(settings: Settings, tcp: Mapping[str, int] | None = None) -> bytes:
     """Render ``static.yml``: no Docker provider, no API, no dashboard (S14), Prometheus metrics on ``ping``.
 
+    ``web`` and ``websecure`` carry ``RESPONDING_TIMEOUTS``; ``ping`` and the TCP entrypoints keep Traefik's own.
+
     ``tcp`` is ``tcp_in_use``: only entrypoints some app uses are opened. With ``edge.traefik_dashboard``
     on (and a domain) the only addition is ``api: {dashboard: true}``: never ``insecure`` (which would open
     ``:8080``), never ``debug``, no new entrypoint; the API is reachable only through ``_dashboard.yml``.
     """
     def entry(address: str) -> dict[str, Any]:  # a fresh dict each: no YAML anchors
-        return {"address": address, "forwardedHeaders": {"trustedIPs": trusted_cidrs(settings)}}
+        return {
+            "address": address,
+            "forwardedHeaders": {"trustedIPs": trusted_cidrs(settings)},
+            "transport": {"respondingTimeouts": dict(RESPONDING_TIMEOUTS)},
+        }
 
     api = {"api": {"dashboard": True}} if dashboard_on(settings) else {}
     return _dump(
