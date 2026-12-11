@@ -51,8 +51,8 @@ SOURCES = ("applied", "rollback_failed")  # snapshot outcomes a rollback may alw
 # an update the manager died in (``interrupted``), or died in while putting the old version back (``rolling_back``):
 # a rollback source, and the Needs attention item, only while ``_still_open`` holds
 OPEN = ("interrupted", "rolling_back")
-# job kinds whose success since an interruption settles it: the operator redeployed or restored the app
-# A backup restore is not here: it puts back the config only, never the stack on disk or the images.
+# job kinds whose success since an interruption settles it: the app was redeployed or rolled back. A backup
+# restore is not here: it puts back the config only, never the stack on disk or the images.
 SETTLES = ("app.redeploy", ROLLBACK)
 
 
