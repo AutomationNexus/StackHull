@@ -337,3 +337,45 @@ def test_edge_put_refuses_turning_raw_tcp_on_over_a_taken_port(api, monkeypatch)
     r = c.put("/api/settings/edge", json={"raw_tcp": True})
     assert r.status_code == 422 and r.json()["detail"]["errors"][0]["loc"] == ["raw_tcp"]
     assert api.rt.store.get("edge").raw_tcp is False
+
+
+def test_edge_put_422_message_carries_the_conflict_and_the_https_port_is_checked(api, monkeypatch):
+    _raw_app(monkeypatch)
+    c = api.client()
+    assert c.put("/api/settings/edge", json={"domain": "example.com", "raw_tcp": True}).status_code == 200
+    r = c.put("/api/settings/edge", json={"https_port": 32400})
+    assert r.status_code == 422 and "32400 is edge.https_port" in r.json()["message"]
+    assert r.json()["detail"]["errors"][0]["loc"] == ["https_port"]
+    assert api.rt.store.get("edge").https_port != 32400
+
+
+def test_edge_put_choosing_a_domain_ends_domain_skipped_in_the_check_too(api, monkeypatch):
+    _raw_app(monkeypatch)
+    c = api.client()
+    r0 = c.put("/api/settings/edge", json={"domain": None, "domain_skipped": True}); assert r0.status_code == 200, r0.text
+    r = c.put("/api/settings/edge", json={"domain": "example.com", "raw_tcp": True,
+                                          "tcp_entrypoints": {"testport": 32400}})
+    assert r.status_code == 422 and r.json()["detail"]["errors"][0]["loc"] == ["tcp_entrypoints"]
+    assert api.rt.store.get("edge").raw_tcp is False
+
+
+def test_edge_put_without_a_domain_accepts_what_the_render_would_skip(api, monkeypatch):
+    _raw_app(monkeypatch)
+    c = api.client()
+    assert c.put("/api/settings/edge", json={"domain": None, "domain_skipped": True}).status_code == 200
+    r = c.put("/api/settings/edge", json={"raw_tcp": True, "tcp_entrypoints": {"testport": 32400}})
+    assert r.status_code == 200, r.text
+
+
+def test_edge_put_checks_the_installed_apps_without_a_stub(api):
+    from _render_helpers import FIXTURES
+
+    from stackhull.apps.registry import Registry
+
+    api.rt.registry = Registry.load(FIXTURES / "traefik")
+    records.upsert_app(api.rt.db, "appraw", options={}, exposure="domain", auth_mode="app")
+    records.mark_installed(api.rt.db, "appraw", 1)
+    c = api.client()
+    assert c.put("/api/settings/edge", json={"domain": "example.com", "raw_tcp": True}).status_code == 200
+    r = c.put("/api/settings/edge", json={"tcp_entrypoints": {"testport": 32400}})
+    assert r.status_code == 422 and "32400 is the testport entrypoint" in r.json()["message"]

@@ -466,15 +466,21 @@ class SettingsStore:
         """Load every group."""
         return Settings(**{name: self.get(name) for name in GROUPS})
 
-    def update(self, group: str, patch: dict[str, Any], *, actor: str) -> Any:
-        """Merge ``patch`` into a group, validate it whole, persist, and log the keys."""
+    def merged(self, group: str, patch: dict[str, Any]) -> tuple[Any, Any, dict[str, Any]]:
+        """Return ``(current, new, patch)``: the stored group, the validated group with ``patch`` merged in, and the
+        patch as applied (a chosen domain also ends "no domain for now"). Raises ``ValidationError``; writes nothing."""
         model = GROUPS[group]
         if group == "edge" and patch.get("domain") and "domain_skipped" not in patch:
             patch = {**patch, "domain_skipped": False}  # choosing a domain ends "no domain for now"
+        current = self.get(group)
+        new = model.model_validate({**_stored_fields(current), **patch})  # extra="forbid" rejects unknown keys
+        return current, new, patch
+
+    def update(self, group: str, patch: dict[str, Any], *, actor: str) -> Any:
+        """Merge ``patch`` into a group, validate it whole, persist, and log the keys."""
+        model = GROUPS[group]
         with self.db.transaction() as conn:
-            current = self.get(group)
-            merged = {**_stored_fields(current), **patch}
-            new = model.model_validate(merged)  # extra="forbid" rejects unknown keys
+            current, new, patch = self.merged(group, patch)
             changed = sorted(k for k in patch if getattr(new, k) != getattr(current, k, None))
             payload = new.model_dump(
                 mode="json", exclude=set(model.model_computed_fields)

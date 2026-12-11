@@ -7,7 +7,7 @@ stored in ``dns_state`` (``last_run``, ``last_plan``, ``health``, ``dnssec``, ``
 DNS: a validating resolver's AD bit proves the DNSSEC chain, and a TLSA query proves the DANE pins are served
 (a missing registrar DS or a zone that stopped validating shows here even while Cloudflare reads ``active``).
 ``dns.token_scope`` calls Cloudflare (the token verify and the zone lookup, two GETs with a timeout) and
-``dns.ptr`` resolves (two reverse lookups in a worker thread with a timeout). A probe error is a ``warn``
+``dns.ptr`` resolves (two reverse lookups, each in a daemon thread with a timeout). A probe error is a ``warn``
 "could not check", never a raise. Summaries, hints and data carry key names, counts and masked labels
 (``<label>.<zone>``) only: never the token, an address or the zone (the doctor output ends up in support pastes).
 """

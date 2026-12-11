@@ -105,15 +105,16 @@ def _check_edge_ports(rt: Any, patch: dict[str, Any]) -> None:
     if not keys:
         return
     try:
-        cur = rt.store.get("edge")
-        new = GROUPS["edge"].model_validate({**{k: getattr(cur, k) for k in type(cur).model_fields}, **patch})
-        prospective = rt.settings.model_copy(update={"edge": new})
-        check_raw_route_ports(prospective, edge_apps(rt))
+        new = rt.store.merged("edge", patch)[1]  # the store's own merge, so both see the same settings
     except ValidationError:
         return
+    if not new.domain:
+        return  # without a domain the render does nothing, so there is no conflict to refuse
+    try:
+        check_raw_route_ports(rt.settings.model_copy(update={"edge": new}), edge_apps(rt))
     except EdgeRenderError as exc:
         field = "tcp_entrypoints" if "tcp_entrypoints" in keys else keys[0]
-        raise field_errors({field: [str(exc)]}, "invalid edge settings") from None
+        raise field_errors({field: [str(exc)]}, str(exc)) from None
 
 
 def _patch_model(model: type[BaseModel]) -> type[BaseModel]:
