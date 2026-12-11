@@ -172,7 +172,7 @@ def _var(sink_id):
     return "CS_SINK_" + re.sub(r"[^A-Z0-9]", "_", sink_id.upper()) + "_KEY"
 
 
-def complete(row):
+def _complete(row):
     """Whether a ``sinks.json`` row carries the form fields its request needs (older rows have none)."""
     return isinstance(row.get("fields"), dict) and bool(row["fields"])
 
@@ -188,11 +188,11 @@ def _store(ctx, sinks, env):
     ctx.files.write("stack", "webhooks.env", "".join(f"{k}='{env[k]}'\n" for k in sorted(env)),
                     secret=True, reread=True)  # fmt: skip
     for row in rows:
-        if not complete(row):
+        if not _complete(row):
             ctx.progress(f"qbittorrent: webhook sink {row.get('id')} has no form fields and is not called: "
                          "sync its link to restore it")  # fmt: skip
     ctx.files.render("stack", "ext_webhooks.sh", "ext_webhooks.sh.j2", executable=True, reread=True,
-                     sinks=[r for r in rows if complete(r)])  # fmt: skip
+                     sinks=[r for r in rows if _complete(r)])  # fmt: skip
 
 
 def _prefs(ctx):

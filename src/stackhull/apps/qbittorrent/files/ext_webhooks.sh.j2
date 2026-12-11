@@ -8,7 +8,7 @@ if [ "$#" -ne 6 ]; then
   exit 0
 fi
 [ -r /scripts/webhooks.env ] && . /scripts/webhooks.env
-# a failed delivery leaves "<epoch> <curl exit code>" in <sink>.failed (read by the doctor); a success removes it
+# a failed delivery leaves "<epoch> <exit code>" in <sink>.failed (read by the doctor); a success removes it
 DELIVERY_DIR=/config/webhook-delivery
 delivered() {
   if [ "$2" -eq 0 ]; then
