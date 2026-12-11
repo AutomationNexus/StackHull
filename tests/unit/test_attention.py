@@ -848,6 +848,21 @@ def test_a_started_update_is_left_to_the_update_item_only_while_that_item_shows(
     assert [i["id"] for i in only(rt, "update.interrupted")] == ["update.interrupted:web"]
 
 
+def test_a_rollback_that_succeeds_clears_an_interrupted_update(api, monkeypatch):
+    """The advised way out of an interrupted update is a rollback; once it succeeds, no retry warning is left."""
+    from stackhull.updates import apply
+
+    rt = api.rt
+    install(rt, "web")
+    monkeypatch.setattr(apply, "interrupted_restore_point", lambda r, app_id: None)  # the rollback closed it
+    interrupted(rt, "update.apply", iso(-timedelta(hours=1)), "web", started=iso(-timedelta(hours=1, minutes=5)))
+    assert [i["id"] for i in only(rt, "jobs.interrupted")] == ["jobs.interrupted:update.apply:web"]
+    job(rt, "app.redeploy", "succeeded", iso(-timedelta(minutes=40)), "web")  # another kind does not clear it
+    assert len(only(rt, "jobs.interrupted")) == 1
+    job(rt, "update.rollback", "succeeded", iso(-timedelta(minutes=30)), "web")
+    assert only(rt, "jobs.interrupted") == []
+
+
 def test_a_queued_update_cut_off_before_it_started_is_still_listed(api, monkeypatch):
     from stackhull.updates import apply
 

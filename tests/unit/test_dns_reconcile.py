@@ -246,8 +246,9 @@ def test_apply_pending_settles_a_legacy_action_row_once_instead_of_failing_every
 
     res = reconcile.apply_pending(rt, [legacy], client=client)
 
-    assert (res.applied, res.failed, res.skipped, res.dropped) == (0, 0, 0, 1) and res.status == "ok"
-    assert res.rows[0]["status"] == "skipped" and "no longer supported" in res.rows[0]["reason"]
+    assert (res.applied, res.failed, res.skipped) == (0, 0, 1) and res.status == "ok"  # the counts show the row
+    assert res.rows[0]["status"] == "skipped" and res.rows[0]["reason"].startswith("dropped:")
+    assert "no longer supported" in res.rows[0]["reason"]
     assert [q.id for q in store.list_pending(rt.db)] == [p.id]  # the legacy row is gone, the real one stays
     assert len(zone.writes()) == before and "old1" in zone.records
     assert reconcile.apply_pending(rt, [legacy], client=client).reason == "nothing approved"

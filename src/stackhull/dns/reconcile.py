@@ -536,8 +536,8 @@ def apply_pending(
 
     An item whose live record changed or vanished since it was queued (or, for a create, whose record already
     exists) is skipped (``changed since review``) and stays queued for the next run to refresh. A row whose action
-    is no longer supported (a legacy ``update_foreign``) is dropped from the queue unwritten and counted in
-    ``dropped``; the next run plans that record again.
+    is no longer supported (a legacy ``update_foreign``) is removed from the queue unwritten and reported and
+    counted as skipped, its reason starting ``dropped:``; the next run plans that record again.
     """
     wanted = {str(i) for i in ids}
     if not _LOCK.acquire(timeout=LOCK_WAIT_S):
@@ -606,8 +606,8 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
     ready: list[tuple[store.Pending, Record, bool]] = []  # the row, its record, whether it is a re-stamp
     for p in chosen:
         if p.action not in store.PENDING_ACTIONS:  # a legacy row (``update_foreign``) no handler writes any more
-            res.dropped += store.drop_pending(rt.db, p.id)  # settled once: it would fail every apply; re-planned
-            # the row's API status stays ``skipped`` (nothing was written); the run counts it as dropped
+            store.drop_pending(rt.db, p.id)  # settled once: it would fail every apply; the next run re-plans it
+            res.skipped += 1  # nothing was written; the approval counts show it beside its row
             why = (f"dropped: the queued action {p.action!r} is no longer supported; the next DNS run plans "
                    "this record again")  # fmt: skip
             log_line(f"dns apply: queue row {p.id} {why}")
