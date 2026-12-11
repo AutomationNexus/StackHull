@@ -15,7 +15,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 const tile = (over: Partial<Schemas['AppSummary']> = {}): Schemas['AppSummary'] => ({
   id: 'alpha', name: 'Alpha', group: 'media', installed: true, state: 'running', has_icon: false,
-  source: 'bundled', update_available: false, update_manual_only: false,
+  source: 'bundled', update_available: false, update_manual_only: false, unhealthy: false,
   domain_risk_messages: {}, lan_risk_messages: {}, lan_risks: [], needs_domain: false,
   publish_legacy: false, // WP-323a (R2): a required field of the summary now
   capabilities: [], install_note: null, // Phase 5: required summary fields too

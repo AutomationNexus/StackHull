@@ -30,6 +30,11 @@ def _state(rows: list[dict], skip: frozenset[str] = frozenset()) -> str:
     return "running" if up == len(rows) else "partial" if up else "stopped"
 
 
+def _sick(rows: list[dict], skip: frozenset[str] = frozenset()) -> bool:
+    """Return whether a counted container is running but reports an unhealthy healthcheck."""
+    return any(r.get("State") == _RUNNING and r.get("Health") == "unhealthy" for r in rows if r.get("Name") not in skip)
+
+
 def app_links(rt: Any, m: Any, exposure: str, options: Any = None) -> dict[str, Any]:
     """Return ``url`` (a ``domain`` app's HTTPS address) and ``lan_port`` (a ``lan`` app's host port).
 
@@ -79,6 +84,8 @@ def app_summaries(rt: Any, *, links: bool = False) -> dict[str, Any]:
     apps = []
     for m in rt.registry.all():
         is_in = m.id in installed
+        rows = _ps(rt, m.id) if is_in else []
+        skip = health.nonessential(m)
         where = exposure_default.install_exposure(m, rt.settings)  # a new install's exposure; None: needs a domain
         rec = records.get_app(rt.db, m.id)
         # WP-323a: the binds an internal landing would stop publishing, the install gate's own helper (never silent)
@@ -87,7 +94,7 @@ def app_summaries(rt: Any, *, links: bool = False) -> dict[str, Any]:
         if links:
             extra = app_links(rt, m, rec.exposure, rec.options) if rec and is_in else {"url": None, "lan_port": None}
         apps.append({"id": m.id, "name": m.name, "group": m.group, "installed": is_in,
-                     "state": _state(_ps(rt, m.id), health.nonessential(m)) if is_in else "absent", **extra,
+                     "state": _state(rows, skip) if is_in else "absent", "unhealthy": _sick(rows, skip), **extra,
                      "update_available": is_in and m.id in updatable,
                      "update_manual_only": is_in and m.id in manual_only,
                      "install_exposure": where, "needs_domain": where is None,

@@ -95,8 +95,10 @@ export function Updates() {
         {note && <p role="status">{note}</p>}
         {!rows.data && !rows.error ? <Skeleton lines={3} /> : (
           <ul className="nu-list" aria-label="Updates">
-            {rows.data?.map((r, i, all) => (
+            {byApp(rows.data ?? []).map((r, i, all) => (
               <UpdateRow key={`${r.app}/${r.container}`} r={r} running={running}
+                first={all.findIndex((x) => x.app === r.app) === i}
+                appCanApply={all.some((x) => x.app === r.app && offered(x))}
                 confirmAs={confirmKind(all.filter((x) => x.app === r.app))}
                 onlyUntested={appOnlyUntested(all.filter((x) => x.app === r.app))}
                 untested={untestedContainers(all.filter((x) => x.app === r.app))}
@@ -161,9 +163,23 @@ export function Updates() {
   )
 }
 
-/** One container's update state: the image, the digest change, the last check and the hold. */
-function UpdateRow({ r, running, confirmAs, onlyUntested, untested, showUnhold, onApply, onSkip, onHold, onUnhold }: {
+/** Whether the row has something an Apply would move. */
+const offered = (r: Row) => !!(r.available_digest || r.available_tag || r.untested_tag)
+
+/** Rows grouped by app (first appearance order), the app's own container first and its helpers after it. */
+function byApp(rows: Row[]): Row[] {
+  const apps = [...new Set(rows.map((r) => r.app))]
+  return apps.flatMap((a) => rows.filter((r) => r.app === a).sort((x, y) => Number(x.sidecar) - Number(y.sidecar)))
+}
+
+/** One container's update state: the image, the digest change, the last check and the hold. Apply is per app, so
+    only the app's first row carries it, labelled as the app; a helper container is marked and has none. */
+function UpdateRow({ r, first, appCanApply, running, confirmAs, onlyUntested, untested, showUnhold, onApply, onSkip, onHold, onUnhold }: {
   r: Row; running: boolean
+  /** The app's first row: the one that carries its single Apply control. */
+  first: boolean
+  /** Any container of the app has an offer. */
+  appCanApply: boolean
   /** App-level: apply is per app, so any sibling container's major (or unverified/untested move) asks first. */
   confirmAs: ConfirmKind | null
   /** The app's only offer is untested: say so on the button, not just in the summary. */
@@ -186,12 +202,15 @@ function UpdateRow({ r, running, confirmAs, onlyUntested, untested, showUnhold, 
   return (
     <li className="nu-row" aria-label={name} data-available={canApply ? true : undefined}>
       <div className="nu-head">
-        <strong className="nu-name">{`${r.app} / ${r.container}`}</strong>
+        <strong className="nu-name">{r.sidecar ? `${r.app} / ${r.container}` : r.app}</strong>
+        {r.sidecar && <Badge>helper container</Badge>}
         {badge && <Badge tone={canApply ? 'info' : undefined}>{badge}</Badge>}
         <Badge tone={r.auto_update_effective ? 'ok' : undefined} dot>{`auto-update ${r.auto_update_effective ? 'on' : 'off'}`}</Badge>
         <Badge tone={r.profile === 'safe' ? 'ok' : undefined}>{PROFILE_LABEL[r.profile] ?? r.profile}</Badge>
-        <Button size="sm" className="nu-end" disabled={running || !canApply}
-          onClick={() => (confirmAs ? setConfirm(true) : onApply([]))}>{onlyUntested ? 'Update (not validated)' : `Apply ${name}`}</Button>
+        {first && (
+          <Button size="sm" className="nu-end" disabled={running || !appCanApply}
+            onClick={() => (confirmAs ? setConfirm(true) : onApply([]))}>{onlyUntested ? 'Update (not validated)' : `Apply ${r.app}`}</Button>
+        )}
       </div>
       <OfferSummary r={r} />
       <p className="nu-digest">{`${r.image}:${r.tag}, current ${shortDigest(r.current_digest)}, available ${shortDigest(r.available_digest)}`}</p>

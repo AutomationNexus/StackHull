@@ -4512,6 +4512,11 @@ export interface components {
             state: string;
             switch?: components["schemas"]["SwitchInfo"] | null;
             /**
+             * Unhealthy
+             * @default false
+             */
+            unhealthy: boolean;
+            /**
              * Update Available
              * @default false
              */
@@ -9792,6 +9797,11 @@ export interface components {
             /** Release Notes Url */
             release_notes_url?: string | null;
             risk?: components["schemas"]["Risk"] | null;
+            /**
+             * Sidecar
+             * @default false
+             */
+            sidecar: boolean;
             /** Skipped Tag */
             skipped_tag: string | null;
             /** Tag */

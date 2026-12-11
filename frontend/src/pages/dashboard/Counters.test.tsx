@@ -10,15 +10,15 @@ import type { Query } from './query'
 
 const q = <T,>(data?: T, error?: string): Query<T> => ({ data, error, reload: () => undefined })
 const info = (data?: unknown, error?: string) => ({ data, error } as unknown as SystemInfoState)
-const apps = (states: string[]) => q({ apps: states.map((state) => ({ state })) } as unknown as Schemas['AppList'])
+const apps = (states: string[]) => q({ apps: states.map((state) => ({ state, installed: true })) } as unknown as Schemas['AppList'])
 
 test('the counts, the pending update and the soonest certificate are words, each tile a link', () => {
   render(<MemoryRouter><Counters
     apps={apps(['running', 'running', 'stopped', 'partial'])}
     updates={q([
-      { available_digest: 'sha256:a', held_digest: 'sha256:b' },
-      { available_digest: null, held_digest: null },
-      { available_digest: 'same', held_digest: 'same' },
+      { app: 'a', available_digest: 'sha256:a', held_digest: 'sha256:b' },
+      { app: 'b', available_digest: null, held_digest: null },
+      { app: 'c', available_digest: 'same', held_digest: 'same' },
     ] as unknown as Schemas['UpdateOut'][])}
     certs={q([{ name: 'example.com', status: 'active', days_left: 1, last_error: null }] as unknown as Schemas['CertOut'][])}
     info={info({ jobs_running: 2, jobs_interrupted: 1 })} /></MemoryRouter>)
@@ -28,7 +28,7 @@ test('the counts, the pending update and the soonest certificate are words, each
   expect(screen.getByText('1 stopped · 1 unhealthy')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Updates' })).toHaveAttribute('href', '/settings/updates')
   expect(screen.getByText('1 available')).toBeInTheDocument()
-  expect(screen.getByText('3 images checked')).toBeInTheDocument()
+  expect(screen.getByText('3 apps checked')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Certificate' })).toHaveAttribute('href', '/settings/domain')
   expect(screen.getByText('1 day left')).toBeInTheDocument()
   expect(screen.getByText('example.com')).toBeInTheDocument()
@@ -64,12 +64,37 @@ test('a version offer counts as an available update, alone or beside a digest of
   render(<MemoryRouter><Counters
     apps={apps([])}
     updates={q([
-      { available_tag: 'v2.38.4', available_digest: null, held_digest: null, held_tag: null },
-      { available_tag: 'v1.1', available_digest: 'sha256:a', held_digest: null, held_tag: null },
-      { available_tag: null, available_digest: null, held_digest: null, held_tag: null },
+      { app: 'a', available_tag: 'v2.38.4', available_digest: null, held_digest: null, held_tag: null },
+      { app: 'b', available_tag: 'v1.1', available_digest: 'sha256:a', held_digest: null, held_tag: null },
+      { app: 'c', available_tag: null, available_digest: null, held_digest: null, held_tag: null },
     ] as unknown as Schemas['UpdateOut'][])}
     certs={q<Schemas['CertOut'][]>([])}
     info={info({ jobs_running: 0, jobs_interrupted: 0 })} /></MemoryRouter>)
   expect(screen.getByText('2 available')).toBeInTheDocument()
-  expect(screen.getByText('3 images checked')).toBeInTheDocument()
+  expect(screen.getByText('3 apps checked')).toBeInTheDocument()
+})
+
+test('a missing app and a running app with an unhealthy container both show in the apps tile', () => {
+  render(<MemoryRouter><Counters
+    apps={q({ apps: [
+      { state: 'absent', installed: true }, { state: 'absent', installed: false },
+      { state: 'running', installed: true, unhealthy: true }, { state: 'running', installed: true, unhealthy: false },
+    ] } as unknown as Schemas['AppList'])}
+    updates={q([] as Schemas['UpdateOut'][])}
+    certs={q<Schemas['CertOut'][]>([])}
+    info={info({ jobs_running: 0, jobs_interrupted: 0 })} /></MemoryRouter>)
+  expect(screen.getByText('0 stopped · 1 unhealthy · 1 missing')).toBeInTheDocument()
+})
+
+test('two containers of one app count as one available update', () => {
+  render(<MemoryRouter><Counters
+    apps={apps([])}
+    updates={q([
+      { app: 'bd', available_tag: 'v2', available_digest: null, held_digest: null, held_tag: null },
+      { app: 'bd', available_tag: 'v2', available_digest: null, held_digest: null, held_tag: null },
+    ] as unknown as Schemas['UpdateOut'][])}
+    certs={q<Schemas['CertOut'][]>([])}
+    info={info({ jobs_running: 0, jobs_interrupted: 0 })} /></MemoryRouter>)
+  expect(screen.getByText('1 available')).toBeInTheDocument()
+  expect(screen.getByText('1 app checked')).toBeInTheDocument()
 })

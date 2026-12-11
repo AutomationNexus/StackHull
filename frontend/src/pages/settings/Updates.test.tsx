@@ -55,8 +55,8 @@ test('Check now queues the job and the buttons stay disabled while it runs', asy
 test('Apply sends the app; no available digest disables the row button', async () => {
   const f = stubFetch(routes([row(), row({ app: 'lidarr', available_digest: null })], { 'POST /api/updates/apply': res({ job_ids: [7] }, 202) }))
   open()
-  expect(await screen.findByRole('button', { name: 'Apply lidarr main' })).toBeDisabled()
-  await userEvent.click(screen.getByRole('button', { name: 'Apply sonarr main' }))
+  expect(await screen.findByRole('button', { name: 'Apply lidarr' })).toBeDisabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Apply sonarr' }))
   expect(body(f, 'POST /api/updates/apply')).toEqual({ app: 'sonarr' })
   expect(await screen.findByLabelText('Job 7')).toBeInTheDocument()
 })
@@ -267,11 +267,11 @@ test('Unhold sends DELETE', async () => {
 test('applying a major asks first, then sends allow_major; cancel sends nothing', async () => {
   const f = stubFetch(routes([offer({ bump: 'major' })], { 'POST /api/updates/apply': res({ job_ids: [9] }, 202) }))
   open()
-  await userEvent.click(await screen.findByRole('button', { name: 'Apply sonarr main' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply sonarr' }))
   expect(await within(await screen.findByRole('dialog')).findByText('This includes a major update — read the release notes')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   expect(sent(f, 'POST /api/updates/apply')).toBeUndefined()
-  await userEvent.click(screen.getByRole('button', { name: 'Apply sonarr main' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Apply sonarr' }))
   await userEvent.click(screen.getByRole('button', { name: 'Apply major update' }))
   expect(body(f, 'POST /api/updates/apply')).toEqual({ app: 'sonarr', allow_major: true })
 })
@@ -279,12 +279,12 @@ test('applying a major asks first, then sends allow_major; cancel sends nothing'
 test('an unidentified running version asks with the downgrade warning, then sends allow_major', async () => {
   const f = stubFetch(routes([offer({ bump: 'track_manual', current_tag: 'latest' })], { 'POST /api/updates/apply': res({ job_ids: [9] }, 202) }))
   open()
-  await userEvent.click(await screen.findByRole('button', { name: 'Apply sonarr main' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply sonarr' }))
   const dialog = await screen.findByRole('dialog', { name: 'Confirm unverified update' })
   expect(dialog).toHaveTextContent('The running version could not be identified; this may be older than what runs now')
   await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
   expect(sent(f, 'POST /api/updates/apply')).toBeUndefined()
-  await userEvent.click(screen.getByRole('button', { name: 'Apply sonarr main' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Apply sonarr' }))
   await userEvent.click(screen.getByRole('button', { name: 'Apply anyway' }))
   expect(body(f, 'POST /api/updates/apply')).toEqual({ app: 'sonarr', allow_major: true })
 })
@@ -293,7 +293,7 @@ test('a major beside an unverified move warns of both, the possible downgrade to
   const rows = [offer({ bump: 'major' }), offer({ container: 'sidecar', bump: 'track_manual', current_tag: 'latest' })]
   const f = stubFetch(routes(rows, { 'POST /api/updates/apply': res({ job_ids: [9] }, 202) }))
   open()
-  await userEvent.click(await screen.findByRole('button', { name: 'Apply sonarr main' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply sonarr' }))
   const dialog = await screen.findByRole('dialog', { name: 'Confirm major and unverified update' })
   expect(dialog).toHaveTextContent('This includes a major update — read the release notes')
   expect(dialog).toHaveTextContent('The running version could not be identified; this may be older than what runs now')
@@ -304,7 +304,7 @@ test('a major beside an unverified move warns of both, the possible downgrade to
 test('a minor apply needs no dialog and sends no allow_major', async () => {
   const f = stubFetch(routes([offer({ bump: 'minor' })], { 'POST /api/updates/apply': res({ job_ids: [9] }, 202) }))
   open()
-  await userEvent.click(await screen.findByRole('button', { name: 'Apply sonarr main' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply sonarr' }))
   expect(body(f, 'POST /api/updates/apply')).toEqual({ app: 'sonarr' })
 })
 
@@ -386,7 +386,7 @@ test('a validated offer beside an untested one still applies as today, with no c
   const f = stubFetch(routes([offer({ untested_tag: '4.1.0', untested_version: '4.1.0', untested_bump: 'minor' })],
     { 'POST /api/updates/apply': res({ job_ids: [9] }, 202) }))
   open()
-  await userEvent.click(await screen.findByRole('button', { name: 'Apply sonarr main' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply sonarr' }))
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(body(f, 'POST /api/updates/apply')).toEqual({ app: 'sonarr' })
 })
@@ -409,7 +409,7 @@ test('a track the job refused as a major opens the dialog on the next Apply and 
   const notice = { kind: 'refused', at: '2026-11-20T03:00:00Z', error_class: 'major_requires_allow', message: 'x' }
   const f = stubFetch(routes([offer({ bump: 'track', current_tag: 'latest', notice })], { 'POST /api/updates/apply': res({ job_ids: [9] }, 202) }))
   open()
-  await userEvent.click(await screen.findByRole('button', { name: 'Apply sonarr main' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply sonarr' }))
   expect(sent(f, 'POST /api/updates/apply')).toBeUndefined()
   await userEvent.click(await screen.findByRole('button', { name: 'Apply major update' }))
   expect(body(f, 'POST /api/updates/apply')).toEqual({ app: 'sonarr', allow_major: true })
@@ -418,7 +418,7 @@ test('a track the job refused as a major opens the dialog on the next Apply and 
 test('apply on a patch row opens the major dialog when a sibling container has a major', async () => {
   const f = stubFetch(routes([offer({ container: 'main' }), offer({ container: 'db', bump: 'major' })], { 'POST /api/updates/apply': res({ job_ids: [9] }, 202) }))
   open()
-  await userEvent.click(await screen.findByRole('button', { name: 'Apply sonarr main' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply sonarr' }))
   expect(sent(f, 'POST /api/updates/apply')).toBeUndefined()
   await userEvent.click(await screen.findByRole('button', { name: 'Apply major update' }))
   expect(body(f, 'POST /api/updates/apply')).toEqual({ app: 'sonarr', allow_major: true })
@@ -444,7 +444,7 @@ test('a major apply is retried after the re-auth dialog', async () => {
   const apply = reauthOnce({ job_ids: [9] }, 202)
   const f = stubFetch(routes([offer({ bump: 'major' })], { 'POST /api/updates/apply': apply }))
   open()
-  await userEvent.click(await screen.findByRole('button', { name: 'Apply sonarr main' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply sonarr' }))
   await userEvent.click(screen.getByRole('button', { name: 'Apply major update' }))
   await vi.waitFor(() => expect(apply.count()).toBe(2))
   expect(requestReauth).toHaveBeenCalledTimes(1)
@@ -501,4 +501,18 @@ test('a version offer shows no "up to date" badge and keeps the v of both tags; 
   const radarr = screen.getByLabelText('radarr main')
   expect(within(radarr).getByText('up to date')).toBeInTheDocument()
   expect(within(radarr).queryByText('up_to_date')).toBeNull()
+})
+
+test('helper containers sit under their app with one Apply for the app and a helper marker', async () => {
+  const f = stubFetch(routes([
+    row({ app: 'prowlarr', container: 'exporter', sidecar: true, available_digest: null }),
+    row({ app: 'prowlarr', container: 'main', sidecar: false }),
+  ], { 'POST /api/updates/apply': res({ job_ids: [9] }, 202) }))
+  open()
+  await screen.findByLabelText('prowlarr main')
+  expect(screen.getAllByRole('button', { name: /^Apply prowlarr/ })).toHaveLength(1)
+  expect(screen.getByLabelText('prowlarr exporter')).toHaveTextContent('helper container')
+  expect(screen.getByLabelText('prowlarr main')).not.toHaveTextContent('helper container')
+  await userEvent.click(screen.getByRole('button', { name: 'Apply prowlarr' }))
+  expect(body(f, 'POST /api/updates/apply')).toEqual({ app: 'prowlarr' })
 })
