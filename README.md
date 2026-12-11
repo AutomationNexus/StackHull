@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-# Stackhull
+# StackHull
 
 [![CI](https://github.com/AutomationNexus/StackHull/actions/workflows/ci.yml/badge.svg)](https://github.com/AutomationNexus/StackHull/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/stackhull)](https://pypi.org/project/stackhull/)

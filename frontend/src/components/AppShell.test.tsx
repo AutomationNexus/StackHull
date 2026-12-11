@@ -1,6 +1,6 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { Link, MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Auth } from '../auth/context'
 import { AuthContext } from '../auth/context'
@@ -42,6 +42,170 @@ function renderShell(value: Auth) {
     </AuthContext.Provider>,
   )
 }
+
+/** A `matchMedia` whose narrow-breakpoint answer the test controls; `resize` flips it and fires `change`. */
+function stubViewport(narrow: boolean) {
+  const state = { narrow }
+  const listeners = new Set<() => void>()
+  const query = {
+    get matches() { return state.narrow },
+    media: '(max-width: 1024px)',
+    addEventListener: (_: string, cb: () => void) => listeners.add(cb),
+    removeEventListener: (_: string, cb: () => void) => listeners.delete(cb),
+  }
+  vi.stubGlobal('matchMedia', vi.fn(() => query))
+  return {
+    resize(to: boolean) {
+      state.narrow = to
+      act(() => listeners.forEach((cb) => cb()))
+    },
+  }
+}
+
+/** The shell on a few pages, with a page link outside the sidebar. */
+function mountPages() {
+  return render(
+    <AuthContext.Provider value={auth()}>
+      <SystemInfoProvider>
+        <MemoryRouter initialEntries={['/']}>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route index element={<><p>home page</p><Link to="/store">open the store</Link><input aria-label="search" /></>} />
+              <Route path="apps" element={<p>installed page</p>} />
+              <Route path="store" element={<p>store page</p>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </SystemInfoProvider>
+    </AuthContext.Provider>,
+  )
+}
+
+const nav = () => document.querySelector('.app')?.getAttribute('data-nav')
+
+describe('the sidebar on a narrow viewport', () => {
+  test('starts as the rail even when the expanded sidebar was saved, and keeps the saved choice', () => {
+    stubViewport(true)
+    localStorage.setItem('cs.nav', 'full')
+    mountPages()
+    expect(nav()).toBe('rail')
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute('aria-expanded', 'false')
+    expect(localStorage.getItem('cs.nav')).toBe('full')
+  })
+
+  test('opening and closing the drawer never overwrites the saved desktop choice', async () => {
+    const viewport = stubViewport(true)
+    localStorage.setItem('cs.nav', 'full')
+    mountPages()
+    await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    expect(nav()).toBe('full')
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+    expect(nav()).toBe('rail')
+    expect(localStorage.getItem('cs.nav')).toBe('full')
+
+    // Back on a wide viewport the saved choice applies again.
+    viewport.resize(false)
+    expect(nav()).toBe('full')
+  })
+
+  test('a narrow window never writes a choice of its own', async () => {
+    stubViewport(true)
+    mountPages()
+    await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    await userEvent.keyboard('{Escape}')
+    expect(localStorage.getItem('cs.nav')).toBeNull()
+
+    localStorage.setItem('cs.nav', 'rail')
+    await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+    expect(localStorage.getItem('cs.nav')).toBe('rail')
+  })
+
+  test('Escape closes the drawer and returns focus to the toggle', async () => {
+    stubViewport(true)
+    mountPages()
+    await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    expect(nav()).toBe('full')
+    screen.getByRole('link', { name: 'Store' }).focus()
+    await userEvent.keyboard('{Escape}')
+    expect(nav()).toBe('rail')
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toHaveFocus()
+  })
+
+  test('Escape with focus in the page closes the drawer and leaves focus there', async () => {
+    stubViewport(true)
+    mountPages()
+    await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    const search = screen.getByRole('textbox', { name: 'search' })
+    search.focus()
+    await userEvent.keyboard('{Escape}')
+    expect(nav()).toBe('rail')
+    expect(search).toHaveFocus()
+  })
+
+  test('following a sidebar link closes the drawer', async () => {
+    stubViewport(true)
+    mountPages()
+    await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Installed' }))
+    expect(screen.getByText('installed page')).toBeInTheDocument()
+    expect(nav()).toBe('rail')
+  })
+
+  test('a click on the link to the page already shown still closes the drawer', async () => {
+    stubViewport(true)
+    mountPages()
+    await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Dashboard' }))
+    expect(nav()).toBe('rail')
+  })
+
+  test('navigation from outside the sidebar closes the drawer', async () => {
+    stubViewport(true)
+    mountPages()
+    await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    // A keyboard press on a page link navigates without a pointer event, so only the route change closes it.
+    screen.getByRole('link', { name: 'open the store' }).focus()
+    await userEvent.keyboard('{Enter}')
+    expect(screen.getByText('store page')).toBeInTheDocument()
+    expect(nav()).toBe('rail')
+  })
+
+  test('a click outside the drawer closes it; a click inside does not', async () => {
+    stubViewport(true)
+    mountPages()
+    await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    await userEvent.click(screen.getByRole('navigation', { name: 'StackHull main' }))
+    expect(nav()).toBe('full')
+    await userEvent.click(screen.getByText('home page'))
+    expect(nav()).toBe('rail')
+  })
+
+  test('crossing the breakpoint closes the drawer, so narrowing again starts as the rail', async () => {
+    const viewport = stubViewport(true)
+    mountPages()
+    await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    viewport.resize(false)
+    expect(nav()).toBe('full') // nothing saved: the wide default
+    viewport.resize(true)
+    expect(nav()).toBe('rail')
+  })
+
+  test('Escape that closes an open dialog leaves the drawer open', async () => {
+    stubViewport(true)
+    mountPages()
+    await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    const dialog = document.createElement('dialog')
+    dialog.setAttribute('open', '')
+    document.body.append(dialog)
+    try {
+      await userEvent.keyboard('{Escape}')
+      expect(nav()).toBe('full')
+    } finally {
+      dialog.remove()
+    }
+  })
+})
 
 describe('the shell', () => {
   test('renders the Main navigation landmark, the page and the log-out control', () => {
@@ -123,6 +287,13 @@ describe('the shell', () => {
     expect(at('Recent events')).toBeGreaterThan(at('Jobs: 0 running'))
     expect(at('Switch theme')).toBeGreaterThan(at('Recent events'))
     expect(at('Log out')).toBeGreaterThan(at('Switch theme'))
+  })
+
+  test('a saved expanded sidebar applies on a wide viewport', () => {
+    stubViewport(false)
+    localStorage.setItem('cs.nav', 'full')
+    mount()
+    expect(document.querySelector('.app')).toHaveAttribute('data-nav', 'full')
   })
 
   // WP-333: the shell owns the one attention poller; the sidebar badge is its first reader.

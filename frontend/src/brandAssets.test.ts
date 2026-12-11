@@ -103,12 +103,21 @@ describe('one drawing everywhere', () => {
 describe('icon links', () => {
   test('the panel page links the ICO first, then the SVG, then the touch icon and the manifest', () => {
     const html = front('index.html')
-    const ico = html.indexOf('<link rel="icon" href="/favicon.ico" sizes="any"')
+    // The ICO names a fixed size, never `any`: Chromium prefers an `any` icon over the SVG and would lose the
+    // SVG's dark-scheme colours.
+    const ico = html.indexOf('<link rel="icon" href="/favicon.ico" sizes="32x32"')
     const svg = html.indexOf('<link rel="icon" type="image/svg+xml" href="/favicon.svg"')
     expect(ico).toBeGreaterThan(-1)
     expect(svg).toBeGreaterThan(ico)
+    expect(html).not.toMatch(/favicon\.ico"[^>]*sizes="any"/)
     expect(html).toContain('rel="apple-touch-icon" href="/icon-180.png"')
     expect(html).toContain('rel="manifest" href="/manifest.webmanifest"')
+  })
+
+  test('the panel page and the docs site spell the product StackHull', () => {
+    expect(front('index.html')).toMatch(/<title>StackHull Dashboard<\/title>/)
+    expect(root('mkdocs.yml')).toMatch(/^site_name: StackHull$/m)
+    expect(root('README.md')).toMatch(/^# StackHull$/m)
   })
 
   test('the stand-in page shown without a panel build carries an icon of its own, inline', () => {

@@ -4,7 +4,8 @@ import { expect, test } from './fixtures'
  * Read-only. On a phone-width viewport the sidebar is the 56 px rail. It keeps the product mark (the label is
  * clipped, not removed), the rail toggle stays reachable under it, and the navigation is still named for the
  * product. Expanding it there is an overlay drawer: full width and usable, but the page never widens past the
- * viewport.
+ * viewport. The drawer is for the page in view: it never starts open from a saved desktop choice, and Escape, a
+ * click outside it and navigation close it.
  */
 test.use({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
 
@@ -55,5 +56,48 @@ test('expanding the sidebar at 390 px overlays the page without scrolling it sid
 
   // The drawer stays usable: its own toggle collapses it again.
   await page.getByRole('button', { name: 'Collapse sidebar' }).click()
+  await expect(app).toHaveAttribute('data-nav', 'rail')
+})
+
+test('a saved expanded sidebar starts as the rail at 390 px and still applies on a wide window', async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.setItem('cs.nav', 'full')) // the saved desktop choice
+  await page.goto('/')
+  const app = page.locator('.app')
+  await expect(app).toHaveAttribute('data-nav', 'rail')
+
+  // Opening and closing the drawer here leaves the saved choice alone.
+  await page.getByRole('button', { name: 'Expand sidebar' }).click()
+  await expect(app).toHaveAttribute('data-nav', 'full')
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click()
+  expect(await page.evaluate(() => localStorage.getItem('cs.nav'))).toBe('full')
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(app).toHaveAttribute('data-nav', 'full')
+})
+
+test('the 390 px drawer closes on Escape, on a click outside and on navigation', async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.removeItem('cs.nav'))
+  await page.goto('/')
+  const app = page.locator('.app')
+  const open = async () => {
+    await page.getByRole('button', { name: 'Expand sidebar' }).click()
+    await expect(app).toHaveAttribute('data-nav', 'full')
+  }
+
+  // Escape: focus was in the drawer, so it returns to the toggle.
+  await open()
+  await page.keyboard.press('Escape')
+  await expect(app).toHaveAttribute('data-nav', 'rail')
+  await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeFocused()
+
+  // A click on the page beside the drawer (which is 224 px wide).
+  await open()
+  await page.mouse.click(320, 600)
+  await expect(app).toHaveAttribute('data-nav', 'rail')
+
+  // Following a link in the drawer.
+  await open()
+  await page.getByRole('navigation', { name: /StackHull/ }).getByRole('link', { name: 'Installed', exact: true }).click()
+  await expect(page).toHaveURL(/\/apps$/)
   await expect(app).toHaveAttribute('data-nav', 'rail')
 })
