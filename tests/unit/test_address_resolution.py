@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ipaddress
+
 import pytest
 import test_stack_net_lifecycle as base
 from test_stack_net_lifecycle import CORE, link, put, segment
@@ -59,9 +61,28 @@ def test_hook_settings_carry_the_stack_net_when_segmented_and_core_when_legacy(s
     assert name == "cs-arr" == row["network"]
     assert hookctx._subnets(view) == tuple(s for s in (row["v4_subnet"], row["v6_subnet"]) if s)
     assert hookctx._subnets(view) != hookctx._subnets(srt.settings.network)
-    core = hookctx._subnets(srt.settings.network)
-    assert hookctx._trusted(view, srt.settings.network) == (*hookctx._subnets(view), *core)  # Traefik via either
-    assert hookctx._trusted(srt.settings.network, srt.settings.network) == core  # legacy: unchanged, no duplicates
+    own = [ipaddress.ip_network(s) for s in hookctx._subnets(view)]
+    core = [ipaddress.ip_network(s) for s in hookctx._subnets(srt.settings.network)]
+    trusted = hookctx._trusted(view, srt.settings.network)  # Traefik may reach the app via either network
+    _assert_each_network_open_but_its_gateway(trusted, own + core)
+    nets = [ipaddress.ip_network(n) for n in trusted]
+    first_core = next(i for i, n in enumerate(nets) if not _inside(n, own))
+    assert all(_inside(n, own) for n in nets[:first_core]) and all(_inside(n, core) for n in nets[first_core:])
+    legacy_trusted = hookctx._trusted(srt.settings.network, srt.settings.network)
+    _assert_each_network_open_but_its_gateway(legacy_trusted, core)  # legacy: core only, no duplicates
+
+
+def _inside(net, parents):
+    return any(net.version == p.version and net.subnet_of(p) for p in parents)
+
+
+def _assert_each_network_open_but_its_gateway(trusted, parents):
+    assert len(set(trusted)) == len(trusted)
+    nets = [ipaddress.ip_network(n) for n in trusted]
+    assert all(_inside(n, parents) for n in nets)
+    for parent in parents:
+        inside = [n for n in nets if _inside(n, [parent])]
+        assert sum(n.num_addresses for n in inside) == parent.num_addresses - 1  # only the gateway is left out
 
 
 def _static(rt, app_id, net, addr):
