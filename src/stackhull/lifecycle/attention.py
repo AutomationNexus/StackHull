@@ -30,6 +30,7 @@ SEVERITIES = ("critical", "warning", "info")
 _clock: Callable[[], float] = time.monotonic  # test seam
 _STALE_BACKUP = timedelta(hours=48)  # twice the daily schedule
 _JOB_WINDOW = timedelta(hours=24)
+_UPDATE_KINDS = frozenset({"update.apply", "update.rollback"})  # their mid-flight cut-off has its own item
 # a queued job older than this means the workers are held by something that is not finishing
 _QUEUE_STALL = timedelta(minutes=30)
 
@@ -251,7 +252,9 @@ def _jobs_interrupted(ctx: Ctx) -> list[Item]:
 
     A queued system job of a replayable kind runs again at the next start and never lands here; what does is an
     operator's queued action, a job that had already started, or a row too old or too redacted to run again. A
-    later success of the same kind for the same app clears the group.
+    later success of the same kind for the same app clears the group. An update or rollback that had started is
+    left to ``update.interrupted`` (one item, whose advice is a rollback); one cut off while still queued did no
+    work and is reported here.
     """
     from stackhull.core.jobs import RETRIABLE
     from stackhull.core.redaction import MASK
@@ -261,6 +264,8 @@ def _jobs_interrupted(ctx: Ctx) -> list[Item]:
     groups: dict[tuple[str, str | None], list[Any]] = {}
     for r in conn.execute("SELECT id, kind, app_id, params_json, started_at, finished_at FROM jobs"
                           " WHERE status = 'interrupted' AND finished_at >= ? ORDER BY id", (cutoff,)):  # fmt: skip
+        if r["kind"] in _UPDATE_KINDS and r["started_at"]:
+            continue  # a started update or rollback is ``update.interrupted``'s: it says to roll back, not retry
         groups.setdefault((r["kind"], r["app_id"]), []).append(r)
     out = []
     for (kind, app_id), rows in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")):

@@ -803,5 +803,17 @@ def test_an_interrupted_group_describes_its_latest_job(api):
     assert "latest: it had started" in item["detail"] and "an earlier one" not in item["detail"]
 
 
+def test_a_started_update_or_rollback_is_left_to_its_own_item(api):
+    """One warning for an update cut off mid-flight (the rollback advice), not a second one saying to retry it."""
+    rt = api.rt
+    started = iso(-timedelta(hours=1, minutes=5))
+    interrupted(rt, "update.apply", iso(-timedelta(hours=1)), "web", started=started)
+    interrupted(rt, "update.rollback", iso(-timedelta(minutes=50)), "web", started=started)
+    assert only(rt, "jobs.interrupted") == []
+    interrupted(rt, "update.apply", iso(-timedelta(minutes=40)), "db")  # cut off while queued: no work, no snapshot
+    (item,) = only(rt, "jobs.interrupted")
+    assert item["id"] == "jobs.interrupted:update.apply:db" and "none of its work was done" in item["detail"]
+
+
 def test_interrupted_jobs_sit_beside_the_stalled_queue_source():
     assert {"jobs.stalled", "jobs.interrupted"} <= set(attention._SOURCES)
