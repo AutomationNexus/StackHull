@@ -224,7 +224,7 @@ if want P1; then
     done
     record P1 "moved to internal:${MOVED:- none}"
     public_listeners >"$TMP/ss.txt"
-    out="$(probe listen-check --static "$STATIC" --cs-toml "$CS_TOML" <"$TMP/ss.txt")"
+    out="$(probe listen-check --static "$STATIC" --config-path "$CS_TOML" <"$TMP/ss.txt")"
     rc=$?
     verdict 1 "P1: with every movable app internal, only the allowed set listens publicly" "$(probe_reason "$rc" "$out")"
 fi

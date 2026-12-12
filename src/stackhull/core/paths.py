@@ -13,7 +13,7 @@ from pathlib import Path, PurePath
 log = logging.getLogger(__name__)
 
 ENV_VAR = "CS_STATE_DIR"
-DEFAULT_CS_TOML = Path("/etc/stackhull/cs.toml")
+DEFAULT_CONFIG = Path("/etc/stackhull/cs.toml")
 DEFAULT_STATE_DIR = Path("/var/lib/stackhull")
 _SUBDIRS = ("secrets", "docker-config", "stacks", "jobs", "locks", "packs")
 
@@ -25,7 +25,7 @@ def _absolute(value: object, source: str) -> Path:
 
 
 def state_dir(
-    env: Mapping[str, str] | None = None, cs_toml: Path = DEFAULT_CS_TOML
+    env: Mapping[str, str] | None = None, config_path: Path = DEFAULT_CONFIG
 ) -> Path:
     """Resolve the state dir: ``CS_STATE_DIR``, then ``cs.toml``, then the default.
 
@@ -35,11 +35,11 @@ def state_dir(
     if env.get(ENV_VAR):
         return _absolute(env[ENV_VAR], ENV_VAR)
     try:
-        data = tomllib.loads(Path(cs_toml).read_text(encoding="utf-8"))
+        data = tomllib.loads(Path(config_path).read_text(encoding="utf-8"))
     except FileNotFoundError:
         data = {}
     if "state_dir" in data:
-        return _absolute(data["state_dir"], str(cs_toml))
+        return _absolute(data["state_dir"], str(config_path))
     return DEFAULT_STATE_DIR
 
 
