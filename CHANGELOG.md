@@ -6,16 +6,17 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-12
+
+A one-fix release. BetterDesk's backup no longer stops its containers; there are no migrations,
+schema changes or rendered-output changes, so an installed host needs nothing beyond the update
+itself and nothing has to be redeployed.
+
 ### Fixed
 
 - A BetterDesk backup no longer stops the app. Its three SQLite databases (the console's sign-in
   database, the console's and the server's own databases) are declared, so the backup copies them
   with the online backup API while the app keeps running.
-
-### Changed
-
-- The authenticator issuer stays `Stackhull`; an authenticator enrolled before a display rename of the
-  product keeps its label, with no re-enrolment needed.
 
 ## [1.1.1] - 2026-12-12
 
