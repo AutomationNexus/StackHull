@@ -33,18 +33,19 @@ from typing import Any
 import yaml
 
 from stackhull.apps.dockerapi import DOCKER_HOST
+from stackhull.core import naming
 from stackhull.core.secrets import api_key_conforms
 
 HEADER = "# Managed by Stackhull: rewritten when the link syncs, removed when it is unlinked.\n"
 METRICS_PATH = "/metrics"  # the Prometheus default, for a provide without a ``path``
 ORG_ID = 1  # Grafana's main organisation, the only one StackHull provisions into
-CONTACT_TOPIC = "cs-grafana"  # the ntfy topic Grafana's alerts go to; the managed cs-bot user may write cs-* topics only
+CONTACT_TOPIC = naming.NTFY_GRAFANA  # the ntfy topic Grafana's alerts go to; the managed cs-bot user may write cs-* topics only
 CONTACT_QUERY = "template=grafana"  # ntfy's built-in template for Grafana's webhook JSON
 _CREDENTIAL = re.compile(r"[!-~]{1,512}")  # what a header value can hold: visible ASCII, no space, no CR or LF
 _CONTACT_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9 ._-]{0,58}[A-Za-z0-9])?")
 
 PROM_DIR = "/etc/prometheus"  # where the Prometheus container mounts ``stacks/prometheus/files`` (its app.yml)
-SCRAPE_USER = "cs"  # basic_auth wants a user name: the apps that take a key as the password (Kuma) ignore it
+SCRAPE_USER = naming.SCRAPE_USER  # basic_auth wants a user name: the apps that take a key as the password (Kuma) ignore it
 _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9-]*")  # what ``ProvideAuth.scheme`` allows
 _HEADER = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?")  # an HTTP field name, no ``:``, space or CR/LF
 # The headers Prometheus owns: its config refuses ``http_headers`` that set one (prometheus/common ``reservedHeaders``;
@@ -252,18 +253,18 @@ def scrape(provider: str, target: str, path: str, *, auth: tuple[str, str | None
         job["scrape_interval"] = f"{int(interval)}s"
     if auth is not None:
         job.update(scrape_auth(provider, *auth))
-    job["static_configs"] = [{"targets": [target], "labels": {"cs_app": provider}}]
+    job["static_configs"] = [{"targets": [target], "labels": {naming.METRIC_APP_LABEL: provider}}]
     return _dump({"scrape_configs": [job]})
 
 
 def datasource_file(provider: str) -> str:
     """Return the stack-relative path of the datasource file of a ``metrics-store`` or ``log-store`` provider."""
-    return f"datasources/cs-{provider}.yml"
+    return f"datasources/{naming.grafana_uid(provider)}.yml"
 
 
 def datasource(provider: str, name: str, kind: str, url: str, *, default: bool) -> str:
     """Return a provisioned datasource: uid ``cs-<provider>``, proxied by Grafana, not editable in the UI."""
-    entry = {"name": name, "type": kind, "uid": f"cs-{provider}", "access": "proxy", "url": url,
+    entry = {"name": name, "type": kind, "uid": naming.grafana_uid(provider), "access": "proxy", "url": url,
              "isDefault": default, "editable": False}  # fmt: skip
     return _dump({"apiVersion": 1, "datasources": [entry]})
 
@@ -275,7 +276,7 @@ def datasource_delete(name: str) -> str:
 
 def contact_point_file(provider: str) -> str:
     """Return the stack-relative path of the contact-point file of an ``alert-sink`` provider."""
-    return f"alerting/cs-{provider}.yml"
+    return f"alerting/{naming.grafana_uid(provider)}.yml"
 
 
 def contact_point_url(alias: str, port: int | None, path: str | None) -> str:
@@ -310,13 +311,13 @@ def contact_point(provider: str, name: str, url: str, *, scheme: str | None = No
         if not isinstance(scheme, str) or re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", scheme) is None:
             raise ValueError(f"not an authorization scheme: {scheme!r}")
         settings.update(authorization_scheme=scheme, authorization_credentials=credentials)
-    receiver = {"uid": f"cs-{provider}", "type": "webhook", "settings": settings, "disableResolveMessage": False}
+    receiver = {"uid": naming.grafana_uid(provider), "type": "webhook", "settings": settings, "disableResolveMessage": False}
     return _dump({"apiVersion": 1, "contactPoints": [{"orgId": ORG_ID, "name": name, "receivers": [receiver]}]})
 
 
 def contact_point_delete(provider: str) -> str:
     """Return the file that deletes the contact point of ``provider``: only ``deleteContactPoints``, so it stays harmless."""
-    return _dump({"apiVersion": 1, "deleteContactPoints": [{"orgId": ORG_ID, "uid": f"cs-{provider}"}]})
+    return _dump({"apiVersion": 1, "deleteContactPoints": [{"orgId": ORG_ID, "uid": naming.grafana_uid(provider)}]})
 
 
 def restart_if_running(ctx: Any) -> bool:
