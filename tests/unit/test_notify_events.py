@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 from _links_helpers import LinkCtx, healthy, link_runtime
 from _swap_helpers import NAMES, Ctx, build, first_version, renewal
@@ -12,6 +14,7 @@ from test_updates_check import FakeClient, deploy
 from stackhull import notify
 from stackhull.certs import jobs as cert_jobs
 from stackhull.certs import swap
+from stackhull.core import runtime_state
 from stackhull.core.jobs import JobEvent, JobRunner
 from stackhull.docker.controller import ComposeResult
 from stackhull.lifecycle.health import ProbeResult
@@ -24,7 +27,7 @@ TABLE = ("update_available", "update_digest", "update_applied", "update_failed",
          "cert_failed", "cert_verify_failed", "backup_failed", "health_failed", "docker_unreachable", "link_error",
          "app_login_off", "app_login_ready", "vpn_ipv6_drop", "forward_needed", "forward_broken", "job_failed",
          "self_update", "self_update_available", "vpn_self_heal", "vpn_self_heal_gave_up", "switch_parked",
-         "role_migration_failed")  # fmt: skip
+         "role_migration_failed", "credential_rejected")  # fmt: skip
 
 
 @pytest.fixture
@@ -260,12 +263,30 @@ def test_job_failed_through_a_real_runner(rt, kinds, sunk):
 @pytest.fixture
 def sweep_rt(state_dir, tmp_path, monkeypatch):
     rt = link_runtime(state_dir, tmp_path, "linkprov", "linkapi", "linkfile")
-    sweep._fails.clear()
-    sweep._alerted.clear()
+    monkeypatch.setattr(sweep, "_host_uptime", lambda: None)  # never the test host's own uptime
+    restart()
     yield rt
-    sweep._fails.clear()
-    sweep._alerted.clear()
+    restart()
     rt.db.close()
+
+
+def restart():
+    """Forget the in-memory sweep state as a new process would."""
+    sweep._fails.clear()
+    sweep._struck.clear()
+    sweep._alerted.clear()
+    sweep._loaded = False
+    sweep._saved = ({}, [])
+
+
+def strike(n=1, ago=0):
+    """One saved failure count, recorded ``ago`` seconds before now."""
+    return {"n": n, "at": int(time.time()) - ago}
+
+
+def counts(rt):
+    """The saved failure counts, without their times."""
+    return {a: e["n"] for a, e in (runtime_state.get(rt.db, sweep.STRIKES_KEY) or {}).items()}
 
 
 def probes(monkeypatch, state):
@@ -329,6 +350,176 @@ def test_a_busy_app_or_a_broken_probe_is_skipped_not_counted(sweep_rt, sunk, mon
     assert sunk == [] and sweep._fails == {}
 
 
+def test_failure_count_survives_a_restart(sweep_rt, sunk, monkeypatch):
+    probes(monkeypatch, {"linkprov": False})
+    assert sweep.sweep(sweep_rt) == []  # one failure counted, nothing sent yet
+    restart()
+    assert sweep.sweep(sweep_rt) == ["linkprov"]  # the second failure alerts although the process is new
+    assert names(sunk) == ["health_failed"]
+
+
+def test_alert_is_not_repeated_after_a_restart(sweep_rt, sunk, monkeypatch):
+    state = {"linkprov": False}
+    probes(monkeypatch, state)
+    sweep.sweep(sweep_rt)
+    assert sweep.sweep(sweep_rt) == ["linkprov"]
+    restart()
+    assert sweep.sweep(sweep_rt) == []  # still failing, same episode: no second alert
+    assert names(sunk) == ["health_failed"]
+    restart()
+    state["linkprov"] = True
+    sweep.sweep(sweep_rt)  # recovery ends the episode and clears the saved state
+    assert runtime_state.get(sweep_rt.db, sweep.ALERTED_KEY) == []
+    restart()
+    state["linkprov"] = False
+    assert sweep.sweep(sweep_rt) == []
+    assert sweep.sweep(sweep_rt) == ["linkprov"]  # a new episode alerts again
+    assert names(sunk) == ["health_failed", "health_failed"]
+
+
+def test_saved_sweep_state_of_a_removed_app_is_pruned(sweep_rt, sunk, monkeypatch):
+    probes(monkeypatch, {"linkprov": True})
+    runtime_state.put(sweep_rt.db, sweep.STRIKES_KEY, {"gone": strike(), "linkprov": strike()})
+    runtime_state.put(sweep_rt.db, sweep.ALERTED_KEY, ["gone"])
+    sweep.sweep(sweep_rt)
+    assert runtime_state.get(sweep_rt.db, sweep.STRIKES_KEY) == {}
+    assert runtime_state.get(sweep_rt.db, sweep.ALERTED_KEY) == []
+
+
+def test_unreadable_saved_state_starts_empty(sweep_rt, sunk, monkeypatch):
+    probes(monkeypatch, {"linkprov": False})
+    with sweep_rt.db.transaction() as conn:
+        conn.execute("INSERT INTO runtime_state(key, value_json, updated_at) VALUES (?, '{oops', 'x')",
+                     (sweep.STRIKES_KEY,))
+    assert sweep.sweep(sweep_rt) == []
+    assert counts(sweep_rt) == {"linkprov": 1}
+
+
+def test_a_failed_read_keeps_the_saved_rows_and_is_retried(sweep_rt, sunk, monkeypatch):
+    probes(monkeypatch, {"linkprov": False})
+    saved = {"linkprov": strike()}
+    runtime_state.put(sweep_rt.db, sweep.STRIKES_KEY, saved)
+    real = runtime_state.get
+
+    def broken(*a):
+        raise RuntimeError("db busy")
+
+    monkeypatch.setattr(runtime_state, "get", broken)
+    sweep.sweep(sweep_rt)
+    assert sweep._loaded is False
+    assert real(sweep_rt.db, sweep.STRIKES_KEY) == saved  # not overwritten
+    monkeypatch.setattr(runtime_state, "get", real)
+    assert sweep.sweep(sweep_rt) == ["linkprov"]  # the saved strike is used once the read works
+
+
+def test_a_skipped_probe_keeps_its_saved_strike(sweep_rt, sunk, monkeypatch):
+    saved = {"linkprov": strike()}
+    runtime_state.put(sweep_rt.db, sweep.STRIKES_KEY, saved)
+
+    def boom(m, rt, *a):
+        raise RuntimeError("docker down")
+
+    monkeypatch.setattr(sweep.health, "probe_once", boom)
+    sweep.sweep(sweep_rt)
+    assert runtime_state.get(sweep_rt.db, sweep.STRIKES_KEY) == saved
+
+
+@pytest.mark.parametrize("ago", [
+    sweep.STRIKE_MAX_AGE_S + 60,  # the host was off for longer than two sweeps
+    -(sweep.STRIKE_MAX_AGE_S + 60),  # stamped in the future: the clock stepped back
+    None,  # a bare count carries no age
+])
+def test_an_old_saved_strike_does_not_combine_with_a_new_failure(sweep_rt, sunk, monkeypatch, ago):
+    probes(monkeypatch, {"linkprov": False})
+    saved = 1 if ago is None else strike(ago=ago)  # built when the test runs, not when it is collected
+    runtime_state.put(sweep_rt.db, sweep.STRIKES_KEY, {"linkprov": saved})
+    assert sweep.sweep(sweep_rt) == []  # a first failure of a new episode, not the second of the old one
+    assert sunk == [] and counts(sweep_rt) == {"linkprov": 1}
+    assert sweep.sweep(sweep_rt) == ["linkprov"]  # the next consecutive failure still alerts
+
+
+def test_a_recent_saved_strike_still_counts_after_a_restart(sweep_rt, sunk, monkeypatch):
+    probes(monkeypatch, {"linkprov": False})
+    runtime_state.put(sweep_rt.db, sweep.STRIKES_KEY, {"linkprov": strike(ago=sweep.EVERY_S + sweep.JITTER_S)})
+    assert sweep.sweep(sweep_rt) == ["linkprov"]
+    assert names(sunk) == ["health_failed"]
+
+
+def test_a_failure_keeps_the_time_of_its_counted_strike(sweep_rt, monkeypatch):
+    probes(monkeypatch, {"linkprov": False})
+    sweep.sweep(sweep_rt)
+    sweep.sweep(sweep_rt)
+    first = runtime_state.get(sweep_rt.db, sweep.STRIKES_KEY)["linkprov"]
+    monkeypatch.setattr(sweep, "_now", lambda: first["at"] + 10 * sweep.EVERY_S)
+    sweep.sweep(sweep_rt)  # capped and already alerted: nothing new to record
+    assert runtime_state.get(sweep_rt.db, sweep.STRIKES_KEY)["linkprov"] == first
+
+
+def starting(rt, monkeypatch, uptime):
+    """``linkprov`` fails and its main container reports Docker health ``starting``; the host has run ``uptime``."""
+    probes(monkeypatch, {"linkprov": False})
+    monkeypatch.setattr(sweep, "_host_uptime", lambda: uptime)
+    runtime_state.put(rt.db, sweep.STRIKES_KEY, {"linkprov": strike(ago=600)})
+    real = rt.docker.inspect_container
+
+    def inspect(name):
+        if name == "cs-linkprov":
+            return {"State": {"Status": "running", "Health": {"Status": "starting"}}}
+        return real(name)
+
+    monkeypatch.setattr(rt.docker, "inspect_container", inspect)
+
+
+def test_a_starting_container_right_after_a_host_boot_is_not_counted(sweep_rt, sunk, monkeypatch):
+    starting(sweep_rt, monkeypatch, uptime=sweep.BOOT_GRACE_S - 60)
+    for _ in range(2):  # however often the manager restarts or sweeps, while the host has only just booted
+        restart()
+        assert sweep.sweep(sweep_rt) == []
+    assert sunk == [] and counts(sweep_rt) == {"linkprov": 1}  # the saved count is kept, not reset
+
+
+@pytest.mark.parametrize("uptime", [sweep.BOOT_GRACE_S + 60, None])  # up for a while, or uptime unknown
+def test_a_starting_container_counts_unless_the_host_just_booted(sweep_rt, sunk, monkeypatch, uptime):
+    starting(sweep_rt, monkeypatch, uptime=uptime)
+    restart()  # a manager restart alone is no reason to skip it
+    assert sweep.sweep(sweep_rt) == ["linkprov"]
+    assert names(sunk) == ["health_failed"]
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("1234.56 9876.54\n", 1234.56), ("", None), ("not-a-number 1\n", None), (None, None),
+])
+def test_host_uptime_is_read_safely(tmp_path, monkeypatch, text, expected):
+    path = tmp_path / "uptime"
+    if text is not None:
+        path.write_text(text, encoding="ascii")
+    monkeypatch.setattr(sweep, "UPTIME_FILE", str(path))  # None: the file does not exist (not Linux)
+    assert sweep._host_uptime() == expected
+
+
+def test_the_alert_is_saved_right_after_it_is_sent(sweep_rt, monkeypatch):
+    probes(monkeypatch, {"linkprov": False})
+    sweep.sweep(sweep_rt)
+    seen = []
+    monkeypatch.setattr(sweep, "emit", lambda *a, **k: seen.append(runtime_state.get(sweep_rt.db, sweep.ALERTED_KEY)))
+    monkeypatch.setattr(sweep, "_save", lambda rt: seen.append("saved"))
+    sweep.sweep(sweep_rt)
+    assert seen[:2] == [[], "saved"]  # sent first, saved before the sweep moves on
+
+
+def test_unchanged_sweep_state_is_not_written_again(sweep_rt, monkeypatch):
+    probes(monkeypatch, {"linkprov": False})
+    sweep.sweep(sweep_rt)
+    puts = []
+    real = runtime_state.put
+    monkeypatch.setattr(runtime_state, "put", lambda *a: (puts.append(a[1]), real(*a))[1])
+    sweep.sweep(sweep_rt)  # second failure changes the alerted set
+    assert puts
+    puts.clear()
+    sweep.sweep(sweep_rt)
+    assert puts == []
+
+
 def test_the_sweep_is_scheduled_hourly_and_only_reports(sweep_rt, monkeypatch):
     from stackhull.core.scheduler import Interval
 
@@ -336,4 +527,5 @@ def test_the_sweep_is_scheduled_hourly_and_only_reports(sweep_rt, monkeypatch):
     sched = type("S", (), {"register": lambda self, name, trig, fn: reg.update({name: (trig, fn)})})()
     sweep.register_schedule(sched)
     trigger, _ = reg[sweep.KIND]
-    assert isinstance(trigger, Interval) and trigger.seconds == 3600
+    assert isinstance(trigger, Interval) and trigger.seconds == 3600 and trigger.catch_up
+    assert (trigger.seconds, trigger.jitter) == (sweep.EVERY_S, sweep.JITTER_S)  # the age limit follows the schedule

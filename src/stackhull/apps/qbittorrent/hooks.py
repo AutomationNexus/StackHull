@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import re
 
-from stackhull.lifecycle.hooks import AdoptResult, LinkFailed, ManagedRef, SlotConflict
+from stackhull.apps.qbittorrent.sinks import DELIVERY_DIR, has_fields
+from stackhull.lifecycle.hooks import AdoptResult, LinkFailed, ManagedRef, ScopeError, SlotConflict
 from stackhull.links.harvest import ConfEditor, ensure_secret, qbit_hash_valid, qbit_pbkdf2, qbit_verify
 import stackhull.links.verify as cv
 
@@ -173,12 +174,21 @@ def _var(sink_id):
 
 
 def _store(ctx, sinks, env):
-    """Write the three files; each is a no-op when its bytes are unchanged. No qBittorrent restart (reread)."""
+    """Write the three files; each is a no-op when its bytes are unchanged. No qBittorrent restart (reread).
+
+    A row without form fields stays in ``sinks.json`` (the doctor names it) but is left out of the script: without
+    fields curl would send a body-less GET that the sink refuses. The sink's own link sync rewrites the row whole.
+    """
     rows = [sinks[i] for i in sorted(sinks)]
     ctx.files.write("stack", "sinks.json", json.dumps(rows, indent=2) + "\n", reread=True)
     ctx.files.write("stack", "webhooks.env", "".join(f"{k}='{env[k]}'\n" for k in sorted(env)),
                     secret=True, reread=True)  # fmt: skip
-    ctx.files.render("stack", "ext_webhooks.sh", "ext_webhooks.sh.j2", executable=True, reread=True, sinks=rows)
+    for row in rows:
+        if not has_fields(row):
+            ctx.progress(f"qbittorrent: webhook sink {row.get('id')} has no form fields and is not called: "
+                         "sync its link to restore it")  # fmt: skip
+    ctx.files.render("stack", "ext_webhooks.sh", "ext_webhooks.sh.j2", executable=True, reread=True,
+                     sinks=[r for r in rows if has_fields(r)])  # fmt: skip
 
 
 def _prefs(ctx):
@@ -200,7 +210,7 @@ def link_webhook_sink(ctx, provider):
     """Add the sink to the script set, its key to ``webhooks.env`` and turn AutoRun on (LINKS section 5.1)."""
     entry = provider.provides
     spec = provider.webhook
-    if spec is None:
+    if spec is None or not spec.fields:
         raise LinkFailed(f"{provider.name} does not declare the webhook fields qBittorrent must send")
     auth = entry.auth if entry else None
     if auth is not None and auth.value:  # the script sends the bare key or "<scheme> <key>", nothing else
@@ -238,6 +248,10 @@ def unlink_webhook_sink(ctx, provider):
     sinks.pop(provider.id, None)
     env.pop(_var(provider.id), None)
     _store(ctx, sinks, env)
+    try:  # the sink's last failed call is no longer news; best effort, an unlink never fails on it
+        ctx.files.remove("config", f"{DELIVERY_DIR}/{provider.id}.failed")
+    except (ScopeError, OSError):
+        pass
     if not sinks:
         _login(ctx)
         prefs = _prefs(ctx)

@@ -153,7 +153,7 @@ graph LR
   BAZ -->|sonarr / radarr blocks| RAD
   SEE[seerr] -.->|checklist, then arr settings: quality profile, root| SON
   SEE -.->|arr settings: quality profile, root folder| RAD
-  SEE -.->|checklist: first Plex sign-in| PLEX
+  SEE -.->|checklist: first sign-in, choose the server| PLEX
   WIZ[wizarr] -.->|checklist: Plex setup| PLEX
   TAU[tautulli] -->|PMS block in config.ini| PLEX
   MAI[maintainerr] -->|settings API| PLEX
@@ -207,10 +207,21 @@ What each link actually creates:
 | Grafana ← ntfy | A provisioned contact point `ntfy` (webhook to the topic `cs-grafana`, Bearer token); never a notification policy, so choosing it as the default contact point stays a checklist step |
 | Alloy ← Loki | `config.alloy` with the log pipeline pushing to Loki's push URL; unlinked, a comment only |
 
+**Webhook sinks.** A `webhook-sink` provide declares a `webhook:` block: `fields` maps each form field to a
+qBittorrent token (`$1`-`$9`) or a literal word, and `require` lists the tokens that must be non-empty before the
+call is made. A sink without fields is a link error. A row in `sinks.json` that has no fields (written by an older
+release) is kept but left out of the script until the sink's own link syncs and rewrites it. A webhook-sink link
+being `ok` means the script and its files are written; it does not mean a call reached the sink. Delivery is
+reported by the doctor check `apps.webhook_delivery`: the script records the time and curl's exit code of a failed
+call in `webhook-delivery/<sink>.failed` under qBittorrent's config dir (never a key or URL) and removes it on the
+next success; the check warns for a failure in the past seven days and for a row without fields.
+
 **The safety rules that make this usable day to day:**
 
 - **Managed entries are named `<Provider> (CS)`** and tracked by id. The operator can rename one;
   the next sync restores the name.
+- **A managed entry is recognised by either of its display suffixes**, so an entry an earlier
+  install of the product created is reused in place, never duplicated.
 - **Operator entries are never touched.** If an entry the operator made already points at the
   provider, the link reports "exists unmanaged" and offers **Take over** instead of creating a
   duplicate.
@@ -253,7 +264,7 @@ restart the consumer, undoing the stop. Its links are re-checked when it starts 
 
 | Situation | What StackHull does |
 |---|---|
-| The provider is not installed | No link exists. The consumer runs unconfigured; nothing to undo. Installing the provider later creates and applies the link automatically |
+| The provider is not installed | No link exists. The consumer runs unconfigured; nothing to undo. Installing the provider later creates and applies the link automatically. If the provider is removed (or switched away) while the consumer's unlink fails, the row is kept as "error" saying which entries stay in the consumer. A sync never clears it, and it joins the consumer to no provider network and never wins the provider slot: set the link to off (this retries the unlink and clears the error) or to manual |
 | The provider is installed after the consumer | The link is created on that install and applied straight away |
 | A managed entry was deleted inside the app | Re-created on the next sync, with an activity row saying it was deleted outside StackHull |
 | The operator already made an equivalent entry by hand | Status "exists unmanaged"; StackHull offers **Take over**, never a duplicate |
@@ -451,8 +462,9 @@ Steps that need a human or a third-party login are shown as **checklist items** 
 with a deep link and a Done tick; ticking one re-syncs that app's links.
 
 - The Plex claim token (at install).
-- The first Plex sign-in in Seerr, and Wizarr's Plex setup. With Jellyfin as the media server,
-  Seerr, Wizarr, Tautulli, Maintainerr and the Arr apps' Plex connections are pointed at it by hand.
+- Seerr's first setup, straight after install: open Seerr and choose the media server you use (Plex, Jellyfin or
+  Emby) on its first page; StackHull sets no media server in Seerr. Also Wizarr's Plex setup. With Jellyfin as the
+  media server, Wizarr, Tautulli, Maintainerr and the Arr apps' Plex connections are pointed at it by hand.
 - Adding Threadfin as a Plex DVR tuner.
 - Prowlarr indexer accounts and cookies; tagging the indexers that should use the Cloudflare
   solver.

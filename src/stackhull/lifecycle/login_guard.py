@@ -25,7 +25,7 @@ LAST: dict[str, str] = {}  # app id -> the latest answer ("on" | "off" | "unknow
 SETUP_LAST: dict[str, str] = {}  # app id -> the latest setup answer; kept out of LAST so the login doctor stays about logins
 # The policy rows a staged app is judged on; a row outside this set (``kept``) means the host's mode is the operator's.
 ACTIVE_ROWS = ("pending", "unconfirmed", "switched")
-DEFERRED = "login check after the upgrade off its v1 image (MIGRATION section 9)"
+DEFERRED = "login check after the upgrade off its v1 image"
 _LOCK = threading.Lock()
 
 
@@ -126,7 +126,7 @@ def _staged_row_active(rt: Any, app_id: str) -> bool:
     try:
         row = rt.db.connection().execute(
             "SELECT state FROM login_policy WHERE app_id = ?", (app_id,)).fetchone()
-    except Exception:  # noqa: BLE001 - no answer is "not active": the guard stays inert
+    except Exception:  # no answer is "not active": the guard stays inert
         return False
     return row is not None and row[0] in ACTIVE_ROWS
 
@@ -155,11 +155,20 @@ def _guard_one(ctx: JobContext, app_id: str) -> None:
     if own_login_ready(ctx, app_id) != "off":
         return
     target = m.auth.default if m.auth.default != "app" else (m.sso_mode or "sso")  # the app's one SSO mode (WP-244)
-    with ctx.locked("edge", "network", f"app:{app_id}", f"app:{edge.TRAEFIK}"):
+    def switch() -> bool:
         now = records.get_app(rt.db, app_id)  # the probe ran unlocked: the operator may have switched it meanwhile
         if now is None or not now.installed or now.auth_mode != "app":
-            return
+            return False
         edge.set_app_edge(ctx, app_id, auth=target)
+        return True
+
+    # the edge change's own lock set: settling an earlier unfinished change can redeploy and rewrite watcher tiles
+    ok, switched = ctx.run_locked(lambda: edge.change_locks(rt, app_id), switch, label=f"{app_id} login guard")
+    if not ok:
+        ctx.log(f"{app_id}: the lock set kept changing; the guard tries again on its next run")
+        return
+    if not switched:
+        return
     activity.record(rt.db, actor="system", action="app.auth_mode", target=app_id,
                     detail={"from": "app", "to": target, "reason": "login_off"})  # fmt: skip
     events.emit("app_login_off", app=app_id)
@@ -204,7 +213,7 @@ def _submit_if_needed(rt: Any) -> int | None:
     try:
         if not _needed(rt):
             return None
-    except Exception:  # noqa: BLE001 - when unsure, run the job
+    except Exception:  # when unsure, run the job
         log.debug("login guard precheck failed; submitting", exc_info=True)
     return rt.runner.submit(KIND, {}, actor="scheduler")
 

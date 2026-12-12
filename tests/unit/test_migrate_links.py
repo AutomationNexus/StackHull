@@ -338,7 +338,7 @@ def test_the_client_authenticates_with_the_api_key_and_remembers_it_for_scrubbin
 def test_a_deferred_link_is_logged_and_noted_never_a_failure(x):  # WP-116: its consumer runs a v1-line image
     x.results.append(SimpleNamespace(status="deferred", consumer="maintainerr", provider="plex", capability="media_server"))
     s8.do(x.env)
-    assert "links: maintainerr <- plex (media_server) deferred until its upgrade (MIGRATION section 9)" in x.ctx.lines
+    assert "links: maintainerr <- plex (media_server) deferred until its upgrade" in x.ctx.lines
     assert x.led.data["facts"]["links"]["deferred"] == 1
 
 
@@ -487,13 +487,13 @@ def px(x):
     return x
 
 
-def taken_over(x, tag_id=5, proxy=True, **detail):
+def taken_over(x, tag_id=5, proxy=True, label="cs-cf", **detail):
     """What the cf-solver link leaves: the proxy renamed, retargeted and tagged; ``tag/detail`` as Prowlarr has it."""
     if proxy:
         x.arr.live[("prowlarr", "indexerProxy")] = [{**V1_PROXY, "name": "FlareSolverr (CS)", "tags": [tag_id],
                                                      "fields": [{"name": "host", "value": "http://cs-solver:8191/"}]}]  # fmt: skip
     x.arr.live[("prowlarr", "detail")] = [{"id": 1, "label": "keep", "indexerIds": [7]},
-                                          {"id": tag_id, "label": "cs-cf", "indexerIds": [], "indexerProxyIds": [], **detail}]  # fmt: skip
+                                          {"id": tag_id, "label": label, "indexerIds": [], "indexerProxyIds": [], **detail}]  # fmt: skip
     x.arr.writes.clear()
 
 
@@ -539,6 +539,13 @@ def test_a_failed_takeover_still_drops_the_tag_its_link_created(px):
     """Host B run 6: the tag POST went through, the takeover PUT got Prowlarr's 400, the proxy stayed v1's."""
     s8.do(px.env)
     taken_over(px, proxy=False)
+    s8.undo(px.env)
+    assert ("DELETE", "/api/v1/tag/5", None) in px.arr.writes
+
+
+def test_an_adopted_spelling_tag_v1_did_not_have_is_deleted_on_undo(px):
+    s8.do(px.env)
+    taken_over(px, label="hull-cf")
     s8.undo(px.env)
     assert ("DELETE", "/api/v1/tag/5", None) in px.arr.writes
 

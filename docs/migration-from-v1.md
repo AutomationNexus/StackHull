@@ -197,6 +197,9 @@ stops and undoes that step only, and `--apply` can be run again:
    starts on the same data, ports and network. Downtime is one app at a time. An app v1 never routed
    takes its definition's default exposure, so one with no login of its own (Prometheus, Loki, Alloy)
    now comes up as a signed-in page on the domain; choosing Internal keeps it off the domain.
+   A v1 AdGuard migrated without a stored login row now starts behind the StackHull sign-in
+   (`/dns-query` and `/apple` still bypass it), so Basic-auth API clients need the login switched
+   back to the app's own in Settings > Login.
 7. **Edge cutover:** the built-in Traefik replaces v1's Traefik and cert dumper. It is the only
    step that affects every route at once, and it takes under a minute.
 8. **Links, subnet-dependent settings, leftovers and a final verify.**

@@ -40,6 +40,7 @@ from stackhull.core.atomic import atomic_write
 from stackhull.lifecycle.hookctx import build_context, run_phase
 from stackhull.links import crossseed as cs_cfg
 from stackhull.links import reconcile
+from stackhull.links.markers import is_ours_tag
 from stackhull.migrate.apply import Env, Step, StepError
 from stackhull.migrate.dryrun import TARGET_OWNER
 from stackhull.migrate.snapshot import config_archive
@@ -208,7 +209,7 @@ def do(env: Env) -> None:
         env.ctx.log(f"links: {r.consumer} <- {r.provider} ({r.capability}) failed")
     deferred = [r for r in report.results if r.status == "deferred"]  # a v1-line consumer (WP-116)
     for r in deferred:
-        env.ctx.log(f"links: {r.consumer} <- {r.provider} ({r.capability}) deferred until its upgrade (MIGRATION section 9)")
+        env.ctx.log(f"links: {r.consumer} <- {r.provider} ({r.capability}) deferred until its upgrade")
     if bad:
         raise StepError("links_error")
     _check_results(env)
@@ -232,12 +233,12 @@ def _restore_app(env: Env, aid: str, saved: dict[str, list[dict[str, Any]]]) -> 
 
 
 def _drop_cf_tag(http: Any, aid: str, saved: dict[str, list[dict[str, Any]]]) -> None:
-    """Delete each ``cs-cf`` tag v1 did not have and nothing uses any more; a snapshot without tags deletes none."""
+    """Delete each manager tag (either spelling) v1 did not have and nothing uses any more; no saved tags, none deleted."""
     if TAGS not in saved:
         return
     v1 = {t["id"] for t in saved[TAGS]}
     for t in _live(http, aid, f"{TAGS}/detail"):  # indexerIds, indexerProxyIds, applicationIds, notificationIds
-        if t.get("label") != prowlarr_hooks.PROXY_TAG or t.get("id") in v1 or any(v for k, v in t.items() if k.endswith("Ids")):
+        if not is_ours_tag(t.get("label")) or t.get("id") in v1 or any(v for k, v in t.items() if k.endswith("Ids")):
             continue
         r = http.request("DELETE", f"{_base(aid)}/{TAGS}/{t['id']}")
         if r.status >= 300 and r.status != 404:  # 404: already gone

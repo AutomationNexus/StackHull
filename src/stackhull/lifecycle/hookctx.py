@@ -38,10 +38,11 @@ from stackhull.lifecycle.hooks import (
     run_hook, VERIFY_HTTP_TIMEOUT,
 )  # fmt: skip
 
+from stackhull.links import kept
 from stackhull.links.capabilities import alias_of, parse_provides
 from stackhull.render.compose import adopted as adopted_refs
 from stackhull.render.compose import config_dir as render_config_dir
-from stackhull.render.files import load_templates, render_text, template_context
+from stackhull.render.files import load_templates, open_network, render_text, template_context
 
 READ_ONLY_MODES = ("adopt", "check")
 _SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
@@ -167,7 +168,7 @@ class HookContext:
             from stackhull.notify import events  # lazily: the catalogue imports the job runner
 
             events.emit(event, **fields)
-        except Exception:  # noqa: BLE001 - a notification never fails a hook
+        except Exception:  # a notification never fails a hook
             pass
 
     def revoke(self) -> None:
@@ -895,7 +896,7 @@ def _generation(rt: Any, app_id: str) -> int:
     """
     if len(rt.registry.generations_of(app_id)) < 2:
         return 0
-    from stackhull.apps.generations import generation_for  # noqa: PLC0415 - keep the import graph as it is
+    from stackhull.apps.generations import generation_for  # keep the import graph as it is
 
     return generation_for(rt, app_id)
 
@@ -910,8 +911,16 @@ def _trusted(own: Any, core: Any) -> tuple[str, ...]:
 
     Traefik sits on core and on every stack net, and a shared-VPN member keeps gluetun's core aliases, so Traefik may
     reach a segmented app from either: own stack subnets first, then core's (what 1.6.1 trusted), no duplicates.
+    Each network's gateway is left out through the same ``open_network`` the file templates use: the recorded one,
+    else the address the network was created on (``cs setup`` records none for core).
     """
-    return tuple(dict.fromkeys((*_subnets(own), *_subnets(core))))
+    out: list[str] = []
+    for view in (own, core):
+        v6 = view.v6_subnet if getattr(view, "v6_mode", "on") != "off" else None
+        for subnet, gateway in ((view.v4_subnet, view.v4_gateway), (v6, getattr(view, "v6_gateway", None))):
+            if subnet is not None:
+                out.extend(open_network(str(subnet), gateway))
+    return tuple(dict.fromkeys(out))
 
 
 def _own_network(rt: Any, m: Any) -> tuple[str, Any]:
@@ -920,7 +929,7 @@ def _own_network(rt: Any, m: Any) -> tuple[str, Any]:
     Hooks that build trusted networks (Stalwart) or whitelists (qBittorrent) and the bootstrap helper
     (``Container.helper`` joins ``settings.network``) must use the network the app truly shares (WP-289).
     """
-    from stackhull.lifecycle import stack_net  # noqa: PLC0415 - stack_net imports the lifecycle tree
+    from stackhull.lifecycle import stack_net  # stack_net imports the lifecycle tree
 
     name = stack_net.app_network(rt.db, m)
     row = stack_net.get_by_name(rt.db, name) if name else None
@@ -967,7 +976,7 @@ def build_context(jctx: Any, app_id: str, *, mode: str, stage: str | None = None
     m = vpn.effective(m, options)  # as rendered: the shared VPN's fixed alternate ports (ADR-077)
     cfg = render_config_dir(m, s.paths.config_root, dict(options))
     paths = PathsView(rt.paths.stacks / app_id / "files", Path(cfg) if cfg else None)
-    from stackhull.lifecycle.edge import app_fqdn, route_domain  # noqa: PLC0415 - edge imports the lifecycle
+    from stackhull.lifecycle.edge import app_fqdn, route_domain  # edge imports the lifecycle
 
     dep = records.active_deployment(rt.db, app_id)
     view = AppView(app_id, m.name, options, rec.exposure if rec else m.exposure.default, m.http_port,
@@ -990,7 +999,9 @@ def build_context(jctx: Any, app_id: str, *, mode: str, stage: str | None = None
     ctx.checklist = _Checklist(ctx, lambda item: checklist.is_done(rt, app_id, item))
     ctx.files = Files(ctx, {"stack": paths.stack_files, "config": paths.config_dir, "source": source},
                       load_templates(app_id, rt.registry.app_root(app_id)),
-                      template_context(m, s, options, route_domain(rt, app_id)), s.media.pgid, s.media.puid)  # fmt: skip
+                      template_context(m, s, options, route_domain(rt, app_id),
+                                       trusted_subnets=_subnets(own_view)),
+                      s.media.pgid, s.media.puid)  # fmt: skip
     ctx.http = Http(ctx, _bridge(rt, app_id, live.http_port), transport=transport)
     ctx.installed = _Installed(ctx, lambda: _installed_views(rt))
     if provider:
@@ -1020,10 +1031,17 @@ def _view(ctx: HookContext, rt: Any, provider: str, transport: Any) -> ProviderV
 
 
 def _linked_providers(db: Any, consumer: str) -> list[str]:
+    """Return the providers a consumer's hooks get a view of: not ``off``, and not a kept leftover report.
+
+    A row kept after a failed unlink (``links.kept``) is a provider the consumer moved away from: it renders into
+    nothing. Its ``off`` retry passes that provider to the unlink hook itself; secret scope (``_db_linked``) still
+    covers it.
+    """
     try:
         rows = db.connection().execute(
-            "SELECT DISTINCT provider FROM links WHERE consumer=? AND mode != 'off' ORDER BY provider",
-            (consumer,),
+            "SELECT DISTINCT provider FROM links WHERE consumer=? AND mode != 'off'"
+            f" AND NOT {kept.SQL} ORDER BY provider",  # nosec B608 - a constant
+            (consumer, kept.MARK),
         ).fetchall()
     except sqlite3.OperationalError:
         return []
@@ -1039,7 +1057,7 @@ def _installed_views(rt: Any) -> tuple[InstalledView, ...]:
     app has none. A row whose manifest left the catalog is skipped: there is nothing to link to.
     """
     from stackhull.lifecycle import records, status  # both import health; neither imports this module
-    from stackhull.lifecycle.edge import app_fqdn  # noqa: PLC0415 - edge imports install, which imports this
+    from stackhull.lifecycle.edge import app_fqdn  # edge imports install, which imports this
 
     edge = rt.settings.edge
     lan_host = edge.lan_domain or (f"{edge.panel_host}.{edge.domain}" if edge.domain else None)
@@ -1068,20 +1086,20 @@ def loader_for(registry: Registry) -> HookLoader:
     return _LOADERS[registry]
 
 
-V1_SKIPPED = "the app still runs its v1 image: after the upgrade off it (MIGRATION section 9)"
+V1_SKIPPED = "the app still runs its v1 image; this runs once it is upgraded off it"
 
 
 def _v1_skipped(rt: Any, app_id: str, phase: str) -> HookResult | None:
     """Return the skip of a hook while main runs a v1-line image (WP-116), else ``None``.
 
-    A link hook (the app as consumer) is always deferred: the reconciler reports it ``deferred`` and keeps the
-    link ``pending`` until the upgrade off the image. A phase in ``v1.cutover.skip_hooks`` passes as ``skipped``.
+    A link or unlink hook (the app as consumer) is always deferred: the reconciler reports it ``deferred`` and keeps
+    the link ``pending`` until the upgrade off the image. A phase in ``v1.cutover.skip_hooks`` passes as ``skipped``.
     """
     try:
         m = rt.registry.get(app_id)
     except RegistryError:
         return None
-    if phase.startswith("link_"):
+    if phase.startswith(("link_", "unlink_")):
         if not on_v1_image(rt, m):
             return None
         return HookResult(False, "skipped", f"{phase}: {LINK_DEFERRED}", error=LinkDeferred(LINK_DEFERRED))

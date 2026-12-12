@@ -63,7 +63,7 @@ TLS = "adguard.tls"
 TLS_FAILED = "cs-tls.failed"
 # WP-173 (ADR-082 g): written only on the wizard path of post_install; certs/adguard_dot.py reads it
 FRESH = "adguard.fresh"
-# D5: the doctor's ``apps.adguard_doh`` check reads the newest ``hook.adguard.doh`` row (insecure_enabled + probe)
+# the doctor's ``apps.adguard_doh`` check reads the newest ``hook.adguard.doh`` row (insecure_enabled + probe)
 DOH = "adguard.doh"
 DOH_PATH = "/dns-query"
 # a minimal RFC 1035 query for example.com A (id 0, RD): a 200 proves AdGuard serves the plain-HTTP DoH endpoint
@@ -83,15 +83,51 @@ LOGIN_WAIT = 120.0  # seconds AdGuard gets to serve its login again after a rest
 UP_WAIT = 120.0  # seconds AdGuard gets to answer HTTP again after the renewal restart
 
 
+class AmbiguousAdmin(RuntimeError):
+    """Several users are listed and none is ``admin``: the owner of the stored password cannot be told apart."""
+
+
+def _admin_name(ctx):
+    """Return the user name the stored password belongs to.
+
+    ``admin`` (the user StackHull's wizard answer creates) when ``AdGuardHome.yaml`` lists it or cannot be read; a v1
+    install that kept its own admin has another name, and when exactly one user is listed that is the one whose
+    password was recorded. Several users and no ``admin`` leave the owner unknown: guessing the first would break
+    every hook login, so ``AmbiguousAdmin`` is raised and the caller skips instead. AdGuard logs in by name.
+    """
+    files = getattr(ctx, "files", None)  # a context without file access has no config to read
+    try:
+        raw = files.read("config", CONF) if files is not None else None
+        conf = yaml_load(raw.decode("utf-8", "replace")) if raw else {}
+    except ValueError:
+        return "admin"
+    if not isinstance(conf, dict):  # a hand-edited file that is a list or a scalar lists no users
+        return "admin"
+    users = conf.get("users")
+    names = []
+    for user in users if isinstance(users, list) else []:
+        if isinstance(user, dict) and isinstance(user.get("name"), str) and user["name"]:
+            names.append(user["name"])
+    if not names or "admin" in names:
+        return "admin"
+    if len(names) > 1:
+        raise AmbiguousAdmin(
+            f"AdGuard lists {len(names)} users and none is named admin, so the owner of the stored password cannot "
+            "be told apart; rename one of them admin or keep a single user"
+        )
+    return names[0]
+
+
 def _login(ctx, *, wait=False):
-    """Log in as ``admin`` with the stored password (the session cookie stays in the run's jar)."""
+    """Log in with the stored password as ``admin``, or as the config's own admin (the cookie stays in the run's jar)."""
     password = ctx.secrets.get("admin_password").reveal()
     ctx.remember(password)
+    name = _admin_name(ctx)
 
     def attempt():
         try:
             return ctx.http.post(
-                "/control/login", json={"name": "admin", "password": password}
+                "/control/login", json={"name": name, "password": password}
             ).status
         except (HookRevoked, ScopeError):
             raise
@@ -123,7 +159,12 @@ def post_install(ctx):
         ctx.activity.log(FRESH, {"wizard": True})  # WP-173: only this path marks a fresh install
         _enable_plain_doh(ctx)
         return
-    r = ctx.http.post("/control/login", json={"name": "admin", "password": password})
+    try:
+        name = _admin_name(ctx)
+    except AmbiguousAdmin as exc:  # never guess a name: that would break every hook login
+        ctx.progress(f"adguard: {exc}; the existing login is not checked")
+        return
+    r = ctx.http.post("/control/login", json={"name": name, "password": password})
     if r.status >= 400:
         raise RuntimeError(
             "AdGuard is already configured with another admin: use Enter current value, "
@@ -212,7 +253,7 @@ def _doh_probe(ctx):
                           headers={"Content-Type": "application/dns-message"}, auth=True)  # fmt: skip
     except (HookRevoked, ScopeError):
         raise
-    except Exception:  # noqa: BLE001 - refused, reset or a timeout: DoH did not answer
+    except Exception:  # refused, reset or a timeout: DoH did not answer
         return False, None
     return r.status == 200, r.status
 
@@ -250,21 +291,21 @@ def _doh_logged(ctx):
         detail = _doh(ctx)
     except (HookRevoked, ScopeError):
         raise
-    except Exception as exc:  # noqa: BLE001 - DNS on 53 and DoT/DoQ matter more than this setting
+    except Exception as exc:  # DNS on 53 and DoT/DoQ matter more than this setting
         error = ctx.scrub(str(exc))
         ctx.progress(f"adguard: the DoH setting was not applied: {error}")
         try:
             ctx.activity.log(DOH, {"insecure_enabled": None, "error": error})
         except (HookRevoked, ScopeError):
             raise
-        except Exception as again:  # noqa: BLE001 - nothing else to report it through
+        except Exception as again:  # nothing else to report it through
             ctx.progress(f"adguard: the DoH state could not be recorded: {again}")
         return
     ctx.activity.log(DOH, detail)
 
 
 def configure(ctx):
-    """Apply plain-HTTP DoH and Traefik trust (D5), then DoT/DoQ on the StackHull certificate (WP-170)."""
+    """Apply plain-HTTP DoH and Traefik trust, then DoT/DoQ on the StackHull certificate (WP-170)."""
     _doh_logged(ctx)
     _tls_logged(ctx)
 
@@ -292,7 +333,7 @@ def _wait_up(ctx):
             s = ctx.http.get("/").status
         except (HookRevoked, ScopeError):
             raise
-        except Exception:  # noqa: BLE001 - refused, reset or no bridge address yet: not up
+        except Exception:  # refused, reset or no bridge address yet: not up
             return None
         return s if s < 500 else None
 
@@ -505,7 +546,7 @@ def _tls_logged(ctx, *, wait=False):
         detail = _tls(ctx, wait=wait)
     except (HookRevoked, ScopeError):
         raise
-    except Exception as exc:  # noqa: BLE001 - DNS on 53 and DoH matter more than DoT/DoQ
+    except Exception as exc:  # DNS on 53 and DoH matter more than DoT/DoQ
         foreign = isinstance(exc, ForeignTLS)
         error = ctx.scrub(str(exc))
         msg = f"DoT/DoQ were not set: {error}"
@@ -520,7 +561,7 @@ def _tls_logged(ctx, *, wait=False):
             ctx.files.write("config", TLS_FAILED, ctx.scrub(msg))
         except (HookRevoked, ScopeError):
             raise
-        except Exception as again:  # noqa: BLE001 - nothing else to report it through
+        except Exception as again:  # nothing else to report it through
             ctx.progress(f"adguard: the failure could not be recorded: {again}")
         return
     if detail is None:
@@ -630,6 +671,9 @@ def dns_rewrites(ctx, action, pairs):
             _login(ctx)
         except (HookRevoked, ScopeError):
             raise
+        except AmbiguousAdmin as exc:  # never guess a name: that would break every hook login
+            ctx.progress(f"adguard: {exc}; the rule sync is skipped until the config names a single admin")
+            return {"reason": "admin user ambiguous"}
         except Exception:  # the error text is not kept
             return {"reason": "login failed"}
         return _user_rules(ctx, action, pairs)
@@ -641,6 +685,9 @@ def dns_rewrites(ctx, action, pairs):
         _login(ctx)
     except (HookRevoked, ScopeError):
         raise
+    except AmbiguousAdmin as exc:  # never guess a name: that would break every hook login
+        ctx.progress(f"adguard: {exc}; the rewrite sync is skipped until the config names a single admin")
+        return {"reason": "admin user ambiguous"}
     except Exception:  # the error text is not kept
         return {"reason": "login failed"}
     if action == "list":

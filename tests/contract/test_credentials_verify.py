@@ -590,6 +590,32 @@ def test_servarr_api_key_refused(env):
     assert e.rt.secrets.meta("sonarr.api_key").in_use is False
 
 
+def operator_servarr(api, method, user):
+    """A Servarr whose login the operator owns: an IdP login, or a Forms/Basic login under another name."""
+    def serve(method_, path, headers, body, s):
+        if path == f"{api}/config/host":
+            if headers.get("X-Api-Key") != s.secret("api_key"):
+                return 401, [], b""
+            return 200, [], json.dumps({"id": 1, "authenticationMethod": method, "authenticationRequired": "enabled",
+                                        "username": user, "urlBase": ""}).encode()  # fmt: skip
+        if path == "/login" and method_ == "POST":
+            return 302, [("Location", "/login?returnUrl=%2F&loginFailed=true")], b""
+        return 404, [], b""
+    return serve
+
+
+@pytest.mark.parametrize(("method", "user"),
+                         [("forms", "operator"), ("basic", "operator"), ("oidc", ""), ("external", "")])
+def test_an_operator_managed_login_is_not_tried(env, monkeypatch, method, user):
+    monkeypatch.setitem(APPS, "sonarr", (operator_servarr("/api/v3", method, user), "ui_password", None))
+    e = env("sonarr", "ok")
+    rows = {r["name"]: r for r in cv.run_verify(LinkCtx(e.rt), "sonarr")}
+    assert rows["ui_password"]["verdict"] == "unknown"
+    assert rows["ui_password"]["reason"] == "operator-managed login"  # recorded as managed, never a refusal
+    assert e.rt.secrets.meta("sonarr.ui_password").in_use is None  # untouched: no cleared in_use, no Rotate prompt
+    assert [c for c in e.s.calls if c[0] == "POST"] == []  # no login with a password that is not the app's
+
+
 def test_bazarr_refusal_with_a_matching_hash_stays_unknown(env):
     e = env("bazarr", "ok")
     real = e.s.secret

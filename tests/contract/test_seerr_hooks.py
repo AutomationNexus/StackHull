@@ -50,6 +50,17 @@ def test_manifest_shape():
     assert "Jellyfin" in m.checklist[0].title  # the operator's manual path to Jellyfin is in the wording
 
 
+def test_the_checklist_does_not_lock_a_jellyfin_or_emby_operator_to_plex():
+    title = load_manifest(BUNDLED / "seerr" / "app.yml").checklist[0].title
+    assert "sign in with Plex" not in title
+    assert all(name in title for name in ("Plex", "Jellyfin", "Emby"))
+
+
+def test_the_health_probe_avoids_the_status_path_that_waits_on_a_github_lookup():
+    probe = load_manifest(BUNDLED / "seerr" / "app.yml").health.http
+    assert probe.path == "/api/v1/settings/public" and probe.expect == (200,)
+
+
 def test_readback_stores_the_api_key_and_a_missing_file_fails(pilot):
     env = pilot("seerr")
     res = hookctx.run_phase(LinkCtx(env.rt), "seerr", "harvest", stage="readback", mode="install")
@@ -146,7 +157,7 @@ def test_unlink_deletes_only_the_managed_server(pilot):
     run(env)
     refs = [r for r in __import__("stackhull.links.reconcile", fromlist=["x"])._rows(env.rt)]
     assert len(refs) == 1
-    from stackhull.lifecycle.hooks import LinkInfo, ManagedRef  # noqa: PLC0415
+    from stackhull.lifecycle.hooks import LinkInfo, ManagedRef
 
     managed = ManagedRef("sonarr", str(next(i for i, e in env.seerr.servers["sonarr"].items() if e["name"].endswith("(CS)"))), "Sonarr (CS)")
     res = hookctx.run_phase(LinkCtx(env.rt), "seerr", "unlink_arr_tv", mode="reconcile", provider="sonarr",

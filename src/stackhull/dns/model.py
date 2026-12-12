@@ -17,6 +17,9 @@ OURS = ("cs", "hull")  # owner values read as ours; only the first is written to
 MAX_COMMENT = 100  # Cloudflare's free-plan comment limit
 MAX_SOURCE = MAX_COMMENT - len("managed by ") - max(map(len, PRODUCT_WORDS)) - 3  # " [" + "]"
 _COMMENT = re.compile(rf"managed by (?:{'|'.join(map(re.escape, PRODUCT_WORDS))}) \[([^\]\s]{{1,{MAX_SOURCE}}})\]")
+# any one-word owner in the same shape; ``previous_owner`` keeps it only when the word is not one of ours
+_ANY_OWNER = re.compile(rf"managed by ([A-Za-z][A-Za-z0-9_.-]{{0,39}}) \[([^\]\s]{{1,{MAX_SOURCE}}})\]")
+_OUR_WORDS = frozenset(w.lower() for w in PRODUCT_WORDS)
 
 
 @dataclass(frozen=True)
@@ -69,6 +72,18 @@ def parse_comment(comment: str | None) -> str | None:
     """Return the source from an owner comment, or ``None`` when the record is not ours."""
     m = _COMMENT.fullmatch((comment or "").strip())
     return m[1] if m else None
+
+
+def previous_owner(comment: str | None) -> tuple[str, str] | None:
+    """Return ``(word, source)`` when a comment is another tool's owner note in our shape, else ``None``.
+
+    The shape is ``managed by <one word> [<source>]`` with our source charset. The rule names no tool: any
+    word matches except our own product words, compared case-insensitively, so our note never matches.
+    """
+    m = _ANY_OWNER.fullmatch((comment or "").strip())
+    if m is None or m[1].lower() in _OUR_WORDS:
+        return None
+    return m[1], m[2]
 
 
 def fqdn(name: str) -> str:

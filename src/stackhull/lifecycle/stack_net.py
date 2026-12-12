@@ -27,6 +27,7 @@ from stackhull.core.jobs import register_kind
 from stackhull.lifecycle import link_net, net_grants, records
 from stackhull.lifecycle.health import container_name
 from stackhull.lifecycle.link_net import _network_lock
+from stackhull.links import kept
 from stackhull.net import ipam
 
 log = logging.getLogger(__name__)
@@ -217,6 +218,20 @@ def app_network(db: Any, m: Any) -> str | None:
     return str(srow["network"]) if phase(db) == "done" else None
 
 
+def app_subnets(db: Any, m: Any) -> tuple[str, ...]:
+    """Return the v4 then v6 subnet of the stack network an app runs on, ``()`` while it is on the core network.
+
+    These are the app's own share of ``network.trusted_cidrs``: the edge joins every stack network, so proxy trust
+    for a segmented app is its stack network (the render adds the core network's after them).
+    """
+    row = get_by_name(db, name) if (name := app_network(db, m)) else None
+    if row is None:
+        return ()
+    net = view(row)
+    v6 = net.v6_subnet if net.v6_mode != "off" else None
+    return tuple(str(n) for n in (net.v4_subnet, v6) if n is not None)
+
+
 def app_states(db: Any) -> list[dict[str, Any]]:
     """Return every app's ``net_segmentation`` row, sorted by app id."""
     return [dict(r) for r in db.connection().execute("SELECT * FROM net_segmentation ORDER BY app_id")]
@@ -245,7 +260,7 @@ def edge_nets(db: Any, m: Any) -> tuple[str, ...]:
     move's deployment is the one ``has_pending`` computes after the finish (WP-306). The net.segment job bridges it to
     core live (``bridge_core``), never in the file.
     """
-    from stackhull.lifecycle.edge import TRAEFIK  # noqa: PLC0415 - edge imports the lifecycle tree
+    from stackhull.lifecycle.edge import TRAEFIK  # edge imports the lifecycle tree
 
     if getattr(m, "id", None) != TRAEFIK or phase(db) not in EDGE_PHASES:
         return ()
@@ -397,7 +412,7 @@ def connect(rt: Any, network: str, container: str, aliases: Any = ()) -> bool:
             return False
         rt.docker.network_connect(network, container, aliases=list(aliases), gw_priority=JOIN_GW_PRIORITY)
         return True
-    except Exception as exc:  # noqa: BLE001 - a hook never fails on a live join; the schedule repairs it
+    except Exception as exc:  # a hook never fails on a live join; the schedule repairs it
         log.warning("connect %s to %s failed: %s: %s", container, network, type(exc).__name__, exc)
         return False
 
@@ -413,7 +428,7 @@ def disconnect(rt: Any, network: str, container: str) -> bool:
             return False
         rt.docker.network_disconnect(network, container, force=True)
         return True
-    except Exception as exc:  # noqa: BLE001 - see connect
+    except Exception as exc:  # see connect
         log.warning("disconnect %s from %s failed: %s: %s", container, network, type(exc).__name__, exc)
         return False
 
@@ -426,7 +441,7 @@ def providers(rt: Any, m: Any) -> list[Any]:
     out = {}
     for r in link_rows:
         p = apps.get(r["provider"])
-        if r["consumer"] != m.id or p is None or r["mode"] == "off" or r["status"] == "inactive":
+        if r["consumer"] != m.id or p is None or r["mode"] == "off" or r["status"] == "inactive" or kept.is_kept(r):
             continue
         if stacknet.stack_of(p) in stacks:
             out[p.id] = p
@@ -464,13 +479,13 @@ def extra_nets_by_container(rt: Any, m: Any) -> dict[str, tuple[str, ...]]:
             for t in _app_targets(spec):
                 try:
                     tm = rt.registry.get(t)
-                except Exception:  # noqa: BLE001 - an unknown target is simply not resolvable
+                except Exception:  # an unknown target is simply not resolvable
                     continue
                 if (h := _home(rt, tm)) != mine:
                     nets.add(h)
             if nets:
                 out[key] = tuple(sorted(nets))
-    except Exception as exc:  # noqa: BLE001 - a reader never fails a render path
+    except Exception as exc:  # a reader never fails a render path
         log.warning("extra_hosts networks of %s skipped: %s: %s", getattr(m, "id", m), type(exc).__name__, exc)
         return {}
     return out
@@ -492,7 +507,7 @@ def peer_addresses(rt: Any, m: Any, targets: Any) -> dict[str, Any]:
     static address". All three render paths (``redeploy._prepare``, ``options._hash`` and the custom-app preview)
     call this with the same inputs, which keeps the hashes equal. Reads only.
     """
-    from stackhull.render.compose import AppAddress  # noqa: PLC0415 - render stays pure; no cycle at import
+    from stackhull.render.compose import AppAddress  # render stays pure; no cycle at import
 
     want = sorted(set(targets))
     if not want:
@@ -503,7 +518,7 @@ def peer_addresses(rt: Any, m: Any, targets: Any) -> dict[str, Any]:
     for t in want:
         try:
             tm = rt.registry.get(t)
-        except Exception:  # noqa: BLE001 - an unknown target is simply not resolvable
+        except Exception:  # an unknown target is simply not resolvable
             continue
         home = _home(rt, tm)
         if home not in reach:
@@ -523,8 +538,8 @@ def request_vpn_redeploy(rt: Any, app_ids: Any, say: Any = None) -> bool:
     Gluetun is re-rendered, never live-connected (its firewall is built at start), and never from inside a hook
     (lock order): the job does it. Returns True when a job was submitted. Never raises.
     """
-    from stackhull.core.jobs import JobConflict  # noqa: PLC0415
-    from stackhull.lifecycle import shared_vpn  # noqa: PLC0415 - shared_vpn imports this module
+    from stackhull.core.jobs import JobConflict
+    from stackhull.lifecycle import shared_vpn  # shared_vpn imports this module
 
     say = say or log.info
     try:
@@ -540,7 +555,7 @@ def request_vpn_redeploy(rt: Any, app_ids: Any, say: Any = None) -> bool:
         say("queued vpn.redeploy: the shared tunnel's networks changed; a VPN member reaches a newly linked "
             "cross-stack provider only after that job")  # fmt: skip
         return True
-    except Exception as exc:  # noqa: BLE001 - a hook never fails on this; the next reconcile retries
+    except Exception as exc:  # a hook never fails on this; the next reconcile retries
         log.warning("vpn redeploy check failed: %s: %s", type(exc).__name__, exc)
         return False
 
@@ -683,7 +698,7 @@ def rebridge(rt: Any, m: Any) -> list[str]:
         for name in done.off:
             log.warning("%s could not be bridged to the core network %s; the next reconcile retries", name, _core(rt))
         return list(done.joined)
-    except Exception as exc:  # noqa: BLE001 - a hook or an up never fails on the bridge; the schedule repairs it
+    except Exception as exc:  # a hook or an up never fails on the bridge; the schedule repairs it
         log.warning("core bridge of %s skipped: %s: %s", getattr(m, "id", m), type(exc).__name__, exc)
         return []
 
@@ -741,7 +756,7 @@ def reapply(rt: Any, m: Any) -> list[str]:
             for n in sorted(((nets & stack_nets) - {mine, core, moved_to} - own) - desired):
                 if disconnect(rt, n, who):
                     changed.add(n)
-    except Exception as exc:  # noqa: BLE001 - never fails a hook or an up
+    except Exception as exc:  # never fails a hook or an up
         log.warning("reapply of %s failed: %s: %s", getattr(m, "id", m), type(exc).__name__, exc)
     return sorted(changed)
 
@@ -756,7 +771,7 @@ def reapply_app(rt: Any, app_id: str) -> list[str]:
         return reapply(rt, rt.registry.get(app_id))
     except locks.LockNotHeld:
         raise
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log.warning("reapply of %s skipped: %s: %s", app_id, type(exc).__name__, exc)
         return []
 
@@ -803,7 +818,7 @@ def creates_network(rt: Any, app_id: str) -> bool:
             if n and get_by_name(db, n) is not None and rt.docker.network_inspect(n) is None:
                 return True
         return "observe" in linknet.declared(m) and rt.docker.network_inspect(linknet.docker_name("observe")) is None
-    except Exception:  # noqa: BLE001 - see the docstring
+    except Exception:  # see the docstring
         return True
 
 
@@ -825,7 +840,7 @@ def _job(ctx: Any, params: dict[str, Any]) -> None:
 
 def start_triggers(rt: Any) -> None:
     """Startup hook: queue one reconcile unless the migration has not started (nothing to repair)."""
-    from stackhull.core.jobs import JobConflict  # noqa: PLC0415
+    from stackhull.core.jobs import JobConflict
 
     if phase(rt.db) in (DEFAULT_PHASE, *NO_PHASE):
         return
@@ -846,7 +861,7 @@ def _tick(rt: Any) -> None:
 
 def register_schedule(scheduler: Any) -> None:
     """About every 15 minutes with 60 s of jitter; the actor is ``scheduler``."""
-    from stackhull.core.scheduler import Interval  # noqa: PLC0415
+    from stackhull.core.scheduler import Interval
 
     scheduler.register(KIND, Interval(EVERY_S, jitter=60), _tick)
 

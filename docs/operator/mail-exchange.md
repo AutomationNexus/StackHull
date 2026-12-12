@@ -64,4 +64,14 @@ once a day. A reconcile of Stalwart does not retry it for an hour (then 2 h, 4 h
 not pause the mail server on every run; `cs redeploy stalwart` retries it at once. The activity log has a
 `hook.stalwart.role_migration_failed` row with the attempt count and the reason. The manual fix is in Stalwart's admin
 UI, under Roles: add `sysMailRule*`, `sysBlockedSender*`, `sysSafeSender*` and `sysCalendarSettings*` to the User,
-Group and Administrator roles, and `sysExchangeGet` and `sysExchangeUpdate` to Administrator.
+Group and Administrator roles, and `sysExchangeGet`, `sysExchangeUpdate`, `sysBrandingGet`, `sysBrandingUpdate` and
+`sysMessagingGateway*` to Administrator.
+
+The step runs once per release that adds permissions. A host whose marker names an older release has its step run
+again by the next update of Stalwart, the next `cs redeploy stalwart` or `cs stalwart exchange enable`; the nightly
+reconcile never reruns it over an existing marker, because the step pauses the mail server and nobody is watching then
+(it still runs the step on a 1.2.x host that has no marker at all). Until it has run, `cs doctor` warns that the
+permissions may be missing, naming the marker it found and the redeploy command. Older StackHull releases wrote the
+marker `1.2` for every 1.2.x, so a host that already ran the step on 1.2.4 under such a release runs it once more on
+that next update or redeploy: one more brief pause of the mail server. When the container reports no release label,
+`cs doctor` says whether the permissions are current is unknown and asks for a `cs redeploy stalwart`.

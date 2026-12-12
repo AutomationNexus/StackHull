@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import qrcode from 'qrcode-generator'
-import { api, post, type Schemas } from '../../api/client'
+import { api, fieldMessage, post, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
 import { Badge } from '../../components/ui/Badge'
@@ -269,7 +269,7 @@ function Sessions({ auth, onSaved }: { auth: AuthOut; onSaved: () => void }) {
     Object.fromEntries(FIELDS.map(([k, , unit]) => [k, String(v[k] / unit)])),
   )
   const [saved, setSaved] = useState(false)
-  const { error, run } = useAction()
+  const { error, failure, pending, run } = useAction()
   const save = () =>
     run(async () => {
       const patch = Object.fromEntries(
@@ -283,14 +283,14 @@ function Sessions({ auth, onSaved }: { auth: AuthOut; onSaved: () => void }) {
     <Panel title="Sessions">
       <form onSubmit={(e) => { e.preventDefault(); void save() }}>
         {FIELDS.map(([k, label]) => (
-          <Field key={k} label={label} id={`auth-${k}`} help={auth.read_only_reasons[k]}>
+          <Field key={k} label={label} id={`auth-${k}`} help={auth.read_only_reasons[k]} error={fieldMessage(failure, k)}>
             <Input id={`auth-${k}`} type="number" min="0" step="any" value={d[k]} disabled={auth.read_only.includes(k)}
               onChange={(e) => { setSaved(false); setD({ ...d, [k]: e.target.value }) }} />
           </Field>
         ))}
         {error && <p role="alert">{error}</p>}
         <div className="actions row">
-          <Button type="submit">Save</Button>
+          <Button type="submit" busy={pending}>Save</Button>
           {saved && <p role="status">Saved.</p>}
         </div>
       </form>

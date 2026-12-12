@@ -56,7 +56,7 @@ class StackMember(BaseModel):
     # login-policy app starts behind StackHull's sign-in and moves to ``app`` once StackHull confirms its own login); an app with
     # its own login keeps it, and ``creates_admin`` says StackHull makes its first admin (its ``admin_password`` secret).
     own_login: bool = False
-    install_auth_mode: Literal["sso", "sso+bypass", "app"] | None = None
+    install_auth_mode: Literal["sso", "sso+bypass", "sso+strict", "app"] | None = None
     login_policy: bool = False
     creates_admin: bool = False
     # WP-271: the manifest's one advisory line about the install's cost (Immich's RAM); shown in the row

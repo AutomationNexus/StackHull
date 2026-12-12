@@ -287,9 +287,28 @@ SECURITY_SQL = {  # the security state a restore would bring back (0120_auth.sql
 }
 SECURITY_CHANGED = ("security_changed: the admin password, TOTP, recovery codes or sessions changed since the "
                     "update; restoring the database would bring the old ones back")  # fmt: skip
+# An installed app stored on ``sso+strict``: an older release does not know that login mode, so its edge render
+# refuses the app and the edge config (and with it certificate renewal) stops. Checked on the live database whether
+# or not a restore follows, so a rollback never relies on which release first knew the mode.
+STRICT_LOGIN = "sso+strict"
+_STRICT_SQL = "SELECT id FROM apps WHERE installed = 1 AND auth_mode = ? ORDER BY id"
 
 
-class RollbackRefused(selfupdate.SelfUpdateError):  # noqa: N818 - the refusal shown to the operator
+def strict_login_refusal(conn: sqlite3.Connection) -> str | None:
+    """Return the ``strict_login`` reason naming the installed apps stored on ``sso+strict``, else ``None``."""
+    if not _has(conn, "apps"):
+        return None
+    ids = [str(r[0]) for r in conn.execute(_STRICT_SQL, (STRICT_LOGIN,))]
+    if not ids:
+        return None
+    verb = "uses" if len(ids) == 1 else "use"
+    return (f"strict_login: {', '.join(ids)} {verb} the {STRICT_LOGIN} login mode, which the release a rollback returns "
+            "to cannot render (its edge config and certificate renewals would stop); switch each to sso+bypass or "
+            "app first, signed in to the panel with PUT /api/apps/<app>/auth-mode and {\"mode\": \"sso+bypass\"} "
+            "(or \"app\", which the app's Require StackHull login switch sets when turned off), then roll back")  # fmt: skip
+
+
+class RollbackRefused(selfupdate.SelfUpdateError):  # the refusal shown to the operator
     """The rollback cannot run; the message says why."""
 
 
@@ -420,6 +439,7 @@ def refusal(conn: sqlite3.Connection, backup: Path, uts: str, restore: bool, *,
     Without a database restore: ``RISKY_JOBS`` and the switch/generation tables (``risky_change``). With one,
     also every job kind outside ``SAFE_JOBS`` (``risky_jobs``) and a changed security state (``security_changed``).
     ``revertible_ok`` (WP-292, the preview) lets the stack-network kinds through: the job reverts them first.
+    Always, an installed app stored on ``sso+strict`` (``strict_login``): the operator switches it away first.
     """
     since = iso(uts)
     if restore and (kinds := unsafe_kinds(conn, since, revertible_ok=revertible_ok)):
@@ -427,6 +447,8 @@ def refusal(conn: sqlite3.Connection, backup: Path, uts: str, restore: bool, *,
                               "undo what they changed")  # fmt: skip
     if (risk := _risk(conn, since)) is not None:
         return "risky_change", f"{risk} since the update; a rollback cannot undo that"
+    if (strict := strict_login_refusal(conn)) is not None:
+        return "strict_login", strict
     if restore and security_changed(conn, backup):
         return "security_changed", SECURITY_CHANGED
     return None
@@ -537,7 +559,7 @@ def run_job(ctx: JobContext, params: dict[str, Any], opt: Path) -> None:
         raise RollbackRefused(str(p.refused_reason))
     ctx.log(f"self-update rollback {p.from_version} -> {p.to_version}: {p.warning}")
     if p.segment_revert:  # WP-292: the host must be the 1.6.1 layout before the venv and database go back
-        from stackhull.lifecycle import segment  # noqa: PLC0415 - lifecycle imports the updates tree
+        from stackhull.lifecycle import segment  # lifecycle imports the updates tree
 
         ctx.step("segment_revert")
         try:

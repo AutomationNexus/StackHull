@@ -30,6 +30,7 @@ SEVERITIES = ("critical", "warning", "info")
 _clock: Callable[[], float] = time.monotonic  # test seam
 _STALE_BACKUP = timedelta(hours=48)  # twice the daily schedule
 _JOB_WINDOW = timedelta(hours=24)
+_UPDATE_KINDS = frozenset({"update.apply", "update.rollback"})  # their mid-flight cut-off has its own item
 # a queued job older than this means the workers are held by something that is not finishing
 _QUEUE_STALL = timedelta(minutes=30)
 
@@ -104,8 +105,8 @@ def _busy(rt: Any) -> set[str]:
 
 def _app_containers(ctx: Ctx) -> dict[str, list[Any]]:
     """Return the managed containers by app: one daemon list per build, shared by both app sources."""
-    from stackhull.docker.controller import MANAGED_LABEL, label_value  # noqa: PLC0415
-    from stackhull.net.ports import APP_LABEL  # noqa: PLC0415
+    from stackhull.docker.controller import MANAGED_LABEL, label_value
+    from stackhull.net.ports import APP_LABEL
 
     if "containers" not in ctx.memo:
         try:
@@ -127,7 +128,7 @@ def _app_state(rt: Any, app_id: str, containers: list[Any]) -> tuple[str, list[A
     skip: frozenset[str] = frozenset()
     for m in rt.registry.all():
         if m.id == app_id:
-            from stackhull.lifecycle import health  # noqa: PLC0415
+            from stackhull.lifecycle import health
 
             skip = health.nonessential(m)
     rows = [{"Name": c.name, "State": c.state} for c in containers]
@@ -174,7 +175,7 @@ def _app_exited(ctx: Ctx) -> list[Item]:
 
 
 def _vpn_namespace(ctx: Ctx) -> list[Item]:
-    from stackhull.lifecycle import shared_vpn  # noqa: PLC0415
+    from stackhull.lifecycle import shared_vpn
 
     if not shared_vpn.deployed(ctx.rt):  # no member: no daemon inspect at all
         return []
@@ -184,6 +185,25 @@ def _vpn_namespace(ctx: Ctx) -> list[Item]:
             for a in sorted(stuck)]  # fmt: skip
 
 
+def _vpn_tunnel(ctx: Ctx) -> list[Item]:
+    """Report a running shared tunnel whose health check reads ``unhealthy`` once, not once per member.
+
+    ``starting`` is deliberately silent: a tunnel that is still starting while it boots is normal, and the member
+    source reports apps that are actually off the tunnel. A stopped tunnel stays the boot check's concern.
+    """
+    from stackhull.apps import vpn
+    from stackhull.lifecycle import shared_vpn
+
+    if not shared_vpn.deployed(ctx.rt):  # no member uses it: nothing to warn about
+        return []
+    state = ((ctx.rt.docker.inspect_container(vpn.SHARED_CONTAINER) or {}).get("State") or {})
+    if not state.get("Running") or (state.get("Health") or {}).get("Status") != "unhealthy":
+        return []
+    return [Item("vpn.tunnel", "vpn.tunnel", "warning", "Shared VPN tunnel is unhealthy",
+                 "The shared VPN tunnel is running but its health check reports unhealthy; apps routed through "
+                 "it may lose connectivity.", None, None, ("Open apps", "/apps"))]  # fmt: skip
+
+
 def _docker_unreachable(ctx: Ctx) -> list[Item]:
     """Report a lost Docker daemon as an alarm, from the one episode state the scheduler tick also feeds.
 
@@ -191,7 +211,7 @@ def _docker_unreachable(ctx: Ctx) -> list[Item]:
     before this source runs, and the background tick keeps it current without a panel; a build that reaches Docker
     again ends the episode. The ``docker_unreachable`` event is emitted once, as the episode opens.
     """
-    from stackhull.lifecycle import docker_watch  # noqa: PLC0415
+    from stackhull.lifecycle import docker_watch
 
     if not docker_watch.down():
         return []
@@ -227,6 +247,59 @@ def _job_failed(ctx: Ctx) -> list[Item]:
     return out
 
 
+def _jobs_interrupted(ctx: Ctx) -> list[Item]:
+    """Report jobs a manager stop or restart cut off, grouped by (kind, app) like ``_job_failed``.
+
+    A queued system job of a replayable kind runs again at the next start and never lands here; what does is an
+    operator's queued action, a job that had already started, or a row too old or too redacted to run again. A
+    later success of the same kind for the same app clears the group; an interrupted update is also cleared by a
+    later successful rollback (the advised way out), never the other way round: an update that found nothing to do
+    still succeeds. A started update or rollback
+    of an app that ``update.interrupted`` reports is left to that item (one warning, whose advice is a rollback).
+    Any other one is reported here: one that died before it left a restore point open, or a rollback of an applied
+    update.
+    """
+    from stackhull.core.jobs import RETRIABLE
+    from stackhull.core.redaction import MASK
+
+    conn = ctx.rt.db.connection()
+    cutoff = (ctx.now - _JOB_WINDOW).isoformat(timespec="seconds").replace("+00:00", "Z")
+    groups: dict[tuple[str, str | None], list[Any]] = {}
+    try:
+        restoring = _interrupted_updates(ctx)
+    except Exception:  # the update item cannot tell: list every row here rather than hide one
+        restoring = {}
+    for r in conn.execute("SELECT id, kind, app_id, params_json, started_at, finished_at FROM jobs"
+                          " WHERE status = 'interrupted' AND finished_at >= ? ORDER BY id", (cutoff,)):  # fmt: skip
+        if r["kind"] in _UPDATE_KINDS and r["started_at"] and r["app_id"] in restoring:
+            continue  # ``update.interrupted`` reports this app: it says to roll back, not to retry
+        groups.setdefault((r["kind"], r["app_id"]), []).append(r)
+    out = []
+    for (kind, app_id), rows in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")):
+        clears = [kind, "update.rollback"] if kind == "update.apply" else [kind, kind]  # one way only
+        later = conn.execute(
+            "SELECT 1 FROM jobs WHERE kind IN (?, ?) AND app_id IS ? AND status = 'succeeded' AND id > ? LIMIT 1",
+            (*clears, app_id, rows[-1]["id"])).fetchone()  # fmt: skip
+        if later:
+            continue
+        n = len(rows)
+        lost = ("it had started, so part of its work may be done and part not"
+                if rows[-1]["started_at"]
+                else "it had not started, so none of its work was done")  # fmt: skip
+        if not rows[-1]["started_at"] and any(r["started_at"] for r in rows[:-1]):
+            lost += "; an earlier one had started, so its work may be partial"
+        masked = MASK in str(rows[-1]["params_json"])  # its stored copy is redacted: a retry would run the mask
+        again = ("Retry it from the Jobs page" if kind in RETRIABLE and not masked
+                 else "Repeat the action that started it")  # fmt: skip
+        detail = (f"{n} interrupted by a manager stop or restart in the last 24 hours; latest: {lost}. "
+                  f"{again} if it is still wanted.")  # fmt: skip
+        query = {"status": "interrupted", "kind": kind, **({"app_id": app_id} if app_id else {})}
+        out.append(Item(f"jobs.interrupted:{kind}:{app_id or ''}".rstrip(":"), "jobs.interrupted", "warning",
+                        f"{kind} was interrupted", detail, app_id, min(r["finished_at"] for r in rows),
+                        ("Open jobs", f"/jobs?{urlencode(query)}")))  # fmt: skip
+    return out
+
+
 def _jobs_stalled(ctx: Ctx) -> list[Item]:
     """Report the oldest queued job once it waits past :data:`_QUEUE_STALL`, with what holds the workers."""
     conn = ctx.rt.db.connection()
@@ -258,6 +331,93 @@ def _jobs_stalled(ctx: Ctx) -> list[Item]:
                  oldest["created_at"], ("Open jobs", "/jobs?status=running"))]
 
 
+def _jobs_overdue(ctx: Ctx) -> list[Item]:
+    """Report a running job past the limit its kind declares; it clears by itself once the job stops running.
+
+    Only the time the job worked counts: the waits for a lock its log records (it runs, but another job holds what
+    it needs) are left out, so a job queued behind a long backup is not called overdue.
+    """
+    from stackhull.core.jobs import DEADLINES_S, lock_wait_s
+
+    runner = getattr(ctx.rt, "runner", None)
+    out = []
+    for row in ctx.rt.db.connection().execute(
+            "SELECT id, kind, app_id, started_at FROM jobs WHERE status = 'running' ORDER BY id"):  # fmt: skip
+        limit = DEADLINES_S.get(row["kind"])
+        if limit is None:
+            continue
+        started = _parse(row["started_at"])
+        if started is None:
+            continue
+        ran = (ctx.now - started).total_seconds()
+        if ran < limit:
+            continue
+        try:  # the log is read only for a job already past its limit by the wall clock
+            waited = lock_wait_s(runner.read_log(row["id"])[0], ctx.now) if runner is not None else 0.0
+        except OSError:
+            waited = 0.0
+        ran -= waited
+        if ran < limit:
+            continue
+        minutes, expected = int(ran // 60), limit // 60
+        who = f"App {row['app_id']} has" if row["app_id"] else "This job has"
+        lock = f" (not counting {int(waited // 60)} minutes waiting for a lock)" if waited >= 60 else ""
+        if runner is None:
+            advice = "If it is stuck, cancel it where it runs."
+        elif runner.runs_here(row["id"]):
+            advice = "If it is stuck, cancel it from the Jobs page; the job stops at its next step."
+        else:
+            advice = ("It runs in another process (a command-line run), so the Jobs page cannot cancel it; "
+                      "if it is stuck, stop that command.")  # fmt: skip
+        detail = f"{who} worked {minutes} minutes{lock}, past its expected limit of {expected} minutes. {advice}"
+        out.append(Item(f"jobs.overdue:{row['id']}", "jobs.overdue", "warning",
+                        f"Job {row['id']} ({row['kind']}) has run past its expected time", detail,
+                        row["app_id"], _since(row["started_at"]), ("Open jobs", "/jobs")))  # fmt: skip
+    return out
+
+
+def _interrupted_updates(ctx: Ctx) -> dict[str, dict[str, Any]]:
+    """Return the installed apps with an open interrupted-update restore point, by app id, once per build.
+
+    ``update.interrupted`` reports exactly these, and ``jobs.interrupted`` leaves their started update rows to it,
+    so the two sources read one answer and cannot drift apart.
+    """
+    from stackhull.updates import apply  # inside: updates imports lifecycle
+
+    if "interrupted_updates" not in ctx.memo:
+        found: dict[str, dict[str, Any]] = {}
+        for app_id in sorted(records.installed_apps(ctx.rt.db)):
+            snap = apply.interrupted_restore_point(ctx.rt, app_id)
+            if snap is not None:
+                found[app_id] = snap
+        ctx.memo["interrupted_updates"] = found
+    return ctx.memo["interrupted_updates"]
+
+
+def _update_interrupted(ctx: Ctx) -> list[Item]:
+    """Report each installed app whose newest update stopped mid-flight and was not restored since.
+
+    The manager died during the update, or while the update's rollback put the old version back, so the stack on
+    disk, the config and the containers may be any mix of the two while the database still names the old one.
+    Nothing restores it on its own. The item is exactly ``--rollback``'s source being an open interrupted snapshot
+    (``apply.interrupted_restore_point``): a rollback, a later update that applies or a redeploy that succeeds
+    clears it (a backup restore does not: it puts back the config only), as does the stack being back on its
+    recorded render before any rollback started.
+    """
+    out = []
+    for app_id, snap in _interrupted_updates(ctx).items():
+        job = snap.get("job_id")
+        how = "was being rolled back when the manager stopped" if snap.get("outcome") == "rolling_back" \
+            else "stopped before it finished"  # fmt: skip
+        detail = (f"The update of {app_id}{f' (job {job})' if job else ''} {how}, so the app may "
+                  f"run a mix of the old and new version. Restore the previous version with "
+                  f"`cs update {app_id} --rollback`, or Roll back on the app's Actions tab.")  # fmt: skip
+        out.append(Item(f"update.interrupted:{app_id}", "update.interrupted", "warning",
+                        f"Update of {app_id} was interrupted", detail, app_id, snap.get("created_at"),
+                        ("Open app", f"/apps/{app_id}")))  # fmt: skip
+    return out
+
+
 def _parse(value: Any) -> datetime | None:
     """Parse a stored ISO timestamp; anything unreadable is ``None``."""
     try:
@@ -268,12 +428,14 @@ def _parse(value: Any) -> datetime | None:
 
 
 def _update_available(ctx: Ctx) -> list[Item]:
-    from stackhull.updates import policy  # noqa: PLC0415
+    from stackhull.updates import policy
 
     rt = ctx.rt
     installed = set(records.installed_apps(rt.db))
     rows = rt.db.connection().execute(
-        "SELECT DISTINCT app_id FROM updates WHERE available_digest IS NOT NULL OR available_tag IS NOT NULL")
+        "SELECT DISTINCT app_id FROM updates WHERE"
+        " (available_digest IS NOT NULL AND available_digest IS NOT held_digest)"
+        " OR (available_tag IS NOT NULL AND available_tag IS NOT held_tag)")  # fmt: skip
     apps = {r["app_id"] for r in rows} & installed
     apps = {a for a in apps if policy.profile_of(rt, a) in policy.ANNOUNCING}  # a manual or pinned app stays quiet
     if not apps:
@@ -289,7 +451,7 @@ def _update_available(ctx: Ctx) -> list[Item]:
 
 
 def _selfupdate_available(ctx: Ctx) -> list[Item]:
-    from stackhull.updates import selfupdate  # noqa: PLC0415
+    from stackhull.updates import selfupdate
 
     latest = selfupdate.peek_latest()
     if not selfupdate.newer(latest):
@@ -299,7 +461,7 @@ def _selfupdate_available(ctx: Ctx) -> list[Item]:
 
 
 def _selfupdate_failed(ctx: Ctx) -> list[Item]:
-    from stackhull.updates import selfupdate  # noqa: PLC0415
+    from stackhull.updates import selfupdate
 
     rows = selfupdate.all_results(ctx.rt.paths)
     if not rows or rows[-1].get("state") not in ("failed", "rolled_back"):
@@ -319,7 +481,7 @@ def _iso_ts(ts: Any) -> str:
 
 
 def _cert_expiring(ctx: Ctx) -> list[Item]:
-    from stackhull.certs.store import CertStore  # noqa: PLC0415
+    from stackhull.certs.store import CertStore
 
     out = []
     for row in CertStore(ctx.rt).rows():
@@ -393,11 +555,13 @@ def _net_segment(ctx: Ctx) -> list[Item]:
 
 
 for _n, _f in (("app.unhealthy", _app_unhealthy), ("app.exited", _app_exited), ("vpn.namespace", _vpn_namespace),
+               ("vpn.tunnel", _vpn_tunnel),
                ("job.failed", _job_failed), ("update.available", _update_available),
                ("selfupdate.available", _selfupdate_available), ("selfupdate.failed", _selfupdate_failed),
                ("cert.expiring", _cert_expiring), ("backup.stale", _backup_stale), ("disk.low", _disk_low),
                ("net.segment", _net_segment), ("docker.unreachable", _docker_unreachable),
-               ("jobs.stalled", _jobs_stalled)):  # fmt: skip
+               ("jobs.stalled", _jobs_stalled), ("jobs.overdue", _jobs_overdue),
+               ("jobs.interrupted", _jobs_interrupted), ("update.interrupted", _update_interrupted)):  # fmt: skip
     register(_n, _f)
 
 
@@ -424,13 +588,14 @@ def collect(rt: Any, *, now: datetime | None = None) -> dict[str, Any]:
     A ``DockerUnavailable`` is reported once by the ``docker.unreachable`` source instead of one ``source.error``
     row per daemon-backed source, and it feeds the daemon episode the background tick also drives.
     """
-    from stackhull.docker.controller import DockerUnavailable  # noqa: PLC0415
-    from stackhull.lifecycle import docker_watch  # noqa: PLC0415
+    from stackhull.docker.controller import DockerUnavailable
+    from stackhull.lifecycle import docker_watch
 
     ctx = Ctx(rt, now or datetime.now(UTC))
     docs: list[dict[str, Any]] = []
     daemon = _SOURCES.get("docker.unreachable")  # last: it reports the episode the checks below record
     daemon_down = False
+    daemon_errors = False  # any DockerUnavailable this build, even one after the list answered
 
     def failed(name: str, exc: Exception) -> None:
         warn_limited(log, f"attention:{name}", "attention source %s failed: %s", name,
@@ -447,15 +612,21 @@ def collect(rt: Any, *, now: datetime | None = None) -> dict[str, Any]:
             docs.extend([_check(i) for i in fn(ctx)])  # all of a source's items or none
         except Exception as exc:  # a source must never take the route down
             failed(name, exc)
-            if isinstance(exc, DockerUnavailable) and daemon is not None:
+            # the daemon is down only when the container list itself failed; another call's DockerUnavailable after
+            # a list that answered (a one-off inspect error) is that source's own error, not an episode step
+            listed = isinstance(ctx.memo.get("containers"), dict)
+            daemon_errors = daemon_errors or isinstance(exc, DockerUnavailable)
+            if isinstance(exc, DockerUnavailable) and daemon is not None and not listed:
                 if not daemon_down:
                     docker_watch.note_down()  # one episode step per build, not one per failing source
                 daemon_down = True
                 continue  # the one daemon-down item reports it
             docs.append(source_error(name))
     if daemon is not None:
-        if not daemon_down and isinstance(ctx.memo.get("containers"), dict):
-            docker_watch.note_ok()  # the daemon answered this build: any episode ends
+        if not daemon_errors and isinstance(ctx.memo.get("containers"), dict):
+            # the daemon answered every call this build: any episode ends. A build where the list answered but a
+            # later call could not reach it neither opens nor ends one, so a slow daemon does not flap the episode.
+            docker_watch.note_ok()
         try:
             docs.extend([_check(i) for i in daemon(ctx)])
         except Exception as exc:  # it runs outside the loop, so it keeps the same guarded contract
@@ -489,7 +660,7 @@ def attention(rt: Any) -> dict[str, Any]:
 
 def reset_cache() -> None:
     """Forget the cached document and any daemon-down episode (tests)."""
-    from stackhull.lifecycle import docker_watch  # noqa: PLC0415
+    from stackhull.lifecycle import docker_watch
 
     with _LOCK:
         _CACHE.update(at=None, doc=None)

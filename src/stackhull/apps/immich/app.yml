@@ -27,6 +27,8 @@ containers:
       IMMICH_MACHINE_LEARNING_URL: http://immich-ml:3003
       # photos stay out of CS backups: the data root is mounted, the media folder under it
       IMMICH_MEDIA_LOCATION: /homeserver/data/immich
+      # forwarded client addresses are trusted from the edge network only
+      IMMICH_TRUSTED_PROXIES: "{{ network.trusted_cidrs }}"
     mounts:
       - { kind: data, target: /homeserver/data }
 sidecars:

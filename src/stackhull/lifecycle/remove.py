@@ -13,9 +13,9 @@ from typing import Any
 
 from stackhull.apps import dockerapi
 from stackhull.apps.generations import clear_generation
-from stackhull.core import activity
+from stackhull.core import activity, runtime_state
 from stackhull.core.jobs import JobContext, register_kind
-from stackhull.lifecycle import alloc, records, shared_vpn, switch_paths
+from stackhull.lifecycle import alloc, edge, records, shared_vpn, switch_paths
 from stackhull.lifecycle.health import PROJECT_LABEL
 from stackhull.lifecycle.order import removal_blockers
 from stackhull.links import reconcile
@@ -47,7 +47,7 @@ def _drop_proxy_volume(ctx: JobContext, app_id: str) -> None:
     name = dockerapi.volume_name(app_id)
     try:
         gone = ctx.runtime.docker.volume_remove(name)
-    except Exception as exc:  # noqa: BLE001 - the removal must not fail on a leftover socket volume
+    except Exception as exc:  # the removal must not fail on a leftover socket volume
         ctx.log(f"warning: {name} could not be removed: {exc}")
     else:
         ctx.log(f"removed {name}: the socket proxy's volume" if gone else f"{name} was already gone")
@@ -93,6 +93,9 @@ def remove_app(ctx: JobContext, app_id: str) -> None:
     if app:  # a half-installed app may have no row
         records.mark_removed(rt.db, app_id)
         activity.record(rt.db, actor="system", action="app.removed", target=app_id, detail={})
+    if runtime_state.delete(rt.db, edge.MOVE_PREFIX + app_id):
+        # a change that never finished describes a row the reinstall will not have
+        ctx.log(f"cleared an unfinished exposure change record of {app_id}")
     clear_generation(rt.db, app_id)  # D32: a reinstall is a fresh install and picks its generation again
     ctx.log(f"removed {app_id}; config, data and secrets are kept")
 
@@ -169,13 +172,13 @@ def _remove_job(ctx: JobContext, p: dict[str, Any]) -> None:
     close_open(ctx.runtime, p["app"])
     # the route file must go even if the manager stops while the watchers are rewritten: record and queue it first
     trigger_apply(ctx.runtime)  # drop the app's route file
-    from stackhull.lifecycle import watchers  # noqa: PLC0415 - watchers imports hookctx, which imports this
+    from stackhull.lifecycle import watchers  # watchers imports hookctx, which imports this
 
     watchers.after_change(ctx)  # a watcher's own tiles drop the app that is gone (WP-272); its lock is in _remove_locks
 
 
 def _remove_locks(p: dict[str, Any], rt: Any) -> list[str]:
-    from stackhull.lifecycle import watchers  # noqa: PLC0415 - watchers imports hookctx, which imports this
+    from stackhull.lifecycle import watchers  # watchers imports hookctx, which imports this
 
     # a watcher is held for the whole job: its tiles are rewritten after the removal, and an ``app:*`` lock
     # cannot be taken later while a name that sorts after it is held (Homepage need not consume the removed app)

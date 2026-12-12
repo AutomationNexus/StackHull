@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { api, post, type Schemas } from '../../api/client'
+import { api, fieldMessage, post, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
 import { ExtraNetworks } from '../../components/network/ExtraNetworks'
@@ -59,7 +59,8 @@ function Basics({ net, onSaved }: { net: Net; onSaved: () => void }) {
     publish_ip_v4: v.publish_ip_v4 ?? '', publish_ip_v6: v.publish_ip_v6 ?? '',
   })
   const [saved, setSaved] = useState(false)
-  const { error, run } = useAction()
+  const { error, failure, run } = useAction()
+  const bad = (k: string) => fieldMessage(failure, k)
   const modeId = useId()
   const exId = useId()
   const was = (v.ipam_exclude ?? []).join('\n')
@@ -82,23 +83,26 @@ function Basics({ net, onSaved }: { net: Net; onSaved: () => void }) {
   return (
     <form onSubmit={(e) => { e.preventDefault(); void save() }}>
       <Panel title="Default network">
-        <Setting label="Network name" value={d.name} reason={why.name} onChange={(x) => set('name', x)} />
-        <Setting label="IPv4 subnet" value={d.v4_subnet} reason={why.v4_subnet} onChange={(x) => set('v4_subnet', x)} />
-        <Setting label="IPv6 subnet" value={d.v6_subnet} reason={why.v6_subnet} onChange={(x) => set('v6_subnet', x)} />
+        <Setting label="Network name" value={d.name} reason={why.name} error={bad('name')} onChange={(x) => set('name', x)} />
+        <Setting label="IPv4 subnet" value={d.v4_subnet} reason={why.v4_subnet} error={bad('v4_subnet')} onChange={(x) => set('v4_subnet', x)} />
+        <Setting label="IPv6 subnet" value={d.v6_subnet} reason={why.v6_subnet} error={bad('v6_subnet')} onChange={(x) => set('v6_subnet', x)} />
         <div className="setting-row" data-locked={'v6_mode' in why || undefined}>
-          <Field label="IPv6 mode" id={modeId} help={why.v6_mode}>
+          <Field label="IPv6 mode" id={modeId} help={why.v6_mode} error={bad('v6_mode')}>
             <Select value={d.v6_mode} options={MODES} disabled={'v6_mode' in why} onChange={(e) => set('v6_mode', e.target.value)} />
           </Field>
         </div>
-        <Setting label="IPv4 publish address" value={d.publish_ip_v4} reason={why.publish_ip_v4}
+        <Setting label="IPv4 publish address" value={d.publish_ip_v4} reason={why.publish_ip_v4} error={bad('publish_ip_v4')}
           help={`The host address LAN and Domain ports bind to. Empty binds every address. ${PUBLISH_SCOPE}`}
           onChange={(x) => set('publish_ip_v4', x)} />
-        <Setting label="IPv6 publish address" value={d.publish_ip_v6} reason={why.publish_ip_v6}
+        <Setting label="IPv6 publish address" value={d.publish_ip_v6} reason={why.publish_ip_v6} error={bad('publish_ip_v6')}
           help={`The host address LAN and Domain ports bind to over IPv6. Empty binds every address; a set address needs an IPv6 mode other than off. ${PUBLISH_SCOPE}`}
           onChange={(x) => set('publish_ip_v6', x)} />
         <div className="setting-row">
-          <Field label="Keep StackHull off these ranges" id={exId} help="One CIDR per line, for a remote LAN the host has no route to. New networks never pick inside them.">
-            <textarea id={exId} rows={3} value={ex} onChange={(e) => { setSaved(false); setEx(e.target.value) }} />
+          <Field label="Keep StackHull off these ranges" id={exId} error={bad('ipam_exclude')}
+            help="One CIDR per line, for a remote LAN the host has no route to. New networks never pick inside them.">
+            <textarea id={exId} rows={3} value={ex} onChange={(e) => { setSaved(false); setEx(e.target.value) }}
+              aria-invalid={bad('ipam_exclude') ? true : undefined}
+              aria-describedby={bad('ipam_exclude') ? `${exId}-help ${exId}-error` : `${exId}-help`} />
           </Field>
         </div>
         <p className="setting-note">

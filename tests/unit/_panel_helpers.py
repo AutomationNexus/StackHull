@@ -42,7 +42,7 @@ APPS = {
         "checklist:\n  - { id: step, title: Do the step, unless_secret: made }\n  - { id: other, title: Another }"
     ),
     "tuned": (
-        "secrets:\n  - { name: key, kind: api_key, harvest: none, env: TUNED_KEY }\n"
+        "secrets:\n  - { name: key, kind: api_key, harvest: none, env: TUNED_KEY, rotatable: true }\n"
         "settings:\n"
         "  - { key: strategy, env: LB_STRATEGY, type: enum, choices: [round_robin, session], default: session, label: S }\n"
         "  - { key: retries, env: RETRIES, type: int, min: 0, max: 10, label: Retries }\n"
@@ -68,6 +68,17 @@ APPS = {
         "own_login: true\nauth: { default: app, allowed: [app] }\n"
         "login_check: { path: /v, expect: [403] }\n"
         "setup_check: { path: /s, expect: [403] }\ninstall_auth: sso"
+    ),
+    # a policy app with both SSO variants allowed: the first is the strict mode a fresh install starts on, the
+    # bypass is the second, and an installed host may still have it stored
+    "policybypass": (
+        "own_login: true\nauth: { default: app, allowed: [sso+strict, app, sso+bypass], bypass_paths: [/api] }\n"
+        "login_check: hook\nlogin_policy: true"
+    ),
+    # two SSO variants allowed: the guard must fall back to the first (strict), never to the bypass
+    "twosso": (
+        "own_login: true\nauth: { default: app, allowed: [sso, app, sso+bypass] }\n"
+        "login_check: { path: /v, expect: [403] }"
     ),
 }
 

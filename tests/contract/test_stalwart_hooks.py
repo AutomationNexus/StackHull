@@ -7,6 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from stackhull.render.files import open_subnets
+
 from _links_helpers import LinkCtx
 
 from stackhull.apps.manifest import load_manifest
@@ -19,6 +21,8 @@ from stackhull.links.formats import toml_get, trusted_networks
 BUNDLED = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
 FIRST_BOOT = "storage.data = " + chr(34) + "rocksdb" + chr(34) + chr(10)
 V4, V6 = "172.30.0.0/24", "2001:db8:30::/64"
+V4_OPEN = tuple(open_subnets(V4, "172.30.0.1"))  # a network's own gateway is never trusted
+V6_OPEN = tuple(open_subnets(V6, "2001:db8:30::1"))
 V015_FIRST_BOOT = """\
 [server.listener.smtp]
 bind = "[::]:25"
@@ -109,7 +113,7 @@ def test_configure_writes_the_managed_keys_with_one_stop(pilot):
     assert phase(env, "configure", mode="reconcile").ok and stops(env) == 1
     out = text(env)
     for lid in ("smtp", "submissions", "imaptls"):
-        assert toml_get(out, f"server.listener.{lid}.proxy.trusted-networks") == [V4, V6]
+        assert toml_get(out, f"server.listener.{lid}.proxy.trusted-networks") == [*V4_OPEN, *V6_OPEN]
     for lid in ("imap", "submission"):  # 143 and 587 take no PROXY header
         assert toml_get(out, f"server.listener.{lid}.proxy.trusted-networks") is None
     assert toml_get(out, "authentication.fallback-admin.user") == "admin"
@@ -172,7 +176,7 @@ def test_configure_edits_the_v015_first_boot_file_with_table_headers(pilot):
     assert phase(env, "configure", mode="reconcile").ok and stops(env) == 1
     out = text(env)
     for lid in ("smtp", "submissions", "imaptls"):  # new keys land inside their own [server.listener.<id>] table
-        assert toml_get(out, f"server.listener.{lid}.proxy.trusted-networks") == [V4, V6]
+        assert toml_get(out, f"server.listener.{lid}.proxy.trusted-networks") == [*V4_OPEN, *V6_OPEN]
     assert toml_get(out, "authentication.fallback-admin.user") == "admin"
     assert toml_get(out, "authentication.fallback-admin.secret") == "%{env:CS_FALLBACK_ADMIN_HASH}%"
     assert out.count("[authentication.fallback-admin]") == 1 and "fallback-admin.secret" not in out
@@ -373,7 +377,7 @@ def g1(env, monkeypatch, *, zone=ZONE, dns_mode="review", certs=True, password=N
     pw = password or env.key("stalwart", "admin_password")
     fake = FakeStalwartJmap(f"cs-admin@{zone}", pw)
     fake.add("Domain", name=zone)
-    seed_marker(env, "1.2\n")  # WP-348a: the role step is done on this host
+    seed_marker(env, "1.2.4\n")  # the role step is done on this host for the newest release that adds permissions
     monkeypatch.setattr(hookctx, "_transport", fake.transport)
     return fake
 
@@ -398,7 +402,7 @@ def test_g1_configure_sets_the_listeners_once(pilot, monkeypatch):
         got = listener(fake, name)
         assert got["bind"] == {f"[::]:{port}": True} and got["protocol"] == protocol and got["implicitTls"] is implicit
     for name in ("smtp", "submissions", "imaps"):
-        assert set(listener(fake, name)["overrideProxyTrustedNetworks"]) == {V4, V6}
+        assert set(listener(fake, name)["overrideProxyTrustedNetworks"]) == {*V4_OPEN, *V6_OPEN}
     for name in ("imap", "submission", "http"):  # 143, 587 and 8080 take no PROXY header
         assert not listener(fake, name)["overrideProxyTrustedNetworks"]
     assert fake.single["Http"]["clientIpSource"] == "xForwardedFor"

@@ -14,7 +14,7 @@ from typing import Any
 
 from stackhull.dns.cloudflare import LiveRecord
 from stackhull.dns.desired import DesiredSet
-from stackhull.dns.model import Record, comment_matches, key, normalize_content
+from stackhull.dns.model import Record, comment_matches, key, normalize_content, previous_owner
 
 AUTO, REVIEW, LISTED = "auto", "review", "listed"
 KEPT = "kept"  # the class of an in-sync record, listed only on request (``Plan.in_sync``; never in ``items``)
@@ -28,6 +28,7 @@ DKIM_PREFIX = "mail:dkim:"  # WP-200: a StackHull DKIM TXT that is no longer wan
 DKIM_GONE = "DKIM selector {} is no longer served by Stalwart; remove it by hand after confirming"
 TLSA_PREFIX = "tlsa:"  # WP-201: tlsa:current and tlsa:next are one pool at the name, matched by content
 TLSA_GONE = "delete {}: a TLSA pin no served key matches any more (the old key after a rollover)"
+RESTAMP_NOTE = "carries a previous owner's note"  # the reason prefix of an adopt that ``dns restamp`` takes
 
 
 HOST_POOL = "host"  # one plan group for the app, group and route sources of an address name
@@ -61,6 +62,7 @@ class PlanItem:
     live_id: str | None
     reason: str
     live: LiveRecord | None = None  # the live record an update, adopt or delete acts on
+    restamp: bool = False  # an adopt that only swaps a previous owner's note for ours (see ``restamp_drift``)
 
     def as_dict(self) -> dict[str, Any]:
         """Return the item with its ``class`` key (for the API and the review queue)."""
@@ -129,6 +131,30 @@ def same(want: Record, have: Record) -> bool:
     return want.type != "MX" or want.priority == have.priority
 
 
+def restamp_drift(want: Record, live: LiveRecord | None) -> str | None:
+    """Why ``live`` is not a re-stamp candidate for ``want``, or ``None`` when it is.
+
+    A candidate carries a previous owner's note (``model.previous_owner``) naming ``want``'s source, and is an
+    exact copy of ``want``: type, name, content (structured data included), TTL and the MX priority.
+    Re-stamping it changes the note only: the write sends the comment alone, so the proxied flag is never
+    touched (and is not compared). The plan uses this to flag an adopt; the apply checks it again
+    against the fresh live record right before the write.
+    """
+    if live is None:
+        return "the live record is unknown"
+    note = previous_owner(live.comment)
+    if note is None or note[1] != want.source:
+        return "the live note is not a previous owner's note for this record"
+    have = live.record
+    if (have.type, have.name) != (want.type, want.name) or not same(want, have):
+        return "the live content differs"
+    if want.ttl != have.ttl:
+        return "the live TTL differs"
+    if want.type == "MX" and want.priority != have.priority:  # SRV: the priority is in the data compared above
+        return "the live priority differs"
+    return None
+
+
 def _policy(r: Record) -> str | None:
     text = normalize_content("TXT", r.content).strip().lower()
     return next((p for p in TXT_POLICIES if text.startswith(p)), None)
@@ -193,11 +219,12 @@ def build_plan(desired: DesiredSet, live: list[LiveRecord], *, facts: Any = None
     paired: set[str] = set()  # foreign ids an adopt already targets
     flagged: dict[str, str] = {}  # foreign id -> why it is listed as a conflict
 
-    def add(cls: str, action: str, rec: Record, reason: str, lv: LiveRecord | None = None) -> None:
+    def add(cls: str, action: str, rec: Record, reason: str, lv: LiveRecord | None = None,
+            restamp: bool = False) -> None:  # fmt: skip
         iid = item_id(action, rec, lv)
         if iid not in seen:  # an exact duplicate (same live content twice) is handled on the next run
             seen.add(iid)
-            plan.items.append(PlanItem(iid, cls, action, rec, lv.id if lv else None, reason, lv))
+            plan.items.append(PlanItem(iid, cls, action, rec, lv.id if lv else None, reason, lv, restamp))
 
     def create(r: Record) -> None:
         label = f"{r.type} at {mask(r.name, zone)}"
@@ -210,10 +237,15 @@ def build_plan(desired: DesiredSet, live: list[LiveRecord], *, facts: Any = None
             for f in blockers:
                 flagged.setdefault(f.id, f"a foreign {f.record.type} blocks a StackHull {label}")
             if free:
-                paired.add(free[0].id)
-                proxied = ("; it is proxied and keeps that setting" if free[0].record.proxied else "")
-                add(REVIEW, "adopt", r,
-                    f"a foreign {free[0].record.type} blocks a StackHull {label}: adopt it{proxied}", free[0])  # fmt: skip
+                f = free[0]
+                paired.add(f.id)
+                proxied = ("; it is proxied and keeps that setting" if f.record.proxied else "")
+                why = f"a foreign {f.record.type} blocks a StackHull {label}: adopt it{proxied}"
+                note = previous_owner(f.comment)
+                restamp = note is not None and restamp_drift(r, f) is None  # still review, never auto
+                if restamp and note is not None:
+                    why = f"{RESTAMP_NOTE} ({note[0]}): {why}"
+                add(REVIEW, "adopt", r, why, f, restamp)
             else:
                 add(LISTED, "blocked", r, f"StackHull {label} waits for the adopt of a foreign record")
             return

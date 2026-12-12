@@ -16,6 +16,7 @@ from typing import Any
 
 from stackhull.apps import linknet
 from stackhull.docker.controller import label_value, managed_labels
+from stackhull.links import kept
 from stackhull.net.ipam import gateway_for
 from stackhull.net.network import GATEWAY_MODE_OPTION, _gateway_mode, _lower_half
 
@@ -100,14 +101,16 @@ def memberships(apps: Mapping[str, Any], links: Iterable[Any]) -> dict[str, froz
     wants the provider — ``mode != 'off'`` and ``status != 'inactive'`` — whether the hook has run yet or not: a
     ``pending`` row is exactly when the first hook runs, and a ``manual`` link keeps that status for good. An
     ``error``/``conflict``/``exists-unmanaged`` row is still an intent, so it joins too; only ``inactive`` (the
-    operator turned it off) and ``off`` do not. A custom provider contributes no join, neither does a provider in
+    operator turned it off), ``off`` and a row kept only to report the entries a failed unlink left
+    (``links.kept.is_kept``: the consumer moved away from that provider, and its ``off`` retry needs no join, the
+    manager reaches the consumer itself) do not. A custom provider contributes no join, neither does a provider in
     the consumer's own stack, and the built-in app (``CORE``) has no stack network to join. Every app in ``apps``
     is keyed, with an empty set when it joins nothing.
     """
     out: dict[str, set[str]] = {app_id: set() for app_id in apps}
     for row in links:
         consumer, provider = row["consumer"], row["provider"]
-        if consumer not in out or row["mode"] == "off" or row["status"] == "inactive":
+        if consumer not in out or row["mode"] == "off" or row["status"] == "inactive" or kept.is_kept(row):
             continue
         manifest = apps.get(provider)
         if manifest is None:  # removed from the catalog: nothing to join

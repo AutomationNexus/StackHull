@@ -20,7 +20,7 @@ from stackhull.core import activity, logctx, retention
 from stackhull.core.db import Database, now_iso
 from stackhull.core.locks import LockBusy, _try_lock, _unlock, acquire
 from stackhull.core.paths import StatePaths
-from stackhull.core.redaction import redact
+from stackhull.core.redaction import MASK, redact
 from stackhull.storage.ownership import CancelToken, OwnershipCancelled
 
 log = logging.getLogger(__name__)
@@ -35,9 +35,30 @@ _RETRY_FROM = ("failed", "cancelled", "interrupted")
 RETRIABLE = frozenset({
     "app.install", "app.remove", "app.redeploy", "app.restart", "app.start", "app.stop",
     "app.takeover_undo", "app.close_ports", "backup.run", "backup.restore", "backup.verify", "cert.issue",
-    "edge.apply", "edge.reconcile", "edge.set_app", "health.sweep", "links.sync",
+    "edge.apply", "edge.reconcile", "edge.recover_move", "edge.set_app", "health.sweep", "links.sync",
     "system.drift_check", "update.apply", "update.check", "vpn.redeploy",
 })  # fmt: skip
+# A job kind that should never run longer than this is reported as overdue while it is still running (report only:
+# nothing cancels it). The limits are deliberately generous and count only the time the job worked: time spent
+# waiting for a lock is left out (``lock_wait_s``). A kind whose runtime grows with data size or link speed has no
+# limit: installs, redeploys and update applies pull image layers; backups, verifies, restores and migrations read
+# whole archives.
+DEADLINES_S = {
+    "health.sweep": 900, "links.sync": 900, "system.drift_check": 900,
+    "cert.issue": 1500, "update.check": 1800, "edge.apply": 1800,
+}
+LOCK_WAIT = "waiting for lock "  # the job log line a lock wait starts with ...
+LOCK_HELD = "got lock "  # ... and the one it ends with once the lock is held
+# Kinds whose still-queued system rows survive a manager restart and run at the next start. Each re-reads live state
+# and converges, so running it late is the same as running it on time. Only a scheduler or system row is replayed:
+# an operator's row of any kind (a link switch or unlink, a forced certificate issue) is a decision made by someone
+# who may no longer be there, so it is interrupted and shown to the operator instead. ``health.sweep`` stays out: a
+# sweep run at start probes apps that are still booting, and its own schedule runs it again soon enough. A subset
+# of ``RETRIABLE`` (a unit test enforces it); widening it is a one-line change.
+REQUEUE_KINDS = frozenset({
+    "cert.issue", "edge.apply", "edge.reconcile", "links.sync", "system.drift_check", "update.check",
+})  # fmt: skip
+REQUEUE_MAX_AGE_S = 1800  # a queued row older than this is stale intent: interrupted, never replayed
 # new status -> the statuses it may be written from (the whole state machine)
 _FROM = {
     "running": ("queued",),
@@ -135,6 +156,33 @@ def _take_file_lock(path: Path) -> int | None:
     return None
 
 
+def lock_wait_s(lines: list[str], now: datetime) -> float:
+    """Return the seconds a job log shows the job waiting for a lock; a wait still open counts up to ``now``.
+
+    Each line is ``<ISO time> <text>`` as ``JobContext.log`` writes it. A wait starts at a ``LOCK_WAIT`` line and ends
+    at the next ``LOCK_HELD`` (or give-up) line; a line whose time does not parse is ignored.
+    """
+
+    def when(stamp: str) -> datetime | None:
+        try:
+            t = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return t.replace(tzinfo=UTC) if t.tzinfo is None else t
+
+    total, since = 0.0, None
+    for line in lines:
+        stamp, _, text = line.partition(" ")
+        if since is None and text.startswith(LOCK_WAIT):
+            since = when(stamp)
+        elif since is not None and text.startswith((LOCK_HELD, "gave up " + LOCK_WAIT)) and (end := when(stamp)):
+            total += max(0.0, (end - since).total_seconds())
+            since = None
+    if since is not None:
+        total += max(0.0, (now - since).total_seconds())
+    return total
+
+
 class JobContext:
     """What a job function sees: log, steps, progress, cancel token, runtime."""
 
@@ -209,12 +257,14 @@ class JobContext:
                     break
                 except LockBusy:
                     if not waited:
-                        self.log(f"waiting for lock {', '.join(sorted(names))}")
+                        self.log(f"{LOCK_WAIT}{', '.join(sorted(names))}")
                         waited = True
                     self.check_cancel()
                     if self._shield and time.monotonic() > deadline:
                         self.log(f"gave up waiting for lock {', '.join(sorted(names))} in a shielded step")
                         raise
+            if waited:  # closes the wait in the log, so the overdue check can leave it out
+                self.log(f"{LOCK_HELD}{', '.join(sorted(names))}")
             self.check_cancel()
             yield
 
@@ -256,6 +306,30 @@ class JobContext:
 
 # Scheduler and system work is background work: an operator click must never wait behind it (CORE-5).
 _LOW_ACTORS = ("scheduler", "system")
+
+
+def _replayable(row: Mapping[str, Any], now: datetime | None = None) -> bool:
+    """Return whether a still-queued row may wait for the next start instead of being interrupted.
+
+    The stored params are a redacted copy, so a row replays only when that copy is complete: no mask in it and it
+    parses as JSON. The kind must be one of ``REQUEUE_KINDS``, the actor a scheduler or system one (an operator's
+    row is never replayed, whatever its kind) and the row younger than ``REQUEUE_MAX_AGE_S``.
+    """
+    if row["kind"] not in REQUEUE_KINDS or row["actor"] not in _LOW_ACTORS:
+        return False
+    text = row["params_json"]
+    if not isinstance(text, str) or MASK in text:
+        return False
+    try:
+        if not isinstance(json.loads(text), dict):
+            return False
+        created = datetime.fromisoformat(str(row["created_at"]).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return False
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    age = ((now or datetime.now(UTC)) - created).total_seconds()
+    return 0 <= age < REQUEUE_MAX_AGE_S
 
 
 class JobRunner:
@@ -462,12 +536,18 @@ class JobRunner:
                 "oldest_queued_age_s": None if age is None else max(0, int(age))}  # fmt: skip
 
     def start(self) -> list[int]:
-        """Take the runner lock, sweep stale rows, start the workers; return the swept ids."""
+        """Take the runner lock, sweep stale rows, queue the kept rows again, start the workers; return the swept ids.
+
+        Only the pool owner gets here, so the rows a previous pool kept (``REQUEUE_KINDS``, see ``stop``) are queued
+        again from the database, oldest first, in the lane their actor picks. A row that no longer qualifies (it aged
+        out, or its kind is not registered in this release) is interrupted instead.
+        """
         fd = _take_file_lock(self.paths.jobs / "runner.lock")
         if fd is None:
             raise RuntimeError("another process is already running the job workers")
         self._runner_fd = fd
         swept = self.sweep()
+        swept.extend(self._requeue())
         with self._cond:
             self._closing = False
         for n in range(self._workers):
@@ -475,6 +555,38 @@ class JobRunner:
         for n in range(self._reserved):
             self._start_thread(f"cs-job-r{n}", reserved=True)
         return swept
+
+    def _requeue(self) -> list[int]:
+        """Rebuild the lanes and the in-memory params from the queued rows (pool owner only); return what was interrupted.
+
+        The rows are not inserted again, so the insert-time single-flight check cannot be bypassed and no row is
+        duplicated. Params a ``submit`` in this process still holds are kept; any other row's params come from its
+        stored copy, which ``_replayable`` proved complete.
+        """
+        rows = self.db.connection().execute(
+            "SELECT id, kind, app_id, actor, params_json, created_at FROM jobs WHERE status = 'queued' ORDER BY id"
+        ).fetchall()
+        now = datetime.now(UTC)
+        dropped: list[int] = []
+        lanes: dict[bool, list[int]] = {True: [], False: []}  # low lane?
+        for r in rows:
+            job_id, kind, actor = int(r["id"]), r["kind"], r["actor"]
+            if (held := self._pending.get(job_id)) is not None:  # submitted by this process: its params are complete
+                lanes[held[3] in _LOW_ACTORS].append(job_id)
+                continue
+            if not (_replayable(r, now) and kind in _KINDS and actor in ACTORS):
+                if self._set_status(job_id, "interrupted"):
+                    dropped.append(job_id)
+                    self._note(job_id, "interrupted: the manager restarted")
+                continue
+            self._pending[job_id] = (kind, json.loads(r["params_json"]), r["app_id"], actor)
+            lanes[actor in _LOW_ACTORS].append(job_id)
+            log.info("job %s (%s): queued again after the manager restarted", job_id, kind)
+            self._note(job_id, "queued again after the manager restarted")
+        with self._cond:  # oldest first; an id a racing submit already put in a lane is not added twice
+            self._high = deque(sorted({*self._high, *lanes[False]}))
+            self._low = deque(sorted({*self._low, *lanes[True]}))
+        return dropped
 
     def _start_thread(self, name: str, *, reserved: bool) -> None:
         t = threading.Thread(target=self._worker, args=(reserved,), name=name, daemon=True)
@@ -518,7 +630,11 @@ class JobRunner:
                     log.exception("job worker failed on job %s", job_id)
 
     def stop(self, timeout: float = 20) -> None:
-        """Cancel running jobs, wait up to ``timeout``, mark what is left ``interrupted``."""
+        """Cancel running jobs, wait up to ``timeout``, mark what is left ``interrupted``.
+
+        A still-queued row that ``_replayable`` accepts stays ``queued`` for the next start instead; a job that had
+        started is always interrupted (it may have half-applied).
+        """
         owns_queue = self._runner_fd is not None  # only the started pool owns the queued rows
         with self._cond:  # queued jobs do not start during shutdown
             self._high.clear()
@@ -535,14 +651,25 @@ class JobRunner:
         for job_id in {*self._running, *self._starting}:
             self._set_status(job_id, "interrupted")
         self._threads = []
-        if self._runner_fd is not None:
-            _unlock(self._runner_fd)
-            self._runner_fd = None
         if not owns_queue:  # an inline-only runner (CLI) must not touch the daemon's queue
             return
-        # anything still queued existed only in this pool
-        for row in self.db.connection().execute("SELECT id FROM jobs WHERE status = 'queued'"):
-            self._set_status(row["id"], "interrupted")
+        # anything still queued existed only in this pool: a replayable row waits for the next start. The runner lock
+        # is held until the rows are settled, so no new pool can start one of them before this loop sees them.
+        try:
+            now = datetime.now(UTC)
+            rows = self.db.connection().execute(
+                "SELECT id, kind, actor, params_json, created_at FROM jobs WHERE status = 'queued' ORDER BY id"
+            ).fetchall()
+            for row in rows:
+                if _replayable(row, now):
+                    log.info("job %s (%s): kept for the next start", row["id"], row["kind"])
+                    self._note(row["id"], "kept for the next start: the manager stopped before it ran")
+                else:
+                    self._set_status(row["id"], "interrupted")
+        finally:
+            if self._runner_fd is not None:
+                _unlock(self._runner_fd)
+                self._runner_fd = None
 
     def cancel(self, job_id: int) -> bool:
         """Cancel a queued job at once, or flag a job running here for its next step."""
@@ -560,11 +687,17 @@ class JobRunner:
     # -- sweep -----------------------------------------------------------------------------
 
     def sweep(self) -> list[int]:
-        """Mark stale ``queued``/``running`` rows ``interrupted``; skip rows a live process owns."""
+        """Mark stale ``queued``/``running`` rows ``interrupted``; skip rows a live process owns.
+
+        A queued row ``_replayable`` accepts is left for the pool owner's ``start`` to run (any process may sweep,
+        the CLI included); the age cap in ``_replayable`` interrupts it at a later sweep if no pool ever starts.
+        """
         swept: list[int] = []
         rows = self.db.connection().execute(
-            "SELECT id, status FROM jobs WHERE status IN ('queued','running') ORDER BY id"
+            "SELECT id, kind, actor, status, params_json, created_at FROM jobs"
+            " WHERE status IN ('queued','running') ORDER BY id"
         ).fetchall()
+        now = datetime.now(UTC)
         runner_free = self._runner_fd is not None
         if not runner_free and any(r["status"] == "queued" for r in rows):
             fd = _take_file_lock(self.paths.jobs / "runner.lock")
@@ -574,7 +707,7 @@ class JobRunner:
         for r in rows:
             if r["status"] == "queued":
                 owned_fd = None
-                if not runner_free:
+                if not runner_free or _replayable(r, now):
                     continue
             else:
                 owned_fd = _take_file_lock(self.paths.jobs / f"{r['id']}.lock")
@@ -595,6 +728,13 @@ class JobRunner:
             os.write(fd, f"{now_iso()} {line}\n".encode())
         finally:
             os.close(fd)
+
+    def _note(self, job_id: int, line: str) -> None:
+        """Append a line to a job's log; a write failure never stops a start or a stop."""
+        try:
+            self._append_log(job_id, line)
+        except OSError as exc:
+            log.warning("job %s: could not write its log: %s", job_id, exc)
 
     # -- reads -----------------------------------------------------------------------------
 
@@ -646,6 +786,10 @@ class JobRunner:
             return [], offset
         data = data[: data.rfind(b"\n") + 1]
         return data.decode("utf-8", "replace").splitlines(), offset + len(data)
+
+    def runs_here(self, job_id: int) -> bool:
+        """Return whether this process runs the job, so ``cancel`` reaches it (a command-line run lives elsewhere)."""
+        return job_id in self._running or job_id in self._starting
 
 
 def _record(r) -> JobRecord:

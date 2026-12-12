@@ -117,6 +117,17 @@ def test_a_second_run_writes_nothing(pilot):
     assert env.ab.writes == writes
 
 
+def test_a_client_named_with_the_adopted_suffix_is_still_ours(pilot):
+    env = pilot("autobrr", "sonarr")
+    harvest(env)
+    run(env, "sonarr")
+    (cid,) = env.ab.clients
+    env.ab.clients[cid]["name"] = env.ab.clients[cid]["name"].replace(" (CS)", " (StackHull)")
+    (res,) = run(env, "sonarr")
+    assert res.status == "ok", res.error
+    assert len(env.ab.clients) == 1  # reused in place, not duplicated
+
+
 def test_a_drifted_client_is_put_back_by_id(pilot):
     env = pilot("autobrr", "sonarr")
     harvest(env)

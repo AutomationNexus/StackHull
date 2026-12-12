@@ -1797,6 +1797,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dns/pending/restamp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dns Pending Restamp
+         * @description Approve re-stamp rows by item key (never a queue id); any other row under a key is refused unwritten.
+         *
+         *     Each row is checked like ``/pending/apply`` (a backup first, the live record re-read) and only its note is
+         *     written. ``rows`` gives every approved key's outcome. Needs a recent re-auth.
+         */
+        post: operations["dns_pending_restamp_api_dns_pending_restamp_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dns/plan": {
         parameters: {
             query?: never;
@@ -3041,7 +3064,7 @@ export interface paths {
         put?: never;
         /**
          * Storage Layout
-         * @description Queue the job that creates the data tree.
+         * @description Queue the job that creates the data tree (re-auth needed).
          */
         post: operations["storage_layout_api_settings_storage_layout_post"];
         delete?: never;
@@ -3061,7 +3084,7 @@ export interface paths {
         put?: never;
         /**
          * Storage Ownership
-         * @description Queue the ownership job; a second one while it runs is a 409 ``job_conflict``.
+         * @description Queue the ownership job (re-auth needed); a second one while it runs is a 409 ``job_conflict``.
          */
         post: operations["storage_ownership_api_settings_storage_ownership_post"];
         delete?: never;
@@ -5198,11 +5221,13 @@ export interface components {
         };
         /**
          * CredentialCheckOut
-         * @description The latest ``credentials.verify`` answer for one secret (WP-192): a verdict and a reason keyword only.
+         * @description The latest ``credentials.verify`` answer for one secret (WP-192): a verdict, a reason keyword and the check job.
          */
         CredentialCheckOut: {
             /** At */
             at: string;
+            /** Job Id */
+            job_id?: number | null;
             /** Reason */
             reason: string;
             /** Status */
@@ -5604,6 +5629,14 @@ export interface components {
             suggestions: components["schemas"]["DnsSuggestion"][];
         };
         /**
+         * DnsItemKeys
+         * @description Plan item keys (a queue row's ``item``): an approval that never moves to a row queued since under a reused id.
+         */
+        DnsItemKeys: {
+            /** Items */
+            items: string[];
+        };
+        /**
          * DnsLastRun
          * @description The last reconcile, apply or restore: counts only.
          */
@@ -5862,6 +5895,26 @@ export interface components {
             rejected: number;
         };
         /**
+         * DnsRestampOut
+         * @description A re-stamp approval: the counts plus each approved item's outcome.
+         */
+        DnsRestampOut: {
+            /** Applied */
+            applied: number;
+            /** Backup Id */
+            backup_id: number | null;
+            /** Failed */
+            failed: number;
+            /** Reason */
+            reason: string;
+            /** Rows */
+            rows: components["schemas"]["DnsRowOut"][];
+            /** Skipped */
+            skipped: number;
+            /** Status */
+            status: string;
+        };
+        /**
          * DnsRestoreBody
          * @description ``force`` lifts the write cap.
          */
@@ -5871,6 +5924,24 @@ export interface components {
              * @default false
              */
             force: boolean;
+        };
+        /**
+         * DnsRowOut
+         * @description One approved item's outcome: applied | skipped | failed, with the reason when it was not applied.
+         */
+        DnsRowOut: {
+            /** Item */
+            item: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "applied" | "skipped" | "failed";
         };
         /**
          * DnsRunOut
@@ -8802,7 +8873,7 @@ export interface components {
         };
         /**
          * SecretSaved
-         * @description The result of a ``PUT``; ``job_id`` is set for ``reset``.
+         * @description The result of a ``PUT``; ``job_id`` is the reset job for ``reset``, the queued credential check for ``current``.
          */
         SecretSaved: {
             /** Action */
@@ -9190,7 +9261,7 @@ export interface components {
             /** Id */
             id: string;
             /** Install Auth Mode */
-            install_auth_mode?: ("sso" | "sso+bypass" | "app") | null;
+            install_auth_mode?: ("sso" | "sso+bypass" | "sso+strict" | "app") | null;
             /** Install Exposure */
             install_exposure?: ("internal" | "lan" | "domain") | null;
             /** Install Note */
@@ -13003,6 +13074,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DnsRejected"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dns_pending_restamp_api_dns_pending_restamp_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsItemKeys"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsRestampOut"];
                 };
             };
             /** @description Validation Error */

@@ -241,6 +241,17 @@ def test_edge_app_login_only_check_warns_for_an_app_without_a_manifest(env):
     assert r.status == "warn" and r.data == {"switched": ["appgone"], "by_default": []}
 
 
+def test_an_adguard_stored_on_its_own_login_before_the_sign_in_default_warns_without_saying_it_was_switched(env):
+    """The real AdGuard manifest defaults to the sign-in: a host stored on ``app`` since before is named, never blamed."""
+    add(env, "adguard", auth="app")
+    ctx = CheckContext(env.settings, env.docker, env.paths, 8800, None, None, env.db, Registry.load())
+    r = edge.check_app_login_only(ctx)
+    assert r.status == "warn" and r.data == {"switched": ["adguard"], "by_default": []}
+    assert "adguard is reachable from the internet behind its own login only" in r.summary
+    assert r.hint == 'Turn "Require StackHull login" on in app detail > Settings > Login (new installs now start behind it).'
+    assert "back on" not in r.hint
+
+
 def test_traefik_addresses_and_trigger(env):
     assert edge.traefik_addresses(env) == frozenset()
     env.docker.add_container("cs-traefik", networks=[env.settings.network.name])
@@ -388,7 +399,7 @@ def test_ping_sources_fall_back_to_the_stored_row_when_docker_is_down(env):
 
 def test_the_plan_renders_the_sources_into_the_middleware(env):
     _observe(env)
-    files, _ = edge._plan(env)  # noqa: SLF001
+    files, _ = edge._plan(env)
     rng = yaml.safe_load(files["dynamic/_middlewares.yml"])["http"]["middlewares"]["cs-ping-allow"]["ipAllowList"]["sourceRange"]
     assert "10.77.0.0/24" in rng and "127.0.0.1/32" in rng
     assert "cs-ping-allow@file" in files["static.yml"].decode()

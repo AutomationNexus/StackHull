@@ -81,6 +81,12 @@ def _owner_value(v: str | None) -> str | None:
 
 
 AuthMode = Literal["sso", "app", "sso+bypass"]
+# ``sso+strict`` is the StackHull sign-in on EVERY path of an app that declares ``bypass_paths``. It is its own value
+# because a plain ``sso`` row written by an earlier release on such an app still means the bypass (see
+# ``AppManifest.effective_auth_mode``); only a manifest that opts in to it (bundled or from a pack) can allow it,
+# never a custom app.
+STRICT_SSO = "sso+strict"
+ManifestAuthMode = Literal["sso", "app", "sso+bypass", "sso+strict"]
 HostCapability = Literal["certs", "gpu", "vpn"]
 Exposure = Literal["internal", "lan", "domain"]
 Port = Annotated[int, Field(ge=1, le=65535)]
@@ -489,6 +495,9 @@ class ContainerSpec(_Model):
     network_mode: Literal["host"] | None = None  # custom apps only (WP-35 guardrail ``host_network``)
     mem_limit: Annotated[str, Field(pattern=_SIZE_RE.pattern)] | None = None  # e.g. 2048m, rendered as-is
     shm_size: Annotated[str, Field(pattern=_SIZE_RE.pattern)] | None = None  # e.g. 1gb, rendered as-is (ADR-020)
+    # true renders ``init: true`` (Docker's init process as PID 1), for an image whose upstream asks for it so
+    # orphaned children are reaped and signals are forwarded; unset renders nothing
+    init: bool = False
     image_healthcheck: Literal["keep", "disable"] = "keep"  # disable: ``healthcheck: {disable: true}`` (ADR-053)
     # WP-325: container hardening defaults. ``no_new_privileges: false`` and ``pids_limit: null`` (no limit) are
     # opt-outs for an image proven to break under them, and need ``hardening_note`` (why, and the evidence).
@@ -581,16 +590,16 @@ class ContainerSpec(_Model):
         if len(set(keys)) != len(keys):
             raise ValueError("duplicate (container, proto) in ports")
         if self.docker_api is not None and self.docker_socket:
-            raise ValueError("docker_api and docker_socket are mutually exclusive (ADR-091)")
+            raise ValueError("docker_api and docker_socket are mutually exclusive")
         if self.update is not None and re.fullmatch(self.update.series, self.tag) is None:
             raise ValueError(f"tag {self.tag!r} does not match update.series")
         if self.update is not None and self.update.ceiling is not None and not self._pin_within_ceiling():
             raise ValueError(f"tag {self.tag!r} is above update.ceiling {self.update.ceiling!r} "
                              "(or reads as no version)")
         if not self.on_default_network and not self.link_networks:
-            raise ValueError("on_default_network: false needs at least one link_networks entry (ADR-093)")
+            raise ValueError("on_default_network: false needs at least one link_networks entry")
         if self.network_mode and (self.link_networks or not self.on_default_network):
-            raise ValueError("link_networks and on_default_network do not go with network_mode (ADR-093)")
+            raise ValueError("link_networks and on_default_network do not go with network_mode")
         if self.owner is not None and self.runs_as != "image":
             raise ValueError("owner is only for runs_as: image (lsio and uid already run as the media ids)")
         if self.pids_limit is not None and not PIDS_LIMIT_MIN <= self.pids_limit <= PIDS_LIMIT_MAX:
@@ -725,7 +734,7 @@ class SidecarSpec(ContainerSpec):
         if self.health is not None and "timeout" in self.health.model_fields_set:
             raise ValueError("health.timeout is not used on a sidecar: main's timeout covers the gate")
         if self.health is not None and not self.essential:
-            raise ValueError("health on an essential: false sidecar is never judged (D47); drop one of them")
+            raise ValueError("health on an essential: false sidecar is never judged; drop one of them")
         if self.hardened and self.cap_add:
             raise ValueError("cap_add needs hardened: false (a sidecar that drops every capability adds none)")
         if self.read_only and not self.hardened:
@@ -756,8 +765,8 @@ class ExposureSpec(_Model):
 class AuthSpec(_Model):
     """Auth modes; ``allowed=None`` is resolved by ``AppManifest.auth_allowed``."""
 
-    default: AuthMode = "sso"
-    allowed: tuple[AuthMode, ...] | None = Field(default=None, min_length=1)
+    default: ManifestAuthMode = "sso"
+    allowed: tuple[ManifestAuthMode, ...] | None = Field(default=None, min_length=1)
     bypass_paths: tuple[HttpPath, ...] = ()
 
     @field_validator("allowed")
@@ -907,7 +916,10 @@ class SecretSpec(_Model):
     # WP-274: another program parses this value strictly; exportarr's arr commands refuse anything but 20-32 letters
     # or digits. Set only where such a program actually reads it (the four Arrs).
     format: Literal["api_key_alnum"] | None = None
-    rotatable: bool = True  # False: rotate and reset answer 409 not_rotatable; current stays allowed
+    # None: the default (a preseed secret is rotatable). Explicit true is required for a ``harvest: none`` secret
+    # to be rotatable, and only while the app ships a ``rotate`` hook (#31); explicit false: rotate and reset answer
+    # 409 not_rotatable, ``current`` stays allowed.
+    rotatable: bool | None = None
     one_shot: bool = False  # an install input, rendered ${CS_SECRET__<NAME>:-} and deleted after readback (R18)
     unless_secret: Annotated[str, Field(pattern=_SECRET_RE.pattern)] | None = None  # one_shot: not asked once it exists
     from_: Annotated[str, Field(pattern=_SECRET_RE.pattern)] | None = Field(default=None, alias="from")
@@ -952,7 +964,7 @@ class SecretSpec(_Model):
             raise ValueError(f"format {self.format!r} needs kind: api_key")
         # WP-274: a value StackHull generates and the operator can rotate; anything else would make the checklist step the
         # link raises unsatisfiable (a read-back value is the app's own, a non-rotatable one cannot be replaced)
-        if self.harvest != "preseed" or not self.rotatable or self.one_shot:
+        if self.harvest != "preseed" or self.rotatable is False or self.one_shot:
             raise ValueError(f"format {self.format!r} needs a preseed, rotatable secret that is not one_shot")
         return self
 
@@ -1404,11 +1416,11 @@ class AppManifest(_Model):
             if not _SIDECAR_RE.match(key) or key == "main":
                 raise ValueError(f"invalid sidecar key {key!r}")
             if key == _DOCKER_API_KEY:
-                raise ValueError(f"sidecar key {key!r} is reserved for the docker_api proxy (ADR-091)")
+                raise ValueError(f"sidecar key {key!r} is reserved for the docker_api proxy")
             if spec.web_port is not None:
                 raise ValueError(f"sidecar {key!r} must not set web_port")
             if spec.docker_api is not None:
-                raise ValueError(f"sidecar {key!r} must not set docker_api (main only, ADR-091)")
+                raise ValueError(f"sidecar {key!r} must not set docker_api (main only)")
         return v
 
     @property
@@ -1445,21 +1457,31 @@ class AppManifest(_Model):
         return allowed
 
     @property
+    def sso_modes(self) -> tuple[str, ...]:
+        """Every allowed mode except ``app``, in order: the SSO variants the Login switch can start behind."""
+        return tuple(a for a in self.auth_allowed if a != "app")
+
+    @property
     def sso_mode(self) -> str | None:
         """The app's SSO mode under the Login switch: the first allowed mode that is not ``app`` (WP-244)."""
-        return next((a for a in self.auth_allowed if a != "app"), None)
+        return next(iter(self.sso_modes), None)
 
     def effective_auth_mode(self, stored: str) -> str:
         """Return the mode in force for a stored ``auth_mode`` (WP-244).
 
         A stored SSO variant this app no longer allows (rows written before the single SSO mode) resolves to
-        the app's SSO mode; ``app`` and any other mode the app does not allow are returned unchanged, so the
-        existing refusals (render, ``edge.set_app``) still apply to them.
+        the mode it rendered when it was written: ``sso+bypass`` when the app declares ``bypass_paths`` and still
+        allows it, else the app's SSO mode. So a plain ``sso`` row of an app that later added ``sso+strict`` keeps
+        its bypass; strict is only ever the stored ``sso+strict``. ``app`` and any other mode the app does not allow
+        are returned unchanged, so the existing refusals (render, ``edge.set_app``) still apply to them.
         """
         if stored in self.auth_allowed:
             return stored
-        if stored in ("sso", "sso+bypass") and (sso := self.sso_mode) is not None:
-            return sso
+        if stored in ("sso", "sso+bypass"):
+            if self.auth.bypass_paths and "sso+bypass" in self.auth_allowed:
+                return "sso+bypass"
+            if (sso := self.sso_mode) is not None:
+                return sso
         return stored
 
     @property
@@ -1638,7 +1660,7 @@ class AppManifest(_Model):
             # ADR-093 amendment (WP-267): a sidecar may join a link network beside the StackHull network (the registry allowlist
             # says which); it never leaves the StackHull network, publishes a port or runs in another namespace
             if not c.on_default_network:
-                yield f"sidecars.{key}: on_default_network is for the main container only (ADR-093)"
+                yield f"sidecars.{key}: on_default_network is for the main container only"
             if c.link_networks and (c.ports or c.network_mode or c.devices):
                 yield f"sidecars.{key}: a sidecar on a link network publishes no port and takes no device"
             # WP-278: owner names who owns the app's config dirs, which only the main container decides
@@ -1646,7 +1668,7 @@ class AppManifest(_Model):
                 yield f"sidecars.{key}.owner: owner is for the main container only"
         main = self.containers.main
         if "vpn" in self.capabilities and (main.link_networks or not main.on_default_network):
-            yield "containers.main.link_networks: an app with capability vpn cannot join a link network (ADR-093)"
+            yield "containers.main.link_networks: an app with capability vpn cannot join a link network"
         yield from self._setting_problems(refs)
         if self.raw_tcp:
             yield from self._raw_tcp_problems()
@@ -1666,6 +1688,8 @@ class AppManifest(_Model):
             yield "first_visitor_admin: needs own_login: true (an app with no login has no administrator to make)"
         if self.auth.default not in self.auth_allowed:
             yield "auth.default: not in allowed"
+        if STRICT_SSO in self.auth_allowed and not self.auth.bypass_paths:
+            yield f"auth: {STRICT_SSO} needs auth.bypass_paths (without them plain sso is already strict)"
         # a staged install needs a probe that proves the first account exists; a login-policy app still needs login_check
         staged_probe = self.login_check is not None or (
             self.install_auth is not None and self.setup_check is not None)

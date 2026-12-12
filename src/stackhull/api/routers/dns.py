@@ -169,6 +169,27 @@ class DnsRunOut(BaseModel):
     backup_id: int | None
 
 
+class DnsItemKeys(BaseModel):
+    """Plan item keys (a queue row's ``item``): an approval that never moves to a row queued since under a reused id."""
+
+    model_config = ConfigDict(extra="forbid")
+    items: list[Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")]]
+
+
+class DnsRowOut(BaseModel):
+    """One approved item's outcome: applied | skipped | failed, with the reason when it was not applied."""
+
+    item: str
+    status: Literal["applied", "skipped", "failed"]
+    reason: str = ""
+
+
+class DnsRestampOut(DnsRunOut):
+    """A re-stamp approval: the counts plus each approved item's outcome."""
+
+    rows: list[DnsRowOut]
+
+
 class DnsRejected(BaseModel):
     """How many queue rows were rejected."""
 
@@ -367,7 +388,7 @@ def dns_verify(rt: Runtime) -> dict[str, Any]:
         name = tlsa_keys.mail_cert(rt)
         if name:
             cur, nxt = tlsa_keys.current_spki(rt, name), tlsa_keys.next_spki(rt, name)
-    except Exception:  # noqa: BLE001 - a key lookup never fails the verification
+    except Exception:  # a key lookup never fails the verification
         pass
     state, records = live.tlsa_records(extras.tlsa_name(zone))
     hexes = {h for (usage, sel, match, h) in records if (usage, sel, match) == (3, 1, 1)}
@@ -423,6 +444,19 @@ def dns_pending_apply(body: DnsIds, rt: Runtime) -> dict[str, Any]:
     if res.status == "skipped" and "in progress" in res.reason:
         raise _unavailable(res.reason)
     return _run_out(res)
+
+
+@router.post("/pending/restamp", response_model=DnsRestampOut, **_SENSITIVE)
+def dns_pending_restamp(body: DnsItemKeys, rt: Runtime) -> dict[str, Any]:
+    """Approve re-stamp rows by item key (never a queue id); any other row under a key is refused unwritten.
+
+    Each row is checked like ``/pending/apply`` (a backup first, the live record re-read) and only its note is
+    written. ``rows`` gives every approved key's outcome. Needs a recent re-auth.
+    """
+    res = reconcile.restamp_pending(rt, body.items)
+    if res.status == "skipped" and "in progress" in res.reason:
+        raise _unavailable(res.reason)
+    return {**_run_out(res), "rows": res.rows}
 
 
 @router.post("/pending/reject", response_model=DnsRejected)

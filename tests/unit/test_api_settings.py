@@ -6,6 +6,7 @@ import sys
 
 import pytest
 from _api_helpers import make_api
+from _auth_helpers import PASSWORD, Browser, freeze, setup_admin
 
 from stackhull.api.routers import settings as settings_router
 from stackhull.core import activity
@@ -261,6 +262,21 @@ def test_a_second_ownership_job_is_409_job_conflict(api):
     assert (again.status_code, again.json()["code"]) == (409, "job_conflict")
 
 
+@pytest.mark.usefixtures("cheap_hash")
+@pytest.mark.parametrize("route", ["/api/settings/storage/layout", "/api/settings/storage/ownership"])
+def test_the_storage_jobs_need_a_fresh_reauth(api, monkeypatch, route):
+    clock = freeze(monkeypatch)
+    setup_admin(api)
+    b = Browser(api)
+    assert b.login().status_code == 200
+    clock.advance(seconds=400)
+    stale = b.post(route)
+    assert (stale.status_code, stale.json()["code"]) == (403, "reauth_required")
+    assert api.rt.runner.list(status="queued") == []
+    assert b.post("/api/auth/reauth", {"password": PASSWORD}).status_code == 200
+    assert b.post(route).status_code == 202
+
+
 def test_certs_consumers_must_be_known_apps(api):
     r = api.client().put("/api/settings/certs", json={"consumers": ["nope"]})
     assert r.status_code == 422 and "unknown app" in r.json()["message"]
@@ -357,6 +373,16 @@ def test_edge_put_choosing_a_domain_ends_domain_skipped_in_the_check_too(api, mo
                                           "tcp_entrypoints": {"testport": 32400}})
     assert r.status_code == 422 and r.json()["detail"]["errors"][0]["loc"] == ["tcp_entrypoints"]
     assert api.rt.store.get("edge").raw_tcp is False
+
+
+def test_edge_put_choosing_a_domain_checks_the_ports_already_stored(api, monkeypatch):
+    _raw_app(monkeypatch)
+    c = api.client()
+    assert c.put("/api/settings/edge", json={"domain": None, "domain_skipped": True, "raw_tcp": True,
+                                             "tcp_entrypoints": {"testport": 32400}}).status_code == 200
+    r = c.put("/api/settings/edge", json={"domain": "example.com"})
+    assert r.status_code == 422 and r.json()["detail"]["errors"][0]["loc"] == ["domain"]
+    assert api.rt.store.get("edge").domain != "example.com"
 
 
 def test_edge_put_without_a_domain_accepts_what_the_render_would_skip(api, monkeypatch):

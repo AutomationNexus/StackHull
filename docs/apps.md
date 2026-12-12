@@ -57,7 +57,8 @@ update of generation 0 stops at 0.15.5, and `cs app upgrade stalwart` is the onl
 
 Inside generation 1, an ordinary update (1.1.1 to 1.2.x) runs a `post_update` step once after the health check:
 one extra brief restart of Stalwart migrates the default roles' permissions (a marker file `cs-role-permissions`
-in Stalwart's config directory records it). A failure is a warning, never a rollback, and does not fail the
+in Stalwart's config directory records the release it ran for, so a later 1.2.x release that adds permissions,
+1.2.4 for one, runs it once more). A failure is a warning, never a rollback, and does not fail the
 update; `cs redeploy stalwart` retries it. `cs app upgrade stalwart` runs it once after its verify (one more
 restart); on a host with SnappyMail linked, the link sync that verify triggers may apply the step first, and the
 job's own retry afterwards is idempotent. A fresh install enables Exchange; an upgraded host keeps it off.
@@ -96,12 +97,20 @@ as `apps.stalwart_exchange`. See `docs/operator/mail-exchange.md`.
 and has a web dashboard. StackHull runs the upstream image `ghcr.io/tombii/better-ccflare` (pinned, semver `3.x`)
 with the image's own default command (`--serve --port 8080`). The host is `ccflare.<domain>`.
 
-- **Login split.** The default login mode is `sso+bypass`: the dashboard and `/api` need the StackHull sign-in. `/v1` (the
-  proxy API) and `/health` bypass it, because API clients cannot sign in through a browser flow. The bypass matches
-  exactly `/v1` and paths under `/v1/`, so `/v1x` stays behind SSO. `/v1` is protected by better-ccflare's own
-  `btr-` API keys: create one in the dashboard before you point a client at it. `cs doctor` warns
-  (`apps.ccflare_api_keys`) when the app is on the domain and no active key exists, because then `/v1` is open to
-  anyone who can reach it. The check reads `api_keys.is_active` from the database read-only and never prints a key.
+- **Login split.** A fresh install starts on `sso+strict`: the StackHull sign-in covers every path, `/v1` included,
+  until the app's own login is verified. The login policy then moves it to `app`, where `/v1` (the proxy API) and
+  `/health` are reachable by clients that authenticate with better-ccflare's own `btr-` API keys, while the dashboard
+  and `/api` keep the app's login. Create a key in the dashboard before you point a client at it. The `sso+bypass`
+  mode does the reverse: the dashboard and `/api` keep the StackHull sign-in while `/v1` and `/health` bypass it,
+  because API clients cannot sign in through a browser flow. The bypass matches exactly `/v1` and paths under `/v1/`,
+  so `/v1x` stays behind SSO. A fresh install never chooses it and the panel's switch does not offer it (on sets
+  `sso+strict`); it is what a host that installed better-ccflare before `sso+strict` existed keeps, and a plain `sso`
+  stored by such a release also still renders the bypass. The bypass is not temporary: the login policy only moves a
+  row it is still checking (`pending` or `unconfirmed`), so a host whose policy row is already settled stays on
+  `sso+bypass` until the operator changes it through `PUT /api/apps/better-ccflare/auth-mode`. `cs doctor` fails
+  (`apps.ccflare_api_keys`) when the app is on the domain, has no active key and its mode leaves `/v1` open
+  (`sso+bypass` or `app`) — reachable without the StackHull sign-in; under `sso+strict` it reports ok, because
+  nothing is reachable. The check reads `api_keys.is_active` from the database read-only and never prints a key.
 - **Clients.** Set `ANTHROPIC_BASE_URL=https://ccflare.<domain>` and `ANTHROPIC_AUTH_TOKEN=btr-...`.
 - **Settings** (`cs app settings better-ccflare`, or the app's Settings tab): `lb_strategy` (default
   `session-affinity`, which is not upstream's default `session`: a client that sends no `metadata.user_id` is routed
@@ -117,6 +126,26 @@ with the image's own default command (`--serve --port 8080`). The host is `ccfla
 - **Moving from a standalone install.** Stop the old instance first: the OAuth refresh tokens rotate, so two
   instances on one database log each other out. The takeover and import of the old data is
   `cs install better-ccflare --take-over-route <host> --import <tar>`.
+
+## AdGuard: the StackHull sign-in goes first
+
+AdGuard's own sign-in limiter sees every visitor as the proxy address, so failed sign-ins from anyone pause everyone's
+sign-in, the admin's included. A new AdGuard install therefore starts on `sso+bypass`, the **Require StackHull login**
+switch on: the StackHull sign-in is in front of the panel, and AdGuard's own login stays on behind it. The DNS client
+paths bypass the StackHull sign-in because DNS clients cannot sign in to it: DoH at `/dns-query` (also
+`/dns-query/<clientid>`) and the Apple profile downloads under `/apple/`. They keep answering with no session.
+
+- **Two sign-ins.** The admin signs in to StackHull, then to AdGuard (`cs credentials reveal adguard admin_password`).
+- **Basic-auth clients.** An AdGuard mobile app or script that signs in to the panel host directly (Basic auth) is
+  answered by the StackHull sign-in first and loses that path.
+- **Switching back.** Turn **Require StackHull login** off in the app's Settings (this is `app` mode, AdGuard's own login
+  only; it asks for re-auth). That restores the direct path and brings the exposure above back. Choosing `app` mode in the
+  install dialog's advanced settings does the same for a new install.
+- **Installed hosts.** Nothing changes on upgrade: an AdGuard stored on `app` stays on `app`, and one stored on `sso+bypass`
+  stays there. Only a new install takes the new default, unless a stored login setting survived from a previous install
+  (a removed and reinstalled AdGuard keeps the login it had stored).
+
+See [security.md](security.md#adguard-signs-in-twice) for the login table.
 
 ## App logs in the dashboard
 
@@ -280,8 +309,11 @@ its login, and links it to the apps that are there (see [capabilities.md](capabi
 | Cleanuparr | Downloads | Removes stalled, failed and blocked downloads from qBittorrent, SABnzbd and the Arrs | `domain`, or `internal`; never `lan` | Its own login (`admin`, generated password); the StackHull sign-in can be added |
 
 - **Lidarr** ([project](https://github.com/Lidarr/Lidarr)) runs the LinuxServer image `lscr.io/linuxserver/lidarr`
-  (pinned, on port 8686). It is an Arr like Sonarr: StackHull sets its API key and its login before the first start (a
-  Forms login, required from every address), links it to qBittorrent, SABnzbd and Plex, and Prowlarr gets a
+  (pinned, on port 8686). It is an Arr like Sonarr: StackHull passes it its API key at the first start and sets its login
+  during install, once the app answers (a Forms login, required from every address). With a domain the app starts behind
+  the StackHull sign-in. With no domain yet it is published on the host's LAN address and has no login until that step
+  has run, so anyone on the LAN who reaches it in that short window could set one first; install it on a network you
+  trust. StackHull links it to qBittorrent, SABnzbd and Plex, and Prowlarr gets a
   `Lidarr (CS)` application that syncs indexers to it. It can run behind the shared VPN. It saves into the `music`
   library (`<data_root>/media/music`) and sends downloads to the category `lidarr`. On a host that predates
   Lidarr, installing it adds both names to Settings, Media and creates the folders (names already there are never
@@ -544,15 +576,20 @@ On the command line `cs install <app>` prints the same sentences and asks `Insta
 
 ## Login (domain apps)
 
-Each app has exactly one StackHull login mode: `sso`, or `sso+bypass` when it declares `bypass_paths` (paths
-such as `/api` that skip the panel check, so mobile apps and other services can use the app's own key).
+Each app has one StackHull login mode that the panel switch turns on. For most apps it is `sso`. An app that
+declares `bypass_paths` (paths such as `/api` that skip the panel check, so mobile apps and other services can use
+the app's own key) uses `sso+bypass` instead: adguard, audiobookshelf, bazarr, jackett, jellyfin, lidarr, prowlarr,
+radarr, sabnzbd, sonarr, tautulli and whisparr. Better-ccflare is the exception: its switch sets `sso+strict` (the
+sign-in on every path, its bypass paths included), and `sso+bypass` is a second mode only the API and an install
+request can set.
 An app with its own login gets one **Require StackHull login** switch in its Settings:
 
-- **On**: the StackHull login applies (the app's single SSO mode).
+- **On**: the StackHull login applies (the app's mode above; a mode set through the API is kept as it was).
 - **Off** (`app`): the StackHull login is skipped and only the app's own login protects it. Allowed only while
   that login is on; a guard checks every 15 minutes and turns the StackHull login back on if it is off.
 
-An app with its own login keeps it by default: StackHull sets the login up (a generated or seeded
+An app with its own login keeps it by default (AdGuard is the one exception: a new install starts behind the
+StackHull sign-in, see [AdGuard](#adguard-the-stackhull-sign-in-goes-first)): StackHull sets the login up (a generated or seeded
 password, a claimed first admin) and shows it under Credentials. A **new install** of an app whose login StackHull
 sets up renders with the StackHull login in front first, and moves to the app's own login once StackHull has verified it
 works. If the check cannot confirm the login, the StackHull login stays on, the app's checklist says so, and
@@ -564,6 +601,20 @@ An app with only one possible state (no own login, or only its own login) shows 
 Some apps are locked to one mode (chrome and firefox to SSO; plex, seerr and wizarr to their own login).
 CrossSeed has no web login and stays internal-only. Changing the mode asks for re-auth. See
 [security.md](security.md#which-apps-use-which-login) for the app-by-app table.
+
+Chrome and Firefox are more than a browser tab behind that sign-in. Each is a full desktop in its container: the
+profile (cookies, saved logins, history) survives restarts, and the browser reaches whatever the host's network
+reaches, your LAN included. Anyone signed in to StackHull can therefore use that browser with its saved logins
+and its LAN reach. Treat the panel login as the key to it, and remove the app when you no longer need it
+([security.md](security.md#documented-exceptions)).
+
+SnappyMail shows why a new install can wait behind the StackHull sign-in. Its own login is the admin password the
+app generates on the first visit to its admin page, which StackHull makes at install and then stores under
+Credentials. Until the app has that password, its admin page would let anyone in without one, so the app's login
+check never reads `on` (it reads `unknown` before the app has written its configuration file, then `off`), the
+StackHull sign-in stays on, and `cs doctor` lists the app under `auth.login_policy`. On a
+domain nothing is reachable without a login in that window. The check runs right after the install, then every
+15 minutes, and moves the app to its own login once the password is set.
 
 Plex can additionally be served on its own client port through the edge: turn on **Settings → Domain & certs →
 Raw TCP routes** and Traefik publishes 32400 on its own entrypoint, forwarding the connection to Plex without
@@ -616,6 +667,23 @@ container: `cli db:admin:reset` (it asks for the new password, which must be at 
 two-factor authentication) or `cli db:admin:reset --password <new password>`. Record the new value back with
 `cs credentials set wg-easy password --current` (the value is read from stdin); otherwise the daily check
 reports the stored password as rejected.
+
+For an app with a credentials check, `cs credentials set <app> <name> --current` waits for the check it starts
+and prints the verdict: `stored and verified: the app accepts it`, `stored, but the app rejects it (<reason>)`
+(exit 1; the value stays stored, so fix it in the app or set the right one) or `not confirmed (<reason>)`.
+When the check could not run (the app was busy the whole time, or has no image to check with) the command prints
+`not checked; run cs credentials verify <app>` and exits 0; when the check job itself failed it prints
+`the check did not finish (<status>): cs credentials verify <app>` and exits 0. `--no-wait` prints the check's job
+id instead. The panel shows the same check as a job.
+
+The check also runs after every install, redeploy, start, restart and rotation of the app and once a day. When
+an automatic check finds a stored value the app now refuses, StackHull sends a `credential_rejected` notification
+(warning) once; it sends no further login with that value until the value changes or you check it by hand
+(`cs credentials verify <app>`).
+
+A rotation stores the new value only after the app has started with it and passed its health gate. An app pack
+can ship a `rotate` hook that also writes the new value into the app's own copy; see
+[App packs](app-packs.md#credentials-a-pack-seeds-itself).
 
 ## Container hardening
 

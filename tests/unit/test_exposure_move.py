@@ -617,6 +617,7 @@ def test_the_move_triggers_the_dns_reconcile_and_the_forward_check():
     from stackhull.net import forward
 
     assert "edge.set_app" in reconcile.TRIGGERS and "edge.set_app" in forward.TRIGGERS
+    assert "edge.recover_move" in reconcile.TRIGGERS and "edge.recover_move" in forward.TRIGGERS  # a settled move too
 
 
 def test_every_host_of_a_moved_app_follows_the_domain(world):

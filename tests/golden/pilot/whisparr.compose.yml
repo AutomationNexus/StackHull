@@ -10,13 +10,12 @@ services:
       PGID: '911'
       PUID: '911'
       UMASK: '002'
-      WHISPARR__AUTH__APIKEY: ${CS_SECRET__API_KEY:?missing}
     image: ghcr.io/hotio/whisparr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: whisparr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:057080934bda850cc7915653cbbd9e44036f3a6f9be31ec953d2971be9cf4a14
+      io.stackhull.render-hash: sha256:86715f2c9f6e8afdcf1cfce06a7938c33946422a316b14e7b77055d052b57d42
       io.stackhull.rev: '1'
       io.stackhull.service: whisparr
       io.stackhull.tag: v2-2.3.0-release.455

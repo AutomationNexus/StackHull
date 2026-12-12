@@ -20,6 +20,18 @@ test('one switch and no mode select for an app with its own login', () => {
   expect(screen.getByText('Without StackHull login: /hook')).toBeInTheDocument()
 })
 
+test('a strict sso mode does not claim a bypass', () => {
+  render(<LoginField name="Heimdall" auth={{ mode: 'sso', allowed: ['sso', 'app'], bypass_paths: ['/hook'] }}
+    exposure="domain" mode="sso" onSet={async () => {}} />)
+  expect(screen.getByLabelText('Require StackHull login')).toBeChecked()
+  expect(screen.queryByText(/Without StackHull login/)).toBeNull()
+})
+
+test('a sso+bypass mode names the bypass paths', () => {
+  show({ mode: 'sso+bypass' })
+  expect(screen.getByText('Without StackHull login: /hook')).toBeInTheDocument()
+})
+
 test('switching off on a lan app sets app at once', async () => {
   const onSet = show()
   await userEvent.click(screen.getByLabelText('Require StackHull login'))
@@ -34,7 +46,7 @@ test('switching on sends the app\'s SSO mode', async () => {
   expect(onSet).toHaveBeenCalledWith('sso+bypass')
 })
 
-test('a domain app asks first (S23) and Keep leaves it alone', async () => {
+test('a domain app asks first and Keep leaves it alone', async () => {
   const onSet = show({ exposure: 'domain' })
   await userEvent.click(screen.getByLabelText('Require StackHull login'))
   expect(screen.getByRole('alert')).toHaveTextContent('behind its own login only. The StackHull login is no longer required')

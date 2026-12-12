@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router'
-import { ApiError, describeError, post, safeNext, type Schemas } from '../api/client'
+import { ApiError, describeError, isTransportError, post, safeNext, UNREACHABLE, type Schemas } from '../api/client'
 import { useAuth } from '../auth/context'
 import { Brand } from '../components/Brand'
+import { ServerUnreachable } from '../components/ServerUnreachable'
 import { Button } from '../components/ui/Button'
 import { Field, Input, Toggle } from '../components/ui/Field'
 import { useTheme } from '../components/shell/useTheme'
@@ -15,7 +16,7 @@ import { useTheme } from '../components/shell/useTheme'
  * attaches it to the second request and this code never reads or stores it.
  */
 export function Login() {
-  const { status, login, refresh } = useAuth()
+  const { status, error: probeError, login, refresh } = useAuth()
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const [username, setUsername] = useState('')
@@ -42,6 +43,8 @@ export function Login() {
 
   if (status === 'setup') return <Navigate to="/setup" replace />
   if (status === 'authed') return <Navigate to={safeNext(params.get('next'))} replace />
+  if (status === 'unreachable') return <ServerUnreachable />
+  if (status === 'error') return <ServerUnreachable problem={probeError} />
 
   const wait = Math.max(0, Math.ceil((lockedUntil - now) / 1000))
 
@@ -53,7 +56,8 @@ export function Login() {
       setLockedUntil(Date.now() + s * 1000)
       setError(`Too many attempts, try again in ${Math.ceil(s / 60)} minutes`)
     } else {
-      setError(err instanceof ApiError ? describeError(err) : 'Sign-in failed')
+      // A rejected fetch is not a refused sign-in: say the server did not answer instead of "Sign-in failed".
+      setError(err instanceof ApiError ? describeError(err) : isTransportError(err) ? UNREACHABLE : 'Sign-in failed')
     }
   }
 

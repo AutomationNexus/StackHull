@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { configureClient } from '../../api/client'
 import { NAV } from '../../nav'
-import { res, sent, stubFetch } from '../../test/helpers'
+import { held, res, sent, sentCount, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { Auth, PASSWORD_ONLY_NOTE } from './Auth'
 
@@ -32,7 +32,7 @@ test('the password-only note shows exactly while a domain is set', async () => {
   expect(await screen.findByText('SSO cookie domain: .example.com')).toBeInTheDocument()
 })
 
-test('the note text is the ADR-013 wording', () => {
+test('the note text is the agreed wording', () => {
   expect(PASSWORD_ONLY_NOTE).toBe(
     'The panel login is password-only and the panel is reachable from the internet. Use a long unique password, or reach the panel through an SSH tunnel.',
   )
@@ -69,7 +69,7 @@ test('the password change clears every input and says other logins were signed o
   for (const l of ['Current password', 'New password', 'Confirm new password']) expect(screen.getByLabelText(l)).toHaveValue('')
 })
 
-test('with TOTP on the password change asks for a code and sends it (WP-103)', async () => {
+test('with TOTP on the password change asks for a code and sends it', async () => {
   const f = stubFetch(routes(null, { 'GET /api/auth/totp': totp(true), 'POST /api/auth/password': res(undefined, 204) }))
   open()
   await userEvent.type(await screen.findByLabelText('Current password'), 'TEST-old')
@@ -186,4 +186,39 @@ test('turning the factor off asks for re-auth and retries the DELETE', async () 
   open()
   await userEvent.click(await screen.findByRole('button', { name: 'Turn off two-factor authentication' }))
   await waitFor(() => expect(deletes).toBe(2))
+})
+
+// The 422 names the field it is about; the message belongs at that field, not only in the generic line under the form.
+test('a 422 on the sessions form shows its message at the field it names and marks only that field invalid', async () => {
+  stubFetch(routes(null, {
+    'PUT /api/settings/auth': res({
+      code: 'validation_error', message: 'invalid auth settings',
+      detail: { errors: [{ loc: ['body', 'session_idle'], msg: 'must not be longer than the session lifetime', type: 'value_error' }] },
+    }, 422),
+  }))
+  open()
+  const idle = await screen.findByLabelText('Idle timeout (hours)')
+  await userEvent.clear(idle)
+  await userEvent.type(idle, '9999')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('must not be longer than the session lifetime')).toBeInTheDocument()
+  expect(idle).toHaveAttribute('aria-invalid', 'true')
+  expect(idle).toHaveAccessibleDescription(/must not be longer than the session lifetime/)
+  expect(screen.getByLabelText('Session lifetime (hours)')).not.toHaveAttribute('aria-invalid')
+  expect(screen.getByText('invalid auth settings')).toBeInTheDocument()
+})
+
+test('Save on the sessions form is busy while the request is out, so a double click saves once', async () => {
+  const put = held(group({}))
+  const f = stubFetch(routes(null, { 'PUT /api/settings/auth': put.route }))
+  open()
+  await userEvent.clear(await screen.findByLabelText('Idle timeout (hours)'))
+  await userEvent.type(screen.getByLabelText('Idle timeout (hours)'), '12')
+  await userEvent.dblClick(screen.getByRole('button', { name: 'Save' }))
+  expect(sentCount(f, 'PUT /api/settings/auth')).toBe(1)
+  expect(screen.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-busy', 'true')
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await put.answer()
+  expect(await screen.findByText('Saved.')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save' })).not.toHaveAttribute('aria-busy')
 })

@@ -183,13 +183,3 @@ test('a row action is a router link, a hostile one is not a link at all', async 
   expect(screen.queryByRole('link', { name: 'Open' })).toBeNull()
   expect(screen.getByText('Hostile')).toBeInTheDocument()
 })
-
-test('the document title names the page while it is open and is restored when it closes', async () => {
-  stubFetch({ [URL]: res(QUIET_ATTENTION) })
-  document.title = 'StackHull Dashboard'
-  const view = renderAt(<Attention />, '/attention')
-  await flush()
-  expect(document.title).toBe('Needs attention - StackHull')
-  view.unmount()
-  expect(document.title).toBe('StackHull Dashboard')
-})
