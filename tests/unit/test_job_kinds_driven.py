@@ -97,8 +97,13 @@ def world(request, state_dir, tmp_path, monkeypatch):
     monkeypatch.setenv("CS_INSTALL_ROOT", str(tmp_path / "install"))
     # the dry-run reads the host's own v1 install: always a synthetic one, never this machine's (built when asked)
     v1 = []
-    monkeypatch.setattr(migrate_jobs, "make_host_env",
-                        lambda: (v1 or v1.append(build_v1(tmp_path, extras=True)))[0].env)  # fmt: skip
+
+    def host_env():
+        if not v1:
+            v1.append(build_v1(tmp_path, extras=True))
+        return v1[0].env
+
+    monkeypatch.setattr(migrate_jobs, "make_host_env", host_env)
     opened, drivers = [], []
 
     def build(shipped=(), installed=True):
