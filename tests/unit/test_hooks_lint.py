@@ -1,4 +1,4 @@
-"""WP-20a: hooks may import only the allowlist (RC-2, SECURITY S10)."""
+"""Hooks may import only the allowlist: stdlib names, the lifecycle hook API and the naming module."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 ALLOWED = {
     "json", "re", "base64", "hashlib", "hmac", "secrets", "xml.etree.ElementTree", "configparser",
-    "dataclasses", "typing", "datetime", "__future__", "stackhull.lifecycle.hooks",
+    "dataclasses", "typing", "datetime", "__future__", "stackhull.lifecycle.hooks", "stackhull.core.naming",
 }  # fmt: skip
 
 

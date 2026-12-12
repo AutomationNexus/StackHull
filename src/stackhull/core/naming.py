@@ -36,8 +36,11 @@ def env(name: str) -> str:
     return ENV_PREFIX + name
 
 
-# Stored on hosts and in backup archives. Changing TAG must keep the old names readable: archives by the
-# magic's shape, and the database (with the copy a self-update keeps beside it) by a migration.
+# Stored on hosts and in backup archives. Changing TAG must keep every old name readable. Before the tag
+# moves: read the old config file and database first (rename or a read fallback), match backup archives by
+# the magic's shape rather than its exact bytes, accept the old root marker in adopt's target checks, and
+# resolve the database copy a self-update keeps beside the old file. Panel session cookies and any CS_*
+# variables hosts set are expected to reset with the tag; say so in the release notes.
 CONFIG_FILE = f"{TAG}.toml"
 DB_FILE = f"{TAG}.db"
 DB_SIDE = ("-wal", "-shm", "-journal")
@@ -48,7 +51,7 @@ BACKUP_MAGIC = f"{TAG.upper()}BK1\n".encode()
 
 PREFIX = f"{TAG}-"
 PROJECT_ID_MAX = 32  # the app id cap; the project name is ``PREFIX`` plus up to this many characters
-PROJECT_RE = re.compile(re.escape(PREFIX) + r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
+PROJECT_RE = re.compile(rf"^{re.escape(PREFIX)}[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 LABEL_PREFIX = "io.stackhull."  # fixed
 
 
@@ -64,9 +67,9 @@ def container(app: str, key: str = "main") -> str:
 
 def app_of(name: str) -> str | None:
     """Return the app id of a project name, or ``None`` when ``name`` does not carry the prefix or has no id."""
-    if not name.startswith(PREFIX):
+    if PROJECT_RE.fullmatch(name) is None:
         return None
-    return name[len(PREFIX):] or None
+    return name[len(PREFIX):]
 
 
 def stack_network(stack: str) -> str:

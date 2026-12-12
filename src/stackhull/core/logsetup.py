@@ -17,7 +17,7 @@ from stackhull.core.redaction import MASK, RedactingFormatter, _redacts
 
 FORMAT = "%(levelname)s %(name)s: %(message)s"
 LOG_LEVEL_ENV = naming.env("LOG_LEVEL")
-CTX_FORMAT = "%(levelname)s %(name)s%(cs_ctx)s: %(message)s"  # cs_ctx: WP-338, "" without context
+CTX_FORMAT = "%(levelname)s %(name)s%(cs_ctx)s: %(message)s"  # cs_ctx: "" when no context is set
 PRIORITY = {
     logging.DEBUG: 7, logging.INFO: 6, logging.WARNING: 4, logging.ERROR: 3, logging.CRITICAL: 2,
 }  # fmt: skip
