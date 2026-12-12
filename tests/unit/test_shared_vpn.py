@@ -87,7 +87,7 @@ def test_a_shared_member_golden_joins_the_shared_gluetun_and_keeps_nothing_of_it
     assert app["network_mode"] == f"container:{vpn.SHARED_CONTAINER}"
     assert not {"ports", "networks", "extra_hosts"} & set(app)
     assert app["depends_on"] == {"qbittorrent-exporter": {"condition": "service_started"}}
-    # the exporter is the one part that stays outside the namespace, on the Stackhull and observe networks
+    # the exporter is the one part that stays outside the namespace, on the StackHull and observe networks
     assert set(svcs["qbittorrent-exporter"]["networks"]) == {"stackhull", "cs-observe"}
 
 
@@ -789,7 +789,7 @@ def test_vpn_redeploy_heals_stuck_members_and_skips_stopped_and_held_ones(srt, m
     monkeypatch.setattr(shared_vpn, "restart_onto_namespace", lambda c, a: seen.append(("recreate", a)))
     monkeypatch.setattr(shared_vpn, "health_gate", lambda c, m, **kw: seen.append(("gate", m.id)))
     shared_vpn._redeploy_job(ctx, {})
-    assert seen == [("recreate", "a"), ("gate", "a")]  # c stays stopped, b is held
+    assert seen == [("recreate", "a"), ("gate", "a")]  # c stays stopped, b is held (R59)
     assert any("still on a replaced cs-vpn-gluetun: a, b, c" in line for line in ctx.lines)
 
 

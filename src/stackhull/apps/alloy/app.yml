@@ -36,7 +36,7 @@ containers:
       # config.alloy (a template; the log-store link hook rewrites it), read-only
       - { kind: files, target: /etc/alloy }
 # its status page lists every discovered target and the config, and it has no login of its own: it defaults to the
-# domain behind the Stackhull sign-in, or internal on request; never a LAN port
+# domain behind the StackHull sign-in, or internal on request; never a LAN port
 exposure: { default: domain, allowed: [internal, domain] }
 auth: { default: sso, allowed: [sso] }
 health: { http: { container: main, port: 12345, path: /-/ready, expect: [200] }, timeout: 120 }

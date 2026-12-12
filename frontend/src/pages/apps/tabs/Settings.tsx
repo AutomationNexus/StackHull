@@ -19,10 +19,10 @@ type Profile = 'pinned' | 'notify' | 'safe' | 'manual'
 const PROFILES: readonly Profile[] = ['pinned', 'notify', 'safe', 'manual']
 const PROFILE_LABEL: Record<Profile, string> = { pinned: 'Pinned', notify: 'Notify', safe: 'Safe auto', manual: 'Manual' }
 const PROFILE_HELP: Record<Profile, string> = {
-  safe: 'Patch and minor updates at or below the version Stackhull has tested apply automatically inside the update window.',
+  safe: 'Patch and minor updates at or below the version StackHull has tested apply automatically inside the update window.',
   notify: 'Never applied automatically; you are told when an update is available.',
   manual: 'Never applied automatically and never announced; check the Updates page yourself.',
-  pinned: 'Stay on the current image; Stackhull stops checking it.',
+  pinned: 'Stay on the current image; StackHull stops checking it.',
 }
 /** A row's `profile` is a plain string; only the four known values select a radio (anything else disables the group). */
 const asProfile = (v: string | null | undefined): Profile | null =>
@@ -118,7 +118,7 @@ function Form({ app, busy, onJob, onChanged, preview, options, profile, saved, e
   const [errors, setErrors] = useState<Errors>({})
   const [error, setError] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<string | null>(null)
-  const [lanConfirm, setLanConfirm] = useState<LanHold | null>(null) // a LAN subnet that holds the Stackhull network, and the body refused
+  const [lanConfirm, setLanConfirm] = useState<LanHold | null>(null) // a LAN subnet that holds the StackHull network, and the body refused
   const [saving, setSaving] = useState(false) // a save is in flight: the state disables the buttons, the ref also blocks a second submit in the same tick
   const inFlight = useRef(false)
   const lanRef = useRef<HTMLInputElement>(null) // focus goes back here when the LAN confirm is dismissed

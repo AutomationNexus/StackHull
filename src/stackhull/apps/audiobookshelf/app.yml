@@ -59,13 +59,13 @@ secrets:
   # know
   - { name: admin_password, kind: password, harvest: preseed, rotatable: false }
   # shown once by POST /api/api-keys, so it cannot be read back: the hook makes it and stores it at once. A lost key is
-  # replaced by a new one (the stale Stackhull key is deleted)
+  # replaced by a new one (the stale StackHull key is deleted)
   - { name: api_key, kind: api_key, harvest: none }
 # shown while CS holds no admin password for an app that already has its root account (the normal install stores one):
 # the operator signs in themselves or puts the password back under Credentials
 checklist:
   - id: admin-password
-    title: "Audiobookshelf: sign in as admin (or add the admin password under Credentials) so Stackhull can manage it"
+    title: "Audiobookshelf: sign in as admin (or add the admin password under Credentials) so StackHull can manage it"
     unless_secret: admin_password
 # audiobooks and podcasts are the two libraries the hook creates (media/audiobooks, media/podcasts); the layout job makes
 # the folders with the data tree's ownership and mode

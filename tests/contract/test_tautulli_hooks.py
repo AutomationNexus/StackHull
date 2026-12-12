@@ -206,13 +206,13 @@ def test_rotate_clears_the_generated_password_notice(pilot):
 
 
 def legacy_hash(password, salt=b"0123456789abcdef"):
-    """The hash Stackhull wrote before the fix: base64 salt in the string, but PBKDF2 over the decoded salt bytes."""
+    """The hash StackHull wrote before the fix: base64 salt in the string, but PBKDF2 over the decoded salt bytes."""
     key = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600_000, 24)
     return f"PBKDF2$sha256$600000${base64.b64encode(salt).decode()}${base64.b64encode(key).decode()}"
 
 
 def test_the_seeded_hash_is_one_tautulli_itself_accepts():
-    """The old hash used the decoded salt, so Tautulli's check_hash refused every Stackhull-written password."""
+    """The old hash used the decoded salt, so Tautulli's check_hash refused every StackHull-written password."""
     h = tautulli_pbkdf2("a-password")
     assert verify(h, "a-password") and not verify(h, "another") and tautulli_verify("a-password", h)
     assert not tautulli_verify("another", h) and not tautulli_verify_legacy("a-password", h)

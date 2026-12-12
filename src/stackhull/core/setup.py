@@ -137,7 +137,7 @@ def plan_setup(rt: Any, values: SetupValues) -> SetupPlan:
 
     net, mode = cur.network, values.v6_mode or cur.network.v6_mode
     live = rt.docker.network_inspect(net.name)
-    own = _live_subnets(live or {})  # the Stackhull network's own subnets are not a clash
+    own = _live_subnets(live or {})  # the StackHull network's own subnets are not a clash
     taken = ipam.taken_for(rt, "core", own)  # the host, Docker (but this network), every stored subnet
     try:
         if values.v4_subnet and str(net.v4_subnet) != values.v4_subnet:
@@ -181,7 +181,7 @@ def run_setup(rt: Any, values: SetupValues, *, log: Callable[[str], None]) -> Se
     """Run the setup steps in order; a failing setup-phase check stops before any write.
 
     A root declared ``required_external`` must be present and identity-matching before anything is
-    persisted or created: the ``storage.mountpoint`` check fails first, and the
+    persisted or created (R58): the ``storage.mountpoint`` check fails first, and the
     explicit gate below repeats the mount-table test so a race cannot reach the store or the tree.
     """
     plan = plan_setup(rt, values)

@@ -239,10 +239,10 @@ test('a row says an app keeps its own login, or that it is securing first', () =
     member('grafana', { name: 'Grafana', own_login: true, install_auth_mode: 'sso' }),
   ]))
   expect(screen.getByText('Securing… then switches to its own login')).toBeInTheDocument()
-  expect(screen.getByText('Uses its own login (Stackhull creates the admin)')).toBeInTheDocument()
+  expect(screen.getByText('Uses its own login (StackHull creates the admin)')).toBeInTheDocument()
   expect(screen.getByText('Uses its own login')).toBeInTheDocument()
-  expect(screen.getAllByText('Behind Stackhull sign-in')).toHaveLength(1)
-  expect(screen.getByRole('checkbox', { name: 'Radarr' })).toHaveAccessibleDescription('Domain Uses its own login (Stackhull creates the admin)')
+  expect(screen.getAllByText('Behind StackHull sign-in')).toHaveLength(1)
+  expect(screen.getByRole('checkbox', { name: 'Radarr' })).toHaveAccessibleDescription('Domain Uses its own login (StackHull creates the admin)')
 })
 
 // -- the acknowledgement follows the warning -----------------------------------------------------------

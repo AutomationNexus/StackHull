@@ -18,7 +18,7 @@ RISKS = {
     "host_network": "the container shares the host network stack, bypasses the bridge and any port isolation",
     "docker_sock": "Docker socket access is root on the host",
     "cap_add": "added capabilities widen what the container can do on the host",
-    "host_path_outside_roots": "the container can read or change host files outside Stackhull's directories",
+    "host_path_outside_roots": "the container can read or change host files outside StackHull's directories",
 }
 
 

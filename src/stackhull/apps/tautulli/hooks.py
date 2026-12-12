@@ -12,8 +12,8 @@ hashed ``http_password`` and the same hash copied into ``http_generated_password
 login (the plain text only reaches the container log), so a ``http_password`` equal to ``http_generated_password`` is
 unclaimed and gets ours; a different one is the operator's.
 
-The hash itself is also fixed: Tautulli's ``check_hash`` feeds PBKDF2 the base64 *text* of the salt, which Stackhull
-had hashed as decoded bytes, so no Stackhull-written password ever logged in. A hash in that old form still verifies as ours
+The hash itself is also fixed: Tautulli's ``check_hash`` feeds PBKDF2 the base64 *text* of the salt, which StackHull
+had hashed as decoded bytes, so no StackHull-written password ever logged in. A hash in that old form still verifies as ours
 and is rewritten in Tautulli's form.
 """
 
@@ -80,7 +80,7 @@ def configure(ctx):
         have = _bare(ini_get(text, "General", "http_password"))
         generated = _bare(ini_get(text, "General", "http_generated_password"))
         # unclaimed: an older image writes "", a current one a random hash it also keeps as http_generated_password;
-        # a hash Stackhull wrote earlier is ours but Tautulli never accepted it (wrong salt form), so it is redone
+        # a hash StackHull wrote earlier is ours but Tautulli never accepted it (wrong salt form), so it is redone
         unclaimed = not have or have == generated or (tautulli_verify_legacy(pw, have) and not tautulli_verify(pw, have))
         seen["ours"] = unclaimed or tautulli_verify(pw, have)
         if unclaimed:
@@ -104,7 +104,7 @@ PLEX_ONLY = "media-server-plex-only"
 def link_media_server(ctx, provider):
     """Fill the ``[PMS]`` slot with the provider; a slot that points elsewhere is the operator's."""
     if provider.id != "plex":
-        # the slot and the token Stackhull writes are Plex's (Jellyfin has no ``token`` secret here); the operator
+        # the slot and the token StackHull writes are Plex's (Jellyfin has no ``token`` secret here); the operator
         # points Tautulli at another server by hand, and this note says so instead of crashing on that secret
         raise ChecklistPending(PLEX_ONLY, f"Tautulli works with Plex only: point it at {provider.name} by hand under "
                                           "Settings > Plex Media Server")  # fmt: skip

@@ -205,7 +205,7 @@ MACRO_FIX = ("replace the macro in the Stalwart 0.15 settings with its value (or
              "file under /opt/stalwart), then try again")  # fmt: skip
 
 
-CERT_MOUNT = PurePosixPath(CERT_FILES[0]).parents[1]  # ``/opt/certs``: the Stackhull-managed certificate mount
+CERT_MOUNT = PurePosixPath(CERT_FILES[0]).parents[1]  # ``/opt/certs``: the StackHull-managed certificate mount
 
 
 def classify_macro(kind: str, arg: str) -> str:
@@ -216,12 +216,12 @@ def classify_macro(kind: str, arg: str) -> str:
     (the caller still checks its real path).
     """
     if kind == "env":
-        return f"%{{env:{arg}}}% would read the Stackhull process environment"
+        return f"%{{env:{arg}}}% would read the StackHull process environment"
     if arg in CERT_FILES:
         return "skip"
     p = PurePosixPath(arg)
     if p.is_absolute() and ".." not in p.parts and CERT_MOUNT in p.parents:
-        return "skip"  # a leftover certificate file in the Stackhull certificate mount
+        return "skip"  # a leftover certificate file in the StackHull certificate mount
     if not p.is_absolute() or ".." in p.parts or OPT_015 not in p.parents:
         return f"%{{file:{arg}}}% is outside /opt/stalwart"
     return "ok"
@@ -231,8 +231,8 @@ def guard_macros(mod: Any, opt: Path, refusals: list[str], log: Any = None) -> N
     """Replace ``mod.resolve_macros`` so ``convert`` can neither read the environment nor a file outside the copy.
 
     ``%{env:...}%`` refuses. ``%{file:PATH}%`` reads only a PATH under ``/opt/stalwart``, from the work copy ``opt``,
-    and only when its real path stays inside that copy. A certificate file under ``/opt/certs`` (the two Stackhull-managed
-    ones or a leftover from v1) is skipped: the 1.2.x ``configure`` installs the Stackhull certificate itself. Every refusal is appended to ``refusals``; the
+    and only when its real path stays inside that copy. A certificate file under ``/opt/certs`` (the two StackHull-managed
+    ones or a leftover from v1) is skipped: the 1.2.x ``configure`` installs the StackHull certificate itself. Every refusal is appended to ``refusals``; the
     upstream code then skips that value, and ``p2_convert`` fails before the cutover.
     """
     base = opt.resolve()
@@ -260,9 +260,9 @@ def guard_macros(mod: Any, opt: Path, refusals: list[str], log: Any = None) -> N
                 return nested or ""
             verdict = classify_macro(kind, arg)
             if verdict == "skip":
-                errors.append("a certificate file in the Stackhull certificate mount; the 1.2.x configure replaces it")
+                errors.append("a certificate file in the StackHull certificate mount; the 1.2.x configure replaces it")
                 log(f"skipped a certificate macro ({PurePosixPath(arg).name}): the 1.2.x configure installs the "
-                    "Stackhull certificate")  # fmt: skip
+                    "StackHull certificate")  # fmt: skip
                 return ""
             if verdict != "ok":
                 return refuse(errors, verdict)
@@ -330,13 +330,13 @@ def _verify_g1(rt: Any, base_url: str, zone: str, password: str, expect: dict[st
     host = base_url.split("//", 1)[1].rsplit(":", 1)[0]
     want = _leaf(cert_pem) if cert_pem else None
     if cert_pem is not None and want is None:
-        problems.append("the Stackhull certificate (fullchain.pem) cannot be read, so the served one cannot be compared")
+        problems.append("the StackHull certificate (fullchain.pem) cannot be read, so the served one cannot be compared")
     for port in (465, 993):
         got = _served(host, port, f"mail.{zone}")
         if got is None:
             problems.append(f"no TLS on {port}")
         elif want is not None and got != want:
-            problems.append(f"port {port} serves another certificate than the Stackhull one")
+            problems.append(f"port {port} serves another certificate than the StackHull one")
     return problems
 
 
@@ -355,13 +355,13 @@ PROXY_V2_LOCAL = b"\r\n\r\n\x00\r\nQUIT\n\x20\x00\x00\x00"  # PROXY v2 signature
 def _served(host: str, port: int, sni: str) -> bytes | None:
     """Return the leaf served on ``port``, first behind a PROXY v2 LOCAL header, then plain.
 
-    465 and 993 trust PROXY v2 from the Stackhull networks (``PROXIED``), and Stackhull reaches them from inside one, so Stalwart
+    465 and 993 trust PROXY v2 from the StackHull networks (``PROXIED``), and StackHull reaches them from inside one, so Stalwart
     1.x resets a bare TLS hello there (proven on the pinned image); a listener without PROXY takes the plain one.
     """
     for header in (PROXY_V2_LOCAL, b""):
         ctx = ssl.create_default_context()
         ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE  # the leaf is compared to the Stackhull certificate byte for byte instead
+        ctx.verify_mode = ssl.CERT_NONE  # the leaf is compared to the StackHull certificate byte for byte instead
         try:
             with socket.create_connection((host, port), timeout=10) as raw:
                 if header:
@@ -574,7 +574,7 @@ def cutover_images(rt: Any) -> dict[str, dict[str, str]]:
 
 
 def p4_cutover(ctx: Any, images: dict[str, dict[str, str]]) -> None:
-    """Record generation 1 and deploy the 1.2.x manifest: its ``configure`` and the Stackhull admin."""
+    """Record generation 1 and deploy the 1.2.x manifest: its ``configure`` and the StackHull admin."""
     from stackhull.lifecycle import redeploy
 
     generations.set_generation(ctx.runtime.db, APP, 1, job_id=str(ctx.job_id))
@@ -584,7 +584,7 @@ def p4_cutover(ctx: Any, images: dict[str, dict[str, str]]) -> None:
 
 
 def _cert_expected(rt: Any) -> bool:
-    """Whether a Stackhull certificate exists for the app, so a 1.2.x render carries the ``/opt/certs`` mount.
+    """Whether a StackHull certificate exists for the app, so a 1.2.x render carries the ``/opt/certs`` mount.
 
     A host that never issued a certificate has no mount to require: its mail TLS is not managed here, and the
     upgrade must not roll back over it (the gate's fresh host, 2026-12-07).
@@ -611,7 +611,7 @@ def p5_verify(ctx: Any, password: str, expect: dict[str, Any]) -> list[str]:
     mounts = (rt.docker.inspect_container(MAIN) or {}).get("Mounts") or []
     src = next((m.get("Source") for m in mounts if m.get("Destination") == "/opt/certs"), None)
     cert = _cert_expected(rt)
-    problems = [] if src or not cert else ["the 1.2.x container has no /opt/certs mount: the Stackhull certificate is not served"]  # fmt: skip
+    problems = [] if src or not cert else ["the 1.2.x container has no /opt/certs mount: the StackHull certificate is not served"]  # fmt: skip
     pem = Path(src) / "current" / "fullchain.pem" if src else None
     if src and cert and (pem is None or not pem.is_file()):
         problems.append("the 1.2.x container mounts /opt/certs but its fullchain.pem is missing")

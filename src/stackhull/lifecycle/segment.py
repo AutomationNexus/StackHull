@@ -333,7 +333,7 @@ _home_aliases = stack_net.home_aliases  # moved to stack_net: the post-up rebrid
 
 
 def _bridge_core(ctx: Any, m: Any, home: str) -> list[str]:
-    """Join each Stackhull-attached container of moving app ``m`` to core live, with its home aliases; return the bridged ones.
+    """Join each StackHull-attached container of moving app ``m`` to core live, with its home aliases; return the bridged ones.
 
     The temporary bridge that lets an app not moved yet still reach ``m``, applied with ``docker network
     connect`` and never rendered, so the stack file and the deployment already describe the final layout and

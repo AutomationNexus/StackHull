@@ -66,7 +66,7 @@ class AppView:
     http_port: int | None
     host: str | None = None  # the host the edge routes it on (Plex advertises it)
     # the migration cut it over from v1 (its active deployment's refs are marked adopted/v1): the v1
-    # install's own logins and users were kept, so a name Stackhull would have created is not known to exist
+    # install's own logins and users were kept, so a name StackHull would have created is not known to exist
     adopted: bool = False
     generation: int = 0  # the manifest generation this host runs: a hook may branch on it
 
@@ -83,7 +83,7 @@ class SettingsView:
     umask: str
     network: str
     categories: tuple[str, ...] = ()
-    subnets: tuple[str, ...] = ()  # the Stackhull network's subnets (set by system.setup)
+    subnets: tuple[str, ...] = ()  # the StackHull network's subnets (set by system.setup)
     libraries: tuple[str, ...] = ()  # ``media.libraries`` (plex creates its sections from them)
     mta_sts_mode: str = "testing"  # ``dns.mta_sts_mode`` (stalwart writes its MTA-STS policy with it)
     dns_mode: str = "off"  # ``dns.mode``: stalwart writes the MTA-STS policy only when it is not ``off``
@@ -241,7 +241,7 @@ class _Activity:
 
 
 class _Checklist:
-    """Read-only: whether the operator ticked one of the app's own checklist items."""
+    """Read-only: whether the operator ticked one of the app's own checklist items (LINKS section 8)."""
 
     def __init__(self, ctx: HookContext, is_done: Callable[[str], bool]) -> None:
         self._c, self._is_done = ctx, is_done

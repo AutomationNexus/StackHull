@@ -65,7 +65,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
         <section className="panel" aria-label="Page needs a reload">
           <div className="panel-head"><h2>This page could not be loaded.</h2></div>
           <div className="panel-body">
-            <p role="alert" data-tone="warn">Stackhull may have been updated or restarted while this tab was open. Reload to try again.</p>
+            <p role="alert" data-tone="warn">StackHull may have been updated or restarted while this tab was open. Reload to try again.</p>
             <div className="actions row">
               <Button variant="primary" onClick={() => window.location.reload()}>Reload</Button>
             </div>

@@ -54,7 +54,7 @@ def configure(ctx):
         return out
 
     edit_config(ctx, CFG, seed)
-    # applied when the file now carries Stackhull's value (seeded, or already ours); else the app kept its own
+    # applied when the file now carries StackHull's value (seeded, or already ours); else the app kept its own
     if seen.get("applied"):
         ctx.secrets.applied("admin_password")
     else:

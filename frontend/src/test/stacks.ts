@@ -15,7 +15,7 @@ export const member = (id: string, over: Partial<Member> = {}): Member => ({
 
 /** The sentence the API words for each LAN risk of an app called `name` (`risk_message` in `exposure_default`). */
 export const riskText = (name: string): Record<'no_login' | 'first_visitor_admin' | 'needs_https', string> => ({
-  no_login: `${name} has no login of its own, and a LAN port skips the Stackhull sign-in: anyone on your network can open it.`,
+  no_login: `${name} has no login of its own, and a LAN port skips the StackHull sign-in: anyone on your network can open it.`,
   first_visitor_admin: `On a LAN port, whoever opens ${name} first creates its administrator, and that can be anyone on your network: create the account right after the install.`,
   needs_https: `${name} needs https and a LAN port is plain http, so its web page may not work properly there: set a domain to use it fully.`,
 })

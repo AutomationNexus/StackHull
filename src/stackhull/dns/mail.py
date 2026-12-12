@@ -1,4 +1,4 @@
-"""The mail record set Stackhull publishes while Stalwart is installed.
+"""The mail record set StackHull publishes while Stalwart is installed.
 
 ``mail_records`` is pure. ``read_dkim`` is the one call (generation 1 reads the domain zone file over JMAP):
 Stalwart's own recommended records
@@ -75,7 +75,7 @@ def report_address(rt: Any, zone: str, notes: list[str] | None = None) -> str:
 
 
 def mta_sts_id(zone: str, mode: str | None = None) -> str:
-    """Return the first 16 hex chars of a SHA-256 over the policy Stackhull keeps in Stalwart (mode included)."""
+    """Return the first 16 hex chars of a SHA-256 over the policy StackHull keeps in Stalwart (mode included)."""
     return hashlib.sha256(mta_sts_policy(zone, mode).encode()).hexdigest()[:16]
 
 

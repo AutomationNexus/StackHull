@@ -177,9 +177,9 @@ def test_ls_says_a_newer_version_is_not_yet_validated_and_a_block_names_the_fix(
             vrow("c", ceiling="1.2", above_ceiling=True, current_tag="1.4.0")]  # fmt: skip
     assert run_with(cli, Fake({LIST: [jdoc(rows)]}), "updates", "ls") == 0
     out = capsys.readouterr().out
-    assert "untested: 1.3.0 (minor) is not yet validated by Stackhull (Stackhull has tested up to 1.2)" in out
-    assert "blocked: 3.0 needs a migration. Update Stackhull; a release that handles this raises the tested version." in out
-    assert "Stackhull has validated up to 1.2" in out
+    assert "untested: 1.3.0 (minor) is not yet validated by StackHull (StackHull has tested up to 1.2)" in out
+    assert "blocked: 3.0 needs a migration. Update StackHull; a release that handles this raises the tested version." in out
+    assert "StackHull has validated up to 1.2" in out
 
 
 def test_apply_an_untested_release_names_the_exact_command(cli, capsys):
@@ -214,5 +214,5 @@ def test_cs_update_names_the_untested_command_and_all_skips_it(cli, capsys):
     assert "cs updates apply a --allow-untested" in capsys.readouterr().err
     assert run_with(cli, f, "update", "--all", "--yes") == 0
     out = capsys.readouterr().out
-    assert "skip (untested)" in out and "1 newer version not yet validated by Stackhull" in out
+    assert "skip (untested)" in out and "1 newer version not yet validated by StackHull" in out
     assert APPLY[1] not in [c[1] for c in f.calls]

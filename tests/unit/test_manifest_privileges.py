@@ -1,6 +1,6 @@
 """``cap_add``, ``sysctls`` and ``docker_socket`` are schema fields and a registry allowlist.
 
-``docker_api: read`` is allowed: main only, never with ``docker_socket``, its own allowlist.
+``docker_api: read``: main only, never with ``docker_socket``, its own allowlist.
 """
 
 from __future__ import annotations
@@ -86,7 +86,7 @@ def test_watches_apps_defaults_off_and_parses():
 
 
 def test_watches_apps_is_refused_for_a_bundled_namesake_outside_the_allowlist(tmp_path):
-    """Only the named app may ask Stackhull to run its ``configure`` hook on every install and removal."""
+    """Only the named app may ask StackHull to run its ``configure`` hook on every install and removal."""
     d = tmp_path / "other"
     d.mkdir()
     (d / "app.yml").write_text(yaml.safe_dump(make(id="other", watches_apps=True)), encoding="utf-8")

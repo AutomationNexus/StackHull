@@ -1,4 +1,4 @@
-"""Step 8, link takeover.
+"""Step 8, link takeover (MIGRATION section 5 step 8).
 
 Before any write the v1 link entries the plan marks ``takeover`` or ``remove`` are read live from each
 arr app and saved to ``<run>/v1/links/<app>.json`` (0600, the one place entry bodies are kept; the
@@ -22,7 +22,7 @@ leave v1's file byte-identical to the snapshot. A step re-run after that undo sp
 
 The split and every link edit replace the file with the hook writer's managed secret (a new ``0:<pgid>`` 0640
 inode), which the ownership passes skip. So the restore gives that inode the owner 911:911 and v1's
-mode from the archive; a file Stackhull did not write keeps its owner and mode.
+mode from the archive; a file StackHull did not write keeps its owner and mode (MIGRATION section 6).
 """
 
 from __future__ import annotations
@@ -248,7 +248,7 @@ def _drop_cf_tag(http: Any, aid: str, saved: dict[str, list[dict[str, Any]]]) ->
 def undo(env: Env) -> None:
     """Put the saved entries and crossseed's ``config.js`` back; a no-op when nothing was saved.
 
-    While crossseed is still Stackhull's (step 5 not undone), v1's file is split again at once, so the running
+    While crossseed is still StackHull's (step 5 not undone), v1's file is split again at once, so the running
     ``cs-crossseed`` keeps a valid file: the same one step 5 left. A rollback's step 5 undo then writes v1's bytes.
     """
     out = _dir(env)
@@ -277,7 +277,7 @@ def _fchown(fd: int, uid: int, gid: int) -> None:
 def _put_back(dest: Path, data: bytes, mode: int | None) -> bool:
     """Write ``data`` into ``dest``'s own inode (never through a symlink); return whether anything changed.
 
-    A file Stackhull wrote (``ownership.managed_secret``: ``0:<pgid>`` 0640, the hook writer's ``secret=True`` render) is
+    A file StackHull wrote (``ownership.managed_secret``: ``0:<pgid>`` 0640, the hook writer's ``secret=True`` render) is
     also given the 911:911 owner and v1's ``mode`` (when known), even when it already holds ``data``; any other file
     keeps its owner and mode.
     """
@@ -307,8 +307,8 @@ def restore_config_js(env: Env) -> bool:
 
     The source is this step's saved copy, else step 0's archive, so a rollback that never reached step 8 still
     undoes step 5's split. Nothing is written when neither exists or the live file already holds those bytes and
-    is not Stackhull's. The file Stackhull's split and link edits left (a ``0:<pgid>`` 0640 managed secret, which the ownership
-    passes skip) ends 911:911 with v1's archived mode; any other keeps its owner and mode.
+    is not StackHull's. The file StackHull's split and link edits left (a ``0:<pgid>`` 0640 managed secret, which the ownership
+    passes skip) ends 911:911 with v1's archived mode (MIGRATION section 6); any other keeps its owner and mode.
     """
     saved, dest = _dir(env) / "crossseed-config.js", _config_js(env)
     if dest is None:

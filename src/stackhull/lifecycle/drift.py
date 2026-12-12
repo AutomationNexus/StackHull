@@ -1,4 +1,4 @@
-"""Nightly drift check: report, never fix.
+"""Nightly drift check: report, never fix (ARCH section 8).
 
 Each installed app's live containers are compared with its ``active`` deployment. The check only reads
 (``list_containers``, never a ``compose_*``, ``pull`` or remove call); the operator's fix is a redeploy.
@@ -54,7 +54,7 @@ def _now() -> datetime:
 
 
 def _rendered_helpers(rt: Any, app_id: str) -> dict[str, dict[str, Any]]:
-    """Return the containers Stackhull renders beside the app that its deployment does not list (the docker_api proxy).
+    """Return the containers StackHull renders beside the app that its deployment does not list (the docker_api proxy).
 
     The proxy is a project service, not a manifest container: it must exist and carry the deployment's
     labels, and it is never ``extra``. Its image is a helper pin that follows the manager release, so no digest.
@@ -308,9 +308,9 @@ HARDENING_HINT = ("1.8 renders hardening defaults (no-new-privileges, pids limit
 
 
 def check_apps_pending_redeploy(ctx: CheckContext) -> CheckResult | None:
-    """Doctor check ``apps.pending_redeploy``: installed apps that run something other than what Stackhull renders now.
+    """Doctor check ``apps.pending_redeploy``: installed apps that run something other than what StackHull renders now.
 
-    A Stackhull update never redeploys an app (report, never fix), so a container or setting it adds only takes
+    A StackHull update never redeploys an app (report, never fix), so a container or setting it adds only takes
     effect on the app's next redeploy: a qBittorrent from before the update has no metrics exporter until then.
     ``options.has_pending`` decides (a new container with no image ref, or a render that differs from the running
     deployment), in the generation the host runs (a fresh Stalwart is ``app.g1.yml``). Names only, never an
@@ -340,7 +340,7 @@ def check_apps_pending_redeploy(ctx: CheckContext) -> CheckResult | None:
         parts.append(f"not redeployed since their definition changed: {', '.join(definition)}")
     if domain:
         parts.append(f"{'' if definition else 'not redeployed '}since the edge domain was set: {', '.join(domain)}")
-    update_hint = ("a Stackhull update that adds a container or setting only takes effect on the app's next redeploy")
+    update_hint = ("a StackHull update that adds a container or setting only takes effect on the app's next redeploy")
     domain_hint = "an app deployed before the edge domain was set keeps its old URL until it is redeployed"
     if definition:
         hint = f"Redeploy them (cs redeploy <app>); {update_hint}; {HARDENING_HINT}" + (f"; {domain_hint}" if domain else "")

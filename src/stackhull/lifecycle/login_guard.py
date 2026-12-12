@@ -1,4 +1,4 @@
-"""The login guard: an ``app``-mode app whose own login turned off goes back behind SSO."""
+"""The login guard: an ``app``-mode app whose own login turned off goes back behind SSO (S23, R31)."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def login_state(ctx: JobContext, app_id: str, *, record: bool = True) -> str:
 
     ``deferred`` while main runs its adopted v1 image with ``login_check`` in ``v1.cutover.skip_hooks``:
     the check is written for the new line, so nothing is judged (the guard acts on ``off`` only).
-    ``record=False``: the login policy's probe behind the Stackhull sign-in, which must not feed this guard's
+    ``record=False``: the login policy's probe behind the StackHull sign-in, which must not feed this guard's
     doctor answer about a turned-off login.
     """
     state = "unknown"
@@ -236,7 +236,7 @@ def check_login(ctx: CheckContext) -> CheckResult:
     data = {"off": off, "unknown": unknown, **({"deferred": deferred} if deferred else {})}
     if off:
         return CheckResult("edge.app_login_off", "fail", f"{', '.join(off)}: the app's own login is off.",
-                           "Turn the login on in the app, or require the Stackhull login for it.", data)
+                           "Turn the login on in the app, or require the StackHull login for it.", data)
     if unknown:
         return CheckResult("edge.app_login_off", "warn",
                            f"{', '.join(unknown)}: the app's own login could not be checked.", None, data)

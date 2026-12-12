@@ -35,7 +35,7 @@ def test_paperless_sources_outside_config_root_are_proposed(tmp_path):
         "main:" + CONSUME: str(BASE / "consume"),
     }
     assert got["mount_sources_refused"] == []
-    assert any("keeps its v1 source" in line and "outside Stackhull backups" in line for line in section(rep, 3).lines)
+    assert any("keeps its v1 source" in line and "outside StackHull backups" in line for line in section(rep, 3).lines)
 
 
 def test_apps_with_everything_under_config_root_propose_nothing(tmp_path):

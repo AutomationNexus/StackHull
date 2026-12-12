@@ -169,8 +169,8 @@ def test_no_domain_needs_a_domain_apps_match_the_code(bundled):
 
 
 def test_no_domain_lan_without_login_apps_match_the_code(bundled):
-    bullet = next((b for b in _no_domain_bullets() if "skips the Stackhull login" in b), None)
-    assert bullet, f"{APPS_MD} 'No domain yet?' lost its 'A LAN port skips the Stackhull login' bullet"
+    bullet = next((b for b in _no_domain_bullets() if "skips the StackHull login" in b), None)
+    assert bullet, f"{APPS_MD} 'No domain yet?' lost its 'A LAN port skips the StackHull login' bullet"
     real = {i for i, a in bundled.items()
             if a.group != "builtin" and ed.lan_without_login(a, ed.install_exposure(a, NO_DOMAIN))}  # fmt: skip
     if not real:

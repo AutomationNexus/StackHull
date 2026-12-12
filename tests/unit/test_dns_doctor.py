@@ -623,7 +623,7 @@ def test_dns_off_seeds_no_served_mode_and_turning_it_on_redeploys_stalwart(rt):
     rt2 = SimpleNamespace(db=rt.db, settings=rt.settings, runner=SimpleNamespace(add_listener=lambda f: None),
                           store=SimpleNamespace(add_listener=lambda f: None))  # fmt: skip
     reconcile.start_triggers(rt2)
-    assert mail.served_mode(rt) is None  # off: configure wrote no policy, so none is served by Stackhull
+    assert mail.served_mode(rt) is None  # off: configure wrote no policy, so none is served by StackHull
     submitted = []
     runner = SimpleNamespace(submit=lambda kind, params, **kw: submitted.append(kind) or len(submitted))
     listen = reconcile._on_settings(SimpleNamespace(db=rt.db, settings=rt.settings, runner=runner))

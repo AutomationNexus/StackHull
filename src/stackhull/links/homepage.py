@@ -2,12 +2,12 @@
 
 Notes
 -----
-``docker.yaml`` names the Stackhull socket proxy as server ``cs``; every tile carries ``server: cs`` and
+``docker.yaml`` names the StackHull socket proxy as server ``cs``; every tile carries ``server: cs`` and
 ``container: cs-<id>`` so Homepage shows that container's status (and, through the allowlist entry that allows
-``stats`` for this app alone, its cpu/memory/network figures). ``services.yaml`` holds one group per Stackhull stack, one
+``stats`` for this app alone, its cpu/memory/network figures). ``services.yaml`` holds one group per StackHull stack, one
 tile per installed app with a public address, and a widget for each linked provider Homepage has one for.
 ``settings.yaml`` carries the title and the layout. All three are written into the app's config dir (mounted at
-``/app/config``) and start with the managed header: a file without it is the operator's, and Stackhull raises
+``/app/config``) and start with the managed header: a file without it is the operator's, and StackHull raises
 ``SlotConflict`` rather than overwrite it.
 
 The text is built here (``yaml.safe_dump``) and not in a template, for the reason ``links/observe.py`` gives: a
@@ -40,7 +40,7 @@ MANAGED = f"# managed by {CURRENT}"
 # every spelling a managed file may carry: the current one, the adopted one and the predecessor's
 MANAGED_HEADERS = tuple(f"# managed by {name}\n".encode() for name in NAMES)
 TITLE = "Stackhull"
-OTHER = "Apps"  # the group for an app in no Stackhull stack: a custom app, or a ``builtin`` one such as Traefik
+OTHER = "Apps"  # the group for an app in no StackHull stack: a custom app, or a ``builtin`` one such as Traefik
 FILES = ("docker.yaml", "settings.yaml", "services.yaml")
 # The Homepage widget this bundled provider gets, and the secrets it needs (``secret name -> widget key``); a
 # provider not here keeps a plain tile. Homepage has no Whisparr widget.
@@ -80,7 +80,7 @@ def widget(ctx: Any, provider: Any) -> dict[str, Any] | None:
 
 
 def services(ctx: Any, without: str | None = None, also: Any = None) -> list[dict[str, Any]]:
-    """Build ``services.yaml``: one group per Stackhull stack (in stack order), one tile per app with a URL or a widget.
+    """Build ``services.yaml``: one group per StackHull stack (in stack order), one tile per app with a URL or a widget.
 
     ``without`` drops a provider being unlinked; ``also`` adds the provider a ``link_*`` hook runs for, should the
     link row not be visible to ``ctx.providers`` yet.
@@ -96,7 +96,7 @@ def services(ctx: Any, without: str | None = None, also: Any = None) -> list[dic
     groups: dict[str, list[dict[str, Any]]] = {}
     for app in apps:
         entry: dict[str, Any] = {"href": app.url} if app.url else {}
-        entry["server"] = "cs"  # docker.yaml's one server: the Stackhull read-only proxy
+        entry["server"] = "cs"  # docker.yaml's one server: the StackHull read-only proxy
         entry["container"] = f"cs-{app.id}"
         if widgets.get(app.id):
             entry["widget"] = widgets[app.id]

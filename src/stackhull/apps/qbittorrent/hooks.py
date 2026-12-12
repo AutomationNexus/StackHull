@@ -117,7 +117,7 @@ def _sync_forwarded_port(ctx):
         _set_prefs(ctx, {"listen_port": port})
 
 
-TRUSTED = "trusted_proxies.json"  # the subnets Stackhull last wrote into the reverse-proxy list
+TRUSTED = "trusted_proxies.json"  # the subnets StackHull last wrote into the reverse-proxy list
 
 
 def _wrote(ctx):
@@ -134,7 +134,7 @@ def _remember_trusted(ctx, subnets):
 
 
 def _sync_trusted_proxies(ctx):
-    """Keep Traefik's subnets in the reverse-proxy list: add what is missing, drop only what Stackhull wrote before."""
+    """Keep Traefik's subnets in the reverse-proxy list: add what is missing, drop only what StackHull wrote before."""
     want = list(dict.fromkeys(ctx.settings.subnets))
     if not want:  # nothing known: keep whatever the operator has
         return

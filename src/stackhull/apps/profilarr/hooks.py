@@ -147,7 +147,7 @@ def _unlink(ctx, provider, kind):
         if have is None:
             if deleted:
                 ctx.activity.log("link.deleted", {"entry": name})
-            return  # idempotent: nothing of Stackhull's is there to delete
+            return  # idempotent: nothing of StackHull's is there to delete
         if attempts >= 3:
             raise LinkFailed(f"profilarr {name} is still listed after {attempts} delete attempts")
         if have.get("url") != url:
@@ -240,7 +240,7 @@ def health(ctx):
         raise LinkFailed("point 3: no linked Arr app to check the profiles on")
     state = ctx.app.options.get("pcd_state") or {}
     value = {"profiles": pcd.profiles(by_arr, o, state.get("profiles") or {})}
-    seen = pcd.scores(by_arr, o)  # the sync is Profilarr's own full-replace PUT, so Stackhull only snapshots and reports
+    seen = pcd.scores(by_arr, o)  # the sync is Profilarr's own full-replace PUT, so StackHull only snapshots and reports
     if seen:
         value["scores"] = seen
         if dropped := pcd.lost(state.get("scores") or {}, seen):
@@ -251,7 +251,7 @@ def health(ctx):
 def verify_credentials(ctx):
     """Check the key on ``/api/v1``, then sign in once as ``admin``; an unclaimed first-run setup checks nothing.
 
-    The sign-in needs an ``admin`` row in ``users`` (the user Stackhull's setup claim creates); another name is not
+    The sign-in needs an ``admin`` row in ``users`` (the user StackHull's setup claim creates); another name is not
     checked (no request). Only a 401 is a refusal: 400 and 403 also answer a CSRF or form error.
     """
 

@@ -115,7 +115,7 @@ test('/network/map renders the Network map page inside the shell', async () => {
 test('before setup every route goes to the wizard path', async () => {
   stubFetch({ 'GET /api/auth/setup': res({ setup_required: true }) })
   mount('/')
-  expect(await screen.findByRole('heading', { name: 'Set up Stackhull' }, { timeout: 10_000 })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Set up StackHull' }, { timeout: 10_000 })).toBeInTheDocument()
 })
 
 // Every routed page is a lazy chunk behind a Suspense fallback that sits below the shell.

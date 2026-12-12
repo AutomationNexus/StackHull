@@ -108,7 +108,7 @@ class MediaSettings(_Group):
     libraries: list[str] = ["tvshows", "movies", "music"]
 
 
-IPAM_EXCLUDE_MAX = 32  # ranges Stackhull must never pick a subnet from (a remote LAN the host has no route to)
+IPAM_EXCLUDE_MAX = 32  # ranges StackHull must never pick a subnet from (a remote LAN the host has no route to)
 
 
 class ExtraNetwork(_Group):
@@ -214,7 +214,7 @@ class EdgeSettings(_Group):
     tcp_entrypoints: dict[str, Port] = {
         "smtp": 25, "submission": 587, "smtps": 465, "imaps": 993,
     }
-    # Traefik's read-only dashboard on ``traefik.<domain>`` behind Stackhull sign-in; off by default
+    # Traefik's read-only dashboard on ``traefik.<domain>`` behind StackHull sign-in; off by default
     traefik_dashboard: bool = False
     # A manifest's ``raw_tcp`` block rendered on its own Traefik entrypoint; off by default (dark until opted in)
     raw_tcp: bool = False
@@ -257,7 +257,7 @@ class CertsSettings(_Group):
         return self
 
 
-# the upper bounds of the session policy: a stored value above one is clamped on read
+# the upper bounds of the session policy (AUD-1): a stored value above one is clamped on read
 AUTH_CAPS = {"session_ttl": 90 * 86400, "session_idle": 7 * 86400, "reauth_window": 3600}
 
 
@@ -305,7 +305,7 @@ class UpdatesSettings(_Group):
     window: str | None = None
     health_timeout: int | None = Field(None, gt=0)
     notify_only_default: bool = True  # auto-update is off for new installs unless the operator turns this off
-    self_update_auto: bool = False  # Stackhull installs its own patch/minor releases itself
+    self_update_auto: bool = False  # StackHull installs its own patch/minor releases itself
 
     @field_validator("schedule")
     @classmethod
@@ -370,7 +370,7 @@ class DnsSettings(_Group):
     mode: Literal["off", "review", "auto"] = "off"
     ttl: int = Field(300, ge=60, le=86400)
     report_address: str | None = None
-    mta_sts_mode: Literal["testing", "enforce"] = "testing"  # the MTA-STS policy Stackhull keeps in Stalwart
+    mta_sts_mode: Literal["testing", "enforce"] = "testing"  # the MTA-STS policy StackHull keeps in Stalwart
     caa: bool = True
     tlsa: bool = False
     lan_rewrites: bool = False  # off by default; when on, LAN-client-scoped user rules (dns/lan.py)

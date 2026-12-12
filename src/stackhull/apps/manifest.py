@@ -81,7 +81,7 @@ def _owner_value(v: str | None) -> str | None:
 
 
 AuthMode = Literal["sso", "app", "sso+bypass"]
-# ``sso+strict`` is the Stackhull sign-in on EVERY path of an app that declares ``bypass_paths``. It is its own value
+# ``sso+strict`` is the StackHull sign-in on EVERY path of an app that declares ``bypass_paths``. It is its own value
 # because a plain ``sso`` row written by an earlier release on such an app still means the bypass (see
 # ``AppManifest.effective_auth_mode``); only a manifest that opts in to it (bundled or from a pack) can allow it,
 # never a custom app.
@@ -234,7 +234,7 @@ class HostMount(_Model):
 class ConfigRootMount(_Model):
     """The whole ``config_root``, read-write, only when the ``workspace_configs`` option is on.
 
-    Registry allowlist: code-server ``main`` only. The render refuses it when Stackhull state, the install dir or
+    Registry allowlist: code-server ``main`` only. The render refuses it when StackHull state, the install dir or
     the secrets dir would sit inside ``config_root``.
     """
 
@@ -355,11 +355,11 @@ def _num(version: str | None) -> tuple[int, ...] | None:
 
 
 class NotesSource(_Model):
-    """Where Stackhull reads the app's own release notes: its GitHub repository's releases.
+    """Where StackHull reads the app's own release notes: its GitHub repository's releases.
 
     Reading is user-triggered (the panel's notes disclosure, or ``cs updates notes``), never the schedule.
     The address is ``https://api.github.com`` and the repository is validated, so a manifest cannot point
-    Stackhull at another host.
+    StackHull at another host.
     """
 
     provider: Literal["github"] = "github"
@@ -374,7 +374,7 @@ class NotesSource(_Model):
 
 
 class UpdateSpec(_Model):
-    """How Stackhull finds newer versions of a pinned tag; without it only the digest is checked."""
+    """How StackHull finds newer versions of a pinned tag; without it only the digest is checked."""
 
     scheme: Literal["semver", "lsio", "calver", "build"] = "semver"
     series: str  # every candidate tag must fullmatch it; the container's tag must too
@@ -384,7 +384,7 @@ class UpdateSpec(_Model):
     # a release-notes URL template for the link: ``{tag}`` (the raw tag) and/or ``{version}`` (numeric)
     release_notes: str | None = None
     notes: NotesSource | None = None  # the app's own releases, read on request
-    # the newest upstream line Stackhull has validated (a 1-4 number prefix, ``"1.2"``); a newer release is
+    # the newest upstream line StackHull has validated (a 1-4 number prefix, ``"1.2"``); a newer release is
     # offered as "untested" and never applied automatically. ``ceiling_exempt`` is the reason a container has none.
     # Both unset: no ceiling, the series and blocks alone decide (custom apps, tests).
     ceiling: str | None = None
@@ -478,7 +478,7 @@ class ContainerSpec(_Model):
     mounts: tuple[Mount, ...] = ()
     mounts_from: tuple[MountFrom, ...] = ()
     ports: tuple[PortSpec, ...] = ()
-    # ports the image opens that Stackhull neither publishes nor routes: never rendered, but the VPN namespace
+    # ports the image opens that StackHull neither publishes nor routes: never rendered, but the VPN namespace
     # checks count them (a shared-VPN clash, gluetun's reserved listeners)
     listens: tuple[Port, ...] = ()
     devices: tuple[Target, ...] = ()
@@ -488,7 +488,7 @@ class ContainerSpec(_Model):
     cap_add: tuple[Annotated[str, Field(pattern=r"^[A-Z][A-Z_]{1,31}$")], ...] = ()  # registry allowlist
     sysctls: dict[str, str] = Field(default_factory=dict)  # registry allowlist
     docker_socket: bool = False  # rw /var/run/docker.sock bind; portainer main only
-    # a read-only Docker API through a GET-only socket-proxy sidecar Stackhull renders (``<app>-dockerapi``);
+    # a read-only Docker API through a GET-only socket-proxy sidecar StackHull renders (``<app>-dockerapi``);
     # main only, registry allowlist, never with docker_socket
     docker_api: Literal["read"] | None = None
     privileged: bool = False  # custom apps only (guardrail ``privileged``)
@@ -510,10 +510,10 @@ class ContainerSpec(_Model):
     # its server). Its tag is the followed container's running tag; an update of that container moves it too, so
     # the two never drift. A follows container keeps its own ``update`` block so a redeploy keeps the running tag.
     follows: Annotated[str, Field(pattern=_SIDECAR_RE.pattern)] | None = None
-    # private link networks beside the Stackhull network: main by allowlist, or an allowlisted
+    # private link networks beside the StackHull network: main by allowlist, or an allowlisted
     # (app, sidecar) pair only; registry allowlist
     link_networks: tuple[str, ...] = ()
-    on_default_network: bool = True  # false: off the Stackhull network while the exposure is internal
+    on_default_network: bool = True  # false: off the StackHull network while the exposure is internal
 
     @field_validator("link_networks")
     @classmethod
@@ -633,8 +633,8 @@ class Containers(_Model):
     main: ContainerSpec
 
 
-# the ``Host`` header Stackhull sends when an app validates it (Homepage and Paperless answer 400 for any but their own
-# allowed hosts, and Stackhull reaches them by bridge address): a name the app's own allowlist holds, never empty
+# the ``Host`` header StackHull sends when an app validates it (Homepage and Paperless answer 400 for any but their own
+# allowed hosts, and StackHull reaches them by bridge address): a name the app's own allowlist holds, never empty
 HostHeader = Annotated[str, Field(min_length=1, max_length=200, pattern=r"^[\x21-\x7e]+$")]
 
 
@@ -962,7 +962,7 @@ class SecretSpec(_Model):
             return self
         if self.kind != "api_key":
             raise ValueError(f"format {self.format!r} needs kind: api_key")
-        # a value Stackhull generates and the operator can rotate; anything else would make the checklist step the
+        # a value StackHull generates and the operator can rotate; anything else would make the checklist step the
         # link raises unsatisfiable (a read-back value is the app's own, a non-rotatable one cannot be replaced)
         if self.harvest != "preseed" or self.rotatable is False or self.one_shot:
             raise ValueError(f"format {self.format!r} needs a preseed, rotatable secret that is not one_shot")
@@ -1066,7 +1066,7 @@ class TcpRoute(_Model):
 
 
 class RawTcpRoute(_Model):
-    """A client-facing raw TCP route on its own Traefik entrypoint (no HTTP, no Stackhull sign-in).
+    """A client-facing raw TCP route on its own Traefik entrypoint (no HTTP, no StackHull sign-in).
 
     It is rendered only while ``edge.raw_tcp`` is on and the app is exposed on the domain; the app's own login
     is the only gate, so the manifest must set ``own_login: true``.
@@ -1343,13 +1343,13 @@ class AppManifest(_Model):
     exposure: ExposureSpec
     own_login: bool = False
     # its own login is not set up until someone does it: whoever opens the app first creates the administrator (or its
-    # first API key), and Stackhull does not preseed one. On a LAN port that someone can be anyone on the network,
+    # first API key), and StackHull does not preseed one. On a LAN port that someone can be anyone on the network,
     # so a LAN install must be acknowledged
     first_visitor_admin: bool = False
-    # Stackhull sets this app's own login up itself, so it starts behind Stackhull's sign-in and moves to ``app`` once a
+    # StackHull sets this app's own login up itself, so it starts behind StackHull's sign-in and moves to ``app`` once a
     # ``login_check`` confirms the login works (``lifecycle/login_policy.py``). Only the apps the 2026-11-29 policy
     # switched carry it (SnappyMail's harvested admin joined it in review); an app that already defaulted to ``app``
-    # and whose login Stackhull does not set up is not re-verified.
+    # and whose login StackHull does not set up is not re-verified.
     login_policy: bool = False
     login_check: LoginCheck | Literal["hook"] | None = None
     # an app whose only login is its own has no login at all until its first account exists. ``install_auth`` is
@@ -1369,7 +1369,7 @@ class AppManifest(_Model):
     checklist: tuple[ChecklistItem, ...] = ()
     routes: RoutesSpec = Field(default_factory=RoutesSpec)
     # A client-facing raw TCP route served by the edge, deliberately separate from ``routes.tcp`` (mail): the app's
-    # own login is the only door, the route has no Stackhull sign-in. Rendered only while ``edge.raw_tcp`` is on.
+    # own login is the only door, the route has no StackHull sign-in. Rendered only while ``edge.raw_tcp`` is on.
     raw_tcp: tuple[RawTcpRoute, ...] = ()
     certs: CertsSpec | None = None
     snapshot: SnapshotSpec = Field(default_factory=SnapshotSpec)
@@ -1432,7 +1432,7 @@ class AppManifest(_Model):
     def vpn_sidecars(self) -> dict[str, SidecarSpec]:
         """The sidecars that move onto ``cs-<app>-vpn`` when the app is VPN-routed.
 
-        A sidecar on a link network (a metrics exporter) is not one: it stays on the Stackhull network and its link
+        A sidecar on a link network (a metrics exporter) is not one: it stays on the StackHull network and its link
         network in both VPN states, and reaches main by its alias through gluetun.
         """
         return {k: s for k, s in self.sidecars.items() if not s.link_networks}
@@ -1486,7 +1486,7 @@ class AppManifest(_Model):
 
     @property
     def install_auth_mode(self) -> str:
-        """The mode a FIRST install renders: a staged app starts behind Stackhull's sign-in.
+        """The mode a FIRST install renders: a staged app starts behind StackHull's sign-in.
 
         It moves to ``app`` once its setup (and, if declared, its ``login_check``) passes
         (``lifecycle/login_policy.py``); an app without the policy takes ``auth.default`` as before.
@@ -1500,12 +1500,12 @@ class AppManifest(_Model):
 
     @property
     def staged_signin(self) -> bool:
-        """True when a first install starts behind the Stackhull sign-in and moves to ``app`` once ready."""
+        """True when a first install starts behind the StackHull sign-in and moves to ``app`` once ready."""
         return self.login_policy or self.install_auth is not None
 
     @property
     def creates_admin(self) -> bool:
-        """True when Stackhull sets the app's own login up: its ``admin_password``, or the Servarr ``ui_password``."""
+        """True when StackHull sets the app's own login up: its ``admin_password``, or the Servarr ``ui_password``."""
         return any(s.name in ("admin_password", "ui_password") and s.kind == "password" for s in self.secrets)
 
     @property
@@ -1657,8 +1657,8 @@ class AppManifest(_Model):
             ):
                 yield f"containers.{key}: privileged, network_mode and host mounts need group: custom"
         for key, c in self.sidecars.items():
-            # A sidecar may join a link network beside the Stackhull network (the registry allowlist
-            # says which); it never leaves the Stackhull network, publishes a port or runs in another namespace
+            # a sidecar may join a link network beside the StackHull network (the registry allowlist
+            # says which); it never leaves the StackHull network, publishes a port or runs in another namespace
             if not c.on_default_network:
                 yield f"sidecars.{key}: on_default_network is for the main container only"
             if c.link_networks and (c.ports or c.network_mode or c.devices):
@@ -1748,8 +1748,8 @@ class AppManifest(_Model):
 
     def _raw_tcp_problems(self) -> Iterator[str]:
         """Validate a ``raw_tcp`` block: unique names, a tcp port of the main container, and the TLS/SNI shape."""
-        if not self.own_login:  # a raw route is outside the Stackhull sign-in: only the app's login is left
-            yield "raw_tcp: needs own_login: true (a raw route has no Stackhull sign-in)"
+        if not self.own_login:  # a raw route is outside the StackHull sign-in: only the app's login is left
+            yield "raw_tcp: needs own_login: true (a raw route has no StackHull sign-in)"
         names = [r.name for r in self.raw_tcp]
         if len(set(names)) != len(names):
             yield "raw_tcp: duplicate name"

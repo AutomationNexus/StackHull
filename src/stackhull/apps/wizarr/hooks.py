@@ -3,7 +3,7 @@
 Notes
 -----
 Expected, unverified (not yet proven): Wizarr (``ghcr.io/wizarrrr/wizarr``) has no documented settings API
-for the media server; its setup wizard stores the Plex server and token itself. Stackhull cannot
+for the media server; its setup wizard stores the Plex server and token itself. StackHull cannot
 check that step, so the operator's "Done" tick on ``plex-setup`` is the answer.
 """
 

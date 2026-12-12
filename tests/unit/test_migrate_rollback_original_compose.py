@@ -207,7 +207,7 @@ def test_the_dry_run_warns_when_v1_labels_point_into_a_run_dir(tmp_path):
     s9 = rep.sections[8]
     assert s9.data["labels_in_run_dir"] == [
         {"container": "Radarr", "label": copy.as_posix(), "original": (wd / "docker-compose.yml").as_posix()}]
-    assert any(w.startswith("Radarr: its compose label names a Stackhull snapshot copy (r1/v1/compose/")
+    assert any(w.startswith("Radarr: its compose label names a StackHull snapshot copy (r1/v1/compose/")
                for w in s9.warnings)  # fmt: skip
     assert "v1_compose_in_run_dir" not in {b["code"] for b in rep.blockers}
     assert not [p for p in s9.data["unmanaged_leftovers"] if p.endswith("Radarr/docker-compose.yml")]
@@ -220,7 +220,7 @@ def test_the_dry_run_blocks_when_no_original_is_left(tmp_path):
     (wd / "docker-compose.yml").unlink()
     rep = dry(fx, tmp_path)
     b = next(b for b in rep.blockers if b["code"] == "v1_compose_in_run_dir")
-    assert b["section"] == 9 and b["message"].startswith("Radarr: its compose label names a Stackhull snapshot copy")
+    assert b["section"] == 9 and b["message"].startswith("Radarr: its compose label names a StackHull snapshot copy")
     assert rep.sections[8].data["labels_in_run_dir"][0]["original"] is None
 
 

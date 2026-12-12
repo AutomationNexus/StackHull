@@ -196,7 +196,7 @@ test('the raw TCP routes toggle is off by default and says what it does to the a
   const box = await screen.findByRole('checkbox', { name: 'Raw TCP routes' })
   expect(box).not.toBeChecked()
   expect(box).toBeEnabled()
-  expect(box).toHaveAccessibleDescription(/no Stackhull sign-in.*own login.*restarts Traefik once/i)
+  expect(box).toHaveAccessibleDescription(/no StackHull sign-in.*own login.*restarts Traefik once/i)
   await userEvent.click(box)
   await waitFor(() => expect(box).toBeChecked())
   expect(JSON.parse(sent(f, 'PUT /api/settings/edge')?.body as string)).toEqual({ raw_tcp: true })

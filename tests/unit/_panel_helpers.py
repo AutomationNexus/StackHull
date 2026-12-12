@@ -58,7 +58,7 @@ APPS = {
         "own_login: true\nauth: { default: app, allowed: [sso, app] }\n"
         "login_check: { path: /v, expect: [403] }\nlogin_policy: true"
     ),
-    # a first install starts behind Stackhull's sign-in; its own login exists only once setup is finished
+    # a first install starts behind StackHull's sign-in; its own login exists only once setup is finished
     "staged": (
         "own_login: true\nauth: { default: app, allowed: [app] }\n"
         "setup_check: { path: /s, expect: [403] }\ninstall_auth: sso"

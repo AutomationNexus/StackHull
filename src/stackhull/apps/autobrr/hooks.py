@@ -47,7 +47,7 @@ def _db_key(ctx):
 
 
 def _known(ctx):
-    """Return the key Stackhull already holds, or the clear one a pre-hashing DB has; None when there is neither."""
+    """Return the key StackHull already holds, or the clear one a pre-hashing DB has; None when there is neither."""
     try:
         key = ctx.secrets.get("api_key").reveal()
     except KeyError:  # SecretNotFound: nothing harvested or saved yet
@@ -61,7 +61,7 @@ def setup_check(ctx):
     ``GET /api/auth/onboard`` answers 204 while onboarding is open. Once an account exists the pinned image
     answers 503 with ``{"error": "onboarding unavailable: user already registered"}`` (confirmed live); a bare
     401/403 authentication refusal is also proof. Every other answer (a 3xx, 404, 429, a 503 without that marker)
-    proves nothing, so it stays "unknown" and the policy leaves the app behind Stackhull's sign-in (fail closed).
+    proves nothing, so it stays "unknown" and the policy leaves the app behind StackHull's sign-in (fail closed).
     """
     r = ctx.http.get(f"{API}/auth/onboard")
     if r.status == 204:
@@ -74,14 +74,14 @@ def setup_check(ctx):
 
 
 def harvest(ctx):
-    """Take the key Stackhull holds; on a fresh install claim onboarding and create one. Never on an adopted host."""
+    """Take the key StackHull holds; on a fresh install claim onboarding and create one. Never on an adopted host."""
     if ctx.stage != "readback":
         return
     key = _db_key(ctx)  # a v1 host whose DB still carries the clear key
     if key:
         ctx.secrets.put("api_key", str(key))
         return
-    if ctx.http.get(f"{API}/auth/onboard").status != 204:  # onboarding is closed: the login is not Stackhull's to make
+    if ctx.http.get(f"{API}/auth/onboard").status != 204:  # onboarding is closed: the login is not StackHull's to make
         return
     pw = ctx.secrets.get("admin_password").reveal()
     ctx.remember(pw)

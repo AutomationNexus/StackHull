@@ -163,7 +163,7 @@ async def _http(request: Request, exc: StarletteHTTPException) -> JSONResponse:
 
 
 def _raised_by_us(exc: BaseException) -> bool:
-    """Tell whether the frame that raised ``exc`` is Stackhull code (not a library's)."""
+    """Tell whether the frame that raised ``exc`` is StackHull code (not a library's)."""
     tb = exc.__traceback__
     if tb is None:
         return False

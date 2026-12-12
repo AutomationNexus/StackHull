@@ -755,7 +755,7 @@ def check_vpn_port_filter(ctx: CheckContext) -> CheckResult | None:
     by_name = {n.name: n for n in want}
     notes: list[str] = []
     for name in sorted(attached - set(by_name)):
-        # B1: gluetun joined it, so its own ACCEPT for that subnet is the only rule there. S2: a network with only
+        # gluetun joined it, so its own ACCEPT for that subnet is the only rule there. A network with only
         # IPv6 subnets while the filter carries no IPv6 rules cannot be filtered at all -- flag it, do not pretend
         # it is a missing entry (an IPv4-only tunnel disables IPv6 inside the namespace).
         subs = _live_subnets(ctx, name)
@@ -889,17 +889,17 @@ def _legacy_link_networks(ctx: CheckContext) -> CheckResult | None:
 
     Used while the host has no ``stack_networks`` row; its messages are the 1.6.1 ones, under the new id.
 
-    Fails for a network an installed member needs that is missing, a same-name network Stackhull did not make, a
+    Fails for a network an installed member needs that is missing, a same-name network StackHull did not make, a
     container attached that is no member's main, a member's main not on it, and the isolation drift: a main the
-    render keeps off the Stackhull network (``on_default_network: false`` at exposure ``internal``) that is on it. Warns
-    for a Stackhull-made link network no installed app uses and for one with IPv6 on. Names only, never an address.
+    render keeps off the StackHull network (``on_default_network: false`` at exposure ``internal``) that is on it. Warns
+    for a StackHull-made link network no installed app uses and for one with IPv6 on. Names only, never an address.
 
-    A problem that belongs to a member pending a redeploy (``options.has_pending``: it still runs what an older Stackhull
+    A problem that belongs to a member pending a redeploy (``options.has_pending``: it still runs what an older StackHull
     rendered, so the network is missing or the member is not on it) is a warn, "not redeployed since the update",
-    not a fail: a Stackhull update never redeploys an app, and the redeploy is the fix. A missing network
+    not a fail: a StackHull update never redeploys an app, and the redeploy is the fix. A missing network
     is a warn only while every member is pending; the problem of a member that is not pending stays a fail, and so
     does every other problem of a pending one (``link_net.awaits_redeploy``): the isolation drift above, an
-    unmanaged same-name network, a sidecar off the Stackhull network.
+    unmanaged same-name network, a sidecar off the StackHull network.
     """
     if ctx.db is None or ctx.registry is None or ctx.docker is None:
         return None
@@ -950,7 +950,7 @@ def _legacy_link_networks(ctx: CheckContext) -> CheckResult | None:
                     else:
                         fails.append((why, fix))
             if net.get("EnableIPv6"):
-                warns.append((f"{name} has IPv6 on (Stackhull creates it IPv4 only)",
+                warns.append((f"{name} has IPv6 on (StackHull creates it IPv4 only)",
                               f"Remove the members, then docker network rm {name}; a redeploy recreates it"))  # fmt: skip
             on = sorted(str(c.get("Name") or cid) for cid, c in (net.get("Containers") or {}).items())
             carried.append(f"{name} carries only {', '.join(on) or 'no running container'}")
@@ -999,7 +999,7 @@ def _ipam_warnings(ctx: CheckContext) -> list[tuple[str, str]]:
         for b, nb in stored[i + 1:]:
             if a != b and na.version == nb.version and na.overlaps(nb):
                 out.append((f"{a} ({na}) overlaps {b} ({nb})",
-                            "Stackhull never moves a live network: stop the apps on one of them, remove it and redeploy them"))
+                            "StackHull never moves a live network: stop the apps on one of them, remove it and redeploy them"))
         for ex in ipam.exclusions(ctx):
             if not a.startswith("extra ") and na.version == ex.version and na.overlaps(ex):  # an extra is chosen on purpose
                 out.append((f"{a} ({na}) is inside network.ipam_exclude ({ex})",
@@ -1008,11 +1008,11 @@ def _ipam_warnings(ctx: CheckContext) -> list[tuple[str, str]]:
 
 
 def check_stack_networks(ctx: CheckContext) -> CheckResult | None:
-    """``net.stack_networks``: every ``cs-<stack>`` network exists, is Stackhull's, matches its row and holds only its own.
+    """``net.stack_networks``: every ``cs-<stack>`` network exists, is StackHull's, matches its row and holds only its own.
 
     With no ``stack_networks`` row (a host before the migration) this is the 1.6.1 link-network check for
     ``cs-observe``, unchanged. With rows, each network is checked for: existence (a warn, "not redeployed since the
-    update", while every app that needs it is pending), Stackhull's labels, the stored subnet/IPv6 (never recreated
+    update", while every app that needs it is pending), StackHull's labels, the stored subnet/IPv6 (never recreated
     while apps are attached: the fix says so), its members' presence (a shared-VPN member by its alias on
     ``cs-vpn-gluetun``'s endpoint), and isolation drift: a container that is neither a member, a linked consumer's
     main (a link joins main only), Traefik nor gluetun is a fail; a linked consumer's sidecar there (a
@@ -1062,7 +1062,7 @@ def check_stack_networks(ctx: CheckContext) -> CheckResult | None:
     carried: list[str] = []
 
     def report(a: str, why: str, fix: str) -> None:
-        if phase != "done" and pending(a):  # it still runs what an older Stackhull rendered; its redeploy is the fix
+        if phase != "done" and pending(a):  # it still runs what an older StackHull rendered; its redeploy is the fix
             warns.append((f"{a} not redeployed since the update: {why}", fix))
         else:
             fails.append((why, fix))
@@ -1123,7 +1123,7 @@ def check_stack_networks(ctx: CheckContext) -> CheckResult | None:
                 continue
             if drift := stack_net.differs(net, row):
                 fails.append((f"{name} differs from its stored settings ({', '.join(drift)})",
-                              f"Stackhull never recreates a network while apps are attached: stop its apps, docker network rm {name}, "
+                              f"StackHull never recreates a network while apps are attached: stop its apps, docker network rm {name}, "
                               f"then redeploy them ({redo})"))  # fmt: skip
             if more := [d for d in stack_net.differs(net, row, strict=True) if d not in drift]:
                 warns.append((f"{name} differs from its stored row ({', '.join(more)})",
@@ -1261,7 +1261,7 @@ def check_vpn_sidecars(ctx: CheckContext) -> CheckResult | None:
     A shared-VPN member's sidecars are on ``cs-<app>-vpn`` and not on the default network; any other app's are on
     the default network. Fails for a sidecar on the wrong one. Warns for a ``cs-<app>-vpn`` whose app is not on the
     shared VPN (a leftover of a leave, or of a join that was rolled back while its VPN option stays on) and for a
-    member's one whose settings differ from what Stackhull creates. Names only, never an address. Nothing repairs this on
+    member's one whose settings differ from what StackHull creates. Names only, never an address. Nothing repairs this on
     its own: the boot check recreates main containers only.
     """
     if ctx.db is None or ctx.registry is None or ctx.docker is None:
@@ -1650,13 +1650,13 @@ def check_vpn_port_forward(ctx: CheckContext) -> CheckResult | None:
     fix = "The VPN self-heal tick corrects it within about 30 minutes, or redeploy qBittorrent to apply it now"
     if held is not None and held["why"] == "banned":
         return CheckResult("vpn.port_forward", "warn",
-                           "qBittorrent has banned Stackhull's address, so its listen port cannot be checked",
-                           "qBittorrent has banned Stackhull's address after failed logins; it retries after the ban (about 1 h)",
+                           "qBittorrent has banned StackHull's address, so its listen port cannot be checked",
+                           "qBittorrent has banned StackHull's address after failed logins; it retries after the ban (about 1 h)",
                            {**data, "banned": True})
     if held is not None:
         return CheckResult("vpn.port_forward", "warn",
                            "qBittorrent refused the stored WebUI credentials, so its listen port cannot be checked",
-                           "qBittorrent refused Stackhull's stored WebUI login; fix the password in Stackhull (Apps -> qbittorrent) "
+                           "qBittorrent refused StackHull's stored WebUI login; fix the password in StackHull (Apps -> qbittorrent) "
                            "or wait for the hourly retry",
                            {**data, "refused": True})
     if actual is None:

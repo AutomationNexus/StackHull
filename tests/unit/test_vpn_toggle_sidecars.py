@@ -179,7 +179,7 @@ def test_an_unchanged_reconcile_still_ensures_the_sidecar_networks(prt):
     assert prt.docker.inspect_container(vpn.SHARED_CONTAINER)["Id"] == first
     prt.docker.containers[vpn.SHARED_CONTAINER].networks.pop(INNER)
     prt.docker.containers["cs-p-redis"].networks.pop(INNER)
-    del prt.docker.networks[INNER]  # gone behind Stackhull's back
+    del prt.docker.networks[INNER]  # gone behind StackHull's back
     ctx = StubCtx(prt)
     change = shared_vpn.reconcile(ctx, "p")
     assert prt.docker.network_inspect(INNER) is not None  # ensured on the unchanged path too
@@ -337,7 +337,7 @@ def test_the_sidecar_network_takes_only_the_wanted_families(prt):  # review fix 
         network=SimpleNamespace(v6_mode="off", name=prt.settings.network.name)))  # fmt: skip
     assert set(sidecar_net.wanted_subnets(off, "p")) == v4
     both = prt.docker.network_inspect(INNER)  # created with IPv6 and both subnets
-    assert sidecar_net.drift(off, "p", both) == []  # a v6 pool Stackhull does not want is no drift, never a recreate
+    assert sidecar_net.drift(off, "p", both) == []  # a v6 pool StackHull does not want is no drift, never a recreate
     del prt.docker.networks[INNER]
     for c in (vpn.SHARED_CONTAINER, "cs-p-redis"):
         prt.docker.containers[c].networks.pop(INNER)

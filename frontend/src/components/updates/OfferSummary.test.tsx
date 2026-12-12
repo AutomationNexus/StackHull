@@ -37,7 +37,7 @@ test('a warning the move carries is red', () => {
   expect(alert).toHaveTextContent('Migration required: the database is rewritten in place')
 })
 
-const HINT = 'Update Stackhull; a release that handles this raises the tested version.'
+const HINT = 'Update StackHull; a release that handles this raises the tested version.'
 
 test('blocked with an offer, and blocked alone', () => {
   const { rerender } = render(<OfferSummary r={row({ blocked_reason: 'on the block list' })} />)
@@ -69,7 +69,7 @@ test('a host running above the ceiling is told so in a muted line, not an alert'
     current_tag: '4.1.5', available_tag: null, available_version: null, bump: null,
     above_ceiling: true, ceiling: '4.0', untested_tag: '4.2.0', untested_version: '4.2.0', untested_bump: 'minor',
   })} />)
-  const line = screen.getByText(/Running 4\.1\.5; Stackhull has validated up to 4\.0/)
+  const line = screen.getByText(/Running 4\.1\.5; StackHull has validated up to 4\.0/)
   expect(line).toHaveClass('muted')
   expect(screen.queryByRole('alert')).toBeNull()
 })

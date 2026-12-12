@@ -112,7 +112,7 @@ def install_sections(rt: Any, m: Any) -> dict[str, Any]:
     the risks of ``mode`` (with the auth mode shown below) and ``risk_messages`` the sentence of each of those, so the
     CLI shows the words of the placement in force (an internal landing's closed ports are never in the LAN
     map); ``lan_risk_messages`` the sentence of each risk the app has on a LAN port, so the dialog can warn when LAN is
-    picked; ``domain_risk_messages`` are the sentences it has on a domain once it runs on its own login.
+    picked; ``domain_risk_messages`` are the sentences it has on a domain once it runs on its own login..
     The install needs the app in ``acknowledge`` for a risky placement. ``install_note`` is the
     manifest's one advisory line: what an install costs (Immich's RAM), shown in the dialog and the stack checklist
     and never a gate.

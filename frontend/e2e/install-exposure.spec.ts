@@ -4,7 +4,7 @@ import { expect, test } from './fixtures'
 // domain by default. An app with no login of its own can no longer take a LAN port (so the no-login warning is
 // never offered), and one with its own login starts behind the CS sign-in and says it switches once CS confirms it.
 // Nothing is installed.
-const NO_LOGIN = /has no login of its own, and a LAN port skips the Stackhull sign-in: anyone on your network can open it/
+const NO_LOGIN = /has no login of its own, and a LAN port skips the StackHull sign-in: anyone on your network can open it/
 
 test('@fake-only the stack dialog says where each app will live', async ({ page }) => {
   await page.goto('/store')
@@ -74,7 +74,7 @@ test('@fake-only the install dialog starts an own-login app behind the CS sign-i
   const dialog = page.getByRole('dialog', { name: 'Install summary' })
   await expect(dialog.getByText('Securing… then switches to its own login')).toBeVisible()
   await dialog.getByText('Advanced').click()
-  await expect(dialog.getByLabel('Require Stackhull login')).toBeChecked() // the transitional SSO mode
+  await expect(dialog.getByLabel('Require StackHull login')).toBeChecked() // the transitional SSO mode
   await expect(dialog.getByText(/own login is not checked until it is running/)).toBeVisible()
   const exposure = dialog.getByLabel('Exposure')
   await exposure.selectOption('lan') // its own login is behind the LAN port, so there is no no-login warning

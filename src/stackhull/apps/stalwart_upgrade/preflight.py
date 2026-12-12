@@ -115,7 +115,7 @@ def _registry(rt: Any) -> list[Refusal]:
             continue
         if got != digest:
             out.append(Refusal("registry", f"{repo}:{tag} now resolves to {got}, not the pinned {digest}",
-                               "the upstream tag moved: update Stackhull for a re-checked pin"))  # fmt: skip
+                               "the upstream tag moved: update StackHull for a re-checked pin"))  # fmt: skip
     return out
 
 
@@ -162,7 +162,7 @@ def macro_refusals(config: Path) -> list[Refusal]:
     why: set[str] = set()
     for key, val in flat.items():
         if CS_WRITTEN.get(key) == val:
-            continue  # Stackhull's own key (the fallback-admin hash env macro): the convert never reads it
+            continue  # StackHull's own key (the fallback-admin hash env macro): the convert never reads it
         for kind, arg in ((m.group(1), m.group(2).strip()) for m in MACRO.finditer(val)):
             if kind == "cfg":
                 if arg == key or f"%{{cfg:{key}}}%" in flat.get(arg, ""):
@@ -206,12 +206,12 @@ def preflight(rt: Any) -> Report:
     missing = [n for n in PINS if n not in HELPER_IMAGES]
     if missing:
         refusals.append(Refusal("pin_missing", f"helper pins missing: {', '.join(missing)}",
-                                "reinstall Stackhull (the package is incomplete)"))  # fmt: skip
+                                "reinstall StackHull (the package is incomplete)"))  # fmt: skip
     refusals.extend(_registry(rt))
     why = su.check_download()  # the only egress besides the registry: in memory, nothing is written
     if why is not None:
         refusals.append(Refusal("script", f"the pinned migrate_v016.py (Stalwart v0.16.27) {why}",
-                                "let the host reach raw.githubusercontent.com, or update Stackhull if "
+                                "let the host reach raw.githubusercontent.com, or update StackHull if "
                                 "the pinned file changed upstream"))  # fmt: skip
     domain = mail_domain(rt)
     if not domain:

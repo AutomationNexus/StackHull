@@ -134,7 +134,7 @@ def test_an_unknown_key_and_the_migration_only_keys_are_refused(papi):
     got = errors(papi.client().put("/api/apps/plain/options", json=body))
     assert got["bogus"] == "unknown option"
     assert got["mount_sources"] == "set by migration only"
-    assert all(got[k] == "written by Stackhull jobs only" for k in records.PRIVATE_OPTIONS)
+    assert all(got[k] == "written by StackHull jobs only" for k in records.PRIVATE_OPTIONS)
     assert stored(papi.rt, "plain") == {}
 
 
@@ -359,7 +359,7 @@ def _aged(papi, monkeypatch):
     {"openvpn_password": "vpn-pass-synthetic-2"},
 ])  # fmt: skip
 def test_an_app_vpn_switch_needs_no_reauth_and_an_own_tunnel_setting_is_refused(papi, monkeypatch, change):
-    """The credential rule moved with the tunnel: an app's switch carries no credential and no endpoint."""
+    """AUD-2 moved with the tunnel: an app's switch carries no credential and no endpoint."""
     install(papi.rt, "gpuvpn")
     tunnel(papi.rt)
     b = _aged(papi, monkeypatch)
@@ -502,11 +502,11 @@ def test_workspace_configs_is_refused_for_an_app_without_the_config_root_mount(p
 
 
 def test_a_new_broad_lan_subnet_needs_acknowledgement_and_is_stored_once_confirmed(papi):
-    """A newly added lan_subnets entry that contains the Stackhull network is a 409 until acknowledged."""
+    """A newly added lan_subnets entry that contains the StackHull network is a 409 until acknowledged."""
     install(papi.rt, "gpuvpn")
     tunnel(papi.rt)
     c = papi.client()
-    body = {"vpn": {"enabled": True, "lan_subnets": ["172.30.0.0/16"]}}  # contains the Stackhull 172.30.0.0/24
+    body = {"vpn": {"enabled": True, "lan_subnets": ["172.30.0.0/16"]}}  # contains the StackHull 172.30.0.0/24
     r = c.put("/api/apps/gpuvpn/options", json=body)
     assert (r.status_code, r.json()["code"]) == (409, "guardrail_confirmation_required")
     assert r.json()["detail"] == {"lan_subnets": ["vpn.lan_subnets[0]"]}
@@ -514,5 +514,5 @@ def test_a_new_broad_lan_subnet_needs_acknowledgement_and_is_stored_once_confirm
     ok = c.put("/api/apps/gpuvpn/options", json={**body, "acknowledge": ["vpn.lan_subnets"]})
     assert ok.status_code == 200, ok.text
     assert stored(papi.rt, "gpuvpn")["vpn"]["lan_subnets"] == ["172.30.0.0/16"]
-    assert any("contains the Stackhull network" in w for w in ok.json()["warnings"])
+    assert any("contains the StackHull network" in w for w in ok.json()["warnings"])
     assert c.put("/api/apps/gpuvpn/options", json={"gpu": "none"}).status_code == 200  # no re-ask

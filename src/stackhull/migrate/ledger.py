@@ -1,7 +1,7 @@
 """The migration ledger: one run directory, one ``ledger.json``.
 
 A run lives at ``<state>/migration/<ts>-<4hex>/`` (0700). ``ledger.json`` (0600) is rewritten
-atomically after every state change and holds names, states, timestamps and error classes only.
+atomically after every state change and holds names, states, timestamps and error classes only..
 Anything that holds a value goes into the snapshot beside it. The newest run directory is
 the current run.
 """

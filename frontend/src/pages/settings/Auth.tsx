@@ -172,7 +172,7 @@ function QrCode({ uri, label }: { uri: string; label: string }) {
 
 /** The one-off `.txt` download; the codes come from state and never leave the browser. */
 function downloadCodes(codes: string[]) {
-  const text = ['Stackhull recovery codes', 'Each code works once.', '', ...codes, ''].join('\n')
+  const text = ['StackHull recovery codes', 'Each code works once.', '', ...codes, ''].join('\n')
   const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }))
   const link = document.createElement('a')
   link.href = url

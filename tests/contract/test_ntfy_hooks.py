@@ -71,7 +71,7 @@ def test_cs_bots_hash_is_the_same_on_every_render_and_differs_per_token(env):
 
 
 def test_an_install_that_shares_the_admin_hash_is_switched_by_the_next_configure_with_one_restart(env):
-    """An install of an older Stackhull has the admin hash on both lines; the redeploy's configure fixes that."""
+    """An install of an older StackHull has the admin hash on both lines; the redeploy's configure fixes that."""
     env.run("pre_install")
     token = env.token()
     env.file.write_text(
@@ -118,7 +118,7 @@ def test_configure_on_a_fresh_install_changes_nothing_and_restarts_nothing(env):
 
 def test_configure_restarts_ntfy_once_when_the_config_it_reads_changed(env):
     env.run("pre_install")
-    env.file.write_text("# a stale file from an older Stackhull\n", encoding="utf-8")
+    env.file.write_text("# a stale file from an older StackHull\n", encoding="utf-8")
     assert env.run("configure").ok
     assert env.doc()["auth-tokens"] == [f"cs-bot:{env.token()}:stackhull"]
     assert env.restarts_of_ntfy() == ["cs-ntfy"]

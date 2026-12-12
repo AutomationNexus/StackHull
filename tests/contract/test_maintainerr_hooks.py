@@ -181,7 +181,7 @@ def test_media_stats_fills_the_tautulli_slot_in_one_post(pilot):
 
 
 def test_media_stats_is_idempotent_when_the_operator_already_entered_the_same_pair(pilot):
-    # the live host's case: Tautulli linked by hand with the key Stackhull harvested
+    # the live host's case: Tautulli linked by hand with the key StackHull harvested
     env = stats_env(pilot)
     env.maintainerr.settings.update(tautulli_url="http://tautulli:8181/",  # the schema strips the trailing slash
                                     tautulli_api_key=env.key("tautulli", "api_key"))  # fmt: skip

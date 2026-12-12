@@ -259,7 +259,7 @@ test('the start carries the apps whose LAN warning the Apps step showed, and no 
 })
 
 test('a start the server refuses for a missing acknowledgement shows its message and Try again sends the same acknowledgement', async () => {
-  const message = 'Acknowledge the risk first. Stash has no login of its own, and a LAN port skips the Stackhull sign-in.'
+  const message = 'Acknowledge the risk first. Stash has no login of its own, and a LAN port skips the StackHull sign-in.'
   const { starts } = refusedThen([refusal(message)])
   const p = stepProps()
   p.shared.order = ['stash']

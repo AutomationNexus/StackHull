@@ -191,7 +191,7 @@ def test_leaving_the_cs_network_is_allowlisted_too(tmp_path):
 
 
 def test_a_custom_provider_contributes_no_cross_stack_join(tmp_path):
-    """Off the Stackhull network, the consumer shares nothing with a custom provider (a custom app cannot be linked)."""
+    """Off the StackHull network, the consumer shares nothing with a custom provider (a custom app cannot be linked)."""
     write_linked(tmp_path, "alloy", net=OBSERVE_ONLY, consumes=["log-store"])
     write_linked(tmp_path, "store", group="custom",
                  provides=[{"capability": "log-store", "port": 3100, "path": "/"}])

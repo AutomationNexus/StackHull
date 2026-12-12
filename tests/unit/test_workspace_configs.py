@@ -55,7 +55,7 @@ def test_option_on_binds_the_config_root_read_write():
     res = render({"workspace_configs": True}, config_root="/srv/cs/config")
     b = binds(res)[TARGET]
     assert b["source"] == "/srv/cs/config" and b["read_only"] is False
-    assert "/srv/cs/config/Code-Server/workspace/configs" in res.managed_config_dirs  # a Stackhull-owned mountpoint stub
+    assert "/srv/cs/config/Code-Server/workspace/configs" in res.managed_config_dirs  # a StackHull-owned mountpoint stub
 
 
 @pytest.mark.parametrize("state", ["/srv/cs/config/state", "/srv/cs/config"])

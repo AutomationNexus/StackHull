@@ -99,7 +99,7 @@ def fix_cli_link(*, euid: int) -> str:
     if link.is_symlink() and os.readlink(link) == _TARGET:
         return "already linked"
     if link.exists() or link.is_symlink():
-        raise RuntimeError(f"{_LINK} exists and is not Stackhull's link; it was left alone")
+        raise RuntimeError(f"{_LINK} exists and is not StackHull's link; it was left alone")
     kind, other = _provider()
     if kind == "ok":
         raise RuntimeError(f"{other} already provides stackhull; it was left alone")

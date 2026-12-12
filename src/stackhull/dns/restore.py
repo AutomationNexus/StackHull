@@ -1,6 +1,6 @@
-"""Restore a DNS backup: put Stackhull-tagged records back as the backup had them.
+"""Restore a DNS backup: put StackHull-tagged records back as the backup had them.
 
-Only Stackhull-tagged records (the owner comment) are written: one missing live is re-created, one whose content
+Only StackHull-tagged records (the owner comment) are written: one missing live is re-created, one whose content
 differs is reset (PATCH), one live but not in the backup is deleted, unless an approval could not delete it
 either (a DKIM record, a TLSA pin the apply path keeps: skipped, with a reason). A foreign record is never touched; a foreign
 record now sitting where a backup record was makes that record skipped, with a reason. A fresh ``pre-restore``
@@ -111,7 +111,7 @@ def refuse_deletes(rt: Any, writes: list[tuple[str, Record, str | None]], live: 
 
 def restore(rt: Any, backup_id: int, *, client: CloudflareClient | None = None, force: bool = False,
             actor: str = "operator", log_line: Callable[[str], None] = log.info) -> R.RunResult:  # fmt: skip
-    """Restore the Stackhull records of one backup; ``refused`` over the write cap without ``force``."""
+    """Restore the StackHull records of one backup; ``refused`` over the write cap without ``force``."""
     if not R._LOCK.acquire(timeout=R.LOCK_WAIT_S):
         return R.RunResult("skipped", "a DNS run is in progress, try again")
     try:

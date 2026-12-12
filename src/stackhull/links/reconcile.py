@@ -397,7 +397,7 @@ class _Sync:
         """Run the consumer's ``precheck_<cap>`` hook, if any: a step that needs no healthy provider.
 
         It runs before the provider health gate, so a step the operator must take is reported as such even while the
-        provider is unhealthy (an essential sidecar down). An ``essential: false`` exporter no longer fails that gate;
+        provider is unhealthy (an essential sidecar down). An ``essential: false`` exporter no longer fails that gate;;
         the precheck still names the fix before any file is touched. It runs after :meth:`undeployed`: a
         provider whose sidecar is not deployed yet is redeployed first, since a rotation its step asks for is
         refused while the provider is pending. Return ``(status, error, writes)`` when it stops the link, else ``None``.
@@ -419,7 +419,7 @@ class _Sync:
     def undeployed(self, row: sqlite3.Row) -> str | None:
         """Return why the provider's own sidecar, the one that serves the capability, is not there yet.
 
-        A Stackhull update can add a sidecar that serves a capability (qBittorrent's metrics exporter); the app keeps
+        A StackHull update can add a sidecar that serves a capability (qBittorrent's metrics exporter); the app keeps
         running its old deployment until it is redeployed, so the container does not exist. The link is then not
         ``ok`` (nothing answers) but a step the operator takes: redeploy the provider. A sidecar that exists, even
         a restarting one, is judged by the health gate as before, and so is a provider whose main is gone.
@@ -439,7 +439,7 @@ class _Sync:
         except (RegistryError, DockerError, DockerUnavailable):
             return None
         new = options.new_containers(m, active) if active is not None else []
-        added = " (added by a Stackhull update)" if entry.container in new else ""
+        added = " (added by a StackHull update)" if entry.container in new else ""
         return (f"{prov}: its {entry.container}{UNDEPLOYED}{added}; "
                 f"redeploy {prov} (cs redeploy {prov}) and this syncs")  # fmt: skip
 
@@ -1102,7 +1102,7 @@ def on_app_removing(ctx: Any, app_id: str) -> None:
     """
     rt, held = ctx.runtime, locks.held()
     if app_id == managed.APP:
-        ctx.log(managed.drop_ntfy(rt))  # Stackhull's own channel to the app that is going away
+        ctx.log(managed.drop_ntfy(rt))  # StackHull's own channel to the app that is going away
     rows = _rows(rt, "WHERE provider = ? OR consumer = ?", (app_id, app_id))
     retained: set[int] = set()
     for row in (r for r in rows if r["provider"] == app_id):
@@ -1165,7 +1165,7 @@ def _link_text(row: Any) -> str:
 
 
 def check_links(ctx: CheckContext) -> CheckResult | None:
-    """Doctor check ``links.status``: fail on a link that is not ok or intended, warn on one Stackhull did not make.
+    """Doctor check ``links.status``: fail on a link that is not ok or intended, warn on one StackHull did not make.
 
     Only ``auto`` links are checked: a ``manual`` or ``off`` row is the operator's own decision, not a fault. The
     intended states are the migration's ``LINK_OK``, a ``pending`` row whose last error is exactly ``LINK_DEFERRED``

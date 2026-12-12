@@ -116,7 +116,7 @@ function TunnelFields({ value, stored, errors, onChange, lanRef }: {
             <Toggle label="Ask the VPN provider to forward a port" checked={value.port_forwarding}
               aria-describedby={forwardHelp} onChange={(e) => onChange({ ...value, port_forwarding: e.target.checked })} />
             <p className="field-help" id={forwardHelp}>
-              {"Only some providers forward ports (Private Internet Access, ProtonVPN, PrivateVPN, Perfect Privacy); any other is refused when you save. Stackhull sets qBittorrent's listen port to the forwarded port."}
+              {"Only some providers forward ports (Private Internet Access, ProtonVPN, PrivateVPN, Perfect Privacy); any other is refused when you save. StackHull sets qBittorrent's listen port to the forwarded port."}
             </p>
             <Errs errors={errors} at="vpn.port_forwarding" />
           </div>

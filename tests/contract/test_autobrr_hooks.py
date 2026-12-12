@@ -77,7 +77,7 @@ def test_a_host_without_a_key_makes_every_link_wait_on_the_checklist(pilot):
 
 
 def test_a_key_the_operator_saved_is_used_for_the_links(pilot):
-    # the checklist path on a host Stackhull cannot claim: the operator makes a key and saves it as this app's secret
+    # the checklist path on a host StackHull cannot claim: the operator makes a key and saves it as this app's secret
     env = pilot("autobrr", "sonarr")
     env.ab.user = ("someone", "theirs")
     harvest(env)

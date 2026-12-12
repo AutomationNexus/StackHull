@@ -52,7 +52,7 @@ _redact_leaves = reports.redact_leaves
 
 
 def _cs_hosts(state_dir: Any, registry: Any) -> dict[str, str]:
-    """Return the hosts the apps Stackhull already runs serve, from ``cs.db`` when it exists; never created."""
+    """Return the hosts the apps StackHull already runs serve, from ``cs.db`` when it exists; never created."""
     path = StatePaths(Path(state_dir)).db
     if not path.is_file():
         return {}

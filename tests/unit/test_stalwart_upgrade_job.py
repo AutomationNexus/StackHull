@@ -858,7 +858,7 @@ def test_dkim_selectors_are_counted_when_the_signature_id_holds_the_domain(tmp_p
 
 
 def test_the_served_probe_sends_a_proxy_v2_local_header_first_then_a_plain_hello():
-    """465/993 trust PROXY v2 from the Stackhull networks: 1.1.1 resets a bare hello there (proven on the pinned image)."""
+    """465/993 trust PROXY v2 from the StackHull networks: 1.1.1 resets a bare hello there (proven on the pinned image)."""
     import socket
     import threading
 

@@ -136,7 +136,7 @@ def _classify(rt: Any) -> tuple[dict[str, dict[str, Any]], int]:
         tag = next((t for _, t, _ in refs if t), "")
         digest = next((d for _, _, d in refs if d), img.id)
         candidates[img.id] = {"repo": repo, "tag": tag, "digest": digest, "size": img.size,
-                              "reason": "dangling" if dangling else "old image of a Stackhull repository"}  # fmt: skip
+                              "reason": "dangling" if dangling else "old image of a StackHull repository"}  # fmt: skip
     return candidates, left_alone
 
 

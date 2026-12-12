@@ -51,11 +51,11 @@ checklist:
   # the first admin is CS's (username admin, the password under Credentials); post_install claims it
   # the id is the secret's name with a hyphen: Prometheus's link names this step while the key is not saved
   - id: api-key
-    title: "Uptime Kuma: open Settings, then API Keys, create a key named Stackhull, and save it under Credentials in StackHull (Uptime Kuma, Metrics API key) so Prometheus can scrape it"
+    title: "Uptime Kuma: open Settings, then API Keys, create a key named StackHull, and save it under Credentials in StackHull (Uptime Kuma, Metrics API key) so Prometheus can scrape it"
     unless_secret: api_key
   - id: monitors
     title: "Uptime Kuma: add a monitor for each app you want watched; the apps' addresses are on StackHull's Installed page"
   - id: ntfy
-    title: "Optional, with ntfy installed: in Uptime Kuma open Settings, then Notifications, add ntfy with ntfy's address and the topic cs-kuma, and use an access token made in ntfy's web app (Account, Access tokens) as admin, not Stackhull's publish token"
+    title: "Optional, with ntfy installed: in Uptime Kuma open Settings, then Notifications, add ntfy with ntfy's address and the topic cs-kuma, and use an access token made in ntfy's web app (Account, Access tokens) as admin, not StackHull's publish token"
 snapshot: { sqlite: [kuma.db] }
 auto_update: { default: true }

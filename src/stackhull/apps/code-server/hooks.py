@@ -1,4 +1,4 @@
-"""code-server hooks: tell the operator when the v1 workspace is not the one Stackhull mounts (OQ-3).
+"""code-server hooks: tell the operator when the v1 workspace is not the one StackHull mounts (OQ-3).
 
 Notes
 -----
@@ -24,7 +24,7 @@ def adopt(ctx, v1):
         return AdoptResult(notes=["code-server: the workspace stays where it is"])
     return AdoptResult(
         checklist=["workspace-moved: copy the projects you need from the v1 workspace into config_root/Code-Server/workspace"],
-        notes=["code-server: the v1 workspace is not the one Stackhull mounts"],
+        notes=["code-server: the v1 workspace is not the one StackHull mounts"],
     )
 
 

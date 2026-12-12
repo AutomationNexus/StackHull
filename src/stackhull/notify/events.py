@@ -69,8 +69,8 @@ EVENTS: dict[str, EventSpec] = {s.name: s for s in (
     _e("forward_broken", "warning", True, "Port forward broken: {app} {port}/{proto}", "app port proto break_id",
        "app port proto break_id"),  # break_id = the forward.broken row: each break is sent once
     _e("job_failed", "error", True, "Job failed: {kind}", "kind app job_id"),
-    _e("self_update", "info", True, "Stackhull updated", "version", "version"),
-    _e("self_update_available", "info", True, "Stackhull {version} is available", "version current bump",
+    _e("self_update", "info", True, "StackHull updated", "version", "version"),
+    _e("self_update_available", "info", True, "StackHull {version} is available", "version current bump",
        "version"),  # once per version (selfupdate/notices.state also survives a restart)
     _e("vpn_self_heal", "warning", True, "Shared VPN repair started: {tunnel}", "tunnel stuck job_id", "tunnel",
        HOUR),

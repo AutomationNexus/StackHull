@@ -137,7 +137,7 @@ def on_shared(rt: Any, app_id: str) -> bool:
 def pending_join(rt: Any, app_id: str) -> bool:
     """Say whether the stored group chooses the shared tunnel but the last ``cs-vpn`` render did not carry the app.
 
-    Such an app has no tunnel to start in: only a join (its redeploy) creates the namespace it must run in.
+    Such an app has no tunnel to start in: only a join (its redeploy) creates the namespace it must run in..
     Never true for the ``vpn`` record itself.
     """
     return app_id != vpn.SHARED_ID and vpn.is_shared(vpn_group(rt, app_id)) and not on_shared(rt, app_id)

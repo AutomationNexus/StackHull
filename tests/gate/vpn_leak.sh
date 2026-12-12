@@ -1489,7 +1489,7 @@ arm_boot() {
     nft -c -f "$BOOT_DIR/boot.nft" >/dev/null 2>&1 || { echo "arm-boot: the generated ruleset does not validate" >&2; return 1; }
     cat >"$UNIT_PATH" <<EOF
 [Unit]
-Description=Stackhull VPN leak gate: boot bypass counters
+Description=StackHull VPN leak gate: boot bypass counters
 DefaultDependencies=no
 After=network-pre.target
 Before=docker.service network.target

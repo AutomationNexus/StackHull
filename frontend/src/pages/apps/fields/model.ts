@@ -17,7 +17,7 @@ export const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Req
 export const LAN_ACK = ['vpn.lan_subnets'] as const
 
 /**
- * The `vpn.lan_subnets[<i>]` paths of a 409 `guardrail_confirmation_required` that asks to confirm a LAN subnet,
+ * The `vpn.lan_subnets[<i>]` paths of a 409 `guardrail_confirmation_required` that asks to confirm a LAN subnet,,
  * or null for any other failure: only this exact refusal is a question, every other error stays an error.
  * A refusal that names no subnet has nothing to confirm, so it stays an error too.
  */

@@ -5,10 +5,10 @@
    each row says where the app will live (Domain / LAN / Internal), an app that needs a domain the host has
    not got is disabled with that reason and a link to set one. A LAN port that puts something at risk (no
    login behind it, a first visitor who becomes the administrator, no https) carries one warning line per risk, in
-   the server's words; so does an app on a domain with no Stackhull sign-in in front of it (the first
+   the server's words; so does an app on a domain with no StackHull sign-in in front of it (the first
    visitor becomes its admin: finish setup right after install). The install sends `acknowledge` for the ticked apps
-   that show one. The row also says where the app's login leaves it ("Uses its own login (Stackhull creates the
-   admin)", "Behind Stackhull sign-in", or the transitional "Securing… then switches to its own login"). The label stays the
+   that show one. The row also says where the app's login leaves it ("Uses its own login (StackHull creates the
+   admin)", "Behind StackHull sign-in", or the transitional "Securing… then switches to its own login"). The label stays the
    app's name alone; the extras are described to the input by `aria-describedby`. */
 import { useId, type ReactNode } from 'react'
 import type { Schemas } from '../api/client'

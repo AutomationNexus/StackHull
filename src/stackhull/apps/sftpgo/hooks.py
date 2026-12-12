@@ -4,7 +4,7 @@ Notes
 -----
 Expected, unverified (not yet proven on the pinned image; sources: the SFTPGo ``sqlite`` provider schema
 in ``internal/dataprovider/sqlcommon.go``): ``users.username`` / ``users.home_dir`` and ``folders.name`` /
-``folders.path`` hold the stored paths. v1 mounted the whole storage root at ``/homeserver``; Stackhull mounts only
+``folders.path`` hold the stored paths. v1 mounted the whole storage root at ``/homeserver``; StackHull mounts only
 ``data_root`` at ``/homeserver/data``, so a stored path resolves only under ``/homeserver/data`` and only when
 the adopted ``data_root`` is v1's ``<storage_root>/data``. The hook is read-only and never prints a path's contents.
 """

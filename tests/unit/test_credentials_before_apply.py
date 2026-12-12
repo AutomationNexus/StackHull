@@ -126,7 +126,7 @@ def test_an_installed_app_keeps_todays_path(early, monkeypatch, tmp_path):
 
     monkeypatch.setattr(credentials, "config_dir", lambda *a, **k: str(tmp_path / "missing"))
     r = put(early, RIGHT)
-    assert r.status_code == 422 and "not readable" in r.text  # its Stackhull config, not v1's
+    assert r.status_code == 422 and "not readable" in r.text  # its StackHull config, not v1's
 
 
 # --------------------------------------------------------------------------- the username rule

@@ -31,7 +31,7 @@ own_login: true
 # /setup always answers 308 -> /setup/; /setup/ is 200 while the wizard is open and 302 -> /settings/ once the first admin exists
 install_auth: sso
 setup_check: { path: /setup/, expect: ["3xx"], location: /settings/ }
-first_visitor_admin: true  # Wizarr's /setup/ makes the first visitor its admin when none exists, and Stackhull preseeds none
+first_visitor_admin: true  # Wizarr's /setup/ makes the first visitor its admin when none exists, and StackHull preseeds none
 # /health answers 200 once a first admin exists; until then Wizarr's onboarding redirect sends every path but /setup to
 # /setup/ (302), and the install health gate runs before anyone has created that admin, so a 3xx has to pass too
 health: { http: { container: main, port: 5690, path: /health, expect: [200, "3xx"] }, timeout: 120 }

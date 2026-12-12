@@ -1,4 +1,4 @@
-"""Stalwart's Stackhull-managed ``config.toml`` keys back to v1's values on a rollback.
+"""Stalwart's StackHull-managed ``config.toml`` keys back to v1's values on a rollback (MIGRATION section 6).
 
 The migration adopts v1's Stalwart config dir in place, so step 5's ``configure`` (and every later
 reconcile of it) edits v1's own ``etc/config.toml``: it adds ``certificate.cs`` as the one default and drops
@@ -125,7 +125,7 @@ def restore(env: Env, app: dict[str, Any]) -> bool:
     """
     found = _live(app)
     if found is None:
-        return False  # no config.toml in the mount: nothing Stackhull could have changed
+        return False  # no config.toml in the mount: nothing StackHull could have changed
     key, path = found
     stack = env.rt.paths.stacks / APP
     if (stack / "compose.yml").is_file():

@@ -1,4 +1,4 @@
-"""Prowlarr hooks: key harvest, Forms login and the Sonarr application."""
+"""Prowlarr hooks: key harvest, Forms login and the Sonarr application (LINKS section 5)."""
 
 from __future__ import annotations
 
@@ -128,7 +128,7 @@ def _retarget_others(ctx, managed_id, host, save):
     """Point every other v1 solver proxy at the new solver; its name, tags and other fields stay as v1 had them.
 
     Migration takeover only: the indexers tagged to such a proxy keep working. It stays an operator entry (no
-    ref, no rename), so Stackhull never touches it again; step 8's snapshot and undo put it back.
+    ref, no rename), so StackHull never touches it again; step 8's snapshot and undo put it back.
     """
     items = _check(ctx, ctx.http.get(f"{API}/indexerProxy"), f"GET {API}/indexerProxy").json()
     for item in sorted(items, key=lambda i: i["id"]):

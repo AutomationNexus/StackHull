@@ -38,7 +38,7 @@ def check_systemd(ctx: CheckContext) -> CheckResult:
     if out is not None and out[0] == 0:
         return CheckResult("os.systemd", "ok", "systemd is running")
     return CheckResult("os.systemd", "fail", "systemd is required",
-                       "Stackhull runs as a systemd service.")  # fmt: skip
+                       "StackHull runs as a systemd service.")  # fmt: skip
 
 
 def check_arch(ctx: CheckContext) -> CheckResult:

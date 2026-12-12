@@ -137,7 +137,7 @@ test('a 422 shows each message at the field it names, including the exclusion li
   }))
   open()
   const v4 = await screen.findByLabelText('IPv4 publish address')
-  const box = screen.getByLabelText('Keep Stackhull off these ranges')
+  const box = screen.getByLabelText('Keep StackHull off these ranges')
   await userEvent.type(v4, '10.99.0.9')
   await userEvent.type(box, 'nonsense')
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -157,7 +157,7 @@ test('the exclusion list is one CIDR per line; saving sends it as a list, and an
     'PUT /api/settings/network': net({ ipam_exclude: ['192.168.77.0/24', '172.20.0.0/16'] }),
   }))
   open()
-  const box = await screen.findByLabelText('Keep Stackhull off these ranges')
+  const box = await screen.findByLabelText('Keep StackHull off these ranges')
   expect(box).toHaveValue('192.168.77.0/24')
   await userEvent.type(box, '{Enter}172.20.0.0/16')
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))

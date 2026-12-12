@@ -1,4 +1,4 @@
-"""The scheduled Stackhull self-update and its "update available" notice.
+"""The scheduled StackHull self-update and its "update available" notice.
 
 Every 15 minutes (``updates.self_auto_apply``), always registered:
 
@@ -44,7 +44,7 @@ AUTO_BUMPS = ("patch", "minor")
 # ships migration 2110 is installed by the CURRENT version's code, which runs its own gates, so a gate added in
 # 1.7 cannot guard the 1.6 -> 1.7 step; and it would hold every later 1.7.x fix release unattended.
 REASONS = {
-    "off": "automatic Stackhull updates are off",
+    "off": "automatic StackHull updates are off",
     "up_to_date": "no newer release",
     "major": "a major release is always installed by hand",
     "unsafe_target": "the release is not a final X.Y.Z (a pre-release or a local build)",

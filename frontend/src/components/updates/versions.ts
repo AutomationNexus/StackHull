@@ -7,10 +7,10 @@ type Notice = NonNullable<Row['notice']>
 export const MAJOR_NOTE = 'This includes a major update — read the release notes'
 export const UNVERIFIED_NOTE = 'The running version could not be identified; this may be older than what runs now'
 /** the untested tier (above the container's validated ceiling) needs its own acknowledgement. */
-export const UNTESTED_NOTE = 'This version is newer than Stackhull has tested — confirm it only after reading the release notes'
+export const UNTESTED_NOTE = 'This version is newer than StackHull has tested — confirm it only after reading the release notes'
 export const UNTESTED_BADGE = 'not yet validated'
 /** Every known-break display points at the way out of it. */
-export const BLOCKED_HINT = 'Update Stackhull; a release that handles this raises the tested version.'
+export const BLOCKED_HINT = 'Update StackHull; a release that handles this raises the tested version.'
 
 /** The bump badge text (a floating tag moving onto a pinned release reads as joining a version track). */
 export function bumpLabel(bump: string | null): string | null {
@@ -50,7 +50,7 @@ export const REFUSED: Record<string, string> = {
   major_requires_allow: 'Update refused: it includes a major update, which needs an explicit confirmation.',
   unidentified: 'Update refused: the version of this image could not be identified.',
   unverified_version: 'Update refused: the running version could not be identified, so it needs an explicit confirmation.',
-  untested_requires_allow: 'Update refused: this version is newer than Stackhull has tested, so it needs an explicit confirmation.',
+  untested_requires_allow: 'Update refused: this version is newer than StackHull has tested, so it needs an explicit confirmation.',
 }
 
 /** The per-app note for a refused manual apply or a scheduled run that left a version move alone. */

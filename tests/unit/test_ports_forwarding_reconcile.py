@@ -458,7 +458,7 @@ def test_a_refused_login_is_one_login_then_none_until_the_stored_secret_changes(
     _file(real, str(PORT))
     with caplog.at_level("WARNING"):
         _ticks(real, 6)
-    assert real.st.logins == 1  # not 6, and no ban for Stackhull's own address
+    assert real.st.logins == 1  # not 6, and no ban for StackHull's own address
     assert real.st.audits.count("hook.failed") == 1  # one activity row
     assert len([r for r in caplog.records if "refused the stored WebUI credentials" in r.getMessage()]) == 1
     assert real.st.qb.prefs["listen_port"] == 42069

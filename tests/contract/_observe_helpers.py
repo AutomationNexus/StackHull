@@ -176,7 +176,7 @@ EXTRA = {"lokiprov": LOKIPROV, "authloki": AUTHLOKI, "pathloki": PATHLOKI, "auth
          "pathsink": PATHSINK, "basicmetrics": BASICMETRICS, "bearermetrics": BEARERMETRICS, "keymetrics": KEYMETRICS,
          "reservedmetrics": RESERVEDMETRICS, "exportarrmetrics": EXPORTARRMETRICS}
 def _on_observe(text: str) -> str:
-    """Put a synthetic provider's main container on ``cs-observe`` beside the Stackhull network."""
+    """Put a synthetic provider's main container on ``cs-observe`` beside the StackHull network."""
     assert text.count("runs_as: image, ") == 1, text
     return text.replace("runs_as: image, ", "runs_as: image, link_networks: [observe], ")
 

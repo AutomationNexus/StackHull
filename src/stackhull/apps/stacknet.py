@@ -28,7 +28,7 @@ PREFIX = linknet.PREFIX  # ``cs-``
 # Until ``lifecycle/stack_net`` replaces ``link_net`` and the migration recreates it with the stack label,
 # an existing network may still carry the link label, so ``is_ours`` accepts either for that stack.
 LEGACY_NETWORK_LABELS: dict[str, str] = {"observe": "link:observe"}
-# the gw_priority a segmented container puts on every Stackhull-managed attachment that is not its home network,
+# the gw_priority a segmented container puts on every StackHull-managed attachment that is not its home network,
 # so the home stack network keeps the default route (Docker: highest wins, default 0, ties by network name). One
 # definition, used by the render (``render.compose``) and the live join (``lifecycle.stack_net.connect``).
 JOIN_GW_PRIORITY = -1
@@ -47,14 +47,14 @@ def stack_of(manifest: Any) -> str:
 def name(stack: str, prefix: str = PREFIX) -> str:
     """Return the Docker network name of stack ``stack``: ``cs-<stack>``.
 
-    ``CORE`` is returned unchanged: it is the Stackhull network, whose real name is the operator's setting, so a caller
+    ``CORE`` is returned unchanged: it is the StackHull network, whose real name is the operator's setting, so a caller
     passes that name where it needs the core network (the same prefix seam as ``linknet.docker_name``).
     """
     return stack if stack == CORE else f"{prefix}{stack}"
 
 
 def labels(stack: str) -> dict[str, str]:
-    """Return the labels Stackhull puts on stack network ``stack``; both mark it as one Stackhull made for that stack."""
+    """Return the labels StackHull puts on stack network ``stack``; both mark it as one StackHull made for that stack."""
     return {linknet.MANAGED_LABEL: "true", linknet.NETWORK_LABEL: f"stack:{stack}"}
 
 

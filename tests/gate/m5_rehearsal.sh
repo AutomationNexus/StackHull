@@ -949,7 +949,7 @@ phase_clean_vm() {
             [ "$(sha256sum "${i%%:*}" 2>/dev/null | cut -d' ' -f1)" = "${i##*:}" ] || why="${why}$(basename -- "${i%%:*}") does not match SHA256SUMS; "
         done
     fi
-    exists_any "$OPT" "$ETC" "$STATE" "$UNIT_FILE" "$CS" && why="${why}this is not a clean VM (a Stackhull path exists); "
+    exists_any "$OPT" "$ETC" "$STATE" "$UNIT_FILE" "$CS" && why="${why}this is not a clean VM (a StackHull path exists); "
     command -v docker >/dev/null 2>&1 || why="${why}docker is missing; "
     if [ -n "$why" ]; then
         bad clean-vm.prerequisites "$why" || true
@@ -1510,7 +1510,7 @@ phase_bootstrap() {
     [ -n "$V" ] && [ -f "$WHEEL" ] || why="${why}--wheel must be a stackhull-<V>-py3-none-any.whl file; "
     [ -n "$V" ] && [ "$(sha256sum "$WHEEL" 2>/dev/null | cut -d' ' -f1)" = "$(want_sha "$WHEEL")" ] || why="${why}the wheel does not match SHA256SUMS; "
     case "$P" in '' | *[!0-9]*) why="${why}--port <free port> is required; " ;; *) [ -z "$(ss -Hltn "sport = :${P}")" ] || why="${why}port ${P} is in use; " ;; esac
-    exists_any "$OPT" "$ETC" "$STATE" "$UNIT_FILE" "$CS" && why="${why}a Stackhull path exists already; "
+    exists_any "$OPT" "$ETC" "$STATE" "$UNIT_FILE" "$CS" && why="${why}a StackHull path exists already; "
     if [ -n "$why" ]; then
         bad boot.prerequisites "$why" || true
         return

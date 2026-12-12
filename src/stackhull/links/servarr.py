@@ -99,7 +99,7 @@ def ensure_entry(ctx: Any, api: str, resource: str, kind: str, *, implementation
         if foreign:
             if not link.takeover:
                 raise ExistsUnmanaged(f"{ctx.app.name} already has a {implementation} entry "
-                                      f"{foreign[0]['name']!r} that Stackhull did not create")  # fmt: skip
+                                      f"{foreign[0]['name']!r} that StackHull did not create")  # fmt: skip
             cur = foreign[0]  # take over: renamed and rewritten below
     schema = _check(ctx, ctx.http.get(f"{path}/schema"), f"GET {path}/schema").json()
     body = build_body(schema, implementation, name, values, top, cur)

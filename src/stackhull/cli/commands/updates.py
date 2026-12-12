@@ -10,7 +10,7 @@ from stackhull.cli.commands import _common
 from stackhull.cli.commands._common import _show_job
 from stackhull.cli.output import ask, say, say_json, warn
 
-FIX_HINT = "Update Stackhull; a release that handles this raises the tested version."
+FIX_HINT = "Update StackHull; a release that handles this raises the tested version."
 BUMP_NOTES = {"track": "joins the catalog's version track", "track_manual": "running version unknown; apply by hand"}
 
 
@@ -29,11 +29,11 @@ def _line(r: dict[str, Any]) -> str:
     if r["blocked_reason"]:
         extra.append(f"blocked: {r['blocked_reason']}. {FIX_HINT}")
     if r.get("untested_tag"):  # above the tested ceiling; offered, never applied automatically
-        tested = f"Stackhull has tested up to {r['ceiling']}" if r.get("ceiling") else "not tested"
+        tested = f"StackHull has tested up to {r['ceiling']}" if r.get("ceiling") else "not tested"
         extra.append(f"untested: {r['untested_tag']} ({r.get('untested_bump') or '?'}) is not yet validated by "
-                     f"Stackhull ({tested})")  # fmt: skip
+                     f"StackHull ({tested})")  # fmt: skip
     if r.get("above_ceiling"):
-        extra.append(f"running {cur}; Stackhull has validated up to {r.get('ceiling')}")
+        extra.append(f"running {cur}; StackHull has validated up to {r.get('ceiling')}")
     if r["skipped_tag"]:
         extra.append(f"skipped {r['skipped_tag']}")
     if r["held_tag"]:
@@ -93,8 +93,8 @@ def refusal(app: str, major: bool, unverified: bool, untested: bool = False) -> 
     flags = (" --allow-major" if major or unverified else "") + (" --allow-untested" if untested else "")
     cmd = f"cs updates apply {app}{flags}"
     if untested:
-        return (f"{app}: the newest version is not yet validated by Stackhull; to apply it anyway, run "
-                f"{cmd} (or update Stackhull first: a newer release may already validate it)")  # fmt: skip
+        return (f"{app}: the newest version is not yet validated by StackHull; to apply it anyway, run "
+                f"{cmd} (or update StackHull first: a newer release may already validate it)")  # fmt: skip
     if major:
         return f"{app} has a major update on offer: read the release notes, then run {cmd}"
     if unverified:
@@ -112,7 +112,7 @@ def _apply(client: LocalClient, a: Any) -> int:
         return 1
     what = "a major update" if major or not unverified else "a version that may be older than what runs now"
     if a.allow_untested:
-        what = "a version Stackhull has not validated" + (f" and {what}" if a.allow_major else "")
+        what = "a version StackHull has not validated" + (f" and {what}" if a.allow_major else "")
     if (a.allow_major or a.allow_untested) and not (
             a.yes or (_common.interactive() and ask(f"Apply {a.app} including {what}? [y/N] "))):
         warn("not done; confirm with --yes")
@@ -192,7 +192,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     ap.add_argument("app")
     ap.add_argument("--allow-major", action="store_true", help="allow a major version (read the release notes first)")
     ap.add_argument("--allow-untested", action="store_true",
-                    help="allow a version Stackhull has not yet validated (never automatic; recorded)")
+                    help="allow a version StackHull has not yet validated (never automatic; recorded)")
     ap.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     ap.add_argument("--no-wait", action="store_true", help="print the job id and return")
 

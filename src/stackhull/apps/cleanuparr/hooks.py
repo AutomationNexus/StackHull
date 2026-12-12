@@ -41,7 +41,7 @@ MASK = "•"  # what a GET shows for a stored secret: a run of bullets
 CLIENT_KIND = "download_client"
 INSTANCE_KIND = "arr_instance"
 # the API generation Cleanuparr offers for each Arr, not the Arr's own major (Cleanuparr has one choice for Sonarr and
-# Radarr and two for Whisparr; Stackhull's Whisparr is the v2 line)
+# Radarr and two for Whisparr; StackHull's Whisparr is the v2 line)
 ARRS = {"SONARR": ("sonarr", 4), "RADARR": ("radarr", 6), "LIDARR": ("lidarr", 3), "WHISPARR": ("whisparr", 2)}
 
 
@@ -75,7 +75,7 @@ def _dry_run(ctx, key):
 
 
 def harvest(ctx):
-    """Read the API key; on a fresh install close the first-run setup with the Stackhull password first. Never on an adopted host."""
+    """Read the API key; on a fresh install close the first-run setup with the StackHull password first. Never on an adopted host."""
     if ctx.stage != "readback":
         return
     key, closed = _stored(ctx)
@@ -105,7 +105,7 @@ def _norm(url):
 
 
 def _pick(ctx, items, name, same, what, where):
-    """Return the entry this link manages: the one a managed ref names, else the one with Stackhull's name, else a foreign twin."""
+    """Return the entry this link manages: the one a managed ref names, else the one with StackHull's name, else a foreign twin."""
     by_id = {str(i["id"]): i for i in items}
     cur = next((by_id[r.id] for r in ctx.link.managed_refs if r.id in by_id), None)
     base = strip_suffix(name)  # an orphan of ours may carry either spelling
@@ -137,7 +137,7 @@ def _differs(ctx, cur, want, secrets):
 
 
 def _save(ctx, path, cur, want, secrets, what):
-    """Create, or PUT the drift; a second run writes nothing. The body keeps what Stackhull does not manage. Return the id."""
+    """Create, or PUT the drift; a second run writes nothing. The body keeps what StackHull does not manage. Return the id."""
     body = {**{k: v for k, v in (cur or {}).items() if k != "id"}, **want, **secrets}
     if cur is None:
         made = _check(ctx, ctx.http.post(path, json=body), f"POST {path}").json()

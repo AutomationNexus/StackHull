@@ -95,7 +95,7 @@ def test_betterdesk_images_share_one_pin():
     assert by["betterdesk/main"].update == by["betterdesk/server"].update
 
 
-# every container with an update block names the newest upstream line Stackhull has tested (its ceiling), or says why
+# every container with an update block names the newest upstream line StackHull has tested (its ceiling), or says why
 # none applies. The exempt set is the whole list; adding to it is a reviewed, deliberate act.
 CEILING_EXEMPT = {
     "chrome/main": "rolling browser build",

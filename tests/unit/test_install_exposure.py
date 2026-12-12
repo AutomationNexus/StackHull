@@ -23,7 +23,7 @@ EXPOSURES = {
     # Seerr's shape: its own login only (no SSO in front), and the first visitor is its admin
     "visitor": "exposure: { default: domain, allowed: [internal, lan, domain] }\n"
                "auth: { default: app, allowed: [app] }\nown_login: true\nfirst_visitor_admin: true",
-    # a first install starts behind Stackhull's sign-in; a later install must keep the operator's mode
+    # a first install starts behind StackHull's sign-in; a later install must keep the operator's mode
     "staged": "exposure: { default: domain, allowed: [internal, lan, domain] }\n"
               "own_login: true\nauth: { default: app, allowed: [app] }\n"
               "setup_check: { path: /s, expect: [403] }\ninstall_auth: sso",

@@ -123,7 +123,7 @@ def adopted(refs: Mapping[str, Mapping[str, Any]]) -> bool:
     """Say whether deployment ``image_refs`` belong to an app the migration cut over.
 
     The cutover marks every ref ``adopted`` and each later deployment carries the mark over, whatever its digest.
-    A ref still marked ``v1`` counts too: only the cutover sets it, so an older row heals.
+    A ref still marked ``v1`` counts too: only the cutover sets it, so a row written before it heals.
     """
     return any(r.get("adopted") or r.get("v1") for r in refs.values())
 
@@ -278,7 +278,7 @@ def config_root_problems(
     """Return why ``config_root`` may not be mounted whole; empty when it may.
 
     Fail closed: ``/`` is refused, a relative install root is refused, and so is a config root that
-    holds Stackhull state, the install dir, the secrets dir or the data root (a mounted config root would
+    holds StackHull state, the install dir, the secrets dir or the data root (a mounted config root would
     then show them). Paths are compared as text and after resolving symlinks.
     """
     if posixpath.normpath(config_root) == "/":
@@ -525,7 +525,7 @@ def _check_inputs(manifest: AppManifest, ctx: RenderContext) -> None:
         if not spec.network_mode and not linknet.container_networks(manifest, key, ctx.exposure):
             raise RenderError(f"app {manifest.id}: container {key} would be on no network")
         if ctx.addresses.get(key) and _own(manifest, key, ctx) is None:
-            raise RenderError(f"app {manifest.id}: container {key} is off the Stackhull network, so it has no static address; "
+            raise RenderError(f"app {manifest.id}: container {key} is off the StackHull network, so it has no static address; "
                               "clear its address option")  # fmt: skip
     for key, repo in ctx.repos.items():  # a v1 repository comes from the host's inspect data: never trusted raw
         if key not in manifest.all_containers or not _REPO_RE.match(repo):
@@ -577,7 +577,7 @@ def _own(manifest: AppManifest, key: str, ctx: RenderContext) -> str | None:
 
 
 def _below_home(manifest: AppManifest, key: str, ctx: RenderContext) -> set[str]:
-    """Return the Stackhull-managed networks a segmented container joins that must not win its default route.
+    """Return the StackHull-managed networks a segmented container joins that must not win its default route.
 
     A segmented app lives on its stack network (``ctx.stack_net``); beside it compose joins link networks
     (``cs-observe``) and the home networks of its ``extra_hosts`` app targets. Docker picks the
@@ -604,9 +604,9 @@ def _attachment_below_home(aliases: list[str], below_home: bool) -> dict[str, An
 
 
 def _networks(manifest: AppManifest, key: str, aliases: list[str], ctx: RenderContext) -> dict[str, Any]:
-    """Return the service's ``networks``: the Stackhull network (static addresses there only), link networks, extras.
+    """Return the service's ``networks``: the StackHull network (static addresses there only), link networks, extras.
 
-    A link-network attachment carries the aliases the container has on the Stackhull network, so a link hook
+    A link-network attachment carries the aliases the container has on the StackHull network, so a link hook
     reaches a provider by its app id from either side. It never holds a static address. On a segmented render a
     link or ``extra_hosts`` net (never the home stack net) is pinned to ``gw_priority: -1`` so it cannot take the
     container's default route.
@@ -853,7 +853,7 @@ def _isolate_sidecars(manifest: AppManifest, ctx: RenderContext, services: dict[
     reachable from them. The shared tunnel joins the network from ``render_shared_vpn``, so main, which lives
     in its namespace, still reaches them. A sidecar that publishes a port
     or joins another network cannot be isolated: that is refused, never ignored. A sidecar on a link network
-    (the exporter) is not isolated: it stays on the Stackhull network and its link network, whatever the VPN state.
+    (the exporter) is not isolated: it stays on the StackHull network and its link network, whatever the VPN state.
     """
     if not manifest.vpn_sidecars:
         return {}
@@ -997,7 +997,7 @@ def render_shared_vpn(group: Mapping[str, Any], members: Sequence[SharedMember],
                       secrets: frozenset[str], rev: int = 1, connected: Sequence[str] = (),
                       port_filter: Sequence[port_filter_mod.FilterNet] = (), files_dir: str | None = None,
                       supports_gw_priority: bool = False, forward_auth: bool = False) -> RenderResult:  # fmt: skip
-    """Render ``cs-vpn``: one gluetun whose namespace every member joins.
+    """Render ``cs-vpn``: one gluetun whose namespace every member joins (ARCH section 18).
 
     It carries the union of the members' aliases, published ports and extra hosts, and their LAN
     subnets after its own; the tunnel rules are the per-app ones.

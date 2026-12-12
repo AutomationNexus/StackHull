@@ -263,7 +263,7 @@ def test_an_entry_at_another_address_with_the_managed_name_is_not_deleted(pilot)
     before = len(env.profilarr.requests)
     why = unlink(LinkCtx(env.rt), link)
     assert why and "old-sonarr" in why and "leaving it alone" in why
-    assert [e["url"] for e in env.profilarr.arr] == ["http://old-sonarr:8989"]  # not Stackhull's: untouched
+    assert [e["url"] for e in env.profilarr.arr] == ["http://old-sonarr:8989"]  # not StackHull's: untouched
     assert not any(p == "/arr?/delete" for _m, p in env.profilarr.requests[before:])
 
 

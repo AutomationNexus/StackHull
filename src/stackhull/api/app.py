@@ -26,6 +26,7 @@ from stackhull.api.shell_sessions import ShellSessions
 from stackhull.api.sse import StreamLimiter
 from stackhull.api.auth import hsts_headers
 from stackhull.core.auth import LoginLimiter
+from stackhull.core.brand import PRODUCT_NAME
 from stackhull.core.hoststats import HostStats
 from stackhull.api.routers import (
     acme,
@@ -151,7 +152,7 @@ def create_app(runtime: Any = None) -> FastAPI:
     ``runtime`` is for tests (the lifespan then borrows it instead of opening one).
     """
     app = FastAPI(
-        title="Stackhull", version=__version__, lifespan=lifespan,
+        title=PRODUCT_NAME, version=__version__, lifespan=lifespan,
         docs_url=None, redoc_url=None, openapi_url=None,
         dependencies=[Depends(require_admin), Depends(require_csrf)],
     )  # fmt: skip

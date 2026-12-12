@@ -2,7 +2,7 @@
 
 ``import_zone`` makes Cloudflare GETs only and works in ``off`` mode: it is the step before switching DNS on.
 An exact foreign copy of a desired record is queued as a pending ``adopt`` (approval re-tags it, no content
-changes). A foreign record at a name Stackhull does not want becomes a manual-row *suggestion*, stored in ``dns_state``
+changes). A foreign record at a name StackHull does not want becomes a manual-row *suggestion*, stored in ``dns_state``
 (``import_suggestions``) until accepted. An accepted suggestion only creates the manual row: the next reconcile
 then plans an ``adopt`` for the matching foreign record, which still goes through review. Nothing is logged
 beyond counts.

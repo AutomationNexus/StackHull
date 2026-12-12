@@ -48,7 +48,7 @@ def test_configure_leaves_tmm_alone_when_already_on():
 
 
 def test_configure_never_writes_an_interface_or_address_preference():
-    """qBittorrent stays dual-stack; Stackhull leaves its listen interface and address alone."""
+    """qBittorrent stays dual-stack; StackHull leaves its listen interface and address alone."""
     qb = _qbit({"auto_tmm_enabled": True, "current_interface_address": "", "current_network_interface": ""})
     _run_configure(qb)
     assert qb.writes == 0

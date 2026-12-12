@@ -247,7 +247,7 @@ def list_switch_groups(rt: Runtime) -> dict[str, Any]:
 def remove_alias(group: str, label: str, rt: Runtime) -> dict[str, Any]:
     """Drop an alias: its route goes with the next ``edge.apply``; its DNS record is never deleted here.
 
-    ``dns.reconcile`` is queued (unless DNS is off): a record Stackhull no longer wants is a delete, and every delete
+    ``dns.reconcile`` is queued (unless DNS is off): a record StackHull no longer wants is a delete, and every delete
     waits in the DNS review for the operator.
     """
     from stackhull.lifecycle.edge import trigger_apply  # edge imports the lifecycle modules
@@ -262,10 +262,10 @@ def remove_alias(group: str, label: str, rt: Runtime) -> dict[str, Any]:
         trigger_apply(rt)
     job_id = None
     if rt.settings.dns.mode == "off":
-        note = (f"{label} is no longer routed. DNS is off, so Stackhull changes no record: delete it at your DNS provider "
+        note = (f"{label} is no longer routed. DNS is off, so StackHull changes no record: delete it at your DNS provider "
                 "if you no longer want it.")  # fmt: skip
     else:
-        note = (f"{label} is no longer routed. Stackhull deletes no DNS record by itself: the delete waits in the DNS "
+        note = (f"{label} is no longer routed. StackHull deletes no DNS record by itself: the delete waits in the DNS "
                 "review (Settings, DNS) for you to apply it.")  # fmt: skip
         with contextlib.suppress(JobConflict):  # one already queued plans the same delete
             job_id = rt.runner.submit(DNS_KIND, {"source": "trigger"}, actor="operator")

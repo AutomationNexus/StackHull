@@ -46,7 +46,7 @@ def test_the_tag_fits_its_update_series_which_leaves_the_three_oh_betas_out(mani
 
 
 def test_it_defaults_to_its_own_login_and_a_new_install_renders_the_sso_mode_first(manifest):
-    """Stackhull claims Kuma's first admin, so its own login is the default; the install starts behind SSO."""
+    """StackHull claims Kuma's first admin, so its own login is the default; the install starts behind SSO."""
     assert manifest.auth.default == "app" and manifest.own_login
     assert manifest.auth_allowed == ("sso", "app")
     assert manifest.login_policy and manifest.install_auth_mode == "sso"
@@ -92,7 +92,7 @@ def test_the_checklist_has_the_key_the_monitors_and_offers_ntfy(manifest):
     assert "Credentials" in by["api-key"].title and "API Keys" in by["api-key"].title
     assert "Installed page" in by["monitors"].title  # a checklist item has a fixed url: it cannot carry each app's own
     assert all(i.url is None for i in items)
-    assert "cs-kuma" in by["ntfy"].title and "not Stackhull's publish token" in by["ntfy"].title
+    assert "cs-kuma" in by["ntfy"].title and "not StackHull's publish token" in by["ntfy"].title
 
 
 def test_the_database_is_one_sqlite_file_the_snapshot_copies_online(manifest):

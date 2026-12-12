@@ -137,8 +137,8 @@ function Secret({ appId, cred: c, busy, reload, onJob }: {
         )}
         {stale && (
           <p id={noteId} className="app-cred-note" role="note">
-            The app still uses its own password; Stackhull's stored value is not applied. Enter the app's real password
-            with <strong>Use as current value</strong>, or <strong>Rotate</strong> to let Stackhull set a new one.
+            The app still uses its own password; StackHull's stored value is not applied. Enter the app's real password
+            with <strong>Use as current value</strong>, or <strong>Rotate</strong> to let StackHull set a new one.
           </p>
         )}
         {unconfirmed && (
