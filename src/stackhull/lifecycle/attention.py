@@ -105,8 +105,8 @@ def _busy(rt: Any) -> set[str]:
 
 def _app_containers(ctx: Ctx) -> dict[str, list[Any]]:
     """Return the managed containers by app: one daemon list per build, shared by both app sources."""
-    from stackhull.docker.controller import MANAGED_LABEL, label_value  # noqa: PLC0415
-    from stackhull.net.ports import APP_LABEL  # noqa: PLC0415
+    from stackhull.docker.controller import MANAGED_LABEL, label_value
+    from stackhull.net.ports import APP_LABEL
 
     if "containers" not in ctx.memo:
         try:
@@ -128,7 +128,7 @@ def _app_state(rt: Any, app_id: str, containers: list[Any]) -> tuple[str, list[A
     skip: frozenset[str] = frozenset()
     for m in rt.registry.all():
         if m.id == app_id:
-            from stackhull.lifecycle import health  # noqa: PLC0415
+            from stackhull.lifecycle import health
 
             skip = health.nonessential(m)
     rows = [{"Name": c.name, "State": c.state} for c in containers]
@@ -175,7 +175,7 @@ def _app_exited(ctx: Ctx) -> list[Item]:
 
 
 def _vpn_namespace(ctx: Ctx) -> list[Item]:
-    from stackhull.lifecycle import shared_vpn  # noqa: PLC0415
+    from stackhull.lifecycle import shared_vpn
 
     if not shared_vpn.deployed(ctx.rt):  # no member: no daemon inspect at all
         return []
@@ -191,8 +191,8 @@ def _vpn_tunnel(ctx: Ctx) -> list[Item]:
     ``starting`` is deliberately silent: a tunnel that is still starting while it boots is normal, and the member
     source reports apps that are actually off the tunnel. A stopped tunnel stays the boot check's concern.
     """
-    from stackhull.apps import vpn  # noqa: PLC0415
-    from stackhull.lifecycle import shared_vpn  # noqa: PLC0415
+    from stackhull.apps import vpn
+    from stackhull.lifecycle import shared_vpn
 
     if not shared_vpn.deployed(ctx.rt):  # no member uses it: nothing to warn about
         return []
@@ -211,7 +211,7 @@ def _docker_unreachable(ctx: Ctx) -> list[Item]:
     before this source runs, and the background tick keeps it current without a panel; a build that reaches Docker
     again ends the episode. The ``docker_unreachable`` event is emitted once, as the episode opens.
     """
-    from stackhull.lifecycle import docker_watch  # noqa: PLC0415
+    from stackhull.lifecycle import docker_watch
 
     if not docker_watch.down():
         return []
@@ -428,7 +428,7 @@ def _parse(value: Any) -> datetime | None:
 
 
 def _update_available(ctx: Ctx) -> list[Item]:
-    from stackhull.updates import policy  # noqa: PLC0415
+    from stackhull.updates import policy
 
     rt = ctx.rt
     installed = set(records.installed_apps(rt.db))
@@ -451,7 +451,7 @@ def _update_available(ctx: Ctx) -> list[Item]:
 
 
 def _selfupdate_available(ctx: Ctx) -> list[Item]:
-    from stackhull.updates import selfupdate  # noqa: PLC0415
+    from stackhull.updates import selfupdate
 
     latest = selfupdate.peek_latest()
     if not selfupdate.newer(latest):
@@ -461,7 +461,7 @@ def _selfupdate_available(ctx: Ctx) -> list[Item]:
 
 
 def _selfupdate_failed(ctx: Ctx) -> list[Item]:
-    from stackhull.updates import selfupdate  # noqa: PLC0415
+    from stackhull.updates import selfupdate
 
     rows = selfupdate.all_results(ctx.rt.paths)
     if not rows or rows[-1].get("state") not in ("failed", "rolled_back"):
@@ -481,7 +481,7 @@ def _iso_ts(ts: Any) -> str:
 
 
 def _cert_expiring(ctx: Ctx) -> list[Item]:
-    from stackhull.certs.store import CertStore  # noqa: PLC0415
+    from stackhull.certs.store import CertStore
 
     out = []
     for row in CertStore(ctx.rt).rows():
@@ -588,8 +588,8 @@ def collect(rt: Any, *, now: datetime | None = None) -> dict[str, Any]:
     A ``DockerUnavailable`` is reported once by the ``docker.unreachable`` source instead of one ``source.error``
     row per daemon-backed source, and it feeds the daemon episode the background tick also drives.
     """
-    from stackhull.docker.controller import DockerUnavailable  # noqa: PLC0415
-    from stackhull.lifecycle import docker_watch  # noqa: PLC0415
+    from stackhull.docker.controller import DockerUnavailable
+    from stackhull.lifecycle import docker_watch
 
     ctx = Ctx(rt, now or datetime.now(UTC))
     docs: list[dict[str, Any]] = []
@@ -660,7 +660,7 @@ def attention(rt: Any) -> dict[str, Any]:
 
 def reset_cache() -> None:
     """Forget the cached document and any daemon-down episode (tests)."""
-    from stackhull.lifecycle import docker_watch  # noqa: PLC0415
+    from stackhull.lifecycle import docker_watch
 
     with _LOCK:
         _CACHE.update(at=None, doc=None)
