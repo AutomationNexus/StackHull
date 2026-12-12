@@ -373,7 +373,7 @@ def test_links_helper() -> None:
         {"consumer": "plex", "provider": "q", "capability": "d", "mode": "manual", "status": "checklist", "error": "plex-signin"},
     ]
     out = _run("LNK_PY", "list", stdin=json.dumps(rows))
-    assert "BAD" not in out and "LINKS section 8" in out and "INFO links: 2" in out
+    assert "BAD" not in out and "a manual step" in out and "INFO links: 2" in out
     rows.append({"consumer": "a", "provider": "e", "capability": "f", "mode": "auto", "status": "pending"})
     assert "BAD link a->e f (auto) is pending" in _run("LNK_PY", "list", stdin=json.dumps(rows))
     sync = _run("LNK_PY", "sync", stdin=json.dumps({"links": rows[:2], "writes_total": 0}))
@@ -700,7 +700,7 @@ docker() {
 
     assert v24("bd@sha256:aaa", "srv@sha256:bbb") == "|"
     assert v24("bd@sha256:ccc", "srv@sha256:bbb") == "betterdesk: the digest differs from the replaced v1 container; |"
-    drift = "WARN betterdesk-server: runs an image no v1 sidecar of betterdesk ran (the manifest image, WP-40);"
+    drift = "WARN betterdesk-server: runs an image no v1 sidecar of betterdesk ran (the manifest image);"
     assert v24("bd@sha256:aaa", "srv:latest") == "betterdesk: the image is not pinned by digest; |" + drift
     # a sidecar on another image than BetterDesk_server ran is named, not failed (its data is what a rollback reads)
     assert v24("bd@sha256:aaa", "srv@sha256:ddd") == "|" + drift

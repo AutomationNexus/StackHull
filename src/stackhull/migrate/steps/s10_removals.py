@@ -141,7 +141,7 @@ def undo(env: Env) -> None:
             why = _reason(exc)
             env.ctx.log(f"{name}: NOT recreated ({why})")
             env.ledger.add_checklist(f"{name}: could not be recreated from the snapshot ({why}); recreate it by "
-                                     "hand (MIGRATION section 6), then run the rollback again")  # fmt: skip
+                                     "hand, then run the rollback again")  # fmt: skip
             bad.append(name)
             continue
         env.ctx.log(f"{name}: recreated")

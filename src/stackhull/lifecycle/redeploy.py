@@ -624,7 +624,7 @@ def remove_stale_gluetun(ctx: JobContext, app_id: str) -> bool:
     if info is None:
         return False
     name = gluetun_name(app_id)
-    ctx.log(f"removing {name}: the per-app VPN tunnel is gone, {app_id} uses the shared one (D22)")
+    ctx.log(f"removing {name}: the per-app VPN tunnel is gone, {app_id} uses the shared one")
     if (info.get("State") or {}).get("Running"):
         ctx.runtime.docker.stop_container(name)
     ctx.runtime.docker.remove_container(name)
