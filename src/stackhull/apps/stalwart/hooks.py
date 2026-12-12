@@ -39,7 +39,7 @@ import re
 import secrets
 from datetime import datetime, UTC
 
-from stackhull.core import naming
+import stackhull.core.naming as naming
 from stackhull.lifecycle.hooks import AdoptResult, HookRevoked, LinkFailed, ScopeError
 from stackhull.links.formats import edit_config, toml_del, toml_get, toml_set, trusted_networks
 from stackhull.links.mail_policy import mail_host, mta_sts_jmap, mta_sts_keys

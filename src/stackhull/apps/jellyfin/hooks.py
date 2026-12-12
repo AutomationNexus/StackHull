@@ -27,7 +27,7 @@ Verified on a throwaway 12.4 container (WP-269 smoke):
 
 from __future__ import annotations
 
-from stackhull.core import naming
+import stackhull.core.naming as naming
 from stackhull.lifecycle.hooks import LinkFailed
 from stackhull.links.formats import poll_until
 from stackhull.links.harvest import ensure_secret

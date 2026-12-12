@@ -15,7 +15,7 @@ default one, which the app's checklist says. An unlink writes ``deleteContactPoi
 
 from __future__ import annotations
 
-from stackhull.core import naming
+import stackhull.core.naming as naming
 from stackhull.lifecycle.hooks import LinkFailed, ManagedRef
 import stackhull.links.observe as obs
 

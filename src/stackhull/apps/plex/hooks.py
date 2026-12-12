@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import xml.etree.ElementTree as ET  # noqa: S405 - the file is the app's own, in our config dir
 
-from stackhull.core import naming
+import stackhull.core.naming as naming
 from stackhull.lifecycle.hooks import AdoptResult, HookRevoked, LinkFailed, RenewResult, vpn_on
 from stackhull.links.formats import poll_until
 

@@ -44,7 +44,7 @@ remote clients too. The core owns the marked block; this hook writes the full li
 
 from __future__ import annotations
 
-from stackhull.core import naming
+import stackhull.core.naming as naming
 from stackhull.lifecycle.hooks import (
     AdoptResult,
     HookRevoked,
