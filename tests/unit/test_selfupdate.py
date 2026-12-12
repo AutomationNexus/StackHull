@@ -8,6 +8,7 @@ import os
 import sqlite3
 import subprocess
 import threading
+import time
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -484,6 +485,68 @@ def test_in_progress_skips_an_unreadable_result_file(state_dir):
     state_dir.selfupdate.mkdir(parents=True, exist_ok=True)
     (state_dir.selfupdate / f"{TS}.json").write_text("{cut short", encoding="utf-8")
     assert not su.in_progress(state_dir)
+
+
+def age(path, seconds):
+    then = time.time() - seconds
+    os.utime(path, (then, then))
+
+
+def test_pending_without_finisher_heartbeat_reads_failed(state_dir, seen):
+    su._save(state_dir, TS, **{"from": "1.0.0", "to": "1.1.0", "state": "pending", "collected": False})
+    plan_file = state_dir.selfupdate / f"{TS}.json"
+    age(plan_file, su.FINISHER_WAIT - 30)
+    assert su.in_progress(state_dir) and su.results(state_dir)[0]["state"] == "pending"  # still within the wait
+    age(plan_file, su.FINISHER_WAIT + 1)
+    assert not su.in_progress(state_dir)
+    doc = su.results(state_dir)[0]
+    assert (doc["state"], doc["reason"]) == ("failed", "finisher_not_started")
+    rt = runtime(state_dir)
+    assert su.collect_results(rt) == 1 and [n for n, _ in seen] == ["job_failed"]
+    on_disk = json.loads(plan_file.read_text(encoding="utf-8"))
+    assert (on_disk["state"], on_disk["reason"], on_disk["collected"]) == ("failed", "finisher_not_started", True)
+    assert su.collect_results(rt) == 0
+    rt.db.close()
+
+
+def test_a_rollback_plan_without_finisher_heartbeat_reads_failed(state_dir):
+    su.save_rollback(state_dir, TS, **{"from": "1.1.0", "to": "1.0.0", "state": "pending", "collected": False})
+    age(su.result_file(state_dir, TS, rollback=True), su.FINISHER_WAIT + 1)
+    assert not su.in_progress(state_dir)
+    assert su.results(state_dir, rollback=True)[0]["reason"] == "finisher_not_started"
+
+
+def test_a_pending_plan_with_its_finisher_line_stays_in_progress(state_dir):
+    su._save(state_dir, TS, state="pending", finisher=time.time())
+    age(state_dir.selfupdate / f"{TS}.json", su.FINISHER_WAIT + 1)
+    assert su.in_progress(state_dir) and su.results(state_dir)[0]["state"] == "pending"
+
+
+def test_the_finisher_writes_its_first_line_before_any_work(host, state_dir):
+    seen_at_settle = []
+    real = host.sleep
+
+    def sleep(s):
+        seen_at_settle.append(su.results(state_dir)[0])
+        real(s)
+
+    host.sleep = sleep
+    host.run()
+    first = seen_at_settle[0]  # the settle pause comes before the unit is stopped
+    assert first["state"] == "pending" and isinstance(first["finisher"], float)
+
+
+def test_a_finisher_that_starts_too_late_touches_nothing(host, state_dir):
+    age(state_dir.selfupdate / f"{TS}.json", su.FINISHER_WAIT + 1)
+    assert host.run() == "failed"
+    assert host.calls == [] and target(host.opt) == "venv-1.0.0"
+    assert "finisher" not in json.loads((state_dir.selfupdate / f"{TS}.json").read_text(encoding="utf-8"))
+
+
+def test_a_finisher_for_a_settled_plan_touches_nothing(host, state_dir):
+    su._save(state_dir, TS, state="failed", reason="finisher_not_started")
+    assert host.run() == "failed"
+    assert host.calls == [] and target(host.opt) == "venv-1.0.0"
 
 
 # --- the job ----------------------------------------------------------------------------------
