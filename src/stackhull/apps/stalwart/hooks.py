@@ -398,6 +398,12 @@ def _mark_roles(ctx, running):
 
 
 def _running_tag(ctx):
+    """Return the tag the running container was rendered with, or ``None`` when the container is not there.
+
+    The container is looked up in the app's own list first: inspecting a missing one would be a scope violation.
+    """
+    if MAIN not in ctx.docker.containers():
+        return None
     labels = ((ctx.docker.inspect(MAIN) or {}).get("Config") or {}).get("Labels") or {}
     return labels.get(TAG_LABEL)
 
@@ -681,9 +687,12 @@ def exchange_status(ctx):
         out["role_failure"] = {"attempts": fail[1], "retry_in": _backed_off(ctx)}
     if _generation(ctx) < 1 or not zone or pw is None:
         return out
+    if MAIN not in ctx.docker.containers():  # nothing to ask: the same plain answer the toggle gives
+        out["message"] = f"Stalwart's main container {MAIN} is missing: run `{RETRY}`"
+        return out
     try:
         out["enabled"] = _client(ctx, zone, pw).exchange_state()
-    except JmapError:
+    except (JmapError, LookupError):  # stopped or restarting: no bridge address yet, so the state is unknown
         pass
     if out["enabled"]:
         try:
