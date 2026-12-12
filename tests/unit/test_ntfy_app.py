@@ -98,7 +98,7 @@ def test_the_secrets_are_a_preseeded_password_its_bcrypt_hash_and_the_token_the_
     assert (by["admin_password"].kind, by["admin_password"].harvest) == ("password", "preseed")
     assert (by["admin_password_hash"].kind, by["admin_password_hash"].algo) == ("derived", "bcrypt")
     assert by["admin_password_hash"].from_ == "admin_password"
-    assert by["token"].kind == "token" and by["token"].harvest != "preseed"  # a preseed would be Stackhull's own generator's
+    assert by["token"].kind == "token" and by["token"].harvest != "preseed"  # a preseed would be StackHull's own generator's
     assert not any(s.rotatable for s in by.values() if s.name in ("admin_password", "token"))
 
 

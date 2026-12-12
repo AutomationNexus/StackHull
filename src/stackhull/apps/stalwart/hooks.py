@@ -21,7 +21,7 @@ permission ``DomainGet``) as the fallback admin.
 
 WP-215c (generation 1, Stalwart 1.x, D32/D33): ``ctx.app.generation`` is 1 on a host the upgrade moved (or a
 fresh install that unlocked it). ``config.toml`` and ``/api/*`` are gone there, so ``configure``,
-``verify_credentials`` and ``dkim_records`` talk JMAP (``links/stalwart_jmap.py``) as the Stackhull admin
+``verify_credentials`` and ``dkim_records`` talk JMAP (``links/stalwart_jmap.py``) as the StackHull admin
 ``cs-admin@<zone>`` with the stored ``admin_password``; the client sends through ``ctx.http`` (``_bridge``). The
 recovery admin of a bootstrap never appears here: it only lives inside a job. Generation 0 is untouched.
 
@@ -57,7 +57,7 @@ CERT_KEYS = {
 }
 CERT_FILES = ("/opt/certs/current/fullchain.pem", "/opt/certs/current/privkey.pem")
 JMAP_BASE = "http://stalwart"  # a placeholder: ctx.http only takes the path, the bridge address is its own
-ADMIN_USER = "cs-admin"  # the Stackhull-managed admin Account of generation 1 is ``cs-admin@<zone>`` (D33)
+ADMIN_USER = "cs-admin"  # the StackHull-managed admin Account of generation 1 is ``cs-admin@<zone>`` (D33)
 PROXIED = ("smtp", "submissions", "imaps")  # PROXY v2 from Traefik; 143 and 587 take internal clients, no PROXY header
 RECOVERY_ENV = "STALWART_RECOVERY_ADMIN"  # ``user:password``, plaintext, full access: only inside the helper (D33)
 RECOVERY_USER = "recovery"
@@ -67,7 +67,7 @@ BOUND_AT_START = ("listener ", "certificate", "system settings")  # plan lines a
 READY_WAIT = 120.0  # seconds a started Stalwart gets to answer on 8080
 MIN_BOOTSTRAP = 90.0  # seconds the hook must still have before it stops the app for the first-start setup
 TIMEOUTS = {"configure": 600, "post_update": 600, "exchange": 600}  # two starts (the helper's and the app's) each get READY_WAIT
-# Stackhull owns certificates and DNS, not Stalwart; 1.1.1 takes these as typed objects (a bare "Manual" is invalidPatch)
+# StackHull owns certificates and DNS, not Stalwart; 1.1.1 takes these as typed objects (a bare "Manual" is invalidPatch)
 MANUAL = {"certificateManagement": {"@type": "Manual"}, "dnsManagement": {"@type": "Manual"}}
 # WP-348a (Stalwart 1.2): the default roles gain permissions only through one start with this variable. The marker file
 # records the release the step last ran for (config root, so a snapshot restore takes it back with the store); no probe
@@ -119,9 +119,9 @@ def _zone(ctx):
 
 
 def _sts_zone(ctx):
-    """Return the zone whose MTA-STS policy Stackhull keeps, or ``""``: none while ``dns.mode`` is ``off`` (WP-205).
+    """Return the zone whose MTA-STS policy StackHull keeps, or ``""``: none while ``dns.mode`` is ``off`` (WP-205).
 
-    Off means Stackhull leaves the file's ``session.mta-sts.*`` keys as they are, so nothing changes after an upgrade
+    Off means StackHull leaves the file's ``session.mta-sts.*`` keys as they are, so nothing changes after an upgrade
     until the operator turns DNS management on.
     """
     return _zone(ctx) if getattr(ctx.settings, "dns_mode", "off") != "off" else ""
@@ -176,13 +176,13 @@ def configure(ctx):
             raise LinkFailed(f"Stalwart's {CFG} cannot be edited ({exc}); use flat dotted keys or plain [table] headers") from None
 
     edit_config(ctx, CFG, edit)
-    ctx.secrets.applied("admin_password")  # WP-190: the fallback admin is always the Stackhull hash (env)
+    ctx.secrets.applied("admin_password")  # WP-190: the fallback admin is always the StackHull hash (env)
     if zone and not getattr(ctx, "dry_run", False):  # WP-203: the DNS id follows the mode this run rendered
         ctx.activity.log(STS_ROW, {"mode": mta_sts_keys(zone, ctx.settings.mta_sts_mode)["session.mta-sts.mode"]})
 
 
 def adopt(ctx, v1):
-    """Read-only: say what changes for the operator when the v1 Stalwart becomes a Stackhull app."""
+    """Read-only: say what changes for the operator when the v1 Stalwart becomes a StackHull app."""
     raw = ctx.files.read("config", CFG)
     seen, defaults, zone, sts = None, [], _sts_zone(ctx), False
     if raw is not None:
@@ -194,15 +194,15 @@ def adopt(ctx, v1):
         except ValueError:
             seen, defaults, sts = None, [], False
     notes = [
-        "PROXY trust is new: v1 never delivered the PROXY header, Stackhull sends it on 25, 465 and 993",
-        "v1 trusted only the IPv6 /80; Stackhull trusts the IPv4 and IPv6 network subnets, minus each network's"
+        "PROXY trust is new: v1 never delivered the PROXY header, StackHull sends it on 25, 465 and 993",
+        "v1 trusted only the IPv6 /80; StackHull trusts the IPv4 and IPv6 network subnets, minus each network's"
         " gateway address, on three listeners",
         "internal clients must use 143 and 587, which take no PROXY header",
-        "the fallback admin becomes Stackhull-managed; the new password is in Credentials"
+        "the fallback admin becomes StackHull-managed; the new password is in Credentials"
         + (f" (v1 used {seen!r})" if isinstance(seen, str) else "")
-        + "; authentication.fallback-admin.secret is replaced by the Stackhull hash, so v1's fallback password stops working",
+        + "; authentication.fallback-admin.secret is replaced by the StackHull hash, so v1's fallback password stops working",
     ]
-    notes += [f"certificate.{i}.default is removed (its block stays): Stackhull's shared certificate becomes the one default"
+    notes += [f"certificate.{i}.default is removed (its block stays): StackHull's shared certificate becomes the one default"
               for i in defaults]  # fmt: skip
     if sts:
         mode = mta_sts_keys(zone, ctx.settings.mta_sts_mode)["session.mta-sts.mode"]
@@ -213,7 +213,7 @@ def adopt(ctx, v1):
 def verify_credentials(ctx):
     """One ``GET /api/principal`` with Basic as the fallback ``admin`` (WP-192).
 
-    Only while ``etc/config.toml`` has the managed fallback admin (``admin``, the Stackhull hash from the environment);
+    Only while ``etc/config.toml`` has the managed fallback admin (``admin``, the StackHull hash from the environment);
     any other config is not checked (no request).
     """
 
@@ -277,7 +277,7 @@ def dkim_records(ctx, zone):
     return {"data": [{k: d.get(k) for k in ("type", "name", "content")} for d in data]}
 
 
-# ---- generation 1 (Stalwart 1.x): JMAP as the Stackhull admin ------------------------------------------------------
+# ---- generation 1 (Stalwart 1.x): JMAP as the StackHull admin ------------------------------------------------------
 
 
 def _bridge(ctx, http=None):
@@ -302,14 +302,14 @@ def _client(ctx, zone, pw):
 
 
 def _g1_plan(ctx, c, zone, apply):
-    """Return the ``JmapPlan`` of everything Stackhull keeps in a 1.x Stalwart (an applied run changes it to match)."""
+    """Return the ``JmapPlan`` of everything StackHull keeps in a 1.x Stalwart (an applied run changes it to match)."""
     nets = trusted_networks(ctx.settings.subnets)
     plan = JmapPlan()
     for name, (port, protocol, implicit, use_tls) in LISTENERS.items():
         plan.merge(c.set_listener(name, [f"[::]:{port}"], protocol, implicit_tls=implicit, use_tls=use_tls,
                                   proxy_trusted=nets if name in PROXIED else (), apply=apply))  # fmt: skip
     plan.merge(c.set_http(apply=apply))
-    dom = c.domain(zone)  # Stalwart's own ACME and DNS management stay off: Stackhull issues the certificate and the DNS
+    dom = c.domain(zone)  # Stalwart's own ACME and DNS management stay off: StackHull issues the certificate and the DNS
     # the host Autodiscover advertises as the Exchange server; a fresh 1.2 store has no defaultDomainId and that
     # SystemSettings patch validates the required field, so the zone's Domain id goes in the same update
     plan.merge(c.set_hostname(mail_host(zone), default_domain_id=str(dom["id"]) if dom else None, apply=apply))
@@ -550,7 +550,7 @@ def post_update(ctx, previous):
 
 
 def _login(ctx, zone, pw):
-    """Return the HTTP status of one Basic login as the Stackhull admin."""
+    """Return the HTTP status of one Basic login as the StackHull admin."""
     return ctx.http.get("/jmap/session", headers=cv.basic(f"{ADMIN_USER}@{zone}", pw)).status
 
 
@@ -572,7 +572,7 @@ def _bootstrap(ctx, zone, pw):
     password, fresh = secrets.token_urlsafe(32), False
     env = {RECOVERY_ENV: f"{RECOVERY_USER}:{password}"}
     ctx.remember(password)
-    ctx.progress("stalwart: first start: creating the Stackhull admin through a one-shot recovery container")
+    ctx.progress("stalwart: first start: creating the StackHull admin through a one-shot recovery container")
     try:
         # the helper stops the app (the store takes one writer) and starts it again, whatever happens here
         with ctx.docker.helper(env, 8080, pause=MAIN, min_time=MIN_BOOTSTRAP) as http:

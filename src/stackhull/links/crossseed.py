@@ -37,7 +37,7 @@ CHOWN: Chown | None = None  # a test seam: the chown of a new LINK_DIR (None is 
 
 
 def fresh(api_key: str) -> dict[str, Any]:
-    """Return the Stackhull block of a new install: the daemon only saves until a torrent client is linked.
+    """Return the StackHull block of a new install: the daemon only saves until a torrent client is linked.
 
     ``linkDirs`` stays empty while ``action`` is ``save`` (cross-seed logs an error for both); the
     torrent-client link sets it with ``inject``, and ``useClientTorrents`` with ``torrentDir: null`` (ADR-054). The
@@ -161,7 +161,7 @@ def split_user(text: str) -> str | None:
     """Return the ``user`` declaration of a v1 file, or ``None`` when the layout cannot be split by text alone.
 
     Needs exactly one ``module.exports = {`` and, for each managed key, a plain array of string literals. Entries
-    for the linked apps (case-insensitive, v1 names included) are left out; they come back in the Stackhull block.
+    for the linked apps (case-insensitive, v1 names included) are left out; they come back in the StackHull block.
     """
     if len(_EXPORT.findall(text)) != 1 or not re.search(r"\bmodule\.exports\s*=\s*\{", text):
         return None

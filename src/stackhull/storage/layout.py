@@ -41,7 +41,7 @@ USENET_DIRS = ("complete", "incomplete")  # usenet/<these>: SABnzbd's finished a
 REQUIRED = "required_external"
 MOUNT_KEYS = ("config_root", "data_root", "backup_target")
 _MOUNT_ACTION = (
-    "mount the declared filesystem there before running this command; Stackhull never "
+    "mount the declared filesystem there before running this command; StackHull never "
     "creates or mounts it"
 )
 

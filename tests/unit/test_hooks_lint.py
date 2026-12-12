@@ -10,7 +10,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 ALLOWED = {
     "json", "re", "base64", "hashlib", "hmac", "secrets", "xml.etree.ElementTree", "configparser",
-    "dataclasses", "typing", "datetime", "__future__", "stackhull.core.naming", "stackhull.lifecycle.hooks",
+    "dataclasses", "typing", "datetime", "__future__", "stackhull.lifecycle.hooks", "stackhull.core.naming",
 }  # fmt: skip
 
 

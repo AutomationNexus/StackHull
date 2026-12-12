@@ -7,7 +7,7 @@ First run (WP-38a): v0.31.1 logs "config file not found. Assuming new system" an
 
 WP-261f: ``SetupInput`` takes ``initialUsername`` / ``initialPassword`` (v0.32.0 ``graphql/schema/types/config.graphql``;
 ``Manager.Setup`` then does ``cfg.SetString(Username, ...)`` and ``cfg.SetPassword(...)``, a bcrypt hash of its own), so
-the setup call carries Stackhull's login and Stash has it from the moment ``config.yml`` exists. The seed then swaps Stash's
+the setup call carries StackHull's login and Stash has it from the moment ``config.yml`` exists. The seed then swaps Stash's
 own hash for the derived ``admin_password_hash`` of the same password, which is what a later run compares.
 
 Expected, unverified (WP-38 proves them): the ``username`` / ``password`` keys of Stash's ``config.yml``
@@ -62,7 +62,7 @@ def _complete_setup(ctx, password):
     """Finish the setup wizard through GraphQL: a fresh Stash writes no ``config.yml`` until it is done (WP-38a).
 
     A ``config.yml`` means setup is done; Stash then answers an unauthenticated ``/graphql`` with 401 once a login is
-    set, so the status query is only sent while the file is absent. The setup carries Stackhull's login (WP-261f), which
+    set, so the status query is only sent while the file is absent. The setup carries StackHull's login (WP-261f), which
     closes the seconds the app would otherwise have none. Returns True when the setup ran here.
     """
     if ctx.files.read("config", CFG) is not None:
