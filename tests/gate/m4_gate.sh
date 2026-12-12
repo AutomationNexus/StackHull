@@ -18,8 +18,8 @@
 #                          own assertions; check 19 prints SKIP. The id is deliberately not written in this file.
 #   --vpn-app <id>|none    the VPN-routed app (default: prowlarr); `none` when the operator runs no VPN:
 #                          checks 13-16 then print SKIP and count as not run, never as passed
-#                          The app is routed through the shared tunnel cs-vpn-gluetun (removed:
-#                          the per-app sidecar mode); checks 13-16 test that tunnel and
+#                          The app is routed through the shared tunnel cs-vpn-gluetun (the per-app
+#                          sidecar mode was removed); checks 13-16 test that tunnel and
 #                          check 15 brings it back through POST /api/vpn/redeploy
 #   --gpu dri|nvidia|none  the host GPU, none on the test VM (default: none)
 #   --egress-url <url>     an IP-echo URL that answers over IPv4 and IPv6
@@ -1147,8 +1147,8 @@ probe_once() { # <kind> <host> <port> <path> <expect>
 }
 
 # The network a sidecar answers on: the default network when it is attached there, else its own network.
-# A VPN-routed app keeps its sidecars on the private cs-<app>-vpn network that only gluetun also joins
-#, so a probe from the default network can never reach them (1.1.6rc1 run, paperless and trawl).
+# A VPN-routed app keeps its sidecars on the private cs-<app>-vpn network that only gluetun also joins,
+# so a probe from the default network can never reach them (seen on 1.1.6rc1 with paperless and trawl).
 side_net() { # <alias>
     local nets n
     nets="$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' "cs-$1" 2>/dev/null)"

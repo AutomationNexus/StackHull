@@ -11,7 +11,7 @@ set -euo pipefail
 WIN_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DISTRO="${WSL_DISTRO:-Ubuntu}"
 PYTHON="${CSRD_PYTHON:-$HOME/csrd-venv/bin/python}"
-LABEL="io.csrd.test=wp296"
+LABEL="io.csrd.test=lab"
 
 leftovers() {
     {

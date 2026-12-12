@@ -444,7 +444,7 @@ except ValueError:
 section_notify() { # WP-55c: a fixture ntfy channel round trip; the dummy topic never appears in any output
     local id="cs-smoke-ntfy" topic out shown why rc state
     # A closed loopback port: the test send fails fast and never leaves the host.
-    topic="smoke-rotate-topic-$$-$RANDOM"
+    topic="smoke-notify-topic-$$-$RANDOM"
 
     _notify_cleanup() { # only ever the fixture channel (a literal: the EXIT trap may run outside this function)
         "$CS" notify channels rm cs-smoke-ntfy --yes >/dev/null 2>&1 || true

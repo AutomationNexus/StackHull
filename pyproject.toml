@@ -136,8 +136,8 @@ ignore = [
     "S311",  # suspicious-non-cryptographic-random-usage (jitter, not crypto)
     "S314",  # suspicious-xml-element-tree-usage (test fixture only)
     "S701",  # jinja2-autoescape-false (test fixture only)
-    # SIM rewrites that change behaviour or need broad churn; tracked as a follow-up
-    # follow-ups rather than risked in a behaviour-neutral WP.
+    # SIM rewrites that change behaviour or need broad churn; tracked as follow-ups
+    # rather than risked in a change with no behaviour to test.
     "SIM105",  # suppressible-exception (contextlib.suppress changes exception intent)
     "SIM115",  # open-file-with-context-handler (file is kept open across statements)
     "SIM117",  # multiple-with-statements (nested `with` conveys the pairing)
