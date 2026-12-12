@@ -473,7 +473,7 @@ def check_metrics_scrape(ctx: CheckContext) -> CheckResult | None:
     data = {"network": network, "port": port, "status": (out or {}).get("status")}
     if isinstance(out, dict) and out.get("status") in (200, 401):
         return CheckResult(cid, "ok", f"Prometheus's network reaches the daemon on tcp/{port}", data=data)
-    return CheckResult(cid, "warn", f"{network} cannot reach the daemon on tcp/{port}: the cs-daemon target is down",
+    return CheckResult(cid, "warn", f"{network} cannot reach the daemon on tcp/{port}: the {naming.SCRAPE_JOB} target is down",
                        "a host firewall drops traffic from that bridge to the core gateway; allow it", data)  # fmt: skip
 
 
