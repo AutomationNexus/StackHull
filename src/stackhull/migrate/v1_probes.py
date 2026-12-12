@@ -63,7 +63,8 @@ _ENDPOINTS = {  # kind -> (API path, table)
 }  # fmt: skip
 _PROWLARR_ONLY = ("applications", "indexer_proxies")
 # autobrr's api_key(name, key) is assumed until WP-28; a predecessor host names its key under an earlier spelling.
-_AUTOBRR = (f"SELECT name, key FROM api_key WHERE name IN ({','.join('?' * len(NAMES))})", "autobrr.db")
+_AUTOBRR = (f"SELECT name, key FROM api_key WHERE name IN ({','.join('?' * len(NAMES))})",  # nosec B608 - only ? marks
+            "autobrr.db")
 
 
 class ProbeError(Exception):
@@ -570,7 +571,7 @@ def state_secret(state_path: str | Path, v1_key: str) -> Secret | None:
     """Return the plaintext at dotted ``v1_key`` in v1's ``state.json`` or ``None``, swallowing every error."""
     try:
         value = _dig(json.loads(read_file(state_path)), v1_key)
-    except Exception:  # noqa: BLE001 - a probe never raises, and never carries a value out
+    except Exception:  # a probe never raises, and never carries a value out
         return None
     return Secret(v1_key, value) if isinstance(value, str) and value else None
 
@@ -599,5 +600,5 @@ def vaultwarden_admin_token(env_text: str | None, plaintext: Secret | None) -> s
         return PLAINTEXT
     try:
         return MATCH if plaintext is not None and argon2id_verify(stored, plaintext.reveal()) else MISMATCH
-    except Exception:  # noqa: BLE001 - a malformed hash is a mismatch, never an exception text
+    except Exception:  # a malformed hash is a mismatch, never an exception text
         return MISMATCH

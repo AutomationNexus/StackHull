@@ -916,7 +916,10 @@ class SecretSpec(_Model):
     # WP-274: another program parses this value strictly; exportarr's arr commands refuse anything but 20-32 letters
     # or digits. Set only where such a program actually reads it (the four Arrs).
     format: Literal["api_key_alnum"] | None = None
-    rotatable: bool = True  # False: rotate and reset answer 409 not_rotatable; current stays allowed
+    # None: the default (a preseed secret is rotatable). Explicit true is required for a ``harvest: none`` secret
+    # to be rotatable, and only while the app ships a ``rotate`` hook (#31); explicit false: rotate and reset answer
+    # 409 not_rotatable, ``current`` stays allowed.
+    rotatable: bool | None = None
     one_shot: bool = False  # an install input, rendered ${CS_SECRET__<NAME>:-} and deleted after readback (R18)
     unless_secret: Annotated[str, Field(pattern=_SECRET_RE.pattern)] | None = None  # one_shot: not asked once it exists
     from_: Annotated[str, Field(pattern=_SECRET_RE.pattern)] | None = Field(default=None, alias="from")
@@ -961,7 +964,7 @@ class SecretSpec(_Model):
             raise ValueError(f"format {self.format!r} needs kind: api_key")
         # WP-274: a value Stackhull generates and the operator can rotate; anything else would make the checklist step the
         # link raises unsatisfiable (a read-back value is the app's own, a non-rotatable one cannot be replaced)
-        if self.harvest != "preseed" or not self.rotatable or self.one_shot:
+        if self.harvest != "preseed" or self.rotatable is False or self.one_shot:
             raise ValueError(f"format {self.format!r} needs a preseed, rotatable secret that is not one_shot")
         return self
 
