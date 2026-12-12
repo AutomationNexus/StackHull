@@ -6,7 +6,7 @@ loaded — they install, update, render, link, back up and appear in the store e
 apps.
 
 Packs live in the state directory (`/var/lib/stackhull/packs/<id>` by default) and load at
-service start. They are not downloaded by StackHull; you place them there with `cs pack add`.
+service start. They are not downloaded by StackHull; you place them there with `hull pack add`.
 
 ## Why packs exist
 
@@ -44,7 +44,7 @@ apps: [myapp]
 Each `apps/<id>/app.yml` is the same manifest a bundled app uses, with the same validation,
 privilege allowlist, login policy, host-collision rules and dependency graph. Two limits:
 
-- a pack app may not use `group: custom` (that group is reserved for `cs custom`);
+- a pack app may not use `group: custom` (that group is reserved for `hull custom`);
 - app generations (`app.g<N>.yml`) are not supported in packs yet;
 - a new pack app id may not start with `custom-` (that prefix belongs to operator custom apps); an id a
   pack already provides keeps working when the pack is replaced;
@@ -60,13 +60,13 @@ pack that needs one of those belongs in the bundled catalog.
 
 ## Trust
 
-`cs pack add` validates the tree (no symlinks, no device files, no `__pycache__`), computes a
+`hull pack add` validates the tree (no symlinks, no device files, no `__pycache__`), computes a
 sha256 over every file and directory name and every file's bytes, shows it to you, and asks you to
 confirm. The hash is recorded in `<state>/packs/.trusted.json` (mode 0600).
 
 At every start, each installed pack is hashed again. A pack whose hash does not match — because
 someone edited it after it was trusted, or because it was copied in by hand — **does not load**,
-and `cs pack list` / doctor `apps.packs` say so. Re-confirm it with `cs pack trust <id>`, which
+and `hull pack list` / doctor `apps.packs` say so. Re-confirm it with `hull pack trust <id>`, which
 shows the new hash before recording it.
 
 Hooks are loaded only for trusted packs; a fixture app (`[dev] fixture_apps_dir`) still refuses
@@ -75,31 +75,31 @@ hooks entirely.
 ## Commands
 
 ```
-cs pack add ./mypack            # validate, show the hash, ask, copy and trust
-cs pack add ./mypack --replace  # upgrade an installed pack in place (re-trusts the new hash)
-cs pack add ./mypack --replace --restart  # ... and restart the service so it loads the new pack now
-cs pack add ./mypack.whl --yes  # a wheel/zip archive; --yes skips the prompt (automation only)
-cs pack list                    # packs on disk, loaded or refused, with problems
-cs pack trust mypack            # re-confirm a pack whose contents changed
-cs pack remove mypack           # refuse while an app from it is installed
+hull pack add ./mypack            # validate, show the hash, ask, copy and trust
+hull pack add ./mypack --replace  # upgrade an installed pack in place (re-trusts the new hash)
+hull pack add ./mypack --replace --restart  # ... and restart the service so it loads the new pack now
+hull pack add ./mypack.whl --yes  # a wheel/zip archive; --yes skips the prompt (automation only)
+hull pack list                    # packs on disk, loaded or refused, with problems
+hull pack trust mypack            # re-confirm a pack whose contents changed
+hull pack remove mypack           # refuse while an app from it is installed
 ```
 
-`cs pack add` asks you to type the pack id; when it is not run from a terminal it refuses unless you pass `--yes`.
+`hull pack add` asks you to type the pack id; when it is not run from a terminal it refuses unless you pass `--yes`.
 
 Adding or removing a pack changes the files on disk; restart the service
 (`systemctl restart stackhull`) to load the new registry. The panel's Settings → App packs page
 lists what the service has loaded and can remove a pack whose apps are not installed.
-Removing a pack (`cs pack remove` or the panel) waits for a running job on one of the pack's apps and is
+Removing a pack (`hull pack remove` or the panel) waits for a running job on one of the pack's apps and is
 refused, with nothing changed, if that job does not finish in time.
 
-Removing a pack does not remove installed apps: remove those first (`cs remove <app>`), so their
+Removing a pack does not remove installed apps: remove those first (`hull remove <app>`), so their
 config and data are handled by the normal uninstall path. A pack app removed from the catalog
 while installed would leave its stack unrenderable — StackHull refuses that.
 
 ## Upgrading a pack
 
-`cs pack add <path> --replace` upgrades a pack in place, also while its apps are installed. It is
-refused only when the new version no longer provides an app that is installed (`cs remove <app>`
+`hull pack add <path> --replace` upgrades a pack in place, also while its apps are installed. It is
+refused only when the new version no longer provides an app that is installed (`hull remove <app>`
 first); an installed app that stays, and any app the new version adds, are fine.
 
 The upgrade is all-or-nothing:
@@ -117,11 +117,11 @@ The upgrade is all-or-nothing:
    tree under the new hash, which would not load);
 3. the set-aside old tree is deleted.
 
-If the host stops in the middle, the next `cs pack add <path> --replace` restores the set-aside
-tree first. Until then, `cs pack list` and doctor `apps.packs` name any leftover `.stage-*` or
+If the host stops in the middle, the next `hull pack add <path> --replace` restores the set-aside
+tree first. Until then, `hull pack list` and doctor `apps.packs` name any leftover `.stage-*` or
 `.replaced-*` directory; neither is ever loaded. A stop between the rename and the trust write
 leaves the new tree untrusted, so it does not load at the next start; run the same replace again.
-`cs pack remove <id>` also deletes that pack's own leftovers, so a later add cannot restore an old
+`hull pack remove <id>` also deletes that pack's own leftovers, so a later add cannot restore an old
 tree.
 
 Afterwards the command prints `<id> <old version> -> <new version>` and, for each installed app of
@@ -129,14 +129,14 @@ the pack, whether the new definition leaves a redeploy pending:
 
 ```
 mypack 0.2.4 -> 0.2.5
-myapp: redeploy pending: definition - `cs redeploy myapp` after the restart
+myapp: redeploy pending: definition - `hull redeploy myapp` after the restart
 ```
 
 A change confined to the health probe or the update policy is not pending. A new image tag is not
 pending for a container with an `update:` block, which keeps its running tag; for a container
 without one the tag is part of the definition, so the change is pending. When the new definition
 does not render, the command says it cannot tell (naming the error) rather than "no redeploy
-pending"; `cs redeploy <app>` after the restart shows the render error. Doctor
+pending"; `hull redeploy <app>` after the restart shows the render error. Doctor
 `apps.pending_redeploy` does not list an app whose definition does not render.
 
 Tags never move backwards: a redeploy keeps the running tag of a container with an `update:` block,
@@ -154,7 +154,7 @@ redeploy should run after it.
 
 Once loaded, a pack app is indistinguishable from a bundled one in the panel and the CLI. It
 participates in updates (the same digest poll, ceilings and rollback), links, backups, doctor
-checks and the store. It is listed with its pack on the App packs page; `cs pack list` names the
+checks and the store. It is listed with its pack on the App packs page; `hull pack list` names the
 apps each pack provides.
 
 ## Credentials a pack seeds itself
@@ -164,16 +164,16 @@ three hooks in its `hooks.py` for that; each is optional, and StackHull never ca
 
 - **`verify_credentials(ctx)`** checks the stored values with one login each and returns
   `{name: Verdict}`. It runs after every install, redeploy, start, restart and rotation of the app, once a day
-  (05:20) and when the operator asks (`cs credentials verify <app>`, the panel's Check). After
-  `cs credentials set <app> <name> --current` the command waits for this check and prints the app's verdict:
+  (05:20) and when the operator asks (`hull credentials verify <app>`, the panel's Check). After
+  `hull credentials set <app> <name> --current` the command waits for this check and prints the app's verdict:
   `stored and verified`, `stored, but the app rejects it` (exit 1; the value stays stored) or `not confirmed`.
-  When the check could not run, the command says `not checked; run cs credentials verify <app>`; when it failed,
+  When the check could not run, the command says `not checked; run hull credentials verify <app>`; when it failed,
   `the check did not finish`. Either way the command exits 0 and the value stays stored.
   When an automatic check finds a value the app now refuses, StackHull sends one `credential_rejected`
   notification and sends no further login for that value until it is changed or checked by hand.
 - **`login_check(ctx)`** answers whether the app's own login is on (`login_check: hook` in `app.yml`).
-- **`rotate(ctx, name)`** runs when StackHull rotates the app's secret `name` (`cs credentials rotate`, or
-  `cs credentials set --reset`). `ctx.secrets.get(name)` returns the **new** value; the hook writes it
+- **`rotate(ctx, name)`** runs when StackHull rotates the app's secret `name` (`hull credentials rotate`, or
+  `hull credentials set --reset`). `ctx.secrets.get(name)` returns the **new** value; the hook writes it
   wherever the app keeps its own copy, for example a password hash the pack's `pre_install` seeded into the
   app's database. It must be idempotent. It must return `True` once it has handled a name: any other return
   (including `None`) means "not handled", the job fails and the old value is put back. Raise for a name you
@@ -203,7 +203,7 @@ configuration nor its environment for that value after its first start (see belo
 - If the restore put the old value back everywhere the new one reached, the stored old value stays as it is.
 - Otherwise (a step of the restore failed, or the secret had no stored value to go back to), the new value is
   kept as the stored value, marked unconfirmed, and the job says where it may still be. Recover it with
-  `cs credentials reveal <app> <name>` and record it with `cs credentials set <app> <name> --current`, or reset
+  `hull credentials reveal <app> <name>` and record it with `hull credentials set <app> <name> --current`, or reset
   the password inside the app and record that value the same way. If even that store fails, the job says so and
   only the reset inside the app is left.
 
@@ -223,7 +223,7 @@ not-rotatable even with a hook, so a hook that handles one name cannot silently 
 A `readback` secret is made by the app and is still changed inside the app, then re-harvested.
 
 A hooked `harvest: none` secret with no stored value is refused before the app stops: there is no earlier value
-to put back if the hook fails. Record the app's value first with `cs credentials set <app> <name> --current`.
+to put back if the hook fails. Record the app's value first with `hull credentials set <app> <name> --current`.
 
 **Version.** A StackHull older than 1.1.0 does not know `rotate` and refuses to load a `hooks.py` that defines
 it, so none of that app's hooks run. A pack that ships a `rotate` hook sets `min_manager: 1.1.0` in `pack.yml`.

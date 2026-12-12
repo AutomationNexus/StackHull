@@ -13,9 +13,9 @@ never copies an API key from one app into another.
 
 ## 1. What a fresh deployment does
 
-`install.sh` creates a dedicated venv, installs the package and starts `cs serve` as a systemd
+`install.sh` creates a dedicated venv, installs the package and starts `hull serve` as a systemd
 service. The setup wizard then records the paths (config and data roots), the network, the domain,
-certificates (staging first) and the first apps. From the first `cs install <app>` onward, every
+certificates (staging first) and the first apps. From the first `hull install <app>` onward, every
 install and every redeploy runs the same pipeline:
 
 1. **Preflight** — host, kernel-module and network checks for what this app needs.
@@ -25,7 +25,7 @@ install and every redeploy runs the same pipeline:
 5. **Secrets** — generated now, into the secret store (§4).
 6. **Mounts and addresses** — required mounts are prepared; a static address and ports are
    allocated.
-7. **Render** — image references are resolved to digests, the compose project `cs-<app>` is
+7. **Render** — image references are resolved to digests, the compose project `hull-<app>` is
    rendered, config directories and binds are created.
 8. **VPN** — if the app joins the shared tunnel, it is reconciled onto it before it starts.
 9. **Pre-install hook** — anything the app needs before its first start (config preseeds).
@@ -50,7 +50,7 @@ A step that fails fails the job with a reason, and the app does not become healt
 Fifty app manifests ship inside the package — forty-nine installable apps plus Traefik,
 which is the built-in edge and is never installed or removed by hand. A new app or a changed
 manifest arrives with a StackHull release; an operator-defined app is added through the
-`custom` overlay (`cs custom`).
+`custom` overlay (`hull custom`).
 
 Every installable app belongs to one of ten **app stacks**: a set of apps that StackHull links to each
 other (see [apps.md](apps.md)). They are listed here in the order the panel shows them. Traefik
@@ -77,10 +77,10 @@ driven by that declaration, not by per-app code paths.
 
 **Switch groups.** Some apps occupy one slot at a time. `betterdesk`, `cortendesk` and `rustdesk`
 share the exclusive `remote-desktop` group; `flaresolverr` and `byparr` share the non-exclusive
-`cf-solver` group. `cs switch` moves an install from one member to another, carrying what must
+`cf-solver` group. `hull switch` moves an install from one member to another, carrying what must
 survive (for the desktop servers, the server key pair) and dropping what must not (the device
 list, console accounts). A switch is reversible until its expiry window closes, after which
-`cs switch finalize` retires the old configuration.
+`hull switch finalize` retires the old configuration.
 
 ## 3. App-to-app wiring
 
@@ -113,11 +113,11 @@ stored yet. The keys sit server-side in Homepage's config file and never reach t
 
 Traefik, the built-in edge, provides `metrics` itself: its own Prometheus endpoint at
 `http://traefik:8082/metrics`, with no key. It sits on an internal port that is never published on the
-host, and Traefik answers it only to loopback, the core network's gateways (the host's own health probe) and the `cs-observe` subnets (Prometheus), so an app on a stack net cannot read it. Uptime Kuma provides `metrics` with a key: Prometheus sends it as the
+host, and Traefik answers it only to loopback, the core network's gateways (the host's own health probe) and the `hull-observe` subnets (Prometheus), so an app on a stack net cannot read it. Uptime Kuma provides `metrics` with a key: Prometheus sends it as the
 password of a basic login, from a credential file, never from the scrape file. Sonarr, Radarr, Lidarr, Prowlarr,
 SABnzbd and qBittorrent provide `metrics` through a small `exporter` sidecar (`<app>-exporter`): it sits on the StackHull
 network, where it reaches the app by `<app>:<web port>` (through the VPN's alias when the app is routed), and on
-`cs-observe`, where Prometheus reaches it, but never in the app's VPN namespace. It publishes no port and gets no
+`hull-observe`, where Prometheus reaches it, but never in the app's VPN namespace. It publishes no port and gets no
 route (see [apps.md](apps.md#observe-metrics-logs-and-dashboards)).
 
 ### The map
@@ -142,7 +142,7 @@ graph LR
   PRW -->|application, full sync| RAD
   PRW -->|application, full sync| WHI
   PRW -->|application, full sync| LID
-  PRW -->|indexer proxy, tag cs-cf| SOL[flaresolverr / byparr]
+  PRW -->|indexer proxy, tag hull-cf| SOL[flaresolverr / byparr]
   JAC[jackett] -->|solver URL| SOL
   CSD[crossseed] -->|managed config.js: torrentClients| QBT
   CSD -->|managed config.js: sonarr, torznab| SON
@@ -190,7 +190,7 @@ What each link actually creates:
 | Sonarr / Radarr / Whisparr / Lidarr ← SABnzbd | Download client (implementation `Sabnzbd`), with the app's category |
 | Sonarr / Radarr / Lidarr ← Plex | Notification that triggers a library update |
 | Prowlarr ← Sonarr / Radarr / Whisparr / Lidarr | Application entry, full sync |
-| Prowlarr ← FlareSolverr / Byparr | Indexer proxy, tagged `cs-cf` |
+| Prowlarr ← FlareSolverr / Byparr | Indexer proxy, tagged `hull-cf` |
 | Crossseed ← qBittorrent / arrs / Prowlarr | The managed block of `config.js`; its Torznab list is rebuilt from Prowlarr's enabled torrent indexers |
 | qBittorrent ← Crossseed | Webhook script and environment file, and AutoRun enabled |
 | Bazarr ← Sonarr / Radarr | `config.yaml` blocks, then a restart |
@@ -204,7 +204,7 @@ What each link actually creates:
 | Snappymail ← Stalwart | A domain file with IMAP/SMTP on the bridge |
 | Prometheus ← any `metrics` provider | One scrape file per provider (Traefik, Loki, Alloy, ntfy, Uptime Kuma, and the six exporter sidecars of the Arrs, SABnzbd and qBittorrent); a provider with a credential also gets `scrape/<app>.cred`, and until you save the credential its link is a checklist step; a restart reads them |
 | Grafana ← Prometheus / Loki | A provisioned datasource, read-only in the UI |
-| Grafana ← ntfy | A provisioned contact point `ntfy` (webhook to the topic `cs-grafana`, Bearer token); never a notification policy, so choosing it as the default contact point stays a checklist step |
+| Grafana ← ntfy | A provisioned contact point `ntfy` (webhook to the topic `hull-grafana`, Bearer token); never a notification policy, so choosing it as the default contact point stays a checklist step |
 | Alloy ← Loki | `config.alloy` with the log pipeline pushing to Loki's push URL; unlinked, a comment only |
 
 **Webhook sinks.** A `webhook-sink` provide declares a `webhook:` block: `fields` maps each form field to a
@@ -218,7 +218,7 @@ next success; the check warns for a failure in the past seven days and for a row
 
 **The safety rules that make this usable day to day:**
 
-- **Managed entries are named `<Provider> (CS)`** and tracked by id. The operator can rename one;
+- **Managed entries are named `<Provider> (StackHull)`** and tracked by id. The operator can rename one;
   the next sync restores the name.
 - **A managed entry is recognised by either of its display suffixes**, so an entry an earlier
   install of the product created is reused in place, never duplicated.
@@ -255,7 +255,7 @@ A link is not a one-time install step; it is reconciled whenever its world chang
 | A checklist item is ticked or cleared | That app's links re-sync at once |
 | `edge.domain` changes and its edge apply succeeds | Every link re-syncs (a hook may read the domain) |
 | Nightly, 03:20 | Every `auto` link re-syncs as drift repair |
-| `cs links sync [<app>]`, or Re-sync / Sync all in the panel | Immediately |
+| `hull links sync [<app>]`, or Re-sync / Sync all in the panel | Immediately |
 
 Stopping an app does not re-sync its links: a sync of a stopped app would wait out the health probe and could
 restart the consumer, undoing the stop. Its links are re-checked when it starts again.
@@ -275,8 +275,8 @@ restart the consumer, undoing the stop. Its links are re-checked when it starts 
 | A `need: required` provider is not installed | No link row exists and the consumer installs unlinked; `required` only affects start ordering — when the provider is installed, it starts before the consumer |
 | The link is set to `manual` or `off` | Nothing is synced (manual keeps what exists); `off` deletes exactly the entries StackHull created |
 
-The panel's Connections tab and `cs links list` show every row with its mode, status and last
-error; `cs links sync [<app>]` reconciles now. `cs links sync` exits non-zero only when a link
+The panel's Connections tab and `hull links list` show every row with its mode, status and last
+error; `hull links sync [<app>]` reconciles now. `hull links sync` exits non-zero only when a link
 needs attention (`error`, `conflict` or `exists unmanaged`) or when the sync job did not succeed
 (failed or cancelled, whatever the link statuses are): a link that is ok or intended (`checklist`,
 a `pending` deferral or one not attempted yet, `inactive`) does not fail it.
@@ -300,7 +300,7 @@ need it.
   file, and only while the app has no password yet, so an operator's own login is never replaced.
 
 Stored secrets live one file per secret, mode 0600, with a value-free index. Hooks see only their
-own secrets plus those of the providers they are linked to. `cs credentials list|verify|reveal|
+own secrets plus those of the providers they are linked to. `hull credentials list|verify|reveal|
 rotate|reharvest|set` and the panel's Credentials page cover the lifecycle: **Rotate** generates a
 new value, applies it, and re-syncs every link using it — a failed health gate restores the old
 value. An app-generated key is rotated inside the app, then re-harvested. A daily check verifies
@@ -330,7 +330,7 @@ hardlink import into a full copy.
 - **Root folders** — a new Sonarr or Radarr with no root folder gets `/homeserver/data/media/…`
   from its configure hook. An arr that already has one is never touched.
 - **Ownership repair** — a scheduled job checks and fixes the tree's ownership and reports on
-  `cs doctor`.
+  `hull doctor`.
 
 ## 6. Network, certificates and exposure
 
@@ -338,18 +338,18 @@ hardlink import into a full copy.
   those aliases, never IPs. On a migrated host each v1 container name is kept as an extra alias,
   so URLs the operator typed by hand keep resolving.
 - **The Observe network.** Loki, Prometheus and Alloy, which have no login, share a private
-  `cs-observe` network with Grafana, ntfy, Uptime Kuma, Traefik and Homepage instead of sitting on the
+  `hull-observe` network with Grafana, ntfy, Uptime Kuma, Traefik and Homepage instead of sitting on the
   bridge every app shares. Each defaults to the domain behind the StackHull sign-in, or internal on request.
   A manifest says so with `link_networks: [observe]` and
   `on_default_network: false` on its main container, for a fixed list of bundled apps only; a
   `domain` exposure always keeps an app on the bridge, so Traefik reaches it. The six
   download-pipeline `exporter` sidecars (Sonarr, Radarr, Lidarr, Prowlarr, SABnzbd, qBittorrent) are
-  members too: each sits on `cs-observe` (where Prometheus scrapes it) and on the StackHull network (where
+  members too: each sits on `hull-observe` (where Prometheus scrapes it) and on the StackHull network (where
   it reaches its app), and only that listed pair of app and sidecar may do so. StackHull creates and
-  removes the network, and `cs doctor` checks it (see [networking.md](networking.md#the-observe-network)).
+  removes the network, and `hull doctor` checks it (see [networking.md](networking.md#the-observe-network)).
 - **DNS.** StackHull reconciles a Cloudflare zone every six hours: the desired records are derived from
   the apps actually installed and the port forwards actually proven. Changes go through a plan the
-  operator can review, and drift is reported by `cs doctor` and `cs dns status`. Manual records the
+  operator can review, and drift is reported by `hull doctor` and `hull dns status`. Manual records the
   operator owns are kept and recorded.
 - **Certificates.** ACME through lego, HTTP-01 or DNS-01 (DNS-01 is required for a wildcard), with
   a staging mode for the wizard. A daily check renews anything inside 30 days; consumers are handed
@@ -364,19 +364,19 @@ hardlink import into a full copy.
   probe, and decides DNS `AAAA`/`A` publication on the proof. The check re-runs every six hours and
   after installs and redeploys; a hand-ticked "done" is never trusted without a probe.
 - **VPN.** Apps can join a shared tunnel instead of running their own. StackHull reconciles the members
-  onto it, checks for leaks and stale namespaces, watches for an IPv6 drop, and `cs vpn verify`
+  onto it, checks for leaks and stale namespaces, watches for an IPv6 drop, and `hull vpn verify`
   tests the path from inside.
 
 ## 7. Backups and restore
 
-A backup run produces one set: the manager (`cs.db`, secrets, rendered compose projects, Traefik and
+A backup run produces one set: the manager (`hull.db`, secrets, rendered compose projects, Traefik and
 certificate state) and one archive per app. Sets are kept 7 daily / 4 weekly / 6 monthly by
 default, and the schedule runs nightly at 03:30 host-local.
 
 With encryption on — the default for a fresh install — every archive is AES-256-GCM. The key lives
 in the manager's secret store and is deliberately never included in a set; the operator saves the
 grouped-base32 recovery key once, and a host that lost its key can be restored on another with it.
-`cs backup` covers run, list, encryption, recovery-key, and restore of one app or the manager.
+`hull backup` covers run, list, encryption, recovery-key, and restore of one app or the manager.
 Update pre-flight snapshots are separate and unencrypted; a restore is refused rather than
 half-applied when a set is incomplete.
 
@@ -388,7 +388,7 @@ half-applied when a set is incomplete.
 - **Generations** — an app that needs a change no ordinary update can make (a storage format that
   only moves forward) ships a second generation. Upgrading is one-way, explicit, and recorded per
   host.
-- **StackHull itself** — `cs self-update` installs a release into a new venv and swaps it
+- **StackHull itself** — `hull self-update` installs a release into a new venv and swaps it
   in, rolling back if the new version fails its self-test. `--check`, `--notes`, `--rollback` and
   an optional automatic patch/minor mode are available. The panel updates itself the same way.
 - Database migrations are forward-only and additive; a rollback of the program never needs a
@@ -398,7 +398,7 @@ half-applied when a set is incomplete.
 
 - **Doctor** — one catalogue of checks covering the OS, Docker, IPv6, the VPN, storage, DNS, the
   edge, certificates, apps and authentication; a run on a typical host reports around fifty
-  results, each with a fix. `cs doctor --preflight` checks without changing anything, and
+  results, each with a fix. `hull doctor --preflight` checks without changing anything, and
   `--json` is machine-readable. The panel's Doctor page shows the same results.
 - **Statistics** — host and per-container CPU, memory, load, disk and network are sampled every
   minute into a bounded history (7 days host, 24 hours per container) and charted in the panel.
@@ -408,7 +408,7 @@ half-applied when a set is incomplete.
   each other (§3): a new app that exposes metrics shows up in Prometheus, and Grafana is
   provisioned with the datasources and a starter dashboard. See [apps.md](apps.md).
 - **Audit log** — every install, link, DNS plan, certificate issue, backup, update and login is an
-  activity row, which is what the panel and `cs` report from. The Audit log page hides the rows the
+  activity row, which is what the panel and `hull` report from. The Audit log page hides the rows the
   scheduler makes on its own; turn on Show scheduler entries to see them.
 - **Notifications** — ntfy, Discord, Telegram or SMTP, for events such as a failed update, a
   certificate problem, a backup failure, a health failure, a link error, a lockout, a VPN or
@@ -416,7 +416,7 @@ half-applied when a set is incomplete.
   With the bundled ntfy installed on a domain, StackHull adds a channel `ntfy-local` for it by itself (see
   [apps](apps.md)).
 
-Built-in schedules (the update-check interval and the backup time are editable in settings; `cs schedule list` shows the rest):
+Built-in schedules (the update-check interval and the backup time are editable in settings; `hull schedule list` shows the rest):
 
 | Job | Cadence | What it does |
 |---|---|---|
@@ -444,11 +444,11 @@ Built-in schedules (the update-check interval and the backup time are editable i
 | `mounts.reconcile` | every 3 min | Mount sweep |
 | `system.stats_sample` | every 60 s | Host and container statistics |
 
-`cs schedule list` shows the resolved times; `cs schedule run <job>` runs one now.
+`hull schedule list` shows the resolved times; `hull schedule run <job>` runs one now.
 
 ## 10. Migration from v1
 
-`cs migrate --dry-run` is read-only and shows exactly what would change; `--apply` needs a typed
+`hull migrate --dry-run` is read-only and shows exactly what would change; `--apply` needs a typed
 confirmation and takes a snapshot first. It carries the apps and their config, Plex preferences,
 the ACME and certificate settings, the edge routes and the Stalwart configuration; it adopts the
 existing API keys rather than regenerating them, and takes over entries that already point at the

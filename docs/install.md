@@ -46,7 +46,7 @@ the wheel sha256 PyPI publishes for the release.
 4. Creates `venv-<version>` and installs `stackhull==<version>` from PyPI, hash-pinned
    (`--require-hashes` against the sha256 PyPI publishes). Releases older than the redesign's
    first major are never installed.
-5. Writes the systemd unit `stackhull.service`, `/etc/stackhull/cs.toml` and the
+5. Writes the systemd unit `stackhull.service`, `/etc/stackhull/hull.toml` and the
    state tree `/var/lib/stackhull`.
 6. Creates the local token the CLI uses.
 7. Starts the service and waits for it to be healthy.
@@ -56,42 +56,42 @@ the wheel sha256 PyPI publishes for the release.
 
 | Flag | Meaning |
 |---|---|
-| `--version X.Y.Z` | Install this release instead of the newest. On an installed host this hands over to `cs self-update`. |
+| `--version X.Y.Z` | Install this release instead of the newest. On an installed host this hands over to `hull self-update`. |
 | `--wheel FILE` | Install a local wheel instead of the PyPI package (`--wheel-sha256 HEX` checks it) |
 | `--port N` | The panel port (default 8800). Needed on a v1 host, where v1 holds 8800. |
 | `--offline` | No network access: needs `--wheel` and `--find-links DIR` (the dependency wheels), plus `--uv ARCHIVE` (the pinned uv) and `--python PATH` unless an earlier install left them |
 | `--python PATH` | Use this interpreter instead of downloading one (CPython 3.12.11 or newer) |
 | `--yes` | Do not ask |
 | `--preflight-only` | Only check the host, change nothing |
-| `--no-start` | Install but do not start the service, so `cs adopt` can put the install in place first |
+| `--no-start` | Install but do not start the service, so `hull adopt` can put the install in place first |
 
-The installer links `cs` and `stackhull` into `/usr/local/bin`, unless something else on the host already
+The installer links `hull` and `stackhull` into `/usr/local/bin`, unless something else on the host already
 provides a `stackhull` command (a foreign file or link is never replaced). If the link is missing later, run
-`sudo cs doctor --fix install.cli_link`. A v1 host is covered by [migration-from-v1.md](migration-from-v1.md).
+`sudo hull doctor --fix install.cli_link`. A v1 host is covered by [migration-from-v1.md](migration-from-v1.md).
 
 ## First login
 
 1. The panel listens on `127.0.0.1:<port>`. From another machine, tunnel to it:
    `ssh -L 8800:127.0.0.1:8800 root@<host>`, and open `http://127.0.0.1:8800/`.
 2. Enter the setup token and create the admin (a username, and a password of 12 or more
-   characters). The token is valid for 24 hours and works once; `cs setup --issue-token` prints a
+   characters). The token is valid for 24 hours and works once; `hull setup --issue-token` prints a
    new one.
 3. The setup wizard walks through the storage roots, the network (IPv4 subnet and IPv6 mode), the
-   domain and certificates (staging first), and the first apps. `cs setup` does the paths and the
+   domain and certificates (staging first), and the first apps. `hull setup` does the paths and the
    network from the CLI instead.
 4. Enrol the second factor (Settings, Auth) before publishing the panel on a domain, and save the
-   backup recovery key (`cs backup recovery-key`).
+   backup recovery key (`hull backup recovery-key`).
 
 ## Running it again
 
 `install.sh` is idempotent: running it again repairs a broken install (the unit, the links, a
 missing local token) and changes nothing that is right. To move to another release, use
-`cs self-update` ([updates-and-backups.md](updates-and-backups.md)).
+`hull self-update` ([updates-and-backups.md](updates-and-backups.md)).
 
 ## Uninstall
 
 ```
-sudo cs uninstall
+sudo hull uninstall
 ```
 
 This stops and disables the service, and removes the unit, the links and `/opt/stackhull`.

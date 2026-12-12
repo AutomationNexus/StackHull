@@ -8,7 +8,7 @@
 | `paths.data_root` | `/srv/stackhull/data` | Downloads and media (not backed up) |
 | `paths.backup_target` | `backups/` in the state directory | Backup sets ([updates-and-backups.md](updates-and-backups.md)) |
 
-Choose them in the setup wizard (or `cs setup --config-root DIR --data-root DIR`), and see them in
+Choose them in the setup wizard (or `hull setup --config-root DIR --data-root DIR`), and see them in
 Settings, Storage. StackHull's own state is separate, in `/var/lib/stackhull`.
 
 ## The data layout and hardlinks
@@ -35,7 +35,7 @@ Apps run as the media user, **`911:911`** by default (`media.puid`, `media.pgid`
 
 The **ownership fix** (Settings, Storage) makes the installed apps' config directories and
 `data_root` owned by the media user. It shows a dry run first (counts and sample paths), never
-follows a symlink, never leaves the roots and skips other mounts. `cs doctor` reports wrong
+follows a symlink, never leaves the roots and skips other mounts. `hull doctor` reports wrong
 ownership (`storage.ownership`).
 
 ## NFS and other network mounts
@@ -62,7 +62,7 @@ A root may be on NFS or another network filesystem.
 
 ## What StackHull keeps and for how long
 
-StackHull's own state is one SQLite database (`cs.db`) plus the files under the state directory. Every table
+StackHull's own state is one SQLite database (`hull.db`) plus the files under the state directory. Every table
 is classified in `core/retention.py`; a unit test fails for a table nobody classified. The `activity`
 table is **append-only**: the database itself refuses `UPDATE` and `DELETE` on it, and no retention
 rule may name it.
@@ -108,9 +108,9 @@ and is removed, at most 5000 per run. `runner.lock`, a symlink and any other nam
   there is little to give back. `VACUUM` takes an exclusive lock (every writer waits) and needs free
   disk roughly equal to the database; switching `auto_vacuum` only takes effect after a `VACUUM`. Free
   pages are reused by new rows.
-- `cs doctor` reports `db.size`: the database, `-wal` and free-page bytes. It warns when the WAL is over
+- `hull doctor` reports `db.size`: the database, `-wal` and free-page bytes. It warns when the WAL is over
   256 MiB (the checkpoint is being starved), and never fails.
-- `cs doctor` reports `db.integrity`: SQLite's `quick_check` on the database. It fails when the file is
+- `hull doctor` reports `db.integrity`: SQLite's `quick_check` on the database. It fails when the file is
   damaged. A backup run whose copy of the database fails the same check still archives the raw file, but
   marks the set `partial` (error `manager_db`) so it never looks like a good set.
 
