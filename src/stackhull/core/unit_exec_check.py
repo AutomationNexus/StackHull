@@ -5,9 +5,11 @@ Notes
 The unit of an /opt/stackhull install starts ``EXEC_PATH``. At the same start, the command links on PATH that
 still point at an earlier entry point are re-pointed (``cli_link.repoint_links``). A unit written by an earlier install can name
 another entry point of the same venv; ``serve`` points it at ``EXEC_PATH`` when it starts (``ensure_at_start``)
-and reloads systemd, without restarting anything. The check reports a unit that still names the earlier entry
-point (the rewrite failed, or the service has not started since). A unit that starts anything else is the
-operator's and is reported, never changed. ``CS_INSTALL_ROOT`` re-roots the unit path (tests only).
+and reloads systemd, without restarting anything. A later start whose file already names ``EXEC_PATH`` reloads
+again when systemd has not loaded it (a reload that failed). The check judges what systemd has loaded
+(``systemctl show``), so a drop-in or a pending reload counts; when systemd cannot be asked it falls back to the
+unit file. A unit that starts anything else is the operator's and is reported, never changed.
+``CS_INSTALL_ROOT`` re-roots the unit path (tests only).
 
 ``install.legacy_env`` lists the variables this version reads that a drop-in of the unit sets. It only
 reports: such a setting keeps working, and it is the operator's to keep or remove.
@@ -68,25 +70,76 @@ def ensure_at_start() -> bool:
         return False
     if changed:
         log.warning("the unit now starts %s (systemd reloaded; it takes effect at the next start)", unit.EXEC_PATH)
-    return changed
+        return True
+    try:  # an earlier start rewrote the file but its reload failed: systemd still runs the old definition
+        if unit.reload_if_stale(installed_unit_path()):
+            log.warning("systemd had not loaded the unit's current ExecStart; reloaded (it takes effect at the next "
+                        "start)")  # fmt: skip
+    except Exception as exc:
+        log.warning("could not ask systemd about the unit, or reload it: %s", type(exc).__name__)
+    return False
+
+
+_HINT = "systemctl daemon-reload, then restart the service once: systemctl restart stackhull"
+
+
+def _loaded() -> dict[str, str] | None:
+    """Return what systemd has loaded for the unit, or ``None`` when it cannot be asked or has not loaded it."""
+    try:
+        shown = _unit().loaded_unit()
+    except Exception:
+        return None
+    return shown if shown.get("LoadState") == "loaded" else None
 
 
 def check_unit_exec(ctx: CheckContext) -> CheckResult | None:
-    """Warn when the unit of an /opt/stackhull install still starts an earlier entry point; ``None`` elsewhere."""
+    """Warn when systemd's loaded unit still starts an earlier entry point; ``None`` off an /opt/stackhull install.
+
+    The loaded unit (``systemctl show``) covers drop-ins, a reload that has not happened and a unit outside
+    ``/etc``. When systemd cannot be asked, the unit file is judged instead and the summary says so.
+    """
     if not is_opt_install():
         return None
-    path, want = installed_unit_path(), _unit().EXEC_PATH
-    state, exe = _unit().unit_exec(path)
+    unit = _unit()
+    path, want = installed_unit_path(), unit.EXEC_PATH
+    state, exe = unit.unit_exec(path)
+    shown = _loaded()
+    if shown is not None:
+        return _judge_loaded(shown, state, exe, want)
     if state == "missing":
         return None
+    note = "; systemd could not be asked, so this is judged from the unit file"
     if state == "ok":
-        return CheckResult(CHECK, "ok", f"the unit starts {want}")
+        return CheckResult(CHECK, "ok", f"the unit starts {want}{note}")
     if state == "old":
         return CheckResult(CHECK, "warn", f"{path} still starts {exe}; the service points it at {want} "
-                           "when it starts", "restart the service once: systemctl restart stackhull",
-                           {"exec": exe, "want": want})  # fmt: skip
+                           f"when it starts{note}", _HINT, {"exec": exe, "want": want})  # fmt: skip
     return CheckResult(CHECK, "ok", f"the unit's ExecStart is customised ({exe or 'not a single plain path'}); "
-                       "it is left alone", None, {"exec": exe, "want": want})  # fmt: skip
+                       f"it is left alone{note}", None, {"exec": exe, "want": want})  # fmt: skip
+
+
+def _judge_loaded(shown: dict[str, str], state: str, exe: str | None, want: str) -> CheckResult:
+    unit = _unit()
+    execs = unit.shown_execs(shown.get("ExecStart", ""))
+    stale = shown.get("NeedDaemonReload") == "yes"
+    files = [p for p in (shown.get("FragmentPath", ""), *shown.get("DropInPaths", "").split()) if p]
+    data = {"exec": execs, "want": want, "need_daemon_reload": stale, "files": files, "file_state": state}
+    old = [p for p in execs if unit.is_old_exec(p)]
+    if old or (stale and state == "old"):
+        name = old[0] if old else exe
+        if state == "old" or stale:
+            return CheckResult(CHECK, "warn", f"systemd's loaded unit still starts {name}"
+                               + ("; the unit file changed and systemd has not reloaded it" if stale else ""),
+                               _HINT, data)  # fmt: skip
+        where = ", ".join(files) or "a file systemd loaded"
+        return CheckResult(CHECK, "warn", f"systemd's loaded unit still starts {name}, set in {where}, which is "
+                           "not the unit file the service rewrites",
+                           "edit the ExecStart= line there, then systemctl daemon-reload", data)  # fmt: skip
+    if execs and all(p == want for p in execs):
+        return CheckResult(CHECK, "ok", f"systemd's loaded unit starts {want}", None, data)
+    shown_exe = " ".join(execs) or "no ExecStart"
+    return CheckResult(CHECK, "ok", f"the unit's ExecStart is customised ({shown_exe}); it is left alone",
+                       None, data)  # fmt: skip
 
 
 def dropin_env(unit_path: Path) -> dict[str, list[str]]:

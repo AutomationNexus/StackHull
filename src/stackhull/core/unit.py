@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from stackhull.core import naming
 from stackhull.core.atomic import atomic_write
@@ -20,6 +20,8 @@ ROOT_MARKER = naming.ROOT_MARKER
 # Entry points an earlier install started the unit with; each sits beside EXEC_PATH in every published venv.
 OLD_EXECS = (naming.CLI,)
 _EXEC_START = re.compile(r"(?m)^ExecStart=(?P<prefix>[-@:+!]*)(?P<exe>/\S+)(?P<rest>[^\n]*)$")
+SHOWN = ("LoadState", "NeedDaemonReload", "ExecStart", "DropInPaths", "FragmentPath")  # what the check asks systemd
+_SHOWN_PATH = re.compile(r"\bpath=(\S+)")
 
 _UNIT = """\
 [Unit]
@@ -115,10 +117,41 @@ def unit_exec(unit_path: Path | None = None) -> tuple[str, str | None]:
     exe = lines[0]["exe"]
     if exe == EXEC_PATH:
         return "ok", exe
-    here, want = Path(exe), Path(EXEC_PATH)
-    if here.parent == want.parent and here.name in OLD_EXECS:
+    if is_old_exec(exe):
         return "old", exe
     return "custom", exe
+
+
+def is_old_exec(exe: str) -> bool:
+    """Return True when ``exe`` is an earlier entry point (``OLD_EXECS``) in the same directory as ``EXEC_PATH``."""
+    here, want = PurePosixPath(exe), PurePosixPath(EXEC_PATH)
+    return here.parent == want.parent and here.name in OLD_EXECS
+
+
+def shown_execs(value: str) -> list[str]:
+    """Return the program paths in a ``systemctl show -p ExecStart`` value (``{ path=... ; argv[]=... }``)."""
+    return _SHOWN_PATH.findall(value)
+
+
+def loaded_unit(systemd: Systemd | None = None) -> dict[str, str]:
+    """Return what systemd has loaded for the unit (``SHOWN``); raises when systemd cannot be asked."""
+    return (systemd or Systemd()).show(UNIT_NAME, *SHOWN)
+
+
+def reload_if_stale(unit_path: Path | None = None, systemd: Systemd | None = None) -> bool:
+    """Run ``daemon-reload`` when the file names ``EXEC_PATH`` but systemd has not loaded it; True if it did.
+
+    This retries a reload that failed after the file was rewritten: systemd still reports ``NeedDaemonReload``,
+    or its loaded ``ExecStart`` still names an earlier entry point. Nothing is started, stopped or restarted.
+    """
+    if unit_exec(unit_path)[0] != "ok":
+        return False
+    systemd = systemd or Systemd()
+    shown = loaded_unit(systemd)
+    if shown.get("NeedDaemonReload") == "yes" or any(map(is_old_exec, shown_execs(shown.get("ExecStart", "")))):
+        systemd.daemon_reload()
+        return True
+    return False
 
 
 def ensure_unit_exec(unit_path: Path | None = None, systemd: Systemd | None = None) -> bool:

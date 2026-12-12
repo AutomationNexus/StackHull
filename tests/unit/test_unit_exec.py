@@ -12,21 +12,32 @@ import stackhull.api.listeners as listeners
 import stackhull.cli as cli
 from stackhull.core import unit, unit_exec_check
 from stackhull.core.checks import CheckContext
+from stackhull.core.systemd import Systemd, SystemdError
 
 OLD = "/opt/stackhull/current/bin/cs"
 NEW = "/opt/stackhull/current/bin/stackhull"
 
 
 class Recorder:
-    """A systemd that records every call; only ``daemon_reload`` is expected."""
+    """A systemd that records every call; only ``daemon_reload`` is expected.
+
+    ``show`` answers from ``loaded`` (what systemd has loaded); ``None`` stands for a host where systemd cannot be
+    asked. It is a read, so it is not recorded.
+    """
 
     calls: list[str] = []
+    loaded: dict[str, str] | None = None
 
     def __init__(self, *a, **k) -> None:
         pass
 
     def daemon_reload(self) -> None:
         Recorder.calls.append("daemon-reload")
+
+    def show(self, unit_name, *props):
+        if Recorder.loaded is None:
+            raise SystemdError("systemctl show failed (1): no systemd")
+        return dict(Recorder.loaded)
 
     def __getattr__(self, name):
         def record(*a, **k):
@@ -41,6 +52,7 @@ def host(tmp_path, monkeypatch):
     monkeypatch.setenv("CS_INSTALL_ROOT", str(tmp_path))
     monkeypatch.setattr(unit_exec_check, "is_opt_install", lambda: True)
     Recorder.calls = []
+    Recorder.loaded = None
     monkeypatch.setattr(unit, "Systemd", Recorder)
     path = tmp_path / "etc/systemd/system/stackhull.service"
     path.parent.mkdir(parents=True)
@@ -165,6 +177,84 @@ def test_doctor_reports_the_unit_exec(host):
     assert res.status == "ok" and "left alone" in res.summary
     host.unit.unlink()
     assert unit_exec_check.check_unit_exec(ctx()) is None
+
+
+def shown(exe, *, reload="no", dropins="", fragment="/etc/systemd/system/stackhull.service"):
+    """What ``systemctl show`` prints for the unit, parsed."""
+    return {"LoadState": "loaded", "NeedDaemonReload": reload, "DropInPaths": dropins, "FragmentPath": fragment,
+            "ExecStart": f"{{ path={exe} ; argv[]={exe} serve ; ignore_errors=no ; start_time=[n/a] ; "
+                         "stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"}  # fmt: skip
+
+
+def test_a_failed_reload_is_retried_at_the_next_start(host, monkeypatch):
+    def fail(self):
+        raise SystemdError("systemctl daemon-reload failed (1): busy")
+
+    serve = started(monkeypatch)
+    with monkeypatch.context() as m:
+        m.setattr(Recorder, "daemon_reload", fail)
+        assert serve() == 0
+    assert unit.unit_exec(host.unit)[0] == "ok" and Recorder.calls == []  # rewritten, never reloaded
+    Recorder.loaded = shown(OLD, reload="yes")
+    assert serve() == 0
+    assert Recorder.calls == ["daemon-reload"]  # the next start reloads, and restarts nothing
+    Recorder.loaded = shown(OLD)  # no reload flag, but systemd still holds the earlier entry point
+    assert serve() == 0 and Recorder.calls == ["daemon-reload"] * 2
+    Recorder.loaded = shown(NEW)
+    assert serve() == 0 and Recorder.calls == ["daemon-reload"] * 2  # loaded: nothing more to do
+
+
+def test_doctor_judges_what_systemd_loaded(host):
+    unit.ensure_unit_exec(host.unit)  # the file is current from here on
+    Recorder.loaded = shown(OLD, reload="yes")
+    res = unit_exec_check.check_unit_exec(ctx())
+    assert res.status == "warn" and "systemd's loaded unit still starts" in res.summary and OLD in res.summary
+    assert "has not reloaded" in res.summary and res.data["need_daemon_reload"] is True
+    Recorder.loaded = shown(NEW)
+    res = unit_exec_check.check_unit_exec(ctx())
+    assert res.status == "ok" and res.summary == f"systemd's loaded unit starts {NEW}"
+    Recorder.loaded = shown("/srv/mine", reload="no")
+    assert "customised (/srv/mine)" in unit_exec_check.check_unit_exec(ctx()).summary
+
+
+def test_doctor_reports_a_drop_in_that_names_the_earlier_entry_point(host):
+    unit.ensure_unit_exec(host.unit)
+    dropin = "/etc/systemd/system/stackhull.service.d/exec.conf"
+    Recorder.loaded = shown(OLD, dropins=dropin)
+    res = unit_exec_check.check_unit_exec(ctx())
+    assert res.status == "warn" and dropin in res.summary and "edit the ExecStart= line" in res.hint
+
+
+def test_doctor_reads_a_unit_outside_etc(host):
+    host.unit.unlink()
+    Recorder.loaded = shown(OLD, fragment="/usr/lib/systemd/system/stackhull.service")
+    res = unit_exec_check.check_unit_exec(ctx())
+    assert res.status == "warn" and "/usr/lib/systemd/system/stackhull.service" in res.summary
+
+
+def test_doctor_falls_back_to_the_unit_file_and_says_so(host):
+    Recorder.loaded = None
+    res = unit_exec_check.check_unit_exec(ctx())
+    assert res.status == "warn" and "judged from the unit file" in res.summary
+    Recorder.loaded = {"LoadState": "not-found"}  # systemd has not loaded it yet: the file is the only source
+    assert "judged from the unit file" in unit_exec_check.check_unit_exec(ctx()).summary
+
+
+def test_systemd_show_parses_properties():
+    out = "LoadState=loaded\nExecStart={ path=/a ; argv[]=/a x }\nExecStart={ path=/b ; argv[]=/b }\nDropInPaths=\n"
+    argvs = []
+
+    def run(argv):
+        argvs.append(argv)
+        return subprocess.CompletedProcess(argv, 0, out, "")
+
+    got = Systemd(run).show("stackhull.service", "LoadState", "ExecStart", "DropInPaths")
+    assert argvs == [["/usr/bin/systemctl", "show", "stackhull.service", "-p", "LoadState", "-p", "ExecStart",
+                      "-p", "DropInPaths"]]  # fmt: skip
+    assert got["LoadState"] == "loaded" and got["DropInPaths"] == ""
+    assert unit.shown_execs(got["ExecStart"]) == ["/a", "/b"]
+    with pytest.raises(ValueError):
+        Systemd(run).show("stackhull.service", "Exec;Start")
 
 
 def test_the_start_also_repoints_the_command_links(host, monkeypatch):
