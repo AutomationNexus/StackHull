@@ -252,7 +252,7 @@ def _home_net(rt: Any, project: str, core: str) -> str:
     try:
         app = naming.app_of(project)
         return stack_net.home(rt.db, rt.registry.get(app), core) if app is not None else core
-    except Exception:  # noqa: BLE001 - an unknown app or a bare test runtime is legacy: core
+    except Exception:  # an unknown app or a bare test runtime is legacy: core
         return core
 
 
