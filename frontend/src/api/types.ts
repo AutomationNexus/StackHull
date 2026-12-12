@@ -4151,7 +4151,7 @@ export interface paths {
         put?: never;
         /**
          * Redeploy Vpn
-         * @description Queue ``vpn.redeploy``: re-render ``cs-vpn`` and restart every member onto it.
+         * @description Queue ``vpn.redeploy``: re-render ``hull-vpn`` and restart every member onto it.
          */
         post: operations["redeploy_vpn_api_vpn_redeploy_post"];
         delete?: never;
@@ -4339,7 +4339,7 @@ export interface components {
         };
         /**
          * AppDetail
-         * @description ``cs status <app>`` plus the manifest facts.
+         * @description ``hull status <app>`` plus the manifest facts.
          */
         AppDetail: {
             /** Addresses */
@@ -6132,7 +6132,7 @@ export interface components {
         };
         /**
          * Doctor
-         * @description The ``cs doctor --json`` document.
+         * @description The ``hull doctor --json`` document.
          */
         Doctor: {
             /** Checks */
@@ -6217,7 +6217,7 @@ export interface components {
             lan_domain?: string | null;
             /**
              * Panel Host
-             * @default cs
+             * @default stackhull
              */
             panel_host: string;
             /**
@@ -6449,7 +6449,7 @@ export interface components {
              * Signin
              * @enum {string}
              */
-            signin: "cs" | "own" | "none";
+            signin: "hull" | "own" | "none";
             /** Url */
             url?: string | null;
             /** Would Close */
@@ -6653,7 +6653,7 @@ export interface components {
         };
         /**
          * FinalizeBody
-         * @description ``move_panel_port`` writes ``port = 8800`` to ``cs.toml`` (a manager restart is still needed).
+         * @description ``move_panel_port`` writes ``port = 8800`` to ``hull.toml`` (a manager restart is still needed).
          */
         FinalizeBody: {
             /** Confirm */
@@ -8375,7 +8375,7 @@ export interface components {
         };
         /**
          * PreviewOut
-         * @description The rendered compose (image shown by tag); secrets appear only as ``${CS_SECRET__X}`` names.
+         * @description The rendered compose (image shown by tag); secrets appear only as ``${HULL_SECRET__X}`` names.
          */
         PreviewOut: {
             /** Compose */
@@ -9652,7 +9652,7 @@ export interface components {
         };
         /**
          * SystemInfo
-         * @description ``cs status`` plus the listeners.
+         * @description ``hull status`` plus the listeners.
          */
         SystemInfo: {
             /** Apps Installed */
