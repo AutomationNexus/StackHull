@@ -270,7 +270,7 @@ def _install_one(ctx: JobContext, app_id: str, choices: dict[str, Any] | None,
         # read the mode that is stored now (a reinstall with no choices kept the row it found).
         row = records.get_app(rt.db, app_id)
         if row is not None:
-            from stackhull.lifecycle import login_policy  # noqa: PLC0415 - login_policy imports edge, which imports this
+            from stackhull.lifecycle import login_policy  # login_policy imports edge, which imports this
 
             login_policy.stage_first_install(rt, m, row.auth_mode)
     if not (existing and existing.installed):  # an installed app's redeploy never moves a port
@@ -401,7 +401,7 @@ def _options_check(ctx: JobContext, p: dict[str, Any]) -> tuple[str | None, Path
 def _install_job(ctx: JobContext, p: dict[str, Any]) -> None:
     from stackhull.lifecycle.edge import trigger_apply  # edge imports this module
 
-    from stackhull.lifecycle import watchers  # noqa: PLC0415 - keep the import graph as it is
+    from stackhull.lifecycle import watchers  # keep the import graph as it is
 
     rt = ctx.runtime
     before = set(records.installed_apps(rt.db))
