@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 from stackhull.core import naming
 from stackhull.core.atomic import atomic_write
 from stackhull.core.localtoken import ensure_local_token
-from stackhull.core.paths import DEFAULT_CONFIG, ensure_state_tree
+from stackhull.core.paths import DEFAULT_CONFIG, adopt_config, ensure_state_tree
 from stackhull.core.runtime import DEFAULT_PORT, load_bootstrap_config
 from stackhull.core.systemd import Systemd
 
@@ -18,7 +18,8 @@ UNIT_PATH = Path("/etc/systemd/system") / UNIT_NAME
 EXEC_PATH = naming.INSTALL_TARGET
 ROOT_MARKER = naming.ROOT_MARKER
 # Entry points an earlier install started the unit with; each sits beside EXEC_PATH in every published venv.
-OLD_EXECS = (naming.CLI,)
+# ``cs`` is the pre-rename command, ``hull`` the renamed one that a bridge release may have used.
+OLD_EXECS = tuple(dict.fromkeys((naming.OLD_TAG, naming.CLI)))
 _EXEC_START = re.compile(r"(?m)^ExecStart=(?P<prefix>[-@:+!]*)(?P<exe>/\S+)(?P<rest>[^\n]*)$")
 SHOWN = ("LoadState", "NeedDaemonReload", "ExecStart", "DropInPaths", "FragmentPath")  # what the check asks systemd
 _SHOWN_PATH = re.compile(r"\bpath=(\S+)")
@@ -79,6 +80,7 @@ def install_unit(
     changed = []
     if _write(unit_path, render_unit(), 0o644):
         changed.append(str(unit_path))
+    config_path = adopt_config(config_path)  # the old file is moved, never shadowed by an empty new one
     toml = config_path.read_text(encoding="utf-8") if config_path.is_file() else None
     if toml is None:
         toml = f'port = {port or DEFAULT_PORT}\nstate_dir = "/var/lib/stackhull"\n'
@@ -89,7 +91,12 @@ def install_unit(
         changed.append(str(config_path))
     paths = ensure_state_tree(load_bootstrap_config(config_path).state_dir)
     for root in (paths.root, config_path.parent):  # install.sh refuses a root without this marker (step 3)
+        old = root / naming.OLD_ROOT_MARKER
+        if old.is_file() and not (root / ROOT_MARKER).exists():
+            os.replace(old, root / ROOT_MARKER)  # a pre-rename marker is renamed, never left beside the new one
         _write(root / ROOT_MARKER, "stackhull\n", 0o600)
+        if old.is_file():
+            old.unlink()
     ensure_local_token(paths)
     if str(unit_path) in changed:
         (systemd or Systemd()).daemon_reload()

@@ -30,7 +30,8 @@ def test_apply_moves_everything_in_place(tmp_path):
     assert not old_state.exists() and (new_state / "cs.db").is_file()
     assert (new_state / "secrets/host.env").read_text(encoding="utf-8") == "SECRET=value\n"
     assert (new_state / "local-token").read_text(encoding="utf-8").strip() == "the-cs-token"
-    assert (new_state / ".cs-root").read_text(encoding="utf-8") == "stackhull\n"
+    assert (new_state / ".hull-root").read_text(encoding="utf-8") == "stackhull\n"
+    assert not (new_state / ".cs-root").exists()
 
     toml = tomllib.loads(host.layout.target_config_path.read_text(encoding="utf-8"))
     assert toml["state_dir"] == str(new_state)

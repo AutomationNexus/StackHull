@@ -104,10 +104,24 @@ def test_install_unit_writes_files_state_tree_and_token(tmp_path):
     assert str(unit) in changed
     if os.name == "posix":
         assert stat.S_IMODE(state.stat().st_mode) == 0o700
-    assert (state / ".cs-root").is_file() and (toml.parent / ".cs-root").is_file()
+    assert (state / ".hull-root").is_file() and (toml.parent / ".hull-root").is_file()
     assert "port = 9123" in toml.read_text()
     assert "[dev]" not in toml.read_text()
     assert rec.calls == [["/usr/bin/systemctl", "daemon-reload"]]
+
+
+def test_install_unit_renames_a_pre_rename_root_marker(tmp_path):
+    rec = Recorder()
+    unit, toml = tmp_path / "cs.service", tmp_path / "etc/cs.toml"
+    state = tmp_path / "st"
+    toml.parent.mkdir()
+    toml.write_text(f'state_dir = "{state.as_posix()}"\n')
+    state.mkdir()
+    (state / ".cs-root").write_text("stackhull\n")
+    (toml.parent / ".cs-root").write_text("stackhull\n")
+    install_unit(None, unit_path=unit, config_path=toml, systemd=Systemd(run=rec))
+    assert (state / ".hull-root").is_file() and not (state / ".cs-root").exists()
+    assert (toml.parent / ".hull-root").is_file() and not (toml.parent / ".cs-root").exists()
 
 
 def test_install_unit_is_idempotent_and_keeps_config(tmp_path):

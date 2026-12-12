@@ -27,6 +27,7 @@ from typing import Any
 from stackhull.adopt import legacy_mounts, snapshot
 from stackhull.adopt.detect import Install, Layout, probe, read_db
 from stackhull.adopt.ledger import ROOT, Ledger
+from stackhull.core import naming, state_migration
 from stackhull.core.atomic import atomic_write
 from stackhull.core.systemd import Systemd, SystemdError
 from stackhull.core.unit import install_unit
@@ -34,7 +35,8 @@ from stackhull.docker.controller import MANAGED_LABEL, DockerError, DockerUnavai
 
 # The state dirs install_unit creates empty; anything else in a target state dir means real data.
 _SKELETON_DIRS = ("secrets", "docker-config", "stacks", "jobs", "locks", "packs")
-_SKELETON_FILES = (".cs-root", "local-token")
+# Either root marker makes the tree ours: a host installed before the rename carries the old one.
+_SKELETON_FILES = (naming.ROOT_MARKER, naming.OLD_ROOT_MARKER, "local-token")
 
 
 class AdoptError(RuntimeError):
@@ -235,10 +237,10 @@ def _step_snapshot(ctx: Context) -> None:
 def _step_rename_state(ctx: Context) -> None:
     source, target = ctx.install.state, ctx.layout.target_state
     if not source.exists():
-        if (target / "cs.db").is_file():
+        if (target / naming.DB_FILE).is_file() or (target / naming.OLD_DB_FILE).is_file():
             ctx.out(f"state already at {target}")
             return
-        raise AdoptError(f"neither {source} nor {target} holds cs.db; refusing to continue")
+        raise AdoptError(f"neither {source} nor {target} holds a database; refusing to continue")
     if target.exists():
         if not is_skeleton(target):
             raise AdoptError(f"{target} already holds data; refusing to overwrite it")
@@ -281,7 +283,7 @@ def _step_verify(ctx: Context) -> None:
             f"the service is not answering on port {ctx.install.port}; check "
             f"`journalctl -u {ctx.layout.target_unit.name}` and rerun `cs adopt --resume`"
         )
-    db = ctx.layout.target_state / "cs.db"
+    db = state_migration.existing_db(ctx.layout.target_state)
     try:
         schema, apps = read_db(db)
     except sqlite3.Error as exc:

@@ -36,7 +36,9 @@ log = logging.getLogger(__name__)
 
 KIND = "backup.run"
 LOCK_WAIT = 600.0  # seconds a part waits for its lock; tests shrink it
-MANAGER_KEEP = {naming.DB_FILE, "secrets", "stacks", "traefik", "certs"}
+# Both database names are kept: a host that has not migrated yet still has the old one, and an old set
+# holds it. Reads accept either; the restore maps it onto the live name.
+MANAGER_KEEP = {naming.DB_FILE, naming.OLD_DB_FILE, "secrets", "stacks", "traefik", "certs"}
 SET_RE = re.compile(r"^(\d{8}T\d{6}Z)-[0-9a-f]{4}$")
 HEADROOM = 256 << 20
 STALE = timedelta(hours=24)
@@ -107,7 +109,7 @@ def manager_excludes(root: Path, include_db: bool) -> list[str]:
     ex = [e.name for e in Path(root).iterdir() if e.name not in MANAGER_KEEP]
     ex.append("secrets/backups.key")
     if not include_db:
-        ex.append(f"{naming.DB_FILE}*")
+        ex += [f"{naming.DB_FILE}*", f"{naming.OLD_DB_FILE}*"]
     return ex
 
 
@@ -323,7 +325,8 @@ def _manager_part(ctx: JobContext, rt: Any, setdir: Path, run: _Run) -> None:
         ex = _manager_excludes(rt)
         with acquire("edge", timeout=LOCK_WAIT, owner=f"backup.run:{ctx.job_id}", paths=rt.paths):
             res = archive.archive_dir(
-                rt.paths.root, setdir / "manager.tar.gz", excludes=ex, sqlite_globs=[naming.DB_FILE],
+                rt.paths.root, setdir / "manager.tar.gz", excludes=ex,
+                sqlite_globs=[naming.DB_FILE, naming.OLD_DB_FILE],
                 encrypt=run.key is not None, key=run.key, label="manager", log=ctx.log,
             )  # fmt: skip
         run.files.append(_entry(res, "manager.tar.gz", ex))

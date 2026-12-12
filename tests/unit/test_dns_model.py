@@ -66,7 +66,7 @@ def test_a_note_with_another_word_or_shape_stays_foreign(c):
 
 def test_the_written_note_and_owner_stay_on_the_current_spelling():
     r = Record("A", "a.example.com", "192.0.2.1", source="panel")
-    assert comment_for(r) == "managed by Stackhull [panel]" and r.owner == "cs"
+    assert comment_for(r) == "managed by Stackhull [panel]" and r.owner == "hull"
 
 
 def test_both_owner_values_are_ours_and_other_values_are_not():

@@ -1,8 +1,9 @@
-"""The checks behind ``cs selftest``.
+"""The checks behind ``hull selftest``.
 
 Run by a freshly built venv before the swap and by ``install.sh`` on a re-run: every module
-imports, every bundled manifest loads, the migrations apply to a copy of ``cs.db`` and the
-settings load. The live database is only ever read, through the SQLite backup API.
+imports, every bundled manifest loads, the migrations apply to a copy of the live database (under
+either stored name) and the settings load. The live database is only ever read, through the SQLite
+backup API.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import stackhull
-from stackhull.core import naming
+from stackhull.core import naming, state_migration
 from stackhull.core.db import Database
 from stackhull.core.paths import StatePaths
 from stackhull.core.runtime import load_bootstrap_config
@@ -51,8 +52,9 @@ def _manifests() -> str:
 
 def _database(db_copy: Path | None, state_dir: Path | None) -> str:
     """Migrate a copy of the database and load the settings from it; skip when there is no database."""
-    source = StatePaths(state_dir or load_bootstrap_config().state_dir).db  # also proves cs.toml loads
-    with tempfile.TemporaryDirectory(prefix="cs-selftest-") as tmp:
+    paths = StatePaths(state_dir or load_bootstrap_config().state_dir)  # also proves the config file loads
+    source = state_migration.existing_db(paths.root)  # either stored name: a pre-migration host still checks
+    with tempfile.TemporaryDirectory(prefix=f"{naming.TAG}-selftest-") as tmp:
         copy = db_copy
         if copy is None:
             if not source.is_file():
@@ -72,7 +74,7 @@ def run(db_copy: Path | None = None, *, state_dir: Path | None = None) -> list[C
     """Run every check and return ``(name, passed, detail)`` rows; a check never stops the others.
 
     ``db_copy`` is a disposable copy the caller made (migrated in place). Without it the live
-    ``cs.db`` is copied here, or the check is skipped when it does not exist.
+    database (either stored name) is copied here, or the check is skipped when it does not exist.
     """
     steps: list[tuple[str, Callable[[], str]]] = [
         ("imports", _imports), ("manifests", _manifests),

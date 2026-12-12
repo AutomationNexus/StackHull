@@ -2,14 +2,16 @@
 
 Notes
 -----
-install.sh points ``/usr/local/bin/cs`` at ``/opt/stackhull/current/bin/stackhull``, and adds
+install.sh points ``/usr/local/bin/hull`` at ``/opt/stackhull/current/bin/stackhull``, and adds
 ``/usr/local/bin/stackhull`` with the same target unless something else already provides that name. An earlier
-install linked either name to another entry point of the same venv (``current/bin/cs``); such a link is ours, and
-the fix (and the service, when it starts) points it, and the link an adopted host carries under the predecessor's
-command name, at the current target. The fix never replaces a link that points anywhere else. A host installed before that rule changed can lack the link; ``cs doctor --fix install.cli_link``
-adds it with the same guard: a foreign file or link is never replaced. The link goes through ``current``, so it
-survives self-updates. The service's own PATH may lack ``/usr/local/bin``, so the check also looks in the standard
-directories, not only the process PATH. ``CS_INSTALL_ROOT`` re-roots every path (tests, as in ``v1_guard``).
+install linked either name to another entry point of the same venv (``current/bin/cs``, or ``current/bin/hull``
+once the CLI was renamed); such a link is ours, and the fix (and the service, when it starts) points it, and
+the links an adopted host carries under the old and the predecessor's command names, at the current target.
+The fix never replaces a link that points anywhere else. A host installed before that rule changed can lack
+the link; ``hull doctor --fix install.cli_link`` adds it with the same guard: a foreign file or link is never
+replaced. The link goes through ``current``, so it survives self-updates. The service's own PATH may lack
+``/usr/local/bin``, so the check also looks in the standard directories, not only the process PATH.
+``HULL_INSTALL_ROOT`` re-roots every path (tests, as in ``v1_guard``).
 """
 
 from __future__ import annotations
@@ -26,10 +28,12 @@ CHECK = "install.cli_link"
 _OPT = "/opt/stackhull"
 _LINK = f"/usr/local/bin/{naming.LONG_CLI}"
 _TARGET = naming.INSTALL_TARGET
-_OLD_TARGETS = (f"{_TARGET.rsplit('/', 1)[0]}/{naming.CLI}",)  # what an earlier install linked to
+# What an earlier install linked to: the current CLI name and the one before the rename.
+_OLD_NAMES = tuple(dict.fromkeys((naming.CLI, naming.OLD_TAG)))
+_OLD_TARGETS = tuple(f"{_TARGET.rsplit('/', 1)[0]}/{name}" for name in _OLD_NAMES)
 TARGETS = (_TARGET, *_OLD_TARGETS)  # a link to one of these is ours
 # Our links on PATH; the last is the predecessor's command name, which an adopted host links to this install.
-_LINKS = (f"/usr/local/bin/{naming.CLI}", _LINK, "/usr/local/bin/cognitivesystems")
+_LINKS = (*(f"/usr/local/bin/{name}" for name in _OLD_NAMES), _LINK, "/usr/local/bin/cognitivesystems")
 _STD_DIRS = ("/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin")
 
 

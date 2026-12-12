@@ -18,6 +18,7 @@ from typing import Any
 
 from stackhull.cli.client import ApiFailure, LocalClient
 from stackhull.cli.output import JobPrinter, say, warn
+from stackhull.core import naming
 from stackhull.core.runtime import load_bootstrap_config as load_bootstrap_config  # a seam: not used here
 from stackhull.docker.controller import Docker
 from stackhull.migrate.readonly import ReadOnlyDocker
@@ -178,13 +179,13 @@ V1_HINT = (
 
 
 def v1_guard(argv: list[str]) -> int | None:
-    """Return 1 (after printing the hint) when ``cs`` runs from outside /opt/stackhull on a v1 host.
+    """Return 1 (after printing the hint) when the CLI runs from outside /opt/stackhull on a v1 host.
 
     ``--version``, ``doctor`` and ``migrate --dry-run`` are always allowed.
     """
     if argv[:1] in (["--version"], ["doctor"]) or (argv[:1] == ["migrate"] and "--dry-run" in argv):
         return None
-    opt = Path(os.environ.get("CS_INSTALL_ROOT", "") + "/opt/stackhull").resolve()
+    opt = Path(os.environ.get(naming.env("INSTALL_ROOT"), "") + "/opt/stackhull").resolve()
     if opt in Path(sys.prefix).resolve().parents or Path(sys.prefix).resolve() == opt:
         return None
     env = make_host_env()

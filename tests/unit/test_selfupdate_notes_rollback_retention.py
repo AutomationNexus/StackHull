@@ -420,13 +420,16 @@ def test_a_failed_rollback_is_collected_as_self_rollback_and_a_failure(state_dir
 # --- the manual rollback ----------------------------------------------------------------------------------------
 
 
-def venv(opt, version, exe=True):
-    """A venv directory; ``exe`` adds the long entry point a rollback launches."""
+def venv(opt, version, exe=True, tag="hull"):
+    """A venv directory; ``exe`` adds the long entry point, ``tag`` the stored-name tag its code carries."""
     (opt / f"venv-{version}" / "bin").mkdir(parents=True, exist_ok=True)
     if exe:
         path = opt / f"venv-{version}" / "bin" / "stackhull"
         path.write_text("#!/bin/sh\n")
         path.chmod(0o755)
+    code = opt / f"venv-{version}" / "lib" / "python3.13" / "site-packages" / "stackhull" / "core" / "naming.py"
+    code.parent.mkdir(parents=True, exist_ok=True)
+    code.write_text(f'TAG = "{tag}"\n')
 
 
 @pytest.fixture
@@ -437,7 +440,7 @@ def host(tmp_path, state_dir, monkeypatch):
         venv(opt, v)
     rt = rt_for(state_dir)
     (state_dir.selfupdate / TS).mkdir(parents=True)
-    dst = sqlite3.connect(state_dir.selfupdate / TS / "cs.db")
+    dst = sqlite3.connect(state_dir.selfupdate / TS / "hull.db")
     rt.db.connection().backup(dst)
     dst.close()
     su._save(state_dir, TS, **{"from": "1.0.0", "to": "1.1.0", "state": "ok", "collected": True, "finished": 1.0})
@@ -498,7 +501,7 @@ SESSION = "INSERT INTO sessions (id_hash, kind, login_id, created_at, last_seen,
 
 def on_backup(host, sql, args=()):
     """Write to the pre-update copy and close (the finisher reads it immutable: no -wal may be left)."""
-    c = sqlite3.connect(host.paths.selfupdate / TS / "cs.db")
+    c = sqlite3.connect(host.paths.selfupdate / TS / "hull.db")
     try:
         c.execute(sql, args)
         c.commit()
@@ -560,7 +563,7 @@ def test_an_installed_app_on_the_strict_login_refuses_the_rollback_until_it_is_s
     assert not p.available and p.refused_reason.startswith("strict_login: better-ccflare uses the sso+strict")
     assert "old-app" not in p.refused_reason
     assert "PUT /api/apps/<app>/auth-mode" in p.refused_reason and "sso+bypass" in p.refused_reason
-    backup = host.paths.selfupdate / TS / "cs.db"
+    backup = host.paths.selfupdate / TS / "hull.db"
     assert selfrollback.refusal(host.rt.db.connection(), backup, TS, restore)[0] == "strict_login"  # the finisher's
     ctx = SimpleNamespace(runtime=host.rt, job_id=None, log=lambda m: None)
     with pytest.raises(selfrollback.RollbackRefused, match="strict_login"):
@@ -584,7 +587,7 @@ def test_refusals_name_the_reason(host):
     shutil.rmtree(host.opt / "venv-1.0.0")
     assert "venv-1.0.0) is gone" in preview(host).refused_reason
     venv(host.opt, "1.0.0")
-    (host.paths.selfupdate / TS / "cs.db").unlink()
+    (host.paths.selfupdate / TS / "hull.db").unlink()
     assert "backup is gone" in preview(host).refused_reason
     su._save(host.paths, TS, reverted=RTS)
     assert "already rolled back" in preview(host).refused_reason
@@ -622,9 +625,29 @@ def test_rollback_refuses_when_the_previous_version_would_ignore_hull_state_dir(
     assert preview(host).available  # the same dir either way: nothing to refuse
     monkeypatch.setenv("HULL_STATE_DIR", "/srv/hull-state")
     code = host.opt / "venv-1.0.0" / "lib" / "python3.13" / "site-packages" / "stackhull" / "core" / "paths.py"
-    code.parent.mkdir(parents=True)
+    code.parent.mkdir(parents=True, exist_ok=True)
     code.write_text('NEXT_ENV_VAR = "HULL_STATE_DIR"\n')
     assert preview(host).available  # that version reads the variable too
+
+
+def test_a_pre_rename_database_copy_is_found_under_its_old_name(host):
+    """An update plan that captured ``cs.db`` must stay resumable: the copy is resolved by the set's member."""
+    (host.paths.selfupdate / TS / "hull.db").rename(host.paths.selfupdate / TS / "cs.db")
+    assert su.db_backup(host.paths, TS).name == "cs.db"
+    assert preview(host).available
+
+
+def test_rollback_across_the_storage_rename_is_refused_by_name(host):
+    migrate_live(host)
+    venv(host.opt, "1.0.0", tag="cs")  # a release that opens its database under the pre-rename name
+    p = preview(host)
+    assert not p.available and p.refused_reason.startswith("storage_migration_boundary: ")
+    assert "automatic rename-back is not supported" in p.refused_reason
+    doc = {"from": "1.1.0", "to": "1.0.0", "update_ts": TS, "db_restore": True, "job_id": None}
+    code, reason = selfrollback.finisher_refusal(host.paths, host.opt, doc)
+    assert code == "storage_migration_boundary" and reason.startswith(code)
+    venv(host.opt, "1.0.0")  # the same code with the current tag: allowed
+    assert preview(host).available
 
 
 def test_nothing_to_roll_back_and_a_busy_queue(host):
@@ -656,7 +679,7 @@ def test_the_rollback_job_writes_the_plan_and_starts_the_finisher_from_the_runni
     plan = su.results(host.paths, rollback=True)[0]
     assert (plan["from"], plan["to"], plan["state"], plan["update_ts"]) == ("1.1.0", "1.0.0", "pending", TS)
     unit, argv = started[0]
-    assert unit == f"cs-selfrollback-{RTS}" and argv[1:] == ["_selfupdate-finish", RTS]
+    assert unit == f"hull-selfrollback-{RTS}" and argv[1:] == ["_selfupdate-finish", RTS]
     assert Path(argv[0]).parts[-3:] == ("venv-1.1.0", "bin", "stackhull")  # the long entry point every venv ships
 
 
@@ -704,7 +727,7 @@ def test_a_healthy_rollback_restores_the_pre_update_database_and_records_activit
     migrate_live(host)
     assert run_finisher(host, lambda venv: venv.removeprefix("venv-")) == "ok"
     assert host.current["venv"] == "venv-1.0.0" and 9990 not in ids(host.paths.db)
-    assert 9990 in ids(host.paths.selfupdate / RTS / "cs.db")  # the live database was backed up first
+    assert 9990 in ids(host.paths.selfupdate / RTS / "hull.db")  # the live database was backed up first
     assert su.results(host.paths)[0]["reverted"] == RTS
     doc = su.results(host.paths, rollback=True)[0]
     assert (doc["state"], doc["collected"]) == ("ok", True)

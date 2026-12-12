@@ -42,7 +42,12 @@ from stackhull.core import naming
 from stackhull.core.mountinfo import MountTable, find_mount, parse_mountinfo, read_table
 
 CHUNK = 1 << 20  # 1 MiB of plaintext per encrypted chunk
-MAGIC = naming.BACKUP_MAGIC
+MAGIC = naming.BACKUP_MAGIC  # what this release writes; the reader accepts any tag's magic by its shape
+# ``<TAG uppercase>BK1\n``: every archive ever written starts with its release tag and this suffix. The
+# tag may be shorter or longer than today's (``CSBK1`` before the rename, ``HULLBK1`` now), so the reader
+# matches the shape and never the exact bytes: old operator backups must stay restorable forever.
+_MAGIC_SHAPE = re.compile(rb"[A-Z]+BK1\n")
+_MAGIC_MAX = 64
 SQLITE_HEADER = b"SQLite format 3\x00"
 SIDE_SUFFIXES = naming.DB_SIDE
 REMOTE_FS = ("nfs", "nfs4", "cifs", "smb3", "smbfs", "fuse", "fuseblk")
@@ -147,16 +152,35 @@ class _EncWriter(io.RawIOBase):
         super().close()
 
 
+def _read_magic(f: BinaryIO) -> bytes:
+    """Read one archive magic and return it; any other head raises ``DecryptError``.
+
+    The suffix is fixed and the tag is upper-case letters, so a shorter old tag (``CSBK1``) and a
+    longer new one (``HULLBK1``) both read, as would any later tag.
+    """
+    head = b""
+    while len(head) < _MAGIC_MAX:
+        byte = f.read(1)
+        if not byte:
+            break
+        head += byte
+        if byte == b"\n":
+            break
+    if _MAGIC_SHAPE.fullmatch(head) is None:
+        raise DecryptError("not an encrypted backup archive")
+    return head
+
+
 class _DecReader(io.RawIOBase):
     """Read back what ``_EncWriter`` wrote; any change to the stream raises ``DecryptError``."""
 
     def __init__(self, f: BinaryIO, key: bytes) -> None:
         self._f, self._aes, self._i, self._done = f, AESGCM(key), 0, False
         self._buf, self._pos = memoryview(b""), 0  # the current chunk and how much of it was served
-        head = f.read(len(MAGIC) + 8)
-        if len(head) != len(MAGIC) + 8 or not head.startswith(MAGIC):
-            raise DecryptError("not an encrypted backup archive")
-        self._prefix = head[len(MAGIC):]
+        _read_magic(f)  # the tag is not authenticated; it only frames what follows
+        self._prefix = f.read(8)
+        if len(self._prefix) != 8:
+            raise DecryptError("archive is truncated")
 
     def readable(self) -> bool:
         return True

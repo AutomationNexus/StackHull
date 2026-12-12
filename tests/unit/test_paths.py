@@ -4,8 +4,8 @@ from stackhull.core import paths
 from stackhull.core.paths import DEFAULT_STATE_DIR, ensure_state_tree, state_dir
 
 
-def _toml(tmp_path, value):
-    f = tmp_path / "cs.toml"
+def _toml(tmp_path, value, name="hull.toml"):
+    f = tmp_path / name
     f.write_text(f'state_dir = "{value}"\n', encoding="utf-8")
     return f
 
@@ -55,4 +55,28 @@ def test_tree_created_and_idempotent(state_dir):
     for p in (state_dir.secrets, state_dir.docker_config, state_dir.stacks,
               state_dir.jobs, state_dir.locks):
         assert p.is_dir()
-    assert state_dir.db == state_dir.root / "cs.db"
+    assert state_dir.db == state_dir.root / "hull.db"
+
+
+def test_the_old_config_file_is_read_when_the_new_one_is_absent(tmp_path, monkeypatch):
+    """A host upgraded from the pre-rename release keeps a custom state_dir in cs.toml (H1.3)."""
+    _toml(tmp_path, (tmp_path / "custom").as_posix(), "cs.toml")
+    new = tmp_path / "hull.toml"
+    assert paths.config_source(new) == tmp_path / "cs.toml"
+    assert state_dir({}, new) == tmp_path / "custom"
+    _toml(tmp_path, (tmp_path / "newer").as_posix(), "hull.toml")
+    assert paths.config_source(new) == new  # the new file wins once it exists
+    assert state_dir({}, new) == tmp_path / "newer"
+
+
+def test_adopting_the_config_file_renames_it_atomically(tmp_path):
+    old = _toml(tmp_path, (tmp_path / "custom").as_posix(), "cs.toml")
+    new = tmp_path / "hull.toml"
+    assert paths.adopt_config(new) == new
+    assert new.is_file() and not old.exists()
+    assert "custom" in new.read_text(encoding="utf-8")
+    # idempotent, and a host with both files keeps the new one and leaves the old one alone
+    assert paths.adopt_config(new) == new
+    old.write_text("state_dir = \"/elsewhere\"\n", encoding="utf-8")
+    assert paths.adopt_config(new) == new
+    assert old.is_file() and "custom" in new.read_text(encoding="utf-8")

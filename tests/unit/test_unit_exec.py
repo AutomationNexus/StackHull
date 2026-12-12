@@ -49,7 +49,7 @@ class Recorder:
 @pytest.fixture
 def host(tmp_path, monkeypatch):
     """An /opt/stackhull install root holding the unit an earlier install wrote."""
-    monkeypatch.setenv("CS_INSTALL_ROOT", str(tmp_path))
+    monkeypatch.setenv("HULL_INSTALL_ROOT", str(tmp_path))
     monkeypatch.setattr(unit_exec_check, "is_opt_install", lambda: True)
     Recorder.calls = []
     Recorder.loaded = None
@@ -191,7 +191,7 @@ def test_a_symlinked_unit_is_left_alone(host, monkeypatch):
 def test_doctor_reports_the_unit_exec(host):
     res = unit_exec_check.check_unit_exec(ctx())
     assert (res.id, res.status) == ("install.unit_exec", "warn") and OLD in res.summary
-    assert res.hint == "cs doctor --fix install.unit_exec"
+    assert res.hint == "hull doctor --fix install.unit_exec"
     unit.ensure_unit_exec(host.unit)
     assert unit_exec_check.check_unit_exec(ctx()).status == "ok"
     host.unit.write_bytes(unit.render_unit("/usr/local/bin/mine").encode())
@@ -348,21 +348,21 @@ def _dropin(host, name, text):
 
 def test_doctor_lists_variables_a_drop_in_sets(host):
     _dropin(host, "state.conf", '[Service]\nEnvironment="CS_STATE_DIR=/srv/state" OTHER=1\n')
-    _dropin(host, "log.conf", "[Service]\nEnvironment=CS_LOG_LEVEL=debug\nEnvironment=HULL_STATE_DIR=/srv/s\n")
+    _dropin(host, "log.conf", "[Service]\nEnvironment=HULL_LOG_LEVEL=debug\nEnvironment=HULL_STATE_DIR=/srv/s\n")
     res = unit_exec_check.check_legacy_env(ctx())
     assert res.status == "ok"
-    assert res.data["variables"] == {"CS_LOG_LEVEL": ["log.conf"], "CS_STATE_DIR": ["state.conf"],
+    assert res.data["variables"] == {"CS_STATE_DIR": ["state.conf"], "HULL_LOG_LEVEL": ["log.conf"],
                                      "HULL_STATE_DIR": ["log.conf"]}  # fmt: skip
 
 
 def test_doctor_reads_the_environment_systemd_loaded(host):
     env_file = host.root / "stackhull.env"
-    env_file.write_text("# comment\nexport CS_LOG_LEVEL=debug\nSECRET_TOKEN=x\n")
+    env_file.write_text("# comment\nexport HULL_LOG_LEVEL=debug\nSECRET_TOKEN=x\n")
     _dropin(host, "state.conf", "[Service]\nEnvironment=OTHER=1\n")  # not what systemd loaded: ignored
     Recorder.loaded = {"LoadState": "loaded", "Environment": '"HULL_STATE_DIR=/srv/s" OTHER=1',
                        "EnvironmentFiles": f"{env_file} (ignore_errors=no)\n/missing.env (ignore_errors=yes)"}
     res = unit_exec_check.check_legacy_env(ctx())
-    assert res.data["variables"] == {"CS_LOG_LEVEL": [str(env_file)], "HULL_STATE_DIR": ["Environment="]}
+    assert res.data["variables"] == {"HULL_LOG_LEVEL": [str(env_file)], "HULL_STATE_DIR": ["Environment="]}
     assert "x" not in str(res.data) and "SECRET_TOKEN" not in res.summary
 
 

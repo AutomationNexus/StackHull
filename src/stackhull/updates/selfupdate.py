@@ -3,7 +3,7 @@
 The ``system.self_update`` job resolves a target, builds ``venv-<new>`` (the package pinned to the
 sha256 PyPI publishes for its wheel, the dependencies by the hash-checked argv), runs ``cs selftest``
 there and starts the detached finisher (``finish``) from the OLD venv.
-The finisher stops the unit, backs up ``cs.db``, swaps ``current``, starts the unit and waits for
+The finisher stops the unit, backs up the live database, swaps ``current``, starts the unit and waits for
 ``/api/health`` to report the new version; otherwise it swaps back and restores the database.
 Its outcome is a result file that ``collect_results`` turns into an activity row and an event.
 
@@ -501,9 +501,24 @@ def _wait_healthy(
     return "timeout"
 
 
+def db_backup(paths: StatePaths, ts: str) -> Path:
+    """Return the pre-swap database copy of update ``ts``, under whichever name it was written with.
+
+    A release before the rename wrote ``<ts>/cs.db``; this one writes the live database's name. The copy
+    is resolved by the directory's member, never by a fixed name, so a plan left pending by the old
+    release stays resumable. ``<ts>/<live name>`` is returned when nothing matches (callers report it).
+    """
+    d = paths.selfupdate / ts
+    for name in (paths.db.name, naming.DB_FILE, naming.OLD_DB_FILE):
+        if (d / name).is_file():
+            return d / name
+    members = sorted(p for p in d.glob("*.db") if p.is_file()) if d.is_dir() else []
+    return members[0] if len(members) == 1 else d / paths.db.name
+
+
 def _restore_db(paths: StatePaths, ts: str, had_db: bool) -> None:
-    """Replace ``cs.db`` with the pre-swap backup (or drop a database the new version created); no -wal/-shm."""
-    for suffix in ("-wal", "-shm"):
+    """Replace the live database with the pre-swap backup (or drop one the new version created); no side files."""
+    for suffix in naming.DB_SIDE:
         with contextlib.suppress(FileNotFoundError):
             Path(f"{paths.db}{suffix}").unlink()
     if not had_db:
@@ -512,7 +527,7 @@ def _restore_db(paths: StatePaths, ts: str, had_db: bool) -> None:
         return
     tmp = paths.db.with_name(f"{naming.DB_FILE}.restore")
     with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600), "wb") as out:
-        with open(paths.selfupdate / ts / naming.DB_FILE, "rb") as src:
+        with open(db_backup(paths, ts), "rb") as src:
             shutil.copyfileobj(src, out)
     os.replace(tmp, paths.db)
 
@@ -598,7 +613,7 @@ def _finish(ts: str, paths: StatePaths, opt: Path, health: Health, systemd: Syst
         systemd.stop(UNIT_NAME)
         if had_db:
             ensure_dir(paths.selfupdate / ts)
-            dest = paths.selfupdate / ts / naming.DB_FILE
+            dest = paths.selfupdate / ts / paths.db.name  # the live database's name, read back by db_backup
             os.close(os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
             selftest.copy_db(paths.db, dest)
             backed_up = True

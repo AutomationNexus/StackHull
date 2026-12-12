@@ -14,53 +14,62 @@ from stackhull.core import naming
 
 # Today's exact values. A name in the first table is built from TAG; one in FIXED is not.
 DERIVED = {
-    "CLI": "cs",
-    "ENV_PREFIX": "CS_",
-    "CONFIG_FILE": "cs.toml",
-    "DB_FILE": "cs.db",
-    "ROOT_MARKER": ".cs-root",
-    "PREFIX": "cs-",
-    "VPN_PROJECT": "cs-vpn",
-    "VPN_CONTAINER": "cs-vpn-gluetun",
-    "DOCKERAPI_MOUNT": "/run/cs-dockerapi",
-    "COOKIE_PREFIX": "cs_",
-    "COOKIE_ADMIN": "cs_admin",
-    "COOKIE_CSRF": "cs_csrf",
-    "COOKIE_SSO": "cs_sso",
-    "COOKIE_CHALLENGE": "cs_challenge",
-    "METRIC_PREFIX": "cs_",
-    "METRIC_APP_LABEL": "cs_app",
-    "SCRAPE_JOB": "cs-daemon",
-    "SCRAPE_USER": "cs",
-    "EDGE_SSO": "cs-sso",
-    "EDGE_STRIP": "cs-strip",
-    "EDGE_HTTPS_REDIRECT": "cs-https-redirect",
-    "EDGE_HSTS": "cs-hsts",
-    "EDGE_PANEL": "cs-panel",
-    "EDGE_REDIRECT": "cs-redirect",
-    "EDGE_ACME": "cs-acme",
-    "EDGE_TRAEFIK_DASHBOARD": "cs-traefik-dashboard",
-    "EDGE_MANAGER": "cs-manager",
-    "EDGE_PING_ALLOW": "cs-ping-allow",
-    "SIGNIN_PRODUCT": "cs",
-    "DNS_OWNER": "cs",
-    "NTFY_USER": "cs-bot",
-    "NTFY_TOPIC_ACL": "cs-*",
-    "NTFY_ALERTS": "cs-alerts",
-    "NTFY_GRAFANA": "cs-grafana",
-    "GRAFANA_DIR": "dashboards/cs",
-    "GRAFANA_PROVIDER_FILE": "cs.yml",
-    "GRAFANA_DASHBOARD_UID": "cs-overview",
-    "ALLOY_COMPONENT": "cs",
-    "CROSSSEED_BEGIN": "/* BEGIN CS MANAGED */",
-    "CROSSSEED_END": "/* END CS MANAGED */",
-    "CROSSSEED_VAR": "cs",
-    "PLEX_VPN_PREFS": "cs-vpn-prefs.json",
-    "PLEX_VPN_FAILED": "cs-vpn-prefs.failed",
-    "ADGUARD_TLS_FAILED": "cs-tls.failed",
-    "STALWART_CERT_ID": "cs",
-    "CERT_PROBE_PREFIX": "cs-probe-",
-    "VERIFY_LABEL": "cs-verify",
+    "CLI": "hull",
+    "ENV_PREFIX": "HULL_",
+    "CONFIG_FILE": "hull.toml",
+    "DB_FILE": "hull.db",
+    "ROOT_MARKER": ".hull-root",
+    "PREFIX": "hull-",
+    "VPN_PROJECT": "hull-vpn",
+    "VPN_CONTAINER": "hull-vpn-gluetun",
+    "DOCKERAPI_MOUNT": "/run/hull-dockerapi",
+    "COOKIE_PREFIX": "hull_",
+    "COOKIE_ADMIN": "hull_admin",
+    "COOKIE_CSRF": "hull_csrf",
+    "COOKIE_SSO": "hull_sso",
+    "COOKIE_CHALLENGE": "hull_challenge",
+    "METRIC_PREFIX": "hull_",
+    "METRIC_APP_LABEL": "hull_app",
+    "SCRAPE_JOB": "hull-daemon",
+    "SCRAPE_USER": "hull",
+    "EDGE_SSO": "hull-sso",
+    "EDGE_STRIP": "hull-strip",
+    "EDGE_HTTPS_REDIRECT": "hull-https-redirect",
+    "EDGE_HSTS": "hull-hsts",
+    "EDGE_PANEL": "hull-panel",
+    "EDGE_REDIRECT": "hull-redirect",
+    "EDGE_ACME": "hull-acme",
+    "EDGE_TRAEFIK_DASHBOARD": "hull-traefik-dashboard",
+    "EDGE_MANAGER": "hull-manager",
+    "EDGE_PING_ALLOW": "hull-ping-allow",
+    "SIGNIN_PRODUCT": "hull",
+    "DNS_OWNER": "hull",
+    "NTFY_USER": "hull-bot",
+    "NTFY_TOPIC_ACL": "hull-*",
+    "NTFY_ALERTS": "hull-alerts",
+    "NTFY_GRAFANA": "hull-grafana",
+    "GRAFANA_DIR": "dashboards/hull",
+    "GRAFANA_PROVIDER_FILE": "hull.yml",
+    "GRAFANA_DASHBOARD_UID": "hull-overview",
+    "ALLOY_COMPONENT": "hull",
+    "CROSSSEED_BEGIN": "/* BEGIN HULL MANAGED */",
+    "CROSSSEED_END": "/* END HULL MANAGED */",
+    "CROSSSEED_VAR": "hull",
+    "PLEX_VPN_PREFS": "hull-vpn-prefs.json",
+    "PLEX_VPN_FAILED": "hull-vpn-prefs.failed",
+    "ADGUARD_TLS_FAILED": "hull-tls.failed",
+    "STALWART_CERT_ID": "hull",
+    "CERT_PROBE_PREFIX": "hull-probe-",
+    "VERIFY_LABEL": "hull-verify",
+}
+# The pre-rename spellings the dual-read paths still accept. Built from OLD_TAG, never literals.
+LEGACY = {
+    "OLD_TAG": "cs",
+    "OLD_ENV_PREFIX": "CS_",
+    "OLD_CONFIG_FILE": "cs.toml",
+    "OLD_DB_FILE": "cs.db",
+    "OLD_ROOT_MARKER": ".cs-root",
+    "OLD_BACKUP_MAGIC": b"CSBK1\n",
 }
 FIXED = {
     "PACKAGE": "stackhull",
@@ -80,16 +89,21 @@ def _assigned_names() -> set[str]:
 
 
 def test_names_are_built_from_one_tag():
-    assert naming.TAG == "cs"
-    for name, value in {**DERIVED, **FIXED}.items():
+    assert naming.TAG == "hull"
+    for name, value in {**DERIVED, **LEGACY, **FIXED}.items():
         assert getattr(naming, name) == value, name
-    assert naming.BACKUP_MAGIC == b"CSBK1\n"
+    assert naming.BACKUP_MAGIC == b"HULLBK1\n"
     assert naming.DB_SIDE == ("-wal", "-shm", "-journal")
     assert naming.PROJECT_ID_MAX == 32
     tag, upper = naming.TAG, naming.TAG.upper()
     for name in DERIVED:
         assert tag in getattr(naming, name) or upper in getattr(naming, name), name
+    for name in LEGACY:
+        value = getattr(naming, name)
+        text = value.decode().lower() if isinstance(value, bytes) else value
+        assert naming.OLD_TAG in text or naming.OLD_ENV_PREFIX in text, name
     assert naming.BACKUP_MAGIC.startswith(upper.encode())
+    assert naming.OLD_BACKUP_MAGIC.startswith(naming.OLD_TAG.upper().encode())
     # Every derived value is written in terms of TAG (or of another derived name), never as a literal.
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
     literals = {
@@ -97,38 +111,42 @@ def test_names_are_built_from_one_tag():
         for t in node.targets if isinstance(t, ast.Name)
     }
     assert literals & set(DERIVED) == set()
-    assert literals >= {"TAG", "PACKAGE", "LABEL_PREFIX", "PANEL_HOST_DEFAULT"}  # INTERNAL_EXEC is PACKAGE
-    # Every module constant is pinned either as derived or as fixed; TAG, the id cap, the pattern, the
-    # archive magic and DB_SIDE are asserted on their own.
-    assert _assigned_names() == set(DERIVED) | set(FIXED) | {"TAG", "PROJECT_ID_MAX", "PROJECT_RE", "BACKUP_MAGIC", "DB_SIDE"}
+    assert literals & set(LEGACY) == {"OLD_TAG"}
+    assert literals >= {"TAG", "OLD_TAG", "PACKAGE", "LABEL_PREFIX", "PANEL_HOST_DEFAULT"}  # INTERNAL_EXEC is PACKAGE
+    # Every module constant is pinned either as derived, as legacy or as fixed; TAG, the id cap, the pattern,
+    # the archive magics and DB_SIDE are asserted on their own.
+    assert _assigned_names() == (set(DERIVED) | set(LEGACY) | set(FIXED)
+                                 | {"TAG", "PROJECT_ID_MAX", "PROJECT_RE", "BACKUP_MAGIC", "DB_SIDE"})
     # The builders follow the same tag.
-    assert naming.env("STATE_DIR") == "CS_STATE_DIR"
-    assert naming.cmd("doctor", "--fix", "install.cli_link") == "cs doctor --fix install.cli_link"
-    assert naming.cmd() == "cs"
-    assert naming.metric("jobs") == "cs_jobs"
+    assert naming.env("STATE_DIR") == "HULL_STATE_DIR"
+    assert naming.old_env("STATE_DIR") == "CS_STATE_DIR"
+    assert naming.cmd("doctor", "--fix", "install.cli_link") == "hull doctor --fix install.cli_link"
+    assert naming.cmd() == "hull"
+    assert naming.metric("jobs") == "hull_jobs"
     assert naming.edge("sso") == naming.EDGE_SSO
-    assert naming.file_ref(naming.EDGE_SSO) == "cs-sso@file"
-    assert naming.stack_network("media") == "cs-media"
-    assert naming.link_network("observe") == "cs-observe"
-    assert naming.vpn_network("qbittorrent") == "cs-qbittorrent-vpn"
-    assert naming.dockerapi_volume("homepage") == "cs-homepage-dockerapi"
-    assert naming.grafana_uid("prometheus") == "cs-prometheus"
-    assert naming.selfupdate_unit(1700000000) == "cs-selfupdate-1700000000"
-    assert naming.selfrollback_unit("1700000001") == "cs-selfrollback-1700000001"
+    assert naming.file_ref(naming.EDGE_SSO) == "hull-sso@file"
+    assert naming.stack_network("media") == "hull-media"
+    assert naming.link_network("observe") == "hull-observe"
+    assert naming.vpn_network("qbittorrent") == "hull-qbittorrent-vpn"
+    assert naming.dockerapi_volume("homepage") == "hull-homepage-dockerapi"
+    assert naming.grafana_uid("prometheus") == "hull-prometheus"
+    assert naming.selfupdate_unit(1700000000) == "hull-selfupdate-1700000000"
+    assert naming.selfrollback_unit("1700000001") == "hull-selfrollback-1700000001"
 
 
 @pytest.mark.parametrize("app", ["a", "sonarr", "cross-seed", "a1-b2-c3"])
 def test_app_id_round_trips_through_the_project_name(app):
     name = naming.project(app)
-    assert name == f"cs-{app}"
+    assert name == f"hull-{app}"
     assert naming.PROJECT_RE.fullmatch(name)
     assert naming.app_of(name) == app
     assert naming.container(app) == name
     assert naming.container(app, "main") == name
-    assert naming.container(app, "gluetun") == f"cs-{app}-gluetun"
+    assert naming.container(app, "gluetun") == f"hull-{app}-gluetun"
 
 
-@pytest.mark.parametrize("name", ["cs-A", "cs-a-", "cs-1a", "xcs-a", "cs--a", "cs-a--b", "cs-a_b", "cs-a.b", "cs-"])
+@pytest.mark.parametrize("name", ["hull-A", "hull-a-", "hull-1a", "xhull-a", "hull--a", "hull-a--b",
+                                  "hull-a_b", "hull-a.b", "hull-"])
 def test_the_project_pattern_rejects_names_no_app_id_can_produce(name):
     assert not naming.PROJECT_RE.fullmatch(name)
 
@@ -139,7 +157,7 @@ def test_every_command_name_is_an_installed_entry_point():
         assert scripts.get(name) == "stackhull.cli:main", name
 
 
-@pytest.mark.parametrize("name", ["", "cs", "cs-", "sonarr", "hull-sonarr", "traefik"])
+@pytest.mark.parametrize("name", ["", "hull", "hull-", "sonarr", "cs-sonarr", "traefik"])
 def test_a_name_without_an_app_id_has_no_app(name):
     assert naming.app_of(name) is None
 

@@ -48,13 +48,13 @@ def test_no_v1_runs_everything(monkeypatch):
 def test_under_the_redesign_install_every_verb_runs(v1, tmp_path, monkeypatch):
     prefix = tmp_path / "opt/stackhull/venv-1.0.0"
     prefix.mkdir(parents=True)
-    monkeypatch.setenv("CS_INSTALL_ROOT", str(tmp_path))
+    monkeypatch.setenv("HULL_INSTALL_ROOT", str(tmp_path))
     monkeypatch.setattr(sys, "prefix", str(prefix))
     assert commands.v1_guard(["list"]) is None
 
 
 def test_outside_opt_with_the_root_set_still_guards(v1, tmp_path, monkeypatch):
-    monkeypatch.setenv("CS_INSTALL_ROOT", str(tmp_path))
+    monkeypatch.setenv("HULL_INSTALL_ROOT", str(tmp_path))
     assert commands.v1_guard(["list"]) == 1
 
 

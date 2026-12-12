@@ -23,7 +23,7 @@ from stackhull.core import totp as _totp  # noqa: F401  (registers auth.totp_off
 from stackhull.core.db import Database
 from stackhull.core.gpu import detect_gpu_facts
 from stackhull.core.jobs import JobRunner
-from stackhull.core.paths import DEFAULT_CONFIG, StatePaths, ensure_state_tree, state_dir
+from stackhull.core.paths import DEFAULT_CONFIG, StatePaths, config_source, ensure_state_tree, state_dir
 from stackhull.core.secrets import SecretStore
 from stackhull.core.settings import Settings, SettingsStore
 from stackhull.docker.controller import Docker
@@ -94,9 +94,14 @@ class BootstrapConfig:
 def load_bootstrap_config(
     path: Path = DEFAULT_CONFIG, env: dict[str, str] | None = None
 ) -> BootstrapConfig:
-    """Read ``port`` and the state dir; a missing file means the defaults."""
+    """Read ``port`` and the state dir; a missing file means the defaults.
+
+    The pre-rename config file is read when the new one is absent, so an operator's custom values
+    survive the rename (H1.3).
+    """
+    source = config_source(path)
     try:
-        data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
+        data = tomllib.loads(Path(source).read_text(encoding="utf-8"))
     except FileNotFoundError:
         data = {}
     except (tomllib.TOMLDecodeError, OSError, UnicodeDecodeError) as exc:
@@ -108,7 +113,7 @@ def load_bootstrap_config(
         root = state_dir(env, Path(path))
     except ValueError as exc:
         raise BootstrapError(f"{path}: {exc}") from None
-    return BootstrapConfig(port=port, state_dir=root, raw=data, path=Path(path))
+    return BootstrapConfig(port=port, state_dir=root, raw=data, path=Path(source))
 
 
 class Runtime:
@@ -161,6 +166,9 @@ def open_runtime(
 
     refuse_if_incomplete()
     paths = ensure_state_tree(bootstrap.state_dir)
+    from stackhull.core import state_migration  # before the database is opened: rename cs.db first
+
+    state_migration.adopt_database(paths.root)
     db = Database(paths.db)
     db.migrate()
     secrets = SecretStore(paths, db)
