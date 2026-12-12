@@ -39,7 +39,7 @@ def test_the_list_carries_the_version_columns(api):
     assert row["skipped_tag"] is None and row["held_tag"] is None and row["notice"] is None
 
 
-def test_skip_stores_the_tag_clears_the_offer_and_audits(api):
+def test_skip_stores_the_tag_clears_the_offer_and_records_it(api):
     put_row(api.rt)
     offer(api.rt)
     r = api.client().post("/api/updates/a/skip", json={"tag": "2.1.0"})

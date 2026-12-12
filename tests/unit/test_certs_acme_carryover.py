@@ -1,4 +1,4 @@
-"""WP-189: v1's ACME settings carry over, a failed issue keeps a valid certificate active, and doctor names the gap.
+"""v1's ACME settings carry over, a failed issue keeps a valid certificate active, and doctor names the gap.
 
 Synthetic names only (example.com, RFC 1918, 2001:db8). The email below is a fixture, never a real address.
 """
@@ -357,7 +357,7 @@ def test_r6_a_toml_static_file_is_named_not_read_and_a_null_tls_challenge_is_tls
     assert (got.resolver, got.kind, got.challenge) == ("ws", "tls", None) and "TLS-ALPN-01" in got.reason
 
 
-def test_r2_a_carry_failure_checklists_and_never_fails_step_4(world, monkeypatch):
+def test_a_carry_failure_checklists_and_never_fails_step_4(world, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError(EMAIL)  # even an exception carrying a value never reaches the log
 

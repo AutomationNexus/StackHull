@@ -213,7 +213,7 @@ def test_adopted_betterdesk_keeps_both_v1_names_as_aliases(monkeypatch):
     assert "BetterDesk_server" in server and "BetterDesk_console" not in server
 
 
-def test_wp16_mapping_covers_both_betterdesk_v1_names_and_matches_the_manifest():
+def test_legacy_name_mapping_covers_both_betterdesk_v1_names_and_matches_the_manifest():
     assert classify("BetterDesk_console", "cognitivesystems") == ("app", "betterdesk")
     assert classify("BetterDesk_server", "cognitivesystems") == ("sidecar", "betterdesk")
     m = load_manifest(BUNDLED / "betterdesk" / "app.yml")

@@ -706,7 +706,7 @@ def cmd_wheel_order(argv: list[str]) -> int:
 # --- the report ------------------------------------------------------------------------------------
 
 BY_DESIGN = {
-    "digest-pin": "D9, ADR-010",  # updates recreate pinned to image@sha256 (D9, D21)
+    "digest-pin": "D9, ADR-010",  # updates recreate the container pinned to image@sha256
     "compose-project": "ARCH §7",  # one compose project per app, cs-<id>
     "managed-links": "D18",  # links are automatic; hand-made entries are taken over
     "out-of-set": "D13",  # out-of-set v1 apps are stopped and removed, data kept

@@ -1,4 +1,4 @@
-"""WP-350: resolve -> acquire -> verify for every job whose lock set is derived from live state."""
+"""Resolve -> acquire -> verify for every job whose lock set is derived from live state."""
 
 from __future__ import annotations
 
