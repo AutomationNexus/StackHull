@@ -132,7 +132,7 @@ test('busy disables the radio group and the move', async () => {
   for (const r of screen.getAllByRole('radio')) expect(r).toBeDisabled()
 })
 
-// WP-324 (test 1): each option says what it publishes now and what moving there stops publishing, one line per port;
+// Each option says what it publishes now and what moving there stops publishing, one line per port;
 // an empty list says nothing at all, not "0 ports".
 test('each option lists what it publishes and what moving there stops publishing, one line per port', () => {
   const v = view({
@@ -153,7 +153,7 @@ test('each option lists what it publishes and what moving there stops publishing
   expect(screen.queryByText(/0 ports/)).toBeNull()
 })
 
-// WP-324 (test 1): a forward: required port cannot work at internal; the server sentence is used when sent, otherwise a
+// A forward: required port cannot work at internal; the server sentence is used when sent, otherwise a
 // plain one naming the port. It is said once, never twice in the risk box as well.
 test('a would_close port that needs a router forward says it cannot work while internal', () => {
   const plain = view({
@@ -220,7 +220,7 @@ test('a radio is described by its meaning, its port lists and its forward note',
   expect(screen.getByLabelText('Domain')).toHaveAccessibleDescription('Reachable from the internet through the StackHull edge. https://sonarr.example.com')
 })
 
-// WP-324 (test 2): the internal_ports_closed risk the server names on an internal landing is shown in the server's
+// The internal_ports_closed risk the server names on an internal landing is shown in the server's
 // words and gates Move behind the same acknowledgement checkbox the other risks use.
 test('an internal option that closes grandfathered ports shows the sentence and needs the acknowledgement', async () => {
   const said = 'Sonarr would stop publishing host ports 8989/tcp on internal, where it is reachable only inside its stack.'

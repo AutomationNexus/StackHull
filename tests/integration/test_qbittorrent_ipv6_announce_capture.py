@@ -29,7 +29,7 @@ pytestmark = [pytest.mark.linux, pytest.mark.docker, pytest.mark.docker_heavy]
 QBIT = "lscr.io/linuxserver/qbittorrent:5.3.1-libtorrentv1"  # the tag app.yml pins
 LISTENER = "python:3.12-alpine"
 DOC = ipaddress.ip_network("2001:db8::/32")
-CS_PREFS: dict = {}  # StackHull sets no interface/address preference (ADR-057)
+CS_PREFS: dict = {}  # StackHull sets no interface/address preference
 LISTEN_PY = (
     "import http.server,sys\n"
     "class H(http.server.BaseHTTPRequestHandler):\n"

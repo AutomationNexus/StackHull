@@ -1,9 +1,9 @@
-"""P0 of the Stalwart generation upgrade (WP-215e): every Stalwart check that must hold before anything is touched.
+"""P0 of the Stalwart generation upgrade: every Stalwart check that must hold before anything is touched.
 
 Nothing here mutates: it reads settings, records and the filesystem, and asks the registry for three digests.
 Every refusal carries the fix the operator applies before trying again. The checks every generation upgrade
 shares (a v1 migration not finalized, the app not installed, the host on another generation) are the
-framework's (``generation_upgrade.preflight``, WP-233a); ``recheck`` still runs the generation one under the locks.
+framework's (``generation_upgrade.preflight``); ``recheck`` still runs the generation one under the locks.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ __all__ = ["Refusal", "Report", "preflight", "recheck"]
 
 @dataclass(frozen=True)
 class Report:
-    """The preflight result; ``ok`` only without refusals. ``data_dir`` is for the job, never shown (N9)."""
+    """The preflight result; ``ok`` only without refusals. ``data_dir`` is for the job, never shown."""
 
     refusals: list[Refusal]
     data_dir: str | None
@@ -130,7 +130,7 @@ def tag_refusals(rt: Any) -> list[Refusal]:
 
 
 def recheck(rt: Any) -> list[Refusal]:
-    """Return the generation (the framework's) and tag refusals; the job runs this under its locks (S6)."""
+    """Return the generation (the framework's) and tag refusals; the job runs this under its locks."""
     return [*gpf.generation_refusals(rt, APP, su.FROM_GENERATION), *tag_refusals(rt)]
 
 
@@ -192,7 +192,7 @@ def preflight(rt: Any) -> Report:
     except Exception:  # a manifest problem is a refusal, not a crash
         path = None
     if path and Path(path).is_dir():
-        # the work copy lives under the config root (S1) and g1 under the data dir: check the work dir's filesystem
+        # the work copy lives under the config root and g1 under the data dir: check the work dir's filesystem
         size, free = tree_size(path), _free(s.paths.config_root)
         if free < DISK_FACTOR * size:
             need = int(DISK_FACTOR * size)

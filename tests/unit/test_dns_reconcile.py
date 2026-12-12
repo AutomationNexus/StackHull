@@ -1,4 +1,4 @@
-"""WP-198: the DNS reconcile against an in-memory Cloudflare zone behind the WP-196 opener seam."""
+"""The DNS reconcile against an in-memory Cloudflare zone behind the opener seam."""
 
 from __future__ import annotations
 

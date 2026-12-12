@@ -1,8 +1,8 @@
-"""Doctor check ``apps.crossseed_dirs``: crossseed's ``dataDirs`` and ``linkDirs`` are there and usable (WP-119).
+"""Doctor check ``apps.crossseed_dirs``: crossseed's ``dataDirs`` and ``linkDirs`` are there and usable.
 
 Notes
 -----
-An adopted v1 ``config.js`` keeps v1's own ``dataDirs`` and ``linkDirs`` in the managed block (WP-118), and nothing
+An adopted v1 ``config.js`` keeps v1's own ``dataDirs`` and ``linkDirs`` in the managed block, and nothing
 checked that they still exist on the host. This check reads the block (or, while the file has no block, v1's
 literal lists), maps each container path through crossseed's own mounts to its host path and reports, read-only,
 an entry that is outside every mount, missing, not a directory, or that the app's uid/gid cannot use: a ``dataDirs``

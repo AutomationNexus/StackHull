@@ -1,4 +1,4 @@
-"""AdGuard automatic DoT/DoQ on a fresh install (WP-173, ADR-082 g and h).
+"""AdGuard automatic DoT/DoQ on a fresh install.
 
 Notes
 -----
@@ -13,7 +13,7 @@ options, AdGuard's ``hook.adguard.tls`` row and its stored ``AdGuardHome.yaml``)
 3. adguard is added to ``certs.consumers`` (``swap.validate_consumers`` and ``swap.queue_membership``, the same
    steps as the settings route), which redeploys it with the certificate mounted;
 4. AdGuard's own ``valid_pair`` is awaited: the newest ``hook.adguard.tls`` row must be ok, enabled and cover
-   ``*.<adguard host>`` (the nested client wildcard, WP-357; the hook only logs such a row when AdGuard
+   ``*.<adguard host>`` (the nested client wildcard; the hook only logs such a row when AdGuard
    reported ``valid_pair``);
 5. once ``dns.allowed_clients`` in the stored ``AdGuardHome.yaml`` holds at least one ClientID (read-only, counted,
    never logged; an IP or CIDR entry is no ClientID), 853/tcp and 853/udp are bound through ``options.validate``
@@ -141,7 +141,7 @@ def _is_clientid(entry: Any) -> bool:
 def _allowed_entries(rt: Any, rec: Any = None) -> list[Any] | None:
     """Read ``dns.allowed_clients`` of the stored ``AdGuardHome.yaml``; None when unreadable.
 
-    Read-only (ADR-082 h): the entries are counted by the caller and never returned to a logger or a stored row.
+    Read-only by design: the entries are counted by the caller and never returned to a logger or a stored row.
     """
     rec = rec or records.get_app(rt.db, APP)
     try:
@@ -174,7 +174,7 @@ def allowlist(rt: Any, rec: Any = None) -> tuple[int, int] | None:
 def allowed_clientids(rt: Any, rec: Any = None) -> int | None:
     """Count the ClientIDs in ``dns.allowed_clients`` of the stored ``AdGuardHome.yaml``; None when unreadable.
 
-    Read-only and only a count (ADR-082 h): no entry is returned, logged or stored.
+    Read-only and only a count: no entry is returned, logged or stored.
     """
     got = allowlist(rt, rec)
     return None if got is None else got[0]
@@ -508,7 +508,7 @@ def _needed(rt: Any) -> bool:
 
 
 def _submit_if_needed(rt: Any) -> int | None:
-    """Submit the job unless it is provably a no-op (WP-313): no job on a host without a fresh adguard install. A failing check submits."""
+    """Submit the job unless it is provably a no-op: no job on a host without a fresh adguard install. A failing check submits."""
     try:
         if not _needed(rt):
             return None

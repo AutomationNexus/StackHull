@@ -1,4 +1,4 @@
-"""The internal sidecar network of a shared-VPN member, as it runs (ADR-079, WP-178).
+"""The internal sidecar network of a shared-VPN member, as it runs.
 
 A member's sidecars live on ``cs-<app>-vpn``, which ``cs-vpn-gluetun`` joins; an app off the VPN keeps them on
 the default StackHull network. These reads say whether the running containers and the network match that, by name only.
@@ -42,7 +42,7 @@ def users(rt: Any, app_id: str, net: dict[str, Any] | None) -> list[str]:
     return sorted(found)
 
 
-SUBNETS = "other subnets than the stored ones"  # the one drift a redeploy heals: it adopts them (WP-179)
+SUBNETS = "other subnets than the stored ones"  # the one drift a redeploy heals: it adopts them
 
 
 def want_v6(rt: Any) -> bool:
@@ -110,7 +110,7 @@ def problems(rt: Any, m: Any) -> list[tuple[str, str]]:
         return []
     from stackhull.lifecycle import stack_net  # stack_net imports the lifecycle tree
 
-    # WP-289: a non-member sidecar's fallback network is the app's own home (stack net while segmented, else core)
+    # a non-member sidecar's fallback network is the app's own home (stack net while segmented, else core)
     member, inner, default = on_shared(rt, m.id), vpn.sidecar_network(m.id), stack_net.home(rt.db, m, rt.settings.network.name)
     out = []
     for key in sorted(m.vpn_sidecars):

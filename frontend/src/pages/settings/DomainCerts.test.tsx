@@ -115,7 +115,7 @@ test('the page shows the DNS records to create for the saved domain', async () =
   expect(box).toHaveTextContent('*.example.com')
 })
 
-// WP-62c: the multi-cert page. Fixtures are example.com only.
+// the multi-cert page. Fixtures are example.com only.
 const media = (over = {}) => cert({
   name: 'media', names: ['*.media.example.com', 'media.example.com'], base_domain: 'media.example.com',
   wildcard: true, challenge: 'dns01_cloudflare', staging: false, ...over,
