@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The hardening gate, run as root on the DISPOSABLE sandbox VM only (never production).
 # It turns every deferred runtime claim about exposure, listeners and container hardening into one scripted,
-# repeatable run. Steps (selected by name in CS_GATE_STEPS), each ending PASS/FAIL, RECORD, SKIP or MANUAL:
+# repeatable run. Steps (selected by name in CS_GATE_STEPS; an unknown name exits 2), each ending PASS/FAIL, RECORD, SKIP or MANUAL:
 #   baseline       doctor JSON and every installed app's exposure (RECORD)
 #   listeners      every bundled app moved to `internal`; no public listener outside the edge
 #   outside-scan   outside scan over v4 and v6: the manifest port list closed, 80/443 open (or MANUAL)
@@ -18,7 +18,8 @@
 #   gluetun-caps   the gluetun capability bisection (MANUAL)
 #   refusals       Traefik :8082 and the bridge listener refused from a stack net; panel login (MANUAL)
 #   delegation     opt-in: stalwart_exchange_gate.sh, forwards_gate.sh, m1-m5
-#   restore        the exact commands that put every app back on its baseline exposure (MANUAL)
+#   restore        the exact commands that put every app back on its baseline exposure (MANUAL);
+#                  not selectable: it always runs last and prints nothing when the baseline step did not run
 # Environment (no default for any host or secret; nothing secret is passed on argv):
 #   CS_GATE_SANDBOX=1      required: confirms this is the disposable sandbox VM
 #   CS_GATE_CS             the cs binary
@@ -41,6 +42,18 @@ umask 077
 
 if [ "${CS_GATE_SANDBOX:-}" != 1 ]; then
     echo "refusing: set CS_GATE_SANDBOX=1 to confirm this is the disposable sandbox VM" >&2
+    exit 2
+fi
+
+VALID_STEPS="baseline listeners outside-scan app-to-app links-sync observability reopen-ports peer-port grant-overlap vpn-self-heal vpn-leak hardening gluetun-caps refusals delegation"
+unknown=""
+IFS=',' read -r -a _req <<<"${CS_GATE_STEPS:-}"
+for _s in "${_req[@]+"${_req[@]}"}"; do
+    case " $VALID_STEPS " in *" $_s "*) ;; *) unknown="$unknown $_s" ;; esac
+done
+if [ -n "$unknown" ]; then
+    echo "unknown step name(s) in CS_GATE_STEPS:$unknown" >&2
+    echo "valid steps: ${VALID_STEPS// /,}" >&2
     exit 2
 fi
 
@@ -196,7 +209,7 @@ health_ok() { # the container serves: healthy, or no HEALTHCHECK at all and runn
     return 1
 }
 
-# --- baseline: baseline ---------------------------------------------------------------------------------------------------
+# --- baseline: doctor state and every app's exposure ---------------------------------------------------------------------------------------------------
 if want baseline; then
     timeout 120 "$CS" doctor --json >"$TMP/b0.json" 2>/dev/null
     chmod 600 "$TMP/b0.json"
@@ -252,7 +265,7 @@ if want outside-scan; then
     fi
 fi
 
-# --- app-to-app: app-to-app with every app internal -------------------------------------------------------------------------
+# --- app-to-app: connections with every app internal -------------------------------------------------------------------------
 probe_get() { # <container> <url>: reachable on any HTTP status (curl exit 0, or wget 8 = HTTP error response)
     local rc
     timeout 10 docker exec "$1" sh -c "if command -v curl >/dev/null 2>&1; then exec curl -s -o /dev/null -m 5 -w '%{http_code}' '$2'; fi; exec wget -q -T 5 -O /dev/null '$2'" >/dev/null 2>&1
@@ -308,7 +321,7 @@ EOC
     verdict 4 "links-sync: doctor error/warn counts not worse than baseline beyond the internal moves" "$why"
 fi
 
-# --- observability: observability ----------------------------------------------------------------------------------------------
+# --- observability: Prometheus, Loki and notification checks ----------------------------------------------------------------------------------------------
 if want observability; then
     out="$(timeout 15 docker exec cs-prometheus sh -c "wget -q -T 5 -O - http://127.0.0.1:9090/api/v1/targets" 2>/dev/null | probe targets)"
     rc=$?
@@ -511,7 +524,7 @@ if want vpn-leak; then
             timeout 3600 bash "$SCRIPT_DIR/vpn_leak.sh" --target "$leak_target" ${leak_apps:+--shared-apps "$leak_apps"} run >"$TMP/leak.out" 2>&1
             rc=$?
             fails="$(grep -c '^FAIL ' "$TMP/leak.out" || true)"
-            # like the delegation delegation: an exit without a FAIL line (usage/prereq/crash) is still a failure
+            # like the delegation step: an exit without a FAIL line (usage/prereq/crash) is still a failure
             if [ "$rc" != 0 ] && [ "$fails" -eq 0 ]; then
                 fails=1
             fi
@@ -542,13 +555,13 @@ if want vpn-leak; then
     fi
 fi
 
-# --- hardening: the hardening redeploy and the doctor hint ---------------------------------------------------------
+# --- hardening: the redeploy and the doctor hint ---------------------------------------------------------
 if want hardening; then
     INST="$(installed_apps)"
     total_pids="$(default_pids)"
     facts $INST >"$TMP/h1.facts"
     if [ -z "$total_pids" ] || ! grep -q '^CONTAINER ' "$TMP/h1.facts"; then
-        skip 17 "hardening: the hardening redeploy" "the installed package did not give the pids default or the manifest containers"
+        skip 17 "hardening: the redeploy" "the installed package did not give the pids default or the manifest containers"
     else
         "$PY3" -I -c 'import json, sys
 out = {}
@@ -634,7 +647,7 @@ if want refusals; then
     fi
 fi
 
-# --- delegation: delegation (opt-in) ----------------------------------------------------------------------------------------
+# --- delegation: the other gates (opt-in) ----------------------------------------------------------------------------------------
 if want delegation; then
     for pair in "stalwart_exchange_gate.sh:exchange gate" \
                 "forwards_gate.sh:forwards gate" \

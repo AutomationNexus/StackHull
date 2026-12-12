@@ -51,7 +51,6 @@ tcp   LISTEN 0      4096            [::]:2222             [::]:*    users:(("doc
 
 
 def test_the_two_gate_files_exist():
-    # The check lives here (not in test_gate_scripts.py) so the two never edit the same existence set.
     assert (GATE / "hardening_gate.sh").is_file()
     assert (GATE / "hardening_probe.py").is_file()
 
@@ -345,3 +344,15 @@ def test_vpn_self_heal_never_passes_namespace_over_zero_members():
     # a transient empty docker ps would otherwise make the probe's now-empty member set a vacuous PASS
     text = (GATE / "hardening_gate.sh").read_text(encoding="utf-8")
     assert '"${n_now:-0}" -ge 1' in text
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash on this host")
+def test_an_unknown_step_name_exits_2_before_any_step_runs():
+    text = (GATE / "hardening_gate.sh").read_bytes().replace(CRLF, LF)
+    # the variables go in with the script itself: a bash that is a Windows launcher would not forward the environment
+    exports = b"export CS_GATE_SANDBOX=1 CS_GATE_STEPS=baseline,A3\n"
+    res = subprocess.run(["bash", "-s"], input=exports + text, capture_output=True, check=False)
+    assert res.returncode == 2, res.stderr[:300]
+    assert b"unknown step name(s) in CS_GATE_STEPS: A3" in res.stderr
+    assert b"valid steps:" in res.stderr
+    assert res.stdout == b""

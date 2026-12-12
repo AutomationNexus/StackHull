@@ -74,7 +74,7 @@ def test_mem_limit_refuses_bad_sizes(value):
 
 
 def test_a_sidecar_is_hardened_and_never_read_only_by_default():
-    """WP-273a (audit L3): cap_drop ALL + no-new-privileges for every sidecar; read_only only when asked."""
+    """cap_drop ALL + no-new-privileges for every sidecar; read_only only when asked."""
     s = parse_manifest(yaml.safe_dump(make(sidecars=side()))).sidecars["side"]
     assert s.hardened is True and s.read_only is False
 

@@ -1,4 +1,4 @@
-"""WP-40 part b: RISKS R14, the v1 shared compose project is never touched wholesale.
+"""The v1 shared compose project is never touched wholesale.
 
 Controller level: the guards and the exact argv. Migration level: apply, the fault paths and the
 interrupted-cutover undo, then assertions over all recorded calls.
@@ -165,7 +165,7 @@ def test_network_never_removed_or_recreated(world):
     assert project_names(world.docker) == ["keep-other"]  # the plan's containers moved to cs-<id>
 
 
-def test_r14_after_a_health_gate_failure_and_the_scoped_restore(world, monkeypatch):
+def test_v1_project_untouched_after_a_health_gate_failure_and_the_scoped_restore(world, monkeypatch):
     before = snap(world)
     fail_gate(monkeypatch)
     with pytest.raises(StepError):
@@ -176,7 +176,7 @@ def test_r14_after_a_health_gate_failure_and_the_scoped_restore(world, monkeypat
     assert [c.args["service"] for c in ups] == ["alpha", "alphaside"]
 
 
-def test_r14_after_an_adopt_failure(life, tmp_path, monkeypatch):
+def test_v1_project_untouched_after_an_adopt_failure(life, tmp_path, monkeypatch):
     x = with_state(build_world(life, tmp_path, monkeypatch, hooks=True, fail=("adopt",)), tmp_path)
     before = snap(x)
     with pytest.raises(StepError):
@@ -185,7 +185,7 @@ def test_r14_after_an_adopt_failure(life, tmp_path, monkeypatch):
     assert not [c for c in x.docker.calls[x.mark :] if c.method.startswith(("v1_", "compose_"))]
 
 
-def test_r14_after_an_interrupted_cutover_undo(world):
+def test_v1_project_untouched_after_an_interrupted_cutover_undo(world):
     before = snap(world)
     for n in ("Alpha", "AlphaSide"):
         world.docker.v1_stop(n)
@@ -196,7 +196,7 @@ def test_r14_after_an_interrupted_cutover_undo(world):
     assert project_names(world.docker) == before[1]
 
 
-def test_r14_after_a_configure_failure_and_resume(life, tmp_path, monkeypatch):
+def test_v1_project_untouched_after_a_configure_failure_and_resume(life, tmp_path, monkeypatch):
     x = with_state(build_world(life, tmp_path, monkeypatch, hooks=True, fail=("configure",)), tmp_path)
     before = snap(x)
     with pytest.raises(StepError):
@@ -248,7 +248,7 @@ def edge_x(life, tmp_path, monkeypatch):
     return x
 
 
-def test_r14_edge_cutover_and_its_restore_leave_the_network_alone(edge_x, monkeypatch):
+def test_edge_cutover_and_its_restore_leave_the_network_alone(edge_x, monkeypatch):
     before = snap(edge_x)
     s06_edge.do(edge_x.env)
     s06_edge.undo(edge_x.env)
@@ -256,7 +256,7 @@ def test_r14_edge_cutover_and_its_restore_leave_the_network_alone(edge_x, monkey
     assert project_names(edge_x.docker) == before[1]  # listed before == listed after
 
 
-def test_r14_edge_restore_after_a_failed_route_recreates_only_the_edge(edge_x, monkeypatch):
+def test_edge_restore_after_a_failed_route_recreates_only_the_edge(edge_x, monkeypatch):
     before = snap(edge_x)
     monkeypatch.setattr(edge_x.medge, "http_status", lambda a, p, h: 502)
     with pytest.raises(StepError):
@@ -268,7 +268,7 @@ def test_r14_edge_restore_after_a_failed_route_recreates_only_the_edge(edge_x, m
     assert [str(c.args["project"]) for c in edge_x.docker.calls if c.method == "compose_down"] == []  # no cs-traefik stack yet
 
 
-def test_r14_removals_and_their_undo_touch_only_the_listed_containers(edge_x):
+def test_removals_and_their_undo_touch_only_the_listed_containers(edge_x):
     before = snap(edge_x)
     s10_removals.do(edge_x.env)
     s10_removals.undo(edge_x.env)
@@ -277,7 +277,7 @@ def test_r14_removals_and_their_undo_touch_only_the_listed_containers(edge_x):
     assert "keep-other" in project_names(edge_x.docker)
 
 
-def test_r14_the_links_step_makes_no_docker_call_at_all(edge_x, monkeypatch):
+def test_the_links_step_makes_no_docker_call_at_all(edge_x, monkeypatch):
     from types import SimpleNamespace
 
     monkeypatch.setattr(s08_links.reconcile, "sync", lambda ctx, **kw: SimpleNamespace(results=[]))
@@ -317,7 +317,7 @@ def _roll(x, *, fail10=False):
     return rollback.run_rollback(x.rt, x.ctx, systemd=sd, report=x.env.report)
 
 
-def test_r14_a_full_rollback_leaves_the_network_and_the_state_root_alone(edge_x):
+def test_a_full_rollback_leaves_the_network_and_the_state_root_alone(edge_x):
     before = snap(edge_x)
     assert _roll(edge_x).state == "rolled_back"
     check_r14(edge_x, *before, extra=EDGE_NAMES)
@@ -325,7 +325,7 @@ def test_r14_a_full_rollback_leaves_the_network_and_the_state_root_alone(edge_x)
     assert not [c for c in edge_x.docker.calls[edge_x.mark:] if c.method == "compose_down" and "-v" in str(c.args)]
 
 
-def test_r14_a_rollback_after_a_step10_failure_recreates_the_edge_without_touching_the_network(edge_x):
+def test_a_rollback_after_a_late_step_failure_recreates_the_edge_without_touching_the_network(edge_x):
     before = snap(edge_x)
     assert _roll(edge_x, fail10=True).state == "rolled_back"
     check_r14(edge_x, *before, extra=EDGE_NAMES)
@@ -333,7 +333,7 @@ def test_r14_a_rollback_after_a_step10_failure_recreates_the_edge_without_touchi
     assert ("v1_scoped_up_no_deps", "traefik") in [(c.method, c.args.get("service")) for c in edge_x.docker.calls]
 
 
-def test_r14_verify_and_finalize_make_no_network_or_compose_call(edge_x, tmp_path, monkeypatch):
+def test_verify_and_finalize_make_no_network_or_compose_call(edge_x, tmp_path, monkeypatch):
     from types import SimpleNamespace
 
     from stackhull.core.systemd import Systemd

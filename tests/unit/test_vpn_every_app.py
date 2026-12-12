@@ -27,7 +27,7 @@ from stackhull.render.compose import RenderContext, RenderError, SharedMember, r
 TUNNEL = {k: v for k, v in WG.items() if k != "enabled"}
 SHARED = {"enabled": True, "mode": "shared"}
 KEY = frozenset({"wireguard_private_key"})
-TODAY = ("prowlarr", "qbittorrent", "jackett", "autobrr")  # the VPN apps before WP-84a
+TODAY = ("prowlarr", "qbittorrent", "jackett", "autobrr")  # the VPN apps that already existed
 ENABLED = ("bazarr radarr sonarr whisparr lidarr seerr wizarr tautulli maintainerr profilarr heimdall code-server portainer "
            "threadfin chrome firefox byparr flaresolverr trawl crossseed vaultwarden paperless "
            "snappymail stash plex jellyfin").split()  # fmt: skip

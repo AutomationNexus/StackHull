@@ -557,7 +557,7 @@ def test_a_sweep_with_nothing_to_do_is_silent_and_pruned(life, mount_server):
     assert not (rt.paths.jobs / f"{rec.id}.log").exists()
 
 
-# -- WP-319b: a grant-expiry run that expired a grant keeps its audit rows --------------------------------------
+# -- a grant-expiry run that expired a grant keeps its activity rows --------------------------------------
 
 
 def test_an_acting_grant_expiry_run_marks_itself_acted(rt, monkeypatch):

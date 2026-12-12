@@ -334,7 +334,7 @@ def test_an_exempt_container_shows_its_reason_and_no_ceiling(api, tmp_path):
     assert (row["ceiling"], row["ceiling_exempt"], row["untested_tag"]) == (None, "rolling build", None)
 
 
-def test_apply_all_lists_an_untested_offer_as_skipped_and_never_500s(ceil_api):  # the 349a audit's latent 500
+def test_apply_all_lists_an_untested_offer_as_skipped_and_never_500s(ceil_api):  # a latent 500 once hid here
     put_row(ceil_api.rt, tag="1.2.3")
     offer(ceil_api.rt, None, None, **UNTESTED)
     assert ceil_api.client().put("/api/updates/policy/a", json={"auto_update": True}).status_code == 200

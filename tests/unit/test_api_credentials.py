@@ -1,4 +1,4 @@
-"""WP-34a2: credentials list/reveal/rotate/re-harvest (re-auth, CSRF, no-store, no value in a job or an audit row)."""
+"""Credentials list/reveal/rotate/re-harvest (re-auth, CSRF, no-store, no value in a job or an activity row)."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""WP-34a2: ``PUT /api/apps/{id}/secrets/{name}`` (current / reset, re-auth, CSRF, never a value in a response, job or audit row)."""
+"""``PUT /api/apps/{id}/secrets/{name}`` (current / reset, re-auth, CSRF, never a value in a response, job or activity row)."""
 
 from __future__ import annotations
 

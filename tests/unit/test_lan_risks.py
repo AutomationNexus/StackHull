@@ -16,7 +16,7 @@ from stackhull.apps.manifest import ManifestError, parse_manifest
 from stackhull.apps.registry import Registry
 from stackhull.lifecycle import exposure_default as ed
 
-# the audit of WP-261c: no preseeded admin, first visitor wins; better-ccflare joined in WP-261f (open until its first key)
+# no preseeded admin, first visitor wins; better-ccflare joined later (open until its first key)
 FIRST_VISITOR_ADMIN = {"uptime-kuma", "wizarr", "seerr", "better-ccflare"}
 # WP-261i moved heimdall, maintainerr and threadfin to internal/domain: an app with a web port and no login of its own
 # may not allow a LAN port, so an install without a domain cannot land them where the Stackhull sign-in is skipped

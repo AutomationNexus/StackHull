@@ -1,9 +1,9 @@
-"""R6: what ``&ipv6=`` does the pinned qBittorrent image announce on a network using a 2001:db8 prefix?
+"""What ``&ipv6=`` does the pinned qBittorrent image announce on a network using a 2001:db8 prefix?
 
 Real Linux + Docker only (``CS_TEST_DOCKER=1``, run as a user that may use the daemon); skipped in CI. Needs the
 pinned images in the local cache or a network to pull them. Run with ``-s`` to see the printed classes.
 
-ADR-057 accepts R6: Stackhull sets no interface or address preference (``CS_PREFS`` is empty), so qBittorrent
+Stackhull sets no interface or address preference (``CS_PREFS`` is empty), so qBittorrent
 stays dual-stack. libtorrent 1.2 adds ``&ipv6=`` only for a private torrent. This is an evidence test: a public
 torrent must announce no ``ipv6=``; a private torrent's class is printed and must be ``doc-prefix`` or ``absent``,
 never a non-doc address. The only address ever printed is one inside 2001:db8::/32.

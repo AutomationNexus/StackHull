@@ -102,7 +102,7 @@ def inspect_hardening(docs: list[dict], *, opt_outs: dict[str, dict], default_pi
 
     An opt-out is ``{"pids_limit": N | null, "no_new_privileges": bool}`` keyed by container name (the driver
     renders it from the manifests). ``null`` pids means no limit; ``0``/``null`` from Docker mean unlimited.
-    A privileged container or one on ``network_mode: host`` renders neither default (hardening) and is skipped.
+    A privileged container or one on ``network_mode: host`` renders neither default and is skipped.
     """
     bad: list[str] = []
     for doc in docs:

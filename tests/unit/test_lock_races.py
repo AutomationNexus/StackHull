@@ -130,7 +130,7 @@ def test_edge_set_app_fails_clean_when_the_set_never_settles(srt, monkeypatch):
     assert ctx.waits == jobs.LOCK_ATTEMPTS and not ran and not locks.held()
 
 
-# -- audit B: every converted kind resolves with ITS helper -----------------------------------------------------
+# -- every converted kind resolves with ITS helper -----------------------------------------------------
 
 _KIND_PARAMS = {"app": "a", "links": True, "action": "update"}
 
