@@ -2,12 +2,12 @@
 
 The wizard body (``web`` and ``dns`` as ``{ip, port}``, ``username``, ``password``) matches the
 ``InitialConfiguration`` schema of ``POST /control/install/configure`` in the pinned AdGuardHome v1.0.2's
-``openapi/openapi.yaml`` (the same shape as v0.107.80's; WP-261f; ``language`` is optional, a 422 means the password is
+``openapi/openapi.yaml`` (the same shape as v0.107.80's; ``language`` is optional, a 422 means the password is
 too weak).
 
-DoT and DoQ (WP-170, ADR-081): AdGuard terminates them itself on container port 853 (tcp and udp), with the
+DoT and DoQ: AdGuard terminates them itself on container port 853 (tcp and udp), with the
 StackHull certificate under ``/opt/certs/current/`` and ``server_name`` set to the app's own host
-(``adguard.<domain>``, WP-357), so a client's ``<clientid>.adguard.<domain>`` SNI is its ClientID (the
+(``adguard.<domain>``), so a client's ``<clientid>.adguard.<domain>`` SNI is its ClientID (the
 default certificate carries that nested SAN, ``certs.store``). The TLS settings go through AdGuard's own API
 (``GET /control/tls/status`` then ``POST /control/tls/configure``, AdGuardHome v0.107 openapi and
 ``internal/home/tls.go``); ``AdGuardHome.yaml`` is never edited while AdGuard runs (only read, to see whether a
@@ -18,7 +18,7 @@ overwritten. It never touches the access lists. A TLS failure is logged (``hook.
 instead of failing the job; only an AdGuard that does not come back after the renewal restart fails the step.
 The web UI and DoH stay on port 3000 behind Traefik (``port_https`` 0).
 
-DoH (WP-171): Traefik terminates TLS and hands DoH to AdGuard over plain HTTP on port 3000, which AdGuard only
+DoH: Traefik terminates TLS and hands DoH to AdGuard over plain HTTP on port 3000, which AdGuard only
 answers when ``http.doh.insecure_enabled`` is true (404 otherwise; no API sets it). ``post_install`` sets it on a
 fresh install, and ``configure`` applies it on the management path too (an adopted or migrated v1 gets it after a
 redeploy) together with ``dns.trusted_proxies``, the Traefik subnets, so DoH clients keep their own addresses
@@ -27,17 +27,17 @@ stopped (it never reads a half-written config) and only when a value must change
 ``hook.adguard.doh`` (``insecure_enabled`` and a live ``/dns-query`` probe), which the ``apps.adguard_doh`` doctor
 reads: DoH answers 404 until it is enabled.
 
-Fresh-install marker (WP-173, ADR-082 g): the wizard path of ``post_install`` logs ``hook.adguard.fresh``; the core
+Fresh-install marker: the wizard path of ``post_install`` logs ``hook.adguard.fresh``; the core
 job ``adguard.dot_reconcile`` (``certs/adguard_dot.py``) then sets up the wildcard certificate, the consumer and
 the 853 binds. Hooks cannot change settings or ports, so this hook only marks. The login path and ``adopt`` never
 write it, so an adopted or migrated v1 is never touched.
 
-LAN rewrites (WP-202, ``dns/lan.py``): ``dns_rewrites`` lists, adds or deletes rewrite pairs through
+LAN rewrites (``dns/lan.py``): ``dns_rewrites`` lists, adds or deletes rewrite pairs through
 ``GET /control/rewrite/list`` and ``POST /control/rewrite/add`` / ``/control/rewrite/delete`` (AdGuardHome
 openapi, ``RewriteEntry``: ``domain``, ``answer`` and an optional ``enabled`` that defaults to true on add). The
 core decides which pairs are StackHull's (a ledger); this hook only carries them. Failures are reasons, never values.
 
-WP-229: the same phase also carries the user rules (``rules_get`` / ``rules_set``, ``/control/filtering/status``
+the same phase also carries the user rules (``rules_get`` / ``rules_set``, ``/control/filtering/status``
 and ``/control/filtering/set_rules``); the scoped ``$dnsrewrite`` rules replace plain rewrites, which answered
 remote clients too. The core owns the marked block; this hook writes the full list it is handed.
 """
@@ -58,10 +58,10 @@ CONF = "AdGuardHome.yaml"
 ENTER = "Enter current value"
 CONTAINER = "cs-adguard"
 
-# DoT/DoQ (WP-170): the doctor's ``apps.adguard_tls`` check reads the newest ``hook.adguard.tls`` row
+# DoT/DoQ: the doctor's ``apps.adguard_tls`` check reads the newest ``hook.adguard.tls`` row
 TLS = "adguard.tls"
 TLS_FAILED = "cs-tls.failed"
-# WP-173 (ADR-082 g): written only on the wizard path of post_install; certs/adguard_dot.py reads it
+# Written only on the wizard path of post_install; certs/adguard_dot.py reads it
 FRESH = "adguard.fresh"
 # the doctor's ``apps.adguard_doh`` check reads the newest ``hook.adguard.doh`` row (insecure_enabled + probe)
 DOH = "adguard.doh"
@@ -149,14 +149,14 @@ def post_install(ctx):
     if (
         ctx.http.get("/control/install/get_addresses").status == 200
     ):  # the wizard is still open
-        # in-container listen addresses AdGuard's wizard asks for; the host publishes nothing by default (ADR-018)
+        # in-container listen addresses AdGuard's wizard asks for; the host publishes nothing by default
         any_ip = "0.0.0.0"  # nosec B104
         body = {"web": {"ip": any_ip, "port": WEB_PORT}, "dns": {"ip": any_ip, "port": 53},
                 "username": "admin", "password": password}  # fmt: skip
         r = ctx.http.post("/control/install/configure", json=body)
         if r.status >= 400:
             raise RuntimeError(f"AdGuard's setup returned {r.status}")
-        ctx.activity.log(FRESH, {"wizard": True})  # WP-173: only this path marks a fresh install
+        ctx.activity.log(FRESH, {"wizard": True})  # only this path marks a fresh install
         _enable_plain_doh(ctx)
         return
     try:
@@ -305,7 +305,7 @@ def _doh_logged(ctx):
 
 
 def configure(ctx):
-    """Apply plain-HTTP DoH and Traefik trust, then DoT/DoQ on the StackHull certificate (WP-170)."""
+    """Apply plain-HTTP DoH and Traefik trust, then DoT/DoQ on the StackHull certificate."""
     _doh_logged(ctx)
     _tls_logged(ctx)
 
@@ -508,7 +508,7 @@ def _tls(ctx, *, wait=False):
     names = [str(n) for n in status.get("dns_names") or []]
     clientid_names = f"*.{parent}" in names
     if not clientid_names and parent != str(domain):
-        # The mounted certificate predates the nested SAN (an upgrade awaiting its reissue, WP-357): keep the
+        # The mounted certificate predates the nested SAN (an upgrade awaiting its reissue): keep the
         # old apex server name so existing <clientid>.<domain> clients keep working; on_cert_renew switches to
         # the app host once the reissued certificate carries *.<host>. Transitional, never a setting.
         flat = _want(str(domain))
@@ -583,7 +583,7 @@ def adopt(ctx, v1):
             f"AdGuard's web UI is on port {port}; set it to 3000 in AdGuard first"
         )
     checklist = [f"AdGuard: the v1 admin is kept; record its password with {ENTER}"]
-    ctx.secrets.kept("admin_password")  # WP-190: a generated value is not AdGuard's login
+    ctx.secrets.kept("admin_password")  # a generated value is not AdGuard's login
     tls = conf.get("tls") if isinstance(conf, dict) else None
     if isinstance(tls, dict) and _owner(tls) == "foreign":
         checklist.append("AdGuard: v1 already serves TLS with its own certificate, so StackHull leaves it; "
@@ -592,7 +592,7 @@ def adopt(ctx, v1):
 
 
 def verify_credentials(ctx):
-    """One ``/control/login`` as ``admin`` (WP-192); an open first-run wizard checks nothing.
+    """One ``/control/login`` as ``admin``; an open first-run wizard checks nothing.
 
     Only when ``AdGuardHome.yaml``'s ``users`` list has ``admin`` (the user StackHull's wizard answer creates): a v1
     install kept its own admin, so another name is not checked (no request).
@@ -621,7 +621,7 @@ RULE_ACTIONS = ("rules_get", "rules_set")
 
 
 def _user_rules(ctx, action, lines):
-    """Read or replace AdGuard's user rules (WP-229).
+    """Read or replace AdGuard's user rules.
 
     ``rules_get`` returns ``{"rules": [...]}`` (AdGuard's user rules, ``/control/filtering/status``
     ``user_rules``); ``rules_set`` replaces them all with ``lines`` (``/control/filtering/set_rules``) and returns
@@ -658,7 +658,7 @@ def _rewrite_pairs(pairs):
 
 
 def dns_rewrites(ctx, action, pairs):
-    """List, add or delete AdGuard rewrites (WP-202); ``pairs`` are ``[domain, answer]`` lists.
+    """List, add or delete AdGuard rewrites; ``pairs`` are ``[domain, answer]`` lists.
 
     ``list`` returns ``{"rewrites": [[domain, answer], ...]}`` (every entry, enabled or not); ``add``/``delete``
     return ``{"done": [[domain, answer], ...]}`` with a ``reason`` for the first failure. Any failure before a

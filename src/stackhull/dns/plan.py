@@ -1,4 +1,4 @@
-"""The DNS plan (ADR-085, D24): desired set against the live zone, as items StackHull may write, must review or only lists.
+"""The DNS plan: desired set against the live zone, as items StackHull may write, must review or only lists.
 
 ``build_plan`` is pure: no call, no database, no clock. Ownership follows the owner comment: a live record that
 carries it (``owner`` ``cs``) is StackHull's, whatever its source (panel, app, route or a manual row); a live record
@@ -24,15 +24,15 @@ CLASSES = (AUTO, REVIEW, LISTED)
 ACTIONS = ("create", "update", "delete", "adopt", "foreign", "blocked")
 SAME_TYPE_EXCLUSIVE = ("A", "AAAA", "MX", "CAA", "SRV", "TLSA")
 TXT_POLICIES = ("v=spf1", "v=dmarc1", "v=stsv1", "v=tlsrptv1", "v=dkim1")
-DKIM_PREFIX = "mail:dkim:"  # WP-200: a StackHull DKIM TXT that is no longer wanted is only listed, never queued
+DKIM_PREFIX = "mail:dkim:"  # a StackHull DKIM TXT that is no longer wanted is only listed, never queued
 DKIM_GONE = "DKIM selector {} is no longer served by Stalwart; remove it by hand after confirming"
-TLSA_PREFIX = "tlsa:"  # WP-201: tlsa:current and tlsa:next are one pool at the name, matched by content
+TLSA_PREFIX = "tlsa:"  # tlsa:current and tlsa:next are one pool at the name, matched by content
 TLSA_GONE = "delete {}: a TLSA pin no served key matches any more (the old key after a rollover)"
 RESTAMP_NOTE = "carries a previous owner's note"  # the reason prefix of an adopt that ``dns restamp`` takes
 
 
 HOST_POOL = "host"  # one plan group for the app, group and route sources of an address name
-HOST_SOURCES = ("app:", "group:", "route:")  # WP-242: a route taken over by an app (or given back) is one update
+HOST_SOURCES = ("app:", "group:", "route:")  # a route taken over by an app (or given back) is one update
 
 
 def _group(r: Record) -> tuple[str, str, str]:
@@ -47,7 +47,7 @@ def _group(r: Record) -> tuple[str, str, str]:
     if r.source.startswith(TLSA_PREFIX):
         return (r.type, r.name, TLSA_PREFIX)
     if r.source.startswith(HOST_SOURCES):
-        return (r.type, r.name, HOST_POOL)  # a name that moves from ``app:x`` to ``group:y`` is one update (WP-220c)
+        return (r.type, r.name, HOST_POOL)  # a name that moves from ``app:x`` to ``group:y`` is one update
     return key(r)
 
 
@@ -194,12 +194,12 @@ def _kept(source: str, prefix: str) -> bool:
 
 
 def build_plan(desired: DesiredSet, live: list[LiveRecord], *, facts: Any = None, zone: str = "") -> Plan:
-    """Diff ``desired`` against ``live``; every item is classed ``auto``, ``review`` or ``listed`` (D24).
+    """Diff ``desired`` against ``live``; every item is classed ``auto``, ``review`` or ``listed``.
 
     Groups are ``(type, name, source)``. A 1:1 group whose content differs is one update (the id is kept);
     otherwise missing contents are creates and surplus live records are deletes. Every delete and every adopt
     is review. At a name in ``desired.unknown_a`` no A is created, updated or deleted (a live StackHull A is kept);
-    a group whose source starts with a ``desired.keep_sources`` prefix is left alone the same way (WP-200).
+    a group whose source starts with a ``desired.keep_sources`` prefix is left alone the same way.
     ``facts`` is not read here: the guard (``dns.guard.apply``) uses it for the safety rails afterwards.
     """
     plan = Plan()

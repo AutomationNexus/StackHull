@@ -41,7 +41,7 @@ AUTO_BUMPS = ("patch", "minor", "track")  # what a scheduled run (and ``--all``)
 
 
 def gated(r: dict[str, Any]) -> tuple[str, str] | None:
-    """Return ``(tag, reason)`` for a version offer ``--all`` never applies (WP-214), else ``None``.
+    """Return ``(tag, reason)`` for a version offer ``--all`` never applies, else ``None``.
 
     A major, a move of an unidentified running version (``track_manual``) and a held offer wait for
     ``cs updates apply``; a skipped offer is no offer.
@@ -65,7 +65,7 @@ def _hint(app: str, rows: list[dict[str, Any]]) -> str:
 
 
 def _untested_rows(listed: list[dict[str, Any]], app: str | None) -> list[dict[str, Any]]:
-    """Return the rows with a newer version above the tested ceiling (WP-349); ``--all`` never applies them."""
+    """Return the rows with a newer version above the tested ceiling; ``--all`` never applies them."""
     return [r for r in listed if r.get("untested_tag") and (not app or r["app"] == app)]
 
 
@@ -124,7 +124,7 @@ def _show_gated(listed: list[dict[str, Any]], gated_rows: list[tuple[str, str, d
                 shown: list[dict[str, Any]]) -> None:  # fmt: skip
     """Name the command for each gated version offer; a row already listed (its digest move) gets the hint only.
 
-    WP-214 review S1: a gated row with a digest move is queued for the digest alone, so it is listed once, as an
+    a gated row with a digest move is queued for the digest alone, so it is listed once, as an
     update without a version arrow, and the version offer is the hint under it.
     """
     for tag, reason, r in gated_rows:
@@ -182,13 +182,13 @@ def _update_apps(client: LocalClient, a: Any) -> int:
         return _safe_all(client, a) if a.all and not a.app else _usage()
     listed = client.get("/api/updates")
     if a.app and not a.all and (why := updates.refusal(a.app, *updates.gates(listed, a.app))):
-        warn(why)  # WP-205 R1: the job would refuse it; name the command that applies it
+        warn(why)  # the job would refuse it; name the command that applies it
         return 1
     todo, skipped = _update_plan(listed, None if a.all else a.app)
     _show_update_plan(todo, skipped)
-    if a.all:  # WP-214: a gated offer is never queued; say why and name the command that applies it
+    if a.all:  # a gated offer is never queued; say why and name the command that applies it
         _show_gated(listed, _gated_plan(listed), todo + [r for _, r in skipped])
-    _show_untested(listed, a.app, a.all)  # WP-349
+    _show_untested(listed, a.app, a.all)
     if not todo and not a.app:
         say("nothing to update")
         return 0
@@ -199,7 +199,7 @@ def _update_apps(client: LocalClient, a: Any) -> int:
         return _common.DECLINED
     out = client.post("/api/updates/apply", {"all": True} if a.all else {"app": a.app})
     if not out["job_ids"]:
-        say("nothing queued")  # WP-214 review S2: the server found nothing to apply (it moved since the list)
+        say("nothing queued")  # the server found nothing to apply (it moved since the list)
         return 0
     worst = 0
     for job_id in out["job_ids"]:

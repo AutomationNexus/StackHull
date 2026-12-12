@@ -9,7 +9,7 @@ import { PRODUCT_NAME } from '../../lib/brand'
 import { newShared, STEPS, type SetupStatus, type WizardStep } from './steps'
 
 /**
- * The setup frame (WP-60): Brand and title, the progress rail, then the current step in one panel whose
+ * The setup frame: Brand and title, the progress rail, then the current step in one panel whose
  * Back / Continue row is the panel's footer. Renders whatever the registry holds, in order, and resumes
  * after a reload. The rail's items are exactly the step titles; the done state is an icon with a label.
  */
@@ -30,12 +30,12 @@ export function Wizard({ steps = STEPS }: { steps?: WizardStep[] }) {
     }
     api<SetupStatus>('/api/system/setup')
       .then((s) => {
-        // done once every step before apps is complete, so an inserted step (WP-15) still resumes
+        // done once every step before apps is complete, so an inserted step still resumes
         const first = steps.findIndex((x) => !x.isComplete(s))
         const apps = steps.findIndex((x) => x.id === 'apps')
         const install = steps.findIndex((x) => x.id === 'install')
         if (first === -1 || (apps !== -1 && first >= apps)) {
-          // a live install plan (WP-49) resumes at its step instead of the dashboard
+          // a live install plan resumes at its step instead of the dashboard
           if (s.install_live && install !== -1) setAt(install)
           else setDone(true)
         } else setAt(first)
@@ -48,7 +48,7 @@ export function Wizard({ steps = STEPS }: { steps?: WizardStep[] }) {
   if (status === 'error') return <ServerUnreachable problem={error} />
   if (at === null) return <p className="loading">Loading...</p>
   const step = steps[at]
-  // After the admin account a v1 install is migrated in place: skip storage, network, domain and apps (ARCH 22).
+  // After the admin account a v1 install is migrated in place: skip storage, network, domain and apps.
   const next = () => {
     if (step.id !== 'admin') return at + 1 < steps.length ? setAt(at + 1) : navigate('/')
     api<Schemas['V1Detected']>('/api/migrate/v1')

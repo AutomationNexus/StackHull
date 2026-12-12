@@ -1,4 +1,4 @@
-"""WP-30 part b: the dry-run proposes ``mount_sources`` and warns when the code-server workspace is the install dir."""
+"""The dry-run proposes ``mount_sources`` and warns when the code-server workspace is the install dir."""
 
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ def test_a_workspace_in_the_v1_state_root_is_not_called_the_install_dir(tmp_path
 
 
 def test_paperless_and_code_server_external_sources_are_proposed_unrefused(tmp_path):
-    """WP-63 B: both adopted external sources survive the shared render validator, so cutover can
+    """Both adopted external sources survive the shared render validator, so cutover can
     render them (the refusal list is what ``mount_source_problems`` returns)."""
     fx = build_v1(tmp_path)
     paperless(fx)

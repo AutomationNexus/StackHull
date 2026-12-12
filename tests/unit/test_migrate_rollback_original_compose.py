@@ -1,6 +1,6 @@
-"""WP-130: a rollback recreates v1 from v1's own compose file, and a snapshot never copies a snapshot copy.
+"""A rollback recreates v1 from v1's own compose file, and a snapshot never copies a snapshot copy.
 
-Before WP-130 a rollback passed the snapshot copy as ``--file``, so the recreated v1 container's
+Before the fix a rollback passed the snapshot copy as ``--file``, so the recreated v1 container's
 ``config_files`` label named ``<state>/migration/<run>/v1/compose/<copy>``. Synthetic names and paths only.
 """
 
@@ -117,7 +117,7 @@ def test_step_10_undo_recreates_a_leftover_from_v1s_own_file(e, tmp_path):
 
 
 def test_step_10_undo_maps_a_snapshot_copy_label_back_to_v1s_file(e, tmp_path):
-    """Redis was recreated by a pre-WP-130 rollback from an old run that has since been pruned."""
+    """Redis was recreated by an older rollback from an old run that has since been pruned."""
     wd, _snap = own_project(e, tmp_path)
     gone = tmp_path / "old" / "migration" / "r0" / "v1" / "compose" / "02-02-docker-compose.yml"
     e.docker.containers[REDIS].labels[FILES_LABEL] = str(gone)

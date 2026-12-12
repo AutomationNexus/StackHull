@@ -1,10 +1,10 @@
-"""Stack networks: one private bridge per app stack, joined by a consumer while it is linked (D50, Phase NetSeg).
+"""Stack networks: one private bridge per app stack, joined by a consumer while it is linked (Phase NetSeg).
 
 Pure: no Docker, no disk. Every app stack (``apps/stacks.py``) gets ``cs-<stack>``; custom apps share ``cs-custom``;
 the core ``stackhull`` bridge stays for Traefik, gluetun and the manager. An app is on its own stack network;
 a consumer also joins a provider's stack network while it has a link to an app there that it did not turn off
-(``memberships``). A link network (``apps/linknet``, ADR-093) is a second, declared attachment beside it. The
-manager creates each one with ``spec``; nothing wires the membership live yet (WP-284 is the pure model and the
+(``memberships``). A link network (``apps/linknet``) is a second, declared attachment beside it. The
+manager creates each one with ``spec``; nothing wires the membership live yet (this module is the pure model and the
 Docker primitives).
 """
 
@@ -24,11 +24,11 @@ CORE = ""  # the core network in the sets below; its real name is ``settings.net
 CUSTOM = "custom"  # every operator-defined app shares this one network
 BUILTIN = "builtin"  # the Traefik app's group: it lives on the core network and joins every stack network
 PREFIX = linknet.PREFIX  # ``cs-``
-# ``cs-observe`` was the ADR-093 link network before D50 made it the observe stack network: one network, not two.
-# Until ``lifecycle/stack_net`` (WP-287) replaces ``link_net`` and the migration recreates it with the stack label,
+# ``cs-observe`` was a link network before it became the observe stack network: one network, not two.
+# Until ``lifecycle/stack_net`` replaces ``link_net`` and the migration recreates it with the stack label,
 # an existing network may still carry the link label, so ``is_ours`` accepts either for that stack.
 LEGACY_NETWORK_LABELS: dict[str, str] = {"observe": "link:observe"}
-# WP-303: the gw_priority a segmented container puts on every StackHull-managed attachment that is not its home network,
+# the gw_priority a segmented container puts on every StackHull-managed attachment that is not its home network,
 # so the home stack network keeps the default route (Docker: highest wins, default 0, ties by network name). One
 # definition, used by the render (``render.compose``) and the live join (``lifecycle.stack_net.connect``).
 JOIN_GW_PRIORITY = -1
@@ -61,7 +61,7 @@ def labels(stack: str) -> dict[str, str]:
 def is_ours(net: Mapping[str, Any] | None, stack: str) -> bool:
     """Say whether a network inspect carries the labels of stack network ``stack``.
 
-    The stack label is ``stack:<stack>``. A network made before D50 for the observe stack still carries the link
+    The stack label is ``stack:<stack>``. A network made earlier for the observe stack still carries the link
     label ``link:observe`` (``LEGACY_NETWORK_LABELS``): it is the same one network, so it is accepted too.
     """
     have = (net or {}).get("Labels") or {}

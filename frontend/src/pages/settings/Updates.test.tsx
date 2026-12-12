@@ -330,7 +330,7 @@ test('an untested refusal notice reads as a mapped message', async () => {
   expect(screen.queryByText('raw server text')).toBeNull()
 })
 
-// WP-349: the untested offer is its own tier; it applies only after the acknowledgement, never by default.
+// the untested offer is its own tier; it applies only after the acknowledgement, never by default.
 const untested = (over = {}) => row({
   current_tag: '4.0.1', available_tag: null, available_version: null, available_digest: null, bump: null,
   ceiling: '4.0', untested_tag: '4.1.0', untested_version: '4.1.0', untested_bump: 'minor', ...over,
@@ -431,7 +431,7 @@ test('Unhold shows once per app, however many containers are held', async () => 
   expect(screen.getAllByRole('button', { name: 'Unhold sonarr' })).toHaveLength(1)
 })
 
-// WP-205 S6: allow_major, skip, hold and unhold need a recent re-auth; the shared client retries once.
+// allow_major, skip, hold and unhold need a recent re-auth; the shared client retries once.
 const reauthOnce = (ok: unknown, status = 200) => {
   let n = 0
   const fn = () => { n += 1; return n === 1 ? res({ code: 'reauth_required', message: 'confirm your password' }, 403) : res(ok, status) }

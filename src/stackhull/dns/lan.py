@@ -1,9 +1,9 @@
-"""DNS on the LAN (WP-202, ADR-085; WP-229): AdGuard answers LAN clients with the host's LAN address (no hairpin).
+"""DNS on the LAN: AdGuard answers LAN clients with the host's LAN address (no hairpin).
 
 ``desired_rewrites`` is pure. ``sync_rewrites`` talks to AdGuard only through its ``dns_rewrites`` hook
 (``apps/adguard/hooks.py``); it never calls Cloudflare.
 
-WP-229: the feature is off by default and, when on, LAN-client-scoped. A plain ``/control/rewrite/*`` entry
+the feature is off by default and, when on, LAN-client-scoped. A plain ``/control/rewrite/*`` entry
 answers every client, including remote DoT/DoQ/DoH users, who then received private addresses. StackHull now writes AdGuard
 *user rules* instead: ``|name^$dnsrewrite=NOERROR;A;<lan addr>,client=<lan cidr>[|<cidr>...]`` (AdGuard's
 ``client`` modifier takes IPs/CIDRs separated by ``|``). The rule uses the exact-match form (one leading pipe, which
@@ -51,7 +51,7 @@ from stackhull.net import forward
 log = logging.getLogger(__name__)
 
 APP, PHASE = "adguard", "dns_rewrites"
-LEDGER, LAST, RULES = "lan_rewrites", "lan_last", "lan_rules"  # LEDGER: the legacy plain rewrites (pre WP-229)
+LEDGER, LAST, RULES = "lan_rewrites", "lan_last", "lan_rules"  # LEDGER: the legacy plain rewrites
 BEGIN, END = "! Stackhull-BEGIN lan-rewrites (managed by Stackhull)", "! Stackhull-END lan-rewrites"
 # Every block spelling the splitter treats as ours: the current one, the display-cased spelling a rename adopts,
 # and the predecessor's own block. Writes keep the current spelling until both changes land together.

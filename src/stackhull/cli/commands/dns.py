@@ -1,4 +1,4 @@
-"""``cs dns``: DNS management through the local API (WP-199): status, plan, review, manual rows, import, restore.
+"""``cs dns``: DNS management through the local API: status, plan, review, manual rows, import, restore.
 
 The human output masks nothing (the operator's own terminal) and never prints the token (no answer carries it).
 ``old-zone`` and ``restamp`` are the exceptions: they mask the zone name in what they print, like the other DNS

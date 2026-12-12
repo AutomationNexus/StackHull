@@ -1,4 +1,4 @@
-"""WP-270: the Audiobookshelf bundled app (manifest, pin, the claim, the mobile apps' bypass paths)."""
+"""The Audiobookshelf bundled app (manifest, pin, the claim, the mobile apps' bypass paths)."""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ def test_its_own_login_is_the_default_and_the_mobile_apps_bypass_only_the_cs_sig
     assert (manifest.exposure.default, manifest.exposure.allowed) == ("domain", ("internal", "lan", "domain"))
     assert manifest.auth.default == "app" and manifest.own_login
     assert manifest.auth_allowed == ("app", "sso+bypass") and manifest.sso_mode == "sso+bypass"
-    # every path the apps use carries its own check in Audiobookshelf (WP-270 smoke); nothing else does
+    # every path the apps use carries its own check in Audiobookshelf (smoke run); nothing else does
     assert set(manifest.auth.bypass_paths) == {"/api", "/login", "/logout", "/auth/refresh", "/status", "/ping",
                                                "/socket.io", "/hls", "/public/session"}
     assert "/" not in manifest.auth.bypass_paths
