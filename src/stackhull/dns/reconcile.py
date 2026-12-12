@@ -217,7 +217,7 @@ def _relist_pins(rt: Any, client: CloudflareClient, zone: str, zid: str) -> None
     """After a TLSA write, list again so the rollover clock starts from a pin really seen live."""
     try:
         _note_pins(rt, zone, client.list_records(zid))
-    except Exception as exc:  # noqa: BLE001 - the next run lists again
+    except Exception as exc:  # the next run lists again
         log.info("dns: the TLSA re-list failed (%s)", type(exc).__name__)
 
 
@@ -495,7 +495,7 @@ def _run_zone(rt: Any, client: CloudflareClient | None, prober: Any, fetch: Call
             res.backup_id = _backup(rt, live)  # before the first write
     except _Skip as skip:
         return _finish(rt, RunResult("failed", skip.reason), actor, RECONCILED, log_line)
-    except Exception as exc:  # noqa: BLE001 - nothing was written; the next run tries again
+    except Exception as exc:  # nothing was written; the next run tries again
         return _finish(rt, RunResult("failed", _why(exc)), actor, RECONCILED, log_line)
     failed: dict[str, int] = {}
     forbidden = 0
@@ -503,7 +503,7 @@ def _run_zone(rt: Any, client: CloudflareClient | None, prober: Any, fetch: Call
         try:
             _write(client, zid, item.action, item.record, item.live_id, item.live)
             res.applied += 1
-        except Exception as exc:  # noqa: BLE001 - one failed record never stops the rest
+        except Exception as exc:  # one failed record never stops the rest
             res.failed += 1
             failed[item.record.type] = failed.get(item.record.type, 0) + 1
             forbidden += isinstance(exc, CloudflareError) and exc.status == 403  # the token lacks DNS:Edit
@@ -511,7 +511,7 @@ def _run_zone(rt: Any, client: CloudflareClient | None, prober: Any, fetch: Call
                      f"failed: {_why(exc)}")  # fmt: skip
     try:
         res.queued, res.dropped = sync_queue(rt, plan)
-    except Exception as exc:  # noqa: BLE001 - the writes stand; the run still ends with an activity row
+    except Exception as exc:  # the writes stand; the run still ends with an activity row
         res.status, res.reason = "failed", f"review queue: {_why(exc)}"
         return _finish(rt, res, actor, RECONCILED, log_line)
     if any(i.record.type == "TLSA" for i in auto):
@@ -520,7 +520,7 @@ def _run_zone(rt: Any, client: CloudflareClient | None, prober: Any, fetch: Call
         store.set_state(rt.db, HEALTH, json.dumps({"at": now_iso(), **_health(rt, s, failed, forbidden)},
                                                   sort_keys=True))  # fmt: skip
         store.set_state(rt.db, HOST_V6, None if s.facts.host_v6 is None else str(s.facts.host_v6))
-    except Exception as exc:  # noqa: BLE001 - the doctor's view only; the run itself stands
+    except Exception as exc:  # the doctor's view only; the run itself stands
         log_line(f"dns reconcile: the doctor state could not be stored ({_why(exc)})")
     if res.failed:
         res.status = "failed" if not res.applied else "partial"
@@ -592,7 +592,7 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
         return RunResult("ok", "nothing approved", skipped=len(lost), rows=lost)
     try:
         zid, live = _list(rt, client, zone)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         reason = exc.reason if isinstance(exc, _Skip) else _why(exc)
         return _finish(rt, RunResult("failed", reason), actor, PENDING_APPLIED, log_line)
     by_id = {lv.id: lv for lv in live}
@@ -656,7 +656,7 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
     if ready:
         try:
             res.backup_id = _backup(rt, live)
-        except Exception as exc:  # noqa: BLE001 - no backup, no write
+        except Exception as exc:  # no backup, no write
             return _finish(rt, RunResult("failed", f"backup: {_why(exc)}"), actor, PENDING_APPLIED, log_line)
     for p, rec, restamp in ready:
         try:
@@ -668,7 +668,7 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
             res.skipped += 1
             log_line(f"dns apply: {p.action} {rec.type} at {mask(rec.name, zone)} skipped: {exc.reason}")
             row(p, "skipped", exc.reason)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             res.failed += 1
             log_line(f"dns apply: {p.action} {rec.type} at {mask(rec.name, zone)} failed: {_why(exc)}")
             row(p, "failed", _why(exc))
