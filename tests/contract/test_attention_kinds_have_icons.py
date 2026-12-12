@@ -21,7 +21,10 @@ def _module_name(path: Path) -> str:
 
 
 def _names_for(tree: ast.Module, module: str) -> tuple[set[str], dict[str, str]]:
-    """How ``module`` refers to the attention module, and which bare names stand for ``register`` and ``Item``."""
+    """How ``module`` refers to the attention module, and which bare names stand for ``register`` and ``Item``.
+
+    A plain ``import stackhull.lifecycle.attention`` is recorded as the dotted name itself.
+    """
     modules: set[str] = set()
     bare: dict[str, str] = {}
     if module == ATTENTION:
@@ -29,8 +32,8 @@ def _names_for(tree: ast.Module, module: str) -> tuple[set[str], dict[str, str]]
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for a in node.names:
-                if a.name == ATTENTION and a.asname:
-                    modules.add(a.asname)
+                if a.name == ATTENTION:
+                    modules.add(a.asname or ATTENTION)
         elif isinstance(node, ast.ImportFrom) and node.module == "stackhull.lifecycle":
             modules.update(a.asname or a.name for a in node.names if a.name == "attention")
         elif isinstance(node, ast.ImportFrom) and node.module == ATTENTION:
@@ -61,6 +64,7 @@ def _server_kinds() -> set[str]:
     source registered in a loop is in ``attention._SOURCES``.
     """
     kinds: set[str] = {"source.error"}  # ``collect`` adds this one itself
+    registering: set[str] = set()
     for path in sorted((SRC / "stackhull").rglob("*.py")):
         module = _module_name(path)
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -78,13 +82,15 @@ def _server_kinds() -> set[str]:
                 assert kind, f"{path.relative_to(ROOT)}:{call.lineno} builds an attention item whose kind is not a literal"
                 kinds.add(kind)
         if registers:
+            registering.add(module)
             importlib.import_module(module)
     kinds.discard("")
-    return kinds | set(attention._SOURCES)
+    # Only sources the scanned modules registered: another test may have left a stand-in in the registry.
+    return kinds | {name for name, fn in attention._SOURCES.items() if fn.__module__ in registering}
 
 
 def _panel_kinds() -> set[str]:
-    text = MODEL.read_text(encoding="utf-8")
+    text = re.sub(r"//[^\n]*", "", MODEL.read_text(encoding="utf-8"))  # a commented-out entry is no icon
     table = re.search(r"KIND_ICONS\b[^=]*=\s*new Map<[^>]*>\(\[(.*?)\]\)", text, re.DOTALL)
     assert table, f"the kind-to-icon table is not where this test looks for it in {MODEL.relative_to(ROOT)}"
     return set(re.findall(r"\[\s*'([^']+)'\s*,", table.group(1)))
