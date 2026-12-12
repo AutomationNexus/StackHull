@@ -450,7 +450,7 @@ def test_raw_tcp_entrypoint_must_not_be_reserved(monkeypatch):
 
     m = ok(raw())
     monkeypatch.setattr(manifest_mod, "RESERVED_ENTRYPOINTS", frozenset({f"{m.id}-{m.raw_tcp[0].name}"}))
-    assert any("is reserved by the edge" in p for p in m._raw_tcp_problems())  # noqa: SLF001 - the validator is the unit
+    assert any("is reserved by the edge" in p for p in m._raw_tcp_problems())  # the validator is the unit
 
 
 def test_raw_tcp_names_are_unique():

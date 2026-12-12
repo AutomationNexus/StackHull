@@ -642,7 +642,7 @@ def test_an_unlink_without_an_unlink_hook_fails_and_needs_attention(rt, tmp_path
     link = link_of(rt, "lonelink")
     ctx = LinkCtx(rt)
     with pytest.raises(LinkError, match="unlink failed"):
-        reconcile._unlink_job(ctx, link["id"])  # noqa: SLF001 - the job's own unlink path
+        reconcile._unlink_job(ctx, link["id"])  # the job's own unlink path
     assert any("has no working unlink hook" in step for step in ctx.steps)  # the job log says what stays
     row = link_of(rt, "lonelink")
     assert row["mode"] == "auto"  # it could not be turned off cleanly, so it stays on
