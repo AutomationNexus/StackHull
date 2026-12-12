@@ -49,6 +49,16 @@ test('every kind the server sends today has its own icon', () => {
   for (const kind of kinds) expect(kindIcon(kind), kind).not.toBe(generic)
 })
 
+test('kinds about the same thing share an icon', () => {
+  const pairs = [
+    ['app.exited', 'docker.unreachable'], ['vpn.namespace', 'vpn.tunnel'], ['job.failed', 'jobs.interrupted'],
+    ['jobs.stalled', 'jobs.overdue'], ['update.available', 'update.interrupted'],
+    ['selfupdate.available', 'selfupdate.failed'],
+  ]
+  for (const [a, b] of pairs) expect(kindIcon(b), `${a} / ${b}`).toBe(kindIcon(a))
+  expect(kindIcon('jobs.interrupted')).not.toBe(kindIcon('jobs.overdue')) // a stopped job is not a late one
+})
+
 test('groupBySeverity returns the non-empty groups, critical first, keeping the server order inside a group', () => {
   const items = [
     attentionItem({ id: 'c1', severity: 'critical' }),

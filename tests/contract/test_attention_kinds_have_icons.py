@@ -89,17 +89,24 @@ def _server_kinds() -> set[str]:
     return kinds | {name for name, fn in attention._SOURCES.items() if fn.__module__ in registering}
 
 
-def _panel_kinds() -> set[str]:
+def _panel_kinds() -> list[str]:
     text = re.sub(r"//[^\n]*", "", MODEL.read_text(encoding="utf-8"))  # a commented-out entry is no icon
     table = re.search(r"KIND_ICONS\b[^=]*=\s*new Map<[^>]*>\(\[(.*?)\]\)", text, re.DOTALL)
     assert table, f"the kind-to-icon table is not where this test looks for it in {MODEL.relative_to(ROOT)}"
-    return set(re.findall(r"\[\s*'([^']+)'\s*,", table.group(1)))
+    return re.findall(r"\[\s*'([^']+)'\s*,", table.group(1))
 
 
 def test_every_attention_kind_the_server_can_send_has_a_panel_icon():
     server = _server_kinds()
     assert "exposure.rolled_back" in server, "the source scan missed a kind registered outside the attention module"
-    panel = _panel_kinds()
+    panel = set(_panel_kinds())
     assert panel, "no kinds were read from the panel's icon table"
     missing = sorted(server - panel)
     assert not missing, f"attention kinds the server sends with no icon in {MODEL.relative_to(ROOT)}: {missing}"
+
+
+def test_the_panel_icon_table_names_each_kind_once():
+    # A JavaScript Map keeps the last of two entries for one key, so a repeated kind silently changes its icon.
+    kinds = _panel_kinds()
+    repeated = sorted({k for k in kinds if kinds.count(k) > 1})
+    assert not repeated, f"kinds listed more than once in {MODEL.relative_to(ROOT)}: {repeated}"
