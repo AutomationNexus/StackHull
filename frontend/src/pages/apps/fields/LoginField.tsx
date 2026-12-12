@@ -42,7 +42,7 @@ export function LoginField({ name, auth, exposure, mode, installing, onSet }: Pr
       <fieldset className="field-group">
         <legend>Login</legend>
         <p className="field-help">{own ? 'Uses its own login only' : 'Always behind the Stackhull login'}</p>
-        {sso !== undefined && auth.bypass_paths.length > 0 && <p className="field-help">{`Without Stackhull login: ${auth.bypass_paths.join(', ')}`}</p>}
+        {mode === 'sso+bypass' && auth.bypass_paths.length > 0 && <p className="field-help">{`Without Stackhull login: ${auth.bypass_paths.join(', ')}`}</p>}
       </fieldset>
     )
   }
@@ -63,7 +63,7 @@ export function LoginField({ name, auth, exposure, mode, installing, onSet }: Pr
       {installing && (
         <p className="field-help">{`${name}'s own login is not checked until it is running. Stackhull checks it after the install and turns the Stackhull login back on if it is off.`}</p>
       )}
-      {mode !== 'app' && auth.bypass_paths.length > 0 && <p className="field-help">{`Without Stackhull login: ${auth.bypass_paths.join(', ')}`}</p>}
+      {mode === 'sso+bypass' && auth.bypass_paths.length > 0 && <p className="field-help">{`Without Stackhull login: ${auth.bypass_paths.join(', ')}`}</p>}
       {error && <p role="alert">{error}</p>}
     </fieldset>
   )

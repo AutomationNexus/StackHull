@@ -30,7 +30,7 @@ import yaml
 from stackhull.apps.prowlarr import hooks as prowlarr_hooks
 from stackhull.core.auth import argon2id_verify
 from stackhull.core.secrets import Secret
-from stackhull.links.markers import NAMES
+from stackhull.links.markers import NAMES, is_ours_name, strip_suffix, with_suffix
 from stackhull.migrate.readonly import private_copy, read_file
 from stackhull.migrate.v1_names import V1_PROJECT
 
@@ -162,7 +162,11 @@ def read_key(app: str, dirs: Sequence[Path], tmp: Path) -> tuple[str, Secret | N
         return UNREADABLE, None
     if isinstance(raw, bytes):
         raw = raw.decode("utf-8", "replace")
-    val = raw.strip() if isinstance(raw, str) else ("" if raw is None else str(raw).strip())
+    if raw is None:
+        return MISSING, None
+    if not isinstance(raw, str):
+        return UNREADABLE, None  # a stored value of another type is not a key this reader can trust
+    val = raw.strip()
     return (PRESENT, Secret(f"{app}.api_key", val)) if val else (MISSING, None)
 
 
@@ -398,7 +402,7 @@ def classify_link(item: Mapping[str, Any], targets: Mapping[str, str], kind: str
     if kind == "indexer_proxies":
         alias = prowlarr_hooks._solver_alias(item.get("host"))
         app = targets.get(alias) if alias else None
-        if app and item.get("implementation") == "FlareSolverr" and not str(item.get("name")).endswith(" (CS)"):
+        if app and item.get("implementation") == "FlareSolverr" and not is_ours_name(item.get("name")):
             return {"class": "takeover", "target": app, "rename": prowlarr_hooks.PROXY_NAME}
         return {"class": "untouched", "target": None, "rename": None}
     host = str(item.get("host") or "").lower()
@@ -406,7 +410,7 @@ def classify_link(item: Mapping[str, Any], targets: Mapping[str, str], kind: str
         return {"class": "remove", "target": None, "rename": None}
     app = targets.get(host)
     if app:
-        return {"class": "takeover", "target": app, "rename": f"{app.title()} (CS)"}
+        return {"class": "takeover", "target": app, "rename": with_suffix(app.title())}
     return {"class": "untouched", "target": None, "rename": None}
 
 
@@ -417,7 +421,9 @@ def name_proxy_takeovers(links: list[dict[str, Any]]) -> None:
     retargets the other v1 solver proxies under their own name and tags (WP-140).
     """
     px = [x for x in links if x.get("app") == "prowlarr" and x.get("kind") == "indexer_proxies"]
-    renamed = any(x.get("name") == prowlarr_hooks.PROXY_NAME for x in px)
+    base = strip_suffix(prowlarr_hooks.PROXY_NAME)
+    # only a FlareSolverr proxy under either display suffix is the one the hook adopts; another suffixed proxy is not
+    renamed = any(is_ours_name(x.get("name")) and strip_suffix(str(x.get("name"))) == base for x in px)
     for x in px:
         if x["class"] == "takeover":
             if renamed:
@@ -548,11 +554,11 @@ def check_qbit_candidates(conf: str | None, candidates: Mapping[str, Sequence[Se
     """
     stored = _qbit_hash(conf)
     if stored is None:
-        return {"result": "unverified", "deferred_to": "WP-40"}
+        return {"result": "unverified", "deferred_to": "apply"}
     for src, secrets in candidates.items():
         if any(_verify(stored, s.reveal()) for s in secrets):
-            return {"result": "verified", "source": src, "deferred_to": "WP-40"}
-    return {"result": "no_match", "candidates": sum(len(v) for v in candidates.values()), "deferred_to": "WP-40"}
+            return {"result": "verified", "source": src, "deferred_to": "apply"}
+    return {"result": "no_match", "candidates": sum(len(v) for v in candidates.values()), "deferred_to": "apply"}
 
 
 # ---------------------------------------------------------------- the Vaultwarden admin token (WP-69)

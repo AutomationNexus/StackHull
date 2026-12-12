@@ -3595,6 +3595,25 @@
         "title": "DnsImportOut",
         "type": "object"
       },
+      "DnsItemKeys": {
+        "additionalProperties": false,
+        "description": "Plan item keys (a queue row's ``item``): an approval that never moves to a row queued since under a reused id.",
+        "properties": {
+          "items": {
+            "items": {
+              "pattern": "^[0-9a-f]{16}$",
+              "type": "string"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "DnsItemKeys",
+        "type": "object"
+      },
       "DnsLastRun": {
         "description": "The last reconcile, apply or restore: counts only.",
         "properties": {
@@ -4365,6 +4384,60 @@
         "title": "DnsRejected",
         "type": "object"
       },
+      "DnsRestampOut": {
+        "description": "A re-stamp approval: the counts plus each approved item's outcome.",
+        "properties": {
+          "applied": {
+            "title": "Applied",
+            "type": "integer"
+          },
+          "backup_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backup Id"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/DnsRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "reason",
+          "applied",
+          "failed",
+          "skipped",
+          "backup_id",
+          "rows"
+        ],
+        "title": "DnsRestampOut",
+        "type": "object"
+      },
       "DnsRestoreBody": {
         "additionalProperties": false,
         "description": "``force`` lifts the write cap.",
@@ -4376,6 +4449,35 @@
           }
         },
         "title": "DnsRestoreBody",
+        "type": "object"
+      },
+      "DnsRowOut": {
+        "description": "One approved item's outcome: applied | skipped | failed, with the reason when it was not applied.",
+        "properties": {
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "applied",
+              "skipped",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "status"
+        ],
+        "title": "DnsRowOut",
         "type": "object"
       },
       "DnsRunOut": {
@@ -12782,6 +12884,7 @@
                 "enum": [
                   "sso",
                   "sso+bypass",
+                  "sso+strict",
                   "app"
                 ],
                 "type": "string"
@@ -19096,6 +19199,46 @@
           }
         },
         "summary": "Dns Pending Reject"
+      }
+    },
+    "/api/dns/pending/restamp": {
+      "post": {
+        "description": "Approve re-stamp rows by item key (never a queue id); any other row under a key is refused unwritten.\n\nEach row is checked like ``/pending/apply`` (a backup first, the live record re-read) and only its note is\nwritten. ``rows`` gives every approved key's outcome. Needs a recent re-auth.",
+        "operationId": "dns_pending_restamp_api_dns_pending_restamp_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DnsItemKeys"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DnsRestampOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dns Pending Restamp",
+        "x-sensitive": true
       }
     },
     "/api/dns/plan": {

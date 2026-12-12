@@ -162,7 +162,7 @@ See [storage.md](storage.md).
 
 | Check | Meaning | Fix |
 |---|---|---|
-| `edge.external_routes` | An external route is not served because its host is taken by the panel or an app, or its backend no longer validates (fail); or an enabled route has no Stackhull login (warn) | Remove or fix the route with `cs routes`, or switch it to SSO with `cs routes set <host> --auth sso`. |
+| `edge.external_routes` | An external route is not served because its host is taken by the panel or an app, or its backend no longer validates (fail); or an enabled route has no Stackhull login (warn) | Remove the route with `cs routes remove <host>`, fix it with `cs routes set`, or switch it to SSO with `cs routes set <host> --auth sso` (`cs routes list` shows them). |
 | `edge.app_login_only` | An app is published on the domain behind its own login only (warn) | Turn "Require Stackhull login" on in app detail, Settings, Login, unless that is what you want (new installs now start behind it). |
 | `edge.app_login_off` | An app set to its own login has that login turned off (fail) | Turn the app's own login on; the login guard has already switched it back to panel SSO. |
 | `edge.raw_tcp` | Raw TCP routes are on but an entrypoint, router or Traefik publish is missing (fail); or an app still publishes its direct host port beside the raw route (warn) | Apply the edge again from Settings > Domain & certs; remove the direct host port once the raw route works. |
@@ -232,7 +232,7 @@ masked names (`<label>.<zone>`) and counts only, never the token, an address or 
 ## Stalwart Exchange and role permissions
 
 - **`cs doctor` says `apps.stalwart_exchange` warns.** Stalwart 1.2 runs with stale role permissions (the step never
-  ran or failed): run `cs redeploy stalwart`; if it keeps failing, add the permissions by hand (see
+  ran, failed, or last ran for an older 1.2.x release than the one now running): run `cs redeploy stalwart`; if it keeps failing, add the permissions by hand (see
   `docs/operator/mail-exchange.md`). The activity log row `hook.stalwart.role_migration_failed` has the attempt count
   and reason; a reconcile does not retry for an hour (up to a day after repeated failures).
 - **`cs stalwart exchange enable` fails with the role text.** The roles are old and Stalwart refused the read: nothing
@@ -293,10 +293,12 @@ the expected limit for its kind is a warning naming the job, the kind and how lo
 spent waiting for a lock another job held does not count, and kinds whose runtime grows with data size or
 link speed, such as backups, verifies, installs, redeploys and update applies, have no limit; StackHull
 does not stop it, the item clears by itself once the job stops running, and a cancel takes effect at the
-job's next step; a job run from the command line is cancelled there, not from the Jobs page) and
-`jobs.interrupted` (a job a manager stop or
-restart cut off in the last 24 hours, grouped by kind and app; it says whether the job had started and how to
-repeat it, and clears once the same kind succeeds for that app) and
+job's next step; a job run from the command line is cancelled there, not from the Jobs page), `update.interrupted` (an app update
+stopped part way and was not restored since; `cs update <app> --rollback` or the app's Roll back action
+clears it, as does a later update that applies, a redeploy of the app that succeeds, or the
+stack being back on its recorded render; see [updates and backups](updates-and-backups.md)), `jobs.interrupted`
+(a job a manager stop or restart cut off in the last 24 hours, grouped by kind and app; it says whether the job
+had started and how to repeat it, and clears once the same kind succeeds for that app) and
 `source.error` (a check that
 could not run; the cause is in the manager log, never in the response). The answer is cached for 15 seconds, so
 polling it is cheap; it writes nothing and never asks the network.
