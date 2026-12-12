@@ -1,7 +1,7 @@
 # Root credentials file — copy from .env.example, never commit real values
 .env
 
-# Test render artefacts — tests render under $CS_TMP (defaults to /tmp/cs-*,
+# Test render artefacts — tests render under $HULL_TMP (defaults to /tmp/hull-*,
 # outside the repo). Nothing test-related is written into the tree.
 
 # Python build / packaging artefacts (byte-compile, ruff cache, wheel builds)
