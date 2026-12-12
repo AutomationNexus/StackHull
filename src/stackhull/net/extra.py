@@ -32,7 +32,7 @@ _VLAN = re.compile(r"^(.+)\.(\d{1,4})$")
 _KEYS = frozenset({"network", "container", "gw_priority", "ipv4_address", "ipv6_address"})
 _FAMILIES = (("v4", "ipv4_address"), ("v6", "ipv6_address"))
 _NOT_GUA = tuple(ipaddress.ip_network(n) for n in ("fc00::/7", "fe80::/10"))
-UPGRADE_HINT = "gw_priority needs Docker Engine >= 28 and Compose >= 2.33: upgrade Docker (D5)"
+UPGRADE_HINT = "gw_priority needs Docker Engine >= 28 and Compose >= 2.33: upgrade Docker"
 DYNAMIC_HINT = "give the network an ip_range (detach first) or use a static address"
 
 
@@ -208,7 +208,7 @@ def assert_extra(extra: ExtraNetwork, docker: Any) -> dict:
         bad.append(f"driver is {live.get('Driver')!r}, expected {extra.driver!r}")
     want_v6 = extra.v6_subnet is not None
     if bool(live.get("EnableIPv6")) != want_v6:
-        bad.append(f"EnableIPv6 is {bool(live.get('EnableIPv6'))}, expected {want_v6} (R15)")
+        bad.append(f"EnableIPv6 is {bool(live.get('EnableIPv6'))}, expected {want_v6}")
     for fam in ("v4", "v6"):
         subnet, gw = _subnet(extra, fam), getattr(extra, f"{fam}_gateway")
         if subnet is not None and not any(s == subnet and (gw is None or g == gw) for s, g, _ in pools):

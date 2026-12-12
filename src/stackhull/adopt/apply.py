@@ -90,7 +90,8 @@ def default_health(port: int, *, timeout: float = 90.0) -> bool:
     url = f"http://127.0.0.1:{port}/api/health"
     while time.monotonic() < deadline:
         try:
-            with urllib.request.urlopen(url, timeout=3) as reply:
+            # the URL is a loopback health probe built above
+            with urllib.request.urlopen(url, timeout=3) as reply:  # nosec B310
                 if reply.status == 200:
                     return True
         except (OSError, urllib.error.URLError):
@@ -100,7 +101,7 @@ def default_health(port: int, *, timeout: float = 90.0) -> bool:
 
 
 def _default_out(text: str) -> None:
-    print(text, flush=True)  # noqa: T201 (the CLI's job is to print)
+    print(text, flush=True)  # (the CLI's job is to print)
 
 
 def is_skeleton(root: Path) -> bool:
@@ -385,7 +386,7 @@ def run_steps(ctx: Context, *, only_pending: bool = False) -> None:
                 "The host is unchanged for the steps that did not run. Finish with "
                 "`sudo cs adopt --resume`, or undo everything with `sudo cs adopt --rollback`."
             ) from exc
-        except Exception as exc:  # noqa: BLE001 (something unexpected: record and stop)
+        except Exception as exc:  # (something unexpected: record and stop)
             ctx.ledger.set_step(step, "failed", type(exc).__name__)
             raise AdoptError(
                 f"adoption stopped at {step}: {type(exc).__name__} — see `cs adopt --dry-run` and "

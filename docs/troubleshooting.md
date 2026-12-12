@@ -288,7 +288,9 @@ severity. Each item has `id` (stable across polls, for example `app.unhealthy:so
 `app.unhealthy`, `app.exited`, `vpn.namespace`, `vpn.tunnel` (the shared VPN tunnel runs but its health check
 reads unhealthy), `docker.unreachable` (the Docker daemon cannot be reached; a warning that turns critical once
 the loss has lasted three minutes), `job.failed`, `update.available`, `selfupdate.available`,
-`selfupdate.failed`, `cert.expiring`, `backup.stale`, `disk.low`, `net.segment`, `jobs.stalled` (a queued
+`selfupdate.failed`, `cert.expiring`, `backup.stale`, `disk.low`, `net.segment`, `exposure.rolled_back` (a manager
+stop cut off a change to an app's exposure or sign-in, and the next start put the app back as it was rather than
+leave it more exposed; shown for a week, or until a later change to that app succeeds), `jobs.stalled` (a queued
 job has waited more than 30 minutes to start; the detail names it and how long the running job has
 been going, so a legitimately long job is not mistaken for a fault), `jobs.overdue` (a running job past
 the expected limit for its kind is a warning naming the job, the kind and how long it has worked; time it
