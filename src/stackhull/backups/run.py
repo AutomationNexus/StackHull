@@ -20,7 +20,7 @@ from typing import Any
 
 from stackhull import __version__
 from stackhull.backups import archive, keys
-from stackhull.core import activity
+from stackhull.core import activity, naming
 from stackhull.core.db import now_iso
 from stackhull.core.jobs import JobConflict, JobContext, register_kind
 from stackhull.core.locks import LockBusy, acquire
@@ -36,7 +36,7 @@ log = logging.getLogger(__name__)
 
 KIND = "backup.run"
 LOCK_WAIT = 600.0  # seconds a part waits for its lock; tests shrink it
-MANAGER_KEEP = {"cs.db", "secrets", "stacks", "traefik", "certs"}
+MANAGER_KEEP = {naming.DB_FILE, "secrets", "stacks", "traefik", "certs"}
 SET_RE = re.compile(r"^(\d{8}T\d{6}Z)-[0-9a-f]{4}$")
 HEADROOM = 256 << 20
 STALE = timedelta(hours=24)
@@ -107,7 +107,7 @@ def manager_excludes(root: Path, include_db: bool) -> list[str]:
     ex = [e.name for e in Path(root).iterdir() if e.name not in MANAGER_KEEP]
     ex.append("secrets/backups.key")
     if not include_db:
-        ex.append("cs.db*")
+        ex.append(f"{naming.DB_FILE}*")
     return ex
 
 
@@ -323,18 +323,18 @@ def _manager_part(ctx: JobContext, rt: Any, setdir: Path, run: _Run) -> None:
         ex = _manager_excludes(rt)
         with acquire("edge", timeout=LOCK_WAIT, owner=f"backup.run:{ctx.job_id}", paths=rt.paths):
             res = archive.archive_dir(
-                rt.paths.root, setdir / "manager.tar.gz", excludes=ex, sqlite_globs=["cs.db"],
+                rt.paths.root, setdir / "manager.tar.gz", excludes=ex, sqlite_globs=[naming.DB_FILE],
                 encrypt=run.key is not None, key=run.key, label="manager", log=ctx.log,
             )  # fmt: skip
         run.files.append(_entry(res, "manager.tar.gz", ex))
         run.methods.update({f"manager/{k}": v for k, v in res.methods.items()})
         _refused_db(ctx, run, res, None)
-        if res.methods.get("cs.db", "online") != "online":
+        if res.methods.get(naming.DB_FILE, "online") != "online":
             # The checked online copy failed (a damaged or unreadable database): the raw file is in the
             # archive, but nothing proved it is usable, so the set must not read as a good one.
             run.errors.append(("manager_db", None))
-            ctx.log("manager: failed (manager_db): cs.db did not pass the checked copy; the raw file was "
-                    "archived unchecked; run `cs doctor` and check db.integrity")  # fmt: skip
+            ctx.log(f"manager: failed (manager_db): {naming.DB_FILE} did not pass the checked copy; the raw file was "
+                    f"archived unchecked; run `{naming.cmd('doctor')}` and check db.integrity")  # fmt: skip
     except LockBusy:
         run.errors.append(("lock_busy", None))
         ctx.log("manager: skipped (busy)")

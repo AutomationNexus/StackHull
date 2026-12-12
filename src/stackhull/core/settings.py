@@ -21,7 +21,7 @@ from pydantic import (
     model_validator,
 )
 
-from stackhull.core import activity
+from stackhull.core import activity, naming
 from stackhull.core.db import Database, now_iso
 from stackhull.core.mountinfo import MountRequirement, split_app_key
 
@@ -207,7 +207,7 @@ class EdgeSettings(_Group):
 
     domain: Hostname | None = None
     domain_skipped: bool = False
-    panel_host: Hostname = "cs"
+    panel_host: Hostname = naming.PANEL_HOST_DEFAULT
     lan_domain: Hostname | None = None
     http_port: Port = 80
     https_port: Port = 443

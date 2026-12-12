@@ -44,7 +44,7 @@ from pathlib import Path
 from typing import Any
 
 from stackhull import __version__
-from stackhull.core import activity
+from stackhull.core import activity, naming
 from stackhull.core.db import Database
 from stackhull.core.jobs import JobContext
 from stackhull.core.paths import StatePaths, ensure_dir
@@ -495,7 +495,7 @@ def preview(rt: Any, opt: Path, *, running: str | None = None, exclude_job: int 
     if p.refused_reason:
         return p
     conn = rt.db.connection()
-    backup = paths.selfupdate / uts / "cs.db"
+    backup = paths.selfupdate / uts / naming.DB_FILE
     old_ids = backup_ids(backup)
     if old_ids is None:
         p.refused_reason = "the pre-update database backup is gone; a rollback could not undo the update's migrations"
@@ -566,26 +566,26 @@ def run_job(ctx: JobContext, params: dict[str, Any], opt: Path) -> None:
             segment.revert(rt, ctx)
         except segment.SegmentRevertError as exc:
             raise RollbackRefused(f"the stack-network revert did not complete: {exc}") from None
-        backup = rt.paths.selfupdate / str(p.update_ts) / "cs.db"
+        backup = rt.paths.selfupdate / str(p.update_ts) / naming.DB_FILE
         if (strict := refusal(rt.db.connection(), backup, str(p.update_ts), bool(p.db_restore))) is not None:
             raise RollbackRefused(strict[1])  # a later change, or one the revert could not settle
     selfupdate.save_rollback(rt.paths, rts, **{
         "from": p.from_version, "to": p.to_version, "state": "pending", "collected": False, "update_ts": p.update_ts,
         "db_restore": bool(p.db_restore), "changed_since": p.changed_since, "job_id": ctx.job_id})  # fmt: skip
     try:
-        Systemd().run_transient(f"cs-selfrollback-{rts}",
-                                [str(opt / f"venv-{p.from_version}" / "bin" / "cs"), "_selfupdate-finish", rts])  # fmt: skip
+        Systemd().run_transient(naming.selfrollback_unit(rts),
+                                [str(opt / f"venv-{p.from_version}" / "bin" / naming.INTERNAL_EXEC), "_selfupdate-finish", rts])  # fmt: skip
     except SystemdError as exc:
         selfupdate.save_rollback(rt.paths, rts, state="failed", reason="finisher_not_started", collected=True)
         raise selfupdate.SelfUpdateError("could not start the finisher") from exc
-    ctx.log(f"the finisher cs-selfrollback-{rts} takes over; the service restarts shortly")
+    ctx.log(f"the finisher {naming.selfrollback_unit(rts)} takes over; the service restarts shortly")
 
 
 def _backup_live(paths: StatePaths, rts: str) -> bool:
     if not paths.db.is_file():
         return False
     ensure_dir(paths.selfupdate / rts)
-    dest = paths.selfupdate / rts / "cs.db"
+    dest = paths.selfupdate / rts / naming.DB_FILE
     os.close(os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
     selftest.copy_db(paths.db, dest)
     return True
@@ -605,7 +605,7 @@ def finisher_refusal(paths: StatePaths, opt: Path, doc: dict[str, Any]) -> tuple
         return "state_changed", "state_changed: the last update is no longer the one this rollback undoes"
     if selfupdate.installed_version(opt) != cur or not (opt / f"venv-{prev}" / "bin").is_dir():
         return "state_changed", "state_changed: the installed venvs changed since the rollback was queued"
-    backup = paths.selfupdate / uts / "cs.db"
+    backup = paths.selfupdate / uts / naming.DB_FILE
     if (old_ids := backup_ids(backup)) is None or not paths.db.is_file():
         return "state_changed", "state_changed: the pre-update database backup is gone"
     conn = _ro(paths.db, immutable=False)
