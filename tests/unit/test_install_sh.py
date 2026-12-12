@@ -234,8 +234,8 @@ def test_happy_path(box):
     assert not (box.opt / f"venv-{VERSION}.tmp").exists()
     shebang = (box.opt / f"venv-{VERSION}/bin/cs").read_text().splitlines()[0]
     assert shebang == f"#!{box.opt}/venv-{VERSION}/bin/sh"  # repointed at the final venv, not the .tmp build dir
-    assert os.readlink(box.root / "usr/local/bin/cs") == "/opt/stackhull/current/bin/cs"
-    assert os.readlink(box.root / "usr/local/bin/stackhull") == "/opt/stackhull/current/bin/cs"
+    assert os.readlink(box.root / "usr/local/bin/cs") == "/opt/stackhull/current/bin/stackhull"
+    assert os.readlink(box.root / "usr/local/bin/stackhull") == "/opt/stackhull/current/bin/stackhull"
     assert f"Installed Stackhull {VERSION}" in res.stdout
     assert "AAAA-FAKE" in res.stdout
     calls = box.calls()

@@ -32,7 +32,7 @@ PYTHON_VERSION="3.12"
 PYTHON_FLOOR="3.12.11"
 HEALTH_WAIT=60
 SERVICE="stackhull.service"
-TARGET="/opt/stackhull/current/bin/cs"
+TARGET="/opt/stackhull/current/bin/stackhull"
 
 ROOT="${CS_INSTALL_ROOT:-}"
 OPT="${ROOT}/opt/stackhull"

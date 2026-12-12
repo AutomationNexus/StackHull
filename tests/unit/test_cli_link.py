@@ -13,7 +13,7 @@ from _cli_helpers import CliHost
 from stackhull.core import cli_link
 from stackhull.core.checks import CheckContext
 
-TARGET = "/opt/stackhull/current/bin/cs"
+TARGET = "/opt/stackhull/current/bin/stackhull"
 
 
 @pytest.fixture
@@ -22,10 +22,11 @@ def host(tmp_path, monkeypatch):
     prefix = tmp_path / "opt/stackhull/venv-1.0.1"
     prefix.mkdir(parents=True)
     (tmp_path / "usr/local/bin").mkdir(parents=True)
-    cs = tmp_path / "opt/stackhull/current/bin/cs"
-    cs.parent.mkdir(parents=True)
-    cs.write_text("#!/bin/sh" + chr(10))
-    cs.chmod(0o755)
+    for name in ("cs", "stackhull"):  # every published venv ships both entry points
+        exe = tmp_path / "opt/stackhull/current/bin" / name
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        exe.write_text("#!/bin/sh" + chr(10))
+        exe.chmod(0o755)
     monkeypatch.setenv("CS_INSTALL_ROOT", str(tmp_path))
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
     monkeypatch.setattr(sys, "prefix", str(prefix))
@@ -156,7 +157,7 @@ def test_a_non_executable_file_is_broken_not_a_provider(host):
 
 def test_our_link_is_broken_when_the_install_is_gone(host):
     link_path(host).symlink_to(TARGET)
-    (host / "opt/stackhull/current/bin/cs").unlink()
+    (host / "opt/stackhull/current/bin/stackhull").unlink()
     assert cli_link.check_cli_link(ctx()).status == "warn"
 
 
