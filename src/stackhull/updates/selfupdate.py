@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from stackhull import __version__
-from stackhull.core import activity
+from stackhull.core import activity, naming
 from stackhull.core.atomic import atomic_write
 from stackhull.core.jobs import JobContext, register_kind
 from stackhull.core.locks import LockBusy, acquire
@@ -85,7 +85,7 @@ def migration_running(root: Path | None = None) -> bool:
 
 def install_root() -> Path:
     """``/opt/stackhull`` (prefixed by ``CS_INSTALL_ROOT`` in tests, as in ``install.sh``)."""
-    return Path(os.environ.get("CS_INSTALL_ROOT", "") + "/opt/stackhull")
+    return Path(os.environ.get(naming.env("INSTALL_ROOT"), "") + "/opt/stackhull")
 
 
 def version_key(version: str) -> tuple[Any, ...]:
@@ -392,7 +392,7 @@ def build_venv(
         if paths.db.is_file():
             selftest.copy_db(paths.db, copy)
         try:
-            _exec(run, [str(final / "bin" / "cs"), "selftest", *(["--db-copy", str(copy)] if copy.exists() else [])],
+            _exec(run, [str(final / "bin" / naming.INTERNAL_EXEC), "selftest", *(["--db-copy", str(copy)] if copy.exists() else [])],
                   env, emit_log, "selftest")  # fmt: skip
         finally:
             for suffix in ("", "-wal", "-shm"):
@@ -413,7 +413,8 @@ def start(p: Plan, opt: Path, paths: StatePaths, systemd: Systemd | None = None)
                           "had_db": paths.db.is_file(), "auto": p.auto})  # fmt: skip
     try:
         (systemd or Systemd()).run_transient(
-            f"cs-selfupdate-{p.ts}", [str(opt / f"venv-{p.current}" / "bin" / "cs"), "_selfupdate-finish", p.ts])
+            naming.selfupdate_unit(p.ts),
+            [str(opt / f"venv-{p.current}" / "bin" / naming.INTERNAL_EXEC), "_selfupdate-finish", p.ts])
     except SystemdError as exc:
         _save(paths, p.ts, state="failed", reason="finisher_not_started", collected=True)
         raise SelfUpdateError("could not start the finisher") from exc
@@ -497,9 +498,9 @@ def _restore_db(paths: StatePaths, ts: str, had_db: bool) -> None:
         with contextlib.suppress(FileNotFoundError):
             paths.db.unlink()
         return
-    tmp = paths.db.with_name("cs.db.restore")
+    tmp = paths.db.with_name(f"{naming.DB_FILE}.restore")
     with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600), "wb") as out:
-        with open(paths.selfupdate / ts / "cs.db", "rb") as src:
+        with open(paths.selfupdate / ts / naming.DB_FILE, "rb") as src:
             shutil.copyfileobj(src, out)
     os.replace(tmp, paths.db)
 
@@ -569,7 +570,7 @@ def _finish(ts: str, paths: StatePaths, opt: Path, health: Health, systemd: Syst
         systemd.stop(UNIT_NAME)
         if had_db:
             ensure_dir(paths.selfupdate / ts)
-            dest = paths.selfupdate / ts / "cs.db"
+            dest = paths.selfupdate / ts / naming.DB_FILE
             os.close(os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
             selftest.copy_db(paths.db, dest)
             backed_up = True
@@ -668,7 +669,7 @@ def _job_locked(ctx: JobContext, params: dict[str, Any]) -> None:
         raise SelfUpdateError(f"not installed: {self_auto.RECHECK[held]}")
     ctx.log("selftest passed; starting the finisher")
     start(p, opt, rt.paths)
-    ctx.log(f"the finisher cs-selfupdate-{p.ts} takes over; the service restarts shortly")
+    ctx.log(f"the finisher {naming.selfupdate_unit(p.ts)} takes over; the service restarts shortly")
 
 
 def in_progress(paths: StatePaths, stale: float = 900) -> bool:

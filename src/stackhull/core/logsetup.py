@@ -11,11 +11,13 @@ import time
 from urllib.parse import unquote_plus
 from collections import OrderedDict
 
+from stackhull.core import naming
 from stackhull.core.logctx import ContextFilter
 from stackhull.core.redaction import MASK, RedactingFormatter, _redacts
 
 FORMAT = "%(levelname)s %(name)s: %(message)s"
-CTX_FORMAT = "%(levelname)s %(name)s%(cs_ctx)s: %(message)s"  # cs_ctx: "" without context
+LOG_LEVEL_ENV = naming.env("LOG_LEVEL")
+CTX_FORMAT = "%(levelname)s %(name)s%(cs_ctx)s: %(message)s"  # cs_ctx: "" when no context is set
 PRIORITY = {
     logging.DEBUG: 7, logging.INFO: 6, logging.WARNING: 4, logging.ERROR: 3, logging.CRITICAL: 2,
 }  # fmt: skip
@@ -112,13 +114,13 @@ def _resolve_level(level: int | str) -> tuple[int, str | None]:
     base = level if isinstance(level, int) else logging.getLevelName(str(level).upper())
     if not isinstance(base, int):
         base = logging.INFO
-    override = os.environ.get("CS_LOG_LEVEL", "").strip()
+    override = os.environ.get(LOG_LEVEL_ENV, "").strip()
     if not override:
         return base, None
     resolved = logging.getLevelName(override.upper())
     if isinstance(resolved, int):
         return resolved, None
-    return base, f"ignoring invalid CS_LOG_LEVEL {override[:20]!r}; using {logging.getLevelName(base)}"
+    return base, f"ignoring invalid {LOG_LEVEL_ENV} {override[:20]!r}; using {logging.getLevelName(base)}"
 
 
 def _stderr_is_journal() -> bool:
