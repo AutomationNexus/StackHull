@@ -247,7 +247,7 @@ def namespace_gone(rt: Any, app_id: str) -> bool:
 
 def _home_net(rt: Any, project: str, core: str) -> str:
     """Return the network the app behind compose project ``project`` lives on; the core one when unknown."""
-    from stackhull.lifecycle import stack_net  # noqa: PLC0415 - stack_net imports this module
+    from stackhull.lifecycle import stack_net  # stack_net imports this module
 
     try:
         app = naming.app_of(project)

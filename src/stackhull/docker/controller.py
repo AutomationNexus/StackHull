@@ -106,7 +106,7 @@ class ProjectName:
             raise InvalidProjectName("project name must be a string")
         if value.lower() == _V1_PROJECT:
             raise V1ProjectRefused(
-                "the v1 Compose project is never targeted by the v2 controller (RISKS R14)"
+                "the v1 Compose project is never targeted by the v2 controller"
             )
         app = naming.app_of(value)
         if app is None or len(app) > naming.PROJECT_ID_MAX or _PROJECT_RE.fullmatch(value) is None:
