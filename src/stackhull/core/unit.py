@@ -145,19 +145,20 @@ def loaded_unit(systemd: Systemd | None = None) -> dict[str, str]:
 
 
 def reload_if_stale(unit_path: Path | None = None, systemd: Systemd | None = None) -> bool:
-    """Run ``daemon-reload`` when the file names ``EXEC_PATH`` but systemd has not loaded it; True if it did.
+    """Run ``daemon-reload`` when systemd says the unit file changed since it loaded it; True if it did.
 
-    This retries a reload that failed after the file was rewritten: systemd still reports ``NeedDaemonReload``,
-    or its loaded ``ExecStart`` still names an earlier entry point. Nothing is started, stopped or restarted.
+    This retries a reload that failed after the file was rewritten: systemd then still reports
+    ``NeedDaemonReload=yes``. A loaded ``ExecStart`` that names an earlier entry point without that flag comes
+    from a drop-in override, which a reload does not change, so nothing is done. Nothing is started, stopped or
+    restarted.
     """
     if unit_exec(unit_path)[0] != "ok":
         return False
     systemd = systemd or Systemd()
-    shown = loaded_unit(systemd)
-    if shown.get("NeedDaemonReload") == "yes" or any(map(is_old_exec, shown_execs(shown.get("ExecStart", "")))):
-        systemd.daemon_reload()
-        return True
-    return False
+    if loaded_unit(systemd).get("NeedDaemonReload") != "yes":
+        return False
+    systemd.daemon_reload()
+    return True
 
 
 def ensure_unit_exec(unit_path: Path | None = None, systemd: Systemd | None = None) -> bool:

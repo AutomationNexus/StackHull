@@ -154,6 +154,10 @@ def _judge_loaded(shown: dict[str, str], state: str, exe: str | None, want: str)
                                + ("; the unit file changed and systemd has not reloaded it" if stale else ""),
                                _HINT, data)  # fmt: skip
         where = ", ".join(files) or "a file systemd loaded"
+        if files and Path(files[0]).is_symlink():
+            return CheckResult(CHECK, "warn", f"systemd's loaded unit still starts {name}; {where} is a symlink, "
+                               "and the service rewrites only a regular unit file",
+                               f"point its ExecStart= at {want} yourself, then systemctl daemon-reload", data)  # fmt: skip
         return CheckResult(CHECK, "warn", f"systemd's loaded unit still starts {name}, set in {where}, which is "
                            "not the unit file the service rewrites",
                            "edit the ExecStart= line there, then systemctl daemon-reload", data)  # fmt: skip
@@ -188,13 +192,25 @@ def _shown_env() -> dict[str, list[str]] | None:
     for name in _env_names(words):
         found.setdefault(name, []).append("Environment=")
     for env_file in re.findall(r"(\S+) \(ignore_errors=", shown.get("EnvironmentFiles", "")):
-        try:
-            lines = Path(env_file).read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            continue
-        for name in _env_names([ln.strip() for ln in lines if not ln.lstrip().startswith(("#", ";"))]):
+        for name in _env_names([ln.strip() for ln in _env_file_lines(env_file)
+                                if not ln.lstrip().startswith(("#", ";"))]):
             found.setdefault(name, []).append(env_file)
     return found
+
+
+def _env_file_lines(path_text: str) -> list[str]:
+    """Return the lines of an ``EnvironmentFile=`` path systemd reported.
+
+    The file is looked up by listing its directory: the entry systemd named must be in that listing, and only
+    that listed name is opened. An unreadable or absent file gives no lines.
+    """
+    listed = Path(path_text)
+    try:
+        if not listed.is_absolute() or listed.name not in {entry.name for entry in listed.parent.iterdir()}:
+            return []
+        return (listed.parent / listed.name).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
 
 
 def dropin_env(unit_path: Path) -> dict[str, list[str]]:

@@ -553,6 +553,13 @@ def _state_refusal(rt: Any, paths: StatePaths, opt: Path, prev: str, new: str, e
     return _state_dir_refusal(opt, prev)
 
 
+def _same_dir(a: Path, b: Path) -> bool:
+    try:
+        return os.path.realpath(a) == os.path.realpath(b)
+    except OSError:
+        return a == b
+
+
 def _state_dir_refusal(opt: Path, prev: str, env: Mapping[str, str] | None = None) -> str | None:
     """Refuse when the unit sets ``HULL_STATE_DIR`` to a dir the previous version, which ignores it, would not use.
 
@@ -567,7 +574,7 @@ def _state_dir_refusal(opt: Path, prev: str, env: Mapping[str, str] | None = Non
         other = state_paths.state_dir({k: v for k, v in env.items() if k != state_paths.NEXT_ENV_VAR})
     except ValueError:
         other = None
-    if other is not None and Path(hull) == other:
+    if other is not None and _same_dir(Path(hull), other):
         return None
     for code in (opt / f"venv-{prev}").glob("lib/python*/site-packages/stackhull/core/paths.py"):
         try:

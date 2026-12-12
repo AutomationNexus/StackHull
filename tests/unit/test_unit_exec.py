@@ -220,10 +220,10 @@ def test_a_failed_reload_is_retried_at_the_next_start(host, monkeypatch):
     Recorder.loaded = shown(OLD, reload="yes")
     assert serve() == 0
     assert Recorder.calls == ["daemon-reload"]  # the next start reloads, and restarts nothing
-    Recorder.loaded = shown(OLD)  # no reload flag, but systemd still holds the earlier entry point
-    assert serve() == 0 and Recorder.calls == ["daemon-reload"] * 2
+    Recorder.loaded = shown(OLD)  # no reload flag: a drop-in names the earlier entry point, and a reload would not change it
+    assert serve() == 0 and Recorder.calls == ["daemon-reload"]  # so the start reloads nothing
     Recorder.loaded = shown(NEW)
-    assert serve() == 0 and Recorder.calls == ["daemon-reload"] * 2  # loaded: nothing more to do
+    assert serve() == 0 and Recorder.calls == ["daemon-reload"]  # loaded: nothing more to do
 
 
 def test_doctor_judges_what_systemd_loaded(host):
@@ -252,6 +252,19 @@ def test_doctor_reads_a_unit_outside_etc(host):
     Recorder.loaded = shown(OLD, fragment="/usr/lib/systemd/system/stackhull.service")
     res = unit_exec_check.check_unit_exec(ctx())
     assert res.status == "warn" and "/usr/lib/systemd/system/stackhull.service" in res.summary
+
+
+def test_doctor_tells_a_symlinked_unit_operator_to_edit_it(host):
+    real = host.unit.with_name("real.service")
+    host.unit.rename(real)
+    try:
+        host.unit.symlink_to(real)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    Recorder.loaded = shown(OLD, fragment=str(host.unit))
+    res = unit_exec_check.check_unit_exec(ctx())
+    assert res.status == "warn" and "is a symlink" in res.summary and "regular unit file" in res.summary
+    assert "point its ExecStart=" in res.hint
 
 
 def test_doctor_falls_back_to_the_unit_file_and_says_so(host):
