@@ -88,8 +88,8 @@ DRIVEN = {
 # accept the runner's arguments, so a handler reading a params key the submitter never sends still passes. Moving one
 # to DRIVEN needs a test in test_job_kinds_driven.py that runs it.
 SIGNATURE_ONLY_BACKLOG = {
-    "app.pcd_check", "app.switch", "app.switch.finalize", "app.switch.rollback", "auth.login_check",
-    "auth.login_guard", "auth.login_policy", "auth.setup_check", "backup.restore", "cert.safety_net", "edge.set_app",
+    "app.pcd_check", "app.switch", "app.switch.finalize", "app.switch.rollback", "auth.login_check", "auth.login_guard",
+    "auth.login_policy", "auth.setup_check", "backup.restore", "cert.safety_net", "edge.recover_move", "edge.set_app",
     "mounts.reconcile", "network.extra_create", "network.extra_delete", "network.extra_update", "storage.layout",
     "storage.ownership", "system.setup",
 }
