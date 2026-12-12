@@ -2,7 +2,8 @@
    legacy classes the unconverted pages still use (.content, .auth-*, .job, .tiles, ...) follow, restyled
    to the same tokens. Class inventory: docs/design-system.md. */
 
-/* App layout: sidebar and topbar around the page; the sidebar becomes a 56 px rail below 1024 px. */
+/* App layout: sidebar and topbar around the page; below 1024 px the sidebar is the 56 px rail unless the
+   operator expands it. The explicit state rules outrank the viewport default so the toggle works at any width. */
 .app { --nav-w: var(--sidebar-w); display: grid; grid-template-columns: var(--nav-w) minmax(0, 1fr); min-height: 100vh; }
 .app[data-nav="rail"] { --nav-w: var(--rail-w); }
 .sidenav {
@@ -19,7 +20,7 @@
 .sidenav .brand { height: var(--h-row); margin-bottom: var(--sp-1); color: var(--fg); }
 .sidenav a:hover { background: var(--glass-2); color: var(--fg); text-decoration: none; }
 .sidenav a[aria-current="page"] { background: var(--accent-tint); color: var(--accent-text); }
-.sidenav svg, .topbar svg, button svg { width: 16px; height: 16px; flex: none; }
+.sidenav svg:not(.brand-mark), .topbar svg, button svg { width: 16px; height: 16px; flex: none; }
 .sidenav-foot { margin-top: auto; padding-top: var(--sp-2); border-top: 1px solid var(--edge); }
 @container (max-width: 120px) {
   .sidenav .label, .sidenav h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -33,7 +34,15 @@
     background: linear-gradient(var(--status-warn-tint), var(--status-warn-tint)), var(--bg-solid);
   }
 }
-@media (max-width: 1024px) { .app { --nav-w: var(--rail-w); } }
+@media (max-width: 1024px) {
+  .app { --nav-w: var(--rail-w); }
+  /* The expanded sidebar is an overlay drawer here: it keeps its full width but leaves the page column at the
+     rail width, so the content never inherits the sidebar's width and the page cannot scroll sideways. */
+  .app[data-nav="full"] .sidenav {
+    position: fixed; top: 0; bottom: 0; left: 0; width: var(--sidebar-w); z-index: 3; box-shadow: var(--shadow-1);
+  }
+  .app[data-nav="full"] .app-main { grid-column: 2; }
+}
 .topbar {
   position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: var(--sp-3); height: var(--topbar-h);
   padding: 0 var(--sp-6); background: var(--glass-3); border-bottom: 1px solid var(--edge);

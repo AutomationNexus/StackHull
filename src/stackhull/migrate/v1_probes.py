@@ -30,7 +30,7 @@ import yaml
 from stackhull.apps.prowlarr import hooks as prowlarr_hooks
 from stackhull.core.auth import argon2id_verify
 from stackhull.core.secrets import Secret
-from stackhull.links.markers import NAMES
+from stackhull.links.markers import NAMES, is_ours_name, strip_suffix, with_suffix
 from stackhull.migrate.readonly import private_copy, read_file
 from stackhull.migrate.v1_names import V1_PROJECT
 
@@ -398,7 +398,7 @@ def classify_link(item: Mapping[str, Any], targets: Mapping[str, str], kind: str
     if kind == "indexer_proxies":
         alias = prowlarr_hooks._solver_alias(item.get("host"))
         app = targets.get(alias) if alias else None
-        if app and item.get("implementation") == "FlareSolverr" and not str(item.get("name")).endswith(" (CS)"):
+        if app and item.get("implementation") == "FlareSolverr" and not is_ours_name(item.get("name")):
             return {"class": "takeover", "target": app, "rename": prowlarr_hooks.PROXY_NAME}
         return {"class": "untouched", "target": None, "rename": None}
     host = str(item.get("host") or "").lower()
@@ -406,7 +406,7 @@ def classify_link(item: Mapping[str, Any], targets: Mapping[str, str], kind: str
         return {"class": "remove", "target": None, "rename": None}
     app = targets.get(host)
     if app:
-        return {"class": "takeover", "target": app, "rename": f"{app.title()} (CS)"}
+        return {"class": "takeover", "target": app, "rename": with_suffix(app.title())}
     return {"class": "untouched", "target": None, "rename": None}
 
 
@@ -417,7 +417,9 @@ def name_proxy_takeovers(links: list[dict[str, Any]]) -> None:
     retargets the other v1 solver proxies under their own name and tags (WP-140).
     """
     px = [x for x in links if x.get("app") == "prowlarr" and x.get("kind") == "indexer_proxies"]
-    renamed = any(x.get("name") == prowlarr_hooks.PROXY_NAME for x in px)
+    base = strip_suffix(prowlarr_hooks.PROXY_NAME)
+    # only a FlareSolverr proxy under either display suffix is the one the hook adopts; another suffixed proxy is not
+    renamed = any(is_ours_name(x.get("name")) and strip_suffix(str(x.get("name"))) == base for x in px)
     for x in px:
         if x["class"] == "takeover":
             if renamed:

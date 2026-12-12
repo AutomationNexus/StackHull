@@ -77,6 +77,30 @@ def test_an_orphaned_cs_entry_is_adopted_without_a_duplicate(pilot):
     assert env.sonarr.names() == ["Qbittorrent (CS)"] and not posts(env)
 
 
+def test_an_orphan_with_the_current_suffix_is_updated_in_place(pilot):
+    env = pilot("sonarr", "qbittorrent")
+    env.sonarr.add("Qbittorrent (CS)", "QBittorrent", host="elsewhere")
+    run(env)
+    assert env.sonarr.names() == ["Qbittorrent (CS)"] and not posts(env)
+    assert list(env.sonarr.items) == [1] and env.sonarr.value(1, "host") == "qbittorrent"
+
+
+def test_an_orphan_with_the_other_suffix_is_recognised_not_duplicated(pilot):
+    env = pilot("sonarr", "qbittorrent")
+    env.sonarr.add("Qbittorrent (StackHull)", "QBittorrent", host="qbittorrent")
+    run(env)
+    assert len(env.sonarr.items) == 1 and not posts(env)
+    assert env.sonarr.names() == ["Qbittorrent (CS)"]  # re-labelled in place to the written spelling
+
+
+def test_a_foreign_entry_without_our_suffix_stays_exists_unmanaged(pilot):
+    env = pilot("sonarr", "qbittorrent")
+    env.sonarr.add("My qBit", "QBittorrent", host="qbittorrent")
+    first = run(env)
+    assert first.results[0].status == "exists-unmanaged"
+    assert len(env.sonarr.items) == 1 and env.sonarr.writes == 0 and not posts(env)
+
+
 def test_unlink_deletes_only_the_managed_refs(pilot):
     env = pilot("sonarr", "qbittorrent")
     run(env)

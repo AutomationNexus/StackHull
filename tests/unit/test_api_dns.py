@@ -16,6 +16,7 @@ from stackhull.dns.cloudflare import TOKEN_SECRET
 P = "/api/dns"
 ROUTES = [
     ("GET", "/status"), ("GET", "/verify"), ("GET", "/plan"), ("GET", "/pending"), ("POST", "/pending/apply"),
+    ("POST", "/pending/restamp"),
     ("POST", "/pending/reject"), ("GET", "/manual"), ("POST", "/manual"), ("PUT", "/manual/1"),
     ("DELETE", "/manual/1"), ("POST", "/import"), ("POST", "/import/accept"), ("GET", "/backups"),
     ("POST", "/backups/1/restore"), ("POST", "/run"), ("GET", "/token/verify"),

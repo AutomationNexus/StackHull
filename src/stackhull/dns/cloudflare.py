@@ -221,6 +221,11 @@ class CloudflareClient:
             body.pop("comment")
         return from_json(self._call("PATCH", path, body)["result"])
 
+    def set_comment(self, zone_id: str, record_id: str, comment: str) -> LiveRecord:
+        """PATCH only the record's comment; every other field is left exactly as Cloudflare has it."""
+        path = f"/zones/{zone_id}/dns_records/{record_id}"
+        return from_json(self._call("PATCH", path, {"comment": comment})["result"])
+
     def delete(self, zone_id: str, record_id: str) -> None:
         """Delete a record."""
         self._call("DELETE", f"/zones/{zone_id}/dns_records/{record_id}")

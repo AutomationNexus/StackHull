@@ -20,6 +20,18 @@ test('one switch and no mode select for an app with its own login', () => {
   expect(screen.getByText('Without Stackhull login: /hook')).toBeInTheDocument()
 })
 
+test('a strict sso mode does not claim a bypass', () => {
+  render(<LoginField name="Heimdall" auth={{ mode: 'sso', allowed: ['sso', 'app'], bypass_paths: ['/hook'] }}
+    exposure="domain" mode="sso" onSet={async () => {}} />)
+  expect(screen.getByLabelText('Require Stackhull login')).toBeChecked()
+  expect(screen.queryByText(/Without Stackhull login/)).toBeNull()
+})
+
+test('a sso+bypass mode names the bypass paths', () => {
+  show({ mode: 'sso+bypass' })
+  expect(screen.getByText('Without Stackhull login: /hook')).toBeInTheDocument()
+})
+
 test('switching off on a lan app sets app at once', async () => {
   const onSet = show()
   await userEvent.click(screen.getByLabelText('Require Stackhull login'))
