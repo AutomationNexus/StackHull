@@ -1,4 +1,4 @@
-# Managed by Stackhull: edits are overwritten. The dashboards are in cs/ and are read-only in the UI (copy one to change it).
+# Managed by Stackhull: edits are overwritten. The dashboards are in hull/ and are read-only in the UI (copy one to change it).
 apiVersion: 1
 providers:
   - name: Stackhull
@@ -9,4 +9,4 @@ providers:
     allowUiUpdates: false
     updateIntervalSeconds: 30
     options:
-      path: /etc/grafana/provisioning/dashboards/cs
+      path: /etc/grafana/provisioning/dashboards/hull
