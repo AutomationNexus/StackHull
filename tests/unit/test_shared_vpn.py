@@ -1021,7 +1021,7 @@ def test_the_tunnel_render_passes_the_daemons_gw_priority_support(srt, monkeypat
 
 
 def test_an_unreachable_daemon_reads_as_no_gw_priority_support(srt, monkeypatch):
-    from stackhull.docker.controller import DockerUnavailable  # noqa: PLC0415
+    from stackhull.docker.controller import DockerUnavailable
 
     seen = _spy_render(srt, monkeypatch)
 

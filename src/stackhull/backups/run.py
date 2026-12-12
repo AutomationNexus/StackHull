@@ -338,7 +338,7 @@ def _manager_part(ctx: JobContext, rt: Any, setdir: Path, run: _Run) -> None:
     except LockBusy:
         run.errors.append(("lock_busy", None))
         ctx.log("manager: skipped (busy)")
-    except Exception as e:  # noqa: BLE001 - one failed part must not end the set
+    except Exception as e:  # one failed part must not end the set
         run.errors.append(("archive", None))
         ctx.log(f"manager: failed ({type(e).__name__})")
 
@@ -361,7 +361,7 @@ def _app_part(ctx: JobContext, rt: Any, app_id: str, setdir: Path, run: _Run, *,
     except LockBusy:
         run.errors.append(("lock_busy", app_id))
         ctx.log(f"{app_id}: skipped (busy)")
-    except Exception as e:  # noqa: BLE001 - one failed app must not end the set
+    except Exception as e:  # one failed app must not end the set
         run.errors.append(("archive", app_id))
         ctx.log(f"{app_id}: failed ({type(e).__name__})")
     if health:  # the archive is good; the app did not come back healthy
