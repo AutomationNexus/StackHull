@@ -7,8 +7,9 @@
    4 s), and shows `reconnecting` meanwhile. The delays are a real budget: a connection must stay up for
    `RECONNECT_STABLE_MS` before it counts as healthy and starts them over, so a proxy that relays the fresh tail
    and then drops every connection ends in the stopped state instead of reopening every second. Only a job
-   stream's server replays (`Last-Event-ID`), and a native EventSource cannot send that header, so a reopen asks
-   for a fresh tail and the lines start over. A stream the route refused on its first connection is not retried:
+   stream's server replays (`Last-Event-ID`); a freshly constructed native EventSource cannot set that header, as
+   the browser resends it only on its own automatic reconnect, so a reopen asks for a fresh tail and the lines
+   start over. A stream the route refused on its first connection is not retried:
    the probe says why. */
 import { useEffect, useRef, useState } from 'react'
 import { RECONNECT_MS, RECONNECT_STABLE_MS, UNREADABLE, guardedParser } from '../api/sse'

@@ -34,7 +34,7 @@ def _status(client: LocalClient, a: Any) -> int:
         say_json(state)
         return 0
     if not state["enabled"]:
-        say("TOTP: off; cs doctor warns while the panel is published (ADR-066)")
+        say("TOTP: off; cs doctor warns while the panel is published")
         return 0
     say(f"TOTP: on since {state['enrolled_at']}; recovery codes left: {state['recovery_codes_left']}")
     return 0

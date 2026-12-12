@@ -351,5 +351,5 @@ def require_guards_off(env: Any) -> None:
     if on:
         hint = disable_hint(on)
         env.ctx.log(f"foreign mount guard still active: {', '.join(on)}; run `{hint}` and re-run --apply")
-        env.ledger.add_checklist(f"run `{hint}` before the cutover (WP-70)")
+        env.ledger.add_checklist(f"run `{hint}` before the cutover")
         raise StepError("foreign_guard_active", hint)

@@ -131,7 +131,7 @@ test('login lands on the dashboard', async () => {
 })
 
 test('every route in the main navigation', async () => {
-  const nav = page.getByRole('navigation', { name: 'Main' })
+  const nav = page.getByRole('navigation', { name: 'StackHull main' })
   const links = nav.getByRole('link')
   const routes: { name: string; href: string }[] = []
   for (const link of await links.all()) {

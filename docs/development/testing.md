@@ -3,13 +3,15 @@
 ## The normal gate
 
 ```
-PYTHONPATH=./src python -m pytest tests/ -q --no-cov -n auto -p no:cacheprovider
+PYTHONPATH=./src python -m pytest tests/unit tests/contract tests/golden -q --no-cov -n auto -p no:cacheprovider
 python -m ruff check src tests
 git diff --check
 ```
 
-CI runs the same suite. `tests/unit/test_gate_m5.py` is known to flake under a parallel full run; rerun that
-file alone to confirm before chasing it.
+CI runs `tests/unit tests/contract tests/golden` only. Two tiers are not run there: `tests/integration` (needs
+`CS_TEST_DOCKER=1` and a reachable daemon) and `tests/realdocker` (see below). Running `tests/` locally therefore
+collects more than CI does; for the CI set, name the three directories. `tests/unit/test_gate_m5.py` can be slow
+under a parallel full run; rerun that file alone if it times out.
 
 ## Real-Docker network tests (`tests/realdocker/`)
 
@@ -39,8 +41,6 @@ Or `tools/real-docker-tests.sh`: on Linux it runs in place, from Windows Git Bas
 arguments go to pytest). It passes `-rs`, lists any `csrd-` leftovers, and exits non-zero when pytest failed, when
 no test passed at all, or when anything was left behind.
 
-Two tests are strict expected failures that record open findings, and come out with their fixes:
-`test_live_join_keeps_the_home_default_route` and `test_live_rules_reads_the_real_listing`.
 `test_core_with_more_ports_than_one_multiport_rule` skips when the daemon reports more published ports than one multiport rule can carry (`port_filter.MULTIPORT_MAX`).
 
 Every object the suite creates is prefixed `csrd-`, labelled `io.csrd.test=wp296`, and lives on the

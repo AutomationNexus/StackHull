@@ -296,7 +296,8 @@ elif mode == "complete":
     bad += ["section %s has status error" % s.get("n") for s in secs if s.get("status") == "error"]
     found = []
     deferred(secs, found)
-    bad += ["deferred marker %r does not name a WP-NN" % d for d in found if not re.fullmatch(r"WP-\d+", d)]
+    bad += ["deferred marker %r does not name a known stage" % d
+            for d in found if not re.fullmatch(r"(?:WP-\d+|apply)", d)]
     codes = {b.get("code") for b in r.get("blockers") or []}
     if codes - {"manifest_missing"}:
         bad.append("blocker codes beyond manifest_missing: " + ",".join(sorted(codes - {"manifest_missing"})))

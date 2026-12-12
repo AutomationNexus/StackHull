@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# WP-38 M4 gate, run as root on the local sandbox VM after the setup wizard and the operator inputs
-# (see new_design/work-packages/WP-38-m4-gate.md). Two modes:
+# M4 gate, run as root on the local sandbox VM after the setup wizard and the operator inputs.
+# The behaviour is documented in this header and in the script itself. Two modes:
 #   m4_gate.sh [flags]    checks 1-27: 25 single checks plus one probe.<app> and one probe_down.<app> line
 #                         per registry app (check 5 and 6): 25 + 2 x N lines, N derived from the registry
-#                         (every src/stackhull/apps/*/app.yml, 35 on the WP-175 branch, so 95 lines;
+#                         (every src/stackhull/apps/*/app.yml, 35 when this gate was written, so 95 lines;
 #                         the list is never hardcoded). Plex is tested unclaimed: Plex-dependent link checks
 #                         print an INFO "SKIP ... plex is unclaimed" reason and never fail.
 #                         The forward-notice and AdGuard auto-DoT checks (ADR-082) live in forwards_gate.sh.

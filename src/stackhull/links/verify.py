@@ -18,6 +18,9 @@ from stackhull.core.secrets import SecretNotFound
 from stackhull.lifecycle.hooks import HookRevoked, ScopeError, Verdict
 
 ACCEPTED, REJECTED, UNKNOWN = "accepted", "rejected", "unknown"
+# The reason keyword for a login the app's own operator manages (an IdP login, or a Forms/Basic login under a name
+# StackHull does not write): the stored password is not the app's, so the login check is skipped, never refused.
+OPERATOR_MANAGED = "operator-managed login"
 FORM = {"Content-Type": "application/x-www-form-urlencoded"}
 
 
