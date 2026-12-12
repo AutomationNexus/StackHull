@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -122,6 +123,17 @@ def test_app_id_round_trips_through_the_project_name(app):
     assert naming.container(app) == name
     assert naming.container(app, "main") == name
     assert naming.container(app, "gluetun") == f"cs-{app}-gluetun"
+
+
+@pytest.mark.parametrize("name", ["cs-A", "cs-a-", "cs-1a", "xcs-a", "cs--a", "cs-a--b", "cs-a_b", "cs-a.b", "cs-"])
+def test_the_project_pattern_rejects_names_no_app_id_can_produce(name):
+    assert not naming.PROJECT_RE.fullmatch(name)
+
+
+def test_every_command_name_is_an_installed_entry_point():
+    scripts = tomllib.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text(encoding="utf-8"))["project"]["scripts"]
+    for name in (naming.CLI, naming.LONG_CLI, naming.INTERNAL_EXEC):
+        assert scripts.get(name) == "stackhull.cli:main", name
 
 
 @pytest.mark.parametrize("name", ["", "cs", "cs-", "sonarr", "hull-sonarr", "traefik"])
