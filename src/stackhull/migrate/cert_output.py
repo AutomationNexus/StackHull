@@ -574,7 +574,7 @@ def restart_consumers(docker: Any, names: list[str], log: Callable[[str], None])
         try:
             docker.v1_stop(name)
             docker.v1_start(name)
-        except Exception:  # noqa: BLE001 - recorded and reported by name
+        except Exception:  # recorded and reported by name
             log(f"cert output: {name} could not be restarted")
             bad.append(name)
             continue

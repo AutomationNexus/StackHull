@@ -62,7 +62,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     totp_act = t.add_subparsers(dest="totp_action", required=True)
     st = totp_act.add_parser("status", help="whether a factor is enrolled and how many codes are left")
     st.add_argument("--json", action="store_true", help="print the API answer as JSON")
-    d = totp_act.add_parser("disable", help="turn the factor off from the host (the recovery path, R50)")
+    d = totp_act.add_parser("disable", help="turn the factor off from the host (the recovery path)")
     d.add_argument("--yes", action="store_true", help="do not ask for confirmation")
 
 
