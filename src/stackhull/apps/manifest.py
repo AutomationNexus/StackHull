@@ -734,7 +734,7 @@ class SidecarSpec(ContainerSpec):
         if self.health is not None and "timeout" in self.health.model_fields_set:
             raise ValueError("health.timeout is not used on a sidecar: main's timeout covers the gate")
         if self.health is not None and not self.essential:
-            raise ValueError("health on an essential: false sidecar is never judged (D47); drop one of them")
+            raise ValueError("health on an essential: false sidecar is never judged; drop one of them")
         if self.hardened and self.cap_add:
             raise ValueError("cap_add needs hardened: false (a sidecar that drops every capability adds none)")
         if self.read_only and not self.hardened:
