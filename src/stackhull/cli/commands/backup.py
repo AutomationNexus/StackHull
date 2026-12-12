@@ -77,7 +77,7 @@ def _encryption(client: LocalClient, a: Any) -> int:
         _print_recovery(out["recovery_key"])
         say("then run `cs backup recovery-key --ack`")
     elif out.get("key_id"):
-        say("the key is kept, so the sets made with it stay readable (ADR-050)")
+        say("the key is kept, so the sets made with it stay readable")
     return 0
 
 
@@ -198,7 +198,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     ea = e.add_subparsers(dest="encryption_action", required=True)
     ea.add_parser("status", help="the setting, the key id and whether the recovery key was saved")
     ea.add_parser("on", help="encrypt new sets from now on (prints the recovery key the first time)")
-    ea.add_parser("off", help="write plain sets from now on; the key is kept (ADR-050)")
+    ea.add_parser("off", help="write plain sets from now on; the key is kept")
     k = act.add_parser("recovery-key", help="print the backup recovery key again")
     k.add_argument("--ack", action="store_true", help="record that you saved it, which stops the doctor warning")
     r = act.add_parser("restore", help="restore one app's config, or the manager, from a set")

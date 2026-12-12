@@ -12,7 +12,7 @@ from stackhull.dns import facts as F
 from stackhull.dns.cloudflare import from_json
 from stackhull.dns.desired import DesiredSet
 from stackhull.dns.model import MAX_SOURCE, Record, comment_for, parse_comment
-from stackhull.dns.plan import build_plan, item_id, mask
+from stackhull.dns.plan import RESTAMP_NOTE, REVIEW, build_plan, item_id, mask, restamp_drift
 
 Z = "example.com"
 PANEL = f"cs.{Z}"
@@ -302,3 +302,44 @@ def test_a_route_taken_over_with_a_new_address_is_one_update():
 def test_a_route_no_one_wants_any_more_is_still_a_delete_in_review():
     [i] = plan([], [live("r4", "A", HOST, V4, "route:ccflare")]).items
     assert (i.cls, i.action, i.live_id) == ("review", "delete", "r4")
+
+
+def noted(i, type_, name, content, note, ttl=300, **extra):
+    return from_json({"id": i, "type": type_, "name": name, "content": content, "ttl": ttl, "comment": note, **extra})
+
+
+def test_an_exact_copy_under_a_previous_owners_note_is_a_flagged_adopt_still_in_review():
+    lv = noted("f1", "A", PANEL, V4, "managed by Formerapp [panel]", proxied=True)
+    [i] = plan([want("A", PANEL, V4)], [lv]).items
+    assert (i.cls, i.action, i.live_id, i.restamp) == (REVIEW, "adopt", "f1", True)
+    assert i.reason.startswith(f"{RESTAMP_NOTE} (Formerapp): ") and "cs.<zone>" in i.reason
+
+
+@pytest.mark.parametrize("lv", [
+    noted("f1", "A", PANEL, "198.51.100.9", "managed by Formerapp [panel]"),  # other content
+    noted("f1", "A", PANEL, V4, "managed by Formerapp [panel]", ttl=600),  # other TTL
+    noted("f1", "A", PANEL, V4, "managed by Formerapp [app:other]"),  # the note names another source
+    noted("f1", "A", PANEL, V4, "hand-made"),  # no owner note at all
+    noted("f1", "A", PANEL, V4, None),
+])
+def test_a_differing_or_unnoted_foreign_record_stays_a_plain_adopt(lv):
+    [i] = plan([want("A", PANEL, V4)], [lv]).items
+    assert (i.cls, i.action, i.restamp) == (REVIEW, "adopt", False)
+    assert RESTAMP_NOTE not in i.reason
+
+
+def test_a_previous_owner_mx_with_another_priority_is_not_flagged():
+    w = want("MX", Z, "mx1.example.com", "manual:1", "manual", priority=10)
+    lv = noted("m1", "MX", Z, "mx1.example.com", "managed by Formerapp [manual:1]", priority=20)
+    assert restamp_drift(w, lv) is not None
+    same_prio = noted("m1", "MX", Z, "mx1.example.com", "managed by Formerapp [manual:1]", priority=10)
+    assert restamp_drift(w, same_prio) is None
+
+
+def test_an_srv_under_a_previous_owners_note_matches_on_its_data():
+    name = f"_sip._tcp.{Z}"
+    data = {"priority": 10, "weight": 5, "port": 5060, "target": "sip.example.com"}
+    w = want("SRV", name, "5 5060 sip.example.com", "manual:4", "manual", priority=10, data=data)
+    lv = noted("s1", "SRV", name, "10 5 5060 sip.example.com", "managed by Formerapp [manual:4]", data=data)
+    [i] = plan([w], [lv]).items
+    assert (i.action, i.restamp) == ("adopt", True)

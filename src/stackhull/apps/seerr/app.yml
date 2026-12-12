@@ -14,6 +14,7 @@ containers:
       notes:
         repo: seerr-team/seerr
     runs_as: uid
+    init: true  # upstream requires the init process (tini) as PID 1 to reap children and forward signals
     web_port: 5055
     mounts:
       - { kind: config, subpath: config, target: /app/config }
@@ -21,12 +22,14 @@ capabilities: [vpn]
 exposure: { default: domain, allowed: [internal, lan, domain] }
 auth: { default: app, allowed: [app] }
 own_login: true
-# a first install has no account until the operator's Plex sign-in finishes the wizard: start behind Stackhull's sign-in
-# and switch to Seerr's own login once ``initialized`` is true (D1, new installs only)
+# a first install has no account until the operator's media-server sign-in (Plex, Jellyfin or Emby) finishes the wizard:
+# start behind StackHull's sign-in and switch to Seerr's own login once ``initialized`` is true (D1, new installs only)
 install_auth: sso
 setup_check: hook
-first_visitor_admin: true  # with no user yet, the first Plex sign-in becomes Seerr's admin, and Stackhull preseeds none
-health: { http: { container: main, port: 5055, path: /api/v1/status, expect: [200] }, timeout: 120 }
+first_visitor_admin: true  # with no user yet, the first media-server sign-in becomes Seerr's admin, and StackHull preseeds none
+# /api/v1/status asks api.github.com for the latest release with no timeout, so it hangs while the host cannot reach it;
+# /api/v1/settings/public is local only (and is the path upstream's own health check uses)
+health: { http: { container: main, port: 5055, path: /api/v1/settings/public, expect: [200] }, timeout: 120 }
 consumes:
   - { capability: media-server, need: optional, cardinality: one, prefer: [plex] }  # Plex only (WP-269)
   - { capability: arr:tv, need: optional, cardinality: one }
@@ -34,7 +37,7 @@ consumes:
 secrets:
   - { name: api_key, kind: api_key, harvest: readback }
 checklist:
-  - { id: plex-signin, title: "Seerr: sign in with Plex and finish setup straight after install; it reads its media server from that sign-in, so with Jellyfin as the server point it at Jellyfin by hand in Seerr's settings" }
+  - { id: plex-signin, title: "Seerr: open it straight after install and finish its setup; choose the media server you use (Plex, Jellyfin or Emby) on the first page. StackHull sets no media server in Seerr for you" }
 snapshot: { exclude: [config/logs, config/cache], sqlite: [config/db/db.sqlite3] }  # relative to the app config root
 auto_update: { default: true }
 v1: { container_names: [Seerr] }

@@ -42,11 +42,14 @@ login_policy: true
 login_check: { path: /api/accounts, expect: [401] }
 # the login is its btr- API keys and there is none on a fresh install: at 3.6.11 /api/accounts answers 200 with zero
 # keys and 401 once one exists (WP-261f smoke), and the first key can be made by anyone who reaches the app, so the
-# first visitor takes control. CS preseeds none; the doctor check apps.ccflare_api_keys warns until one exists
+# first visitor takes control. CS preseeds none; the doctor check apps.ccflare_api_keys fails while one is missing
+# and the mode leaves /v1 open
 first_visitor_admin: true
-# by default the dashboard and /api sit behind CS SSO; /v1 (the proxy API) and /health stay open to clients, which
-# authenticate with better-ccflare's own btr- API keys (Path /v1 and PathPrefix /v1/ only: /v1x is not opened)
-auth: { default: app, bypass_paths: [/v1, /health] }
+# a first install starts on sso+strict, the CS sign-in for EVERY path, and the login policy moves the app to its own
+# login (where its btr- API keys protect /v1) once login_check passes. /v1 and /health are only opened by
+# sso+bypass, which every host that installed it before strict existed keeps: a stored plain sso from an earlier
+# release resolves to sso+bypass, never to strict. The bypass matches Path /v1 and PathPrefix /v1/ only.
+auth: { default: app, allowed: [sso+strict, app, sso+bypass], bypass_paths: [/v1, /health] }
 # /health reports 503 while there are zero accounts, which is every fresh install (the first visit adds one), so
 # liveness is /api/accounts: 200 with zero keys, 401 once one exists (WP-279, found on the gate VM)
 health: { http: { container: main, port: 8080, path: /api/accounts, expect: [200, 401] }, timeout: 120 }
