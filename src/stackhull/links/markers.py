@@ -9,6 +9,8 @@ Prowlarr proxy tag follow the same rule (:data:`SUFFIXES`, :data:`PROXY_TAGS`).
 
 from __future__ import annotations
 
+from stackhull.core import naming
+
 CURRENT = "Stackhull"  # what every marker is written with
 ADOPTED = "StackHull"  # the display-cased spelling a rename adopts; recognised before it is written
 PREDECESSOR = "CognitiveSystems"  # what the predecessor wrote into the same markers
@@ -18,12 +20,12 @@ NAMES: tuple[str, ...] = (CURRENT, ADOPTED, PREDECESSOR)
 
 # The display suffix a managed entry carries in another app's UI. A display rename writes the adopted
 # spelling, so every read accepts all of them while every write keeps :data:`CURRENT_SUFFIX`.
-CURRENT_SUFFIX = " (CS)"  # what an entry name is written with today
+CURRENT_SUFFIX = f" ({naming.TAG.upper()})"  # what an entry name is written with today
 ADOPTED_SUFFIX = " (StackHull)"  # the spelling a rename adopts; recognised before it is written
 SUFFIXES: tuple[str, ...] = (ADOPTED_SUFFIX, CURRENT_SUFFIX)  # every spelling a read accepts
 
 # The Prowlarr tag that marks the managed solver proxy: every read accepts both, the current one is written.
-CURRENT_PROXY_TAG = "cs-cf"
+CURRENT_PROXY_TAG = f"{naming.PREFIX}cf"
 ADOPTED_PROXY_TAG = "hull-cf"
 PROXY_TAGS: tuple[str, ...] = (ADOPTED_PROXY_TAG, CURRENT_PROXY_TAG)
 
