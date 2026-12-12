@@ -14,6 +14,9 @@ export const CSRF_COOKIE = `${TAG}_csrf`
 /** The API value for "reachable behind this product's sign-in". */
 export const SIGNIN_PRODUCT = TAG
 
+/** The DNS record owner the plan writes for our records; display reads key off it. */
+export const DNS_OWNER = TAG
+
 /** The browser's remembered choices: one localStorage key each. */
 export const STORAGE = {
   theme: `${TAG}.theme`,

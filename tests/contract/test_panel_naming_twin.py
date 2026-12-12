@@ -49,11 +49,12 @@ def _storage(text: str, seen: dict[str, str]) -> dict[str, str]:
 def test_the_panel_and_the_package_share_every_name():
     text = NAMING_TS.read_text(encoding="utf-8")
     consts = _constants(text)
-    assert set(consts) == {"TAG", "PREFIX", "CSRF_COOKIE", "SIGNIN_PRODUCT"}
+    assert set(consts) == {"TAG", "PREFIX", "CSRF_COOKIE", "SIGNIN_PRODUCT", "DNS_OWNER"}
     assert consts["TAG"] == naming.TAG
     assert consts["PREFIX"] == naming.PREFIX
     assert consts["CSRF_COOKIE"] == naming.COOKIE_CSRF
     assert consts["SIGNIN_PRODUCT"] == naming.SIGNIN_PRODUCT
+    assert consts["DNS_OWNER"] == naming.DNS_OWNER
 
     storage = _storage(text, consts)
     assert set(storage) == {"theme", "nav", "appsView"}
