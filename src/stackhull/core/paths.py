@@ -20,6 +20,7 @@ ENV_VARS = (NEXT_ENV_VAR, ENV_VAR)
 DEFAULT_CS_TOML = Path("/etc/stackhull") / naming.CONFIG_FILE
 DEFAULT_STATE_DIR = Path("/var/lib/stackhull")
 _SUBDIRS = ("secrets", "docker-config", "stacks", "jobs", "locks", "packs")
+_WARNED: set[tuple[str | None, str | None]] = set()  # each differing pair is logged once per process
 
 
 def _absolute(value: object, source: str) -> Path:
@@ -33,9 +34,14 @@ def state_dir(
 ) -> Path:
     """Resolve the state dir: ``HULL_STATE_DIR``, ``CS_STATE_DIR``, then ``cs.toml``, then the default.
 
-    Nothing is created here; a relative path is an error, never a guess.
+    Nothing is created here; a relative path is an error, never a guess. When both variables are set and differ,
+    the first wins and one warning names both.
     """
     env = os.environ if env is None else env
+    both = (env.get(NEXT_ENV_VAR), env.get(ENV_VAR))
+    if all(both) and both[0] != both[1] and both not in _WARNED:
+        _WARNED.add(both)
+        log.warning("%s=%s and %s=%s differ; %s is used", NEXT_ENV_VAR, both[0], ENV_VAR, both[1], NEXT_ENV_VAR)
     for name in ENV_VARS:
         if env.get(name):
             return _absolute(env[name], name)

@@ -166,6 +166,28 @@ def test_an_unexpected_error_in_the_link_step_does_not_stop_the_start(host, monk
     assert unit.unit_exec(host.unit)[0] == "ok" and Recorder.calls == ["daemon-reload"]
 
 
+def test_the_rewrite_keeps_crlf_line_endings(host):
+    raw = unit.render_unit(OLD).replace("\n", "\r\n").encode()
+    host.unit.write_bytes(raw)
+    assert unit.unit_exec(host.unit) == ("old", OLD)
+    assert unit.ensure_unit_exec(host.unit)
+    assert host.unit.read_bytes() == raw.replace(OLD.encode(), NEW.encode())
+    assert unit.unit_exec(host.unit) == ("ok", NEW)
+
+
+def test_a_symlinked_unit_is_left_alone(host, monkeypatch):
+    real = host.unit.with_name("real.service")
+    host.unit.rename(real)
+    try:
+        host.unit.symlink_to(real)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    assert unit.unit_exec(host.unit) == ("custom", OLD)
+    assert started(monkeypatch)() == 0
+    assert host.unit.is_symlink() and real.read_bytes().decode() == unit.render_unit(OLD) and Recorder.calls == []
+    assert "symlink" in unit_exec_check.check_unit_exec(ctx()).summary
+
+
 def test_doctor_reports_the_unit_exec(host):
     res = unit_exec_check.check_unit_exec(ctx())
     assert (res.id, res.status) == ("install.unit_exec", "warn") and OLD in res.summary
@@ -318,6 +340,17 @@ def test_doctor_lists_variables_a_drop_in_sets(host):
     assert res.status == "ok"
     assert res.data["variables"] == {"CS_LOG_LEVEL": ["log.conf"], "CS_STATE_DIR": ["state.conf"],
                                      "HULL_STATE_DIR": ["log.conf"]}  # fmt: skip
+
+
+def test_doctor_reads_the_environment_systemd_loaded(host):
+    env_file = host.root / "stackhull.env"
+    env_file.write_text("# comment\nexport CS_LOG_LEVEL=debug\nSECRET_TOKEN=x\n")
+    _dropin(host, "state.conf", "[Service]\nEnvironment=OTHER=1\n")  # not what systemd loaded: ignored
+    Recorder.loaded = {"LoadState": "loaded", "Environment": '"HULL_STATE_DIR=/srv/s" OTHER=1',
+                       "EnvironmentFiles": f"{env_file} (ignore_errors=no)\n/missing.env (ignore_errors=yes)"}
+    res = unit_exec_check.check_legacy_env(ctx())
+    assert res.data["variables"] == {"CS_LOG_LEVEL": [str(env_file)], "HULL_STATE_DIR": ["Environment="]}
+    assert "x" not in str(res.data) and "SECRET_TOKEN" not in res.summary
 
 
 def test_no_drop_in_variables_means_no_report(host):

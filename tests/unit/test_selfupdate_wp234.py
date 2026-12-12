@@ -24,6 +24,7 @@ from _http_stub import Stub
 
 from stackhull import notify
 from stackhull.core import activity
+from stackhull.core import paths as state_paths
 from stackhull.core.db import Database
 from stackhull.core.jobs import JobConflict
 from stackhull.updates import apply, release_notes, self_auto, selfrollback
@@ -608,6 +609,22 @@ def test_rollback_refuses_when_the_running_venv_cannot_start_the_finisher(host):
     reason = preview(host).refused_reason
     assert reason.startswith("missing_executable: venv-1.1.0 has no runnable bin/stackhull")
     assert "finisher" in reason
+
+
+def test_rollback_refuses_when_the_previous_version_would_ignore_hull_state_dir(host, monkeypatch):
+    monkeypatch.delenv("HULL_STATE_DIR", raising=False)
+    assert preview(host).available
+    monkeypatch.setenv("HULL_STATE_DIR", "/srv/hull-state")  # differs from what CS_STATE_DIR or the default give
+    reason = preview(host).refused_reason
+    assert reason.startswith("HULL_STATE_DIR is set (/srv/hull-state), but version 1.0.0 does not read it")
+    monkeypatch.delenv("HULL_STATE_DIR")
+    monkeypatch.setenv("HULL_STATE_DIR", str(state_paths.state_dir()))  # what the earlier version resolves
+    assert preview(host).available  # the same dir either way: nothing to refuse
+    monkeypatch.setenv("HULL_STATE_DIR", "/srv/hull-state")
+    code = host.opt / "venv-1.0.0" / "lib" / "python3.13" / "site-packages" / "stackhull" / "core" / "paths.py"
+    code.parent.mkdir(parents=True)
+    code.write_text('NEXT_ENV_VAR = "HULL_STATE_DIR"\n')
+    assert preview(host).available  # that version reads the variable too
 
 
 def test_nothing_to_roll_back_and_a_busy_queue(host):

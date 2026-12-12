@@ -226,6 +226,17 @@ def test_cli_link_repair_points_at_the_long_command(host):
     assert not [p.name for p in (host / "usr/local/bin").iterdir() if p.name.startswith(".")]  # no temp link left
 
 
+def test_the_predecessor_command_link_is_repointed_too(host):
+    """An adopted host links the predecessor's command name to this install; it follows the same rules."""
+    alias = host / "usr/local/bin/cognitivesystems"
+    alias.symlink_to(OLD)
+    assert str(alias) in cli_link.check_cli_link(ctx()).summary
+    assert cli_link.repoint_links() == [str(alias)] and os.readlink(alias) == TARGET
+    alias.unlink()
+    alias.symlink_to("/opt/cognitivesystems/current/bin/cs")  # the predecessor's own install: not ours
+    assert cli_link.repoint_links() == [] and os.readlink(alias) == "/opt/cognitivesystems/current/bin/cs"
+
+
 def test_a_link_to_the_earlier_entry_point_still_counts_as_working(host):
     link_path(host).symlink_to(OLD)
     assert cli_link._usable(link_path(host))

@@ -37,7 +37,7 @@ import logging
 import os
 import sqlite3
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -45,6 +45,7 @@ from typing import Any
 
 from stackhull import __version__
 from stackhull.core import activity, naming
+from stackhull.core import paths as state_paths
 from stackhull.core.db import Database
 from stackhull.core.jobs import JobContext
 from stackhull.core.paths import StatePaths, ensure_dir
@@ -549,7 +550,34 @@ def _state_refusal(rt: Any, paths: StatePaths, opt: Path, prev: str, new: str, e
     for version, role in ((prev, "the service would start after the swap"), (new, "starts the rollback finisher")):
         if (missing := _missing_exec(opt, version)) is not None:
             return f"missing_executable: {missing}, which {role}"
-    return None
+    return _state_dir_refusal(opt, prev)
+
+
+def _state_dir_refusal(opt: Path, prev: str, env: Mapping[str, str] | None = None) -> str | None:
+    """Refuse when the unit sets ``HULL_STATE_DIR`` to a dir the previous version, which ignores it, would not use.
+
+    A version that predates the variable resolves ``CS_STATE_DIR``, ``cs.toml`` or the default instead, so after
+    the swap it would open another state dir. Whether ``venv-<prev>`` reads the variable is read from its code.
+    """
+    env = os.environ if env is None else env
+    hull = env.get(state_paths.NEXT_ENV_VAR)
+    if not hull:
+        return None
+    try:
+        other = state_paths.state_dir({k: v for k, v in env.items() if k != state_paths.NEXT_ENV_VAR})
+    except ValueError:
+        other = None
+    if other is not None and Path(hull) == other:
+        return None
+    for code in (opt / f"venv-{prev}").glob("lib/python*/site-packages/stackhull/core/paths.py"):
+        try:
+            if state_paths.NEXT_ENV_VAR in code.read_text(encoding="utf-8", errors="replace"):
+                return None
+        except OSError:
+            continue
+    return (f"{state_paths.NEXT_ENV_VAR} is set ({hull}), but version {prev} does not read it and would use "
+            f"{other or 'another state dir'}; set {state_paths.ENV_VAR} to the same dir, or remove "
+            f"{state_paths.NEXT_ENV_VAR}, before rolling back")  # fmt: skip
 
 
 def _missing_exec(opt: Path, version: str) -> str | None:

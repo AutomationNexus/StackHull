@@ -102,11 +102,12 @@ def unit_exec(unit_path: Path | None = None) -> tuple[str, str | None]:
     ``ok``: it starts ``EXEC_PATH``. ``old``: an earlier entry point (``OLD_EXECS``) in the same ``current/bin/``,
     which ``ensure_unit_exec`` rewrites. ``custom``: anything else (another path, more than one ``ExecStart``),
     which is the operator's and is left alone. ``missing``: no unit file. A file that is not valid UTF-8 was not
-    written by an install, so it counts as ``custom``.
+    written by an install, so it counts as ``custom``; so does a unit file that is a symlink, which a rewrite
+    would replace with a regular file.
     """
     path = unit_path or UNIT_PATH
     try:
-        text = path.read_text(encoding="utf-8")
+        text = _read(path)
     except FileNotFoundError:
         return "missing", None
     except UnicodeDecodeError:
@@ -117,9 +118,14 @@ def unit_exec(unit_path: Path | None = None) -> tuple[str, str | None]:
     exe = lines[0]["exe"]
     if exe == EXEC_PATH:
         return "ok", exe
-    if is_old_exec(exe):
+    if is_old_exec(exe) and not path.is_symlink():
         return "old", exe
     return "custom", exe
+
+
+def _read(path: Path) -> str:
+    """Return the unit text exactly as stored (strict UTF-8, line endings kept: no newline translation)."""
+    return path.read_bytes().decode("utf-8")
 
 
 def is_old_exec(exe: str) -> bool:
@@ -159,15 +165,16 @@ def ensure_unit_exec(unit_path: Path | None = None, systemd: Systemd | None = No
 
     Only the executable changes: its arguments and every other line stay as they are. Then systemd reloads its
     units; nothing is started, stopped or restarted, so the new path takes effect at the next start. A unit in
-    any other state is left alone. Running it again changes nothing.
+    any other state is left alone. Running it again changes nothing. The file's line endings are kept.
     """
     path = unit_path or UNIT_PATH
     state, _ = unit_exec(path)
     if state != "old":
         return False
-    text = path.read_text(encoding="utf-8")
+    text = _read(path)
     new = _EXEC_START.sub(lambda m: f"ExecStart={m['prefix']}{EXEC_PATH}{m['rest']}", text, count=1)
-    if not _write(path, new, path.stat().st_mode & 0o777):
+    if new == text:
         return False
+    atomic_write(path, new.encode("utf-8"), path.stat().st_mode & 0o777)
     (systemd or Systemd()).daemon_reload()
     return True

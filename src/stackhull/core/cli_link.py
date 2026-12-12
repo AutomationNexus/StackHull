@@ -27,7 +27,8 @@ _LINK = f"/usr/local/bin/{naming.LONG_CLI}"
 _TARGET = naming.INSTALL_TARGET
 _OLD_TARGETS = (f"{_TARGET.rsplit('/', 1)[0]}/{naming.CLI}",)  # what an earlier install linked to
 TARGETS = (_TARGET, *_OLD_TARGETS)  # a link to one of these is ours
-_LINKS = (f"/usr/local/bin/{naming.CLI}", _LINK)
+# Our links on PATH; the last is the predecessor's command name, which an adopted host links to this install.
+_LINKS = (f"/usr/local/bin/{naming.CLI}", _LINK, "/usr/local/bin/cognitivesystems")
 _STD_DIRS = ("/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin")
 
 
