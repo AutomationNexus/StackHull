@@ -46,7 +46,7 @@ def pytest_collection_modifyitems(config, items):
         if reason:
             for item in docker_items:
                 item.add_marker(pytest.mark.skip(reason=reason))
-    heavy_items = [i for i in items if "docker_heavy" in i.keywords]
+    heavy_items = [i for i in items if i.get_closest_marker("docker_heavy") is not None]
     if heavy_items and os.environ.get("CS_TEST_DOCKER_HEAVY") != "1":
         skip = pytest.mark.skip(
             reason="heavy docker test: set CS_TEST_DOCKER_HEAVY=1 to run it "

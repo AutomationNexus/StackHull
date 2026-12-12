@@ -87,7 +87,7 @@ def test_lint_tool_pins_match_the_ci_workflow() -> None:
 # leading code run is checked even when an explanation follows it. Codes may be
 # separated by commas, spaces or both, as ruff reads them, and the file-level
 # form (the directive after ``ruff:`` or ``flake8:``) is checked the same way.
-NOQA_DIRECTIVE = re.compile(r"#\s*(?:(?:ruff|flake8)\s*:\s*)?noqa\b")
+NOQA_DIRECTIVE = re.compile(r"#\s*(?:(?:ruff|flake8)\s*:\s*)?noqa\b", re.IGNORECASE)
 NOQA_CODES = re.compile(r"[A-Z]+\d+(?:(?:\s*,\s*|\s+)[A-Z]+\d+)*")
 CODE_SEPARATOR = re.compile(r"[\s,]+")
 RULE_CODE = re.compile(r"([A-Z]+)(\d+)")
@@ -153,6 +153,7 @@ NOQA = "no" + "qa"
     ("line", "expected"),
     [
         (f"import os  # {NOQA}: F401", ["F401"]),
+        (f"import os  # {NOQA.upper()}: F401", ["F401"]),
         (f"import os  # {NOQA}: F401, S101", ["F401", "S101"]),
         (f"import os  # {NOQA}: F401 S101", ["F401", "S101"]),
         (f"import os  # {NOQA}: F401,S101 kept for the re-export", ["F401", "S101"]),

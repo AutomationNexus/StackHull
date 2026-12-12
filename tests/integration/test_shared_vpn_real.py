@@ -4,8 +4,8 @@ Docker pins ``network_mode: container:cs-vpn-gluetun`` to the tunnel's id at cre
 must be recreated, not restarted, once the tunnel is; and a joiner that publishes its own ports must
 free them before ``cs-vpn`` takes them over. A busybox container with a healthcheck stands in for
 gluetun, so no VPN is needed. Needs Linux and Docker (``-m "linux and docker"``) and a test host that
-reaches the container bridge, as ``test_lifecycle_real.py``. Marked ``docker_heavy``: the member-move
-lock topology does not hold on a stock runner, so it needs ``CS_TEST_DOCKER_HEAVY=1`` on a prepared host.
+reaches the container bridge, as ``test_lifecycle_real.py``. Marked ``docker_heavy`` for that reason, so it
+needs ``CS_TEST_DOCKER_HEAVY=1`` on such a host.
 """
 
 from __future__ import annotations
@@ -122,7 +122,7 @@ def test_members_move_onto_a_recreated_shared_tunnel(state_dir, tmp_path, busybo
                            auth_mode=app.auth_mode)  # fmt: skip
         ctx = StubCtx(rt)
         try:
-            with ctx.locked("network", f"app:{app_id}"):
+            with ctx.locked(*redeploy._alloc_lock({"app": app_id}, rt)):  # the app.redeploy job's locks
                 redeploy_app(ctx, app_id)
         except LifecycleError as exc:
             pytest.fail(f"{app_id} could not join: {exc}\n{ctx.text}")

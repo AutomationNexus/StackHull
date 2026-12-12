@@ -71,12 +71,11 @@ concurrency = ["thread"]
 [tool.coverage.report]
 show_missing = true
 # CI enforces this floor on the unit/contract/golden tier (that job runs coverage;
-# the integration job passes --no-cov). 60 is a conservative bootstrap floor: it is
-# below the suite's current total, so it cannot fail on day one, and it still fails a
-# PR that deletes a meaningful part of the suite or adds a large uncovered surface.
-# The first green CI run reports the measured total; raise the floor to that total
-# minus two points then, and never lower it again.
-fail_under = 60
+# the integration job passes --no-cov). It sits about two points below the measured
+# total (89.6% on Python 3.12 and 3.13), so a PR that deletes a meaningful part of the
+# suite or adds a large uncovered surface fails. Raise it as the total grows; never
+# lower it.
+fail_under = 87
 
 [tool.ruff.lint]
 # Pin the exact rule set (ruff's historical default E4/E7/E9 + F, plus pydocstyle
