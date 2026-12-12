@@ -129,11 +129,11 @@ checklist:
       Forward 21115-21119 TCP, 21116 UDP and 21122 TCP, and point the app's DNS name (RELAY_SERVERS) at the host
       as a DNS-only record. The console's legacy client-API proxy (21121) is not published by default; bind it
       only for an older client. Without a domain clients need the host address.
-# the console and the server keep SQLite files in two config subdirectories, which one
-# config-relative glob cannot declare, so a backup stops the app briefly. The server/ directory also
-# holds the first-start admin login in a plain file the image's bootstrap script reads back, so a backup archive
-# carries that login: keep the archives where only the operator can read them
-snapshot: { stop: true }
+# the console and the server each keep a SQLite database (the console a second one for sign-in state), both
+# copied with the online backup API while the app runs. The server/ directory also holds the first-start admin
+# login in a plain file the image's bootstrap script reads back, so a backup archive carries that login: keep
+# the archives where only the operator can read them
+snapshot: { sqlite: [console/auth.db, console/db_v2.sqlite3, server/db_v2.sqlite3] }
 auto_update: { default: true }
 v1:
   container_names: [BetterDesk_console]

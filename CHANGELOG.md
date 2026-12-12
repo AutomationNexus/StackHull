@@ -6,6 +6,12 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A BetterDesk backup no longer stops the app. Its three SQLite databases (the console's sign-in
+  database, the console's and the server's own databases) are declared, so the backup copies them
+  with the online backup API while the app keeps running.
+
 ### Changed
 
 - The authenticator issuer stays `Stackhull`; an authenticator enrolled before a display rename of the
