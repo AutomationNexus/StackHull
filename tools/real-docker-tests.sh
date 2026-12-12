@@ -4,22 +4,22 @@
 # On Linux (native or inside WSL) it runs in place; from Windows (Git Bash) it hands over to WSL. It sets
 # DOCKER_REAL=1, so a host the suite cannot use is a failure, not a quiet all-skipped run. No sudo: the caller
 # must be able to use docker (root or a docker-group user). Extra arguments go to pytest.
-# Exit status: pytest's; else 1 when no test passed (e.g. everything deselected or skipped) or when csrd-
+# Exit status: pytest's; else 1 when no test passed (e.g. everything deselected or skipped) or when hullrd-
 # objects were left on the daemon.
 set -euo pipefail
 
 WIN_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DISTRO="${WSL_DISTRO:-Ubuntu}"
-PYTHON="${CSRD_PYTHON:-$HOME/csrd-venv/bin/python}"
-LABEL="io.csrd.test=wp296"
+PYTHON="${HULLRD_PYTHON:-$HOME/hullrd-venv/bin/python}"
+LABEL="io.hullrd.test=wp296"
 
 leftovers() {
     {
-        docker ps -a --format '{{.Names}}' | grep '^csrd-' || true
+        docker ps -a --format '{{.Names}}' | grep '^hullrd-' || true
         docker ps -a --filter "label=$LABEL" --format '{{.Names}}' || true
-        docker network ls --format '{{.Name}}' | grep '^csrd-' || true
+        docker network ls --format '{{.Name}}' | grep '^hullrd-' || true
         docker network ls --filter "label=$LABEL" --format '{{.Name}}' || true
-        docker volume ls --format '{{.Name}}' | grep '^csrd-' || true
+        docker volume ls --format '{{.Name}}' | grep '^hullrd-' || true
         docker volume ls --filter "label=$LABEL" --format '{{.Name}}' || true
     } | sort -u
 }
