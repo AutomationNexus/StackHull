@@ -1,4 +1,4 @@
-"""Nightly drift check: report, never fix (ARCH section 8).
+"""Nightly drift check: report, never fix.
 
 Each installed app's live containers are compared with its ``active`` deployment. The check only reads
 (``list_containers``, never a ``compose_*``, ``pull`` or remove call); the operator's fix is a redeploy.

@@ -1,4 +1,4 @@
-"""Extra Docker networks and ``gw_priority``: validate, create, delete, attach (ARCH 10).
+"""Extra Docker networks and ``gw_priority``: validate, create, delete, attach.
 
 ``validate`` and ``validate_attachments`` return ``Finding`` lists (``fail`` blocks, ``warn``
 informs); neither writes anything. ``create`` and ``delete`` touch only StackHull-labelled networks.

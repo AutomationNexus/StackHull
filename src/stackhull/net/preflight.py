@@ -129,7 +129,7 @@ def check_version(ctx: CheckContext) -> CheckResult:
 
 
 def supports_gw_priority(docker: Any) -> bool:
-    """``gw_priority`` needs Engine >= 28 and Compose >= 2.33 (R20)."""
+    """``gw_priority`` needs Engine >= 28 and Compose >= 2.33."""
     return check_versions(docker.version()).status != "fail"
 
 
@@ -349,7 +349,7 @@ def fix_accept_ra(
 
 
 def check_default_network(ctx: CheckContext) -> CheckResult:
-    """``net.default_network``: the R15 assert, as a check."""
+    """``net.default_network``: the assert, as a check."""
     cid = "net.default_network"
     if (skip := _skipped(ctx, cid)) is not None:
         return skip
@@ -368,7 +368,7 @@ def check_default_network(ctx: CheckContext) -> CheckResult:
 
 
 def check_bridge_host(ctx: CheckContext) -> CheckResult:
-    """``net.bridge_host``: a container on the bridge reaches the manager listener (ARCH 2)."""
+    """``net.bridge_host``: a container on the bridge reaches the manager listener."""
     cid = "net.bridge_host"
     if (skip := _skipped(ctx, cid)) is not None:
         return skip
@@ -547,7 +547,7 @@ def check_vpn_namespace(ctx: CheckContext) -> CheckResult | None:
     """``vpn.namespace_stale``: a VPN app started before its gluetun holds a dead network namespace.
 
     A shared member created on a replaced ``cs-vpn-gluetun`` counts too, running or exited (``namespace_gone``):
-    only a redeploy (a recreate) moves it, a restart cannot (ARCH 18).
+    only a redeploy (a recreate) moves it, a restart cannot.
     """
     apps = _vpn_apps(ctx)
     if not apps:
@@ -654,7 +654,7 @@ def check_vpn_trust_zone(ctx: CheckContext) -> CheckResult | None:
 
 
 def _live_subnets(ctx: CheckContext, name: str) -> tuple[str | None, str | None] | None:
-    """Return the network's actual normalised ``(v4, v6)`` subnets, or None when the daemon cannot describe it (S2).
+    """Return the network's actual normalised ``(v4, v6)`` subnets, or None when the daemon cannot describe it.
 
     ``docker network inspect``'s ``IPAM.Config`` holds one entry per family; a v6-only network has no v4 entry.
     """
@@ -686,14 +686,14 @@ def check_vpn_port_filter(ctx: CheckContext) -> CheckResult | None:
     are inserted). A member port missing from the live filter of one of its networks FAILs (the member would be
     unreachable through the tunnel); a network with members but no live rule at all -- or an allowed-port ACCEPT without its DROP,
     which leaves that whole subnet open -- FAILs too: the filter is not enforced, and calling that a warning hid a
-    real exposure (review S1/N2). A live rule still using the pre-review ``-j RETURN`` verdict is not an
+    real exposure. A live rule still using the pre-review ``-j RETURN`` verdict is not an
     allowed-port rule: in the built-in INPUT chain it applies gluetun's DROP policy and breaks every member
-    (review B1), so the check reports it as missing. A network gluetun is attached to but the filter does not cover
-    (a member's sidecar network whose subnets were never stored) also FAILs (review B1); so does a filter whose
+    so the check reports it as missing. A network gluetun is attached to but the filter does not cover
+    (a member's sidecar network whose subnets were never stored) also FAILs; so does a filter whose
     subnet is not the network's actual subnet (a recreated network moved: the filter would open the old subnet and
-    leave the new one wide open, review S2). Members with no known subnet at all FAIL rather than skip (review N3);
+    leave the new one wide open). Members with no known subnet at all FAIL rather than skip;
     a network with only IPv6 subnets while the filter carries no IPv6 rules WARNs (it cannot be filtered, but the
-    tunnel's IPv6 is off). A missing mount WARNs. The check runs only while the tunnel is healthy (review S1),
+    tunnel's IPv6 is off). A missing mount WARNs. The check runs only while the tunnel is healthy,
     because a starting gluetun has not applied the file yet. Reads only (``docker inspect``, ``docker network
     inspect`` and ``iptables -S`` through ``docker exec``); a daemon that cannot answer is not a finding.
     """
@@ -706,19 +706,19 @@ def check_vpn_port_filter(ctx: CheckContext) -> CheckResult | None:
     ids = [a for a in shared_vpn.deployed(ctx) if a in installed]
     if not ids:
         return None
-    try:  # review N3: a transient daemon error is vpn.shared's finding, never this check's crash
+    try:  # a transient daemon error is vpn.shared's finding, never this check's crash
         info = ctx.docker.inspect_container(vpn.SHARED_CONTAINER)
     except (DockerUnavailable, DockerError):
         return None
     state = (info or {}).get("State") or {}
     if not (state.get("Running") and (state.get("Health") or {}).get("Status") == "healthy"):
-        return None  # S1: vpn.shared reports a tunnel that is not up and healthy; its startup rules are not a finding
+        return None  # vpn.shared reports a tunnel that is not up and healthy; its startup rules are not a finding
     try:
         want = shared_vpn.port_filter(ctx, [shared_vpn._member(ctx, a) for a in ids])
     except Exception:  # a render problem is vpn.pending's to report
         return None
     restart = f"Restart the tunnel: redeploy it under {VPN_REDEPLOY} (the filter is read when gluetun starts)"
-    if not want:  # N3: members exist, so an empty filter means no joined subnet is known: nothing is filtered
+    if not want:  # members exist, so an empty filter means no joined subnet is known: nothing is filtered
         return CheckResult("vpn.port_filter", "fail",
                            f"no joined network of {', '.join(ids)} has a known subnet, so "
                            f"{vpn.SHARED_CONTAINER} filters nothing", restart, {"missing": "subnets"})  # fmt: skip
@@ -818,7 +818,7 @@ def check_vpn_egress(ctx: CheckContext) -> CheckResult | None:
 
 
 def check_vpn_listeners(ctx: CheckContext) -> CheckResult | None:
-    """``vpn.listeners``: no two shared-VPN members hold one port in the namespace, declared or not (R66).
+    """``vpn.listeners``: no two shared-VPN members hold one port in the namespace, declared or not.
 
     Read from ``/proc`` (root, Linux); nothing to report when it cannot be read.
     """
@@ -859,7 +859,7 @@ def check_vpn_legacy_own(ctx: CheckContext) -> CheckResult | None:
 
 
 def check_vpn_pending_join(ctx: CheckContext) -> CheckResult | None:
-    """``vpn.pending_join``: apps set to use the shared VPN that have not joined it yet (REV-614).
+    """``vpn.pending_join``: apps set to use the shared VPN that have not joined it yet.
 
     An upgraded per-app-tunnel app stays on its old own tunnel until its redeploy joins it; its start, restore
     and secret rotation are refused until then. App names only, never a setting or a credential value.
@@ -1233,7 +1233,7 @@ def check_segmentation(ctx: CheckContext) -> CheckResult | None:
             return None
         from stackhull.lifecycle import segment  # the migration imports this module's kin
 
-        try:  # name the permanent reason the schedule will never retry (B2): startup/schedule leave it here
+        try:  # name the permanent reason the schedule will never retry: startup/schedule leave it here
             why = segment.blocked(ctx) if ctx.docker is not None else None
         except Exception:  # a doctor check never fails on a probe
             why = None
@@ -1311,7 +1311,7 @@ def check_vpn_sidecars(ctx: CheckContext) -> CheckResult | None:
 
 
 # Cloudflare's public DNS resolver (1.1.1.1 and 2606:4700:4700::1111), a documented, well-known anycast service
-# that answers TCP 443 on both families. Literals, so the probe needs no DNS through the tunnel (R68).
+# that answers TCP 443 on both families. Literals, so the probe needs no DNS through the tunnel.
 TUNNEL_PROBE_HOSTS = ("1.1.1.1", "2606:4700:4700::1111")
 TUNNEL_PROBE_PORT = 443
 _TUNNEL_SCRIPT = """
@@ -1378,7 +1378,7 @@ def _v6_running(ctx: CheckContext, tunnels: dict[str, tuple[str | None, dict[str
 
 
 def check_vpn_ipv6(ctx: CheckContext) -> CheckResult | None:
-    """``vpn.ipv6``: a running tunnel with an IPv6 address where IPv4 connects and IPv6 does not (R68).
+    """``vpn.ipv6``: a running tunnel with an IPv6 address where IPv4 connects and IPv6 does not.
 
     Members then try IPv6 first and stall. A tunnel down on both families is left to ``vpn.shared`` and the gate.
     """
@@ -1482,7 +1482,7 @@ def check_vpn_notes(ctx: CheckContext) -> CheckResult | None:
 
 
 def gpu_result(mode: str, facts: GpuFacts) -> CheckResult:
-    """Judge one ``gpu`` mode (``dri`` or ``nvidia``) against the host facts (ARCH section 19)."""
+    """Judge one ``gpu`` mode (``dri`` or ``nvidia``) against the host facts."""
     if mode == "dri":
         data = {"nodes": list(facts.dri_nodes), "gids": list(facts.dri_gids)}
         if not facts.dri_render:

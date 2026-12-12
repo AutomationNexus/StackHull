@@ -997,7 +997,7 @@ def render_shared_vpn(group: Mapping[str, Any], members: Sequence[SharedMember],
                       secrets: frozenset[str], rev: int = 1, connected: Sequence[str] = (),
                       port_filter: Sequence[port_filter_mod.FilterNet] = (), files_dir: str | None = None,
                       supports_gw_priority: bool = False, forward_auth: bool = False) -> RenderResult:  # fmt: skip
-    """Render ``cs-vpn``: one gluetun whose namespace every member joins (ARCH section 18).
+    """Render ``cs-vpn``: one gluetun whose namespace every member joins.
 
     It carries the union of the members' aliases, published ports and extra hosts, and their LAN
     subnets after its own; the tunnel rules are the per-app ones.
