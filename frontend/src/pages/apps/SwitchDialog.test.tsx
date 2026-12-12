@@ -107,7 +107,7 @@ test('the confirm needs a re-auth: it asks, then retries once', async () => {
 // -- WP-261g: the target is a new install, so a risky placement of it needs an acknowledgement ------------------------
 
 test('a 422 for the target risk is shown, and only the next confirm, with it in view, acknowledges it', async () => {
-  const sentence = 'RustDesk has no login of its own, and a LAN port skips the Stackhull sign-in: anyone on your network can open it.'
+  const sentence = 'RustDesk has no login of its own, and a LAN port skips the StackHull sign-in: anyone on your network can open it.'
   const bodies: Record<string, unknown>[] = []
   stubFetch({
     'GET /api/apps/rustdesk/switch/preview?from=betterdesk&keep_days=7': res(preview('h1')),

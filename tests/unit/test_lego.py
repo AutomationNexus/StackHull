@@ -201,7 +201,7 @@ def test_csr_run_mounts_the_csr_read_only_and_returns_no_key(rt):
     run = rt.docker.lego_runs[0]
     assert run["csr"] == csr and run["token"] is None
     assert {t: ro for _, t, ro in run["mounts"]}["/run/cs"] is True
-    assert out.key == b""  # lego never sees the key; Stackhull holds it
+    assert out.key == b""  # lego never sees the key; StackHull holds it
     from cryptography import x509
 
     leaf = x509.load_pem_x509_certificates(out.fullchain)[0]

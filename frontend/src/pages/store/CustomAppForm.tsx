@@ -203,9 +203,9 @@ function Editor({ id, initial, installed }: { id: string | null; initial: Draft;
             <Field label="Auth" id="ca-auth" error={err('auth')}>
               <select id="ca-auth" aria-invalid={Boolean(err('auth')) || undefined} value={d.auth}
                 onChange={(e) => set('auth', e.target.value as Draft['auth'])}>
-                <option value="sso">Stackhull login on every page</option>
+                <option value="sso">StackHull login on every page</option>
                 {/* a custom app has no bypass paths, so sso+bypass is plain sso (WP-244); kept only for an older definition */}
-                {d.auth === 'sso+bypass' && <option value="sso+bypass">Stackhull login on every page (older setting)</option>}
+                {d.auth === 'sso+bypass' && <option value="sso+bypass">StackHull login on every page (older setting)</option>}
                 <option value="app" disabled={!d.own_login}>Its own login only</option>
               </select>
             </Field>

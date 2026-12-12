@@ -90,7 +90,7 @@ def major_reason(tag: str) -> str:
 def untested_reason(tag: str, ceiling: str | None = None) -> str:
     """Return the note of a scheduled run that leaves a release above the tested ceiling for a manual apply."""
     tested = f" ({ceiling})" if ceiling else ""
-    return f"untested_requires_allow: {tag} is above the version Stackhull has tested{tested}; apply it by hand"
+    return f"untested_requires_allow: {tag} is above the version StackHull has tested{tested}; apply it by hand"
 
 
 def held_reason(tag: str) -> str:
@@ -505,7 +505,7 @@ class _Update:
             self._refuse("untested_requires_allow", untested_reason(offer, u.ceiling).split(": ", 1)[1])
         if not self.allow_untested:
             need = "allow_untested and allow_major" if major and not self.allow_major else "allow_untested"
-            self._refuse("untested_requires_allow", f"{key}: {offer} is above the version Stackhull has "
+            self._refuse("untested_requires_allow", f"{key}: {offer} is above the version StackHull has "
                                                     f"tested ({u.ceiling}); apply it with {need}")  # fmt: skip
         self.untested[key] = {"container": key, "from": running, "to": offer, "ceiling": u.ceiling or ""}
 

@@ -21,7 +21,7 @@ answered 303 to ``/login/``), so Traefik's address gets no pass and the manifest
 
 ``host_whitelist`` is not a nicety. While a login is set SABnzbd skips its hostname check (every ``Host`` passed in the
 smoke); the moment the login is off the list is enforced, and an empty one refuses even ``sabnzbd`` with a 403 "Hostname
-verification failed" (a bare IP still passes). Every arr reaches SABnzbd as ``sabnzbd``, so the list always holds the Stackhull
+verification failed" (a bare IP still passes). Every arr reaches SABnzbd as ``sabnzbd``, so the list always holds the StackHull
 alias, the alias with its port and the public host (``ctx.app.host``, ``None`` without a domain). Entries are only ever
 added, never removed: the operator's own names stay, and an old FQDN stays after a domain change. A domain change with no
 linked consumer reaches the whitelist at the next ``configure``.
@@ -65,7 +65,7 @@ def _bare(value):
 
 
 def _names(ctx):
-    """Return the host names the whitelist must hold: the Stackhull alias, the alias with its port, the public host."""
+    """Return the host names the whitelist must hold: the StackHull alias, the alias with its port, the public host."""
     out = ["sabnzbd", f"sabnzbd:{PORT}"]
     if ctx.app.host:
         out.append(ctx.app.host.lower())

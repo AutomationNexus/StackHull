@@ -56,7 +56,7 @@ def test_lan_is_refused_for_an_app_with_a_web_page_and_no_login_of_its_own():
             plan("appsso", src, "lan", registry=FIXTURE_APPS)
         assert caught.value.code == exposure_move.LAN_NO_LOGIN
         assert "no login of its own" in str(caught.value)
-    assert exposure_move.refusal(m, WITH_DOMAIN, "domain") is None  # Stackhull sign-in is what puts it on the domain
+    assert exposure_move.refusal(m, WITH_DOMAIN, "domain") is None  # StackHull sign-in is what puts it on the domain
     # WP-261i: no bundled app without its own login allows a LAN port, so the manifest's own list refuses first
     assert not BUNDLED.get("heimdall").own_login and "lan" not in BUNDLED.get("heimdall").exposure.allowed
     with pytest.raises(exposure_move.MoveRefused) as caught:
@@ -88,7 +88,7 @@ def test_an_app_with_both_logins_keeps_its_mode_from_internal_and_takes_its_defa
     assert plan("sonarr", "internal", "domain", auth="app").auth_to == "app"  # the mode kept for this move
     assert plan("sonarr", "internal", "domain", auth="sso+bypass").auth_to == "sso+bypass"
     assert plan("grafana", "internal", "domain", auth="sso").auth_to == "sso"
-    # a LAN port skips Stackhull sign-in, so a stored ``app`` was inert there: the manifest default decides
+    # a LAN port skips StackHull sign-in, so a stored ``app`` was inert there: the manifest default decides
     # (WP-261i: sonarr's default is now its own login, so a stored ``app`` lands on ``app``, not the SSO mode)
     assert plan("sonarr", "lan", "domain", auth="app").auth_to == "app"
     assert plan("grafana", "lan", "domain", auth="sso").auth_to == "app"
@@ -321,7 +321,7 @@ def test_a_policy_app_back_on_the_domain_lands_on_its_login_only_when_checked_on
 
     A LAN port ran it on its own login; landing on the domain is the one place the plan cannot see the app, so the
     move itself is the backstop (``lifecycle/edge._settled_auth``): only ``on`` lands on ``app``, and ``off`` or an
-    answer Stackhull could not get lands on its SSO mode, where ``login_guard`` keeps it if the login stays off.
+    answer StackHull could not get lands on its SSO mode, where ``login_guard`` keeps it if the login stays off.
     """
     m = place(world, "sonarr", "lan", auth="app")
     monkeypatch.setattr(login_guard, "login_state", lambda ctx, app_id: state)
@@ -333,7 +333,7 @@ def test_a_policy_app_back_on_the_domain_lands_on_its_login_only_when_checked_on
 
 @pytest.mark.parametrize("probe", ["off", "unknown"])
 def test_a_lan_landing_of_an_unconfirmed_login_is_refused(world, monkeypatch, probe):
-    """WP-273a (audit L4): a LAN port skips Stackhull's sign-in, so its own login must be confirmed before it lands there."""
+    """WP-273a (audit L4): a LAN port skips StackHull's sign-in, so its own login must be confirmed before it lands there."""
     m = place(world, "sonarr", "domain", auth="sso")  # the unconfirmed row a first install leaves
     monkeypatch.setattr(login_guard, "login_state", lambda ctx, app_id: probe)
     before, redeploys = state(world, m), list(world.acts)
@@ -375,7 +375,7 @@ def test_a_staged_app_cannot_take_a_lan_port_until_its_setup_is_finished(world, 
 
 
 def test_a_lan_landing_of_an_app_outside_the_policy_is_not_re_verified(world, monkeypatch):
-    """L4 stays on the policy's apps: one Stackhull preseeded before the first start is not probed again (``login_policy``)."""
+    """L4 stays on the policy's apps: one StackHull preseeded before the first start is not probed again (``login_policy``)."""
     calls = []
     monkeypatch.setattr(login_guard, "login_state", lambda ctx, app_id: calls.append(app_id) or "unknown")
     m = place(world, "adguard", "domain", auth="app")
@@ -411,7 +411,7 @@ def test_a_tcp_app_has_its_entrypoints_follow_the_move(life, tmp_path, monkeypat
 
 
 def without_the_guard(real, app_id, calls):
-    """Wrap ``render_edge`` so its first call leaves ``app_id``'s router without Stackhull sign-in (a broken render)."""
+    """Wrap ``render_edge`` so its first call leaves ``app_id``'s router without StackHull sign-in (a broken render)."""
 
     def render(settings, apps, manager, **kw):
         out = real(settings, apps, manager, **kw)
@@ -438,7 +438,7 @@ def test_a_render_without_the_cs_guard_is_caught_and_the_app_is_put_back(world, 
     with pytest.raises(LifecycleError) as caught:
         edge.set_app_edge(ctx, "prometheus", exposure="domain")
     assert "was put back on internal" in str(caught.value) and "does not carry cs-sso@file" in str(caught.value)
-    assert "would be public with no Stackhull sign-in" in str(caught.value)
+    assert "would be public with no StackHull sign-in" in str(caught.value)
     assert state(world, m) == before  # row, routers, ports and DNS names are as they were
     assert len(calls) == 2 and ("redeploy_app", "prometheus") in world.acts
     assert sent == [] and not [r for r in activity.list_recent(world.db, 20) if r.action == "app.exposure"]

@@ -339,7 +339,7 @@ def test_a_rotated_api_key_is_one_the_exporter_accepts(exported, hooks, synced):
 
 def test_a_held_api_key_the_exporter_refuses_is_refused_before_anything_stops(exported, hooks, synced):
     old = value(exported, "exported.key")
-    token = rotate.hold("a" * 21 + "-" + "b" * 21)  # 43 URL-safe characters: what an older Stackhull generated
+    token = rotate.hold("a" * 21 + "-" + "b" * 21)  # 43 URL-safe characters: what an older StackHull generated
     with pytest.raises(LifecycleError, match="20-32 letters or digits"):
         rotate.rotate_secret(StubCtx(exported), "exported", "key", token)
     assert value(exported, "exported.key") == old
