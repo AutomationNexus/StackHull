@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib
 import re
 from pathlib import Path
@@ -11,14 +12,75 @@ from stackhull.lifecycle import attention
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src"
 MODEL = ROOT / "frontend" / "src" / "pages" / "attention" / "model.ts"
+ATTENTION = "stackhull.lifecycle.attention"
 
 
-def _import_registering_modules() -> None:
-    """Import every module that adds a source, so ``_SOURCES`` is the list the running server has."""
+def _module_name(path: Path) -> str:
+    parts = path.relative_to(SRC).with_suffix("").parts
+    return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+
+
+def _names_for(tree: ast.Module, module: str) -> tuple[set[str], dict[str, str]]:
+    """How ``module`` refers to the attention module, and which bare names stand for ``register`` and ``Item``."""
+    modules: set[str] = set()
+    bare: dict[str, str] = {}
+    if module == ATTENTION:
+        bare.update(register="register", Item="Item")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name == ATTENTION and a.asname:
+                    modules.add(a.asname)
+        elif isinstance(node, ast.ImportFrom) and node.module == "stackhull.lifecycle":
+            modules.update(a.asname or a.name for a in node.names if a.name == "attention")
+        elif isinstance(node, ast.ImportFrom) and node.module == ATTENTION:
+            bare.update({a.asname or a.name: a.name for a in node.names if a.name in ("register", "Item")})
+    return modules, bare
+
+
+def _called(call: ast.Call, modules: set[str], bare: dict[str, str]) -> str | None:
+    f = call.func
+    if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in modules:
+        return f.attr if f.attr in ("register", "Item") else None
+    if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Attribute) and f.attr in ("register", "Item"):
+        return f.attr if ast.unparse(f.value) == ATTENTION else None
+    return bare.get(f.id) if isinstance(f, ast.Name) else None
+
+
+def _literal(call: ast.Call, position: int, keyword: str) -> str | None:
+    node = call.args[position] if len(call.args) > position else None
+    node = next((k.value for k in call.keywords if k.arg == keyword), node)
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _server_kinds() -> set[str]:
+    """Every registered source name and every literal item kind, read from the source and from the live registry.
+
+    The source is parsed rather than searched, so an aliased or bare import, a call inside a function and a
+    commented-out line are all read for what they are. Every module that registers is imported as well, so a
+    source registered in a loop is in ``attention._SOURCES``.
+    """
+    kinds: set[str] = {"source.error"}  # ``collect`` adds this one itself
     for path in sorted((SRC / "stackhull").rglob("*.py")):
-        if "attention.register(" in path.read_text(encoding="utf-8"):
-            parts = path.relative_to(SRC).with_suffix("").parts
-            importlib.import_module(".".join(parts[:-1] if parts[-1] == "__init__" else parts))
+        module = _module_name(path)
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        modules, bare = _names_for(tree, module)
+        if not modules and not bare:
+            continue
+        registers = False
+        for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
+            what = _called(call, modules, bare)
+            if what == "register":
+                registers = True
+                kinds.add(_literal(call, 0, "name") or "")
+            elif what == "Item":
+                kind = _literal(call, 1, "kind")
+                assert kind, f"{path.relative_to(ROOT)}:{call.lineno} builds an attention item whose kind is not a literal"
+                kinds.add(kind)
+        if registers:
+            importlib.import_module(module)
+    kinds.discard("")
+    return kinds | set(attention._SOURCES)
 
 
 def _panel_kinds() -> set[str]:
@@ -28,10 +90,9 @@ def _panel_kinds() -> set[str]:
     return set(re.findall(r"\[\s*'([^']+)'\s*,", table.group(1)))
 
 
-def test_every_attention_kind_the_server_registers_has_a_panel_icon():
-    _import_registering_modules()
-    # a source's items carry its registered name as their kind; only ``collect`` adds ``source.error`` itself
-    server = set(attention._SOURCES) | {"source.error"}
+def test_every_attention_kind_the_server_can_send_has_a_panel_icon():
+    server = _server_kinds()
+    assert "exposure.rolled_back" in server, "the source scan missed a kind registered outside the attention module"
     panel = _panel_kinds()
     assert panel, "no kinds were read from the panel's icon table"
     missing = sorted(server - panel)
