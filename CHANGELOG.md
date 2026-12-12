@@ -6,6 +6,11 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The authenticator issuer stays `Stackhull`; an authenticator enrolled before a display rename of the
+  product keeps its label, with no re-enrolment needed.
+
 ## [1.1.2] - 2026-12-12
 
 A one-fix release. BetterDesk's backup no longer stops its containers; there are no migrations,
@@ -489,7 +494,8 @@ Polish found by the 1.0.0 fresh-install smoke test. No migrations, no pin change
   wheel or version): it no longer waits out the full result-poll timeout for a result
   file that a pre-swap refusal never writes.
 
-[Unreleased]: https://github.com/AutomationNexus/StackHull/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/AutomationNexus/StackHull/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/AutomationNexus/StackHull/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/AutomationNexus/StackHull/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/AutomationNexus/StackHull/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/AutomationNexus/StackHull/compare/v1.0.1...v1.0.2
