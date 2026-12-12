@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 from _cli_helpers import build_runtime, configure
 from _lifecycle_helpers import serve
+from v1_fixture import build_v1
 
 import stackhull.api.lifespan  # noqa: F401  (imports the API lifespan module, which pulls in the job-kind modules it needs)
 from stackhull.apps import generation_upgrade as gu
@@ -27,6 +28,7 @@ from stackhull.certs import jobs as cert_jobs
 from stackhull.certs import preflight as cert_preflight
 from stackhull.core import jobs
 from stackhull.lifecycle import install, records, redeploy
+from stackhull.migrate import jobs as migrate_jobs
 from stackhull.net import forward
 from stackhull.updates import check as update_check
 
@@ -93,6 +95,9 @@ def world(request, state_dir, tmp_path, monkeypatch):
     monkeypatch.setattr(redeploy, "write_docker_config", lambda *a: None)
     monkeypatch.setattr(install, "run_checks", lambda ctx, phase: [])
     monkeypatch.setenv("CS_INSTALL_ROOT", str(tmp_path / "install"))
+    # the dry-run reads the host's own v1 install: always a synthetic one, never this machine's
+    v1 = build_v1(tmp_path, extras=True)
+    monkeypatch.setattr(migrate_jobs, "make_host_env", lambda: v1.env)
     opened, drivers = [], []
 
     def build(shipped=(), installed=True):
