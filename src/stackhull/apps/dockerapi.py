@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from stackhull.core import naming
+
 if TYPE_CHECKING:
     from stackhull.apps.manifest import AppManifest
 
@@ -120,4 +122,4 @@ def service(app_id: str) -> str:
 
 def volume_name(app_id: str) -> str:
     """Return the Docker name of the volume that carries an app's proxy socket."""
-    return f"cs-{app_id}-{KEY}"
+    return naming.dockerapi_volume(app_id)
