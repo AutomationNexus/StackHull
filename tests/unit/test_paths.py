@@ -16,6 +16,9 @@ def test_env_wins_over_toml_and_toml_over_default(tmp_path):
     toml = _toml(tmp_path, toml_dir)
     assert state_dir({"CS_STATE_DIR": env_dir}, toml) == tmp_path / "from_env"
     assert state_dir({}, toml) == tmp_path / "from_toml"
+    both = {"HULL_STATE_DIR": (tmp_path / "next").as_posix(), "CS_STATE_DIR": env_dir}
+    assert state_dir(both, toml) == tmp_path / "next"
+    assert state_dir({"HULL_STATE_DIR": "", "CS_STATE_DIR": env_dir}, toml) == tmp_path / "from_env"
     assert state_dir({}, tmp_path / "missing.toml") == DEFAULT_STATE_DIR
 
 

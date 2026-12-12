@@ -151,3 +151,23 @@ def test_the_start_also_repoints_the_command_links(host, monkeypatch):
     started(monkeypatch)()
     assert os.readlink(bin_dir / "cs") == NEW and os.readlink(bin_dir / "stackhull") == "/somewhere/else"
     assert Recorder.calls == ["daemon-reload"]
+
+
+def _dropin(host, name, text):
+    d = host.unit.with_name(host.unit.name + ".d")
+    d.mkdir(parents=True, exist_ok=True)
+    (d / name).write_text(text)
+
+
+def test_doctor_lists_variables_a_drop_in_sets(host):
+    _dropin(host, "state.conf", '[Service]\nEnvironment="CS_STATE_DIR=/srv/state" OTHER=1\n')
+    _dropin(host, "log.conf", "[Service]\nEnvironment=CS_LOG_LEVEL=debug\nEnvironment=HULL_STATE_DIR=/srv/s\n")
+    res = unit_exec_check.check_legacy_env(ctx())
+    assert res.status == "ok"
+    assert res.data["variables"] == {"CS_LOG_LEVEL": ["log.conf"], "CS_STATE_DIR": ["state.conf"],
+                                     "HULL_STATE_DIR": ["log.conf"]}  # fmt: skip
+
+
+def test_no_drop_in_variables_means_no_report(host):
+    _dropin(host, "limits.conf", "[Service]\nLimitNOFILE=65536\nEnvironment=OTHER=1\n")
+    assert unit_exec_check.check_legacy_env(ctx()) is None

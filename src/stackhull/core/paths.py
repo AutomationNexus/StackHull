@@ -15,6 +15,8 @@ from stackhull.core import naming
 log = logging.getLogger(__name__)
 
 ENV_VAR = naming.env("STATE_DIR")
+NEXT_ENV_VAR = "HULL_STATE_DIR"  # read before ENV_VAR, so a unit can set the name later releases read
+ENV_VARS = (NEXT_ENV_VAR, ENV_VAR)
 DEFAULT_CS_TOML = Path("/etc/stackhull") / naming.CONFIG_FILE
 DEFAULT_STATE_DIR = Path("/var/lib/stackhull")
 _SUBDIRS = ("secrets", "docker-config", "stacks", "jobs", "locks", "packs")
@@ -29,13 +31,14 @@ def _absolute(value: object, source: str) -> Path:
 def state_dir(
     env: Mapping[str, str] | None = None, cs_toml: Path = DEFAULT_CS_TOML
 ) -> Path:
-    """Resolve the state dir: ``CS_STATE_DIR``, then ``cs.toml``, then the default.
+    """Resolve the state dir: ``HULL_STATE_DIR``, ``CS_STATE_DIR``, then ``cs.toml``, then the default.
 
     Nothing is created here; a relative path is an error, never a guess.
     """
     env = os.environ if env is None else env
-    if env.get(ENV_VAR):
-        return _absolute(env[ENV_VAR], ENV_VAR)
+    for name in ENV_VARS:
+        if env.get(name):
+            return _absolute(env[name], name)
     try:
         data = tomllib.loads(Path(cs_toml).read_text(encoding="utf-8"))
     except FileNotFoundError:
