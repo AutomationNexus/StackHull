@@ -1,4 +1,4 @@
-"""WP-271: Immich's login policy. Its install window is the pure StackHull sign-in, with no unauthenticated path.
+"""Immich's login policy. Its install window is the pure StackHull sign-in, with no unauthenticated path.
 
 Immich's API holds the first-run claim (``POST /api/auth/admin-sign-up``, open until an admin exists), so the manifest
 declares no bypass path: the install renders ``sso`` and nothing is reachable without the StackHull sign-in until the hook

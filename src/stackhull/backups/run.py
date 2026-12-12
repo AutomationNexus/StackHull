@@ -1,8 +1,8 @@
-"""Backup sets (ARCH section 16): ``backup.run``, GFS retention, ``reindex`` and the schedule.
+"""Backup sets: ``backup.run``, GFS retention, ``reindex`` and the schedule.
 
 A set is ``<backup_target>/<set-id>/`` (0700) holding ``manager.tar.gz``, ``apps/<id>.tar.gz`` and,
 written last, ``index.json``; a directory without a valid index is ``incomplete``. With
-``backups.encrypt`` on, every archive is encrypted (ADR-014) and the index records ``key_id``.
+``backups.encrypt`` on, every archive is encrypted and the index records ``key_id``.
 """
 
 from __future__ import annotations
@@ -71,7 +71,7 @@ def _when(set_id: str) -> datetime:
 
 def _target(rt: Any) -> Path:
     paths = rt.settings.paths
-    t = paths.backup_target or rt.paths.root / "backups"  # ARCH section 3: backups/ in the state dir
+    t = paths.backup_target or rt.paths.root / "backups"  # backups/ in the state dir
     if not Path(t).is_absolute():
         raise _Fail("preflight_target")
     t = Path(os.path.abspath(t))
@@ -157,7 +157,7 @@ def space_need(rt: Any, apps: list[str], with_manager: bool,
     """Return the backup target, the bytes a set of ``apps`` (and the manager) needs there, and its free bytes.
 
     The need is the uncompressed estimate x1.1 plus ``HEADROOM``, which is what ``_preflight`` refuses
-    below. Finalize asks for it before its pinned backup (WP-129). ``free`` replaces ``_free_bytes``.
+    below. Finalize asks for it before its pinned backup. ``free`` replaces ``_free_bytes``.
     """
     target = _target(rt)
     need = 0
@@ -184,7 +184,7 @@ def _schema_version(rt: Any) -> int:
 def _entry(res: archive.ArchiveResult, name: str, excludes: list[str]) -> dict[str, Any]:
     entry: dict[str, Any] = {"file": name, "sha256": res.sha256, "size": res.size, "excludes": excludes, "sqlite": res.methods}
     if res.refused:
-        entry["refused"] = list(res.refused)  # swapped after the walk (AUD-4)
+        entry["refused"] = list(res.refused)  # swapped after the walk
     if res.skipped_links:
         entry["skipped_links"] = list(res.skipped_links)  # left out: a restore's filter would refuse them
     return entry
@@ -284,7 +284,7 @@ def _write_index(setdir: Path, index: dict[str, Any]) -> None:
 
 
 def _notify(ctx: JobContext, err: str, app: str | None = None) -> None:
-    """Emit ``backup_failed`` (job id, the app if one, an error class) and mark it for WP-33."""
+    """Emit ``backup_failed`` (job id, the app if one, an error class) and mark it for the notifier."""
     fields: dict[str, Any] = {"job_id": ctx.job_id, "error": err}
     if app:
         fields["app"] = app
@@ -435,7 +435,7 @@ def _job(ctx: JobContext, params: dict[str, Any]) -> None:
             ctx.log("retention: failed")
     if status == "ok":
         return
-    err, app = (run.errors or [("archive", None)])[0]  # one failure, one message (WP-33)
+    err, app = (run.errors or [("archive", None)])[0]  # one failure, one message
     _notify(ctx, err, app)
     raise RuntimeError(f"backup {status}")
 
@@ -582,7 +582,7 @@ def list_sets(rt: Any) -> list[dict[str, Any]]:
     """Return every set, newest first, with ``apps`` and ``finished_at`` from its index (or ``None``).
 
     ``encrypted`` and ``key_id`` come from the same index; a set made while encryption was off is
-    listed as plain and stays plain (ADR-067).
+    listed as plain and stays plain.
     """
     reindex(rt)
     out = []

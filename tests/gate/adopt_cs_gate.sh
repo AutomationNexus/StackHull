@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# WP-3 adopt gate: rehearse `cs adopt` against a real cognitivesystems 1.10.1 host (the
-# disposable sandbox VM, as root). Never run this on the production VM.
+# Adopt gate: rehearse `cs adopt` against a real cognitivesystems 1.10.1 host (the
+# disposable test VM, as root). Never run this on the production VM.
 #
-# Setup on a fresh VM 202-like host:
+# Setup on a fresh, disposable host:
 #   - cognitivesystems 1.10.1 installed and serving several apps (its normal state)
 #   - StackHull installed but not started:  sudo sh install.sh --no-start
 #   - `cs` resolves to /opt/stackhull/current/bin/cs (install.sh links it)

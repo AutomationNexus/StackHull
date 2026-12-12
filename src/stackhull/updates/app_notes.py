@@ -1,4 +1,4 @@
-"""An app's own release notes, read on request from its GitHub releases (WP-250).
+"""An app's own release notes, read on request from its GitHub releases.
 
 The app's definition names a repository (``update.notes.repo``); StackHull asks the GitHub releases API for it
 and keeps the bodies of the releases a version move crosses, so the panel and ``cs updates notes`` carry
@@ -27,11 +27,11 @@ MAX_RELEASES = 50  # releases considered from one answer (the API's per_page)
 NOTE_TEXT_CAP = 6000  # characters of one release body carried to a client
 MAX_NOTES = 5  # releases a single move shows
 CACHE_TTL = 6 * 3600.0  # seconds an answer (or its failure) is reused
-REFRESH_COOLDOWN = 60.0  # seconds after an answer during which ``refresh`` reuses it (WP-251)
+REFRESH_COOLDOWN = 60.0  # seconds after an answer during which ``refresh`` reuses it
 
 
 class Answer(NamedTuple):
-    """One repository's notes as served (WP-252).
+    """One repository's notes as served.
 
     ``read_at`` is when ``notes`` were read from GitHub (a wall-clock epoch); ``stale`` names why a newer
     read failed while those older notes are served, and is ``None`` for a fresh answer.
@@ -110,8 +110,8 @@ def read(repo: str, *, refresh: bool = False, opener: Any = None, clock: Any = t
     ``refresh`` asks GitHub again (a user's explicit request), but not within ``REFRESH_COOLDOWN`` of the
     last answer, so a repeated click cannot spend the unauthenticated rate limit. A failure is cached too,
     so a rate limit or an outage is not retried on every page load; when the repository had a good answer
-    before, that answer is kept and served instead of the failure (WP-251), with the failure named in
-    ``stale`` and ``read_at`` still saying when those notes were read (WP-252).
+    before, that answer is kept and served instead of the failure, with the failure named in
+    ``stale`` and ``read_at`` still saying when those notes were read.
     """
     with _LOCK:
         flight = _INFLIGHT.setdefault(repo, threading.Lock())

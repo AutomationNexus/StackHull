@@ -1,4 +1,4 @@
-"""WP-187a: the external-routes API and ``cs routes``."""
+"""The external-routes API and ``cs routes``."""
 
 from __future__ import annotations
 

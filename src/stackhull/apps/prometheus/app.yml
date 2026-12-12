@@ -15,7 +15,7 @@ containers:
       notes:
         repo: prometheus/prometheus
     runs_as: uid
-    # ADR-093: on the private cs-observe network; off the CS network unless exposed by domain
+    # on the private cs-observe network; off the CS network unless exposed by domain
     link_networks: [observe]
     on_default_network: false
     web_port: 9090

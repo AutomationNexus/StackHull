@@ -1,4 +1,4 @@
-"""The DNS record model: identity, the owner comment and content normalisation (D24, ADR-085)."""
+"""The DNS record model: identity, the owner comment and content normalisation."""
 
 from __future__ import annotations
 

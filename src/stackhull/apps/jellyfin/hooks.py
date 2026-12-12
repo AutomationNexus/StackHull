@@ -2,7 +2,7 @@
 
 Notes
 -----
-Verified on a throwaway 12.4 container (WP-269 smoke):
+Verified on a throwaway 12.4 container (smoke test):
 
 * The image runs two processes: the setup one answers ``/health`` and ``/System/Info/Public`` 200 a few seconds after
   start, with a camelCase body (``startupWizardCompleted``), while every other endpoint answers 503 with its loading
@@ -146,7 +146,7 @@ def harvest(ctx):
         return
     token = _login(ctx, ctx.secrets.get("admin_password").reveal())
     if token is None:
-        ctx.secrets.kept("admin_password")  # WP-190: another login: not ours, never counted as in use
+        ctx.secrets.kept("admin_password")  # another login: not ours, never counted as in use
         raise LinkFailed(REFUSED.format(name=KEY_NAME))
     ctx.secrets.applied("admin_password")
     try:

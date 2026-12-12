@@ -1,4 +1,4 @@
-"""DNS extras (WP-201): CAA for Let's Encrypt and DANE-EE TLSA for SMTP on ``mail.<zone>``.
+"""DNS extras: CAA for Let's Encrypt and DANE-EE TLSA for SMTP on ``mail.<zone>``.
 
 Pure record builders, like ``dns.mail``: no call and no write. A TLSA record is emitted only while TLSA is
 active (``settings.dns.tlsa`` and the zone's DNSSEC status ``active``); the key handling and the rollover

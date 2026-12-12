@@ -1,4 +1,4 @@
-"""WP-36 part e: image cleanup keep set, candidates, and apply (with the Docker fake)."""
+"""Image cleanup keep set, candidates, and apply (with the Docker fake)."""
 
 from __future__ import annotations
 
@@ -83,7 +83,7 @@ def test_helper_pins_and_images_of_stopped_containers_are_kept(world):
 
 def test_every_ref_protected_image_refs_returns_is_kept_even_without_a_deployment_row(world, monkeypatch):
     rt, d, ids = world
-    put(d, "ledger", REPO_B, dg("6"), id_="id-6")  # in no deployment row (the WP-40 migration ledger)
+    put(d, "ledger", REPO_B, dg("6"), id_="id-6")  # in no deployment row (the migration ledger)
     assert dg("6") in cands(rt)
     monkeypatch.setattr(cleanup, "protected_image_refs", lambda r: {f"{REPO_B}@{dg('6')}"})
     assert dg("6") not in cands(rt)
