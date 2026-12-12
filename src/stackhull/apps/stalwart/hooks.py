@@ -687,6 +687,9 @@ def exchange_status(ctx):
         out["role_failure"] = {"attempts": fail[1], "retry_in": _backed_off(ctx)}
     if _generation(ctx) < 1 or not zone or pw is None:
         return out
+    if MAIN not in ctx.docker.containers():  # nothing to ask: the same plain answer the toggle gives
+        out["message"] = f"Stalwart's main container {MAIN} is missing: run `{RETRY}`"
+        return out
     try:
         out["enabled"] = _client(ctx, zone, pw).exchange_state()
     except JmapError:

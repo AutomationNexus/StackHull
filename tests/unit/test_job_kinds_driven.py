@@ -18,7 +18,7 @@ import pytest
 from _cli_helpers import build_runtime, configure
 from _lifecycle_helpers import serve
 
-import stackhull.api.lifespan  # noqa: F401  (importing the package registers every kind)
+import stackhull.api.lifespan  # noqa: F401  (imports the API lifespan module, which pulls in the job-kind modules it needs)
 from stackhull.apps import generation_upgrade as gu
 from stackhull.apps import generations
 from stackhull.apps import stalwart_exchange as sx
@@ -118,7 +118,11 @@ def world(request, state_dir, tmp_path, monkeypatch):
 
     yield build
     for thing in opened:
-        thing.shutdown() if hasattr(thing, "shutdown") else thing.close()
+        if hasattr(thing, "shutdown"):
+            thing.shutdown()
+            thing.server_close()
+        else:
+            thing.close()
     for driver in drivers:
         assert driver.allowed <= driver.ran, f"declared with @drives but never run: {sorted(driver.allowed - driver.ran)}"
 
@@ -136,9 +140,17 @@ def test_an_install_job_installs_the_app_and_records_it(world):
 @drives("app.stop", "app.start", "app.restart")
 def test_stop_start_and_restart_jobs_move_the_container(world):
     d = world()
+
+    def state():
+        return {c.name: c.status for c in d.rt.docker.list_containers({})}["cs-web"]
+
+    assert state() == "running"
     assert "-- stop" in d.ok("app.stop", {"app": "web"})
+    assert state() != "running"
     assert "health gate passed" in d.ok("app.start", {"app": "web"})
+    assert state() == "running"
     assert "health gate passed" in d.ok("app.restart", {"app": "web"})
+    assert state() == "running"
 
 
 @drives("app.stop", "app.start", "app.redeploy", "secret.rotate", "secret.reharvest", "app.close_ports")
@@ -339,8 +351,9 @@ def test_a_migrate_rollback_job_without_a_migration_is_refused(world):
 @drives("system.self_update")
 def test_a_self_update_job_refuses_a_version_that_is_not_higher(world):
     d = world()
-    d.refused("system.self_update", {"version": "0.0.1", "ts": "20261211T000000Z"},
-              "0.0.1 is not higher than the running version")
+    # "0" is below every real version and below an uninstalled tree's "0+unknown", so it always stops before a venv
+    d.refused("system.self_update", {"version": "0", "ts": "20261211T000000Z"},
+              "0 is not higher than the running version")
 
 
 # --- backups, updates, certificates, removal ---------------------------------------------------------------------
@@ -453,16 +466,26 @@ def test_an_exchange_job_whose_container_is_gone_names_the_redeploy(world):
     assert _violations(d.rt) == 0
 
 
-def test_the_exchange_guard_passes_when_stalwart_is_installed_and_its_container_is_there(world, monkeypatch):
+def test_the_exchange_guard_passes_when_stalwart_is_installed_and_its_container_is_there(world):
     d = world(shipped=("stalwart",))
     records.upsert_app(d.rt.db, "stalwart", options={}, exposure="lan", auth_mode="app")
     records.mark_installed(d.rt.db, "stalwart", 1)
-
-    class C:
-        name = "cs-stalwart"
-
-    monkeypatch.setattr(d.rt.docker, "list_containers", lambda labels: [C()])
+    # the fake daemon filters by label, so the container must carry Stalwart's real compose project label
+    d.rt.docker.add_container("cs-stalwart", project="cs-stalwart")
     sx._check_present(d.rt)  # no raise: installed, and its main container is there
+
+
+def test_the_exchange_status_of_a_generation_one_app_without_a_container_answers_plainly(world):
+    d = world(shipped=("stalwart",))
+    records.upsert_app(d.rt.db, "stalwart", options={}, exposure="lan", auth_mode="app")
+    records.mark_installed(d.rt.db, "stalwart", 1)
+    generations.set_generation(d.rt.db, "stalwart", 1)
+    d.rt.secrets.set("stalwart.admin_password", "pw-for-the-test", kind="password", owner_app="stalwart")
+    got = sx.status(d.rt)
+    assert got.get("enabled") is None
+    assert "main container cs-stalwart is missing: run `cs redeploy stalwart`" in got["message"]
+    failed = d.rt.db.connection().execute("SELECT COUNT(*) FROM activity WHERE action = 'hook.failed'").fetchone()[0]
+    assert failed == 0 and _violations(d.rt) == 0
 
 
 def test_the_exchange_status_read_without_a_container_is_not_a_scope_violation(world):
