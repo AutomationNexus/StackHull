@@ -1,4 +1,4 @@
-"""The systemd unit, ``cs.toml`` and state tree the installer writes (ARCH sections 2 and 3; WP-39)."""
+"""The systemd unit, ``cs.toml`` and state tree the installer writes."""
 
 from __future__ import annotations
 
