@@ -546,7 +546,18 @@ def _state_refusal(rt: Any, paths: StatePaths, opt: Path, prev: str, new: str, e
         return f"the installed venv ({installed}) is not the one the last update installed ({new})"
     if not (opt / f"venv-{prev}" / "bin").is_dir():
         return f"the previous version's venv (venv-{prev}) is gone"
+    for version, role in ((prev, "the service would start after the swap"), (new, "starts the rollback finisher")):
+        if (missing := _missing_exec(opt, version)) is not None:
+            return f"missing_executable: {missing}, which {role}"
     return None
+
+
+def _missing_exec(opt: Path, version: str) -> str | None:
+    """Return what is wrong when ``venv-<version>`` lacks the executable a rollback launches, else ``None``."""
+    exe = opt / f"venv-{version}" / "bin" / naming.INTERNAL_EXEC
+    if exe.is_file() and os.access(exe, os.X_OK):
+        return None
+    return f"venv-{version} has no runnable bin/{naming.INTERNAL_EXEC}"
 
 
 def run_job(ctx: JobContext, params: dict[str, Any], opt: Path) -> None:
@@ -605,6 +616,8 @@ def finisher_refusal(paths: StatePaths, opt: Path, doc: dict[str, Any]) -> tuple
         return "state_changed", "state_changed: the last update is no longer the one this rollback undoes"
     if selfupdate.installed_version(opt) != cur or not (opt / f"venv-{prev}" / "bin").is_dir():
         return "state_changed", "state_changed: the installed venvs changed since the rollback was queued"
+    if (missing := _missing_exec(opt, prev)) is not None:
+        return "state_changed", f"state_changed: {missing} since the rollback was queued"
     backup = paths.selfupdate / uts / naming.DB_FILE
     if (old_ids := backup_ids(backup)) is None or not paths.db.is_file():
         return "state_changed", "state_changed: the pre-update database backup is gone"
