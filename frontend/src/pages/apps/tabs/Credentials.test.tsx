@@ -153,18 +153,19 @@ test('the enter form clears its input after submit and never shows the value, al
   expect(document.body).not.toHaveTextContent('test-value-2')
 })
 
-test('reset is offered only for rotatable preseed secrets and its job is handed over', async () => {
+test('reset is offered for every rotatable secret, preseed or hooked harvest-none, and its job is handed over', async () => {
   stubFetch({
     ...auth,
-    'GET /api/apps/sonarr/credentials': list(cred('api_key'), cred('made', { harvest: 'readback', rotatable: false })),
+    'GET /api/apps/sonarr/credentials': list(cred('api_key'), cred('seeded', { harvest: 'none' }),
+      cred('made', { harvest: 'readback', rotatable: false })),
     'PUT /api/apps/sonarr/secrets/api_key': res({ app: 'sonarr', secret: 'api_key', action: 'reset', job_id: 6 }, 202),
   })
   const onJob = vi.fn()
   show(false, onJob)
   await screen.findByLabelText('made')
-  expect(screen.getAllByRole('button', { name: 'Reset to this value' })).toHaveLength(1)
+  expect(screen.getAllByRole('button', { name: 'Reset to this value' })).toHaveLength(2)
   await userEvent.type(screen.getByLabelText('New value for api_key'), 'test-value-1')
-  await userEvent.click(screen.getByRole('button', { name: 'Reset to this value' }))
+  await userEvent.click(screen.getAllByRole('button', { name: 'Reset to this value' })[0])
   await vi.waitFor(() => expect(onJob).toHaveBeenCalledWith(6))
 })
 
