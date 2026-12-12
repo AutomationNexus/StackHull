@@ -155,11 +155,20 @@ def _guard_one(ctx: JobContext, app_id: str) -> None:
     if own_login_ready(ctx, app_id) != "off":
         return
     target = m.auth.default if m.auth.default != "app" else (m.sso_mode or "sso")  # the app's one SSO mode (WP-244)
-    with ctx.locked("edge", "network", f"app:{app_id}", f"app:{edge.TRAEFIK}"):
+    def switch() -> bool:
         now = records.get_app(rt.db, app_id)  # the probe ran unlocked: the operator may have switched it meanwhile
         if now is None or not now.installed or now.auth_mode != "app":
-            return
+            return False
         edge.set_app_edge(ctx, app_id, auth=target)
+        return True
+
+    # the edge change's own lock set: settling an earlier unfinished change can redeploy and rewrite watcher tiles
+    ok, switched = ctx.run_locked(lambda: edge.change_locks(rt, app_id), switch, label=f"{app_id} login guard")
+    if not ok:
+        ctx.log(f"{app_id}: the lock set kept changing; the guard tries again on its next run")
+        return
+    if not switched:
+        return
     activity.record(rt.db, actor="system", action="app.auth_mode", target=app_id,
                     detail={"from": "app", "to": target, "reason": "login_off"})  # fmt: skip
     events.emit("app_login_off", app=app_id)

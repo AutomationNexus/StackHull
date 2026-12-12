@@ -64,7 +64,7 @@ test('a page chunk that fails to load shows the Reload panel inside the shell, a
   mount('/settings/network')
   expect(await screen.findByRole('heading', { name: NOT_LOADED }, { timeout: 10_000 })).toBeInTheDocument()
   // the boundary is above the Suspense and below the shell: the nav is still there, and the page is not blank
-  expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument()
+  expect(screen.getByRole('navigation', { name: 'StackHull main' })).toBeInTheDocument()
   expect(screen.queryByText('Loading page')).not.toBeInTheDocument()
   // no id, no stack, no message dump for this case, and nothing reloaded by itself
   expect(screen.queryByText(/Error id:/)).not.toBeInTheDocument()
@@ -78,7 +78,7 @@ test('leaving the broken page resets the boundary: the next page loads', async (
   stubFetch(signedIn)
   mount('/settings/network')
   expect(await screen.findByRole('heading', { name: NOT_LOADED }, { timeout: 10_000 })).toBeInTheDocument()
-  await userEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Dashboard' }))
+  await userEvent.click(within(screen.getByRole('navigation', { name: 'StackHull main' })).getByRole('link', { name: 'Dashboard' }))
   expect(await screen.findByRole('heading', { name: 'Dashboard' }, { timeout: 10_000 })).toBeInTheDocument()
   expect(screen.queryByRole('heading', { name: NOT_LOADED })).not.toBeInTheDocument()
 })

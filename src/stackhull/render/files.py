@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import ipaddress
 import traceback
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from importlib import resources
 from importlib.resources.abc import Traversable
 from pathlib import Path
@@ -15,8 +16,11 @@ from pydantic import TypeAdapter, ValidationError
 
 from stackhull.apps.manifest import AppManifest, Subpath
 from stackhull.apps.switch import GROUPS
+from stackhull.net import ipam
 
 _SUBPATH = TypeAdapter(Subpath)
+# Proxy trust when no network is known yet (before setup, tests, previews): only the app itself, never every peer.
+TRUSTED_FALLBACK = ("127.0.0.1/32", "::1/128")
 # Outputs are config files and shell scripts, never HTML, so autoescape stays off.
 _ENV = SandboxedEnvironment(  # nosec B701
     undefined=jinja2.StrictUndefined, keep_trailing_newline=True, autoescape=False
@@ -72,15 +76,72 @@ def load_templates(app_id: str, root: Path | Traversable | None = None) -> dict[
     return _walk(files) if files.is_dir() else {}
 
 
+def open_subnets(subnet: str, gateway: Any) -> list[str]:
+    """Return ``subnet`` split around ``gateway``: a network's own gateway is never a proxy peer.
+
+    Docker sends a connection it proxies itself (host loopback, container-to-published-port, the IPv6 userland
+    proxy) from the network's gateway, so a peer that is the gateway could set the forwarded client address. The
+    remaining pieces cover the same addresses as ``subnet`` does minus the one. An unknown gateway, or one outside
+    the subnet, keeps the subnet whole.
+    """
+    try:
+        net = ipaddress.ip_network(subnet)
+        gw = ipaddress.ip_address(str(gateway))
+    except ValueError:
+        return [subnet]
+    if gw not in net:
+        return [subnet]
+    one = ipaddress.ip_network(f"{gw}/{net.max_prefixlen}")
+    if one == net:
+        return []
+    return [str(p) for p in sorted(net.address_exclude(one), key=lambda n: n.network_address)]
+
+
+def open_network(subnet: str, recorded: Any = None) -> list[str]:
+    """Return ``open_subnets`` for a network StackHull created: around its recorded gateway, else ``ipam.gateway_for``.
+
+    ``cs setup`` records no gateway for the core network, and ``net.network`` then creates it on ``gateway_for``; a
+    stack network is created on it too. So a missing record still names the real gateway. The file templates and the
+    hooks both go through here, so they leave out the same address.
+    """
+    gateway = recorded
+    if gateway is None:
+        try:
+            gateway = ipam.gateway_for(ipaddress.ip_network(subnet))
+        except ValueError:
+            gateway = None
+    return open_subnets(subnet, gateway)
+
+
+def app_trusted_cidrs(settings: Any, own: Iterable[str] = ()) -> tuple[str, ...]:
+    """Return the networks an app trusts forwarded client addresses from: its own stack net, then core, no duplicates.
+
+    Each network's gateway is left out (``open_network``). Never empty: with no network known the loopback-only
+    ``TRUSTED_FALLBACK`` applies, which trusts no other peer.
+    """
+    net = settings.network
+    cidrs = tuple(dict.fromkeys((*own, *net.trusted_proxy_cidrs)))
+    recorded = {str(net.v4_subnet): net.v4_gateway, str(net.v6_subnet): net.v6_gateway}
+    opened: list[str] = []
+    for cidr in cidrs:
+        opened.extend(open_network(cidr, recorded.get(cidr)))
+    return tuple(opened) or TRUSTED_FALLBACK
+
+
 def template_context(
-    manifest: AppManifest, settings: Any, options: Mapping[str, Any], route_domain: str | None = None
+    manifest: AppManifest, settings: Any, options: Mapping[str, Any], route_domain: str | None = None,
+    *, trusted_subnets: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Build the non-secret context shared by templates and ``env`` values.
 
     ``route_domain`` is the base domain the edge routes the app on (``lifecycle.edge.route_domain``: its
     certificate's, else ``edge.domain``); without it the app's host is built on ``edge.domain``. It sets
     ``app.fqdn``, ``app.url`` and ``app.group_fqdn``; ``edge.domain`` stays the panel's own domain.
+
+    ``trusted_subnets`` are the app's own stack-network CIDRs; ``network.trusted_subnets`` (a list) and
+    ``network.trusted_cidrs`` (comma-joined) add the core network's and fall back to loopback only.
     """
+    trusted = app_trusted_cidrs(settings, trusted_subnets)
     domain = route_domain or settings.edge.domain or ""
     fqdn = f"{manifest.http_host}.{domain}" if domain else ""
     group = GROUPS.get(manifest.switch.group) if manifest.switch is not None else None
@@ -102,7 +163,11 @@ def template_context(
             "pgid": settings.media.pgid,
             "umask": settings.media.umask,
         },
-        "network": {"name": settings.network.name},
+        "network": {
+            "name": settings.network.name,
+            "trusted_subnets": list(trusted),
+            "trusted_cidrs": ",".join(trusted),
+        },
         "edge": {"domain": settings.edge.domain or "", "https_port": settings.edge.https_port},
         "options": dict(options),
     }

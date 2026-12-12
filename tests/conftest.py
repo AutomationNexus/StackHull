@@ -33,9 +33,9 @@ def pytest_collection_modifyitems(config, items):
     if not sys.platform.startswith("linux"):
         skip = pytest.mark.skip(reason="requires Linux")
         for item in items:
-            if "linux" in item.keywords:
+            if item.get_closest_marker("linux") is not None:
                 item.add_marker(skip)
-    docker_items = [i for i in items if "docker" in i.keywords]
+    docker_items = [i for i in items if i.get_closest_marker("docker") is not None]
     if docker_items:
         reason = _docker_skip_reason()
         if reason:

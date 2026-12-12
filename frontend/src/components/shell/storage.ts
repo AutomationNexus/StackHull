@@ -44,12 +44,28 @@ export function writeRail(rail: boolean): void {
   }
 }
 
-/** Below 1024 px the sidebar starts as the rail (the same breakpoint as `.app` in components.css). */
-export function prefersRail(): boolean {
+/** The narrow viewport: the same breakpoint as `.app` in components.css. There the sidebar is the rail, and
+    expanding it opens an overlay drawer instead of widening the layout. */
+const NARROW_QUERY = '(max-width: 1024px)'
+
+/** Whether the viewport is narrow (1024 px or less). */
+export function isNarrow(): boolean {
   try {
-    return window.matchMedia('(max-width: 1024px)').matches
+    return window.matchMedia(NARROW_QUERY).matches
   } catch {
-    // no matchMedia: the expanded sidebar
+    // no matchMedia: a wide viewport
     return false
+  }
+}
+
+/** Call `onChange` whenever the viewport crosses the narrow breakpoint; returns the unsubscribe. */
+export function watchNarrow(onChange: () => void): () => void {
+  try {
+    const query = window.matchMedia(NARROW_QUERY)
+    query.addEventListener('change', onChange)
+    return () => query.removeEventListener('change', onChange)
+  } catch {
+    // no matchMedia (or no change events): the viewport is never re-read
+    return () => {}
   }
 }

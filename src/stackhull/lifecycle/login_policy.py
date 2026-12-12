@@ -79,7 +79,7 @@ def enroll(rt: Any, m: Any, rec: Any) -> None:
         # upgraded with the app already on SSO keeps the operator's mode, as every installed host must.
         _set(rt, m.id, KEPT, f"stored mode {rec.auth_mode!r} left alone")
         return
-    if rec.auth_mode == m.sso_mode:
+    if rec.auth_mode in m.sso_modes:
         _set(rt, m.id, PENDING, None)
     else:
         _set(rt, m.id, KEPT, f"stored mode {rec.auth_mode!r} left alone")
@@ -156,7 +156,7 @@ def _process(ctx: JobContext, app_id: str) -> None:
     rec = records.get_app(rt.db, app_id)
     if rec is None or not rec.installed:
         return
-    if rec.auth_mode != m.sso_mode:
+    if rec.auth_mode not in m.sso_modes:
         _set(rt, app_id, KEPT, f"stored mode {rec.auth_mode!r} left alone")
         return
     if _busy(rt, app_id, ctx.job_id):
@@ -173,10 +173,11 @@ def _process(ctx: JobContext, app_id: str) -> None:
         ctx.log(f"{app_id}: its own login is not confirmed ({detail}); the Stackhull sign-in stays on")
         return
     reason = "setup finished" if m.install_auth is not None else "own login verified"
-    with ctx.locked("edge", "network", f"app:{app_id}", f"app:{edge.TRAEFIK}"):
+    def switch() -> None:
         now = records.get_app(rt.db, app_id)  # the probe ran unlocked: the operator may have switched it meanwhile
-        if now is None or not now.installed or now.auth_mode != m.sso_mode:
+        if now is None or not now.installed or now.auth_mode not in m.sso_modes:
             return
+        stored = now.auth_mode  # name the actual stored SSO variant in the activity row and the log
         try:
             edge.set_app_edge(ctx, app_id, auth="app")
         except Exception as exc:  # noqa: BLE001 - one app never stops the rest; it stays where it is and retries
@@ -184,10 +185,15 @@ def _process(ctx: JobContext, app_id: str) -> None:
             ctx.log(f"{app_id}: the switch to its own login failed: {type(exc).__name__}")
             return
         activity.record(rt.db, actor="system", action="app.auth_mode", target=app_id,
-                        detail={"from": m.sso_mode, "to": "app", "reason": reason})  # fmt: skip
+                        detail={"from": stored, "to": "app", "reason": reason})  # fmt: skip
         events.emit("app_login_ready", app=app_id)
         _set(rt, app_id, SWITCHED, reason)
-        ctx.log(f"{app_id}: its own login works, so it moved from {m.sso_mode} to app")
+        ctx.log(f"{app_id}: its own login works, so it moved from {stored} to app")
+
+    # the edge change's own lock set: settling an earlier unfinished change can redeploy and rewrite watcher tiles
+    ok, _ = ctx.run_locked(lambda: edge.change_locks(rt, app_id), switch, label=f"{app_id} login policy")
+    if not ok:  # the row keeps its retry state, so the next run tries again
+        ctx.log(f"{app_id}: the lock set kept changing; the switch waits for the next run")
 
 
 def run_policy(ctx: JobContext, app_id: str | None = None) -> None:
