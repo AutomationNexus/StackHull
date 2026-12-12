@@ -7,6 +7,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from stackhull.core import naming
+
 RecordType = Literal["A", "AAAA", "CNAME", "TXT", "MX", "SRV", "CAA", "TLSA"]
 RECORD_TYPES: tuple[str, ...] = ("A", "AAAA", "CNAME", "TXT", "MX", "SRV", "CAA", "TLSA")
 Owner = Literal["cs", "hull", "manual", "foreign"]  # foreign: a live record without the owner comment
@@ -36,7 +38,7 @@ class Record:
     ttl: int = 300
     priority: int | None = None
     data: dict[str, Any] | None = None
-    owner: Owner = "cs"
+    owner: Owner = naming.DNS_OWNER
     source: str = "panel"
     proxied: bool | None = None
 
