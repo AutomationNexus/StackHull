@@ -17,7 +17,7 @@ from stackhull.api.listeners import BridgeSupervisor
 from stackhull.certs import adguard_dot
 from stackhull.certs import jobs as cert_jobs
 from stackhull.certs import swap as cert_swap
-from stackhull.core import stats_history
+from stackhull.core import hostmig, stats_history
 from stackhull.core.localtoken import ensure_local_token
 from stackhull.core.redaction import install_log_redaction
 from stackhull.core.runtime import Runtime, open_runtime
@@ -46,7 +46,8 @@ log = logging.getLogger(__name__)
 # recover_interrupted); SCHEDULES are register_schedule(scheduler) callables, called once at startup
 # to add their schedules.
 STARTUP_HOOKS: list[Callable[[Runtime], None]] = [
-    helper_sweep.sweep_helpers,  # first: a crashed first-start helper is removed and its app started again
+    hostmig.start_host_migration,  # first: a pre-rename host is moved before any app is started
+    helper_sweep.sweep_helpers,  # a crashed first-start helper is removed and its app started again
     alloc.backfill_startup, edge.start_triggers, fixtures.record_loaded,
     cert_swap.start_safety_net,
     cert_jobs.start_staged_issues,  # after the safety net: an issued certificate no swap stored is swapped, not reordered

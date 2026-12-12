@@ -91,6 +91,8 @@ def main(
                 return _serve(args)
             if args.command == "migrate" and args.dry_run:  # in-process, no runtime: it would create the state dir
                 return commands.migrate(args)
+            if args.command == "migrate-host":  # in-process, read-only: no runtime, no state tree
+                return commands.migrate_host_cmd(args)
             if args.command == "adopt":  # in-process, pre-runtime: the boot guard refuses a mid-adoption host
                 return commands.adopt(args)
             if args.command == "backup" and args.action == "restore" and args.manager:
