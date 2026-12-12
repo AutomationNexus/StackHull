@@ -572,11 +572,11 @@ def sync(ctx: Any, scope: dict[str, Any] | None = None, *, force_secrets: bool =
 def _sync_daemon(ctx: Any) -> None:
     """Keep Prometheus's scrape of the daemon current after every sync (WP-339b); a failure never fails the sync."""
     try:
-        from stackhull.links import daemon_scrape  # noqa: PLC0415 - it imports the hook context
+        from stackhull.links import daemon_scrape  # it imports the hook context
 
         if daemon_scrape.run(ctx):
             ctx.log("daemon scrape files synced (Prometheus restarts when they changed)")
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         if type(exc).__name__ == "JobCancelled":
             raise
         ctx.log(f"daemon scrape not synced: {type(exc).__name__}")
@@ -594,13 +594,13 @@ def _clear_degraded(rt: Any, scope: dict[str, Any], errored: set[str]) -> None:
     if narrow:
         return
     try:
-        from stackhull.lifecycle import switch_state  # noqa: PLC0415 - the lifecycle imports this module
+        from stackhull.lifecycle import switch_state  # the lifecycle imports this module
 
         if scope.get("app"):
             switch_state.clear_degraded(rt.db, {scope["app"]} - errored)
         else:
             switch_state.clear_degraded(rt.db, None, keep=errored)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log.debug("degraded flag not cleared: %s", exc)
 
 
@@ -619,8 +619,9 @@ def unlink(ctx: Any, row: sqlite3.Row, *, lock: bool = True) -> str | None:
     """Run the consumer's ``unlink_<cap>``; return the failure message, else ``None``.
 
     A missing hook is a failure, not a success: the objects the link created stay in the app while the row would be
-    marked inactive, so the run reports it instead of silently skipping. A hook that exists but is skipped on this
-    host (the v1 cutover defers it) is reported the same way: nothing was deleted, so nothing may claim it was.
+    marked inactive, so the run reports it instead of silently skipping. A hook that is skipped on this host (an
+    unlink hook is deferred while the app runs its v1 image) is reported as a failure: nothing was deleted, so
+    nothing may claim it was.
     """
     cons, prov, cap = row["consumer"], row["provider"], row["capability"]
     try:
@@ -634,7 +635,9 @@ def unlink(ctx: Any, row: sqlite3.Row, *, lock: bool = True) -> str | None:
         res = run_phase(ctx, cons, name, mode="reconcile", provider=prov,
                         link=LinkInfo(cap, "off", stored_refs(row)))  # fmt: skip
     if res.status == "skipped":  # the hook exists but this host skips it: nothing was deleted
-        return f"the {name} hook of {cons} was skipped on this host: nothing was deleted"
+        reason = (res.message or "").removeprefix(f"{name}: ").strip()
+        text = f"the {name} hook of {cons} was skipped on this host: nothing was deleted"
+        return f"{text} ({reason})" if reason else text
     return None if res.ok else res.message
 
 
@@ -657,6 +660,9 @@ def _unlink_job(ctx: Any, link_id: int) -> None:
         raise LinkError("invalid", f"unlink failed: {why}")
     if (why := unlink(ctx, row)) is not None:
         _unlink_failed(rt, row, why)
+        activity.record(rt.db, actor="system", action="link.unlink_failed", target=row["consumer"],
+                        detail={"provider": row["provider"], "capability": row["capability"],
+                                "error": redact(why)[:200]})  # fmt: skip
         raise LinkError("invalid", f"unlink failed: {why}")
     if row["provider"] not in records.installed_apps(rt.db):  # a provider removed while its row was kept: it is whole now
         with rt.db.transaction() as conn:
@@ -692,7 +698,7 @@ def _switch_job(ctx: Any, want: dict[str, str]) -> None:
             conn.execute("DELETE FROM links WHERE id = ?", (row["id"],))
     _ensure_rows(rt, [(cons, cap, new)])
     with rt.db.transaction() as conn:  # the operator's choice is no longer a kept leftover report
-        conn.execute("UPDATE links SET status = 'pending', last_error = NULL"
+        conn.execute("UPDATE links SET status = 'pending', last_error = NULL"  # nosec B608 - fixed SQL fragment
                      " WHERE consumer = ? AND capability = ? AND provider = ?"
                      f" AND (mode = 'auto' OR (mode = 'manual' AND {kept.SQL}))",  # a manual row keeps its own status
                      (cons, cap, new, kept.MARK))  # fmt: skip
