@@ -51,7 +51,7 @@ def backup(client: LocalClient, a: Any) -> int:
     on = False
     with contextlib.suppress(Exception):
         on = bool(client.get("/api/settings")["backups"]["values"]["encrypt"])
-    say("encryption: on, AES-256-GCM (see docs/updates-and-backups.md)" if on else "encryption: none (see docs/updates-and-backups.md)")
+    say(f"encryption: {'on, AES-256-GCM' if on else 'none'} (see docs/updates-and-backups.md)")
     return 0
 
 
@@ -194,7 +194,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     r.add_argument("--label", help="a note stored in the set's index")
     r.add_argument("--no-wait", action="store_true", help="print the job id and return")
     act.add_parser("list", help="the backup sets").add_argument("--json", action="store_true")
-    e = act.add_parser("encryption", help="show or switch the at-rest encryption of new sets (docs/updates-and-backups.md)")
+    e = act.add_parser("encryption",
+                       help="show or switch the at-rest encryption of new sets (docs/updates-and-backups.md)")
     ea = e.add_subparsers(dest="encryption_action", required=True)
     ea.add_parser("status", help="the setting, the key id and whether the recovery key was saved")
     ea.add_parser("on", help="encrypt new sets from now on (prints the recovery key the first time)")
