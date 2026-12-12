@@ -41,8 +41,10 @@ test('kindIcon falls back to one generic icon for any unknown kind', () => {
 test('every kind the server sends today has its own icon', () => {
   const generic = kindIcon('zzz.future')
   const kinds = [
-    'app.unhealthy', 'app.exited', 'vpn.namespace', 'job.failed', 'update.available', 'selfupdate.available',
-    'selfupdate.failed', 'cert.expiring', 'backup.stale', 'doctor.failing', 'disk.low', 'net.segment', 'source.error',
+    'app.unhealthy', 'app.exited', 'docker.unreachable', 'vpn.namespace', 'vpn.tunnel', 'job.failed',
+    'jobs.interrupted', 'jobs.stalled', 'jobs.overdue', 'update.available', 'update.interrupted',
+    'selfupdate.available', 'selfupdate.failed', 'cert.expiring', 'backup.stale', 'doctor.failing', 'disk.low',
+    'net.segment', 'exposure.rolled_back', 'source.error',
   ]
   for (const kind of kinds) expect(kindIcon(kind), kind).not.toBe(generic)
 })
