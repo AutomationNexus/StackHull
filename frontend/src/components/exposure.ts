@@ -17,7 +17,7 @@ export const NEEDS_DOMAIN = 'Needs a domain'
 
 /** What a new install puts at risk: the codes the API names in `lan_risks`. On a LAN port any of the
     three; on a domain with no StackHull sign-in in front of the app (its own login is the only one), only
-    `first_visitor_admin`. The name `lan_risks` is the API's, kept from WP-261c. `internal_ports_closed` is the
+    `first_visitor_admin`. The name `lan_risks` is the API's. `internal_ports_closed` is the
     move to `internal` that stops publishing host ports; the server sends its sentence in `lan_risk_messages`. */
 export type LanRisk = 'no_login' | 'first_visitor_admin' | 'needs_https' | 'internal_ports_closed'
 

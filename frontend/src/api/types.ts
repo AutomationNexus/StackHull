@@ -7431,7 +7431,7 @@ export interface components {
         };
         /**
          * LoginCheck
-         * @description Declarative probe: is the app's own login on?.
+         * @description Declarative probe for whether the app's own login is on.
          */
         LoginCheck: {
             /** Expect */

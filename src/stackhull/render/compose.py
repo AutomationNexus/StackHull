@@ -85,7 +85,7 @@ class RenderContext:
     # the validated ``ports`` rows and static addresses; render never re-derives validity
     binds: Sequence[HostBind] = ()
     addresses: Mapping[str, Mapping[str, str]] = field(default_factory=dict)  # key -> {v4, v6}
-    # extra-network attachments, addresses already literal; gw_priority needs a recent enough Docker
+    # extra-network attachments, addresses already literal; gw_priority needs Engine >= 28 and Compose >= 2.33
     attachments: Sequence[Attachment] = ()
     supports_gw_priority: bool = True
     # the cert whose whole directory the ``certs`` mount shows; None = not a consumer

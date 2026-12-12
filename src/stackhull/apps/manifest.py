@@ -778,7 +778,7 @@ class AuthSpec(_Model):
 
 
 class LoginCheck(_Model):
-    """Declarative probe: is the app's own login on?."""
+    """Declarative probe for whether the app's own login is on."""
 
     path: HttpPath
     expect: tuple[int | str, ...]

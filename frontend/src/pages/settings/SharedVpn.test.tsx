@@ -69,7 +69,7 @@ test('credentials show set/not set, are never prefilled, and the PUT carries no 
   expect(document.body).not.toHaveTextContent('k-fake-private')
 })
 
-// WP-324 (decision 3): an optional port-forwarding toggle on the shared tunnel; qBittorrent's listen port is
+// An optional port-forwarding toggle on the shared tunnel; qBittorrent's listen port is
 // set to the forwarded one. Off by default, and a stored true shows checked.
 test('the tunnel can ask the provider to forward a port; the saved body carries it', async () => {
   const f = stubFetch({
