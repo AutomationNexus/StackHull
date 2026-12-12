@@ -44,8 +44,8 @@ test('@fake-only the first-run wizard, token to dashboard', async ({ page }) => 
   await expect(page.getByRole('radio', { name: /Safe auto/ })).toBeChecked()
   await page.getByRole('button', { name: 'Continue' }).click()
 
-  // WP-262, "No domain for now": an app that needs a domain is not ticked, is disabled, and says why with a way back to
-  // the Domain step; the others say where they will live. WP-261i: an app with no login of its own can no longer take a
+  // "No domain for now": an app that needs a domain is not ticked, is disabled, and says why with a way back to
+  // the Domain step; the others say where they will live. An app with no login of its own can no longer take a
   // LAN port, so Heimdall needs a domain too and the no-login warning is never offered
   for (const name of ['Stalwart', 'Vaultwarden', 'Heimdall']) {
     const box = page.getByRole('checkbox', { name, exact: true })

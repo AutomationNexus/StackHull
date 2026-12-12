@@ -112,7 +112,7 @@ Polish found by the 1.0.0 fresh-install smoke test. No migrations, no pin change
 
 ### Added
 
-- First public release under the Stackhull name.
+- First public release under the StackHull name.
 - App packs: install a private or third-party app from a signed, hash-pinned pack
   without adding it to the bundled catalog.
 - Update profiles with safe automatic updates as the onboarding default.

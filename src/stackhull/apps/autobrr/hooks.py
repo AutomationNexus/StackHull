@@ -1,8 +1,8 @@
-"""autobrr hooks: claim onboarding, make the API key, and manage the download clients (LINKS sections 3 and 5, ADR-048).
+"""autobrr hooks: claim onboarding, make the API key, and manage the download clients.
 
 Notes
 -----
-Verified on the pinned image (M4 gate, WP-38; re-read at v1.91.0): onboarding and login are unchanged, and
+Verified on the pinned image (seen on a real host; re-read at v1.91.0): onboarding and login are unchanged, and
 ``POST /api/keys`` takes ``{"name", "scopes"}`` and answers 201 with the stored object. Since migration 101
 (``domain.APIKey``, ``internal/http/apikey.go``) autobrr keeps only the SHA-256 of a key: the clear value is in that
 201 and nowhere else, a key needs at least one ``resource:access`` scope (``downloaders:write`` implies read and is

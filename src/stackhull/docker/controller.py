@@ -2,7 +2,7 @@
 
 The Docker SDK handles inspect, networks, containers, exec, logs and events; the
 Compose CLI handles the per-app projects ``cs-<id>``.  Every Compose call goes
-through ``Docker._compose`` and needs a validated ``ProjectName`` (RISKS R14).
+through ``Docker._compose`` and needs a validated ``ProjectName``.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ log = logging.getLogger(__name__)
 
 DEFAULT_HOST = "unix:///var/run/docker.sock"
 MANAGED_LABEL = "io.stackhull.managed"
-# The predecessor's label namespace (adoption, WP-3). Docker labels are immutable, so containers and networks
+# The predecessor's label namespace (adoption). Docker labels are immutable, so containers and networks
 # rendered before the carve-out keep these forever: reads accept either namespace, writes only ours, and an
 # ordinary redeploy converges a container to our labels.
 LABEL_PREFIX = "io.stackhull."
@@ -79,7 +79,7 @@ class InvalidProjectName(ValueError):
 
 
 class V1ProjectRefused(InvalidProjectName):
-    """The shared v1 Compose project may never be targeted (RISKS R14)."""
+    """The shared v1 Compose project may never be targeted."""
 
 
 class UnmanagedRefused(Exception):
@@ -87,7 +87,7 @@ class UnmanagedRefused(Exception):
 
 
 class RestartNotObserved(Exception):
-    """A restart left ``State.StartedAt`` unchanged (RISKS R10)."""
+    """A restart left ``State.StartedAt`` unchanged."""
 
 
 # ---------------------------------------------------------------- types
@@ -95,7 +95,7 @@ class RestartNotObserved(Exception):
 
 @dataclass(frozen=True)
 class ProjectName:
-    """A validated Compose project name: ``cs-<id>`` only (RISKS R14)."""
+    """A validated Compose project name: ``cs-<id>`` only."""
 
     value: str
 
@@ -298,7 +298,7 @@ class DockerController(Protocol):
         """Stop a managed container."""
 
     def remove_container(self, name: str, *, force: bool = False) -> None:
-        """Remove one stopped managed container by name: no volumes; ``force`` only for a throwaway helper (D33)."""
+        """Remove one stopped managed container by name: no volumes; ``force`` only for a throwaway helper."""
 
     def v1_stop(self, name: str, timeout: int = 30) -> None:
         """Stop one v1 container (project ``stackhull``) by name; others raise ``UnmanagedRefused``."""
@@ -312,9 +312,9 @@ class DockerController(Protocol):
     def v1_scoped_up_no_deps(
         self, service: str, *, compose_file: Path, project_dir: Path, env_file: Path | None = None
     ) -> ComposeResult:
-        """Run the only compose call for the v1 project: ``up -d --no-deps --pull never <service>`` (RISKS R14).
+        """Run the only compose call for the v1 project: ``up -d --no-deps --pull never <service>``.
 
-        ``env_file`` is the snapshot copy of the live ``.env`` (RISKS R62), passed as ``--env-file``.
+        ``env_file`` is the snapshot copy of the live ``.env``, passed as ``--env-file``.
         """
 
     def restart_container(self, name: str, timeout: int = 30) -> RestartResult:
@@ -459,7 +459,7 @@ class DockerController(Protocol):
 
     def compose_create(self, project: ProjectName, stack_dir: Path, *, force_recreate: bool = False,
                        **kw: Any) -> ComposeResult:  # fmt: skip
-        """``compose up --no-start --remove-orphans``: create or re-create the containers, start none (WP-291)."""
+        """``compose up --no-start --remove-orphans``: create or re-create the containers, start none."""
 
     def compose_stop(self, project: ProjectName, stack_dir: Path, **kw: Any) -> ComposeResult:
         """``compose stop`` for one project."""
@@ -532,7 +532,7 @@ def _spawn(
                 except Exception:  # a broken callback must not stall the child's pipe
                     log.debug("on_line callback failed", exc_info=True)
 
-    reader = logctx.start_thread(pump)  # WP-338: keeps the job's log context
+    reader = logctx.start_thread(pump)  # keeps the job's log context
     timed_out = False
     try:
         code: int | None = proc.wait(timeout=timeout)
@@ -582,7 +582,7 @@ def legacy_label(key: str) -> str | None:
 
 
 def managed_labels(labels: Mapping[str, str] | None) -> bool:
-    """Return True when the labels mark a managed object: ours, or the predecessor's (adoption, WP-3)."""
+    """Return True when the labels mark a managed object: ours, or the predecessor's (adoption)."""
     have = labels or {}
     return have.get(MANAGED_LABEL) == "true" or have.get(LEGACY_MANAGED_LABEL) == "true"
 
@@ -928,7 +928,7 @@ class Docker:
         return container
 
     def inspect_container(self, name: str, *, include_env: bool = False) -> dict | None:
-        """Return the inspect dict, ``Config.Env`` removed unless ``include_env`` (S1)."""
+        """Return the inspect dict, ``Config.Env`` removed unless ``include_env``."""
         import docker.errors
 
         with self._errors():
@@ -987,7 +987,7 @@ class Docker:
             self._managed(name).stop(timeout=timeout)
 
     def remove_container(self, name: str, *, force: bool = False) -> None:
-        """Remove one managed container by name; volumes are kept, ``force`` is for a throwaway helper (WP-159, D33)."""
+        """Remove one managed container by name; volumes are kept, ``force`` is for a throwaway helper."""
         with self._errors():
             self._managed(name).remove(v=False, force=force)
 
@@ -1487,7 +1487,7 @@ class Docker:
         self, project: ProjectName, stack_dir: Path, *, force_recreate: bool = False, on_line=None,
         timeout: float = TIMEOUT_UP
     ) -> ComposeResult:  # fmt: skip
-        """``up --no-start --remove-orphans``: containers on the current networks, none started (WP-291)."""
+        """``up --no-start --remove-orphans``: containers on the current networks, none started."""
         args = ["up", "--no-start", "--remove-orphans", *(("--force-recreate",) if force_recreate else ())]
         return self._compose(project, stack_dir, args, timeout=timeout, on_line=on_line, with_config=True)
 

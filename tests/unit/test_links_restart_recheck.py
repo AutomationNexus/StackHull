@@ -1,4 +1,4 @@
-"""WP-346 (LIM-1): an app's auto links are re-checked after a start/restart/redeploy and after a crash restart."""
+"""An app's auto links are re-checked after a start/restart/redeploy and after a crash restart."""
 
 from __future__ import annotations
 

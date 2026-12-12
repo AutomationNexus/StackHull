@@ -1,4 +1,4 @@
-/* WP-337(d): zone backups: the empty state, restore confirmation, the result counts, and the write-cap refusal's
+/* zone backups: the empty state, restore confirmation, the result counts, and the write-cap refusal's
    "Restore anyway" (force) path. */
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'

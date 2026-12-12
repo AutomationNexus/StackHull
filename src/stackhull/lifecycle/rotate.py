@@ -1,4 +1,4 @@
-"""Rotate or re-harvest one app secret (WP-34a2, LINKS section 3).
+"""Rotate or re-harvest one app secret.
 
 A rotation never stores the new value before the app proves healthy with it: the hook gets it as a
 pending value and the stack is written from an overlay of the store. On a failed gate the old value

@@ -2,7 +2,7 @@
 
 Notes
 -----
-Verified on the pinned image (WP-266 spike, 2.11.2):
+Verified on the pinned image (spike, 2.11.2):
 
 * A fresh Cleanuparr has no account. ``POST /api/auth/setup/account`` makes it (201; 409 when the account exists but the
   setup is not closed yet), ``POST /api/auth/setup/complete`` closes it (403 on both once it is closed). Nothing here ever
@@ -16,7 +16,7 @@ Verified on the pinned image (WP-266 spike, 2.11.2):
   ``POST .../instances`` (201 and the object, the url gets a trailing slash), changed by ``PUT .../instances/{id}`` and
   removed by ``DELETE .../instances/{id}`` (204; 404 when it is gone). ``version`` is the API generation Cleanuparr offers:
   Sonarr 4, Radarr 6, Lidarr 3, Whisparr 2.
-* WP-265, read from the 2.11.2 source (``ArrConfigController``, ``arr-app-meta.ts``, ``DownloadClientTypeName``): Lidarr
+* Read from the 2.11.2 source (``ArrConfigController``, ``arr-app-meta.ts``, ``DownloadClientTypeName``): Lidarr
   has its own ``configuration/lidarr`` route with the one version ``3``; a ``Sabnzbd`` client (a Usenet one) takes
   ``host`` and ``apiKey``, its only credential (a username and password do not apply to it).
 * Every cleaning rule ships off. The one setting this hook writes beyond the connections is ``general.dryRun = true``,
@@ -254,9 +254,9 @@ def login_check(ctx):
     """``on`` only once the first-run setup is CLOSED; ``off`` while a first visitor could still claim it.
 
     Every ``/api`` route answers 401 without the key even while the setup is open (or after a restore without
-    ``users.db``), so a probe of ``/api/account`` cannot tell the two apart (WP-273a, audit M1). The
+    ``users.db``), so a probe of ``/api/account`` cannot tell the two apart. The
     unauthenticated ``GET /api/auth/status`` answers ``setupCompleted``: false on a fresh install, true once the
-    hook's ``_claim`` closed the setup (verified on 2.11.2 in the WSL smoke). No login is ever attempted: a wrong
+    hook's ``_claim`` closed the setup (verified on 2.11.2). No login is ever attempted: a wrong
     one counts toward Cleanuparr's lockout.
     """
     try:

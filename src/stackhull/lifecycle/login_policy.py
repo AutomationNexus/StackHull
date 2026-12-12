@@ -1,4 +1,4 @@
-"""The login-default policy: an app with its own login starts behind the StackHull sign-in, then moves to it (WP-261i).
+"""The login-default policy: an app with its own login starts behind the StackHull sign-in, then moves to it.
 
 Notes
 -----
@@ -75,7 +75,7 @@ def enroll(rt: Any, m: Any, rec: Any) -> None:
     if not m.staged_signin or m.id in rows(rt):
         return
     if m.install_auth is not None:
-        # D1 is a first-install rule: the install job creates the ``pending`` row (``stage_first_install``). A host
+        # This is a first-install rule: the install job creates the ``pending`` row (``stage_first_install``). A host
         # upgraded with the app already on SSO keeps the operator's mode, as every installed host must.
         _set(rt, m.id, KEPT, f"stored mode {rec.auth_mode!r} left alone")
         return
@@ -86,10 +86,10 @@ def enroll(rt: Any, m: Any, rec: Any) -> None:
 
 
 def stage_first_install(rt: Any, m: Any, mode: str) -> None:
-    """Mark a first install that rendered the SSO mode, so the policy knows it may switch it later (D1).
+    """Mark a first install that rendered the SSO mode, so the policy knows it may switch it later.
 
     Called by ``install._install_one`` for a fresh install (including the reinstall of a removed app). An installed
-    app (an upgrade or a redeploy) never gets its row changed, which is what keeps D1 to new installs only. Rows
+    app (an upgrade or a redeploy) never gets its row changed, which is what keeps this to new installs only. Rows
     survive removal, so a reinstall replaces the ``kept`` row an upgraded host's app got; a row the policy is already
     judging (``pending``, ``unconfirmed``, ``switched``) is left alone.
     """
@@ -242,7 +242,7 @@ def _needed(rt: Any) -> bool:
 
 
 def _submit_if_needed(rt: Any) -> int | None:
-    """Submit the job unless it is provably a no-op (WP-313): no job when no app has work. A failing check submits."""
+    """Submit the job unless it is provably a no-op: no job when no app has work. A failing check submits."""
     try:
         if not _needed(rt):
             return None
@@ -276,7 +276,7 @@ def check_policy(ctx: CheckContext) -> CheckResult:
 
 
 def check_lan_without_login(ctx: CheckContext) -> CheckResult:
-    """``edge.lan_without_login``: an installed app with no login of its own on a LAN port (WP-261i, grandfather)."""
+    """``edge.lan_without_login``: an installed app with no login of its own on a LAN port (grandfather)."""
     if ctx.db is None or ctx.registry is None:
         return CheckResult(LAN_CHECK, "ok", "no app without a login of its own is on a LAN port")
     found = []

@@ -90,7 +90,7 @@ test('the network checks run shows only the net.* results', async () => {
   expect(screen.queryByText(/docker.daemon/)).toBeNull()
 })
 
-// WP-324 (decision 3, WP-323c): the publish addresses the allocator binds LAN/Domain ports to. Empty is the wildcard.
+// The publish addresses the allocator binds LAN/Domain ports to. Empty is the wildcard.
 test('the publish addresses show their stored values and save only what changed', async () => {
   const f = stubFetch(routes({
     'GET /api/settings/network': net({ publish_ip_v4: '10.30.0.2', publish_ip_v6: '2001:db8:30::2' }),
