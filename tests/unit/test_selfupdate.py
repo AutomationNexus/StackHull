@@ -137,7 +137,8 @@ def test_install_is_hash_checked(opt, state_dir):
     assert all("--index-url" not in c and "-i" not in c for c in uv.calls)
     assert all(c[1] == "--no-config" for c in uv.calls if c[0].endswith("uv"))
     assert (opt / "venv-1.1.0").is_dir() and not (opt / "venv-1.1.0.tmp").exists()
-    assert uv.calls[-1][1:] == ["selftest"]  # the new venv's own cs, with no copy: there is no database yet
+    assert uv.calls[-1][1:] == ["selftest"]  # the new venv's own command, with no copy: there is no database yet
+    assert uv.calls[-1][0] == str(opt / "venv-1.1.0" / "bin" / "stackhull")  # the long entry point of the NEW venv
     assert not list(state_dir.selfupdate.glob("*.req"))  # the one-line requirement is removed again
 
 
@@ -506,7 +507,8 @@ def test_start_records_the_plan_and_launches_the_finisher_from_the_old_venv(opt,
     calls = []
     systemd = SimpleNamespace(run_transient=lambda unit, argv: calls.append((unit, argv)))
     su.start(plan(), opt, state_dir, systemd)
-    assert calls == [(f"cs-selfupdate-{TS}", [str(opt / "venv-1.0.0" / "bin" / "cs"), "_selfupdate-finish", TS])]
+    # The long entry point: every published venv ships it, so the old venv can always start its finisher.
+    assert calls == [(f"cs-selfupdate-{TS}", [str(opt / "venv-1.0.0" / "bin" / "stackhull"), "_selfupdate-finish", TS])]
     doc = su.results(state_dir)[0]
     assert (doc["state"], doc["from"], doc["to"], doc["had_db"]) == ("pending", "1.0.0", "1.1.0", False)
 

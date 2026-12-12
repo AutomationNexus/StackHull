@@ -609,7 +609,7 @@ def test_the_rollback_job_writes_the_plan_and_starts_the_finisher_from_the_runni
     assert (plan["from"], plan["to"], plan["state"], plan["update_ts"]) == ("1.1.0", "1.0.0", "pending", TS)
     unit, argv = started[0]
     assert unit == f"cs-selfrollback-{RTS}" and argv[1:] == ["_selfupdate-finish", RTS]
-    assert Path(argv[0]).parts[-3:] == ("venv-1.1.0", "bin", "cs")
+    assert Path(argv[0]).parts[-3:] == ("venv-1.1.0", "bin", "stackhull")  # the long entry point every venv ships
 
 
 class Systemd:
