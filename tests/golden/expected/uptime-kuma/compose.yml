@@ -1,14 +1,14 @@
-name: cs-uptime-kuma
+name: hull-uptime-kuma
 networks:
-  cs-observe:
+  hull-observe:
     external: true
-    name: cs-observe
+    name: hull-observe
   stackhull:
     external: true
     name: stackhull
 services:
   uptime-kuma:
-    container_name: cs-uptime-kuma
+    container_name: hull-uptime-kuma
     environment:
       UPTIME_KUMA_DB_TYPE: sqlite
     image: docker.io/louislam/uptime-kuma@sha256:3b8d6f1a9c2e5047d8b1f3a6c9e2d5047b8a1c4f7e0d3b6a9c2f5e8b1d4a7c03
@@ -16,7 +16,7 @@ services:
       io.stackhull.app: uptime-kuma
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:e1d80dddd2335e830fde1a73820dc90e973b31ec6269f7511f82e9c4455ab5dc
+      io.stackhull.render-hash: sha256:736f7c531f9b32127643f86c3f65a9ccb2551ea66028e1ce77bfae59a19f25c7
       io.stackhull.rev: '1'
       io.stackhull.service: uptime-kuma
       io.stackhull.tag: 2.5.13
@@ -26,7 +26,7 @@ services:
         max-file: '3'
         max-size: 10m
     networks:
-      cs-observe:
+      hull-observe:
         aliases:
         - uptime-kuma
       stackhull:

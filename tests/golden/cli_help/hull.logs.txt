@@ -1,0 +1,10 @@
+usage: hull logs [-h] [--tail TAIL] [-f] [--container NAME] app
+
+positional arguments:
+  app
+
+options:
+  -h, --help        show this help message and exit
+  --tail TAIL
+  -f, --follow
+  --container NAME  a sidecar by its key or its cs- name, as cs status <app> lists them (default: main)

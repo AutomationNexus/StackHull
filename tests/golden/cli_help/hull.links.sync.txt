@@ -1,0 +1,10 @@
+usage: hull links sync [-h] [--force-secrets] [--strict] [--json] [app]
+
+positional arguments:
+  app              only the links of this app
+
+options:
+  -h, --help       show this help message and exit
+  --force-secrets  rewrite masked secrets too
+  --strict         fail unless every auto link is ok
+  --json

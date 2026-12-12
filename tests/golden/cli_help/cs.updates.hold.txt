@@ -1,8 +1,0 @@
-usage: cs updates hold [-h] app tag
-
-positional arguments:
-  app
-  tag         the offered version tag
-
-options:
-  -h, --help  show this help message and exit

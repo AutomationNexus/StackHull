@@ -1,4 +1,4 @@
-name: cs-better-ccflare
+name: hull-better-ccflare
 networks:
   stackhull:
     external: true
@@ -9,7 +9,7 @@ services:
     - --serve
     - --port
     - '8080'
-    container_name: cs-better-ccflare
+    container_name: hull-better-ccflare
     environment:
       BETTER_CCFLARE_DB_PATH: /data/better-ccflare.db
       BETTER_CCFLARE_LOG_DIR: /data/logs
@@ -27,7 +27,7 @@ services:
       io.stackhull.app: better-ccflare
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:91e2daa8c9e0e4f1076f175e093d4c505bad0ee720ce65dcac63decb40d05511
+      io.stackhull.render-hash: sha256:594ccf6770d0e2179cd938e7b8fcab215a81c39f4836df67e2f7606551a5c3e5
       io.stackhull.rev: '1'
       io.stackhull.service: better-ccflare
       io.stackhull.tag: 3.6.23

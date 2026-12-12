@@ -1,16 +1,16 @@
-name: cs-betterdesk
+name: hull-betterdesk
 networks:
   stackhull:
     external: true
     name: stackhull
 services:
   betterdesk:
-    container_name: cs-betterdesk
+    container_name: hull-betterdesk
     depends_on:
       betterdesk-server:
         condition: service_started
     environment:
-      ADMIN_PASSWORD: ${CS_SECRET__ADMIN_PASSWORD:?missing}
+      ADMIN_PASSWORD: ${HULL_SECRET__ADMIN_PASSWORD:?missing}
       ADMIN_USERNAME: admin
       API_KEY_PATH: /opt/rustdesk/.api_key
       BETTERDESK_API_PORT: '21114'
@@ -48,7 +48,7 @@ services:
       io.stackhull.app: betterdesk
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:3a5388626bd08f03c0edbfef13263b9e902a476830d558b100623ce9c5d9f242
+      io.stackhull.render-hash: sha256:bad3afdfa57b22ccae0d92fa7a5cca5108d39d6e14594f66180e177478829d11
       io.stackhull.rev: '1'
       io.stackhull.service: betterdesk
       io.stackhull.tag: 3.6.20
@@ -94,9 +94,9 @@ services:
     - all
     - -key-file
     - /opt/rustdesk/id_ed25519
-    container_name: cs-betterdesk-server
+    container_name: hull-betterdesk-server
     environment:
-      ADMIN_PASSWORD: ${CS_SECRET__ADMIN_PASSWORD:?missing}
+      ADMIN_PASSWORD: ${HULL_SECRET__ADMIN_PASSWORD:?missing}
       ADMIN_USERNAME: admin
       BETTERDESK_API_PORT: '21114'
       CDAP_PORT: '21122'
@@ -126,7 +126,7 @@ services:
       io.stackhull.app: betterdesk
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:3a5388626bd08f03c0edbfef13263b9e902a476830d558b100623ce9c5d9f242
+      io.stackhull.render-hash: sha256:bad3afdfa57b22ccae0d92fa7a5cca5108d39d6e14594f66180e177478829d11
       io.stackhull.rev: '1'
       io.stackhull.service: betterdesk-server
       io.stackhull.tag: 3.6.20

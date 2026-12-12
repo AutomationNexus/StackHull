@@ -1,11 +1,11 @@
-name: cs-heimdall
+name: hull-heimdall
 networks:
   stackhull:
     external: true
     name: stackhull
 services:
   heimdall:
-    container_name: cs-heimdall
+    container_name: hull-heimdall
     environment:
       PGID: '911'
       PUID: '911'
@@ -15,7 +15,7 @@ services:
       io.stackhull.app: heimdall
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:acea22c78760f2e7a8f142a8769d52ee2f205009a1c0309eab25bb5ba397fca7
+      io.stackhull.render-hash: sha256:dc39af483074fbd604611d09920bae378590c8bef518bf6cbbc453da20c6e9ea
       io.stackhull.rev: '2'
       io.stackhull.service: heimdall
       io.stackhull.tag: v2.8.5-ls376

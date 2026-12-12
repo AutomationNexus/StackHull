@@ -1,4 +1,4 @@
-name: cs-rustdesk
+name: hull-rustdesk
 networks:
   stackhull:
     external: true
@@ -7,7 +7,7 @@ services:
   rustdesk:
     command:
     - hbbs
-    container_name: cs-rustdesk
+    container_name: hull-rustdesk
     depends_on:
       rustdesk-relay:
         condition: service_started
@@ -18,7 +18,7 @@ services:
       io.stackhull.app: rustdesk
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:a54a41172f84b62aac9b588b31e10a747ee953dc560a8341b11a4ab6e897c9e2
+      io.stackhull.render-hash: sha256:0e8009a7f4f8dcffa7942cf7ec408c1541e4eb85dc3ecf42987c0cd321269025
       io.stackhull.rev: '1'
       io.stackhull.service: rustdesk
       io.stackhull.tag: 1.1.16
@@ -78,7 +78,7 @@ services:
     - ALL
     command:
     - hbbr
-    container_name: cs-rustdesk-relay
+    container_name: hull-rustdesk-relay
     environment:
       KEY: _
     image: rustdesk/rustdesk-server@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
@@ -86,7 +86,7 @@ services:
       io.stackhull.app: rustdesk
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:a54a41172f84b62aac9b588b31e10a747ee953dc560a8341b11a4ab6e897c9e2
+      io.stackhull.render-hash: sha256:0e8009a7f4f8dcffa7942cf7ec408c1541e4eb85dc3ecf42987c0cd321269025
       io.stackhull.rev: '1'
       io.stackhull.service: rustdesk-relay
       io.stackhull.tag: 1.1.16

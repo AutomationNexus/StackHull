@@ -1,8 +1,0 @@
-usage: cs doctor [-h] [--json] [--fix {ipv6.accept_ra,install.cli_link,install.unit_exec}] [--yes] [--preflight]
-
-options:
-  -h, --help            show this help message and exit
-  --json
-  --fix {ipv6.accept_ra,install.cli_link,install.unit_exec}
-  --yes                 apply --fix without asking
-  --preflight           only the checks install.sh needs, with no state dir

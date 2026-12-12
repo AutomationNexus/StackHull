@@ -1,9 +1,0 @@
-usage: cs forwards confirm [-h] [--all] [--undo] [ID ...]
-
-positional arguments:
-  ID          <app>:<port>/<proto>
-
-options:
-  -h, --help  show this help message and exit
-  --all       every open forward (with --undo: every confirmed one)
-  --undo      remove the confirmation

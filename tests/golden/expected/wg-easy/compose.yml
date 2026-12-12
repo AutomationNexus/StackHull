@@ -1,4 +1,4 @@
-name: cs-wg-easy
+name: hull-wg-easy
 networks:
   stackhull:
     external: true
@@ -7,12 +7,12 @@ services:
   wg-easy:
     cap_add:
     - NET_ADMIN
-    container_name: cs-wg-easy
+    container_name: hull-wg-easy
     environment:
       DISABLE_IPV6: 'true'
       INIT_ENABLED: 'true'
       INIT_HOST: wg-easy.example.com
-      INIT_PASSWORD: ${CS_SECRET__PASSWORD:?missing}
+      INIT_PASSWORD: ${HULL_SECRET__PASSWORD:?missing}
       INIT_PORT: '5369'
       INIT_USERNAME: admin
       INSECURE: 'true'
@@ -21,7 +21,7 @@ services:
       io.stackhull.app: wg-easy
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:e62caaa2888d36868efc38c8a8be17406c6ac49dd51c2e6595791e21b9f73815
+      io.stackhull.render-hash: sha256:aeddec2373baab36c173d8de61ab255459c4f3e99bbaa6caad82501be0b2544d
       io.stackhull.rev: '1'
       io.stackhull.service: wg-easy
       io.stackhull.tag: 15.5.0

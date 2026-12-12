@@ -1,20 +1,20 @@
-name: cs-grafana
+name: hull-grafana
 networks:
-  cs-observe:
+  hull-observe:
     external: true
-    name: cs-observe
+    name: hull-observe
   stackhull:
     external: true
     name: stackhull
 services:
   grafana:
-    container_name: cs-grafana
+    container_name: hull-grafana
     environment:
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
       GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
       GF_ANALYTICS_REPORTING_ENABLED: 'false'
       GF_PLUGINS_PREINSTALL_DISABLED: 'true'
-      GF_SECURITY_ADMIN_PASSWORD: ${CS_SECRET__ADMIN_PASSWORD:?missing}
+      GF_SECURITY_ADMIN_PASSWORD: ${HULL_SECRET__ADMIN_PASSWORD:?missing}
       GF_SECURITY_ADMIN_USER: admin
       GF_SERVER_ROOT_URL: https://grafana.example.com
       GF_USERS_ALLOW_SIGN_UP: 'false'
@@ -23,7 +23,7 @@ services:
       io.stackhull.app: grafana
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:772da8976ecffcf2a17b8472983fed70cd6943b56ec6ac87e6b1bf051ecc66fa
+      io.stackhull.render-hash: sha256:6472b48006413bb4d40f4f20edbbbc83e389213c7e0884a00718cae294dca4c9
       io.stackhull.rev: '1'
       io.stackhull.service: grafana
       io.stackhull.tag: 13.3.2
@@ -33,7 +33,7 @@ services:
         max-file: '3'
         max-size: 10m
     networks:
-      cs-observe:
+      hull-observe:
         aliases:
         - grafana
       stackhull:

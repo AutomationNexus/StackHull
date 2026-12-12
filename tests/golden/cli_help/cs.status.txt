@@ -1,8 +1,0 @@
-usage: cs status [-h] [--json] [app]
-
-positional arguments:
-  app
-
-options:
-  -h, --help  show this help message and exit
-  --json
