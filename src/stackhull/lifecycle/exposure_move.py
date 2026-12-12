@@ -1,4 +1,4 @@
-"""Moving an installed app between internal, LAN and domain (WP-261j).
+"""Moving an installed app between internal, LAN and domain.
 
 One policy for every app, decided here and never taken from the client: which moves the manifest and the host allow,
 which sign-in the app ends up behind, and which risks the operator must have been shown. The route (``app_settings``),
@@ -50,7 +50,7 @@ class MovePlan:
     auth_to: str
     risks: tuple[str, ...]
     signin: str
-    # WP-323a: the binds the landing would stop publishing (nonzero only on ``internal``, where they are the risk)
+    # the binds the landing would stop publishing (nonzero only on ``internal``, where they are the risk)
     ports: tuple[Any, ...] = ()
 
     @property
@@ -63,7 +63,7 @@ def refusal(m: Any, settings: Any, exposure_to: str) -> MoveRefused | None:
     """Return why ``m`` cannot go to ``exposure_to`` whatever is acknowledged, or ``None``.
 
     The LAN rule is this module's own: it reads ``own_login`` and the web port, never an app id or the manifest's
-    ``exposure.allowed``, so it holds for an app whose manifest still lists ``lan`` (WP-261i removes it there).
+    ``exposure.allowed``, so it holds for an app whose manifest still lists ``lan``.
     """
     if exposure_to not in EXPOSURES or exposure_to not in m.exposure.allowed:
         return MoveRefused(NOT_ALLOWED, f"{m.name}: exposure {exposure_to!r} is not allowed "
@@ -77,7 +77,7 @@ def refusal(m: Any, settings: Any, exposure_to: str) -> MoveRefused | None:
 
 
 def _legal_auth(m: Any, mode: str) -> str:
-    """Return a mode the manifest allows: ``mode`` itself, else the safe one it does allow (WP-261j review #3).
+    """Return a mode the manifest allows: ``mode`` itself, else the safe one it does allow.
 
     A stored row can carry a mode a later manifest no longer allows (an ``app`` the schema once accepted, or a
     variant ``effective_auth_mode`` cannot resolve). Moving such an app to ``internal`` keeps the stored mode, and
@@ -101,7 +101,7 @@ def _auth_to(m: Any, exposure_from: str, stored: str, exposure_to: str) -> str:
         if exposure_from == "internal" and stored in m.auth_allowed:
             return stored  # kept for this move back
         if m.install_auth is not None and stored in m.auth_allowed:
-            # D1: a staged app stays on the mode it has until its setup check is on and the policy switches it; the
+            # a staged app stays on the mode it has until its setup check is on and the policy switches it; the
             # plan cannot probe here, and the stored mode is the one in force (SSO while setup is unproven)
             return stored
         return m.auth.default
@@ -120,7 +120,7 @@ def plan(m: Any, settings: Any, rec: Any, exposure_to: str) -> MovePlan:
     """Return the move of the installed app ``rec`` to ``exposure_to``; raises ``MoveRefused``.
 
     Moving to the exposure the app has is a no-op plan (nothing refused, no risk, the mode unchanged), so the row
-    of a grandfathered exposure (a ``lan`` that WP-261i took off an app's list) never blocks a later auth change.
+    of a grandfathered exposure (a ``lan`` since taken off an app's list) never blocks a later auth change.
     """
     stored = m.effective_auth_mode(rec.auth_mode)
     if exposure_to == rec.exposure:
@@ -192,7 +192,7 @@ def _would_close(m: Any, current: list[dict[str, Any]], published: list[dict[str
 
 
 def _legacy_ports(m: Any, current: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Return the grandfathered published ports of an app, ``families`` grouped (WP-323a)."""
+    """Return the grandfathered published ports of an app, ``families`` grouped."""
     grouped: dict[tuple[str, int, str, Any], list[str]] = {}
     for row in current:
         grouped.setdefault((row["container"], row["container_port"], row["proto"], row["host_port"]),
@@ -206,7 +206,7 @@ def view(rt: Any, m: Any, rec: Any) -> dict[str, Any]:
 
     A refused option carries ``refusal`` (its ``code`` and sentence) and no plan; the current exposure is always
     listed, even when the manifest no longer allows it, so the control can show where the app is. Each option also
-    says which ports it publishes and which of the current ones it would close (WP-323a), so a move to ``internal``
+    says which ports it publishes and which of the current ones it would close, so a move to ``internal``
     shows the closed ports before the operator acknowledges them; the top level lists the grandfathered ports.
     """
     from stackhull.lifecycle import alloc  # status (imported here) imports alloc

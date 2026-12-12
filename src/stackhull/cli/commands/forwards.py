@@ -1,4 +1,4 @@
-"""``cs forwards``: list the port-forward notices and confirm them by hand (WP-193, ADR-082)."""
+"""``cs forwards``: list the port-forward notices and confirm them by hand."""
 
 from __future__ import annotations
 

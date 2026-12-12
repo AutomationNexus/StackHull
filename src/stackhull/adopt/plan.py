@@ -1,4 +1,4 @@
-"""The adoption plan (WP-3): what ``cs adopt --dry-run`` prints and ``--json`` emits.
+"""The adoption plan: what ``cs adopt --dry-run`` prints and ``--json`` emits.
 
 Building the plan is read-only. Blockers make the command exit 2; nothing in this module
 writes to the host.

@@ -1,4 +1,4 @@
-"""WP-14b: apply_edge, ensure_traefik, reconcile, set_app_edge, triggers, the S23 check."""
+"""apply_edge, ensure_traefik, reconcile, set_app_edge, triggers, the login check."""
 
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ def env(life, tmp_path, monkeypatch):
     for name in ("install_app", "start_app", "redeploy_app", "restart_app"):
         monkeypatch.setattr(edge, name, lambda ctx, app_id, _n=name: acts.append((_n, app_id)))
 
-    def redeploy(ctx, app_id):  # what a real redeploy leaves: the binds of the row's exposure (WP-261j checks them)
+    def redeploy(ctx, app_id):  # what a real redeploy leaves: the binds of the row's exposure (the move tests check them)
         acts.append(("redeploy_app", app_id))
         rec = records.get_app(rt.db, app_id)
         alloc.allocate_app(rt, rt.registry.get(app_id), rec.options, rec.exposure)
@@ -159,7 +159,7 @@ def test_static_change_restarts_traefik_and_dynamic_only_does_not(env):
 
 
 def test_an_upgrade_that_adds_the_metrics_block_restarts_traefik_once(env):
-    """WP-257: a host upgraded from before ``metrics`` gets the block, and one restart, from the next edge apply."""
+    """A host upgraded from before ``metrics`` gets the block, and one restart, from the next edge apply."""
     add(env, "appsso")
     env.docker.add_container("cs-traefik", networks=[env.settings.network.name])
     run(env)
@@ -267,7 +267,7 @@ def test_traefik_addresses_and_trigger(env):
 
 
 def test_a_domain_change_asks_the_edge_apply_for_a_links_sync(env):
-    """WP-109: only a changed ``edge.domain`` sets ``links``; other edge or network keys apply the edge alone."""
+    """Only a changed ``edge.domain`` sets ``links``; other edge or network keys apply the edge alone."""
     sent = []
     env.runner = SimpleNamespace(accepting=True, submit=lambda *a, **k: sent.append(a))
     listener = edge._on_settings(env)
@@ -308,7 +308,7 @@ def test_a_links_queue_failure_does_not_fail_the_edge_apply(env, monkeypatch):
     assert any(line.startswith("warning: the links sync could not be queued: RuntimeError") for line in ctx.lines)
 
 def test_a_domain_change_refreshes_the_watchers_tiles_after_the_apply(env, monkeypatch):
-    """WP-272 M3: every tile href follows ``edge.domain``, so the watcher's configure runs once the new edge is written."""
+    """Every tile href follows ``edge.domain``, so the watcher's configure runs once the new edge is written."""
     from stackhull.lifecycle import watchers
     from stackhull.links import reconcile
 
@@ -347,7 +347,7 @@ def test_app_links_url_for_domain_lan_port_for_lan_nothing_for_internal(env):
 
 
 def test_traefik_addresses_are_its_cs_network_ones_never_its_observe_ones(env, monkeypatch):
-    """WP-261d: Traefik is on ``cs-observe`` too (scraped on 8082); the trusted edge addresses stay StackHull-network only."""
+    """Traefik is on ``cs-observe`` too (scraped on 8082); the trusted edge addresses stay StackHull-network only."""
     nets = {env.settings.network.name: {"IPAddress": "172.30.0.9", "GlobalIPv6Address": "2001:db8:30::9"},
             "cs-observe": {"IPAddress": "10.77.0.2", "GlobalIPv6Address": ""}}  # fmt: skip
     monkeypatch.setattr(env.docker, "inspect_container", lambda name: {
@@ -355,7 +355,7 @@ def test_traefik_addresses_are_its_cs_network_ones_never_its_observe_ones(env, m
     assert edge.traefik_addresses(env) == frozenset({"172.30.0.9", "2001:db8:30::9"})
 
 
-# ---- WP-326a: who may read Traefik's /ping and /metrics
+# ---- who may read Traefik's /ping and /metrics
 
 def _observe(rt, subnets=("10.77.0.0/24",), **kw):
     rt.docker.network_create("cs-observe", driver="bridge", enable_ipv6=len(subnets) > 1, labels={}, **kw,

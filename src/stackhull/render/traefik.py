@@ -1,4 +1,4 @@
-"""Pure render of Traefik's static config and dynamic files (ARCH sections 3, 12, 13).
+"""Pure render of Traefik's static config and dynamic files.
 
 Nothing here touches Docker, the network or the disk. Every dynamic file is a pydantic model
 validated before use, and ``render_edge`` returns the whole file set or raises
@@ -55,7 +55,7 @@ _LOOPBACK = ("127.0.0.1/32", "::1/128")
 EDGE_FILE = "_edge.yml"
 TCP_FILE = "_tcp.yml"
 EXTERNAL_FILE = "_external.yml"
-DASHBOARD_FILE = "_dashboard.yml"  # WP-261h: rendered only while edge.traefik_dashboard is on
+DASHBOARD_FILE = "_dashboard.yml"  # rendered only while edge.traefik_dashboard is on
 DASHBOARD_ROUTER = naming.EDGE_TRAEFIK_DASHBOARD
 HTTP_ENTRYPOINTS = ("web", "websecure")
 _LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
@@ -87,7 +87,7 @@ class RedirectScheme(_M):
 
 
 class IPAllowList(_M):
-    """The source filter of the ``ping`` entrypoint (WP-326): the TCP peer, never a forwarded header."""
+    """The source filter of the ``ping`` entrypoint: the TCP peer, never a forwarded header."""
 
     sourceRange: tuple[str, ...]
 
@@ -218,7 +218,7 @@ class DynamicFile(_M):
 class AppEdge:
     """One installed app as the edge sees it.
 
-    ``cert_domain`` is the base domain of the certificate the app is assigned to (WP-62a):
+    ``cert_domain`` is the base domain of the certificate the app is assigned to:
     ``None`` means the panel's ``edge.domain``. The panel host always stays on ``default``.
     """
 
@@ -226,7 +226,7 @@ class AppEdge:
     exposure: str
     auth_mode: str
     cert_domain: str | None = None
-    extra_hosts: tuple[str, ...] = ()  # group name and aliases (WP-220c), labels on the same domain
+    extra_hosts: tuple[str, ...] = ()  # group name and aliases, labels on the same domain
 
 
 @dataclass(frozen=True)
@@ -264,7 +264,7 @@ def _app_domain(app: AppEdge, fallback: str) -> str:
 
 
 def app_hosts(manifest: AppManifest) -> list[str]:
-    """Host labels of an app: its route host, then ``routes.http.additional_hosts`` (WP-30)."""
+    """Host labels of an app: its route host, then ``routes.http.additional_hosts``."""
     http = manifest.routes.http
     extra = http.additional_hosts if http else ()
     return [manifest.http_host, *extra]
@@ -307,12 +307,12 @@ def tcp_in_use(settings: Settings, apps: Sequence[AppEdge]) -> dict[str, int]:
 
 
 def dashboard_on(settings: Settings) -> bool:
-    """Whether the Traefik dashboard is rendered (WP-261h, S14): the setting is on and a domain is set."""
+    """Whether the Traefik dashboard is rendered: the setting is on and a domain is set."""
     return bool(settings.edge.traefik_dashboard and settings.edge.domain)
 
 
 def render_static(settings: Settings, tcp: Mapping[str, int] | None = None) -> bytes:
-    """Render ``static.yml``: no Docker provider, no API, no dashboard (S14), Prometheus metrics on ``ping``.
+    """Render ``static.yml``: no Docker provider, no API, no dashboard, Prometheus metrics on ``ping``.
 
     ``web`` and ``websecure`` carry ``RESPONDING_TIMEOUTS``; ``ping`` and the TCP entrypoints keep Traefik's own.
 
@@ -332,7 +332,7 @@ def render_static(settings: Settings, tcp: Mapping[str, int] | None = None) -> b
         {
             **api,
             "entryPoints": {
-                # WP-326 (NET-9): /ping and /metrics answer loopback, the core gateways and ``cs-observe`` only
+                # /ping and /metrics answer loopback, the core gateways and ``cs-observe`` only
                 "ping": {"address": f":{PING_PORT}", "http": {"middlewares": [PING_ALLOW]}},
                 "web": entry(":80"),
                 "websecure": entry(":443"),
@@ -340,7 +340,7 @@ def render_static(settings: Settings, tcp: Mapping[str, int] | None = None) -> b
             },
             "global": {"checkNewVersion": False, "sendAnonymousUsage": False},
             "log": {"level": "ERROR"},
-            # WP-257: Prometheus text on the internal ``ping`` entrypoint (``/metrics`` beside ``/ping``), never
+            # Prometheus text on the internal ``ping`` entrypoint (``/metrics`` beside ``/ping``), never
             # published on the host. Router names carry the operator's hostnames, so only service labels are on.
             "metrics": {"prometheus": {
                 "entryPoint": "ping", "addRoutersLabels": False, "addServicesLabels": True,
@@ -402,7 +402,7 @@ def _edge(settings: Settings, manager: tuple[str, int]) -> DynamicFile:
 
 
 def _dashboard(settings: Settings) -> DynamicFile:
-    """Return the one router to ``api@internal`` (WP-261h): ``traefik.<domain>`` on HTTPS behind ``cs-sso`` alone."""
+    """Return the one router to ``api@internal``: ``traefik.<domain>`` on HTTPS behind ``cs-sso`` alone."""
     return DynamicFile(
         http=Http(
             routers={
@@ -435,7 +435,7 @@ def _bypass_rule(app: AppEdge, hosts: str) -> str:
 
 def _app_file(app: AppEdge, domain: str) -> DynamicFile:
     m = app.manifest
-    mode = m.effective_auth_mode(app.auth_mode)  # a pre-WP-244 SSO variant resolves to the app's SSO mode
+    mode = m.effective_auth_mode(app.auth_mode)  # an older SSO variant resolves to the app's SSO mode
     if mode not in m.auth_allowed:
         raise EdgeRenderError(f"{m.id}: auth mode {mode!r} is not allowed")
     port = m.http_port
@@ -594,7 +594,7 @@ def _file_bytes(f: DynamicFile) -> bytes:
 
 @dataclass(frozen=True)
 class ExternalEdge:
-    """One external route as the edge sees it (WP-187, ADR-083): an already validated label and URL."""
+    """One external route as the edge sees it: an already validated label and URL."""
 
     host: str
     backend_url: str
@@ -606,7 +606,7 @@ def render_external(settings: Settings, routes: Sequence[ExternalEdge]) -> bytes
     """Render ``dynamic/_external.yml`` for ``routes``, or ``None`` without a domain or a route.
 
     One router ``ext-<host>`` per route on ``<host>.<edge.domain>``, behind ``cs-sso``, or with
-    login ``none`` behind ``cs-strip`` (the ``cs_*`` cookies never reach the backend, SECURITY S5),
+    login ``none`` behind ``cs-strip`` (the ``cs_*`` cookies never reach the backend),
     and one single-server service; ``https`` without verification gets
     its own ``insecureSkipVerify`` transport. The caller has validated and de-conflicted the routes.
     """
@@ -631,10 +631,10 @@ def render_edge(
 ) -> EdgeRender:
     """Render ``static.yml`` and every dynamic file for ``apps``, or raise ``EdgeRenderError``.
 
-    ``manager`` is the bridge gateway address and port of the manager (WP-11). Without
+    ``manager`` is the bridge gateway address and port of the manager. Without
     ``edge.domain`` only ``static.yml`` and ``_middlewares.yml`` are rendered, and every app
     whose exposure is ``domain`` is reported as pending. ``ping_sources`` are the CIDRs beyond loopback that may read
-    ``/ping`` and ``/metrics`` (WP-326): the core gateways and the ``cs-observe`` subnets.
+    ``/ping`` and ``/metrics``: the core gateways and the ``cs-observe`` subnets.
     """
     try:
         domain = _domain(settings) if settings.edge.domain else ""

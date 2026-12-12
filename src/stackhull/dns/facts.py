@@ -1,6 +1,6 @@
-"""Facts the DNS desired state is built from: the NAT's public IPv4, the host's global IPv6, the v4 proof (ADR-085).
+"""Facts the DNS desired state is built from: the NAT's public IPv4, the host's global IPv6, the v4 proof.
 
-Nothing here writes to the zone. The only outside call is ``GET https://<v4 resolver>/cdn-cgi/trace`` (D23); no
+Nothing here writes to the zone. The only outside call is ``GET https://<v4 resolver>/cdn-cgi/trace``; no
 domain, token or header is sent. Logs carry ports and counts only, never an address or a name.
 """
 

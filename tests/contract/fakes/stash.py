@@ -1,8 +1,8 @@
 """An in-process Stash for the contract tests: ``POST /graphql`` with ``systemStatus`` and ``setup``.
 
 Modelled on Stash v0.31.1's GraphQL schema (``systemStatus.status`` is SETUP until ``setup`` runs, which then writes
-``config.yml``; v0.32.0 adds ``initialUsername`` / ``initialPassword`` to the input, WP-261f); NOT captured from the
-pinned image (WP-38 proves it). ``setups`` holds every setup input received.
+``config.yml``; v0.32.0 adds ``initialUsername`` / ``initialPassword`` to the input); NOT captured from the
+pinned image. ``setups`` holds every setup input received.
 """
 
 from __future__ import annotations

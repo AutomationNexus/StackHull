@@ -1,11 +1,11 @@
-"""Doctor check ``apps.adguard_tls``: what AdGuard's DoT/DoQ hook did last (WP-170, ADR-081).
+"""Doctor check ``apps.adguard_tls``: what AdGuard's DoT/DoQ hook did last.
 
 Notes
 -----
 The adguard ``configure`` and ``on_cert_renew`` hooks set DoT/DoQ through AdGuard's own API and never fail the
 job; each run that did something logs one ``hook.adguard.tls`` row. This check reads the newest one, read-only: a
 failure or a TLS setup StackHull left alone (``foreign``) warns, a certificate without the nested
-``*.<server_name>`` warns (a client's first label is its ClientID, WP-357), and a working setup is reported with
+``*.<server_name>`` warns (a client's first label is its ClientID), and a working setup is reported with
 the reminder that empty allowed clients leave 853 open to anyone. Once
 adguard is off ``domain`` exposure or out of ``certs.consumers`` the check is silent, unless the newest row is a
 failed release (StackHull could not switch its own TLS setup off).

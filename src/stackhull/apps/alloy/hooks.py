@@ -1,4 +1,4 @@
-"""alloy hooks: the linked ``log-store`` is where the log pipeline pushes (LINKS section 2, WP-259).
+"""alloy hooks: the linked ``log-store`` is where the log pipeline pushes.
 
 Notes
 -----

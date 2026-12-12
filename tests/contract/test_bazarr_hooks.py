@@ -1,4 +1,4 @@
-"""WP-27a: bazarr's key readback, seeded login and Sonarr/Radarr slots in ``config/config.yaml``."""
+"""Bazarr's key readback, seeded login and Sonarr/Radarr slots in ``config/config.yaml``."""
 
 from __future__ import annotations
 

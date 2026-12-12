@@ -1,4 +1,4 @@
-"""The managed ``ntfy-local`` notification channel: StackHull's own alerts to the bundled ntfy (WP-260a).
+"""The managed ``ntfy-local`` notification channel: StackHull's own alerts to the bundled ntfy.
 
 Notes
 -----
