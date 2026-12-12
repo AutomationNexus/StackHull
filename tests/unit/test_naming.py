@@ -97,8 +97,8 @@ def test_names_are_built_from_one_tag():
     }
     assert literals & set(DERIVED) == set()
     assert literals >= {"TAG", "PACKAGE", "INTERNAL_EXEC", "LABEL_PREFIX", "PANEL_HOST_DEFAULT"}
-    # Every module constant is pinned either as derived or as fixed; TAG, the id cap, the pattern and the
-    # archive magic are the four that are asserted on their own.
+    # Every module constant is pinned either as derived or as fixed; TAG, the id cap, the pattern, the
+    # archive magic and DB_SIDE are asserted on their own.
     assert _assigned_names() == set(DERIVED) | set(FIXED) | {"TAG", "PROJECT_ID_MAX", "PROJECT_RE", "BACKUP_MAGIC", "DB_SIDE"}
     # The builders follow the same tag.
     assert naming.env("STATE_DIR") == "CS_STATE_DIR"

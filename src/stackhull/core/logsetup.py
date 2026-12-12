@@ -1,4 +1,4 @@
-"""One logging setup for the daemon and the CLI (WP-312): redacted, levelled, journald-aware, rate-limited."""
+"""One logging setup for the daemon and the CLI: redacted, levelled, journald-aware, rate-limited."""
 
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ def _mask_grep(path: str) -> str:
 
 
 class _GrepMask(logging.Filter):
-    """Mask the ``grep`` query value in uvicorn's access line; an operator may type something sensitive (WP-340a)."""
+    """Mask the ``grep`` query value in uvicorn's access line; an operator may type something sensitive."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         """Rewrite the path element of the access record's args; never drop the record, never raise."""

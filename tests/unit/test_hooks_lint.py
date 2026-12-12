@@ -22,6 +22,10 @@ def violations(path: Path) -> list[str]:
             names = [a.name for a in node.names]
         elif isinstance(node, ast.ImportFrom):
             names = [("." * node.level) + (node.module or "")]
+            if names[0] == "stackhull.core":
+                # ``from stackhull.core import naming`` names the submodule in the imported symbol, not in
+                # ``node.module``; check the expanded name so both spellings meet the same allowlist.
+                names = [f"stackhull.core.{alias.name}" for alias in node.names]
         else:
             continue
         sibling = f"stackhull.apps.{path.parent.name}"  # the app's own helper module, e.g. profilarr/pcd.py

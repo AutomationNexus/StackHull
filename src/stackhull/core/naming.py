@@ -66,7 +66,7 @@ def container(app: str, key: str = "main") -> str:
 
 
 def app_of(name: str) -> str | None:
-    """Return the app id of a project name, or ``None`` when ``name`` does not carry the prefix or has no id."""
+    """Return the app id of a project name, or ``None`` when ``name`` is not a valid project name for us."""
     if PROJECT_RE.fullmatch(name) is None:
         return None
     return name[len(PREFIX):]
