@@ -248,7 +248,7 @@ def save_key(env, value=KEY):
 def test_kuma_without_its_api_key_is_a_pending_checklist_step_and_writes_nothing(kuma):
     res = link(kuma)
     assert (res.provider, res.status) == ("uptime-kuma", "checklist")
-    assert "api_key is not saved in Stackhull yet" in res.error and KEY not in res.error
+    assert "api_key is not saved in StackHull yet" in res.error and KEY not in res.error
     assert not kuma.scrape().exists() and not kuma.cred().exists()
     assert kuma.restarts == [] and kuma.docker_restarts() == []
     (row,) = [dict(r) for r in kuma.rt.db.connection().execute("SELECT * FROM links")]
@@ -321,7 +321,7 @@ def test_a_conforming_stored_api_key_writes_the_scrape_file_and_the_key_is_untou
 
 def test_an_api_key_without_the_strict_format_is_never_a_checklist_step(exported):
     # SABnzbd's exporter accepts any key: a preseeded ``api_key`` read through ``container_env`` but no ``format``
-    # must not be judged, even in the 43-character URL-safe form an older Stackhull generated
+    # must not be judged, even in the 43-character URL-safe form an older StackHull generated
     loose = "a" * 21 + "-" + "b" * 21
     exported.rt.secrets.set("exportarrmetrics.api_key", "f" * 32, kind="api_key", owner_app="exportarrmetrics")
     exported.rt.secrets.set("exportarrmetrics.loose", loose, kind="api_key", owner_app="exportarrmetrics")

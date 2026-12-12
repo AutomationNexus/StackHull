@@ -286,7 +286,7 @@ def _raw_routes(settings: Settings, apps: Sequence[AppEdge]) -> list[tuple[AppMa
     """Return the raw routes that render now.
 
     Only while ``edge.raw_tcp`` is on, the app is on the domain and its effective auth mode is ``app`` (a raw
-    route has no Stackhull sign-in, so its own login is the only gate).
+    route has no StackHull sign-in, so its own login is the only gate).
     """
     if not settings.edge.raw_tcp:
         return []
@@ -502,7 +502,7 @@ def render_tcp(settings: Settings, apps: Sequence[AppEdge]) -> bytes | None:
     that also carries HTTP routers or other TCP routers (Traefik then waits for a TLS ClientHello,
     which stalls a server-first protocol), a named SNI without TLS, an unknown entrypoint, two
     routes on one entrypoint and SNI, or a raw route whose host port is already taken. A raw route
-    renders only while its app's effective auth mode is ``app``: with the Stackhull sign-in on it
+    renders only while its app's effective auth mode is ``app``: with the StackHull sign-in on it
     would otherwise be public.
     """
     routes, raw = _tcp_routes(apps), _raw_routes(settings, apps)

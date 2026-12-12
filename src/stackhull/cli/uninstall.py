@@ -109,7 +109,7 @@ def run(
             warn(f'--purge-{key} needs the typed phrase "{PHRASES[key]}" (--confirm "{PHRASES[key]}" when '
                  "not interactive); --yes does not satisfy it. Nothing was changed.")  # fmt: skip
             return DECLINED
-    if not a.yes and not (tty and prompt("Remove Stackhull (the program)? [y/N] ").strip().lower() in ("y", "yes")):
+    if not a.yes and not (tty and prompt("Remove StackHull (the program)? [y/N] ").strip().lower() in ("y", "yes")):
         warn("Aborted; pass --yes to confirm. Nothing was changed.")
         return DECLINED
     done: list[str] = []

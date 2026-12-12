@@ -70,7 +70,7 @@ def _untested_rows(listed: list[dict[str, Any]], app: str | None) -> list[dict[s
 
 
 def _show_untested(listed: list[dict[str, Any]], app: str | None, all_apps: bool) -> None:
-    """Say how many newer versions Stackhull has not validated; ``--all`` also names each one's command."""
+    """Say how many newer versions StackHull has not validated; ``--all`` also names each one's command."""
     rows = _untested_rows(listed, app)
     if not rows:
         return
@@ -79,7 +79,7 @@ def _show_untested(listed: list[dict[str, Any]], app: str | None, all_apps: bool
             say(f"{'skip (untested)':<18} {r['app']:<16} {r['container']:<12} {r['tag']:<12} {r['untested_tag']}")
             say(f"{'':<18} not yet validated: run {_hint(r['app'], listed)}")
     n = len(rows)
-    say(f"{n} newer version{'s' if n != 1 else ''} not yet validated by Stackhull (see {naming.cmd('updates', 'ls')})")
+    say(f"{n} newer version{'s' if n != 1 else ''} not yet validated by StackHull (see {naming.cmd('updates', 'ls')})")
 
 
 def _version_due(r: dict[str, Any]) -> bool:

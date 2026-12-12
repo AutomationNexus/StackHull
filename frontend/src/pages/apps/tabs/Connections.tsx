@@ -66,7 +66,7 @@ export function Connections({ app, busy, onJob }: Props) {
                   <span><strong>{l.consumer} → {l.provider}</strong> <span className="muted">{l.capability}</span></span>
                   <span>
                     <Badge tone={st.tone} dot>{st.label}</Badge>
-                    {l.status === 'exists-unmanaged' && <span className="muted"> Not managed by Stackhull</span>}
+                    {l.status === 'exists-unmanaged' && <span className="muted"> Not managed by StackHull</span>}
                     {st.deferred && <span className="muted">{` ${DEFERRED_NOTE}`}</span>}
                   </span>
                   <span className="num">

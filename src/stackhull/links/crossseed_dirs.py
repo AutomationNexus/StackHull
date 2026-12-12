@@ -139,7 +139,7 @@ def check_crossseed_dirs(ctx: CheckContext) -> CheckResult | None:
         f"{b['key']} {b['path']}" + (f" ({b['host']})" if b["host"] else "") + f": {b['problem']}" for b in bad)  # fmt: skip
     who = f"{owner[0]}:{owner[1]}" if owner else "the app's user"
     hint = (f"create each directory on the host so {who} can use it (a link directory must be writable), on the "
-            "same filesystem as the data, then `cs restart crossseed`; Stackhull only reports this")  # fmt: skip
+            "same filesystem as the data, then `cs restart crossseed`; StackHull only reports this")  # fmt: skip
     return CheckResult(CHECK, "warn", summary, hint, {"dirs": bad})
 
 
