@@ -536,7 +536,9 @@ def apply_pending(
     """Execute approved review items (plan item ids, or queue ids) after a fresh listing and a backup.
 
     An item whose live record changed or vanished since it was queued (or, for a create, whose record already
-    exists) is skipped (``changed since review``) and stays queued for the next run to refresh.
+    exists) is skipped (``changed since review``) and stays queued for the next run to refresh. A row whose action
+    is no longer supported (a legacy ``update_foreign``) is removed from the queue unwritten and reported and
+    counted as skipped, its reason starting ``dropped:``; the next run plans that record again.
     """
     wanted = {str(i) for i in ids}
     if not _LOCK.acquire(timeout=LOCK_WAIT_S):
@@ -555,7 +557,8 @@ def restamp_pending(
 
     A queue id can be reused after a row is dropped, so the key (over the action, the wanted record and the live
     target) is what the operator saw. A key no longer queued is skipped (``rows`` says why); a queued row under
-    the key that is not a re-stamp adopt is refused unwritten. Everything else is the ordinary queue apply.
+    the key that is not a re-stamp adopt is refused unwritten, except a row whose action is no longer supported,
+    which is removed from the queue as in the ordinary apply. Everything else is the ordinary queue apply.
     """
     wanted = {str(i) for i in items}
     if not _LOCK.acquire(timeout=LOCK_WAIT_S):
@@ -604,6 +607,14 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
     all_pins = bool(pin_ids) and pin_ids <= gone  # the approval removes every Stackhull pin at once (WP-203)
     ready: list[tuple[store.Pending, Record, bool]] = []  # the row, its record, whether it is a re-stamp
     for p in chosen:
+        if p.action not in store.PENDING_ACTIONS:  # a legacy row (``update_foreign``) no handler writes any more
+            store.drop_pending(rt.db, p.id)  # settled once: it would fail every apply; the next run re-plans it
+            res.skipped += 1  # nothing was written; the approval counts show it beside its row
+            why = (f"dropped: the queued action {p.action!r} is no longer supported; the next DNS run plans "
+                   "this record again")  # fmt: skip
+            log_line(f"dns apply: queue row {p.id} {why}")
+            row(p, "skipped", why)
+            continue
         try:
             body = json.loads(p.record_json)
             rec = Record(**body["record"])
