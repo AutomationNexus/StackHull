@@ -38,12 +38,13 @@ from urllib.parse import quote
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from stackhull.core import naming
 from stackhull.core.mountinfo import MountTable, find_mount, parse_mountinfo, read_table
 
 CHUNK = 1 << 20  # 1 MiB of plaintext per encrypted chunk
-MAGIC = b"CSBK1\n"
+MAGIC = naming.BACKUP_MAGIC
 SQLITE_HEADER = b"SQLite format 3\x00"
-SIDE_SUFFIXES = ("-wal", "-shm", "-journal")
+SIDE_SUFFIXES = naming.DB_SIDE
 REMOTE_FS = ("nfs", "nfs4", "cifs", "smb3", "smbfs", "fuse", "fuseblk")
 Stop = Callable[[], AbstractContextManager[None]]
 # The read side never follows a link where the OS can promise it (Linux); elsewhere it opens by path.

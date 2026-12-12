@@ -1,4 +1,4 @@
-"""The systemd unit, ``cs.toml`` and state tree the installer writes (ARCH sections 2 and 3; WP-39)."""
+"""The systemd unit, ``cs.toml`` and state tree the installer writes."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import os
 import re
 from pathlib import Path
 
+from stackhull.core import naming
 from stackhull.core.atomic import atomic_write
 from stackhull.core.localtoken import ensure_local_token
 from stackhull.core.paths import DEFAULT_CONFIG, ensure_state_tree
@@ -14,8 +15,8 @@ from stackhull.core.systemd import Systemd
 
 UNIT_NAME = "stackhull.service"
 UNIT_PATH = Path("/etc/systemd/system") / UNIT_NAME
-EXEC_PATH = "/opt/stackhull/current/bin/cs"
-ROOT_MARKER = ".cs-root"
+EXEC_PATH = naming.INSTALL_TARGET
+ROOT_MARKER = naming.ROOT_MARKER
 
 _UNIT = """\
 [Unit]
