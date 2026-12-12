@@ -1,4 +1,4 @@
-"""WP-34a1 (acceptance item 6): the links panel contract over WP-21a's routes and reconciler."""
+"""The links panel contract over the links routes and reconciler."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""External routes: operator-managed edge routes to backends that are not Stackhull apps (WP-187, ADR-083).
+"""External routes: operator-managed edge routes to backends that are not Stackhull apps.
 
 An external route is one DNS label served as ``<host>.<edge.domain>`` by the built-in Traefik and
 proxied to a LAN backend (a router UI, a hypervisor UI, another host). Rows live in the
@@ -6,7 +6,7 @@ proxied to a LAN backend (a router UI, a hypervisor UI, another host). Rows live
 migration share, the ``external`` edge provider that renders ``dynamic/_external.yml``, and the
 ``edge.external_routes`` doctor check.
 
-A backend URL is never written to the activity log or to check data (S1): activity carries the
+A backend URL is never written to the activity log or to check data: activity carries the
 host, the login mode, the enabled flag and the source only.
 """
 
@@ -260,7 +260,7 @@ def host_owners(rt: Any) -> dict[str, str]:
     """
     owners = {rt.settings.edge.panel_host: "the panel"}
     owners.setdefault(PANEL_HOST, "the panel")
-    if getattr(rt.settings.edge, "traefik_dashboard", False):  # WP-261h: reserved while the dashboard is on
+    if getattr(rt.settings.edge, "traefik_dashboard", False):  # reserved while the dashboard is on
         owners.setdefault(TRAEFIK_DASHBOARD_HOST, "the Traefik dashboard")
     if getattr(rt, "db", None) is None or getattr(rt, "registry", None) is None:
         return owners
@@ -281,7 +281,7 @@ def _trigger(rt: Any) -> None:
 
 
 def _held_by_group(rt: Any, host: str) -> str | None:
-    """Return ``the group <id>`` when ``host`` is a switch group's name or alias (WP-220c)."""
+    """Return ``the group <id>`` when ``host`` is a switch group's name or alias."""
     from stackhull.lifecycle.switch_names import held_hosts  # switch_names imports the render layer
 
     return held_hosts(rt).get(host) if getattr(rt, "db", None) is not None else None
@@ -364,7 +364,7 @@ def delete_route(rt: Any, host: str, *, actor: str = "operator", trigger: bool =
 
 
 def restore_route(rt: Any, route: ExternalRoute, *, actor: str = "system", trigger: bool = True) -> str | None:
-    """Put a saved row back as it was (WP-240); return ``None``, or why it was not (nothing is written then).
+    """Put a saved row back as it was; return ``None``, or why it was not (nothing is written then).
 
     The row goes through the same gates as a new route: valid fields, no group name or alias, no host a Stackhull app or
     the panel serves, no route on the host already.
@@ -454,7 +454,7 @@ def check_external_routes(ctx: CheckContext) -> CheckResult | None:
     """``fail`` for a stored route that cannot be served, ``warn`` for one without the Stackhull login, else ``ok``.
 
     A host conflict counts for an enabled route only; a disabled one fails on an invalid field alone.
-    Host names only: a backend URL never goes into check data (S1).
+    Host names only: a backend URL never goes into check data.
     """
     if ctx.db is None:
         return None

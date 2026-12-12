@@ -282,8 +282,8 @@ def test_a_webhook_sink_uses_only_the_tokens_the_script_receives():
 
 
 def test_provides_one_provider_per_capability():
-    # the ADR-093 reach check judges a provide's container networks; two provides of one capability would make
-    # that ambiguous (WP-267 review)
+    # the reach check judges a provide's container networks; two provides of one capability would make
+    # that ambiguous
     p = {"capability": "metrics", "port": 9090, "path": "/metrics"}
     bad(make(provides=[p, p]), "provides: duplicate capability")
 

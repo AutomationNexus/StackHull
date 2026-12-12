@@ -69,7 +69,7 @@ test('credentials show set/not set, are never prefilled, and the PUT carries no 
   expect(document.body).not.toHaveTextContent('k-fake-private')
 })
 
-// WP-324 (decision 3, WP-323b): an optional port-forwarding toggle on the shared tunnel; qBittorrent's listen port is
+// An optional port-forwarding toggle on the shared tunnel; qBittorrent's listen port is
 // set to the forwarded one. Off by default, and a stored true shows checked.
 test('the tunnel can ask the provider to forward a port; the saved body carries it', async () => {
   const f = stubFetch({
@@ -145,7 +145,7 @@ test('a 422 from the PUT lands under the field it names', async () => {
   expect(screen.getByLabelText('WireGuard addresses')).toHaveAttribute('aria-invalid', 'true')
 })
 
-// WP-345b: a new LAN subnet that holds the Stackhull network answers 409 until the same body is re-sent acknowledged
+// a new LAN subnet that holds the Stackhull network answers 409 until the same body is re-sent acknowledged
 const lanRefusal = (paths = ['vpn.lan_subnets[0]']) => res({
   code: 'guardrail_confirmation_required', message: 'a LAN subnet contains the Stackhull network: confirm it', detail: { lan_subnets: paths },
 }, 409)

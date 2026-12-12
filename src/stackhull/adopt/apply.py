@@ -1,4 +1,4 @@
-"""``cs adopt --apply``: move a cognitivesystems 1.x install in place (WP-3).
+"""``cs adopt --apply``: move a cognitivesystems 1.x install in place.
 
 The order matters: everything that reads the old paths happens before the renames; cs.toml is
 rewritten before ``install_unit`` (which keeps an existing state_dir); the service starts only

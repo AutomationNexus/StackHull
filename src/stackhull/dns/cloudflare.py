@@ -21,11 +21,11 @@ _PROXIABLE = ("A", "AAAA", "CNAME")
 _PAGE = 100
 _RETRY_STATUS = (429, 500, 502, 503, 504)
 _STRUCTURED = ("SRV", "CAA", "TLSA")
-MAX_BODY = 8 * 1024 * 1024  # WP-205 S5: one page of 100 records is far below this; more is not Cloudflare
+MAX_BODY = 8 * 1024 * 1024  # one page of 100 records is far below this; more is not Cloudflare
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """Follow no redirect (WP-205 S5): the API never redirects, and a hop would carry the token elsewhere."""
+    """Follow no redirect: the API never redirects, and a hop would carry the token elsewhere."""
 
     def redirect_request(self, *args: Any, **kwargs: Any) -> None:
         return None  # urllib then raises the 3xx as an HTTPError, which ``_once`` refuses
@@ -76,7 +76,7 @@ def to_payload(record: Record, *, proxied: bool | None = None, create: bool = Fa
 
 
 def _from_data(type_: str, data: Any) -> tuple[str, dict[str, Any]] | None:
-    """Return ``(content, data)`` rebuilt from an SRV, CAA or TLSA ``data`` object, or ``None`` (WP-201).
+    """Return ``(content, data)`` rebuilt from an SRV, CAA or TLSA ``data`` object, or ``None``.
 
     The structured fields are the truth: the content text follows them, so a diff never depends on how
     Cloudflare formats the content of these types. Cloudflare's own SRV ``content`` also carries the

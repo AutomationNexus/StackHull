@@ -1,4 +1,4 @@
-"""An in-process Immich API (WP-271), over the shapes the pinned image answers.
+"""An in-process Immich API, over the shapes the pinned image answers.
 
 A fresh server says ``isInitialized: false`` at ``GET /api/server/config`` and takes the first admin at
 ``POST /api/auth/admin-sign-up`` (201; 400 once one exists). ``POST /api/auth/login`` answers 201 with an

@@ -44,7 +44,7 @@ export function Settings({ app, busy, onJob, onChanged, ended = null }: Props) {
   const options = useApi<Schemas['OptionsOut']>(`${url}/options`)
   const updates = useApi<Schemas['UpdateOut'][]>('/api/updates')
   const network = useApi<Row>(`${url}/options/network`)
-  const exposure = useApi<Schemas['ExposureOut']>(`${url}/exposure`) // WP-261j: where the app is and each move's plan
+  const exposure = useApi<Schemas['ExposureOut']>(`${url}/exposure`) // where the app is and each move's plan
   // Kept here, not in Form: a save that changes the stored options remounts Form (its `key`).
   const [saved, setSaved] = useState<Saved | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
@@ -118,7 +118,7 @@ function Form({ app, busy, onJob, onChanged, preview, options, profile, saved, e
   const [errors, setErrors] = useState<Errors>({})
   const [error, setError] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<string | null>(null)
-  const [lanConfirm, setLanConfirm] = useState<LanHold | null>(null) // WP-345b: a LAN subnet that holds the Stackhull network, and the body refused
+  const [lanConfirm, setLanConfirm] = useState<LanHold | null>(null) // a LAN subnet that holds the Stackhull network, and the body refused
   const [saving, setSaving] = useState(false) // a save is in flight: the state disables the buttons, the ref also blocks a second submit in the same tick
   const inFlight = useRef(false)
   const lanRef = useRef<HTMLInputElement>(null) // focus goes back here when the LAN confirm is dismissed
@@ -131,7 +131,7 @@ function Form({ app, busy, onJob, onChanged, preview, options, profile, saved, e
     reload()
     onChanged()
   }
-  const tunnel = useApi<Schemas['SharedVpnOut']>('/api/vpn') // the members, for the restart count (ADR-074)
+  const tunnel = useApi<Schemas['SharedVpnOut']>('/api/vpn') // the members, for the restart count
   const auth = authOf(preview.auth)
   const exposure = exposureOf(preview.exposure)
   const mounts = stored.mount_sources as Row | undefined

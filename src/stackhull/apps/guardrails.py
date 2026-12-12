@@ -1,6 +1,6 @@
-"""The S12 guardrails of a custom app: what hands the container the host, and the risk to show (WP-35).
+"""The guardrails of a custom app: what hands the container the host, and the risk to show.
 
-Paths are judged with POSIX semantics on every OS (RISKS R2). A path is checked twice, lexically and
+Paths are judged with POSIX semantics on every OS. A path is checked twice, lexically and
 as the resolver (real: ``os.path.realpath``) sees it, and the stricter answer wins.
 """
 
@@ -65,7 +65,7 @@ def _mounts(definition: Any) -> list[str]:
 
 
 def _classify(definition: Any, settings: Any, resolver: PathResolver) -> tuple[list[str], list[str], list[str]]:
-    """Return the host mounts reaching the Docker socket, those outside the roots, and the R13 warnings."""
+    """Return the host mounts reaching the Docker socket, those outside the roots, and the warnings."""
     paths = settings.paths
     roots = {r for p in (paths.config_root, paths.data_root) for r in _forms(resolver, p)}
     data = _forms(resolver, paths.data_root)
@@ -97,5 +97,5 @@ def evaluate(definition: Any, settings: Any, resolver: PathResolver | None = Non
 
 
 def warnings(definition: Any, settings: Any, resolver: PathResolver | None = None) -> list[str]:
-    """Return the non-blocking notes (a host mount inside the data root, RISKS R13)."""
+    """Return the non-blocking notes (a host mount inside the data root)."""
     return _classify(definition, settings, resolver or RealResolver())[2]

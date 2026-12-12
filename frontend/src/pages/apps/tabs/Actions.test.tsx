@@ -227,7 +227,7 @@ test('the major dialog carries the release-notes link', async () => {
   expect(within(dialog).getByRole('link', { name: 'Release notes' })).toHaveAttribute('href', 'https://example.com/r/5.0.0')
 })
 
-// WP-349: the untested tier. An app whose only offer is untested labels Update "Update (not validated)" and
+// the untested tier. An app whose only offer is untested labels Update "Update (not validated)" and
 // confirms before sending allow_untested; a validated offer still applies as today.
 const untested = (over = {}) => row({
   available_digest: null, available_tag: null, available_version: null, bump: null, current_tag: '4.0.1',

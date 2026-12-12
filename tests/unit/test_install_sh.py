@@ -1,4 +1,4 @@
-"""WP-39a: ``install.sh`` run for real under bash against a temp root, with stub commands (Linux only)."""
+"""``install.sh`` run for real under bash against a temp root, with stub commands (Linux only)."""
 
 from __future__ import annotations
 

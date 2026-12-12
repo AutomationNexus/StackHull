@@ -94,7 +94,7 @@ function RollbackDialog({ r, onSubmit, onCancel }: { r: Rollback; onSubmit: () =
   )
 }
 
-/** The running and latest version, an Update button, the job while it runs, and the last result (ARCH section 20). */
+/** The running and latest version, an Update button, the job while it runs, and the last result. */
 export function SelfUpdate() {
   const { error, run } = useAction()
   const [info, setInfo] = useState<Info | null>(null)

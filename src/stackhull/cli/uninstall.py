@@ -1,4 +1,4 @@
-"""``cs uninstall``: remove the program, keep the operator's data unless a purge is typed (ARCH section 20; WP-39).
+"""``cs uninstall``: remove the program, keep the operator's data unless a purge is typed.
 
 In-process, no runtime and no daemon: it works with the service stopped. ``config_root`` and
 ``data_root`` are never deleted, and an adopted network is never removed.

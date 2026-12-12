@@ -8,7 +8,7 @@ interface Props {
   name: string
   view: Schemas['ExposureOut']
   busy: boolean
-  /** Move the app; the panel follows the job it queues (WP-261j). */
+  /** Move the app; the panel follows the job it queues. */
   onMove: (exposure: string, acknowledge: string[]) => Promise<void>
 }
 
@@ -35,7 +35,7 @@ function address(option: Schemas['ExposureOptionOut']): string | null {
 }
 
 /**
- * The sentence for a `forward: required` port a move to `internal` would close (WP-324): at internal the port cannot
+ * The sentence for a `forward: required` port a move to `internal` would close: at internal the port cannot
  * work, so the operator must stay on LAN/domain. The server's `internal_ports_closed` sentence is used when it sent
  * one; otherwise a plain sentence naming the ports. Null for any other landing, and for no such port.
  */
@@ -63,7 +63,7 @@ function PortList({ id, label, ports }: { id: string; label: string; ports: read
 }
 
 /**
- * The Address control in App -> Settings (WP-261j): a native radio group of the exposures the app can have, each with
+ * The Address control in App -> Settings: a native radio group of the exposures the app can have, each with
  * what it means and its address, the sign-in the server planned, and the risks of a risky move as a checkbox. A move
  * that the server refuses (no domain, a LAN port with no login) is disabled with the server's own sentence.
  */

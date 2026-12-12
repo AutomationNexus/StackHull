@@ -169,7 +169,7 @@ test('Enter in a network field does not save the options form', async () => {
   expect(sent(f, 'PUT /api/apps/qbit/options')).toBeUndefined()
 })
 
-// D22: the per-app VPN is a toggle; joining or leaving the shared VPN names its restart cost
+// the per-app VPN is a toggle; joining or leaving the shared VPN names its restart cost
 const tunnel = res({ options: {}, problems: [], members: ['prowlarr'], deployed: ['prowlarr', 'sonarr'], running: true, pending_redeploy: false })
 const withVpn = (vpn: Record<string, unknown>) => res({ app: 'qbit', options: { gpu: 'none', vpn }, gpu_modes: null })
 const showRouted = () => render(<MemoryRouter><Settings app={app()} busy={false} onJob={vi.fn()} onChanged={vi.fn()} /></MemoryRouter>)
@@ -236,7 +236,7 @@ test('a 422 on vpn.mode from the save is shown on the VPN group', async () => {
   expect(await screen.findByText(msg)).toBeInTheDocument()
 })
 
-// WP-84b (ADR-077): the unsupported row, the Plex note, the port-forwarding hint and the verbatim 422s
+// the unsupported row, the Plex note, the port-forwarding hint and the verbatim 422s
 const unsupported = 'it is the edge: every other app routes through it'
 
 test('an app that cannot use a VPN shows why, read-only, and no VPN toggle', async () => {
@@ -299,7 +299,7 @@ test('another app behind the VPN gets no Plex note', async () => {
   expect(screen.queryByText(/not reachable/)).toBeNull()
 })
 
-// WP-345b: a new LAN subnet that holds the Stackhull network answers 409 until the same body is re-sent acknowledged
+// a new LAN subnet that holds the Stackhull network answers 409 until the same body is re-sent acknowledged
 const lanRefusal = (paths = ['vpn.lan_subnets[0]']) => res({
   code: 'guardrail_confirmation_required', message: 'a LAN subnet contains the Stackhull network: confirm it', detail: { lan_subnets: paths },
 }, 409)
@@ -414,7 +414,7 @@ test('a LAN confirm that is refused again is shown as the error, not asked in a 
   expect(optionPuts(f)).toHaveLength(2)
 })
 
-// WP-324 (tests 4-5): a grandfathered internal app keeps its host ports from before the upgrade until the operator
+// A grandfathered internal app keeps its host ports from before the upgrade until the operator
 // closes them or moves it to LAN; the notice lists the exact ports and both actions go through the existing paths.
 const legacyPort: Schemas['LegacyPortOut'] = { container: 'main', container_port: 42069, proto: 'udp', host_port: 42069, families: ['v4', 'v6'], forward: 'required' }
 const legacyView = (lanOver: Partial<Schemas['ExposureOptionOut']> = {}): Schemas['ExposureOut'] => ({
@@ -445,7 +445,7 @@ test('a grandfathered app lists its open ports; Close ports queues the close job
   await waitFor(() => expect(reads).toBeGreaterThanOrEqual(2)) // reload() re-reads the exposure
 })
 
-// Audit WP-324 #1: the server clears `publish_legacy` inside the job, so the exposure is re-read when the job ENDS,
+// the server clears `publish_legacy` inside the job, so the exposure is re-read when the job ENDS,
 // without remounting the form (a remount would wipe drafts).
 test('the notice follows the job to its end: the exposure is re-read, then the notice and its port lists go', async () => {
   let closed = false

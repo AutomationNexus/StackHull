@@ -1,4 +1,4 @@
-"""WP-202 / WP-229: LAN-client-scoped AdGuard rules for Stackhull names, against a fake AdGuard (rewrites and user rules).
+"""LAN-client-scoped AdGuard rules for Stackhull names, against a fake AdGuard (rewrites and user rules).
 
 Only documentation and RFC 1918 addresses (192.0.2.0/24, 10.0.0.0/8, 172.16.0.0/12, 2001:db8::/32) and
 example.com.
@@ -101,7 +101,7 @@ def rt(bundled):
     setup(bundled)
     bundled.host = LanHost()
     install(bundled, "adguard")
-    bundled.store.update("dns", {"lan_rewrites": True}, actor="operator")  # WP-229: off by default
+    bundled.store.update("dns", {"lan_rewrites": True}, actor="operator")  # off by default
     return bundled
 
 

@@ -1,4 +1,4 @@
-"""WP-199: ``cs dns`` through the local API (a scripted transport stands in for the daemon)."""
+"""``cs dns`` through the local API (a scripted transport stands in for the daemon)."""
 
 from __future__ import annotations
 
@@ -143,7 +143,7 @@ def test_verify_exits_zero_only_when_the_token_and_zone_are_both_good(cli, capsy
 
 
 def test_dns_off_names_the_switch_to_review(cli, capsys):
-    """WP-214: while off, verify / plan --fresh / import print the API's hint and fail."""
+    """While off, verify / plan --fresh / import print the API's hint and fail."""
     off = {"code": "dns_off", "message": "DNS management is off: switch it to review first (Settings → DNS), "
            "then try again", "detail": None}  # fmt: skip
     fake = Fake({("GET", f"{P}/token/verify"): [jdoc(off, 409)], ("GET", f"{P}/plan?fresh=true"): [jdoc(off, 409)],

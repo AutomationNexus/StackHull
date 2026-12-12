@@ -81,7 +81,7 @@ test('while DNS is off the page makes no Cloudflare call: no token check, Previe
   expect(screen.getByRole('button', { name: 'Preview fresh plan' })).toBeDisabled()
   await userEvent.click(screen.getByRole('tab', { name: 'Import' }))
   expect(screen.getByRole('button', { name: 'Import existing zone' })).toBeDisabled()
-  // One explanation only: the page-level off note, not a copy inside each panel (v1.5 M1).
+  // One explanation only: the page-level off note, not a copy inside each panel.
   expect(screen.queryByText(/switch the mode to Review first, then import/)).toBeNull()
   expect(screen.queryByText('zone found')).toBeNull()
   expect(sent(f, 'GET /api/dns/token/verify')).toBeUndefined()
@@ -193,7 +193,7 @@ test('a manual host row shows a live preview from the /64 and a 422 shows inline
   expect(body(f, 'POST /api/dns/manual')).toMatchObject({ name: 'media', kind: 'host', v6_suffix: '::10', v4_mode: 'none', enabled: true })
 })
 
-// WP-205 S1/S2: the dns settings group and manual rows need a recent re-auth; the shared client retries once.
+// the dns settings group and manual rows need a recent re-auth; the shared client retries once.
 const reauthOnce = (ok: unknown, status = 200) => {
   let calls = 0
   const fn = () => { calls += 1; return calls === 1 ? res({ code: 'reauth_required', message: 'confirm your password' }, 403) : res(ok, status) }

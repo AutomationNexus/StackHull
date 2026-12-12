@@ -1,4 +1,4 @@
-"""The cs-observe link network on a real daemon (ADR-093), the WSL smoke automated.
+"""The cs-observe link network on a real daemon, automated.
 
 ``link_net.ensure_link_networks`` creates the network under a throwaway prefix; busybox ``httpd`` containers
 stand in for Loki (observe only) and for a member on both networks, and a plain container on a throwaway

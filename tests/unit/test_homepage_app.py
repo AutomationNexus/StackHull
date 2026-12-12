@@ -1,4 +1,4 @@
-"""WP-272: the Homepage bundled app (manifest, the second ``docker_api: read`` allowlist entry, its compose)."""
+"""The Homepage bundled app (manifest, the second ``docker_api: read`` allowlist entry, its compose)."""
 
 from __future__ import annotations
 

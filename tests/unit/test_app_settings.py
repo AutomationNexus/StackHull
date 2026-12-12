@@ -1,4 +1,4 @@
-"""WP-238: manifest ``settings`` / ``settings_extra_env``, the options groups, the API round trip and the CLI."""
+"""Manifest ``settings`` / ``settings_extra_env``, the options groups, the API round trip and the CLI."""
 
 from __future__ import annotations
 

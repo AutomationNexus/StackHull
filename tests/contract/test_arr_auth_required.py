@@ -1,4 +1,4 @@
-"""WP-261i: every servarr hook turns on the forms login for all addresses, never only for local ones.
+"""Every servarr hook turns on the forms login for all addresses, never only for local ones.
 
 ``DisabledForLocalAddresses`` lets any request from a proxy-like source address in without a login, which is what the
 Stackhull sign-in hands it. The configure hook of each app must therefore leave ``authenticationRequired`` at ``enabled``.

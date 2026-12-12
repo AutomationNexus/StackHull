@@ -1,4 +1,4 @@
-"""Operator-editable environment of an app: manifest ``settings`` and opt-in free-form ``extra_env`` (WP-238).
+"""Operator-editable environment of an app: manifest ``settings`` and opt-in free-form ``extra_env``.
 
 ``options.settings`` is ``{key: value}`` (a key with no entry uses the manifest default, or no variable at all).
 ``options.extra_env`` is a list of ``{name, secret, value?}``; a secret entry keeps its value in the SecretStore as

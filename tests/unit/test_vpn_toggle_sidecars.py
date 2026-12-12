@@ -1,4 +1,4 @@
-"""WP-178: turning a sidecar app's VPN on and off, or mixing VPN and non-VPN apps, never strands a network."""
+"""Turning a sidecar app's VPN on and off, or mixing VPN and non-VPN apps, never strands a network."""
 
 from __future__ import annotations
 
@@ -349,7 +349,7 @@ def test_the_sidecar_network_takes_only_the_wanted_families(prt):  # review fix 
     assert "IPv6 off" in sidecar_net.drift(prt, "p", prt.docker.network_inspect(INNER))  # v6 wanted again
 
 
-def test_a_surviving_network_is_adopted_not_re_picked(prt):  # WP-179: the 1.1.6rc2 drift on a live host
+def test_a_surviving_network_is_adopted_not_re_picked(prt):  # the 1.1.6rc2 drift on a live host
     put(prt, "p", SHARED)
     redeploy_app(StubCtx(prt), "p")
     alloc.release_app(prt.db, "p")  # an off/on cycle that dropped the rows while the network stayed in use
@@ -366,7 +366,7 @@ def test_a_surviving_network_is_adopted_not_re_picked(prt):  # WP-179: the 1.1.6
 def test_rows_that_differ_from_a_network_in_use_heal_on_a_redeploy(prt):
     put(prt, "p", SHARED)
     redeploy_app(StubCtx(prt), "p")
-    with prt.db.transaction() as conn:  # rows picked while the old network survived (the pre-WP-179 path)
+    with prt.db.transaction() as conn:  # rows picked while the old network survived (the older path)
         conn.execute("UPDATE addresses SET address = CASE family WHEN 'v4' THEN '10.250.9.0/24' "
                      "ELSE 'fd00:dead:beef::/80' END WHERE app_id = 'p' AND container = ?", (vpn.SIDECAR_NET_CONTAINER,))
     ctx = StubCtx(prt)

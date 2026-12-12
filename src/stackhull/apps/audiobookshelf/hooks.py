@@ -1,8 +1,8 @@
-"""Audiobookshelf hooks: claim the root account, make the API key once, create the first two libraries (WP-270).
+"""Audiobookshelf hooks: claim the root account, make the API key once, create the first two libraries.
 
 Notes
 -----
-Verified on the pinned image (WP-270 smoke, 2.38.0, run as uid 911):
+Verified on the pinned image (smoke test, 2.38.0, run as uid 911):
 
 * A fresh server has no account: ``GET /status`` answers ``isInit: false``, and ``POST /init`` with
   ``{"newRoot": {"username", "password"}}`` makes the root account (200). Once it exists ``/status`` says
@@ -140,7 +140,7 @@ def _account(ctx):
         ctx.progress("Audiobookshelf: the root account is claimed by Stackhull")
     uid = _signin(ctx, password)
     if uid is None:
-        ctx.secrets.kept("admin_password")  # WP-190: the stored password is not the app's
+        ctx.secrets.kept("admin_password")  # the stored password is not the app's
         ctx.progress("Audiobookshelf: it already has a root account Stackhull cannot sign in to; "
                      "its libraries and API key are left to you")  # fmt: skip
     else:

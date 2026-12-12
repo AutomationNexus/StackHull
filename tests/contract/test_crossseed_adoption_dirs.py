@@ -1,4 +1,4 @@
-"""WP-118: an adopted v1 crossseed config keeps its dirs, the client link keeps or creates its link dir, no client stays valid."""
+"""An adopted v1 crossseed config keeps its dirs, the client link keeps or creates its link dir, no client stays valid."""
 
 from __future__ import annotations
 

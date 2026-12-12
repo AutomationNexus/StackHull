@@ -1,4 +1,4 @@
-"""``cs adopt --rollback``: put the predecessor install back exactly as it was (WP-3).
+"""``cs adopt --rollback``: put the predecessor install back exactly as it was.
 
 Probe-driven like the apply: renames are undone only when the target paths hold the adoption's
 content, the snapshot's database replaces the one the new service touched, and cs.toml is

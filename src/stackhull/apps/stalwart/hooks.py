@@ -2,15 +2,15 @@
 
 Notes
 -----
-Owning work package: WP-30 (part a). Expected, unverified (WP-38 proves them on the pinned image; sources:
+Expected, unverified (not yet proven on the pinned image; sources:
 the Stalwart v0.15 docs "Configuration" / "Listeners" / "Proxy protocol" and the stalwartlabs/stalwart
-``resources/config`` first-boot file): a first-boot ``etc/config.toml`` with ``[table]`` headers (v0.15, seen on the VM in WP-38a); the keys edited here live in
+``resources/config`` first-boot file): a first-boot ``etc/config.toml`` with ``[table]`` headers (v0.15, seen on the VM); the keys edited here live in
 ``config.local-keys`` (so the web UI never overrides them); listener ids ``smtp`` / ``submissions`` /
 ``imaptls``; the ``%{env:NAME}%`` and ``%{file:PATH}%`` macros; an argon2id hash accepted as
 ``authentication.fallback-admin.secret``; ``server.http.use-x-forwarded``; and 911:911 binding the low ports.
 No secret value is ever written: the hash arrives through ``CS_FALLBACK_ADMIN_HASH``.
 
-WP-200 (verified against the v0.15.5 source): the MTA-STS policy is ``session.mta-sts.mode`` / ``.mx`` /
+Verified against the v0.15.5 source: the MTA-STS policy is ``session.mta-sts.mode`` / ``.mx`` /
 ``.max-age`` (``crates/common/src/config/smtp/resolver.rs`` ``Policy::try_parse``). ``session.*`` is not in
 Stalwart's default local keys (``crates/common/src/manager/config.rs`` ``Patterns::parse``), but a key in the
 file still wins over the database copy (``ConfigManager::build_config`` loads the file first and only adds
@@ -19,13 +19,13 @@ list is written (one would replace Stalwart's whole default list). ``dkim_record
 ``GET /api/dns/records/<zone>`` (``crates/http/src/management/dns.rs``, ``{"data": [{type, name, content}]}``,
 permission ``DomainGet``) as the fallback admin.
 
-WP-215c (generation 1, Stalwart 1.x, D32/D33): ``ctx.app.generation`` is 1 on a host the upgrade moved (or a
+Generation 1 (Stalwart 1.x): ``ctx.app.generation`` is 1 on a host the upgrade moved (or a
 fresh install that unlocked it). ``config.toml`` and ``/api/*`` are gone there, so ``configure``,
 ``verify_credentials`` and ``dkim_records`` talk JMAP (``links/stalwart_jmap.py``) as the Stackhull admin
 ``cs-admin@<zone>`` with the stored ``admin_password``; the client sends through ``ctx.http`` (``_bridge``). The
 recovery admin of a bootstrap never appears here: it only lives inside a job. Generation 0 is untouched.
 
-WP-215d (fresh generation-1 install, D33): ``pre_install`` writes ``config.json``; ``configure`` in ``install``
+Fresh generation-1 install: ``pre_install`` writes ``config.json``; ``configure`` in ``install``
 mode, when ``cs-admin@<zone>`` cannot log in yet, stops the app, starts a one-shot copy of it with a random
 recovery admin (``ctx.docker.helper``: the value goes to the daemon only and is scrubbed from every log), creates
 the domain, the admin account and the managed configuration over JMAP, removes the copy and starts the app again.
@@ -47,7 +47,7 @@ import stackhull.links.stalwart_roles as roles
 import stackhull.links.verify as cv
 
 CFG = "etc/config.toml"
-STS_ROW = "stalwart.mta_sts"  # activity ``hook.stalwart.mta_sts``: the MTA-STS mode configure wrote (WP-203)
+STS_ROW = "stalwart.mta_sts"  # activity ``hook.stalwart.mta_sts``: the MTA-STS mode configure wrote
 FALLBACK_SECRET = "%{env:CS_FALLBACK_ADMIN_HASH}%"
 PROXY_LISTENERS = ("smtp", "submissions", "imaptls")  # 143 and 587 take internal clients, no PROXY header
 CERT_KEYS = {
@@ -56,9 +56,9 @@ CERT_KEYS = {
 }
 CERT_FILES = ("/opt/certs/current/fullchain.pem", "/opt/certs/current/privkey.pem")
 JMAP_BASE = "http://stalwart"  # a placeholder: ctx.http only takes the path, the bridge address is its own
-ADMIN_USER = "cs-admin"  # the Stackhull-managed admin Account of generation 1 is ``cs-admin@<zone>`` (D33)
+ADMIN_USER = "cs-admin"  # the Stackhull-managed admin Account of generation 1 is ``cs-admin@<zone>``
 PROXIED = ("smtp", "submissions", "imaps")  # PROXY v2 from Traefik; 143 and 587 take internal clients, no PROXY header
-RECOVERY_ENV = "STALWART_RECOVERY_ADMIN"  # ``user:password``, plaintext, full access: only inside the helper (D33)
+RECOVERY_ENV = "STALWART_RECOVERY_ADMIN"  # ``user:password``, plaintext, full access: only inside the helper
 RECOVERY_USER = "recovery"
 STORE_CONFIG = {"@type": "RocksDb", "path": "/var/lib/stalwart/"}  # ``config.json`` of a generation-1 store
 MAIN = "cs-stalwart"
@@ -68,14 +68,14 @@ MIN_BOOTSTRAP = 90.0  # seconds the hook must still have before it stops the app
 TIMEOUTS = {"configure": 600, "post_update": 600, "exchange": 600}  # two starts (the helper's and the app's) each get READY_WAIT
 # Stackhull owns certificates and DNS, not Stalwart; 1.1.1 takes these as typed objects (a bare "Manual" is invalidPatch)
 MANUAL = {"certificateManagement": {"@type": "Manual"}, "dnsManagement": {"@type": "Manual"}}
-# WP-348a (Stalwart 1.2): the default roles gain permissions only through one start with this variable. The marker file
+# Stalwart 1.2: the default roles gain permissions only through one start with this variable. The marker file
 # records the release the step last ran for (config root, so a snapshot restore takes it back with the store); no probe
 # of Stalwart's state decides the step. Which releases add permissions lives in ``links/stalwart_roles.py``. The shapes
 # behind it are modelled on the 1.2.0 release notes: UNVERIFIED (gate).
 ROLE_ENV = "STALWART_UPDATE_ROLE_PERMISSIONS"
 ROLE_MARK = "cs-role-permissions"
-ROLE_FAIL = "cs-role-permissions-failed"  # "<epoch> <attempts>": the last failed role step (L1 back-off, doctor)
-ROLE_FAIL_ROW = "stalwart.role_migration_failed"  # activity ``hook.stalwart.role_migration_failed`` (N4)
+ROLE_FAIL = "cs-role-permissions-failed"  # "<epoch> <attempts>": the last failed role step (back-off, doctor)
+ROLE_FAIL_ROW = "stalwart.role_migration_failed"  # activity ``hook.stalwart.role_migration_failed``
 BACKOFF_FIRST, BACKOFF_MAX = 3600, 86400  # seconds: the first retry wait, doubling per failure up to a day
 AUTODISCOVER = "/autodiscover/autodiscover.xml"
 ROLE_ROW = "stalwart.role_migration"  # activity ``hook.stalwart.role_migration`` {"ran": True}: the step ran once
@@ -118,7 +118,7 @@ def _zone(ctx):
 
 
 def _sts_zone(ctx):
-    """Return the zone whose MTA-STS policy Stackhull keeps, or ``""``: none while ``dns.mode`` is ``off`` (WP-205).
+    """Return the zone whose MTA-STS policy Stackhull keeps, or ``""``: none while ``dns.mode`` is ``off``.
 
     Off means Stackhull leaves the file's ``session.mta-sts.*`` keys as they are, so nothing changes after an upgrade
     until the operator turns DNS management on.
@@ -129,11 +129,11 @@ def _sts_zone(ctx):
 def _managed(text, nets, certs, zone="", mode=None):
     """Return ``text`` with the managed keys set; a second run on its output changes nothing.
 
-    With a domain (``zone`` is empty while ``dns.mode`` is ``off``), the MTA-STS policy names the real MX host (``mail.<zone>``, 7 days, WP-200); its mode is
+    With a domain (``zone`` is empty while ``dns.mode`` is ``off``), the MTA-STS policy names the real MX host (``mail.<zone>``, 7 days); its mode is
     ``settings.dns.mta_sts_mode`` (``testing`` by default).
 
     With the certificates mounted, ``certificate.cs`` is the one default: any other block's
-    ``default = true`` (v1's ``certificate.traefik``) loses that flag but keeps its block (WP-115).
+    ``default = true`` (v1's ``certificate.traefik``) loses that flag but keeps its block.
     """
     for listener in PROXY_LISTENERS:
         text = toml_set(text, f"server.listener.{listener}.proxy.trusted-networks", nets)
@@ -175,8 +175,8 @@ def configure(ctx):
             raise LinkFailed(f"Stalwart's {CFG} cannot be edited ({exc}); use flat dotted keys or plain [table] headers") from None
 
     edit_config(ctx, CFG, edit)
-    ctx.secrets.applied("admin_password")  # WP-190: the fallback admin is always the Stackhull hash (env)
-    if zone and not getattr(ctx, "dry_run", False):  # WP-203: the DNS id follows the mode this run rendered
+    ctx.secrets.applied("admin_password")  # the fallback admin is always the Stackhull hash (env)
+    if zone and not getattr(ctx, "dry_run", False):  # the DNS id follows the mode this run rendered
         ctx.activity.log(STS_ROW, {"mode": mta_sts_keys(zone, ctx.settings.mta_sts_mode)["session.mta-sts.mode"]})
 
 
@@ -210,7 +210,7 @@ def adopt(ctx, v1):
 
 
 def verify_credentials(ctx):
-    """One ``GET /api/principal`` with Basic as the fallback ``admin`` (WP-192).
+    """One ``GET /api/principal`` with Basic as the fallback ``admin``.
 
     Only while ``etc/config.toml`` has the managed fallback admin (``admin``, the Stackhull hash from the environment);
     any other config is not checked (no request).
@@ -247,7 +247,7 @@ def _admin_problem(ctx):
 
 
 def dkim_records(ctx, zone):
-    """Read-only (WP-200): Stalwart's recommended DNS records for ``zone``, as ``{"data": [...]}``.
+    """Read-only: Stalwart's recommended DNS records for ``zone``, as ``{"data": [...]}``.
 
     One ``GET /api/dns/records/<zone>`` with Basic as the managed fallback admin. Any failure is
     ``{"reason": <keyword>}`` (never a value or a body); the core keeps the DKIM records then.
@@ -355,12 +355,12 @@ def _configure_g1(ctx):
         ctx.progress("stalwart: restarting so the listener and certificate changes take effect")
         ctx.docker.restart(MAIN)
         _wait_ready(ctx, ctx.http)
-    if _sts_zone(ctx):  # WP-203: the DNS id follows the mode this run applied
+    if _sts_zone(ctx):  # the DNS id follows the mode this run applied
         ctx.activity.log(STS_ROW, {"mode": mta_sts_jmap(zone, ctx.settings.mta_sts_mode)["mode"]})
     if hop:  # the cutover's budget is spent: the upgrade job runs the step once its verify passed
         ctx.progress("stalwart: the default role permissions are migrated once the upgrade has verified")
         return
-    try:  # WP-348a: the backstop of post_update (a host that skipped it); it never fails a configure
+    try:  # the backstop of post_update (a host that skipped it); it never fails a configure
         auto = ctx.mode == "reconcile"  # the nightly link reconcile: nobody is watching the pause
         _ensure_roles(ctx, zone, pw, crossing=False, backoff=auto, unattended=auto)
     except (HookRevoked, ScopeError):
@@ -473,7 +473,7 @@ def _backed_off(ctx):
 
 
 def _record_failure(ctx, reason):
-    """L1/N4: remember the failure (bounded retry time) and write the distinct audit row; never a secret."""
+    """Remember the failure (bounded retry time) and write the distinct audit row; never a secret."""
     prev = _failure(ctx)
     n = (prev[1] if prev else 0) + 1
     ctx.files.write("config", ROLE_FAIL, f"{int(_now())} {n}\n", reread=True)
@@ -485,10 +485,10 @@ def _record_failure(ctx, reason):
 
 
 def _ensure_roles(ctx, zone, pw, *, crossing, backoff=False, unattended=False):
-    """Run Stalwart once with the role-migration variable set when it is due, then record it (WP-348a).
+    """Run Stalwart once with the role-migration variable set when it is due, then record it.
 
     Nothing is asked of Stalwart afterwards but that it answers again. One attempt per run, never a loop. ``backoff``
-    (a reconcile configure) skips the step while the last failure is younger than its bounded wait (L1): the helper
+    (a reconcile configure) skips the step while the last failure is younger than its bounded wait: the helper
     pauses Stalwart for minutes. An operator-initiated run never sets it. The Exchange toggle does not force it: on a
     1.2.x host a missing marker already makes it due, and below 1.2.0 ``exchange`` refuses before this runs (the
     role step cannot succeed there). ``unattended`` (a reconcile configure) never reruns it over an older marker
@@ -513,7 +513,7 @@ def _ensure_roles(ctx, zone, pw, *, crossing, backoff=False, unattended=False):
             raise
         except Exception:  # the text of a daemon error is not kept
             raise LinkFailed(MANUAL_ROLES) from None
-        try:  # L2: the helper is gone; the app must answer again, or the step is a visible failure
+        try:  # the helper is gone; the app must answer again, or the step is a visible failure
             _wait_ready(ctx, ctx.http)
         except LinkFailed:
             raise LinkFailed(f"Stalwart did not answer again after the role-permission step; check `cs logs stalwart` "
@@ -581,7 +581,7 @@ def _bootstrap(ctx, zone, pw):
                 plan = c.ensure_domain(zone)
                 c.ensure_account(ADMIN_USER, plan.ids[zone], pw, admin=True)
                 _g1_plan(ctx, c, zone, True)
-                if plan.changed:  # WP-348a: this setup made the domain, so it is a fresh install: Exchange on
+                if plan.changed:  # this setup made the domain, so it is a fresh install: Exchange on
                     c.set_exchange(True)
                     fresh = True
             except JmapError as exc:
@@ -638,7 +638,7 @@ def _prereq(ctx):
 
 
 def exchange(ctx, enable):
-    """Turn Stalwart's Exchange (ActiveSync) service on or off (WP-348b); on needs current role permissions.
+    """Turn Stalwart's Exchange (ActiveSync) service on or off; on needs current role permissions.
 
     On: the role step runs first when the marker says it never ran (a 1.2.x host: below that the toggle refuses before
     any helper boot). Then read ``x:Exchange`` (a forbidden read means the roles are old: nothing is written, the

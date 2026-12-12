@@ -1,4 +1,4 @@
-"""One logging setup for the daemon and the CLI (WP-312): redacted, levelled, journald-aware, rate-limited."""
+"""One logging setup for the daemon and the CLI: redacted, levelled, journald-aware, rate-limited."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from stackhull.core.logctx import ContextFilter
 from stackhull.core.redaction import MASK, RedactingFormatter, _redacts
 
 FORMAT = "%(levelname)s %(name)s: %(message)s"
-CTX_FORMAT = "%(levelname)s %(name)s%(cs_ctx)s: %(message)s"  # cs_ctx: WP-338, "" without context
+CTX_FORMAT = "%(levelname)s %(name)s%(cs_ctx)s: %(message)s"  # cs_ctx: "" without context
 PRIORITY = {
     logging.DEBUG: 7, logging.INFO: 6, logging.WARNING: 4, logging.ERROR: 3, logging.CRITICAL: 2,
 }  # fmt: skip
@@ -91,7 +91,7 @@ def _mask_grep(path: str) -> str:
 
 
 class _GrepMask(logging.Filter):
-    """Mask the ``grep`` query value in uvicorn's access line; an operator may type something sensitive (WP-340a)."""
+    """Mask the ``grep`` query value in uvicorn's access line; an operator may type something sensitive."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         """Rewrite the path element of the access record's args; never drop the record, never raise."""

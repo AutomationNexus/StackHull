@@ -1,4 +1,4 @@
-"""Uptime Kuma hooks: Stackhull claims the first admin, and the login check can tell "no admin yet" (WP-261i).
+"""Uptime Kuma hooks: Stackhull claims the first admin, and the login check can tell "no admin yet".
 
 Notes
 -----

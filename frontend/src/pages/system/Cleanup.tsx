@@ -1,4 +1,4 @@
-/* System → Cleanup (WP-59a): Preview, then the three groups — will be removed (with sizes and a total),
+/* System → Cleanup: Preview, then the three groups — will be removed (with sizes and a total),
    kept for rollback, not managed by Stackhull — and Apply, which runs the existing job against that preview id. */
 import { useState } from 'react'
 import { post, type Schemas } from '../../api/client'

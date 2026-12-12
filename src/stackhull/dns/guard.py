@@ -1,4 +1,4 @@
-"""The safety rails applied to a plan before any write (ADR-085): each one only moves ``auto`` items to ``review``."""
+"""The safety rails applied to a plan before any write: each one only moves ``auto`` items to ``review``."""
 
 from __future__ import annotations
 

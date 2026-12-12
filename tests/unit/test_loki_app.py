@@ -1,4 +1,4 @@
-"""WP-259: the Loki bundled app (manifest, rendered config, retention, capabilities, nothing published)."""
+"""The Loki bundled app (manifest, rendered config, retention, capabilities, nothing published)."""
 
 from __future__ import annotations
 
@@ -97,7 +97,7 @@ def test_retention_is_fourteen_days_and_the_compactor_enforces_it(config):
 
 
 def test_the_log_delete_api_is_off_and_retention_does_not_need_it(config):
-    """WP-261b: Loki has no login, so a container on the Stackhull network must not be able to erase logs through it."""
+    """Loki has no login, so a container on the Stackhull network must not be able to erase logs through it."""
     assert config["limits_config"]["deletion_mode"] == "disabled"
     compactor = config["compactor"]
     assert compactor["retention_enabled"] is True and config["limits_config"]["retention_period"] == "336h"

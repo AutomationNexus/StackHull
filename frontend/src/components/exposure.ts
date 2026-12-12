@@ -1,10 +1,10 @@
-/* Where a NEW install of an app will live and what that means (WP-262): the words the install dialog, the stack
+/* Where a NEW install of an app will live and what that means: the words the install dialog, the stack
    checklist and the setup wizard share, so the same fact is always said the same way. */
 import type { Schemas } from '../api/client'
 
 const FAMILY: Record<string, string> = { v4: 'IPv4', v6: 'IPv6' }
 
-/** One published port as the panel says it (WP-324): container, container port/proto, and the host port and address
+/** One published port as the panel says it: container, container port/proto, and the host port and address
     families the API sent. Exactly what the server sent; nothing is invented for a field it left out. */
 export function portText(p: Schemas['PortOut'] | Schemas['LegacyPortOut']): string {
   const host = p.host_port != null ? ` on host ${p.host_port}` : ''
@@ -15,9 +15,9 @@ export function portText(p: Schemas['PortOut'] | Schemas['LegacyPortOut']): stri
 /** Why an app cannot be installed on a host with no domain. */
 export const NEEDS_DOMAIN = 'Needs a domain'
 
-/** What a new install puts at risk (WP-261c, WP-261g): the codes the API names in `lan_risks`. On a LAN port any of the
+/** What a new install puts at risk: the codes the API names in `lan_risks`. On a LAN port any of the
     three; on a domain with no Stackhull sign-in in front of the app (its own login is the only one), only
-    `first_visitor_admin`. The name `lan_risks` is the API's, kept from WP-261c. `internal_ports_closed` (WP-324) is the
+    `first_visitor_admin`. The name `lan_risks` is the API's. `internal_ports_closed` is the
     move to `internal` that stops publishing host ports; the server sends its sentence in `lan_risk_messages`. */
 export type LanRisk = 'no_login' | 'first_visitor_admin' | 'needs_https' | 'internal_ports_closed'
 
@@ -44,7 +44,7 @@ export function acceptNote(names: readonly string[], lines: number = names.lengt
   return names.length === 0 ? '' : `Installing ${names.join(', ')} accepts the ${lines === 1 ? 'warning' : 'warnings'} above.`
 }
 
-/** How a new install stands with its login (WP-261i): an app with its own login keeps it, and Stackhull's sign-in stands in
+/** How a new install stands with its login: an app with its own login keeps it, and Stackhull's sign-in stands in
     only until Stackhull confirms that login works. `mode` is the mode a new install renders (`InstallPreview.auth.mode`, a
     stack member's `install_auth_mode`); `login_policy` marks the app that starts behind Stackhull's sign-in, `creates_admin`
     says Stackhull makes its first admin (its `admin_password` secret), and `installed` keeps an app that stayed behind the

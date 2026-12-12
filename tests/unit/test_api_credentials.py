@@ -127,7 +127,7 @@ def test_a_rotation_with_undeployed_option_changes_is_409(app, monkeypatch):
 
 
 def test_the_list_and_reveal_say_when_a_value_is_not_in_use(app):
-    """WP-190: a generated value the app kept its own login over is flagged, never presented as working."""
+    """A generated value the app kept its own login over is flagged, never presented as working."""
     app.rt.secrets.mark("withsec.pw", False)
     got = {c["name"]: c for c in app.client().get("/api/apps/withsec/credentials").json()["credentials"]}
     assert got["pw"]["in_use"] is False and got["pw_hash"]["in_use"] is None  # unset: no state
@@ -135,7 +135,7 @@ def test_the_list_and_reveal_say_when_a_value_is_not_in_use(app):
     assert r.status_code == 200 and r.json()["in_use"] is False
 
 
-# -- verify (WP-192) ----------------------------------------------------------------------
+# -- verify ----------------------------------------------------------------------
 
 
 def test_verify_queues_one_job_reuses_a_queued_one_and_carries_no_value(app, monkeypatch):

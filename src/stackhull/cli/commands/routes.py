@@ -1,4 +1,4 @@
-"""``cs routes``: external routes, edge routes to backends that are not Stackhull apps (WP-187, through the local API)."""
+"""``cs routes``: external routes, edge routes to backends that are not Stackhull apps (through the local API)."""
 
 from __future__ import annotations
 

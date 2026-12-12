@@ -1,4 +1,4 @@
-"""The DANE key rollover for the certificate that serves ``mail.<zone>`` (WP-201, ADR-085).
+"""The DANE key rollover for the certificate that serves ``mail.<zone>``.
 
 TLSA ``3 1 1`` pins the served key, and lego makes a new key at every issue, so while TLSA is active the
 issue is driven by a CSR from a key Stackhull holds:

@@ -1,4 +1,4 @@
-"""WP-349b: the ``updates.ceiling`` doctor check."""
+"""The ``updates.ceiling`` doctor check."""
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace

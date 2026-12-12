@@ -14,9 +14,9 @@ interface Props {
 }
 
 /**
- * The Login switch (ADR-009, WP-244): one "Require Stackhull login" switch between the app's single SSO mode and
+ * The Login switch: one "Require Stackhull login" switch between the app's single SSO mode and
  * its own login. An app without both gets a one-line note instead; the panel never offers to switch an
- * app's own login off (S23).
+ * app's own login off.
  */
 export function LoginField({ name, auth, exposure, mode, installing, onSet }: Props) {
   const [pending, setPending] = useState(false)

@@ -1,4 +1,4 @@
-/* WP-337(d): the install dialog's advanced section: "nothing to choose", Exposure and the Stackhull-login switch, each
+/* the install dialog's advanced section: "nothing to choose", Exposure and the Stackhull-login switch, each
    emitting only what differs from the preview. */
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'

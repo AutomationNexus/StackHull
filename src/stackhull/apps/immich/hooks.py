@@ -1,8 +1,8 @@
-"""Immich hooks: claim the admin and create the API key Stackhull stores (WP-271, LINKS section 3).
+"""Immich hooks: claim the admin and create the API key Stackhull stores.
 
 Notes
 -----
-Verified on the pinned image (WP-271 smoke, v3.4.2): ``GET /api/server/config`` carries ``isInitialized``;
+Verified on the pinned image (smoke test, v3.4.2): ``GET /api/server/config`` carries ``isInitialized``;
 ``POST /api/auth/admin-sign-up`` takes ``{email, name, password}`` and is the only unauthenticated write before an
 admin exists; ``POST /api/auth/login`` answers 201 with ``{accessToken, ...}``; ``POST /api/api-keys`` takes
 ``{name, permissions}`` (v3.4.2 validates the list) and answers the key once (``secret`` on current releases,
@@ -111,7 +111,7 @@ def login_check(ctx):
     ``off``; with an admin, Stackhull's own is proven by signing in with the stored password. A refusal means somebody else
     claimed it, and the Stackhull sign-in then stays in front (``unknown``); the checklist names the step for the operator.
 
-    With no stored password (WP-300: an admin made outside Stackhull, e.g. restored data) there is nothing to sign in with,
+    With no stored password (an admin made outside Stackhull, e.g. restored data) there is nothing to sign in with,
     and Immich cannot run without a login once its admin exists, so "a login is required" is the proof: an
     initialised server whose unauthenticated ``GET /api/users/me`` answers 401 is ``on``. That is the guard's own
     answer for a request with no session or key (Immich v3.4.2: ``UserController`` ``@Get('me')`` under

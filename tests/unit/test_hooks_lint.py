@@ -1,4 +1,4 @@
-"""WP-20a: hooks may import only the allowlist (RC-2, SECURITY S10)."""
+"""Hooks may import only the allowlist."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""An inline crash-restart watch for apps that have ``auto`` links (WP-346, audit LIM-1).
+"""An inline crash-restart watch for apps that have ``auto`` links.
 
 Docker's restart policy brings a crashed or OOM-killed container back without any Stackhull job, so nothing re-checks
 its links until the nightly ``links.sync``. This check runs on the scheduler thread (no job row while nothing

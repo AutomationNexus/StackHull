@@ -1,4 +1,4 @@
-"""Doctor check ``apps.workspace_configs``: the config root is safe to mount whole into code-server (ADR-084).
+"""Doctor check ``apps.workspace_configs``: the config root is safe to mount whole into code-server.
 
 Notes
 -----

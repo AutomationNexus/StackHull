@@ -1,4 +1,4 @@
-"""App stacks (D35): the table of stacks an app belongs to; membership is the manifest ``group``."""
+"""App stacks: the table of stacks an app belongs to; membership is the manifest ``group``."""
 
 from __future__ import annotations
 

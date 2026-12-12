@@ -1,4 +1,4 @@
-"""WP-261i: the login-default policy, the per-app "start behind Stackhull sign-in, switch once verified" rule and its checks.
+"""The login-default policy, the per-app "start behind Stackhull sign-in, switch once verified" rule and its checks.
 
 The registry half runs over the whole bundled catalog; the job half uses the fixture apps (``policy`` is the only one
 with ``login_policy: true``) and a fake ``set_app_edge``/``login_state``, so every branch of the state machine is
@@ -68,7 +68,7 @@ def test_the_exceptions_carry_their_reasons():
 
 
 def test_creates_admin_is_CS_setting_the_login_up_itself():
-    """The panel's "(Stackhull creates the admin)": the manifest holds the ``admin_password`` secret (WP-261i)."""
+    """The panel's "(Stackhull creates the admin)": the manifest holds the ``admin_password`` secret."""
     for app_id in ("sonarr", "radarr", "stash", "uptime-kuma", "snappymail"):
         assert BUNDLED.get(app_id).creates_admin, app_id
     for app_id in ("seerr", "wizarr"):  # the first Plex sign-in / setup page makes the admin
@@ -77,7 +77,7 @@ def test_creates_admin_is_CS_setting_the_login_up_itself():
 
 
 def test_snappymail_is_a_policy_app_so_a_failed_harvest_is_not_silent(bundled):
-    """WP-261i review: its login is Stackhull's harvested first admin; without the policy a lost harvest would go unnoticed."""
+    """Its login is Stackhull's harvested first admin; without the policy a lost harvest would go unnoticed."""
     m = bundled.registry.get("snappymail")
     assert m.login_policy and (m.install_auth_mode, m.sso_mode) == ("sso", "sso")
     install(bundled, "snappymail", exposure="domain", auth_mode="sso")
@@ -97,7 +97,7 @@ def test_the_install_summary_and_a_stack_member_carry_the_login_facts(bundled):
     assert sonarr["mode"] == manifest.sso_mode == "sso+bypass"
     assert sonarr["login_policy"] is True and sonarr["creates_admin"] is True
     seerr = preview.install_sections(bundled, bundled.registry.get("seerr"))["auth"]
-    # a staged install: its first account does not exist yet, so it starts behind the Stackhull sign-in (D1)
+    # a staged install: its first account does not exist yet, so it starts behind the Stackhull sign-in
     assert seerr["mode"] == "sso" and seerr["login_policy"] is True and seerr["creates_admin"] is False
     members = {m["id"]: m for s in stacks_api.list_stacks(bundled)["stacks"] for m in s["members"]}
     assert members["sonarr"]["own_login"] and members["sonarr"]["login_policy"]

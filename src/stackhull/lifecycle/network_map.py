@@ -1,4 +1,4 @@
-"""The network map: one read-only picture of who is on which network (WP-335, design D-7).
+"""The network map: one read-only picture of who is on which network.
 
 The map is **configured intent**, computed from the database and the registry, never an inspection of Docker: it says
 which networks each installed app is meant to be on, which of those joins are live (outside compose, so a recreate
@@ -121,7 +121,7 @@ def _read(call: Any, source: str, errors: list[dict[str, str]], *, default: Any)
 
 
 def _p2p(m: Any) -> set[tuple[Any, ...]]:
-    """Return the app's declared peer-to-peer ports (WP-323b's ``alloc.p2p_ports``), computed once per app."""
+    """Return the app's declared peer-to-peer ports (``alloc.p2p_ports``), computed once per app."""
     return set(alloc.p2p_ports(m))
 
 

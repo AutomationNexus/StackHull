@@ -1,4 +1,4 @@
-/* The words the install dialogs share for a risky placement (WP-261c, WP-261g) and for an app's login (WP-261i). */
+/* The words the install dialogs share for a risky placement and for an app's login. */
 import { expect, test } from 'vitest'
 import { acceptNote, loginNote, riskLines, type LanRisk } from './exposure'
 
@@ -20,7 +20,7 @@ test('a risk the server sent no sentence for is named by its code, and no risk i
   expect(riskLines({ install_exposure: 'domain', domain_risk_messages: { first_visitor_admin: 'x' } })).toEqual([])
 })
 
-// WP-324 (test 3): the new internal_ports_closed code flows through the same one-sentence line the install dialog,
+// The new internal_ports_closed code flows through the same one-sentence line the install dialog,
 // the stack checklist and the Address panel share. The server's sentence wins; the code is named only when it is missing.
 test('internal_ports_closed is a LAN risk: the server sentence, the code only when it is missing', () => {
   const code: LanRisk = 'internal_ports_closed' // the union carries it, so `riskLines` accepts it everywhere

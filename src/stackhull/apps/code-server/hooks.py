@@ -1,8 +1,8 @@
-"""code-server hooks: tell the operator when the v1 workspace is not the one Stackhull mounts (WP-30 part b, OQ-3).
+"""code-server hooks: tell the operator when the v1 workspace is not the one Stackhull mounts (OQ-3).
 
 Notes
 -----
-Expected, unverified (WP-38 proves them): ``login_check`` sees a 3xx to ``login`` with the password set, and the
+Expected, unverified (not yet proven): ``login_check`` sees a 3xx to ``login`` with the password set, and the
 lsio image runs as 911:911. The hook reads ``V1App.inspect`` mounts only; it never reads the workspace itself.
 """
 
@@ -17,7 +17,7 @@ KEY = f"main:{WORKSPACE}"
 
 def adopt(ctx, v1):
     """Read-only: add ``workspace-moved`` when the v1 workspace source is not the rendered one."""
-    ctx.secrets.applied("password")  # WP-190: PASSWORD is read from the env on every start
+    ctx.secrets.applied("password")  # PASSWORD is read from the env on every start
     rendered = (ctx.app.options.get("mount_sources") or {}).get(KEY) or f"{ctx.settings.config_root}/Code-Server/workspace"
     old = next((m.get("Source") for m in v1.inspect.get("Mounts") or [] if m.get("Destination") == WORKSPACE), None)
     if not old or old == rendered:
@@ -29,7 +29,7 @@ def adopt(ctx, v1):
 
 
 def verify_credentials(ctx):
-    """One ``POST /login`` with the stored password (WP-192): a session cookie is a success."""
+    """One ``POST /login`` with the stored password: a session cookie is a success."""
 
     def run():
         pw = cv.stored(ctx, "password")

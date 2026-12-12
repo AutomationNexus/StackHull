@@ -1,4 +1,4 @@
-"""WP-301: the login, network, stack and VPN tables in the operator docs stay in step with the code.
+"""The login, network, stack and VPN tables in the operator docs stay in step with the code.
 
 The docs are read as text. A failure names the doc row and what the manifest or the catalog gives, so the fix is
 always the doc (never the code).

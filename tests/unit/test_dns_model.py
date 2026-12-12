@@ -1,4 +1,4 @@
-"""WP-196: the DNS record model (identity, owner comment, normalisation)."""
+"""The DNS record model (identity, owner comment, normalisation)."""
 
 from __future__ import annotations
 

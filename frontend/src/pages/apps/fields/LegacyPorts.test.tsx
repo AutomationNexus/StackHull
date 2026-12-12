@@ -1,5 +1,5 @@
-/* WP-324 (test 7): the grandfathered-ports notice is a pure component: it renders exactly the props it is given and
-   asks its callbacks to act, so WP-333's Needs-attention panel can mount the same one without a second data fetch. */
+/* The grandfathered-ports notice is a pure component: it renders exactly the props it is given and
+   asks its callbacks to act, so the Needs-attention panel can mount the same one without a second data fetch. */
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'

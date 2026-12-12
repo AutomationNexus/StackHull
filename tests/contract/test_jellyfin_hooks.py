@@ -1,4 +1,4 @@
-"""WP-269: Jellyfin's first-run wizard, its key readback and its libraries against the in-process fake."""
+"""Jellyfin's first-run wizard, its key readback and its libraries against the in-process fake."""
 
 from __future__ import annotations
 

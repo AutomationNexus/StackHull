@@ -1,4 +1,4 @@
-"""Link routes (ARCH section 21): list, mode, test, sync, take over, provider choice.
+"""Link routes: list, mode, test, sync, take over, provider choice.
 
 The reconciler (``links.reconcile``) decides everything; these routes only validate the path,
 map its ``LinkError`` to the one error shape and queue the job.

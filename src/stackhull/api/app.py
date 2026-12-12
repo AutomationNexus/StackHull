@@ -98,7 +98,7 @@ class SpaStaticFiles(StaticFiles):
 
 
 class SecurityHeaders:
-    """Pure ASGI middleware: the fixed response headers (S22); ``/api/`` is never cached."""
+    """Pure ASGI middleware: the fixed response headers; ``/api/`` is never cached."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -169,10 +169,10 @@ def create_app(runtime: Any = None) -> FastAPI:
     register_error_handlers(app)
     for router in ROUTERS:
         app.include_router(router)
-    app.add_middleware(BridgeAllowlist)  # WP-326: the bridge listener serves three paths to a non-Traefik peer
+    app.add_middleware(BridgeAllowlist)  # the bridge listener serves three paths to a non-Traefik peer
     app.add_middleware(HostAllowlist, policy=app.state.host_policy)
     app.add_middleware(SecurityHeaders)
-    app.add_middleware(RequestId)  # WP-338: last added = outermost
+    app.add_middleware(RequestId)  # last added = outermost
     if runtime is not None:
         bind_runtime(app, runtime)
         app.state.owns_runtime = False
