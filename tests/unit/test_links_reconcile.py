@@ -894,7 +894,7 @@ def test_an_unlink_on_a_v1_line_image_fails_and_leaves_the_row_on(rt, monkeypatc
     link = link_of(rt, "linkapi")
     ctx = LinkCtx(rt)
     with pytest.raises(LinkError, match="unlink failed"):
-        reconcile._unlink_job(ctx, link["id"])  # noqa: SLF001 - the job's own unlink path
+        reconcile._unlink_job(ctx, link["id"])
     row = link_of(rt, "linkapi")
     assert row["status"] == "error" and row["mode"] == "auto"
     assert "was skipped on this host" in row["last_error"] and "nothing was deleted" in row["last_error"]
@@ -909,7 +909,7 @@ def test_a_failing_unlink_hook_records_one_unlink_failed_row(rt, monkeypatch):
     link = link_of(rt, "linkapi")
     ctx = LinkCtx(rt)
     with pytest.raises(LinkError, match="unlink failed"):
-        reconcile._unlink_job(ctx, link["id"])  # noqa: SLF001 - the job's own unlink path
+        reconcile._unlink_job(ctx, link["id"])
     found = rt.db.connection().execute(
         "SELECT target, detail_json FROM activity WHERE action = 'link.unlink_failed'").fetchall()
     assert len(found) == 1 and found[0][0] == "linkapi"
