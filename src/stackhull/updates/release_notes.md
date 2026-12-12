@@ -4,6 +4,11 @@ The panel and `cs self-update` show the sections between the version you updated
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 1.1.2
+
+- Fixed: a BetterDesk backup no longer stops the app. Its three SQLite databases are declared, so the
+  backup copies them with the online backup API while the app keeps running. No action needed.
+
 ## 1.1.1
 
 - Fixed: the mail DNS plan reads the DKIM keys a Stalwart 1.x host publishes when a key's value spans
