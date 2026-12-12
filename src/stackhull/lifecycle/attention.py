@@ -331,6 +331,51 @@ def _jobs_stalled(ctx: Ctx) -> list[Item]:
                  oldest["created_at"], ("Open jobs", "/jobs?status=running"))]
 
 
+def _jobs_overdue(ctx: Ctx) -> list[Item]:
+    """Report a running job past the limit its kind declares; it clears by itself once the job stops running.
+
+    Only the time the job worked counts: the waits for a lock its log records (it runs, but another job holds what
+    it needs) are left out, so a job queued behind a long backup is not called overdue.
+    """
+    from stackhull.core.jobs import DEADLINES_S, lock_wait_s
+
+    runner = getattr(ctx.rt, "runner", None)
+    out = []
+    for row in ctx.rt.db.connection().execute(
+            "SELECT id, kind, app_id, started_at FROM jobs WHERE status = 'running' ORDER BY id"):  # fmt: skip
+        limit = DEADLINES_S.get(row["kind"])
+        if limit is None:
+            continue
+        started = _parse(row["started_at"])
+        if started is None:
+            continue
+        ran = (ctx.now - started).total_seconds()
+        if ran < limit:
+            continue
+        try:  # the log is read only for a job already past its limit by the wall clock
+            waited = lock_wait_s(runner.read_log(row["id"])[0], ctx.now) if runner is not None else 0.0
+        except OSError:
+            waited = 0.0
+        ran -= waited
+        if ran < limit:
+            continue
+        minutes, expected = int(ran // 60), limit // 60
+        who = f"App {row['app_id']} has" if row["app_id"] else "This job has"
+        lock = f" (not counting {int(waited // 60)} minutes waiting for a lock)" if waited >= 60 else ""
+        if runner is None:
+            advice = "If it is stuck, cancel it where it runs."
+        elif runner.runs_here(row["id"]):
+            advice = "If it is stuck, cancel it from the Jobs page; the job stops at its next step."
+        else:
+            advice = ("It runs in another process (a command-line run), so the Jobs page cannot cancel it; "
+                      "if it is stuck, stop that command.")  # fmt: skip
+        detail = f"{who} worked {minutes} minutes{lock}, past its expected limit of {expected} minutes. {advice}"
+        out.append(Item(f"jobs.overdue:{row['id']}", "jobs.overdue", "warning",
+                        f"Job {row['id']} ({row['kind']}) has run past its expected time", detail,
+                        row["app_id"], _since(row["started_at"]), ("Open jobs", "/jobs")))  # fmt: skip
+    return out
+
+
 def _interrupted_updates(ctx: Ctx) -> dict[str, dict[str, Any]]:
     """Return the installed apps with an open interrupted-update restore point, by app id, once per build.
 
@@ -515,8 +560,8 @@ for _n, _f in (("app.unhealthy", _app_unhealthy), ("app.exited", _app_exited), (
                ("selfupdate.available", _selfupdate_available), ("selfupdate.failed", _selfupdate_failed),
                ("cert.expiring", _cert_expiring), ("backup.stale", _backup_stale), ("disk.low", _disk_low),
                ("net.segment", _net_segment), ("docker.unreachable", _docker_unreachable),
-               ("jobs.stalled", _jobs_stalled), ("jobs.interrupted", _jobs_interrupted),
-               ("update.interrupted", _update_interrupted)):  # fmt: skip
+               ("jobs.stalled", _jobs_stalled), ("jobs.overdue", _jobs_overdue),
+               ("jobs.interrupted", _jobs_interrupted), ("update.interrupted", _update_interrupted)):  # fmt: skip
     register(_n, _f)
 
 

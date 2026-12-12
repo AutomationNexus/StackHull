@@ -290,7 +290,12 @@ reads unhealthy), `docker.unreachable` (the Docker daemon cannot be reached; a w
 the loss has lasted three minutes), `job.failed`, `update.available`, `selfupdate.available`,
 `selfupdate.failed`, `cert.expiring`, `backup.stale`, `disk.low`, `net.segment`, `jobs.stalled` (a queued
 job has waited more than 30 minutes to start; the detail names it and how long the running job has
-been going, so a legitimately long job is not mistaken for a fault), `update.interrupted` (an app update
+been going, so a legitimately long job is not mistaken for a fault), `jobs.overdue` (a running job past
+the expected limit for its kind is a warning naming the job, the kind and how long it has worked; time it
+spent waiting for a lock another job held does not count, and kinds whose runtime grows with data size or
+link speed, such as backups, verifies, installs, redeploys and update applies, have no limit; StackHull
+does not stop it, the item clears by itself once the job stops running, and a cancel takes effect at the
+job's next step; a job run from the command line is cancelled there, not from the Jobs page), `update.interrupted` (an app update
 stopped part way and was not restored since; `cs update <app> --rollback` or the app's Roll back action
 clears it, as does a later update that applies, a redeploy of the app that succeeds, or the
 stack being back on its recorded render; see [updates and backups](updates-and-backups.md)), `jobs.interrupted`
