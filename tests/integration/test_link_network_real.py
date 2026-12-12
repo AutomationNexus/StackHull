@@ -25,7 +25,7 @@ pytestmark = [
     pytest.mark.linux,
     pytest.mark.docker,
     pytest.mark.docker_heavy,
-    pytest.mark.xfail(strict=True, reason="the fixture's runtime has no database; the network allocator needs one"),
+    pytest.mark.xfail(strict=True, raises=AttributeError, reason="the fixture's runtime has no database; the network allocator needs one"),
 ]
 
 HTTPD = 'mkdir -p /www && echo ok > /www/ready && exec httpd -f -p 3100 -h /www'

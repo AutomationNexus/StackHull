@@ -48,7 +48,7 @@ jobs:
           # wheel file itself and is never published.
           case "$tag" in
             *+*)
-              echo "::error::tag v$tag has a PEP 440 local version (+...); PyPI and TestPyPI reject it. For a gate build install the wheel file from the build artifact; tag a final version here."
+              echo "::error::tag v$tag has a PEP 440 local version (+...); PyPI and TestPyPI reject it. For a gate build install the wheel from the CI package job's dist artifact; tag a final version here."
               exit 1
               ;;
           esac
