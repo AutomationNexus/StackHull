@@ -269,11 +269,11 @@ def test_qbit_check_outcomes_make_no_request(fx, monkeypatch):
     monkeypatch.setattr(socket, "socket", refuse)
     conf = qbit_conf(fx.pw)
     good = {"crossseed": [Secret("a", fx.pw)]}
-    assert v1_probes.check_qbit_candidates(conf, good) == {"result": "verified", "source": "crossseed", "deferred_to": "WP-40"}
+    assert v1_probes.check_qbit_candidates(conf, good) == {"result": "verified", "source": "crossseed", "deferred_to": "apply"}
     bad = v1_probes.check_qbit_candidates(conf, {"crossseed": [Secret("a", "wrong")]})
-    assert bad == {"result": "no_match", "candidates": 1, "deferred_to": "WP-40"}
+    assert bad == {"result": "no_match", "candidates": 1, "deferred_to": "apply"}
     for none in (None, "[Preferences]\n", 'WebUI\\Password_PBKDF2="@ByteArray(!!:!!)"\n'):
-        assert v1_probes.check_qbit_candidates(none, good) == {"result": "unverified", "deferred_to": "WP-40"}
+        assert v1_probes.check_qbit_candidates(none, good) == {"result": "unverified", "deferred_to": "apply"}
 
 
 def test_the_check_module_has_no_login_or_post():

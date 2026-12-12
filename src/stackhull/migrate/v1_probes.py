@@ -550,11 +550,11 @@ def check_qbit_candidates(conf: str | None, candidates: Mapping[str, Sequence[Se
     """
     stored = _qbit_hash(conf)
     if stored is None:
-        return {"result": "unverified", "deferred_to": "WP-40"}
+        return {"result": "unverified", "deferred_to": "apply"}
     for src, secrets in candidates.items():
         if any(_verify(stored, s.reveal()) for s in secrets):
-            return {"result": "verified", "source": src, "deferred_to": "WP-40"}
-    return {"result": "no_match", "candidates": sum(len(v) for v in candidates.values()), "deferred_to": "WP-40"}
+            return {"result": "verified", "source": src, "deferred_to": "apply"}
+    return {"result": "no_match", "candidates": sum(len(v) for v in candidates.values()), "deferred_to": "apply"}
 
 
 # ---------------------------------------------------------------- the Vaultwarden admin token (WP-69)
