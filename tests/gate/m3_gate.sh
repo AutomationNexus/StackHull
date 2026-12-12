@@ -679,7 +679,7 @@ find_python() {
 
 # cs with a timeout: stdout -> $TMP/out, stderr -> $TMP/err, exit status in RC.
 hullx() {
-    timeout "${CSX_TIMEOUT:-1800}" "$CS" "$@" >"$TMP/out" 2>"$TMP/err" </dev/null
+    timeout "${HULLX_TIMEOUT:-1800}" "$CS" "$@" >"$TMP/out" 2>"$TMP/err" </dev/null
     RC=$?
 }
 
@@ -1371,7 +1371,7 @@ check_24() {
     local n="injected failure rolls back" reason="" h0 s0 h1 s1 jid log img
     blocked 24 "$n" 23 21 && return
     h0="$(config_hash)"; s0="$(tree_hash "$STATE_DIR/stacks/tls-echo")"
-    hullx update tls-echo --yes   # WP-25b names (reconciled, #311)
+    hullx update tls-echo --yes   # the tls-echo fixture app
     [ "$RC" != 0 ] || reason="cs update exited 0 for the failing version; "
     img="$(dinspect tls-echo '{{.Config.Image}}')"
     [ "$img" = "${IMG}@${D1}" ] || reason="${reason}tls-echo runs '${img}', want D1; "
@@ -1422,7 +1422,7 @@ check_26() {
     push_variant good2 || { bad 26 "$n" "docker push of good2 failed"; return; }
     D2="$(reg_digest)"
     st0="$(started tls-echo)"
-    hullx update tls-echo --yes   # WP-25b names (reconciled, #311)
+    hullx update tls-echo --yes   # the tls-echo fixture app
     [ "$RC" = 0 ] || reason="cs update exit ${RC}; "
     img="$(dinspect tls-echo '{{.Config.Image}}')"
     [ "$img" = "${IMG}@${D2}" ] || reason="${reason}tls-echo runs '${img}', want D2; "
@@ -1443,13 +1443,13 @@ check_27() {
     local n="rollback to previous" reason="" st0 short
     blocked 27 "$n" 26 && return
     st0="$(started tls-echo)"
-    hullx update tls-echo --rollback --dry-run   # WP-25b names (reconciled, #311)
+    hullx update tls-echo --rollback --dry-run   # the tls-echo fixture app
     [ "$RC" = 0 ] || reason="dry-run exit ${RC}; "
     short="${D1#sha256:}"; short="${short:0:12}"
     allout | grep -q "$short" || reason="${reason}the dry-run does not name D1; "
     allout | grep -qi snapshot || reason="${reason}the dry-run does not name the snapshot; "
     [ "$(started tls-echo)" = "$st0" ] || reason="${reason}the dry-run restarted tls-echo; "
-    hullx update tls-echo --rollback --yes   # WP-25b names (reconciled, #311)
+    hullx update tls-echo --rollback --yes   # the tls-echo fixture app
     [ "$RC" = 0 ] || reason="${reason}rollback exit ${RC}; "
     [ "$(dinspect tls-echo '{{.Config.Image}}')" = "${IMG}@${D1}" ] || reason="${reason}tls-echo does not run D1; "
     [ "$(cat "$CONFIG_ROOT/TlsEcho/version" 2>/dev/null)" = 1 ] || reason="${reason}/config/version is not 1; "

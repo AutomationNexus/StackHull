@@ -879,7 +879,7 @@ find_python() {
 
 # cs with a timeout: stdout -> $TMP/out, stderr -> $TMP/err, exit status in RC.
 hullx() {
-    timeout "${CSX_TIMEOUT:-1800}" "$CS" "$@" >"$TMP/out" 2>"$TMP/err" </dev/null
+    timeout "${HULLX_TIMEOUT:-1800}" "$CS" "$@" >"$TMP/out" 2>"$TMP/err" </dev/null
     RC=$?
 }
 

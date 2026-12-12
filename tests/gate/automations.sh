@@ -312,7 +312,7 @@ dbq() { pyrun "$DB_PY" "$DB" "$@" || echo error; }
 
 hullx() { # <cs args>: stdout to $TMP/out, stderr to $TMP/err, the exit code in RC
     RC=0
-    timeout "${CSX_TIMEOUT:-120}" "$CS" "$@" >"$TMP/out" 2>"$TMP/err" </dev/null || RC=$?
+    timeout "${HULLX_TIMEOUT:-120}" "$CS" "$@" >"$TMP/out" 2>"$TMP/err" </dev/null || RC=$?
 }
 
 errtext() { tr '\n' ' ' <"$TMP/err" | cut -c1-300; }

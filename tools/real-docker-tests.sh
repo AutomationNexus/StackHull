@@ -11,7 +11,7 @@ set -euo pipefail
 WIN_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DISTRO="${WSL_DISTRO:-Ubuntu}"
 PYTHON="${HULLRD_PYTHON:-$HOME/hullrd-venv/bin/python}"
-LABEL="io.hullrd.test=wp296"
+LABEL="io.hullrd.test=1"
 
 leftovers() {
     {

@@ -6,7 +6,7 @@ Rules every fixture keeps (they mirror how the 2026-12-01 WSL experiments were r
   nothing else on the daemon is ever touched (the host may run its own containers and a ``stackhull``
   network). A session preflight refuses to start while any ``hullrd-`` object is left over, and the session ends
   by asserting none is left.
-- every object also carries the ``io.hullrd.test=wp296`` label (Compose services included), and teardown sweeps by
+- every object also carries the ``io.hullrd.test=1`` label (Compose services included), and teardown sweeps by
   that label as well as by the ``hullrd-`` prefix; each cleanup step is isolated, so one failed or hung step never
   skips the rest.
 - the lab's Docker networks come from 10.220.0.0/16 and fd00:220::/48: outside CS's own 10.89-10.99 stack range (so
@@ -40,7 +40,7 @@ from realdocker._guard import ENV, skip_reason
 PREFIX = "hullrd-"
 POOL4 = ipaddress.ip_network("10.220.0.0/16")
 POOL6 = ipaddress.ip_network("fd00:220::/48")
-LABEL = "io.hullrd.test=wp296"  # marks every object the lab makes (never CS's managed label)
+LABEL = "io.hullrd.test=1"  # marks every object the lab makes (never CS's managed label)
 LABEL_KEY, LABEL_VALUE = LABEL.split("=", 1)
 PROBE = "/hullrd/probe.py"
 HERE = Path(__file__).resolve().parent
