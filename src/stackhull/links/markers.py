@@ -21,13 +21,15 @@ NAMES: tuple[str, ...] = (CURRENT, ADOPTED, PREDECESSOR)
 # The display suffix a managed entry carries in another app's UI. A display rename writes the adopted
 # spelling, so every read accepts all of them while every write keeps :data:`CURRENT_SUFFIX`.
 CURRENT_SUFFIX = f" ({naming.TAG.upper()})"  # what an entry name is written with today
+LEGACY_SUFFIX = " (CS)"  # the spelling hosts carry today; every read must keep accepting it after a flip
 ADOPTED_SUFFIX = " (StackHull)"  # the spelling a rename adopts; recognised before it is written
-SUFFIXES: tuple[str, ...] = (ADOPTED_SUFFIX, CURRENT_SUFFIX)  # every spelling a read accepts
+SUFFIXES: tuple[str, ...] = tuple(dict.fromkeys((ADOPTED_SUFFIX, CURRENT_SUFFIX, LEGACY_SUFFIX)))  # every spelling a read accepts
 
-# The Prowlarr tag that marks the managed solver proxy: every read accepts both, the current one is written.
+# The Prowlarr tag that marks the managed solver proxy: every read accepts all of them, the current one is written.
 CURRENT_PROXY_TAG = f"{naming.PREFIX}cf"
+LEGACY_PROXY_TAG = "cs-cf"  # the tag hosts carry today; every read must keep accepting it after a flip
 ADOPTED_PROXY_TAG = "hull-cf"
-PROXY_TAGS: tuple[str, ...] = (ADOPTED_PROXY_TAG, CURRENT_PROXY_TAG)
+PROXY_TAGS: tuple[str, ...] = tuple(dict.fromkeys((ADOPTED_PROXY_TAG, CURRENT_PROXY_TAG, LEGACY_PROXY_TAG)))
 
 
 def is_ours_name(name: object) -> bool:
