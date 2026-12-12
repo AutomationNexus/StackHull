@@ -112,7 +112,6 @@ def test_members_move_onto_a_recreated_shared_tunnel(state_dir, tmp_path, busybo
 
     monkeypatch.setattr(redeploy, "render_app", serve_page)
     monkeypatch.setattr(shared_vpn, "render_shared_vpn", stand_in)
-    monkeypatch.setattr(shared_vpn, "_held", lambda: (shared_vpn.LOCK,))  # the job's lock list holds it
     monkeypatch.setattr(redeploy, "ensure_app_config_dirs", lambda *a, **k: [])
     monkeypatch.setattr(install_mod, "run_checks", lambda *a, **k: [])  # as test_lifecycle_real.py
 
@@ -168,6 +167,7 @@ def test_members_move_onto_a_recreated_shared_tunnel(state_dir, tmp_path, busybo
         assert "warning" not in failed.text, failed.text
         assert shared_vpn.deployed(rt) == sorted([a, b]) and not mode(c).startswith("container:")
         assert not docker.inspect_container(f"cs-{c}")["State"]["Running"]  # a failed plain joiner stays stopped
+        assert f"{c}: left stopped" in failed.text, failed.text
 
         # healing: the tunnel recreated behind the manager's back leaves both members on a dead namespace
         stack = state_dir.stacks / vpn.SHARED_ID
