@@ -14,7 +14,7 @@ import stackhull.links.verify as cv
 
 
 def adopt(ctx, v1):
-    """Read-only notes for the operator: what changes when the v1 Paperless becomes a Stackhull app."""
+    """Read-only notes for the operator: what changes when the v1 Paperless becomes a StackHull app."""
     ctx.secrets.kept("admin_password")  # WP-190: only a generated value is downgraded, never v1's own
     return AdoptResult(notes=[
         "paperless: the shared v1 Redis is replaced by a private one; tasks still queued in it are lost",
@@ -27,8 +27,8 @@ def adopt(ctx, v1):
 def verify_credentials(ctx):
     """One ``GET /api/`` with Basic ``admin`` (WP-192); ``/api/token/`` is avoided: it creates a token.
 
-    ``admin`` is ``PAPERLESS_ADMIN_USER``, created by a Stackhull install only: an app adopted from v1 kept its own
-    admin, whose name Stackhull does not know, so it is not checked (no request).
+    ``admin`` is ``PAPERLESS_ADMIN_USER``, created by a StackHull install only: an app adopted from v1 kept its own
+    admin, whose name StackHull does not know, so it is not checked (no request).
     """
 
     def run():

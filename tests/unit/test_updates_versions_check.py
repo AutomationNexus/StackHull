@@ -124,7 +124,7 @@ def test_block_with_nothing_below_offers_nothing(rt):
 
 
 def test_stalwart_g1_is_offered_a_patch_but_never_2_0_0_and_shows_the_reason(rt):
-    """WP-348a: the bundled generation-1 manifest only blocks 2.0.0 now; 1.2.x is offered (Stackhull runs the role step)."""
+    """WP-348a: the bundled generation-1 manifest only blocks 2.0.0 now; 1.2.x is offered (StackHull runs the role step)."""
     spec = Registry.load().get_generation("stalwart", 1).containers.main
     deploy(rt, "a", spec, tag="v1.1.1", repo=spec.image)  # the R2 path: a 1.1.1 host is offered 1.2.x, never 2.0.0
     check.check_app(rt, "a", client=FakeClient({spec.image: ["v1.1.1", "v1.2.3", "v2.0.0"]}))

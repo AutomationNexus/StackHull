@@ -68,7 +68,7 @@ def adopt(ctx, v1):
     if key:
         ctx.secrets.adopt("api_key", key)
     if cfg.BLOCK.search(text) or cfg.split_user(text) is not None:
-        note = "crossseed: config.js is split into user/cs; entries for the linked apps move into the Stackhull block"
+        note = "crossseed: config.js is split into user/cs; entries for the linked apps move into the StackHull block"
         return AdoptResult(secrets_adopted=["api_key"] if key else [], notes=[note])
     return AdoptResult(secrets_adopted=["api_key"] if key else [], checklist=[MOVE + " (computed values)"],
                        notes=["crossseed: config.js is left untouched; every link waits on the config-layout item"])  # fmt: skip
@@ -126,7 +126,7 @@ def _link_dir(ctx):
 def unlink_torrent_client(ctx, provider):
     """Empty ``torrentClients``, fall back to ``save`` and to the ``BT_backup`` mount.
 
-    ``linkDirs`` goes back to ``[]`` when it was Stackhull's own ``LINK_DIR``; an adopted v1 list is kept, so a re-link
+    ``linkDirs`` goes back to ``[]`` when it was StackHull's own ``LINK_DIR``; an adopted v1 list is kept, so a re-link
     finds it again (cross-seed only logs about ``linkDirs`` beside ``save``).
     """
     def mutate(d):

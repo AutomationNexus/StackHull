@@ -19,7 +19,7 @@ import { when } from '../dashboard/format'
 
 type Row = Schemas['UpdateOut']
 
-const GATED: Record<Schemas['GatedOffer']['reason'], string> = { major: 'a major update', unverified: 'the running version is unknown', held: 'held', untested: 'not yet validated by Stackhull' }
+const GATED: Record<Schemas['GatedOffer']['reason'], string> = { major: 'a major update', unverified: 'the running version is unknown', held: 'held', untested: 'not yet validated by StackHull' }
 /** One offer "Apply all" left alone (WP-214): `sonarr 5.0.0 (a major update)`. */
 const skippedText = (g: Schemas['GatedOffer']) => `${g.app} ${g.tag} (${GATED[g.reason]})`
 type Policy = Schemas['UpdatesSettingsResponse']

@@ -157,7 +157,7 @@ class CustomAppDefinition(_M):
     @classmethod
     def _exposure(cls, v: str, info: ValidationInfo) -> str:
         if info.data.get("network_mode") and v != "internal":
-            raise ValueError("host networking cannot be exposed through Stackhull: use internal")
+            raise ValueError("host networking cannot be exposed through StackHull: use internal")
         if v == "domain" and not info.data.get("web_port"):
             raise ValueError("domain needs a web port")
         return v

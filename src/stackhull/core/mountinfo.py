@@ -269,7 +269,7 @@ class MountIdentity(_Declaration):
 class MountRequirement(_Declaration):
     """What a declared path needs from the mount table (ADR-071).
 
-    ``managed`` (the default) is a path Stackhull creates and owns: it carries no identity,
+    ``managed`` (the default) is a path StackHull creates and owns: it carries no identity,
     so a legacy declaration without a policy keeps today's behaviour. ``required_external`` must be
     present and identity-matching; ``optional_external`` may be absent and an identity is optional.
     """

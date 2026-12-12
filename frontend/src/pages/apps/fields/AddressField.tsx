@@ -14,18 +14,18 @@ interface Props {
 
 const TITLE: Record<string, string> = { internal: 'Internal', lan: 'LAN port', domain: 'Domain' }
 const MEANING: Record<string, string> = {
-  internal: 'Only other apps on the Stackhull network can reach it.',
-  lan: 'A port on this server, plain http: anyone on your network can open it, and it skips the Stackhull sign-in.',
-  domain: 'Reachable from the internet through the Stackhull edge.',
+  internal: 'Only other apps on the StackHull network can reach it.',
+  lan: 'A port on this server, plain http: anyone on your network can open it, and it skips the StackHull sign-in.',
+  domain: 'Reachable from the internet through the StackHull edge.',
 }
 
 /** The one-line result of a move, as the server planned it (never guessed here). */
 function signinNote(option: Schemas['ExposureOptionOut']): string {
-  if (option.signin === 'cs') return 'On your domain behind Stackhull sign-in.'
+  if (option.signin === 'cs') return 'On your domain behind StackHull sign-in.'
   if (option.exposure === 'domain') {
-    return 'On your domain with its own login (Stackhull sign-in can be turned on with the Login switch).'
+    return 'On your domain with its own login (StackHull sign-in can be turned on with the Login switch).'
   }
-  if (option.signin === 'own') return 'On a LAN port with its own login: the Stackhull sign-in is skipped there.'
+  if (option.signin === 'own') return 'On a LAN port with its own login: the StackHull sign-in is skipped there.'
   return 'Internal only: nothing is published and no route is made.'
 }
 

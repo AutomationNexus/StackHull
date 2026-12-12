@@ -10,7 +10,7 @@ snapshot and recorded ``rolled_back``; a move that cannot be undone is ``failed`
 ``net_segment_state``/``net_segmentation`` before it acts, so an interrupted run resumes where it stopped.
 
 Traefik moves first (it must route every stack net before any app leaves core). ``cs-observe``, the one network D50
-lets Stackhull recreate, is rebuilt from its row before the per-app walk when it still is the IPv4-only 1.6.1 network.
+lets StackHull recreate, is rebuilt from its row before the per-app walk when it still is the IPv4-only 1.6.1 network.
 """
 
 from __future__ import annotations
@@ -333,7 +333,7 @@ _home_aliases = stack_net.home_aliases  # moved to stack_net (WP-308): the post-
 
 
 def _bridge_core(ctx: Any, m: Any, home: str) -> list[str]:
-    """Join each Stackhull-attached container of moving app ``m`` to core live, with its home aliases; return the bridged ones.
+    """Join each StackHull-attached container of moving app ``m`` to core live, with its home aliases; return the bridged ones.
 
     The temporary bridge (WP-291) that lets an app not moved yet still reach ``m``, applied with ``docker network
     connect`` and never rendered (WP-306), so the stack file and the deployment already describe the final layout and

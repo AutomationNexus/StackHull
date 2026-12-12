@@ -68,10 +68,10 @@ test('a changed LAN risk list clears the acknowledgement', async () => {
 })
 
 test('a LAN option the server refuses disables the move with its sentence and offers Domain', () => {
-  show({ lan: lan({ refusal: 'Sonarr has no login of its own, and a LAN port skips the Stackhull sign-in', refusal_code: 'lan_no_login' }) })
+  show({ lan: lan({ refusal: 'Sonarr has no login of its own, and a LAN port skips the StackHull sign-in', refusal_code: 'lan_no_login' }) })
   const region = screen.getByRole('region', { name: 'Legacy host ports' })
   expect(within(region).getByRole('button', { name: 'Move to LAN' })).toBeDisabled()
-  expect(region).toHaveTextContent('Sonarr has no login of its own, and a LAN port skips the Stackhull sign-in')
+  expect(region).toHaveTextContent('Sonarr has no login of its own, and a LAN port skips the StackHull sign-in')
   expect(region).toHaveTextContent(/Domain/)
 })
 

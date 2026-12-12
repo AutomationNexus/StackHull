@@ -87,7 +87,7 @@ def test_a_shared_member_golden_joins_the_shared_gluetun_and_keeps_nothing_of_it
     assert app["network_mode"] == f"container:{vpn.SHARED_CONTAINER}"
     assert not {"ports", "networks", "extra_hosts"} & set(app)
     assert app["depends_on"] == {"qbittorrent-exporter": {"condition": "service_started"}}
-    # WP-267: the exporter is the one part that stays outside the namespace, on the Stackhull and observe networks
+    # WP-267: the exporter is the one part that stays outside the namespace, on the StackHull and observe networks
     assert set(svcs["qbittorrent-exporter"]["networks"]) == {"stackhull", "cs-observe"}
 
 

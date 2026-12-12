@@ -156,7 +156,7 @@ def test_doctor_is_ok_once_ticked_and_silent_with_no_targets(bundled):
     assert forward.check_forwards(bundled.check_context).status == "ok"
 
 
-# -- WP-193: honest state when Stackhull cannot test from outside ----------------------------------------------------
+# -- WP-193: honest state when StackHull cannot test from outside ----------------------------------------------------
 
 
 def _seen(tunnel, **outcomes):
