@@ -273,7 +273,8 @@ def retired_path(rel: str) -> str:
     head, _, name = rel.rpartition("/")
     if not name.startswith(f"{naming.TAG}-"):
         return rel
-    return f"{head}{naming.OLD_TAG}{name[len(naming.TAG):]}"
+    old = f"{naming.OLD_TAG}{name[len(naming.TAG):]}"
+    return f"{head}/{old}" if head else old
 
 
 def retire_old(ctx: Any, rel: str) -> bool:
