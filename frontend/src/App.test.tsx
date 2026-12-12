@@ -65,7 +65,7 @@ test('without a session the visitor lands on login with next', async () => {
   expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
 })
 
-// WP-333: the attention poller lives in the signed-in shell, so the pages outside it send nothing for it.
+// the attention poller lives in the signed-in shell, so the pages outside it send nothing for it.
 test('the login page never asks for the attention list', async () => {
   const f = stubFetch({
     'GET /api/auth/setup': res({ setup_required: false }),
@@ -91,7 +91,7 @@ test('/attention is a routed page inside the shell and shares the sidebar badge'
   expect(f.mock.calls.filter((c) => c[0] === '/api/system/attention')).toHaveLength(1)
 })
 
-// WP-336: the network map is a routed page under Networking, inside the shell.
+// the network map is a routed page under Networking, inside the shell.
 test('/network/map renders the Network map page inside the shell', async () => {
   stubFetch({
     'GET /api/auth/setup': res({ setup_required: false }),
@@ -115,10 +115,10 @@ test('/network/map renders the Network map page inside the shell', async () => {
 test('before setup every route goes to the wizard path', async () => {
   stubFetch({ 'GET /api/auth/setup': res({ setup_required: true }) })
   mount('/')
-  expect(await screen.findByRole('heading', { name: 'Set up Stackhull' }, { timeout: 10_000 })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Set up StackHull' }, { timeout: 10_000 })).toBeInTheDocument()
 })
 
-// WP-334 (UI-10): every routed page is a lazy chunk behind a Suspense fallback that sits below the shell.
+// Every routed page is a lazy chunk behind a Suspense fallback that sits below the shell.
 test('a routed page loads behind the fallback, inside the shell, then shows its heading', async () => {
   document.cookie = 'cs_csrf=tok'
   stubFetch({
@@ -149,18 +149,20 @@ test('the tab title names the page and the product, on login and in the shell', 
     'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: null }),
     'GET /api/system/attention': res(attentionDoc([])),
   })
+  document.title = '' // no leftover title can satisfy the assertion below
   const view = mount('/attention')
   expect(await screen.findByRole('heading', { name: 'Needs attention' })).toBeInTheDocument()
-  expect(document.title).toBe('Needs attention - StackHull')
+  await waitFor(() => expect(document.title).toBe('Needs attention - StackHull'), { timeout: 10_000 })
   view.unmount()
 
   stubFetch({
     'GET /api/auth/setup': res({ setup_required: false }),
     'GET /api/auth/session': res({ code: 'unauthorized', message: 'no' }, 401),
   })
+  document.title = ''
   mount('/')
   expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
-  expect(document.title).toBe('Sign in - StackHull')
+  await waitFor(() => expect(document.title).toBe('Sign in - StackHull'), { timeout: 10_000 })
 })
 
 // A signed-in visitor who mistypes an address keeps the shell: the nav is there to get back, and the page needs
@@ -171,6 +173,7 @@ test.each(['/no-such-page', '/settings/no-such-tab'])('a signed-in visitor at %s
     'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: null }),
     ...dashboard,
   })
+  document.title = ''
   mount(path)
   expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument()
   expect(screen.getByRole('navigation', { name: 'StackHull main' })).toHaveTextContent('Dashboard')
@@ -178,7 +181,7 @@ test.each(['/no-such-page', '/settings/no-such-tab'])('a signed-in visitor at %s
   expect(screen.getAllByRole('main')).toHaveLength(1)
   expect(screen.getByRole('link', { name: 'Go to the dashboard' })).toHaveAttribute('href', '/')
   expect(screen.queryByText('Loading page')).not.toBeInTheDocument()
-  expect(document.title).toBe('Page not found - StackHull')
+  await waitFor(() => expect(document.title).toBe('Page not found - StackHull'), { timeout: 10_000 })
 })
 
 // ...and one who is not signed in meets the same gate as on any other address, instead of a page that

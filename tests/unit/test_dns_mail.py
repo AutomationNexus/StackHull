@@ -1,4 +1,4 @@
-"""WP-200: the mail record set, the DKIM read and its keep marker in the plan.
+"""The mail record set, the DKIM read and its keep marker in the plan.
 
 Only documentation addresses (192.0.2.0/24, 2001:db8::/32), example.com and synthetic DKIM values.
 """
@@ -96,7 +96,7 @@ def test_the_full_mail_set_for_a_zone(mail_rt):
     assert srv.data == {"priority": 0, "weight": 1, "port": 993, "target": MX}
     assert not res.keep_sources
     assert sorted((r.type, r.content) for r in res.records if r.name == MX and r.type in ("A", "AAAA")) == [
-        ("A", V4), ("AAAA", A6)]  # WP-197 still owns the address of mail itself
+        ("A", V4), ("AAAA", A6)]  # the mail host's own address is still owned by the DNS records
 
 
 def test_generation_one_adds_the_autodiscover_srv_and_generation_zero_does_not(mail_rt):
@@ -268,7 +268,7 @@ def test_one_alias_list():
     assert desired.MAIL_ALIASES is mail.MAIL_ALIASES
 
 
-# -- WP-215c: generation 1 reads the domain zone file ------------------------------------------------------------
+# -- generation 1 reads the domain zone file ------------------------------------------------------------
 
 
 def zone_file(*lines):
@@ -291,6 +291,64 @@ def test_zonefile_without_a_selector_is_unknown():
     assert mail.parse_dkim_zonefile("", Z).status == "unknown"
     other = zone_file(f's9._domainkey.other.example.org. 3600 IN TXT "{K1}"')
     assert mail.parse_dkim_zonefile(other, Z).status == "unknown"
+
+
+def test_zonefile_reads_a_parenthesised_multi_line_record():
+    # the shape a 1.x zone file uses for a long RSA key: the value wrapped in ( ... ) over several lines
+    long = "v=DKIM1; k=rsa; h=sha256; p=" + "A" * 200
+    text = zone_file(
+        f'202405e._domainkey.{Z}. IN TXT "{K2}"',
+        f"202405r._domainkey.{Z}. IN TXT (",
+        '  "v=DKIM1; k=rsa; h=sha256; "',
+        f'  "p={"A" * 200}" )',
+    )
+    assert mail.parse_dkim_zonefile(text, Z) == ok(("202405e", K2), ("202405r", long))
+
+
+def test_zonefile_record_left_open_is_unknown():
+    text = zone_file(f'202405r._domainkey.{Z}. IN TXT (', f'  "{K1}"')
+    assert mail.parse_dkim_zonefile(text, Z) == mail.unknown("unterminated record")
+
+
+def test_zonefile_parentheses_inside_a_value_do_not_merge_records():
+    # an unmatched '(' between the quotes of one value must not decide where the next record starts
+    text = zone_file(
+        f'_dmarc.{Z}. IN TXT "v=DMARC1; p=none (relaxed"',
+        f's1._domainkey.{Z}. IN TXT "{K1}"',
+    )
+    assert mail.parse_dkim_zonefile(text, Z) == ok(("s1", K1))
+
+
+def test_zonefile_comment_inside_a_wrapped_record_keeps_the_key_whole():
+    # a ')' in a comment line inside the parentheses must not close the record early
+    text = zone_file(
+        f"202405r._domainkey.{Z}. IN TXT (",
+        '  "v=DKIM1; k=rsa; h=sha256; "  ; note: ) is written here, in a comment only',
+        f'  "p={"A" * 60}"',
+        ")",
+    )
+    assert mail.parse_dkim_zonefile(text, Z) == ok(("202405r", "v=DKIM1; k=rsa; h=sha256; p=" + "A" * 60))
+
+
+def test_zonefile_comment_glued_to_a_closing_quote_keeps_the_key_whole():
+    # a ';' right after a closing quote starts a comment too, so the ')' inside it never closes the record
+    text = zone_file(
+        f"202405r._domainkey.{Z}. IN TXT (",
+        '  "v=DKIM1; k=rsa; h=sha256; "; note ) here',
+        f'  "p={"A" * 40}"',
+        ")",
+    )
+    assert mail.parse_dkim_zonefile(text, Z) == ok(("202405r", "v=DKIM1; k=rsa; h=sha256; p=" + "A" * 40))
+
+
+def test_zonefile_reads_a_record_whose_parenthesis_opens_on_the_next_line():
+    text = zone_file(
+        f"202405r._domainkey.{Z}. IN TXT",
+        "(",
+        f'  "{K1}"',
+        ")",
+    )
+    assert mail.parse_dkim_zonefile(text, Z) == ok(("202405r", K1))
 
 
 @pytest.mark.parametrize("line", [
