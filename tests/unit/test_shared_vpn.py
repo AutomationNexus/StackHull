@@ -71,7 +71,7 @@ def test_the_shared_group_refuses_per_app_keys_and_checks_the_tunnel():
 def test_a_port_clash_names_both_apps():
     got = vpn.clashes(manifest("qbittorrent"), {"other": {8080, 1}, "far": {9}})
     assert got == [("vpn.mode", "port 8080 is also used by other, which is on the shared VPN; qbittorrent cannot "
-                                "join it: use the app's alternate port (vpn_shared.ports, ADR-077) or turn this "
+                                "join it: use the app's alternate port (vpn_shared.ports) or turn this "
                                 "app's VPN off")]  # fmt: skip
 
 

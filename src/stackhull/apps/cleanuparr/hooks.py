@@ -27,7 +27,8 @@ Verified on the pinned image (WP-266 spike, 2.11.2):
 from __future__ import annotations
 
 from stackhull.lifecycle.hooks import ChecklistPending, ExistsUnmanaged, LinkFailed, ManagedRef
-from stackhull.links.servarr import SUFFIX, _check, delete_refs
+from stackhull.links.markers import is_ours_name, strip_suffix, with_suffix
+from stackhull.links.servarr import _check, delete_refs
 
 DB = "users.db"
 ITEM = "api-key"  # declared in app.yml's checklist
@@ -107,9 +108,10 @@ def _pick(ctx, items, name, same, what, where):
     """Return the entry this link manages: the one a managed ref names, else the one with Stackhull's name, else a foreign twin."""
     by_id = {str(i["id"]): i for i in items}
     cur = next((by_id[r.id] for r in ctx.link.managed_refs if r.id in by_id), None)
-    cur = cur or next((i for i in items if i.get("name") == name), None)
+    base = strip_suffix(name)  # an orphan of ours may carry either spelling
+    cur = cur or next((i for i in items if is_ours_name(i.get("name")) and strip_suffix(i["name"]) == base), None)
     if cur is None:
-        foreign = [i for i in items if same(i) and not str(i.get("name", "")).endswith(SUFFIX)]
+        foreign = [i for i in items if same(i) and not is_ours_name(i.get("name"))]
         if foreign and not ctx.link.takeover:
             raise ExistsUnmanaged(f"Cleanuparr already has {what} {foreign[0].get('name')!r} for {where}")
         cur = foreign[0] if foreign else None
@@ -151,7 +153,7 @@ def _link_client(ctx, provider, type_name, fields, secrets):
     """Ensure the one managed client of ``type_name``; ``fields`` are compared, ``secrets`` are sent on every run."""
     _token(ctx)
     path = f"{API}/{CLIENTS}"
-    name = provider.name + SUFFIX
+    name = with_suffix(provider.name)
     listed = _check(ctx, ctx.http.get(path), f"GET {path}").json() or {}
     items = listed.get("clients", []) if isinstance(listed, dict) else listed
     cur = _pick(ctx, items, name, lambda i: i.get("typeName") == type_name and _norm(i.get("host")) == _norm(provider.url),
@@ -165,7 +167,7 @@ def _link_arr(ctx, provider, kind):
     app, version = ARRS[kind]
     key = provider.secret("api_key").reveal()
     ctx.remember(key)
-    name = provider.name + SUFFIX
+    name = with_suffix(provider.name)
     path = f"{API}/configuration/{app}/instances"
     config = _check(ctx, ctx.http.get(f"{API}/configuration/{app}"), f"GET {API}/configuration/{app}").json() or {}
     items = config.get("instances", []) if isinstance(config, dict) else []

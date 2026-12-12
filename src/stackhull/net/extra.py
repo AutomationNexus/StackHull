@@ -344,7 +344,7 @@ def validate_attachments(rt: Any, m: Any, entries: Any, options: Any = None) -> 
         if (isinstance(group, dict) and vpn.is_on(group.get("enabled"))) or getattr(
                 m.all_containers[container], "network_mode", None):  # fmt: skip
             fail("network_mode", f"{container} uses network_mode, so it cannot join {extra.name}",
-                 "VPN-routed containers share another container's network (WP-31)", "container")  # fmt: skip
+                 "VPN-routed containers share another container's network", "container")  # fmt: skip
             continue
         if (extra.name, container) in seen:
             fail("duplicate_attachment", f"{container} is attached to {extra.name} twice", field="container")

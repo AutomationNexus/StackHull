@@ -384,9 +384,12 @@ NOTES = {
                       "check the certificate status; the daily check retries"),
     "count_unknown": ("warn", "adguard: its allowed clients could not be read from AdGuardHome.yaml",
                       "check adguard's config folder; the next run retries"),
-    "bound_no_clients": ("warn", "adguard: 853 is bound for DoT/DoQ but AdGuard's allowed clients hold no ClientID, "
+    "bound_no_clients": ("warn", "adguard: 853 is bound for DoT/DoQ but AdGuard's allowed clients is empty, "
                                  "so any client can use it",
                          "add a ClientID to AdGuard's allowed clients, or unbind 853 in adguard's network options"),
+    "bound_networks_only": ("warn", "adguard: 853 is bound for DoT/DoQ but AdGuard's allowed clients hold no ClientID, "
+                                    "only network entries, so only those networks can use it",
+                            "add a ClientID to AdGuard's allowed clients, or unbind 853 in adguard's network options"),  # fmt: skip
     "tls_pending": ("warn", "adguard: DoT/DoQ has waited over an hour for AdGuard to accept Stackhull's wildcard certificate",
                     "check adguard's last redeploy job and its encryption settings"),
     "issuing": ("warn", "adguard: DoT/DoQ has waited over an hour for the wildcard certificate",
@@ -415,7 +418,8 @@ def check_adguard_dot(ctx: CheckContext) -> CheckResult | None:
         got = allowlist(ctx, rec)
         bound = got is not None and got[0] == 0 and bool(_bound_853(rec))
         mode = got is not None and got[0] > 0 and got[1] < 1 and bool(_bound_853(rec))
-        state = "bound_no_clients" if bound else "allowlist" if mode else ""
+        state = ("bound_networks_only" if bound and got[1] else "bound_no_clients" if bound
+                 else "allowlist" if mode else "")  # fmt: skip
     elif s.certs.challenge != CHALLENGE and s.edge.domain and rec.exposure == "domain":
         state = "http01"
     elif BLOCKED in done:

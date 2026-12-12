@@ -184,6 +184,25 @@ def _vpn_namespace(ctx: Ctx) -> list[Item]:
             for a in sorted(stuck)]  # fmt: skip
 
 
+def _vpn_tunnel(ctx: Ctx) -> list[Item]:
+    """Report a running shared tunnel whose health check reads ``unhealthy`` once, not once per member.
+
+    ``starting`` is deliberately silent: a tunnel that is still starting while it boots is normal, and the member
+    source reports apps that are actually off the tunnel. A stopped tunnel stays the boot check's concern.
+    """
+    from stackhull.apps import vpn
+    from stackhull.lifecycle import shared_vpn
+
+    if not shared_vpn.deployed(ctx.rt):  # no member uses it: nothing to warn about
+        return []
+    state = ((ctx.rt.docker.inspect_container(vpn.SHARED_CONTAINER) or {}).get("State") or {})
+    if not state.get("Running") or (state.get("Health") or {}).get("Status") != "unhealthy":
+        return []
+    return [Item("vpn.tunnel", "vpn.tunnel", "warning", "Shared VPN tunnel is unhealthy",
+                 "The shared VPN tunnel is running but its health check reports unhealthy; apps routed through "
+                 "it may lose connectivity.", None, None, ("Open apps", "/apps"))]  # fmt: skip
+
+
 def _docker_unreachable(ctx: Ctx) -> list[Item]:
     """Report a lost Docker daemon as an alarm, from the one episode state the scheduler tick also feeds.
 
@@ -227,6 +246,47 @@ def _job_failed(ctx: Ctx) -> list[Item]:
     return out
 
 
+def _jobs_interrupted(ctx: Ctx) -> list[Item]:
+    """Report jobs a manager stop or restart cut off, grouped by (kind, app) like ``_job_failed``.
+
+    A queued system job of a replayable kind runs again at the next start and never lands here; what does is an
+    operator's queued action, a job that had already started, or a row too old or too redacted to run again. A
+    later success of the same kind for the same app clears the group.
+    """
+    from stackhull.core.jobs import RETRIABLE
+    from stackhull.core.redaction import MASK
+
+    conn = ctx.rt.db.connection()
+    cutoff = (ctx.now - _JOB_WINDOW).isoformat(timespec="seconds").replace("+00:00", "Z")
+    groups: dict[tuple[str, str | None], list[Any]] = {}
+    for r in conn.execute("SELECT id, kind, app_id, params_json, started_at, finished_at FROM jobs"
+                          " WHERE status = 'interrupted' AND finished_at >= ? ORDER BY id", (cutoff,)):  # fmt: skip
+        groups.setdefault((r["kind"], r["app_id"]), []).append(r)
+    out = []
+    for (kind, app_id), rows in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")):
+        later = conn.execute(
+            "SELECT 1 FROM jobs WHERE kind = ? AND app_id IS ? AND status = 'succeeded' AND id > ? LIMIT 1",
+            (kind, app_id, rows[-1]["id"])).fetchone()  # fmt: skip
+        if later:
+            continue
+        n = len(rows)
+        lost = ("it had started, so part of its work may be done and part not"
+                if rows[-1]["started_at"]
+                else "it had not started, so none of its work was done")  # fmt: skip
+        if not rows[-1]["started_at"] and any(r["started_at"] for r in rows[:-1]):
+            lost += "; an earlier one had started, so its work may be partial"
+        masked = MASK in str(rows[-1]["params_json"])  # its stored copy is redacted: a retry would run the mask
+        again = ("Retry it from the Jobs page" if kind in RETRIABLE and not masked
+                 else "Repeat the action that started it")  # fmt: skip
+        detail = (f"{n} interrupted by a manager stop or restart in the last 24 hours; latest: {lost}. "
+                  f"{again} if it is still wanted.")  # fmt: skip
+        query = {"status": "interrupted", "kind": kind, **({"app_id": app_id} if app_id else {})}
+        out.append(Item(f"jobs.interrupted:{kind}:{app_id or ''}".rstrip(":"), "jobs.interrupted", "warning",
+                        f"{kind} was interrupted", detail, app_id, min(r["finished_at"] for r in rows),
+                        ("Open jobs", f"/jobs?{urlencode(query)}")))  # fmt: skip
+    return out
+
+
 def _jobs_stalled(ctx: Ctx) -> list[Item]:
     """Report the oldest queued job once it waits past :data:`_QUEUE_STALL`, with what holds the workers."""
     conn = ctx.rt.db.connection()
@@ -258,6 +318,35 @@ def _jobs_stalled(ctx: Ctx) -> list[Item]:
                  oldest["created_at"], ("Open jobs", "/jobs?status=running"))]
 
 
+def _update_interrupted(ctx: Ctx) -> list[Item]:
+    """Report each installed app whose newest update stopped mid-flight and was not restored since.
+
+    The manager died during the update, or while the update's rollback put the old version back, so the stack on
+    disk, the config and the containers may be any mix of the two while the database still names the old one.
+    Nothing restores it on its own. The item is exactly ``--rollback``'s source being an open interrupted snapshot
+    (``apply.interrupted_restore_point``): a rollback, a later update that applies or a redeploy that succeeds
+    clears it (a backup restore does not: it puts back the config only), as does the stack being back on its
+    recorded render before any rollback started.
+    """
+    from stackhull.updates import apply  # inside: updates imports lifecycle
+
+    out = []
+    for app_id in sorted(records.installed_apps(ctx.rt.db)):
+        snap = apply.interrupted_restore_point(ctx.rt, app_id)
+        if snap is None:
+            continue
+        job = snap.get("job_id")
+        how = "was being rolled back when the manager stopped" if snap.get("outcome") == "rolling_back" \
+            else "stopped before it finished"  # fmt: skip
+        detail = (f"The update of {app_id}{f' (job {job})' if job else ''} {how}, so the app may "
+                  f"run a mix of the old and new version. Restore the previous version with "
+                  f"`cs update {app_id} --rollback`, or Roll back on the app's Actions tab.")  # fmt: skip
+        out.append(Item(f"update.interrupted:{app_id}", "update.interrupted", "warning",
+                        f"Update of {app_id} was interrupted", detail, app_id, snap.get("created_at"),
+                        ("Open app", f"/apps/{app_id}")))  # fmt: skip
+    return out
+
+
 def _parse(value: Any) -> datetime | None:
     """Parse a stored ISO timestamp; anything unreadable is ``None``."""
     try:
@@ -273,7 +362,9 @@ def _update_available(ctx: Ctx) -> list[Item]:
     rt = ctx.rt
     installed = set(records.installed_apps(rt.db))
     rows = rt.db.connection().execute(
-        "SELECT DISTINCT app_id FROM updates WHERE available_digest IS NOT NULL OR available_tag IS NOT NULL")
+        "SELECT DISTINCT app_id FROM updates WHERE"
+        " (available_digest IS NOT NULL AND available_digest IS NOT held_digest)"
+        " OR (available_tag IS NOT NULL AND available_tag IS NOT held_tag)")  # fmt: skip
     apps = {r["app_id"] for r in rows} & installed
     apps = {a for a in apps if policy.profile_of(rt, a) in policy.ANNOUNCING}  # a manual or pinned app stays quiet
     if not apps:
@@ -393,11 +484,13 @@ def _net_segment(ctx: Ctx) -> list[Item]:
 
 
 for _n, _f in (("app.unhealthy", _app_unhealthy), ("app.exited", _app_exited), ("vpn.namespace", _vpn_namespace),
+               ("vpn.tunnel", _vpn_tunnel),
                ("job.failed", _job_failed), ("update.available", _update_available),
                ("selfupdate.available", _selfupdate_available), ("selfupdate.failed", _selfupdate_failed),
                ("cert.expiring", _cert_expiring), ("backup.stale", _backup_stale), ("disk.low", _disk_low),
                ("net.segment", _net_segment), ("docker.unreachable", _docker_unreachable),
-               ("jobs.stalled", _jobs_stalled)):  # fmt: skip
+               ("jobs.stalled", _jobs_stalled), ("jobs.interrupted", _jobs_interrupted),
+               ("update.interrupted", _update_interrupted)):  # fmt: skip
     register(_n, _f)
 
 

@@ -745,8 +745,8 @@ def _s1(ctx: _Ctx, s: Section) -> None:
     _disk(ctx, s)
     _hardlinks(ctx, s)
     _squash(ctx, s)
-    s.data["bridge_to_host"] = {"deferred_to": "WP-40"}
-    s.lines.append("bridge to host reachability and the real hardlink test: deferred to WP-40 step 0")
+    s.data["bridge_to_host"] = {"deferred_to": "apply"}
+    s.lines.append("bridge to host reachability and the real hardlink test: deferred to the first apply step")
     site = ctx.snap.values.get("site") or {}
     s.data["dashboard"] = dash = dashboard(ctx.env, int((site.get("dashboard") or {}).get("port") or 8800))
     if dash["kind"] == "process":
@@ -789,7 +789,7 @@ def _hardlinks(ctx: _Ctx, s: Section) -> None:
     text = ctx.mounts_text()
     mt, mm = mount_for(_posix(t), text), mount_for(_posix(m), text)
     split = ctx.probes.dev(t) != ctx.probes.dev(m) or bool(text and (mt or ("",))[0] != (mm or ("",))[0])
-    s.data["hardlinks"] = {"split": split, "real_test": {"deferred_to": "WP-40"}}
+    s.data["hardlinks"] = {"split": split, "real_test": {"deferred_to": "apply"}}
     if split:
         ctx.blocker(1, "hardlinks_split", "torrents/ and media/ are on different devices or mounts",
                     "put both under one filesystem so hardlinks work")  # fmt: skip
@@ -814,7 +814,7 @@ def _squash(ctx: _Ctx, s: Section) -> None:
             ctx.blocker(1, "root_squash", f"{r['label']} on NFS shows no root-owned files but some owned by 65534",
                         SQUASH_HINT)  # fmt: skip
         else:
-            s.warnings.append(f"root squash for {r['label']}: no evidence either way (deferred to WP-40's probe)")
+            s.warnings.append(f"root squash for {r['label']}: no evidence either way (deferred to the apply-time probe)")
 
 
 def _repo_change(m: Any, row: dict[str, Any], ref: str) -> str | None:
@@ -938,10 +938,6 @@ def _path_sources(ctx: _Ctx) -> dict[str, list[str] | None]:
     return {a: p for a, p in out.items() if ctx.row(a)}
 
 
-def _pack(app: str) -> str:
-    return "WP-28" if app in ("qbittorrent", "crossseed") else "WP-27"
-
-
 def _s3(ctx: _Ctx, s: Section) -> None:
     res: dict[str, Any] = {}
     for app, paths in ctx.cached("paths", lambda: _path_sources(ctx)).items():
@@ -965,8 +961,8 @@ def _s3(ctx: _Ctx, s: Section) -> None:
             elif r["result"] == "warn":
                 s.warnings.append(f"{app}: {r['path']} is on no v1 mount")
         defer = any(r["result"] == "deferred" for r in rows)
-        res[app] = {"paths": rows, **({"deferred_to": _pack(app)} if defer else {})}
-        s.lines.append(f"{app}: {len(rows)} path(s) checked" + (f"; some deferred to {_pack(app)} (no manifest yet)" if defer else ""))
+        res[app] = {"paths": rows, **({"deferred_to": "apply"} if defer else {})}
+        s.lines.append(f"{app}: {len(rows)} path(s) checked" + ("; some deferred to apply (no manifest yet)" if defer else ""))
     s.data["apps"] = res
     for row in ctx.rows:
         if row["kind"] != "app":
@@ -1141,7 +1137,7 @@ def _s6(ctx: _Ctx, s: Section, plan: Plan) -> None:
         conf = v1_probes.read_text(ctx.dirs("qbittorrent"), v1_probes.QBIT_CONF)
         res = v1_probes.check_qbit_candidates(conf, v1_probes.qbit_candidates(dirs, ctx.tmp))
         s.data["qbittorrent"] = res
-        s.lines.append(f"qbittorrent password candidates: {res['result']} (a login check is WP-40's)")
+        s.lines.append(f"qbittorrent password candidates: {res['result']} (a login check happens at apply)")
         if res["result"] == "no_match":
             s.warnings.append("no qbittorrent credential candidate matches the stored hash; before the apply, record it with `cs credentials set qbittorrent webui_password --current` (or, if the apply stops at step 5 on the 401, record it then and resume)")
     js = v1_probes.read_text(ctx.dirs("crossseed"), ("config.js",))

@@ -36,26 +36,38 @@ ROOT = Path(__file__).resolve().parents[2]
 # --- the release notes file -------------------------------------------------------------------------------
 
 
+def _shipped_version() -> str:
+    cfg = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    return cfg["project"]["version"]
+
+
+def _rkey(version: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in version.split("."))
+
+
 def test_the_packaged_notes_parse_with_release_headings_newest_first():
-    """No heading is required for the pyproject version: a release can ship before its section is written."""
     text = release_notes.packaged_text()
     notes = release_notes.parse(text)
     assert notes, "the notes file has at least one ## X.Y.Z section"
-    keys = [tuple(int(x) for x in n.version.split(".")) for n in notes]
+    keys = [_rkey(n.version) for n in notes]
     assert keys == sorted(keys, reverse=True) and len(set(keys)) == len(keys)
     assert release_notes.packaged() == notes
     assert (ROOT / "src" / release_notes.MEMBER.replace("/", "/")).is_file()
 
 
-def test_the_packaged_notes_carry_the_release_sections_in_order_and_open_with_the_redeploy_step():
-    """WP-277 (D49): 1.6.1 opens with the redeploy action; 1.5.6 and 1.5.5 are there for a host coming from 1.5.4."""
-    by = {n.version: n.text for n in release_notes.packaged()}
-    assert {"1.6.1", "1.5.6", "1.5.5", "1.5.4"} <= set(by)
-    assert by["1.6.1"].startswith("- After updating, redeploy the apps `cs doctor` lists")
-    assert "apps.pending_redeploy" in by["1.6.1"] and "502" in by["1.5.6"]
-    assert [n.version for n in release_notes.between(release_notes.packaged(), "1.5.4", "1.6.1")] == [
-        "1.6.1", "1.5.6", "1.5.5"]  # the sections an update from 1.5.4 shows, newest first
-    assert release_notes.risk(by["1.6.1"]) is None  # no line is a Breaking/Migration warning
+def test_the_packaged_notes_cover_the_shipped_version_and_nothing_newer():
+    shipped = _shipped_version()
+    notes = release_notes.packaged()
+    assert shipped in {n.version for n in notes}, "the shipped version needs its own notes section"
+    assert all(_rkey(n.version) <= _rkey(shipped) for n in notes), "a packaged section is newer than the release"
+
+
+@pytest.mark.parametrize("old", [None, "1.0.1", "1.0.0"])
+def test_the_notes_range_is_never_empty_on_a_hop_inside_the_shipped_line(old):
+    shipped = _shipped_version()
+    got = release_notes.between(release_notes.packaged(), old, shipped)
+    assert got and got[0].version == shipped
+    assert release_notes.risk(got[0].text) is None  # no line is a Breaking/Migration warning
 
 
 def test_the_notes_file_is_packaged_in_the_wheel_and_the_sdist():
@@ -519,6 +531,30 @@ def test_a_security_change_does_not_refuse_a_rollback_that_keeps_the_database(ho
     host.rt.db.connection().execute("INSERT INTO admin (id, username, argon2id_hash, password_changed_at) "
                                     "VALUES (1, 'admin', 'h', '2026-11-01T00:00:00Z')")  # fmt: skip
     host.rt.db.connection().commit()
+    assert preview(host).available
+
+
+APP_ROW = ("INSERT INTO apps (id, installed, auth_mode, created_at, updated_at) "
+           "VALUES (?, ?, ?, '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')")  # fmt: skip
+
+
+@pytest.mark.parametrize("restore", [False, True])
+def test_an_installed_app_on_the_strict_login_refuses_the_rollback_until_it_is_switched(host, restore):
+    """An older release cannot render ``sso+strict``: the rollback names the apps and how to switch them first."""
+    if restore:
+        migrate_live(host)
+    on_live(host, APP_ROW, ("better-ccflare", 1, "sso+strict"))
+    on_live(host, APP_ROW, ("old-app", 0, "sso+strict"))  # not installed: nothing renders it, nothing to switch
+    p = preview(host)
+    assert not p.available and p.refused_reason.startswith("strict_login: better-ccflare uses the sso+strict")
+    assert "old-app" not in p.refused_reason
+    assert "PUT /api/apps/<app>/auth-mode" in p.refused_reason and "sso+bypass" in p.refused_reason
+    backup = host.paths.selfupdate / TS / "cs.db"
+    assert selfrollback.refusal(host.rt.db.connection(), backup, TS, restore)[0] == "strict_login"  # the finisher's
+    ctx = SimpleNamespace(runtime=host.rt, job_id=None, log=lambda m: None)
+    with pytest.raises(selfrollback.RollbackRefused, match="strict_login"):
+        selfrollback.run_job(ctx, {"ts": RTS, "confirm": True}, host.opt)
+    on_live(host, "UPDATE apps SET auth_mode = 'sso+bypass' WHERE id = 'better-ccflare'")
     assert preview(host).available
 
 

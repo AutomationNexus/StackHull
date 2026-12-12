@@ -5,14 +5,15 @@
 /* The grid child: `min-width: 0` so a wide table can still scroll inside the page column. */
 .app-main { min-width: 0; }
 
-/* Sidebar head: brand and the rail toggle. In the rail the brand steps aside (the container query in
-   components.css has already hidden its label) so the toggle stays reachable at 56 px. */
+/* Sidebar head: brand and the rail toggle. In the rail the mark stays (the container query in components.css has
+   clipped its label visually; the text is still in the accessibility tree) and the toggle sits under it, so both
+   fit the 56 px rail. */
 .sidenav-head { display: flex; align-items: center; gap: var(--sp-1); }
 .sidenav-head .brand { flex: 1; min-width: 0; margin-bottom: 0; }
 .rail-toggle { flex: none; }
 @container (max-width: 120px) {
-  .sidenav-head { justify-content: center; }
-  .sidenav-head .brand { display: none; }
+  .sidenav-head { flex-direction: column; justify-content: center; gap: 0; }
+  .sidenav-head .brand { flex: none; width: 100%; }
 }
 
 /* Topbar: the jobs indicator is a link to the activity page, not a button that acts. */

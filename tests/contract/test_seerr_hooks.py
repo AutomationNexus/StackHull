@@ -50,6 +50,17 @@ def test_manifest_shape():
     assert "Jellyfin" in m.checklist[0].title  # the operator's manual path to Jellyfin is in the wording
 
 
+def test_the_checklist_does_not_lock_a_jellyfin_or_emby_operator_to_plex():
+    title = load_manifest(BUNDLED / "seerr" / "app.yml").checklist[0].title
+    assert "sign in with Plex" not in title
+    assert all(name in title for name in ("Plex", "Jellyfin", "Emby"))
+
+
+def test_the_health_probe_avoids_the_status_path_that_waits_on_a_github_lookup():
+    probe = load_manifest(BUNDLED / "seerr" / "app.yml").health.http
+    assert probe.path == "/api/v1/settings/public" and probe.expect == (200,)
+
+
 def test_readback_stores_the_api_key_and_a_missing_file_fails(pilot):
     env = pilot("seerr")
     res = hookctx.run_phase(LinkCtx(env.rt), "seerr", "harvest", stage="readback", mode="install")

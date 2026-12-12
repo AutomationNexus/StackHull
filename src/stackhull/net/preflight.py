@@ -830,7 +830,7 @@ def check_vpn_listeners(ctx: CheckContext) -> CheckResult | None:
         return CheckResult("vpn.listeners", "ok", f"no two apps on the shared VPN listen on one port ({', '.join(ids)})")
     return CheckResult("vpn.listeners", "warn", "listener clash on the shared VPN: " + "; ".join(found),
                        "One namespace has one set of ports (127.0.0.1 too): use the app's alternate port "
-                       "(vpn_shared.ports, ADR-077) or turn one app's VPN off, then redeploy it",
+                       "(vpn_shared.ports) or turn one app's VPN off, then redeploy it",
                        {"clashes": found})  # fmt: skip
 
 
@@ -1143,7 +1143,7 @@ def check_stack_networks(ctx: CheckContext) -> CheckResult | None:
             for who in sorted(set(attached) - allowed - granted.get(name, set())):
                 if who in stray:
                     warns.append((f"{name} carries {who} ({stray[who]}): a link joins {stray[who]}'s main only, so "
-                                  "this sidecar join is left over (WP-309)",
+                                  "this sidecar join is left over",
                                   f"removed by the next reconcile; or cs redeploy {stray[who]}"))  # fmt: skip
                     continue
                 owner = _owner(who, installed)
@@ -1584,7 +1584,7 @@ def check_grants(ctx: CheckContext) -> CheckResult | None:
             joined = [w for w in still_on(tool, network) if w not in kept]
             if by_link and joined:  # 1.7.1 joined every container on a link; reapply now disconnects the sidecars
                 warns.append((f"leftover link join: {tool}'s link to {network} joins its main only, but "
-                              f"{', '.join(joined)} is still there (WP-309)",
+                              f"{', '.join(joined)} is still there",
                               f"removed by the next reconcile; or cs redeploy {tool}"))  # fmt: skip
                 continue
             if not joined:

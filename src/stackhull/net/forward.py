@@ -64,7 +64,7 @@ STREAK = 3  # consecutive real failures that turn an auto-verified target broken
 FAIL_GAP_S = 3600  # a failure counts toward the streak only this long after the last counted one
 TIMEOUT = 4.0
 INSIDE_LABEL, TUNNEL_LABEL = "verified from inside", "verified from outside"
-TRIGGERS = ("app.install", "app.redeploy", "edge.apply", "edge.set_app")
+TRIGGERS = ("app.install", "app.redeploy", "edge.apply", "edge.set_app", "edge.recover_move")
 # target id -> (install since, consecutive counted failures, monotonic time of the last counted one). Memory only:
 # a restart starts the count over, so it can delay a ``broken`` but never cause one. An inconclusive run neither
 # advances nor resets it; a success or a hand tick resets it; a new install (newer ``app.removed``) discards it.

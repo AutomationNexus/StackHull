@@ -8,6 +8,17 @@ if [ "$#" -ne 6 ]; then
   exit 0
 fi
 [ -r /scripts/webhooks.env ] && . /scripts/webhooks.env
+# a failed delivery leaves "<epoch> <exit code>" in <sink>.failed (read by the doctor); a success removes it
+DELIVERY_DIR=/config/webhook-delivery
+delivered() {
+  if [ "$2" -eq 0 ]; then
+    rm -f "$DELIVERY_DIR/$1.failed" 2>/dev/null
+  else
+    echo "cs-webhook: $1 failed" >&2
+    { mkdir -p "$DELIVERY_DIR" && printf '%s %s\n' "$(date +%s)" "$2" > "$DELIVERY_DIR/$1.failed"; } 2>/dev/null
+  fi
+  return 0
+}
 {% for s in sinks %}
 {%- set key = "CS_SINK_" ~ (s.id | upper | replace("-", "_")) ~ "_KEY" %}
 {%- set require = s.require | default([]) %}
@@ -19,10 +30,11 @@ curl --silent --show-error --fail --max-time 30 \
 {%- if s.header %}
   --header "{{ s.header }}: {% if s.scheme %}{{ s.scheme }} {% endif %}${{ "{" }}{{ key }}:-}" \
 {%- endif %}
-{%- for name, value in (s.fields | default({})).items() %}
+{%- for name, value in s.fields.items() %}
   --data-urlencode "{{ name }}={{ value }}" \
 {%- endfor %}
-  "http://{{ s.alias }}:{{ s.port }}{{ s.path }}" >/dev/null || echo "cs-webhook: {{ s.id }} failed" >&2
+  "http://{{ s.alias }}:{{ s.port }}{{ s.path }}" >/dev/null
+delivered "{{ s.id }}" "$?"
 {%- endfilter %}
 {%- if require %}
 else

@@ -67,7 +67,8 @@ def env(state_dir, tmp_path, monkeypatch):
     healthy(monkeypatch, reconcile)
     restarts = []
     monkeypatch.setattr(reconcile, "_restart", lambda st, consumer: restarts.append(consumer))
-    yield type("Env", (), dict(rt=rt, qb=qb, key=key, restarts=restarts, files=rt.paths.stacks / "qbittorrent" / "files"))
+    yield type("Env", (), dict(rt=rt, qb=qb, key=key, restarts=restarts, files=rt.paths.stacks / "qbittorrent" / "files",
+                               config=dir_of("qbittorrent")))
     rt.db.close()
 
 
@@ -150,6 +151,70 @@ def test_an_unknown_sink_id_is_a_link_error():
 
     with pytest.raises(hooks.LinkFailed, match="does not declare the webhook fields"):
         hooks.link_webhook_sink(object(), P())
+
+
+def test_a_sink_that_declares_no_fields_is_a_link_error():
+    from stackhull.apps.qbittorrent import hooks
+    from stackhull.apps.manifest import ProvideWebhook
+
+    class P:
+        id, name, alias, port, provides, webhook = "newsink", "New", "newsink", 1, None, ProvideWebhook(fields={})
+
+    with pytest.raises(hooks.LinkFailed, match="does not declare the webhook fields"):
+        hooks.link_webhook_sink(object(), P())
+
+
+def _seed_fieldless_row(env, sink_id, port):
+    """A ``sinks.json`` row as older releases wrote it: no ``fields`` and no ``require``."""
+    env.files.mkdir(parents=True, exist_ok=True)
+    row = {"id": sink_id, "alias": sink_id, "port": port, "path": "/api/webhook", "header": "X-Api-Key", "scheme": None}
+    (env.files / "sinks.json").write_text(json.dumps([row], indent=2) + "\n", encoding="utf-8")
+
+
+def test_a_row_without_fields_is_kept_but_never_called_until_its_own_sync(env):
+    _seed_fieldless_row(env, "sinkbox", 2470)
+    assert [r.status for r in run(env, "crossseed").results] == ["ok"]
+    script = read(env, "ext_webhooks.sh")
+    assert "http://crossseed:2468/api/webhook" in script
+    assert "sinkbox" not in script  # no body-less GET for the old row
+    kept = {s["id"]: s for s in sinks(env)}
+    assert set(kept) == {"crossseed", "sinkbox"} and "fields" not in kept["sinkbox"]
+    assert [r.status for r in run(env, "sinkbox").results] == ["ok"]  # the sink's own sync heals the row
+    healed = {s["id"]: s for s in sinks(env)}["sinkbox"]
+    assert healed["fields"] == {"source_path": "$1", "category": "$2"} and healed["require"] == ["$2"]
+    script = read(env, "ext_webhooks.sh")
+    assert '"http://sinkbox:2470/api/webhook"' in script and '--data-urlencode "source_path=$1"' in script
+
+
+def test_the_sync_log_names_a_row_without_fields(env):
+    _seed_fieldless_row(env, "sinkbox", 2470)
+    ctx = LinkCtx(env.rt)
+    sync(ctx, {"provider": "crossseed"})
+    named = [x for x in ctx.lines if "webhook sink sinkbox has no form fields" in x]
+    assert len(named) == 1 and "sync its link" in named[0]
+
+
+def test_unlinking_a_sink_removes_its_failure_record(env):
+    from stackhull.apps.webhook_delivery_check import DELIVERY_DIR
+
+    run(env, "crossseed")
+    run(env, "sinkbox")
+    delivery = env.config / DELIVERY_DIR
+    delivery.mkdir(parents=True, exist_ok=True)
+    (delivery / "sinkbox.failed").write_text("1700000000 22\n", encoding="utf-8")
+    (delivery / "crossseed.failed").write_text("1700000000 7\n", encoding="utf-8")
+    link = {r["provider"]: r for r in rows(env.rt)}
+    unlink(LinkCtx(env.rt), link["sinkbox"])
+    assert not (delivery / "sinkbox.failed").exists() and (delivery / "crossseed.failed").exists()
+    unlink(LinkCtx(env.rt), link["crossseed"])  # no file left to remove for a later unlink: still fine
+    assert sorted(p.name for p in delivery.iterdir()) == []
+
+
+def test_unlinking_a_sink_without_a_failure_record_is_fine(env):
+    run(env, "sinkbox")
+    link = {r["provider"]: r for r in rows(env.rt)}
+    unlink(LinkCtx(env.rt), link["sinkbox"])
+    assert sinks(env) == []
 
 
 def test_autorun_empty_ours_and_v1_program(env):

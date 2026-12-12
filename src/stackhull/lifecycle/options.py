@@ -271,7 +271,7 @@ def _render_hash(rt: Any, m: Any, options: dict[str, Any], exposure: str, *, no_
         gpu_gids=gpu.gids(rt, options),
         vpn_subnets=alloc.vpn_subnets(rt.db, m.id), tags=render_tags(m, active.image_refs),
         stack_net=stack_net.app_network(rt.db, m), stack_nets=stack_net.edge_nets(rt.db, m),
-        extra_nets=stack_net.extra_nets_by_container(rt, m),
+        trusted_subnets=stack_net.app_subnets(rt.db, m), extra_nets=stack_net.extra_nets_by_container(rt, m),
         **v1_image_fields(m, active.image_refs),
     )  # fmt: skip
     return render_app(m, ctx, load_templates(m.id, rt.registry.app_root(m.id))).render_hash

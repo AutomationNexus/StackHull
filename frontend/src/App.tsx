@@ -8,6 +8,7 @@ import { Redirect } from './components/Redirect'
 import { PageFallback } from './components/PageFallback'
 import { ServerUnreachable } from './components/ServerUnreachable'
 import { lazyPage } from './lib/lazyPage'
+import { useRouteTitle } from './lib/routeTitle'
 import { Login } from './pages/Login'
 import { NotFound } from './pages/NotFound'
 
@@ -67,6 +68,7 @@ function PageBoundary() {
 }
 
 export function App() {
+  useRouteTitle() // every route, inside the shell or not, carries the product name in the tab title
   return (
     <Routes>
       <Route path="/login" element={<Login />} />

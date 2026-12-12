@@ -27,6 +27,7 @@ from stackhull.core.jobs import register_kind
 from stackhull.lifecycle import link_net, net_grants, records
 from stackhull.lifecycle.health import container_name
 from stackhull.lifecycle.link_net import _network_lock
+from stackhull.links import kept
 from stackhull.net import ipam
 
 log = logging.getLogger(__name__)
@@ -215,6 +216,20 @@ def app_network(db: Any, m: Any) -> str | None:
     if (state := app_state(db, m.id)) is not None:
         return str(state["network"]) if state["status"] == "segmented" else None
     return str(srow["network"]) if phase(db) == "done" else None
+
+
+def app_subnets(db: Any, m: Any) -> tuple[str, ...]:
+    """Return the v4 then v6 subnet of the stack network an app runs on, ``()`` while it is on the core network.
+
+    These are the app's own share of ``network.trusted_cidrs``: the edge joins every stack network, so proxy trust
+    for a segmented app is its stack network (the render adds the core network's after them).
+    """
+    row = get_by_name(db, name) if (name := app_network(db, m)) else None
+    if row is None:
+        return ()
+    net = view(row)
+    v6 = net.v6_subnet if net.v6_mode != "off" else None
+    return tuple(str(n) for n in (net.v4_subnet, v6) if n is not None)
 
 
 def app_states(db: Any) -> list[dict[str, Any]]:
@@ -426,7 +441,7 @@ def providers(rt: Any, m: Any) -> list[Any]:
     out = {}
     for r in link_rows:
         p = apps.get(r["provider"])
-        if r["consumer"] != m.id or p is None or r["mode"] == "off" or r["status"] == "inactive":
+        if r["consumer"] != m.id or p is None or r["mode"] == "off" or r["status"] == "inactive" or kept.is_kept(r):
             continue
         if stacknet.stack_of(p) in stacks:
             out[p.id] = p
