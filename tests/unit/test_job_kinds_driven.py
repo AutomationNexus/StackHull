@@ -95,9 +95,10 @@ def world(request, state_dir, tmp_path, monkeypatch):
     monkeypatch.setattr(redeploy, "write_docker_config", lambda *a: None)
     monkeypatch.setattr(install, "run_checks", lambda ctx, phase: [])
     monkeypatch.setenv("CS_INSTALL_ROOT", str(tmp_path / "install"))
-    # the dry-run reads the host's own v1 install: always a synthetic one, never this machine's
-    v1 = build_v1(tmp_path, extras=True)
-    monkeypatch.setattr(migrate_jobs, "make_host_env", lambda: v1.env)
+    # the dry-run reads the host's own v1 install: always a synthetic one, never this machine's (built when asked)
+    v1 = []
+    monkeypatch.setattr(migrate_jobs, "make_host_env",
+                        lambda: (v1 or v1.append(build_v1(tmp_path, extras=True)))[0].env)  # fmt: skip
     opened, drivers = [], []
 
     def build(shipped=(), installed=True):
