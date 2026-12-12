@@ -692,7 +692,7 @@ def exchange_status(ctx):
         return out
     try:
         out["enabled"] = _client(ctx, zone, pw).exchange_state()
-    except JmapError:
+    except (JmapError, LookupError):  # stopped or restarting: no bridge address yet, so the state is unknown
         pass
     if out["enabled"]:
         try:

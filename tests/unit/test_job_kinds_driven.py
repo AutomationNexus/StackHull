@@ -488,6 +488,19 @@ def test_the_exchange_status_of_a_generation_one_app_without_a_container_answers
     assert failed == 0 and _violations(d.rt) == 0
 
 
+def test_the_exchange_status_of_a_stopped_container_is_unknown_and_writes_no_failure(world):
+    d = world(shipped=("stalwart",))
+    records.upsert_app(d.rt.db, "stalwart", options={}, exposure="lan", auth_mode="app")
+    records.mark_installed(d.rt.db, "stalwart", 1)
+    generations.set_generation(d.rt.db, "stalwart", 1)
+    d.rt.secrets.set("stalwart.admin_password", "pw-for-the-test", kind="password", owner_app="stalwart")
+    d.rt.docker.add_container("cs-stalwart", project="cs-stalwart", status="exited")
+    got = sx.status(d.rt)  # present but stopped: no bridge address, as while a role step pauses it
+    assert got["applicable"] is True and got.get("enabled") is None
+    failed = d.rt.db.connection().execute("SELECT COUNT(*) FROM activity WHERE action = 'hook.failed'").fetchone()[0]
+    assert failed == 0 and _violations(d.rt) == 0
+
+
 def test_the_exchange_status_read_without_a_container_is_not_a_scope_violation(world):
     d = world(shipped=("stalwart",))
     records.upsert_app(d.rt.db, "stalwart", options={}, exposure="lan", auth_mode="app")
