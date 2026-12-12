@@ -11,7 +11,7 @@ import type { DnsStatus, Mode } from './types'
 
 const MODES: readonly (readonly [Mode, string])[] = [['off', 'Off'], ['review', 'Review'], ['auto', 'Auto']]
 
-/** The token check reads Cloudflare, so it is mounted only while DNS is not off (WP-214). */
+/** The token check reads Cloudflare, so it is mounted only while DNS is not off. */
 function TokenCheck() {
   const token = useApi<{ valid: boolean; zone_found: boolean }>('/api/dns/token/verify')
   if (!token.data) return null

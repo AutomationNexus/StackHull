@@ -44,7 +44,7 @@ WantedBy=multi-user.target
 
 
 def render_unit(exec_path: str = EXEC_PATH) -> str:
-    """Return the unit text. No ``ProtectHome``/``ProtectSystem`` (RISKS R11), no ``User=``, no ``Environment=``."""
+    """Return the unit text. No ``ProtectHome``/``ProtectSystem``, no ``User=``, no ``Environment=``."""
     if not re.fullmatch(r"/[A-Za-z0-9_./+-]+", exec_path):
         raise ValueError("exec_path must be a plain absolute path")
     return _UNIT.format(exec_path=exec_path)

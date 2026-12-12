@@ -1,4 +1,4 @@
-"""Synthetic host tree for the ``cs adopt`` tests (WP-3): a CS 1.x install plus the --no-start one."""
+"""Synthetic host tree for the ``cs adopt`` tests: a CS 1.x install plus the --no-start one."""
 
 from __future__ import annotations
 

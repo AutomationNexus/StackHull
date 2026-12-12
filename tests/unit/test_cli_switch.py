@@ -1,4 +1,4 @@
-"""WP-226: ``cs switch`` (through the local API, with a scripted transport)."""
+"""``cs switch`` (through the local API, with a scripted transport)."""
 
 from __future__ import annotations
 

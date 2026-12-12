@@ -1,4 +1,4 @@
-/* Port-forward notices (WP-174, ADR-082): which ports still need a router forward and whether each one
+/* Port-forward notices: which ports still need a router forward and whether each one
    works. Rows come from `GET /api/system/forwards` and carry only app id, port/proto, state and a label —
    never an address or a domain. Every row not verified by StackHull gets a hand-tick (needed for UDP, and a way
    out when a TCP port cannot be proven from here), which toggles both ways; a ticked row is "done" and
@@ -80,7 +80,7 @@ function forwardState(f: Row): { text: string; tone: Tone } {
   }
 }
 
-/** The panel refreshes when the operator comes back to the dashboard (WP-328). */
+/** The panel refreshes when the operator comes back to the dashboard. */
 const REFRESH_ON_FOCUS = { focusRefresh: true } as const
 
 export function ForwardsPanel() {

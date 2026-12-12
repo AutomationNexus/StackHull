@@ -1,4 +1,4 @@
-"""v1 Traefik's ACME resolver, read for the migration's certificate settings (WP-189, MIGRATION section 5 step 4).
+"""v1 Traefik's ACME resolver, read for the migration's certificate settings.
 
 v1 renewed its certificate through a Traefik ``certificatesResolvers`` entry: a DNS-01 challenge through
 Cloudflare (the ``wildcard`` variant) or TLS-ALPN-01 (the ``websecure`` variant), with the ACME account

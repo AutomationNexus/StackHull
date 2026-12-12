@@ -170,7 +170,7 @@ test('a guardrail 409 shows the API message and points at re-saving the definiti
   expect(await screen.findByRole('alert')).toHaveTextContent('confirmed again. Open the custom app and save it again to confirm.')
 })
 
-// WP-84b (ADR-077): the unsupported row and the Plex note in the Advanced settings
+// the unsupported row and the Plex note in the Advanced settings
 test('an app that cannot use a VPN shows why in the Advanced settings, read-only', async () => {
   stubFetch({ 'GET /api/apps/plex/options': res({ app: 'plex', options: {}, gpu_modes: null }) })
   show({ ...choice, missing_requires: [], vpn_unsupported: 'it terminates its own WireGuard tunnel' })
@@ -206,7 +206,7 @@ test('without a stored route there is no Replace checkbox', () => {
   expect(screen.queryByLabelText(/Replace external route/)).toBeNull()
 })
 
-// -- WP-262: installing with no domain -----------------------------------------------------------------------
+// -- installing with no domain -----------------------------------------------------------------------
 
 const NO_LOGIN = 'Plex has no login of its own, and a LAN port skips the StackHull sign-in: anyone on your network can open it.'
 const FIRST_VISITOR = 'On a LAN port, whoever opens Plex first creates its administrator, and that can be anyone on your network: create the account right after the install.'
@@ -305,7 +305,7 @@ test('an app with a login of its own never shows the warning on the LAN', async 
   expect(screen.queryByText(NO_LOGIN)).toBeNull()
 })
 
-// -- WP-261c: every LAN risk is a warning, and Confirm acknowledges what was shown ----------------------------------
+// -- every LAN risk is a warning, and Confirm acknowledges what was shown ----------------------------------
 
 test('a first-visitor-admin app and an https-only app each warn on a LAN port, one line per risk', async () => {
   show(noDomain({ mode: 'domain', allowed: ['domain', 'lan'], ...lanRisks('first_visitor_admin', 'needs_https') }))
@@ -364,7 +364,7 @@ test('a preview from before these fields shows no warning and blocks nothing', (
   expect(screen.queryByText(NO_LOGIN)).toBeNull()
 })
 
-// -- WP-261i: where the app's login leaves it -------------------------------------------------------------------------
+// -- where the app's login leaves it -------------------------------------------------------------------------
 
 test('an app that keeps its own login says so, and StackHull creating the admin is named', () => {
   show({
@@ -383,7 +383,7 @@ test('a login-policy app says the StackHull sign-in stands in until its own logi
   expect(screen.queryByText(/Uses its own login/)).not.toBeInTheDocument()
 })
 
-// -- WP-261g: a domain with no StackHull sign-in in front is a risk too ------------------------------------------------------
+// -- a domain with no StackHull sign-in in front is a risk too ------------------------------------------------------
 
 const DOMAIN_VISITOR = 'Anyone on the internet who opens Plex before you finish its setup becomes its admin. Finish setup right after install.'
 const domainRisk = { domain_risk_messages: { first_visitor_admin: DOMAIN_VISITOR }, ...lanRisks('first_visitor_admin') }

@@ -1,4 +1,4 @@
-"""WP-271: Immich's admin claim, login and one-time API key (LINKS section 3)."""
+"""Immich's admin claim, login and one-time API key (LINKS section 3)."""
 
 from __future__ import annotations
 
@@ -137,7 +137,7 @@ def test_login_check_is_unknown_when_someone_else_holds_the_admin(im_env):
 
 
 def test_login_check_is_on_when_cs_holds_no_password_and_the_server_needs_a_login(im_env):
-    """WP-300: an admin made outside StackHull leaves nothing to sign in with; an unauthenticated 401 proves a login."""
+    """An admin made outside StackHull leaves nothing to sign in with; an unauthenticated 401 proves a login."""
     env = im_env()
     assert harvest(env).ok
     env.rt.secrets.delete("immich.admin_password")  # nothing StackHull could prove itself with

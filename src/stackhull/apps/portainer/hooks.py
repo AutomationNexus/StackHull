@@ -1,4 +1,4 @@
-"""Portainer hooks: only the stored admin password's check against the running app (WP-192)."""
+"""Portainer hooks: only the stored admin password's check against the running app."""
 
 from __future__ import annotations
 

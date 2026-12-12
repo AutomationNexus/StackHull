@@ -1,4 +1,4 @@
-"""Image cleanup routes (ARCH sections 15 and 21): preview, then apply as a job.
+"""Image cleanup routes: preview, then apply as a job.
 
 A separate module because ``routers.system`` cannot import ``JobAccepted`` from ``routers.apps``
 (``apps`` already imports ``ContainerStats`` from ``system``). The paths stay under ``/api/system``.
