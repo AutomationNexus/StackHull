@@ -186,7 +186,7 @@ def classify(run: ProbeRun, v6_mode: str, host_egress: bool | None = None) -> Ch
         if v6_mode == "ula":
             return CheckResult(cid, "ok", f"IPv6 egress works; {ULA_WARNING}", data=data)
         return CheckResult(cid, "warn", "IPv6 egress works but containers prefer IPv4 (RFC 6724)",
-                           "see RISKS R5", data)  # fmt: skip
+                           "in this mode containers should prefer IPv6: see the IPv6 modes in docs/networking.md", data)  # fmt: skip
     return CheckResult(cid, "ok", "IPv6 egress works and IPv6 is preferred", data=data)
 
 

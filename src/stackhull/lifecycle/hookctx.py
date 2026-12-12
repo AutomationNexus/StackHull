@@ -1086,7 +1086,7 @@ def loader_for(registry: Registry) -> HookLoader:
     return _LOADERS[registry]
 
 
-V1_SKIPPED = "the app still runs its v1 image: after the upgrade off it"
+V1_SKIPPED = "the app still runs its v1 image; this runs once it is upgraded off it"
 
 
 def _v1_skipped(rt: Any, app_id: str, phase: str) -> HookResult | None:
