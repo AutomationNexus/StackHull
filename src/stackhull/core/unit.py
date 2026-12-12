@@ -99,13 +99,16 @@ def unit_exec(unit_path: Path | None = None) -> tuple[str, str | None]:
 
     ``ok``: it starts ``EXEC_PATH``. ``old``: an earlier entry point (``OLD_EXECS``) in the same ``current/bin/``,
     which ``ensure_unit_exec`` rewrites. ``custom``: anything else (another path, more than one ``ExecStart``),
-    which is the operator's and is left alone. ``missing``: no unit file.
+    which is the operator's and is left alone. ``missing``: no unit file. A file that is not valid UTF-8 was not
+    written by an install, so it counts as ``custom``.
     """
     path = unit_path or UNIT_PATH
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return "missing", None
+    except UnicodeDecodeError:
+        return "custom", None
     lines = list(_EXEC_START.finditer(text))
     if len(lines) != 1 or len(re.findall(r"(?m)^\s*ExecStart\s*=", text)) != 1:
         return "custom", None

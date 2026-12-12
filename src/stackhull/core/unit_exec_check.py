@@ -24,7 +24,6 @@ from types import ModuleType
 from stackhull.core import naming, paths
 from stackhull.core.checks import CheckContext, CheckResult, register_check
 from stackhull.core.cli_link import is_opt_install, repoint_links
-from stackhull.core.systemd import SystemdError
 
 CHECK = "install.unit_exec"
 ENV_CHECK = "install.legacy_env"
@@ -47,20 +46,25 @@ def _unit() -> ModuleType:
 def ensure_at_start() -> bool:
     """Run ``ensure_unit_exec`` and ``repoint_links`` for an /opt/stackhull install; never raises.
 
-    Return True when the unit changed.
+    Return True when the unit changed. Each step catches every error and only logs it: the service must start
+    even when a step fails (an exception here would make ``Restart=on-failure`` restart it forever).
     """
-    if not is_opt_install():
+    try:
+        if not is_opt_install():
+            return False
+    except Exception as exc:
+        log.warning("could not tell whether this is an /opt/stackhull install: %s", type(exc).__name__)
         return False
     try:
         for link in repoint_links():
             log.warning("%s now points at the current entry point", link)
-    except OSError as exc:
+    except Exception as exc:
         log.warning("could not re-point a command link: %s", type(exc).__name__)
-    unit = _unit()
     try:
+        unit = _unit()
         changed = unit.ensure_unit_exec(installed_unit_path())
-    except (OSError, SystemdError) as exc:
-        log.warning("could not point the unit at %s: %s", unit.EXEC_PATH, type(exc).__name__)
+    except Exception as exc:
+        log.warning("could not point the unit at the current entry point: %s", type(exc).__name__)
         return False
     if changed:
         log.warning("the unit now starts %s (systemd reloaded; it takes effect at the next start)", unit.EXEC_PATH)

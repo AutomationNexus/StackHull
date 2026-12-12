@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -125,6 +126,32 @@ def test_a_failed_rewrite_does_not_stop_the_start(host, monkeypatch):
     monkeypatch.setattr(unit, "atomic_write", deny)
     assert started(monkeypatch)() == 0
     assert unit.unit_exec(host.unit)[0] == "old" and Recorder.calls == []
+
+
+def test_a_unit_that_is_not_utf8_is_left_alone_and_the_start_goes_on(host, monkeypatch):
+    raw = unit.render_unit(OLD).replace("Stackhull manager", "Stackhull \xe9").encode("latin-1")
+    host.unit.write_bytes(raw)
+    assert started(monkeypatch)() == 0  # nothing escapes into serve
+    assert host.unit.read_bytes() == raw and Recorder.calls == []
+    assert unit.unit_exec(host.unit) == ("custom", None)
+
+
+def test_a_reload_that_times_out_does_not_stop_the_start(host, monkeypatch):
+    def slow(self):
+        raise subprocess.TimeoutExpired(["systemctl", "daemon-reload"], 120)
+
+    monkeypatch.setattr(Recorder, "daemon_reload", slow)
+    assert started(monkeypatch)() == 0
+    assert unit.unit_exec(host.unit)[0] == "ok"  # the file was written before the reload ran past its time
+
+
+def test_an_unexpected_error_in_the_link_step_does_not_stop_the_start(host, monkeypatch):
+    def boom():
+        raise ValueError("unexpected")
+
+    monkeypatch.setattr(unit_exec_check, "repoint_links", boom)
+    assert started(monkeypatch)() == 0
+    assert unit.unit_exec(host.unit)[0] == "ok" and Recorder.calls == ["daemon-reload"]
 
 
 def test_doctor_reports_the_unit_exec(host):
