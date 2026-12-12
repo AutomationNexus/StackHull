@@ -29,7 +29,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from stackhull.backups import archive, keys, run
-from stackhull.core import activity, safecopy
+from stackhull.core import activity, naming, safecopy
 from stackhull.core.db import Database, load_migrations
 from stackhull.core.jobs import JobContext, register_kind
 from stackhull.core.paths import StatePaths, state_dir
@@ -624,7 +624,7 @@ class ManagerHost:
 
 def _live(state: Path, sql: str, *args: Any) -> list[sqlite3.Row]:
     """Read the live DB read-only; a missing or unreadable DB reads as no rows."""
-    db = state / "cs.db"
+    db = state / naming.DB_FILE
     if not db.is_file():
         return []
     conn = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
@@ -688,7 +688,7 @@ def manager_preview(ref: str, host: ManagerHost) -> dict[str, Any]:
     if have > installed:
         raise RestoreError(f"the set has schema version {have}; this code knows {installed}; upgrade first")
     with _source(path, key) as src, tarfile.open(fileobj=src, mode="r|gz") as tf:
-        if "cs.db" not in {m.name for m in tf}:
+        if naming.DB_FILE not in {m.name for m in tf}:
             raise RestoreError("this set holds no manager database (backups.include_manager_db was off)")
     started = idx.get("started_at") or ""
     try:
@@ -739,7 +739,7 @@ def _apply_manager(setdir: Path, host: ManagerHost, out: Callable[[str], None], 
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     stage, pre = state / f".restore-{stamp}", state / f".pre-restore-{stamp}"
     # the five parts, plus what belongs to the live DB and is regenerated from it (never kept on a rollback)
-    sides = [n for p in sorted(run.MANAGER_KEEP) for n in ([p, f"{p}-wal", f"{p}-shm"] if p == "cs.db" else [p])]
+    sides = [n for p in sorted(run.MANAGER_KEEP) for n in ([p, f"{p}-wal", f"{p}-shm"] if p == naming.DB_FILE else [p])]
     sides.append("docker-config")
     try:
         extract(setdir / MANAGER_FILE, stage, host.lchown, only=set(run.MANAGER_KEEP), key=key)
@@ -792,7 +792,7 @@ def _apply_manager(setdir: Path, host: ManagerHost, out: Callable[[str], None], 
             if (stage / name).exists():
                 os.rename(stage / name, state / name)
                 placed.append(name)
-        os.chmod(state / "cs.db", 0o600)
+        os.chmod(state / naming.DB_FILE, 0o600)
         _regenerate(StatePaths(state), setdir.name)
     except Exception:  # noqa: BLE001 - the previous state goes back whatever failed
         undone = put_back()
