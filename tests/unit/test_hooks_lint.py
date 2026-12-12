@@ -49,3 +49,17 @@ def test_hooks_import_no_forbidden_modules(path):
 
 def test_badhooks_fixture_fails_the_lint():
     assert violations(ROOT / "tests" / "fixtures" / "apps" / "badhooks" / "hooks.py") == ["subprocess"]
+
+
+@pytest.mark.parametrize("source, expected", [
+    ("from stackhull.core import naming\n", []),
+    ("import stackhull.core.naming\n", []),
+    ("from stackhull.core import paths\n", ["stackhull.core.paths"]),
+    ("from stackhull.core import naming, paths\n", ["stackhull.core.paths"]),
+])
+def test_core_submodule_imports_are_checked_by_their_expanded_name(tmp_path, source, expected):
+    """``from stackhull.core import naming`` imports the submodule, so the allowlist must see the submodule."""
+    hooks = tmp_path / "apps" / "demo" / "hooks.py"
+    hooks.parent.mkdir(parents=True)
+    hooks.write_text(source, encoding="utf-8")
+    assert violations(hooks) == expected
