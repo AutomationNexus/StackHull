@@ -180,7 +180,7 @@ V1_HINT = (
 def v1_guard(argv: list[str]) -> int | None:
     """Return 1 (after printing the hint) when ``cs`` runs from outside /opt/stackhull on a v1 host.
 
-    ``--version``, ``doctor`` and ``migrate --dry-run`` are always allowed (MIGRATION section 7).
+    ``--version``, ``doctor`` and ``migrate --dry-run`` are always allowed.
     """
     if argv[:1] in (["--version"], ["doctor"]) or (argv[:1] == ["migrate"] and "--dry-run" in argv):
         return None

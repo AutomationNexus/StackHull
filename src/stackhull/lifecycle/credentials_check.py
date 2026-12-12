@@ -1,4 +1,4 @@
-"""Doctor check ``apps.credentials_in_use``: stored app passwords that are not the app's live one (WP-190).
+"""Doctor check ``apps.credentials_in_use``: stored app passwords that are not the app's live one.
 
 Notes
 -----
@@ -6,7 +6,7 @@ Notes
 took the generated value, or a hook that found another login set). The panel then shows the stored value as
 "not the app's current password"; this check names those apps (names only, never a value) so the operator
 records the real one with "Use as current value" or lets StackHull set one with "Rotate". Unknown states are counted
-in ``data`` but do not warn: StackHull never claims either way without evidence. ``cs credentials verify`` (WP-192)
+in ``data`` but do not warn: StackHull never claims either way without evidence. ``cs credentials verify``
 turns either into a known state with one login per stored value; the hint names it.
 
 An app whose login the operator manages (an identity-provider login, or a Forms/Basic login under a name StackHull

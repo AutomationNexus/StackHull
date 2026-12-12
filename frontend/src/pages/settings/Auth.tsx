@@ -28,7 +28,7 @@ export function Auth() {
     <div className="stack auth-settings">
       <PageHeader title="Auth" summary="The admin login, the session policy and the optional second factor." />
       {error && <p role="alert">{error}</p>}
-      {/* R35's note only while the login really is password-only (ADR-066): once a factor is on it lies. */}
+      {/* The note only while the login really is password-only: once a factor is on it lies. */}
       {domain && totp.data?.enabled === false && <p role="note">{PASSWORD_ONLY_NOTE}</p>}
       <ChangePassword needsCode={totp.data?.enabled === true} />
       {auth.data ? <Sessions auth={auth.data} onSaved={auth.reload} /> : !error && <Panel title="Sessions" loading>{null}</Panel>}
@@ -206,7 +206,7 @@ function ShellAccess({ auth, onSaved }: { auth: AuthOut; onSaved: () => void }) 
   )
 }
 
-/** With TOTP on the server also wants a current code (WP-103), the same rule as re-auth. */
+/** With TOTP on the server also wants a current code, the same rule as re-auth. */
 function ChangePassword({ needsCode }: { needsCode: boolean }) {
   const [cur, setCur] = useState('')
   const [next, setNext] = useState('')

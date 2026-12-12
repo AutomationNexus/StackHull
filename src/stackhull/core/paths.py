@@ -1,4 +1,4 @@
-"""State directory resolution and the root-owned state tree (ARCH section 3, S2)."""
+"""State directory resolution and the root-owned state tree."""
 
 from __future__ import annotations
 

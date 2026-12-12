@@ -1,4 +1,4 @@
-"""Fixtures of the real-Docker suite (WP-296): a ``hullrd-`` lab on the daemon, removed in teardown.
+"""Fixtures of the real-Docker suite: a ``hullrd-`` lab on the daemon, removed in teardown.
 
 Rules every fixture keeps (they mirror how the 2026-12-01 WSL experiments were run):
 

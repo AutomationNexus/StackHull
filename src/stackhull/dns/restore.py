@@ -1,4 +1,4 @@
-"""Restore a DNS backup (WP-199, ADR-085): put StackHull-tagged records back as the backup had them.
+"""Restore a DNS backup: put StackHull-tagged records back as the backup had them.
 
 Only StackHull-tagged records (the owner comment) are written: one missing live is re-created, one whose content
 differs is reset (PATCH), one live but not in the backup is deleted, unless an approval could not delete it
@@ -36,7 +36,7 @@ def _pool(rec: Record, have: Record) -> bool:
     """Whether ``have`` is the live record ``rec`` restores: the same identity; a TLSA pin by its content.
 
     TLSA sources are always ``tlsa:current``/``tlsa:next``, so after a key rollover the same identity holds
-    another pin: matching it would PATCH the old pin over the live one past the delete refusal (WP-205 B1).
+    another pin: matching it would PATCH the old pin over the live one past the delete refusal.
     Like the plan's TLSA pool, a pin matches only the same pin at the name; any other is a create plus a delete.
     """
     if rec.type == "TLSA":
@@ -87,7 +87,7 @@ def plan_restore(backup: list[dict[str, Any]], live: list[LiveRecord],
 
 def refuse_deletes(rt: Any, writes: list[tuple[str, Record, str | None]], live: list[LiveRecord],
                    zone: str) -> tuple[list[tuple[str, Record, str | None]], list[str]]:  # fmt: skip
-    """Drop the deletes an approval could not make either (WP-205 S3); return ``(writes, skipped reasons)``.
+    """Drop the deletes an approval could not make either; return ``(writes, skipped reasons)``.
 
     A DKIM record is never deleted by a restore, and a TLSA delete follows the apply path's refusal: kept
     while the DNSSEC status is unknown and for a pin of the served or the next mail key.

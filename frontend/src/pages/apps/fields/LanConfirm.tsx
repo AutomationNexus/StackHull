@@ -1,11 +1,11 @@
 import { useId } from 'react'
 import { Button } from '../../../components/ui/Button'
 
-/** What a held save asks to confirm (WP-345b): the 409's paths, and the exact body that was refused. */
+/** What a held save asks to confirm: the 409's paths, and the exact body that was refused. */
 export interface LanHold { paths: string[]; body: Record<string, unknown> }
 
 /**
- * The inline confirm for a new LAN subnet that holds the StackHull network (WP-345a's 409). Every entry named by the
+ * The inline confirm for a new LAN subnet that holds the StackHull network (the 409). Every entry named by the
  * refusal's `vpn.lan_subnets[<i>]` path is shown by its value in the refused body, so what is confirmed is what was sent.
  * Focus starts on Cancel, the least destructive button, so a repeated Enter cannot acknowledge the guardrail unread;
  * Escape is Cancel. The form decides where focus goes next.

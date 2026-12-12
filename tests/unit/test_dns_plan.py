@@ -1,4 +1,4 @@
-"""WP-198: the pure DNS plan and the guard rails (no call, no database)."""
+"""The pure DNS plan and the guard rails (no call, no database)."""
 
 from __future__ import annotations
 
@@ -279,7 +279,7 @@ def test_keep_sources_mail_freezes_the_mail_family_but_not_a_lookalike_source():
     assert [i.live_id for i in p2.items] == ["m1"]
 
 
-# WP-242: an external route taken over by an app (``--take-over-route``), and its undo, re-tag the live records
+# an external route taken over by an app (``--take-over-route``), and its undo, re-tag the live records
 HOST = f"ccflare.{Z}"
 
 

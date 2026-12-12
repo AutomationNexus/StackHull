@@ -1,9 +1,9 @@
-"""v1 Traefik's file-provider HTTP routers, read for the migration (WP-187, MIGRATION section 5 step 5).
+"""v1 Traefik's file-provider HTTP routers, read for the migration.
 
 v1's Traefik may load routes from its file provider besides the Docker labels: routers to LAN
 backends that are not containers at all. The built-in edge deletes every dynamic file it did not
 write, so the dry-run lists those routers and marks the ones step 6 can import as external routes
-(``lifecycle.external_routes``). Read-only like every dry-run module (R14): files through
+(``lifecycle.external_routes``). Read-only like every dry-run module: files through
 ``read_file``, the Traefik container's env only through ``ReadOnlyDocker.env_values`` for the
 variable names the templates use. Never a blocker: an unreadable provider is a warning.
 

@@ -1,4 +1,4 @@
-"""grafana hooks: a provisioned datasource per linked store (WP-258) and a contact point for the alert sink (WP-260a).
+"""grafana hooks: a provisioned datasource per linked store and a contact point for the alert sink.
 
 Notes
 -----

@@ -1,6 +1,6 @@
-"""WP-258/260b: prometheus's scrape file per linked ``metrics`` provider (LINKS section 2), through the real link engine.
+"""Prometheus's scrape file per linked ``metrics`` provider, through the real link engine.
 
-A provide with ``auth`` also gets a credential file beside the scrape file that names it (WP-260b).
+A provide with ``auth`` also gets a credential file beside the scrape file that names it.
 """
 
 from __future__ import annotations
@@ -295,7 +295,7 @@ def test_the_scrape_target_is_the_provides_port_not_the_web_port(state_dir, tmp_
 
 @pytest.fixture
 def exported(state_dir, tmp_path, monkeypatch):
-    """Prometheus and an exportarr-shaped provider: its API key feeds the exporter sidecar (WP-274)."""
+    """Prometheus and an exportarr-shaped provider: its API key feeds the exporter sidecar."""
     e = observe_env(state_dir, tmp_path, monkeypatch, "prometheus", "exportarrmetrics")
     e.scrape = lambda: e.stack("prometheus", "scrape/exportarrmetrics.yml")
     return e
@@ -331,7 +331,7 @@ def test_an_api_key_without_the_strict_format_is_never_a_checklist_step(exported
 
 
 def test_the_checklist_step_wins_over_the_provider_its_exporter_takes_down(exported, monkeypatch):
-    # WP-274 review: the exporter crash-loops on the refused key, so the provider's health probe fails; the precheck
+    # the exporter crash-loops on the refused key, so the provider's health probe fails; the precheck
     # runs before that gate, so the operator sees the rotate step and not "provider ... unhealthy"
     from _links_helpers import healthy
 
