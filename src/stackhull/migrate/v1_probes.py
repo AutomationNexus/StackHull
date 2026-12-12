@@ -163,7 +163,11 @@ def read_key(app: str, dirs: Sequence[Path], tmp: Path) -> tuple[str, Secret | N
         return UNREADABLE, None
     if isinstance(raw, bytes):
         raw = raw.decode("utf-8", "replace")
-    val = raw.strip() if isinstance(raw, str) else ("" if raw is None else str(raw).strip())
+    if raw is None:
+        return MISSING, None
+    if not isinstance(raw, str):
+        return UNREADABLE, None  # a stored value of another type is not a key this reader can trust
+    val = raw.strip()
     return (PRESENT, Secret(f"{app}.api_key", val)) if val else (MISSING, None)
 
 

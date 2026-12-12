@@ -619,8 +619,9 @@ def unlink(ctx: Any, row: sqlite3.Row, *, lock: bool = True) -> str | None:
     """Run the consumer's ``unlink_<cap>``; return the failure message, else ``None``.
 
     A missing hook is a failure, not a success: the objects the link created stay in the app while the row would be
-    marked inactive, so the run reports it instead of silently skipping. A hook that exists but is skipped on this
-    host (the v1 cutover defers it) is reported the same way: nothing was deleted, so nothing may claim it was.
+    marked inactive, so the run reports it instead of silently skipping. A hook that is skipped on this host (an
+    unlink hook is deferred while the app runs its v1 image) is reported as a failure: nothing was deleted, so
+    nothing may claim it was.
     """
     cons, prov, cap = row["consumer"], row["provider"], row["capability"]
     try:
@@ -634,7 +635,9 @@ def unlink(ctx: Any, row: sqlite3.Row, *, lock: bool = True) -> str | None:
         res = run_phase(ctx, cons, name, mode="reconcile", provider=prov,
                         link=LinkInfo(cap, "off", stored_refs(row)))  # fmt: skip
     if res.status == "skipped":  # the hook exists but this host skips it: nothing was deleted
-        return f"the {name} hook of {cons} was skipped on this host: nothing was deleted"
+        reason = (res.message or "").removeprefix(f"{name}: ").strip()
+        text = f"the {name} hook of {cons} was skipped on this host: nothing was deleted"
+        return f"{text} ({reason})" if reason else text
     return None if res.ok else res.message
 
 
@@ -657,6 +660,9 @@ def _unlink_job(ctx: Any, link_id: int) -> None:
         raise LinkError("invalid", f"unlink failed: {why}")
     if (why := unlink(ctx, row)) is not None:
         _unlink_failed(rt, row, why)
+        activity.record(rt.db, actor="system", action="link.unlink_failed", target=row["consumer"],
+                        detail={"provider": row["provider"], "capability": row["capability"],
+                                "error": redact(why)[:200]})  # fmt: skip
         raise LinkError("invalid", f"unlink failed: {why}")
     if row["provider"] not in records.installed_apps(rt.db):  # a provider removed while its row was kept: it is whole now
         with rt.db.transaction() as conn:

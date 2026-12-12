@@ -75,6 +75,9 @@ def _job(ctx: JobContext, p: dict[str, Any]) -> None:
     key = restore._key_for(rt.paths.root, idx, supplied)
     results: list[dict[str, Any]] = []
     for entry in idx["files"]:
+        if not isinstance(entry, dict):  # a corrupt entry cannot name a file; report it and read the rest
+            results.append({"file": "?", "ok": False, "error": "the index entry is not an object"})
+            continue
         name = str(entry.get("file") or "?")
         ctx.step(f"read {name}")
         try:

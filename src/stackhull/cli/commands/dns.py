@@ -280,7 +280,7 @@ def dns(client: LocalClient, a: Any) -> int:
 
 
 def dns_old_zone(rt: Any, a: Any) -> int:
-    """``cs dns old-zone`` (in-process, read-only): the records the previous zone still holds with our note.
+    """``cs dns old-zone`` (in-process; writes nothing to Cloudflare): the records the previous zone still holds with our note.
 
     ``--export FILE`` writes them as JSON (mode 0600, no token); ``--forget`` clears the remembered zone.
     Nothing here writes to Cloudflare.
@@ -377,7 +377,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     rs.add_argument("--force", action="store_true", help="go past the write cap")
     act.add_parser("run", help="queue a reconcile now")
     read("verify", "check the Cloudflare token and the zone")
-    oz = act.add_parser("old-zone", help="list the records the previous zone still holds (read-only)")
+    oz = act.add_parser("old-zone",
+                        help="list the records the previous zone still holds (writes nothing to Cloudflare)")  # fmt: skip
     oz.add_argument("--export", metavar="FILE", help="write them as JSON (mode 0600, no token)")
     oz.add_argument("--forget", action="store_true", help="clear the remembered previous zone")
     rt = act.add_parser("restamp", help="re-stamp records a previous owner's note marks (lists; --apply writes)",
