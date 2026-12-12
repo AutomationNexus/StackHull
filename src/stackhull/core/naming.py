@@ -36,6 +36,8 @@ def env(name: str) -> str:
     return ENV_PREFIX + name
 
 
+# Stored on hosts and in backup archives. Changing TAG must keep the old names readable: archives by the
+# magic's shape, and the database (with the copy a self-update keeps beside it) by a migration.
 CONFIG_FILE = f"{TAG}.toml"
 DB_FILE = f"{TAG}.db"
 DB_SIDE = ("-wal", "-shm", "-journal")

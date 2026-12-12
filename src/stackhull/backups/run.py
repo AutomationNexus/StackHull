@@ -316,7 +316,7 @@ def _manager_part(ctx: JobContext, rt: Any, setdir: Path, run: _Run) -> None:
             # archive, but nothing proved it is usable, so the set must not read as a good one.
             run.errors.append(("manager_db", None))
             ctx.log(f"manager: failed (manager_db): {naming.DB_FILE} did not pass the checked copy; the raw file was "
-                    "archived unchecked; run `cs doctor` and check db.integrity")  # fmt: skip
+                    f"archived unchecked; run `{naming.cmd('doctor')}` and check db.integrity")  # fmt: skip
     except LockBusy:
         run.errors.append(("lock_busy", None))
         ctx.log("manager: skipped (busy)")
