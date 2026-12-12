@@ -26,7 +26,7 @@ every log record, tracebacks included, through one redacting handler, so a regis
 masked even inside an exception message. A log call with a bad format string writes only a fixed
 line naming its logger and source location, never its arguments or a traceback.
 
-The stack-file drift baseline follows the same rule (ADR-099). At deploy completion Stackhull records a
+The stack-file drift baseline follows the same rule. At deploy completion Stackhull records a
 sha256, the size and the permission bits for `compose.yml`, `.env` and every regular file under
 `files/` — never a file's contents and never a per-secret digest — and the nightly check reports
 changed relative paths only. A digest of a whole file is not a practical oracle for a secret inside
@@ -89,7 +89,8 @@ Each app has an **exposure**: `internal` (only other apps reach it), `lan` (a ho
 `domain` (`<app>.<domain>` through the built-in Traefik, with TLS). For a `domain` app you choose
 the **login mode**:
 
-- **Stackhull login on** (`sso`, or `sso+bypass` where the app declares `bypass_paths` such as `/api`):
+- **Stackhull login on** (`sso`, or `sso+bypass` where the app declares `bypass_paths` such as `/api`;
+  better-ccflare also has `sso+strict`, the sign-in on every path including its bypass paths):
   you must be logged in to the panel to reach the app; a bypass path skips the panel check so other
   apps and mobile clients can use them with the app's own key.
 - **Stackhull login off** (`app`, the "Require Stackhull login" switch): the panel check is removed; the app's own
@@ -195,6 +196,8 @@ Every installable app is one of four login classes. The class comes from the app
 
 Stackhull moves a "Stackhull sign-in, then own login" app to its own login once that login (or, for an app with no account until setup, its setup) checks out (retrying every 15 minutes until then). If Stackhull cannot confirm it, the Stackhull sign-in stays on and nothing is left open. An app already installed when this behaviour arrived keeps the mode it has. AdGuard is the exception: it starts behind the Stackhull sign-in and stays there (see below). See [apps.md](apps.md#login-domain-apps).
 
+Better-ccflare starts on `sso+strict` on a new install: the Stackhull sign-in covers every path, its bypass paths (`/v1`, `/health`) included, so until the app's own login is verified `/v1` is not reachable. The policy moves it to its own login once a `btr-` API key exists (the app answers 401 on `/api/accounts`), after which `/v1` is guarded by that key. An upgrade does not restyle a stored mode: a host that stored `sso+bypass`, or a plain `sso` from an earlier release, keeps its bypass, and a stored `app` is unchanged. Only a policy row that is still `pending` or `unconfirmed` is moved to `app` once the key check passes; a settled row stays where it is until the operator changes it. `cs doctor` reports `apps.ccflare_api_keys` as a failure while the app is on the domain, has no active key and its mode leaves `/v1` open.
+
 `cs doctor` covers the result: `auth.login_policy` (an app still waiting for its own login), `edge.lan_without_login` (an app with no login of its own on a LAN port), `edge.app_login_only` (an app published on its own login only) and `edge.app_login_off` (an app's own login is off, so the Stackhull sign-in is forced back on).
 
 **Bypass paths differ between the Arr apps.** Sonarr, Lidarr and Prowlarr bypass `/api` and `/ping`; Radarr and Whisparr bypass `/api` only. Every one of them answers `/ping` without a login itself, so a monitor pointed at `https://<app>.<domain>/ping` gets the app's answer from Sonarr, Lidarr and Prowlarr but the StackHull sign-in redirect from Radarr and Whisparr while their StackHull login is on. StackHull's own health check reads `/ping` inside the container and is not affected; an external monitor of Radarr or Whisparr should call `/api/v3/system/status` with the app's API key instead.
@@ -273,7 +276,7 @@ members need, and the filter above covers *incoming* connections only: a member 
 to any port of any container on those networks, including a stack the member is not in. With the VPN
 on, an app's helper containers (for example Paperless's Redis, Gotenberg and Tika) sit on a network the
 tunnel joins, so every member reaches them too. Whether to go further was an operator decision, taken
-2026-12-06: today's behaviour is documented and accepted (ADR-097).
+2026-12-06: today's behaviour is documented and accepted.
 
 **Container hardening.** Every container Stackhull renders is created without the ability to gain privileges and
 with a process limit: `security_opt: ["no-new-privileges:true"]` on the main container and on every hardened
@@ -290,7 +293,7 @@ image's capabilities to chown its data dir and drop to postgres) and records the
 
 The limits apply when a container is created, so an installed app keeps its old settings until its next
 redeploy. After the 1.8 update `cs doctor` (`apps.pending_redeploy`) lists every app whose render changed and
-says why; nothing is redeployed automatically (ADR-051). The check cannot tell which part of a definition
+says why; nothing is redeployed automatically. The check cannot tell which part of a definition
 changed, so a domain change and a render change read alike.
 
 **Suggested memory limits (not enforced).** Stackhull renders `mem_limit` only where a manifest asks for it; it does
@@ -314,7 +317,7 @@ within a minute of expiry (and at daemon startup), or at once on revoke; and eve
 revoke and expiry is written to the activity log with the apps and the network, never an address.
 `cs doctor` reports active grants and fails on one that outlived its expiry.
 
-**The log and Docker-API exposure (ADR-091, re-confirmed by D50).** Alloy reads every app's logs
+**The log and Docker-API exposure.** Alloy reads every app's logs
 through the GET-only socket proxy, and that exposure is accepted because it is behind Stackhull sign-in: logs
 can hold secrets an app prints, so treat Loki as secret-bearing. The proxy sits on no network
 (`network_mode: none`, a unix socket in a volume mounted only by the proxy and Alloy's own container), so no container on any net can

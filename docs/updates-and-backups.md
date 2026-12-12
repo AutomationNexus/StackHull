@@ -260,6 +260,10 @@ step back**: to the version the last successful update replaced, whose venv is k
   and the VPN boot check are allowed only while their recorded runs changed nothing (no login-off edge
   change, no AdGuard DoT step, no DNS record or LAN rewrite applied, no link change, no tunnel fixed);
   otherwise the reason names the kind and why. A run whose result cannot be read counts as a change.
+- A rollback is also **refused** while an installed app is stored on the `sso+strict` login mode
+  (`strict_login`): the release a rollback returns to cannot render that mode, so the edge config,
+  certificate renewals included, would stop. The reason names the apps; switch each one to `sso+bypass`
+  or `app`, then roll back.
 - The rollback checks all of this again right before it stops the service. If something changed, it ends
   `failed` with the reason and nothing is touched.
 - The old version must come up healthy. If it does not, the newer version and its live database come back.
@@ -388,7 +392,10 @@ at its recorded path looks for it under the configured target and records the ne
 
 An app that keeps SQLite databases is copied online, without stopping it. The copy runs in an
 isolated child process. When it cannot prove that the database files belong to the app, or the copy
-times out, the app is stopped for the copy instead and started again afterwards. That set stays `ok`;
+times out, the app is stopped for the copy instead and started again afterwards. An app recorded as
+stopped whose main container was already down (only a sidecar was still up) stays stopped; an app
+whose main container was running is always started again, and so is an app whose main container
+Docker could not report on. That set stays `ok`;
 the index records the method `stop` for those files. The set is marked `partial` only when the stop
 itself fails (no copy is taken) or the app does not come back healthy after it. A symlinked app
 config root is never followed: that app's archive fails with an `ArchiveError`.

@@ -42,6 +42,22 @@ def test_the_proxy_is_named_tagged_and_points_at_the_solver(pilot):
     golden("prowlarr_indexer_proxy_post", proxy)
 
 
+def test_a_tag_with_the_other_spelling_is_reused(pilot):
+    env = pilot("prowlarr", "flaresolverr")
+    existing = env.prowlarr.add_tag("hull-cf")
+    run(env)
+    assert env.prowlarr.tags == {existing: "hull-cf"} and only_proxy(env)["tags"] == [existing]
+    assert env.prowlarr.tag_writes == 0
+
+
+def test_a_proxy_with_the_other_suffix_is_recognised_not_duplicated(pilot):
+    env = pilot("prowlarr", "flaresolverr")
+    env.prowlarr.proxy.add("FlareSolverr (StackHull)", "FlareSolverr", host="http://flaresolverr:8191/")
+    run(env)
+    assert len(env.prowlarr.proxy.items) == 1  # re-labelled in place, never a duplicate
+    assert env.prowlarr.proxy.names() == ["FlareSolverr (CS)"]
+
+
 def test_the_prefer_order_picks_flaresolverr_over_byparr(pilot):
     env = pilot("prowlarr", "byparr", "flaresolverr")
     run(env)

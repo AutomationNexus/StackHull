@@ -51,6 +51,15 @@ def test_guard_switches_back_when_off(world):
     assert world.events == [("app_login_off", {"app": "login"})]
 
 
+def test_the_guard_falls_back_to_the_first_sso_mode(world):
+    """With both variants allowed, the fallback is the strict sign-in, never the opt-in bypass."""
+    install(world.rt, "twosso", auth_mode="app")
+    world.status = 200
+    world.guard()
+    assert world.edge == [("twosso", "sso")]
+    assert records.get_app(world.rt.db, "twosso").auth_mode == "sso"
+
+
 @pytest.mark.parametrize("status", [403, None])
 def test_on_and_unknown_change_nothing(world, status):
     install(world.rt, "login", auth_mode="app")

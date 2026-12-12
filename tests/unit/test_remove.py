@@ -178,3 +178,24 @@ def test_a_remove_that_dies_in_the_watcher_step_still_owes_the_route_removal(lif
     with pytest.raises(KeyboardInterrupt):
         remove._remove_job(StubCtx(rt), {"app": "web"})
     assert runtime_state.get(rt.db, edge.PENDING_KEY) is not None  # the next start drops the route file
+
+
+def test_remove_clears_an_unfinished_exposure_change_record(life, server):
+    from stackhull.core import runtime_state
+    from stackhull.lifecycle import edge
+
+    rt = installed(life, server)
+    runtime_state.put(rt.db, edge.MOVE_PREFIX + "web", {"kind": "move"})
+    remove_app(StubCtx(rt), "web")
+    assert edge.MOVE_PREFIX + "web" not in runtime_state.keys(rt.db, edge.MOVE_PREFIX + "web")
+
+
+def test_remove_leaves_other_apps_exposure_change_records(life, server):
+    from stackhull.core import runtime_state
+    from stackhull.lifecycle import edge
+
+    rt = installed(life, server)
+    runtime_state.put(rt.db, edge.MOVE_PREFIX + "web", {"kind": "move"})
+    runtime_state.put(rt.db, edge.MOVE_PREFIX + "other", {"kind": "move"})
+    remove_app(StubCtx(rt), "web")
+    assert edge.MOVE_PREFIX + "other" in runtime_state.keys(rt.db, edge.MOVE_PREFIX + "other")

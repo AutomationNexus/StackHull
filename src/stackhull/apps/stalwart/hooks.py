@@ -194,7 +194,8 @@ def adopt(ctx, v1):
             seen, defaults, sts = None, [], False
     notes = [
         "PROXY trust is new: v1 never delivered the PROXY header, Stackhull sends it on 25, 465 and 993",
-        "v1 trusted only the IPv6 /80; Stackhull trusts the IPv4 and IPv6 network subnets on three listeners",
+        "v1 trusted only the IPv6 /80; Stackhull trusts the IPv4 and IPv6 network subnets, minus each network's"
+        " gateway address, on three listeners",
         "internal clients must use 143 and 587, which take no PROXY header",
         "the fallback admin becomes Stackhull-managed; the new password is in Credentials"
         + (f" (v1 used {seen!r})" if isinstance(seen, str) else "")

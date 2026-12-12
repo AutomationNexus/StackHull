@@ -15,10 +15,15 @@ import json
 
 from stackhull.lifecycle.hooks import ChecklistPending, LinkFailed, ManagedRef
 from stackhull.links.formats import wait_for_config
-from stackhull.links.servarr import SUFFIX
+from stackhull.links.markers import is_ours_name, strip_suffix, with_suffix
 
 SETTINGS = "settings.json"  # relative to the /app/config mount (config_dir already ends in config/)
 MEDIA = "/homeserver/data/media"
+
+
+def _ours(value, base):
+    """Return True when ``value`` is one of our display names for ``base`` (either suffix spelling)."""
+    return is_ours_name(value) and strip_suffix(value) == base
 
 
 def harvest(ctx):
@@ -96,12 +101,13 @@ def _link(ctx, provider, kind, label):
     ctx.http.headers["X-Api-Key"] = ctx.secrets.get("api_key").reveal()
     key = provider.secret("api_key").reveal()
     ctx.remember(key)
-    name, path = label + SUFFIX, f"/api/v1/settings/{kind}"
+    name, path = with_suffix(label), f"/api/v1/settings/{kind}"
     items = _get(ctx, path, f"GET {path}")
     ids = {r.id for r in ctx.link.managed_refs if r.kind == kind}
-    cur = next((i for i in items if str(i.get("id")) in ids), None) or next((i for i in items if i.get("name") == name), None)
+    cur = next((i for i in items if str(i.get("id")) in ids), None)
+    cur = cur or next((i for i in items if _ours(i.get("name"), label)), None)
     want = {"hostname": provider.alias, "port": provider.port, "apiKey": key, "useSsl": False, "baseUrl": ""}
-    if cur is not None and all(cur.get(k) == v for k, v in want.items()) and cur.get("name") == name:
+    if cur is not None and all(cur.get(k) == v for k, v in want.items()) and _ours(cur.get("name"), label):
         return [ManagedRef(kind, str(cur["id"]), name)]
     if cur is None:
         pid, pname, root = _defaults(ctx, provider)

@@ -12,7 +12,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-NAME = "Mirror (CS)"
+from stackhull.links.markers import is_ours_name, strip_suffix, with_suffix
+
+NAME = with_suffix("Mirror")
 UPSTREAM = ("github.com", "/dictionarry-hub/database")
 _UUID = re.compile(r"^[0-9A-Za-z-]{8,64}$")
 
@@ -98,8 +100,17 @@ def plan(listed: object, o: Options) -> tuple[str, object]:
     if row is None:
         return "post", None
     same = row.get("hasPat") is True and all(
-        norm_url(row[k]) == norm_url(v) if k == "repository_url" else row[k] == v for k, v in _wanted(o).items() if k in row)
+        _field_same(k, row[k], v) for k, v in _wanted(o).items() if k in row)
     return ("noop" if same else "patch"), row.get("id")
+
+
+def _field_same(key: str, have: object, want: object) -> bool:
+    """Compare one listed field; a mirror name in either of our spellings is the same entry and is never renamed."""
+    if key == "name":
+        return have == want or (is_ours_name(have) and strip_suffix(str(have)) == strip_suffix(str(want)))
+    if key == "repository_url":
+        return norm_url(have) == norm_url(want)
+    return have == want
 
 
 def _fail(point: int, what: str) -> None:

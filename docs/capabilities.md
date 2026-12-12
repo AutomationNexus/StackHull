@@ -220,6 +220,8 @@ next success; the check warns for a failure in the past seven days and for a row
 
 - **Managed entries are named `<Provider> (CS)`** and tracked by id. The operator can rename one;
   the next sync restores the name.
+- **A managed entry is recognised by either of its display suffixes**, so an entry an earlier
+  install of the product created is reused in place, never duplicated.
 - **Operator entries are never touched.** If an entry the operator made already points at the
   provider, the link reports "exists unmanaged" and offers **Take over** instead of creating a
   duplicate.
@@ -262,7 +264,7 @@ restart the consumer, undoing the stop. Its links are re-checked when it starts 
 
 | Situation | What Stackhull does |
 |---|---|
-| The provider is not installed | No link exists. The consumer runs unconfigured; nothing to undo. Installing the provider later creates and applies the link automatically |
+| The provider is not installed | No link exists. The consumer runs unconfigured; nothing to undo. Installing the provider later creates and applies the link automatically. If the provider is removed (or switched away) while the consumer's unlink fails, the row is kept as "error" saying which entries stay in the consumer. A sync never clears it, and it joins the consumer to no provider network and never wins the provider slot: set the link to off (this retries the unlink and clears the error) or to manual |
 | The provider is installed after the consumer | The link is created on that install and applied straight away |
 | A managed entry was deleted inside the app | Re-created on the next sync, with an activity row saying it was deleted outside Stackhull |
 | The operator already made an equivalent entry by hand | Status "exists unmanaged"; Stackhull offers **Take over**, never a duplicate |

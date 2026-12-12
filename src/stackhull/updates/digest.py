@@ -32,6 +32,7 @@ GRACE = timedelta(hours=12)  # a daily trigger may fire slightly early after a r
 def counts(rt: Any) -> dict[str, int]:
     """Return ``available``, ``safe`` and ``manual`` app counts (offer rows, announcing profiles only)."""
     installed = set(records.installed_apps(rt.db))
+    # every offer counts here, including a held one: a manual update can apply it again any time
     rows = rt.db.connection().execute(
         "SELECT DISTINCT app_id FROM updates WHERE available_digest IS NOT NULL OR available_tag IS NOT NULL"
     ).fetchall()

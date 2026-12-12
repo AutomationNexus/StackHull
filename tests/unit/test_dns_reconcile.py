@@ -347,8 +347,8 @@ def test_trigger_listener_follows_the_mode_and_the_kinds():
     rt.settings.dns.mode = "off"
     listen(JobEvent(1, "status", {"status": "succeeded"}))
     assert len(submitted) == 3
-    assert {"app.install", "app.remove", "app.redeploy", "edge.apply", "edge.set_app", "net.forward_check", "cert.issue"} == set(
-        reconcile.TRIGGERS)
+    assert {"app.install", "app.remove", "app.redeploy", "edge.apply", "edge.set_app", "edge.recover_move",
+            "net.forward_check", "cert.issue"} == set(reconcile.TRIGGERS)
 
 
 def test_the_kind_is_registered_single_flight():

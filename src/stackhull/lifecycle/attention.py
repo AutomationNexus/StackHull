@@ -388,7 +388,9 @@ def _update_available(ctx: Ctx) -> list[Item]:
     rt = ctx.rt
     installed = set(records.installed_apps(rt.db))
     rows = rt.db.connection().execute(
-        "SELECT DISTINCT app_id FROM updates WHERE available_digest IS NOT NULL OR available_tag IS NOT NULL")
+        "SELECT DISTINCT app_id FROM updates WHERE"
+        " (available_digest IS NOT NULL AND available_digest IS NOT held_digest)"
+        " OR (available_tag IS NOT NULL AND available_tag IS NOT held_tag)")  # fmt: skip
     apps = {r["app_id"] for r in rows} & installed
     apps = {a for a in apps if policy.profile_of(rt, a) in policy.ANNOUNCING}  # a manual or pinned app stays quiet
     if not apps:

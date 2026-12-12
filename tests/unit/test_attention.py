@@ -480,6 +480,17 @@ def test_update_available(api, monkeypatch):
     assert only(rt, "update.available")[0]["detail"] == "1 app has an update \u2014 0 auto, 0 manual only, 1 auto-update off"
 
 
+def test_a_rolled_back_offer_does_not_count(api):
+    rt = api.rt
+    install(rt, "a")
+    with rt.db.transaction() as c:  # the digest the operator rolled back from: held, no longer an update
+        c.execute("INSERT INTO updates(app_id, container, image, tag, available_digest, held_digest)"
+                  " VALUES ('a','main','i','1','sha256:x','sha256:x')")
+        c.execute("INSERT INTO updates(app_id, container, image, tag, available_tag, held_tag)"
+                  " VALUES ('a','side','i','1','2.0','2.0')")
+    assert only(rt, "update.available") == []
+
+
 def test_update_available_accounts_for_every_app(api, monkeypatch):
     rt = api.rt
     from stackhull.lifecycle import status as lc_status
