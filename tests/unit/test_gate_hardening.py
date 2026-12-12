@@ -356,3 +356,27 @@ def test_an_unknown_step_name_exits_2_before_any_step_runs():
     assert b"unknown step name(s) in CS_GATE_STEPS: A3" in res.stderr
     assert b"valid steps:" in res.stderr
     assert res.stdout == b""
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash on this host")
+def test_a_space_separated_step_list_is_refused_not_silently_empty():
+    text = (GATE / "hardening_gate.sh").read_bytes().replace(CRLF, LF)
+    exports = b"export CS_GATE_SANDBOX=1 CS_GATE_STEPS='baseline listeners'\n"
+    res = subprocess.run(["bash", "-s"], input=exports + text, capture_output=True, check=False)
+    assert res.returncode == 2, res.stderr[:300]
+    assert b"unknown step name(s) in CS_GATE_STEPS: baseline listeners" in res.stderr
+    assert res.stdout == b""
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash on this host")
+def test_an_empty_entry_in_the_step_list_is_ignored():
+    text = (GATE / "hardening_gate.sh").read_bytes().replace(CRLF, LF)
+    exports = b"export CS_GATE_SANDBOX=1 CS_GATE_STEPS=baseline,,listeners\nunset CS_GATE_CS\n"
+    res = subprocess.run(["bash", "-s"], input=exports + text, capture_output=True, check=False)
+    assert b"unknown step name" not in res.stderr
+    assert b"CS_GATE_CS" in res.stderr  # got past the step check to the first required setting
+
+
+def test_the_delegated_gates_do_not_inherit_this_gates_step_list():
+    text = (GATE / "hardening_gate.sh").read_text(encoding="utf-8")
+    assert 'env -u CS_GATE_STEPS timeout 3600 bash "$SCRIPT_DIR/$f"' in text

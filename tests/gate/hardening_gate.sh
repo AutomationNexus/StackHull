@@ -5,7 +5,7 @@
 #   baseline       doctor JSON and every installed app's exposure (RECORD)
 #   listeners      every bundled app moved to `internal`; no public listener outside the edge
 #   outside-scan   outside scan over v4 and v6: the manifest port list closed, 80/443 open (or MANUAL)
-#   app-to-app     app-to-app with every app internal (sonarr/radarr -> prowlarr and qbittorrent,
+#   app-to-app     with every app internal, each still reaches its peers (sonarr/radarr -> prowlarr and qbittorrent,
 #                  prowlarr -> flaresolverr/byparr, tautulli/seerr -> plex)
 #   links-sync     links.sync succeeded (cs.db truth) and doctor not worse than the baseline
 #   observability  Prometheus targets, Loki recent line, ntfy round trip (homepage is a RECORD)
@@ -14,7 +14,7 @@
 #   grant-overlap  a timed grant expires while a redeploy overlaps it; both jobs clean
 #   vpn-self-heal  self-heal after a gluetun restart (needs CS_GATE_VPN_READY=1; or SKIP)
 #   vpn-leak       vpn_leak.sh, then the ULA reachability check (or SKIP)
-#   hardening      the hardening redeploy and the doctor hint
+#   hardening      a redeploy with container hardening on, then the doctor hint
 #   gluetun-caps   the gluetun capability bisection (MANUAL)
 #   refusals       Traefik :8082 and the bridge listener refused from a stack net; panel login (MANUAL)
 #   delegation     opt-in: stalwart_exchange_gate.sh, forwards_gate.sh, m1-m5
@@ -49,7 +49,8 @@ VALID_STEPS="baseline listeners outside-scan app-to-app links-sync observability
 unknown=""
 IFS=',' read -r -a _req <<<"${CS_GATE_STEPS:-}"
 for _s in "${_req[@]+"${_req[@]}"}"; do
-    case " $VALID_STEPS " in *" $_s "*) ;; *) unknown="$unknown $_s" ;; esac
+    [ -z "$_s" ] && continue
+    case ",${VALID_STEPS// /,}," in *",$_s,"*) ;; *) unknown="$unknown $_s" ;; esac
 done
 if [ -n "$unknown" ]; then
     echo "unknown step name(s) in CS_GATE_STEPS:$unknown" >&2
@@ -657,7 +658,8 @@ if want delegation; then
             skip 21 "delegation: $what ($f)" "$f is missing"
             continue
         fi
-        timeout 3600 bash "$SCRIPT_DIR/$f" >"$TMP/s1.$f.out" 2>&1
+        # each child selects its own steps: this gate's list would name none of them and run nothing
+        env -u CS_GATE_STEPS timeout 3600 bash "$SCRIPT_DIR/$f" >"$TMP/s1.$f.out" 2>&1
         rc=$?
         fails="$(grep -c '^FAIL ' "$TMP/s1.$f.out" || true)"
         if [ "$rc" != 0 ] && [ "$fails" -eq 0 ]; then

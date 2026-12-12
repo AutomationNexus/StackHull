@@ -611,7 +611,7 @@ def test_a_stale_work_dir_and_g1_are_wiped_at_the_start(env):
     assert not (d.g1 / "data" / "OLD").exists() and not d.work.exists()
 
 
-def test_the_recovery_password_lives_only_in_the_helper_env_s3(env, monkeypatch):
+def test_the_recovery_password_lives_only_in_the_helper_env(env, monkeypatch):
     from stackhull.api.routers import stalwart as router
 
     seen = []

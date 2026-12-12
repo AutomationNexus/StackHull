@@ -123,7 +123,7 @@ def snap(x):
     return net_facts(x.docker), project_names(x.docker), tree(x.state_root)
 
 
-def check_r14(x, before_net, before_names, state_tree, extra=()):
+def assert_v1_project_untouched(x, before_net, before_names, state_tree, extra=()):
     plan_names = {e["v1_container"] for e in [x.app, *x.app["sidecars"]]} | set(extra)
     for c in x.docker.calls[x.mark :]:
         if c.method.startswith("compose_"):
@@ -161,7 +161,7 @@ def test_network_never_removed_or_recreated(world):
     before = snap(world)
     s05_cutover.do(world.env)
     assert not [c for c in world.docker.calls[world.mark :] if c.method.startswith(("network_create", "network_remove", "network_connect", "network_disconnect"))]
-    check_r14(world, *before)
+    assert_v1_project_untouched(world, *before)
     assert project_names(world.docker) == ["keep-other"]  # the plan's containers moved to cs-<id>
 
 
@@ -170,7 +170,7 @@ def test_v1_project_untouched_after_a_health_gate_failure_and_the_scoped_restore
     fail_gate(monkeypatch)
     with pytest.raises(StepError):
         s05_cutover.do(world.env)
-    check_r14(world, *before)
+    assert_v1_project_untouched(world, *before)
     assert project_names(world.docker) == before[1]  # listed before == listed after
     ups = [c for c in world.docker.calls if c.method == "v1_scoped_up_no_deps"]
     assert [c.args["service"] for c in ups] == ["alpha", "alphaside"]
@@ -181,7 +181,7 @@ def test_v1_project_untouched_after_an_adopt_failure(life, tmp_path, monkeypatch
     before = snap(x)
     with pytest.raises(StepError):
         s05_cutover.do(x.env)
-    check_r14(x, *before)
+    assert_v1_project_untouched(x, *before)
     assert not [c for c in x.docker.calls[x.mark :] if c.method.startswith(("v1_", "compose_"))]
 
 
@@ -192,7 +192,7 @@ def test_v1_project_untouched_after_an_interrupted_cutover_undo(world):
         world.docker.v1_remove(n)
     world.led.set_app("alpha", "v1_removed")
     s05_cutover.undo(world.env)
-    check_r14(world, *before)
+    assert_v1_project_untouched(world, *before)
     assert project_names(world.docker) == before[1]
 
 
@@ -203,7 +203,7 @@ def test_v1_project_untouched_after_a_configure_failure_and_resume(life, tmp_pat
         s05_cutover.do(x.env)
     (tmp_path / "fail-configure").unlink()
     s05_cutover.do(x.env)
-    check_r14(x, *before)
+    assert_v1_project_untouched(x, *before)
 
 
 def test_restore_composes_down_only_the_new_project(world, monkeypatch):
@@ -252,7 +252,7 @@ def test_edge_cutover_and_its_restore_leave_the_network_alone(edge_x, monkeypatc
     before = snap(edge_x)
     s06_edge.do(edge_x.env)
     s06_edge.undo(edge_x.env)
-    check_r14(edge_x, *before, extra=EDGE_NAMES)
+    assert_v1_project_untouched(edge_x, *before, extra=EDGE_NAMES)
     assert project_names(edge_x.docker) == before[1]  # listed before == listed after
 
 
@@ -263,7 +263,7 @@ def test_edge_restore_after_a_failed_route_recreates_only_the_edge(edge_x, monke
         s06_edge.do(edge_x.env)
     edge_x.docker.v1_remove(DUMPER)
     s06_edge.undo(edge_x.env)
-    check_r14(edge_x, *before, extra=EDGE_NAMES)
+    assert_v1_project_untouched(edge_x, *before, extra=EDGE_NAMES)
     assert [c.args["service"] for c in edge_x.docker.calls if c.method == "v1_scoped_up_no_deps"] == ["traefik_cert_dumper"]
     assert [str(c.args["project"]) for c in edge_x.docker.calls if c.method == "compose_down"] == []  # no cs-traefik stack yet
 
@@ -272,7 +272,7 @@ def test_removals_and_their_undo_touch_only_the_listed_containers(edge_x):
     before = snap(edge_x)
     s10_removals.do(edge_x.env)
     s10_removals.undo(edge_x.env)
-    check_r14(edge_x, *before, extra=EDGE_NAMES)
+    assert_v1_project_untouched(edge_x, *before, extra=EDGE_NAMES)
     assert not [c for c in edge_x.docker.calls[edge_x.mark:] if c.method.startswith("compose_")]
     assert "keep-other" in project_names(edge_x.docker)
 
@@ -285,7 +285,7 @@ def test_the_links_step_makes_no_docker_call_at_all(edge_x, monkeypatch):
     before = snap(edge_x)
     s08_links.do(edge_x.env)
     s08_links.undo(edge_x.env)
-    check_r14(edge_x, *before)
+    assert_v1_project_untouched(edge_x, *before)
     assert len(edge_x.docker.calls) == edge_x.mark
 
 
@@ -320,7 +320,7 @@ def _roll(x, *, fail10=False):
 def test_a_full_rollback_leaves_the_network_and_the_state_root_alone(edge_x):
     before = snap(edge_x)
     assert _roll(edge_x).state == "rolled_back"
-    check_r14(edge_x, *before, extra=EDGE_NAMES)
+    assert_v1_project_untouched(edge_x, *before, extra=EDGE_NAMES)
     assert project_names(edge_x.docker) == before[1]
     assert not [c for c in edge_x.docker.calls[edge_x.mark:] if c.method == "compose_down" and "-v" in str(c.args)]
 
@@ -328,7 +328,7 @@ def test_a_full_rollback_leaves_the_network_and_the_state_root_alone(edge_x):
 def test_a_rollback_after_a_late_step_failure_recreates_the_edge_without_touching_the_network(edge_x):
     before = snap(edge_x)
     assert _roll(edge_x, fail10=True).state == "rolled_back"
-    check_r14(edge_x, *before, extra=EDGE_NAMES)
+    assert_v1_project_untouched(edge_x, *before, extra=EDGE_NAMES)
     assert EDGE in edge_x.docker.containers
     assert ("v1_scoped_up_no_deps", "traefik") in [(c.method, c.args.get("service")) for c in edge_x.docker.calls]
 
@@ -353,5 +353,5 @@ def test_verify_and_finalize_make_no_network_or_compose_call(edge_x, tmp_path, m
     host = SimpleNamespace(which=lambda n: "/usr/bin/" + n, manager_dirs=())
     finalize.run_finalize(edge_x.rt, edge_x.ctx, systemd=Systemd(run=lambda argv: SimpleNamespace(returncode=0, stdout="", stderr="")), host=host, seams=seams,
                           report=edge_x.env.report, run=lambda argv: 0, unit_dir=tmp_path, link_dir=tmp_path, cs_toml=tmp_path / "t")
-    check_r14(edge_x, *before)
+    assert_v1_project_untouched(edge_x, *before)
     assert len(edge_x.docker.calls) == edge_x.mark
