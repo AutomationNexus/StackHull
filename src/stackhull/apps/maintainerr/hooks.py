@@ -28,7 +28,7 @@ the create envelope against the pinned 3.x image):
 from __future__ import annotations
 
 from stackhull.lifecycle.hooks import ChecklistPending, LinkFailed, ManagedRef, SlotConflict
-from stackhull.links.servarr import SUFFIX
+from stackhull.links.markers import is_ours_name, strip_suffix, with_suffix
 
 FREE = ("", "localhost", "127.0.0.1")
 
@@ -63,6 +63,11 @@ def _masked(token):
 
 def _same(a, b):
     return str(a or "").strip().rstrip("/").lower() == str(b or "").strip().rstrip("/").lower()
+
+
+def _ours(value, base):
+    """Return True when ``value`` is one of our display names for ``base`` (either suffix spelling)."""
+    return is_ours_name(value) and strip_suffix(value) == base
 
 
 PLEX_ONLY = "media-server-plex-only"
@@ -126,10 +131,10 @@ def unlink_media_stats(ctx, provider):
 def _link(ctx, provider, kind, label):
     key = provider.secret("api_key").reveal()
     ctx.remember(key)
-    path, name = f"/api/settings/{kind}", label + SUFFIX
+    path, name = f"/api/settings/{kind}", with_suffix(label)
     items = _ok(ctx.http.get(path), f"GET {path}").json()
     cur = next((i for i in items if _host(i.get("url")) == provider.alias.lower() or _same(i.get("url"), provider.url)
-                or _same(i.get("serverName"), name)), None)  # fmt: skip
+                or _same(i.get("serverName"), name) or _ours(i.get("serverName"), label)), None)  # fmt: skip
     if cur is None and items:
         raise SlotConflict(f"maintainerr already has a {label} server ({items[0].get('serverName') or items[0].get('url')})")
     want = {"serverName": name, "url": provider.url, "apiKey": key}

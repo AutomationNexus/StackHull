@@ -132,8 +132,15 @@ def _stored(client: LocalClient, a: Any, job_id: int | None) -> int:
 def _checked_apps(client: LocalClient, app: str | None) -> list[dict[str, Any]]:
     if app:
         return [client.get(f"/api/apps/{app}/credentials")]
-    apps = [x["id"] for x in client.get("/api/apps?installed=true")["apps"]]
-    return [doc for doc in (client.get(f"/api/apps/{i}/credentials") for i in apps) if doc.get("verifiable")]
+    docs = []
+    for i in (x["id"] for x in client.get("/api/apps?installed=true")["apps"]):
+        try:
+            docs.append(client.get(f"/api/apps/{i}/credentials"))
+        except ApiFailure as exc:
+            if exc.status != 404:
+                raise
+            # an installed app whose definition is gone has no credential route; it is named elsewhere
+    return [doc for doc in docs if doc.get("verifiable")]
 
 
 def check_rows(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:

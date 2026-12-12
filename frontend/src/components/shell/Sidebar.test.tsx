@@ -31,7 +31,7 @@ const attentionLink = () => screen.getByRole('link', { name: /^Needs attention/ 
 
 test('every nav entry is a link named by its label, grouped under its section heading', () => {
   mount()
-  const nav = screen.getByRole('navigation', { name: 'Main' })
+  const nav = screen.getByRole('navigation', { name: 'StackHull main' })
   const links = within(nav).getAllByRole('link')
   expect(links).toHaveLength(NAV.length)
   expect(links.map((l) => l.getAttribute('aria-label'))).toEqual(NAV.map((n) => n.label))
@@ -41,9 +41,19 @@ test('every nav entry is a link named by its label, grouped under its section he
 
 test('in the rail every link keeps its accessible name', () => {
   mount(true)
-  const nav = screen.getByRole('navigation', { name: 'Main' })
+  const nav = screen.getByRole('navigation', { name: 'StackHull main' })
   expect(within(nav).getAllByRole('link')).toHaveLength(NAV.length)
   expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-label', 'Dashboard')
+})
+
+test.each([false, true])('the brand mark and the product name are in the sidebar (rail: %s), and the nav is named for the product', (rail) => {
+  mount(rail)
+  const head = document.querySelector('.sidenav-head') as HTMLElement
+  const brand = head.querySelector('.brand') as HTMLElement
+  expect(brand.querySelector('svg.brand-mark')).not.toBeNull() // drawn in both states, never swapped out
+  expect(brand.querySelector('.label')).toHaveTextContent('StackHull') // clipped by the rail's container query, still text
+  expect(screen.getByRole('navigation', { name: 'StackHull main' }).getAttribute('aria-label')).toMatch(/StackHull/)
+  expect(screen.getByRole('button', { name: rail ? 'Expand sidebar' : 'Collapse sidebar' })).toBeInTheDocument()
 })
 
 test('every nav entry has its glyph, and it renders inside the link', () => {
@@ -72,7 +82,7 @@ test('the rail toggle names the next state and reports the current one', async (
 test('the Needs attention entry is the second link, with its own glyph and no badge on a quiet host', async () => {
   mount()
   await settle()
-  const links = within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link')
+  const links = within(screen.getByRole('navigation', { name: 'StackHull main' })).getAllByRole('link')
   expect(links[1]).toHaveAttribute('href', '/attention')
   expect(links[1]).toHaveAttribute('aria-label', 'Needs attention')
   expect(links[1].querySelector('svg')).not.toBeNull()
@@ -160,7 +170,7 @@ function mountAt(route: string) {
 
 test('/jobs/abc marks Jobs current, and only Jobs', () => {
   mountAt('/jobs/abc')
-  const current = within(screen.getByRole('navigation', { name: 'Main' }))
+  const current = within(screen.getByRole('navigation', { name: 'StackHull main' }))
     .getAllByRole('link').filter((l) => l.getAttribute('aria-current') === 'page')
   expect(current.map((l) => l.getAttribute('aria-label'))).toEqual(['Jobs'])
 })

@@ -131,7 +131,27 @@ it.
 cs update <app> --rollback
 ```
 
-This re-applies the newest snapshot of a completed update.
+This re-applies the newest snapshot of a completed update, or of an update the manager stopped in the
+middle of (a crash or restart while it ran, including while the update's own rollback was putting the old
+version back). An interrupted update is never restored on its own: the stack on disk, the config and the
+containers may be any mix of the old and new version while the app's record still names the old one. Needs
+attention shows "Update of `<app>` was interrupted", and the rollback preview warns about it.
+
+An interrupted update stays the restore point, and the item stays, only while all of these hold:
+
+- the app's active deployment is still the one the update started from. A later update that applies, a
+  redeploy that puts the app on a newer deployment, or a rollback that swaps deployments ends it;
+- no redeploy or rollback of the app has succeeded since the update stopped (or since a rollback of it
+  started). A rollback that does not finish leaves it in place, so you can run it again. A backup restore
+  does not end it: a restore puts back the config only, never the stack or the images. A redeploy never
+  puts the old config back either; only the rollback does;
+- when the manager stopped during the update itself (not during its rollback): the stack on disk is not
+  back on its recorded render. A redeploy that reused the active deployment puts it back there, as does a
+  stop before the new stack was written.
+
+Once one of these no longer holds, `--rollback` uses the newest completed update's snapshot, as if the
+interrupted update had never run, and its snapshot is removed by the usual cleanup. The item is hidden
+while an update or a rollback of the app is queued or running.
 
 Image cleanup keeps the digests of the current and the previous deployment, so a rollback never
 needs a pull. It never runs a blind `docker image prune`.
@@ -240,6 +260,10 @@ step back**: to the version the last successful update replaced, whose venv is k
   and the VPN boot check are allowed only while their recorded runs changed nothing (no login-off edge
   change, no AdGuard DoT step, no DNS record or LAN rewrite applied, no link change, no tunnel fixed);
   otherwise the reason names the kind and why. A run whose result cannot be read counts as a change.
+- A rollback is also **refused** while an installed app is stored on the `sso+strict` login mode
+  (`strict_login`): the release a rollback returns to cannot render that mode, so the edge config,
+  certificate renewals included, would stop. The reason names the apps; switch each one to `sso+bypass`
+  or `app`, then roll back.
 - The rollback checks all of this again right before it stops the service. If something changed, it ends
   `failed` with the reason and nothing is touched.
 - The old version must come up healthy. If it does not, the newer version and its live database come back.
@@ -368,7 +392,10 @@ at its recorded path looks for it under the configured target and records the ne
 
 An app that keeps SQLite databases is copied online, without stopping it. The copy runs in an
 isolated child process. When it cannot prove that the database files belong to the app, or the copy
-times out, the app is stopped for the copy instead and started again afterwards. That set stays `ok`;
+times out, the app is stopped for the copy instead and started again afterwards. An app recorded as
+stopped whose main container was already down (only a sidecar was still up) stays stopped; an app
+whose main container was running is always started again, and so is an app whose main container
+Docker could not report on. That set stays `ok`;
 the index records the method `stop` for those files. The set is marked `partial` only when the stop
 itself fails (no copy is taken) or the app does not come back healthy after it. A symlinked app
 config root is never followed: that app's archive fails with an `ArchiveError`.

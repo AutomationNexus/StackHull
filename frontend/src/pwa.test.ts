@@ -11,17 +11,21 @@ type Icon = { src: string; sizes: string; purpose: string }
 
 describe('the PWA shell', () => {
   const manifest = JSON.parse(read('public/manifest.webmanifest')) as {
-    name: string; start_url: string; scope: string; display: string
+    name: string; short_name: string; start_url: string; scope: string; display: string
     background_color: string; theme_color: string; icons: Icon[]
   }
 
   test('the manifest names the app and opens the dashboard standalone', () => {
-    expect(manifest.name).toBe('Stackhull')
+    expect(manifest.name).toBe('StackHull')
+    expect(manifest.short_name).toBe('StackHull')
     expect(manifest.start_url).toBe('/')
     expect(manifest.scope).toBe('/')
     expect(manifest.display).toBe('standalone')
     expect(manifest.background_color).toMatch(/^#[0-9a-f]{6}$/)
     expect(manifest.theme_color).toMatch(/^#[0-9a-f]{6}$/)
+    // the splash and the address bar stay the page's dark ground, whatever the icon colour
+    expect(manifest.background_color).toBe('#0b0f17')
+    expect(manifest.theme_color).toBe('#0b0f17')
   })
 
   test('the icons Chrome and iOS ask for are real files', () => {

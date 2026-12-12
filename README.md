@@ -1,4 +1,11 @@
-# Stackhull
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AutomationNexus/StackHull/main/docs/assets/lockup-dark.png">
+    <img alt="StackHull" src="https://raw.githubusercontent.com/AutomationNexus/StackHull/main/docs/assets/lockup-light.png" height="48">
+  </picture>
+</p>
+
+# StackHull
 
 [![CI](https://github.com/AutomationNexus/StackHull/actions/workflows/ci.yml/badge.svg)](https://github.com/AutomationNexus/StackHull/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/stackhull)](https://pypi.org/project/stackhull/)
