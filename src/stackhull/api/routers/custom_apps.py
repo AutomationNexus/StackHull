@@ -26,7 +26,7 @@ from stackhull.core import activity
 from stackhull.core.db import now_iso
 from stackhull.lifecycle import records
 from stackhull.lifecycle.alloc import desired_binds
-from stackhull.lifecycle.stack_net import app_network, extra_nets_by_container, peer_addresses
+from stackhull.lifecycle.stack_net import app_network, app_subnets, extra_nets_by_container, peer_addresses
 from stackhull.render.compose import RenderContext, render_app
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
@@ -236,7 +236,7 @@ def preview_custom_app(body: CustomAppIn, rt: Runtime) -> dict[str, Any]:
     ctx = RenderContext(
         settings=rt.settings, state=rt.paths, digests=dict.fromkeys(m.all_containers, PLACEHOLDER), rev=1,
         options={}, exposure=d.exposure, binds=desired_binds(m, {}, d.exposure, rt.settings),
-        stack_net=app_network(rt.db, m), extra_nets=extra_nets_by_container(rt, m),
+        stack_net=app_network(rt.db, m), trusted_subnets=app_subnets(rt.db, m), extra_nets=extra_nets_by_container(rt, m),
         app_addresses=peer_addresses(
             rt, m, [eh.target for c in m.all_containers.values() for eh in c.extra_hosts if eh.target != "gateway"]),
     )  # fmt: skip

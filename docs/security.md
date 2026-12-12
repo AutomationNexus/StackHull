@@ -89,7 +89,8 @@ Each app has an **exposure**: `internal` (only other apps reach it), `lan` (a ho
 `domain` (`<app>.<domain>` through the built-in Traefik, with TLS). For a `domain` app you choose
 the **login mode**:
 
-- **Stackhull login on** (`sso`, or `sso+bypass` where the app declares `bypass_paths` such as `/api`):
+- **Stackhull login on** (`sso`, or `sso+bypass` where the app declares `bypass_paths` such as `/api`;
+  better-ccflare also has `sso+strict`, the sign-in on every path including its bypass paths):
   you must be logged in to the panel to reach the app; a bypass path skips the panel check so other
   apps and mobile clients can use them with the app's own key.
 - **Stackhull login off** (`app`, the "Require Stackhull login" switch): the panel check is removed; the app's own
@@ -195,7 +196,11 @@ Every installable app is one of four login classes. The class comes from the app
 
 Stackhull moves a "Stackhull sign-in, then own login" app to its own login once that login (or, for an app with no account until setup, its setup) checks out (retrying every 15 minutes until then). If Stackhull cannot confirm it, the Stackhull sign-in stays on and nothing is left open. An app already installed when this behaviour arrived keeps the mode it has. AdGuard is the exception: it starts behind the Stackhull sign-in and stays there (see below). See [apps.md](apps.md#login-domain-apps).
 
+Better-ccflare starts on `sso+strict` on a new install: the Stackhull sign-in covers every path, its bypass paths (`/v1`, `/health`) included, so until the app's own login is verified `/v1` is not reachable. The policy moves it to its own login once a `btr-` API key exists (the app answers 401 on `/api/accounts`), after which `/v1` is guarded by that key. An upgrade does not restyle a stored mode: a host that stored `sso+bypass`, or a plain `sso` from an earlier release, keeps its bypass, and a stored `app` is unchanged. Only a policy row that is still `pending` or `unconfirmed` is moved to `app` once the key check passes; a settled row stays where it is until the operator changes it. `cs doctor` reports `apps.ccflare_api_keys` as a failure while the app is on the domain, has no active key and its mode leaves `/v1` open.
+
 `cs doctor` covers the result: `auth.login_policy` (an app still waiting for its own login), `edge.lan_without_login` (an app with no login of its own on a LAN port), `edge.app_login_only` (an app published on its own login only) and `edge.app_login_off` (an app's own login is off, so the Stackhull sign-in is forced back on).
+
+**Bypass paths differ between the Arr apps.** Sonarr, Lidarr and Prowlarr bypass `/api` and `/ping`; Radarr and Whisparr bypass `/api` only. Every one of them answers `/ping` without a login itself, so a monitor pointed at `https://<app>.<domain>/ping` gets the app's answer from Sonarr, Lidarr and Prowlarr but the StackHull sign-in redirect from Radarr and Whisparr while their StackHull login is on. StackHull's own health check reads `/ping` inside the container and is not affected; an external monitor of Radarr or Whisparr should call `/api/v3/system/status` with the app's API key instead.
 
 RustDeskServer has no web interface and no login at all. Its **Own login** row only mirrors a flag its sign-in mode needs; its clients authenticate with the server key pair, not a password.
 
@@ -233,6 +238,16 @@ The boundary is **container to container only**. Host-published ports (`lan`) an
 (`domain`) are unchanged, so this is not a perimeter against the internet or the LAN; it is a boundary
 between containers. Traefik and the manager reach every network by design, because a route and a probe
 must resolve wherever the app sits.
+
+The boundary runs between stacks, not inside one: containers of the same stack reach each other's ports. One
+port worth knowing is SnappyMail's PHP FastCGI listener on 9000. The image's own web server talks to it over
+loopback, but the image's php-fpm listens on every address and has no login, so any container on the Mail
+stack's network can hand it a request directly and make it run PHP code in SnappyMail's container. The image
+fixes that listener (changing it would drift from upstream on every update), so StackHull leaves it as it is and
+relies on the stack boundary. What reaches it: the Mail stack's own containers, the main container of any app
+linked to a Mail app (a linked consumer joins the provider's stack network while the link is active), a tool you
+grant temporary access to that network, Traefik and the manager by design, and, with the VPN on for SnappyMail,
+every other VPN member (see the VPN trust zone below).
 
 The manager's bridge listener (`<gateway>:<port>`) answers a container with exactly two things: forwardAuth
 (`GET /api/auth/verify`) and the health probe (`GET /api/health`, `/api/health/...`). Health answers `{"status": "ok"}` to an unauthenticated caller (and `/api/health/ready` answers 401); the version and the readiness checks (`/api/health/ready`) are for the loopback listener, the local token and a signed-in panel session. Any other request from a
@@ -364,6 +379,10 @@ than its general rules, because the feature needs it.
   [networking.md](networking.md#the-observe-network).
 - **wg-easy** runs as root with `NET_ADMIN`, and **gluetun** (the VPN tunnels) has `NET_ADMIN` and
   `/dev/net/tun`. A VPN cannot work without them.
+- **Chrome and Firefox** (the browser desktops) have no login of their own, so the StackHull sign-in is their only
+  gate. Behind it is a desktop with a profile that persists across restarts (cookies, saved logins, history) and
+  the network reach of the host, LAN included, so anyone signed in to StackHull can use that browser with its
+  saved logins and its LAN reach. Neither is ever offered on a LAN port.
 - **A custom app may ask for privileges** (privileged mode, host networking, the Docker socket,
   added capabilities, host paths outside Stackhull's directories). The custom-app form shows each one
   with its risk, and you must acknowledge it (`--acknowledge` on the CLI). Editing the definition

@@ -10,6 +10,9 @@ All notable changes to Stackhull are documented here. The format follows
 
 - The authenticator issuer stays `Stackhull`; an authenticator enrolled before a display rename of the
   product keeps its label, with no re-enrolment needed.
+- Entries the product created in other apps (download clients, notifications, indexer proxies and their
+  tag) are recognised under either display suffix, so a display rename reuses them in place instead of
+  listing them as foreign and creating duplicates.
 
 ## [1.0.2] - 2026-12-09
 

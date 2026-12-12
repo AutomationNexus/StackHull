@@ -232,7 +232,7 @@ masked names (`<label>.<zone>`) and counts only, never the token, an address or 
 ## Stalwart Exchange and role permissions
 
 - **`cs doctor` says `apps.stalwart_exchange` warns.** Stalwart 1.2 runs with stale role permissions (the step never
-  ran or failed): run `cs redeploy stalwart`; if it keeps failing, add the permissions by hand (see
+  ran, failed, or last ran for an older 1.2.x release than the one now running): run `cs redeploy stalwart`; if it keeps failing, add the permissions by hand (see
   `docs/operator/mail-exchange.md`). The activity log row `hook.stalwart.role_migration_failed` has the attempt count
   and reason; a reconcile does not retry for an hour (up to a day after repeated failures).
 - **`cs stalwart exchange enable` fails with the role text.** The roles are old and Stalwart refused the read: nothing
@@ -288,7 +288,12 @@ severity. Each item has `id` (stable across polls, for example `app.unhealthy:so
 `app.unhealthy`, `app.exited`, `vpn.namespace`, `job.failed`, `update.available`, `selfupdate.available`,
 `selfupdate.failed`, `cert.expiring`, `backup.stale`, `disk.low`, `net.segment`, `jobs.stalled` (a queued
 job has waited more than 30 minutes to start; the detail names it and how long the running job has
-been going, so a legitimately long job is not mistaken for a fault) and
+been going, so a legitimately long job is not mistaken for a fault), `update.interrupted` (an app update
+stopped part way and was not restored since; `cs update <app> --rollback` or the app's Roll back action
+clears it, as does a later update that applies, a redeploy of the app that succeeds, or the
+stack being back on its recorded render; see [updates and backups](updates-and-backups.md)), `jobs.interrupted`
+(a job a manager stop or restart cut off in the last 24 hours, grouped by kind and app; it says whether the job
+had started and how to repeat it, and clears once the same kind succeeds for that app) and
 `source.error` (a check that
 could not run; the cause is in the manager log, never in the response). The answer is cached for 15 seconds, so
 polling it is cheap; it writes nothing and never asks the network.

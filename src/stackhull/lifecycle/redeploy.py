@@ -868,7 +868,8 @@ def _prepare(ctx: JobContext, m: AppManifest, app: records.AppRecord,
             supports_gw_priority=gw_ok, cert=cert, route_domain=domain, gpu_gids=gpu_gids,
             vpn_secrets=vpn.set_fields(secrets or rt.secrets, m.id), vpn_subnets=alloc.vpn_subnets(rt.db, m.id),
             tags=render_tags(m, refs), stack_net=stack_net.app_network(rt.db, m),
-            stack_nets=stack_net.edge_nets(rt.db, m), extra_nets=stack_net.extra_nets_by_container(rt, m),
+            stack_nets=stack_net.edge_nets(rt.db, m), trusted_subnets=stack_net.app_subnets(rt.db, m),
+            extra_nets=stack_net.extra_nets_by_container(rt, m),
             **v1_image_fields(m, refs),
         )  # fmt: skip
         return render_app(m, rctx, load_templates(m.id, rt.registry.app_root(m.id)))

@@ -1,15 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Stackhull">
-  <!-- The Brand mark as a standalone file: an SVG favicon cannot read the page's tokens, so the Glacier
-       accent gradient and the white dots carry their own values (#5fc4d6 -> #157a8e). -->
-  <defs>
-    <linearGradient id="favicon-glacier" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#5fc4d6" />
-      <stop offset="1" stop-color="#157a8e" />
-    </linearGradient>
-  </defs>
-  <rect width="32" height="32" rx="9" fill="url(#favicon-glacier)" />
-  <circle cx="16" cy="16.5" r="6" fill="none" stroke="#ffffff" stroke-width="2.2" />
-  <circle cx="16" cy="7" r="2.3" fill="#ffffff" />
-  <circle cx="24.5" cy="21.5" r="2.3" fill="#ffffff" />
-  <circle cx="7.5" cy="21.5" r="2.3" fill="#ffffff" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="StackHull">
+  <!-- The StackHull mark, small form (no slot) for tab icons and anything under 24 px. A file icon cannot read
+       the page's tokens, so it carries the accent values itself and follows the colour scheme. -->
+  <style>.i{fill:#157a8e}@media (prefers-color-scheme:dark){.i{fill:#5fc4d6}}</style>
+  <g class="i">
+    <path d="M16.714 2.387L27.476 8.216A1 1 0 0 1 28 9.096L28 9.904A1 1 0 0 1 27.476 10.784L16.595 16.678A1.25 1.25 0 0 1 15.405 16.678L4.524 10.784A1 1 0 0 1 4 9.904L4 9.096A1 1 0 0 1 4.524 8.216L15.286 2.387A1.5 1.5 0 0 1 16.714 2.387Z"/>
+    <path d="M6.214 13.699L14.567 18.224A3.009 3.009 0 0 0 17.433 18.224L25.786 13.699A1.5 1.5 0 0 1 28 15.018L28 16.404A1 1 0 0 1 27.476 17.284L16.595 23.178A1.25 1.25 0 0 1 15.405 23.178L4.524 17.284A1 1 0 0 1 4 16.404L4 15.018A1.5 1.5 0 0 1 6.214 13.699Z"/>
+    <path d="M6.214 20.199L14.567 24.724A3.009 3.009 0 0 0 17.433 24.724L25.786 20.199A1.5 1.5 0 0 1 28 21.518L28 22.904A1 1 0 0 1 27.476 23.784L16.595 29.678A1.25 1.25 0 0 1 15.405 29.678L4.524 23.784A1 1 0 0 1 4 22.904L4 21.518A1.5 1.5 0 0 1 6.214 20.199Z"/>
+  </g>
 </svg>
