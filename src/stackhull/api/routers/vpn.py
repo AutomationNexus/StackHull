@@ -32,7 +32,7 @@ class SharedVpnOut(BaseModel):
     options: dict[str, Any]
     problems: list[VpnProblem]  # empty when an app can join
     members: list[str]  # installed apps whose VPN is on
-    deployed: list[str]  # the members cs-vpn was last rendered with
+    deployed: list[str]  # the members hull-vpn was last rendered with
     running: bool
     pending_redeploy: bool  # saved settings have not reached the running tunnel
 
@@ -79,7 +79,7 @@ def put_vpn(body: dict[str, Any], rt: Runtime, request: Request) -> dict[str, An
 
 @router.post("/vpn/redeploy", response_model=JobAccepted, status_code=202)
 def redeploy_vpn(rt: Runtime, response: Response) -> dict[str, int]:
-    """Queue ``vpn.redeploy``: re-render ``cs-vpn`` and restart every member onto it."""
+    """Queue ``vpn.redeploy``: re-render ``hull-vpn`` and restart every member onto it."""
     return accepted(response, rt.runner.submit("vpn.redeploy", {}, actor="operator"))
 
 

@@ -104,7 +104,7 @@ class CustomAppOut(BaseModel):
 
 
 class PreviewOut(BaseModel):
-    """The rendered compose (image shown by tag); secrets appear only as ``${CS_SECRET__X}`` names."""
+    """The rendered compose (image shown by tag); secrets appear only as ``${HULL_SECRET__X}`` names."""
 
     id: str
     compose: str

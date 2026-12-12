@@ -382,7 +382,7 @@
         "type": "object"
       },
       "AppDetail": {
-        "description": "``cs status <app>`` plus the manifest facts.",
+        "description": "``hull status <app>`` plus the manifest facts.",
         "properties": {
           "addresses": {
             "items": {
@@ -4983,7 +4983,7 @@
         "type": "object"
       },
       "Doctor": {
-        "description": "The ``cs doctor --json`` document.",
+        "description": "The ``hull doctor --json`` document.",
         "properties": {
           "checks": {
             "items": {
@@ -5167,7 +5167,7 @@
             "title": "Lan Domain"
           },
           "panel_host": {
-            "default": "cs",
+            "default": "stackhull",
             "title": "Panel Host",
             "type": "string"
           },
@@ -5742,7 +5742,7 @@
           },
           "signin": {
             "enum": [
-              "cs",
+              "hull",
               "own",
               "none"
             ],
@@ -6329,7 +6329,7 @@
       },
       "FinalizeBody": {
         "additionalProperties": false,
-        "description": "``move_panel_port`` writes ``port = 8800`` to ``cs.toml`` (a manager restart is still needed).",
+        "description": "``move_panel_port`` writes ``port = 8800`` to ``hull.toml`` (a manager restart is still needed).",
         "properties": {
           "confirm": {
             "title": "Confirm",
@@ -10706,7 +10706,7 @@
         "type": "object"
       },
       "PreviewOut": {
-        "description": "The rendered compose (image shown by tag); secrets appear only as ``${CS_SECRET__X}`` names.",
+        "description": "The rendered compose (image shown by tag); secrets appear only as ``${HULL_SECRET__X}`` names.",
         "properties": {
           "compose": {
             "title": "Compose",
@@ -13931,7 +13931,7 @@
         "type": "object"
       },
       "SystemInfo": {
-        "description": "``cs status`` plus the listeners.",
+        "description": "``hull status`` plus the listeners.",
         "properties": {
           "apps_installed": {
             "title": "Apps Installed",
@@ -23810,7 +23810,7 @@
     },
     "/api/vpn/redeploy": {
       "post": {
-        "description": "Queue ``vpn.redeploy``: re-render ``cs-vpn`` and restart every member onto it.",
+        "description": "Queue ``vpn.redeploy``: re-render ``hull-vpn`` and restart every member onto it.",
         "operationId": "redeploy_vpn_api_vpn_redeploy_post",
         "responses": {
           "202": {
