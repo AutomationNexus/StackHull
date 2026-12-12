@@ -34,7 +34,7 @@ def add_flags(p: argparse.ArgumentParser) -> None:
                         "follow; the app restarts once)")
     p.add_argument("--yes-risk", dest="yes_risk", action="store_true",
                    help="accept the warning when the move lands where it is risky (a LAN port, or a domain with no "
-                        "Stackhull sign-in in front of the app's own login); required when not on a terminal")
+                        "StackHull sign-in in front of the app's own login); required when not on a terminal")
     p.add_argument("--no-wait", action="store_true", help="print the job id and return")
     p.add_argument("--json", action="store_true")
 

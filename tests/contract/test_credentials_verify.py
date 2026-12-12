@@ -421,7 +421,7 @@ def _adopted(monkeypatch):
                         lambda db, app_id: SimpleNamespace(image_refs={"main": {"adopted": True}}))  # fmt: skip
 
 
-# app -> how its admin gets another name than Stackhull's ``admin`` (a v1 install keeps its own)
+# app -> how its admin gets another name than StackHull's ``admin`` (a v1 install keeps its own)
 OTHER_ADMIN = {
     "adguard": lambda e, mp: _adguard_files(e.dir, e.s, users=("v1-owner",)),
     "stalwart": lambda e, mp: _stalwart_files(e.dir, e.s, user="v1-owner"),

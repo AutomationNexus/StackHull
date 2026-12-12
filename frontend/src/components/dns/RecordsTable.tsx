@@ -31,9 +31,9 @@ export function RecordsTable({ off = false }: { off?: boolean }) {
         <label className="field">Owner
           <select value={owner} onChange={(e) => setOwner(e.target.value)}>
             <option value="all">All</option>
-            <option value="cs">Stackhull</option>
+            <option value="cs">StackHull</option>
             <option value="manual">manual</option>
-            <option value="foreign">not Stackhull</option>
+            <option value="foreign">not StackHull</option>
           </select>
         </label>
         <label className="field">Status

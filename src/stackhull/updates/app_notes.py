@@ -1,13 +1,13 @@
 """An app's own release notes, read on request from its GitHub releases (WP-250).
 
-The app's definition names a repository (``update.notes.repo``); Stackhull asks the GitHub releases API for it
+The app's definition names a repository (``update.notes.repo``); StackHull asks the GitHub releases API for it
 and keeps the bodies of the releases a version move crosses, so the panel and ``cs updates notes`` carry
 the notes themselves instead of a link. The read is user-triggered (a disclosure in the panel, or the
 CLI), never part of the scheduled check, and it reuses the notes preview's guarantees: verified HTTPS
 only, no proxy, no redirect, one overall deadline, a byte cap, control characters stripped (``clean``).
 Nothing is executed and no body is ever rendered as HTML.
 
-Only a GitHub repository address is ever requested, so the manifest cannot point Stackhull at another host.
+Only a GitHub repository address is ever requested, so the manifest cannot point StackHull at another host.
 """
 
 from __future__ import annotations
@@ -79,7 +79,7 @@ def between(notes: list[release_notes.Note], current: str | None, target: str | 
     The caller caps what it *shows* (``MAX_NOTES``); the whole set is returned so a warning in an older
     release the move crosses is still read, never dropped with a note that is not displayed.
 
-    An unreadable ``current`` (a floating tag) gives the target's own release, as the Stackhull notes preview does. A
+    An unreadable ``current`` (a floating tag) gives the target's own release, as the StackHull notes preview does. A
     repository that rebuilds one upstream version (``4.0.20.3014-ls5`` onto ``-ls6``) has releases with the same
     leading numbers, so a move whose keys are equal gives the release being installed, not nothing: ``prefer``
     (the offer's raw tag) picks it exactly, and the highest tag wins when neither ``target`` nor ``prefer``

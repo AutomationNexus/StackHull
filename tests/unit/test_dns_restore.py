@@ -1,4 +1,4 @@
-"""WP-199: restoring a DNS backup puts the Stackhull-tagged records back and never touches a foreign one."""
+"""WP-199: restoring a DNS backup puts the StackHull-tagged records back and never touches a foreign one."""
 
 from __future__ import annotations
 

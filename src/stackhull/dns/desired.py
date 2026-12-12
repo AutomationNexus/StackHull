@@ -1,4 +1,4 @@
-"""The records Stackhull wants in the zone (ADR-085): computed from facts, never written here."""
+"""The records StackHull wants in the zone (ADR-085): computed from facts, never written here."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ MAIL_ALIASES = mail.MAIL_ALIASES  # the one list: WP-200 makes these CNAMEs to `
 class DesiredSet:
     """``unknown_a``: names whose A is unknown (none created, a live one kept); ``v6_only``: A proven absent.
 
-    ``keep_sources``: source prefixes whose live Stackhull records stay exactly as they are (no create, no delete),
+    ``keep_sources``: source prefixes whose live StackHull records stay exactly as they are (no create, no delete),
     such as ``mail:dkim:`` while the DKIM read is unknown (WP-200).
     """
 
@@ -44,7 +44,7 @@ def _in_zone(name: str, zone: str) -> bool:
 
 
 def _names(rt: Any, zone: str, notes: list[str]) -> list[tuple[str, str, str]]:
-    """Return ``(name, source, kind)`` for every A/AAAA name Stackhull wants; kind is http | mail | wildcard."""
+    """Return ``(name, source, kind)`` for every A/AAAA name StackHull wants; kind is http | mail | wildcard."""
     from stackhull.lifecycle.edge import TRAEFIK, app_fqdn  # edge imports install, which imports forward
 
     out = [(f"{rt.settings.edge.panel_host}.{zone}", "panel", "http")]
@@ -154,7 +154,7 @@ def desired_records(rt: Any, facts: F.Facts, dkim: mail.DkimRead | None = None,
     With Stalwart installed the mail set is added (WP-200); ``dkim`` is the result of ``mail.read_dkim``,
     and ``None`` (not read) counts as unknown: the DKIM records are then kept as they are. The apex CAA set
     and the SMTP TLSA pins follow (WP-201); ``dnssec`` is the zone's DNSSEC status as read this pass, and
-    ``None`` (not read) counts as unknown: the Stackhull TLSA records are then kept as they are.
+    ``None`` (not read) counts as unknown: the StackHull TLSA records are then kept as they are.
     """
     zone = fqdn(rt.settings.edge.domain or "")
     res = DesiredSet()
@@ -194,7 +194,7 @@ def desired_records(rt: Any, facts: F.Facts, dkim: mail.DkimRead | None = None,
 def _add_extras(rt: Any, zone: str, res: DesiredSet, manual: list[Record], dnssec: str | None) -> None:
     """Add the CAA set (a manual CAA at the apex wins over all of it) and the TLSA pins (WP-201).
 
-    The Stackhull TLSA pins are kept exactly as they are live (``keep_sources`` ``tlsa:``) while the DNSSEC status is
+    The StackHull TLSA pins are kept exactly as they are live (``keep_sources`` ``tlsa:``) while the DNSSEC status is
     unknown, while ``mail.<zone>`` has no address this run, or while the served key is not readable: a failed
     read never deletes a pin that a DANE sender may rely on.
     """

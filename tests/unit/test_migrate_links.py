@@ -423,21 +423,21 @@ def test_a_rollback_gives_config_js_back_911_911_and_v1s_mode_not_the_managed_se
     monkeypatch.setattr(cutover, "restore", lambda env, app, tgts: seen.append(own.owner(path)) or True)
     monkeypatch.setattr(rollback, "_forget", lambda rt, aid: None)
     monkeypatch.setattr(x.ctx, "locked", lambda *names: contextlib.nullcontext(), raising=False)
-    rollback._undo(x.env, "s8")  # last step first: step 8's undo restores, then splits again (crossseed still Stackhull's)
+    rollback._undo(x.env, "s8")  # last step first: step 8's undo restores, then splits again (crossseed still StackHull's)
     assert own.owner(path) == (0, 911)
     rollback._undo(x.env, "s5")
     assert path.read_bytes() == V1_JS and seen == [(911, 911)]  # before v1's crossseed starts
     assert own.owner(path) in ((911, 911), (listed["uid"], listed["gid"]))  # what gate check 82 accepts
     assert own.owner(path) == (911, 911)  # MIGRATION section 6: the D19 chown stays
     if os.name == "posix":
-        assert path.stat().st_mode & 0o7777 == 0o644  # v1's mode from step 0's archive, not Stackhull's 0640
+        assert path.stat().st_mode & 0o7777 == 0o644  # v1's mode from step 0's archive, not StackHull's 0640
 
 
 def test_restore_fixes_a_managed_secret_inode_that_already_holds_v1s_bytes(x, tmp_path, monkeypatch):
     own = Owners(monkeypatch)
     path = crossseed(x, tmp_path, "")
     archive(x, mode=0o600)
-    own.cs_write(path, V1_JS.decode())  # an older rollback wrote v1's bytes into Stackhull's 0:911 0640 inode
+    own.cs_write(path, V1_JS.decode())  # an older rollback wrote v1's bytes into StackHull's 0:911 0640 inode
     assert s8.restore_config_js(x.env) is True and own.owner(path) == (911, 911) and path.read_bytes() == V1_JS
     if os.name == "posix":
         assert path.stat().st_mode & 0o7777 == 0o600

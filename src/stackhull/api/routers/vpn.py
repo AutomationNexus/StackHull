@@ -68,7 +68,7 @@ def put_vpn(body: dict[str, Any], rt: Runtime, request: Request) -> dict[str, An
                                           rt.settings.network.trusted_proxy_cidrs)  # fmt: skip
     if need and "vpn.lan_subnets" not in acknowledge:  # before anything is stored
         raise ApiError(ErrorCode.GUARDRAIL_CONFIRMATION_REQUIRED,
-                       "a new LAN subnet contains the Stackhull network: its apps would skip the VPN",
+                       "a new LAN subnet contains the StackHull network: its apps would skip the VPN",
                        {"lan_subnets": need})
     saved = shared_vpn.store(rt, body)
     if saved["changed"]:

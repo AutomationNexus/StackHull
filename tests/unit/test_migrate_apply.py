@@ -125,7 +125,7 @@ def test_auth_needs_a_reauthed_admin_or_the_local_token(db, report, who):
     assert confirm(db, admin=False, local_token=True, phrase=PHRASE)["id"] == report["id"]
 
 
-@pytest.mark.parametrize("phrase", [None, "", "migrate", "Migrate Stackhull", "finalize migration"])
+@pytest.mark.parametrize("phrase", [None, "", "migrate", "Migrate StackHull", "finalize migration"])
 def test_the_typed_phrase_must_match(db, report, phrase):
     store_report(db, report, "cli")
     with pytest.raises(Refused) as exc:

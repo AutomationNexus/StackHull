@@ -23,7 +23,7 @@ _CODES = {"not_found": ErrorCode.NOT_FOUND, "conflict": ErrorCode.CONFLICT}
 
 
 class ManagedRefOut(BaseModel):
-    """An entry Stackhull created in the consumer; mode ``off`` deletes exactly these."""
+    """An entry StackHull created in the consumer; mode ``off`` deletes exactly these."""
 
     kind: str
     id: str

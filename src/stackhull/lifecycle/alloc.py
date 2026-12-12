@@ -606,11 +606,11 @@ def vpn_subnets(db: Database, app_id: str) -> tuple[str, ...]:
 def _pick_vpn_subnets(rt: Any, m: AppManifest, options: Any) -> dict[str, str]:
     """Return ``{family: subnet}`` for the sidecar network of an app on the VPN; ``{}`` when it has none.
 
-    A ``cs-<app>-vpn`` that Stackhull made and that still exists wins per family: Compose reuses an existing network by
+    A ``cs-<app>-vpn`` that StackHull made and that still exists wins per family: Compose reuses an existing network by
     name whatever its subnets, so its subnets are what the app really runs on (WP-179: a VPN off/on cycle drops
     the rows while a network still in use survives, and a fresh pick, clear of every Docker network, always
     differed from it). Then the stored subnets are kept; a missing family is picked by ``ipam.allocate`` from the
-    same pool as the Stackhull network, clear of the host's routes and interfaces, every Docker network, every stored
+    same pool as the StackHull network, clear of the host's routes and interfaces, every Docker network, every stored
     subnet and ``network.ipam_exclude``. Runs in the caller's transaction (``allocate_app``).
     """
     group = (options or {}).get("vpn") if isinstance(options, Mapping) else None
@@ -629,9 +629,9 @@ def _pick_vpn_subnets(rt: Any, m: AppManifest, options: Any) -> dict[str, str]:
 
 
 def _existing_sidecar_subnets(rt: Any, app_id: str) -> dict[str, str]:
-    """Return ``{family: subnet}`` of an existing ``cs-<app>-vpn`` that Stackhull made; ``{}`` when there is none.
+    """Return ``{family: subnet}`` of an existing ``cs-<app>-vpn`` that StackHull made; ``{}`` when there is none.
 
-    Only a network with Stackhull's label or the app's Compose project label counts; a daemon that cannot be asked
+    Only a network with StackHull's label or the app's Compose project label counts; a daemon that cannot be asked
     counts as no network (the stored rows then decide, as before).
     """
     name = vpn.sidecar_network(app_id)

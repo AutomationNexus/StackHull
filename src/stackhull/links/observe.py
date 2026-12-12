@@ -2,14 +2,14 @@
 
 Notes
 -----
-The apps read a directory of Stackhull-managed files that sits in ``stacks/<id>/files`` (a read-only ``files`` mount), so a
+The apps read a directory of StackHull-managed files that sits in ``stacks/<id>/files`` (a read-only ``files`` mount), so a
 link hook writes through the ``stack`` root and the file survives a re-render (``.hook-files``). The text is built
 here (``yaml.safe_dump`` for YAML, a small validated builder for Alloy) rather than in a template:
 ``apps/<id>/files/*.j2`` is rendered once at install with no link variables, and a provider's name, host or path
 never reaches a config scalar unchecked this way.
 
 * Prometheus 3.x reads ``scrape_config_files`` (a list of globs, each file holding only ``scrape_configs``) at start
-  and on a reload. Stackhull enables no lifecycle endpoint, so a changed file restarts the container.
+  and on a reload. StackHull enables no lifecycle endpoint, so a changed file restarts the container.
 * A ``metrics`` provide with ``auth`` (WP-260b) never puts its credential in a scrape file: the job names a credential
   file ``scrape/<provider>.cred`` by its path in the Prometheus container (``password_file``, ``credentials_file`` or
   ``http_headers`` ``files``) and the hook writes that file with the secret flag. A header Prometheus reserves would
@@ -18,8 +18,8 @@ never reaches a config scalar unchecked this way.
   unlink writes a file with only ``deleteDatasources``; it is a no-op once the datasource is gone, so it can stay.
 * Grafana provisions ``alerting/*.yml`` at start too: ``contactPoints`` (a webhook receiver; the credential sits in
   the file, so a hook writes it with the secret flag) and ``deleteContactPoints``, which works like
-  ``deleteDatasources``. Stackhull provisions no notification policy: a provisioned one takes the whole policy tree over.
-* Alloy reads ``config.alloy`` at start (Stackhull enables no reload endpoint), so a changed file restarts the container.
+  ``deleteDatasources``. StackHull provisions no notification policy: a provisioned one takes the whole policy tree over.
+* Alloy reads ``config.alloy`` at start (StackHull enables no reload endpoint), so a changed file restarts the container.
   Linked, the file holds the whole log pipeline (WP-259); unlinked, it holds a comment only, and ``alloy_config(None)``
   is byte for byte the template ``apps/alloy/files/config.alloy.j2`` the install renders.
 * An ``unlink_*`` hook is never followed by the reconciler's restart (only ``link_*`` is), so it restarts itself.
@@ -37,7 +37,7 @@ from stackhull.core.secrets import api_key_conforms
 
 HEADER = "# Managed by Stackhull: rewritten when the link syncs, removed when it is unlinked.\n"
 METRICS_PATH = "/metrics"  # the Prometheus default, for a provide without a ``path``
-ORG_ID = 1  # Grafana's main organisation, the only one Stackhull provisions into
+ORG_ID = 1  # Grafana's main organisation, the only one StackHull provisions into
 CONTACT_TOPIC = "cs-grafana"  # the ntfy topic Grafana's alerts go to; the managed cs-bot user may write cs-* topics only
 CONTACT_QUERY = "template=grafana"  # ntfy's built-in template for Grafana's webhook JSON
 _CREDENTIAL = re.compile(r"[!-~]{1,512}")  # what a header value can hold: visible ASCII, no space, no CR or LF
@@ -56,12 +56,12 @@ _RESERVED_HEADERS = frozenset({
 
 ALLOY_FILE = "config.alloy"  # in ``stacks/alloy/files``, mounted at ``/etc/alloy``
 LOKI_PUSH_PATH = "/loki/api/v1/push"  # Loki's push API, below the log-store provide's own path
-_ALIAS = re.compile(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?")  # a DNS name on the Stackhull network, never a quote or a space
+_ALIAS = re.compile(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?")  # a DNS name on the StackHull network, never a quote or a space
 _BASE_PATH = re.compile(r"/[A-Za-z0-9._~/-]*")  # a URL path with nothing a River string would need escaped
 ALLOY_HEADER = "// Managed by Stackhull: rewritten when the link syncs, reset when it is unlinked.\n"
 _ALLOY_UNLINKED = ALLOY_HEADER + "// No log-store is linked: nothing reads a container log until one is.\n"
-# The pipeline (WP-259). Alloy ignores DOCKER_HOST, so ``host`` is the private socket of the read-only proxy Stackhull renders
-# beside it. Two relabel steps with two jobs: ``targets`` picks the containers (only Stackhull's own, never Loki, never a
+# The pipeline (WP-259). Alloy ignores DOCKER_HOST, so ``host`` is the private socket of the read-only proxy StackHull renders
+# beside it. Two relabel steps with two jobs: ``targets`` picks the containers (only StackHull's own, never Loki, never a
 # Docker API proxy, and nothing but the four fields the next step reads survives), ``labels`` picks what a log line
 # carries (``labelkeep`` is the whole allowlist: no env, no other container label ever reaches Loki). The stream
 # label only exists per line, so it is set where the lines are, in ``relabel_rules`` of the source.
