@@ -660,7 +660,7 @@ class FakeDocker:
         return self._net_view(name)
 
     def network_subnets(self) -> list[str]:
-        """Every network's IPAM subnets, the Stackhull network included."""
+        """Every network's IPAM subnets, the StackHull network included."""
         if (f := self._enter("network_subnets")) is not None:
             return f
         return [p["Subnet"] for n in self.networks.values() for p in n["IPAM"]["Config"]]

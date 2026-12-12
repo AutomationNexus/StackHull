@@ -10,7 +10,7 @@ serializes ``system.setup`` jobs, which take ``network`` themselves; ``cert:<nam
 authority; the owner JSON in the lock file is diagnostics only.
 
 Live joins and leaves (WP-321): a live join or leave of app ``X``'s containers needs ``app:X`` (``require`` asserts
-it); creating or removing a Stackhull network needs ``network``; a job that does both takes ``network`` first. A caller
+it); creating or removing a StackHull network needs ``network``; a job that does both takes ``network`` first. A caller
 that holds app locks but not ``network`` never goes on without it: ``link_net._network_lock`` raises instead.
 """
 

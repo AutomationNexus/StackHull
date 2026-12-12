@@ -3,7 +3,7 @@
 It lives in ``<run>/v1/`` and holds values (the state root, ``docker inspect`` with env, each compose
 project's live ``.env``), so it is never read into the ledger or a log. Live files are the truth
 (WP-69, RISKS R62): compose and ``.env`` files are copied byte-for-byte and v1 is never re-rendered. Plain archives (ADR-014): a v1 rollback must not depend on a
-backup key that Stackhull manages. The ledger gets only the image digests. v1's cert dumper output dir is copied
+backup key that StackHull manages. The ledger gets only the image digests. v1's cert dumper output dir is copied
 too (``cert_output``, WP-183): a rollback writes it back after the recreated dumper has dumped again.
 """
 

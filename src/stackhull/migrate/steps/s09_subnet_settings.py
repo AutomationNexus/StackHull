@@ -1,7 +1,7 @@
 """Step 9, the subnet-settings assert (MIGRATION section 5 step 9, D18).
 
 After the cutover the rendered Traefik ``trustedIPs`` and Stalwart's PROXY ``trusted-networks`` must each
-contain every network v1 trusted and every network Stackhull requires (``trusted_cidrs``). The
+contain every network v1 trusted and every network StackHull requires (``trusted_cidrs``). The
 dry-run checked the same thing from the plan; this reads the files that are live now. A miss fails the
 step with the code the dry-run used. Read-only, so there is no undo. The ledger keeps the networks only.
 

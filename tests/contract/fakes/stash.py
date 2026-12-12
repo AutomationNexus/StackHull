@@ -40,7 +40,7 @@ class FakeStash:
             self.cfg_file.parent.mkdir(parents=True, exist_ok=True)
             cfg = {"host": "0.0.0.0", "port": 9999, "stashes": inp["stashes"]}
             if inp.get("initialUsername") and inp.get("initialPassword"):  # Manager.Setup: SetString + SetPassword
-                cfg.update(username=inp["initialUsername"], password=self.OWN_HASH)  # its own bcrypt, not Stackhull's
+                cfg.update(username=inp["initialUsername"], password=self.OWN_HASH)  # its own bcrypt, not StackHull's
             self.cfg_file.write_text(yaml.safe_dump(cfg), encoding="utf-8")
             return self._r(200, {"data": {"setup": True}})
         return self._r(400, {})

@@ -55,7 +55,7 @@ def test_its_own_login_is_the_default_and_the_mobile_apps_bypass_only_the_cs_sig
 
 def test_the_login_policy_claims_the_account_and_starts_behind_the_cs_sign_in(manifest):
     assert manifest.login_policy and manifest.creates_admin
-    assert manifest.install_auth_mode == "sso+bypass"  # a first install renders Stackhull's sign-in
+    assert manifest.install_auth_mode == "sso+bypass"  # a first install renders StackHull's sign-in
     # a declarative path cannot tell an unclaimed server from a claimed one (/api/libraries is 401 either way)
     assert manifest.login_check == "hook"
 

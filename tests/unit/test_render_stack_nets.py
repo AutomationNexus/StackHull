@@ -81,7 +81,7 @@ def test_static_address_lands_on_the_stack_net_only():
 
 
 def test_static_address_off_its_own_net_is_still_refused():
-    with pytest.raises(RenderError, match="off the Stackhull network"):
+    with pytest.raises(RenderError, match="off the StackHull network"):
         render("loki", "internal", stack_net=ARR, addresses={"main": {"v4": "172.30.5.10"}})
 
 

@@ -210,9 +210,9 @@ SETTINGS = {"dns": {"values": {"mode": "review"}}, "edge": {"values": {"domain":
 KEY = "0123456789abcdef"  # a plan item key: what a re-stamp approval sends, never the queue id
 FORMER_ROW = {"id": 8, "action": "adopt", "item": KEY, "live": {"id": "f1", "comment": "managed by Formerapp [panel]"},
               "record": REC, "created_at": "2026-11-20T00:00:00Z",
-              "reason": "carries a previous owner's note (Formerapp): a foreign A blocks a Stackhull A at cs.<zone>"}
+              "reason": "carries a previous owner's note (Formerapp): a foreign A blocks a StackHull A at cs.<zone>"}
 PLAIN_ROW = {**FORMER_ROW, "id": 9, "item": "fedcba9876543210",
-             "reason": "a foreign A blocks a Stackhull A at cs.<zone>: adopt it"}
+             "reason": "a foreign A blocks a StackHull A at cs.<zone>: adopt it"}
 RESTAMP_RUN = {**RUN, "rows": [{"item": KEY, "status": "applied", "reason": ""}]}
 
 

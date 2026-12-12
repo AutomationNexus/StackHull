@@ -154,7 +154,7 @@ def _login_policy_safe(conn: sqlite3.Connection, since: str) -> str | None:
     """``auth.login_policy`` (WP-261i) runs at every daemon start and every 15 minutes (WP-307, the NETSEG gate).
 
     A run that only enrolled or re-judged apps writes ``login_policy`` rows a restored database re-judges; one that
-    moved an app to its own login changed the edge, which a restore would put back behind the Stackhull sign-in.
+    moved an app to its own login changed the edge, which a restore would put back behind the StackHull sign-in.
     An operator's manual switch writes a reasonless ``app.auth_mode`` row too (``app_settings``), but the operator's
     choice is not an app's login being verified, so only a reasonless ``system`` row is refused.
     """
@@ -305,7 +305,7 @@ def strict_login_refusal(conn: sqlite3.Connection) -> str | None:
     return (f"strict_login: {', '.join(ids)} {verb} the {STRICT_LOGIN} login mode, which the release a rollback returns "
             "to cannot render (its edge config and certificate renewals would stop); switch each to sso+bypass or "
             "app first, signed in to the panel with PUT /api/apps/<app>/auth-mode and {\"mode\": \"sso+bypass\"} "
-            "(or \"app\", which the app's Require Stackhull login switch sets when turned off), then roll back")  # fmt: skip
+            "(or \"app\", which the app's Require StackHull login switch sets when turned off), then roll back")  # fmt: skip
 
 
 class RollbackRefused(selfupdate.SelfUpdateError):  # the refusal shown to the operator

@@ -4,7 +4,7 @@ v1's cert dumper (a third-party ``:latest`` image, ``traefik_cert_dumper``) dump
 store into its output dir (the host bind on ``/output``). v1's cert consumers (Plex, Stalwart, ...) mount that dir.
 A rollback recreates the dumper, and its first dump decides which leaf each domain gets. When the store holds an
 expired and a current leaf for one domain, either can come out: on host B run 11 the dumper wrote the expired one,
-and Plex served it after the rollback. Stackhull never writes the ACME store.
+and Plex served it after the rollback. StackHull never writes the ACME store.
 
 Step 0 (``capture``) copies each output dir into ``<run>/v1/cert_output/<nn>/``. A dir that is a symlink is
 resolved once and its target is copied (the manifest keeps both); a target that cannot be resolved or is not a
