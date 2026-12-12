@@ -8,6 +8,7 @@ from typing import Any
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from stackhull.api.errors import ErrorCode, error_response
+from stackhull.core import naming
 from stackhull.core.logsetup import warn_limited
 from stackhull.core.redaction import redact
 
@@ -39,13 +40,13 @@ class HostPolicy:
 
     def __init__(self) -> None:
         self.domain: str | None = None
-        self.panel_host = "cs"
+        self.panel_host = naming.PANEL_HOST_DEFAULT
 
     def refresh(self, settings: Any) -> None:
         """Re-read the edge domain and panel host."""
         edge = settings.edge
         self.domain = edge.domain
-        self.panel_host = getattr(edge, "panel_host", None) or "cs"
+        self.panel_host = getattr(edge, "panel_host", None) or naming.PANEL_HOST_DEFAULT
 
     def allows(self, header: str | None, scope: Scope) -> bool:
         """Decide for one request from its ``Host`` header, listener and path."""

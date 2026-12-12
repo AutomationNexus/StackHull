@@ -16,6 +16,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from stackhull.core import naming
 from stackhull.core.db import now_iso
 
 log = logging.getLogger(__name__)
@@ -46,8 +47,8 @@ class Live:
         self._lock, self._finished, self._done = threading.Lock(), False, threading.Event()
         self._started = threading.Event()  # set once ``start`` has started the threads
         self._in: queue.Queue[Any] = queue.Queue(maxsize=256)
-        self._threads = [threading.Thread(target=self._read, name="cs-shell-read", daemon=True),
-                         threading.Thread(target=self._write, name="cs-shell-write", daemon=True)]  # fmt: skip
+        self._threads = [threading.Thread(target=self._read, name=f"{naming.TAG}-shell-read", daemon=True),
+                         threading.Thread(target=self._write, name=f"{naming.TAG}-shell-write", daemon=True)]  # fmt: skip
 
     def start(self, tty: Any) -> None:
         """Attach the exec, start the threads and write the ``shell.open`` row."""
@@ -213,7 +214,7 @@ class ShellSessions:
     def _ensure_watcher(self) -> None:
         # The caller holds the lock.
         if self._watcher is None and self._live:
-            self._watcher = threading.Thread(target=self._watch, name="cs-shell-watch", daemon=True)
+            self._watcher = threading.Thread(target=self._watch, name=f"{naming.TAG}-shell-watch", daemon=True)
             self._watcher.start()
 
     def _drop(self, live: Live) -> None:

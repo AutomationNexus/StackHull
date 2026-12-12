@@ -38,6 +38,7 @@ import hmac
 import re
 import secrets
 
+from stackhull.core import naming
 import stackhull.links.observe as obs
 
 FILE = "server.yml"
@@ -45,7 +46,7 @@ TEMPLATE = "server.yml.j2"
 _ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
 _BCRYPT_ALPHABET = "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"  # bcrypt's own base 64
 _BOT_PREFIX = "$2a$12$"  # ntfy takes only ``$2a$`` (its own tools make that one), at cost 10 or more
-_BOT_LABEL = b"stackhull ntfy cs-bot: a hash that no password has"
+_BOT_LABEL = f"stackhull ntfy {naming.NTFY_USER}: a hash that no password has".encode()
 _TOKEN = re.compile(r"tk_[-_A-Za-z0-9]{29}")  # what ntfy accepts as an access token
 _BCRYPT = re.compile(r"\$2[aby]\$\d\d\$[./A-Za-z0-9]{53}")  # what ntfy accepts as a password hash
 

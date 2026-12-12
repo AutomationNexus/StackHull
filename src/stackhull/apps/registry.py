@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from stackhull.apps import linknet, stacknet
+from stackhull.core import naming
 from stackhull.apps.manifest import AppManifest, ManifestError, parse_manifest
 from stackhull.apps.stacks import STACKS, Stack
 from stackhull.apps.switch import GROUPS
@@ -24,7 +25,7 @@ SYSCTLS_ALLOWED = {
     ("wg-easy", "main"): frozenset({"net.ipv4.ip_forward", "net.ipv4.conf.all.src_valid_mark"}),
 }
 _GEN_FILE = re.compile(r"app\.g([1-9]\d*)\.yml")  # a later generation of an app; app.yml is 0
-PANEL_HOST = "cs"  # the default ``edge.panel_host``; install re-checks against the real setting
+PANEL_HOST = naming.PANEL_HOST_DEFAULT  # the default ``edge.panel_host``; install re-checks against the real setting
 DOCKER_SOCKET_ALLOWED = frozenset({("portainer", "main")})
 # the bundled containers that may read the Docker API through the GET-only socket proxy
 # StackHull renders beside them. Alloy is the first; Homepage the second.
