@@ -2,7 +2,7 @@
 
 Notes
 -----
-The render refuses ``workspace_configs`` when ``config_root`` is ``/`` or holds the Stackhull state, the install dir,
+The render refuses ``workspace_configs`` when ``config_root`` is ``/`` or holds the StackHull state, the install dir,
 the secrets dir or the data root. This check reports the same reasons (one shared function) while the option is
 on, so the operator sees them in ``cs doctor`` and not only as a failed redeploy. Read-only.
 """

@@ -43,13 +43,13 @@ export function OfferSummary({ r, label }: { r: Row; label?: string }) {
       )}
       {offer && r.bump === 'major' && <p className="nu-meta" role="note">{MAJOR_NOTE}</p>}
       {r.above_ceiling && r.ceiling && (
-        <p className="nu-meta muted">{`Running ${r.current_tag}; Stackhull has validated up to ${r.ceiling}.`}</p>
+        <p className="nu-meta muted">{`Running ${r.current_tag}; StackHull has validated up to ${r.ceiling}.`}</p>
       )}
       {r.untested_tag && (
         <p className="nu-meta nu-untested" role="note">
           {`Newer version ${r.untested_version ?? r.untested_tag}: `}
           <Badge tone="warn">{UNTESTED_BADGE}</Badge>
-          {' by Stackhull.'}
+          {' by StackHull.'}
         </p>
       )}
       {r.blocked_reason && (

@@ -43,7 +43,7 @@ def _doh_step_off(monkeypatch):
     monkeypatch.setattr(hooks, "_doh_logged", lambda ctx: None)
 
 
-# a v0.107 ``GET /control/tls/status`` of a fresh AdGuard (TLS off), plus a field Stackhull never sets
+# a v0.107 ``GET /control/tls/status`` of a fresh AdGuard (TLS off), plus a field StackHull never sets
 FRESH = {
     "enabled": False,
     "server_name": "",
@@ -239,7 +239,7 @@ CS_YAML = f"tls:\n  enabled: true\n  certificate_path: {CHAIN}\n  private_key_pa
 
 # the v1 production shape (2026-11-14, values replaced): TLS on, a 3-label server name, 443/853/853 and no
 # certificate or key at all. Its DoH switch is the yaml key http.doh.insecure_enabled (true there); it is no TLS
-# API field, and Stackhull never posts it.
+# API field, and StackHull never posts it.
 V1_NO_CERT = {
     **FRESH,
     "enabled": True,
@@ -403,7 +403,7 @@ def test_tls_on_with_no_certificate_is_taken_over_with_the_app_host():
         k: body[k] for k in WANT
     } == WANT  # server_name is adguard.example.com: the nested *.adguard.example.com carries the client names
     assert "allow_unencrypted_doh" not in body
-    assert "adguard: TLS had no certificate; Stackhull now provides it" in ctx.lines
+    assert "adguard: TLS had no certificate; StackHull now provides it" in ctx.lines
     assert ctx.logs[-1][1]["ok"] is True and ctx.logs[-1][1]["took_over"] is True
 
 
@@ -437,7 +437,7 @@ def test_adopt_does_not_flag_the_no_certificate_v1_shape():
         {"enabled": True, "private_key_path": "/opt/adguardhome/conf/key.pem"},
         {"enabled": True, "private_key_saved": True},
         {"enabled": False, "private_key": "LS0tLS1CRUdJTg=="},
-        # a path that climbs out of /opt/certs is not Stackhull's
+        # a path that climbs out of /opt/certs is not StackHull's
         {
             "enabled": True,
             "certificate_path": "/opt/certs/../etc/cert.pem",

@@ -362,7 +362,7 @@ def host_ips(host: Any) -> set[str]:
 
 
 def expected_leaves(rt: Any) -> set[str]:
-    """Return the SHA-256 of the leaf of every active Stackhull certificate (the identity proof)."""
+    """Return the SHA-256 of the leaf of every active StackHull certificate (the identity proof)."""
     from stackhull.certs.store import CertStore
 
     out = set()
@@ -886,7 +886,7 @@ def check_forwards(ctx: CheckContext) -> CheckResult | None:
                     "a router forward alone does not help.")
     if shown:
         why = "for more than 7 days" if arrival_ran else "(no VPN tunnel, no router hairpin)"
-        summary.append(f"{len(shown)} port(s) not confirmed: Stackhull cannot test them from outside on this host "
+        summary.append(f"{len(shown)} port(s) not confirmed: StackHull cannot test them from outside on this host "
                        f"{why}: {', '.join(shown)}.")
         hint.append("Check the forwards at your router, then mark them confirmed "
                     "(`cs forwards confirm --all` or the panel).")

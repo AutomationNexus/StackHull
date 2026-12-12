@@ -183,7 +183,7 @@ def _list(rt: Any, client: CloudflareClient, zone: str) -> tuple[str, list[LiveR
 def _dnssec(rt: Any, client: CloudflareClient, zid: str) -> str:
     """Read the zone's DNSSEC status and store it in ``dns_state`` (``dnssec``); a failed read is ``unknown``.
 
-    ``unknown`` never activates TLSA and never deletes a Stackhull TLSA (WP-201): the pins stay as they are.
+    ``unknown`` never activates TLSA and never deletes a StackHull TLSA (WP-201): the pins stay as they are.
     """
     try:
         status = X.dnssec_known(client.dnssec_status(zid))
@@ -230,7 +230,7 @@ def _tlsa_delete_refusal(rt: Any, rec: Record, *, all_pins: bool = False) -> str
     does not exist (no version yet, no next key) protects nothing.
 
     Once TLSA is off (``settings.dns.tlsa`` false or DNSSEC known and not ``active``) an explicit approval
-    that deletes every Stackhull pin at the name together (``all_pins``) is honoured (WP-203): with no pin left, a
+    that deletes every StackHull pin at the name together (``all_pins``) is honoured (WP-203): with no pin left, a
     DANE sender falls back to plain STARTTLS, while a lone old pin left behind would make it refuse mail.
     """
     from stackhull.certs import tlsa_keys
@@ -465,7 +465,7 @@ def run(
 
     ``count=False`` (a triggered run) never counts toward the A-false streak. The LAN step runs after the zone
     part in its own guard: it never fails the run. Without a survey (skipped, failed) it only does the
-    switch-off clean-up, so in ``off`` mode it removes Stackhull's rewrites without a Cloudflare call.
+    switch-off clean-up, so in ``off`` mode it removes StackHull's rewrites without a Cloudflare call.
     """
     with _LOCK:
         res = _run_zone(rt, client, prober, fetch, count, actor, log_line)
@@ -604,7 +604,7 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
     gone = {str(p.live_id) for p in chosen if p.action == "delete"}
     pin_ids = {lv.id for lv in live if lv.record.type == "TLSA" and lv.record.owner != "foreign"
                and lv.record.name == X.tlsa_name(zone)}  # fmt: skip
-    all_pins = bool(pin_ids) and pin_ids <= gone  # the approval removes every Stackhull pin at once (WP-203)
+    all_pins = bool(pin_ids) and pin_ids <= gone  # the approval removes every StackHull pin at once (WP-203)
     ready: list[tuple[store.Pending, Record, bool]] = []  # the row, its record, whether it is a re-stamp
     for p in chosen:
         if p.action not in store.PENDING_ACTIONS:  # a legacy row (``update_foreign``) no handler writes any more
@@ -901,7 +901,7 @@ def _sts_due(rt: Any, changed: list[str]) -> bool:
 def _on_settings(rt: Any) -> Callable[[str, list[str], str], None]:
     """Return the settings listener: switching the LAN rewrites off (or DNS ``off``) submits one clean-up run.
 
-    The run removes Stackhull's rewrites and scoped rules from AdGuard (WP-202, WP-229); in ``off`` mode it makes no Cloudflare call.
+    The run removes StackHull's rewrites and scoped rules from AdGuard (WP-202, WP-229); in ``off`` mode it makes no Cloudflare call.
     An ``mta_sts_mode`` change queues Stalwart's redeploy (WP-203).
     """
 
@@ -935,7 +935,7 @@ def start_triggers(rt: Any) -> None:
     if (add := getattr(getattr(rt, "store", None), "add_listener", None)) is not None:
         add(_on_settings(rt))
     try:  # an install from before WP-203 has no served mode: its last configure wrote the current setting,
-        # unless DNS is off: then configure leaves the policy alone and nothing is served by Stackhull (WP-205)
+        # unless DNS is off: then configure leaves the policy alone and nothing is served by StackHull (WP-205)
         # (WP-214 R4b) only when never recorded: a value a stopped restore cleared stays cleared
         if rt.settings.dns.mode != "off" and not mail.served_recorded(rt) and _stalwart_installed(rt):
             mail.mark_served(rt, rt.settings.dns.mta_sts_mode)

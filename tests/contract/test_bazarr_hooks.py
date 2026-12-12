@@ -107,7 +107,7 @@ def test_the_verdict_follows_what_seed_wrote(pilot):
     env = pilot("bazarr")
     put(env)
     assert phase(env, "configure", mode="reconcile").ok
-    assert _in_use(env) is True  # seeded: Stackhull's value is the login
+    assert _in_use(env) is True  # seeded: StackHull's value is the login
 
 
 def test_a_password_without_a_type_is_overwritten_so_it_counts_as_applied(pilot):

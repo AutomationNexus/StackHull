@@ -2,7 +2,7 @@
 
 The migration adopts v1's Plex config dir in place (D13), so when step 6 runs Plex's ``on_cert_renew`` hook
 (the cert consumer step, WP-128) its ``PUT /:/prefs`` lands in v1's own ``Preferences.xml``: the
-``customCertificate*`` prefs then name Stackhull's ``/ssl/.../cert.pfx`` and Stackhull's PFX passphrase, which v1's container
+``customCertificate*`` prefs then name StackHull's ``/ssl/.../cert.pfx`` and StackHull's PFX passphrase, which v1's container
 cannot read. Before v1's Plex is started again, rollback writes the three attributes back as step 0's archive
 of that config dir holds them (``<run>/v1/configs/plex-<mount>.tar.gz``); an attribute v1 did not have is
 removed. Every other attribute stays as Plex last wrote it.
@@ -100,7 +100,7 @@ def restore(env: Env, app: dict[str, Any]) -> bool:
     """
     found = _live(app)
     if found is None:
-        return False  # no Preferences.xml in the mount: nothing Stackhull could have changed
+        return False  # no Preferences.xml in the mount: nothing StackHull could have changed
     key, path = found
     stack = env.rt.paths.stacks / APP
     if (stack / "compose.yml").is_file():

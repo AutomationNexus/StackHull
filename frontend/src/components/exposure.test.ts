@@ -35,18 +35,18 @@ test('internal_ports_closed is a LAN risk: the server sentence, the code only wh
   })).toEqual([{ code: 'no_login', text: 'a' }, { code: 'first_visitor_admin', text: 'b' }, { code: 'needs_https', text: 'c' }])
 })
 
-test('where an app login leaves it: own login, the Stackhull sign-in, or the transitional first install', () => {
-  // an app with its own login keeps it, and Stackhull makes the first admin
-  expect(loginNote({ own_login: true, mode: 'app', creates_admin: true })).toBe('Uses its own login (Stackhull creates the admin)')
-  // one Stackhull cannot set up (Better-ccflare's first key is the operator's) claims no admin
+test('where an app login leaves it: own login, the StackHull sign-in, or the transitional first install', () => {
+  // an app with its own login keeps it, and StackHull makes the first admin
+  expect(loginNote({ own_login: true, mode: 'app', creates_admin: true })).toBe('Uses its own login (StackHull creates the admin)')
+  // one StackHull cannot set up (Better-ccflare's first key is the operator's) claims no admin
   expect(loginNote({ own_login: true, mode: 'app' })).toBe('Uses its own login')
-  // a login-policy app's first install renders the Stackhull sign-in, then moves to its own login
+  // a login-policy app's first install renders the StackHull sign-in, then moves to its own login
   expect(loginNote({ own_login: true, mode: 'sso', login_policy: true, creates_admin: true }))
     .toBe('Securing… then switches to its own login')
   // an installed app that stayed behind the sign-in is not "securing" any more
-  expect(loginNote({ own_login: true, mode: 'sso', login_policy: true, installed: true })).toBe('Behind Stackhull sign-in')
-  // its own login is only a choice, not in use: Stackhull's sign-in is what stands in front
-  expect(loginNote({ own_login: true, mode: 'sso' })).toBe('Behind Stackhull sign-in')
+  expect(loginNote({ own_login: true, mode: 'sso', login_policy: true, installed: true })).toBe('Behind StackHull sign-in')
+  // its own login is only a choice, not in use: StackHull's sign-in is what stands in front
+  expect(loginNote({ own_login: true, mode: 'sso' })).toBe('Behind StackHull sign-in')
   // an app with no own login says nothing here: its placement label already says what stands in front
   expect(loginNote({ own_login: false, mode: 'sso' })).toBe('')
   // a payload from before the field says nothing rather than guessing

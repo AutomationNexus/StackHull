@@ -89,7 +89,7 @@ def validate(rt: Any, m: Any, incoming: dict[str, Any], *, installing: bool = Fa
     app = records.get_app(rt.db, m.id)
     for key, value in incoming.items():
         if key in FORBIDDEN:
-            bad(key, "set by migration only" if key == "mount_sources" else "written by Stackhull jobs only")
+            bad(key, "set by migration only" if key == "mount_sources" else "written by StackHull jobs only")
         elif key not in KEYS:
             bad(key, "unknown option")
         elif key == "network":
@@ -288,7 +288,7 @@ def pending_redeploy(rt: Any, m: Any, old: dict[str, Any], new: dict[str, Any], 
 def new_containers(m: Any, active: Any) -> list[str]:
     """Return the containers ``m`` renders that the running deployment has no image ref for (D49).
 
-    A Stackhull update that adds a sidecar leaves the app's active deployment without that container's ref until the
+    A StackHull update that adds a sidecar leaves the app's active deployment without that container's ref until the
     app's next redeploy resolves one. The dry render cannot pin a digest it does not have, so this is how the
     update shows: such an app is pending a redeploy even though its dry render raises instead of differing.
     """
@@ -312,9 +312,9 @@ def running_manifest(rt: Any, m: Any) -> Any:
 
 
 def has_pending(rt: Any, m: Any) -> bool:
-    """Say whether the app runs something other than what Stackhull renders now (never for an app that is not deployed).
+    """Say whether the app runs something other than what StackHull renders now (never for an app that is not deployed).
 
-    True for a container the current manifest renders that the active deployment lacks (a sidecar a Stackhull update
+    True for a container the current manifest renders that the active deployment lacks (a sidecar a StackHull update
     added: :func:`new_containers`), and for stored options (or a route, a certificate) that render differently
     from the running deployment. An app that cannot be dry-rendered otherwise reads as not pending. ``m`` may be
     any generation of the app: the one the host runs is compared (:func:`running_manifest`).
@@ -335,7 +335,7 @@ def pending_reason(rt: Any, m: Any) -> str | None:
     The domain in effect at the last deploy is not stored, so the reason is read from the render: an app whose
     current render differs from the running deployment, but whose render with no edge domain equals it, was deployed
     before the domain was set (it embeds ``app.url``/``app.fqdn``), and a redeploy applies the new URL. Anything else
-    is the definition (a Stackhull update, a new container, changed options). Report-only (ADR-051).
+    is the definition (a StackHull update, a new container, changed options). Report-only (ADR-051).
 
     Known limits, both from the old domain not being stored: a domain changed from one value to another (A to B), or
     cleared, reads as ``definition``; and a definition change confined to a domain-gated template branch on a
