@@ -984,7 +984,7 @@ def recreate(rt, app_id):
 
 
 def drop_bridge(rt, app_id):
-    """What a cancel between the up and the bridge, or a plain recreate outside Stackhull, leaves: the app off core."""
+    """What a cancel between the up and the bridge, or a plain recreate outside StackHull, leaves: the app off core."""
     rt.docker.network_disconnect(CORE, f"cs-{app_id}", force=True)
     assert CORE not in nets(rt, app_id)
 

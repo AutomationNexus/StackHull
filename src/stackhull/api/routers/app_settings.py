@@ -122,7 +122,7 @@ def put_options(app_id: str, body: dict[str, Any], rt: Runtime, request: Request
             need = vpn.unacknowledged_lan_subnets(merged, stored, rt.settings.network.trusted_proxy_cidrs)
             if need and "vpn.lan_subnets" not in acknowledge:  # before anything is stored
                 raise ApiError(ErrorCode.GUARDRAIL_CONFIRMATION_REQUIRED,
-                               "a new LAN subnet contains the Stackhull network: its apps would skip the VPN",
+                               "a new LAN subnet contains the StackHull network: its apps would skip the VPN",
                                {"lan_subnets": need})
     saved = options.store(rt, m, body)
     if saved["changed"]:
@@ -211,7 +211,7 @@ class ExposureOptionOut(BaseModel):
     refusal: str | None = None  # why the app cannot go here, whatever is acknowledged (a sentence the panel shows as it is)
     refusal_code: Literal["not_allowed", "needs_domain", "lan_no_login"] | None = None
     auth_mode: str  # the mode the app has there
-    signin: Literal[naming.SIGNIN_PRODUCT, "own", "none"]  # Stackhull sign-in / the app's own login / none to speak of
+    signin: Literal[naming.SIGNIN_PRODUCT, "own", "none"]  # StackHull sign-in / the app's own login / none to speak of
     risks: list[exposure_default.LanRisk] = []  # to acknowledge before the move
     messages: dict[str, str] = {}  # the sentence of each risk
     url: str | None = None  # https address on a domain

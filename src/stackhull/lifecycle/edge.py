@@ -356,8 +356,8 @@ def _routed_problems(rt: Any, m: Any, auth: str, routers: Mapping[str, Any], tcp
                 out.append(f"its web route does not carry {guard}")
             if (host := app_fqdn(rt, m)) and f"Host(`{host}`)" not in str(main.get("rule", "")):
                 out.append("its web route is not on its host")
-        if not m.own_login:  # nothing of its own stands behind it: every route is Stackhull-signed-in or only a bypass path
-            out += [f"{name} would be public with no Stackhull sign-in" for name, r in sorted(routers.items())
+        if not m.own_login:  # nothing of its own stands behind it: every route is StackHull-signed-in or only a bypass path
+            out += [f"{name} would be public with no StackHull sign-in" for name, r in sorted(routers.items())
                     if naming.file_ref(naming.EDGE_SSO) not in (r.get("middlewares") or []) and " && " not in str(r.get("rule", ""))]  # fmt: skip
         defined = (_yaml_file(dyn / MIDDLEWARES_FILE).get("http") or {}).get("middlewares") or {}
         if "forwardAuth" not in (defined.get(guard.removesuffix("@file")) or {}):
@@ -365,11 +365,11 @@ def _routed_problems(rt: Any, m: Any, auth: str, routers: Mapping[str, Any], tcp
     out += [f"its {r.entrypoint} route is missing" for r in m.routes.tcp if f"{m.id}-tcp-{r.entrypoint}" not in tcp]
     if rt.settings.edge.raw_tcp:  # the raw entrypoint and router exist only while the setting is on (the else branch checks stale)
         entrypoints = _yaml_file(dyn.parent / STATIC_FILE).get("entryPoints") or {}
-        if auth != "app":  # the render leaves the route out: with the Stackhull sign-in on it would be public
-            out += [f"its {r.name} raw route is still on the edge while Stackhull login is on; "
+        if auth != "app":  # the render leaves the route out: with the StackHull sign-in on it would be public
+            out += [f"its {r.name} raw route is still on the edge while StackHull login is on; "
                     "turn the app's own login back on or remove the raw route" for r in m.raw_tcp
                     if f"app-{m.id}-raw-{r.name}" in raw]  # fmt: skip
-            out += [f"its {r.name} raw entrypoint is still on the edge while Stackhull login is on; "
+            out += [f"its {r.name} raw entrypoint is still on the edge while StackHull login is on; "
                     "turn the app's own login back on or remove the raw route" for r in m.raw_tcp
                     if raw_entrypoint(m, r) in entrypoints]  # fmt: skip
         else:
@@ -411,8 +411,8 @@ def check_app_edge(rt: Any, m: Any, exposure: str, auth: str, *, ports: bool = F
 
     This reads what ``apply_edge`` wrote, not what it meant to write, so a broken render is caught where it counts
     (WP-261j, SECURITY S-edge). On the domain the web router exists on the app's host, on HTTPS with TLS, behind the
-    Stackhull forwardAuth for an SSO mode (``cs-strip`` for ``app``), and an app with no login of its own has no route
-    without Stackhull sign-in; its TCP routes exist. Anywhere else the app has no route at all. ``ports`` (after a redeploy)
+    StackHull forwardAuth for an SSO mode (``cs-strip`` for ``app``), and an app with no login of its own has no route
+    without StackHull sign-in; its TCP routes exist. Anywhere else the app has no route at all. ``ports`` (after a redeploy)
     also compares the published ports with those the exposure calls for.
     """
     dyn = rt.paths.root / "traefik" / "dynamic"
@@ -494,10 +494,10 @@ def _settled_auth(ctx: JobContext, m: Any, move: exposure_move.MovePlan) -> str:
     Landing on the domain with ``app`` is one place the plan cannot see the app: its own login may be off, or not
     answer. The safe side is the SSO mode, so the move still happens and the app is never left open by it.
 
-    A LAN landing has no Stackhull sign-in behind it at all (a LAN port skips it, D38): its own login is the only door, so
+    A LAN landing has no StackHull sign-in behind it at all (a LAN port skips it, D38): its own login is the only door, so
     a staged app's move is refused while its login (or setup) is not confirmed on (WP-273a, audit L4). An unconfirmed
     login is never recorded as the operator's mode, and never published on a LAN port. An app outside the policy
-    keeps its old behavior: its login is not one Stackhull sets up and re-verifies (``AppManifest.staged_signin``).
+    keeps its old behavior: its login is not one StackHull sets up and re-verifies (``AppManifest.staged_signin``).
     """
     if move.auth_to != "app" or (m.login_check is None and not m.staged_signin):
         return move.auth_to
@@ -509,13 +509,13 @@ def _settled_auth(ctx: JobContext, m: Any, move: exposure_move.MovePlan) -> str:
         if (state := login_guard.own_login_ready(ctx, m.id)) == "on":
             return "app"
         raise LifecycleError(
-            f"{m.name} cannot take a LAN port: a LAN port skips Stackhull's sign-in and its own login is not confirmed "
+            f"{m.name} cannot take a LAN port: a LAN port skips StackHull's sign-in and its own login is not confirmed "
             f"({state}); put it on your domain, or finish its setup first")  # fmt: skip
     if move.exposure_to != "domain" or m.sso_mode is None:
         return move.auth_to
     if (state := login_guard.own_login_ready(ctx, m.id)) == "on":
         return "app"
-    ctx.log(f"{m.id}: its own login is not on ({state}), so Stackhull sign-in stays in front of it")
+    ctx.log(f"{m.id}: its own login is not on ({state}), so StackHull sign-in stays in front of it")
     return m.sso_mode
 
 
@@ -1193,7 +1193,7 @@ def register_schedule(scheduler: Any) -> None:
 
 
 def check_app_login_only(ctx: CheckContext) -> CheckResult:
-    """S23: warn for an app whose default is the Stackhull sign-in but which is stored on its own login only, on the internet."""
+    """S23: warn for an app whose default is the StackHull sign-in but which is stored on its own login only, on the internet."""
     switched, by_default = [], []
     if ctx.db is not None and ctx.registry is not None:
         for app_id in records.installed_apps(ctx.db):
@@ -1210,14 +1210,14 @@ def check_app_login_only(ctx: CheckContext) -> CheckResult:
         return CheckResult("edge.app_login_only", "ok", "no app is exposed on its own login only",
                            data=data)  # fmt: skip
     summary = " ".join(f"{a} is reachable from the internet behind its own login only." for a in switched)
-    hint = 'Turn "Require Stackhull login" on in app detail > Settings > Login (new installs now start behind it).'
+    hint = 'Turn "Require StackHull login" on in app detail > Settings > Login (new installs now start behind it).'
     return CheckResult("edge.app_login_only", "warn", summary, hint, data)
 
 
 def check_raw_tcp(ctx: CheckContext) -> CheckResult:
     """Raw TCP routes: fail when a rendered entrypoint, router or Traefik publish is missing; warn on a parallel host port.
 
-    A raw route is served outside the Stackhull sign-in, so the check is only about the edge actually carrying it:
+    A raw route is served outside the StackHull sign-in, so the check is only about the edge actually carrying it:
     the ``<app>-<name>`` entrypoint in ``static.yml``, its router in ``_tcp.yml`` and Traefik's own ``host_port`` bind.
     An app whose effective login mode is not ``app`` is left alone: the render keeps its raw route off the edge.
     While the app still publishes its direct host port the route and that port run in parallel; the warning names the
@@ -1243,7 +1243,7 @@ def check_raw_tcp(ctx: CheckContext) -> CheckResult:
         except RegistryError:
             continue
         if m.effective_auth_mode(rec.auth_mode) != "app":
-            continue  # the render leaves the route out behind the Stackhull login: there is nothing to serve
+            continue  # the render leaves the route out behind the StackHull login: there is nothing to serve
         own = status.network_rows(ctx.db, app_id)["binds"]
         for r in m.raw_tcp:
             port, ep = raw_host_port(ctx.settings, m, r), raw_entrypoint(m, r)

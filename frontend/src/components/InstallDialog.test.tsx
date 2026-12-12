@@ -39,7 +39,7 @@ test('renders the five sections from the preview', () => {
   expect(screen.getByText('/opt/cs/plex')).toBeInTheDocument()
   expect(screen.getByText('same device', { exact: false })).toBeInTheDocument()
   expect(screen.getByText('lan at http://host:32400')).toBeInTheDocument()
-  expect(screen.getByText('Without Stackhull login: /hook')).toBeInTheDocument()
+  expect(screen.getByText('Without StackHull login: /hook')).toBeInTheDocument()
   expect(screen.getByRole('dialog', { name: 'Install summary' }).querySelector('img')).toHaveAttribute(
     'src', '/api/apps/plex/icon')
 })
@@ -119,8 +119,8 @@ test('Advanced sends the chosen exposure, login and gpu mode with the install', 
   expect(await screen.findByText('nvidia: No NVIDIA runtime')).toBeInTheDocument()
   expect(screen.getByText(/not checked until it is running/)).toBeInTheDocument()
   await userEvent.selectOptions(screen.getByLabelText('Exposure'), 'domain')
-  await userEvent.click(screen.getByLabelText('Require Stackhull login'))
-  await userEvent.click(await screen.findByRole('button', { name: 'Turn off Stackhull login' }))
+  await userEvent.click(screen.getByLabelText('Require StackHull login'))
+  await userEvent.click(await screen.findByRole('button', { name: 'Turn off StackHull login' }))
   await userEvent.selectOptions(screen.getByLabelText('GPU'), 'dri')
   await userEvent.click(screen.getByRole('button', { name: 'Confirm install' }))
   expect(JSON.parse(sent(f, 'POST /api/apps/plex/install')?.body as string)).toEqual({
@@ -208,7 +208,7 @@ test('without a stored route there is no Replace checkbox', () => {
 
 // -- WP-262: installing with no domain -----------------------------------------------------------------------
 
-const NO_LOGIN = 'Plex has no login of its own, and a LAN port skips the Stackhull sign-in: anyone on your network can open it.'
+const NO_LOGIN = 'Plex has no login of its own, and a LAN port skips the StackHull sign-in: anyone on your network can open it.'
 const FIRST_VISITOR = 'On a LAN port, whoever opens Plex first creates its administrator, and that can be anyone on your network: create the account right after the install.'
 const NEEDS_HTTPS = 'Plex needs https and a LAN port is plain http, so its web page may not work properly there: set a domain to use it fully.'
 /** What the preview names for an app that has `codes` on a LAN port (the sentence of each, whatever the mode). */
@@ -366,15 +366,15 @@ test('a preview from before these fields shows no warning and blocks nothing', (
 
 // -- WP-261i: where the app's login leaves it -------------------------------------------------------------------------
 
-test('an app that keeps its own login says so, and Stackhull creating the admin is named', () => {
+test('an app that keeps its own login says so, and StackHull creating the admin is named', () => {
   show({
     exposure: { mode: 'domain', allowed: ['domain'], own_login: true },
     auth: { mode: 'app', allowed: ['sso', 'app'], bypass_paths: [], creates_admin: true },
   })
-  expect(screen.getByText('Uses its own login (Stackhull creates the admin)')).toBeInTheDocument()
+  expect(screen.getByText('Uses its own login (StackHull creates the admin)')).toBeInTheDocument()
 })
 
-test('a login-policy app says the Stackhull sign-in stands in until its own login is confirmed', () => {
+test('a login-policy app says the StackHull sign-in stands in until its own login is confirmed', () => {
   show({
     exposure: { mode: 'domain', allowed: ['domain'], own_login: true },
     auth: { mode: 'sso', allowed: ['sso', 'app'], bypass_paths: [], login_policy: true, creates_admin: true },
@@ -383,7 +383,7 @@ test('a login-policy app says the Stackhull sign-in stands in until its own logi
   expect(screen.queryByText(/Uses its own login/)).not.toBeInTheDocument()
 })
 
-// -- WP-261g: a domain with no Stackhull sign-in in front is a risk too ------------------------------------------------------
+// -- WP-261g: a domain with no StackHull sign-in in front is a risk too ------------------------------------------------------
 
 const DOMAIN_VISITOR = 'Anyone on the internet who opens Plex before you finish its setup becomes its admin. Finish setup right after install.'
 const domainRisk = { domain_risk_messages: { first_visitor_admin: DOMAIN_VISITOR }, ...lanRisks('first_visitor_admin') }
@@ -405,13 +405,13 @@ test('an app behind SSO on a domain warns only while its own login is the only o
   show(noDomain({ mode: 'domain', allowed: ['domain'], ...domainRisk }, { auth: { mode: 'sso', allowed: ['sso', 'app'], bypass_paths: [] } }))
   expect(screen.queryByText(DOMAIN_VISITOR)).toBeNull() // SSO is in front: nothing to accept
   await userEvent.click(screen.getByText('Advanced'))
-  await userEvent.click(screen.getByLabelText('Require Stackhull login'))
-  await userEvent.click(await screen.findByRole('button', { name: 'Turn off Stackhull login' }))
+  await userEvent.click(screen.getByLabelText('Require StackHull login'))
+  await userEvent.click(await screen.findByRole('button', { name: 'Turn off StackHull login' }))
   expect(screen.getByText(DOMAIN_VISITOR)).toBeInTheDocument()
-  await userEvent.click(screen.getByLabelText('Require Stackhull login')) // back to SSO: the warning goes, and so does the acknowledgement
+  await userEvent.click(screen.getByLabelText('Require StackHull login')) // back to SSO: the warning goes, and so does the acknowledgement
   expect(screen.queryByText(DOMAIN_VISITOR)).toBeNull()
-  await userEvent.click(screen.getByLabelText('Require Stackhull login'))
-  await userEvent.click(await screen.findByRole('button', { name: 'Turn off Stackhull login' }))
+  await userEvent.click(screen.getByLabelText('Require StackHull login'))
+  await userEvent.click(await screen.findByRole('button', { name: 'Turn off StackHull login' }))
   await userEvent.click(confirmInstall())
   expect(JSON.parse(sent(f, 'POST /api/apps/plex/install')?.body as string))
     .toEqual({ with_requires: false, auth_mode: 'app', acknowledge: ['plex'] })

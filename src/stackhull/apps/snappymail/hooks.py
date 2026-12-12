@@ -4,7 +4,7 @@ Notes
 -----
 WP-261i: SnappyMail makes its first admin password itself and writes it to ``_data/_default_/admin_password.txt``
 (``ActionsAdmin::AdminAppData`` at v3.1.4-1: an unauthenticated admin page with ``security.admin_password`` unset
-generates a 12-character password, saves its hash and writes the plain value to that file, newline-terminated). Stackhull
+generates a 12-character password, saves its hash and writes the plain value to that file, newline-terminated). StackHull
 reads it once at the install's readback, stores it as ``admin_password`` (Credentials) and never prints it. An
 existing install whose password the operator already changed has no file: nothing is stored or overwritten.
 
@@ -100,7 +100,7 @@ def harvest(ctx):
         ctx.http.get(ADMIN)
         raw = ctx.files.read("config", PASSFILE)
     if raw is None:
-        return  # the operator's own password: nothing of Stackhull's to keep
+        return  # the operator's own password: nothing of StackHull's to keep
     password = raw.decode("utf-8", "replace").strip()
     if password:
         ctx.secrets.put("admin_password", password)

@@ -55,7 +55,7 @@ class LiveRecord:
 def to_payload(record: Record, *, proxied: bool | None = None, create: bool = False) -> dict[str, Any]:
     """Build the Cloudflare JSON body: the owner comment always, a proxied state only where one is known.
 
-    A create never proxies (Stackhull publishes DNS-only records). An update carries the live ``proxied``
+    A create never proxies (StackHull publishes DNS-only records). An update carries the live ``proxied``
     value when it is known, so a TTL or comment drift never silently turns the orange cloud off; with no
     known value the key is omitted, which leaves the record's current state alone.
     """
@@ -205,7 +205,7 @@ class CloudflareClient:
             page += 1
 
     def create(self, zone_id: str, record: Record) -> LiveRecord:
-        """Create a record with the owner comment; Stackhull records are DNS-only (never proxied)."""
+        """Create a record with the owner comment; StackHull records are DNS-only (never proxied)."""
         return from_json(self._call("POST", f"/zones/{zone_id}/dns_records",
                                     to_payload(record, create=True))["result"])  # fmt: skip
 

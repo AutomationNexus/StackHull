@@ -43,7 +43,7 @@ class CleanupPreview(BaseModel):
     preview_id: str
     candidates: list[CleanupCandidate]
     kept_rollback: list[KeptRollback]
-    left_alone: int  # images of repositories Stackhull does not use: never deleted
+    left_alone: int  # images of repositories StackHull does not use: never deleted
     expires_in: int
 
 

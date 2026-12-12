@@ -37,7 +37,7 @@ class FakeAudiobookshelf:
         return token if token in self.tokens or token in keys else ""
 
     def claim(self, username="admin", password="theirs"):
-        """The first visitor's claim, made outside Stackhull (no write counted)."""
+        """The first visitor's claim, made outside StackHull (no write counted)."""
         self.admins[username] = password
 
     def handle(self, method, path, headers, body):
