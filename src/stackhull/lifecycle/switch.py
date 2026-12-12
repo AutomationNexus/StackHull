@@ -1131,7 +1131,7 @@ def _finalize_job(ctx: JobContext, p: dict[str, Any]) -> None:
             activity.record(rt.db, actor="operator", action="switch.finalized", target=side,
                             detail={"switch_id": sw.id, "config_deleted": deleted, "unpinned": unpinned,
                                     "secrets_retired": len(retired)})  # fmt: skip
-    ctx.log(f"finalized switch {sw.id}: {side}'s parked data is gone; aliases are kept (D31)")
+    ctx.log(f"finalized switch {sw.id}: {side}'s parked data is gone; aliases are kept")
 
 
 # -- expiry (WP-221) ----------------------------------------------------------------------------------------

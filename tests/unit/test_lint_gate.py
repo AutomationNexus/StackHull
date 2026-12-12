@@ -60,5 +60,5 @@ def test_ruff_pin_matches_installed() -> None:
     installed = result.stdout.split()[1]
     assert pinned == installed, (
         f"pyproject pins ruff=={pinned} but the installed ruff is {installed}; the pin must track "
-        "the shared CI workflow's ruff-version default (see WP-342)"
+        "the shared CI workflow's ruff-version default"
     )

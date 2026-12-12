@@ -37,7 +37,7 @@ _FS_WARN = {
     "smb3": "ownership and hardlink semantics depend on the server's mount options",
     "tmpfs": "data is lost on reboot",
 }
-_R13 = "keep data_root on one filesystem, mounted once (ARCH section 11)"
+_R13 = "keep data_root on one filesystem, mounted once"
 _EXPORT = (
     "the export squashes root; allow root for this host on the server, "
     "or pre-own the tree as 911:911 there"
@@ -192,7 +192,7 @@ def check_same_device(ctx: CheckContext) -> CheckResult:
     devs = {name: _dev(path) for name, path in tree.items()}
     if len(set(devs.values())) > 1:
         return CheckResult(cid, "fail", "torrents/, media/ and cross-seeds/ are on different devices",
-                           f"hardlink imports would silently become copies (R13); {_R13}",
+                           f"hardlink imports would silently become copies; {_R13}",
                            {"st_dev": devs})  # fmt: skip
     return CheckResult(cid, "ok", "one shared device", data={"st_dev": devs})
 

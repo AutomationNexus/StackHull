@@ -25,7 +25,7 @@ LAST: dict[str, str] = {}  # app id -> the latest answer ("on" | "off" | "unknow
 SETUP_LAST: dict[str, str] = {}  # app id -> the latest setup answer; kept out of LAST so the login doctor stays about logins
 # The policy rows a staged app is judged on; a row outside this set (``kept``) means the host's mode is the operator's.
 ACTIVE_ROWS = ("pending", "unconfirmed", "switched")
-DEFERRED = "login check after the upgrade off its v1 image (MIGRATION section 9)"
+DEFERRED = "login check after the upgrade off its v1 image"
 _LOCK = threading.Lock()
 
 

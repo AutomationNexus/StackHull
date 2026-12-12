@@ -51,7 +51,7 @@ def backup(client: LocalClient, a: Any) -> int:
     on = False
     with contextlib.suppress(Exception):
         on = bool(client.get("/api/settings")["backups"]["values"]["encrypt"])
-    say("encryption: on, AES-256-GCM (see SECURITY S17)" if on else "encryption: none (see SECURITY S17)")
+    say("encryption: on, AES-256-GCM (see docs/updates-and-backups.md)" if on else "encryption: none (see docs/updates-and-backups.md)")
     return 0
 
 
@@ -64,14 +64,14 @@ def _encryption(client: LocalClient, a: Any) -> int:
     """``cs backup encryption status|on|off``: the state, then the switch (``on`` prints a new key once)."""
     if a.encryption_action == "status":
         s = client.get(ENCRYPTION)
-        say(f"encryption: {'on, AES-256-GCM' if s['encrypt'] else 'off'} (see SECURITY S17)")
+        say(f"encryption: {'on, AES-256-GCM' if s['encrypt'] else 'off'} (see docs/updates-and-backups.md)")
         if s["key_id"]:
             say(f"key id {s['key_id']}: recovery key "
                 f"{'saved' if s['recovery_key_saved'] else 'NOT saved (cs backup recovery-key)'}")  # fmt: skip
         return 0
     on = a.encryption_action == "on"
     out = client.put(ENCRYPTION, {"encrypt": on})
-    say(f"encryption: {'on, AES-256-GCM' if on else 'off'} (see SECURITY S17)")
+    say(f"encryption: {'on, AES-256-GCM' if on else 'off'} (see docs/updates-and-backups.md)")
     if out.get("recovery_key"):
         say("save this recovery key away from this host; it is the only way into the sets made with it:")
         _print_recovery(out["recovery_key"])
@@ -194,7 +194,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     r.add_argument("--label", help="a note stored in the set's index")
     r.add_argument("--no-wait", action="store_true", help="print the job id and return")
     act.add_parser("list", help="the backup sets").add_argument("--json", action="store_true")
-    e = act.add_parser("encryption", help="show or switch the at-rest encryption of new sets (SECURITY S17)")
+    e = act.add_parser("encryption", help="show or switch the at-rest encryption of new sets (docs/updates-and-backups.md)")
     ea = e.add_subparsers(dest="encryption_action", required=True)
     ea.add_parser("status", help="the setting, the key id and whether the recovery key was saved")
     ea.add_parser("on", help="encrypt new sets from now on (prints the recovery key the first time)")
