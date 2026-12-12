@@ -1092,14 +1092,14 @@ V1_SKIPPED = "the app still runs its v1 image: after the upgrade off it (MIGRATI
 def _v1_skipped(rt: Any, app_id: str, phase: str) -> HookResult | None:
     """Return the skip of a hook while main runs a v1-line image (WP-116), else ``None``.
 
-    A link hook (the app as consumer) is always deferred: the reconciler reports it ``deferred`` and keeps the
-    link ``pending`` until the upgrade off the image. A phase in ``v1.cutover.skip_hooks`` passes as ``skipped``.
+    A link or unlink hook (the app as consumer) is always deferred: the reconciler reports it ``deferred`` and keeps
+    the link ``pending`` until the upgrade off the image. A phase in ``v1.cutover.skip_hooks`` passes as ``skipped``.
     """
     try:
         m = rt.registry.get(app_id)
     except RegistryError:
         return None
-    if phase.startswith("link_"):
+    if phase.startswith(("link_", "unlink_")):
         if not on_v1_image(rt, m):
             return None
         return HookResult(False, "skipped", f"{phase}: {LINK_DEFERRED}", error=LinkDeferred(LINK_DEFERRED))
