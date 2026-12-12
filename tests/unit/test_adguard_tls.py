@@ -1,4 +1,4 @@
-"""WP-170: adguard's DoT/DoQ through AdGuard's TLS API (GET status, merge, POST configure), non-fatal, never foreign."""
+"""Adguard's DoT/DoQ through AdGuard's TLS API (GET status, merge, POST configure), non-fatal, never foreign."""
 
 from __future__ import annotations
 
@@ -20,14 +20,14 @@ from stackhull.links import formats
 APP_DIR = Path(__file__).parents[2] / "src" / "stackhull" / "apps" / "adguard"
 PASSWORD = "adguard-admin-password-value"
 DOMAIN = "example.com"
-HOST = "adguard.example.com"  # the app host DoT/DoQ clients put a label in front of (WP-357)
+HOST = "adguard.example.com"  # the app host DoT/DoQ clients put a label in front of
 CHAIN = "/opt/certs/current/fullchain.pem"
 KEY = "/opt/certs/current/privkey.pem"
 
 
 def _load_hooks():
     spec = importlib.util.spec_from_file_location(
-        "wp170_adguard_hooks", APP_DIR / "hooks.py"
+        "adguard_hooks_tls", APP_DIR / "hooks.py"
     )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -535,7 +535,7 @@ def test_a_certificate_without_the_wildcard_is_flagged():
 
 
 def test_an_upgrade_keeps_the_old_naming_until_the_certificate_carries_the_nested_name():
-    # a certificate issued before WP-357 lacks *.adguard.example.com: switching server_name to the app host
+    # a certificate issued before nested DoT names lacks *.adguard.example.com: switching server_name to the app host
     # now would break DoT/DoQ for both schemes, so the hook keeps the apex until the reissue (on_cert_renew)
     agh = FakeAdGuard(names=("example.com", "*.example.com"))
     ctx = make_ctx(agh)

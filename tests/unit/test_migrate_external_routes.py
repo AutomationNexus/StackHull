@@ -1,4 +1,4 @@
-"""WP-187a: v1 file-provider routes in the dry-run, their import at step 6 and its rollback."""
+"""v1 file-provider routes in the dry-run, their import at step 6 and its rollback."""
 
 from __future__ import annotations
 

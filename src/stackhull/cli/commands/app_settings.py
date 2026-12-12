@@ -1,4 +1,4 @@
-"""``cs app settings <app>``: list and change an app's manifest settings and extra environment (WP-238).
+"""``cs app settings <app>``: list and change an app's manifest settings and extra environment.
 
 Changes go through ``PUT /api/apps/<app>/options``; when the app then needs a redeploy the command queues it and
 follows the job like the other app verbs. A secret extra value is read from one stdin line with ``NAME=-``; a value
@@ -104,7 +104,7 @@ def _body(data: dict[str, Any], a: Any) -> dict[str, Any]:
 
 
 def _move_ack(a: Any, option: dict[str, Any]) -> bool | None:
-    """Show the risks of the move and return whether it may go ahead (WP-261g; ``None``: declined or no ``--yes-risk``).
+    """Show the risks of the move and return whether it may go ahead (``None``: declined or no ``--yes-risk``).
 
     The server asks for the same acknowledgement (a 422 without it). A refused exposure stops the command with its
     sentence; the exposure the app is on is no move at all.
@@ -132,7 +132,7 @@ def _move_ack(a: Any, option: dict[str, Any]) -> bool | None:
 
 
 def _move(client: LocalClient, a: Any) -> int:
-    """``--exposure``: move the app and follow the ``edge.set_app`` job that makes the rest follow (WP-261j)."""
+    """``--exposure``: move the app and follow the ``edge.set_app`` job that makes the rest follow."""
     view = client.get(f"/api/apps/{a.app}/exposure")
     option = next((o for o in view["options"] if o["exposure"] == a.exposure), None)
     if option is None:  # the server never offered it: say so here, in the policy's own sentence, and send nothing

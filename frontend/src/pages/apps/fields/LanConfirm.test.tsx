@@ -1,4 +1,4 @@
-/* WP-337(d): the LAN-subnet guardrail confirm: each path is shown as the value that was refused, the wording is
+/* the LAN-subnet guardrail confirm: each path is shown as the value that was refused, the wording is
    one or many, Escape is Cancel, and focus starts on Cancel. */
 import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'

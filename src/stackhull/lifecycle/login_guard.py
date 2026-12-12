@@ -1,4 +1,4 @@
-"""The login guard: an ``app``-mode app whose own login turned off goes back behind SSO (ADR-009, S23, R31)."""
+"""The login guard: an ``app``-mode app whose own login turned off goes back behind SSO (S23, R31)."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ _LOCK = threading.Lock()
 
 def _probe(rt: Any, m: Any, spec: Any) -> str:
     """Return ``on``/``off``/``unknown`` for a declarative ``LoginCheck`` (setup and login share the shape)."""
-    m = running(rt, m)  # a moved port on the shared VPN (ADR-077)
+    m = running(rt, m)  # a moved port on the shared VPN
     got = (
         http_get(rt, container_name(m.id, "main"), m.http_port, spec.path, host=spec.host)
         if m.http_port else None
@@ -54,9 +54,9 @@ def _declared(rt: Any, m: Any) -> str:
 def login_state(ctx: JobContext, app_id: str, *, record: bool = True) -> str:
     """Return ``on``, ``off`` or ``unknown`` for the app's own login; never raises.
 
-    ``deferred`` while main runs its adopted v1 image with ``login_check`` in ``v1.cutover.skip_hooks`` (WP-116):
+    ``deferred`` while main runs its adopted v1 image with ``login_check`` in ``v1.cutover.skip_hooks``:
     the check is written for the new line, so nothing is judged (the guard acts on ``off`` only).
-    ``record=False``: the login policy's probe behind the StackHull sign-in (WP-261i), which must not feed this guard's
+    ``record=False``: the login policy's probe behind the StackHull sign-in, which must not feed this guard's
     doctor answer about a turned-off login.
     """
     state = "unknown"
@@ -154,7 +154,7 @@ def _guard_one(ctx: JobContext, app_id: str) -> None:
         return
     if own_login_ready(ctx, app_id) != "off":
         return
-    target = m.auth.default if m.auth.default != "app" else (m.sso_mode or "sso")  # the app's one SSO mode (WP-244)
+    target = m.auth.default if m.auth.default != "app" else (m.sso_mode or "sso")  # the app's one SSO mode
     def switch() -> bool:
         now = records.get_app(rt.db, app_id)  # the probe ran unlocked: the operator may have switched it meanwhile
         if now is None or not now.installed or now.auth_mode != "app":
@@ -209,7 +209,7 @@ def _needed(rt: Any) -> bool:
 
 
 def _submit_if_needed(rt: Any) -> int | None:
-    """Submit the job unless it is provably a no-op (WP-313): no job when no app is in ``app`` mode. A failing check submits."""
+    """Submit the job unless it is provably a no-op: no job when no app is in ``app`` mode. A failing check submits."""
     try:
         if not _needed(rt):
             return None

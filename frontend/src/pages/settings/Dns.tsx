@@ -14,7 +14,7 @@ import { PageHeader } from '../../components/ui/PageHeader'
 import { Panel } from '../../components/ui/Panel'
 import { Tabs, type TabItem } from '../../components/ui/Tabs'
 
-/** Settings → DNS (WP-204): mode, facts, then the plan, review queue, manual rows, import and backups as tabs.
+/** Settings → DNS: mode, facts, then the plan, review queue, manual rows, import and backups as tabs.
  *  Every panel mounts once and is only hidden when its tab is inactive, so drafts and fetched lists survive a
  *  tab switch. The plan remount counters (`plan`, `side`) keep their exact meaning. */
 export function Dns() {

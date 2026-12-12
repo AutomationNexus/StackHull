@@ -1,15 +1,15 @@
-"""crossseed hooks: the managed ``config.js`` block, the v1 split and the four links (LINKS section 5.2, ADR-047, ADR-054).
+"""crossseed hooks: the managed ``config.js`` block, the v1 split and the four links.
 
 Notes
 -----
-Verified by the M4 gate (WP-38, run 2): the daemon starts with an empty ``torrentClients`` (``action: "save"`` until
+Verified on a real host: the daemon starts with an empty ``torrentClients`` (``action: "save"`` until
 the qBittorrent link exists) and reads ``/config/config.js`` as the manifest's uid. Checked in the v6.13.9 source:
 ``torrentDir`` needs at least one ``*.fastresume`` in it when a qBittorrent client is configured, and a fresh
-qBittorrent has none, so the qBittorrent link sets ``useClientTorrents: true`` with ``torrentDir: null`` (ADR-054);
+qBittorrent has none, so the qBittorrent link sets ``useClientTorrents: true`` with ``torrentDir: null``;
 the two are refused together. ``action: save`` with ``linkDirs`` logs an error, so ``linkDirs`` is set only with
 ``inject`` (which needs ``linkDirs`` unless ``matchMode`` is strict). The hooks write the file, and the qBittorrent
-link creates ``<data_root>/cross-seeds`` when it is the link dir and absent (WP-118); the reconciler restarts
-crossseed once after a sync that changed it (LINKS rule 11, ADR-040).
+link creates ``<data_root>/cross-seeds`` when it is the link dir and absent; the reconciler restarts
+crossseed once after a sync that changed it (LINKS rule 11).
 """
 
 from __future__ import annotations
@@ -90,7 +90,7 @@ def _edit(ctx, mutate):
 
 
 def link_torrent_client(ctx, provider):
-    """Point ``torrentClients`` at qBittorrent, read its torrents through the API and ``inject`` with ``linkDirs`` (R9)."""
+    """Point ``torrentClients`` at qBittorrent, read its torrents through the API and ``inject`` with ``linkDirs``."""
     user, password = provider.secret("webui_username").reveal(), provider.secret("webui_password").reveal()
     enc = quote_userinfo(password)
     ctx.remember(password)

@@ -1,4 +1,4 @@
-"""The ``dns.*`` doctor checks (WP-203): the truth about DNS management, from the last ``dns.reconcile`` run.
+"""The ``dns.*`` doctor checks: the truth about DNS management, from the last ``dns.reconcile`` run.
 
 Every check but ``dns.mode`` and ``dns.token_scope`` (an ``ok`` saying it was not checked, no call) is silent
 (``None``) while ``dns.mode`` is ``off``. They read what the last run
@@ -36,7 +36,7 @@ PTR_TIMEOUT = 5.0
 LIVE_TIMEOUT = 3.0  # the live DNS probes' per-resolver timeout (s)
 TOKEN_FIX = ("a Cloudflare API token with Zone:Read and DNS:Edit for the zone "
              "(DNS Read/Edit also covers the DNSSEC status read used by TLSA)")  # fmt: skip
-TOKEN_SET = "store it with `cs cert cloudflare-token` (reads stdin) or under Networking → Domain & certs"  # WP-205
+TOKEN_SET = "store it with `cs cert cloudflare-token` (reads stdin) or under Networking → Domain & certs"
 PENDING_FIX = "review them with `cs dns pending` or under Settings → DNS"
 DS_FIX = "check the DS record at your registrar (Cloudflare's DNSSEC page shows what to publish)"
 MODES = {"off": "DNS management off (StackHull does not touch the zone)", "review": "review (StackHull plans, never writes)",
@@ -144,7 +144,7 @@ def _probe_token(ctx: CheckContext, zone: str) -> tuple[str, str]:
 def check_token_scope(ctx: CheckContext) -> CheckResult | None:
     """``dns.token_scope``: the stored token is valid and sees the zone; a 403 on a write in the last run warns.
 
-    While ``dns.mode`` is ``off`` it makes no Cloudflare call and says so (WP-214).
+    While ``dns.mode`` is ``off`` it makes no Cloudflare call and says so.
     """
     dns = getattr(ctx.settings, "dns", None)
     if dns is not None and dns.mode == "off":
@@ -410,7 +410,7 @@ def check_tlsa(ctx: CheckContext) -> CheckResult | None:
 def check_lan_rewrites(ctx: CheckContext) -> CheckResult | None:
     """``dns.lan_rewrites``: AdGuard's LAN rules from ``lan_last`` (counts, masked conflicts, reason class).
 
-    Warns while unscoped legacy rewrites (the pre WP-229 ledger) exist, and when the feature is on but the LAN
+    Warns while unscoped legacy rewrites (the older unscoped ledger) exist, and when the feature is on but the LAN
     subnet is unknown so no scoped rule can be written.
 
     The wildcard is never a LAN rewrite by design (it would shadow every non-StackHull name), so it is never warned on.
@@ -418,7 +418,7 @@ def check_lan_rewrites(ctx: CheckContext) -> CheckResult | None:
     if not _on(ctx) or not _installed(ctx, lan.APP):
         return None
     legacy = lan.ledger(_view(ctx))
-    if legacy:  # WP-229: plain rewrites answer remote DoT/DoQ/DoH clients too; the next DNS run removes them
+    if legacy:  # plain rewrites answer remote DoT/DoQ/DoH clients too; the next DNS run removes them
         return CheckResult(LAN, "warn", f"{len(legacy)} unscoped AdGuard rewrite(s) from StackHull still exist: they "
                            "answer remote clients with private LAN addresses",
                            "wait for the next DNS run (or run `cs dns apply`), it removes them", {"legacy": len(legacy)})  # fmt: skip
@@ -482,7 +482,7 @@ def check_mail(ctx: CheckContext) -> CheckResult | None:
                      "policy-compliant senders fail on it")  # fmt: skip
     if served is not None and served != want:
         warns.append(f"Stalwart still serves the MTA-STS mode {served}, the setting is {want}")
-    if retry and retry["state"] == "failed":  # WP-214: the redeploy that renders the policy failed
+    if retry and retry["state"] == "failed":  # the redeploy that renders the policy failed
         warns.append(f"Stalwart's redeploy for the MTA-STS mode {retry['want']} failed "
                      f"(retried {retry['attempt']} of {mail.STS_RETRY_MAX}; a later DNS run tries again)")  # fmt: skip
     elif retry and retry["state"] == "gave_up":
