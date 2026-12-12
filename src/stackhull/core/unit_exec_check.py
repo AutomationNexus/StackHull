@@ -2,7 +2,8 @@
 
 Notes
 -----
-The unit of an /opt/stackhull install starts ``EXEC_PATH``. A unit written by an earlier install can name
+The unit of an /opt/stackhull install starts ``EXEC_PATH``. At the same start, the command links on PATH that
+still point at an earlier entry point are re-pointed (``cli_link.repoint_links``). A unit written by an earlier install can name
 another entry point of the same venv; ``serve`` points it at ``EXEC_PATH`` when it starts (``ensure_at_start``)
 and reloads systemd, without restarting anything. The check reports a unit that still names the earlier entry
 point (the rewrite failed, or the service has not started since). A unit that starts anything else is the
@@ -18,7 +19,7 @@ from types import ModuleType
 
 from stackhull.core import naming
 from stackhull.core.checks import CheckContext, CheckResult, register_check
-from stackhull.core.cli_link import is_opt_install
+from stackhull.core.cli_link import is_opt_install, repoint_links
 from stackhull.core.systemd import SystemdError
 
 CHECK = "install.unit_exec"
@@ -38,9 +39,17 @@ def _unit() -> ModuleType:
 
 
 def ensure_at_start() -> bool:
-    """Run ``ensure_unit_exec`` for an /opt/stackhull install; never raises. Return True when the unit changed."""
+    """Run ``ensure_unit_exec`` and ``repoint_links`` for an /opt/stackhull install; never raises.
+
+    Return True when the unit changed.
+    """
     if not is_opt_install():
         return False
+    try:
+        for link in repoint_links():
+            log.warning("%s now points at the current entry point", link)
+    except OSError as exc:
+        log.warning("could not re-point a command link: %s", type(exc).__name__)
     unit = _unit()
     try:
         changed = unit.ensure_unit_exec(installed_unit_path())

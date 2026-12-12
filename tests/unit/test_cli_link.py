@@ -14,6 +14,7 @@ from stackhull.core import cli_link
 from stackhull.core.checks import CheckContext
 
 TARGET = "/opt/stackhull/current/bin/stackhull"
+OLD = "/opt/stackhull/current/bin/cs"
 
 
 @pytest.fixture
@@ -208,3 +209,34 @@ def test_the_target_host_shape_still_gets_the_link(host, tmp_path):
     assert "linked" in cli_link.fix_cli_link(euid=0)
     assert os.readlink(link_path(host)) == TARGET
     assert cli_link.check_cli_link(ctx()).status == "ok"
+
+
+def test_cli_link_repair_points_at_the_long_command(host):
+    """Both command links an earlier install made point at the other entry point: the fix re-points them."""
+    cs_link = host / "usr/local/bin/cs"
+    for link in (cs_link, link_path(host)):
+        link.symlink_to(OLD)
+    res = cli_link.check_cli_link(ctx())
+    assert res.status == "warn" and OLD in res.summary and res.hint == "cs doctor --fix install.cli_link"
+    out = cli_link.fix_cli_link(euid=0)
+    assert "re-pointed" in out and out.endswith("already linked")
+    assert os.readlink(cs_link) == TARGET and os.readlink(link_path(host)) == TARGET
+    assert cli_link.check_cli_link(ctx()).status == "ok"
+    assert cli_link.fix_cli_link(euid=0) == "already linked"
+    assert not [p.name for p in (host / "usr/local/bin").iterdir() if p.name.startswith(".")]  # no temp link left
+
+
+def test_a_link_to_the_earlier_entry_point_still_counts_as_working(host):
+    link_path(host).symlink_to(OLD)
+    assert cli_link._usable(link_path(host))
+    (host / "opt/stackhull/current/bin/cs").unlink()
+    assert not cli_link._usable(link_path(host))
+
+
+def test_repointing_leaves_foreign_links_alone(host):
+    cs_link = host / "usr/local/bin/cs"
+    cs_link.symlink_to("/usr/bin/somebody-elses-cs")
+    link_path(host).symlink_to("/opt/stackhull/venv-1.0.2/bin/cs")  # a pinned venv is the operator's choice
+    assert cli_link.repoint_links() == []
+    assert os.readlink(cs_link) == "/usr/bin/somebody-elses-cs"
+    assert os.readlink(link_path(host)) == "/opt/stackhull/venv-1.0.2/bin/cs"

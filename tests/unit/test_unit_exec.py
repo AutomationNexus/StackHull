@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -137,3 +138,16 @@ def test_doctor_reports_the_unit_exec(host):
     assert res.status == "ok" and "left alone" in res.summary
     host.unit.unlink()
     assert unit_exec_check.check_unit_exec(ctx()) is None
+
+
+def test_the_start_also_repoints_the_command_links(host, monkeypatch):
+    bin_dir = host.root / "usr/local/bin"
+    bin_dir.mkdir(parents=True)
+    try:
+        (bin_dir / "cs").symlink_to(OLD)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    (bin_dir / "stackhull").symlink_to("/somewhere/else")
+    started(monkeypatch)()
+    assert os.readlink(bin_dir / "cs") == NEW and os.readlink(bin_dir / "stackhull") == "/somewhere/else"
+    assert Recorder.calls == ["daemon-reload"]
