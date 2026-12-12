@@ -308,7 +308,7 @@ def _stop_quietly(ctx: JobContext, app_id: str) -> None:
         res = rt.docker.compose_stop(ProjectName.for_app(app_id), stack, on_line=ctx.log)
         if not res.ok:
             ctx.log(f"warning: stopping {naming.project(app_id)} before removing the imported files failed")
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:
         ctx.log(f"warning: stopping {naming.project(app_id)} before removing the imported files failed: {err}")
 
 
