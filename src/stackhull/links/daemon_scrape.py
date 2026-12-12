@@ -23,11 +23,12 @@ from stackhull.core import locks
 from stackhull.core.runtime import bridge_endpoint
 from stackhull.core.secrets import SecretNotFound
 from stackhull.lifecycle import records
+from stackhull.core import naming
 
 log = logging.getLogger(__name__)
 
 NAME = "metrics_scrape_token"
-JOB = "cs-daemon"  # the scrape job and its ``cs_app`` label; a test pins that no app id equals it
+JOB = naming.SCRAPE_JOB  # the scrape job and its ``cs_app`` label; a test pins that no app id equals it
 PATH = "/api/metrics"
 APP = "prometheus"
 LOCK_WAIT_S = 5.0  # how long the sync waits for ``app:prometheus``; busy or out of order skips (the next sync repairs)
