@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures'
 
-// WP-337(e): the seeded server has the DNS plan of its example.com domain in memory but no Cloudflare token
+// the seeded server has the DNS plan of its example.com domain in memory but no Cloudflare token
 // (tests/e2e/server.py `seed_ops_rows`). The page must show that plan, say the token is not stored, and never
 // print a token value. @fake-only: the plan is a fixture a real host only has after a Cloudflare run.
 test('@fake-only DNS shows the seeded plan and no provider token', async ({ page }) => {
@@ -13,7 +13,7 @@ test('@fake-only DNS shows the seeded plan and no provider token', async ({ page
   await expect(mode.getByText('not stored')).toBeVisible()
   await expect(mode.getByRole('button', { name: 'Run now' })).toBeDisabled()
 
-  // exact: the page also has the WP-351 wrappers "DNS records" and "DNS manual records" as regions (a
+  // exact: the page also has the wrappers "DNS records" and "DNS manual records" as regions (a
   // substring match on "Records" would hit all three panels).
   const plan = page.getByRole('region', { name: 'Records', exact: true })
   const table = plan.getByRole('table', { name: 'DNS records' })

@@ -1,4 +1,4 @@
-"""Doctor check ``updates.ceiling``: releases above the tested ceiling, and the stops the catalog records (WP-349b).
+"""Doctor check ``updates.ceiling``: releases above the tested ceiling, and the stops the catalog records.
 
 Notes
 -----

@@ -1,4 +1,4 @@
-"""Carry v1's ACME settings into the ``certs`` settings group (WP-189, MIGRATION section 5 step 4).
+"""Carry v1's ACME settings into the ``certs`` settings group.
 
 Step 4 imports v1's certificate; this makes StackHull able to renew it. From v1 Traefik's resolver
 (``v1_acme``) and the imported certificate:

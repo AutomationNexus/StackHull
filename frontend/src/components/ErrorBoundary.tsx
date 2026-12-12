@@ -1,7 +1,7 @@
-/* Route-level error boundary (v1.5 M1): a page that throws shows a panel in place of its own content, so the
+/* Route-level error boundary: a page that throws shows a panel in place of its own content, so the
    shell's nav and topbar keep working. App.tsx keys it by pathname, so leaving the broken page resets it.
    A page chunk that no longer exists (a tab left open across a self-update asks for a hashed file the new
-   wheel dropped, or a daemon restart or network blip, WP-334) is not a crash: it gets a Reload prompt instead of
+   wheel dropped, or a daemon restart or network blip) is not a crash: it gets a Reload prompt instead of
    an error id. */
 import { Component, createRef, type ErrorInfo, type ReactNode } from 'react'
 import { Link } from 'react-router'

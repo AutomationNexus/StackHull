@@ -10,8 +10,8 @@ type Row = Schemas['UpdateOut']
 
 /**
  * What one container's update offer means, shared by the Updates page and an app's Actions tab: the version move
- * and its bump, why it is blocked, a skip or hold, a notice, the app's own release notes read on request
- * (WP-250), and the upstream's own notes page as a link.
+ * and its bump, why it is blocked, a skip or hold, a notice, the app's own release notes read on request,,
+ * and the upstream's own notes page as a link.
  */
 export function OfferSummary({ r, label }: { r: Row; label?: string }) {
   const offer = r.available_tag
@@ -27,7 +27,7 @@ export function OfferSummary({ r, label }: { r: Row; label?: string }) {
           {r.bump === 'track_manual' && <Badge>manual only</Badge>}
         </p>
       )}
-      {/* WP-2: a digest-only move keeps the tag, so the move is the digest — the same diff, one line down. */}
+      {/* a digest-only move keeps the tag, so the move is the digest — the same diff, one line down. */}
       {!offer && r.available_digest && (
         <p className="nu-version">
           {label && <strong>{`${label}: `}</strong>}

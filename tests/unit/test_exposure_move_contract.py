@@ -1,4 +1,4 @@
-"""WP-261j: every bundled app, every exposure move its manifest allows: ports, edge, DNS, certificates and sign-in agree.
+"""Every bundled app, every exposure move its manifest allows: ports, edge, DNS, certificates and sign-in agree.
 
 The contract runs the real job body (``edge.set_app_edge``) with a redeploy that only allocates the ports, the real
 ``render_edge`` and the real DNS and certificate name sets. It asserts what the files and tables say after the move,
@@ -88,7 +88,7 @@ def test_a_move_leaves_the_edge_ports_dns_certs_and_sign_in_consistent(world, ap
     assert dns_names(rt, m) == (set() if dst == "internal" else hosts)
     web = ("main", m.http_port, "tcp")
     if m.http_port:
-        # WP-323a: host ports follow the exposure; a move clears the grandfather flag, so internal publishes nothing
+        # host ports follow the exposure; a move clears the grandfather flag, so internal publishes nothing
         assert (web in binds(rt, m)) == (dst == "lan" or (web in declared(m) and dst != "internal"))
     if dst == "lan" and m.own_login and "app" in m.auth_allowed:
         assert rec.auth_mode == "app"  # a LAN port skips StackHull sign-in: the app's own login is what is there

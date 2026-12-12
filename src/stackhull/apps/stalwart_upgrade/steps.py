@@ -1,4 +1,4 @@
-"""The phases of ``stalwart.upgrade`` (WP-215e): P1 snapshot + dump, P2 convert, P3 migrate, P4 cutover, P5 verify, R.
+"""The phases of ``stalwart.upgrade``: P1 snapshot + dump, P2 convert, P3 migrate, P4 cutover, P5 verify, R.
 
 Directories. ``live`` is the generation-0 mount (``/opt/stalwart``: ``etc/config.toml`` and ``data/``) and is
 never written from P1 to P5. ``work`` is ``<config_root>/.cs-stalwart-upgrade`` (0700: the dump holds secrets;
@@ -11,7 +11,7 @@ is byte-for-byte what it was.
 
 Secrets. The 0.15 admin password is the stored ``stalwart.admin_password`` (the fallback ``admin``); the 0.16
 recovery password is random, in memory only, and goes to the daemon as the env of the one-shot 0.16 container and
-of the CLI container (D33). Both are registered for redaction before any log line can carry them.
+of the CLI container. Both are registered for redaction before any log line can carry them.
 
 Network and HTTP are module-level seams (``_dump_015``, ``_wait_ready``, ``_verify_g1``) so the job is tested
 against the fake controller; the real ones run on the VM gate.
@@ -36,7 +36,7 @@ from typing import Any
 
 from stackhull.apps import generations
 from stackhull.apps import stalwart_upgrade as su
-from stackhull.apps.generation_upgrade.guards import tree_hash  # the 0.15 dir proof (shared, WP-233a)
+from stackhull.apps.generation_upgrade.guards import tree_hash  # the 0.15 dir proof (shared)
 from stackhull.apps.stalwart.hooks import CERT_FILES, STORE_CONFIG
 from stackhull.core import redaction
 from stackhull.docker.controller import OneshotMount
@@ -97,7 +97,7 @@ class Dirs:
 
     @classmethod
     def at(cls, live: str | Path, root: str | Path) -> Dirs:
-        """Return the layout for the generation-0 dir ``live``, the work dir under the config ``root`` (S1).
+        """Return the layout for the generation-0 dir ``live``, the work dir under the config ``root``.
 
         Raises ``UpgradeError`` when ``live`` is empty or the work dir is a symlink or resolves outside ``root``.
         """
@@ -467,7 +467,7 @@ CLI_LOG_LINES = 30  # the last lines of a failed ``stalwart-cli apply`` that go 
 
 
 def apply_016(ctx: Any, d: Dirs) -> None:
-    """Apply the converted export to 0.16.27 in recovery mode, on the copy (D33: the admin is only its env)."""
+    """Apply the converted export to 0.16.27 in recovery mode, on the copy (the admin is only its env)."""
     rt = ctx.runtime
     ctx.step("apply to 0.16.27 (recovery mode, on the copy)")
     password = secrets.token_urlsafe(32)
@@ -574,7 +574,7 @@ def cutover_images(rt: Any) -> dict[str, dict[str, str]]:
 
 
 def p4_cutover(ctx: Any, images: dict[str, dict[str, str]]) -> None:
-    """Record generation 1 and deploy the 1.2.x manifest: its ``configure`` (WP-215c) and the StackHull admin (WP-215d)."""
+    """Record generation 1 and deploy the 1.2.x manifest: its ``configure`` and the StackHull admin."""
     from stackhull.lifecycle import redeploy
 
     generations.set_generation(ctx.runtime.db, APP, 1, job_id=str(ctx.job_id))
@@ -639,7 +639,7 @@ def rollback_before(ctx: Any, d: Dirs, before: str | None) -> bool | None:
     """Exact rollback before the cutover: drop the work dir and ``g1``, prove the 0.15 dir, then start 0.15.5.
 
     ``before`` is the ``tree_hash`` taken right after the P1 stop (``None`` when the failure came earlier). The
-    hash is compared before 0.15.5 starts (S5): ``True`` unchanged and started, ``None`` never stopped (started
+    hash is compared before 0.15.5 starts: ``True`` unchanged and started, ``None`` never stopped (started
     again), ``False`` changed: 0.15.5 is NOT started and the caller asks for the snapshot restore.
     """
     from stackhull.lifecycle import redeploy
@@ -688,7 +688,7 @@ def rollback_after(ctx: Any, d: Dirs, set_id: str, locks: tuple[str, ...], image
         generations.clear_generation(rt.db, APP)
     _restore(ctx, restore, set_id)
     with ctx.locked(*locks):
-        # S6: the restore ran unlocked, so an update or redeploy may have landed since the first block. Only the
+        # the restore ran unlocked, so an update or redeploy may have landed since the first block. Only the
         # generation part of the recheck applies: the 1.2.x tag is still the active one until the redeploy below.
         from stackhull.apps.stalwart_upgrade import preflight as pf
 
@@ -698,7 +698,7 @@ def rollback_after(ctx: Any, d: Dirs, set_id: str, locks: tuple[str, ...], image
         from stackhull.lifecycle import records
 
         # the stop above (or P1's) recorded `stopped`: a cancel before the cutover re-rendered leaves the 0.15.5
-        # render unchanged, and an unchanged render of a stopped app is a no-op (WP-215g clone drill A)
+        # render unchanged, and an unchanged render of a stopped app is a no-op
         records.set_desired_state(rt.db, APP, "running")
         redeploy.redeploy_app(ctx, APP, images=images)  # re-render 0.15.5 (generation 0) and start it
     drop_work(d)

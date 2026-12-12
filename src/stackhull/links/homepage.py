@@ -1,9 +1,9 @@
-"""The files Homepage's hooks write: the tiles, the widgets and the socket-proxy server (WP-272).
+"""The files Homepage's hooks write: the tiles, the widgets and the socket-proxy server.
 
 Notes
 -----
 ``docker.yaml`` names the StackHull socket proxy as server ``cs``; every tile carries ``server: cs`` and
-``container: cs-<id>`` so Homepage shows that container's status (and, through the ADR-091 amendment that allows
+``container: cs-<id>`` so Homepage shows that container's status (and, through the allowlist entry that allows
 ``stats`` for this app alone, its cpu/memory/network figures). ``services.yaml`` holds one group per StackHull stack, one
 tile per installed app with a public address, and a widget for each linked provider Homepage has one for.
 ``settings.yaml`` carries the title and the layout. All three are written into the app's config dir (mounted at
@@ -12,7 +12,7 @@ tile per installed app with a public address, and a widget for each linked provi
 
 The text is built here (``yaml.safe_dump``) and not in a template, for the reason ``links/observe.py`` gives: a
 provider's name, host or key never reaches a YAML scalar unescaped this way. It lives in ``links`` and not in
-``apps/homepage/hooks.py`` because a hook may import only ``lifecycle.hooks`` and ``links.*`` (SECURITY S10).
+``apps/homepage/hooks.py`` because a hook may import only ``lifecycle.hooks`` and ``links.*``.
 
 Keys: a widget's key is written into ``services.yaml``, which is written with ``secret=True`` (0640,
 root:<pgid>) and never logged. Homepage's ``{{HOMEPAGE_FILE_*}}`` substitution needs one statically named
@@ -74,7 +74,7 @@ def widget(ctx: Any, provider: Any) -> dict[str, Any] | None:
         ctx.progress(f"homepage: {provider.id} has no key stored yet; its tile stays plain")
         return None
     out: dict[str, Any] = {"type": kind, "url": provider.url, **{fields[name]: value for name, value in values.items()}}
-    if kind == "jellyfin":  # the v2 API the widget talks to (WP-272 research)
+    if kind == "jellyfin":  # the v2 API the widget talks to
         out["version"] = 2
     return out
 

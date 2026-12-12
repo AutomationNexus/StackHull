@@ -11,7 +11,7 @@ import { families, OWNER_LABEL, statusOf, type DnsPlan } from './types'
 const STATUSES = ['will create', 'will update', 'waits for review', 'listed only', 'in sync']
 
 /** The plan's records with owner and status filters; "Preview fresh plan" reads Cloudflare, writes nothing
- * (disabled while DNS is off, WP-214: off makes no Cloudflare call). */
+ * (disabled while DNS is off: off makes no Cloudflare call). */
 export function RecordsTable({ off = false }: { off?: boolean }) {
   const [all, setAll] = useState(false)
   const last = useApi<DnsPlan>(all ? '/api/dns/plan?include_kept=true' : '/api/dns/plan')
