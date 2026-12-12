@@ -297,7 +297,7 @@ def env(state_dir, tmp_path, monkeypatch):
         cfg = tmp_path / "cfg"
         monkeypatch.setattr(hookctx, "render_config_dir", lambda m, root, opts: real_config_dir(m, str(cfg), opts))
         install(rt, app)
-        rt.docker.add_container(f"cs-{app}", project=f"cs-{app}", service="main", labels={MANAGED_LABEL: "true"})
+        rt.docker.add_container(f"hull-{app}", project=f"hull-{app}", service="main", labels={MANAGED_LABEL: "true"})
         for spec in rt.registry.get(app).secrets:  # unique values; the stored row starts unknown
             value = f"pw{len(spec.name)}-{hashlib.sha256(f'{app}{spec.name}'.encode()).hexdigest()[:20]}{ODD}"
             if spec.name.endswith("username"):  # a login name stays a plain word

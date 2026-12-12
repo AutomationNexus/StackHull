@@ -46,7 +46,7 @@ def test_qbittorrent_preseed_writes_a_conf_the_fake_accepts_at_login(pilot):
 def test_qbittorrent_preseed_trusts_the_bridge_subnets_as_reverse_proxies(pilot):
     env = pilot("qbittorrent")
     s = env.rt.settings
-    # as `cs setup` leaves it: subnets recorded, gateways not (the network is created on each subnet's first address)
+    # as `hull setup` leaves it: subnets recorded, gateways not (the network is created on each subnet's first address)
     net = s.network.model_copy(update={"v4_subnet": "198.51.100.0/24", "v4_gateway": None,
                                        "v6_subnet": "2001:db8:cafe::/64", "v6_gateway": None})  # fmt: skip
     env.rt.settings = s.model_copy(update={"network": net})

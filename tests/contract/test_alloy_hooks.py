@@ -101,13 +101,13 @@ def target(app, service, name=None):
     return {
         "__address__": "172.30.0.5:80",
         "__meta_docker_container_id": "a" * 64,
-        "__meta_docker_container_name": f"/{name or 'cs-' + service}",
+        "__meta_docker_container_name": f"/{name or 'hull-' + service}",
         APP_LABEL: app,
         SERVICE_LABEL: service,
         "__meta_docker_container_label_io_stackhull_managed": "true",
         "__meta_docker_container_label_io_stackhull_tag": "1.2.3",
         "__meta_docker_container_label_secret_label": "LABELVALUE-SHOULD-NOT-SHIP",
-        "__meta_docker_container_label_com_docker_compose_project": "cs-sonarr",
+        "__meta_docker_container_label_com_docker_compose_project": "hull-sonarr",
         "__meta_docker_network_ip": "172.30.0.5",
         "__meta_docker_port_private": "80",
     }
@@ -185,7 +185,7 @@ def test_a_container_still_carrying_the_predecessors_labels_is_read_the_same(env
     """Adopted containers keep the old labels until a redeploy, so both namespaces must ship a line."""
     link(env)
     labels = shipped(env.text(), legacy_target("sonarr", "sonarr"))
-    assert labels == {"container": "cs-sonarr", "app": "sonarr", "service": "sonarr", "stream": "stdout"}
+    assert labels == {"container": "hull-sonarr", "app": "sonarr", "service": "sonarr", "stream": "stdout"}
     kept = relabel(rules(env.text(), "targets"), legacy_target("sonarr", "sonarr"))
     assert "__meta_docker_container_label_io_cognitivesystems_app" in kept  # the labels step reads the legacy twin
 
@@ -193,7 +193,7 @@ def test_a_container_still_carrying_the_predecessors_labels_is_read_the_same(env
 def test_a_log_line_carries_exactly_the_four_labels(env):
     link(env)
     labels = shipped(env.text(), target("sonarr", "sonarr"))
-    assert labels == {"container": "cs-sonarr", "app": "sonarr", "service": "sonarr", "stream": "stdout"}
+    assert labels == {"container": "hull-sonarr", "app": "sonarr", "service": "sonarr", "stream": "stdout"}
     assert shipped(env.text(), target("sonarr", "sonarr"), "stderr")["stream"] == "stderr"
     # no env, no other container label, no address, no id and no tag ever reaches a line
     assert not [k for k in labels if k.startswith("__")] and "LABELVALUE-SHOULD-NOT-SHIP" not in labels.values()
@@ -202,7 +202,7 @@ def test_a_log_line_carries_exactly_the_four_labels(env):
 def test_a_second_service_of_an_app_keeps_its_own_service_label(env):
     link(env)
     labels = shipped(env.text(), target("sonarr", "sonarr-redis"))
-    assert (labels["app"], labels["service"], labels["container"]) == ("sonarr", "sonarr-redis", "cs-sonarr-redis")
+    assert (labels["app"], labels["service"], labels["container"]) == ("sonarr", "sonarr-redis", "hull-sonarr-redis")
 
 
 def test_the_targets_step_hands_on_only_the_four_fields_the_labels_step_reads(env):
@@ -255,15 +255,15 @@ def test_an_unlink_restores_the_unlinked_form_and_restarts_alloy_itself(env):
     link(env)
     assert unlink(env) is None
     assert env.text() == obs.alloy_config(None) and "loki.write" not in env.text()
-    assert env.docker_restarts() == ["cs-alloy"]  # the reconciler restarts nothing after an unlink
+    assert env.docker_restarts() == ["hull-alloy"]  # the reconciler restarts nothing after an unlink
     assert env.config().is_file()  # the file stays: it is the template's own content again
     assert unlink(env) is None
-    assert env.docker_restarts() == ["cs-alloy"]  # already the unlinked form: nothing to restart
+    assert env.docker_restarts() == ["hull-alloy"]  # already the unlinked form: nothing to restart
 
 
 def test_an_unlink_leaves_a_stopped_alloy_alone(env):
     link(env)
-    env.rt.docker.stop_container("cs-alloy")
+    env.rt.docker.stop_container("hull-alloy")
     assert unlink(env) is None
     assert env.text() == obs.alloy_config(None) and env.docker_restarts() == []  # it reads the file at its next start
 
@@ -290,4 +290,4 @@ def test_a_provider_that_gains_auth_stops_being_pushed_to(state_dir, tmp_path, m
     (res,) = [r for r in sync(env.ctx()).results if r.consumer == "alloy"]
     assert res.status == "error" and "log-store with auth" in res.error
     assert env.config().read_text(encoding="utf-8") == obs.alloy_config(None)
-    assert env.docker_restarts() == ["cs-alloy"]  # a hand-left pipeline is dropped and Alloy stops pushing
+    assert env.docker_restarts() == ["hull-alloy"]  # a hand-left pipeline is dropped and Alloy stops pushing

@@ -84,7 +84,7 @@ def stops(env):
 
 def with_certs(env):
     env.rt.docker.add_container(
-        "cs-stalwart", project="cs-stalwart", service="main", labels={MANAGED_LABEL: "true"}, inspect_extra=CERTS
+        "hull-stalwart", project="hull-stalwart", service="main", labels={MANAGED_LABEL: "true"}, inspect_extra=CERTS
     )
 
 
@@ -138,7 +138,7 @@ def test_no_certs_mount_removes_the_certificate_keys(pilot):
     put(env)
     with_certs(env)
     assert phase(env, "configure", mode="reconcile").ok
-    env.rt.docker.add_container("cs-stalwart", project="cs-stalwart", service="main", labels={MANAGED_LABEL: "true"})
+    env.rt.docker.add_container("hull-stalwart", project="hull-stalwart", service="main", labels={MANAGED_LABEL: "true"})
     assert phase(env, "configure", mode="reconcile").ok
     assert toml_get(text(env), "certificate.cs.cert") is None
     assert toml_get(text(env), "certificate.cs.default") is None
@@ -369,13 +369,13 @@ from stackhull.links.stalwart_jmap import LISTENERS, StalwartJmap  # noqa: E402
 
 
 def g1(env, monkeypatch, *, zone=ZONE, dns_mode="review", certs=True, password=None):
-    """A generation-1 host: the row is written, the fake answers on the bridge, ``cs-admin@<zone>`` can log in."""
+    """A generation-1 host: the row is written, the fake answers on the bridge, ``hull-admin@<zone>`` can log in."""
     with_zone(env, zone, dns_mode)
     set_generation(env.rt.db, "stalwart", 1)
     if certs:
         with_certs(env)
     pw = password or env.key("stalwart", "admin_password")
-    fake = FakeStalwartJmap(f"cs-admin@{zone}", pw)
+    fake = FakeStalwartJmap(f"hull-admin@{zone}", pw)
     fake.add("Domain", name=zone)
     seed_marker(env, "1.2.4\n")  # the role step is done on this host for the newest release that adds permissions
     monkeypatch.setattr(hookctx, "_transport", fake.transport)
@@ -384,7 +384,7 @@ def g1(env, monkeypatch, *, zone=ZONE, dns_mode="review", certs=True, password=N
 
 def seed_marker(env, text):
     """Write the role-permission marker where the hook's ``config`` root is (the g1 ``etc`` mount)."""
-    path = env.dir("stalwart") / "g1" / "etc" / "cs-role-permissions"
+    path = env.dir("stalwart") / "g1" / "etc" / "hull-role-permissions"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
 
@@ -521,7 +521,7 @@ def fresh(env, monkeypatch):
     docker, net = env.rt.docker, env.rt.settings.network.name
     if net not in docker.networks:
         docker.add_network(net, subnets=["172.30.0.0/24"])
-    docker.add_container("cs-stalwart", image="example.com/stalwart:1", project="cs-stalwart", service="main",
+    docker.add_container("hull-stalwart", image="example.com/stalwart:1", project="hull-stalwart", service="main",
                          labels={MANAGED_LABEL: "true"}, networks=[net], inspect_extra=MOUNTS)
     fake = FreshStalwart(docker)
     monkeypatch.setattr(hookctx, "_transport", fake.transport)
@@ -564,11 +564,11 @@ def test_a_fresh_g1_install_bootstraps_once_and_leaves_no_helper(pilot, monkeypa
     assert call.args["labels"] == {"io.stackhull.helper": "stalwart"}
     docker = env.rt.docker
     assert not [n for n in docker.containers if n.endswith("-bootstrap")]  # removed again
-    assert docker.containers["cs-stalwart"].status == "running"  # the normal container is back
+    assert docker.containers["hull-stalwart"].status == "running"  # the normal container is back
     assert fake.helper_requests and fake.main_requests  # the helper did the setup, the app answered after
     pw = env.key("stalwart", "admin_password")
-    assert fake.logins == {f"cs-admin@{ZONE}": pw}
-    acct = fake.named("Account", "cs-admin")
+    assert fake.logins == {f"hull-admin@{ZONE}": pw}
+    acct = fake.named("Account", "hull-admin")
     assert acct["roles"] == {"@type": "Admin"} and fake.named("Domain", ZONE)
     for name, (port, *_rest) in LISTENERS.items():
         assert listener(fake, name)["bind"] == {f"[::]:{port}": True}
@@ -624,13 +624,13 @@ def test_a_failure_in_the_setup_removes_the_helper_and_restarts_the_app(pilot, m
     assert not res.ok
     docker = env.rt.docker
     assert not [n for n in docker.containers if n.endswith("-bootstrap")]
-    assert docker.containers["cs-stalwart"].status == "running"
+    assert docker.containers["hull-stalwart"].status == "running"
 
 
 def test_a_leftover_helper_of_a_dead_run_is_replaced(pilot, monkeypatch):
     env = pilot("stalwart")
     fresh(env, monkeypatch)
-    env.rt.docker.add_container("cs-stalwart-bootstrap", labels={MANAGED_LABEL: "true"})
+    env.rt.docker.add_container("hull-stalwart-bootstrap", labels={MANAGED_LABEL: "true"})
     assert phase(env, "configure", mode="install").ok
     assert not [n for n in env.rt.docker.containers if n.endswith("-bootstrap")]
 
@@ -703,7 +703,7 @@ def test_a_revoked_hook_still_leaves_the_app_running_and_no_helper(pilot, monkey
     assert not res.ok
     docker = env.rt.docker
     assert not [n for n in docker.containers if n.endswith("-bootstrap")]
-    assert docker.containers["cs-stalwart"].status == "running"
+    assert docker.containers["hull-stalwart"].status == "running"
     drops = [c for c in docker.calls if c.method == "remove_container" and c.args["name"].endswith("-bootstrap")]
     assert drops and all(c.args["force"] is True for c in drops)  # a running helper is removed by force
 
@@ -716,7 +716,7 @@ def test_too_little_time_stops_nothing(pilot, monkeypatch):
     res = phase(env, "configure", mode="install")
     assert not res.ok and "too little time" in res.message
     assert not helper_calls(env) and stops(env) == 0 and fake.writes == 0
-    assert env.rt.docker.containers["cs-stalwart"].status == "running"
+    assert env.rt.docker.containers["hull-stalwart"].status == "running"
 
 
 def test_a_fresh_install_without_a_domain_says_so(pilot, monkeypatch):
@@ -734,12 +734,12 @@ def test_the_startup_sweep_removes_a_leftover_helper_and_starts_the_app(pilot, m
     env = pilot("stalwart")
     fresh(env, monkeypatch)
     docker = env.rt.docker
-    docker.stop_container("cs-stalwart")
-    docker.add_container("cs-stalwart-bootstrap", labels={MANAGED_LABEL: "true", hookctx.HELPER_LABEL: "stalwart"})
-    docker.add_container("cs-other", labels={MANAGED_LABEL: "true"})
-    assert sweep_helpers(env.rt) == ["cs-stalwart-bootstrap"]
-    assert "cs-stalwart-bootstrap" not in docker.containers and "cs-other" in docker.containers
-    assert docker.containers["cs-stalwart"].status == "running"
+    docker.stop_container("hull-stalwart")
+    docker.add_container("hull-stalwart-bootstrap", labels={MANAGED_LABEL: "true", hookctx.HELPER_LABEL: "stalwart"})
+    docker.add_container("hull-other", labels={MANAGED_LABEL: "true"})
+    assert sweep_helpers(env.rt) == ["hull-stalwart-bootstrap"]
+    assert "hull-stalwart-bootstrap" not in docker.containers and "hull-other" in docker.containers
+    assert docker.containers["hull-stalwart"].status == "running"
     assert sweep_helpers(env.rt) == []  # nothing left: a second start changes nothing
 
 

@@ -37,7 +37,7 @@ def test_a_metrics_link_writes_the_scrape_file_of_traefik(env):
     doc = yaml.safe_load(env.scrape().read_text(encoding="utf-8"))
     assert doc == {"scrape_configs": [{
         "job_name": "traefik", "metrics_path": "/metrics",
-        "static_configs": [{"targets": ["traefik:8082"], "labels": {"cs_app": "traefik"}}]}]}  # fmt: skip
+        "static_configs": [{"targets": ["traefik:8082"], "labels": {"hull_app": "traefik"}}]}]}  # fmt: skip
     assert env.scrape().read_text(encoding="utf-8").startswith("# Managed by Stackhull")
 
 
@@ -71,16 +71,16 @@ def test_an_unlink_removes_the_file_and_restarts_prometheus_itself(env):
     (row,) = env.rt.db.connection().execute("SELECT * FROM links").fetchall()
     assert reconcile.unlink(env.ctx(), row) is None
     assert not env.scrape().exists()
-    assert env.docker_restarts() == ["cs-prometheus"]  # the reconciler restarts nothing after an unlink
+    assert env.docker_restarts() == ["hull-prometheus"]  # the reconciler restarts nothing after an unlink
     assert env.hook_files("prometheus").read_text(encoding="utf-8").strip() == ""
     assert reconcile.unlink(env.ctx(), row) is None
-    assert env.docker_restarts() == ["cs-prometheus"]  # already gone: nothing to restart
+    assert env.docker_restarts() == ["hull-prometheus"]  # already gone: nothing to restart
 
 
 def test_an_unlink_leaves_a_stopped_prometheus_alone(env):
     link(env)
     (row,) = env.rt.db.connection().execute("SELECT * FROM links").fetchall()
-    env.rt.docker.stop_container("cs-prometheus")
+    env.rt.docker.stop_container("hull-prometheus")
     assert reconcile.unlink(env.ctx(), row) is None
     assert not env.scrape().exists() and env.docker_restarts() == []  # it reads the files at its next start
 
@@ -105,7 +105,7 @@ def auth(state_dir, tmp_path, monkeypatch):
 
 
 def target(provider):
-    return [{"targets": [f"{provider}:9100"], "labels": {"cs_app": provider}}]
+    return [{"targets": [f"{provider}:9100"], "labels": {"hull_app": provider}}]
 
 
 def test_a_basic_login_sends_the_credential_file_as_the_password(auth):
@@ -179,10 +179,10 @@ def test_an_unlink_removes_the_scrape_and_the_credential_file_and_restarts_prome
     (row,) = env.rt.db.connection().execute("SELECT * FROM links").fetchall()
     assert reconcile.unlink(env.ctx(), row) is None
     assert not env.scrape().exists() and not env.cred().exists()
-    assert env.docker_restarts() == ["cs-prometheus"]  # the reconciler restarts nothing after an unlink
+    assert env.docker_restarts() == ["hull-prometheus"]  # the reconciler restarts nothing after an unlink
     assert env.hook_files("prometheus").read_text(encoding="utf-8").strip() == ""
     assert reconcile.unlink(env.ctx(), row) is None
-    assert env.docker_restarts() == ["cs-prometheus"]  # already gone: nothing to restart
+    assert env.docker_restarts() == ["hull-prometheus"]  # already gone: nothing to restart
 
 
 def test_a_credential_left_by_hand_beside_a_provider_without_auth_is_removed(env):
@@ -216,7 +216,7 @@ def test_a_provider_that_gains_a_credential_prometheus_cannot_send_stops_being_s
     assert res.status == "error" and "needs a scheme" in res.error
     assert not env.stack("prometheus", "scrape/authmetrics.yml").exists()
     assert not env.stack("prometheus", "scrape/authmetrics.cred").exists()
-    assert env.docker_restarts() == ["cs-prometheus"]  # a hand-left pair is dropped and the target with it
+    assert env.docker_restarts() == ["hull-prometheus"]  # a hand-left pair is dropped and the target with it
 
 
 def test_a_credential_a_header_cannot_hold_fails_the_link_and_the_error_never_carries_it(auth):
@@ -226,7 +226,7 @@ def test_a_credential_a_header_cannot_hold_fails_the_link_and_the_error_never_ca
     res = link(env)
     assert res.status == "error" and "cannot hold" in res.error and "has a space" not in res.error
     assert not env.scrape().exists() and not env.cred().exists()  # the earlier target and its credential are gone
-    assert env.docker_restarts() == ["cs-prometheus"]
+    assert env.docker_restarts() == ["hull-prometheus"]
 
 
 @pytest.fixture
@@ -269,7 +269,7 @@ def test_saving_the_key_queues_the_providers_sync_and_that_sync_links_kuma(kuma)
     assert yaml.safe_load(kuma.scrape().read_text(encoding="utf-8"))["scrape_configs"][0] == {
         "job_name": "uptime-kuma", "metrics_path": "/metrics",
         "basic_auth": {"username": "cs", "password_file": f"{PROM}/uptime-kuma.cred"},
-        "static_configs": [{"targets": ["uptime-kuma:3001"], "labels": {"cs_app": "uptime-kuma"}}]}  # fmt: skip
+        "static_configs": [{"targets": ["uptime-kuma:3001"], "labels": {"hull_app": "uptime-kuma"}}]}  # fmt: skip
     assert kuma.cred().read_text(encoding="utf-8") == KEY and kuma.restarts == ["prometheus"]
     assert KEY not in kuma.scrape().read_text(encoding="utf-8")
 
@@ -280,7 +280,7 @@ def test_a_key_that_is_deleted_again_takes_the_target_away(kuma):
     kuma.rt.secrets.delete("uptime-kuma.api_key")
     assert link(kuma).status == "checklist"
     assert not kuma.scrape().exists() and not kuma.cred().exists()
-    assert kuma.docker_restarts() == ["cs-prometheus"]  # the target and its credential are dropped, not left stale
+    assert kuma.docker_restarts() == ["hull-prometheus"]  # the target and its credential are dropped, not left stale
 
 
 def test_the_scrape_target_is_the_provides_port_not_the_web_port(state_dir, tmp_path, monkeypatch):

@@ -1,4 +1,4 @@
-"""Prowlarr <- flaresolverr / byparr (the ``FlareSolverr (CS)`` indexer proxy tagged ``cs-cf``)."""
+"""Prowlarr <- flaresolverr / byparr (the ``FlareSolverr (CS)`` indexer proxy tagged ``hull-cf``)."""
 
 from __future__ import annotations
 
@@ -36,9 +36,9 @@ def test_the_proxy_is_named_tagged_and_points_at_the_solver(pilot):
     assert proxy["name"] == "FlareSolverr (CS)" and proxy["implementation"] == "FlareSolverr"
     assert host(proxy) == "http://flaresolverr:8191/"
     assert env.prowlarr.proxy.value(proxy["id"], "requestTimeout") == 60
-    assert env.prowlarr.tags == {1: "cs-cf"} and proxy["tags"] == [1]
+    assert env.prowlarr.tags == {1: "hull-cf"} and proxy["tags"] == [1]
     refs = json.loads(solver_link(env)["managed_refs_json"])
-    assert [(r["kind"], r["name"]) for r in refs] == [("tag", "cs-cf"), ("indexerproxy", "FlareSolverr (CS)")]
+    assert [(r["kind"], r["name"]) for r in refs] == [("tag", "hull-cf"), ("indexerproxy", "FlareSolverr (CS)")]
     golden("prowlarr_indexer_proxy_post", proxy)
 
 
@@ -75,7 +75,7 @@ def test_switching_solvers_leaves_exactly_one_proxy_on_the_new_host(pilot):
     run(env)
     reconcile._switch_job(LinkCtx(env.rt), {"consumer": "prowlarr", "capability": "cf-solver", "provider": "byparr"})
     assert host(only_proxy(env)) == "http://byparr:8191/" and solver_link(env)["provider"] == "byparr"
-    assert list(env.prowlarr.tags.values()) == ["cs-cf"]
+    assert list(env.prowlarr.tags.values()) == ["hull-cf"]
 
 
 def test_an_existing_managed_proxy_is_updated_in_place_when_the_host_differs(pilot):
@@ -123,7 +123,7 @@ def test_unlink_keeps_a_tag_an_indexer_still_uses(pilot):
     run(env)
     env.prowlarr.tag_in_use = True
     assert unlink(LinkCtx(env.rt), solver_link(env)) is None
-    assert env.prowlarr.proxy.items == {} and env.prowlarr.tags == {1: "cs-cf"}
+    assert env.prowlarr.proxy.items == {} and env.prowlarr.tags == {1: "hull-cf"}
 
 
 def test_jackett_links_the_real_providers(pilot):
@@ -230,4 +230,4 @@ def test_the_proxy_follows_the_provider_after_flaresolverr_is_parked(pilot):
     records.mark_removed(env.rt.db, "flaresolverr")
     assert reconcile.on_app_installed(LinkCtx(env.rt), "prowlarr") is not None
     assert host(only_proxy(env)) == "http://byparr:8191/" and solver_link(env)["provider"] == "byparr"
-    assert list(env.prowlarr.tags.values()) == ["cs-cf"]
+    assert list(env.prowlarr.tags.values()) == ["hull-cf"]

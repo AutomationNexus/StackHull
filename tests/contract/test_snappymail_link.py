@@ -31,7 +31,7 @@ def boot(env):
     cfg.parent.mkdir(parents=True, exist_ok=True)
     cfg.write_text("storage.data = \"rocksdb\"" + chr(10), encoding="utf-8")
     env.rt.docker.add_container(
-        "cs-stalwart", project="cs-stalwart", service="main", labels={MANAGED_LABEL: "true"},
+        "hull-stalwart", project="hull-stalwart", service="main", labels={MANAGED_LABEL: "true"},
         inspect_extra={"Mounts": [{"Destination": "/opt/certs", "Source": "/x"}]},
     )
 

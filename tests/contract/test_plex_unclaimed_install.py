@@ -28,7 +28,7 @@ def put(env, token):
 
 
 def running(env) -> bool:
-    return bool(env.rt.docker.inspect_container("cs-plex")["State"]["Running"])
+    return bool(env.rt.docker.inspect_container("hull-plex")["State"]["Running"])
 
 
 def first_install(env) -> None:

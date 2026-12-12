@@ -58,7 +58,7 @@ def env(state_dir, tmp_path, monkeypatch):
     for app in ("qbittorrent", "crossseed", "sinkbox"):
         install(rt, app)
         dir_of(app).mkdir(parents=True, exist_ok=True)
-        rt.docker.add_container(f"cs-{app}", project=f"cs-{app}", service="main", labels={MANAGED_LABEL: "true"})
+        rt.docker.add_container(f"hull-{app}", project=f"hull-{app}", service="main", labels={MANAGED_LABEL: "true"})
     key = lambda a, n: rt.secrets.get(f"{a}.{n}").reveal()  # noqa: E731
     qb = FakeQbit((key("qbittorrent", "webui_username"), key("qbittorrent", "webui_password")))
     net = Net(qbittorrent=qb)

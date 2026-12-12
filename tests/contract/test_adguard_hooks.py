@@ -32,7 +32,7 @@ def put_conf(env, text):
 
 def test_wizard_open_one_configure_call_with_web_3000_dns_53_and_admin(infra):
     env = infra("adguard")
-    env.rt.docker.add_container("cs-adguard", project="cs-adguard", service="main", labels={MANAGED_LABEL: "true"})
+    env.rt.docker.add_container("hull-adguard", project="hull-adguard", service="main", labels={MANAGED_LABEL: "true"})
     put_conf(env, "http:\n  address: 0.0.0.0:3000\n")  # what AdGuard wrote after the wizard (DoH is set next)
     ctx = LinkCtx(env.rt)
     res = hookctx.run_phase(ctx, "adguard", "post_install", mode="install")
@@ -109,18 +109,18 @@ def test_adopt_mode_refuses_writes(infra):
 def test_configure_without_the_certs_mount_never_logs_in_through_the_real_hook_context(infra):
     # an adguard that is no certificate consumer (an adopted v1 whose password may not be recorded)
     env = infra("adguard")
-    env.rt.docker.add_container("cs-adguard", project="cs-adguard", service="main", labels={MANAGED_LABEL: "true"})
+    env.rt.docker.add_container("hull-adguard", project="hull-adguard", service="main", labels={MANAGED_LABEL: "true"})
     put_conf(env, "http:\n  address: 0.0.0.0:3000\ntls:\n  enabled: true\n  server_name: adguard.example.com\n")
     res = phase(env, "configure", mode="reconcile")
     assert res.ok and ("POST", "/control/login") not in env.adguard.requests
-    marker = env.dir("adguard") / "cs-tls.failed"
+    marker = env.dir("adguard") / "hull-tls.failed"
     assert not marker.exists(), marker.read_text()
 
 
 def test_an_adopted_v1_never_gets_the_fresh_marker_and_the_reconcile_leaves_it(infra):
     # the migration cutover runs adopt, health and configure (never post_install); none of them marks
     env = infra("adguard")
-    env.rt.docker.add_container("cs-adguard", project="cs-adguard", service="main", labels={MANAGED_LABEL: "true"})
+    env.rt.docker.add_container("hull-adguard", project="hull-adguard", service="main", labels={MANAGED_LABEL: "true"})
     text = "http:\n  address: 0.0.0.0:3000\ndns:\n  allowed_clients:\n    - phone-of-alice\n"
     put_conf(env, text)
     assert adopt(env).ok

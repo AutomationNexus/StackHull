@@ -14,7 +14,7 @@ from stackhull.apps.stalwart_upgrade import job
 from stackhull.core import jobs, redaction
 from stackhull.updates import selfrollback
 
-FAIL = "cs-role-permissions-failed"
+FAIL = "hull-role-permissions-failed"
 
 
 def put_failure(env, age, attempts=1):
@@ -37,7 +37,7 @@ def test_enable_runs_the_role_step_first_then_sets_the_flag_and_restarts(pilot, 
     assert res.ok, res.message
     assert len(role_helpers(env)) == 1 and marker(env) == "1.2"
     assert fake.single["Exchange"]["enable"] is True and fake.set_calls["Exchange"] == 1
-    assert env.rt.docker.containers["cs-stalwart"].status == "running"
+    assert env.rt.docker.containers["hull-stalwart"].status == "running"
 
 
 def test_enable_with_old_roles_writes_nothing_and_says_the_manual_fix(pilot, monkeypatch):
@@ -187,7 +187,7 @@ def test_enable_on_a_release_before_1_2_refuses_before_any_helper_boot(pilot, mo
     env = pilot("stalwart")
     existing(env, monkeypatch, tag="v1.1.1")
     res = phase(env, "exchange", True, mode="reconcile")
-    assert not res.ok and "Stalwart 1.2 is needed for Exchange" in res.message and "cs update stalwart" in res.message
+    assert not res.ok and "Stalwart 1.2 is needed for Exchange" in res.message and "hull update stalwart" in res.message
     assert phase(env, "exchange", False, mode="reconcile").message == res.message  # disable refuses too
     assert not role_helpers(env) and marker(env) is None and not rows(env, "hook.stalwart.role_migration")
 
@@ -279,7 +279,7 @@ def test_exchange_status_says_the_roles_are_not_current_when_the_marker_predates
     env = pilot("stalwart")
     existing(env, monkeypatch, tag="v1.2.4", roles=True, marker="1.2")
     assert phase(env, "exchange_status", mode="check").value["roles_current"] is False
-    (env.dir("stalwart") / "g1" / "etc" / "cs-role-permissions").write_text("1.2.4\n", encoding="utf-8")
+    (env.dir("stalwart") / "g1" / "etc" / "hull-role-permissions").write_text("1.2.4\n", encoding="utf-8")
     assert phase(env, "exchange_status", mode="check").value["roles_current"] is True
 
 

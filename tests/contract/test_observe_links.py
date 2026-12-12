@@ -17,7 +17,7 @@ def test_traefik_prometheus_and_grafana_link_themselves(state_dir, tmp_path, mon
     assert sorted((r.consumer, r.capability, r.provider, r.status) for r in report.results) == [
         ("grafana", "metrics-store", "prometheus", "ok"), ("prometheus", "metrics", "traefik", "ok")]
     assert env.stack("prometheus", "scrape/traefik.yml").is_file()
-    assert env.stack("grafana", "datasources/cs-prometheus.yml").is_file()
+    assert env.stack("grafana", "datasources/hull-prometheus.yml").is_file()
     assert sorted(env.restarts) == ["grafana", "prometheus"]  # each consumer is restarted once, to read its new file
 
 
@@ -50,9 +50,9 @@ def test_the_whole_observe_stack_wires_itself(state_dir, tmp_path, monkeypatch):
         (*row, "ok") for row in expected]
     assert sorted(p.name for p in env.stack("prometheus", "scrape").iterdir()) == [
         "alloy.yml", "loki.yml", "traefik.yml"]
-    (loki_ds,) = yaml.safe_load(env.stack("grafana", "datasources/cs-loki.yml").read_text(encoding="utf-8"))["datasources"]
+    (loki_ds,) = yaml.safe_load(env.stack("grafana", "datasources/hull-loki.yml").read_text(encoding="utf-8"))["datasources"]
     assert (loki_ds["type"], loki_ds["uid"], loki_ds["url"], loki_ds["isDefault"]) == (
-        "loki", "cs-loki", "http://loki:3100", False)  # the real Loki: a working datasource, never the default
+        "loki", "hull-loki", "http://loki:3100", False)  # the real Loki: a working datasource, never the default
     assert "http://loki:3100/loki/api/v1/push" in env.stack("alloy", "config.alloy").read_text(encoding="utf-8")
     assert sorted(env.restarts) == ["alloy", "grafana", "prometheus"]  # each consumer once, whatever its link count
 
@@ -84,9 +84,9 @@ def test_the_whole_observe_stack_with_ntfy_wires_itself(state_dir, tmp_path, mon
     assert sorted(p.name for p in env.stack("prometheus", "scrape").iterdir()) == [
         "alloy.yml", "loki.yml", "ntfy.yml", "traefik.yml"]
     assert "ntfy:9091" in env.stack("prometheus", "scrape/ntfy.yml").read_text(encoding="utf-8")  # the metrics listener
-    point = yaml.safe_load(env.stack("grafana", "alerting/cs-ntfy.yml").read_text(encoding="utf-8"))
+    point = yaml.safe_load(env.stack("grafana", "alerting/hull-ntfy.yml").read_text(encoding="utf-8"))
     (receiver,) = point["contactPoints"][0]["receivers"]
-    assert receiver["uid"] == "cs-ntfy" and receiver["settings"]["url"] == "http://ntfy:80/cs-grafana?template=grafana"
+    assert receiver["uid"] == "hull-ntfy" and receiver["settings"]["url"] == "http://ntfy:80/hull-grafana?template=grafana"
     assert sorted(env.restarts) == ["alloy", "grafana", "prometheus"]  # ntfy is never a consumer: its own configure restarts it
 
 

@@ -34,7 +34,7 @@ def test_a_mount_source_override_is_the_rendered_workspace():
     from types import SimpleNamespace
 
     path = Path(__file__).parents[2] / "src" / "stackhull" / "apps" / "code-server" / "hooks.py"
-    spec = util.spec_from_file_location("cs_code_server_hooks", path)
+    spec = util.spec_from_file_location("hull_code_server_hooks", path)
     mod = util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     ctx = SimpleNamespace(

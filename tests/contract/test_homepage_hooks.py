@@ -66,7 +66,7 @@ def test_tiles_are_one_group_per_stack_in_stack_order(pilot):
     assert [next(iter(g)) for g in doc(env)] == ["Arr automation", "Media servers", "Management", "Observe"]
     entry = tile(env, "Arr automation", "Sonarr")
     assert entry["server"] == "cs"  # docker.yaml's one server: the read-only proxy
-    assert entry["container"] == "cs-sonarr"
+    assert entry["container"] == "hull-sonarr"
     assert entry["href"] == "http://cs.example.com:8989"  # a LAN install in the pilot fixture
     assert "widget" not in entry  # an installed app alone adds no widget
 
@@ -119,7 +119,7 @@ def test_each_bundled_widget_carries_its_url_and_the_secrets_homepage_names(pilo
     assert res.ok and res.value == [ManagedRef("widget", app, name)]
     entry = tile(env, group, name)
     assert entry["widget"] == {**base, **{field: env.key(app, secret) for field, secret in secrets.items()}}
-    assert entry["container"] == f"cs-{app}" and entry["server"] == "cs"
+    assert entry["container"] == f"hull-{app}" and entry["server"] == "cs"
     assert run(env, f"unlink_{cap.replace(':', '_').replace('-', '_')}", provider=app, capability=cap).ok
     assert "widget" not in tile(env, group, name)  # the unlink drops the widget; the tile stays
 
@@ -148,7 +148,7 @@ def test_a_whisparr_movie_link_keeps_a_plain_tile(pilot):
     env = pilot("homepage", "whisparr")  # Homepage has no Whisparr widget
     assert run(env, "link_arr_movies", provider="whisparr", capability="arr:movies").ok
     entry = tile(env, "Arr automation", "Whisparr")
-    assert entry["container"] == "cs-whisparr" and "widget" not in entry
+    assert entry["container"] == "hull-whisparr" and "widget" not in entry
 
 
 def test_a_prometheus_link_puts_its_widget_on_a_plain_internal_tile(pilot):
