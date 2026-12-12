@@ -43,8 +43,8 @@ _V1_PROJECT = "cognitivesystems"
 _PROJECT_LABEL = "com.docker.compose.project"
 _PROJECT_RE = naming.PROJECT_RE
 _PROXY_VOLUME_RE = re.compile(
-    "(" + re.escape(naming.PREFIX) + r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*)-dockerapi"
-)  # an app's socket-proxy volume (WP-261b)
+    "(" + re.escape(naming.PREFIX) + r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*)-" + re.escape(naming.DOCKERAPI_KEY)
+)  # an app's socket-proxy volume
 _SERVICE_RE = re.compile(r"[a-z0-9][a-z0-9_.-]*")
 _ENV_ALLOW = ("PATH", "HOME", "LANG", "LC_ALL")
 _TAIL_LINES = 50

@@ -41,8 +41,8 @@ __all__ = [
 ]
 
 HELPER = "docker-api-proxy"  # the HELPER_IMAGES entry (WP-256)
-KEY = "dockerapi"  # the service suffix: ``<app>-dockerapi``, container ``cs-<app>-dockerapi``; no sidecar may use it
-VOLUME_KEY = "dockerapi"  # the top-level compose volume key; its real name is ``volume_name(app)``
+KEY = naming.DOCKERAPI_KEY  # the service suffix: ``<app>-dockerapi``, container ``cs-<app>-dockerapi``; no sidecar may use it
+VOLUME_KEY = naming.DOCKERAPI_KEY  # the top-level compose volume key; its real name is ``volume_name(app)``
 SOCKET_DIR = "/run/cs-dockerapi"  # where both containers see the private volume
 SOCKET = f"{SOCKET_DIR}/docker.sock"
 DOCKER_HOST = f"unix://{SOCKET}"  # what the app's main sees as ``DOCKER_HOST``

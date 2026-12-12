@@ -152,6 +152,12 @@ def test_long_app_ids_fit_independently_of_the_prefix():
     assert naming.app_of(name) == longest
 
 
+def test_the_socket_proxy_names_share_one_key():
+    assert naming.DOCKERAPI_KEY == "dockerapi"
+    assert naming.dockerapi_volume("demo") == f"{naming.PREFIX}demo-{naming.DOCKERAPI_KEY}"
+    assert naming.DOCKERAPI_MOUNT == f"/run/{naming.PREFIX}{naming.DOCKERAPI_KEY}"
+
+
 def test_names_module_imports_nothing_of_ours():
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
     imported = set()
