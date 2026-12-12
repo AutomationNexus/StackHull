@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -541,6 +542,30 @@ def test_a_finisher_that_starts_too_late_touches_nothing(host, state_dir):
     assert host.run() == "failed"
     assert host.calls == [] and target(host.opt) == "venv-1.0.0"
     assert "finisher" not in json.loads((state_dir.selfupdate / f"{TS}.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("rollback", [False, True])
+def test_a_plan_settled_while_the_finisher_waits_for_the_lock_is_not_run(opt, state_dir, monkeypatch, rollback):
+    """The collector can mark a plan failed after the finisher's first check: the re-check under the lock wins."""
+    save = su.save_rollback if rollback else su._save
+    save(state_dir, TS, **{"from": "1.0.0", "to": "1.1.0", "state": "pending", "had_db": False, "collected": False,
+                           "update_ts": TS})  # fmt: skip
+    real = su.acquire
+
+    @contextlib.contextmanager
+    def racing(*a, **k):
+        save(state_dir, TS, state="failed", reason="finisher_not_started", collected=True)  # the collector wins
+        with real(*a, **k):
+            yield
+
+    monkeypatch.setattr(su, "acquire", racing)
+    calls = []
+    systemd = SimpleNamespace(**{n: (lambda *a, n=n: calls.append(n)) for n in ("stop", "start", "is_active")})
+    assert su.finish(TS, paths=state_dir, opt=opt, health=lambda: {}, systemd=systemd, sleep=lambda s: None,
+                     wait=1, settle=0) == "failed"  # fmt: skip
+    assert calls == []
+    doc = json.loads(su.result_file(state_dir, TS, rollback=rollback).read_text(encoding="utf-8"))
+    assert (doc["state"], doc["reason"]) == ("failed", "finisher_not_started")
 
 
 def test_a_finisher_for_a_settled_plan_touches_nothing(host, state_dir):

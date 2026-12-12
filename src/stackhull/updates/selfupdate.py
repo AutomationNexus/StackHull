@@ -571,6 +571,13 @@ def finish(
     save(paths, ts, finisher=time.time())  # the first line, before any work: the plan is no longer waiting
     try:
         with acquire(LOCK, timeout=lock_timeout, owner="selfupdate.finish", paths=paths):
+            # The daemon's collector may have marked the plan failed (finisher_not_started) between the check
+            # above and its first line; read it again now the lock is held, and never run a settled plan.
+            with contextlib.suppress(OSError, ValueError):
+                doc = json.loads(plan_file.read_text(encoding="utf-8"))
+                if isinstance(doc, dict) and doc.get("state") in TERMINAL:
+                    log.warning("self-update %s: the plan already reads %s; not run", ts, doc["state"])
+                    return str(doc["state"])
             if rollback:
                 from stackhull.updates import selfrollback  # selfrollback imports this module
 
