@@ -17,6 +17,9 @@ UNIT_NAME = "stackhull.service"
 UNIT_PATH = Path("/etc/systemd/system") / UNIT_NAME
 EXEC_PATH = naming.INSTALL_TARGET
 ROOT_MARKER = naming.ROOT_MARKER
+# Entry points an earlier install started the unit with; each sits beside EXEC_PATH in every published venv.
+OLD_EXECS = (naming.CLI,)
+_EXEC_START = re.compile(r"(?m)^ExecStart=(?P<prefix>[-@:+!]*)(?P<exe>/\S+)(?P<rest>[^\n]*)$")
 
 _UNIT = """\
 [Unit]
@@ -89,3 +92,46 @@ def install_unit(
     if str(unit_path) in changed:
         (systemd or Systemd()).daemon_reload()
     return changed
+
+
+def unit_exec(unit_path: Path | None = None) -> tuple[str, str | None]:
+    """Return what the installed unit starts: ``(state, executable)``.
+
+    ``ok``: it starts ``EXEC_PATH``. ``old``: an earlier entry point (``OLD_EXECS``) in the same ``current/bin/``,
+    which ``ensure_unit_exec`` rewrites. ``custom``: anything else (another path, more than one ``ExecStart``),
+    which is the operator's and is left alone. ``missing``: no unit file.
+    """
+    path = unit_path or UNIT_PATH
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return "missing", None
+    lines = list(_EXEC_START.finditer(text))
+    if len(lines) != 1 or len(re.findall(r"(?m)^\s*ExecStart\s*=", text)) != 1:
+        return "custom", None
+    exe = lines[0]["exe"]
+    if exe == EXEC_PATH:
+        return "ok", exe
+    here, want = Path(exe), Path(EXEC_PATH)
+    if here.parent == want.parent and here.name in OLD_EXECS:
+        return "old", exe
+    return "custom", exe
+
+
+def ensure_unit_exec(unit_path: Path | None = None, systemd: Systemd | None = None) -> bool:
+    """Point the unit's ``ExecStart`` at ``EXEC_PATH`` when it names an earlier entry point; return True if it did.
+
+    Only the executable changes: its arguments and every other line stay as they are. Then systemd reloads its
+    units; nothing is started, stopped or restarted, so the new path takes effect at the next start. A unit in
+    any other state is left alone. Running it again changes nothing.
+    """
+    path = unit_path or UNIT_PATH
+    state, _ = unit_exec(path)
+    if state != "old":
+        return False
+    text = path.read_text(encoding="utf-8")
+    new = _EXEC_START.sub(lambda m: f"ExecStart={m['prefix']}{EXEC_PATH}{m['rest']}", text, count=1)
+    if not _write(path, new, path.stat().st_mode & 0o777):
+        return False
+    (systemd or Systemd()).daemon_reload()
+    return True
