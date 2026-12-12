@@ -6,6 +6,7 @@ import json
 import re
 
 from stackhull.apps.qbittorrent.sinks import DELIVERY_DIR, has_fields
+from stackhull.core import naming
 from stackhull.lifecycle.hooks import AdoptResult, LinkFailed, ManagedRef, ScopeError, SlotConflict
 from stackhull.links.harvest import ConfEditor, ensure_secret, qbit_hash_valid, qbit_pbkdf2, qbit_verify
 import stackhull.links.verify as cv
@@ -156,6 +157,7 @@ def _sync_trusted_proxies(ctx):
 SCRIPT = "/scripts/ext_webhooks.sh"
 PROGRAM = f'{SCRIPT} "%F" "%L" "%N" "%T" "%I" "%Z"'
 KEY_OK = re.compile(r"^[A-Za-z0-9._~+/=-]+$")  # sourced from a file inside single quotes: no quote can occur
+SINK_VAR = f"{naming.TAG.upper()}_SINK_"  # the prefix of a sink's variable in webhooks.env and the rendered script
 
 
 def _sinks(ctx):
@@ -166,11 +168,12 @@ def _sinks(ctx):
 def _env(ctx):
     raw = ctx.files.read("stack", "webhooks.env")
     lines = (raw or b"").decode("utf-8", "replace").splitlines()
-    return {m.group(1): m.group(2) for x in lines if (m := re.fullmatch(r"(CS_SINK_[A-Z0-9_]+_KEY)='([^']*)'", x))}
+    return {m.group(1): m.group(2) for x in lines
+            if (m := re.fullmatch(rf"({SINK_VAR}[A-Z0-9_]+_KEY)='([^']*)'", x))}  # fmt: skip
 
 
 def _var(sink_id):
-    return "CS_SINK_" + re.sub(r"[^A-Z0-9]", "_", sink_id.upper()) + "_KEY"
+    return SINK_VAR + re.sub(r"[^A-Z0-9]", "_", sink_id.upper()) + "_KEY"
 
 
 def _store(ctx, sinks, env):

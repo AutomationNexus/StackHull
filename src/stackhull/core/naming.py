@@ -154,7 +154,7 @@ EDGE_TRAEFIK_DASHBOARD = edge("traefik-dashboard")
 EDGE_MANAGER = edge("manager")
 EDGE_PING_ALLOW = edge("ping-allow")
 
-PANEL_HOST_DEFAULT = "cs"  # fixed: the panel host label a fresh install uses
+PANEL_HOST_DEFAULT = PACKAGE  # the panel host label a fresh install uses; a stored pre-rename default is migrated
 SIGNIN_PRODUCT = TAG  # the API value for "behind our sign-in"
 DNS_OWNER = TAG
 

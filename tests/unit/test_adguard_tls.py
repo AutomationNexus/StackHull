@@ -465,8 +465,8 @@ def test_a_foreign_tls_setup_is_never_overwritten_and_is_reported(foreign):
 @pytest.mark.parametrize(
     "tls,owner",
     [
-        ({"enabled": False}, "cs"),
-        ({"enabled": True, "certificate_path": CHAIN, "private_key_path": KEY}, "cs"),
+        ({"enabled": False}, "ours"),
+        ({"enabled": True, "certificate_path": CHAIN, "private_key_path": KEY}, "ours"),
         ({"enabled": True}, "none"),
         ({"enabled": True, "certificate_path": "/opt/certs//current/x.pem"}, "foreign"),
         ({"enabled": True, "certificate_path": "/opt/certsx/current/x.pem"}, "foreign"),
@@ -563,7 +563,7 @@ def test_renewal_restarts_adguard_and_re_applies_the_settings():
     ctx = make_ctx(agh)
     res = hooks.on_cert_renew(ctx, SimpleNamespace(container_paths={}))
     assert res == RenewResult(True, "t0", "t1") and ctx.docker.restarts == [
-        "cs-adguard"
+        "hull-adguard"
     ]
     (body,) = agh.posts
     assert {k: body[k] for k in WANT} == WANT and ctx.logs[-1][1]["ok"] is True
@@ -588,7 +588,7 @@ def test_renewal_fails_the_step_when_adguard_does_not_come_back(monkeypatch):
     with pytest.raises(RuntimeError, match="did not answer HTTP"):
         hooks.on_cert_renew(ctx, SimpleNamespace())
     assert (
-        ctx.docker.restarts == ["cs-adguard"] and ctx.logs == []
+        ctx.docker.restarts == ["hull-adguard"] and ctx.logs == []
     )  # not "TLS not applied": the app is down
 
 

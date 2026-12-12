@@ -16,7 +16,7 @@ def test_a_scrape_file_is_one_job_with_the_target_the_path_and_the_label():
     assert text.startswith(obs.HEADER)
     assert yaml.safe_load(text) == {"scrape_configs": [{
         "job_name": "traefik", "metrics_path": "/metrics",
-        "static_configs": [{"targets": ["traefik:8082"], "labels": {"cs_app": "traefik"}}]}]}  # fmt: skip
+        "static_configs": [{"targets": ["traefik:8082"], "labels": {"hull_app": "traefik"}}]}]}  # fmt: skip
     assert obs.scrape_file("traefik") == "scrape/traefik.yml"
 
 
@@ -35,12 +35,12 @@ def test_the_credential_file_sits_beside_the_scrape_file_and_does_not_match_a_co
 
 
 def test_a_basic_login_is_a_user_and_the_password_file():
-    assert obs.scrape_auth("kuma", "Authorization", "Basic") == {"basic_auth": {"username": "cs", "password_file": WHERE}}
+    assert obs.scrape_auth("kuma", "Authorization", "Basic") == {"basic_auth": {"username": "hull", "password_file": WHERE}}
 
 
 @pytest.mark.parametrize(("header", "scheme"), [("authorization", "basic"), ("AUTHORIZATION", "BASIC")])
 def test_the_header_and_the_scheme_are_matched_without_regard_to_case(header, scheme):
-    assert obs.scrape_auth("kuma", header, scheme) == {"basic_auth": {"username": "cs", "password_file": WHERE}}
+    assert obs.scrape_auth("kuma", header, scheme) == {"basic_auth": {"username": "hull", "password_file": WHERE}}
 
 
 @pytest.mark.parametrize("scheme", ["Bearer", "Token", "Api-Key"])
@@ -81,8 +81,8 @@ def test_a_scrape_file_with_auth_names_the_credential_file_and_holds_no_value():
     text = obs.scrape("kuma", "kuma:3001", "/metrics", auth=("Authorization", "Basic"))
     assert text.startswith(obs.HEADER) and WHERE in text
     assert yaml.safe_load(text) == {"scrape_configs": [{
-        "job_name": "kuma", "metrics_path": "/metrics", "basic_auth": {"username": "cs", "password_file": WHERE},
-        "static_configs": [{"targets": ["kuma:3001"], "labels": {"cs_app": "kuma"}}]}]}  # fmt: skip
+        "job_name": "kuma", "metrics_path": "/metrics", "basic_auth": {"username": "hull", "password_file": WHERE},
+        "static_configs": [{"targets": ["kuma:3001"], "labels": {"hull_app": "kuma"}}]}]}  # fmt: skip
 
 
 def test_a_scrape_file_with_auth_that_cannot_be_sent_is_not_built():
@@ -114,9 +114,9 @@ def test_the_refusal_of_a_credential_never_carries_it():
 def test_a_datasource_file_is_provisioned_read_only_and_proxied():
     doc = yaml.safe_load(obs.datasource("prometheus", "Prometheus", "prometheus", "http://prometheus:9090", default=True))
     assert doc == {"apiVersion": 1, "datasources": [{
-        "name": "Prometheus", "type": "prometheus", "uid": "cs-prometheus", "access": "proxy",
+        "name": "Prometheus", "type": "prometheus", "uid": "hull-prometheus", "access": "proxy",
         "url": "http://prometheus:9090", "isDefault": True, "editable": False}]}  # fmt: skip
-    assert obs.datasource_file("prometheus") == "datasources/cs-prometheus.yml"
+    assert obs.datasource_file("prometheus") == "datasources/hull-prometheus.yml"
 
 
 def test_a_name_that_looks_like_yaml_stays_a_string():
@@ -146,10 +146,10 @@ class _Docker:
 
 
 def test_only_a_running_container_is_restarted():
-    docker = _Docker({"cs-a": True, "cs-b": False})
+    docker = _Docker({"hull-a": True, "hull-b": False})
     assert obs.restart_if_running(SimpleNamespace(docker=docker)) is True
-    assert docker.restarted == ["cs-a"]
-    idle = _Docker({"cs-a": False})
+    assert docker.restarted == ["hull-a"]
+    idle = _Docker({"hull-a": False})
     assert obs.restart_if_running(SimpleNamespace(docker=idle)) is False and idle.restarted == []
     assert obs.restart_if_running(SimpleNamespace(docker=_Docker({}))) is False
 
@@ -188,8 +188,8 @@ def test_the_unlinked_config_is_comments_only_and_has_no_push_url():
 def test_the_linked_config_holds_the_whole_pipeline_in_order():
     text = obs.alloy_config("http://loki:3100/loki/api/v1/push")
     assert text.startswith(obs.ALLOY_HEADER) and text.endswith("}\n")
-    order = ['discovery.docker "cs"', 'discovery.relabel "targets"', 'discovery.relabel "labels"',
-             'loki.source.docker "cs"', 'loki.write "cs"']  # fmt: skip
+    order = ['discovery.docker "hull"', 'discovery.relabel "targets"', 'discovery.relabel "labels"',
+             'loki.source.docker "hull"', 'loki.write "hull"']  # fmt: skip
     assert [text.index(name) for name in order] == sorted(text.index(name) for name in order)
     assert "@" not in text and text.count(DOCKER_HOST) == 2  # both tokens are replaced
     assert text.count('url = "http://loki:3100/loki/api/v1/push"') == 1
@@ -208,7 +208,7 @@ def test_the_linked_pipeline_never_collects_loki_so_its_own_error_lines_never_re
             '    regex         = "loki;.*|.*;loki"\n    action        = "drop"\n  }')  # fmt: skip
     assert targets.count(drop) == 1
     assert targets.index(drop) < targets.index('"labelkeep"')
-    assert text.count("discovery.docker.cs.targets") == 1  # only the relabel reads the discovery; nothing bypasses it
+    assert text.count("discovery.docker.hull.targets") == 1  # only the relabel reads the discovery; nothing bypasses it
     assert text.count("discovery.relabel.targets.output") == 1  # and the one source reads only its output
 
 
@@ -223,9 +223,9 @@ def test_a_push_url_that_is_not_plain_http_text_never_reaches_the_file(url):
 
 
 def test_the_contact_point_url_is_the_providers_alias_port_and_path_then_the_grafana_topic_and_template():
-    assert obs.contact_point_url("ntfy", 80, "/") == "http://ntfy:80/cs-grafana?template=grafana"
-    assert obs.contact_point_url("ntfy", 80, None) == "http://ntfy:80/cs-grafana?template=grafana"
-    assert obs.contact_point_url("push.example", 8080, "/base/") == "http://push.example:8080/base/cs-grafana?template=grafana"
+    assert obs.contact_point_url("ntfy", 80, "/") == "http://ntfy:80/hull-grafana?template=grafana"
+    assert obs.contact_point_url("ntfy", 80, None) == "http://ntfy:80/hull-grafana?template=grafana"
+    assert obs.contact_point_url("push.example", 8080, "/base/") == "http://push.example:8080/base/hull-grafana?template=grafana"
 
 
 @pytest.mark.parametrize("alias", ["", "Ntfy", "nt fy", "nt/fy", "-ntfy", None])
@@ -251,10 +251,10 @@ def test_a_contact_point_is_one_webhook_receiver_with_a_bearer_credential():
     text = obs.contact_point("ntfy", "ntfy", url, scheme="Bearer", credentials="tk_abc")
     assert yaml.safe_load(text) == {"apiVersion": 1, "contactPoints": [{
         "orgId": 1, "name": "ntfy", "receivers": [{
-            "uid": "cs-ntfy", "type": "webhook", "disableResolveMessage": False, "settings": {
-                "url": "http://ntfy:80/cs-grafana?template=grafana", "httpMethod": "POST",
+            "uid": "hull-ntfy", "type": "webhook", "disableResolveMessage": False, "settings": {
+                "url": "http://ntfy:80/hull-grafana?template=grafana", "httpMethod": "POST",
                 "authorization_scheme": "Bearer", "authorization_credentials": "tk_abc"}}]}]}  # fmt: skip
-    assert obs.contact_point_file("ntfy") == "alerting/cs-ntfy.yml"
+    assert obs.contact_point_file("ntfy") == "alerting/hull-ntfy.yml"
 
 
 def test_a_contact_point_without_a_credential_has_no_authorization_key():
@@ -294,4 +294,4 @@ def test_a_webhook_url_that_is_not_plain_http_text_never_reaches_the_file(url):
 
 def test_the_contact_point_delete_file_holds_nothing_but_the_deletion():
     assert yaml.safe_load(obs.contact_point_delete("ntfy")) == {
-        "apiVersion": 1, "deleteContactPoints": [{"orgId": 1, "uid": "cs-ntfy"}]}
+        "apiVersion": 1, "deleteContactPoints": [{"orgId": 1, "uid": "hull-ntfy"}]}

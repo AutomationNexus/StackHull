@@ -13,21 +13,21 @@ delivered() {
   if [ "$2" -eq 0 ]; then
     rm -f "$DELIVERY_DIR/$1.failed" 2>/dev/null
   else
-    echo "cs-webhook: $1 failed" >&2
+    echo "hull-webhook: $1 failed" >&2
     { mkdir -p "$DELIVERY_DIR" && printf '%s %s\n' "$(date +%s)" "$2" > "$DELIVERY_DIR/$1.failed"; } 2>/dev/null
   fi
   return 0
 }
 
 curl --silent --show-error --fail --max-time 30 \
-  --header "X-Api-Key: ${CS_SINK_CROSSSEED_KEY:-}" \
+  --header "X-Api-Key: ${HULL_SINK_CROSSSEED_KEY:-}" \
   --data-urlencode "infoHash=$5" \
   "http://crossseed:2468/api/webhook" >/dev/null
 delivered "crossseed" "$?"
 
 if [ -n "$2" ]; then
   curl --silent --show-error --fail --max-time 30 \
-    --header "X-Api-Key: ${CS_SINK_SINKBOX_KEY:-}" \
+    --header "X-Api-Key: ${HULL_SINK_SINKBOX_KEY:-}" \
     --data-urlencode "source_path=$1" \
     --data-urlencode "category=$2" \
     "http://sinkbox:2470/api/webhook" >/dev/null

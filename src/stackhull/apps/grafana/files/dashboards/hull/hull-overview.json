@@ -43,7 +43,7 @@
             "uid": "${ds_prom}"
           },
           "editorMode": "code",
-          "expr": "min by (cs_app) (up)",
+          "expr": "min by (hull_app) (up)",
           "instant": true,
           "range": false,
           "refId": "A"
@@ -51,7 +51,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "displayName": "${__field.labels.cs_app}",
+          "displayName": "${__field.labels.hull_app}",
           "mappings": [
             {
               "type": "value",
@@ -729,7 +729,7 @@
         "color": {
           "mode": "palette-classic"
         },
-        "displayName": "${__field.labels.cs_app}",
+        "displayName": "${__field.labels.hull_app}",
         "unit": "short"
       },
       "overrides": []
@@ -762,7 +762,7 @@
           "uid": "${ds_prom}"
         },
         "editorMode": "code",
-        "expr": "sum by (cs_app) (sonarr_episode_missing_total)",
+        "expr": "sum by (hull_app) (sonarr_episode_missing_total)",
         "instant": true,
         "range": false,
         "refId": "A"
@@ -773,7 +773,7 @@
           "uid": "${ds_prom}"
         },
         "editorMode": "code",
-        "expr": "sum by (cs_app) (radarr_movie_missing_total)",
+        "expr": "sum by (hull_app) (radarr_movie_missing_total)",
         "instant": true,
         "range": false,
         "refId": "B"
@@ -784,7 +784,7 @@
           "uid": "${ds_prom}"
         },
         "editorMode": "code",
-        "expr": "sum by (cs_app) (lidarr_albums_missing_total)",
+        "expr": "sum by (hull_app) (lidarr_albums_missing_total)",
         "instant": true,
         "range": false,
         "refId": "C"
@@ -804,7 +804,7 @@
         "color": {
           "mode": "palette-classic"
         },
-        "displayName": "${__field.labels.cs_app}",
+        "displayName": "${__field.labels.hull_app}",
         "unit": "short"
       },
       "overrides": []
@@ -837,7 +837,7 @@
           "uid": "${ds_prom}"
         },
         "editorMode": "code",
-        "expr": "sum by (cs_app) (sonarr_episode_cutoff_unmet_total)",
+        "expr": "sum by (hull_app) (sonarr_episode_cutoff_unmet_total)",
         "instant": true,
         "range": false,
         "refId": "A"
@@ -848,7 +848,7 @@
           "uid": "${ds_prom}"
         },
         "editorMode": "code",
-        "expr": "sum by (cs_app) (radarr_movie_cutoff_unmet_total)",
+        "expr": "sum by (hull_app) (radarr_movie_cutoff_unmet_total)",
         "instant": true,
         "range": false,
         "refId": "B"
@@ -868,7 +868,7 @@
         "color": {
           "mode": "thresholds"
         },
-        "displayName": "${__field.labels.cs_app}",
+        "displayName": "${__field.labels.hull_app}",
         "unit": "short",
         "thresholds": {
           "mode": "absolute",
@@ -914,7 +914,7 @@
           "uid": "${ds_prom}"
         },
         "editorMode": "code",
-        "expr": "sum by (cs_app) (sonarr_system_health_issues) or sum by (cs_app) (radarr_system_health_issues) or sum by (cs_app) (lidarr_system_health_issues) or sum by (cs_app) (prowlarr_system_health_issues)",
+        "expr": "sum by (hull_app) (sonarr_system_health_issues) or sum by (hull_app) (radarr_system_health_issues) or sum by (hull_app) (lidarr_system_health_issues) or sum by (hull_app) (prowlarr_system_health_issues)",
         "instant": true,
         "range": false,
         "refId": "A"
@@ -934,7 +934,7 @@
         "custom": {
           "fillOpacity": 10
         },
-        "displayName": "${__field.labels.cs_app}",
+        "displayName": "${__field.labels.hull_app}",
         "min": 0,
         "unit": "Bps"
       },
@@ -965,7 +965,7 @@
           "uid": "${ds_prom}"
         },
         "editorMode": "code",
-        "expr": "sum by (cs_app) (sabnzbd_speed_bps)",
+        "expr": "sum by (hull_app) (sabnzbd_speed_bps)",
         "instant": false,
         "range": true,
         "refId": "A"
@@ -985,7 +985,7 @@
         "custom": {
           "fillOpacity": 10
         },
-        "displayName": "${__field.labels.cs_app}",
+        "displayName": "${__field.labels.hull_app}",
         "min": 0,
         "unit": "short"
       },
@@ -1016,7 +1016,7 @@
           "uid": "${ds_prom}"
         },
         "editorMode": "code",
-        "expr": "sum by (cs_app) (sabnzbd_queue_length)",
+        "expr": "sum by (hull_app) (sabnzbd_queue_length)",
         "instant": false,
         "range": true,
         "refId": "A"
@@ -1036,7 +1036,7 @@
         "custom": {
           "fillOpacity": 10
         },
-        "displayName": "${__field.labels.cs_app}",
+        "displayName": "${__field.labels.hull_app}",
         "min": 0,
         "unit": "Bps"
       },
@@ -1067,7 +1067,7 @@
           "uid": "${ds_prom}"
         },
         "editorMode": "code",
-        "expr": "sum by (cs_app) (qbittorrent_global_download_speed_bytes)",
+        "expr": "sum by (hull_app) (qbittorrent_global_download_speed_bytes)",
         "instant": false,
         "range": true,
         "refId": "A"
@@ -1087,7 +1087,7 @@
         "custom": {
           "fillOpacity": 10
         },
-        "displayName": "${__field.labels.cs_app}",
+        "displayName": "${__field.labels.hull_app}",
         "min": 0,
         "unit": "short"
       },
@@ -1118,7 +1118,7 @@
           "uid": "${ds_prom}"
         },
         "editorMode": "code",
-        "expr": "sum by (cs_app) (rate(prowlarr_history_total[5m]))",
+        "expr": "sum by (hull_app) (rate(prowlarr_history_total[5m]))",
         "instant": false,
         "range": true,
         "refId": "A"
@@ -1138,7 +1138,7 @@
         "custom": {
           "fillOpacity": 10
         },
-        "displayName": "${__field.labels.cs_app}",
+        "displayName": "${__field.labels.hull_app}",
         "min": 0,
         "unit": "short"
       },
@@ -1169,7 +1169,7 @@
           "uid": "${ds_prom}"
         },
         "editorMode": "code",
-        "expr": "sum by (cs_app) (rate(sonarr_history_total[5m])) or sum by (cs_app) (rate(radarr_history_total[5m])) or sum by (cs_app) (rate(lidarr_history_total[5m]))",
+        "expr": "sum by (hull_app) (rate(sonarr_history_total[5m])) or sum by (hull_app) (rate(radarr_history_total[5m])) or sum by (hull_app) (rate(lidarr_history_total[5m]))",
         "instant": false,
         "range": true,
         "refId": "A"
@@ -1232,7 +1232,7 @@
           "uid": "${ds_prom}"
         },
         "editorMode": "code",
-        "expr": "cs_db_connections{cs_app=\"cs-daemon\"}",
+        "expr": "hull_db_connections{hull_app=\"hull-daemon\"}",
         "instant": false,
         "legendFormat": "DB connections",
         "range": true,
@@ -1244,7 +1244,7 @@
           "uid": "${ds_prom}"
         },
         "editorMode": "code",
-        "expr": "cs_process_open_fds{cs_app=\"cs-daemon\"}",
+        "expr": "hull_process_open_fds{hull_app=\"hull-daemon\"}",
         "instant": false,
         "legendFormat": "Open fds",
         "range": true,
@@ -1295,7 +1295,7 @@
           "uid": "${ds_prom}"
         },
         "editorMode": "code",
-        "expr": "cs_jobs{cs_app=\"cs-daemon\",status=\"queued\"}",
+        "expr": "hull_jobs{hull_app=\"hull-daemon\",status=\"queued\"}",
         "instant": false,
         "legendFormat": "queued",
         "range": true,
@@ -1307,7 +1307,7 @@
           "uid": "${ds_prom}"
         },
         "editorMode": "code",
-        "expr": "cs_jobs{cs_app=\"cs-daemon\",status=\"running\"}",
+        "expr": "hull_jobs{hull_app=\"hull-daemon\",status=\"running\"}",
         "instant": false,
         "legendFormat": "running",
         "range": true,
@@ -1358,7 +1358,7 @@
           "uid": "${ds_prom}"
         },
         "editorMode": "code",
-        "expr": "cs_jobs_oldest_queued_seconds{cs_app=\"cs-daemon\"}",
+        "expr": "hull_jobs_oldest_queued_seconds{hull_app=\"hull-daemon\"}",
         "instant": false,
         "legendFormat": "oldest queued",
         "range": true,
@@ -1409,7 +1409,7 @@
           "uid": "${ds_prom}"
         },
         "editorMode": "code",
-        "expr": "cs_scheduler_lag_seconds{cs_app=\"cs-daemon\"}",
+        "expr": "hull_scheduler_lag_seconds{hull_app=\"hull-daemon\"}",
         "instant": false,
         "legendFormat": "lag",
         "range": true,
@@ -1430,7 +1430,7 @@
       {
         "current": {
           "text": "Prometheus",
-          "value": "cs-prometheus"
+          "value": "hull-prometheus"
         },
         "label": "Metrics",
         "name": "ds_prom",
@@ -1443,7 +1443,7 @@
       {
         "current": {
           "text": "Loki",
-          "value": "cs-loki"
+          "value": "hull-loki"
         },
         "label": "Logs",
         "name": "ds_loki",
@@ -1493,6 +1493,6 @@
   "timepicker": {},
   "timezone": "browser",
   "title": "Stackhull overview",
-  "uid": "cs-overview",
+  "uid": "hull-overview",
   "version": 1
 }

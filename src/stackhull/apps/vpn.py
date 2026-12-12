@@ -55,24 +55,24 @@ PORT_FILE = "/tmp/gluetun/forwarded_port"  # noqa: S108  # nosec B108 - a path i
 # the providers gluetun can ask for a forwarded port (its ``VPN_SERVICE_PROVIDER`` spelling); ``custom`` never
 FORWARDING_PROVIDERS = ("private internet access", "protonvpn", "privatevpn", "perfect privacy")
 PF_SCRIPT = "pf-up.sh"
-PF_MOUNT = "/cs/pf-up.sh"
-PF_USER_ENV, PF_PASS_ENV = "CS_PF_USER", "CS_PF_PASS"
+PF_MOUNT = f"/{naming.TAG}/pf-up.sh"
+PF_USER_ENV, PF_PASS_ENV = naming.env("PF_USER"), naming.env("PF_PASS")
 PF_SECRETS = {PF_USER_ENV: f"{FORWARD_APP}.webui_username", PF_PASS_ENV: f"{FORWARD_APP}.webui_password"}
 PF_UP_COMMAND = f"/bin/sh {PF_MOUNT} {{{{PORTS}}}}"  # gluetun fills ``{{PORTS}}`` itself
 PF_UP_SCRIPT = r"""#!/bin/sh
 # stackhull: gluetun's VPN_PORT_FORWARDING_UP_COMMAND (WP-323b). Argument 1 is the forwarded port list.
 # It sets the qBittorrent listen port through the WebUI API, in gluetun's own namespace (127.0.0.1).
-# The WebUI credentials come from the environment only (CS_PF_USER, CS_PF_PASS); this script never prints them.
+# The WebUI credentials come from the environment only (@PF_USER@, @PF_PASS@); this script never prints them.
 PORT=${1%%,*}
 case "$PORT" in
-  ''|*[!0-9]*) echo "cs-pf: no usable forwarded port" >&2; exit 1 ;;
+  ''|*[!0-9]*) echo "hull-pf: no usable forwarded port" >&2; exit 1 ;;
 esac
 if [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ]; then
-  echo "cs-pf: forwarded port out of range" >&2
+  echo "hull-pf: forwarded port out of range" >&2
   exit 1
 fi
-if [ -z "$CS_PF_USER" ] || [ -z "$CS_PF_PASS" ]; then
-  echo "cs-pf: the qBittorrent WebUI credentials are not in the environment" >&2
+if [ -z "$@PF_USER@" ] || [ -z "$@PF_PASS@" ]; then
+  echo "hull-pf: the qBittorrent WebUI credentials are not in the environment" >&2
   exit 1
 fi
 BASE="http://127.0.0.1:8080"
@@ -83,7 +83,7 @@ RC=$(mktemp) || exit 1
 ERR=$(mktemp) || exit 1
 trap 'rm -f "$BODY" "$JAR" "$RC" "$ERR"' EXIT
 enc() { printf '%s' "$1" | od -An -v -tx1 | tr -d '\n' | sed 's/  */ /g; s/ /%/g'; }
-printf 'username=%s&password=%s' "$(enc "$CS_PF_USER")" "$(enc "$CS_PF_PASS")" > "$BODY"
+printf 'username=%s&password=%s' "$(enc "$@PF_USER@")" "$(enc "$@PF_PASS@")" > "$BODY"
 # every wget has a deadline; the session cookie never goes on a command line (it would show in /proc): the
 # login saves it to a private jar, and a private wgetrc (--config) sends it back, whatever its Secure flag says
 attempt() {
@@ -107,19 +107,26 @@ while [ "$n" -lt 6 ]; do
   attempt
   rc=$?
   if [ "$rc" -eq 0 ]; then
-    echo "cs-pf: qBittorrent listen port set to $PORT"
+    echo "hull-pf: qBittorrent listen port set to $PORT"
     exit 0
   fi
   if [ "$rc" -eq 2 ]; then
-    echo "cs-pf: qBittorrent refused the WebUI credentials; not retrying" >&2
+    echo "hull-pf: qBittorrent refused the WebUI credentials; not retrying" >&2
     exit 1
   fi
   n=$((n + 1))
   sleep 5
 done
-echo "cs-pf: could not set the qBittorrent listen port after 6 attempts" >&2
+echo "hull-pf: could not set the qBittorrent listen port after 6 attempts" >&2
 exit 1
 """  # no Jinja syntax: it is rendered verbatim
+
+
+def pf_up_script() -> str:
+    """Return the port-forwarding script with this release's variable names substituted."""
+    return PF_UP_SCRIPT.replace("@PF_USER@", PF_USER_ENV).replace("@PF_PASS@", PF_PASS_ENV)
+
+
 # the per-app internal network of a VPN app's sidecars: no gateway, no NAT, so no direct egress
 SIDECAR_NET_CONTAINER = "vpn-net"  # the ``addresses`` rows that hold its subnets (``container`` column)
 

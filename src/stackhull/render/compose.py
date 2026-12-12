@@ -1066,7 +1066,7 @@ def render_shared_vpn(group: Mapping[str, Any], members: Sequence[SharedMember],
         g["extra_hosts"] = hosts
     files: dict[str, str] = {}
     if forwarding and files_dir is not None:
-        files[vpn.PF_SCRIPT] = vpn.PF_UP_SCRIPT
+        files[vpn.PF_SCRIPT] = vpn.pf_up_script()
         g["volumes"] = [*g.get("volumes", []), _bind(f"{files_dir}/{vpn.PF_SCRIPT}", vpn.PF_MOUNT, True)]
     if vpn.ipv4_only(opts):  # no ip6tables lines then: gluetun aborts the whole file on one it cannot run
         port_filter = port_filter_mod.without_v6(port_filter)

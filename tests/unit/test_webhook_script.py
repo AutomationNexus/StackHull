@@ -47,7 +47,7 @@ CROSSSEED_ONLY = (
     '  if [ "$2" -eq 0 ]; then\n'
     '    rm -f "$DELIVERY_DIR/$1.failed" 2>/dev/null\n'
     "  else\n"
-    '    echo "cs-webhook: $1 failed" >&2\n'
+    '    echo "hull-webhook: $1 failed" >&2\n'
     '    { mkdir -p "$DELIVERY_DIR" && printf \'%s %s\\n\' "$(date +%s)" "$2" > "$DELIVERY_DIR/$1.failed"; }'
     " 2>/dev/null\n"
     "  fi\n"
@@ -55,7 +55,7 @@ CROSSSEED_ONLY = (
     "}\n"
     "\n"
     "curl --silent --show-error --fail --max-time 30 \\\n"
-    '  --header "X-Api-Key: ${CS_SINK_CROSSSEED_KEY:-}" \\\n'
+    '  --header "X-Api-Key: ${HULL_SINK_CROSSSEED_KEY:-}" \\\n'
     '  --data-urlencode "infoHash=$5" \\\n'
     '  "http://crossseed:2468/api/webhook" >/dev/null\n'
     'delivered "crossseed" "$?"\n'
@@ -80,7 +80,7 @@ def run(tmp_path, sinks, args, fail=()):
         '"*) [ -n "' + "|".join(fail) + '" ] && exit 22;; esac; done\nexit 0\n', encoding="utf-8")
     (bin_dir / "curl").chmod(0o755)
     env_file = tmp_path / "webhooks.env"
-    env_file.write_text("CS_SINK_CROSSSEED_KEY='cs-secret-1'\nCS_SINK_SINKBOX_KEY='ua-secret-2'\n", encoding="utf-8")
+    env_file.write_text("HULL_SINK_CROSSSEED_KEY='cs-secret-1'\nHULL_SINK_SINKBOX_KEY='ua-secret-2'\n", encoding="utf-8")
     script = tmp_path / "ext.sh"
     text = render(sinks).replace("/scripts/webhooks.env", str(env_file))
     script.write_text(text.replace("/config/webhook-delivery", str(tmp_path / "delivery")), encoding="utf-8",

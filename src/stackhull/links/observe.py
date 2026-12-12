@@ -45,7 +45,8 @@ _CREDENTIAL = re.compile(r"[!-~]{1,512}")  # what a header value can hold: visib
 _CONTACT_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9 ._-]{0,58}[A-Za-z0-9])?")
 
 PROM_DIR = "/etc/prometheus"  # where the Prometheus container mounts ``stacks/prometheus/files`` (its app.yml)
-SCRAPE_USER = "cs"  # basic_auth wants a user name: the apps that take a key as the password (Kuma) ignore it
+SCRAPE_USER = naming.SCRAPE_USER  # basic_auth wants a user name: the apps that take a key as the password (Kuma) ignore it
+APP_LABEL = f"{naming.TAG}_app"  # the static label every scrape job carries and the dashboards group by
 _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9-]*")  # what ``ProvideAuth.scheme`` allows
 _HEADER = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?")  # an HTTP field name, no ``:``, space or CR/LF
 # The headers Prometheus owns: its config refuses ``http_headers`` that set one (prometheus/common ``reservedHeaders``;
@@ -72,12 +73,12 @@ _ALLOY_UNLINKED = ALLOY_HEADER + "// No log-store is linked: nothing reads a con
 # from the predecessor keeps its old labels (Docker labels are immutable) until its next redeploy, and a filtered
 # discovery would silently stop reading half the host's logs during the transition.
 _ALLOY_PIPELINE = """
-discovery.docker "cs" {
+discovery.docker "@COMPONENT@" {
   host = "@DOCKER_HOST@"
 }
 
 discovery.relabel "targets" {
-  targets = discovery.docker.cs.targets
+  targets = discovery.docker.@COMPONENT@.targets
 
   // only Stackhull's own containers: ours, or the predecessor's labels until a redeploy replaces them
   rule {
@@ -156,14 +157,14 @@ discovery.relabel "labels" {
   }
 }
 
-loki.source.docker "cs" {
+loki.source.docker "@COMPONENT@" {
   host          = "@DOCKER_HOST@"
   targets       = discovery.relabel.targets.output
   relabel_rules = discovery.relabel.labels.rules
-  forward_to    = [loki.write.cs.receiver]
+  forward_to    = [loki.write.@COMPONENT@.receiver]
 }
 
-loki.write "cs" {
+loki.write "@COMPONENT@" {
   endpoint {
     url = "@PUSH_URL@"
   }
@@ -189,7 +190,8 @@ def alloy_config(push_url: str | None) -> str:
         return _ALLOY_UNLINKED
     if not re.fullmatch(r"http://[A-Za-z0-9._~:/-]+", push_url):
         raise ValueError(f"not a push URL: {push_url!r}")
-    return ALLOY_HEADER + _ALLOY_PIPELINE.replace("@DOCKER_HOST@", DOCKER_HOST).replace("@PUSH_URL@", push_url)
+    return (ALLOY_HEADER + _ALLOY_PIPELINE.replace("@COMPONENT@", naming.ALLOY_COMPONENT)
+            .replace("@DOCKER_HOST@", DOCKER_HOST).replace("@PUSH_URL@", push_url))  # fmt: skip
 
 
 def _dump(data: dict[str, Any]) -> str:
@@ -243,7 +245,7 @@ def scrape_auth(provider: str, header: str, scheme: str | None) -> dict[str, Any
 
 def scrape(provider: str, target: str, path: str, *, auth: tuple[str, str | None] | None = None,
            interval: int | None = None) -> str:  # fmt: skip
-    """Return a scrape file: one job named ``provider``, the label ``cs_app`` and no credential.
+    """Return a scrape file: one job named ``provider``, the ``APP_LABEL`` label and no credential.
 
     ``auth`` is the provide's ``(header, scheme)``: the job then names the credential file (``scrape_auth``).
     ``interval`` (seconds) is the provide's own ``scrape_interval``: without it the job keeps the global 30 s.
@@ -253,20 +255,47 @@ def scrape(provider: str, target: str, path: str, *, auth: tuple[str, str | None
         job["scrape_interval"] = f"{int(interval)}s"
     if auth is not None:
         job.update(scrape_auth(provider, *auth))
-    job["static_configs"] = [{"targets": [target], "labels": {"cs_app": provider}}]
+    job["static_configs"] = [{"targets": [target], "labels": {APP_LABEL: provider}}]
     return _dump({"scrape_configs": [job]})
 
 
 def datasource_file(provider: str) -> str:
     """Return the stack-relative path of the datasource file of a ``metrics-store`` or ``log-store`` provider."""
-    return f"datasources/cs-{provider}.yml"
+    return f"datasources/{naming.TAG}-{provider}.yml"
 
 
-def datasource(provider: str, name: str, kind: str, url: str, *, default: bool) -> str:
-    """Return a provisioned datasource: uid ``cs-<provider>``, proxied by Grafana, not editable in the UI."""
-    entry = {"name": name, "type": kind, "uid": f"cs-{provider}", "access": "proxy", "url": url,
+def retired_path(rel: str) -> str:
+    """Return the name ``rel`` had before the tag rename, or ``rel`` itself when it does not carry the tag.
+
+    ``datasources/hull-prometheus.yml`` -> ``datasources/cs-prometheus.yml``. A host that ran a pre-rename
+    release still has the old file; the link's next sync replaces or removes it.
+    """
+    head, _, name = rel.rpartition("/")
+    if not name.startswith(f"{naming.TAG}-"):
+        return rel
+    return f"{head}{naming.OLD_TAG}{name[len(naming.TAG):]}"
+
+
+def retire_old(ctx: Any, rel: str) -> bool:
+    """Remove the pre-rename file of the output at ``rel``; return whether one was there (a migrating host)."""
+    old = retired_path(rel)
+    return old != rel and ctx.files.remove("stack", old)
+
+
+def datasource(provider: str, name: str, kind: str, url: str, *, default: bool, retire: bool = False) -> str:
+    """Return a provisioned datasource: uid ``<tag>-<provider>``, proxied by Grafana, not editable in the UI.
+
+    ``retire`` adds ``deleteDatasources`` for the display name, run before Grafana creates the entries of the
+    same file: the pre-rename datasource (same name, old uid) goes and the new one is created in one pass, so a
+    migrating host ends with one datasource, not two. The caller passes it only on the sync that removes the
+    pre-rename file, so it runs once.
+    """
+    entry = {"name": name, "type": kind, "uid": naming.grafana_uid(provider), "access": "proxy", "url": url,
              "isDefault": default, "editable": False}  # fmt: skip
-    return _dump({"apiVersion": 1, "datasources": [entry]})
+    data: dict[str, Any] = {"apiVersion": 1, "datasources": [entry]}
+    if retire:
+        data = {"apiVersion": 1, "deleteDatasources": [{"name": name, "orgId": ORG_ID}], "datasources": [entry]}
+    return _dump(data)
 
 
 def datasource_delete(name: str) -> str:
@@ -276,7 +305,7 @@ def datasource_delete(name: str) -> str:
 
 def contact_point_file(provider: str) -> str:
     """Return the stack-relative path of the contact-point file of an ``alert-sink`` provider."""
-    return f"alerting/cs-{provider}.yml"
+    return f"alerting/{naming.TAG}-{provider}.yml"
 
 
 def contact_point_url(alias: str, port: int | None, path: str | None) -> str:
@@ -292,11 +321,12 @@ def contact_point_url(alias: str, port: int | None, path: str | None) -> str:
 
 
 def contact_point(provider: str, name: str, url: str, *, scheme: str | None = None,
-                  credentials: str | None = None) -> str:  # fmt: skip
-    """Return a provisioned contact point: uid ``cs-<provider>``, one webhook receiver POSTing to ``url``.
+                  credentials: str | None = None, retire: bool = False) -> str:  # fmt: skip
+    """Return a provisioned contact point: uid ``<tag>-<provider>``, one webhook receiver POSTing to ``url``.
 
     ``scheme`` and ``credentials`` (both or neither) are Grafana's ``Authorization`` header: ``<scheme> <credentials>``.
-    The file holds the credential, so write it with the secret flag.
+    The file holds the credential, so write it with the secret flag. ``retire`` first deletes the contact point of
+    the pre-rename uid (by uid, so nothing else is touched) on the one sync that removes the old file.
     """
     if _CONTACT_NAME.fullmatch(name) is None:
         raise ValueError(f"not a contact point name: {name!r}")
@@ -311,13 +341,18 @@ def contact_point(provider: str, name: str, url: str, *, scheme: str | None = No
         if not isinstance(scheme, str) or re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", scheme) is None:
             raise ValueError(f"not an authorization scheme: {scheme!r}")
         settings.update(authorization_scheme=scheme, authorization_credentials=credentials)
-    receiver = {"uid": f"cs-{provider}", "type": "webhook", "settings": settings, "disableResolveMessage": False}
-    return _dump({"apiVersion": 1, "contactPoints": [{"orgId": ORG_ID, "name": name, "receivers": [receiver]}]})
+    receiver = {"uid": naming.grafana_uid(provider), "type": "webhook", "settings": settings, "disableResolveMessage": False}
+    data: dict[str, Any] = {"apiVersion": 1, "contactPoints": [{"orgId": ORG_ID, "name": name, "receivers": [receiver]}]}
+    if retire:
+        old = f"{naming.OLD_TAG}-{provider}"
+        data = {"apiVersion": 1, "deleteContactPoints": [{"orgId": ORG_ID, "uid": old}],
+                "contactPoints": data["contactPoints"]}  # fmt: skip
+    return _dump(data)
 
 
 def contact_point_delete(provider: str) -> str:
     """Return the file that deletes the contact point of ``provider``: only ``deleteContactPoints``, so it stays harmless."""
-    return _dump({"apiVersion": 1, "deleteContactPoints": [{"orgId": ORG_ID, "uid": f"cs-{provider}"}]})
+    return _dump({"apiVersion": 1, "deleteContactPoints": [{"orgId": ORG_ID, "uid": naming.grafana_uid(provider)}]})
 
 
 def restart_if_running(ctx: Any) -> bool:

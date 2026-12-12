@@ -70,8 +70,8 @@ def _run_script(tmp_path, login="204", arg=str(PORT)):
         f.chmod(f.stat().st_mode | stat.S_IEXEC)
     script = tmp_path / "pf-up.sh"
     script.write_text(vpn.PF_UP_SCRIPT, newline="\n")
-    env = {**os.environ, "PATH": f"{bin_.as_posix()}{os.pathsep}{os.environ['PATH']}", "CS_PF_USER": USER,
-           "CS_PF_PASS": PASS, "WGET_LOG": log.as_posix(), "LOGIN": login, "TMPDIR": tmp.as_posix()}
+    env = {**os.environ, "PATH": f"{bin_.as_posix()}{os.pathsep}{os.environ['PATH']}", "HULL_PF_USER": USER,
+           "HULL_PF_PASS": PASS, "WGET_LOG": log.as_posix(), "LOGIN": login, "TMPDIR": tmp.as_posix()}
     proc = subprocess.run([SH, script.as_posix(), arg], env=env, capture_output=True, text=True, timeout=60)  # noqa: S603
     read = lambda p: p.read_text() if p.exists() else ""  # noqa: E731
     return SimpleNamespace(proc=proc, log=read(log), rc=read(Path(log.as_posix() + ".rc")),
@@ -104,7 +104,7 @@ def test_the_up_command_sets_the_listen_port_and_no_secret_reaches_argv_or_outpu
         assert PASS not in text and USER not in text and "cookieval" not in text  # never on argv or in output
     assert not r.bad  # every wget carries -T 5 --tries=1
     assert r.leftovers == []  # the body, jar and wgetrc temp files are gone
-    assert "s3cret" not in vpn.PF_UP_COMMAND and "CS_PF_PASS" not in vpn.PF_UP_COMMAND
+    assert "s3cret" not in vpn.PF_UP_COMMAND and "HULL_PF_PASS" not in vpn.PF_UP_COMMAND
 
 
 @pytest.mark.skipif(SH is None, reason="needs a POSIX sh")
