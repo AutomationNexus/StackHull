@@ -80,7 +80,26 @@ def ensure_at_start() -> bool:
     return False
 
 
-_HINT = "systemctl daemon-reload, then restart the service once: systemctl restart stackhull"
+_HINT = naming.cmd("doctor", "--fix", CHECK)
+
+
+def fix_unit_exec(*, euid: int) -> str:
+    """Point the unit's ``ExecStart`` at ``EXEC_PATH`` and reload systemd, from the operator's shell; say what was done.
+
+    The same rewrite the service runs at its start, outside any sandbox a drop-in may give the service. A
+    current file that systemd has not loaded is reloaded. Nothing is restarted: the change takes effect at the
+    next service restart. Raises ``PermissionError`` when not root.
+    """
+    if euid != 0:
+        raise PermissionError("run as root")
+    unit, path = _unit(), installed_unit_path()
+    systemd = unit.Systemd()
+    later = "; it takes effect at the next service restart (systemctl restart stackhull)"
+    if unit.ensure_unit_exec(path, systemd):
+        return f"pointed {path} at {unit.EXEC_PATH} and reloaded systemd{later}"
+    if unit.reload_if_stale(path, systemd):
+        return f"reloaded systemd, which had not loaded {path}{later}"
+    return f"{path} was not changed"
 
 
 def _loaded() -> dict[str, str] | None:

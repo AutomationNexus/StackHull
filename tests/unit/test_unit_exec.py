@@ -169,7 +169,7 @@ def test_an_unexpected_error_in_the_link_step_does_not_stop_the_start(host, monk
 def test_doctor_reports_the_unit_exec(host):
     res = unit_exec_check.check_unit_exec(ctx())
     assert (res.id, res.status) == ("install.unit_exec", "warn") and OLD in res.summary
-    assert "systemctl restart stackhull" in res.hint
+    assert res.hint == "cs doctor --fix install.unit_exec"
     unit.ensure_unit_exec(host.unit)
     assert unit_exec_check.check_unit_exec(ctx()).status == "ok"
     host.unit.write_bytes(unit.render_unit("/usr/local/bin/mine").encode())
@@ -238,6 +238,41 @@ def test_doctor_falls_back_to_the_unit_file_and_says_so(host):
     assert res.status == "warn" and "judged from the unit file" in res.summary
     Recorder.loaded = {"LoadState": "not-found"}  # systemd has not loaded it yet: the file is the only source
     assert "judged from the unit file" in unit_exec_check.check_unit_exec(ctx()).summary
+
+
+def test_doctor_fix_rewrites_and_reloads_without_restarting(cli, host, capsys):
+    cli.build()
+    assert cli.run("doctor", "--fix", "install.unit_exec") == 0
+    out = capsys.readouterr().out
+    assert "reloaded systemd" in out and "next service restart" in out
+    assert host.unit.read_bytes().decode() == unit.render_unit() and Recorder.calls == ["daemon-reload"]
+    assert cli.run("doctor", "--fix", "install.unit_exec") == 0
+    assert "nothing to fix" in capsys.readouterr().out and Recorder.calls == ["daemon-reload"]
+
+
+def test_doctor_fix_reloads_a_current_file_systemd_has_not_loaded(cli, host, capsys):
+    unit.ensure_unit_exec(host.unit)
+    Recorder.calls = []
+    Recorder.loaded = shown(OLD, reload="yes")
+    cli.build()
+    real = Recorder.daemon_reload
+
+    def reload(self):
+        real(self)
+        Recorder.loaded = shown(NEW)
+
+    Recorder.daemon_reload = reload
+    try:
+        assert cli.run("doctor", "--fix", "install.unit_exec") == 0
+    finally:
+        Recorder.daemon_reload = real
+    assert Recorder.calls == ["daemon-reload"] and "reloaded systemd, which had not loaded" in capsys.readouterr().out
+
+
+def test_doctor_fix_unit_exec_needs_root(host):
+    with pytest.raises(PermissionError):
+        unit_exec_check.fix_unit_exec(euid=1000)
+    assert unit.unit_exec(host.unit)[0] == "old" and Recorder.calls == []
 
 
 def test_systemd_show_parses_properties():
