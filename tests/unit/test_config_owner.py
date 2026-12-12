@@ -57,7 +57,7 @@ def _manifest(runs_as: str = "lsio", owner: str | None = None):
     [
         ("lsio", None, (911, 911)),  # media ids
         ("uid", None, (911, 911)),
-        ("image", None, (0, 0)),  # the image runs as its own uid; Stackhull keeps the dirs root-owned
+        ("image", None, (0, 0)),  # the image runs as its own uid; StackHull keeps the dirs root-owned
         ("image", "2000:2000", (2000, 2000)),  # the image's own non-root user
         ("image", "0:0", (0, 0)),
     ],

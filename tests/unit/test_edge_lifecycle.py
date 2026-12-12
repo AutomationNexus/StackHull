@@ -248,7 +248,7 @@ def test_an_adguard_stored_on_its_own_login_before_the_sign_in_default_warns_wit
     r = edge.check_app_login_only(ctx)
     assert r.status == "warn" and r.data == {"switched": ["adguard"], "by_default": []}
     assert "adguard is reachable from the internet behind its own login only" in r.summary
-    assert r.hint == 'Turn "Require Stackhull login" on in app detail > Settings > Login (new installs now start behind it).'
+    assert r.hint == 'Turn "Require StackHull login" on in app detail > Settings > Login (new installs now start behind it).'
     assert "back on" not in r.hint
 
 
@@ -347,7 +347,7 @@ def test_app_links_url_for_domain_lan_port_for_lan_nothing_for_internal(env):
 
 
 def test_traefik_addresses_are_its_cs_network_ones_never_its_observe_ones(env, monkeypatch):
-    """WP-261d: Traefik is on ``cs-observe`` too (scraped on 8082); the trusted edge addresses stay Stackhull-network only."""
+    """WP-261d: Traefik is on ``cs-observe`` too (scraped on 8082); the trusted edge addresses stay StackHull-network only."""
     nets = {env.settings.network.name: {"IPAddress": "172.30.0.9", "GlobalIPv6Address": "2001:db8:30::9"},
             "cs-observe": {"IPAddress": "10.77.0.2", "GlobalIPv6Address": ""}}  # fmt: skip
     monkeypatch.setattr(env.docker, "inspect_container", lambda name: {
@@ -465,7 +465,7 @@ def test_check_app_edge_reports_a_raw_route_still_on_the_edge_behind_the_stackhu
         "entryPoints": ["apprawsso-direct"], "rule": "HostSNI(`*`)", "service": "stale",
     }}}}), encoding="utf-8")  # the render leaves no _tcp.yml here: plant the stale router it would have removed
     problems = edge.check_app_edge(env, m, "domain", "sso")
-    assert any("still on the edge while Stackhull login is on" in p for p in problems)
+    assert any("still on the edge while StackHull login is on" in p for p in problems)
     assert any("turn the app's own login back on or remove the raw route" in p for p in problems)
 
 

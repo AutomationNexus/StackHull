@@ -26,12 +26,12 @@ LOCK = "network"
 LOCK_TIMEOUT_S = 120.0
 # the two ``problems`` items an app's redeploy fixes when an update gave it link networks (``awaits_redeploy``)
 _MISSING = re.compile(r"^\S+ is missing \(cs redeploy \S+\)$")
-_NOT_ON_LINK = re.compile(r"^\S+ is not on (?!the Stackhull network )\S+ \(cs redeploy \S+\)$")
+_NOT_ON_LINK = re.compile(r"^\S+ is not on (?!the Stack[Hh]ull network )\S+ \(cs redeploy \S+\)$")
 _held = locks.held  # a seam for the tests
 
 
 class LinkNetworkConflict(RuntimeError):
-    """A network with a link network's name exists and is not one Stackhull made for it."""
+    """A network with a link network's name exists and is not one StackHull made for it."""
 
 
 def _conflict(name: str) -> LinkNetworkConflict:
@@ -128,8 +128,8 @@ def problems(rt: Any, m: Any, exposure: str, *, name_prefix: str = linknet.PREFI
     """Return what is wrong with installed app ``m``'s link networks and its containers' attachments (read-only).
 
     A missing or unmanaged network; a container that runs but is not on a network it declares (main, and an
-    allowlisted sidecar: WP-267); a sidecar on a link network that is off the Stackhull network; and the isolation
-    drift: a main the render keeps off the Stackhull network (``on_default_network: false``, exposure ``internal``)
+    allowlisted sidecar: WP-267); a sidecar on a link network that is off the StackHull network; and the isolation
+    drift: a main the render keeps off the StackHull network (``on_default_network: false``, exposure ``internal``)
     that is attached to it. A container that does not exist (yet) is judged on its networks only.
     """
     out: list[str] = []
@@ -159,10 +159,10 @@ def problems(rt: Any, m: Any, exposure: str, *, name_prefix: str = linknet.PREFI
                 out.append(f"{who} is not on {name} (cs redeploy {m.id})")
         if not linknet.on_cs(m, key, exposure) and cs_net in nets:
             only = ", ".join(linknet.docker_name(n, name_prefix) for n in own)
-            out.append(f"{who} is on the Stackhull network {cs_net} but must be on {only} only "
+            out.append(f"{who} is on the StackHull network {cs_net} but must be on {only} only "
                        f"(isolation drift; cs redeploy {m.id})")  # fmt: skip
         elif key != "main" and own and cs_net not in nets:
-            out.append(f"{who} is not on the Stackhull network {cs_net}, so it cannot reach {m.id} (cs redeploy {m.id})")
+            out.append(f"{who} is not on the StackHull network {cs_net}, so it cannot reach {m.id} (cs redeploy {m.id})")
     return out
 
 
@@ -170,8 +170,8 @@ def awaits_redeploy(why: str) -> bool:
     """Say whether a :func:`problems` item is one an older render leaves behind until the app's redeploy (D49).
 
     Only a link network that is missing and a container that is not on its link network: what an app deployed
-    before a Stackhull update gave it ``link_networks`` looks like. A same-name unmanaged network, a sidecar off the Stackhull
-    network and the isolation drift (a container on the Stackhull network it must be off, ADR-093) are never that.
+    before a StackHull update gave it ``link_networks`` looks like. A same-name unmanaged network, a sidecar off the StackHull
+    network and the isolation drift (a container on the StackHull network it must be off, ADR-093) are never that.
     """
     if "isolation drift" in why:
         return False

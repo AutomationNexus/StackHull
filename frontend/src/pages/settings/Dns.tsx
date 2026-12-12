@@ -45,7 +45,7 @@ export function Dns() {
   )
   return (
     <div className="stack nu-page">
-      <PageHeader title="DNS" summary="Stackhull keeps your Cloudflare zone in step with this host. Changes to records it does not own wait for your review." />
+      <PageHeader title="DNS" summary="StackHull keeps your Cloudflare zone in step with this host. Changes to records it does not own wait for your review." />
       {status.error && <p role="alert">{status.error}</p>}
       {!status.data && !status.error && <Panel title="Mode and run" loading>{null}</Panel>}
       {status.data && (

@@ -1115,7 +1115,7 @@ def _finalize_job(ctx: JobContext, p: dict[str, Any]) -> None:
         ctx.log(f"{'deleted' if deleted else 'found no'} parked config of {side}")
         kept = _kept_overrides(rt, side)
         for where in kept:
-            ctx.log(f"kept {where}: an operator mount_sources dir of {side}, never deleted by Stackhull; remove it by hand")
+            ctx.log(f"kept {where}: an operator mount_sources dir of {side}, never deleted by StackHull; remove it by hand")
         ctx.step("finalize: snapshot")
         sets = [sw.snapshot_id] if sw.state == "parked" else [sw.to_snapshot_id, sw.snapshot_id]
         unpinned = [s for s in sets if s and _unpin(rt, s)]

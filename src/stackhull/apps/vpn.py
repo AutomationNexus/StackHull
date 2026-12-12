@@ -561,7 +561,7 @@ def problems(m: Any, group: Mapping[str, Any], attached: bool) -> list[tuple[str
 
 def unacknowledged_lan_subnets(group: Mapping[str, Any], stored: Mapping[str, Any] | None,
                                cs_cidrs: Sequence[str]) -> list[str]:
-    """Return ``vpn.lan_subnets[<i>]`` for each **newly added** entry that contains a Stackhull subnet (WP-345a).
+    """Return ``vpn.lan_subnets[<i>]`` for each **newly added** entry that contains a StackHull subnet (WP-345a).
 
     ``group`` is the merged (stored + incoming) group and ``stored`` the group saved before this request. A
     broad entry that was already stored never re-asks, so an unrelated save is never blocked; an unparseable
@@ -596,7 +596,7 @@ def warnings(m: Any, group: Mapping[str, Any], gateway: str | None = None,
              cs_cidrs: Sequence[str] = (), gateway6: str | None = None) -> list[str]:  # fmt: skip
     """Return the non-fatal notes for a merged ``vpn`` group that is enabled (WP-152); never an address.
 
-    ``gateway``/``gateway6`` are the host's default gateways and ``cs_cidrs`` the Stackhull network's subnets: a LAN
+    ``gateway``/``gateway6`` are the host's default gateways and ``cs_cidrs`` the StackHull network's subnets: a LAN
     subnet that contains either one sends that traffic past the tunnel.
     """
     if not is_on(group.get("enabled")):
@@ -622,7 +622,7 @@ def warnings(m: Any, group: Mapping[str, Any], gateway: str | None = None,
         if any(gw is not None and gw.version == net.version and gw in net for gw in gateways):
             out.append(f"vpn.lan_subnets[{i}] contains the host's default gateway: traffic to it skips the VPN")
         if any(c.version == net.version and c.subnet_of(net) for c in cs):  # type: ignore[arg-type]
-            out.append(f"vpn.lan_subnets[{i}] contains the Stackhull network: its apps skip the VPN")
+            out.append(f"vpn.lan_subnets[{i}] contains the StackHull network: its apps skip the VPN")
     return out
 
 

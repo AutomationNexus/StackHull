@@ -1,6 +1,6 @@
 """The read-only Docker API an allowlisted bundled app may use (ADR-091, amending ADR-017).
 
-An app whose main container sets ``docker_api: read`` never sees ``/var/run/docker.sock``. Stackhull renders a
+An app whose main container sets ``docker_api: read`` never sees ``/var/run/docker.sock``. StackHull renders a
 GET-only socket proxy beside it (``cs-<app>-dockerapi``): no network, the host socket mounted read-only, and
 a unix-socket listener on a volume only the app's main mounts. This module holds the names and the allow
 regex both the renderer and the lifecycle checks share; the proxy is part of the app's project, not a

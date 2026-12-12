@@ -75,9 +75,9 @@ def tautulli_verify(password: str, stored: str) -> bool:
 
 
 def tautulli_verify_legacy(password: str, stored: str) -> bool:
-    """Return whether ``stored`` is the hash Stackhull wrote before WP-261f, which Tautulli itself never accepted.
+    """Return whether ``stored`` is the hash StackHull wrote before WP-261f, which Tautulli itself never accepted.
 
-    That form used the *decoded* salt bytes, so ``check_hash`` failed for the credential Stackhull showed the operator.
+    That form used the *decoded* salt bytes, so ``check_hash`` failed for the credential StackHull showed the operator.
     """
     got = _tautulli_parts(stored)
     if got is None:

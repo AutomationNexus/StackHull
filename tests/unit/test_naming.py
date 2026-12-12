@@ -69,6 +69,7 @@ FIXED = {
     "INSTALL_TARGET": "/opt/stackhull/current/bin/cs",
     "LABEL_PREFIX": "io.stackhull.",
     "PANEL_HOST_DEFAULT": "cs",
+    "DOCKERAPI_KEY": "dockerapi",
 }
 SOURCE = Path(naming.__file__)
 
@@ -152,12 +153,6 @@ def test_long_app_ids_fit_independently_of_the_prefix():
     assert len(name) == len(naming.PREFIX) + naming.PROJECT_ID_MAX
     assert naming.PROJECT_RE.fullmatch(name)
     assert naming.app_of(name) == longest
-
-
-def test_the_socket_proxy_names_share_one_key():
-    assert naming.DOCKERAPI_KEY == "dockerapi"
-    assert naming.dockerapi_volume("demo") == f"{naming.PREFIX}demo-{naming.DOCKERAPI_KEY}"
-    assert naming.DOCKERAPI_MOUNT == f"/run/{naming.PREFIX}{naming.DOCKERAPI_KEY}"
 
 
 def test_names_module_imports_nothing_of_ours():

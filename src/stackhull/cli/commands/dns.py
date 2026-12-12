@@ -372,7 +372,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     acc = act.add_parser("accept", help="create manual rows from import suggestions")
     acc.add_argument("ids", nargs="+", metavar="id")
     read("backups", "the zone backups")
-    rs = act.add_parser("restore", help="restore the Stackhull records of a backup", epilog=_EXIT3)
+    rs = act.add_parser("restore", help="restore the StackHull records of a backup", epilog=_EXIT3)
     rs.add_argument("id", type=int)
     rs.add_argument("--force", action="store_true", help="go past the write cap")
     act.add_parser("run", help="queue a reconcile now")

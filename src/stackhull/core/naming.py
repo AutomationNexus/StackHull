@@ -87,7 +87,7 @@ def vpn_network(app: str) -> str:
     return f"{PREFIX}{app}-vpn"
 
 
-DOCKERAPI_KEY = "dockerapi"  # the socket-proxy suffix: service ``<app>-dockerapi``, container ``cs-<app>-dockerapi``
+DOCKERAPI_KEY = "dockerapi"  # the socket-proxy suffix: service ``<app>-dockerapi``
 
 
 def dockerapi_volume(app: str) -> str:

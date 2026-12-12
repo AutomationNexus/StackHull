@@ -39,8 +39,8 @@ TOKEN_FIX = ("a Cloudflare API token with Zone:Read and DNS:Edit for the zone "
 TOKEN_SET = "store it with `cs cert cloudflare-token` (reads stdin) or under Networking → Domain & certs"  # WP-205
 PENDING_FIX = "review them with `cs dns pending` or under Settings → DNS"
 DS_FIX = "check the DS record at your registrar (Cloudflare's DNSSEC page shows what to publish)"
-MODES = {"off": "DNS management off (Stackhull does not touch the zone)", "review": "review (Stackhull plans, never writes)",
-         "auto": "auto (Stackhull writes its own records)"}  # fmt: skip
+MODES = {"off": "DNS management off (StackHull does not touch the zone)", "review": "review (StackHull plans, never writes)",
+         "auto": "auto (StackHull writes its own records)"}  # fmt: skip
 
 
 # ------------------------------------------------------------------ shared readers
@@ -413,13 +413,13 @@ def check_lan_rewrites(ctx: CheckContext) -> CheckResult | None:
     Warns while unscoped legacy rewrites (the pre WP-229 ledger) exist, and when the feature is on but the LAN
     subnet is unknown so no scoped rule can be written.
 
-    The wildcard is never a LAN rewrite by design (it would shadow every non-Stackhull name), so it is never warned on.
+    The wildcard is never a LAN rewrite by design (it would shadow every non-StackHull name), so it is never warned on.
     """
     if not _on(ctx) or not _installed(ctx, lan.APP):
         return None
     legacy = lan.ledger(_view(ctx))
     if legacy:  # WP-229: plain rewrites answer remote DoT/DoQ/DoH clients too; the next DNS run removes them
-        return CheckResult(LAN, "warn", f"{len(legacy)} unscoped AdGuard rewrite(s) from Stackhull still exist: they "
+        return CheckResult(LAN, "warn", f"{len(legacy)} unscoped AdGuard rewrite(s) from StackHull still exist: they "
                            "answer remote clients with private LAN addresses",
                            "wait for the next DNS run (or run `cs dns apply`), it removes them", {"legacy": len(legacy)})  # fmt: skip
     if not ctx.settings.dns.lan_rewrites:
@@ -438,12 +438,12 @@ def check_lan_rewrites(ctx: CheckContext) -> CheckResult | None:
     reason = str(last.get("reason") or "").split(":", 1)[0][:60]
     data = {"status": status, "failed": failed, "conflicts": conflicts, "desired": last.get("desired")}
     if conflicts or failed or status in ("failed", "partial"):
-        parts = [f"{len(conflicts)} conflict(s) with a foreign rewrite at a Stackhull name ({', '.join(conflicts)})"
+        parts = [f"{len(conflicts)} conflict(s) with a foreign rewrite at a StackHull name ({', '.join(conflicts)})"
                  if conflicts else "", f"{failed} rewrite write(s) failed" if failed else "",
                  f"the last sync was {status}" + (f" ({reason})" if reason else "")
                  if status in ("failed", "partial") else ""]  # fmt: skip
         return CheckResult(LAN, "warn", "; ".join(p for p in parts if p),
-                           "check AdGuard's DNS rewrites; remove a foreign rewrite at a Stackhull name", data)  # fmt: skip
+                           "check AdGuard's DNS rewrites; remove a foreign rewrite at a StackHull name", data)  # fmt: skip
     return CheckResult(LAN, "ok", f"the LAN rewrites are in sync ({last.get('desired') or 0} desired)", data=data)
 
 
@@ -454,7 +454,7 @@ def check_old_zone(ctx: CheckContext) -> CheckResult | None:
     """
     if not _on(ctx) or (note := old_zone.note(ctx)) is None:
         return None
-    return CheckResult(OLD_ZONE, "warn", "the previous DNS zone may still hold Stackhull records after the domain change",
+    return CheckResult(OLD_ZONE, "warn", "the previous DNS zone may still hold StackHull records after the domain change",
                        "list them with `cs dns old-zone`, remove what you no longer want in Cloudflare, "
                        "then run `cs dns old-zone --forget`", {"since": note.get("at")})  # fmt: skip
 
@@ -478,7 +478,7 @@ def check_mail(ctx: CheckContext) -> CheckResult | None:
         warns.append(f"DKIM could not be read from Stalwart ({dkim.get('reason') or 'unknown'}), "
                      "the published DKIM records are kept")  # fmt: skip
     if foreign_mx:
-        warns.append(f"{foreign_mx} other MX at the apex outside the MTA-STS policy (Stackhull never removes it): "
+        warns.append(f"{foreign_mx} other MX at the apex outside the MTA-STS policy (StackHull never removes it): "
                      "policy-compliant senders fail on it")  # fmt: skip
     if served is not None and served != want:
         warns.append(f"Stalwart still serves the MTA-STS mode {served}, the setting is {want}")

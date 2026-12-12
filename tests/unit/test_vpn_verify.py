@@ -347,7 +347,7 @@ def test_an_unreadable_running_env_falls_back_to_the_stored_settings(world, addr
     assert status(run(world), "route") == "ok"
 
 
-# --- WP-345a: ULA LAN subnets, the Stackhull-network confirm and the v6 gateway warning --------------------
+# --- WP-345a: ULA LAN subnets, the StackHull-network confirm and the v6 gateway warning --------------------
 
 
 def test_a_ula_lan_subnet_is_private_and_a_global_or_link_local_one_is_not():

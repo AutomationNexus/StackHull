@@ -5827,7 +5827,7 @@
       },
       "ExternalRouteCreate": {
         "additionalProperties": false,
-        "description": "``POST`` body; a new route defaults to the Stackhull login (SSO).",
+        "description": "``POST`` body; a new route defaults to the StackHull login (SSO).",
         "properties": {
           "auth": {
             "default": "sso",
@@ -8284,7 +8284,7 @@
         "type": "object"
       },
       "ManagedRefOut": {
-        "description": "An entry Stackhull created in the consumer; mode ``off`` deletes exactly these.",
+        "description": "An entry StackHull created in the consumer; mode ``off`` deletes exactly these.",
         "properties": {
           "id": {
             "title": "Id",
@@ -9157,7 +9157,7 @@
       },
       "MountRequirement": {
         "additionalProperties": false,
-        "description": "What a declared path needs from the mount table (ADR-071).\n\n``managed`` (the default) is a path Stackhull creates and owns: it carries no identity,\nso a legacy declaration without a policy keeps today's behaviour. ``required_external`` must be\npresent and identity-matching; ``optional_external`` may be absent and an identity is optional.",
+        "description": "What a declared path needs from the mount table (ADR-071).\n\n``managed`` (the default) is a path StackHull creates and owns: it carries no identity,\nso a legacy declaration without a policy keeps today's behaviour. ``required_external`` must be\npresent and identity-matching; ``optional_external`` may be absent and an identity is optional.",
         "properties": {
           "identity": {
             "anyOf": [
@@ -15171,7 +15171,7 @@
     }
   },
   "info": {
-    "title": "Stackhull",
+    "title": "StackHull",
     "version": "0.0.0"
   },
   "openapi": "3.1.0",
@@ -18846,7 +18846,7 @@
     },
     "/api/dns/backups/{backup_id}/restore": {
       "post": {
-        "description": "Restore the Stackhull records of a backup; needs a recent re-auth. Over the write cap is a 409 unless ``force``.",
+        "description": "Restore the StackHull records of a backup; needs a recent re-auth. Over the write cap is a 409 unless ``force``.",
         "operationId": "dns_restore_api_dns_backups__backup_id__restore_post",
         "parameters": [
           {
@@ -22270,7 +22270,7 @@
     },
     "/api/switch-groups/{group}/aliases/{label}": {
       "delete": {
-        "description": "Drop an alias (D31): its route goes with the next ``edge.apply``; its DNS record is never deleted here.\n\n``dns.reconcile`` is queued (unless DNS is off): a record Stackhull no longer wants is a delete, and every delete\nwaits in the DNS review for the operator.",
+        "description": "Drop an alias (D31): its route goes with the next ``edge.apply``; its DNS record is never deleted here.\n\n``dns.reconcile`` is queued (unless DNS is off): a record StackHull no longer wants is a delete, and every delete\nwaits in the DNS review for the operator.",
         "operationId": "remove_alias_api_switch_groups__group__aliases__label__delete",
         "parameters": [
           {

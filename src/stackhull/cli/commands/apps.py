@@ -378,7 +378,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     s.add_argument("--yes-risk", "--yes-lan-risk", dest="yes_risk", action="store_true",
                    help="accept the warning when the app (and any requires installed with it) would be installed with "
                         "a risk: on a LAN port (no login, the first visitor makes the admin, or it needs https) or on "
-                        "a domain with no Stackhull sign-in in front of it (the first visitor makes the admin); "
+                        "a domain with no StackHull sign-in in front of it (the first visitor makes the admin); "
                         "required when not on a terminal. --yes-lan-risk is the old name")  # fmt: skip
     s.add_argument("--no-wait", action="store_true", help="print the job id and return")
     for verb, text in (("remove", "remove an app"), ("restart", "restart an app"),
