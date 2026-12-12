@@ -1,6 +1,6 @@
 """The explicit config-dir owner (``owner: UID:GID``) and the one owner rule every deploy site uses.
 
-A fresh ``cs install stalwart`` (generation 1, image uid 2000) created ``/srv/.../Stalwart/g1/{etc,data}``
+A fresh ``hull install stalwart`` (generation 1, image uid 2000) created ``/srv/.../Stalwart/g1/{etc,data}``
 root-owned, so the 1.1.1 image could not open ``/var/lib/stalwart//LOG``. The manifest now names the owner.
 """
 

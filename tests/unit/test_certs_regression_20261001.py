@@ -66,7 +66,7 @@ def test_the_rendered_compose_file_is_byte_identical_across_a_renewal(rt):
 
 def test_a_frozen_restart_is_reported_and_the_swap_does_not_succeed(rt):
     first_version(rt)
-    rt.docker.freeze_restart("cs-stalwartlike")
+    rt.docker.freeze_restart("hull-stalwartlike")
     ctx = Ctx(rt)
     with pytest.raises(swap.SwapError, match="restart not observed"):
         swap.run(ctx, "default", *renewal(rt), NAMES)

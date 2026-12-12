@@ -120,7 +120,7 @@ def test_undo_composes_down_the_new_edge_and_recreates_a_removed_v1_container(x)
     (x.rt.paths.stacks / "traefik" / "compose.yml").write_text("services: {}\n", encoding="utf-8")
     x.docker.v1_remove(DUMPER)
     s06_edge.undo(x.env)
-    assert [str(c.args["project"]) for c in x.docker.calls[x.mark:] if c.method == "compose_down"] == ["cs-traefik"]
+    assert [str(c.args["project"]) for c in x.docker.calls[x.mark:] if c.method == "compose_down"] == ["hull-traefik"]
     assert calls(x, "v1_start") == [("v1_start", EDGE)]
     assert calls(x, "v1_scoped_up_no_deps") == [("v1_scoped_up_no_deps", "traefik_cert_dumper")]
     assert x.docker.containers[DUMPER].status == "running"

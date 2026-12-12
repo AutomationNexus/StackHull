@@ -51,7 +51,7 @@ class Containers:
         self.found = found
 
     def list_containers(self, labels, all=True):
-        return self.found if labels[PROJECT_LABEL] == "cs-alpha" else []
+        return self.found if labels[PROJECT_LABEL] == "hull-alpha" else []
 
 
 @pytest.fixture

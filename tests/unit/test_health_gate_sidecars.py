@@ -41,8 +41,8 @@ def gate():
     )
     docker = ProbeDocker()
     docker.network_create(NET, driver="bridge", enable_ipv6=False, ipam=[], labels={})
-    for name in ("cs-betterdesk", "cs-betterdesk-server"):
-        docker.add_container(name, project="cs-betterdesk", networks=[NET])
+    for name in ("hull-betterdesk", "hull-betterdesk-server"):
+        docker.add_container(name, project="hull-betterdesk", networks=[NET])
     rt = SimpleNamespace(docker=docker, settings=Settings(network={"name": NET}))
     yield app, rt, main_srv, side_srv
     main_srv.shutdown()

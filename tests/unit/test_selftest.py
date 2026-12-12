@@ -1,4 +1,4 @@
-"""``cs selftest`` checks imports, manifests, migrations on a copy, and the settings."""
+"""``hull selftest`` checks imports, manifests, migrations on a copy, and the settings."""
 
 from __future__ import annotations
 

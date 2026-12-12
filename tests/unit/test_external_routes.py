@@ -245,8 +245,8 @@ def test_provider_matches_the_golden(env):
     assert got == GOLDEN.read_bytes()
     doc = yaml.safe_load(got)["http"]
     assert sorted(doc["routers"]) == ["ext-nas", "ext-pve", "ext-router"]  # disabled + conflicting skipped
-    assert doc["routers"]["ext-router"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
-    assert doc["routers"]["ext-nas"]["middlewares"] == ["cs-hsts@file", "cs-strip@file"]  # open route: cs_* cookies stripped
+    assert doc["routers"]["ext-router"]["middlewares"] == ["hull-hsts@file", "hull-sso@file"]
+    assert doc["routers"]["ext-nas"]["middlewares"] == ["hull-hsts@file", "hull-strip@file"]  # open route: hull_* cookies stripped
     assert doc["routers"]["ext-pve"]["rule"] == "Host(`pve.example.com`)"
     assert doc["serversTransports"] == {"ext-router": {"insecureSkipVerify": True}}
 

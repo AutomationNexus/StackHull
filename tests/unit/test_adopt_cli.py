@@ -1,4 +1,4 @@
-"""FU-1: ``cs adopt --resume`` and ``--purge-old`` hand the real Docker controller to the adopt code."""
+"""FU-1: ``hull adopt --resume`` and ``--purge-old`` hand the real Docker controller to the adopt code."""
 
 from __future__ import annotations
 

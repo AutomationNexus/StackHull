@@ -15,7 +15,7 @@ from stackhull.core.checks import run_checks
 from stackhull.core.locks import acquire
 from stackhull.lifecycle import drift, records, stackfiles
 
-ENV = "CS_SECRET__TOKEN='s3cr3t-env-value'\n"
+ENV = "HULL_SECRET__TOKEN='s3cr3t-env-value'\n"
 
 DIGEST = "sha256:" + "a" * 64
 RHASH = "sha256:" + "b" * 64
@@ -48,9 +48,9 @@ def deploy(rt, app="a", keys=("main",), rev=1, *, env=ENV, files=None):
 
 
 def up(rt, app, key, *, image=f"{REPO}@{DIGEST}", labels=None, status="running"):
-    name = f"cs-{app}" if key == "main" else f"cs-{app}-{key}"
+    name = f"hull-{app}" if key == "main" else f"hull-{app}-{key}"
     lab = {"io.stackhull.rev": "1", "io.stackhull.render-hash": RHASH} | (labels or {})
-    rt.docker.add_container(name, image=image, labels=lab, project=f"cs-{app}", status=status)
+    rt.docker.add_container(name, image=image, labels=lab, project=f"hull-{app}", status=status)
 
 
 @pytest.fixture
@@ -82,7 +82,7 @@ def test_a_changed_label_reports_labels(rt):
 
 def test_a_missing_container_reports_missing(rt):
     deploy(rt, "b", keys=("main", "db"))
-    del rt.docker.containers["cs-b-db"]
+    del rt.docker.containers["hull-b-db"]
     assert kinds(rt) == {"b": ["missing"]}
 
 
@@ -112,14 +112,14 @@ def test_a_hand_edited_compose_body_is_a_files_kind(rt):
 def test_compose_is_listed_once_when_stack_file_also_fires(rt):
     stack = rt.paths.stacks / "a"
     (stack / "compose.yml").write_text("hand edited, no render hash\n", encoding="utf-8")
-    (stack / ".env").write_text("CS_SECRET__TOKEN='rotated'\n", encoding="utf-8")
+    (stack / ".env").write_text("HULL_SECRET__TOKEN='rotated'\n", encoding="utf-8")
     report = drift.check_drift(rt)
     assert report.drift == {"a": ["files", "stack_file"]}
     assert report.paths == {"a": [".env"]}  # compose.yml is skipped, never double-listed
 
 
 def test_an_edited_env_file_is_a_files_kind(rt):
-    (rt.paths.stacks / "a" / ".env").write_text("CS_SECRET__TOKEN='rotated'\n", encoding="utf-8")
+    (rt.paths.stacks / "a" / ".env").write_text("HULL_SECRET__TOKEN='rotated'\n", encoding="utf-8")
     report = drift.check_drift(rt)
     assert report.drift == {"a": ["files"]} and report.paths == {"a": [".env"]}
 
@@ -168,9 +168,9 @@ def test_a_pre_baseline_deployment_is_unchecked_not_drifted(rt):
 
 def test_files_drift_records_paths_only_never_a_value_or_digest(rt):
     stack = rt.paths.stacks / "a"
-    (stack / ".env").write_text("CS_SECRET__TOKEN='rotated-s3cr3t'\n", encoding="utf-8")
+    (stack / ".env").write_text("HULL_SECRET__TOKEN='rotated-s3cr3t'\n", encoding="utf-8")
     (stack / "files").mkdir(exist_ok=True)
-    (stack / "files" / "extra.conf").write_text("CS_SECRET__PW='hunter2'\n", encoding="utf-8")
+    (stack / "files" / "extra.conf").write_text("HULL_SECRET__PW='hunter2'\n", encoding="utf-8")
     lines = []
     report = drift.check_drift(rt, SimpleNamespace(step=lambda n: None, log=lines.append))
     assert report.paths == {"a": [".env", "files/extra.conf"]}
@@ -278,7 +278,7 @@ def test_the_doctor_check_gives_the_age_of_its_last_run(rt, monkeypatch):
 
 
 def test_the_doctor_names_files_drift_and_keeps_the_redeploy_hint(rt, monkeypatch):
-    (rt.paths.stacks / "a" / ".env").write_text("CS_SECRET__TOKEN='rotated'\n", encoding="utf-8")
+    (rt.paths.stacks / "a" / ".env").write_text("HULL_SECRET__TOKEN='rotated'\n", encoding="utf-8")
     _checked(rt, monkeypatch)
     (res,) = _doctor(rt)
     assert res.status == "warn" and "a (files)" in res.summary
@@ -301,7 +301,7 @@ def test_a_failed_deployment_after_the_last_check_warns_names_the_app_and_hints_
     _checked(rt, monkeypatch)
     _failed(rt, "b")
     (res,) = _doctor(rt)
-    assert res.status == "warn" and res.hint == "cs schedule run system.drift_check"
+    assert res.status == "warn" and res.hint == "hull schedule run system.drift_check"
     assert res.summary == ("no app had drifted at the last check (5 h ago); "
                            "1 deployment(s) failed since the last drift check (b)")  # fmt: skip
     assert res.data["failed_since"] == ["b"] and res.data["deploys_since"] == {"failed": 1}

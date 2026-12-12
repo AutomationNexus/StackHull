@@ -261,7 +261,7 @@ class _Docker:
         self.state = state
 
     def inspect_container(self, name):
-        assert name == "cs-vpn-gluetun"
+        assert name == "hull-vpn-gluetun"
         return {"State": self.state}
 
 

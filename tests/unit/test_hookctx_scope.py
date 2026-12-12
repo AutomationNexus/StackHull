@@ -97,9 +97,9 @@ def test_scrub_hides_handed_out_values():
 @pytest.fixture
 def daemon():
     d = FakeDocker()
-    d.add_container("cs-hookdemo", project="cs-hookdemo", service="main", labels={MANAGED_LABEL: "true"})
-    d.add_container("cs-hookdemo-side", project="cs-hookdemo", service="side", labels={MANAGED_LABEL: "true"})
-    d.add_container("cs-other", project="cs-other", service="main", labels={MANAGED_LABEL: "true"})
+    d.add_container("hull-hookdemo", project="hull-hookdemo", service="main", labels={MANAGED_LABEL: "true"})
+    d.add_container("hull-hookdemo-side", project="hull-hookdemo", service="side", labels={MANAGED_LABEL: "true"})
+    d.add_container("hull-other", project="hull-other", service="main", labels={MANAGED_LABEL: "true"})
     return d
 
 
@@ -111,12 +111,12 @@ def docker(ctx, daemon):
 def test_containers_limited_to_own(daemon):
     ctx, spy = make_ctx()
     d = docker(ctx, daemon)
-    assert d.containers() == ["cs-hookdemo", "cs-hookdemo-side"]
-    assert d.inspect("cs-hookdemo") is not None
+    assert d.containers() == ["hull-hookdemo", "hull-hookdemo-side"]
+    assert d.inspect("hull-hookdemo") is not None
     with pytest.raises(ScopeError):
-        d.inspect("cs-other")
+        d.inspect("hull-other")
     with pytest.raises(ScopeError):
-        d.stop("cs-other")
+        d.stop("hull-other")
     assert spy.rows[-1][0] == "hook.scope_violation"
 
 
@@ -131,7 +131,7 @@ def test_restart_moves_started_at_and_tracks_cycled(daemon):
 def test_restart_not_observed_propagates(daemon):
     ctx, _ = make_ctx()
     ctx.arm(30)
-    daemon.freeze_restart("cs-hookdemo")
+    daemon.freeze_restart("hull-hookdemo")
     with pytest.raises(RestartNotObserved):
         docker(ctx, daemon).restart()
 
@@ -139,10 +139,10 @@ def test_restart_not_observed_propagates(daemon):
 def test_stop_then_start_counts_as_cycled(daemon):
     ctx, _ = make_ctx()
     d = docker(ctx, daemon)
-    d.start("cs-hookdemo")
+    d.start("hull-hookdemo")
     assert d.cycled is False
-    d.stop("cs-hookdemo")
-    d.start("cs-hookdemo")
+    d.stop("hull-hookdemo")
+    d.start("hull-hookdemo")
     assert d.cycled is True
 
 
@@ -151,7 +151,7 @@ def test_docker_writes_are_refused_in_read_only_modes(daemon, mode):
     ctx, _ = make_ctx(mode=mode)
     d = docker(ctx, daemon)
     assert d.containers()
-    for call in (lambda: d.stop("cs-hookdemo"), lambda: d.start("cs-hookdemo"), d.restart):
+    for call in (lambda: d.stop("hull-hookdemo"), lambda: d.start("hull-hookdemo"), d.restart):
         with pytest.raises(ScopeError, match=mode):
             call()
 
@@ -194,10 +194,10 @@ def http(ctx, wire=None, base="http://172.20.0.5:8080", **kw):
 
 def test_http_targets_the_main_containers_bridge_address(daemon):
     daemon.add_network("cs", subnets=["172.20.0.0/24"])
-    daemon.add_container("cs-web", project="cs-web", service="main", networks=["cs"],
+    daemon.add_container("hull-web", project="hull-web", service="main", networks=["cs"],
                          labels={MANAGED_LABEL: "true"})  # fmt: skip
     rt = SimpleNamespace(docker=daemon, settings=SimpleNamespace(network=SimpleNamespace(name="cs")))
-    ip = daemon.inspect_container("cs-web")["NetworkSettings"]["Networks"]["cs"]["IPAddress"]
+    ip = daemon.inspect_container("hull-web")["NetworkSettings"]["Networks"]["cs"]["IPAddress"]
     assert _bridge(rt, "web", 8080)() == f"http://{ip}:8080"
     with pytest.raises(LookupError):
         _bridge(rt, "nope", 8080)()
@@ -324,4 +324,4 @@ def test_check_mode_refuses_writes_but_allows_reads_and_queries(tmp_path):
         ctx.files.write("config", "r.txt", b"2")
     for call in (ctx.docker.stop, ctx.docker.restart):
         with pytest.raises(ScopeError):
-            call("cs-hookdemo")
+            call("hull-hookdemo")

@@ -34,8 +34,8 @@ class Gate:
         self.ctx = SimpleNamespace(runtime=self.rt, log=self.lines.append)
         self.now = 0.0
 
-    def add(self, name="cs-web", **kw):
-        self.docker.add_container(name, project="cs-web", networks=[NET], **kw)
+    def add(self, name="hull-web", **kw):
+        self.docker.add_container(name, project="hull-web", networks=[NET], **kw)
 
     def sleep(self, s):
         self.now += s
@@ -77,13 +77,13 @@ def test_failure_never_logs_the_pass_line_and_dumps_the_container_log(web):
     gate, server = web
     server.status = 503
     gate.add()
-    gate.docker.add_log_lines("cs-web", ["boom 1", "boom 2"])
+    gate.docker.add_log_lines("hull-web", ["boom 1", "boom 2"])
     with pytest.raises(HealthGateFailed, match="-> 503"):
         gate.run(timeout=25)
     text = "\n".join(gate.lines)
     assert health.PASS_LINE not in text
     assert "health gate failed:" in text
-    assert "--- last 200 log lines of cs-web ---" in text
+    assert "--- last 200 log lines of hull-web ---" in text
     assert text.index("boom 1") < text.index("boom 2")
     assert any(line.startswith("waiting for web:") for line in gate.lines)  # progress notes
 
@@ -168,7 +168,7 @@ def test_expect_list_with_3xx_passes_a_302_without_following(tmp_path):
 def test_unhealthy_keeps_polling_until_the_timeout(tmp_path):
     gate = Gate(tmp_path, "{ docker: { container: main }, timeout: 6 }")
     gate.add()
-    gate.docker.set_health("cs-web", "unhealthy")
+    gate.docker.set_health("hull-web", "unhealthy")
     with pytest.raises(HealthGateFailed, match="docker health unhealthy"):
         gate.run()
     assert gate.now >= 6
@@ -313,12 +313,12 @@ def test_trawl_is_healthy_only_once_a_browser_is_warm(tmp_path):
 def test_docker_probe_waits_for_healthy(tmp_path):
     gate = Gate(tmp_path, "{ docker: { container: main } }")
     gate.add()
-    gate.docker.set_health("cs-web", "starting")
+    gate.docker.set_health("hull-web", "starting")
     real = gate.sleep
 
     def heal(s):
         real(s)
-        gate.docker.set_health("cs-web", "healthy")
+        gate.docker.set_health("hull-web", "healthy")
 
     gate.sleep = heal
     gate.run(timeout=30)
@@ -355,15 +355,15 @@ def test_a_created_container_is_started_before_the_gate_waits(web):
     gate.add(status="created", labels={"io.stackhull.managed": "true"})
     gate.run()
     assert gate.lines[-1] == health.PASS_LINE
-    assert gate.docker._need("cs-web").status == "running"
+    assert gate.docker._need("hull-web").status == "running"
 
 
 def test_a_restart_loop_fails(web):
     gate, _ = web
     gate.add()
     assert probe_once(gate.app, gate.rt).ok  # records the baseline
-    gate.docker.restart_counts["cs-web"] = 3
-    result = probe_once(gate.app, gate.rt, {"cs-web": 0})
+    gate.docker.restart_counts["hull-web"] = 3
+    result = probe_once(gate.app, gate.rt, {"hull-web": 0})
     assert not result.ok and result.fatal
     assert "restarting in a loop" in result.detail
 
@@ -379,16 +379,16 @@ def test_no_address_on_the_shared_network_is_reported(web):
 def test_every_project_container_must_be_running(web):
     gate, _ = web
     gate.add()
-    gate.add("cs-web-redis", status="exited")
+    gate.add("hull-web-redis", status="exited")
     result = probe_once(gate.app, gate.rt)
     assert not result.ok
-    assert result.detail == "container cs-web-redis is exited"
+    assert result.detail == "container hull-web-redis is exited"
 
 
 def test_a_sidecar_probe_failure_names_the_sidecar(web):
     gate, _ = web
     gate.add()
-    gate.add("cs-web-redis")
+    gate.add("hull-web-redis")
     gate.app = with_fake_sidecars(gate.app, redis=SimpleNamespace(
         health=SimpleNamespace(probe=lambda: DockerProbe(container="redis"),
                                probes=lambda: (DockerProbe(container="redis"),))
@@ -412,15 +412,15 @@ def test_a_nonessential_sidecar_that_is_down_does_not_fail_the_app(web):
     # the exporter crash-looping on a key it refuses costs its metrics, never the app
     gate, _ = web
     gate.add()
-    gate.add("cs-web-exporter", status="restarting")
+    gate.add("hull-web-exporter", status="restarting")
     gate.app = with_fake_sidecars(gate.app, exporter=SimpleNamespace(
         health=SimpleNamespace(probe=lambda: DockerProbe(container="exporter"),
                                probes=lambda: (DockerProbe(container="exporter"),)), essential=False
     ))  # its own probe is not judged either (qBittorrent's exporter has one)
     assert probe_once(gate.app, gate.rt).ok
-    gate.add("cs-web-redis", status="exited")  # an essential one still fails it
+    gate.add("hull-web-redis", status="exited")  # an essential one still fails it
     result = probe_once(gate.app, gate.rt)
-    assert not result.ok and result.detail == "container cs-web-redis is exited"
+    assert not result.ok and result.detail == "container hull-web-redis is exited"
 
 
 def test_a_fake_sidecar_is_a_copy_and_never_poisons_the_session_parse_cache(tmp_path):
@@ -442,10 +442,10 @@ def test_http_get_sends_the_host_header_it_is_given(tmp_path):
     try:
         gate = Gate(tmp_path, port=port)
         gate.add()
-        got = health.http_get(gate.rt, "cs-web", port, "/", host="localhost:8000")
+        got = health.http_get(gate.rt, "hull-web", port, "/", host="localhost:8000")
         assert got is not None and got[0] == 200
         assert server.hosts == ["localhost:8000"]
-        assert health.http_get(gate.rt, "cs-web", port, "/")[0] == 400  # the address alone is refused
+        assert health.http_get(gate.rt, "hull-web", port, "/")[0] == 400  # the address alone is refused
     finally:
         server.shutdown()
 
@@ -457,12 +457,12 @@ def pending_joiner(life):
     """A stored shared-VPN member that never joined: it runs in its old per-app tunnel, which is healthy."""
     rt = life.build(a={"port": 1, "health": "{ docker: { container: main } }"})
     records.upsert_app(rt.db, "a", options={"vpn": {"enabled": True}}, exposure="lan", auth_mode="none")
-    rt.docker.add_container("cs-a-gluetun", project="cs-a", service="a-gluetun",
+    rt.docker.add_container("hull-a-gluetun", project="hull-a", service="a-gluetun",
                             labels={"io.stackhull.managed": "true"})
-    rt.docker.set_health("cs-a-gluetun", "healthy")
-    rt.docker.add_container("cs-a", project="cs-a", service="a", labels={"io.stackhull.managed": "true"},
-                            inspect_extra={"HostConfig": {"NetworkMode": "container:cs-a-gluetun"}})
-    rt.docker.set_health("cs-a", "healthy")
+    rt.docker.set_health("hull-a-gluetun", "healthy")
+    rt.docker.add_container("hull-a", project="hull-a", service="a", labels={"io.stackhull.managed": "true"},
+                            inspect_extra={"HostConfig": {"NetworkMode": "container:hull-a-gluetun"}})
+    rt.docker.set_health("hull-a", "healthy")
     return rt
 
 
@@ -475,7 +475,7 @@ def test_a_pending_joiner_is_probed_without_a_shared_tunnel(life):
 
 def test_an_unhealthy_shared_tunnel_does_not_fail_a_pending_joiner(life):
     rt = pending_joiner(life)
-    rt.docker.add_container(vpn.SHARED_CONTAINER, project="cs-vpn", service=vpn.SHARED_SERVICE)
+    rt.docker.add_container(vpn.SHARED_CONTAINER, project="hull-vpn", service=vpn.SHARED_SERVICE)
     rt.docker.set_health(vpn.SHARED_CONTAINER, "unhealthy")
     result = probe_once(rt.registry.get("a"), rt)
     assert result.ok, result.detail  # the app is not on that tunnel yet
@@ -483,6 +483,6 @@ def test_an_unhealthy_shared_tunnel_does_not_fail_a_pending_joiner(life):
 
 def test_a_pending_joiner_on_an_unhealthy_old_tunnel_still_fails(life):
     rt = pending_joiner(life)
-    rt.docker.set_health("cs-a-gluetun", "unhealthy")
+    rt.docker.set_health("hull-a-gluetun", "unhealthy")
     result = probe_once(rt.registry.get("a"), rt)
-    assert not result.ok and "cs-a-gluetun" in result.detail  # the project probe judges its own tunnel
+    assert not result.ok and "hull-a-gluetun" in result.detail  # the project probe judges its own tunnel

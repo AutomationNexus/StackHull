@@ -69,7 +69,7 @@ def test_a_move_leaves_the_edge_ports_dns_certs_and_sign_in_consistent(world, ap
     hosts = {f"{label}.{ZONE}" for label in app_hosts(m)}
     cert_names = set(CertStore(rt).names())
     if dst == "domain":
-        guard = "cs-strip@file" if rec.auth_mode == "app" else "cs-sso@file"
+        guard = "hull-strip@file" if rec.auth_mode == "app" else "hull-sso@file"
         if m.http_port or not m.routes.tcp:
             main = routers[f"app-{app_id}"]
             assert main["entryPoints"] == ["websecure"] and main["tls"] is not None
@@ -79,7 +79,7 @@ def test_a_move_leaves_the_edge_ports_dns_certs_and_sign_in_consistent(world, ap
         assert hosts <= cert_names
         if not m.own_login:  # no route of an app with no login of its own is public without StackHull sign-in
             assert rec.auth_mode == m.sso_mode
-            assert all("cs-sso@file" in r["middlewares"] or " && " in r["rule"] for r in routers.values())
+            assert all("hull-sso@file" in r["middlewares"] or " && " in r["rule"] for r in routers.values())
         elif m.sso_mode is None:
             assert rec.auth_mode == "app"
     else:

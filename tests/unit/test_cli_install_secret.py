@@ -1,4 +1,4 @@
-"""``cs install --secret`` takes a one-shot value from stdin or an echo-off prompt, never argv."""
+"""``hull install --secret`` takes a one-shot value from stdin or an echo-off prompt, never argv."""
 
 from __future__ import annotations
 

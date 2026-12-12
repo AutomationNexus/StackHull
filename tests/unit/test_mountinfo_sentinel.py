@@ -58,7 +58,7 @@ def chown(*_a, **_k):
 # ------------------------------------------------------------------ the model
 
 
-@pytest.mark.parametrize("value, stored", [("media", "media"), ("media/tv/", "media/tv"), (" .cs-mounted ", ".cs-mounted")])
+@pytest.mark.parametrize("value, stored", [("media", "media"), ("media/tv/", "media/tv"), (" .hull-mounted ", ".hull-mounted")])
 def test_a_relative_sentinel_is_accepted(value, stored):
     assert nfs(value).sentinel == stored
 
@@ -166,15 +166,15 @@ def test_an_immutable_style_empty_dir_without_a_mount_gets_no_mkdir(tmp_path):
     config = f"{tmp_path.as_posix()}/config"
     with pytest.raises(MountUnavailableError):
         ensure_app_config_dirs([f"{config}/Plex/library"], 911, 911, config_root=config, chown=chown,
-                               mounts={"config_root": nfs(".cs-mounted")}, mount_table=table(ROOT))  # fmt: skip
+                               mounts={"config_root": nfs(".hull-mounted")}, mount_table=table(ROOT))  # fmt: skip
     assert list((tmp_path / "config").iterdir()) == []
 
 
 def test_ensure_app_config_dirs_creates_once_the_sentinel_is_there(tmp_path):
-    (tmp_path / "config" / ".cs-mounted").mkdir(parents=True)
+    (tmp_path / "config" / ".hull-mounted").mkdir(parents=True)
     config = f"{tmp_path.as_posix()}/config"
     made = ensure_app_config_dirs([f"{config}/Plex/library"], 911, 911, config_root=config, chown=chown,
-                                  mounts={"config_root": nfs(".cs-mounted")}, mount_table=table(mounted_at(config)))  # fmt: skip
+                                  mounts={"config_root": nfs(".hull-mounted")}, mount_table=table(mounted_at(config)))  # fmt: skip
     assert [os.path.basename(p) for p in made] == ["Plex", "library"]
 
 

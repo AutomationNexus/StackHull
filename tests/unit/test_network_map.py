@@ -59,7 +59,7 @@ def rt(state_dir, tmp_path):
         _install(out, app_id)
     for app_id, group in (("firefox", "remote"), ("plex", "media"), ("qbittorrent", "downloads"),
                           ("loki", "observe")):
-        stack_net.set_app_state(out.db, app_id, group, f"cs-{group}", "segmented")
+        stack_net.set_app_state(out.db, app_id, group, f"hull-{group}", "segmented")
     yield out
     out.db.close()
 
@@ -124,15 +124,15 @@ def test_a_segmented_host_lists_core_and_stack_networks(rt):
     nets = _nets(body)
     assert (body["core"], body["phase"], body["errors"]) == (CORE, "done", [])
     assert nets[CORE]["kind"] == "core" and nets[CORE]["home_apps"] == ["traefik"]
-    for name, stack in (("cs-remote", "remote"), ("cs-media", "media")):
+    for name, stack in (("hull-remote", "remote"), ("hull-media", "media")):
         row = nets[name]
         assert (row["kind"], row["stack"]) == ("stack", stack)
         assert row["v4_subnet"].endswith("/24") and row["v6_subnet"].startswith("2001:db8:")
     apps = _apps(body)
-    assert (apps["firefox"]["home"], apps["firefox"]["segment"]) == ("cs-remote", "segmented")
-    assert (apps["plex"]["home"], apps["plex"]["segment"]) == ("cs-media", "segmented")
-    assert nets["cs-remote"]["home_apps"] == ["firefox"]
-    assert nets["cs-media"]["home_apps"] == ["plex"]
+    assert (apps["firefox"]["home"], apps["firefox"]["segment"]) == ("hull-remote", "segmented")
+    assert (apps["plex"]["home"], apps["plex"]["segment"]) == ("hull-media", "segmented")
+    assert nets["hull-remote"]["home_apps"] == ["firefox"]
+    assert nets["hull-media"]["home_apps"] == ["plex"]
 
 
 # -- 3. a legacy host ---------------------------------------------------------------------------
@@ -154,14 +154,14 @@ def test_a_link_joins_the_consumer_to_the_providers_stack(rt):
     _link(rt, "qbittorrent", "plex")
     body = network_map.build(rt)
     found = [mb for mb in _apps(body)["qbittorrent"]["memberships"] if mb["via"] == "provider"]
-    assert found == [{"network": "cs-media", "via": "provider", "live": True, "provider": "plex",
+    assert found == [{"network": "hull-media", "via": "provider", "live": True, "provider": "plex",
                       "grant_id": None, "expires_at": None, "seconds_left": None}]
-    assert "qbittorrent" in _nets(body)["cs-media"]["visitors"]
+    assert "qbittorrent" in _nets(body)["hull-media"]["visitors"]
 
 
 def test_off_inactive_same_stack_and_custom_links_join_nothing(rt):
     _install(rt, "rustdesk")
-    stack_net.set_app_state(rt.db, "rustdesk", "remote", "cs-remote", "segmented")
+    stack_net.set_app_state(rt.db, "rustdesk", "remote", "hull-remote", "segmented")
     custom = parse_manifest(yaml.safe_dump({
         "id": "customone", "name": "customone", "group": "custom", "manifest_version": 1,
         "containers": {"main": {"image": "example.com/customone", "tag": "1", "runs_as": "image"}},
@@ -177,7 +177,7 @@ def test_off_inactive_same_stack_and_custom_links_join_nothing(rt):
     body = network_map.build(rt)
     for app_id in ("qbittorrent", "firefox"):
         assert not [mb for mb in _apps(body)[app_id]["memberships"] if mb["via"] == "provider"]
-    for name in ("cs-media", "cs-remote", "cs-custom"):
+    for name in ("hull-media", "hull-remote", "hull-custom"):
         assert "qbittorrent" not in _nets(body)[name]["visitors"]
 
 
@@ -185,20 +185,20 @@ def test_off_inactive_same_stack_and_custom_links_join_nothing(rt):
 
 
 def test_an_active_grant_joins_the_tool_and_is_listed(rt):
-    grant_id = _grant(rt, "firefox", "plex", "cs-media")
+    grant_id = _grant(rt, "firefox", "plex", "hull-media")
     body = network_map.build(rt)
     found = [mb for mb in _apps(body)["firefox"]["memberships"] if mb["via"] == "grant"]
     assert len(found) == 1
-    assert found[0]["network"] == "cs-media" and found[0]["live"] is True
+    assert found[0]["network"] == "hull-media" and found[0]["live"] is True
     assert found[0]["grant_id"] == grant_id and found[0]["seconds_left"] > 0 and found[0]["expires_at"]
     assert [(g["id"], g["tool"], g["app"], g["network"], g["reachable_apps"]) for g in body["grants"]] == [
-        (grant_id, "firefox", "plex", "cs-media", ["plex"])]
+        (grant_id, "firefox", "plex", "hull-media", ["plex"])]
 
 
 def test_expired_revoked_and_own_home_grants_join_nothing(rt):
-    _grant(rt, "firefox", "plex", "cs-media", minutes=-5)
-    _grant(rt, "firefox", "plex", "cs-media", revoked=True)
-    own = _grant(rt, "firefox", "plex", "cs-remote")  # the tool's own home: listed, but no membership
+    _grant(rt, "firefox", "plex", "hull-media", minutes=-5)
+    _grant(rt, "firefox", "plex", "hull-media", revoked=True)
+    own = _grant(rt, "firefox", "plex", "hull-remote")  # the tool's own home: listed, but no membership
     body = network_map.build(rt)
     assert [g["id"] for g in body["grants"]] == [own]
     assert not [mb for mb in _apps(body)["firefox"]["memberships"] if mb["via"] == "grant"]
@@ -209,12 +209,12 @@ def test_expired_revoked_and_own_home_grants_join_nothing(rt):
 
 def test_link_net_extra_hosts_and_edge_are_compose_joins(rt):
     _install(rt, "ntfy")
-    stack_net.set_app_state(rt.db, "ntfy", "remote", "cs-remote", "segmented")
+    stack_net.set_app_state(rt.db, "ntfy", "remote", "hull-remote", "segmented")
     body = network_map.build(rt)
     nets, apps = _nets(body), _apps(body)
-    assert nets["cs-observe"]["kind"] == "link"
-    assert ("cs-observe", "link_net") in _vias(apps["ntfy"]) and "ntfy" in nets["cs-observe"]["visitors"]
-    assert ("cs-media", "extra_hosts") in _vias(apps["firefox"])
+    assert nets["hull-observe"]["kind"] == "link"
+    assert ("hull-observe", "link_net") in _vias(apps["ntfy"]) and "ntfy" in nets["hull-observe"]["visitors"]
+    assert ("hull-media", "extra_hosts") in _vias(apps["firefox"])
     traefik = apps["traefik"]
     edge = {mb["network"] for mb in traefik["memberships"] if mb["via"] == "edge"}
     stack_nets = {n["name"] for n in body["networks"] if n["kind"] in ("stack", "link", "custom")}
@@ -237,10 +237,10 @@ def test_the_vpn_block_is_exact_and_carries_no_credential(rt):
     body = network_map.build(rt)
     assert body["vpn"] == {"deployed": True, "members": ["firefox", "plex"],
                            "deployed_members": ["firefox", "plex"],
-                           "networks": ["cs-media", "cs-remote"], "port_forwarding": True}  # fmt: skip
+                           "networks": ["hull-media", "hull-remote"], "port_forwarding": True}  # fmt: skip
     apps = _apps(body)
-    assert apps["firefox"]["vpn"] and ("cs-remote", "tunnel") in _vias(apps["firefox"])
-    assert apps["plex"]["vpn"] and ("cs-media", "tunnel") in _vias(apps["plex"])
+    assert apps["firefox"]["vpn"] and ("hull-remote", "tunnel") in _vias(apps["firefox"])
+    assert apps["plex"]["vpn"] and ("hull-media", "tunnel") in _vias(apps["plex"])
     assert secret not in json.dumps(body)
 
 
@@ -286,7 +286,7 @@ def test_a_vpn_member_has_the_tunnel_join_only_no_provider_or_grant(rt):
     records.upsert_app(rt.db, "qbittorrent", options={"vpn": {"enabled": True}}, exposure="internal",
                        auth_mode="none")  # fmt: skip
     _link(rt, "qbittorrent", "plex")
-    _grant(rt, "qbittorrent", "plex", "cs-media")
+    _grant(rt, "qbittorrent", "plex", "hull-media")
     mine = _apps(network_map.build(rt))["qbittorrent"]
     assert mine["vpn"] is True
     vias = {mb["via"] for mb in mine["memberships"]}
@@ -302,7 +302,7 @@ def test_cs_custom_is_kind_custom(rt):
     }), "customone/app.yml")
     rt.registry.set_custom({"customone": custom})
     stack_net.allocate_all(rt)
-    row = _nets(network_map.build(rt))["cs-custom"]
+    row = _nets(network_map.build(rt))["hull-custom"]
     assert (row["kind"], row["stack"]) == ("custom", "custom")
 
 
@@ -310,14 +310,14 @@ def test_a_link_net_nobody_installed_declares_is_not_listed(rt):
     with rt.db.transaction() as conn:
         conn.execute("UPDATE apps SET installed = 0 WHERE id = ?", ("loki",))
     with rt.db.transaction() as conn:
-        conn.execute("DELETE FROM stack_networks WHERE network = ?", ("cs-observe",))
+        conn.execute("DELETE FROM stack_networks WHERE network = ?", ("hull-observe",))
     body = network_map.build(rt)  # ntfy (also declares observe) is in the catalog but not installed
-    assert "loki" not in _apps(body) and "cs-observe" not in _nets(body)
+    assert "loki" not in _apps(body) and "hull-observe" not in _nets(body)
 
 
 def test_an_observe_app_shows_home_once_not_a_second_link_net_join(rt):
     loki = _apps(network_map.build(rt))["loki"]
-    assert [mb["via"] for mb in loki["memberships"] if mb["network"] == "cs-observe"] == ["home"]
+    assert [mb["via"] for mb in loki["memberships"] if mb["network"] == "hull-observe"] == ["home"]
 
 
 # -- 9. redaction -------------------------------------------------------------------------------
@@ -337,9 +337,9 @@ def test_no_secret_and_the_error_text_is_redacted_and_cut(rt):
     secret = "registered-secret-value-123456"
     assert redaction.register_secret_value(secret)
     try:
-        stack_net.set_app_state(rt.db, "firefox", "remote", "cs-remote", "failed",
+        stack_net.set_app_state(rt.db, "firefox", "remote", "hull-remote", "failed",
                                 error=f"login failed password=hunter2 token abc123 {secret}")  # fmt: skip
-        stack_net.set_app_state(rt.db, "plex", "media", "cs-media", "failed", error="x" * 2000)
+        stack_net.set_app_state(rt.db, "plex", "media", "hull-media", "failed", error="x" * 2000)
         body = network_map.build(rt)
         text = json.dumps(body)
         rows = {r["app_id"]: r for r in body["segmentation"]["apps"]}
@@ -380,7 +380,7 @@ def test_a_broken_grant_source_empties_grants_only(rt, monkeypatch):
     assert body["errors"] == [{"source": "grants", "message": "could not read grants"}]
     assert body["apps"] and body["networks"]
     assert "grants-db-secret-boom" not in json.dumps(body)
-    assert ("cs-media", "provider") in _vias(_apps(body)["qbittorrent"])
+    assert ("hull-media", "provider") in _vias(_apps(body)["qbittorrent"])
 
 
 def test_an_app_with_no_manifest_is_skipped_with_one_error(rt):
@@ -388,7 +388,7 @@ def test_an_app_with_no_manifest_is_skipped_with_one_error(rt):
     body = network_map.build(rt)
     assert "ghost" not in _apps(body)
     assert {"source": "app:ghost", "message": "could not read app:ghost"} in body["errors"]
-    assert _apps(body)["firefox"]["home"] == "cs-remote"
+    assert _apps(body)["firefox"]["home"] == "hull-remote"
 
 
 # -- 13. deterministic --------------------------------------------------------------------------
@@ -396,7 +396,7 @@ def test_an_app_with_no_manifest_is_skipped_with_one_error(rt):
 
 def test_two_calls_are_equal_apart_from_the_stamp_and_every_list_is_sorted(rt):
     _link(rt, "qbittorrent", "plex")
-    _grant(rt, "firefox", "plex", "cs-media")
+    _grant(rt, "firefox", "plex", "hull-media")
     _port_row(rt, "plex", "main", 32400, "tcp", "v6", "::", 32401)
     _port_row(rt, "plex", "main", 32400, "tcp", "v4", "0.0.0.0", 32400)
     first, second = network_map.build(rt), network_map.build(rt)
@@ -425,12 +425,12 @@ def test_sixty_apps_stay_under_the_measured_db_call_bound(state_dir, tmp_path):
     stack_net.set_phase(out.db, "done")
     for i in range(60):
         _install(out, f"app{i:02d}")
-        stack_net.set_app_state(out.db, f"app{i:02d}", "downloads", "cs-downloads", "segmented")
+        stack_net.set_app_state(out.db, f"app{i:02d}", "downloads", "hull-downloads", "segmented")
         _port_row(out, f"app{i:02d}", "main", 7000 + i, "tcp", "v4", "0.0.0.0", 7000 + i)
         _port_row(out, f"app{i:02d}", "main", 7000 + i, "tcp", "v6", "::", 7000 + i)
         _link(out, f"app{i:02d}", f"app{(i + 1) % 60:02d}")
     for i in range(3):
-        _grant(out, f"app{i:02d}", f"app{i + 10:02d}", "cs-downloads")
+        _grant(out, f"app{i:02d}", f"app{i + 10:02d}", "hull-downloads")
     real, counter = out.db.connection(), {"calls": 0}
 
     class Counting:

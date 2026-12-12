@@ -195,7 +195,7 @@ def test_a_post_install_failure_leaves_the_container_running_and_the_job_failed(
     pipe.fail[("post_install", None)] = HookResult(False, "failed", "nope")
     with pytest.raises(LifecycleError, match="post_install hook failed: nope"):
         install_app(StubCtx(pipe.rt), "web")
-    assert pipe.rt.docker.inspect_container("cs-web")["State"]["Running"] is True
+    assert pipe.rt.docker.inspect_container("hull-web")["State"]["Running"] is True
     assert records.get_app(pipe.rt.db, "web").installed is False
     assert ("configure", None) not in phases(pipe)
 
@@ -205,7 +205,7 @@ def test_a_missing_secret_after_readback_fails_the_job_and_names_it(pipe):
     with pytest.raises(LifecycleError, match="secret key was not harvested"):
         install_app(ctx, "web")
     assert ("post_install", None) not in phases(pipe)
-    assert pipe.rt.docker.inspect_container("cs-web") is not None
+    assert pipe.rt.docker.inspect_container("hull-web") is not None
 
 
 def test_a_failing_health_hook_fails_the_gate_with_the_log_tail(pipe):
@@ -213,7 +213,7 @@ def test_a_failing_health_hook_fails_the_gate_with_the_log_tail(pipe):
     ctx = StubCtx(pipe.rt)
     with pytest.raises(HealthGateFailed, match="health hook failed: not ready"):
         install_app(ctx, "web")
-    assert "--- last 200 log lines of cs-web ---" in ctx.text
+    assert "--- last 200 log lines of hull-web ---" in ctx.text
     assert ("harvest", "readback") not in phases(pipe)
 
 

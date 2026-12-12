@@ -77,5 +77,5 @@ def test_the_vpn_verify_job_needs_a_recent_reauth_from_a_panel_session(api, monk
     assert (r.status_code, r.json()["code"]) == (403, "reauth_required")  # the panel's client opens its dialog
     assert b.post("/api/auth/reauth", {"password": PASSWORD}).status_code == 200
     assert b.post("/api/vpn/verify").status_code == 202
-    r = api.client().post("/api/vpn/verify")  # `cs vpn verify` (the local token) passes the gate
+    r = api.client().post("/api/vpn/verify")  # `hull vpn verify` (the local token) passes the gate
     assert r.status_code == 409 and r.json()["code"] != "reauth_required"  # the first verify is still queued

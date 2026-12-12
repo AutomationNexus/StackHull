@@ -86,7 +86,7 @@ def test_a_missing_override_fails_cleanly_and_creates_nothing(life, server, monk
         install_app(StubCtx(rt), "web", choices={"options": {"mount_sources": {"main:/config": OVERRIDE}}})
     assert not [c for c in life.calls if c[0] == "dirs"]  # nothing was created or chowned
     assert not (rt.paths.stacks / "web").exists()
-    assert rt.docker.inspect_container("cs-web") is None
+    assert rt.docker.inspect_container("hull-web") is None
     assert records.get_app(rt.db, "web").installed is False
 
 
@@ -97,9 +97,9 @@ def test_a_failed_gate_leaves_the_app_not_installed_and_keeps_the_containers(lif
         install_app(ctx, "web")
     assert records.get_app(rt.db, "web").installed is False
     assert deployments(rt) == [(1, "failed")]
-    assert rt.docker.inspect_container("cs-web") is not None  # left for inspection
+    assert rt.docker.inspect_container("hull-web") is not None  # left for inspection
     assert "health gate passed" not in ctx.text
-    assert "--- last 200 log lines of cs-web ---" in ctx.text
+    assert "--- last 200 log lines of hull-web ---" in ctx.text
 
 
 def test_a_failed_pull_removes_the_new_stack_dir(life):
@@ -161,11 +161,11 @@ def test_a_permanent_pull_error_fails_at_once(life, fake_pull_sleep, text):
 def test_reinstall_is_idempotent(life, server):
     rt = life.build(web={"port": server.port})
     install_app(StubCtx(rt), "web")
-    before = rt.docker.inspect_container("cs-web")["State"]["StartedAt"]
+    before = rt.docker.inspect_container("hull-web")["State"]["StartedAt"]
     ctx = StubCtx(rt)
     install_app(ctx, "web")
     assert deployments(rt) == [(1, "active")]
-    assert rt.docker.inspect_container("cs-web")["State"]["StartedAt"] == before
+    assert rt.docker.inspect_container("hull-web")["State"]["StartedAt"] == before
     assert "web already installed; redeployed" in ctx.text
     assert records.installed_apps(rt.db) == ["web"]
 
@@ -191,7 +191,7 @@ def test_missing_requires_need_with_requires(life, server):
 def test_preflight_failure_stops_before_anything_is_written(life, server):
     rt = life.build(web={"port": server.port})
     life.checks = [CheckResult("net.dns", "fail", "no dns")]
-    with pytest.raises(LifecycleError, match="cs doctor"):
+    with pytest.raises(LifecycleError, match="hull doctor"):
         install_app(StubCtx(rt), "web")
     assert not (rt.paths.stacks / "web").exists()
     assert records.get_app(rt.db, "web") is None
@@ -322,8 +322,8 @@ def test_reinstall_after_remove_reuses_the_secrets(life, server):
 
 def test_the_failed_gate_log_tail_is_redacted_in_the_job_log(life):
     rt = life.build(web={"port": 1})
-    rt.docker.add_container("cs-web", project="cs-web", networks=["stackhull"])
-    rt.docker.add_log_lines("cs-web", ["token=hunter2-registered-value"])
+    rt.docker.add_container("hull-web", project="hull-web", networks=["stackhull"])
+    rt.docker.add_log_lines("hull-web", ["token=hunter2-registered-value"])
     rt.secrets.set("web.token", "hunter2-registered-value", kind="token", owner_app="web")
     runner = JobRunner(rt)
     try:
@@ -332,5 +332,5 @@ def test_the_failed_gate_log_tail_is_redacted_in_the_job_log(life):
     finally:
         runner.stop(timeout=5)
     assert rec.status == "failed"
-    assert "health gate failed:" in log and "last 200 log lines of cs-web" in log
+    assert "health gate failed:" in log and "last 200 log lines of hull-web" in log
     assert "hunter2-registered-value" not in log

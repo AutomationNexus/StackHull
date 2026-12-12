@@ -1,4 +1,4 @@
-"""``cs self-update``, ``cs selftest`` and the hidden ``cs _selfupdate-finish``."""
+"""``hull self-update``, ``hull selftest`` and the hidden ``cs _selfupdate-finish``."""
 
 from __future__ import annotations
 
@@ -122,7 +122,7 @@ def test_the_finisher_command_runs_finish_with_the_configured_paths(cli, monkeyp
         return "rolled_back"
 
     monkeypatch.setattr(su, "finish", finish)
-    monkeypatch.setenv("CS_INSTALL_ROOT", "/tmp/x")
+    monkeypatch.setenv("HULL_INSTALL_ROOT", "/tmp/x")
     assert cli.run("_selfupdate-finish", TS) == 1
     assert seen["ts"] == TS and seen["paths"].root == state_dir.root and seen["opt"].as_posix().endswith("/tmp/x/opt/stackhull")
     assert "rolled_back" in capsys.readouterr().out

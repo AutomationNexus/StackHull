@@ -61,7 +61,7 @@ def test_get_reflects_admin_storage_and_network(api, monkeypatch):
 
 def test_preflight_persists_nothing(api, browser):
     before = api.rt.settings.model_dump()
-    body = {"config_root": "/srv/cs-test/config", "data_root": "/srv/cs-test/data", "v6_mode": "ula"}
+    body = {"config_root": "/srv/hull-test/config", "data_root": "/srv/hull-test/data", "v6_mode": "ula"}
     r = browser.post("/api/system/setup/preflight", body)
     assert r.status_code == 200, r.text
     out = r.json()

@@ -48,7 +48,7 @@ def sampler_threads() -> set[threading.Thread]:
     Another test's sampler (an API test that polled a stats route) may still be idling out (it
     ends ``IDLE`` seconds after its last poll), so a test compares against what ran before it.
     """
-    return {t for t in threading.enumerate() if t.name == "cs-stats"}
+    return {t for t in threading.enumerate() if t.name == "hull-stats"}
 
 
 def test_parse_leaves_the_page_cache_out_of_memory():
@@ -74,27 +74,27 @@ def test_cpu_percent_needs_two_samples():
 
 
 def test_tick_caches_one_row_per_running_container_and_cpu_comes_from_two_samples():
-    d = daemon("cs-web", "cs-web-db")
-    d.add_container("cs-off", status="exited", labels={MANAGED_LABEL: "true", APP_LABEL: "web"})
+    d = daemon("hull-web", "hull-web-db")
+    d.add_container("hull-off", status="exited", labels={MANAGED_LABEL: "true", APP_LABEL: "web"})
     d.add_container("other", labels={})  # not managed: never sampled
     clock = Clock()
     s = StatsSampler(d, clock=clock)
-    d.script_stats("cs-web", doc(total=100, system=500))
+    d.script_stats("hull-web", doc(total=100, system=500))
     s.tick()
     rows = list(s._cache.values())
-    assert sorted(r["name"] for r in rows) == ["cs-web", "cs-web-db"]
-    assert {r["name"]: r["cpu_percent"] for r in rows} == {"cs-web": None, "cs-web-db": None}
+    assert sorted(r["name"] for r in rows) == ["hull-web", "hull-web-db"]
+    assert {r["name"]: r["cpu_percent"] for r in rows} == {"hull-web": None, "hull-web-db": None}
     clock.now += 5
-    d.script_stats("cs-web", doc(total=200, system=1000))
+    d.script_stats("hull-web", doc(total=200, system=1000))
     s.tick()
-    row = s._cache["cs-web"]
+    row = s._cache["hull-web"]
     assert row["cpu_percent"] == 40.0 and row["app"] == "web"
-    assert [c.args["container"] for c in d.calls if c.method == "stats"].count("cs-off") == 0
+    assert [c.args["container"] for c in d.calls if c.method == "stats"].count("hull-off") == 0
     s.stop()
 
 
 def test_loop_samples_every_interval_and_goes_to_sleep_after_the_idle_minute():
-    d = daemon("cs-web")
+    d = daemon("hull-web")
     clock = Clock()
 
     def wait(seconds):
@@ -110,7 +110,7 @@ def test_loop_samples_every_interval_and_goes_to_sleep_after_the_idle_minute():
 
 
 def test_at_most_four_stats_calls_run_at_once():
-    names = [f"cs-web-{i}" for i in range(10)]
+    names = [f"hull-web-{i}" for i in range(10)]
     d = daemon(*names)
     lock, state = threading.Lock(), {"calls": 0, "now": 0, "max": 0}
     full, crowded = threading.Event(), threading.Event()  # WORKERS calls in flight / more than that
@@ -143,15 +143,15 @@ def test_at_most_four_stats_calls_run_at_once():
 
 
 def test_a_failing_container_does_not_drop_the_others():
-    d = daemon("cs-web", "cs-web-db")
-    d.script_stats("cs-web", lambda: (_ for _ in ()).throw(RuntimeError("gone")))
+    d = daemon("hull-web", "hull-web-db")
+    d.script_stats("hull-web", lambda: (_ for _ in ()).throw(RuntimeError("gone")))
     s = StatsSampler(d)
     s.tick()
-    assert list(s._cache) == ["cs-web-db"]
+    assert list(s._cache) == ["hull-web-db"]
 
 
 def test_poll_starts_the_thread_lazily_and_stop_leaves_none_behind():
-    d = daemon("cs-web")
+    d = daemon("hull-web")
     before, sampled = sampler_threads(), threading.Event()
 
     def wait(seconds):  # the sampler's own wait, plus a signal: a round of samples is cached
@@ -166,7 +166,7 @@ def test_poll_starts_the_thread_lazily_and_stop_leaves_none_behind():
     (thread,) = started
     assert sampled.wait(10), "the sampler thread never finished its first round"
     rows, age = s.poll()  # ...and a later poll returns what it sampled
-    assert [r["name"] for r in rows] == ["cs-web"] and age is not None and age >= 0
+    assert [r["name"] for r in rows] == ["hull-web"] and age is not None and age >= 0
     s.stop()
     assert not s.running and not thread.is_alive()
     assert sampler_threads() <= before
@@ -186,7 +186,7 @@ def api(cli):
 
 def _seed(api):
     d = api.rt.docker
-    for n, app in (("cs-web", "web"), ("cs-web-db", "web"), ("cs-alpha", "alpha")):
+    for n, app in (("hull-web", "web"), ("hull-web-db", "web"), ("hull-alpha", "alpha")):
         d.add_container(n, labels={MANAGED_LABEL: "true", APP_LABEL: app})
     s = cstats.sampler_for(api.app, d)
     s.tick()
@@ -198,7 +198,7 @@ def test_system_stats_shape(api):
     body = api.client().get("/api/system/stats").json()
     assert set(body) == {"host", "containers", "age_seconds"}
     assert body["host"]["available"] is True and body["host"]["cpu_percent"] == 50.0
-    assert sorted(c["name"] for c in body["containers"]) == ["cs-alpha", "cs-web", "cs-web-db"]
+    assert sorted(c["name"] for c in body["containers"]) == ["hull-alpha", "hull-web", "hull-web-db"]
     assert body["age_seconds"] is not None
     assert {d["name"] for d in body["host"]["disks"]} <= {"config", "data", "state", "backup"}
 
@@ -214,7 +214,7 @@ def test_app_stats_filters_to_the_app_and_rejects_unknown(api):
     _seed(api)
     c = api.client()
     rows = c.get("/api/apps/web/stats").json()["containers"]
-    assert sorted(r["name"] for r in rows) == ["cs-web", "cs-web-db"]
+    assert sorted(r["name"] for r in rows) == ["hull-web", "hull-web-db"]
     assert c.get("/api/apps/nope/stats").status_code == 404
     assert api.client(token=False).get("/api/apps/web/stats").status_code == 401
 

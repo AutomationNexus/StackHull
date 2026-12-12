@@ -52,7 +52,7 @@ def test_the_value_is_used_for_the_first_up_then_cleared_and_up_again(life, serv
     ctx = StubCtx(rt)
     install_app(ctx, "web")
     assert len(seen) == 2 and VALUE in seen[0] and VALUE not in seen[1]  # the second up carries no claim
-    assert VALUE not in env_text(rt) and "CS_SECRET__CLAIM=" in env_text(rt)
+    assert VALUE not in env_text(rt) and "HULL_SECRET__CLAIM=" in env_text(rt)
     assert not rt.secrets.exists("web.claim") and "clear one-shot secrets" in ctx.steps
     after = ctx.steps[ctx.steps.index("clear one-shot secrets"):]
     assert "health gate" in after and after.index("health gate") < after.index("post_install hook")
@@ -93,5 +93,5 @@ def test_the_baseline_records_the_env_after_the_one_shot_is_spent(life, server):
     on_disk = (rt.paths.stacks / "web" / ".env").read_bytes()
     assert rows[".env"].sha256 == hashlib.sha256(on_disk).hexdigest()
     assert "compose.yml" in rows
-    assert VALUE.encode() not in on_disk and b"CS_SECRET__CLAIM=" in on_disk
+    assert VALUE.encode() not in on_disk and b"HULL_SECRET__CLAIM=" in on_disk
     assert stackfiles.file_drift(rt, "web", dep) == []

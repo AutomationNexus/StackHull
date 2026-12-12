@@ -1,4 +1,4 @@
-"""``cs setup`` usage errors, the plan, the run and the hardlink gate."""
+"""``hull setup`` usage errors, the plan, the run and the hardlink gate."""
 
 from __future__ import annotations
 

@@ -178,8 +178,8 @@ def test_preview_renders_names_not_values_and_writes_nothing(papi):
     r = c.post(f"{BASE}/preview", json=body(env=[{"name": "KEY", "secret": True, "value": VALUE}], privileged=True))
     assert r.status_code == 200, r.text
     out = r.json()
-    assert VALUE not in r.text and "${CS_SECRET__KEY:?missing}" in out["compose"]
-    assert out["env_vars"] == {"CS_SECRET__KEY": "custom-demo.key"} and "example/demo:latest" in out["compose"]
+    assert VALUE not in r.text and "${HULL_SECRET__KEY:?missing}" in out["compose"]
+    assert out["env_vars"] == {"HULL_SECRET__KEY": "custom-demo.key"} and "example/demo:latest" in out["compose"]
     assert "0000000000" not in out["compose"] and [g["id"] for g in out["guardrails"]] == ["privileged"]
     assert rows(papi.rt) == [] and owned(papi.rt) == [] and activity(papi.rt, "custom_app.create") == []
     assert not list(papi.rt.paths.stacks.glob("*"))

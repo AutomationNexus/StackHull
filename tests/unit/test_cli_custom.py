@@ -1,4 +1,4 @@
-"""``cs custom`` list, show, preview, add, edit and rm through the local API."""
+"""``hull custom`` list, show, preview, add, edit and rm through the local API."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""``cs stalwart upgrade [--dry-run] [--rollback]`` (through the local API)."""
+"""``hull stalwart upgrade [--dry-run] [--rollback]`` (through the local API)."""
 
 from __future__ import annotations
 

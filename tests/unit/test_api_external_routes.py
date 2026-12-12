@@ -1,4 +1,4 @@
-"""The external-routes API and ``cs routes``."""
+"""The external-routes API and ``hull routes``."""
 
 from __future__ import annotations
 
@@ -99,7 +99,7 @@ def test_a_new_backend_or_an_open_route_needs_a_recent_reauth(api, monkeypatch):
     assert b.request("DELETE", f"{BASE}/router").status_code == 204
 
 
-# -- cs routes ------------------------------------------------------------------------------------
+# -- hull routes ------------------------------------------------------------------------------------
 
 
 def test_cli_add_list_set_remove(api, cli, capsys):

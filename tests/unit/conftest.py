@@ -19,7 +19,7 @@ def migrated_db_template(tmp_path_factory):
 
     Read only through ``fresh_db``, which gives each test its own copy.
     """
-    path = tmp_path_factory.mktemp("cs-db-template") / "cs.db"
+    path = tmp_path_factory.mktemp("hull-db-template") / "cs.db"
     db = Database(path)
     db.migrate()
     db.close()

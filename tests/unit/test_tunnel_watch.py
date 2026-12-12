@@ -89,7 +89,7 @@ def test_a_tunnel_without_an_ipv6_address_is_not_probed(rt, sunk):
 def test_only_limits_the_probe_to_one_tunnel(rt, sunk):
     shared(rt, DUAL)
     script(rt, True, False)
-    assert run(rt, only="cs-other-gluetun")[0] == [] and probes(rt) == []
+    assert run(rt, only="hull-other-gluetun")[0] == [] and probes(rt) == []
 
 
 def test_a_failure_in_the_watch_never_raises(rt, sunk, monkeypatch):
@@ -100,7 +100,7 @@ def test_a_failure_in_the_watch_never_raises(rt, sunk, monkeypatch):
 
 def test_an_old_own_vpn_app_adds_no_tunnel_to_the_watch(rt, sunk):  # the shared tunnel is the only one
     app(rt, "a", {**DUAL, "enabled": True})
-    rt.docker.add_container("cs-a-gluetun", project="cs-a", service="a-gluetun")
+    rt.docker.add_container("hull-a-gluetun", project="hull-a", service="a-gluetun")
     script(rt, True, False)
     run(rt)
-    assert sunk == [] and all(p.get("network") != "container:cs-a-gluetun" for p in probes(rt))
+    assert sunk == [] and all(p.get("network") != "container:hull-a-gluetun" for p in probes(rt))

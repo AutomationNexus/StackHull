@@ -38,7 +38,7 @@ def test_happy_path_cuts_over_and_configures(life, tmp_path, monkeypatch):
     assert x.led.data["apps"]["alpha"]["state"] == "configured"
     assert [c.method for c in v1_calls(x.docker)] == ["v1_stop", "v1_remove"]
     assert "Alpha" not in x.docker.containers
-    assert "cs-alpha" in x.docker.containers
+    assert "hull-alpha" in x.docker.containers
     assert records.get_app(x.rt.db, "alpha").installed
     assert x.marker.read_text().split() == ["adopt", "configure"]
 
@@ -125,7 +125,7 @@ def test_health_failure_restores_v1_main_then_sidecar(life, tmp_path, monkeypatc
     assert [c.args["service"] for c in ups] == ["alpha", "alphaside"]
     assert x.docker.containers["Alpha"].status == "running"
     assert x.docker.containers["AlphaSide"].status == "running"
-    assert "cs-alpha" not in x.docker.containers
+    assert "hull-alpha" not in x.docker.containers
     assert x.led.data["apps"]["alpha"]["state"] == "failed"
     assert not records.get_app(x.rt.db, "alpha").installed
 
@@ -150,7 +150,7 @@ def test_configure_failure_leaves_app_up_and_resume_runs_configure_only(life, tm
         cutover.cutover(x.env, x.app)
     assert e.value.code == "configure"
     assert x.led.data["apps"]["alpha"]["state"] == "healthy"
-    assert "cs-alpha" in x.docker.containers
+    assert "hull-alpha" in x.docker.containers
     (tmp_path / "fail-configure").unlink()
     before = len(x.docker.calls)
     cutover.cutover(x.env, x.app)
@@ -208,7 +208,7 @@ def test_same_digest_and_v1_name_alias(life, tmp_path, monkeypatch):
 
     x = w(life, tmp_path, monkeypatch)
     cutover.cutover(x.env, x.app)
-    assert x.docker.containers["cs-alpha"].image.endswith("@" + DIGEST)
+    assert x.docker.containers["hull-alpha"].image.endswith("@" + DIGEST)
     assert "Alpha" in svc(x)["networks"]["cognitivesystems"]["aliases"]
 
 
@@ -223,7 +223,7 @@ def test_qbit_save_paths_unchanged(life, tmp_path, monkeypatch):
 
 def test_digest_mismatch_restores_v1(life, tmp_path, monkeypatch):
     x = w(life, tmp_path, monkeypatch)
-    monkeypatch.setattr(cutover, "health_gate", lambda ctx, m: x.docker.containers["cs-alpha"].__setattr__("image", "example.com/alpha@sha256:" + "ee" * 32))
+    monkeypatch.setattr(cutover, "health_gate", lambda ctx, m: x.docker.containers["hull-alpha"].__setattr__("image", "example.com/alpha@sha256:" + "ee" * 32))
     with pytest.raises(StepError) as e:
         cutover.cutover(x.env, x.app)
     assert e.value.code == "digest_mismatch"
@@ -310,13 +310,13 @@ def test_cutover_runs_the_sidecar_on_its_v1_digest(life, tmp_path, monkeypatch):
 
     x = w(life, tmp_path, monkeypatch, sidecar=True, manifest_sidecar=True)
     cutover.cutover(x.env, x.app)
-    assert x.docker.containers["cs-alpha"].image.endswith("@" + DIGEST)
-    assert x.docker.containers["cs-alpha-side"].image == "example.com/alphaside@" + SIDE_DIGEST
+    assert x.docker.containers["hull-alpha"].image.endswith("@" + DIGEST)
+    assert x.docker.containers["hull-alpha-side"].image == "example.com/alphaside@" + SIDE_DIGEST
 
 
 def test_sidecar_digest_mismatch_restores_v1(life, tmp_path, monkeypatch):
     x = w(life, tmp_path, monkeypatch, sidecar=True, manifest_sidecar=True)
-    monkeypatch.setattr(cutover, "health_gate", lambda ctx, m: x.docker.containers["cs-alpha-side"].__setattr__("image", "example.com/alphaside@sha256:" + "ee" * 32))
+    monkeypatch.setattr(cutover, "health_gate", lambda ctx, m: x.docker.containers["hull-alpha-side"].__setattr__("image", "example.com/alphaside@sha256:" + "ee" * 32))
     with pytest.raises(StepError) as e:
         cutover.cutover(x.env, x.app)
     assert e.value.code == "digest_mismatch"
@@ -347,7 +347,7 @@ def test_cutover_runs_v1s_repository_and_the_check_compares_the_full_ref(life, t
     old = f"example.org/oldorg/alpha@{DIGEST}"
     x.app["image"] = old
     cutover.cutover(x.env, x.app)
-    assert svc(x)["image"] == old and x.docker.containers["cs-alpha"].image == old
+    assert svc(x)["image"] == old and x.docker.containers["hull-alpha"].image == old
     ref = records.active_deployment(x.rt.db, "alpha").image_refs["main"]
     assert (ref["repo"], ref["digest"], ref["v1"]) == ("example.org/oldorg/alpha", DIGEST, True)
 
@@ -357,7 +357,7 @@ def test_a_same_digest_under_another_repository_is_a_mismatch(life, tmp_path, mo
 
     x = w(life, tmp_path, monkeypatch)
     x.app["image"] = f"example.org/oldorg/alpha@{DIGEST}"
-    monkeypatch.setattr(cutover, "health_gate", lambda ctx, m: x.docker.containers["cs-alpha"].__setattr__("image", f"example.com/alpha@{DIGEST}"))
+    monkeypatch.setattr(cutover, "health_gate", lambda ctx, m: x.docker.containers["hull-alpha"].__setattr__("image", f"example.com/alpha@{DIGEST}"))
     with pytest.raises(StepError) as e:
         cutover.cutover(x.env, x.app)
     assert e.value.code == "digest_mismatch"

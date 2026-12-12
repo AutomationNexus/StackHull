@@ -1,4 +1,4 @@
-"""``cs dns`` through the local API (a scripted transport stands in for the daemon)."""
+"""``hull dns`` through the local API (a scripted transport stands in for the daemon)."""
 
 from __future__ import annotations
 
@@ -185,7 +185,7 @@ def test_a_client_timeout_is_honest_reads_status_and_exits_3(cli, capsys, argv, 
     fake = Fake({("POST", path): [(TimeoutError("timed out"), [])], ("GET", f"{P}/status"): [jdoc(STATUS)]})
     assert run_with(cli, fake, "dns", *argv) == 3
     cap = capsys.readouterr()
-    assert "may still be applying" in cap.err and "cs dns status" in cap.err
+    assert "may still be applying" in cap.err and "hull dns status" in cap.err
     assert "internal error" not in cap.err
     assert "last run: ok at 2026-11-20" in cap.out
     assert fake.paths("GET") == [f"{P}/status"]

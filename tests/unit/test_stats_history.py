@@ -35,7 +35,7 @@ def _doc(usage=0, limit=0, rx=0, tx=0):
 
 def _containers(rt):
     d = rt.docker
-    for name, app in (("cs-web", "web"), ("cs-web-db", "web"), ("cs-alpha", "alpha")):
+    for name, app in (("hull-web", "web"), ("hull-web-db", "web"), ("hull-alpha", "alpha")):
         d.add_container(name, labels={MANAGED_LABEL: "true", APP_LABEL: app})
 
 
@@ -64,9 +64,9 @@ def test_sample_inserts_host_and_aggregated_app_rows(api, monkeypatch):
     rt = api.rt
     rt.stats_history_host = HostStats(Reader(), sleep=lambda s: None)
     _containers(rt)
-    rt.docker.script_stats("cs-web", _doc(usage=100, limit=4000, rx=10, tx=20))
-    rt.docker.script_stats("cs-web-db", _doc(usage=50, limit=2000, rx=1, tx=2))
-    rt.docker.script_stats("cs-alpha", _doc(usage=7, limit=1000))
+    rt.docker.script_stats("hull-web", _doc(usage=100, limit=4000, rx=10, tx=20))
+    rt.docker.script_stats("hull-web-db", _doc(usage=50, limit=2000, rx=1, tx=2))
+    rt.docker.script_stats("hull-alpha", _doc(usage=7, limit=1000))
     clock = [1000.0]
     monkeypatch.setattr(stats_history, "_clock", lambda: clock[0])
 
@@ -99,7 +99,7 @@ def test_a_failed_docker_list_leaves_a_gap_instead_of_re_stamping_stale_rows(api
     rt = api.rt
     rt.stats_history_host = HostStats(Reader(), sleep=lambda s: None)
     _containers(rt)
-    for name in ("cs-web", "cs-web-db", "cs-alpha"):
+    for name in ("hull-web", "hull-web-db", "hull-alpha"):
         rt.docker.script_stats(name, _doc(usage=100, limit=4000))
     clock = [1000.0]
     monkeypatch.setattr(stats_history, "_clock", lambda: clock[0])

@@ -230,7 +230,7 @@ def test_an_observe_app_goes_from_internal_to_the_domain_behind_cs_sign_in(world
     row = records.get_app(world.db, app_id)
     assert (row.exposure, row.auth_mode) == ("domain", "sso")
     main = web_routers(world, m)[f"app-{app_id}"]
-    assert main["middlewares"] == ["cs-hsts@file", "cs-sso@file"] and main["tls"] is not None
+    assert main["middlewares"] == ["hull-hsts@file", "hull-sso@file"] and main["tls"] is not None
     assert dns_names(world, m) == {host} and host in CertStore(world).names()
     assert ("redeploy_app", app_id) in world.acts
     assert sent == [(("links.sync", {"app": app_id}), {"app_id": app_id, "actor": "system"})]
@@ -270,7 +270,7 @@ def test_a_risky_move_is_refused_without_the_acknowledgement_and_changes_nothing
     assert state(world, m) == before and world.acts == []
     edge.set_app_edge(StubCtx(world), "seerr", exposure="domain", acknowledge=["seerr"])
     assert records.get_app(world.db, "seerr").exposure == "domain"
-    assert "cs-strip@file" in web_routers(world, m)["app-seerr"]["middlewares"]
+    assert "hull-strip@file" in web_routers(world, m)["app-seerr"]["middlewares"]
 
 
 def test_the_job_refuses_lan_for_an_app_with_no_login_and_runs_nothing(world):
@@ -302,7 +302,7 @@ def test_moving_to_internal_removes_the_route_and_the_dns_name_and_keeps_the_mod
     edge.set_app_edge(StubCtx(world), "sonarr", exposure="domain")  # and back: the kept mode is what it lands on
     row = records.get_app(world.db, "sonarr")
     assert (row.exposure, row.auth_mode) == ("domain", "app")
-    assert "cs-strip@file" in web_routers(world, m)["app-sonarr"]["middlewares"]
+    assert "hull-strip@file" in web_routers(world, m)["app-sonarr"]["middlewares"]
 
 
 def test_an_app_whose_own_login_is_off_lands_on_the_domain_behind_cs_sign_in(world, monkeypatch):
@@ -311,7 +311,7 @@ def test_an_app_whose_own_login_is_off_lands_on_the_domain_behind_cs_sign_in(wor
     ctx = StubCtx(world)
     edge.set_app_edge(ctx, "grafana", exposure="domain")
     assert records.get_app(world.db, "grafana").auth_mode == "sso"
-    assert web_routers(world, m)["app-grafana"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
+    assert web_routers(world, m)["app-grafana"]["middlewares"] == ["hull-hsts@file", "hull-sso@file"]
     assert any("its own login is not on (off)" in line for line in ctx.lines)
 
 
@@ -328,7 +328,7 @@ def test_a_policy_app_back_on_the_domain_lands_on_its_login_only_when_checked_on
     edge.set_app_edge(StubCtx(world), "sonarr", exposure="domain")
     assert records.get_app(world.db, "sonarr").auth_mode == lands
     middlewares = web_routers(world, m)["app-sonarr"]["middlewares"]
-    assert ("cs-sso@file" in middlewares) is (lands != "app")
+    assert ("hull-sso@file" in middlewares) is (lands != "app")
 
 
 @pytest.mark.parametrize("probe", ["off", "unknown"])
@@ -359,7 +359,7 @@ def test_a_staged_app_back_on_the_domain_keeps_sign_in_until_its_setup_is_finish
     edge.set_app_edge(StubCtx(world), "wizarr", exposure="domain", acknowledge=["wizarr"])
     assert records.get_app(world.db, "wizarr").auth_mode == lands
     middlewares = web_routers(world, m)["app-wizarr"]["middlewares"]
-    assert ("cs-sso@file" in middlewares) is (lands != "app")
+    assert ("hull-sso@file" in middlewares) is (lands != "app")
 
 
 def test_a_staged_app_cannot_take_a_lan_port_until_its_setup_is_finished(world, monkeypatch):
@@ -389,7 +389,7 @@ def test_an_explicit_auth_mode_wins_over_the_planned_one(world):
     m = place(world, "grafana", "lan", auth="app")
     edge.set_app_edge(StubCtx(world), "grafana", exposure="domain", auth="sso")
     assert records.get_app(world.db, "grafana").auth_mode == "sso"
-    assert web_routers(world, m)["app-grafana"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
+    assert web_routers(world, m)["app-grafana"]["middlewares"] == ["hull-hsts@file", "hull-sso@file"]
 
 
 def test_a_tcp_app_has_its_entrypoints_follow_the_move(life, tmp_path, monkeypatch):
@@ -421,7 +421,7 @@ def without_the_guard(real, app_id, calls):
         files = dict(out.files)
         doc = yaml.safe_load(files[f"dynamic/{app_id}.yml"])
         for router in doc["http"]["routers"].values():
-            router["middlewares"] = [x for x in router.get("middlewares", []) if x != "cs-sso@file"]
+            router["middlewares"] = [x for x in router.get("middlewares", []) if x != "hull-sso@file"]
         files[f"dynamic/{app_id}.yml"] = yaml.safe_dump(doc).encode()
         return EdgeRender(files, out.pending)
 
@@ -437,7 +437,7 @@ def test_a_render_without_the_cs_guard_is_caught_and_the_app_is_put_back(world, 
     ctx = StubCtx(world)
     with pytest.raises(LifecycleError) as caught:
         edge.set_app_edge(ctx, "prometheus", exposure="domain")
-    assert "was put back on internal" in str(caught.value) and "does not carry cs-sso@file" in str(caught.value)
+    assert "was put back on internal" in str(caught.value) and "does not carry hull-sso@file" in str(caught.value)
     assert "would be public with no StackHull sign-in" in str(caught.value)
     assert state(world, m) == before  # row, routers, ports and DNS names are as they were
     assert len(calls) == 2 and ("redeploy_app", "prometheus") in world.acts

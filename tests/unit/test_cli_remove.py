@@ -1,4 +1,4 @@
-"""``cs remove``: the preview is printed first, and the job starts only after a confirmation or ``--yes``."""
+"""``hull remove``: the preview is printed first, and the job starts only after a confirmation or ``--yes``."""
 
 from __future__ import annotations
 
@@ -10,10 +10,10 @@ from stackhull.cli import commands
 PREVIEW = ("POST", "/api/apps/a/remove/preview")
 REMOVE = ("POST", "/api/apps/a/remove")
 DOC = {
-    "app": "a", "lines": ["containers removed: cs-a", "config kept: /srv/config/A"], "required_by": [],
+    "app": "a", "lines": ["containers removed: hull-a", "config kept: /srv/config/A"], "required_by": [],
     "links": [{"link_id": 1, "consumer": "b", "provider": "a", "capability": "indexer",
                "managed_refs": [{"kind": "indexer", "id": 3, "name": "A"}]}],
-    "releases": {"ports": ["cs-a 8080/tcp -> 0.0.0.0:8080 (v4)"], "addresses": []},
+    "releases": {"ports": ["hull-a 8080/tcp -> 0.0.0.0:8080 (v4)"], "addresses": []},
     "keeps": "config and data stay",
 }  # fmt: skip
 
@@ -31,7 +31,7 @@ def test_remove_off_a_terminal_without_yes_refuses_after_the_preview(cli, capsys
     fake = Fake(routes())
     assert run_with(cli, fake, "remove", "a") == 2
     out, err = capsys.readouterr()
-    assert "containers removed: cs-a" in out and "link deleted: b -> a (indexer)" in out
+    assert "containers removed: hull-a" in out and "link deleted: b -> a (indexer)" in out
     assert "kept: config and data stay" in out
     assert "remove a is destructive: pass --yes to confirm" in err
     assert fake.paths("POST") == [PREVIEW[1]]  # the preview only: no remove was posted
@@ -41,7 +41,7 @@ def test_remove_with_yes_prints_the_preview_then_follows_the_job(cli, capsys):
     fake = Fake(routes())
     assert run_with(cli, fake, "remove", "a", "--yes") == 0
     out = capsys.readouterr().out
-    assert out.index("containers removed: cs-a") < out.index("job 7: app.remove a")
+    assert out.index("containers removed: hull-a") < out.index("job 7: app.remove a")
     assert fake.paths("POST") == [PREVIEW[1], REMOVE[1]]
 
 

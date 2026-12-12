@@ -643,7 +643,7 @@ def test_the_restamp_path_refuses_a_row_that_is_not_a_restamp(rt):
     assert [c for c in zone.calls[before:] if c[0] != "GET"] == []
     assert res.rows == [{"item": body["item"], "status": "skipped",
                          "reason": "refused: the queued adopt is not a re-stamp; review it on its own "
-                                   "(`cs dns pending`)"}]  # fmt: skip
+                                   "(`hull dns pending`)"}]  # fmt: skip
     assert any("refused: the queued adopt is not a re-stamp" in line for line in lines)
     assert [q.id for q in store.list_pending(rt.db) if q.id == p.id] == [p.id]
     assert reconcile.restamp_pending(rt, [str(p.id)], client=client(zone)).applied == 0  # a queue id never matches

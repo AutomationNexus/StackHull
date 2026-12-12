@@ -199,7 +199,7 @@ def test_set_layout_and_index_fields(world, events):
     assert sorted(p.name for p in d.iterdir()) == ["apps", "index.json", "manager.tar.gz"]
     assert sorted(p.name for p in (d / "apps").iterdir()) == ["alpha.tar.gz", "beta.tar.gz"]
     idx = index(d)
-    assert idx["set_id"] == d.name and idx["cs_version"] == __version__ and idx["schema_version"] > 0
+    assert idx["set_id"] == d.name and idx["hull_version"] == __version__ and idx["schema_version"] > 0
     assert ISO.match(idx["started_at"]) and ISO.match(idx["finished_at"])
     assert idx["apps"] == ["alpha", "beta"] and idx["status"] == "ok"
     assert idx["app_details"]["alpha"]["images"]["main"]["digest"] == OLD
@@ -653,7 +653,7 @@ class Docker:
         self.stop_result = stop_result or ComposeResult(True, 0, (), 0.0)
 
     def inspect_container(self, name, **kw):
-        return {"State": {"Running": self.running}} if name == "cs-alpha" else None
+        return {"State": {"Running": self.running}} if name == "hull-alpha" else None
 
     def list_containers(self, labels, all=True):
         states = ["running" if self.running else "exited"]

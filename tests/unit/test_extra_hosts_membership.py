@@ -66,7 +66,7 @@ def _setup(rt, apps=("pg", "web", "mate")):
     stack_net.ensure_all(rt)
     for a in apps:
         segment(rt, a, rt.registry.get(a).group)
-    _static(rt, "pg", "cs-arr", PG)
+    _static(rt, "pg", "hull-arr", PG)
 
 
 def _ctx(rt, m, **over):
@@ -94,11 +94,11 @@ def test_the_target_stack_net_is_joined_in_compose_with_the_alias_and_the_entry_
     doc = yaml.safe_load(_render(srt, "web").compose_yaml)
     nets = doc["services"]["web"]["networks"]
     # the target's home net is below the app's own net, so it can never take the default route
-    assert set(nets) == {"cs-media", "cs-arr"} and nets["cs-arr"] == {"aliases": ["web"], "gw_priority": -1}
-    assert "gw_priority" not in nets["cs-media"]
-    assert doc["networks"]["cs-arr"] == {"external": True, "name": "cs-arr"}
+    assert set(nets) == {"hull-media", "hull-arr"} and nets["hull-arr"] == {"aliases": ["web"], "gw_priority": -1}
+    assert "gw_priority" not in nets["hull-media"]
+    assert doc["networks"]["hull-arr"] == {"external": True, "name": "hull-arr"}
     assert doc["services"]["web"]["extra_hosts"] == [f"db={PG}"]
-    assert stack_net.extra_host_nets(srt, srt.registry.get("web")) == ("cs-arr",)
+    assert stack_net.extra_host_nets(srt, srt.registry.get("web")) == ("hull-arr",)
 
 
 def test_the_hash_is_the_same_with_and_without_a_link_and_no_live_join_happens(srt):
@@ -119,7 +119,7 @@ def test_the_hash_follows_the_target_home_only(srt):
     with srt.db.transaction() as conn:  # the target's migration moves its home (and its stored static)
         conn.execute("DELETE FROM addresses")
     segment(srt, "pg", "arr")
-    stack_net.set_app_state(srt.db, "pg", "arr", "cs-arr", "rolled_back")
+    stack_net.set_app_state(srt.db, "pg", "arr", "hull-arr", "rolled_back")
     with pytest.raises(RenderError, match="needs a static address"):
         _render(srt, "web")
     _static(srt, "pg", CORE, "172.30.0.20")
@@ -130,7 +130,7 @@ def test_no_join_when_both_are_in_one_stack(srt):
     _setup(srt)
     assert stack_net.extra_host_nets(srt, srt.registry.get("mate")) == ()
     doc = yaml.safe_load(_render(srt, "mate").compose_yaml)
-    assert set(doc["services"]["mate"]["networks"]) == {"cs-arr"} and doc["services"]["mate"]["extra_hosts"] == [f"db={PG}"]
+    assert set(doc["services"]["mate"]["networks"]) == {"hull-arr"} and doc["services"]["mate"]["extra_hosts"] == [f"db={PG}"]
 
 
 def test_a_legacy_target_on_core_is_joined_by_a_segmented_renderer_and_not_by_a_legacy_one(srt):
@@ -141,7 +141,7 @@ def test_a_legacy_target_on_core_is_joined_by_a_segmented_renderer_and_not_by_a_
     m = srt.registry.get("other")
     assert stack_net.extra_host_nets(srt, m) == (CORE,)
     doc = yaml.safe_load(_render(srt, "other").compose_yaml)
-    assert set(doc["services"]["other"]["networks"]) == {"cs-downloads", CORE}
+    assert set(doc["services"]["other"]["networks"]) == {"hull-downloads", CORE}
     assert doc["networks"][CORE] == {"external": True, "name": CORE}
     assert doc["services"]["other"]["extra_hosts"] == ["db=172.30.0.30"]
     assert stack_net.extra_host_nets(srt, srt.registry.get("old")) == ()  # no extra_hosts of its own
@@ -178,7 +178,7 @@ def _qb(**over):
 
 
 def test_a_vpn_member_main_and_a_vpn_isolated_sidecar_raise():
-    m, ctx = _qb(options={"vpn": {"enabled": True}}, extra_nets={"main": ("cs-arr",)})
+    m, ctx = _qb(options={"vpn": {"enabled": True}}, extra_nets={"main": ("hull-arr",)})
     with pytest.raises(RenderError, match="shared VPN cannot join the network of its extra_hosts target"):
         render_app(m, ctx, {})
     m = load_manifest(BUNDLED / "paperless" / "app.yml")
@@ -187,7 +187,7 @@ def test_a_vpn_member_main_and_a_vpn_isolated_sidecar_raise():
     ctx = RenderContext(settings=SETTINGS, state=STATE, digests=dict.fromkeys(m.all_containers, "sha256:" + "a" * 64),
                         rev=1, options=opts, exposure="internal", binds=desired_binds(m, opts, "internal", SETTINGS),
                         vpn_secrets=frozenset({"wireguard_private_key", "wireguard_preshared_key"}),
-                        extra_nets={side: ("cs-arr",)})  # fmt: skip
+                        extra_nets={side: ("hull-arr",)})  # fmt: skip
     with pytest.raises(RenderError, match=f"sidecar {side} cannot be isolated on the VPN"):
         render_app(m, ctx, {})
 
@@ -198,19 +198,19 @@ def test_a_network_mode_container_raises():
     m2 = m.model_copy(update={"containers": m.containers.model_copy(
         update={"main": spec.model_copy(update={"network_mode": "host"})})})  # fmt: skip
     ctx = RenderContext(settings=SETTINGS, state=STATE, digests=ctx.digests, rev=1, options={}, exposure="lan",
-                        extra_nets={"main": ("cs-arr",)})  # fmt: skip
+                        extra_nets={"main": ("hull-arr",)})  # fmt: skip
     with pytest.raises(RenderError, match="cannot join the network of its extra_hosts target"):
         render_app(m2, ctx, {})
 
 
 def test_reapply_leaves_the_compose_joined_net_connected(srt):
     _setup(srt)
-    put(srt, "web", ["cs-media", "cs-arr"])
+    put(srt, "web", ["hull-media", "hull-arr"])
     assert reapply(srt, "web") == []
-    assert nets_of(srt, "cs-web") == {"cs-media", "cs-arr"}
-    put(srt, "mate", ["cs-arr"])
-    srt.docker.network_connect("cs-media", "cs-mate", aliases=["mate"])  # a stray join, with no link or target
-    assert reapply(srt, "mate") == ["cs-media"]
+    assert nets_of(srt, "hull-web") == {"hull-media", "hull-arr"}
+    put(srt, "mate", ["hull-arr"])
+    srt.docker.network_connect("hull-media", "hull-mate", aliases=["mate"])  # a stray join, with no link or target
+    assert reapply(srt, "mate") == ["hull-media"]
 
 
 def test_the_doctor_counts_the_compose_join_as_expected(srt):
@@ -219,13 +219,13 @@ def test_the_doctor_counts_the_compose_join_as_expected(srt):
     for a in ("pg", "web"):
         records.upsert_app(srt.db, a, options={}, exposure="internal", auth_mode="none")
         records.mark_installed(srt.db, a, 1)
-    srt.docker.add_container("cs-pg", project="cs-pg", service="main", networks=["cs-arr"])
-    srt.docker.add_container("cs-web", project="cs-web", service="main", networks=["cs-media", "cs-arr"])
+    srt.docker.add_container("hull-pg", project="hull-pg", service="main", networks=["hull-arr"])
+    srt.docker.add_container("hull-web", project="hull-web", service="main", networks=["hull-media", "hull-arr"])
     got = preflight.check_stack_networks(srt)
     assert got is not None and got.status != "fail", got.summary
-    srt.docker.network_disconnect("cs-arr", "cs-web")  # now it is missing from the net it must be on
+    srt.docker.network_disconnect("hull-arr", "hull-web")  # now it is missing from the net it must be on
     gone = preflight.check_stack_networks(srt)
-    assert gone is not None and "cs-web is not on cs-arr" in gone.summary
+    assert gone is not None and "hull-web is not on hull-arr" in gone.summary
 
 
 def test_the_dry_render_hash_equals_the_deployed_one(srt, monkeypatch):
@@ -248,7 +248,7 @@ def test_the_dry_render_hash_equals_the_deployed_one(srt, monkeypatch):
 def test_ensure_app_creates_a_declared_target_net_before_the_up(srt):
     stack_net.allocate_all(srt)  # rows only: the target's net does not exist yet
     segment(srt, "pg", "arr")  # the target lives on its stack net; ``web`` declares it in ``extra_hosts``
-    assert srt.docker.network_inspect("cs-arr") is None
+    assert srt.docker.network_inspect("hull-arr") is None
     made = stack_net.ensure_app(StubCtx(srt), srt.registry.get("web"))
-    assert "cs-arr" in made and srt.docker.network_inspect("cs-arr") is not None
+    assert "hull-arr" in made and srt.docker.network_inspect("hull-arr") is not None
     assert stack_net.ensure_app(StubCtx(srt), srt.registry.get("web")) == []

@@ -1,4 +1,4 @@
-"""``cs list``, ``cs status``, ``cs logs`` and ``cs settings show``."""
+"""``hull list``, ``hull status``, ``hull logs`` and ``hull settings show``."""
 
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ def test_list_before_and_after_install(world, capsys):
 
 def test_summary_states(world):
     world.run("install", "alpha")
-    world.rt.docker.stop_container("cs-alpha")
+    world.rt.docker.stop_container("hull-alpha")
     assert status.app_summaries(world.rt)["apps"][0]["state"] == "stopped"
 
 
@@ -86,7 +86,7 @@ def test_app_status_not_installed_has_nulls(world, capsys):
 
 def test_app_status_installed(world, capsys):
     world.run("install", "alpha")
-    world.rt.docker.set_health("cs-alpha", "healthy")
+    world.rt.docker.set_health("hull-alpha", "healthy")
     capsys.readouterr()
     assert world.run("status", "alpha", "--json") == 0
     data = out_json(capsys)
@@ -94,7 +94,7 @@ def test_app_status_installed(world, capsys):
     assert data["deployment"]["rev"] == 1 and data["deployment"]["status"] == "active"
     assert data["deployment"]["created_at"] and "main" in data["deployment"]["images"]
     (c,) = data["containers"]
-    assert c["name"] == "cs-alpha" and c["state"] == "running" and c["health"] == "healthy"
+    assert c["name"] == "hull-alpha" and c["state"] == "running" and c["health"] == "healthy"
     assert c["started_at"]
     assert data["last_job"]["kind"] == "app.install" and data["last_job"]["status"] == "succeeded"
 
@@ -109,7 +109,7 @@ def test_logs_tail_and_redaction(world, capsys):
     world.run("install", "alpha")
     capsys.readouterr()
     redaction.register_secret_value("hunter2-secret-xyz")
-    world.rt.docker.add_log_lines("cs-alpha", [f"line {i}" for i in range(5)] + ["pw hunter2-secret-xyz"])
+    world.rt.docker.add_log_lines("hull-alpha", [f"line {i}" for i in range(5)] + ["pw hunter2-secret-xyz"])
     assert world.run("logs", "alpha", "--tail", "3") == 0
     out = capsys.readouterr().out
     assert out.splitlines()[:2] == ["line 3", "line 4"] and "hunter2" not in out
@@ -117,7 +117,7 @@ def test_logs_tail_and_redaction(world, capsys):
 
 def test_logs_default_tail_is_100(world, capsys):
     world.run("install", "alpha")
-    world.rt.docker.add_log_lines("cs-alpha", ["x"] * 120)
+    world.rt.docker.add_log_lines("hull-alpha", ["x"] * 120)
     capsys.readouterr()
     world.run("logs", "alpha")
     assert len(capsys.readouterr().out.splitlines()) == 100
@@ -147,13 +147,13 @@ def _with_sidecar(world, monkeypatch):
     monkeypatch.setattr(world.rt.registry, "get", lambda app: side if app == "alpha" else real)
 
 
-@pytest.mark.parametrize("name", ["exporter", "cs-alpha-exporter"])
+@pytest.mark.parametrize("name", ["exporter", "hull-alpha-exporter"])
 def test_logs_container_reads_a_sidecar(world, capsys, monkeypatch, name):
     world.run("install", "alpha")
     _with_sidecar(world, monkeypatch)
-    world.rt.docker.add_log_lines("cs-alpha", ["main line"])
-    world.rt.docker.add_container("cs-alpha-exporter")
-    world.rt.docker.add_log_lines("cs-alpha-exporter", ["exporter line"])
+    world.rt.docker.add_log_lines("hull-alpha", ["main line"])
+    world.rt.docker.add_container("hull-alpha-exporter")
+    world.rt.docker.add_log_lines("hull-alpha-exporter", ["exporter line"])
     capsys.readouterr()
     assert world.run("logs", "alpha", "--container", name) == 0
     assert capsys.readouterr().out.splitlines() == ["exporter line"]
@@ -208,10 +208,10 @@ def test_app_status_prints_the_effective_binds_and_static_addresses(world, capsy
         conn.execute("INSERT INTO ports(app_id, container, container_port, proto, family, host_ip,"
                      " host_port, created_at) VALUES ('alpha','main',80,'tcp','v4','192.0.2.7',7000,'t')")
         conn.execute("INSERT INTO addresses(app_id, container, network, family, address, created_at)"
-                     " VALUES ('alpha','main','cs_net','v4','172.30.0.9','t')")
+                     " VALUES ('alpha','main','hull_net','v4','172.30.0.9','t')")
     capsys.readouterr()
     assert world.run("status", "alpha") == 0
     out = capsys.readouterr().out
     assert "bind: main 80/tcp -> 192.0.2.7:7000 (v4)" in out
-    assert "address: main v4 172.30.0.9 on cs_net" in out
+    assert "address: main v4 172.30.0.9 on hull_net" in out
     assert "binds:" not in out  # printed as lines, not as a JSON blob

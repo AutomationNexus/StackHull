@@ -172,6 +172,6 @@ def test_a_stored_static_address_keeps_a_pick_in_place(db, state_dir):
     stack_row(db, "media", FIRST)
     db.connection().execute(
         "INSERT INTO addresses(app_id, container, network, family, address, created_at) VALUES "
-        "('sonarr','main','cs-arr','v4','10.89.0.9','x')")
+        "('sonarr','main','hull-arr','v4','10.89.0.9','x')")
     stack_net.allocate_all(make_rt(db, state_dir))
     assert stack_net.get(db, "arr")["v4_subnet"] == FIRST  # a static address lives there: never moved

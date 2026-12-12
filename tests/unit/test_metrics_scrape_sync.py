@@ -30,7 +30,7 @@ def rt(state_dir, tmp_path):
     runtime.bootstrap = SimpleNamespace(port=8800)
     records.upsert_app(runtime.db, "prometheus", options={}, exposure="internal", auth_mode="sso")
     records.mark_installed(runtime.db, "prometheus", 1)
-    runtime.docker.add_container("cs-prometheus", project="cs-prometheus", service="main", status="running",
+    runtime.docker.add_container("hull-prometheus", project="hull-prometheus", service="main", status="running",
                                 labels={MANAGED_LABEL: "true"})
     yield runtime
     runtime.db.close()
@@ -57,14 +57,14 @@ def token(rt) -> str:
 def test_it_writes_the_scrape_file_and_the_credential_and_the_second_run_changes_nothing(rt):
     assert run(rt) is True
     tok = token(rt)
-    scrape = (files_dir(rt) / "cs-daemon.yml").read_text(encoding="utf-8")
+    scrape = (files_dir(rt) / "hull-daemon.yml").read_text(encoding="utf-8")
     job = yaml.safe_load(scrape)["scrape_configs"][0]
-    assert job["job_name"] == "cs-daemon" and job["metrics_path"] == "/api/metrics"
-    assert job["authorization"] == {"type": "Bearer", "credentials_file": "/etc/prometheus/scrape/cs-daemon.cred"}
+    assert job["job_name"] == "hull-daemon" and job["metrics_path"] == "/api/metrics"
+    assert job["authorization"] == {"type": "Bearer", "credentials_file": "/etc/prometheus/scrape/hull-daemon.cred"}
     (static,) = job["static_configs"]
-    assert static["labels"] == {"cs_app": "cs-daemon"} and static["targets"] == ["172.30.0.1:8800"]
+    assert static["labels"] == {"hull_app": "hull-daemon"} and static["targets"] == ["172.30.0.1:8800"]
     assert tok not in scrape
-    cred = files_dir(rt) / "cs-daemon.cred"
+    cred = files_dir(rt) / "hull-daemon.cred"
     assert cred.read_text(encoding="utf-8") == tok
     if os.name == "posix":
         assert cred.stat().st_mode & 0o777 == 0o640
@@ -82,18 +82,18 @@ def test_the_first_sync_restarts_prometheus_once(rt):
 
 def test_a_rotation_rewrites_the_credential_and_restarts_once(rt):
     run(rt)
-    scrape = (files_dir(rt) / "cs-daemon.yml").read_text(encoding="utf-8")
+    scrape = (files_dir(rt) / "hull-daemon.yml").read_text(encoding="utf-8")
     base = restarts(rt)
     rt.secrets.set(NAME, "rotated-scrape-token-value-0123456789", kind="token")
     assert run(rt) is True
-    assert (files_dir(rt) / "cs-daemon.cred").read_text(encoding="utf-8") == "rotated-scrape-token-value-0123456789"
-    assert (files_dir(rt) / "cs-daemon.yml").read_text(encoding="utf-8") == scrape
+    assert (files_dir(rt) / "hull-daemon.cred").read_text(encoding="utf-8") == "rotated-scrape-token-value-0123456789"
+    assert (files_dir(rt) / "hull-daemon.yml").read_text(encoding="utf-8") == scrape
     assert restarts(rt) == base + 1
 
 
 def test_a_failed_secret_read_removes_both_files(rt, monkeypatch):
     run(rt)
-    assert (files_dir(rt) / "cs-daemon.cred").exists()
+    assert (files_dir(rt) / "hull-daemon.cred").exists()
     base = restarts(rt)
 
     def broken(name):
@@ -101,7 +101,7 @@ def test_a_failed_secret_read_removes_both_files(rt, monkeypatch):
 
     monkeypatch.setattr(rt.secrets, "get", broken)
     assert run(rt) is True
-    assert not (files_dir(rt) / "cs-daemon.cred").exists() and not (files_dir(rt) / "cs-daemon.yml").exists()
+    assert not (files_dir(rt) / "hull-daemon.cred").exists() and not (files_dir(rt) / "hull-daemon.yml").exists()
     assert restarts(rt) == base + 1
 
 
@@ -109,16 +109,16 @@ def test_without_a_bridge_endpoint_nothing_stale_is_left(rt, monkeypatch):
     run(rt)
     monkeypatch.setattr(daemon_scrape, "bridge_endpoint", lambda r: None)
     run(rt)
-    assert not (files_dir(rt) / "cs-daemon.cred").exists() and not (files_dir(rt) / "cs-daemon.yml").exists()
+    assert not (files_dir(rt) / "hull-daemon.cred").exists() and not (files_dir(rt) / "hull-daemon.yml").exists()
 
 
 def test_removing_prometheus_removes_both_files_and_a_host_without_it_gets_nothing(rt):
     ctx = StubCtx(rt)
     assert daemon_scrape.run(ctx) is True
-    assert (files_dir(rt) / "cs-daemon.yml").exists()
+    assert (files_dir(rt) / "hull-daemon.yml").exists()
     records.mark_removed(rt.db, "prometheus")
     assert daemon_scrape.run(ctx) is True
-    assert not (files_dir(rt) / "cs-daemon.cred").exists() and not (files_dir(rt) / "cs-daemon.yml").exists()
+    assert not (files_dir(rt) / "hull-daemon.cred").exists() and not (files_dir(rt) / "hull-daemon.yml").exists()
     assert daemon_scrape.run(ctx) is False
     rt.secrets.delete(NAME)
     assert daemon_scrape.run(ctx) is False
@@ -241,7 +241,7 @@ def test_a_lock_already_held_by_this_thread_is_kept_and_the_sync_still_writes_an
     with locks.acquire("app:prometheus", timeout=1, owner="test", paths=rt.paths):
         assert daemon_scrape.run(StubCtx(rt)) is True
         assert "app:prometheus" in locks.held()  # not released by the shortcut
-    assert (files_dir(rt) / "cs-daemon.yml").exists() and restarts(rt) == 1
+    assert (files_dir(rt) / "hull-daemon.yml").exists() and restarts(rt) == 1
 
 
 def test_a_skip_is_written_to_the_job_log_and_an_error_inside_the_lock_is_not_called_contention(rt, monkeypatch):

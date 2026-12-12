@@ -29,12 +29,12 @@ def app(rt, app_id, group):
 
 
 def shared(rt, tunnel, members=("a",), env=()):
-    """Put ``members`` on a running ``cs-vpn-gluetun`` configured with ``tunnel``."""
+    """Put ``members`` on a running ``hull-vpn-gluetun`` configured with ``tunnel``."""
     for a in members:
         app(rt, a, {"enabled": True, "mode": "shared"})
     records.upsert_app(rt.db, vpn.SHARED_ID, options={"vpn": dict(tunnel), "members": list(members)},
                        exposure="internal", auth_mode="none")  # fmt: skip
-    rt.docker.add_container(vpn.SHARED_CONTAINER, project="cs-vpn", service=vpn.SHARED_SERVICE, env=env)
+    rt.docker.add_container(vpn.SHARED_CONTAINER, project="hull-vpn", service=vpn.SHARED_SERVICE, env=env)
 
 
 def script(rt, v4, v6):
@@ -90,11 +90,11 @@ def test_a_tunnel_down_on_both_families_is_left_to_the_tunnel_checks(rt):
 
 def test_an_old_own_gluetun_is_never_probed(rt):  # only the shared tunnel is checked
     app(rt, "a", {**DUAL, "enabled": True})
-    rt.docker.add_container("cs-a-gluetun", project="cs-a", service="a-gluetun")
+    rt.docker.add_container("hull-a-gluetun", project="hull-a", service="a-gluetun")
     script(rt, v4=True, v6=False)
     got = check(rt)
-    assert got is None or "cs-a-gluetun" not in got.summary
-    assert all(p.get("network") != "container:cs-a-gluetun" for p in probes(rt))
+    assert got is None or "hull-a-gluetun" not in got.summary
+    assert all(p.get("network") != "container:hull-a-gluetun" for p in probes(rt))
 
 
 def test_no_vpn_app_means_no_check_and_it_runs_in_doctor_only(rt):

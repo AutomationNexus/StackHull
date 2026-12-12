@@ -136,7 +136,7 @@ def build(life, tmp_path, monkeypatch, *, consumers=("plexlike", "stalwartlike",
     def restart(name, timeout=30):
         rt.restarts.append(name)
         out = real(name, timeout)
-        app_id = name.removeprefix("cs-")
+        app_id = name.removeprefix("hull-")
         if app_id in cs_ports and cs.active() is not None:
             cur = swap.current_version(cs, "default")
             if cur is not None:

@@ -1,7 +1,7 @@
 """The login-policy checks are registered wherever the runtime is imported, the CLI doctor included.
 
 The checks register on import of ``stackhull.lifecycle.login_policy``. The panel's doctor imported it through the
-API lifespan while the CLI process did not, so ``cs doctor`` silently omitted two documented checks. The import is
+API lifespan while the CLI process did not, so ``hull doctor`` silently omitted two documented checks. The import is
 asserted in a fresh interpreter: inside a shared pytest process another test's import would register the checks and
 hide the gap.
 """

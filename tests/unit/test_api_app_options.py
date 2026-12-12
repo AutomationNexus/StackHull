@@ -121,7 +121,7 @@ def test_an_ip_outside_the_subnet_is_a_per_field_error_and_nothing_is_stored(pap
 
 def test_port_collision_is_a_per_field_error(papi):
     spec = {"NetworkSettings": {"Ports": {"1/tcp": [{"HostIp": "0.0.0.0", "HostPort": "7001"}]}, "Networks": {}}}  # noqa: S104
-    papi.rt.docker.add_container("cs-other", labels={"io.stackhull.app": "other"}, inspect_extra=spec)
+    papi.rt.docker.add_container("hull-other", labels={"io.stackhull.app": "other"}, inspect_extra=spec)
     install(papi.rt, "plain")
     body = {"network": {"binds": [{**BIND, "host_port": 7001}]}}
     got = errors(papi.client().put("/api/apps/plain/options", json=body))

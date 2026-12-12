@@ -53,7 +53,7 @@ def test_a_unit_that_starts_something_else_blocks(tmp_path):
 
 def test_a_v1_state_json_host_is_pointed_at_migrate(tmp_path):
     host = build(tmp_path, v1=True)
-    assert "cs migrate" in _blockers(host)
+    assert "hull migrate" in _blockers(host)
 
 
 def test_a_state_dir_outside_var_lib_blocks(tmp_path):

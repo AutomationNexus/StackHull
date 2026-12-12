@@ -24,18 +24,18 @@ def test_a_renewal_restarts_a_consumer_without_a_hook_and_hooks_the_other(rt):
     ctx = Ctx(rt)
     n = swap.run(ctx, "default", *renewal(rt), NAMES)
     assert n == 2 and swap.current_version(cs, "default") == 2
-    assert "cs-stalwartlike" in rt.restarts and "cs-nocertports" in rt.restarts
-    assert "cs-plexlike" not in rt.restarts  # its on_cert_renew hook handled the renewal
+    assert "hull-stalwartlike" in rt.restarts and "hull-nocertports" in rt.restarts
+    assert "hull-plexlike" not in rt.restarts  # its on_cert_renew hook handled the renewal
     assert "cert_renewed" in ctx.emitted and "cert_verify_failed" not in ctx.emitted
 
 
 def test_a_renewal_leaves_an_operator_stopped_consumer_stopped(rt):
     first_version(rt)
-    rt.docker.stop_container("cs-stalwartlike")
+    rt.docker.stop_container("hull-stalwartlike")
     ctx = Ctx(rt)
     swap.run(ctx, "default", *renewal(rt), NAMES)
-    assert rt.restarts == ["cs-nocertports"]
-    assert rt.docker.containers["cs-stalwartlike"].status != "running"
+    assert rt.restarts == ["hull-nocertports"]
+    assert rt.docker.containers["hull-stalwartlike"].status != "running"
     assert any("stalwartlike is stopped" in line for line in ctx.lines)
     assert "cert_verify_failed" not in ctx.emitted
 
@@ -51,7 +51,7 @@ def test_the_first_certificate_emits_no_renewed_event_and_records_the_row(rt):
 def test_consumers_are_restarted_in_sorted_order_after_current_flips(rt):
     first_version(rt)
     swap.run(Ctx(rt), "default", *renewal(rt), NAMES)
-    assert rt.restarts == ["cs-nocertports", "cs-stalwartlike"]
+    assert rt.restarts == ["hull-nocertports", "hull-stalwartlike"]
 
 
 def test_the_swap_is_recorded_in_the_activity_log(rt):
@@ -91,7 +91,7 @@ def test_a_consumer_that_keeps_the_old_leaf_fails_the_swap_but_the_others_finish
 
     def stale(name, timeout=30):  # stalwartlike restarts but keeps serving the old certificate
         out = real(name, timeout)
-        if name == "cs-stalwartlike":
+        if name == "hull-stalwartlike":
             rt.stubs["stalwartlike"].serve_version(CertStore(rt), "default", 1)
         return out
 
@@ -99,7 +99,7 @@ def test_a_consumer_that_keeps_the_old_leaf_fails_the_swap_but_the_others_finish
     ctx = Ctx(rt)
     with pytest.raises(swap.SwapError, match="stalwartlike"):
         swap.run(ctx, "default", *renewal(rt), NAMES)
-    assert "cs-nocertports" in rt.restarts  # the fan-out continued past the failure
+    assert "hull-nocertports" in rt.restarts  # the fan-out continued past the failure
     assert swap.current_version(CertStore(rt), "default") == 2  # current stays on the new version
     assert "cert_verify_failed" in ctx.emitted
 
@@ -232,8 +232,8 @@ def test_a_consumer_attached_after_the_lock_set_is_skipped_not_restarted(rt, mon
     ctx = Ctx(rt)
     with locks.acquire(*held, timeout=5, paths=rt.paths):
         swap.run(ctx, "default", *renewal(rt), NAMES)
-    assert "cs-nocertports" in rt.restarts  # a locked consumer still renews
-    assert "cs-stalwartlike" not in rt.restarts and "cs-plexlike" not in rt.restarts
+    assert "hull-nocertports" in rt.restarts  # a locked consumer still renews
+    assert "hull-stalwartlike" not in rt.restarts and "hull-plexlike" not in rt.restarts
     assert "plexlike" not in hooks and "stalwartlike" not in hooks  # no renew hook for an unlocked app
     assert "joined the consumers after the swap took its locks" in ctx.text
     row = rt.db.connection().execute("SELECT detail_json FROM activity WHERE action='cert.swapped'").fetchone()

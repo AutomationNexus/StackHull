@@ -115,7 +115,7 @@ def test_g1_never_touches_the_015_paths(bundled):
 def test_update_apply_refuses_to_cross_generations_and_shows_the_new_reason(bundled):
     g0 = bundled.get("stalwart").containers.main
     (block,) = g0.update.blocks
-    assert "cs app upgrade stalwart" in block.reason
+    assert "hull app upgrade stalwart" in block.reason
     stub = SimpleNamespace(m=bundled.get("stalwart"), manual=True, ctx=SimpleNamespace(log=lambda *_: None))
     refusals = []
 
@@ -128,7 +128,7 @@ def test_update_apply_refuses_to_cross_generations_and_shows_the_new_reason(bund
     target = versions.parse("v1.1.1", g0.update.scheme, g0.update.series)
     with pytest.raises(RuntimeError):
         apply._Update._check_blocks(stub, "main", "v1.1.1", cur, target)
-    assert refusals[0][0] == "blocked" and "cs app upgrade stalwart" in refusals[0][1]
+    assert refusals[0][0] == "blocked" and "hull app upgrade stalwart" in refusals[0][1]
     near = versions.parse("v0.15.6", g0.update.scheme, g0.update.series)
     apply._Update._check_blocks(stub, "main", "v0.15.6", cur, near)  # a patch inside generation 0 is fine
 

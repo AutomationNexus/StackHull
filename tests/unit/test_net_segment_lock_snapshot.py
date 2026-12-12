@@ -97,5 +97,5 @@ def test_the_deferral_names_the_retry_only_where_the_schedule_would_not_run_it(r
     stack_net.set_phase(rt.db, phase)
     run_like_runner(ctx, params)
     (line,) = [x for x in ctx.lines if "deferred" in x]
-    assert ("cs net segment --retry" in line) is again
+    assert ("hull net segment --retry" in line) is again
     assert ("next scheduled retry" in line) is (not again)

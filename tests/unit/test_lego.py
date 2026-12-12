@@ -16,7 +16,7 @@ TOKEN = "cf-test-token-0123456789-abcdef"  # obviously fake  # noqa: S105
 
 
 def req(challenge="http01", staging=False, names=("cs.example.com", "app.example.com"), job_id=7):
-    return LegoRequest(names, "ops@example.com", challenge, staging, "cs_net", job_id)
+    return LegoRequest(names, "ops@example.com", challenge, staging, "hull_net", job_id)
 
 
 @pytest.fixture
@@ -51,7 +51,7 @@ def test_run_uses_the_pinned_image_the_unprivileged_user_and_the_network(rt):
     out = run_lego(rt, req())
     call = next(c for c in rt.docker.calls if c.method == "run_oneshot")
     assert call.args["image_ref"] == helper_image("lego")
-    assert (call.args["user"], call.args["network"], call.args["timeout"]) == ("65534:65534", "cs_net", 600)
+    assert (call.args["user"], call.args["network"], call.args["timeout"]) == ("65534:65534", "hull_net", 600)
     assert call.args["env"] == []  # an http01 run needs no env at all
     targets = {t: ro for _, t, ro in call.args["mounts"]}
     assert targets == {"/data": False, "/webroot": False}

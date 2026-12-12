@@ -578,7 +578,7 @@ def test_a_finisher_for_a_settled_plan_touches_nothing(host, state_dir):
 
 
 def test_the_job_refuses_while_a_migration_runs(opt, state_dir, monkeypatch):
-    monkeypatch.setenv("CS_INSTALL_ROOT", str(opt.parent.parent))
+    monkeypatch.setenv("HULL_INSTALL_ROOT", str(opt.parent.parent))
     monkeypatch.setattr(su, "migration_running", lambda root=None: True)
     ctx = SimpleNamespace(runtime=SimpleNamespace(paths=state_dir), log=lambda _: None)
     with pytest.raises(su.SelfUpdateError, match="migration is running"):
@@ -596,7 +596,7 @@ def test_start_records_the_plan_and_launches_the_finisher_from_the_old_venv(opt,
     systemd = SimpleNamespace(run_transient=lambda unit, argv: calls.append((unit, argv)))
     su.start(plan(), opt, state_dir, systemd)
     # The long entry point: every published venv ships it, so the old venv can always start its finisher.
-    assert calls == [(f"cs-selfupdate-{TS}", [str(opt / "venv-1.0.0" / "bin" / "stackhull"), "_selfupdate-finish", TS])]
+    assert calls == [(f"hull-selfupdate-{TS}", [str(opt / "venv-1.0.0" / "bin" / "stackhull"), "_selfupdate-finish", TS])]
     doc = su.results(state_dir)[0]
     assert (doc["state"], doc["from"], doc["to"], doc["had_db"]) == ("pending", "1.0.0", "1.1.0", False)
 

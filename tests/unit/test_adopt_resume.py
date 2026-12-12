@@ -13,7 +13,7 @@ from stackhull.core.runtime import BootstrapError
 
 def test_the_guard_refuses_while_the_tree_is_not_in_place(tmp_path):
     led = Ledger.create(tmp_path, source={"port": 8800, "state": str(tmp_path), "apps": []})
-    with pytest.raises(BootstrapError, match="cs adopt --resume"):
+    with pytest.raises(BootstrapError, match="hull adopt --resume"):
         refuse_if_incomplete(tmp_path)
     led.set_step("start", "done")
     refuse_if_incomplete(tmp_path)  # the tree is in place; the service may boot
@@ -27,7 +27,7 @@ def test_the_guard_is_silent_without_a_running_adoption(tmp_path):
 
 
 def test_resume_without_a_run_explains_how_to_start(tmp_path):
-    with pytest.raises(AdoptError, match="cs adopt --apply"):
+    with pytest.raises(AdoptError, match="hull adopt --apply"):
         resume(root=tmp_path / "none")
 
 

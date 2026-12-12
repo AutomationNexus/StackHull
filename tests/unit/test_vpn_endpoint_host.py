@@ -1,6 +1,6 @@
 """A custom WireGuard endpoint may be a hostname, resolved on save and at redeploy.
 
-The endpoint is the shared tunnel's: it is saved by ``PUT /api/vpn`` and re-resolved when ``cs-vpn``
+The endpoint is the shared tunnel's: it is saved by ``PUT /api/vpn`` and re-resolved when ``hull-vpn``
 is reconciled; a member's own redeploy never resolves anything.
 """
 

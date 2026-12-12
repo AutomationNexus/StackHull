@@ -1,4 +1,4 @@
-"""``cs app settings <app> --exposure`` shows the move's risks, asks, and queues the ``edge.set_app`` job."""
+"""``hull app settings <app> --exposure`` shows the move's risks, asks, and queues the ``edge.set_app`` job."""
 
 from __future__ import annotations
 

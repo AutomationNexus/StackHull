@@ -115,7 +115,7 @@ def test_an_assigned_apps_host_rule_uses_its_certificate_base_domain():
     files = {k.removeprefix("dynamic/"): v for k, v in out.files.items()}
     assert yaml.safe_load(files["appsso.yml"])["http"]["routers"]["app-appsso"]["rule"] == (
         "Host(`appsso.apps.example.com`)")
-    panel = yaml.safe_load(files["_edge.yml"])["http"]["routers"]["cs-panel"]  # the panel stays on default
+    panel = yaml.safe_load(files["_edge.yml"])["http"]["routers"]["hull-panel"]  # the panel stays on default
     assert panel["rule"] == "Host(`cs.example.com`)"
 
 

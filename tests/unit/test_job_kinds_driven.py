@@ -94,7 +94,7 @@ def world(request, state_dir, tmp_path, monkeypatch):
     monkeypatch.setattr(redeploy, "ensure_app_config_dirs", lambda *a, **k: [])
     monkeypatch.setattr(redeploy, "write_docker_config", lambda *a: None)
     monkeypatch.setattr(install, "run_checks", lambda ctx, phase: [])
-    monkeypatch.setenv("CS_INSTALL_ROOT", str(tmp_path / "install"))
+    monkeypatch.setenv("HULL_INSTALL_ROOT", str(tmp_path / "install"))
     # the dry-run reads the host's own v1 install: always a synthetic one, never this machine's (built when asked)
     v1 = []
 
@@ -153,7 +153,7 @@ def test_stop_start_and_restart_jobs_move_the_container(world):
     d = world()
 
     def state():
-        return {c.name: c.status for c in d.rt.docker.list_containers({})}["cs-web"]
+        return {c.name: c.status for c in d.rt.docker.list_containers({})}["hull-web"]
 
     assert state() == "running"
     assert "-- stop" in d.ok("app.stop", {"app": "web"})
@@ -336,7 +336,7 @@ def test_a_segment_job_allocates_and_creates_the_stack_networks(world):
     d = world()
     log = d.ok("net.segment")
     assert "-- allocate stack networks" in log and "-- create stack networks" in log
-    assert any(n.startswith("cs-") for n in d.rt.docker.networks)
+    assert any(n.startswith("hull-") for n in d.rt.docker.networks)
 
 
 # --- refusals on a host that has no such state -----------------------------------------------------------------
@@ -417,7 +417,7 @@ def test_a_remove_job_takes_the_app_down_and_keeps_its_data(world):
     log = d.ok("app.remove", {"app": "web"})
     assert "removed web; config, data and secrets are kept" in log
     assert "web" not in records.installed_apps(d.rt.db)
-    assert "cs-web" not in d.rt.docker.containers
+    assert "hull-web" not in d.rt.docker.containers
 
 
 # --- operator jobs with nothing to act on --------------------------------------------------------------------
@@ -472,7 +472,7 @@ def test_an_exchange_job_whose_container_is_gone_names_the_redeploy(world):
     records.mark_installed(d.rt.db, "stalwart", 1)  # recorded as installed, but no container exists
     rec, _log = d.run("stalwart.exchange", {"enable": False})
     assert rec.status == "failed"
-    assert rec.error.endswith("main container cs-stalwart is missing: run `cs redeploy stalwart`"), rec.error
+    assert rec.error.endswith("main container hull-stalwart is missing: run `hull redeploy stalwart`"), rec.error
     assert "ScopeError" not in rec.error
     assert _violations(d.rt) == 0
 
@@ -482,7 +482,7 @@ def test_the_exchange_guard_passes_when_stalwart_is_installed_and_its_container_
     records.upsert_app(d.rt.db, "stalwart", options={}, exposure="lan", auth_mode="app")
     records.mark_installed(d.rt.db, "stalwart", 1)
     # the fake daemon filters by label, so the container must carry Stalwart's real compose project label
-    d.rt.docker.add_container("cs-stalwart", project="cs-stalwart")
+    d.rt.docker.add_container("hull-stalwart", project="hull-stalwart")
     sx._check_present(d.rt)  # no raise: installed, and its main container is there
 
 
@@ -494,7 +494,7 @@ def test_the_exchange_status_of_a_generation_one_app_without_a_container_answers
     d.rt.secrets.set("stalwart.admin_password", "pw-for-the-test", kind="password", owner_app="stalwart")
     got = sx.status(d.rt)
     assert got.get("enabled") is None
-    assert "main container cs-stalwart is missing: run `cs redeploy stalwart`" in got["message"]
+    assert "main container hull-stalwart is missing: run `hull redeploy stalwart`" in got["message"]
     failed = d.rt.db.connection().execute("SELECT COUNT(*) FROM activity WHERE action = 'hook.failed'").fetchone()[0]
     assert failed == 0 and _violations(d.rt) == 0
 
@@ -505,7 +505,7 @@ def test_the_exchange_status_of_a_stopped_container_is_unknown_and_writes_no_fai
     records.mark_installed(d.rt.db, "stalwart", 1)
     generations.set_generation(d.rt.db, "stalwart", 1)
     d.rt.secrets.set("stalwart.admin_password", "pw-for-the-test", kind="password", owner_app="stalwart")
-    d.rt.docker.add_container("cs-stalwart", project="cs-stalwart", status="exited")
+    d.rt.docker.add_container("hull-stalwart", project="hull-stalwart", status="exited")
     got = sx.status(d.rt)  # present but stopped: no bridge address, as while a role step pauses it
     assert got["applicable"] is True and got.get("enabled") is None
     failed = d.rt.db.connection().execute("SELECT COUNT(*) FROM activity WHERE action = 'hook.failed'").fetchone()[0]

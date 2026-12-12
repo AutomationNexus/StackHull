@@ -179,7 +179,7 @@ def test_a_failed_update_rolls_back_to_the_v1_image_and_user(v1web):
     assert rec.status == "failed" and "rolled back" in (rec.error or "")
     c = v1web.main()
     assert (c["image"], c["user"]) == (f"{V1_REPO}@{OLD}", "0:0")
-    assert v1web.rt.docker.inspect_container("cs-web")["Config"]["Image"] == f"{V1_REPO}@{OLD}"
+    assert v1web.rt.docker.inspect_container("hull-web")["Config"]["Image"] == f"{V1_REPO}@{OLD}"
     ref = records.active_deployment(v1web.rt.db, "web").image_refs["main"]
     assert (ref["repo"], ref.get("v1"), ref.get("v1_user")) == (V1_REPO, True, "0:0")
     redeploy_app(StubCtx(v1web.rt), "web")  # the rolled-back app is still on v1's digest: still v1's user
@@ -238,7 +238,7 @@ def web(rt):
 
 def test_on_the_v1_image_the_cutover_probe_gates(v1rt):
     rt = v1rt.rt  # the fixture's redeploy already passed its gate on the tcp probe against a 401
-    assert rt.docker.inspect_container("cs-web")["Config"]["Labels"][V1_LABEL] == "true"
+    assert rt.docker.inspect_container("hull-web")["Config"]["Labels"][V1_LABEL] == "true"
     assert health.v1_cutover(rt, web(rt)) is not None and health.probe_once(web(rt), rt).ok
 
 

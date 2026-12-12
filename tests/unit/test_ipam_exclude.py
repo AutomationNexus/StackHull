@@ -146,4 +146,4 @@ def test_the_doctor_warns_about_a_gateway_that_changed_behind_cs(srt):  # noqa: 
     migrated(srt)
     srt.db.connection().execute("UPDATE stack_networks SET v4_gateway = '10.89.200.250' WHERE stack = 'arr'")
     res = stack_doctor(srt)
-    assert res.status == "warn" and "gateway" in res.summary and "cs-arr" in res.summary
+    assert res.status == "warn" and "gateway" in res.summary and "hull-arr" in res.summary

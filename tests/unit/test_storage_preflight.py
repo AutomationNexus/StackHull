@@ -132,9 +132,9 @@ def test_layout_missing_warns_with_skipped(tmp_path):
     ctx = make_ctx(tmp_path)
     for fn in (pf.check_same_device, pf.check_hardlink):
         res = fn(ctx)
-        assert res.status == "warn" and res.data["skipped"] and res.hint == "run cs setup"
+        assert res.status == "warn" and res.data["skipped"] and res.hint == "run hull setup"
     res = pf.check_layout(ctx)
-    assert res.status == "warn" and res.hint == "run cs setup" and res.data["skipped"]
+    assert res.status == "warn" and res.hint == "run hull setup" and res.data["skipped"]
 
 
 def test_same_device_fails_on_differing_dev(built, monkeypatch):
@@ -148,7 +148,7 @@ def test_hardlink_passes_and_leaves_nothing(built):
     res = pf.check_hardlink(built)
     assert res.status == "ok", res
     for top in ("torrents", "media", "cross-seeds"):
-        assert not [n for n in listing(built, top) if n.startswith(".cs-linktest-")]
+        assert not [n for n in listing(built, top) if n.startswith(".hull-linktest-")]
 
 
 def test_hardlink_exdev_fails_with_hint(built, monkeypatch):
@@ -158,7 +158,7 @@ def test_hardlink_exdev_fails_with_hint(built, monkeypatch):
     monkeypatch.setattr(os, "link", exdev)
     res = pf.check_hardlink(built)
     assert res.status == "fail" and "different mounts" in res.summary and "one filesystem" in res.hint
-    assert not [n for n in listing(built, "torrents") if n.startswith(".cs-linktest-")]
+    assert not [n for n in listing(built, "torrents") if n.startswith(".hull-linktest-")]
 
 
 def test_hardlink_other_error_names_errno(built, monkeypatch):
@@ -187,7 +187,7 @@ def test_root_squash_fails_with_export_hint_on_nfs4(tmp_path, built, monkeypatch
     monkeypatch.setattr(pf, "_chown", eperm)
     res = pf.check_root_squash(built)
     assert res.status == "fail" and res.hint == pf._EXPORT
-    assert not [n for n in os.listdir(tmp_path / "config") if n.startswith(".cs-chowntest-")]
+    assert not [n for n in os.listdir(tmp_path / "config") if n.startswith(".hull-chowntest-")]
 
 
 def test_root_squash_passes_when_owner_sticks(built, monkeypatch):

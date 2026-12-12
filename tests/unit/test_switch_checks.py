@@ -36,7 +36,7 @@ def test_the_hint_names_each_degraded_app(env):  # noqa: F811
                               report={"degraded": True, "degraded_apps": ["newdesk"]})  # fmt: skip
     switch_state.set_state(rt.db, sid, "parked")
     one = switch_checks.check_relink_degraded(ctx(rt))
-    assert one.status == "warn" and one.hint.startswith("run cs links sync newdesk, or roll the switch back")
+    assert one.status == "warn" and one.hint.startswith("run hull links sync newdesk, or roll the switch back")
     switch_state.set_report(rt.db, sid, {"degraded": True, "degraded_apps": ["zpeer", "newdesk"]})
     two = switch_checks.check_relink_degraded(ctx(rt))
-    assert two.hint.startswith("run cs links sync newdesk and cs links sync zpeer, or roll the switch back")
+    assert two.hint.startswith("run hull links sync newdesk and hull links sync zpeer, or roll the switch back")

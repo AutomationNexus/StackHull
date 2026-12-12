@@ -130,7 +130,7 @@ def test_prune_rules_delete_exactly_the_old_rows(rt):
         _insert(conn, "setup_tokens", token_hash="unused_live", created_at=_iso(now),
                 expires_at=_iso(now + timedelta(days=1)))
         # net_grants: only a revoked row is pruned; an active or unprocessed one is not
-        common = {"tool": "sonarr", "app": "radarr", "network": "cs-a", "actor": "operator"}
+        common = {"tool": "sonarr", "app": "radarr", "network": "hull-a", "actor": "operator"}
         _insert(conn, "net_grants", expires_at=_iso(now), created_at=_iso(now), revoked_at=_iso(now - timedelta(days=40)),
                 **common)
         _insert(conn, "net_grants", expires_at=_iso(now), created_at=_iso(now), revoked_at=_iso(now - timedelta(days=1)),

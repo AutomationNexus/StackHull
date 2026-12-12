@@ -92,7 +92,7 @@ def test_the_checklist_has_the_key_the_monitors_and_offers_ntfy(manifest):
     assert "Credentials" in by["api-key"].title and "API Keys" in by["api-key"].title
     assert "Installed page" in by["monitors"].title  # a checklist item has a fixed url: it cannot carry each app's own
     assert all(i.url is None for i in items)
-    assert "cs-kuma" in by["ntfy"].title and "not StackHull's publish token" in by["ntfy"].title
+    assert "hull-kuma" in by["ntfy"].title and "not StackHull's publish token" in by["ntfy"].title
 
 
 def test_the_database_is_one_sqlite_file_the_snapshot_copies_online(manifest):

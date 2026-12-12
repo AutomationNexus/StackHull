@@ -63,12 +63,12 @@ def with_host(m, host):
 
 @pytest.mark.parametrize("exposure", ["internal", "lan", "domain"])
 def test_traefik_is_on_the_cs_network_and_cs_observe(exposure):
-    """Prometheus scrapes Traefik on 8082 over cs-observe; its routes stay on the StackHull network."""
+    """Prometheus scrapes Traefik on 8082 over hull-observe; its routes stay on the StackHull network."""
     m = load_manifest(ROOT / "src/stackhull/apps/traefik/app.yml")
     doc = yaml.safe_load(render_app(m, ctx(exposure=exposure), {}).compose_yaml)
     nets = doc["services"]["traefik"]["networks"]
-    assert set(nets) == {"stackhull", "cs-observe"} and nets["cs-observe"] == {"aliases": ["traefik"]}
-    assert doc["networks"]["cs-observe"] == {"external": True, "name": "cs-observe"}
+    assert set(nets) == {"stackhull", "hull-observe"} and nets["hull-observe"] == {"aliases": ["traefik"]}
+    assert doc["networks"]["hull-observe"] == {"external": True, "name": "hull-observe"}
 
 
 def test_traefik_has_no_docker_socket():
@@ -107,11 +107,11 @@ def test_traefik_dashboard_on_is_one_router_behind_cs_sso():
     assert [k for k, v in files.items() if b"api@internal" in v] == ["_dashboard.yml"]
     doc = yaml.safe_load(files["_dashboard.yml"])
     assert list(doc) == ["http"] and list(doc["http"]) == ["routers"]
-    assert doc["http"]["routers"] == {"cs-traefik-dashboard": {
+    assert doc["http"]["routers"] == {"hull-traefik-dashboard": {
         "entryPoints": ["websecure"], "rule": "Host(`traefik.example.com`)", "priority": 100, "tls": {},
-        "middlewares": ["cs-hsts@file", "cs-sso@file"], "service": "api@internal",
+        "middlewares": ["hull-hsts@file", "hull-sso@file"], "service": "api@internal",
     }}
-    assert load(files, "_middlewares.yml")["middlewares"]["cs-sso"]["forwardAuth"]["address"].endswith(
+    assert load(files, "_middlewares.yml")["middlewares"]["hull-sso"]["forwardAuth"]["address"].endswith(
         "/api/auth/verify")  # the SSO guard itself, not the strip variant
     # every other file is the same as with the dashboard off
     off, _ = edge([AppEdge(app("appsso"), "domain", "sso")])
@@ -138,7 +138,7 @@ def test_ping_entrypoint_is_internal_and_never_published():
     static = yaml.safe_load(render_static(make_settings()))
     assert static["ping"] == {"entryPoint": "ping"}
     assert static["entryPoints"]["ping"]["address"] == ":8082"
-    assert static["entryPoints"]["ping"]["http"] == {"middlewares": ["cs-ping-allow@file"]}
+    assert static["entryPoints"]["ping"]["http"] == {"middlewares": ["hull-ping-allow@file"]}
     m = load_manifest(ROOT / "src/stackhull/apps/traefik/app.yml")
     c = ctx()
     c = replace(c, binds=desired_binds(m, c.options, c.exposure, c.settings))
@@ -154,7 +154,7 @@ def test_prometheus_metrics_ride_the_internal_ping_entrypoint():
         assert static["metrics"] == {
             "prometheus": {"entryPoint": "ping", "addRoutersLabels": False, "addServicesLabels": True}
         }
-        assert static["entryPoints"]["ping"] == {"address": ":8082", "http": {"middlewares": ["cs-ping-allow@file"]}}
+        assert static["entryPoints"]["ping"] == {"address": ":8082", "http": {"middlewares": ["hull-ping-allow@file"]}}
         assert set(static["entryPoints"]) == {"ping", "web", "websecure", *(tcp or {})}
     assert list(static["metrics"]) == ["prometheus"]  # no second exporter, no tracing
 
@@ -210,7 +210,7 @@ def test_the_forward_auth_keys_were_checked_against_the_pinned_traefik():
     )
     files, _ = edge([])
     mw = load(files, "_middlewares.yml")["middlewares"]
-    for name in ("cs-sso", "cs-strip"):
+    for name in ("hull-sso", "hull-strip"):
         assert set(mw[name]["forwardAuth"]) == _FORWARD_AUTH_KEYS, name
         assert mw[name]["forwardAuth"]["trustForwardHeader"] is False, name  # strips what a client sent
     points = yaml.safe_load(render_static(make_settings()))["entryPoints"]
@@ -220,48 +220,48 @@ def test_the_forward_auth_keys_were_checked_against_the_pinned_traefik():
 def test_middlewares_use_the_bridge_gateway_and_filtered_cookie():
     files, _ = edge([])
     mw = load(files, "_middlewares.yml")["middlewares"]
-    assert mw["cs-sso"]["forwardAuth"] == {
+    assert mw["hull-sso"]["forwardAuth"] == {
         "address": "http://172.30.0.1:8800/api/auth/verify",
         "trustForwardHeader": False,
         "authResponseHeaders": ["Cookie"],
     }
-    assert mw["cs-strip"]["forwardAuth"]["address"].endswith("/api/auth/verify?mode=strip")
-    assert mw["cs-https-redirect"] == {"redirectScheme": {"scheme": "https"}}
+    assert mw["hull-strip"]["forwardAuth"]["address"].endswith("/api/auth/verify?mode=strip")
+    assert mw["hull-https-redirect"] == {"redirectScheme": {"scheme": "https"}}
     odd = make_settings(edge={"domain": "example.com", "https_port": 8443})
     files, _ = edge([], odd)
-    redirect = load(files, "_middlewares.yml")["middlewares"]["cs-https-redirect"]
+    redirect = load(files, "_middlewares.yml")["middlewares"]["hull-https-redirect"]
     assert redirect["redirectScheme"] == {"scheme": "https", "port": "8443"}
 
 
 @pytest.mark.parametrize(
     ("name", "mode", "guard", "bypass"),
     [
-        ("appsso", "sso", "cs-sso@file", False),
-        ("appown", "sso", "cs-sso@file", False),
-        ("appown", "app", "cs-strip@file", False),
-        ("appbypass", "sso+bypass", "cs-sso@file", True),
+        ("appsso", "sso", "hull-sso@file", False),
+        ("appown", "sso", "hull-sso@file", False),
+        ("appown", "app", "hull-strip@file", False),
+        ("appbypass", "sso+bypass", "hull-sso@file", True),
     ],
 )
 def test_each_auth_mode_renders_its_middleware(name, mode, guard, bypass):
     files, _ = edge([AppEdge(app(name), "domain", mode)])
     rs = routers(files)
-    assert rs[f"app-{name}"]["middlewares"] == ["cs-hsts@file", guard]
+    assert rs[f"app-{name}"]["middlewares"] == ["hull-hsts@file", guard]
     assert (f"app-{name}-bypass" in rs) is bypass
     assert all(
-        r["middlewares"][-1] in ("cs-sso@file", "cs-strip@file")
+        r["middlewares"][-1] in ("hull-sso@file", "hull-strip@file")
         for n, r in rs.items()
         if n.startswith("app-")
     )
     if bypass:
-        assert rs[f"app-{name}-bypass"]["middlewares"] == ["cs-hsts@file", "cs-strip@file"]
+        assert rs[f"app-{name}-bypass"]["middlewares"] == ["hull-hsts@file", "hull-strip@file"]
 
 
 def test_login_toggle_changes_only_that_apps_file():
     a, b = app("appown"), app("appsso")
     sso, _ = edge([AppEdge(a, "domain", "sso"), AppEdge(b, "domain", "sso")])
     only, _ = edge([AppEdge(a, "domain", "app"), AppEdge(b, "domain", "sso")])
-    assert load(sso, "appown.yml")["routers"]["app-appown"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
-    assert load(only, "appown.yml")["routers"]["app-appown"]["middlewares"] == ["cs-hsts@file", "cs-strip@file"]
+    assert load(sso, "appown.yml")["routers"]["app-appown"]["middlewares"] == ["hull-hsts@file", "hull-sso@file"]
+    assert load(only, "appown.yml")["routers"]["app-appown"]["middlewares"] == ["hull-hsts@file", "hull-strip@file"]
     assert {k for k in sso if sso[k] != only[k]} == {"appown.yml"}
     back, _ = edge([AppEdge(a, "domain", "sso"), AppEdge(b, "domain", "sso")])
     assert back == sso
@@ -363,12 +363,12 @@ def test_acme_outranks_every_router_on_web_and_panel_has_no_forward_auth():
     files, _ = edge([AppEdge(app("appbypass"), "domain", "sso+bypass")])
     rs = routers(files)
     web = {n: r for n, r in rs.items() if "web" in r["entryPoints"]}
-    assert max(web, key=lambda n: web[n]["priority"]) == "cs-acme"
-    assert all(r["priority"] < rs["cs-acme"]["priority"] for n, r in web.items() if n != "cs-acme")
-    assert "middlewares" not in rs["cs-acme"] and rs["cs-acme"]["service"] == "cs-manager@file"
-    assert rs["cs-panel"]["rule"] == "Host(`cs.example.com`)"
-    assert rs["cs-panel"]["middlewares"] == ["cs-hsts@file"] and rs["cs-panel"]["tls"] == {}
-    assert rs["cs-redirect"]["priority"] == 1 and rs["cs-redirect"]["service"] == "noop@internal"
+    assert max(web, key=lambda n: web[n]["priority"]) == "hull-acme"
+    assert all(r["priority"] < rs["hull-acme"]["priority"] for n, r in web.items() if n != "hull-acme")
+    assert "middlewares" not in rs["hull-acme"] and rs["hull-acme"]["service"] == "hull-manager@file"
+    assert rs["hull-panel"]["rule"] == "Host(`cs.example.com`)"
+    assert rs["hull-panel"]["middlewares"] == ["hull-hsts@file"] and rs["hull-panel"]["tls"] == {}
+    assert rs["hull-redirect"]["priority"] == 1 and rs["hull-redirect"]["service"] == "noop@internal"
 
 
 def test_only_domain_exposed_apps_get_files_and_no_domain_means_no_routes():
@@ -383,7 +383,7 @@ def test_only_domain_exposed_apps_get_files_and_no_domain_means_no_routes():
 def test_panel_host_setting_moves_the_panel_router():
     s = make_settings(edge={"domain": "example.com", "panel_host": "panel"})
     files, _ = edge([], s)
-    assert routers(files)["cs-panel"]["rule"] == "Host(`panel.example.com`)"
+    assert routers(files)["hull-panel"]["rule"] == "Host(`panel.example.com`)"
 
 
 def test_render_is_deterministic_lf_and_order_independent():
@@ -423,8 +423,8 @@ def test_cs_cookies_stripped_before_upstream(cli, monkeypatch):
     trust_proxy(monkeypatch)
     api.rt.store.update("edge", {"domain": "example.com"}, actor="operator")
     login = Browser(api, base=BRIDGE, peer=PROXY, headers=PANEL)
-    sso = cookies_of(login.post("/api/auth/login", {"username": USER, "password": PASSWORD}))["cs_sso"].value
-    cookie = f"cs_admin=a; theme=dark; cs_sso={sso}; cs_csrf=c"
+    sso = cookies_of(login.post("/api/auth/login", {"username": USER, "password": PASSWORD}))["hull_sso"].value
+    cookie = f"hull_admin=a; theme=dark; hull_sso={sso}; hull_csrf=c"
     seen = 0
     for name, router in ((n, r) for f in renders for n, r in routers(f).items()):
         if not name.startswith("app-"):
@@ -450,7 +450,7 @@ def test_ping_allow_middleware_is_sorted_deduplicated_and_always_has_loopback():
         files = render_edge(make_settings(), [], ("172.30.0.1", 8800), ping_sources=given).files
         mw = load(files, "dynamic/_middlewares.yml")["middlewares"]
         assert name.removesuffix("@file") in mw
-        rng = mw["cs-ping-allow"]["ipAllowList"]["sourceRange"]
+        rng = mw["hull-ping-allow"]["ipAllowList"]["sourceRange"]
         assert rng == sorted(set(rng)) and {"127.0.0.1/32", "::1/128"} <= set(rng)
     assert rng == sorted({"127.0.0.1/32", "::1/128", *sources})
 

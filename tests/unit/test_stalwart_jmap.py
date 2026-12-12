@@ -159,14 +159,14 @@ def test_a_changed_field_sends_only_that_update_and_a_dry_run_sends_nothing():
 def test_accounts_create_set_password_and_never_read_the_secret_back():
     fake, jmap = make()
     did = jmap.ensure_domain("example.com").ids["example.com"]
-    plan = jmap.ensure_account("cs-admin", did, "pw-one", admin=True)
-    assert plan.changes == ["account cs-admin: create (admin)"]
-    acc = jmap.account("cs-admin", did)
+    plan = jmap.ensure_account("hull-admin", did, "pw-one", admin=True)
+    assert plan.changes == ["account hull-admin: create (admin)"]
+    acc = jmap.account("hull-admin", did)
     assert acc["roles"] == {"@type": "Admin"} and "credentials" not in acc
     assert fake.data["Account"][acc["id"]]["credentials"]["0"]["secret"] == "pw-one"
     plan = jmap.set_password(acc["id"], "pw-two")
     assert "pw-two" not in repr(plan) and fake.data["Account"][acc["id"]]["credentials"]["0"]["secret"] == "pw-two"
-    assert not jmap.ensure_account("cs-admin", did, "pw-three").changed  # an existing account is left alone
+    assert not jmap.ensure_account("hull-admin", did, "pw-three").changed  # an existing account is left alone
 
 
 def test_401_maps_to_refused_for_a_wrong_password_and_for_a_forced_mode():

@@ -31,10 +31,10 @@ def test_strip_suffix_removes_either_spelling():
 
 
 def test_proxy_tag_reads_both_spellings_and_writes_the_current_one():
-    assert CURRENT_PROXY_TAG == "cs-cf"
-    assert LEGACY_PROXY_TAG == "cs-cf"  # the pre-flip tag reads keep accepting
-    assert PROXY_TAGS == (ADOPTED_PROXY_TAG, CURRENT_PROXY_TAG) == ("hull-cf", "cs-cf")
-    assert is_ours_tag("cs-cf")
+    assert CURRENT_PROXY_TAG == "hull-cf"
+    assert LEGACY_PROXY_TAG == "hull-cf"  # the pre-flip tag reads keep accepting
+    assert PROXY_TAGS == (ADOPTED_PROXY_TAG, CURRENT_PROXY_TAG) == ("hull-cf", "hull-cf")
+    assert is_ours_tag("hull-cf")
     assert is_ours_tag("hull-cf")
     assert not is_ours_tag("other")
-    assert not is_ours_tag("cs-cf-2") and not is_ours_tag("CS-CF")  # exact labels only
+    assert not is_ours_tag("hull-cf-2") and not is_ours_tag("CS-CF")  # exact labels only

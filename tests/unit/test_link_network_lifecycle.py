@@ -1,4 +1,4 @@
-"""The legacy ``cs-observe`` link network is ensured before a deploy and kept by a remove."""
+"""The legacy ``hull-observe`` link network is ensured before a deploy and kept by a remove."""
 
 from __future__ import annotations
 
@@ -114,7 +114,7 @@ def test_redeploy_refuses_on_the_conflict_before_allocating(lrt):
 def test_redeploy_puts_loki_on_observe_only(lrt):
     put(lrt, "loki")
     redeploy_app(StubCtx(lrt), "loki")
-    nets = set(lrt.docker.inspect_container("cs-loki")["NetworkSettings"]["Networks"])
+    nets = set(lrt.docker.inspect_container("hull-loki")["NetworkSettings"]["Networks"])
     assert nets == {OBS}
 
 
@@ -132,7 +132,7 @@ def test_removing_one_member_keeps_the_network_for_another(lrt):
     redeploy_app(StubCtx(lrt), "grafana")
     remove.remove_app(StubCtx(lrt), "loki")
     net = lrt.docker.network_inspect(OBS)
-    assert net is not None and [c["Name"] for c in net["Containers"].values()] == ["cs-grafana"]
+    assert net is not None and [c["Name"] for c in net["Containers"].values()] == ["hull-grafana"]
 
 
 def test_a_network_that_vanished_at_up_is_ensured_again_once(lrt, monkeypatch):
@@ -148,7 +148,7 @@ def test_a_network_that_vanished_at_up_is_ensured_again_once(lrt, monkeypatch):
     monkeypatch.setattr(lrt.docker, "compose_up", racing)
     ctx = StubCtx(lrt)
     redeploy_app(ctx, "loki")
-    assert seen == ["cs-loki", "cs-loki"] and "retrying once" in ctx.text
+    assert seen == ["hull-loki", "hull-loki"] and "retrying once" in ctx.text
     assert len([c for c in calls(lrt, "network_create") if c.args["name"] == OBS]) == 2
 
 

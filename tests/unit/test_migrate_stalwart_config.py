@@ -151,9 +151,9 @@ def test_cs_stalwart_is_brought_down_before_the_edit(x):
     stack = x.rt.paths.stacks / "stalwart"
     stack.mkdir(parents=True)
     (stack / "compose.yml").write_text("services: {}\n", encoding="utf-8")
-    x.docker.add_container("cs-stalwart", project="cs-stalwart", service="main")
+    x.docker.add_container("hull-stalwart", project="hull-stalwart", service="main")
     assert stalwart_config.restore(x.env, x.app) is True
-    assert x.docker.inspect_container("cs-stalwart") is None and doc(x.path.read_bytes()) == doc(V1)
+    assert x.docker.inspect_container("hull-stalwart") is None and doc(x.path.read_bytes()) == doc(V1)
 
 
 def test_a_stalwart_that_still_runs_is_never_edited(x):

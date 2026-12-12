@@ -16,13 +16,13 @@ from stackhull.docker.controller import MANAGED_LABEL
 @pytest.fixture
 def rt(life, tmp_path, monkeypatch):
     rt = build(life, tmp_path, monkeypatch)
-    rt.docker.add_container("cs-traefik", labels={MANAGED_LABEL: "true"}, networks=[rt.settings.network.name])
+    rt.docker.add_container("hull-traefik", labels={MANAGED_LABEL: "true"}, networks=[rt.settings.network.name])
     real = rt.docker.restart_container
     cs = CertStore(rt)
 
     def restart(name, timeout=30):
         out = real(name, timeout)
-        if name == "cs-traefik":  # Traefik reloads whatever the row references
+        if name == "hull-traefik":  # Traefik reloads whatever the row references
             rt.edge.serve_version(cs, "default", cs.row("default")["version"])
         return out
 
@@ -38,20 +38,20 @@ def activities(rt, action):
 
 def test_the_safety_net_never_starts_a_stopped_stale_consumer(rt):
     first_version(rt)
-    rt.docker.stop_container("cs-nocertports")
-    rt.docker.containers["cs-nocertports"].started_at = "2000-01-01T00:00:00Z"  # before current/ flipped
+    rt.docker.stop_container("hull-nocertports")
+    rt.docker.containers["hull-nocertports"].started_at = "2000-01-01T00:00:00Z"  # before current/ flipped
     rt.restarts.clear()
     swap.safety_net(Ctx(rt))
-    assert rt.restarts == [] and rt.docker.containers["cs-nocertports"].status != "running"
+    assert rt.restarts == [] and rt.docker.containers["hull-nocertports"].status != "running"
 
 
 def test_a_consumer_without_a_bridge_address_is_repaired_not_a_crash(rt):
     cs = first_version(rt)
-    rt.docker.containers["cs-stalwartlike"].networks[rt.settings.network.name] = {}
+    rt.docker.containers["hull-stalwartlike"].networks[rt.settings.network.name] = {}
     rt.restarts.clear()
     with pytest.raises(swap.SwapError, match="stalwartlike"):
         swap.safety_net(Ctx(rt))
-    assert "cs-stalwartlike" in rt.restarts and swap.current_version(cs, "default") is not None
+    assert "hull-stalwartlike" in rt.restarts and swap.current_version(cs, "default") is not None
 
 
 def test_a_healthy_install_is_left_alone(rt):
@@ -64,23 +64,23 @@ def test_an_old_leaf_on_the_edge_costs_one_traefik_restart(rt):
     first_version(rt)
     rt.edge.serve(*renewal(rt))
     swap.safety_net(Ctx(rt))
-    assert rt.restarts == ["cs-traefik"]
+    assert rt.restarts == ["hull-traefik"]
 
 
 def test_a_consumer_serving_an_old_leaf_gets_its_step_and_an_activity_row(rt):
     first_version(rt)
     rt.stubs["stalwartlike"].serve(*renewal(rt))
     swap.safety_net(Ctx(rt))
-    assert "cs-stalwartlike" in rt.restarts
+    assert "hull-stalwartlike" in rt.restarts
     rows = activities(rt, "cert.consumer_repaired")
     assert [r["target"] for r in rows] == ["stalwartlike"] and rows[0]["actor"] == "system"
 
 
 def test_a_consumer_without_ports_is_restarted_when_it_started_before_the_flip(rt):
     first_version(rt)
-    rt.docker.containers["cs-nocertports"].started_at = "2020-01-01T00:00:00.000000000Z"
+    rt.docker.containers["hull-nocertports"].started_at = "2020-01-01T00:00:00.000000000Z"
     swap.safety_net(Ctx(rt))
-    assert rt.restarts == ["cs-nocertports"]
+    assert rt.restarts == ["hull-nocertports"]
 
 
 def test_an_interrupted_swap_is_finished_first_and_the_failed_row_cleared(rt):
@@ -121,7 +121,7 @@ def test_a_repair_that_does_not_work_raises_and_keeps_the_error(rt, monkeypatch)
     rt.stubs["stalwartlike"].serve(*renewal(rt))
     real = rt.docker.restart_container
     monkeypatch.setattr(rt.docker, "restart_container",
-                        lambda name, timeout=30: real(name, timeout) if name != "cs-stalwartlike" else None)  # fmt: skip
+                        lambda name, timeout=30: real(name, timeout) if name != "hull-stalwartlike" else None)  # fmt: skip
     ctx = Ctx(rt)
     with pytest.raises(swap.SwapError, match="stalwartlike"):
         swap.safety_net(ctx)

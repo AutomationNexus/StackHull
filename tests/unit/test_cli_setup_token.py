@@ -1,4 +1,4 @@
-"""``cs setup --issue-token`` and ``--reset-admin``."""
+"""``hull setup --issue-token`` and ``--reset-admin``."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""``cs schedule list`` and ``cs schedule run`` through the local API."""
+"""``hull schedule list`` and ``hull schedule run`` through the local API."""
 
 from __future__ import annotations
 

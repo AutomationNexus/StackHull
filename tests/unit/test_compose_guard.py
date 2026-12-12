@@ -70,7 +70,7 @@ def test_v1_project_refused():
 
 
 @pytest.mark.parametrize(
-    "value", ["cs-", "cs-Bad", "cs-a_b", "cs-a--b", "../x", "cs-" + "a" * 33, "x-app", "cs-1a"]
+    "value", ["hull-", "hull-Bad", "hull-a_b", "hull-a--b", "../x", "hull-" + "a" * 33, "x-app", "hull-1a"]
 )
 def test_invalid_names_refused(value):
     with pytest.raises(InvalidProjectName):
@@ -78,14 +78,14 @@ def test_invalid_names_refused(value):
 
 
 def test_valid_names():
-    assert str(ProjectName("cs-a")) == "cs-a"
-    assert str(ProjectName("cs-" + "a" * 32)) == "cs-" + "a" * 32
-    assert str(ProjectName("cs-my-app2")) == "cs-my-app2"
+    assert str(ProjectName("hull-a")) == "hull-a"
+    assert str(ProjectName("hull-" + "a" * 32)) == "hull-" + "a" * 32
+    assert str(ProjectName("hull-my-app2")) == "hull-my-app2"
 
 
 def test_plain_str_project_is_type_error(docker, popen, tmp_path):
     with pytest.raises(TypeError):
-        docker._compose("cs-heimdall", tmp_path, ["ps"], timeout=1)
+        docker._compose("hull-heimdall", tmp_path, ["ps"], timeout=1)
     assert popen.instances == []
 
 
@@ -104,7 +104,7 @@ def test_compose_argv_always_has_validated_project(verb, docker, popen, tmp_path
     getattr(docker, verb)(PROJECT, tmp_path)
     argv = popen.instances[-1].argv
     assert argv[0] == str(tmp_path / "docker") and os.path.isabs(argv[0])
-    assert argv[1:6] == ["compose", "--ansi", "never", "--project-name", "cs-heimdall"]
+    assert argv[1:6] == ["compose", "--ansi", "never", "--project-name", "hull-heimdall"]
     assert argv[6:10] == [
         "--project-directory",
         str(tmp_path),
@@ -120,16 +120,16 @@ def test_compose_ps(docker, popen, tmp_path):
     popen.output = '{"Name": "a"}\n{"Name": "b"}\n'
     assert [r["Name"] for r in docker.compose_ps(PROJECT, tmp_path)] == ["a", "b"]
     argv = popen.instances[-1].argv
-    assert argv[1:6] == ["compose", "--ansi", "never", "--project-name", "cs-heimdall"]
+    assert argv[1:6] == ["compose", "--ansi", "never", "--project-name", "hull-heimdall"]
     assert argv[10:] == ["ps", "--all", "--format", "json"]
     popen.output = '[{"Name": "c"}]\n'
     assert docker.compose_ps(PROJECT, tmp_path) == [{"Name": "c"}]
 
 
 def test_compose_ls_has_no_project(docker, popen):
-    popen.output = '[{"Name": "cs-x", "Status": "running(1)", "ConfigFiles": "/a/compose.yml"}]'
+    popen.output = '[{"Name": "hull-x", "Status": "running(1)", "ConfigFiles": "/a/compose.yml"}]'
     (info,) = docker.compose_ls()
-    assert info.name == "cs-x" and info.config_files == "/a/compose.yml"
+    assert info.name == "hull-x" and info.config_files == "/a/compose.yml"
     assert "--project-name" not in popen.instances[-1].argv
 
 
@@ -159,7 +159,7 @@ def test_child_env_is_allowlisted(docker, popen, monkeypatch, tmp_path):
         "COMPOSE_PROJECT_NAME": "stackhull",
         "COMPOSE_FILE": "/x",
         "DOCKER_CONTEXT": "evil",
-        "CS_SECRET__API_KEY": "leaky-value",
+        "HULL_SECRET__API_KEY": "leaky-value",
         "DOCKER_HOST": "tcp://elsewhere:2375",
         "LANG": "C.UTF-8",
         "PATH": os.environ.get("PATH", ""),
@@ -169,7 +169,7 @@ def test_child_env_is_allowlisted(docker, popen, monkeypatch, tmp_path):
     docker.compose_pull(PROJECT, tmp_path)
     docker.compose_down(PROJECT, tmp_path)
     up, pull, down = (p.env for p in popen.instances)
-    banned = {"COMPOSE_PROJECT_NAME", "COMPOSE_FILE", "DOCKER_CONTEXT", "CS_SECRET__API_KEY"}
+    banned = {"COMPOSE_PROJECT_NAME", "COMPOSE_FILE", "DOCKER_CONTEXT", "HULL_SECRET__API_KEY"}
     for env in (up, pull, down):
         assert env["DOCKER_HOST"] == "unix:///tmp/test.sock"
         assert env["LANG"] == "C.UTF-8"

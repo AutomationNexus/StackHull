@@ -218,7 +218,7 @@ def test_a_hash_mismatch_raises_and_cleans_up(dirs, chowns, monkeypatch):
     with pytest.raises(TransferError, match="sha256"):
         run(dirs, tf("k", "k"))
     assert not (dst / "k").exists()
-    assert not [p for p in dst.iterdir() if ".cs-transfer" in p.name]
+    assert not [p for p in dst.iterdir() if ".hull-transfer" in p.name]
 
 
 def test_hash_files(dirs):
@@ -339,28 +339,28 @@ def test_rollback_goes_through_the_pinned_fd_not_the_path(dirs, chowns, monkeypa
 def test_a_stale_temp_is_never_touched_and_never_deleted(dirs, chowns, monkeypatch):
     src, dst = dirs
     (src / "k").write_bytes(b"1")
-    stale = dst / ".k.cs-transfer-stale"
+    stale = dst / ".k.hull-transfer-stale"
     stale.write_bytes(b"not ours")
-    names = iter([".k.cs-transfer-stale", ".k.cs-transfer-fresh"])
+    names = iter([".k.hull-transfer-stale", ".k.hull-transfer-fresh"])
     monkeypatch.setattr(transfer, "_temp_name", lambda d: next(names))
     run(dirs, tf("k", "k"))
     assert stale.read_bytes() == b"not ours" and (dst / "k").read_bytes() == b"1"
-    assert listing(dst) == [".k.cs-transfer-stale", "k"]
+    assert listing(dst) == [".k.hull-transfer-stale", "k"]
     # and a failure afterwards still leaves it alone
     (dst / "k").unlink()
-    names2 = iter([".k.cs-transfer-stale", ".k.cs-transfer-fresh"])
+    names2 = iter([".k.hull-transfer-stale", ".k.hull-transfer-fresh"])
     monkeypatch.setattr(transfer, "_temp_name", lambda d: next(names2))
     monkeypatch.setattr(transfer, "_hash_fd", lambda fd: (os.close(fd), "0" * 64)[1])
     with pytest.raises(TransferError):
         run(dirs, tf("k", "k"))
-    assert stale.read_bytes() == b"not ours" and listing(dst) == [".k.cs-transfer-stale"]
+    assert stale.read_bytes() == b"not ours" and listing(dst) == [".k.hull-transfer-stale"]
 
 
 def test_a_long_name_gets_a_short_fixed_temp_name(dirs, chowns, monkeypatch):
     name = "n" * 250
     tmp = transfer._temp_name(name)
-    assert len(tmp.encode()) <= 255 and tmp.startswith(".cs-tx-") and name not in tmp
-    assert transfer._temp_name("short").startswith(".short.cs-transfer-")
+    assert len(tmp.encode()) <= 255 and tmp.startswith(".hull-tx-") and name not in tmp
+    assert transfer._temp_name("short").startswith(".short.hull-transfer-")
     src, dst = dirs
     (src / "k").write_bytes(b"1")
     monkeypatch.setattr(transfer, "_NAME_MAX", 20)

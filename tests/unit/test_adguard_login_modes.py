@@ -83,8 +83,8 @@ def test_a_move_from_a_lan_port_to_the_domain_lands_behind_the_sign_in(stored):
 def test_the_sign_in_mode_renders_a_bypass_router_for_dns_query_and_the_apple_profiles():
     rs = routers("sso+bypass")
     main, bypass = rs["app-adguard"], rs["app-adguard-bypass"]
-    assert main["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
-    assert bypass["middlewares"] == ["cs-hsts@file", "cs-strip@file"]
+    assert main["middlewares"] == ["hull-hsts@file", "hull-sso@file"]
+    assert bypass["middlewares"] == ["hull-hsts@file", "hull-strip@file"]
     assert bypass["priority"] > main["priority"]
     for path in ("/dns-query", "/dns-query/", "/dns-query/phone", "/apple/doh.mobileconfig", "/apple/dot.mobileconfig"):
         assert matches(bypass["rule"], path), path
@@ -94,17 +94,17 @@ def test_the_sign_in_mode_renders_a_bypass_router_for_dns_query_and_the_apple_pr
 
 def test_app_mode_renders_no_bypass_router():
     rs = routers("app")
-    assert set(rs) == {"app-adguard"} and rs["app-adguard"]["middlewares"] == ["cs-hsts@file", "cs-strip@file"]
+    assert set(rs) == {"app-adguard"} and rs["app-adguard"]["middlewares"] == ["hull-hsts@file", "hull-strip@file"]
 
 
 def test_a_fresh_install_renders_the_sign_in_first_with_one_bypass_router_for_the_dns_client_paths():
     rs = routers(ADGUARD.install_auth_mode)
     assert set(rs) == {"app-adguard", "app-adguard-bypass"}
-    assert rs["app-adguard"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
+    assert rs["app-adguard"]["middlewares"] == ["hull-hsts@file", "hull-sso@file"]
     assert rs["app-adguard-bypass"]["priority"] == 200
     assert not matches(rs["app-adguard-bypass"]["rule"], "/control/login")
 
 
 def test_an_installed_app_stored_on_its_own_login_still_renders_that_mode():
     rs = routers(ADGUARD.effective_auth_mode("app"))
-    assert set(rs) == {"app-adguard"} and rs["app-adguard"]["middlewares"] == ["cs-hsts@file", "cs-strip@file"]
+    assert set(rs) == {"app-adguard"} and rs["app-adguard"]["middlewares"] == ["hull-hsts@file", "hull-strip@file"]

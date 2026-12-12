@@ -89,7 +89,7 @@ def test_setup_policy_and_secrecy(cli, caplog):
     r = Browser(api).post("/api/auth/setup", {"token": token, "username": "same-name-12", "password": "same-name-12"})
     assert r.status_code == 422
     good = Browser(api)
-    assert _setup(good, token).status_code == 200 and "cs_admin" in good.cookies
+    assert _setup(good, token).status_code == 200 and "hull_admin" in good.cookies
     seen = caplog.text + "".join(str(a.detail) + a.action for a in activity.list_recent(api.rt.db))
-    assert token not in seen and PASSWORD not in seen and good.cookies["cs_admin"] not in seen
+    assert token not in seen and PASSWORD not in seen and good.cookies["hull_admin"] not in seen
     assert any(a.action == "auth.setup" for a in activity.list_recent(api.rt.db))

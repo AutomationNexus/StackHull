@@ -1,6 +1,6 @@
 """An IPv4-only tunnel switches IPv6 off in gluetun, rendered and asserted.
 
-The shared tunnel is the only VPN: the sysctl is on ``cs-vpn-gluetun``, decided by its settings.
+The shared tunnel is the only VPN: the sysctl is on ``hull-vpn-gluetun``, decided by its settings.
 """
 
 from __future__ import annotations
@@ -72,9 +72,9 @@ def side(bundled, stub):
         "sidecars": {k: s.model_copy(update={"health": _repoint(s.health, stub)}) if s.health is not None else s
                      for k, s in base.sidecars.items()},
     })  # fmt: skip
-    rt.docker.add_container("cs-qbittorrent", project="cs-qbittorrent", service="qbittorrent",
+    rt.docker.add_container("hull-qbittorrent", project="hull-qbittorrent", service="qbittorrent",
                             inspect_extra={"HostConfig": {"NetworkMode": f"container:{vpn.SHARED_CONTAINER}"}})
-    rt.docker.add_container("cs-qbittorrent-exporter", project="cs-qbittorrent", service="qbittorrent-exporter",
+    rt.docker.add_container("hull-qbittorrent-exporter", project="hull-qbittorrent", service="qbittorrent-exporter",
                             networks=[NET])  # fmt: skip
 
     def build(group, sysctls):
@@ -82,7 +82,7 @@ def side(bundled, stub):
         records.upsert_app(rt.db, vpn.SHARED_ID, options={"vpn": bare(group), "members": ["qbittorrent"]},
                            exposure="internal", auth_mode="none")  # fmt: skip
         rt.docker.add_container(
-            vpn.SHARED_CONTAINER, project="cs-vpn", service=vpn.SHARED_SERVICE,
+            vpn.SHARED_CONTAINER, project="hull-vpn", service=vpn.SHARED_SERVICE,
             networks=[NET], inspect_extra={"HostConfig": {"Sysctls": sysctls}},
         )
         rt.docker.set_health(vpn.SHARED_CONTAINER, "healthy")

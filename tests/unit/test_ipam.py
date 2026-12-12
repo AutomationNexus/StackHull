@@ -207,7 +207,7 @@ def test_allocate_ula_carves_from_one_persisted_pool(cli):
     pool = rt.store.get("network").ula_pool
     assert pool is not None and first.v6 is not None and first.v6.subnet_of(pool)
     rt.db.connection().execute("INSERT INTO stack_networks VALUES (?,?,?,?,?,?,'x')",
-                               ("media", "cs-media", str(first.v4), "10.89.0.1", str(first.v6), "fd00::1"))
+                               ("media", "hull-media", str(first.v4), "10.89.0.1", str(first.v6), "fd00::1"))
     rt.db.connection().commit()
     second = ipam.allocate(rt, "stack", "other", v6_mode="ula")
     assert second.v6 is not None and second.v6.subnet_of(pool) and second.v6 != first.v6

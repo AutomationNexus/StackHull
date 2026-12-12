@@ -239,7 +239,7 @@ def test_repair_status_restores_only_failed_rows_that_still_serve(tmp_path):
     _row(db, "never", "failed", 0, None)
     assert repair_status(db) == ["default"]
     got = _status(db)
-    assert got["default"] == ("active", "PreflightError: x")  # the error stays for the UI and `cs cert status`
+    assert got["default"] == ("active", "PreflightError: x")  # the error stays for the UI and `hull cert status`
     assert got["expired"][0] == got["never"][0] == "failed"
     assert repair_status(db) == []
     db.close()

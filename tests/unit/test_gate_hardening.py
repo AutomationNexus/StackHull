@@ -91,34 +91,34 @@ def test_listen_check_honours_an_allow_extra(tmp_path):
 
 
 INSPECT = [
-    {"Name": "/cs-sonarr", "HostConfig": {"PidsLimit": 1024, "SecurityOpt": ["no-new-privileges:true"]},
+    {"Name": "/hull-sonarr", "HostConfig": {"PidsLimit": 1024, "SecurityOpt": ["no-new-privileges:true"]},
      "State": {"Health": {"Status": "healthy"}}},
-    {"Name": "/cs-immich", "HostConfig": {"PidsLimit": 0, "SecurityOpt": []},
+    {"Name": "/hull-immich", "HostConfig": {"PidsLimit": 0, "SecurityOpt": []},
      "State": {"Health": {"Status": "healthy"}}},
-    {"Name": "/cs-qbittorrent", "HostConfig": {"PidsLimit": 1024, "SecurityOpt": ["no-new-privileges:true"]},
+    {"Name": "/hull-qbittorrent", "HostConfig": {"PidsLimit": 1024, "SecurityOpt": ["no-new-privileges:true"]},
      "State": {"Health": {"Status": "unhealthy"}}},
 ]
 
 
 def test_inspect_hardening_reports_a_missing_default_and_a_missing_no_new_privileges():
     probe = _load("hardening_probe")
-    docs = [d for d in INSPECT if d["Name"] == "/cs-sonarr"]
+    docs = [d for d in INSPECT if d["Name"] == "/hull-sonarr"]
     assert probe.inspect_hardening(docs, opt_outs={}, default_pids=1024) == ([], False)
     # drop no-new-privileges from sonarr: flagged; qBittorrent's unhealthy state: flagged
-    broken = [json.loads(json.dumps(d)) for d in INSPECT if d["Name"] != "/cs-immich"]
+    broken = [json.loads(json.dumps(d)) for d in INSPECT if d["Name"] != "/hull-immich"]
     broken[0]["HostConfig"]["SecurityOpt"] = []
     lines, bad = probe.inspect_hardening(broken, opt_outs={}, default_pids=1024)
     assert bad is True
-    assert any("cs-sonarr" in line and "no-new-privileges" in line for line in lines), lines
-    assert any("cs-qbittorrent" in line and "unhealthy" in line for line in lines), lines
+    assert any("hull-sonarr" in line and "no-new-privileges" in line for line in lines), lines
+    assert any("hull-qbittorrent" in line and "unhealthy" in line for line in lines), lines
 
 
 def test_inspect_hardening_honours_a_per_manifest_opt_out():
     probe = _load("hardening_probe")
-    docs = [d for d in INSPECT if d["Name"] == "/cs-immich"]
+    docs = [d for d in INSPECT if d["Name"] == "/hull-immich"]
     without = probe.inspect_hardening(docs, opt_outs={}, default_pids=1024)
     assert without[1] is True
-    with_opt_out = probe.inspect_hardening(docs, opt_outs={"cs-immich": {
+    with_opt_out = probe.inspect_hardening(docs, opt_outs={"hull-immich": {
         "pids_limit": None, "no_new_privileges": False}}, default_pids=1024)
     assert with_opt_out == ([], False)
 
@@ -242,10 +242,10 @@ def test_the_jobs_connection_is_read_only(tmp_path):
 
 def test_namespace_ok_stale_gone():
     probe = _load("hardening_probe")
-    tunnel = {"Id": "c0ffee", "Name": "/cs-vpn-gluetun"}
+    tunnel = {"Id": "c0ffee", "Name": "/hull-vpn-gluetun"}
     members = {
         "ok-one": {"HostConfig": {"NetworkMode": "container:c0ffee"}},
-        "ok-by-name": {"HostConfig": {"NetworkMode": "container:cs-vpn-gluetun"}},
+        "ok-by-name": {"HostConfig": {"NetworkMode": "container:hull-vpn-gluetun"}},
         "stale": {"HostConfig": {"NetworkMode": "container:deadbeef"}},
         "gone": {"HostConfig": {"NetworkMode": "bridge"}},
     }
@@ -262,7 +262,7 @@ def test_namespace_compares_started_at_with_the_tunnel():
         return {"HostConfig": {"NetworkMode": "container:c0ffee"},
                 "State": {"Status": status, "StartedAt": started}}
 
-    tunnel = {"Id": "c0ffee", "Name": "/cs-vpn-gluetun",
+    tunnel = {"Id": "c0ffee", "Name": "/hull-vpn-gluetun",
               "State": {"Status": "running", "StartedAt": "2026-12-05T22:00:00.5Z"}}
     members = {
         "before": doc("2026-12-05T21:59:59.999999999Z"),

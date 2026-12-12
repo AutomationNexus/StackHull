@@ -145,17 +145,17 @@ def test_a_blocked_start_says_exactly_what_the_doctor_says(box):
     assert "mount the declared filesystem there" in text
     assert "compose_start" not in methods(box.rt)  # the gate precedes the mutating call
     assert ctx.steps == []
-    assert box.rt.docker.inspect_container("cs-web")["State"]["Status"] == "exited"
+    assert box.rt.docker.inspect_container("hull-web")["State"]["Status"] == "exited"
 
 
 def test_a_blocked_restart_refuses_before_compose_restart(box):
-    before = box.rt.docker.inspect_container("cs-web")["State"]["StartedAt"]
+    before = box.rt.docker.inspect_container("hull-web")["State"]["StartedAt"]
     box.absent()
     ctx = StubCtx(box.rt)
     with pytest.raises(LifecycleError, match="required_external"):
         restart_app(ctx, "web")
     assert "compose_restart" not in methods(box.rt) and ctx.steps == []
-    assert box.rt.docker.inspect_container("cs-web")["State"]["StartedAt"] == before
+    assert box.rt.docker.inspect_container("hull-web")["State"]["StartedAt"] == before
 
 
 def test_a_blocked_redeploy_refuses_before_step_3_renders_or_creates_anything(box, tmp_path):
@@ -218,11 +218,11 @@ def test_require_app_mounts_holds_the_running_container_and_records_it(box):
     box.absent()
     with pytest.raises(LifecycleError, match="required_external"):
         require_app_mounts(StubCtx(box.rt), "web")
-    assert box.rt.docker.inspect_container("cs-web")["State"]["Status"] == "exited"
-    assert set(holds(box.rt)) == {"cs-web"}
-    assert holds(box.rt)["cs-web"]["app"] == "web"
-    assert holds(box.rt)["cs-web"]["mount"] == "data_root"
-    assert holds(box.rt)["cs-web"]["held_at"]
+    assert box.rt.docker.inspect_container("hull-web")["State"]["Status"] == "exited"
+    assert set(holds(box.rt)) == {"hull-web"}
+    assert holds(box.rt)["hull-web"]["app"] == "web"
+    assert holds(box.rt)["hull-web"]["mount"] == "data_root"
+    assert holds(box.rt)["hull-web"]["held_at"]
 
 
 def test_the_sweep_holds_only_the_app_bound_to_the_absent_mount(life, server):
@@ -237,30 +237,30 @@ def test_the_sweep_holds_only_the_app_bound_to_the_absent_mount(life, server):
     rt.host = Host(ROOT)
     refusals = reconcile_mounts(StubCtx(rt))
     assert len(refusals) == 1 and refusals[0].startswith(f"web: data_root {DATA} ")
-    assert rt.docker.inspect_container("cs-web")["State"]["Status"] == "exited"
-    assert rt.docker.inspect_container("cs-dns")["State"]["Status"] == "running"
-    assert set(holds(rt)) == {"cs-web"}  # a config-only app never depends on data_root
+    assert rt.docker.inspect_container("hull-web")["State"]["Status"] == "exited"
+    assert rt.docker.inspect_container("hull-dns")["State"]["Status"] == "running"
+    assert set(holds(rt)) == {"hull-web"}  # a config-only app never depends on data_root
 
     rt.host = Host(DATA_MOUNTED)
     rt.docker.calls.clear()
     assert reconcile_mounts(StubCtx(rt)) == []
-    assert [c.args["name"] for c in rt.docker.calls if c.method == "start_container"] == ["cs-web"]
-    assert rt.docker.inspect_container("cs-web")["State"]["Status"] == "running"
+    assert [c.args["name"] for c in rt.docker.calls if c.method == "start_container"] == ["hull-web"]
+    assert rt.docker.inspect_container("hull-web")["State"]["Status"] == "running"
     assert holds(rt) == {}  # consumed exactly once
 
 
 def test_an_operator_stop_of_a_held_app_stays_stopped_when_the_mount_returns(box):
     box.absent()
     with pytest.raises(LifecycleError):
-        restart_app(StubCtx(box.rt), "web")  # holds cs-web
-    assert set(holds(box.rt)) == {"cs-web"}
+        restart_app(StubCtx(box.rt), "web")  # holds hull-web
+    assert set(holds(box.rt)) == {"hull-web"}
     stop_app(StubCtx(box.rt), "web")  # the operator's stop drops the hold, it never starts anything
     assert holds(box.rt) == {}
     box.mounted()
     box.rt.docker.calls.clear()
     assert reconcile_mounts(StubCtx(box.rt)) == []
     assert "start_container" not in methods(box.rt)
-    assert box.rt.docker.inspect_container("cs-web")["State"]["Status"] == "exited"
+    assert box.rt.docker.inspect_container("hull-web")["State"]["Status"] == "exited"
 
 
 def test_a_mount_coming_back_never_starts_an_app_the_operator_stopped(box):
@@ -273,7 +273,7 @@ def test_a_mount_coming_back_never_starts_an_app_the_operator_stopped(box):
     box.rt.docker.calls.clear()
     assert reconcile_mounts(StubCtx(box.rt)) == []
     assert "start_container" not in methods(box.rt)
-    assert box.rt.docker.inspect_container("cs-web")["State"]["Status"] == "exited"
+    assert box.rt.docker.inspect_container("hull-web")["State"]["Status"] == "exited"
 
 
 def test_a_damaged_hold_file_holds_nothing_and_never_starts_anything(box):
@@ -285,7 +285,7 @@ def test_a_damaged_hold_file_holds_nothing_and_never_starts_anything(box):
     box.rt.docker.calls.clear()
     require_app_mounts(StubCtx(box.rt), "web")  # no crash, and the lost hold stays lost
     assert "start_container" not in methods(box.rt)
-    assert box.rt.docker.inspect_container("cs-web")["State"]["Status"] == "exited"
+    assert box.rt.docker.inspect_container("hull-web")["State"]["Status"] == "exited"
 
 
 def test_the_sweep_drops_a_hold_for_an_app_that_is_no_longer_installed(box):
@@ -294,7 +294,7 @@ def test_the_sweep_drops_a_hold_for_an_app_that_is_no_longer_installed(box):
         require_app_mounts(StubCtx(box.rt), "web")
     with box.rt.db.transaction() as conn:
         conn.execute("UPDATE apps SET installed = 0 WHERE id = 'web'")
-    assert set(holds(box.rt)) == {"cs-web"}
+    assert set(holds(box.rt)) == {"hull-web"}
     assert reconcile_mounts(StubCtx(box.rt)) == []
     assert holds(box.rt) == {}
 

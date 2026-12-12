@@ -1,4 +1,4 @@
-"""Copies inside ``cs serve`` never chmod a setuid/setgid bit (the unit's ``RestrictSUIDSGID=yes``).
+"""Copies inside ``hull serve`` never chmod a setuid/setgid bit (the unit's ``RestrictSUIDSGID=yes``).
 
 ``restrict_suid_sgid`` models the unit's seccomp filter: any chmod whose mode holds ``S_ISUID`` or
 ``S_ISGID`` fails with EPERM, as on host B where s0's ``copytree`` of v1's setgid

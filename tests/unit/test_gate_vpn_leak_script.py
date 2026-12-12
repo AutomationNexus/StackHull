@@ -113,9 +113,9 @@ def test_never_traces_and_keeps_secrets_out_of_argv() -> None:
 def test_every_nft_table_it_creates_is_deleted_in_cleanup() -> None:
     # the tables the script creates: check 6's endpoint drop, the boot counters and check 9's tunnel break
     for var, name in (
-        ("NFT_TABLE", "cs_gate_vpnleak"),
-        ("NFT_BOOT_TABLE", "cs_gate_vpnleak_boot"),
-        ("NFT_FM_TABLE", "cs_gate_fm"),
+        ("NFT_TABLE", "hull_gate_vpnleak"),
+        ("NFT_BOOT_TABLE", "hull_gate_vpnleak_boot"),
+        ("NFT_FM_TABLE", "hull_gate_fm"),
     ):
         assert f'{var}="{name}"' in TEXT
         assert f'nft delete table inet "${var}"' in TEXT, var
@@ -198,11 +198,11 @@ def test_boot_ruleset_counts_per_source_over_the_tunnel_networks() -> None:
     # docker hands out bridge addresses dynamically, so the rules key on the tunnel's subnets and count each
     # source address separately; check-boot attributes the sources after the boot
     lines = "s4 172.18.0.0/16\ns6 2001:db8:1::/64\ne4 192.0.2.1\ne4 172.18.0.0/16\ne6 2001:db8:2::/64\n"
-    got = subprocess.run([sys.executable, "-I", "-c", _heredoc("NFT_PY"), "cs_gate_vpnleak_boot"], input=lines,
+    got = subprocess.run([sys.executable, "-I", "-c", _heredoc("NFT_PY"), "hull_gate_vpnleak_boot"], input=lines,
                          text=True, capture_output=True, check=True)  # fmt: skip
     out = got.stdout
     assert out.startswith(
-        "add table inet cs_gate_vpnleak_boot\ndelete table inet cs_gate_vpnleak_boot"
+        "add table inet hull_gate_vpnleak_boot\ndelete table inet hull_gate_vpnleak_boot"
     )
     assert "set src4 { type ipv4_addr; size 65535; flags dynamic; }" in out
     assert (
@@ -227,8 +227,8 @@ def test_boot_ruleset_exempts_link_scope_destinations_before_counting() -> None:
 def test_boot_attribution_follows_who_holds_the_address_now(tmp_path) -> None:
     # the reboot-2 false positive: the armed gluetun address belonged to a plain app after the boot
     owners = tmp_path / "owners"
-    owners.write_text("g cs-vpn-gluetun 172.18.0.7 2001:db8:1::7\np cs-bazarr 172.18.0.2 2001:db8:1::2\n"
-                      "m cs-qbittorrent \n", encoding="utf-8")  # fmt: skip
+    owners.write_text("g hull-vpn-gluetun 172.18.0.7 2001:db8:1::7\np hull-bazarr 172.18.0.2 2001:db8:1::2\n"
+                      "m hull-qbittorrent \n", encoding="utf-8")  # fmt: skip
     sets = ("elements = { 172.18.0.2 counter packets 27 bytes 3307, 172.18.0.7 counter packets 0 bytes 0,\n"
             "             172.18.0.99 counter packets 3 bytes 180 }\n"
             "elements = { 2001:db8:1::2 counter packets 21 bytes 5178 }\n")  # fmt: skip
@@ -265,7 +265,7 @@ def _function(name: str) -> str:
 def test_the_own_mode_is_gone_from_the_gate() -> None:
     assert "own-app" not in TEXT
     assert "OWN_APP" not in TEXT
-    assert not re.search(r"cs-\$\{\w+\}-gluetun", TEXT)  # no cs-<app>-gluetun container
+    assert not re.search(r"hull-\$\{\w+\}-gluetun", TEXT)  # no hull-<app>-gluetun container
     assert "down.own" not in TEXT
     assert "--own-app" not in _run("--help").stderr
     assert _run("--own-app", "x", "run").returncode == 2  # an unknown flag now
@@ -273,11 +273,11 @@ def test_the_own_mode_is_gone_from_the_gate() -> None:
 
 def test_check_7_targets_the_shared_vpn_record_and_restores_it() -> None:
     body = _function("check_7")
-    assert 'cs_api GET "/api/vpn"' in body and 'cs_api PUT "/api/vpn"' in body
+    assert 'hull_api GET "/api/vpn"' in body and 'hull_api PUT "/api/vpn"' in body
     assert "vpn_redeploy" in body
     assert "r_wg" in body
     restore = _function("r_wg")
-    assert 'cs_api PUT "/api/vpn" "$rb"' in restore
+    assert 'hull_api PUT "/api/vpn" "$rb"' in restore
     assert "wgep.saved" in restore
     assert "vpn_redeploy" in restore
     # the saved list is only counted in output, and the EXIT trap / cleanup mode restore it
@@ -310,7 +310,7 @@ def test_check_7_proves_the_refusal_on_an_ipv6_endpoint() -> None:
     assert "--v4-endpoint" in TEXT and 'V4_ENDPOINT="$2"' in TEXT
     refused = _function("check_7_refused")
     assert "422" in refused and "IPv6 endpoint" in refused
-    assert 'cs_api GET "/api/vpn"' in refused
+    assert 'hull_api GET "/api/vpn"' in refused
     assert "r_wg" in refused  # an API that took the list must not leave the tunnel IPv4-only
 
 
@@ -347,7 +347,7 @@ def test_check_8_toggles_paperless_and_restores_its_vpn_state() -> None:
     assert 'TOGGLE_KEYS="$(side_keys)"' in body  # the sidecars that exist, not a fixed list (no gotenberg needed)
     assert "jget options.vpn |" in body and "vpn_norm" in body and "umask 077" in body  # the whole group, 0600
     step = _function("toggle_assert")
-    for want in ("cs-paperless", "TOGGLE_INNER", "vpn.sidecars", "still exists after the VPN went off", "tcp_from",
+    for want in ("hull-paperless", "TOGGLE_INNER", "vpn.sidecars", "still exists after the VPN went off", "tcp_from",
                  "for key in $TOGGLE_KEYS"):
         assert want in step, want
     assert "gotenberg" not in step

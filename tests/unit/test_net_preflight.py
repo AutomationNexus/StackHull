@@ -246,7 +246,7 @@ def ra_host(value, routes=RA):
 
 def test_accept_ra():
     res = pf.check_accept_ra(make(host=ra_host("1\n")))
-    assert res.status == "fail" and res.hint == "cs doctor --fix ipv6.accept_ra"
+    assert res.status == "fail" and res.hint == "hull doctor --fix ipv6.accept_ra"
     assert res.data["uplinks"] == [{"dev": "eth0", "accept_ra": "1"}]
     assert pf.check_accept_ra(make(host=ra_host("2\n"))).status == "ok"
     assert pf.check_accept_ra(make(host=ra_host("1\n", STATIC))).status == "ok"
@@ -311,7 +311,7 @@ def test_fix_writes_real_file_through_system_probe(db, tmp_path):
 def test_default_network():
     assert pf.check_default_network(make()).status == "ok"
     res = pf.check_default_network(make(network=False))
-    assert res.status == "fail" and res.hint == "cs setup"
+    assert res.status == "fail" and res.hint == "hull setup"
     ctx = make()
     ctx.docker.networks[ctx.settings.network.name]["EnableIPv6"] = False
     res = pf.check_default_network(ctx)

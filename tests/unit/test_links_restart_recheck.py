@@ -25,7 +25,7 @@ class Docker:
 
     def set(self, app, *, cid="c1", count=0, running=True, health=None):
         state = {"Running": running, **({"Health": {"Status": health}} if health else {})}
-        self.boxes[f"cs-{app}"] = {"Id": cid, "RestartCount": count, "State": state}
+        self.boxes[f"hull-{app}"] = {"Id": cid, "RestartCount": count, "State": state}
 
     def inspect_container(self, name, **kw):
         self.calls.append(name)
@@ -247,7 +247,7 @@ def test_an_inspect_error_skips_only_that_app(rt):
     for app in ("linkapi", "linkfile"):
         rt.docker.set(app, count=1)
     tick(rt)
-    rt.docker.boxes["cs-linkapi"] = DockerError("inspect", "gone")
+    rt.docker.boxes["hull-linkapi"] = DockerError("inspect", "gone")
     rt.docker.set("linkfile", count=2)
     tick(rt)
     assert [p for _, p, _, _ in syncs(rt)] == [{"app": "linkfile"}]
@@ -255,7 +255,7 @@ def test_an_inspect_error_skips_only_that_app(rt):
 
 def test_any_other_error_is_logged_once_per_message_and_never_raised(rt, caplog):
     rt.docker.set("linkapi")
-    rt.docker.boxes["cs-linkapi"] = RuntimeError("token=abc123 failure")
+    rt.docker.boxes["hull-linkapi"] = RuntimeError("token=abc123 failure")
     with caplog.at_level(logging.WARNING):
         tick(rt)
         tick(rt)

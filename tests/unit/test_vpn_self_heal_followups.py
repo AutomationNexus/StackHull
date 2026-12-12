@@ -149,7 +149,7 @@ def test_c4_a_gave_up_member_is_repaired_again_after_gluetun_restarts(srt, _clea
     srt.runner = Runner()
     give_up(srt, _clean)
     assert len(srt.runner.submitted) == 3 and len(rows(srt, "vpn.self_heal_gave_up")) == 1
-    srt.docker._need("cs-vpn-gluetun").started_at = "2031-01-01T00:00:00Z"  # gluetun restarted
+    srt.docker._need("hull-vpn-gluetun").started_at = "2031-01-01T00:00:00Z"  # gluetun restarted
     tick(srt)
     assert len(srt.runner.submitted) == 4
 
@@ -159,7 +159,7 @@ def test_c4_the_gap_still_applies_after_a_re_arm(srt, _clean):
     stale(srt)
     srt.runner = Runner()
     tick(srt)
-    srt.docker._need("cs-vpn-gluetun").started_at = "2031-01-01T00:00:00Z"
+    srt.docker._need("hull-vpn-gluetun").started_at = "2031-01-01T00:00:00Z"
     _clean["now"] += 60
     tick(srt)
     assert len(srt.runner.submitted) == 1

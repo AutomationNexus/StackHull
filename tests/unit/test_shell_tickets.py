@@ -111,12 +111,12 @@ def test_a_ticket_response_names_the_risks_of_the_container(sh):
     assert set(body) == {"ticket", "expires_in", "risky", "risks"}
     assert (body["expires_in"], body["risky"], body["risks"]) == (30, False, [])
     sh.rt.docker.add_container(
-        "cs-web-risky", labels={"cs.managed": "true"}, inspect_extra={
+        "hull-web-risky", labels={"cs.managed": "true"}, inspect_extra={
             "HostConfig": {"Privileged": True, "CapAdd": ["NET_ADMIN"]},
             "Mounts": [{"Source": "/var/run/docker.sock"}]})  # fmt: skip
     from stackhull.api.routers.exec import _risks
 
-    assert _risks(sh.rt.docker.inspect_container("cs-web-risky")) == ["privileged", "net_admin", "docker_sock"]
+    assert _risks(sh.rt.docker.inspect_container("hull-web-risky")) == ["privileged", "net_admin", "docker_sock"]
     assert _risks({"HostConfig": {"Binds": ["/var/run/docker.sock:/s"]}}) == ["docker_sock"]
     assert _risks(None) == []
 
@@ -130,7 +130,7 @@ def test_the_ticket_route_refuses_unknown_targets(sh):
 
 def test_shell_refuses_manager_container(sh):
     sh.turn_on()
-    for key in ("stackhull", "manager", "stray", "../cs-idle", "web"):
+    for key in ("stackhull", "manager", "stray", "../hull-idle", "web"):
         r = sh.ticket(key)
         assert r.status_code == 404, key
     assert sh.ticket("main").status_code == 200  # the one real target
@@ -140,34 +140,34 @@ def test_shell_refuses_manager_container(sh):
 def test_tickets_are_single_use_and_bound():
     now = [100.0]
     mgr = ShellSessions(clock=lambda: now[0])
-    t = mgr.issue("sess", "web", "cs-web")
-    assert mgr.redeem(t, "sess", "web", "cs-web") is True
-    assert mgr.redeem(t, "sess", "web", "cs-web") is False  # spent
-    for other in (("s2", "web", "cs-web"), ("sess", "web", "cs-web-db"), ("sess", "idle", "cs-web")):
-        t = mgr.issue("sess", "web", "cs-web")
+    t = mgr.issue("sess", "web", "hull-web")
+    assert mgr.redeem(t, "sess", "web", "hull-web") is True
+    assert mgr.redeem(t, "sess", "web", "hull-web") is False  # spent
+    for other in (("s2", "web", "hull-web"), ("sess", "web", "hull-web-db"), ("sess", "idle", "hull-web")):
+        t = mgr.issue("sess", "web", "hull-web")
         assert mgr.redeem(t, *other) is False
-        assert mgr.redeem(t, "sess", "web", "cs-web") is False  # a wrong try spends it too
+        assert mgr.redeem(t, "sess", "web", "hull-web") is False  # a wrong try spends it too
 
 
 def test_tickets_expire_after_thirty_seconds_and_are_random():
     now = [100.0]
     mgr = ShellSessions(clock=lambda: now[0])
     assert TICKET_TTL == 30
-    t = mgr.issue("s", "web", "cs-web")
+    t = mgr.issue("s", "web", "hull-web")
     now[0] += 29.9
-    assert mgr.redeem(t, "s", "web", "cs-web") is True
-    t2, t3 = mgr.issue("s", "web", "cs-web"), mgr.issue("s", "web", "cs-web")
+    assert mgr.redeem(t, "s", "web", "hull-web") is True
+    t2, t3 = mgr.issue("s", "web", "hull-web"), mgr.issue("s", "web", "hull-web")
     assert t2 != t3 and len(t2) >= 40
     now[0] += 30.1
-    assert mgr.redeem(t2, "s", "web", "cs-web") is False and mgr.redeem("", "s", "web", "cs-web") is False
+    assert mgr.redeem(t2, "s", "web", "hull-web") is False and mgr.redeem("", "s", "web", "hull-web") is False
 
 
 def test_the_ticket_store_is_bounded_and_memory_only(sh):
     mgr = ShellSessions()
-    first = mgr.issue("s", "web", "cs-web")
+    first = mgr.issue("s", "web", "hull-web")
     for _ in range(MAX_TICKETS):
-        mgr.issue("s", "web", "cs-web")
-    assert len(mgr._tickets) <= MAX_TICKETS and mgr.redeem(first, "s", "web", "cs-web") is False
+        mgr.issue("s", "web", "hull-web")
+    assert len(mgr._tickets) <= MAX_TICKETS and mgr.redeem(first, "s", "web", "hull-web") is False
     sh.turn_on()
     ticket = sh.ticket().json()["ticket"]
     rows = sh.rt.db.connection().execute("SELECT * FROM activity").fetchall()
@@ -203,7 +203,7 @@ def test_a_shell_closed_while_its_exec_is_being_created_never_runs(finished):
         mgr.close_all("disabled")  # the toggle turned off: close and finish before the exec returns
     else:
         live.close("disabled")  # the sweeper: close only, the route finishes later
-    tty = FakeTty("cs-web", ["sh"], None)
+    tty = FakeTty("hull-web", ["sh"], None)
     live.start(tty)
     live.finish()
     assert tty.closed and tty.exited()
@@ -225,7 +225,7 @@ def test_a_shell_closed_before_its_threads_start_finishes_cleanly():
 
     hooks = {"check": lambda: None, "output": lambda _d: True, "closed": lambda: None, "audit": audit}
     live = mgr.admit({"app": "web"}, **hooks)
-    tty = FakeTty("cs-web", ["sh"], None)
+    tty = FakeTty("hull-web", ["sh"], None)
     starter = threading.Thread(target=live.start, args=(tty,))
     starter.start()
     assert opening.wait(5)  # the exec is attached, the threads are not started yet

@@ -75,10 +75,10 @@ def test_systemd_wrapper_uses_absolute_argv_lists():
     sd.start("a.service")
     sd.stop("a.service")
     sd.restart("a.service")
-    sd.run_transient("cs-update", ["/opt/stackhull/current/bin/cs", "_selfupdate-finish", "1"])
+    sd.run_transient("hull-update", ["/opt/stackhull/current/bin/cs", "_selfupdate-finish", "1"])
     assert rec.calls[0] == ["/usr/bin/systemctl", "daemon-reload"]
     assert rec.calls[1] == ["/usr/bin/systemctl", "enable", "--now", "a.service"]
-    assert rec.calls[-1][:4] == ["/usr/bin/systemd-run", "--unit", "cs-update", "--collect"]
+    assert rec.calls[-1][:4] == ["/usr/bin/systemd-run", "--unit", "hull-update", "--collect"]
     assert all(isinstance(c, list) and c[0].startswith("/usr/bin/") for c in rec.calls)
 
 
@@ -117,11 +117,11 @@ def test_install_unit_renames_a_pre_rename_root_marker(tmp_path):
     toml.parent.mkdir()
     toml.write_text(f'state_dir = "{state.as_posix()}"\n')
     state.mkdir()
-    (state / ".cs-root").write_text("stackhull\n")
-    (toml.parent / ".cs-root").write_text("stackhull\n")
+    (state / ".hull-root").write_text("stackhull\n")
+    (toml.parent / ".hull-root").write_text("stackhull\n")
     install_unit(None, unit_path=unit, config_path=toml, systemd=Systemd(run=rec))
-    assert (state / ".hull-root").is_file() and not (state / ".cs-root").exists()
-    assert (toml.parent / ".hull-root").is_file() and not (toml.parent / ".cs-root").exists()
+    assert (state / ".hull-root").is_file() and not (state / ".hull-root").exists()
+    assert (toml.parent / ".hull-root").is_file() and not (toml.parent / ".hull-root").exists()
 
 
 def test_install_unit_is_idempotent_and_keeps_config(tmp_path):

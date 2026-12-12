@@ -1,4 +1,4 @@
-"""``cs credentials`` list, reveal, rotate, reharvest and set through the local API.
+"""``hull credentials`` list, reveal, rotate, reharvest and set through the local API.
 
 The server's own ``secret.reveal`` activity row is proven by
 ``test_api_credentials.py::test_reveal_needs_a_fresh_reauth_and_records_the_name_only``; here ``reveal`` must call
@@ -220,7 +220,7 @@ def checked_after_set(verdict, reason="login refused", status="succeeded"):
         ("accepted", 0, "a pw stored and verified: the app accepts it"),
         ("rejected", 1, "a pw stored, but the app rejects it (login refused)"),
         ("unknown", 0, "a pw stored as the current value; not confirmed (login refused)"),
-        (None, 0, "a pw stored as the current value; not checked; run cs credentials verify a"),
+        (None, 0, "a pw stored as the current value; not checked; run hull credentials verify a"),
     ],
 )
 def test_set_current_follows_the_check_and_prints_the_apps_verdict(cli, monkeypatch, capsys, caplog, verdict, code,
@@ -248,7 +248,7 @@ def test_set_current_ignores_a_verdict_row_from_an_earlier_check(cli, monkeypatc
     stdin(monkeypatch, f"{VALUE}\n")
     assert run_with(cli, fake, "credentials", "set", "a", "pw", "--current", "--yes") == 0
     assert capsys.readouterr().out == \
-        "a pw stored as the current value; not checked; run cs credentials verify a\n"
+        "a pw stored as the current value; not checked; run hull credentials verify a\n"
 
 
 def test_set_current_no_wait_prints_the_check_job_id(cli, monkeypatch, capsys, caplog):
@@ -263,7 +263,7 @@ def test_set_current_whose_check_failed_says_so_and_keeps_exit_0(cli, monkeypatc
     fake = Fake(checked_after_set("accepted", status="failed"))
     stdin(monkeypatch, f"{VALUE}\n")
     assert run_with(cli, fake, "credentials", "set", "a", "pw", "--current", "--yes") == 0
-    assert "the check did not finish (failed): cs credentials verify a" in capsys.readouterr().out
+    assert "the check did not finish (failed): hull credentials verify a" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("text", ["", "\n"])

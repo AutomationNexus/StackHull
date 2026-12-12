@@ -39,8 +39,8 @@ def migrated(rt, phase="done"):
 
 
 def deployed(rt, app_id, stack, extra=()):
-    """Install ``app_id`` on ``cs-<stack>`` as a finished move leaves it."""
-    put(rt, app_id, [f"cs-{stack}", *extra])
+    """Install ``app_id`` on ``hull-<stack>`` as a finished move leaves it."""
+    put(rt, app_id, [f"hull-{stack}", *extra])
     segment(rt, app_id, stack)
 
 
@@ -58,7 +58,7 @@ def test_without_rows_it_is_the_legacy_link_network_check_under_the_new_id(srt):
     put(srt, "loki")
     res = stack_doctor(srt)
     assert res.id == "net.stack_networks" and res.status == "fail"
-    assert res.summary == "cs-observe is missing (loki need it)" and res.hint == "Redeploy loki (cs redeploy loki)"
+    assert res.summary == "hull-observe is missing (loki need it)" and res.hint == "Redeploy loki (hull redeploy loki)"
 
 
 @pytest.mark.parametrize("missing", ["db", "registry", "docker"])
@@ -80,7 +80,7 @@ def test_a_clean_host_is_ok_and_names_what_each_network_carries(srt):  # noqa: F
     migrated(srt)
     deployed(srt, "sonarr", "arr")
     res = stack_doctor(srt)
-    assert (res.status, res.summary) == ("ok", "cs-arr carries only cs-sonarr")
+    assert (res.status, res.summary) == ("ok", "hull-arr carries only hull-sonarr")
     assert res.data["phase"] == "done"
 
 
@@ -90,8 +90,8 @@ def test_a_missing_network_fails_naming_the_stack_apps(srt):  # noqa: F811
     put(srt, "sonarr", [CORE])
     segment(srt, "sonarr", "arr")
     res = stack_doctor(srt)
-    assert res.status == "fail" and "cs-arr is missing (sonarr need it)" in res.summary
-    assert "cs redeploy sonarr" in res.hint
+    assert res.status == "fail" and "hull-arr is missing (sonarr need it)" in res.summary
+    assert "hull redeploy sonarr" in res.hint
 
 
 def test_a_missing_network_of_a_pending_app_is_a_warn_before_the_migration_is_done(srt, monkeypatch):  # noqa: F811
@@ -107,17 +107,17 @@ def test_a_missing_network_of_a_pending_app_is_a_warn_before_the_migration_is_do
 def test_an_unmanaged_same_name_network_fails(srt):  # noqa: F811
     migrated(srt)
     deployed(srt, "sonarr", "arr")
-    srt.docker.networks.pop("cs-arr")
-    srt.docker.network_create("cs-arr", driver="bridge", enable_ipv6=False, ipam=[], labels={})
+    srt.docker.networks.pop("hull-arr")
+    srt.docker.network_create("hull-arr", driver="bridge", enable_ipv6=False, ipam=[], labels={})
     res = stack_doctor(srt)
-    assert res.status == "fail" and "a network named cs-arr exists and is not managed" in res.summary
+    assert res.status == "fail" and "a network named hull-arr exists and is not managed" in res.summary
 
 
 @pytest.mark.parametrize("field", ["subnets", "IPv6", "internal"])
 def test_drift_from_the_stored_row_fails_naming_the_field_and_never_recreates(srt, field):  # noqa: F811
     migrated(srt)
     deployed(srt, "sonarr", "arr")
-    net = srt.docker.networks["cs-arr"]
+    net = srt.docker.networks["hull-arr"]
     if field == "subnets":
         net["IPAM"]["Config"][0]["Subnet"] = "10.99.0.0/24"
     elif field == "IPv6":
@@ -126,7 +126,7 @@ def test_drift_from_the_stored_row_fails_naming_the_field_and_never_recreates(sr
         net["Internal"] = True
     before = len(srt.docker.calls)
     res = stack_doctor(srt)
-    assert res.status == "fail" and f"cs-arr differs from its stored settings ({field})" in res.summary
+    assert res.status == "fail" and f"hull-arr differs from its stored settings ({field})" in res.summary
     assert "never recreates" in res.hint
     assert not [c for c in srt.docker.calls[before:] if c.method in ("network_create", "network_remove")]
 
@@ -136,7 +136,7 @@ def test_a_member_that_is_not_on_its_network_fails(srt):  # noqa: F811
     put(srt, "sonarr", [CORE])
     segment(srt, "sonarr", "arr")
     res = stack_doctor(srt)
-    assert res.status == "fail" and "cs-sonarr is not on cs-arr" in res.summary and "cs redeploy sonarr" in res.hint
+    assert res.status == "fail" and "hull-sonarr is not on hull-arr" in res.summary and "hull redeploy sonarr" in res.hint
 
 
 def test_a_container_that_does_not_exist_is_skipped(srt):  # noqa: F811
@@ -153,21 +153,21 @@ def vpn_member(rt):
     records.mark_installed(rt.db, "sonarr", 1)
     segment(rt, "sonarr", "arr")
     rt.docker.add_container(vpn.SHARED_CONTAINER, networks=[CORE])
-    rt.docker.add_container("cs-sonarr", networks=[])  # main runs in gluetun's namespace: no network of its own
+    rt.docker.add_container("hull-sonarr", networks=[])  # main runs in gluetun's namespace: no network of its own
 
 
 def test_a_vpn_member_is_accounted_for_by_its_alias_on_gluetun(srt):  # noqa: F811
     vpn_member(srt)
-    srt.docker.network_connect("cs-arr", vpn.SHARED_CONTAINER, aliases=["sonarr"])
+    srt.docker.network_connect("hull-arr", vpn.SHARED_CONTAINER, aliases=["sonarr"])
     res = stack_doctor(srt)
-    assert (res.status, res.summary) == ("ok", f"cs-arr carries only {vpn.SHARED_CONTAINER}")
+    assert (res.status, res.summary) == ("ok", f"hull-arr carries only {vpn.SHARED_CONTAINER}")
 
 
 def test_a_vpn_member_without_the_alias_fails(srt):  # noqa: F811
     vpn_member(srt)
-    srt.docker.network_connect("cs-arr", vpn.SHARED_CONTAINER, aliases=["other"])
+    srt.docker.network_connect("hull-arr", vpn.SHARED_CONTAINER, aliases=["other"])
     res = stack_doctor(srt)
-    assert res.status == "fail" and f"sonarr is not on cs-arr: {vpn.SHARED_CONTAINER} has no sonarr alias" in res.summary
+    assert res.status == "fail" and f"sonarr is not on hull-arr: {vpn.SHARED_CONTAINER} has no sonarr alias" in res.summary
 
 
 QBX = """
@@ -194,7 +194,7 @@ health: { http: { container: main, port: 8080, path: / }, timeout: 3 }
 
 @pytest.fixture
 def vrt(tmp_path, request, monkeypatch):
-    """``srt`` plus ``qbx``: a downloads app whose exporter sidecar is on cs-observe (as qBittorrent's)."""
+    """``srt`` plus ``qbx``: a downloads app whose exporter sidecar is on hull-observe (as qBittorrent's)."""
     from stackhull.apps import registry
 
     monkeypatch.setattr(registry, "SIDECAR_LINK_NETWORK_ALLOWED",
@@ -206,72 +206,72 @@ def vrt(tmp_path, request, monkeypatch):
 
 
 def qbit_vpn(rt):
-    """A VPN-routed qbx: main in gluetun's namespace, its exporter on cs-downloads and cs-observe."""
+    """A VPN-routed qbx: main in gluetun's namespace, its exporter on hull-downloads and hull-observe."""
     migrated(rt)
     records.upsert_app(rt.db, "qbx", options={"vpn": {"enabled": True}}, exposure="internal", auth_mode="none")
     records.mark_installed(rt.db, "qbx", 1)
     segment(rt, "qbx", "downloads")
     rt.docker.add_container(vpn.SHARED_CONTAINER, networks=[CORE])
-    rt.docker.network_connect("cs-downloads", vpn.SHARED_CONTAINER, aliases=["qbx"])
-    rt.docker.add_container("cs-qbx", networks=[])
+    rt.docker.network_connect("hull-downloads", vpn.SHARED_CONTAINER, aliases=["qbx"])
+    rt.docker.add_container("hull-qbx", networks=[])
 
 
 def test_a_vpn_members_exporter_on_observe_is_a_member_not_an_intruder(vrt):
     qbit_vpn(vrt)
-    vrt.docker.add_container("cs-qbx-exporter", networks=["cs-downloads", "cs-observe"])
+    vrt.docker.add_container("hull-qbx-exporter", networks=["hull-downloads", "hull-observe"])
     res = stack_doctor(vrt)
     assert res.status == "ok", res.summary
-    assert "cs-observe carries only cs-qbx-exporter" in res.summary
+    assert "hull-observe carries only hull-qbx-exporter" in res.summary
 
 
 def test_a_vpn_members_exporter_missing_from_observe_fails(vrt):
     qbit_vpn(vrt)
-    vrt.docker.add_container("cs-qbx-exporter", networks=["cs-downloads"])
+    vrt.docker.add_container("hull-qbx-exporter", networks=["hull-downloads"])
     res = stack_doctor(vrt)
-    assert res.status == "fail" and "cs-qbx-exporter is not on cs-observe" in res.summary
-    assert "alias" not in res.summary  # gluetun never needs to be on cs-observe for it
+    assert res.status == "fail" and "hull-qbx-exporter is not on hull-observe" in res.summary
+    assert "alias" not in res.summary  # gluetun never needs to be on hull-observe for it
 
 
 def test_an_extra_container_is_isolation_drift_and_a_fail(srt):  # noqa: F811
     migrated(srt)
     deployed(srt, "sonarr", "arr")
-    srt.docker.add_container("intruder", networks=["cs-arr"])
+    srt.docker.add_container("intruder", networks=["hull-arr"])
     res = stack_doctor(srt)
     assert res.status == "fail"
-    assert "cs-arr carries intruder, which is neither a member" in res.summary
-    assert res.hint == "docker network disconnect cs-arr intruder"
+    assert "hull-arr carries intruder, which is neither a member" in res.summary
+    assert res.hint == "docker network disconnect hull-arr intruder"
 
 
 def test_an_extra_app_container_is_named_with_its_app(srt):  # noqa: F811
     migrated(srt, "partial")
     deployed(srt, "sonarr", "arr")
-    put(srt, "plex", [CORE, "cs-arr"])
+    put(srt, "plex", [CORE, "hull-arr"])
     res = stack_doctor(srt)
-    assert res.status == "fail" and "cs-arr carries cs-plex (plex)" in res.summary
+    assert res.status == "fail" and "hull-arr carries hull-plex (plex)" in res.summary
 
 
 def test_the_fix_names_disconnect_and_redeploy(srt):  # noqa: F811
     migrated(srt)
-    put(srt, "plex", [CORE, "cs-arr"])
-    srt.docker.network_disconnect("cs-arr", "cs-plex")
-    srt.docker.network_connect("cs-arr", "cs-plex", aliases=["plex"])
+    put(srt, "plex", [CORE, "hull-arr"])
+    srt.docker.network_disconnect("hull-arr", "hull-plex")
+    srt.docker.network_connect("hull-arr", "hull-plex", aliases=["plex"])
     res = stack_doctor(srt)
-    assert res.hint == "docker network disconnect cs-arr cs-plex, or cs redeploy plex"
+    assert res.hint == "docker network disconnect hull-arr hull-plex, or hull redeploy plex"
 
 
 def test_a_linked_consumer_may_be_on_the_providers_network(srt):  # noqa: F811
     migrated(srt, "partial")
     deployed(srt, "sonarr", "arr")
-    put(srt, "plex", [CORE, "cs-arr"])
+    put(srt, "plex", [CORE, "hull-arr"])
     link(srt, "plex", "sonarr")
     res = stack_doctor(srt)
-    assert res.status == "ok" and "cs-arr carries only cs-plex, cs-sonarr" == res.summary
+    assert res.status == "ok" and "hull-arr carries only hull-plex, hull-sonarr" == res.summary
 
 
 def test_traefik_is_allowed_on_every_net_once_the_edge_joins(srt):  # noqa: F811
     migrated(srt, "running")
     deployed(srt, "sonarr", "arr")
-    srt.docker.add_container("cs-traefik", networks=[CORE, "cs-arr"])
+    srt.docker.add_container("hull-traefik", networks=[CORE, "hull-arr"])
     assert stack_doctor(srt).status == "ok"
     stack_net.set_phase(srt.db, "pending")
     assert stack_doctor(srt).status == "fail"
@@ -279,8 +279,8 @@ def test_traefik_is_allowed_on_every_net_once_the_edge_joins(srt):  # noqa: F811
 
 def test_phase_done_with_an_app_still_on_core_fails_naming_it(srt):  # noqa: F811
     migrated(srt)
-    put(srt, "plex", [CORE, "cs-media"])  # no net_segmentation row: on its stack network once the phase is done
-    srt.docker.network_disconnect("cs-media", "cs-plex")
+    put(srt, "plex", [CORE, "hull-media"])  # no net_segmentation row: on its stack network once the phase is done
+    srt.docker.network_disconnect("hull-media", "hull-plex")
     res = stack_doctor(srt)
     assert res.status == "fail" and f"plex still on {CORE} although the stack-network migration is done" in res.summary
 
@@ -304,7 +304,7 @@ def edge_rt(life, tmp_path, monkeypatch):
 def test_a_declared_core_target_join_is_not_a_migration_leftover(edge_rt):
     migrated(edge_rt)
     segment(edge_rt, "web", "media")  # the app itself is segmented
-    put(edge_rt, "web", ["cs-media", CORE])  # compose still joins it to core for its built-in target
+    put(edge_rt, "web", ["hull-media", CORE])  # compose still joins it to core for its built-in target
     res = stack_doctor(edge_rt)
     assert res is None or (res.status != "fail" and "still on" not in res.summary)
 
@@ -312,7 +312,7 @@ def test_a_declared_core_target_join_is_not_a_migration_leftover(edge_rt):
 def test_a_rolled_back_app_on_core_is_the_segmentations_to_report(srt):  # noqa: F811
     migrated(srt)
     put(srt, "plex", [CORE])
-    stack_net.set_app_state(srt.db, "plex", "media", "cs-media", "rolled_back")
+    stack_net.set_app_state(srt.db, "plex", "media", "hull-media", "rolled_back")
     assert stack_doctor(srt) is None
     assert seg_doctor(srt) is None or seg_doctor(srt).status != "fail"
 
@@ -320,23 +320,23 @@ def test_a_rolled_back_app_on_core_is_the_segmentations_to_report(srt):  # noqa:
 def test_a_stored_static_address_that_is_not_the_live_one_is_a_warn(srt):  # noqa: F811
     migrated(srt)
     deployed(srt, "sonarr", "arr")
-    live = srt.docker.inspect_container("cs-sonarr")["NetworkSettings"]["Networks"]["cs-arr"]["IPAddress"]
+    live = srt.docker.inspect_container("hull-sonarr")["NetworkSettings"]["Networks"]["hull-arr"]["IPAddress"]
     row = "INSERT INTO addresses(app_id, container, network, family, address, created_at) VALUES (?,?,?,?,?,'x')"
     with srt.db.transaction() as conn:
-        conn.execute(row, ("sonarr", "main", "cs-arr", "v4", live))
+        conn.execute(row, ("sonarr", "main", "hull-arr", "v4", live))
     assert stack_doctor(srt).status == "ok"
     with srt.db.transaction() as conn:
         conn.execute("UPDATE addresses SET address = '10.89.250.250'")
     res = stack_doctor(srt)
     assert res.status == "warn"
-    assert res.summary == "sonarr: the stored static v4 address is not the live one on cs-arr"
+    assert res.summary == "sonarr: the stored static v4 address is not the live one on hull-arr"
     assert live not in res.summary and "10.89.250.250" not in res.summary
 
 
 def test_it_never_writes_or_changes_a_network(srt):  # noqa: F811
     migrated(srt)
     deployed(srt, "sonarr", "arr")
-    srt.docker.add_container("intruder", networks=["cs-arr"])
+    srt.docker.add_container("intruder", networks=["hull-arr"])
     before = len(srt.docker.calls)
     stack_doctor(srt)
     seg_doctor(srt)
@@ -385,8 +385,8 @@ def test_segmentation_partial_names_pending_and_rolled_back_apps(srt):  # noqa: 
     stack_net.set_phase(srt.db, "partial")
     for a in ("sonarr", "plex", "qb"):
         put(srt, a, [CORE])
-    stack_net.set_app_state(srt.db, "plex", "media", "cs-media", "rolled_back")
-    stack_net.set_app_state(srt.db, "qb", "downloads", "cs-downloads", "pending")
+    stack_net.set_app_state(srt.db, "plex", "media", "hull-media", "rolled_back")
+    stack_net.set_app_state(srt.db, "qb", "downloads", "hull-downloads", "pending")
     segment(srt, "sonarr", "arr")
     res = seg_doctor(srt)
     assert res.status == "warn" and res.summary == "the stack-network migration is partial: plex, qb not moved"
@@ -402,30 +402,30 @@ def test_segmentation_reverting_is_a_fail_the_rollback_resumes(srt):  # noqa: F8
     stack_net.set_phase(srt.db, "reverting")
     res = seg_doctor(srt)
     assert res.status == "fail" and res.summary.startswith("a rollback started reverting the stack networks")
-    assert "cs self-update --rollback" in res.hint
+    assert "hull self-update --rollback" in res.hint
 
 
 def test_segmentation_reverted_warns_until_the_rollback_finishes(srt):  # noqa: F811
     stack_net.set_phase(srt.db, "reverted")
     res = seg_doctor(srt)
     assert res.status == "warn" and res.summary.startswith("the stack networks were reverted for a rollback")
-    assert "cs net segment" in res.hint
+    assert "hull net segment" in res.hint
 
 
 def test_a_failed_app_is_a_fail_with_its_stored_text_only(srt):  # noqa: F811
     stack_net.set_phase(srt.db, "done")
     put(srt, "sonarr", [CORE])
     text = "connect failed: token=abc123 refused"  # the stored text is shown, never a value looked up elsewhere
-    stack_net.set_app_state(srt.db, "sonarr", "arr", "cs-arr", "failed", error=text)
+    stack_net.set_app_state(srt.db, "sonarr", "arr", "hull-arr", "failed", error=text)
     res = seg_doctor(srt)
     # the check prints what is stored; CheckResult itself masks a credential-looking value on top of that
     assert res.status == "fail" and res.summary == "the move to its stack network failed for sonarr (connect failed: token=**** refused)"
     assert "abc123" not in res.summary
-    assert "cs net segment" in res.hint
+    assert "hull net segment" in res.hint
 
 
 def test_a_failed_app_that_is_not_installed_is_not_reported(srt):  # noqa: F811
-    stack_net.set_app_state(srt.db, "ghost", "arr", "cs-arr", "failed", error="x")
+    stack_net.set_app_state(srt.db, "ghost", "arr", "hull-arr", "failed", error="x")
     assert seg_doctor(srt) is None
 
 
@@ -450,16 +450,16 @@ def with_rows(ctx, state_dir, *rows):
     with ctx.db.transaction() as conn:
         for stack, v6 in rows:
             conn.execute("INSERT INTO stack_networks VALUES (?,?,?,?,?,?,'x')",
-                         (stack, f"cs-{stack}", f"10.89.{len(stack)}.0/24", f"10.89.{len(stack)}.1", v6, None))  # fmt: skip
-            ctx.docker.add_network(f"cs-{stack}")
+                         (stack, f"hull-{stack}", f"10.89.{len(stack)}.0/24", f"10.89.{len(stack)}.1", v6, None))  # fmt: skip
+            ctx.docker.add_network(f"hull-{stack}")
     return ctx
 
 
 def test_nat_warns_for_a_stack_v6_subnet_with_no_masquerade_rule(state_dir):
     ctx = with_rows(nat_ctx("nat66", [V6_A]), state_dir, ("arr", V6_A), ("media", V6_B))
     res = preflight.check_nat_available(ctx)
-    assert res.status == "warn" and res.data["networks"] == ["cs-media"]
-    assert "no v6 masquerade rule for cs-media" in res.summary
+    assert res.status == "warn" and res.data["networks"] == ["hull-media"]
+    assert "no v6 masquerade rule for hull-media" in res.summary
     ctx.db.close()
 
 

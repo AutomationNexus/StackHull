@@ -1,4 +1,4 @@
-"""``cs backup encryption status|on|off``, ``cs backup recovery-key [--ack]`` and ``run --pin --label``.
+"""``hull backup encryption status|on|off``, ``hull backup recovery-key [--ack]`` and ``run --pin --label``.
 
 The recovery key is a credential: the CLI prints it only when asked, and the ack row (or the log)
 never carries it.
@@ -41,7 +41,7 @@ def test_on_shows_a_new_key_once_and_off_keeps_it(env, capsys):
     first = capsys.readouterr().out
     key = keys.load(root)
     assert key is not None and keys.recovery_text(key) in first
-    assert "cs backup recovery-key --ack" in first
+    assert "hull backup recovery-key --ack" in first
     assert env.run("backup", "encryption", "on") == 0
     assert "save this recovery key" not in capsys.readouterr().out
     assert env.run("backup", "encryption", "off") == 0

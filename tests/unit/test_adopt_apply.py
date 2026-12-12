@@ -1,4 +1,4 @@
-"""``cs adopt --apply`` on a synthetic host — renames, unit, verification, refusals."""
+"""``hull adopt --apply`` on a synthetic host — renames, unit, verification, refusals."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ def test_apply_moves_everything_in_place(tmp_path):
     assert (new_state / "secrets/host.env").read_text(encoding="utf-8") == "SECRET=value\n"
     assert (new_state / "local-token").read_text(encoding="utf-8").strip() == "the-cs-token"
     assert (new_state / ".hull-root").read_text(encoding="utf-8") == "stackhull\n"
-    assert not (new_state / ".cs-root").exists()
+    assert not (new_state / ".hull-root").exists()
 
     toml = tomllib.loads(host.layout.target_config_path.read_text(encoding="utf-8"))
     assert toml["state_dir"] == str(new_state)
@@ -77,8 +77,8 @@ def test_apply_repoints_the_command_links(tmp_path):
 def test_the_apply_summary_points_at_the_post_adopt_dns_review(tmp_path):
     host = build(tmp_path)
     _apply(host)
-    assert any("cs dns run" in line and "Jobs page" in line and "cs dns pending" in line
-               and "cs dns apply --all" in line and "foreign" in line for line in host.out)  # fmt: skip
+    assert any("hull dns run" in line and "Jobs page" in line and "hull dns pending" in line
+               and "hull dns apply --all" in line and "foreign" in line for line in host.out)  # fmt: skip
 
 
 def test_a_second_apply_says_already_adopted(tmp_path):
@@ -162,7 +162,7 @@ def test_verify_notes_legacy_binds_without_failing_and_apply_lists_the_redeploys
     }
     assert any(line.startswith("warning:") and "3 container(s)" in line for line in host.out)
     tail = [line.strip() for line in host.out[-3:]]
-    assert tail == ["cs redeploy radarr", "cs redeploy sonarr", "then `cs adopt --purge-old`"]
+    assert tail == ["hull redeploy radarr", "hull redeploy sonarr", "then `hull adopt --purge-old`"]
 
 
 def test_a_clean_apply_records_no_legacy_binds(tmp_path):
@@ -195,7 +195,7 @@ def test_resume_prints_the_redeploy_list(tmp_path):
                   docker=host.docker, health=lambda port: True, out=host.say)  # fmt: skip
     assert done.state == "applied"
     assert [line.strip() for line in host.out[-3:]] == [
-        "cs redeploy radarr", "cs redeploy sonarr", "then `cs adopt --purge-old`",
+        "hull redeploy radarr", "hull redeploy sonarr", "then `hull adopt --purge-old`",
     ]
 
 

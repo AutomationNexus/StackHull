@@ -16,14 +16,14 @@ from stackhull.docker.controller import (
 from stackhull.docker.fake import FakeDocker
 
 PIN = "example.com/helper:1@sha256:" + "a" * 64
-P = ProjectName("cs-demo")
+P = ProjectName("hull-demo")
 MANAGED = {MANAGED_LABEL: "true"}
 
 
 def write_stack(path, services=None, external=("net",)):
     services = services or {"web": {"image": "img:1"}}
     for name, spec in services.items():
-        spec.setdefault("container_name", f"cs-demo-{name}")
+        spec.setdefault("container_name", f"hull-demo-{name}")
         spec.setdefault("labels", dict(MANAGED))
         spec.setdefault("networks", list(external) or ["default"])
     doc = {"services": services}
@@ -39,20 +39,20 @@ def fake():
     return d
 
 
-def started(d, name="cs-demo-web"):
+def started(d, name="hull-demo-web"):
     return d.inspect_container(name)["State"]["StartedAt"]
 
 
 def test_unchanged_up_keeps_started_at_and_changed_service_recreates(fake, tmp_path):
     write_stack(tmp_path)
     assert fake.compose_up(P, tmp_path).ok
-    first, cid = started(fake), fake.inspect_container("cs-demo-web")["Id"]
+    first, cid = started(fake), fake.inspect_container("hull-demo-web")["Id"]
     assert fake.compose_up(P, tmp_path).ok
     assert started(fake) == first
     write_stack(tmp_path, {"web": {"image": "img:2"}})
     assert fake.compose_up(P, tmp_path).ok
     assert started(fake) != first
-    assert fake.inspect_container("cs-demo-web")["Id"] != cid
+    assert fake.inspect_container("hull-demo-web")["Id"] != cid
 
 
 def test_compose_restart_advances_started_at(fake, tmp_path):
@@ -67,16 +67,16 @@ def test_missing_external_network_fails_up(fake, tmp_path):
     write_stack(tmp_path, external=("nope",))
     res = fake.compose_up(P, tmp_path)
     assert not res.ok and "external" in res.output_tail[0]
-    assert fake.inspect_container("cs-demo-web") is None
+    assert fake.inspect_container("hull-demo-web") is None
 
 
 def test_down_keeps_external_networks_and_removes_project_networks(fake, tmp_path):
     write_stack(tmp_path, external=())
     fake.compose_up(P, tmp_path)
-    assert "cs-demo_default" in fake.networks
+    assert "hull-demo_default" in fake.networks
     fake.compose_down(P, tmp_path)
-    assert fake.inspect_container("cs-demo-web") is None
-    assert "cs-demo_default" not in fake.networks
+    assert fake.inspect_container("hull-demo-web") is None
+    assert "hull-demo_default" not in fake.networks
     write_stack(tmp_path)
     fake.compose_up(P, tmp_path)
     fake.compose_down(P, tmp_path)
@@ -87,47 +87,47 @@ def test_a_declared_volume_is_made_by_up_and_kept_by_down_until_it_is_removed_by
     """The one named volume StackHull declares (the socket proxy's) outlives ``compose down``, as with Docker."""
     write_stack(tmp_path, external=())
     doc = yaml.safe_load((tmp_path / "compose.yml").read_text())
-    doc["volumes"] = {"dockerapi": {"name": "cs-demo-dockerapi"}, "ext": {"external": True, "name": "elsewhere"}}
+    doc["volumes"] = {"dockerapi": {"name": "hull-demo-dockerapi"}, "ext": {"external": True, "name": "elsewhere"}}
     (tmp_path / "compose.yml").write_text(yaml.safe_dump(doc))
     fake.compose_up(P, tmp_path)
-    assert list(fake.volumes) == ["cs-demo-dockerapi"]  # an external volume is not made
+    assert list(fake.volumes) == ["hull-demo-dockerapi"]  # an external volume is not made
     fake.compose_down(P, tmp_path)
-    assert list(fake.volumes) == ["cs-demo-dockerapi"]
-    assert fake.volume_remove("cs-demo-dockerapi") is True and fake.volumes == {}
-    assert fake.volume_remove("cs-demo-dockerapi") is False  # missing is not an error
+    assert list(fake.volumes) == ["hull-demo-dockerapi"]
+    assert fake.volume_remove("hull-demo-dockerapi") is True and fake.volumes == {}
+    assert fake.volume_remove("hull-demo-dockerapi") is False  # missing is not an error
 
 
 def test_volume_remove_rules(fake):
-    for name in ("data", "cs-demo", "cs-demo-dockerapi-x", "cs-Demo-dockerapi"):
-        fake.volumes[name] = {"Labels": {"com.docker.compose.project": "cs-demo"}}
+    for name in ("data", "hull-demo", "hull-demo-dockerapi-x", "hull-Demo-dockerapi"):
+        fake.volumes[name] = {"Labels": {"com.docker.compose.project": "hull-demo"}}
         with pytest.raises(ValueError):
             fake.volume_remove(name)
         assert name in fake.volumes
-    fake.volumes["cs-demo-dockerapi"] = {"Labels": {"com.docker.compose.project": "cs-other"}}
+    fake.volumes["hull-demo-dockerapi"] = {"Labels": {"com.docker.compose.project": "hull-other"}}
     with pytest.raises(UnmanagedRefused):
-        fake.volume_remove("cs-demo-dockerapi")
-    assert "cs-demo-dockerapi" in fake.volumes
+        fake.volume_remove("hull-demo-dockerapi")
+    assert "hull-demo-dockerapi" in fake.volumes
 
 
 def test_orphans_are_removed_within_the_project_only(fake, tmp_path):
-    fake.add_container("other-web", project="cs-other", labels=MANAGED)
-    fake.add_container("cs-demo-old", project="cs-demo", service="old", labels=MANAGED)
+    fake.add_container("other-web", project="hull-other", labels=MANAGED)
+    fake.add_container("hull-demo-old", project="hull-demo", service="old", labels=MANAGED)
     write_stack(tmp_path)
     fake.compose_up(P, tmp_path)
-    assert fake.inspect_container("cs-demo-old") is None
+    assert fake.inspect_container("hull-demo-old") is None
     assert fake.inspect_container("other-web") is not None
-    assert fake.inspect_container("cs-demo-web") is not None
+    assert fake.inspect_container("hull-demo-web") is not None
 
 
 def test_fake_refuses_v1_project_and_plain_strings(fake, tmp_path):
     with pytest.raises(V1ProjectRefused):
         ProjectName("cognitivesystems")
     with pytest.raises(TypeError):
-        fake.compose_up("cs-demo", tmp_path)
+        fake.compose_up("hull-demo", tmp_path)
 
 
 def test_name_clash_with_other_project_fails(fake, tmp_path):
-    fake.add_container("cs-demo-web", project="cs-other", labels=MANAGED)
+    fake.add_container("hull-demo-web", project="hull-other", labels=MANAGED)
     write_stack(tmp_path)
     assert not fake.compose_up(P, tmp_path).ok
 

@@ -345,7 +345,7 @@ def test_a_deferred_link_is_logged_and_noted_never_a_failure(x):  # its consumer
 def test_the_undo_leaves_running_crossseed_a_split_file_and_a_rollback_then_v1s_bytes(x, tmp_path, monkeypatch):
     path = crossseed(x, tmp_path, SPLIT_JS)
     archive(x)
-    x.led.set_app("crossseed", "configured")  # step 5 not undone: cs-crossseed runs on this file
+    x.led.set_app("crossseed", "configured")  # step 5 not undone: hull-crossseed runs on this file
     s8._snapshot(x.env)
     path.write_text("linked", encoding="utf-8")
     seen = []
@@ -377,7 +377,7 @@ def test_a_failed_resplit_in_the_undo_goes_to_the_checklist(x, tmp_path, monkeyp
 class Owners:
     """Model the owners the test host cannot set: ``of[inode] = (uid, gid)``; ``fchown`` is ``s8.FCHOWN``.
 
-    ``cs_write`` is the hook writer's ``write(..., secret=True)`` on the config root (``Files._put``): a temp file,
+    ``hull_write`` is the hook writer's ``write(..., secret=True)`` on the config root (``Files._put``): a temp file,
     ``0640``, ``fchown(0, <pgid>)``, renamed over the target, so the inode is new and owned ``0:911``.
     """
 
@@ -471,7 +471,7 @@ def test_restore_never_writes_through_a_symlinked_config_js(x, tmp_path, monkeyp
     assert any("could not restore v1's config.js" in i for i in x.led.data["checklist"])
 
 
-# --- Prowlarr's v1 FlareSolverr indexer proxy and the cs-cf tag ----------------------------------------
+# --- Prowlarr's v1 FlareSolverr indexer proxy and the hull-cf tag ----------------------------------------
 
 V1_PROXY = {"id": 2, "name": "FlareSolverr", "implementation": "FlareSolverr", "tags": [],
             "fields": [{"name": "host", "value": "http://flaresolverr:8191/"}, {"name": "requestTimeout", "value": 60}]}  # fmt: skip
@@ -487,11 +487,11 @@ def px(x):
     return x
 
 
-def taken_over(x, tag_id=5, proxy=True, label="cs-cf", **detail):
+def taken_over(x, tag_id=5, proxy=True, label="hull-cf", **detail):
     """What the cf-solver link leaves: the proxy renamed, retargeted and tagged; ``tag/detail`` as Prowlarr has it."""
     if proxy:
         x.arr.live[("prowlarr", "indexerProxy")] = [{**V1_PROXY, "name": "FlareSolverr (CS)", "tags": [tag_id],
-                                                     "fields": [{"name": "host", "value": "http://cs-solver:8191/"}]}]  # fmt: skip
+                                                     "fields": [{"name": "host", "value": "http://hull-solver:8191/"}]}]  # fmt: skip
     x.arr.live[("prowlarr", "detail")] = [{"id": 1, "label": "keep", "indexerIds": [7]},
                                           {"id": tag_id, "label": label, "indexerIds": [], "indexerProxyIds": [], **detail}]  # fmt: skip
     x.arr.writes.clear()
@@ -528,7 +528,7 @@ def test_a_proxy_gone_since_is_posted_back_without_the_test(px):
 @pytest.mark.parametrize("v1_had_it,detail", [(True, {}), (False, {"indexerIds": [4]}), (False, {"applicationIds": [1]})])
 def test_a_cs_cf_tag_v1_had_or_something_uses_is_kept(px, v1_had_it, detail):
     if v1_had_it:  # e.g. a re-run after an older rollback left it behind
-        px.arr.live[("prowlarr", "tag")].append({"id": 5, "label": "cs-cf"})
+        px.arr.live[("prowlarr", "tag")].append({"id": 5, "label": "hull-cf"})
     s8.do(px.env)
     taken_over(px, **detail)
     s8.undo(px.env)
@@ -593,7 +593,7 @@ def test_every_v1_solver_proxy_is_saved_listed_or_not(px2):
 def test_undo_and_rollback_restore_every_proxy_exactly_tags_included(px2, undo):
     s8.do(px2.env)
     taken_over(px2)
-    moved = {"host": "http://cs-solver:8191/"}
+    moved = {"host": "http://hull-solver:8191/"}
     px2.arr.live[("prowlarr", "indexerProxy")] += [
         {**V1_PROXY_B, "fields": [{"name": "host", "value": moved["host"]}, {"name": "requestTimeout", "value": 120}]},
         {**V1_PROXY_C, "fields": [{"name": "host", "value": moved["host"]}]}]  # fmt: skip

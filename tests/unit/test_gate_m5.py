@@ -658,7 +658,7 @@ def _bash(script: str) -> str:
 
 @pytest.mark.skipif(not shutil.which("bash"), reason="needs bash")
 def test_app_cid_picks_the_main_container_not_a_sidecar() -> None:
-    # a migrated app's sidecar (cs-betterdesk-server) carries the same app label as its main container
+    # a migrated app's sidecar (hull-betterdesk-server) carries the same app label as its main container
     stub = r"""docker() {
     case "$*" in
         *label=io.stackhull.service=betterdesk*) echo main1 ;;
@@ -681,7 +681,7 @@ printf 'betterdesk\tbd@sha256:aaa\n' >"$TMP/images.tsv"
 printf 'betterdesk\tBetterDesk_server\tsrv@sha256:bbb\n' >"$TMP/sideimages.tsv"
 I=""
 info() { I="${I}$*;"; }
-pyrun() { cat >/dev/null; echo cs-betterdesk; }
+pyrun() { cat >/dev/null; echo hull-betterdesk; }
 docker() {
     local svc img
     case "$1" in
@@ -754,7 +754,7 @@ def test_v4_reads_the_sync_json_whatever_the_exit() -> None:
         script = "\n".join([
             "set -uo pipefail", f'PY3="{_posix_py()}"', 'TMP="$(mktemp -d)"', _heredoc("LNK_PY"),
             _bash_fn("pyrun"), _bash_fn("links_sync"), _bash_fn("v_links_resync_zero_write"),
-            "CS=cs_stub; cs_stub() {", "cat <<'JSON'", doc, "JSON", f"return {rc}; }}", "starts() { echo same; }",
+            "CS=hull_stub; hull_stub() {", "cat <<'JSON'", doc, "JSON", f"return {rc}; }}", "starts() { echo same; }",
             'W=""; v_links_resync_zero_write >/dev/null; rm -rf -- "$TMP"; printf "%s" "$W"',
         ])  # fmt: skip
         return _bash(script + "\n")
@@ -765,7 +765,7 @@ def test_v4_reads_the_sync_json_whatever_the_exit() -> None:
     # exit 1 by design (cli/commands/links.py): an auto link is not ok, and the JSON is still judged
     assert v4(json.dumps({"links": [bad], "writes_total": 0}), 1) == "link a->b c is error;"
     assert v4(json.dumps({"links": [], "writes_total": 2}), 0) == "the sync reported writes; "
-    assert v4("", 1) == "cs links sync --json is unreadable; "
+    assert v4("", 1) == "hull links sync --json is unreadable; "
 
 
 def test_v7_skips_the_data_top_and_the_apps_not_running_as_911() -> None:
@@ -851,7 +851,7 @@ printf 'traefik\tdocker.io/v1/traefik@sha256:v1v1\n' >"$TMP/images.tsv"
 : >"$TMP/sideimages.tsv"
 info() { :; }
 helper_ref() { [ -n "$PIN" ] && echo "$PIN"; }
-pyrun() { cat >/dev/null; echo cs-traefik; }
+pyrun() { cat >/dev/null; echo hull-traefik; }
 docker() {
     case "$1" in
         compose) echo '[]' ;;

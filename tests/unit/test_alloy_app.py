@@ -103,13 +103,13 @@ def test_the_compose_has_the_proxy_the_private_socket_and_no_host_socket(compose
     assert main["depends_on"] == {"alloy-dockerapi": {"condition": "service_started"}}
     assert main["user"] == "911:911" and "ports" not in main
     assert proxy["image"] == helper_image("docker-api-proxy") and proxy["network_mode"] == "none"
-    assert proxy["container_name"] == "cs-alloy-dockerapi"
+    assert proxy["container_name"] == "hull-alloy-dockerapi"
 
 
 def test_only_the_proxy_touches_the_host_socket_and_only_read_only(compose):
     main_vols = compose["alloy"]["volumes"]
     assert not [v for v in main_vols if "docker.sock" in v["source"] or "docker.sock" in v["target"]]
-    run = next(v for v in main_vols if v["target"] == "/run/cs-dockerapi")
+    run = next(v for v in main_vols if v["target"] == "/run/hull-dockerapi")
     assert run["type"] == "volume" and run["read_only"] is True  # Alloy reads the socket, the proxy owns it
     host = [v for v in compose["alloy-dockerapi"]["volumes"] if v.get("source") == "/var/run/docker.sock"]
     assert len(host) == 1 and host[0]["read_only"] is True

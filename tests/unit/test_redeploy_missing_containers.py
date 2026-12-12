@@ -62,7 +62,7 @@ def compose(rt):
     return [c.method for c in rt.docker.calls if c.method.startswith("compose_")]
 
 
-def status(rt, name="cs-web"):
+def status(rt, name="hull-web"):
     info = rt.docker.inspect_container(name)
     return None if info is None else info["State"]["Status"]
 
@@ -76,10 +76,10 @@ def revs(rt):
 
 
 def test_redeploy_recreates_a_removed_container(rt):
-    del rt.docker.containers["cs-web"]
+    del rt.docker.containers["hull-web"]
     ctx = StubCtx(rt)
     redeploy_app(ctx, "web")
-    assert "no file changes; 1 declared container(s) missing (cs-web): up" in ctx.lines
+    assert "no file changes; 1 declared container(s) missing (hull-web): up" in ctx.lines
     assert "no changes" not in ctx.lines
     assert compose(rt) == ["compose_pull", "compose_up"]
     assert status(rt) == "running"
@@ -89,10 +89,10 @@ def test_redeploy_recreates_a_removed_container(rt):
 
 
 def test_redeploy_brings_up_an_exited_container_the_operator_wants_running(rt):
-    rt.docker.containers["cs-web"].status = "exited"
+    rt.docker.containers["hull-web"].status = "exited"
     ctx = StubCtx(rt)
     redeploy_app(ctx, "web")
-    assert "no file changes; 1 declared container(s) not running (cs-web): up" in ctx.lines
+    assert "no file changes; 1 declared container(s) not running (hull-web): up" in ctx.lines
     assert "compose_up" in compose(rt) and status(rt) == "running"
 
 
@@ -106,7 +106,7 @@ def test_redeploy_with_everything_running_still_does_nothing(rt):
 
 def test_redeploy_of_a_stopped_app_with_a_removed_container_stays_a_no_op(rt):
     stop_app(StubCtx(rt), "web")
-    del rt.docker.containers["cs-web"]
+    del rt.docker.containers["hull-web"]
     rt.docker.calls.clear()
     ctx = StubCtx(rt)
     redeploy_app(ctx, "web")
@@ -121,12 +121,12 @@ def test_redeploy_of_a_stopped_app_with_a_removed_container_stays_a_no_op(rt):
 
 def test_start_of_a_removed_container_runs_up_then_the_gate(rt):
     stop_app(StubCtx(rt), "web")
-    del rt.docker.containers["cs-web"]
+    del rt.docker.containers["hull-web"]
     rt.docker.calls.clear()
     ctx = StubCtx(rt)
     start_app(ctx, "web")
     assert compose(rt) == ["compose_up"]
-    assert "1 declared container(s) missing (cs-web): up" in ctx.lines
+    assert "1 declared container(s) missing (hull-web): up" in ctx.lines
     assert status(rt) == "running"
     assert ctx.steps == ["start", "health gate"]
     assert ctx.text.count("health gate passed") == 1
@@ -142,7 +142,7 @@ def test_start_of_an_existing_stopped_container_still_runs_compose_start(rt):
 
 
 def test_the_fake_compose_start_fails_like_compose_for_a_service_with_no_container(rt):
-    del rt.docker.containers["cs-web"]
+    del rt.docker.containers["hull-web"]
     res = rt.docker.compose_start(ProjectName.for_app("web"), rt.paths.stacks / "web")
     assert not res.ok
     assert 'service "web" has no container to start' in "\n".join(res.output_tail)
@@ -153,7 +153,7 @@ def test_the_fake_compose_start_fails_like_compose_for_a_service_with_no_contain
 
 def test_a_redeploy_that_would_recreate_refuses_on_an_absent_mount(box, monkeypatch):
     """The mount goes away after the first gate: the one immediately before `up` still refuses."""
-    del box.rt.docker.containers["cs-web"]
+    del box.rt.docker.containers["hull-web"]
     real = redeploy._prepare
 
     def vanish(*a, **k):
@@ -167,12 +167,12 @@ def test_a_redeploy_that_would_recreate_refuses_on_an_absent_mount(box, monkeypa
         redeploy_app(ctx, "web")
     assert compose(box.rt) == []
     assert status(box.rt) is None
-    assert "no file changes; 1 declared container(s) missing (cs-web): up" in ctx.lines
+    assert "no file changes; 1 declared container(s) missing (hull-web): up" in ctx.lines
 
 
 def test_a_start_that_would_recreate_refuses_on_an_absent_mount(box):
     stop_app(StubCtx(box.rt), "web")
-    del box.rt.docker.containers["cs-web"]
+    del box.rt.docker.containers["hull-web"]
     box.rt.docker.calls.clear()
     box.absent()
     ctx = StubCtx(box.rt)

@@ -38,7 +38,7 @@ class Shell:
         self.api = make_api(cli, apps={"web": {}, "idle": {}})
         self.rt, self.ticks, self.clock = self.api.rt, Ticks(), freeze(monkeypatch)
         deploy(self.rt, "web", {"main": ("example.test/web", "1", OLD)})
-        for name, app in (("cs-web", "web"), ("cs-web-db", "web"), ("cs-idle", "idle")):
+        for name, app in (("hull-web", "web"), ("hull-web-db", "web"), ("hull-idle", "idle")):
             self.rt.docker.add_container(name, labels={MANAGED_LABEL: "true", APP_LABEL: app})
         self.rt.docker.add_container("stray", labels={APP_LABEL: "web"})  # not managed
         self.mgr = ShellSessions(clock=self.ticks, sleep=self.ticks.advance, tick=0.01)

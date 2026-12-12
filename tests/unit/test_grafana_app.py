@@ -79,6 +79,6 @@ def test_data_is_app_data_and_the_provisioning_dir_is_the_read_only_stack_files(
 
 
 def test_the_provisioning_dirs_exist_from_the_start_and_it_ships_one_dashboard():
-    # the datasources dir holds only a placeholder here: the link hooks write the ``cs-<provider>.yml`` files into it
+    # the datasources dir holds only a placeholder here: the link hooks write the ``hull-<provider>.yml`` files into it
     assert sorted(load_templates("grafana")) == [
-        "dashboards/cs.yml", "dashboards/cs/cs-overview.json", "datasources/README.md"]
+        "dashboards/cs.yml", "dashboards/cs/hull-overview.json", "datasources/README.md"]

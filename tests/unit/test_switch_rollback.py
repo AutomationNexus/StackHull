@@ -140,7 +140,7 @@ def test_a_changed_retained_key_restores_the_pinned_snapshot_and_keeps_the_chang
     assert calls == [(SNAP, "olddesk")]
     assert (env.cfg / "Olddesk" / "id_ed25519").read_bytes() == KEY
     sid = row(rt).id
-    kept = env.cfg / f"Olddesk.cs-rollback-kept-{sid}"
+    kept = env.cfg / f"Olddesk.hull-rollback-kept-{sid}"
     assert tree(kept) == changed  # never overwritten, never deleted
     r = row(rt)
     assert r.report["from_kept_path"] == str(kept)

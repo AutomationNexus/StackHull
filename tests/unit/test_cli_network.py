@@ -1,4 +1,4 @@
-"""The ``cs network`` verbs (through the local API, scripted transport)."""
+"""The ``hull network`` verbs (through the local API, scripted transport)."""
 
 from __future__ import annotations
 
@@ -20,12 +20,12 @@ def sent(fake, method, path):
 def test_show_lists_binds_and_addresses(cli, capsys):
     port = {"app_id": "web", "container": "main", "container_port": 80, "proto": "tcp",
             "family": "v4", "host_ip": "192.0.2.1", "host_port": 7000}  # fmt: skip
-    addr = {"app_id": "web", "container": "main", "network": "cs_net", "family": "v4", "address": "172.30.0.9"}
+    addr = {"app_id": "web", "container": "main", "network": "hull_net", "family": "v4", "address": "172.30.0.9"}
     fake = Fake({("GET", "/api/network/ports"): [jdoc({"ports": [port]})],
                  ("GET", "/api/network/addresses"): [jdoc({"addresses": [addr]})]})  # fmt: skip
     assert run_with(cli, fake, "network", "show") == 0
     out = capsys.readouterr().out
-    assert "web" in out and "80/tcp -> 192.0.2.1:7000" in out and "172.30.0.9 on cs_net" in out
+    assert "web" in out and "80/tcp -> 192.0.2.1:7000" in out and "172.30.0.9 on hull_net" in out
 
 
 def test_ports_check_prints_the_clash_and_exits_1(cli, capsys):
@@ -126,7 +126,7 @@ def test_set_ip_needs_an_address_option(cli, capsys):
 
 # ---- timed grants
 
-GRANT = {"id": 3, "tool": "firefox", "app": "plex", "network": "cs-media",
+GRANT = {"id": 3, "tool": "firefox", "app": "plex", "network": "hull-media",
          "expires_at": "2026-12-01T13:00:00Z", "seconds_left": 3600,
          "reachable_apps": ["plex", "tautulli", "wizarr"]}  # fmt: skip
 
@@ -135,7 +135,7 @@ def test_net_grant_prints_the_reachable_apps_warning(cli, capsys):
     fake = Fake({("POST", "/api/network/grants"): [jdoc(GRANT)]})
     assert run_with(cli, fake, "net", "grant", "firefox", "plex", "--for", "1h") == 0
     out = capsys.readouterr().out
-    assert "firefox can now reach every app on cs-media (plex, tautulli, wizarr) until " in out
+    assert "firefox can now reach every app on hull-media (plex, tautulli, wizarr) until " in out
     assert sent(fake, "POST", "/api/network/grants") == [{"tool": "firefox", "app": "plex", "minutes": 60}]
 
 
@@ -149,7 +149,7 @@ def test_net_grants_lists_the_countdown_and_json(cli, capsys):
     fake = Fake({("GET", "/api/network/grants"): [jdoc({"grants": [GRANT]})]})
     assert run_with(cli, fake, "net", "grants") == 0
     out = capsys.readouterr().out
-    assert "firefox" in out and "cs-media" in out and "1h 00m left" in out
+    assert "firefox" in out and "hull-media" in out and "1h 00m left" in out
     assert run_with(cli, fake, "net", "grants", "--json") == 0
     assert '"seconds_left": 3600' in capsys.readouterr().out
 
@@ -159,7 +159,7 @@ def test_net_revoke_takes_an_id_or_a_tool_and_app(cli, capsys):
     fake = Fake({("GET", "/api/network/grants"): [jdoc({"grants": [GRANT]})],
                  ("DELETE", "/api/network/grants/3"): [jdoc(done)]})  # fmt: skip
     assert run_with(cli, fake, "net", "revoke", "firefox", "plex") == 0
-    assert "revoked grant 3: firefox left cs-media" in capsys.readouterr().out
+    assert "revoked grant 3: firefox left hull-media" in capsys.readouterr().out
     assert run_with(cli, fake, "net", "revoke", "3") == 0
     assert [c for c in fake.calls if c[0] == "DELETE"]  # by id and by pair both reach the route
 

@@ -59,7 +59,7 @@ def with_config_root(rt, cfg, monkeypatch):
 
 def running(box, app_id, status="Up 2 hours (healthy)", state="running"):
     """Report one container of ``app_id`` in ``state``/``status`` (the fields the preview reads)."""
-    box.containers[app_id] = [SimpleNamespace(name=f"cs-{app_id}", state=state, status=status)]
+    box.containers[app_id] = [SimpleNamespace(name=f"hull-{app_id}", state=state, status=status)]
 
 
 def install_desk(rt, *, ports=DESK_PORTS, options=None):

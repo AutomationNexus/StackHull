@@ -182,7 +182,7 @@ def fwd(srt, monkeypatch):
         return SimpleNamespace(ok=srt.ok, status="ok" if srt.ok else "failed", message="" if srt.ok else srt.msg)
 
     monkeypatch.setattr(shared_vpn, "run_phase", fake_run_phase)
-    srt.docker.add_container(vpn.SHARED_CONTAINER, project="cs-vpn", service="gluetun",
+    srt.docker.add_container(vpn.SHARED_CONTAINER, project="hull-vpn", service="gluetun",
                              labels={"io.stackhull.managed": "true"})
     srt.docker.set_health(vpn.SHARED_CONTAINER, "healthy")
     return srt

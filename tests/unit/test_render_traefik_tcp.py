@@ -187,7 +187,7 @@ def test_the_first_tcp_app_changes_the_static_config_and_restarts_traefik(env, m
     acts = []
     for name in ("install_app", "start_app", "redeploy_app", "restart_app"):
         monkeypatch.setattr(edge, name, lambda ctx, app_id, _n=name: acts.append((_n, app_id)))
-    env.docker.add_container("cs-traefik", networks=[env.settings.network.name])
+    env.docker.add_container("hull-traefik", networks=[env.settings.network.name])
     edge.apply_edge(StubCtx(env))  # first write: no routed app yet
     acts.clear()
     add(env, "apptcp")

@@ -32,7 +32,7 @@ def _lan(api, n=1):
 def test_login_sets_the_session_and_a_bad_login_is_generic(api):
     b = Browser(api)
     r = b.login()
-    assert r.status_code == 200 and r.json() == {"redirect": None} and "cs_admin" in b.cookies
+    assert r.status_code == 200 and r.json() == {"redirect": None} and "hull_admin" in b.cookies
     assert b.get("/api/auth/session").json()["username"] == USER
     for who in ((BAD, USER), (PASSWORD, "nobody")):
         r = Browser(api).login(*who)

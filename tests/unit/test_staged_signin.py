@@ -164,7 +164,7 @@ def up(w, mode="sso", *, stage=None):
         stage = mode == m.sso_mode
     if stage:
         login_policy.stage_first_install(w.rt, m, mode)
-    w.rt.docker.add_container("cs-staged", project="cs-staged", service="main")
+    w.rt.docker.add_container("hull-staged", project="hull-staged", service="main")
 
 
 def activity(rt):

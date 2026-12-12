@@ -50,7 +50,7 @@ def test_the_domain_exposure_creates_the_channel_with_the_https_url_the_topic_th
     ch = channels.get(rt.db, CH)
     assert (ch.kind, ch.config["server"], ch.enabled) == ("ntfy", "https://ntfy.example.com", True)
     assert ch.events == DEFAULT_EVENTS and DEFAULT_EVENTS
-    assert secrets_of(rt) == {"topic": "cs-alerts", "token": TOKEN}
+    assert secrets_of(rt) == {"topic": "hull-alerts", "token": TOKEN}
     assert lines(rt) == [{"change": "created", "server": "https://ntfy.example.com"}]
 
 
@@ -65,7 +65,7 @@ def test_the_channel_sends_to_the_app_over_https_with_the_bearer_token(rt, monke
     sent = []
     monkeypatch.setattr(transport, "post", lambda url, data, headers, timeout: sent.append((url, headers)) or "ok")
     ntfy.send(channels.get(rt.db, CH), secrets_of(rt), transport.Message("t", "b"))
-    assert sent == [("https://ntfy.example.com/cs-alerts", {
+    assert sent == [("https://ntfy.example.com/hull-alerts", {
         **sent[0][1], "Authorization": f"Bearer {TOKEN}"})]  # fmt: skip
     assert sent[0][1]["Authorization"].startswith("Bearer tk_")
 
@@ -157,7 +157,7 @@ def test_an_operator_edited_topic_or_token_is_restored(rt):
     channels.save(rt.db, rt.secrets, CH, "ntfy", {"server": "https://ntfy.example.com"}, DEFAULT_EVENTS,
                   secret_values={"topic": "other", "token": "x" * 12})  # fmt: skip
     managed.sync_ntfy(rt)
-    assert secrets_of(rt) == {"topic": "cs-alerts", "token": TOKEN}
+    assert secrets_of(rt) == {"topic": "hull-alerts", "token": TOKEN}
 
 
 def test_an_operator_who_changed_the_kind_gets_the_ntfy_channel_back(rt):
@@ -165,7 +165,7 @@ def test_an_operator_who_changed_the_kind_gets_the_ntfy_channel_back(rt):
     channels.save(rt.db, rt.secrets, CH, "discord", {}, DEFAULT_EVENTS, secret_values={"webhook": "https://x.example/w"})
     managed.sync_ntfy(rt)
     ch = channels.get(rt.db, CH)
-    assert ch.kind == "ntfy" and secrets_of(rt) == {"topic": "cs-alerts", "token": TOKEN}
+    assert ch.kind == "ntfy" and secrets_of(rt) == {"topic": "hull-alerts", "token": TOKEN}
 
 
 def test_a_deleted_channel_is_created_again(rt):

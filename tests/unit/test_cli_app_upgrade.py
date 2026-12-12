@@ -1,4 +1,4 @@
-"""``cs app upgrade <app>`` (through the local API) and its ``cs stalwart upgrade`` alias."""
+"""``hull app upgrade <app>`` (through the local API) and its ``hull stalwart upgrade`` alias."""
 
 from __future__ import annotations
 

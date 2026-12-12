@@ -291,7 +291,7 @@ def counts(rt):
 
 def probes(monkeypatch, state):
     monkeypatch.setattr(sweep.health, "probe_once",
-                        lambda m, rt, *a: ProbeResult(state.get(m.id, True), "down", f"cs-{m.id}"))
+                        lambda m, rt, *a: ProbeResult(state.get(m.id, True), "down", f"hull-{m.id}"))
 
 
 def test_health_failed_after_two_failures_once_per_episode(sweep_rt, sunk, monkeypatch):
@@ -300,7 +300,7 @@ def test_health_failed_after_two_failures_once_per_episode(sweep_rt, sunk, monke
     assert sweep.sweep(sweep_rt) == []  # first failure: nothing yet
     assert sweep.sweep(sweep_rt) == ["linkprov"]
     assert sweep.sweep(sweep_rt) == [] and sweep.sweep(sweep_rt) == []  # same episode
-    assert names(sunk) == ["health_failed"] and sunk[0][1] == {"app": "linkprov", "container": "cs-linkprov"}
+    assert names(sunk) == ["health_failed"] and sunk[0][1] == {"app": "linkprov", "container": "hull-linkprov"}
     state["linkprov"] = True
     sweep.sweep(sweep_rt)  # passes: the episode ends
     state["linkprov"] = False
@@ -325,7 +325,7 @@ def test_an_operator_stopped_app_is_not_reported_and_ends_the_episode(sweep_rt, 
     real = sweep_rt.docker.inspect_container
 
     def inspect(name):
-        if name == "cs-linkprov" and stopped["value"]:
+        if name == "hull-linkprov" and stopped["value"]:
             return {"State": {"Status": "exited", "Running": False}}
         return real(name)
 
@@ -463,7 +463,7 @@ def starting(rt, monkeypatch, uptime):
     real = rt.docker.inspect_container
 
     def inspect(name):
-        if name == "cs-linkprov":
+        if name == "hull-linkprov":
             return {"State": {"Status": "running", "Health": {"Status": "starting"}}}
         return real(name)
 

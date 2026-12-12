@@ -1,4 +1,4 @@
-"""``cs updates ls | skip | hold | unhold | apply``."""
+"""``hull updates ls | skip | hold | unhold | apply``."""
 
 from __future__ import annotations
 
@@ -96,21 +96,21 @@ def test_cs_update_app_on_an_unidentified_track_names_the_exact_command(cli, cap
     track = vrow(bump="track_manual", current_tag="latest", available_digest=None)
     f = Fake({LIST: [jdoc([track])], APPLY: [jdoc({"job_ids": [5]}, 202)], **jobs(5)})
     assert run_with(cli, f, "update", "a", "--yes") == 1
-    assert "cs updates apply a --allow-major" in capsys.readouterr().err
+    assert "hull updates apply a --allow-major" in capsys.readouterr().err
     assert APPLY[1] not in [c[1] for c in f.calls]
     major = vrow(bump="major", available_tag="2.0.0")
     f = Fake({LIST: [jdoc([major])]})
     assert run_with(cli, f, "update", "a", "--yes") == 1
-    assert "cs updates apply a --allow-major" in capsys.readouterr().err
+    assert "hull updates apply a --allow-major" in capsys.readouterr().err
 
 
 def test_cs_updates_apply_names_the_exact_command_too(cli, capsys):
     f = Fake({LIST: [jdoc([vrow(bump="track_manual", current_tag="latest")])]})
     assert run_with(cli, f, "updates", "apply", "a") == 1
-    assert "run cs updates apply a --allow-major" in capsys.readouterr().err
+    assert "run hull updates apply a --allow-major" in capsys.readouterr().err
 
 
-# --- cs updates notes ------------------------------------------------------------------------------
+# --- hull updates notes ------------------------------------------------------------------------------
 
 NOTES = ("GET", "/api/updates/a/notes?container=main")
 READY = {"state": "ready", "reason": None, "source": "LinuxServer/docker-sonarr", "from_version": "4.0.1",
@@ -186,7 +186,7 @@ def test_apply_an_untested_release_names_the_exact_command(cli, capsys):
     f = Fake({LIST: [jdoc([vrow(**UNT)])], APPLY: [jdoc({"job_ids": [5]}, 202)], **jobs(5)})
     assert run_with(cli, f, "updates", "apply", "a") == 1
     err = capsys.readouterr().err
-    assert "cs updates apply a --allow-untested" in err and APPLY[1] not in [c[1] for c in f.calls]
+    assert "hull updates apply a --allow-untested" in err and APPLY[1] not in [c[1] for c in f.calls]
 
 
 def test_a_combined_move_names_both_flags_whichever_one_was_already_passed(cli, capsys):
@@ -194,9 +194,9 @@ def test_a_combined_move_names_both_flags_whichever_one_was_already_passed(cli, 
     both = vrow(**{**UNT, "notice": refused})
     f = Fake({LIST: [jdoc([both])]})
     assert run_with(cli, f, "updates", "apply", "a", "--allow-major") == 1  # untested still missing
-    assert "cs updates apply a --allow-major --allow-untested" in capsys.readouterr().err
+    assert "hull updates apply a --allow-major --allow-untested" in capsys.readouterr().err
     assert run_with(cli, f, "updates", "apply", "a", "--allow-untested") == 1  # major still missing
-    assert "cs updates apply a --allow-major --allow-untested" in capsys.readouterr().err
+    assert "hull updates apply a --allow-major --allow-untested" in capsys.readouterr().err
 
 
 def test_apply_allow_untested_needs_confirmation_then_sends_the_flag(cli, capsys):
@@ -211,7 +211,7 @@ def test_apply_allow_untested_needs_confirmation_then_sends_the_flag(cli, capsys
 def test_cs_update_names_the_untested_command_and_all_skips_it(cli, capsys):
     f = Fake({LIST: [jdoc([vrow(**UNT)])]})
     assert run_with(cli, f, "update", "a", "--yes") == 1
-    assert "cs updates apply a --allow-untested" in capsys.readouterr().err
+    assert "hull updates apply a --allow-untested" in capsys.readouterr().err
     assert run_with(cli, f, "update", "--all", "--yes") == 0
     out = capsys.readouterr().out
     assert "skip (untested)" in out and "1 newer version not yet validated by StackHull" in out

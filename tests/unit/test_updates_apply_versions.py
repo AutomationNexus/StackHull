@@ -37,7 +37,7 @@ def pulls(upd):
 
 
 def label(upd):
-    return upd.rt.docker.inspect_container("cs-web")["Config"]["Labels"]["io.stackhull.tag"]
+    return upd.rt.docker.inspect_container("hull-web")["Config"]["Labels"]["io.stackhull.tag"]
 
 
 def set_row(upd, **cols):
@@ -181,7 +181,7 @@ def test_a_failed_version_update_rolls_back_the_old_tag_and_digest(upd):
     rec = upd.run(manual=True)
     assert rec.status == "failed" and "rolled back" in rec.error
     assert main_ref(upd) == {"repo": "example.com/web", "tag": "1.2.3", "digest": PIN}
-    assert upd.rt.docker.inspect_container("cs-web")["Config"]["Image"].endswith(PIN)
+    assert upd.rt.docker.inspect_container("hull-web")["Config"]["Image"].endswith(PIN)
     assert label(upd) == "1.2.3"
     r = row(upd)
     assert (r["tag"], r["available_tag"], r["last_result"]) == ("1.2.3", "1.2.4", "error:health")
@@ -275,7 +275,7 @@ def test_a_redeploy_with_a_newer_pin_keeps_the_ref_and_resolves_nothing(upd, mon
     redeploy_app(StubCtx(upd.rt), "web")
     assert main_ref(upd) == {"repo": "example.com/web", "tag": "1.2.3", "digest": PIN}
     assert calls == [] and len(upd.deployments()) == before
-    assert upd.rt.docker.inspect_container("cs-web")["Config"]["Image"].endswith(PIN)
+    assert upd.rt.docker.inspect_container("hull-web")["Config"]["Image"].endswith(PIN)
 
 
 @pytest.mark.parametrize("upd", [V], indirect=True)

@@ -58,7 +58,7 @@ def test_plan_apps_sidecars_and_mounts(tmp_path):
     apps = {a["app_id"]: a for a in plan.apps}
     assert set(apps) == {"traefik", "sonarr", "qbittorrent", "paperless", "heimdall"}
     sonarr = apps["sonarr"]
-    assert sonarr["project"] == sonarr["container"] == "cs-sonarr"
+    assert sonarr["project"] == sonarr["container"] == "hull-sonarr"
     assert sonarr["aliases"] == ["sonarr", "Sonarr"]
     assert sonarr["static_ips"]["cognitivesystems"] == {"ipv4": "172.30.0.20"}
     assert sonarr["image_pinned"] and "@sha256:" in sonarr["image"]
@@ -603,7 +603,7 @@ def test_qbit_candidates_are_checked_offline(tmp_path):
     s6 = section(go(fx, tmp_path), 6)
     assert s6.data["qbittorrent"]["result"] == "no_match"
     warn = next(w for w in s6.warnings if "no qbittorrent credential candidate matches" in w)
-    assert "before the apply, record it with `cs credentials set qbittorrent webui_password --current`" in warn
+    assert "before the apply, record it with `hull credentials set qbittorrent webui_password --current`" in warn
     assert "if the apply stops at step 5 on the 401, record it then and resume" in warn
     assert "step 3" not in warn
 

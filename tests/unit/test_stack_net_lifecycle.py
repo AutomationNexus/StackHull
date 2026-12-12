@@ -51,7 +51,7 @@ def srt(life, tmp_path, monkeypatch):
 def put(rt, app_id, ids=None):
     records.upsert_app(rt.db, app_id, options={}, exposure="internal", auth_mode="none")
     records.mark_installed(rt.db, app_id, 1)
-    name = f"cs-{app_id}"
+    name = f"hull-{app_id}"
     nets = [CORE]
     if ids:
         nets = ids
@@ -71,7 +71,7 @@ def link(rt, consumer, provider, mode="auto", status="ok"):
 
 
 def segment(rt, app_id, stack):
-    stack_net.set_app_state(rt.db, app_id, stack, f"cs-{stack}", "segmented")
+    stack_net.set_app_state(rt.db, app_id, stack, f"hull-{stack}", "segmented")
 
 
 def nets_of(rt, name):
@@ -84,8 +84,8 @@ def creates(rt):
 
 def test_ensure_without_a_row_is_none_and_creates_nothing(srt):
     assert stack_net.ensure(srt, "arr") is None
-    assert stack_net.ensure_all(srt) == {"observe": "cs-observe"}  # the legacy observe fallback only
-    assert [c.args["name"] for c in creates(srt) if c.args["name"].startswith("cs-")] == ["cs-observe"]
+    assert stack_net.ensure_all(srt) == {"observe": "hull-observe"}  # the legacy observe fallback only
+    assert [c.args["name"] for c in creates(srt) if c.args["name"].startswith("hull-")] == ["hull-observe"]
     assert creates(srt)[-1].args["labels"] == linknet.labels("observe")
     assert creates(srt)[-1].args["enable_ipv6"] is False
 
@@ -93,9 +93,9 @@ def test_ensure_without_a_row_is_none_and_creates_nothing(srt):
 def test_ensure_creates_from_the_row_once(srt):
     stack_net.allocate_all(srt)
     row = stack_net.get(srt.db, "arr")
-    assert stack_net.ensure(srt, "arr") == "cs-arr"
-    assert stack_net.ensure(srt, "arr") == "cs-arr"
-    made = [c for c in creates(srt) if c.args["name"] == "cs-arr"]
+    assert stack_net.ensure(srt, "arr") == "hull-arr"
+    assert stack_net.ensure(srt, "arr") == "hull-arr"
+    made = [c for c in creates(srt) if c.args["name"] == "hull-arr"]
     assert len(made) == 1
     assert made[0].args["labels"] == stacknet.labels("arr")
     assert {p["subnet"] for p in made[0].args["ipam"]} >= {row["v4_subnet"]}
@@ -106,15 +106,15 @@ def test_ensure_all_with_rows_makes_one_per_row_and_no_legacy_observe(srt):
     stack_net.allocate_all(srt)
     out = stack_net.ensure_all(srt)
     assert set(out) == {r["stack"] for r in stack_net.rows(srt.db.connection())}
-    assert len([c for c in creates(srt) if c.args["name"] == "cs-observe"]) == 1
-    assert next(c for c in creates(srt) if c.args["name"] == "cs-observe").args["labels"] == stacknet.labels("observe")
+    assert len([c for c in creates(srt) if c.args["name"] == "hull-observe"]) == 1
+    assert next(c for c in creates(srt) if c.args["name"] == "hull-observe").args["labels"] == stacknet.labels("observe")
     assert stack_net.ensure_all(srt) == out
-    assert len([c for c in creates(srt) if c.args["name"].startswith("cs-")]) == len(out)
+    assert len([c for c in creates(srt) if c.args["name"].startswith("hull-")]) == len(out)
 
 
 def test_an_unmanaged_same_name_network_raises_the_old_conflict_type(srt):
     stack_net.allocate_all(srt)
-    srt.docker.network_create("cs-arr", driver="bridge", enable_ipv6=False, ipam=[], labels={})
+    srt.docker.network_create("hull-arr", driver="bridge", enable_ipv6=False, ipam=[], labels={})
     with pytest.raises(link_net.LinkNetworkConflict, match="not managed"):
         stack_net.ensure(srt, "arr")
     assert issubclass(stack_net.StackNetworkConflict, link_net.LinkNetworkConflict)
@@ -122,9 +122,9 @@ def test_an_unmanaged_same_name_network_raises_the_old_conflict_type(srt):
 
 def test_a_drifted_ours_network_is_kept_with_a_warning(srt):
     stack_net.allocate_all(srt)
-    srt.docker.network_create("cs-arr", driver="bridge", enable_ipv6=False, ipam=[], labels=stacknet.labels("arr"))
+    srt.docker.network_create("hull-arr", driver="bridge", enable_ipv6=False, ipam=[], labels=stacknet.labels("arr"))
     lines = []
-    assert stack_net._ensure(srt, "arr", lines.append) == ("cs-arr", False)
+    assert stack_net._ensure(srt, "arr", lines.append) == ("hull-arr", False)
     assert "differs" in lines[0] and not [c for c in srt.docker.calls if c.method == "network_remove"]
 
 
@@ -137,23 +137,23 @@ def test_a_lost_create_race_accepts_the_winner(srt, monkeypatch):
         raise RuntimeError("already exists")
 
     monkeypatch.setattr(srt.docker, "network_create", racing)
-    assert stack_net._ensure(srt, "arr") == ("cs-arr", False)
+    assert stack_net._ensure(srt, "arr") == ("hull-arr", False)
 
 
 def test_connect_and_disconnect_are_idempotent_and_never_raise(srt):
     stack_net.allocate_all(srt)
     stack_net.ensure(srt, "arr")
     put(srt, "plex")
-    assert stack_net.connect(srt, "cs-arr", "cs-plex", ["plex"]) is True
-    assert stack_net.connect(srt, "cs-arr", "cs-plex", ["plex"]) is False
-    assert nets_of(srt, "cs-plex") == {CORE, "cs-arr"}
+    assert stack_net.connect(srt, "hull-arr", "hull-plex", ["plex"]) is True
+    assert stack_net.connect(srt, "hull-arr", "hull-plex", ["plex"]) is False
+    assert nets_of(srt, "hull-plex") == {CORE, "hull-arr"}
     joined = [c for c in srt.docker.calls if c.method == "network_connect"]
     assert [c.args["aliases"] for c in joined] == [["plex"]]
     assert joined[0].args["gw_priority"] == stack_net.JOIN_GW_PRIORITY == -1  # below the home default route
-    assert stack_net.disconnect(srt, "cs-arr", "cs-plex") is True
-    assert stack_net.disconnect(srt, "cs-arr", "cs-plex") is False
-    assert stack_net.connect(srt, "cs-nope", "cs-plex") is False  # a missing network: one log line, no raise
-    assert stack_net.connect(srt, "cs-arr", "cs-missing-container") is False
+    assert stack_net.disconnect(srt, "hull-arr", "hull-plex") is True
+    assert stack_net.disconnect(srt, "hull-arr", "hull-plex") is False
+    assert stack_net.connect(srt, "hull-nope", "hull-plex") is False  # a missing network: one log line, no raise
+    assert stack_net.connect(srt, "hull-arr", "hull-missing-container") is False
 
 
 def test_reapply_on_a_legacy_host_changes_nothing(srt):
@@ -169,10 +169,10 @@ def test_reapply_joins_the_providers_net_with_the_consumers_alias_and_leaves_on_
     stack_net.ensure_all(srt)
     for a, s in (("plex", "media"), ("sonarr", "arr")):
         segment(srt, a, s)
-        put(srt, a, [f"cs-{s}"])
+        put(srt, a, [f"hull-{s}"])
     link(srt, "plex", "sonarr")
-    assert reapply(srt, "plex") == ["cs-arr"]
-    assert nets_of(srt, "cs-plex") == {"cs-media", "cs-arr"}
+    assert reapply(srt, "plex") == ["hull-arr"]
+    assert nets_of(srt, "hull-plex") == {"hull-media", "hull-arr"}
     join = next(c for c in srt.docker.calls if c.method == "network_connect")
     assert join.args["aliases"] == ["plex"]
     assert join.args["gw_priority"] == -1  # the live join never takes the home default route
@@ -180,8 +180,8 @@ def test_reapply_joins_the_providers_net_with_the_consumers_alias_and_leaves_on_
     assert reapply(srt, "sonarr") == []  # the provider joins nothing
     with srt.db.transaction() as conn:
         conn.execute("UPDATE links SET mode='off', status='inactive'")
-    assert reapply(srt, "plex") == ["cs-arr"]
-    assert nets_of(srt, "cs-plex") == {"cs-media"}
+    assert reapply(srt, "plex") == ["hull-arr"]
+    assert nets_of(srt, "hull-plex") == {"hull-media"}
 
 
 def test_a_manual_pending_link_joins_but_off_or_inactive_does_not(srt):
@@ -189,36 +189,36 @@ def test_a_manual_pending_link_joins_but_off_or_inactive_does_not(srt):
     stack_net.ensure_all(srt)
     for a, s in (("plex", "media"), ("sonarr", "arr")):
         segment(srt, a, s)
-        put(srt, a, [f"cs-{s}"])
+        put(srt, a, [f"hull-{s}"])
     link(srt, "plex", "sonarr", mode="manual", status="pending")
-    assert reapply(srt, "plex") == ["cs-arr"]
+    assert reapply(srt, "plex") == ["hull-arr"]
     with srt.db.transaction() as conn:
         conn.execute("UPDATE links SET mode='off'")
-    assert reapply(srt, "plex") == ["cs-arr"]
-    assert nets_of(srt, "cs-plex") == {"cs-media"}
+    assert reapply(srt, "plex") == ["hull-arr"]
+    assert nets_of(srt, "hull-plex") == {"hull-media"}
 
 
 def test_mixed_states_segmented_consumer_joins_core_for_a_legacy_provider_and_back(srt):
     stack_net.allocate_all(srt)
     stack_net.ensure_all(srt)
     segment(srt, "plex", "media")
-    put(srt, "plex", ["cs-media"])
+    put(srt, "plex", ["hull-media"])
     put(srt, "sonarr", [CORE])  # legacy: no net_segmentation row, phase pending
     link(srt, "plex", "sonarr")
     assert reapply(srt, "plex") == [CORE]
-    assert nets_of(srt, "cs-plex") == {"cs-media", CORE}
+    assert nets_of(srt, "hull-plex") == {"hull-media", CORE}
     _ = srt.docker.networks  # the core is never disconnected by reapply, even though it is not desired later
     with srt.db.transaction() as conn:
         conn.execute("DELETE FROM links")
     assert reapply(srt, "plex") == []
-    assert nets_of(srt, "cs-plex") == {"cs-media", CORE}
+    assert nets_of(srt, "hull-plex") == {"hull-media", CORE}
     # a legacy consumer whose provider is segmented joins the provider's stack net
     segment(srt, "sonarr", "arr")
-    srt.docker.network_disconnect(CORE, "cs-sonarr")
-    srt.docker.network_connect("cs-arr", "cs-sonarr", aliases=["sonarr"])
+    srt.docker.network_disconnect(CORE, "hull-sonarr")
+    srt.docker.network_connect("hull-arr", "hull-sonarr", aliases=["sonarr"])
     put(srt, "qb", [CORE])
     link(srt, "qb", "sonarr")
-    assert reapply(srt, "qb") == ["cs-arr"]
+    assert reapply(srt, "qb") == ["hull-arr"]
 
 
 def test_compose_owned_nets_and_unsuitable_containers_are_never_touched(srt):
@@ -226,20 +226,20 @@ def test_compose_owned_nets_and_unsuitable_containers_are_never_touched(srt):
     stack_net.ensure_all(srt)
     for a, s in (("plex", "media"), ("sonarr", "arr")):
         segment(srt, a, s)
-    srt.docker.network_create("cs-extra-attach", driver="bridge", enable_ipv6=False, ipam=[], labels={})
-    put(srt, "plex", ["cs-media", "cs-extra-attach", CORE])
-    put(srt, "sonarr", ["cs-arr"])
-    srt.docker.add_container("cs-plex-dockerapi", project="cs-plex", service="dockerapi", networks=[CORE])
+    srt.docker.network_create("hull-extra-attach", driver="bridge", enable_ipv6=False, ipam=[], labels={})
+    put(srt, "plex", ["hull-media", "hull-extra-attach", CORE])
+    put(srt, "sonarr", ["hull-arr"])
+    srt.docker.add_container("hull-plex-dockerapi", project="hull-plex", service="dockerapi", networks=[CORE])
     assert reapply(srt, "plex") == []  # attachments, core: untouched
-    assert nets_of(srt, "cs-plex") == {"cs-media", "cs-extra-attach", CORE}
-    # a foreign stack join with no link is removed; the declared link network cs-observe is compose-owned
-    srt.docker.network_connect("cs-arr", "cs-plex", aliases=["plex"])
-    srt.docker.network_connect("cs-observe", "cs-plex", aliases=["plex"])
-    assert reapply(srt, "plex") == ["cs-arr", "cs-observe"]  # plex declares no link net
-    put(srt, "loki", ["cs-observe"])
+    assert nets_of(srt, "hull-plex") == {"hull-media", "hull-extra-attach", CORE}
+    # a foreign stack join with no link is removed; the declared link network hull-observe is compose-owned
+    srt.docker.network_connect("hull-arr", "hull-plex", aliases=["plex"])
+    srt.docker.network_connect("hull-observe", "hull-plex", aliases=["plex"])
+    assert reapply(srt, "plex") == ["hull-arr", "hull-observe"]  # plex declares no link net
+    put(srt, "loki", ["hull-observe"])
     reapply(srt, "loki")
-    assert nets_of(srt, "cs-loki") == {"cs-observe"}
-    assert nets_of(srt, "cs-plex-dockerapi") == {CORE}
+    assert nets_of(srt, "hull-loki") == {"hull-observe"}
+    assert nets_of(srt, "hull-plex-dockerapi") == {CORE}
 
 
 def test_builtin_apps_and_an_app_with_no_container_are_skipped(srt):
@@ -258,10 +258,10 @@ def test_reapply_all_runs_in_canonical_order_and_isolates_a_failure(srt, monkeyp
         order.append(m.id)
         if m.id == "plex":
             raise RuntimeError("boom")
-        return ["cs-x"]
+        return ["hull-x"]
 
     monkeypatch.setattr(stack_net, "reapply", fake)
-    assert stack_net.reapply_all(srt) == ["qb:cs-x", "sonarr:cs-x"]
+    assert stack_net.reapply_all(srt) == ["qb:hull-x", "sonarr:hull-x"]
     assert order == ["plex", "qb", "sonarr"]
 
 
@@ -273,7 +273,7 @@ def test_edge_nets_only_while_the_migration_runs_and_the_hash_follows(srt):
         assert stack_net.edge_nets(srt.db, m) == ()
     stack_net.set_phase(srt.db, "running")
     names = stack_net.edge_nets(srt.db, m)
-    assert names == tuple(sorted(r["network"] for r in stack_net.rows(srt.db.connection()))) and "cs-arr" in names
+    assert names == tuple(sorted(r["network"] for r in stack_net.rows(srt.db.connection()))) and "hull-arr" in names
     assert stack_net.edge_nets(srt.db, srt.registry.get("plex")) == ()
     for ph in ("done", "partial"):
         stack_net.set_phase(srt.db, ph)
@@ -284,13 +284,13 @@ def test_ensure_app_creates_the_edge_nets_before_the_up(srt):
     stack_net.allocate_all(srt)
     stack_net.set_phase(srt.db, "running")
     made = stack_net.ensure_app(StubCtx(srt), srt.registry.get("traefik"))
-    assert "cs-arr" in made and set(made) == set(stack_net.edge_nets(srt.db, srt.registry.get("traefik")))
+    assert "hull-arr" in made and set(made) == set(stack_net.edge_nets(srt.db, srt.registry.get("traefik")))
     assert stack_net.ensure_app(StubCtx(srt), srt.registry.get("traefik")) == []
 
 
 def test_legacy_host_ensure_app_for_a_non_observe_app_creates_no_stack_net(srt):
     assert stack_net.ensure_app(StubCtx(srt), srt.registry.get("plex")) == []
-    assert not [c for c in creates(srt) if c.args["name"].startswith("cs-")]
+    assert not [c for c in creates(srt) if c.args["name"].startswith("hull-")]
 
 
 def test_link_change_joins_the_net_and_never_moves_render_hash(srt, monkeypatch):
@@ -319,12 +319,12 @@ def test_link_change_joins_the_net_and_never_moves_render_hash(srt, monkeypatch)
     before = hashes()
     link(srt, "plex", "sonarr")
     reconcile._reapply(srt, "plex", "sonarr")
-    assert nets_of(srt, "cs-plex") == {"cs-media", "cs-arr"}
+    assert nets_of(srt, "hull-plex") == {"hull-media", "hull-arr"}
     assert hashes() == before
     with srt.db.transaction() as conn:
         conn.execute("UPDATE links SET mode='off', status='inactive'")
     reconcile._reapply(srt, "plex", "sonarr")
-    assert nets_of(srt, "cs-plex") == {"cs-media"}
+    assert nets_of(srt, "hull-plex") == {"hull-media"}
     assert hashes() == before
 
 
@@ -338,11 +338,11 @@ def test_compose_up_reapplies_the_live_joins(srt):
     stack_net.ensure_all(srt)
     for a, s in (("plex", "media"), ("sonarr", "arr")):
         segment(srt, a, s)
-        put(srt, a, [f"cs-{s}"])
+        put(srt, a, [f"hull-{s}"])
     link(srt, "plex", "sonarr")
     with hold(srt, "app:plex"):
         redeploy._compose(StubCtx(srt), "up", lambda project, stack, on_line: SimpleNamespace(ok=True, output_tail=[]), "plex")
-    assert nets_of(srt, "cs-plex") == {"cs-media", "cs-arr"}
+    assert nets_of(srt, "hull-plex") == {"hull-media", "hull-arr"}
 
 
 def test_startup_hook_only_queues_after_the_migration_started(srt):
@@ -370,7 +370,7 @@ def test_the_job_repairs_and_never_creates_a_net_without_a_row(srt):
     ctx = StubCtx(srt)
     ctx.step = lambda n: None
     stack_net._job(ctx, {})
-    assert not [c for c in creates(srt) if c.args["name"].startswith("cs-")] and "repaired: nothing" in ctx.lines[-1]
+    assert not [c for c in creates(srt) if c.args["name"].startswith("hull-")] and "repaired: nothing" in ctx.lines[-1]
     stack_net.allocate_all(srt)
     stack_net._job(ctx, {})
-    assert {c.args["name"] for c in creates(srt)} >= {"cs-arr", "cs-observe"}
+    assert {c.args["name"] for c in creates(srt)} >= {"hull-arr", "hull-observe"}

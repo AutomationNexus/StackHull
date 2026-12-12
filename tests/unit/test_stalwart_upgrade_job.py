@@ -190,7 +190,7 @@ def env(state_dir, bundled, tmp_path, monkeypatch):
                                     render_hash="h")  # fmt: skip
     records.activate(db, dep)
     docker = FakeDocker()
-    docker.add_network("cs-net", subnets=["172.30.0.0/24"])
+    docker.add_network("hull-net", subnets=["172.30.0.0/24"])
     certs = tmp_path / "certs"
     docker.add_container(steps.MAIN, inspect_extra={"Mounts": [{"Source": str(certs), "Destination": "/opt/certs"}]})
     rt = SimpleNamespace(db=db, registry=bundled, settings=settings, paths=state_dir, images=Images(), docker=docker,
@@ -255,8 +255,8 @@ def env(state_dir, bundled, tmp_path, monkeypatch):
     monkeypatch.setattr(su, "MIGRATE_V016_SHA256", __import__("hashlib").sha256(STUB.read_bytes()).hexdigest())
     monkeypatch.setattr(su, "_download", lambda url, timeout=0: STUB.read_bytes())
     monkeypatch.setattr(steps.su, "load_migrate_v016", lambda path: box.mod)
-    monkeypatch.setattr(steps, "container_ip", lambda rt, name: ("cs-net", "10.0.0.5" if name == steps.MAIN else "10.0.0.9"))
-    monkeypatch.setattr(steps, "container_ip_net", lambda rt: "cs-net")
+    monkeypatch.setattr(steps, "container_ip", lambda rt, name: ("hull-net", "10.0.0.5" if name == steps.MAIN else "10.0.0.9"))
+    monkeypatch.setattr(steps, "container_ip_net", lambda rt: "hull-net")
     yield box
     db.close()
 

@@ -36,7 +36,7 @@ def test_services_names_labels_and_digests():
     d = doc()
     assert set(d["services"]) == {"goldenfix", "goldenfix-worker", "goldenfix-redis"}
     main = d["services"]["goldenfix"]
-    assert main["container_name"] == "cs-goldenfix"
+    assert main["container_name"] == "hull-goldenfix"
     assert main["image"].count("@") == 1 and main["image"].endswith(digest("main"))
     assert main["labels"]["io.stackhull.rev"] == "1"
     assert main["labels"]["io.stackhull.service"] == "goldenfix"
@@ -93,7 +93,7 @@ def test_adopted_v1_alias():
 
 def test_project_passes_project_name_and_config_dirs():
     r = render()
-    assert str(ProjectName(r.project)) == "cs-goldenfix"
+    assert str(ProjectName(r.project)) == "hull-goldenfix"
     assert r.config_dirs == ("/srv/cs/config/GoldenFix", "/srv/cs/config/GoldenFix/config")
 
 
@@ -142,7 +142,7 @@ def test_dollar_escaped_and_only_secret_refs_interpolate():
     assert env["PRICE"] == "cost $$5 $${HOME}"
     refs = [ln for ln in r.compose_yaml.decode().splitlines() if "${" in ln and "$${" not in ln]
     assert len(refs) == 3  # api_key and db_pass on main, db_pass on worker
-    assert all("${CS_SECRET__" in ln and ":?missing}" in ln for ln in refs)
+    assert all("${HULL_SECRET__" in ln and ":?missing}" in ln for ln in refs)
 
 
 def test_secret_only_for_listed_containers():
@@ -154,8 +154,8 @@ def test_secret_only_for_listed_containers():
 
 def test_env_vars_names_only():
     assert render().env_vars == {
-        "CS_SECRET__API_KEY": "goldenfix.api_key",
-        "CS_SECRET__DB_PASS": "goldenfix.db_pass",
+        "HULL_SECRET__API_KEY": "goldenfix.api_key",
+        "HULL_SECRET__DB_PASS": "goldenfix.db_pass",
     }
 
 
@@ -281,8 +281,8 @@ def test_config_dir_is_the_main_containers_first_config_mount():
 
 def test_extra_hosts_gateway_stays_core_on_a_stack_network_and_an_unshared_target_raises():
     """``gateway`` is the core gateway even for a segmented app; a target not passed by the caller raises."""
-    d = doc(stack_net="cs-arr", app_addresses={"goldenprov": AppAddress("172.30.9.20")})
+    d = doc(stack_net="hull-arr", app_addresses={"goldenprov": AppAddress("172.30.9.20")})
     assert d["services"]["goldenfix"]["extra_hosts"][:1] == ["host.example=172.30.0.1"]
     assert "prov.example=172.30.9.20" in d["services"]["goldenfix"]["extra_hosts"]
     with pytest.raises(RenderError, match="needs a static address"):
-        render(stack_net="cs-arr", app_addresses={})
+        render(stack_net="hull-arr", app_addresses={})

@@ -261,7 +261,7 @@ def test_a_removal_that_fails_leaves_the_route_out_and_says_so(life, server, tmp
         run(rt, take_over_route="web")
     msg = str(err.value)
     assert "preflight failed" in msg and "app web could not be removed" in msg
-    assert "NOT restored" in msg and "cs app takeover-undo web" in msg and " restored" not in msg.replace("NOT restored", "")
+    assert "NOT restored" in msg and "hull app takeover-undo web" in msg and " restored" not in msg.replace("NOT restored", "")
     assert row(rt) is None and takeovers(rt)[0]["restored_at"] is None
 
 

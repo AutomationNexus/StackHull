@@ -80,7 +80,7 @@ def test_a_first_install_renders_the_strict_sign_in_and_no_bypass_router():
     out = render_edge(make_settings(), [AppEdge(m, "domain", m.install_auth_mode)], ("172.30.0.1", 8800))
     doc = yaml.safe_load(next(v for k, v in out.files.items() if k.endswith("better-ccflare.yml")))
     assert "app-better-ccflare-bypass" not in doc["http"]["routers"]
-    assert doc["http"]["routers"]["app-better-ccflare"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
+    assert doc["http"]["routers"]["app-better-ccflare"]["middlewares"] == ["hull-hsts@file", "hull-sso@file"]
 
 
 def test_only_v1_and_health_bypass_sso_and_not_a_longer_path():
@@ -90,7 +90,7 @@ def test_only_v1_and_health_bypass_sso_and_not_a_longer_path():
     rule = doc["http"]["routers"]["app-better-ccflare-bypass"]["rule"]
     assert "Path(`/v1`)" in rule and "PathPrefix(`/v1/`)" in rule and "Path(`/health`)" in rule
     assert "PathPrefix(`/v1`)" not in rule  # /v1x stays behind SSO
-    assert doc["http"]["routers"]["app-better-ccflare"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
+    assert doc["http"]["routers"]["app-better-ccflare"]["middlewares"] == ["hull-hsts@file", "hull-sso@file"]
 
 
 def _ctx(tmp_path, *, installed=True, exposure="domain", mode="sso+bypass"):
@@ -119,7 +119,7 @@ def test_no_active_key_fails_while_the_mode_leaves_v1_open(tmp_path, mode):
     _make_db(tmp_path, [("a", "hash-secret-1", 0)])
     r = cc.check_ccflare_api_keys(_ctx(tmp_path, mode=mode))
     assert r.status == "fail" and "hash-secret-1" not in r.summary + str(r.data)
-    assert mode in r.summary and "Require StackHull login" not in r.hint and "cs app login" not in r.hint
+    assert mode in r.summary and "Require StackHull login" not in r.hint and "hull app login" not in r.hint
     assert "PUT /api/apps/better-ccflare/auth-mode" in r.hint and "sso+strict" in r.hint
 
 

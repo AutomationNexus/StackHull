@@ -99,7 +99,7 @@ def test_unit_rewrite_keeps_a_custom_config(host):
     "/usr/local/bin/cs serve",                  # outside current/bin/
     "/opt/stackhull/venv-1.0.2/bin/cs serve",   # a pinned venv
     "/opt/stackhull/current/bin/python -m stackhull serve",  # another file in current/bin/
-    "/usr/bin/env cs serve",
+    "/usr/bin/env hull serve",
 ])  # fmt: skip
 def test_a_custom_exec_start_is_left_alone(host, exec_start):
     text = unit.render_unit(OLD).replace(f"{OLD} serve", exec_start)

@@ -1,4 +1,4 @@
-"""``cs install --take-over-route`` / ``--import`` and ``cs app takeover-undo`` through the real job runner."""
+"""``hull install --take-over-route`` / ``--import`` and ``hull app takeover-undo`` through the real job runner."""
 
 from __future__ import annotations
 

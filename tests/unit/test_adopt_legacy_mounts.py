@@ -105,12 +105,12 @@ def test_check_warns_with_the_redeploy_hint(tmp_path):
     assert res is not None and res.status == "warn"
     assert "radarr" in res.summary and "sonarr" in res.summary
     assert "restart or reboot" in res.summary and "redeployed" in res.summary
-    assert res.hint == "cs redeploy radarr; cs redeploy sonarr"
+    assert res.hint == "hull redeploy radarr; hull redeploy sonarr"
     assert res.data["apps"] == ["radarr", "sonarr"]
 
 
 def test_redeploy_lines_are_sorted_and_end_with_the_purge():
-    assert lm.redeploy_lines(["b", "a"]) == ["cs redeploy a", "cs redeploy b", "then `cs adopt --purge-old`"]
+    assert lm.redeploy_lines(["b", "a"]) == ["hull redeploy a", "hull redeploy b", "then `hull adopt --purge-old`"]
 
 
 def test_the_check_is_registered_for_the_doctor_phase():
@@ -131,9 +131,9 @@ def test_check_is_a_skipped_warn_when_docker_answers_with_an_error(tmp_path):
 def test_redeploy_lines_name_containers_when_there_are_no_app_ids():
     assert lm.redeploy_lines([], ["b", "a"]) == [
         "redeploy the app that owns container a", "redeploy the app that owns container b",
-        "then `cs adopt --purge-old`",
+        "then `hull adopt --purge-old`",
     ]
-    assert lm.redeploy_lines(["x"], ["a"]) == ["cs redeploy x", "then `cs adopt --purge-old`"]
+    assert lm.redeploy_lines(["x"], ["a"]) == ["hull redeploy x", "then `hull adopt --purge-old`"]
 
 
 def test_check_names_containers_without_an_app_label(tmp_path):

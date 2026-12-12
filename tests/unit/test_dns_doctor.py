@@ -118,8 +118,8 @@ def fake_client(monkeypatch, zone):
 def test_token_scope_paths(rt, monkeypatch):
     res = doctor.check_token_scope(ctx(rt))
     assert res.status == "fail" and "no Cloudflare token" in res.summary and "DNS:Edit" in res.hint
-    assert "cs cert cloudflare-token" in res.hint and "Domain & certs" in res.hint  # commands that exist
-    assert "cs dns token" not in res.hint
+    assert "hull cert cloudflare-token" in res.hint and "Domain & certs" in res.hint  # commands that exist
+    assert "hull dns token" not in res.hint
     rt.secrets.set(TOKEN_SECRET, TOKEN, kind="token")
     zone = Zone()
     fake_client(monkeypatch, zone)
@@ -180,7 +180,7 @@ def test_pending_review_counts_by_action(rt):
     store.queue_pending(rt.db, action="adopt", record_json='{"item":"b"}', reason="r")
     res = doctor.check_pending(ctx(rt))
     assert res.status == "warn" and res.summary.startswith("2 DNS change(s) wait for review")
-    assert "cs dns pending" in res.hint and res.data["pending"] == {"adopt": 1, "delete": 1}
+    assert "hull dns pending" in res.hint and res.data["pending"] == {"adopt": 1, "delete": 1}
 
 
 def test_v4_unproven_ok_warn_fail(rt):
@@ -189,7 +189,7 @@ def test_v4_unproven_ok_warn_fail(rt):
     health(rt, unknown_a=["plex.<zone>"], v6_only=["cs.<zone>"])
     res = doctor.check_v4_unproven(ctx(rt))
     assert res.status == "warn" and "not proven: plex.<zone>" in res.summary and "failed: cs.<zone>" in res.summary
-    assert "cs forwards" in res.hint
+    assert "hull forwards" in res.hint
     health(rt, unknown_a=["plex.<zone>"], unreachable=["plex.<zone>"])
     assert doctor.check_v4_unproven(ctx(rt)).status == "fail"
 
@@ -832,7 +832,7 @@ def test_mail_check_reads_dkim_through_the_generation_1_reader(rt, monkeypatch):
     sys.path.insert(0, str(Path(__file__).parent.parent / "contract"))
     from fakes.stalwart_jmap import FakeStalwartJmap
 
-    fake = FakeStalwartJmap("cs-admin@" + Z, "pw")
+    fake = FakeStalwartJmap("hull-admin@" + Z, "pw")
     fake.add("Domain", name=Z)
     _g1_rt(rt, monkeypatch, fake)
     out = mail.read_dkim_cached(rt, fresh=True, max_age_s=3600)

@@ -1,4 +1,4 @@
-"""``cs migrate --apply | --rollback | --finalize | --status`` (through the local API)."""
+"""``hull migrate --apply | --rollback | --finalize | --status`` (through the local API)."""
 
 from __future__ import annotations
 

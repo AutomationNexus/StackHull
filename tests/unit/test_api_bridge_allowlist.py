@@ -84,7 +84,7 @@ def test_the_refusal_is_logged_without_query_or_cookie(cli, caplog):
     logsetup._seen.clear()  # warn_limited remembers earlier tests' keys
     client = bridge(cli)
     with caplog.at_level("WARNING"):
-        client.get("/api/system/info?token=hunter2", headers={"Cookie": "cs_admin=sessionvalue"})
+        client.get("/api/system/info?token=hunter2", headers={"Cookie": "hull_admin=sessionvalue"})
     text = " ".join(r.getMessage() for r in caplog.records if "bridge request refused" in r.getMessage())
     assert "GET /api/system/info from 172.30.5.5" in text
     assert "hunter2" not in text and "sessionvalue" not in text

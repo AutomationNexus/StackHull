@@ -41,7 +41,7 @@ def methods(rt):
 
 
 def started(rt):
-    return rt.docker.inspect_container("cs-web")["State"]["StartedAt"]
+    return rt.docker.inspect_container("hull-web")["State"]["StartedAt"]
 
 
 def test_restart_moves_started_at_and_never_runs_compose_up(rt):
@@ -49,15 +49,15 @@ def test_restart_moves_started_at_and_never_runs_compose_up(rt):
     ctx = StubCtx(rt)
     stamps = restart_app(ctx, "web")
     assert started(rt) != before
-    assert stamps == {"cs-web": (before, started(rt))}
+    assert stamps == {"hull-web": (before, started(rt))}
     assert "compose_restart" in methods(rt) and "compose_up" not in methods(rt)
     assert ctx.text.count("health gate passed") == 1
 
 
 def test_restart_fails_when_started_at_is_unchanged(rt):
-    rt.docker.freeze_restart("cs-web")
+    rt.docker.freeze_restart("hull-web")
     ctx = StubCtx(rt)
-    with pytest.raises(LifecycleError, match="restart did not restart cs-web"):
+    with pytest.raises(LifecycleError, match="restart did not restart hull-web"):
         restart_app(ctx, "web")
     assert "health gate passed" not in ctx.text
     assert "compose_up" not in methods(rt)
@@ -71,10 +71,10 @@ def test_restart_needs_an_installed_app(life, server):
 
 def test_stop_then_start(rt):
     stop_app(StubCtx(rt), "web")
-    assert rt.docker.inspect_container("cs-web")["State"]["Status"] == "exited"
+    assert rt.docker.inspect_container("hull-web")["State"]["Status"] == "exited"
     ctx = StubCtx(rt)
     start_app(ctx, "web")
-    assert rt.docker.inspect_container("cs-web")["State"]["Status"] == "running"
+    assert rt.docker.inspect_container("hull-web")["State"]["Status"] == "running"
     assert ctx.text.count("health gate passed") == 1
     assert "compose_up" not in methods(rt)
 
@@ -82,7 +82,7 @@ def test_stop_then_start(rt):
 def test_start_fails_when_compose_start_fails(rt):
     stop_app(StubCtx(rt), "web")
     rt.docker.fail_next("compose_start", _bad())
-    with pytest.raises(LifecycleError, match="compose start failed for cs-web"):
+    with pytest.raises(LifecycleError, match="compose start failed for hull-web"):
         start_app(StubCtx(rt), "web")
 
 
@@ -123,7 +123,7 @@ def test_create_stopped_records_a_baseline_and_stays_stopped(rt):
     assert records.deployment_files(rt.db, active.id) is None
     redeploy.create_stopped(StubCtx(rt), "web")
     assert records.deployment_files(rt.db, active.id)
-    assert rt.docker.inspect_container("cs-web")["State"]["Status"] == "exited"
+    assert rt.docker.inspect_container("hull-web")["State"]["Status"] == "exited"
 
 
 def _revs(rt):

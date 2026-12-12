@@ -1,6 +1,6 @@
 """The gluetun render; VPN-off output stays byte-identical.
 
-The per-app "own" sidecar is gone: a VPN app is a member of the shared tunnel ``cs-vpn-gluetun``,
+The per-app "own" sidecar is gone: a VPN app is a member of the shared tunnel ``hull-vpn-gluetun``,
 so every tunnel property here is checked on ``render_shared_vpn`` and every app property on the member.
 """
 
@@ -66,7 +66,7 @@ def member(app_id, exposure="lan", manifest=None, settings=SETTINGS):
 
 
 def tunnel(group=WG_TUNNEL, members=None, secrets=ALL_SECRETS, settings=SETTINGS):
-    """Render ``cs-vpn`` for ``group`` with ``members`` (default: qbittorrent on the LAN)."""
+    """Render ``hull-vpn`` for ``group`` with ``members`` (default: qbittorrent on the LAN)."""
     members = [member("qbittorrent")] if members is None else members
     return render_shared_vpn(group, members, Settings.model_validate(settings), secrets)
 
@@ -163,19 +163,19 @@ def test_the_image_is_the_repo_pin():
 def test_credentials_are_references_in_gluetun_and_absent_from_the_app():
     result = tunnel()
     env = gluetun(result)["environment"]
-    assert env["WIREGUARD_PRIVATE_KEY"] == "${CS_SECRET__VPN_WIREGUARD_PRIVATE_KEY:?missing}"
-    assert env["WIREGUARD_PRESHARED_KEY"] == "${CS_SECRET__VPN_WIREGUARD_PRESHARED_KEY:?missing}"
+    assert env["WIREGUARD_PRIVATE_KEY"] == "${HULL_SECRET__VPN_WIREGUARD_PRIVATE_KEY:?missing}"
+    assert env["WIREGUARD_PRESHARED_KEY"] == "${HULL_SECRET__VPN_WIREGUARD_PRESHARED_KEY:?missing}"
     assert "OPENVPN_USER" not in env
     app = render("qbittorrent", ON)
-    assert not any("CS_SECRET__VPN" in str(v) for v in services(app)["qbittorrent"].get("environment", {}).values())
-    assert not any(k.startswith("CS_SECRET__VPN") for k in app.env_vars)
-    assert result.env_vars["CS_SECRET__VPN_WIREGUARD_PRIVATE_KEY"] == "vpn.wireguard_private_key"
+    assert not any("HULL_SECRET__VPN" in str(v) for v in services(app)["qbittorrent"].get("environment", {}).values())
+    assert not any(k.startswith("HULL_SECRET__VPN") for k in app.env_vars)
+    assert result.env_vars["HULL_SECRET__VPN_WIREGUARD_PRIVATE_KEY"] == "vpn.wireguard_private_key"
 
 
 def test_the_preshared_key_is_optional_and_left_out_when_unset():
     result = tunnel(secrets=frozenset({"wireguard_private_key"}))
     assert "WIREGUARD_PRESHARED_KEY" not in gluetun(result)["environment"]
-    assert "CS_SECRET__VPN_WIREGUARD_PRESHARED_KEY" not in result.env_vars
+    assert "HULL_SECRET__VPN_WIREGUARD_PRESHARED_KEY" not in result.env_vars
 
 
 def test_render_hash_ignores_a_credential_value_but_not_which_ones_exist():

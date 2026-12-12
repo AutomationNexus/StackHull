@@ -67,7 +67,7 @@ def test_parse_refuses_an_answer_that_is_not_a_release_list():
 
 
 def test_parse_strips_control_characters_and_caps_a_body():
-    """An escape sequence in upstream notes never reaches `cs` output or the panel."""
+    """An escape sequence in upstream notes never reaches `hull` output or the panel."""
     notes = app_notes.parse([rel("v1.0.0", "a\x1b[2Jb\x07c\n\rd" + "x" * 20000)])
     assert notes[0].text.startswith("a[2Jbc\nd") and len(notes[0].text) == app_notes.NOTE_TEXT_CAP
 
@@ -381,11 +381,11 @@ def test_a_manifest_risk_outranks_one_read_from_the_notes(cli, cheap_hash, tmp_p
     write_app(root, "a")
     api = make_api(cli, apps={})
     deploy(api.rt, "a", {"main": ("example.test/a", "1.0.0", OLD)})
-    risks = '[{at: 2.0.0, kind: migration, note: run cs migrate}]'
+    risks = '[{at: 2.0.0, kind: migration, note: run hull migrate}]'
     (root / "a" / "app.yml").write_text(app_yaml(REPO, risks), encoding="utf-8")
     api.rt.registry = Registry.load(root)
     put_row(api.rt, "a")
     answers(monkeypatch, rel("2.0.0", "**Breaking:** the config moved"))
     out = api.client().get("/api/updates/a/notes").json()
-    assert out["risk"] == {"kind": "migration", "note": "run cs migrate"}
+    assert out["risk"] == {"kind": "migration", "note": "run hull migrate"}
     assert out["notes"][0]["risk"] == {"kind": "breaking", "note": "the config moved"}  # the note's own

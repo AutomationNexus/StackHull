@@ -1,4 +1,4 @@
-"""``health._address`` reaches an observe-only app on ``cs-observe``: StackHull network, then link, then vpn."""
+"""``health._address`` reaches an observe-only app on ``hull-observe``: StackHull network, then link, then vpn."""
 
 from __future__ import annotations
 
@@ -29,11 +29,11 @@ def info(project, nets):
     ({"stackhull": "", OBS: "10.1.0.2"}, "10.1.0.2"),
 ])  # fmt: skip
 def test_the_address_order_is_cs_then_link_then_vpn(nets, want):
-    assert health._address(rt(), "cs-grafana", info("cs-grafana", nets)) == want
+    assert health._address(rt(), "hull-grafana", info("hull-grafana", nets)) == want
 
 
 def test_an_observe_only_container_is_probed_on_its_link_ip(monkeypatch):
-    loki = info("cs-loki", {OBS: "10.1.0.3"})
+    loki = info("hull-loki", {OBS: "10.1.0.3"})
     loki["State"] = {"Status": "running"}
     seen = {}
 
@@ -47,7 +47,7 @@ def test_an_observe_only_container_is_probed_on_its_link_ip(monkeypatch):
 
     monkeypatch.setattr(health.socket, "create_connection", connect)
     r = SimpleNamespace(settings=rt().settings, docker=SimpleNamespace(inspect_container=lambda n: loki))
-    res = health._one(r, "cs-loki", health.TcpProbe(container="main", port=3100), {})
+    res = health._one(r, "hull-loki", health.TcpProbe(container="main", port=3100), {})
     assert seen["addr"] == ("10.1.0.3", 3100) and res.ok, res
 
 
@@ -55,5 +55,5 @@ def test_a_container_on_no_reachable_network_says_so_without_naming_the_cs_netwo
     r = SimpleNamespace(settings=rt().settings,
                         docker=SimpleNamespace(inspect_container=lambda n: {"State": {"Status": "running"},
                                                                             "NetworkSettings": {"Networks": {}}}))  # fmt: skip
-    res = health._one(r, "cs-loki", health.TcpProbe(container="main", port=3100), {})
-    assert not res.ok and res.detail == "container cs-loki has no address this host can reach"
+    res = health._one(r, "hull-loki", health.TcpProbe(container="main", port=3100), {})
+    assert not res.ok and res.detail == "container hull-loki has no address this host can reach"

@@ -1,4 +1,4 @@
-"""``cs adopt``: the app links are synced through the running service and checked when an adoption finishes."""
+"""``hull adopt``: the app links are synced through the running service and checked when an adoption finishes."""
 
 from __future__ import annotations
 
@@ -71,14 +71,14 @@ def _apply(host, links):
 def test_a_broken_link_fails_the_adoption_but_leaves_it_applied(tmp_path):
     host = build(tmp_path)
     client = FakeClient(BROKEN)
-    with pytest.raises(LinksBroken, match="cs links sync") as err:
+    with pytest.raises(LinksBroken, match="hull links sync") as err:
         _apply(host, _check(client))
     assert isinstance(err.value, AdoptError)  # the CLI maps it to a non-zero exit
     assert Ledger.newest(host.run_root).state == "applied"
     assert client.posted == [("/api/links/sync-all", {})]
     text = "\n".join(host.out)
     assert "qbittorrent ← radarr (webhook-sink): error — radarr returned 401" in text
-    assert "1 of 2 broken" in text and "`cs links sync`" in text
+    assert "1 of 2 broken" in text and "`hull links sync`" in text
     assert text.index("adoption complete") < text.index("1 of 2 broken")
 
 
@@ -103,7 +103,7 @@ def test_an_unreachable_service_only_warns(tmp_path, failure):
 
     ledger = _apply(host, lambda out, held: adopt_links.check(factory, out, held=held))
     assert ledger.state == "applied"
-    assert any(line.startswith("warning: the app links could not be synced") and "`cs links sync`" in line
+    assert any(line.startswith("warning: the app links could not be synced") and "`hull links sync`" in line
                for line in host.out)  # fmt: skip
 
 
@@ -185,8 +185,8 @@ def test_no_sync_is_queued_while_an_app_still_mounts_the_old_state_dir(tmp_path)
     assert client.posted == [], "a sync could restart a consumer that cannot start again until redeployed"
     assert "links: 2 read, 1 not ok; not synced while 1 app(s) or container(s) still mount the old state dir" in host.out
     assert "  qbittorrent ← radarr (webhook-sink): error — radarr returned 401" in host.out
-    assert host.out[-1] == "redeploy the listed apps, then run `cs links sync`"
-    assert "cs redeploy homepage" in "\n".join(host.out)
+    assert host.out[-1] == "redeploy the listed apps, then run `hull links sync`"
+    assert "hull redeploy homepage" in "\n".join(host.out)
 
 
 def test_no_sync_is_queued_when_docker_could_not_tell_which_apps_hold_the_old_dir():

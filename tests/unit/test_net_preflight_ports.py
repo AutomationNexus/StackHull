@@ -54,7 +54,7 @@ def test_free_ports_are_ok(tmp_path):
 
 def test_443_held_by_cs_traefik_is_ok(tmp_path):
     d = FakeDocker()
-    owned(d, "cs-traefik", "traefik", 443)
+    owned(d, "hull-traefik", "traefik", 443)
     r = check_privileged_ports(ctx(tmp_path, ss_line(443, "docker-proxy", 9), d))
     assert r.status == "ok"
 
@@ -86,7 +86,7 @@ def test_operator_bind_below_1024(tmp_path):
     assert r.status == "fail" and "53/udp on 127.0.0.53 held by systemd-resolve" in r.summary
     # a bind of 53/udp held by the same app's own container is ok
     d = FakeDocker()
-    owned(d, "cs-adguard", "adguard", 53, "udp", "0.0.0.0")
+    owned(d, "hull-adguard", "adguard", 53, "udp", "0.0.0.0")
     own = HostBind("udp", 53, "v4", WILDCARD["v4"], "main", 53)
     c2 = ctx(tmp_path, ss_line(53, "docker-proxy", 6, "0.0.0.0", "udp"), d)
     assert check_privileged_ports(c2, binds=[own], app_id="adguard").status == "ok"

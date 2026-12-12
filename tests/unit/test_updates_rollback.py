@@ -110,7 +110,7 @@ def test_rollback_restores_the_previous_stack_config_and_digests(upd):
     rec = run_rollback(upd)
     assert rec.status == "succeeded", rec.error
     assert (tree_hash(upd.stack), tree_hash(upd.cfg)) == before
-    assert upd.rt.docker.inspect_container("cs-web")["Config"]["Image"].endswith(OLD)
+    assert upd.rt.docker.inspect_container("hull-web")["Config"]["Image"].endswith(OLD)
     assert [d["status"] for d in upd.deployments()] == ["active", "rolled_back"]
     (snap,) = upd.snaps()
     assert upd.read_snap(snap)["outcome"] == "restored"
@@ -160,7 +160,7 @@ def test_a_failed_rollback_keeps_the_snapshot_a_source(upd):
     applied_update(upd)
     upd.rt.docker.fail_next("compose_up", ComposeResult(False, 1, ("boom",), 0.0))
     rec = run_rollback(upd)
-    assert rec.status == "failed" and "cs update web --rollback" in rec.error
+    assert rec.status == "failed" and "hull update web --rollback" in rec.error
     assert upd.read_snap(upd.snaps()[0])["outcome"] == "applied"
     assert [e for e, _ in upd.events if e == "update_failed"]
     assert run_rollback(upd).status == "succeeded"  # fixed: run it again
@@ -255,7 +255,7 @@ def test_interrupted_update_can_be_rolled_back(upd):
     before = (tree_hash(upd.stack), tree_hash(upd.cfg))
     interrupted_update(upd)
     assert tree_hash(upd.stack) != before[0]  # the new render is on disk ...
-    assert upd.rt.docker.inspect_container("cs-web")["Config"]["Image"].endswith(NEW)  # ... and running
+    assert upd.rt.docker.inspect_container("hull-web")["Config"]["Image"].endswith(NEW)  # ... and running
     assert [d["status"] for d in upd.deployments()] == ["active", "failed"]  # ... but the old row is active
     (snap,) = upd.snaps()
     assert upd.read_snap(snap)["outcome"] == "interrupted"
@@ -265,7 +265,7 @@ def test_interrupted_update_can_be_rolled_back(upd):
     rec = run_rollback(upd)
     assert rec.status == "succeeded", rec.error
     assert (tree_hash(upd.stack), tree_hash(upd.cfg)) == before
-    assert upd.rt.docker.inspect_container("cs-web")["Config"]["Image"].endswith(OLD)
+    assert upd.rt.docker.inspect_container("hull-web")["Config"]["Image"].endswith(OLD)
     assert [d["status"] for d in upd.deployments()] == ["active", "failed"]  # nothing to swap: rev 1 stayed active
     assert upd.read_snap(snap)["outcome"] == "restored"
     row = upd.rt.db.connection().execute("SELECT * FROM activity WHERE action = 'update.restored'").fetchone()
@@ -324,7 +324,7 @@ def test_the_interrupted_update_shows_in_attention_until_rolled_back(upd):
     interrupted_update(upd)
     (item,) = interrupted_items(upd)
     assert (item["id"], item["severity"], item["app_id"]) == ("update.interrupted:web", "warning", "web")
-    assert "cs update web --rollback" in item["detail"] and item["action"]["to"] == "/apps/web"
+    assert "hull update web --rollback" in item["detail"] and item["action"]["to"] == "/apps/web"
     assert run_rollback(upd).status == "succeeded"
     assert interrupted_items(upd) == []
 

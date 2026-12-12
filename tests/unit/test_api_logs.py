@@ -21,7 +21,7 @@ from stackhull.net.ports import APP_LABEL
 def api(cli):
     a = make_api(cli, apps={"web": {}, "alpha": {}})
     d = a.rt.docker
-    for n, app in (("cs-web", "web"), ("cs-web-db", "web"), ("cs-alpha", "alpha")):
+    for n, app in (("hull-web", "web"), ("hull-web-db", "web"), ("hull-alpha", "alpha")):
         d.add_container(n, labels={MANAGED_LABEL: "true", APP_LABEL: app})
     d.add_container("stray", labels={APP_LABEL: "web"})  # not managed
     yield a
@@ -49,9 +49,9 @@ def get(api, **params):
 
 def test_main_and_sidecar_lines_are_marked_by_stream(api):
     d = api.rt.docker
-    d.add_log_lines("cs-web", ["hello"])
-    d.add_log_lines("cs-web", ["oops"], stream="stderr")
-    d.add_log_lines("cs-web-db", ["sidecar line"])
+    d.add_log_lines("hull-web", ["hello"])
+    d.add_log_lines("hull-web", ["oops"], stream="stderr")
+    d.add_log_lines("hull-web-db", ["sidecar line"])
     got = events(get(api))
     assert [(e["type"], e.get("stream"), e.get("line")) for e in got] == [
         ("log", "stdout", "hello"), ("log", "stderr", "oops"), ("end", None, None),
@@ -62,11 +62,11 @@ def test_main_and_sidecar_lines_are_marked_by_stream(api):
 
 def test_another_apps_container_or_raw_name_is_refused(api):
     d = api.rt.docker
-    for param in ("alpha", "cs-alpha", "stray", "nope", "../x"):
+    for param in ("alpha", "hull-alpha", "stray", "nope", "../x"):
         assert get(api, container=param).status_code == 404
     assert get(api).status_code == 200
     assert api.client().get("/api/apps/nope/logs").status_code == 404
-    assert not [c for c in d.calls if c.method == "log_stream" and c.args["container"] != "cs-web"]
+    assert not [c for c in d.calls if c.method == "log_stream" and c.args["container"] != "hull-web"]
 
 
 def test_tail_above_the_cap_is_clamped_not_refused(api):
@@ -79,7 +79,7 @@ def test_tail_above_the_cap_is_clamped_not_refused(api):
 
 def test_a_registered_secret_is_redacted_before_the_line_is_cut(api):
     redaction.register_secret_value("test-value-1234")
-    api.rt.docker.add_log_lines("cs-web", ["token=test-value-1234 ok"])
+    api.rt.docker.add_log_lines("hull-web", ["token=test-value-1234 ok"])
     r = get(api)
     assert "test-value-1234" not in r.text and events(r)[0]["line"]
 
@@ -111,11 +111,11 @@ def test_a_stream_error_ends_with_an_error_event_without_the_cause(api):
 
 def test_disconnect_closes_the_stream_and_joins_the_worker(api):
     d = api.rt.docker
-    d.add_log_lines("cs-web", ["first"])
+    d.add_log_lines("hull-web", ["first"])
     released = []
 
     async def run():
-        agen = sse.log_events(lambda: d.log_stream("cs-web", tail=10, follow=True),
+        agen = sse.log_events(lambda: d.log_stream("hull-web", tail=10, follow=True),
                               lambda: released.append(1), heartbeat=0.05)
         first = await asyncio.wait_for(agen.__anext__(), 5)
         assert b'"first"' in first
@@ -338,7 +338,7 @@ def test_the_grep_value_is_in_no_cs_log_record(api, jlog, caplog):
 
 
 def test_grep_on_the_container_route_keeps_only_matching_lines(api):
-    api.rt.docker.add_log_lines("cs-web", ["alpha one", "beta two", "alpha three"])
+    api.rt.docker.add_log_lines("hull-web", ["alpha one", "beta two", "alpha three"])
     got = events(get(api, grep="alpha"))
     assert [e["line"] for e in got if e["type"] == "log"] == ["alpha one", "alpha three"]
     assert all("ts" not in e for e in got)
@@ -377,7 +377,7 @@ def test_a_client_disconnect_closes_the_journal_stream(api, monkeypatch):
 
 def test_since_is_bounded_and_reaches_docker_and_journalctl(api, jlog):
     d = api.rt.docker
-    d.add_log_lines("cs-web", ["hello"])
+    d.add_log_lines("hull-web", ["hello"])
     assert get(api, since=-1).status_code == 422
     assert get(api, since=2_592_001).status_code == 422
     before = int(time.time())
@@ -390,7 +390,7 @@ def test_since_is_bounded_and_reaches_docker_and_journalctl(api, jlog):
 
 
 def test_container_frames_are_byte_identical_without_the_new_parameters(api):
-    api.rt.docker.add_log_lines("cs-web", ["hello"])
+    api.rt.docker.add_log_lines("hull-web", ["hello"])
     expected = (
         sse.frame({"type": "log", "stream": "stdout", "line": "hello", "truncated": False})
         + sse.frame({"type": "end"})
