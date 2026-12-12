@@ -241,7 +241,7 @@ class _Activity:
 
 
 class _Checklist:
-    """Read-only: whether the operator ticked one of the app's own checklist items (LINKS section 8)."""
+    """Read-only: whether the operator ticked one of the app's own checklist items."""
 
     def __init__(self, ctx: HookContext, is_done: Callable[[str], bool]) -> None:
         self._c, self._is_done = ctx, is_done

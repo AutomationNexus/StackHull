@@ -1,4 +1,4 @@
-"""Credentials of an app: list, reveal, rotate, re-harvest and set (ARCH section 21).
+"""Credentials of an app: list, reveal, rotate, re-harvest and set.
 
 No response, log line, job parameter or activity row carries a value, except the one reveal answer.
 Every answer is ``Cache-Control: no-store`` (the API middleware does it; the reveal sets it too).

@@ -23,6 +23,7 @@ from stackhull.core import locks, naming
 from stackhull.core.runtime import bridge_endpoint
 from stackhull.core.secrets import SecretNotFound
 from stackhull.lifecycle import records
+from stackhull.core import naming
 
 log = logging.getLogger(__name__)
 
