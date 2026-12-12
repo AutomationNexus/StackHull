@@ -285,7 +285,9 @@ links sync (`cs links sync`, or the nightly one). Prometheus reads the daemon on
 severity. Each item has `id` (stable across polls, for example `app.unhealthy:sonarr`), `kind`, `severity`
 (`critical`, `warning`, `info`), `title`, `detail` (redacted, one sentence), `app_id`, `since` and `action`
 (`{label, to}` with `to` an in-app path, or null). The order is severity, then kind, then id. The kinds are
-`app.unhealthy`, `app.exited`, `vpn.namespace`, `job.failed`, `update.available`, `selfupdate.available`,
+`app.unhealthy`, `app.exited`, `vpn.namespace`, `vpn.tunnel` (the shared VPN tunnel runs but its health check
+reads unhealthy), `docker.unreachable` (the Docker daemon cannot be reached; a warning that turns critical once
+the loss has lasted three minutes), `job.failed`, `update.available`, `selfupdate.available`,
 `selfupdate.failed`, `cert.expiring`, `backup.stale`, `disk.low`, `net.segment`, `jobs.stalled` (a queued
 job has waited more than 30 minutes to start; the detail names it and how long the running job has
 been going, so a legitimately long job is not mistaken for a fault), `jobs.overdue` (a running job past
@@ -298,7 +300,9 @@ stopped part way and was not restored since; `cs update <app> --rollback` or the
 clears it, as does a later update that applies, a redeploy of the app that succeeds, or the
 stack being back on its recorded render; see [updates and backups](updates-and-backups.md)), `jobs.interrupted`
 (a job a manager stop or restart cut off in the last 24 hours, grouped by kind and app; it says whether the job
-had started and how to repeat it, and clears once the same kind succeeds for that app) and
+had started and how to repeat it, and clears once the same kind succeeds for that app, or for an interrupted
+update once a rollback of that app succeeds; a started update or
+rollback of an app that `update.interrupted` already reports is left to that item, any other one is listed here) and
 `source.error` (a check that
 could not run; the cause is in the manager log, never in the response). The answer is cached for 15 seconds, so
 polling it is cheap; it writes nothing and never asks the network.

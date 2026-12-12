@@ -30,6 +30,7 @@ SEVERITIES = ("critical", "warning", "info")
 _clock: Callable[[], float] = time.monotonic  # test seam
 _STALE_BACKUP = timedelta(hours=48)  # twice the daily schedule
 _JOB_WINDOW = timedelta(hours=24)
+_UPDATE_KINDS = frozenset({"update.apply", "update.rollback"})  # their mid-flight cut-off has its own item
 # a queued job older than this means the workers are held by something that is not finishing
 _QUEUE_STALL = timedelta(minutes=30)
 
@@ -251,7 +252,12 @@ def _jobs_interrupted(ctx: Ctx) -> list[Item]:
 
     A queued system job of a replayable kind runs again at the next start and never lands here; what does is an
     operator's queued action, a job that had already started, or a row too old or too redacted to run again. A
-    later success of the same kind for the same app clears the group.
+    later success of the same kind for the same app clears the group; an interrupted update is also cleared by a
+    later successful rollback (the advised way out), never the other way round: an update that found nothing to do
+    still succeeds. A started update or rollback
+    of an app that ``update.interrupted`` reports is left to that item (one warning, whose advice is a rollback).
+    Any other one is reported here: one that died before it left a restore point open, or a rollback of an applied
+    update.
     """
     from stackhull.core.jobs import RETRIABLE
     from stackhull.core.redaction import MASK
@@ -259,14 +265,21 @@ def _jobs_interrupted(ctx: Ctx) -> list[Item]:
     conn = ctx.rt.db.connection()
     cutoff = (ctx.now - _JOB_WINDOW).isoformat(timespec="seconds").replace("+00:00", "Z")
     groups: dict[tuple[str, str | None], list[Any]] = {}
+    try:
+        restoring = _interrupted_updates(ctx)
+    except Exception:  # the update item cannot tell: list every row here rather than hide one
+        restoring = {}
     for r in conn.execute("SELECT id, kind, app_id, params_json, started_at, finished_at FROM jobs"
                           " WHERE status = 'interrupted' AND finished_at >= ? ORDER BY id", (cutoff,)):  # fmt: skip
+        if r["kind"] in _UPDATE_KINDS and r["started_at"] and r["app_id"] in restoring:
+            continue  # ``update.interrupted`` reports this app: it says to roll back, not to retry
         groups.setdefault((r["kind"], r["app_id"]), []).append(r)
     out = []
     for (kind, app_id), rows in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")):
+        clears = [kind, "update.rollback"] if kind == "update.apply" else [kind, kind]  # one way only
         later = conn.execute(
-            "SELECT 1 FROM jobs WHERE kind = ? AND app_id IS ? AND status = 'succeeded' AND id > ? LIMIT 1",
-            (kind, app_id, rows[-1]["id"])).fetchone()  # fmt: skip
+            "SELECT 1 FROM jobs WHERE kind IN (?, ?) AND app_id IS ? AND status = 'succeeded' AND id > ? LIMIT 1",
+            (*clears, app_id, rows[-1]["id"])).fetchone()  # fmt: skip
         if later:
             continue
         n = len(rows)
@@ -363,6 +376,24 @@ def _jobs_overdue(ctx: Ctx) -> list[Item]:
     return out
 
 
+def _interrupted_updates(ctx: Ctx) -> dict[str, dict[str, Any]]:
+    """Return the installed apps with an open interrupted-update restore point, by app id, once per build.
+
+    ``update.interrupted`` reports exactly these, and ``jobs.interrupted`` leaves their started update rows to it,
+    so the two sources read one answer and cannot drift apart.
+    """
+    from stackhull.updates import apply  # inside: updates imports lifecycle
+
+    if "interrupted_updates" not in ctx.memo:
+        found: dict[str, dict[str, Any]] = {}
+        for app_id in sorted(records.installed_apps(ctx.rt.db)):
+            snap = apply.interrupted_restore_point(ctx.rt, app_id)
+            if snap is not None:
+                found[app_id] = snap
+        ctx.memo["interrupted_updates"] = found
+    return ctx.memo["interrupted_updates"]
+
+
 def _update_interrupted(ctx: Ctx) -> list[Item]:
     """Report each installed app whose newest update stopped mid-flight and was not restored since.
 
@@ -373,13 +404,8 @@ def _update_interrupted(ctx: Ctx) -> list[Item]:
     clears it (a backup restore does not: it puts back the config only), as does the stack being back on its
     recorded render before any rollback started.
     """
-    from stackhull.updates import apply  # inside: updates imports lifecycle
-
     out = []
-    for app_id in sorted(records.installed_apps(ctx.rt.db)):
-        snap = apply.interrupted_restore_point(ctx.rt, app_id)
-        if snap is None:
-            continue
+    for app_id, snap in _interrupted_updates(ctx).items():
         job = snap.get("job_id")
         how = "was being rolled back when the manager stopped" if snap.get("outcome") == "rolling_back" \
             else "stopped before it finished"  # fmt: skip
@@ -569,6 +595,7 @@ def collect(rt: Any, *, now: datetime | None = None) -> dict[str, Any]:
     docs: list[dict[str, Any]] = []
     daemon = _SOURCES.get("docker.unreachable")  # last: it reports the episode the checks below record
     daemon_down = False
+    daemon_errors = False  # any DockerUnavailable this build, even one after the list answered
 
     def failed(name: str, exc: Exception) -> None:
         warn_limited(log, f"attention:{name}", "attention source %s failed: %s", name,
@@ -585,15 +612,21 @@ def collect(rt: Any, *, now: datetime | None = None) -> dict[str, Any]:
             docs.extend([_check(i) for i in fn(ctx)])  # all of a source's items or none
         except Exception as exc:  # a source must never take the route down
             failed(name, exc)
-            if isinstance(exc, DockerUnavailable) and daemon is not None:
+            # the daemon is down only when the container list itself failed; another call's DockerUnavailable after
+            # a list that answered (a one-off inspect error) is that source's own error, not an episode step
+            listed = isinstance(ctx.memo.get("containers"), dict)
+            daemon_errors = daemon_errors or isinstance(exc, DockerUnavailable)
+            if isinstance(exc, DockerUnavailable) and daemon is not None and not listed:
                 if not daemon_down:
                     docker_watch.note_down()  # one episode step per build, not one per failing source
                 daemon_down = True
                 continue  # the one daemon-down item reports it
             docs.append(source_error(name))
     if daemon is not None:
-        if not daemon_down and isinstance(ctx.memo.get("containers"), dict):
-            docker_watch.note_ok()  # the daemon answered this build: any episode ends
+        if not daemon_errors and isinstance(ctx.memo.get("containers"), dict):
+            # the daemon answered every call this build: any episode ends. A build where the list answered but a
+            # later call could not reach it neither opens nor ends one, so a slow daemon does not flap the episode.
+            docker_watch.note_ok()
         try:
             docs.extend([_check(i) for i in daemon(ctx)])
         except Exception as exc:  # it runs outside the loop, so it keeps the same guarded contract
