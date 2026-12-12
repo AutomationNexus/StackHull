@@ -572,11 +572,11 @@ def sync(ctx: Any, scope: dict[str, Any] | None = None, *, force_secrets: bool =
 def _sync_daemon(ctx: Any) -> None:
     """Keep Prometheus's scrape of the daemon current after every sync (WP-339b); a failure never fails the sync."""
     try:
-        from stackhull.links import daemon_scrape  # noqa: PLC0415 - it imports the hook context
+        from stackhull.links import daemon_scrape  # it imports the hook context
 
         if daemon_scrape.run(ctx):
             ctx.log("daemon scrape files synced (Prometheus restarts when they changed)")
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         if type(exc).__name__ == "JobCancelled":
             raise
         ctx.log(f"daemon scrape not synced: {type(exc).__name__}")
@@ -594,13 +594,13 @@ def _clear_degraded(rt: Any, scope: dict[str, Any], errored: set[str]) -> None:
     if narrow:
         return
     try:
-        from stackhull.lifecycle import switch_state  # noqa: PLC0415 - the lifecycle imports this module
+        from stackhull.lifecycle import switch_state  # the lifecycle imports this module
 
         if scope.get("app"):
             switch_state.clear_degraded(rt.db, {scope["app"]} - errored)
         else:
             switch_state.clear_degraded(rt.db, None, keep=errored)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log.debug("degraded flag not cleared: %s", exc)
 
 
@@ -698,7 +698,7 @@ def _switch_job(ctx: Any, want: dict[str, str]) -> None:
             conn.execute("DELETE FROM links WHERE id = ?", (row["id"],))
     _ensure_rows(rt, [(cons, cap, new)])
     with rt.db.transaction() as conn:  # the operator's choice is no longer a kept leftover report
-        conn.execute("UPDATE links SET status = 'pending', last_error = NULL"
+        conn.execute("UPDATE links SET status = 'pending', last_error = NULL"  # nosec B608 - fixed SQL fragment
                      " WHERE consumer = ? AND capability = ? AND provider = ?"
                      f" AND (mode = 'auto' OR (mode = 'manual' AND {kept.SQL}))",  # a manual row keeps its own status
                      (cons, cap, new, kept.MARK))  # fmt: skip
