@@ -1,6 +1,6 @@
-"""WP-277 (D49): a link to a provider's sidecar that a Stackhull update added waits for the provider's redeploy.
+"""WP-277 (D49): a link to a provider's sidecar that a StackHull update added waits for the provider's redeploy.
 
-A Stackhull self-update never redeploys an app (ADR-051). qBittorrent, updated, declares a ``metrics`` provide served by an
+A StackHull self-update never redeploys an app (ADR-051). qBittorrent, updated, declares a ``metrics`` provide served by an
 ``exporter`` sidecar, but it keeps its old deployment until the operator redeploys it, so no ``exporter`` container
 exists. The link is not ``ok`` (nothing answers) and not an ``error`` the reconciler retries forever: it stops at the
 ``checklist`` with the step to take, keeps what it had written, and syncs once the redeploy created the container.
@@ -37,12 +37,12 @@ AFTER = BEFORE.replace("exposure:", """sidecars:
   exporter: { image: example.com/expprov-exporter, tag: "1", runs_as: image, essential: false }
 exposure:""") + "provides: [{ capability: metrics, container: exporter, port: 8090, path: /metrics }]\n"
 REFS = [{"kind": "scrape", "id": "expprov", "name": "http://expprov-exporter:8090/metrics"}]
-WHY = ("expprov: its exporter container is not deployed yet (added by a Stackhull update); "
+WHY = ("expprov: its exporter container is not deployed yet (added by a StackHull update); "
        "redeploy expprov (cs redeploy expprov) and this syncs")
 
 
 def define(rt, text):
-    """Write ``expprov``'s manifest and make the registry read it, as the next Stackhull version's wheel does."""
+    """Write ``expprov``'s manifest and make the registry read it, as the next StackHull version's wheel does."""
     (rt.root / "expprov" / "app.yml").write_text(text, encoding="utf-8")
     reload(rt, rt.root)
 
@@ -97,7 +97,7 @@ def test_the_message_says_added_by_an_update_only_for_a_container_the_deployment
     redeploy_app(StubCtx(srt), "expprov")  # the exporter now has an image ref ...
     srt.docker.containers.pop("cs-expprov-exporter")  # ... but its container is gone (removed by hand)
     sync(LinkCtx(srt))
-    assert only(srt)["last_error"] == WHY.replace(" (added by a Stackhull update)", "")
+    assert only(srt)["last_error"] == WHY.replace(" (added by a StackHull update)", "")
 
 
 def test_the_redeploy_creates_the_exporter_and_the_requeued_sync_goes_ok(srt):

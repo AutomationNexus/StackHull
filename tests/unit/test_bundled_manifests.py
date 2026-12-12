@@ -73,7 +73,7 @@ def test_the_own_login_pack_declares_logins():
 # Apps that set ``own_login`` with no probe of the login (no ``login_check``, no staged ``setup_check``), each with why.
 _OWN_LOGIN_WITHOUT_PROBE = {
     "plex": "the sign-in is the plex.tv account claim; Plex has no local password for a probe to try",
-    "rustdesk": "no web UI: own_login is its client password, which Stackhull never claims",
+    "rustdesk": "no web UI: own_login is its client password, which StackHull never claims",
 }
 
 

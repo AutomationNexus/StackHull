@@ -24,7 +24,7 @@ test('the last plan says when it ran, the row has its status and owner, and a ke
   expect(screen.getByRole('table', { name: 'DNS records' })).toHaveTextContent('waits for review')
   expect(screen.getByText(/The last run's plan, 10:00\. 3 records are in sync\./)).toBeInTheDocument()
   const table = screen.getByRole('table', { name: 'DNS records' })
-  expect(within(table).getByText('Stackhull')).toBeInTheDocument()
+  expect(within(table).getByText('StackHull')).toBeInTheDocument()
   expect(within(table).getByText('v4')).toBeInTheDocument()
 })
 

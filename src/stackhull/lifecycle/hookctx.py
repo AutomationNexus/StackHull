@@ -66,7 +66,7 @@ class AppView:
     http_port: int | None
     host: str | None = None  # the host the edge routes it on (ADR-077: Plex advertises it)
     # the migration cut it over from v1 (its active deployment's refs are marked adopted/v1, WP-119): the v1
-    # install's own logins and users were kept, so a name Stackhull would have created is not known to exist (WP-192)
+    # install's own logins and users were kept, so a name StackHull would have created is not known to exist (WP-192)
     adopted: bool = False
     generation: int = 0  # the manifest generation this host runs (D32, WP-215c): a hook may branch on it
 
@@ -83,7 +83,7 @@ class SettingsView:
     umask: str
     network: str
     categories: tuple[str, ...] = ()
-    subnets: tuple[str, ...] = ()  # the Stackhull network's subnets (set by system.setup)
+    subnets: tuple[str, ...] = ()  # the StackHull network's subnets (set by system.setup)
     libraries: tuple[str, ...] = ()  # ``media.libraries`` (plex creates its sections from them, ADR-056)
     mta_sts_mode: str = "testing"  # ``dns.mta_sts_mode`` (stalwart writes its MTA-STS policy with it, WP-200)
     dns_mode: str = "off"  # ``dns.mode``: stalwart writes the MTA-STS policy only when it is not ``off`` (WP-205)

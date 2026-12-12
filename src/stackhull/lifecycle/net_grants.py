@@ -30,7 +30,7 @@ _DURATION = re.compile(r"^\s*(\d+)\s*([mhMH])\s*$")
 
 
 class GrantRefused(Exception):
-    """A grant, extension or revoke the operator asked for that Stackhull refuses (the message says why)."""
+    """A grant, extension or revoke the operator asked for that StackHull refuses (the message says why)."""
 
 
 def parse_minutes(text: str) -> int:

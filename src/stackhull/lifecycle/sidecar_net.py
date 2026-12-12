@@ -1,7 +1,7 @@
 """The internal sidecar network of a shared-VPN member, as it runs (ADR-079, WP-178).
 
 A member's sidecars live on ``cs-<app>-vpn``, which ``cs-vpn-gluetun`` joins; an app off the VPN keeps them on
-the default Stackhull network. These reads say whether the running containers and the network match that, by name only.
+the default StackHull network. These reads say whether the running containers and the network match that, by name only.
 They never change anything: ``shared_vpn`` creates and removes the network, a redeploy moves the sidecars.
 """
 
@@ -46,7 +46,7 @@ SUBNETS = "other subnets than the stored ones"  # the one drift a redeploy heals
 
 
 def want_v6(rt: Any) -> bool:
-    """Say whether a sidecar network is created with IPv6 (it follows the Stackhull network's mode)."""
+    """Say whether a sidecar network is created with IPv6 (it follows the StackHull network's mode)."""
     return rt.settings.network.v6_mode != "off"
 
 
@@ -114,7 +114,7 @@ def problems(rt: Any, m: Any) -> list[tuple[str, str]]:
     member, inner, default = on_shared(rt, m.id), vpn.sidecar_network(m.id), stack_net.home(rt.db, m, rt.settings.network.name)
     out = []
     for key in sorted(m.vpn_sidecars):
-        if getattr(m.vpn_sidecars[key], "network_mode", None):  # host networking: on no Stackhull network at all
+        if getattr(m.vpn_sidecars[key], "network_mode", None):  # host networking: on no StackHull network at all
             continue
         info = rt.docker.inspect_container(container_name(m.id, key))
         mode = str(((info or {}).get("HostConfig") or {}).get("NetworkMode") or "")

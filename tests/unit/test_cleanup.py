@@ -66,7 +66,7 @@ def test_active_and_previous_deployment_digests_are_kept_an_older_one_is_a_candi
     out = cleanup.preview(rt)
     assert [c["digest"] for c in out["candidates"]] == [dg("1")]
     assert out["candidates"][0] == {"repo": REPO_A, "tag": "", "digest": dg("1"), "size": 100,
-                                    "reason": "old image of a Stackhull repository"}  # fmt: skip
+                                    "reason": "old image of a StackHull repository"}  # fmt: skip
     assert {k["app"]: k["digests"] for k in out["kept_rollback"]} == {"a": [dg("2"), dg("3")], "b": [dg("9")]}
     assert out["expires_in"] == 600
 

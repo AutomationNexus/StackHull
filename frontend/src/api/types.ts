@@ -1640,7 +1640,7 @@ export interface paths {
         put?: never;
         /**
          * Dns Restore
-         * @description Restore the Stackhull records of a backup; needs a recent re-auth. Over the write cap is a 409 unless ``force``.
+         * @description Restore the StackHull records of a backup; needs a recent re-auth. Over the write cap is a 409 unless ``force``.
          */
         post: operations["dns_restore_api_dns_backups__backup_id__restore_post"];
         delete?: never;
@@ -3374,7 +3374,7 @@ export interface paths {
          * Remove Alias
          * @description Drop an alias (D31): its route goes with the next ``edge.apply``; its DNS record is never deleted here.
          *
-         *     ``dns.reconcile`` is queued (unless DNS is off): a record Stackhull no longer wants is a delete, and every delete
+         *     ``dns.reconcile`` is queued (unless DNS is off): a record StackHull no longer wants is a delete, and every delete
          *     waits in the DNS review for the operator.
          */
         delete: operations["remove_alias_api_switch_groups__group__aliases__label__delete"];
@@ -6477,7 +6477,7 @@ export interface components {
         };
         /**
          * ExternalRouteCreate
-         * @description ``POST`` body; a new route defaults to the Stackhull login (SSO).
+         * @description ``POST`` body; a new route defaults to the StackHull login (SSO).
          */
         ExternalRouteCreate: {
             /**
@@ -7459,7 +7459,7 @@ export interface components {
         };
         /**
          * ManagedRefOut
-         * @description An entry Stackhull created in the consumer; mode ``off`` deletes exactly these.
+         * @description An entry StackHull created in the consumer; mode ``off`` deletes exactly these.
          */
         ManagedRefOut: {
             /** Id */
@@ -7798,7 +7798,7 @@ export interface components {
          * MountRequirement
          * @description What a declared path needs from the mount table (ADR-071).
          *
-         *     ``managed`` (the default) is a path Stackhull creates and owns: it carries no identity,
+         *     ``managed`` (the default) is a path StackHull creates and owns: it carries no identity,
          *     so a legacy declaration without a policy keeps today's behaviour. ``required_external`` must be
          *     present and identity-matching; ``optional_external`` may be absent and an identity is optional.
          */

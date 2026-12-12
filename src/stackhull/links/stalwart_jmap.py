@@ -34,7 +34,7 @@ MAX_REDIRECTS = 3
 # the forwarded-header answer (both the 0.x migration's answers file and the JMAP Http singleton use it)
 FORWARDED_IP_SOURCE = "xForwardedFor"
 FORWARDED_HOPS = 1
-LISTENERS = {  # name -> (port, protocol, implicitTls, useTls): the six listeners Stackhull manages (STALWART-SPEC 2)
+LISTENERS = {  # name -> (port, protocol, implicitTls, useTls): the six listeners StackHull manages (STALWART-SPEC 2)
     "smtp": (25, "smtp", False, True),
     "submissions": (465, "smtp", True, True),
     "submission": (587, "smtp", False, True),
@@ -374,7 +374,7 @@ class StalwartJmap:
                         apply: bool = True) -> JmapPlan:  # fmt: skip
         """Ensure a ``Certificate`` that reads ``cert_path``/``key_path`` from disk, and make it the default.
 
-        Whether Stalwart re-reads the files on its own is U4; Stackhull restarts the app after a renewal.
+        Whether Stalwart re-reads the files on its own is U4; StackHull restarts the app after a renewal.
         """
         want = {"certificate": {"@type": "File", "filePath": cert_path},
                 "privateKey": {"@type": "File", "filePath": key_path}}  # fmt: skip

@@ -77,7 +77,7 @@ def test_positions_are_app_data_outside_the_image_directory_and_the_config_is_th
 
 
 def test_it_has_no_login_so_it_is_a_signed_in_domain_page_or_internal_never_a_lan_port(manifest):
-    """WP-262: the domain behind Stackhull SSO by default, internal on request, and no `lan` (its UI lists every target)."""
+    """WP-262: the domain behind StackHull SSO by default, internal on request, and no `lan` (its UI lists every target)."""
     assert (manifest.exposure.default, manifest.exposure.allowed) == ("domain", ("internal", "domain"))
     assert (manifest.auth.default, manifest.auth_allowed) == ("sso", ("sso",))
     assert not manifest.own_login and manifest.login_check is None

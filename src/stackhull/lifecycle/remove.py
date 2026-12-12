@@ -1,7 +1,7 @@
 """Remove one app: ``compose down`` for ``cs-<id>`` only; config, data, secrets and network stay.
 
 An app that reads the Docker API (``docker_api: read``) also loses its socket-proxy volume, the one named volume
-Stackhull makes: ``compose down`` keeps it and it holds a unix socket, never data (WP-261b).
+StackHull makes: ``compose down`` keeps it and it holds a unix socket, never data (WP-261b).
 """
 
 from __future__ import annotations

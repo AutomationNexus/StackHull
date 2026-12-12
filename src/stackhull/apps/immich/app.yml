@@ -109,7 +109,7 @@ secrets:
 # operator signs in themselves or puts the password back under Credentials, and the CS sign-in stays in front until then
 checklist:
   - id: admin-password
-    title: "Immich: sign in as admin (or add the admin password under Credentials) so Stackhull can manage it"
+    title: "Immich: sign in as admin (or add the admin password under Credentials) so StackHull can manage it"
     unless_secret: admin_password
 snapshot: { stop: true, exclude: [ml-cache] }
 auto_update: { default: true }
