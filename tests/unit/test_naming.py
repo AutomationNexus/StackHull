@@ -65,8 +65,8 @@ DERIVED = {
 FIXED = {
     "PACKAGE": "stackhull",
     "LONG_CLI": "stackhull",
-    "INTERNAL_EXEC": "cs",
-    "INSTALL_TARGET": "/opt/stackhull/current/bin/cs",
+    "INTERNAL_EXEC": "stackhull",
+    "INSTALL_TARGET": "/opt/stackhull/current/bin/stackhull",
     "LABEL_PREFIX": "io.stackhull.",
     "PANEL_HOST_DEFAULT": "cs",
 }
@@ -96,7 +96,7 @@ def test_names_are_built_from_one_tag():
         for t in node.targets if isinstance(t, ast.Name)
     }
     assert literals & set(DERIVED) == set()
-    assert literals >= {"TAG", "PACKAGE", "INTERNAL_EXEC", "LABEL_PREFIX", "PANEL_HOST_DEFAULT"}
+    assert literals >= {"TAG", "PACKAGE", "LABEL_PREFIX", "PANEL_HOST_DEFAULT"}
     assert _assigned_names() >= set(DERIVED) | set(FIXED)
     # The builders follow the same tag.
     assert naming.env("STATE_DIR") == "CS_STATE_DIR"
