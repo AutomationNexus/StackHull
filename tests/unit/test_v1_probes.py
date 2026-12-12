@@ -320,7 +320,7 @@ SOLVERS = {"flaresolverr": "flaresolverr", "172.30.0.9": "flaresolverr"}
     ({"name": "FS", "implementation": "FlareSolverr", "host": "http://FlareSolverr:8191"},
      ("takeover", "flaresolverr", "FlareSolverr (CS)")),
     ({"name": "FlareSolverr (CS)", "implementation": "FlareSolverr", "host": "http://flaresolverr:8191/"},
-     ("untouched", None, None)),  # already Stackhull's
+     ("untouched", None, None)),  # already StackHull's
     ({"name": "FlareSolverr (StackHull)", "implementation": "FlareSolverr", "host": "http://flaresolverr:8191/"},
      ("untouched", None, None)),  # either display suffix counts as ours
     ({"name": "FS", "implementation": "FlareSolverr", "host": "http://172.30.0.9:8191/"}, ("untouched", None, None)),

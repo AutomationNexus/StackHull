@@ -137,7 +137,7 @@ def plan_setup(rt: Any, values: SetupValues) -> SetupPlan:
 
     net, mode = cur.network, values.v6_mode or cur.network.v6_mode
     live = rt.docker.network_inspect(net.name)
-    own = _live_subnets(live or {})  # the Stackhull network's own subnets are not a clash
+    own = _live_subnets(live or {})  # the StackHull network's own subnets are not a clash
     taken = ipam.taken_for(rt, "core", own)  # the host, Docker (but this network), every stored subnet (WP-320)
     try:
         if values.v4_subnet and str(net.v4_subnet) != values.v4_subnet:

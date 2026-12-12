@@ -8,8 +8,8 @@ The rules, by the exposure the app lands on:
 
 * ``domain``: an app with no login of its own always gets its SSO mode (the only mode it has). An app with one keeps
   the mode it had when it comes from ``internal`` (the mode was kept for exactly this move), and takes its manifest
-  default when it comes from ``lan`` (a LAN port skips Stackhull sign-in, so the stored ``app`` was inert there).
-* ``lan``: refused for an app with a web page and no login of its own, whatever the manifest says (a LAN port skips Stackhull
+  default when it comes from ``lan`` (a LAN port skips StackHull sign-in, so the stored ``app`` was inert there).
+* ``lan``: refused for an app with a web page and no login of its own, whatever the manifest says (a LAN port skips StackHull
   sign-in, so nothing would stand in front of it). An app with a login of its own runs on it (``auth_mode: app``).
 * ``internal``: no route and nothing published; the stored mode is kept for a later move back.
 
@@ -25,7 +25,7 @@ from typing import Any
 from stackhull.lifecycle import exposure_default, status
 
 EXPOSURES = ("internal", "lan", "domain")
-SIGNIN_CS, SIGNIN_OWN, SIGNIN_NONE = "cs", "own", "none"  # behind Stackhull sign-in / the app's own login / no sign-in to speak of
+SIGNIN_CS, SIGNIN_OWN, SIGNIN_NONE = "cs", "own", "none"  # behind StackHull sign-in / the app's own login / no sign-in to speak of
 
 NOT_ALLOWED, NEEDS_DOMAIN, LAN_NO_LOGIN = "not_allowed", "needs_domain", "lan_no_login"
 
@@ -70,7 +70,7 @@ def refusal(m: Any, settings: Any, exposure_to: str) -> MoveRefused | None:
     if exposure_to == "domain" and not settings.edge.domain:
         return MoveRefused(NEEDS_DOMAIN, exposure_default.needs_domain_message(m))
     if exposure_to == "lan" and m.http_port and not m.own_login:
-        return MoveRefused(LAN_NO_LOGIN, f"{m.name} has no login of its own, and a LAN port skips the Stackhull "
+        return MoveRefused(LAN_NO_LOGIN, f"{m.name} has no login of its own, and a LAN port skips the StackHull "
                            "sign-in: put it on your domain, or keep it internal.")  # fmt: skip
     return None
 
@@ -94,7 +94,7 @@ def _auth_to(m: Any, exposure_from: str, stored: str, exposure_to: str) -> str:
     sso = m.sso_mode
     if exposure_to == "domain":
         if not m.own_login:
-            return sso or stored  # Stackhull sign-in is the only mode it has
+            return sso or stored  # StackHull sign-in is the only mode it has
         if sso is None:
             return "app" if "app" in m.auth_allowed else stored  # its own login is the only mode it has
         if exposure_from == "internal" and stored in m.auth_allowed:
@@ -105,7 +105,7 @@ def _auth_to(m: Any, exposure_from: str, stored: str, exposure_to: str) -> str:
             return stored
         return m.auth.default
     if exposure_to == "lan" and m.own_login and "app" in m.auth_allowed:
-        return "app"  # a LAN port skips Stackhull sign-in: the app's own login is what is there
+        return "app"  # a LAN port skips StackHull sign-in: the app's own login is what is there
     return stored
 
 

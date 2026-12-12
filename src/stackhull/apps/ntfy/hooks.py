@@ -4,10 +4,10 @@ Notes
 -----
 ntfy is provisioned by its config file alone (no exec into the container, no API call): the ``admin`` user and the
 publish-only ``cs-bot`` user are ``auth-users``, ``cs-bot`` may only write ``cs-*`` topics (``auth-access``) and holds
-one token (``auth-tokens``). ntfy accepts a token only as ``tk_`` plus 29 characters of ``[-_A-Za-z0-9]``, which Stackhull's
+one token (``auth-tokens``). ntfy accepts a token only as ``tk_`` plus 29 characters of ``[-_A-Za-z0-9]``, which StackHull's
 own secret generator does not make, so ``pre_install`` makes it (once: a redeploy never changes it).
 
-``cs-bot`` has no password anyone can use (WP-261b). Stackhull only ever sends its token, so its ``auth-users`` entry holds a
+``cs-bot`` has no password anyone can use (WP-261b). StackHull only ever sends its token, so its ``auth-users`` entry holds a
 bcrypt-shaped hash of nothing: 53 characters made from the token with HMAC-SHA-512, which no password hashes to, and
 which is not the admin hash (the admin password therefore never logs in as ``cs-bot``). ntfy takes a hash by its
 shape alone (the ``$2a$`` prefix, a cost of at least 10 and 53 characters of the bcrypt alphabet) and only compares
@@ -19,7 +19,7 @@ changes nothing, and an upgraded install switches to it at the next ``configure`
 that first render is the safe deny-all config with the admin login alone (no ``cs-bot``, no rule, no token). The hook
 renders the same template again with the token and the ``cs-bot`` hash, and the stack keeps a hook-written file, so
 the hook owns ``server.yml`` from then on. ``configure`` renders it again on every redeploy, so a template that
-changed with a Stackhull update reaches ntfy; a changed file restarts the container here (a ``configure`` write is never
+changed with a StackHull update reaches ntfy; a changed file restarts the container here (a ``configure`` write is never
 followed by a restart). The public URL is an env var of the container, not a line of this file, so a changed domain
 follows through the normal redeploy.
 

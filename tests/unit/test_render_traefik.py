@@ -63,7 +63,7 @@ def with_host(m, host):
 
 @pytest.mark.parametrize("exposure", ["internal", "lan", "domain"])
 def test_traefik_is_on_the_cs_network_and_cs_observe(exposure):
-    """WP-261d (ADR-093): Prometheus scrapes Traefik on 8082 over cs-observe; its routes stay on the Stackhull network."""
+    """WP-261d (ADR-093): Prometheus scrapes Traefik on 8082 over cs-observe; its routes stay on the StackHull network."""
     m = load_manifest(ROOT / "src/stackhull/apps/traefik/app.yml")
     doc = yaml.safe_load(render_app(m, ctx(exposure=exposure), {}).compose_yaml)
     nets = doc["services"]["traefik"]["networks"]

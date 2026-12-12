@@ -190,7 +190,7 @@ test('@fake-only visual: store install dialog, an app with its own login', async
     await expect(dialog).toBeVisible()
     await expect(dialog.getByText('Securing… then switches to its own login')).toBeVisible()
     await dialog.getByText('Advanced').click()
-    await expect(dialog.getByLabel('Require Stackhull login')).toBeChecked()
+    await expect(dialog.getByLabel('Require StackHull login')).toBeChecked()
   }
   const failures = await cases(page, info, 'store-install-own-login', open)
   await expect(dialog).toBeHidden()
@@ -239,7 +239,7 @@ const LEGACY_REFUSED = {
   ...LEGACY_EXPOSURE,
   options: LEGACY_EXPOSURE.options.map((o) => o.exposure !== 'lan' ? o : exposureOption('lan', {
     auth_mode: 'app', signin: 'own', lan_port: 8989, risks: [],
-    refusal: 'Sonarr has no login of its own, and a LAN port skips the Stackhull sign-in', refusal_code: 'lan_no_login',
+    refusal: 'Sonarr has no login of its own, and a LAN port skips the StackHull sign-in', refusal_code: 'lan_no_login',
   })),
 }
 // a LAN app whose Internal option would close a port that needs a router forward: the note sits under the radio, and
@@ -282,7 +282,7 @@ test('@fake-only visual: app settings with a grandfathered app and LAN refused',
   test.setTimeout(120_000)
   await openSettings(page, LEGACY_REFUSED)
   const notice = page.getByRole('region', { name: 'Legacy host ports' })
-  await expect(notice).toContainText('a LAN port skips the Stackhull sign-in')
+  await expect(notice).toContainText('a LAN port skips the StackHull sign-in')
   await expect(notice.getByRole('button', { name: 'Move to LAN' })).toBeDisabled()
   expectNoFailures(await cases(page, info, 'app-settings-legacy-refused'))
 })

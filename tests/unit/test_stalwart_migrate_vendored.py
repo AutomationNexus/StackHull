@@ -156,7 +156,7 @@ def test_other_macros_still_refuse_next_to_a_certificate_leftover(stub, tmp_path
     ("file", "/opt/certs/../etc/x", "%{file:/opt/certs/../etc/x}% is outside /opt/stalwart"),
     ("file", "/opt/certs", "%{file:/opt/certs}% is outside /opt/stalwart"),
     ("file", "relative.pem", "%{file:relative.pem}% is outside /opt/stalwart"),
-    ("env", "HOME", "%{env:HOME}% would read the Stackhull process environment"),
+    ("env", "HOME", "%{env:HOME}% would read the StackHull process environment"),
 ])  # fmt: skip
 def test_the_macro_classifier_truth_table(kind, arg, want):
     assert steps.classify_macro(kind, arg) == want

@@ -31,10 +31,10 @@ Runtime = Annotated[Any, Depends(get_runtime)]
 REFUSALS = {  # the ``error_class`` of an apply refusal (WP-208) -> the sentence the operator reads
     "downgrade_refused": "That version is older than the one running, so nothing was changed.",
     "blocked": "This update would reach a version the catalog blocks, so nothing was changed. "
-               "Update Stackhull; a release that handles this raises the tested version.",
+               "Update StackHull; a release that handles this raises the tested version.",
     "major_requires_allow": "This is a major update: read the release notes and confirm it to apply it.",
     "unidentified": "The new image matches no known release, so nothing was changed.",
-    "untested_requires_allow": "This version is newer than Stackhull has tested: confirm it to apply it anyway.",
+    "untested_requires_allow": "This version is newer than StackHull has tested: confirm it to apply it anyway.",
     "unverified_version": "The running version could not be identified, so this may be older than what runs now: "
                           "confirm it to apply it.",
 }
@@ -87,7 +87,7 @@ class UpdateOut(BaseModel):
     release_notes_url: str | None = None  # the manifest's link template filled for the offer; never fetched
     notes_source: str | None = None  # the GitHub repository the app's own notes are read from (WP-250)
     risk: Risk | None = None  # the manifest's warning for this move (breaking or migration); shown red
-    ceiling: str | None = None  # the newest line Stackhull has tested (WP-349); None: no ceiling applies
+    ceiling: str | None = None  # the newest line StackHull has tested (WP-349); None: no ceiling applies
     ceiling_exempt: str | None = None  # why no ceiling applies to this container (rolling browsers, helper images)
     untested_tag: str | None = None  # a newer release above the ceiling: offered, never applied automatically
     untested_version: str | None = None

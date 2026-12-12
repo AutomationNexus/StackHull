@@ -60,7 +60,7 @@ def placement(m: Any, settings: Any, existing: Any,
     elif existing is not None:
         auth = m.effective_auth_mode(existing.auth_mode)
     else:
-        # a login-policy app starts behind the Stackhull sign-in (WP-261i); a fixture or an empty stand-in has no such mode
+        # a login-policy app starts behind the StackHull sign-in (WP-261i); a fixture or an empty stand-in has no such mode
         auth = getattr(m, "install_auth_mode", None) or m.auth.default
     merged = options.effective(getattr(existing, "options", None) if existing is not None else None,
                                c.get("options") or {})  # fmt: skip
@@ -98,12 +98,12 @@ def exposure_risks(m: Any, exposure: str | None, auth_mode: str | None = None, *
                    publishes: Iterable[Any] = ()) -> tuple[str, ...]:  # fmt: skip
     """Return the risks of putting ``m`` on ``exposure`` (WP-261c, WP-261g, WP-323a), in ``RISK_CODES`` order.
 
-    A LAN port skips Stackhull's sign-in and speaks plain http, so three things can go wrong there: ``no_login`` (the app has
+    A LAN port skips StackHull's sign-in and speaks plain http, so three things can go wrong there: ``no_login`` (the app has
     no login of its own, so anyone on the network is in), ``first_visitor_admin`` (its own login is not set up yet:
     whoever opens it first takes control, as the administrator or with the first API key) and ``needs_https`` (the
     app wants a secure context).
 
-    On a ``domain`` only ``first_visitor_admin`` can apply, and only when ``auth_mode`` is ``app``: with no Stackhull sign-in
+    On a ``domain`` only ``first_visitor_admin`` can apply, and only when ``auth_mode`` is ``app``: with no StackHull sign-in
     in front, whoever opens the page first takes control, anywhere on the internet. An app behind SSO (any other
     ``auth_mode``, or ``None``: the caller did not say) is not exposed that way. ``internal`` publishes nothing, so
     it has no risk of its own: only ``internal_ports_closed``, when ``publishes`` names the ports the landing would
@@ -125,7 +125,7 @@ def exposure_risks(m: Any, exposure: str | None, auth_mode: str | None = None, *
 
 
 def lan_without_login(m: Any, exposure: str | None) -> bool:
-    """Report whether ``m`` at ``exposure`` is a LAN port with no login behind it (a LAN port skips Stackhull's sign-in)."""
+    """Report whether ``m`` at ``exposure`` is a LAN port with no login behind it (a LAN port skips StackHull's sign-in)."""
     return NO_LOGIN in exposure_risks(m, exposure)
 
 
@@ -154,7 +154,7 @@ def risk_message(m: Any, code: str, exposure: str | None = "lan", *, ports: Sequ
     """
     name = m.name
     if code == NO_LOGIN:
-        return (f"{name} has no login of its own, and a LAN port skips the Stackhull sign-in: "
+        return (f"{name} has no login of its own, and a LAN port skips the StackHull sign-in: "
                 "anyone on your network can open it.")  # fmt: skip
     if code == INTERNAL_PORTS_CLOSED:
         if not ports:
