@@ -10,6 +10,7 @@ import pytest
 from _cutover_helpers import build_world
 from _lifecycle_helpers import StubCtx
 
+from stackhull.core import naming
 from stackhull.core.systemd import Systemd
 from stackhull.core.unit import UNIT_NAME
 from stackhull.migrate import finalize
@@ -116,7 +117,8 @@ def test_the_old_name_link_is_added_only_when_nothing_provides_it(x, tmp_path):
         pytest.skip("this account cannot create symlinks (Windows without the privilege)")
     x.env.host = SimpleNamespace(which=lambda n: "/usr/bin/pipx" if n == "pipx" else None, manager_dirs=())
     assert fin(x).data["facts"]["finalize"]["linked"] is True
-    assert (x.links / "cognitivesystems").is_symlink()
+    link = x.links / "cognitivesystems"
+    assert link.is_symlink() and link.readlink() == x.links / naming.CLI  # the command this release installs
 
 
 def test_an_existing_provider_blocks_the_link(x):
