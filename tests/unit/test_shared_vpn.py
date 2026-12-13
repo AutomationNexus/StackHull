@@ -238,6 +238,38 @@ def test_a_stale_allow_list_counts_as_a_pending_change(life):
     assert shared_vpn._tunnel_ports_stale(rt) is False  # a forwarding provider never renders the key
 
 
+def test_an_update_refuses_a_moved_listen_port_on_a_custom_tunnel(life, monkeypatch):
+    # the whole wiring, end to end: a rendered custom tunnel, a moved setting, the update gate
+    from stackhull.updates import apply
+
+    rt = life.build(qb={"port": 8080, "capabilities": ["vpn"], "settings": [TORRENT_PORT],
+                        "ports": [{"setting": "torrent_port", "proto": "tcp", "p2p": True}]})  # fmt: skip
+    records.upsert_app(rt.db, "vpn", options={"vpn": CUSTOM}, exposure="internal", auth_mode="none")
+    rt.secrets.set("vpn.wireguard_private_key", "synthetic-wg-key", kind="password", owner_app="vpn")
+    monkeypatch.setattr(shared_vpn, "_held", lambda: (shared_vpn.LOCK,))
+    up, rt.docker.tunnel_health = rt.docker.compose_up, "healthy"
+
+    def compose_up(project, stack_dir, **kw):
+        res = up(project, stack_dir, **kw)
+        if str(project) == "hull-vpn" and res.ok and rt.docker.inspect_container(vpn.SHARED_CONTAINER):
+            rt.docker.set_health(vpn.SHARED_CONTAINER, rt.docker.tunnel_health)
+        return res
+
+    monkeypatch.setattr(rt.docker, "compose_up", compose_up)
+    opts = {"vpn": dict(SHARED), "settings": {"torrent_port": 42069}}
+    records.upsert_app(rt.db, "qb", options=opts, exposure="lan", auth_mode="none")
+    records.mark_installed(rt.db, "qb", 1)
+    records.set_desired_state(rt.db, "qb", "running")
+    alloc.allocate_app(rt, rt.registry.get("qb"), opts, "lan")
+    shared_vpn.reconcile(StubCtx(rt), "qb")
+    assert shared_vpn.member_pending(rt, "qb") is False  # freshly reconciled: nothing pending
+    moved = {**opts, "settings": {"torrent_port": 42024}}
+    records.upsert_app(rt.db, "qb", options=moved, exposure="lan", auth_mode="none")
+    assert shared_vpn.member_pending(rt, "qb") is True  # the running tunnel still opens 42069
+    with pytest.raises(apply._Step, match="redeploy qb first"):
+        apply._Update._render(SimpleNamespace(rt=rt, id="qb"))
+
+
 def test_a_sidecar_p2p_port_never_reaches_the_tunnel(life, monkeypatch):
     # only the main container is in the tunnel's namespace: a sidecar listener would be a dead hole on tun0
     rt = life.build(qb={"port": 8080, "capabilities": ["vpn"],

@@ -345,14 +345,22 @@ def _tunnel_ports_stale(rt: Any) -> bool:
     changed listen-port setting is a pending tunnel change even though no host bind moves. Without this an
     update applied before the tunnel is re-rendered would recreate the app on its new port while gluetun
     kept the old one open, silently dropping inbound peers.
+
+    The running tunnel decides, not the stored group: a save that switches the provider away from ``custom``
+    leaves the running tunnel on the old allow-list until its own redeploy, and that window is covered too.
     """
     wanted = sorted(a for a in deployed(rt) if a in set(records.installed_apps(rt.db)))
-    if not wanted or group(rt).get("provider") != "custom":
-        return False  # only a custom provider renders the key; nothing deployed means nothing to compare
-    info = rt.docker.inspect_container(vpn.SHARED_CONTAINER, include_env=True)
+    if not wanted:
+        return False  # nothing deployed, nothing to compare
+    try:
+        info = rt.docker.inspect_container(vpn.SHARED_CONTAINER, include_env=True)
+    except (DockerError, DockerUnavailable):
+        return False  # cannot read the tunnel: no verdict, and the update's own pull would report a dead daemon
     if not info:
         return False  # no tunnel to be stale; joining is a pending change of its own
     env = dict(str(e).split("=", 1) for e in ((info.get("Config") or {}).get("Env") or []) if "=" in str(e))
+    if "FIREWALL_VPN_INPUT_PORTS" not in env and group(rt).get("provider") != "custom":
+        return False  # neither the running nor the stored tunnel renders the key
     live = {int(p) for p in env.get("FIREWALL_VPN_INPUT_PORTS", "").split(",") if p.strip().isdigit()}
     return live != set(input_ports(rt, wanted))
 
