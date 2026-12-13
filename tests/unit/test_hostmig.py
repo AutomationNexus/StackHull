@@ -686,6 +686,15 @@ def test_the_sink_env_renames_the_variable_and_keeps_its_value(tmp_path: Path) -
     )
 
 
+def test_the_sink_env_rewrite_keeps_the_files_mode(tmp_path: Path) -> None:
+    path = tmp_path / "webhooks.env"
+    path.write_text(f"{naming.OLD_ENV_PREFIX}SINK_ALPHA_KEY='s3cret'\n", encoding="utf-8")
+    path.chmod(0o640)
+    before = path.stat().st_mode & 0o7777
+    hostmig._rewrite_sink_env(path)
+    assert path.stat().st_mode & 0o7777 == before
+
+
 def test_stored_names_are_rewritten_in_place(db: Any) -> None:
     _stack_network(db, "sonarr", f"{naming.OLD_TAG}-sonarr")
     db.connection().execute(
