@@ -175,6 +175,16 @@ def test_a_clean_host_plans_nothing(paths: StatePaths, tmp_path: Path) -> None:
     assert plan.summary() == "no pre-rename objects found"
 
 
+def test_the_cli_report_plans_through_the_read_only_wrapper(paths: StatePaths, db: Any) -> None:
+    from stackhull.migrate.readonly import ReadOnlyDocker
+
+    docker = _old_host(paths, db)
+    plan = hostmig.plan_host(
+        ReadOnlyDocker(docker), paths, _old_settings(), db, bin_dir=paths.root / "bin"
+    )
+    assert plan.actions  # the wrapper exposes every read the report needs (compose_ls included)
+
+
 def test_a_mixed_host_plans_the_ordered_work(paths: StatePaths, db: Any) -> None:
     docker = _old_host(paths, db)
     qbit = paths.stacks / "qbittorrent" / "files" / "webhooks.env"
