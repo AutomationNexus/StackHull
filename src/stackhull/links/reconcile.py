@@ -718,6 +718,11 @@ def _covers_ntfy(scope: dict[str, Any]) -> bool:
 
 
 def _job(ctx: Any, params: dict[str, Any]) -> None:
+    from stackhull.core import hostmig
+
+    if hostmig.migration_pending(ctx.runtime.paths):  # the rename rewrites the managed refs this sync writes
+        ctx.log("the links are not synced while the host rename is unfinished")
+        return
     if params.get("unlink"):
         _unlink_job(ctx, int(params["link_id"]))
     elif params.get("switch"):

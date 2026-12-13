@@ -967,6 +967,11 @@ def _job(ctx: Any, params: dict[str, Any]) -> None:
     """
     ctx = _MaskedCtx(ctx)  # compose streams through ctx.log: mask it here so no path can bypass _mask
     rt = ctx.runtime
+    from stackhull.core import hostmig
+
+    if hostmig.migration_pending(rt.paths):  # the rename recreates the networks the segments join
+        ctx.log("network segmentation is not retried while the host rename is unfinished")
+        return
     for attempt in range(1, LOCK_ATTEMPTS + 1):
         names = _lock_names(rt)
         with ctx.locked(*names):  # nothing is held here, so ``network`` first never trips the order check
