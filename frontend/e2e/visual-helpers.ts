@@ -64,18 +64,18 @@ export async function invariants(page: Page, width: number): Promise<string[]> {
       return false
     }
     for (const el of Array.from(document.body.getElementsByTagName('*'))) {
-      const cs = getComputedStyle(el)
-      const hx = cs.overflowX === 'hidden' || cs.overflowX === 'clip'
-      const hy = cs.overflowY === 'hidden' || cs.overflowY === 'clip'
+      const style = getComputedStyle(el)
+      const hx = style.overflowX === 'hidden' || style.overflowX === 'clip'
+      const hy = style.overflowY === 'hidden' || style.overflowY === 'clip'
       if (!hx && !hy) continue
       const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim()
       if (!text) continue
       const r = el.getBoundingClientRect()
-      if (r.width <= 1 || r.height <= 1 || cs.visibility === 'hidden' || hiddenByAncestor(el)) continue // visually hidden
+      if (r.width <= 1 || r.height <= 1 || style.visibility === 'hidden' || hiddenByAncestor(el)) continue // visually hidden
       const over = (hx && el.scrollWidth > el.clientWidth + 1) || (hy && el.scrollHeight > el.clientHeight + 1)
       if (!over) continue
       const named = `${el.getAttribute('title') ?? ''} ${el.getAttribute('aria-label') ?? ''}`
-      if (cs.textOverflow === 'ellipsis' && named.includes(text)) continue // an ellipsis with its full text in the name
+      if (style.textOverflow === 'ellipsis' && named.includes(text)) continue // an ellipsis with its full text in the name
       bad.push(`clipped text: ${describe(el)} "${text.slice(0, 60)}"`)
     }
     return bad
@@ -94,17 +94,17 @@ export async function invariants(page: Page, width: number): Promise<string[]> {
     const ring = await page.evaluate(() => {
       const el = document.activeElement
       if (!el || el === document.body || el.id === 'focus-start') return null
-      const cs = getComputedStyle(el)
+      const style = getComputedStyle(el)
       // The focus box-shadow token, resolved the way the browser serialises it (the build may minify the colour).
       const probe = document.createElement('i')
       probe.style.boxShadow = '0 0 0 3px var(--accent-tint)'
       document.body.append(probe)
       const token = getComputedStyle(probe).boxShadow
       probe.remove()
-      const outline = cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0
-      const shadow = cs.boxShadow !== 'none' && cs.boxShadow.includes(token)
+      const outline = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0
+      const shadow = style.boxShadow !== 'none' && style.boxShadow.includes(token)
       const label = `${el.tagName.toLowerCase()} "${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 40)}"`
-      return { ok: outline || shadow, label: `${label} (outline ${cs.outlineStyle} ${cs.outlineWidth}; shadow ${cs.boxShadow}; token ${token})` }
+      return { ok: outline || shadow, label: `${label} (outline ${style.outlineStyle} ${style.outlineWidth}; shadow ${style.boxShadow}; token ${token})` }
     })
     if (ring === null) break // fewer than five stops on this page
     if (!ring.ok) out.push(`no visible focus ring on Tab stop ${i + 1}: ${ring.label}`)
@@ -147,16 +147,16 @@ export async function hoverContrast(page: Page): Promise<string[]> {
       const n = (s.match(/-?[\d.]+/g) ?? []).map(Number)
       return s.startsWith('color(') ? n.slice(0, 3).map((v) => v * 255) : n // color(srgb r g b) is 0-1
     }
-    const cs = getComputedStyle(el)
-    const [r, g, b, a = 1] = parse(cs.backgroundColor)
-    const [tr, tg, tb] = parse(cs.color)
+    const style = getComputedStyle(el)
+    const [r, g, b, a = 1] = parse(style.backgroundColor)
+    const [tr, tg, tb] = parse(style.color)
     if ([r, g, b].some((v) => v === undefined) || a < 0.9) return null // not an opaque fill: nowhere to measure against
     const lum = (x: number, y: number, z: number) => {
       const f = (c: number) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }
       return 0.2126 * f(x) + 0.7152 * f(y) + 0.0722 * f(z)
     }
     const [hi, lo] = [lum(r, g, b), lum(tr, tg, tb)].sort((x, y) => y - x)
-    return { ratio: (hi + 0.05) / (lo + 0.05), bg: cs.backgroundColor, fg: cs.color }
+    return { ratio: (hi + 0.05) / (lo + 0.05), bg: style.backgroundColor, fg: style.color }
   })
   await page.mouse.move(0, 0)
   if (res === null || res.ratio >= 4.5) return []
