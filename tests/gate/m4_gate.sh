@@ -2421,11 +2421,11 @@ st_gen() { # prints 0 (tag 0.15.x), 1 (tag 1.x) or unknown
     case "$t" in v0.15.* | 0.15.*) echo 0 ;; v1.* | 1.*) echo 1 ;; *) echo unknown ;; esac
 }
 
-st_g1() { # OP [ARGS]: the generation-1 management reads over JMAP as the HULL admin account (the password stays in its file)
+st_g1() { # OP [ARGS]: the generation-1 management reads over JMAP as the StackHull admin (the password stays in its file)
     local ip
     ip="$(brip stalwart)"
     [ -n "$ip" ] || return 1
-    "$PY3" -I "$SCRIPT_DIR/stalwart_g1.py" --url "http://${ip}:8080" --user "hull-admin@${DOMAIN}"         --pwfile "$(secret_file stalwart admin_password)" "$@" 2>/dev/null </dev/null
+    "$PY3" -I "$SCRIPT_DIR/stalwart_g1.py" --url "http://${ip}:8080" --user "cs-admin@${DOMAIN}"         --pwfile "$(secret_file stalwart admin_password)" "$@" 2>/dev/null </dev/null
 }
 
 check_27() {

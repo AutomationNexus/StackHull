@@ -3,6 +3,7 @@
   ".github/workflows/ci.yml": 2,
   "CHANGELOG.md": 45,
   "DEVELOPMENT.md": 1,
+  "docs/apps.md": 1,
   "docs/cli.md": 1,
   "docs/development/testing.md": 5,
   "docs/migration-from-v1.md": 4,

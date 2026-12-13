@@ -56,11 +56,11 @@ mailx() { # OP PORT ...: 25/465/993 go through Traefik (MAIL_HOST; the listeners
     case "${2:-}" in 587 | 143) h="$(bridge_ip stalwart)" ;; esac
     "$PY3" -I "$SCRIPT_DIR/stalwart_mail.py" "$h" "$@" 2>/dev/null </dev/null
 }
-g1x() { # OP [ARGS]: 1.x management over JMAP as the HULL admin account
+g1x() { # OP [ARGS]: 1.x management over JMAP as the StackHull admin
     local ip
     ip="$(bridge_ip stalwart)"
     [ -n "$ip" ] || return 1
-    "$PY3" -I "$SCRIPT_DIR/stalwart_g1.py" --url "http://${ip}:8080" --user "hull-admin@${DOMAIN}" \
+    "$PY3" -I "$SCRIPT_DIR/stalwart_g1.py" --url "http://${ip}:8080" --user "cs-admin@${DOMAIN}" \
         --pwfile "$(secret_file stalwart admin_password)" "$@" 2>/dev/null </dev/null
 }
 

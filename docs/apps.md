@@ -51,7 +51,7 @@ with a second generation. The generation an installed app runs is recorded per h
 ## Stalwart: two generations and the upgrade
 
 Stalwart (the mail server) has two generations. Generation 0 is Stalwart 0.15.5 (a `config.toml`, a REST `/api`).
-Generation 1 is Stalwart 1.2.x (pinned to 1.2.4; no `config.toml`; settings are objects managed over JMAP, with the `hull-admin@<mail
+Generation 1 is Stalwart 1.2.x (pinned to 1.2.4; no `config.toml`; settings are objects managed over JMAP, with the `cs-admin@<mail
 domain>` account that StackHull keeps for itself). The generation is recorded per host. Updates never cross it: an
 update of generation 0 stops at 0.15.5, and `hull app upgrade stalwart` is the only way to 1.2.x (`hull stalwart upgrade` is the same command).
 
