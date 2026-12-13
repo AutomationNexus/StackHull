@@ -270,7 +270,7 @@ curl -H "Authorization: Bearer $(cat <state_dir>/local-token)" http://127.0.0.1:
 | `hull_site_info{site,version}` | Always 1; this install's site id (empty until set in Settings → Site) and version |
 | `hull_site_configured` | 1 when the operator set a site id, else 0 |
 | `hull_apps_total` | Installed apps, custom and missing-definition ones included |
-| `hull_updates_available` | Installed apps with a pending offer the held version differs from; a removed app's lingering offer is not counted |
+| `hull_updates_available` | Installed apps with an update offer that is not the held value (any offer counts when nothing is held); a removed app's lingering offer is not counted |
 | `hull_apps_unhealthy` | Apps stopped, partially up or failing a healthcheck, counted once each; absent when the attention document cannot be built |
 
 ## Scraping the daemon

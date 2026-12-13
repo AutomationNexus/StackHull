@@ -229,9 +229,11 @@ def test_fleet_counts(api):
 
 
 def test_a_removed_apps_lingering_offer_is_not_an_update(api):
-    _install(api, "immich")
+    _install(api, "immich", "plex")
     _offer(api, "immich", available_digest="sha256:new", held_digest="sha256:old")
-    _remove(api, "immich")  # the row and its offer stay; only ``installed`` clears
+    _offer(api, "plex", available_digest=None, available_tag="2.0", held_tag="1.0")  # the tag branch
+    for app_id in ("immich", "plex"):
+        _remove(api, app_id)  # the rows and their offers stay; only ``installed`` clears
     s = _samples(_get(api).text)
     assert s["hull_apps_total"] == 0
     assert s["hull_updates_available"] == 0
