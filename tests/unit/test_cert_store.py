@@ -20,7 +20,7 @@ from stackhull.certs import store
 from stackhull.certs.store import CertError, CertStore, parse_bundle
 from stackhull.lifecycle import edge, records
 
-NAMES = ("cs.example.com", "appsso.example.com")
+NAMES = ("stackhull.example.com", "appsso.example.com")
 
 
 @pytest.fixture
@@ -38,14 +38,14 @@ def issue(rt, names=NAMES, **kw):
 
 
 def test_versions_count_up_and_are_never_reused(rt):
-    cs = CertStore(rt)
+    certstore = CertStore(rt)
     n1, _ = issue(rt)
     n2, _ = issue(rt)
-    cs.point(StubCtx(rt), "default", n2)
-    shutil.rmtree(cs.version_dir("default", n2))
+    certstore.point(StubCtx(rt), "default", n2)
+    shutil.rmtree(certstore.version_dir("default", n2))
     n3, _ = issue(rt)
     assert (n1, n2, n3) == (1, 2, 3)  # the row still said 2
-    assert cs.versions("default") == [1, 3]
+    assert certstore.versions("default") == [1, 3]
 
 
 def test_a_leftover_tmp_directory_is_removed_by_the_next_write(rt):
@@ -61,15 +61,15 @@ def test_a_leftover_tmp_directory_is_removed_by_the_next_write(rt):
 def test_mismatched_key_and_missing_name_write_nothing(rt):
     crt, _ = throwaway_bundle(NAMES)
     _, other_key = throwaway_bundle(NAMES)
-    cs = CertStore(rt)
+    certstore = CertStore(rt)
     with pytest.raises(CertError, match="does not match"):
-        cs.write_version("default", crt, other_key, NAMES)
+        certstore.write_version("default", crt, other_key, NAMES)
     crt, key = throwaway_bundle(NAMES[:1])
     with pytest.raises(CertError, match="does not cover appsso.example.com"):
-        cs.write_version("default", crt, key, NAMES)
+        certstore.write_version("default", crt, key, NAMES)
     with pytest.raises(CertError, match="not readable"):
-        cs.write_version("default", b"junk", key)
-    assert cs.versions("default") == [] and not cs.root.exists()
+        certstore.write_version("default", b"junk", key)
+    assert certstore.versions("default") == [] and not certstore.root.exists()
 
 
 def test_parse_bundle_describes_the_leaf_and_matches_wildcards():
@@ -103,9 +103,9 @@ def test_ownership_goes_through_one_function(rt):
 @pytest.mark.linux
 def test_key_mode_0640_root_media_group(rt):
     n, _ = issue(rt)
-    cs = CertStore(rt)
-    d = cs.version_dir("default", n)
-    for p in (cs.root, cs.root / "default", d):
+    certstore = CertStore(rt)
+    d = certstore.version_dir("default", n)
+    for p in (certstore.root, certstore.root / "default", d):
         assert oct(p.stat().st_mode & 0o777) == "0o750"
     for f in ("fullchain.pem", "privkey.pem", "cert.pfx"):
         assert oct((d / f).stat().st_mode & 0o777) == "0o640"
@@ -114,28 +114,28 @@ def test_key_mode_0640_root_media_group(rt):
 
 @pytest.mark.linux
 def test_current_is_a_relative_link_and_pruning_keeps_two_and_the_referenced(rt):
-    cs = CertStore(rt)
+    certstore = CertStore(rt)
     for _ in range(3):
         n, _ = issue(rt)
-        cs.point(StubCtx(rt), "default", n)
-        cs.activate("default", n)
-    assert os.readlink(cs.root / "default" / "current") == "v3"
-    assert cs.versions("default") == [2, 3] and cs.row("default")["status"] == "active"
+        certstore.point(StubCtx(rt), "default", n)
+        certstore.activate("default", n)
+    assert os.readlink(certstore.root / "default" / "current") == "v3"
+    assert certstore.versions("default") == [2, 3] and certstore.row("default")["status"] == "active"
     issue(rt)  # v4 and v5 are written but never pointed at: the referenced v3 must survive
     n5, _ = issue(rt)
-    cs.activate("default", n5)
-    assert cs.versions("default") == [3, 4, 5] and cs.active("default") == 3
-    assert not list((cs.root / "default").glob(".current.*"))
+    certstore.activate("default", n5)
+    assert certstore.versions("default") == [3, 4, 5] and certstore.active("default") == 3
+    assert not list((certstore.root / "default").glob(".current.*"))
 
 
 def test_tls_yml_references_the_versioned_path_and_changes_with_the_version(rt):
     assert store.tls_provider(rt) == {}  # no row: Traefik keeps its self-signed certificate
-    cs = CertStore(rt)
+    certstore = CertStore(rt)
     n1, _ = issue(rt)
-    cs.point(StubCtx(rt), "default", n1)
+    certstore.point(StubCtx(rt), "default", n1)
     first = store.tls_provider(rt)["dynamic/_tls.yml"]
     n2, _ = issue(rt)
-    cs.point(StubCtx(rt), "default", n2)
+    certstore.point(StubCtx(rt), "default", n2)
     second = store.tls_provider(rt)["dynamic/_tls.yml"]
     doc = yaml.safe_load(second)["tls"]
     assert doc["certificates"] == [{"certFile": "/certs/default/v2/fullchain.pem",
@@ -143,18 +143,18 @@ def test_tls_yml_references_the_versioned_path_and_changes_with_the_version(rt):
     assert b"/v1/" in first and b"current" not in second
     assert doc["stores"]["default"]["defaultCertificate"] == doc["certificates"][0]
     assert doc["options"]["default"]["minVersion"] == "VersionTLS12"
-    assert cs.tls_paths("default", 2) == tuple(doc["certificates"][0].values())
+    assert certstore.tls_paths("default", 2) == tuple(doc["certificates"][0].values())
 
 
 def test_point_restores_the_row_when_the_edge_apply_fails(rt, monkeypatch):
-    cs = CertStore(rt)
+    certstore = CertStore(rt)
     n1, _ = issue(rt)
-    cs.point(StubCtx(rt), "default", n1)
+    certstore.point(StubCtx(rt), "default", n1)
     n2, _ = issue(rt)
     monkeypatch.setattr(store, "apply_edge", lambda ctx: (_ for _ in ()).throw(RuntimeError("boom")))
     with pytest.raises(RuntimeError):
-        cs.point(StubCtx(rt), "default", n2)
-    assert cs.active("default") == n1
+        certstore.point(StubCtx(rt), "default", n2)
+    assert certstore.active("default") == n1
     fresh = CertStore(rt)
     assert fresh.row("other") is None
     with pytest.raises(RuntimeError):  # a first point that fails leaves no row behind
@@ -162,9 +162,9 @@ def test_point_restores_the_row_when_the_edge_apply_fails(rt, monkeypatch):
     assert fresh.row("other") is None
 
 
-def _first_version(rt, cs):
+def _first_version(rt, certstore):
     crt, key = throwaway_bundle(NAMES)
-    return cs.write_version("other", crt, key)
+    return certstore.write_version("other", crt, key)
 
 
 def test_real_apply_edge_keeps_tls_yml_and_every_entry_point_registers_the_provider(rt, monkeypatch, tmp_path):
@@ -192,13 +192,13 @@ def test_the_default_wildcard_carries_the_nested_client_names(rt):
     add_app(rt, "adguard", exposure="domain")
     fake = SimpleNamespace(http_host=None, routes=SimpleNamespace(http=None, tcp=[]), switch=None)
     rt.registry = SimpleNamespace(get=lambda app_id: SimpleNamespace(**{**vars(fake), "http_host": app_id}))
-    cs = CertStore(rt)
+    certstore = CertStore(rt)
     apex = rt.settings.edge.domain
-    assert cs.names() == (apex, f"*.{apex}", f"*.adguard.{apex}")
-    assert cs.names(skip="adguard") == (apex, f"*.{apex}")  # moving it away judged on where it goes
+    assert certstore.names() == (apex, f"*.{apex}", f"*.adguard.{apex}")
+    assert certstore.names(skip="adguard") == (apex, f"*.{apex}")  # moving it away judged on where it goes
     off = rt.settings.certs.model_copy(update={"wildcard": False})
     rt.settings = rt.settings.model_copy(update={"certs": off})
-    assert f"*.adguard.{apex}" not in cs.names()  # without the wildcard certificate there is no nested name either
+    assert f"*.adguard.{apex}" not in certstore.names()  # without the wildcard certificate there is no nested name either
     rt.settings = rt.settings.model_copy(update={"certs": certs})
     records.upsert_app(rt.db, "adguard", options={}, exposure="internal", auth_mode="sso")
-    assert cs.names() == (apex, f"*.{apex}")  # no DoT/DoQ client names on internal exposure
+    assert certstore.names() == (apex, f"*.{apex}")  # no DoT/DoQ client names on internal exposure
