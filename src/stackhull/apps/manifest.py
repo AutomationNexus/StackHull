@@ -1320,9 +1320,12 @@ class SettingSpec(_Model):
 
 
 class ExtraEnvSpec(_Model):
-    """Opt in to operator-added environment variables the manifest does not declare."""
+    """Operator-added environment variables the manifest does not declare.
 
-    enabled: bool = False
+    On for every app; a manifest whose image cannot be customised safely opts out with ``enabled: false``.
+    """
+
+    enabled: bool = True
     container: str = "main"
 
 

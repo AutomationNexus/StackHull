@@ -635,7 +635,8 @@ hull app settings <app> --set strategy=session --set retries=3
 hull app settings <app> --reset retries       # back to the default
 ```
 
-Apps that opt in also accept **extra environment variables**: any name and value except the ones StackHull or
+Every app also accepts **extra environment variables** (a manifest whose image cannot be customised safely
+opts out with `settings_extra_env: { enabled: false }`): any name and value except the ones StackHull or
 the manifest already sets (PATH, HOME, TZ, PUID, PGID, UMASK, NODE_OPTIONS, JAVA_TOOL_OPTIONS, _JAVA_OPTIONS, BASH_ENV, ENV, PERL5OPT, RUBYOPT, GCONV_PATH, HOSTALIASES, NVIDIA_VISIBLE_DEVICES, NVIDIA_DRIVER_CAPABILITIES, `*_PROXY`, `LD_*`, `DOCKER_*`, `COMPOSE_*`, `HULL_*`, `PYTHON*`, `SSL_CERT_*`),
 at most 50, each value printable and at most 4096 characters.
 
