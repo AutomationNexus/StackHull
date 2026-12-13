@@ -36,9 +36,9 @@ settings:
   - { key: session_cookie_samesite, env: SESSION_COOKIE_SAMESITE, type: enum, default: Lax,
       choices: [Lax, Strict, None], label: Session cookie SameSite,
       help: SameSite policy of the session cookie. None needs HTTPS and a Secure cookie. }
-  - { key: session_cookie_secure, env: SESSION_COOKIE_SECURE, type: enum, default: auto,
-      choices: [auto, 'true', 'false'], label: Secure session cookie,
-      help: "Sends the session cookie over HTTPS only. auto follows the request scheme, which needs the proxy trust." }
+  - { key: session_cookie_secure, env: SESSION_COOKIE_SECURE, type: enum, default: null,
+      choices: ['true', 'false'], label: Secure session cookie,
+      help: "Set to true to send the session cookie over HTTPS only. Unset keeps the image's own default." }
   - { key: gunicorn_workers, env: GUNICORN_WORKERS, type: int, default: 1, min: 1, label: Web workers,
       help: Worker processes serving the panel. Above 1 the in-memory rate-limit counters are per worker. }
 capabilities: [vpn]

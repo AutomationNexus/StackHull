@@ -664,7 +664,7 @@ Reviewed image: `v2026.12.0`.
 | Session files kept | `SESSION_FILE_THRESHOLD` | int | `10000` | Session files on disk before expired ones are pruned; 0 disables the limit. |
 | Remember-me duration (seconds) | `REMEMBER_COOKIE_DURATION` | int | `2592000` | Seconds a Remember me sign-in stays valid. 2592000 is 30 days. |
 | Session cookie SameSite | `SESSION_COOKIE_SAMESITE` | one of `Lax`, `Strict`, `None` | `Lax` | SameSite policy of the session cookie. None needs HTTPS and a Secure cookie. |
-| Secure session cookie | `SESSION_COOKIE_SECURE` | one of `auto`, `true`, `false` | `auto` | Sends the session cookie over HTTPS only. auto follows the request scheme, which needs the proxy trust. |
+| Secure session cookie | `SESSION_COOKIE_SECURE` | one of `true`, `false` | the app's own default | Set to true to send the session cookie over HTTPS only. Unset keeps the image's own default. |
 | Web workers | `GUNICORN_WORKERS` | int | `1` | Worker processes serving the panel. Above 1 the in-memory rate-limit counters are per worker. |
 
 Set by StackHull, not tunable:

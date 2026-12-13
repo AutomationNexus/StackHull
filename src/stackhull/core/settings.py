@@ -434,7 +434,7 @@ GROUPS: dict[str, type[_Group]] = {
 class Settings(_Group):
     """All groups together."""
 
-    general: GeneralSettings = GeneralSettings()
+    general: GeneralSettings = Field(default_factory=GeneralSettings)
     paths: PathsSettings = PathsSettings()
     media: MediaSettings = MediaSettings()
     network: NetworkSettings = NetworkSettings()

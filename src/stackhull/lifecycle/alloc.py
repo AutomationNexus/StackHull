@@ -821,27 +821,33 @@ def exposure_of(rt: Any, m: AppManifest) -> str:
     return app.exposure if app else (exposure_default.install_exposure(m, rt.settings) or m.exposure.default)
 
 
-def _with_network(rt: Any, m: AppManifest, group: Any) -> tuple[dict[str, Any], bool]:
+def _with_network(rt: Any, m: AppManifest, group: Any, *, settings: Any = None) -> tuple[dict[str, Any], bool]:
     """Return ``(options, publish_legacy)`` the app would run with: the new ``network`` group over its stored ``vpn``.
 
     On the shared VPN main listens on its moved ports, so the binds are judged on those. The flag is the
-    row's, so a preview of a grandfathered internal app shows the ports it really keeps.
+    row's, so a preview of a grandfathered internal app shows the ports it really keeps. The ``settings``
+    ride along because a port-setting row resolves its number from them: the stored ones by default, or the
+    caller's when a combined request changes both.
     """
     app = records.get_app(rt.db, m.id)
     stored = (app.options if app else None) or {}
     out: dict[str, Any] = {"network": group}
     if isinstance(stored.get("vpn"), Mapping):
         out["vpn"] = stored["vpn"]
+    chosen = settings if isinstance(settings, Mapping) else stored.get("settings")
+    if isinstance(chosen, Mapping):
+        out["settings"] = chosen
     return out, bool(app is not None and app.publish_legacy)
 
 
-def validate_network_options(rt: Any, m: AppManifest, group: Any) -> dict[str, list[str]]:
+def validate_network_options(rt: Any, m: AppManifest, group: Any, *, settings: Any = None) -> dict[str, list[str]]:
     """Check a ``network`` options group; return ``{field path: [errors]}`` (empty when valid).
 
     Addresses go through ``ipam.validate_static_address`` and binds through
     ``PortAllocator.check`` (DB, Docker, host listeners), with a suggestion on a clash. Nothing
     is written. Callers (the options API now, the general options route later) run it outside any
-    DB transaction.
+    DB transaction. ``settings`` is a request's incoming settings group when the same ``PUT`` changes
+    both, so the binds are judged on the port a port-setting row will resolve to.
     """
     errors: dict[str, list[str]] = {}
 
@@ -855,9 +861,9 @@ def validate_network_options(rt: Any, m: AppManifest, group: Any) -> dict[str, l
     app = records.get_app(rt.db, m.id)
     stored = (app.options if app else None) or {}
     _check_addresses(rt, m, group, bad)
-    _check_binds(m, group.get("binds"), rt.settings, bad, stored)
+    _check_binds(m, group.get("binds"), rt.settings, bad,
+                 {"settings": settings} if isinstance(settings, Mapping) else stored)  # fmt: skip
     if group.get("attach") is not None:
-        app = records.get_app(rt.db, m.id)
         try:
             found = extra.validate_attachments(rt, m, group["attach"], app.options if app else {})
         except DockerUnavailable:
@@ -866,7 +872,7 @@ def validate_network_options(rt: Any, m: AppManifest, group: Any) -> dict[str, l
             bad(f.path, f.text)
     if errors:
         return errors
-    options, legacy = _with_network(rt, m, group)
+    options, legacy = _with_network(rt, m, group, settings=settings)
     try:
         binds = desired_binds(m, options, exposure_of(rt, m), rt.settings, publish_legacy=legacy)
     except PortError as exc:

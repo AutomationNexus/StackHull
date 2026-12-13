@@ -993,7 +993,7 @@ class SharedMember:
                                       and (b.container_port, b.proto) not in p2p),
                    tuple(_extra_hosts(manifest, manifest.containers.main, ctx)),
                    tuple(vpn.AppVpnOptions.model_validate(group).lan_subnets),
-                   frozenset(vpn.main_ports(manifest, shared=True)),
+                   frozenset(vpn.main_ports(manifest, shared=True, options=ctx.options)),
                    vpn.sidecar_network(manifest.id) if manifest.vpn_sidecars else None,
                    tuple(ctx.stack_nets))  # fmt: skip
 

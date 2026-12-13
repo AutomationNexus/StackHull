@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from stackhull.apps import vpn
+from stackhull.lifecycle import records
 from stackhull.lifecycle.health import container_name, on_shared
 
 Key = tuple[str, int]  # (proto, port): the address never separates two listeners in one namespace
@@ -187,8 +188,6 @@ def doctor(rt: Any, ids: list[str]) -> list[str] | None:
     if after is None:
         return None
     out = clashes({}, after, ())
-    from stackhull.lifecycle import records  # records is a leaf: the import is safe here and keeps startup light
-
     for a in ids:
         try:
             rec = records.get_app(rt.db, a)

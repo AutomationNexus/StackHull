@@ -122,6 +122,15 @@ def test_the_setting_range_must_stay_inside_1024_to_65535_and_have_an_int_defaul
     bad(make(settings=no_default), "needs an int default")
 
 
+def test_a_setting_cannot_resolve_onto_a_fixed_port_on_the_same_container():
+    ports = [{"setting": "torrent_port", "proto": "tcp", "p2p": True},
+             {"container": 9000, "proto": "tcp"}]
+    bad(make(ports=ports), "can resolve onto the fixed 9000/tcp port")
+    narrow = [{"key": "torrent_port", "env": "TORRENTING_PORT", "type": "int", "default": 42069,
+               "min": 42069, "max": 42070, "label": "Port"}]
+    ok(make(ports=ports, settings=narrow))  # a range that cannot reach the fixed port is fine
+
+
 def test_one_setting_drives_one_port_per_proto():
     bad(make(ports=[{"setting": "torrent_port", "proto": "tcp", "p2p": True},
                     {"setting": "torrent_port", "proto": "tcp", "p2p": True}]), "duplicate")

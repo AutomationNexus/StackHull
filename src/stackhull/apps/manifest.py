@@ -1735,6 +1735,7 @@ class AppManifest(_Model):
         settings = {x.key: x for x in self.settings}
         seen: set[tuple[str, str]] = set()
         for key, c in self.all_containers.items():
+            static = {p.proto: p.container for p in c.ports if p.setting is None and p.container}
             for p in c.ports:
                 if p.setting is None:
                     continue
@@ -1755,6 +1756,10 @@ class AppManifest(_Model):
                     yield f"ports: setting {p.setting!r} needs max: 65535 or lower"
                 if not isinstance(s.default, int) or isinstance(s.default, bool):
                     yield f"ports: setting {p.setting!r} needs an int default"
+                fixed = static.get(p.proto)
+                if fixed and isinstance(s.min, int) and isinstance(s.max, int) and s.min <= fixed <= s.max:
+                    yield (f"ports: setting {p.setting!r} can resolve onto the fixed {fixed}/{p.proto} "
+                           f"port on {key!r}")  # fmt: skip
 
     def _setting_problems(self, refs: set[str]) -> Iterator[str]:
         keys = [x.key for x in self.settings]
@@ -1846,8 +1851,10 @@ def resolved_port(m: AppManifest, key: str, p: PortSpec, options: Any = None) ->
     """Return the port number ``p`` uses: a static ``container``, or a setting's stored/default value.
 
     A setting-linked port (``p.setting``) follows ``options["settings"][key]`` when that value is valid for
-    the setting, else the setting's default (the same stale-value fallback ``render.compose.settings_env`` makes).
-    ``key`` is the container that owns the port. No database, no I/O.
+    the setting, else the setting's default — a port row is always resolved, so a stale stored value leaves
+    the app on the setting's default port (``render.compose.settings_env`` omits the environment variable
+    in that case; the image's own default equals ours, so the two agree). ``key`` is the container that
+    owns the port. No database, no I/O.
     """
     if p.setting is None:
         return p.container
