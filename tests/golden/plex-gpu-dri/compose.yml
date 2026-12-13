@@ -12,6 +12,7 @@ services:
       PGID: '911'
       PLEX_CLAIM: ${HULL_SECRET__CLAIM:-}
       PUID: '911'
+      TZ: Etc/UTC
       UMASK: '002'
       VERSION: docker
     group_add:
@@ -22,7 +23,7 @@ services:
       io.stackhull.app: plex
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:ffda7297429aeca2d47fc7208b818136fcd4b3cc51bf669f9f0bb390f0944e6b
+      io.stackhull.render-hash: sha256:31afc27b6f9b5362e78f489fc0166cce614bb8a7afbbfd5a58a34a22b488b36c
       io.stackhull.rev: '1'
       io.stackhull.service: plex
       io.stackhull.tag: 1.43.6.11212-fa660d0cd-ls336

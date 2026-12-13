@@ -1756,6 +1756,9 @@ class AppManifest(_Model):
                     yield f"ports: setting {p.setting!r} needs max: 65535 or lower"
                 if not isinstance(s.default, int) or isinstance(s.default, bool):
                     yield f"ports: setting {p.setting!r} needs an int default"
+                elif c.web_port and s.default == c.web_port:
+                    yield (f"ports: setting {p.setting!r} defaults to the web port {c.web_port} "
+                           f"of {key!r}")  # fmt: skip
                 fixed = static.get(p.proto)
                 if fixed and isinstance(s.min, int) and isinstance(s.max, int) and s.min <= fixed <= s.max:
                     yield (f"ports: setting {p.setting!r} can resolve onto the fixed {fixed}/{p.proto} "

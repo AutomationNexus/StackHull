@@ -131,6 +131,12 @@ def test_a_setting_cannot_resolve_onto_a_fixed_port_on_the_same_container():
     ok(make(ports=ports, settings=narrow))  # a range that cannot reach the fixed port is fine
 
 
+def test_a_port_setting_may_not_default_to_the_web_port():
+    data = make()
+    data["containers"]["main"]["web_port"] = 42069
+    bad(data, "defaults to the web port 42069")
+
+
 def test_one_setting_drives_one_port_per_proto():
     bad(make(ports=[{"setting": "torrent_port", "proto": "tcp", "p2p": True},
                     {"setting": "torrent_port", "proto": "tcp", "p2p": True}]), "duplicate")
