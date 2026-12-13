@@ -1,0 +1,155 @@
+"""A per-app data source: one app's data mount bound to an operator path instead of ``data_root``.
+
+Fixtures are synthetic ``/srv``- and ``/mnt``-style paths with an ``example.com`` domain: no real
+host, no block device and no network.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
+
+import pytest
+import yaml
+from pydantic import ValidationError
+
+from stackhull.apps.manifest import load_manifest
+from stackhull.core.paths import StatePaths
+from stackhull.core.settings import Settings
+from stackhull.lifecycle.alloc import desired_binds
+from stackhull.lifecycle.redeploy import LifecycleError, app_declared_mounts, mount_consumers
+from stackhull.render.compose import RenderContext, RenderError, render_app
+from stackhull.render.files import load_templates
+
+BUNDLED = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
+IMMICH_DATA = "app:immich:main:/homeserver/data"
+LOCAL_VOLUME = "/mnt/immich-data"
+NAS_ROOT = "/mnt/homeserver/data"
+
+
+def settings(mounts: dict | None = None) -> Settings:
+    return Settings.model_validate({
+        "paths": {"config_root": "/srv/stackhull/config", "data_root": NAS_ROOT,
+                  "mounts": mounts or {}},  # fmt: skip
+        "network": {"v4_subnet": "172.30.0.0/24", "v4_gateway": "172.30.0.1",
+                    "v6_subnet": "2001:db8:30::/64", "v6_gateway": "2001:db8:30::1"},  # fmt: skip
+        "edge": {"domain": "example.com"},
+    })
+
+
+def render(app: str = "immich", mounts: dict | None = None):
+    s = settings(mounts)
+    m = load_manifest(BUNDLED / app / "app.yml")
+    ctx = RenderContext(
+        settings=s, state=StatePaths(PurePosixPath("/var/lib/stackhull")),
+        digests={k: "sha256:" + "ab" * 32 for k in m.all_containers}, rev=1,
+        options={}, exposure="lan", binds=desired_binds(m, {}, "lan", s),
+    )  # fmt: skip
+    return m, yaml.safe_load(render_app(m, ctx, load_templates(app)).compose_yaml)
+
+
+def data_bind(compose: dict, service: str) -> dict:
+    return next(v for v in compose["services"][service]["volumes"] if v["target"] == "/homeserver/data")
+
+
+def requirement(**extra) -> dict:
+    base = {"policy": "required_external", "identity": {"fstype": "ext4"}}
+    return {**base, **extra}
+
+
+# ------------------------------------------------------------------ the render
+
+
+def test_a_data_mount_without_a_declaration_binds_the_data_root():
+    _m, compose = render()
+    assert data_bind(compose, "immich")["source"] == NAS_ROOT
+    assert all(s["restart"] == "unless-stopped" for s in compose["services"].values())
+
+
+def test_an_app_key_path_replaces_the_data_root_for_that_app_only():
+    _m, compose = render(mounts={IMMICH_DATA: requirement(path=LOCAL_VOLUME)})
+    assert data_bind(compose, "immich")["source"] == LOCAL_VOLUME
+    # the manager owns startup for the container bound to the declared mount, and only that one
+    assert compose["services"]["immich"]["restart"] == "no"
+    assert all(s["restart"] == "unless-stopped"
+               for k, s in compose["services"].items() if k != "immich")  # fmt: skip
+
+
+def test_another_app_keeps_the_data_root_and_its_restart_policy():
+    _m, compose = render("qbittorrent", mounts={IMMICH_DATA: requirement(path=LOCAL_VOLUME)})
+    assert data_bind(compose, "qbittorrent")["source"] == NAS_ROOT
+    assert all(s["restart"] == "unless-stopped" for s in compose["services"].values())
+
+
+def test_an_app_key_without_a_path_is_refused_at_render():
+    with pytest.raises(RenderError):
+        render(mounts={IMMICH_DATA: requirement()})
+
+
+def test_a_path_on_a_config_bind_is_refused_at_render():
+    with pytest.raises(RenderError):
+        render("qbittorrent", mounts={"app:qbittorrent:main:/config": requirement(path=LOCAL_VOLUME)})
+
+
+# ------------------------------------------------------------------ gating and consumers
+
+
+def test_consumers_map_the_data_bind_to_the_app_key_not_the_root():
+    m = load_manifest(BUNDLED / "immich" / "app.yml")
+    consumers = mount_consumers(m, None, [IMMICH_DATA])
+    assert consumers[IMMICH_DATA] == ("main",)
+    assert "data_root" not in consumers
+
+
+def test_app_declared_mounts_resolves_the_operator_source():
+    m = load_manifest(BUNDLED / "immich" / "app.yml")
+    paths = settings({IMMICH_DATA: requirement(path=LOCAL_VOLUME, sentinel="immich")}).paths
+    (declared,) = app_declared_mounts(m, None, paths)
+    assert (declared.key, declared.path) == (IMMICH_DATA, LOCAL_VOLUME)
+    assert declared.requirement.sentinel == "immich"
+
+
+def test_an_app_key_without_a_path_fails_the_gate_with_the_app_named():
+    m = load_manifest(BUNDLED / "immich" / "app.yml")
+    paths = settings({IMMICH_DATA: requirement()}).paths
+    with pytest.raises(LifecycleError, match="immich"):
+        app_declared_mounts(m, None, paths)
+
+
+# ------------------------------------------------------------------ the model
+
+
+@pytest.mark.parametrize("bad", ["relative/path", "/a/../b", "/a//b", "/", "x" * 1025])
+def test_a_bad_source_path_is_refused(bad):
+    with pytest.raises(ValidationError):
+        settings({IMMICH_DATA: requirement(path=bad)})
+
+
+def test_a_trailing_slash_is_normalised():
+    s = settings({IMMICH_DATA: requirement(path="/mnt/immich-data/")})
+    assert s.paths.mounts[IMMICH_DATA].path == "/mnt/immich-data"
+
+
+def test_a_managed_row_takes_no_path():
+    with pytest.raises(ValidationError):
+        settings({IMMICH_DATA: {"policy": "managed", "path": LOCAL_VOLUME}})
+
+
+def test_a_root_declaration_takes_no_path():
+    with pytest.raises(ValidationError):
+        settings({"data_root": requirement(path=LOCAL_VOLUME)})
+
+
+# ------------------------------------------------------------------ the settings lock
+
+
+def test_the_mounts_patch_lock_allows_only_not_installed_apps(monkeypatch):
+    from stackhull.api.routers import settings as S
+
+    monkeypatch.setattr(S.records, "installed_apps", lambda _db: ["immich"])
+    rt = SimpleNamespace(settings=SimpleNamespace(paths=SimpleNamespace(mounts={
+        "app:qbittorrent:main:/config": {"policy": "optional_external"}})), db=object())  # fmt: skip
+    assert S._mounts_patch_is_safe(rt, {"mounts": {IMMICH_DATA: requirement(path=LOCAL_VOLUME)}}) is False
+    assert S._mounts_patch_is_safe(rt, {"mounts": {"app:qbittorrent:main:/config": {
+        "policy": "optional_external"}}}) is True  # fmt: skip
+    assert S._mounts_patch_is_safe(rt, {"mounts": {"data_root": requirement(path=LOCAL_VOLUME)}}) is False

@@ -64,6 +64,26 @@ def read_only_fields(rt: Any, group: str) -> list[str]:
     return list(read_only_reasons(rt, group))
 
 
+def _mounts_patch_is_safe(rt: Any, patch: dict[str, Any]) -> bool:
+    """Say whether a ``paths.mounts`` patch only adds or edits app binds of apps not installed.
+
+    Root declarations stay locked with the other root fields. An app bind may be declared at any
+    time for an app that is not installed; changing one whose app is installed would re-point a
+    live container's bind behind its back, so it stays locked until the app is removed.
+    """
+    from stackhull.core.mountinfo import split_app_key
+
+    now = getattr(rt.settings.paths, "mounts", None) or {}
+    new = patch.get("mounts") or {}
+    installed = set(records.installed_apps(rt.db))
+    changed = {k for k in set(now) | set(new) if now.get(k) != new.get(k)}
+    for key in changed:
+        parts = split_app_key(key)
+        if parts is None or parts[0] in installed:
+            return False
+    return True
+
+
 def _network_may_exist(rt: Any) -> bool:
     """Say whether the network may exist: only Docker can say no, so settings read without it."""
     try:
@@ -183,6 +203,8 @@ def _routes(group: str) -> None:
         if group == "updates" and _self_update_sensitive(patch, now):
             require_recent_reauth(request)  # the manager installs its own code, like the manual POST
         locked = set(read_only_fields(rt, group))
+        if group == "paths" and "mounts" in patch and _mounts_patch_is_safe(rt, patch):
+            locked.discard("mounts")  # an app bind for a not-installed app is not a root change
         blocked = sorted(k for k, v in patch.items() if k in locked and v != now[k])
         if blocked:
             raise ApiError(ErrorCode.READ_ONLY, f"{group}: {', '.join(blocked)} can't change now",

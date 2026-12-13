@@ -174,22 +174,27 @@ def mount_consumers(m: AppManifest, options: Mapping[str, Any] | None = None,
                     declared: Iterable[str] = ()) -> dict[str, tuple[str, ...]]:  # fmt: skip
     """Map each declared root the app binds to the container keys that bind it.
 
-    A ``data`` mount hands the whole ``data_root`` to that container; a ``config`` mount binds
-    ``<config_root>/<Name>`` unless the operator overrode that target (an operator-owned path
-    outside the managed tree), and ``mounts_from`` reads another app's config dir under it.
-    A container that binds neither does not depend on the root and is never held for it, so an
-    absent media mount never blocks DNS, auth or ingress. Each ``app:`` key in ``declared`` that
-    names one of this app's config binds adds that key for its container.
+    A ``data`` mount hands the whole ``data_root`` to that container unless an ``app:`` key
+    declares another source for that target; a ``config`` mount binds ``<config_root>/<Name>``
+    unless the operator overrode that target (an operator-owned path outside the managed tree),
+    and ``mounts_from`` reads another app's config dir under it. A container that binds neither
+    does not depend on the root and is never held for it, so an absent media mount never blocks
+    DNS, auth or ingress. Each ``app:`` key in ``declared`` that names one of this app's config
+    or data binds adds that key for its container.
     """
     overrides = (options or {}).get("mount_sources") or {}
+    declared_set = set(declared)
     out: dict[str, list[str]] = {}
-    for key in declared:
+    for key in declared_set:
         parts = split_app_key(key)
         spec = m.all_containers.get(parts[1]) if parts and parts[0] == m.id else None
-        if spec is not None and any(mo.kind == "config" and mo.target == parts[2] for mo in spec.mounts):
+        if spec is not None and any(
+            mo.kind in ("config", "data") and mo.target == parts[2] for mo in spec.mounts
+        ):
             out[key] = [parts[1]]
     for key, spec in sorted(m.all_containers.items()):
-        if any(mo.kind == "data" for mo in spec.mounts):
+        data_mounts = [mo for mo in spec.mounts if mo.kind == "data"]
+        if any(f"app:{m.id}:{key}:{mo.target}" not in declared_set for mo in data_mounts):
             out.setdefault("data_root", []).append(key)
         if spec.mounts_from or any(
             mo.kind == "config" and f"{key}:{mo.target}" not in overrides for mo in spec.mounts
@@ -206,8 +211,15 @@ def app_declared_mounts(m: AppManifest, options: Mapping[str, Any] | None, paths
     out = []
     for key in sorted(k for k in consumers if k.startswith("app:")):
         _app, container, target = split_app_key(key)  # pyright: ignore[reportGeneralTypeIssues] - the startswith("app:") filter guarantees a tuple
-        mount = next(mo for mo in m.all_containers[container].mounts if mo.kind == "config" and mo.target == target)
-        out.append(DeclaredMount(key, config_mount_source(m, container, mount, paths.config_root, overrides), mounts[key]))
+        mount = next(mo for mo in m.all_containers[container].mounts
+                     if mo.kind in ("config", "data") and mo.target == target)  # fmt: skip
+        if mount.kind == "data":
+            source = mounts[key].path
+            if not source:
+                raise LifecycleError(f"{m.id}: mounts entry {key} needs a path for its data mount")
+        else:
+            source = config_mount_source(m, container, mount, paths.config_root, overrides)
+        out.append(DeclaredMount(key, source, mounts[key]))
     return tuple(out)
 
 

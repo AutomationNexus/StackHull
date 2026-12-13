@@ -353,6 +353,7 @@ def _mounts(
 ) -> tuple[list[dict[str, Any]], list[str], list[str]]:
     paths = ctx.settings.paths
     overrides = _mount_sources(manifest, ctx)
+    requirements = getattr(paths, "mounts", None) or {}
     files_dir = f"{ctx.state.stacks.as_posix()}/{manifest.id}/files"
     mounts: list[dict[str, Any]] = []
     managed_dirs: list[str] = []
@@ -364,7 +365,15 @@ def _mounts(
                 mounts.append(_bind(f"{ctx.state.root.as_posix()}/certs/{ctx.cert}", m.target, True))
             continue
         if m.kind == "data":
-            mounts.append(_bind(paths.data_root, m.target, m.read_only))
+            requirement = requirements.get(f"app:{manifest.id}:{key}:{m.target}")
+            if requirement is None:
+                mounts.append(_bind(paths.data_root, m.target, m.read_only))
+            elif requirement.path:
+                mounts.append(_bind(requirement.path, m.target, m.read_only))
+            else:
+                raise RenderError(
+                    f"app {manifest.id}: mounts entry {key}:{m.target} declares no path for its data mount"
+                )
             continue
         if m.kind == "host":  # custom apps only; the custom-app guardrails judged the source
             mounts.append(_bind(m.source, m.target, m.read_only))
@@ -383,6 +392,12 @@ def _mounts(
             mounts.append(_bind(files_dir + sub, m.target, True))
         else:
             mount_key = f"{key}:{m.target}"
+            declared_key = f"app:{manifest.id}:{mount_key}"
+            if (requirements.get(declared_key) is not None and requirements[declared_key].path):
+                raise RenderError(
+                    f"app {manifest.id}: mounts entry {declared_key} sets 'path' for a config mount; "
+                    "'path' is for data mounts"
+                )
             source = config_mount_source(manifest, key, m, paths.config_root, overrides)
             (override_dirs if mount_key in overrides else managed_dirs).append(source)
             mounts.append(_bind(source, m.target, m.read_only))

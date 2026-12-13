@@ -93,6 +93,8 @@ class PathsSettings(_Group):
             )
         if any(split_app_key(k) and r.policy == "managed" for k, r in self.mounts.items()):
             raise ValueError("mounts: an app bind is declared only as required_external or optional_external")
+        if any(split_app_key(k) is None and r.path is not None for k, r in self.mounts.items()):
+            raise ValueError("mounts: 'path' is for app:<id>:<container>:<target> keys only")
         if "backup_target" in self.mounts and self.backup_target is None:
             raise ValueError("mounts: backup_target has no path to declare a mount for")
         return self
