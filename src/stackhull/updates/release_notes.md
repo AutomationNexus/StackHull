@@ -1,8 +1,13 @@
 # StackHull release notes
 
-The panel and `cs self-update` show the sections between the version you updated from and the one you
+The panel and `hull self-update` show the sections between the version you updated from and the one you
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
+
+## 1.1.2
+
+- Fixed: a BetterDesk backup no longer stops the app. Its three databases are declared, so the
+  backup copies them while the app keeps running. Nothing to redeploy.
 
 ## 1.1.1
 
