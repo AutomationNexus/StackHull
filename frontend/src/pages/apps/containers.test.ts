@@ -7,12 +7,12 @@ const detail = (containers: { name: string }[]) =>
   ({ id: 'sonarr', containers } as unknown as Schemas['AppDetail'])
 
 test('keyOf: main, a sidecar key, or the name itself when it does not belong to the app', () => {
-  expect(keyOf('sonarr', 'cs-sonarr')).toBe('main')
-  expect(keyOf('sonarr', 'cs-sonarr-proxy')).toBe('proxy')
-  expect(keyOf('sonarr', 'cs-other')).toBe('cs-other')
+  expect(keyOf('sonarr', 'hull-sonarr')).toBe('main')
+  expect(keyOf('sonarr', 'hull-sonarr-proxy')).toBe('proxy')
+  expect(keyOf('sonarr', 'hull-other')).toBe('hull-other')
 })
 
 test('containerKeys: the app containers mapped, main first when it lists none', () => {
   expect(containerKeys(detail([]))).toEqual(['main'])
-  expect(containerKeys(detail([{ name: 'cs-sonarr' }, { name: 'cs-sonarr-proxy' }]))).toEqual(['main', 'proxy'])
+  expect(containerKeys(detail([{ name: 'hull-sonarr' }, { name: 'hull-sonarr-proxy' }]))).toEqual(['main', 'proxy'])
 })

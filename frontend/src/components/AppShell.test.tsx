@@ -101,22 +101,22 @@ const nav = () => document.querySelector('.app')?.getAttribute('data-nav')
 describe('the sidebar on a narrow viewport', () => {
   test('starts as the rail even when the expanded sidebar was saved, and keeps the saved choice', () => {
     stubViewport(true)
-    localStorage.setItem('cs.nav', 'full')
+    localStorage.setItem('hull.nav', 'full')
     mountPages()
     expect(nav()).toBe('rail')
     expect(screen.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute('aria-expanded', 'false')
-    expect(localStorage.getItem('cs.nav')).toBe('full')
+    expect(localStorage.getItem('hull.nav')).toBe('full')
   })
 
   test('opening and closing the drawer never overwrites the saved desktop choice', async () => {
     const viewport = stubViewport(true)
-    localStorage.setItem('cs.nav', 'full')
+    localStorage.setItem('hull.nav', 'full')
     mountPages()
     await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
     expect(nav()).toBe('full')
     await userEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
     expect(nav()).toBe('rail')
-    expect(localStorage.getItem('cs.nav')).toBe('full')
+    expect(localStorage.getItem('hull.nav')).toBe('full')
 
     // Back on a wide viewport the saved choice applies again.
     viewport.resize(false)
@@ -128,12 +128,12 @@ describe('the sidebar on a narrow viewport', () => {
     mountPages()
     await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
     await userEvent.keyboard('{Escape}')
-    expect(localStorage.getItem('cs.nav')).toBeNull()
+    expect(localStorage.getItem('hull.nav')).toBeNull()
 
-    localStorage.setItem('cs.nav', 'rail')
+    localStorage.setItem('hull.nav', 'rail')
     await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
     await userEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
-    expect(localStorage.getItem('cs.nav')).toBe('rail')
+    expect(localStorage.getItem('hull.nav')).toBe('rail')
   })
 
   test('Escape closes the drawer and returns focus to the toggle', async () => {
@@ -266,7 +266,7 @@ describe('the shell', () => {
     expect(document.querySelector('.app')).toHaveAttribute('data-nav', 'full')
     await userEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
     expect(document.querySelector('.app')).toHaveAttribute('data-nav', 'rail')
-    expect(localStorage.getItem('cs.nav')).toBe('rail')
+    expect(localStorage.getItem('hull.nav')).toBe('rail')
     expect(screen.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute('aria-expanded', 'false')
 
     first.unmount()
@@ -280,7 +280,7 @@ describe('the shell', () => {
     expect(document.documentElement.dataset.theme).toBe('dark')
     await userEvent.click(screen.getByRole('button', { name: 'Switch theme' }))
     expect(document.documentElement.dataset.theme).toBe('light')
-    expect(localStorage.getItem('cs.theme')).toBe('light')
+    expect(localStorage.getItem('hull.theme')).toBe('light')
     await userEvent.click(screen.getByRole('button', { name: 'Switch theme' }))
     expect(document.documentElement.dataset.theme).toBe('dark')
   })
@@ -328,7 +328,7 @@ describe('the shell', () => {
 
   test('a saved expanded sidebar applies on a wide viewport', () => {
     stubViewport(false)
-    localStorage.setItem('cs.nav', 'full')
+    localStorage.setItem('hull.nav', 'full')
     mount()
     expect(document.querySelector('.app')).toHaveAttribute('data-nav', 'full')
   })

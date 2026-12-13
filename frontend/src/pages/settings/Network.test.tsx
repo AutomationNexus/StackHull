@@ -8,7 +8,7 @@ import { check } from '../../test/stepProps'
 import { Network } from './Network'
 
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
   stubEventSource()
 })
 afterEach(() => vi.unstubAllGlobals())

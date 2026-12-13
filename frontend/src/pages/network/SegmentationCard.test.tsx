@@ -8,7 +8,7 @@ import { NetworkMap } from './NetworkMap'
 import type { MapSegmentation } from './model'
 import { SegmentationCard } from './SegmentationCard'
 
-beforeEach(() => { document.cookie = 'cs_csrf=tok' })
+beforeEach(() => { document.cookie = 'hull_csrf=tok' })
 afterEach(() => vi.unstubAllGlobals())
 
 const card = (seg: MapSegmentation, onReload = vi.fn()) => renderAt(<SegmentationCard seg={seg} onReload={onReload} />, '/network/map')

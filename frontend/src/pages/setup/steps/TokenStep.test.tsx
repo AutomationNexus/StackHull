@@ -7,7 +7,7 @@ import { TokenStep } from './TokenStep'
 test('the token is kept for the admin step, and the hint names the reissue command', async () => {
   const p = stepProps()
   render(<TokenStep {...p} />)
-  expect(screen.getByText('cs setup --issue-token')).toBeInTheDocument()
+  expect(screen.getByText('hull setup --issue-token')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
   await userEvent.type(screen.getByLabelText('Setup token'), 'fake-token-1')
   await userEvent.click(screen.getByRole('button', { name: 'Continue' }))

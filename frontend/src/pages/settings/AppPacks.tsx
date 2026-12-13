@@ -8,7 +8,7 @@ import { PageHeader } from '../../components/ui/PageHeader'
 import { Panel } from '../../components/ui/Panel'
 
 /** Settings → App packs (Phase 2): the packs the service loaded at start-up, each pinned to the SHA-256 tree
-    digest an operator approved. Adding and trusting a pack is a shell operation (`cs pack add`), so the file
+    digest an operator approved. Adding and trusting a pack is a shell operation (`hull pack add`), so the file
     never travels through the panel; removal is the one mutating action here, and it is re-authenticated. */
 export function AppPacks() {
   const list = useApi<Schemas['PacksOut']>('/api/packs')
@@ -72,7 +72,7 @@ export function AppPacks() {
       </Panel>
       <Panel title="Adding a pack">
         <p>Packs are installed from a shell on the server, so the file never goes through the panel:</p>
-        <pre className="diff" aria-label="Pack commands">{'cs pack add ./mypack\ncs pack list\ncs pack trust mypack\ncs pack remove mypack'}</pre>
+        <pre className="diff" aria-label="Pack commands">{'hull pack add ./mypack\nhull pack list\nhull pack trust mypack\nhull pack remove mypack'}</pre>
         <p className="muted">Adding a pack shows its SHA-256 digest and asks before its hooks may run. Restart the service afterwards to load it: <code>systemctl restart stackhull</code>. The pack format is documented in <code>docs/app-packs.md</code>.</p>
       </Panel>
     </div>

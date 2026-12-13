@@ -7,7 +7,7 @@ import { FakeEventSource, res, stubEventSource, stubFetch } from '../../test/hel
 import { Connections } from './Connections'
 
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
   stubEventSource()
 })
 afterEach(() => vi.unstubAllGlobals())

@@ -18,12 +18,12 @@ export function mapPort(over: Partial<MapPort> = {}): MapPort {
 }
 
 export function membership(over: Partial<MapMembership> = {}): MapMembership {
-  return { network: 'cs-media', via: 'home', live: false, provider: null, grant_id: null, expires_at: null, seconds_left: null, ...over }
+  return { network: 'hull-media', via: 'home', live: false, provider: null, grant_id: null, expires_at: null, seconds_left: null, ...over }
 }
 
 export function mapApp(over: Partial<MapApp> = {}): MapApp {
   return {
-    id: 'sonarr', stack: 'media', exposure: 'lan', home: 'cs-media', segment: 'segmented', vpn: false,
+    id: 'sonarr', stack: 'media', exposure: 'lan', home: 'hull-media', segment: 'segmented', vpn: false,
     memberships: [membership()], ports: [mapPort()], wildcard_published: false, publish_legacy: false, ...over,
   }
 }
@@ -36,11 +36,11 @@ export function mapDoc(over: Partial<MapDoc> = {}): MapDoc {
     phase: 'done',
     networks: [
       { name: 'stackhull', kind: 'core', stack: null, v4_subnet: '172.29.0.0/24', v6_subnet: null, home_apps: [], visitors: [] },
-      { name: 'cs-media', kind: 'stack', stack: 'media', v4_subnet: '172.29.1.0/24', v6_subnet: '2001:db8:1::/64', home_apps: ['qbittorrent', 'sonarr'], visitors: [] },
-      { name: 'cs-observe', kind: 'link', stack: null, v4_subnet: null, v6_subnet: null, home_apps: [], visitors: ['sonarr'] },
+      { name: 'hull-media', kind: 'stack', stack: 'media', v4_subnet: '172.29.1.0/24', v6_subnet: '2001:db8:1::/64', home_apps: ['qbittorrent', 'sonarr'], visitors: [] },
+      { name: 'hull-observe', kind: 'link', stack: null, v4_subnet: null, v6_subnet: null, home_apps: [], visitors: ['sonarr'] },
     ],
     apps: [
-      mapApp({ memberships: [membership(), membership({ network: 'cs-observe', via: 'link_net' })] }),
+      mapApp({ memberships: [membership(), membership({ network: 'hull-observe', via: 'link_net' })] }),
       mapApp({ id: 'qbittorrent', ports: [], memberships: [membership()] }),
     ],
     grants: [],

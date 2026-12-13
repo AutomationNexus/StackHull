@@ -7,7 +7,7 @@ import { held, res, sent, sentCount, stubEventSource, stubFetch } from '../../te
 import { renderAt } from '../../test/render'
 import { Backups } from './Backups'
 
-beforeEach(() => { document.cookie = 'cs_csrf=tok'; stubEventSource() })
+beforeEach(() => { document.cookie = 'hull_csrf=tok'; stubEventSource() })
 afterEach(() => {
   vi.unstubAllGlobals()
   configureClient({ onUnauthorized: () => {}, requestReauth: async () => false })

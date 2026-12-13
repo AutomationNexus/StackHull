@@ -7,20 +7,20 @@ import { StorageStep } from './StorageStep'
 
 afterEach(() => vi.unstubAllGlobals())
 
-const defaults = { config_root: '/srv/cs/config', data_root: '/srv/cs/data' }
+const defaults = { config_root: '/srv/hull/config', data_root: '/srv/hull/data' }
 const ownership = check('storage.ownership', 'warn', {
-  data: { roots: { '/srv/cs/data': { entries: 40, wrong: 7, samples: [] } } },
+  data: { roots: { '/srv/hull/data': { entries: 40, wrong: 7, samples: [] } } },
 })
 const answer = (...checks: unknown[]) => res({ checks, defaults, ula_warning: null })
 const KEY = 'POST /api/system/setup/preflight'
-const csrf = () => { document.cookie = 'cs_csrf=tok' }
+const csrf = () => { document.cookie = 'hull_csrf=tok' }
 
 test('prefills the roots from the preflight and shows the hardlink badge only when both are ok', async () => {
   csrf()
   const f = stubFetch({ [KEY]: answer(check('storage.same_device'), check('storage.hardlink')) })
   render(<StorageStep {...stepProps()} />)
   expect(await screen.findByText('Hardlinks: OK')).toBeInTheDocument()
-  expect(screen.getByLabelText('Data root')).toHaveValue('/srv/cs/data')
+  expect(screen.getByLabelText('Data root')).toHaveValue('/srv/hull/data')
   expect(sent(f, KEY)?.headers['X-CSRF-Token']).toBe('tok')
 })
 
@@ -66,11 +66,11 @@ test('ticking the fix sets it for the apply job', async () => {
   expect(p.shared.fix).toBe(true)
 })
 
-test('in the wizard the "run cs setup" remedy reads that the folders are created at Install', async () => {
+test('in the wizard the "run hull setup" remedy reads that the folders are created at Install', async () => {
   csrf()
-  const skipped = { status: 'warn', summary: 'skipped: the data layout does not exist yet', hint: 'run cs setup' }
+  const skipped = { status: 'warn', summary: 'skipped: the data layout does not exist yet', hint: 'run hull setup' }
   stubFetch({ [KEY]: answer(check('storage.same_device', 'warn', skipped), check('storage.hardlink', 'warn', skipped)) })
   render(<StorageStep {...stepProps()} />)
   expect(await screen.findByText('the folders are created at Install', { selector: 'p' })).toBeInTheDocument()
-  expect(document.body).not.toHaveTextContent('run cs setup')
+  expect(document.body).not.toHaveTextContent('run hull setup')
 })

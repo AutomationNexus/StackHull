@@ -17,7 +17,7 @@ export function TokenStep({ shared, onDone }: StepProps) {
       <Field label="Setup token" id={id}>
         <Input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
       </Field>
-      <p className="muted">Run <code>cs setup --issue-token</code> on the host if the token is lost or expired.</p>
+      <p className="muted">Run <code>hull setup --issue-token</code> on the host if the token is lost or expired.</p>
       <div className="actions setup-foot">
         <Button type="submit" variant="primary" disabled={!token.trim()}>Continue</Button>
       </div>

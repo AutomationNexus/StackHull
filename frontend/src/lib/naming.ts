@@ -3,7 +3,7 @@
    module, so the two sides cannot drift apart. */
 
 /** The short command tag; every derived name below is built from it. */
-export const TAG = 'cs'
+export const TAG = 'hull'
 
 /** The Docker object prefix: project names, container names and edge routers. */
 export const PREFIX = `${TAG}-`

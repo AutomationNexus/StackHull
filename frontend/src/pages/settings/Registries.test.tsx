@@ -5,7 +5,7 @@ import { held, res, sent, sentCount, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { Registries } from './Registries'
 
-beforeEach(() => { document.cookie = 'cs_csrf=tok' })
+beforeEach(() => { document.cookie = 'hull_csrf=tok' })
 afterEach(() => vi.unstubAllGlobals())
 
 const open = () => renderAt(<Registries />, '/settings/registries')

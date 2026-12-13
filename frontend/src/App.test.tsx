@@ -40,7 +40,7 @@ const dashboard = {
 }
 
 test('a signed-in visitor gets the shell with the nav, and can log out', async () => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
   const f = stubFetch({
     'GET /api/auth/setup': res({ setup_required: false }),
     'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: null }),
@@ -77,7 +77,7 @@ test('the login page never asks for the attention list', async () => {
 })
 
 test('/attention is a routed page inside the shell and shares the sidebar badge', async () => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
   const f = stubFetch({
     'GET /api/auth/setup': res({ setup_required: false }),
     'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: null }),
@@ -120,13 +120,13 @@ test('before setup every route goes to the wizard path', async () => {
 
 // Every routed page is a lazy chunk behind a Suspense fallback that sits below the shell.
 test('a routed page loads behind the fallback, inside the shell, then shows its heading', async () => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
   stubFetch({
     'GET /api/auth/setup': res({ setup_required: false }),
     'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: null }),
     ...dashboard,
     'GET /api/settings/paths': res({
-      values: { config_root: '/srv/cs/config', data_root: '/srv/cs/data', backup_target: null }, read_only: [], read_only_reasons: {},
+      values: { config_root: '/srv/hull/config', data_root: '/srv/hull/data', backup_target: null }, read_only: [], read_only_reasons: {},
     }),
     'GET /api/settings/media': res({
       values: { puid: 911, pgid: 911, umask: '002', categories: [], libraries: [] }, read_only: [], read_only_reasons: {},
@@ -143,7 +143,7 @@ test('a routed page loads behind the fallback, inside the shell, then shows its 
 })
 
 test('the tab title names the page and the product, on login and in the shell', async () => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
   stubFetch({
     'GET /api/auth/setup': res({ setup_required: false }),
     'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: null }),

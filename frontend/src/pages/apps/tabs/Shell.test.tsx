@@ -59,7 +59,7 @@ const sock = () => FakeSocket.all[FakeSocket.all.length - 1]
 const term = () => mocks.terms[mocks.terms.length - 1]
 
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
   FakeSocket.all = []
   mocks.terms.length = 0
   resizeCb = null
@@ -74,7 +74,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 const app = {
   id: 'sonarr', name: 'Sonarr',
-  containers: [{ name: 'cs-sonarr', state: 'running' }, { name: 'cs-sonarr-db', state: 'running' }],
+  containers: [{ name: 'hull-sonarr', state: 'running' }, { name: 'hull-sonarr-db', state: 'running' }],
 } as Schemas['AppDetail']
 const ticket = (over = {}) => res({ ticket: 'TEST-ticket-1', expires_in: 30, risky: false, risks: [], ...over })
 const setup = { 'GET /api/auth/setup': res({ setup_required: false }), 'GET /api/auth/session': res({ username: 'admin' }) }

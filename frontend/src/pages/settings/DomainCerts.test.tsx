@@ -8,17 +8,17 @@ import { NAV } from '../../nav'
 import { DomainCerts } from './DomainCerts'
 
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
   stubEventSource()
 })
 afterEach(() => vi.unstubAllGlobals())
 
 const cert = (over = {}) => ({
-  name: 'default', names: ['cs.example.com'], challenge: 'http01', issuer: 'Staging CA', staging: true,
+  name: 'default', names: ['hull.example.com'], challenge: 'http01', issuer: 'Staging CA', staging: true,
   serial: '01', not_after: '2027-01-10T00:00:00Z', days_left: 87, version: 2, status: 'active', last_error: null, ...over,
 })
 const routes = (certs = [cert()], backoff = false) => ({
-  'GET /api/settings/edge': res({ values: { domain: 'example.com', domain_skipped: false, http_port: 80, https_port: 443, panel_host: 'cs' }, read_only: [] }),
+  'GET /api/settings/edge': res({ values: { domain: 'example.com', domain_skipped: false, http_port: 80, https_port: 443, panel_host: 'hull' }, read_only: [] }),
   'GET /api/settings/certs': res({ values: { challenge: 'http01', email: 'a@example.com', staging: true, wildcard: false, consumers: [] }, read_only: [] }),
   'GET /api/certs/status': res({ certs: [{ name: 'default', needs_issue: false, reason: null, backoff }], last_check: null, next_check: null, cloudflare_set: false }),
   'GET /api/certs': res(certs),
@@ -40,7 +40,7 @@ test('the Traefik dashboard toggle is off by default, says it restarts Traefik a
 test('without a domain the Traefik dashboard toggle is disabled and says it needs one', async () => {
   stubFetch({
     ...routes(),
-    'GET /api/settings/edge': res({ values: { domain: null, domain_skipped: true, http_port: 80, https_port: 443, panel_host: 'cs', traefik_dashboard: false }, read_only: [] }),
+    'GET /api/settings/edge': res({ values: { domain: null, domain_skipped: true, http_port: 80, https_port: 443, panel_host: 'hull', traefik_dashboard: false }, read_only: [] }),
   })
   renderAt(<DomainCerts />, '/settings/domain')
   const box = await screen.findByRole('checkbox', { name: 'Traefik dashboard' })
@@ -205,7 +205,7 @@ test('the raw TCP routes toggle is off by default and says what it does to the a
 test('without a domain the raw TCP routes toggle is disabled and says it needs one', async () => {
   stubFetch({
     ...routes(),
-    'GET /api/settings/edge': res({ values: { domain: null, domain_skipped: true, http_port: 80, https_port: 443, panel_host: 'cs', raw_tcp: false }, read_only: [] }),
+    'GET /api/settings/edge': res({ values: { domain: null, domain_skipped: true, http_port: 80, https_port: 443, panel_host: 'hull', raw_tcp: false }, read_only: [] }),
   })
   renderAt(<DomainCerts />, '/settings/domain')
   const box = await screen.findByRole('checkbox', { name: 'Raw TCP routes' })

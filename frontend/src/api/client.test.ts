@@ -6,20 +6,20 @@ const onUnauthorized = vi.fn()
 const requestReauth = vi.fn()
 
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok1'
+  document.cookie = 'hull_csrf=tok1'
   configureClient({ onUnauthorized, requestReauth })
 })
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.clearAllMocks()
-  document.cookie = 'cs_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT'
+  document.cookie = 'hull_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT'
 })
 
 test.each(['POST', 'PUT', 'PATCH', 'DELETE'] as const)('%s sends the current CSRF cookie', async (method) => {
   const f = stubFetch({ [`${method} /api/x`]: res({ ok: 1 }) })
   await api('/api/x', { method, body: { a: 1 } })
   expect(sent(f, `${method} /api/x`)?.headers['X-CSRF-Token']).toBe('tok1')
-  document.cookie = 'cs_csrf=tok2'
+  document.cookie = 'hull_csrf=tok2'
   await api('/api/x', { method })
   expect(f.mock.calls[1][1]?.headers).toMatchObject({ 'X-CSRF-Token': 'tok2' })
 })
@@ -32,10 +32,10 @@ test('GET sends no CSRF header and uses the same-origin cookie jar', async () =>
 })
 
 test('a missing cookie refreshes the session once before sending', async () => {
-  document.cookie = 'cs_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT'
+  document.cookie = 'hull_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT'
   const f = stubFetch({
     'GET /api/auth/session': () => {
-      document.cookie = 'cs_csrf=fresh'
+      document.cookie = 'hull_csrf=fresh'
       return res({ username: 'a', reauth_valid_until: null })
     },
     'POST /api/x': res({}),

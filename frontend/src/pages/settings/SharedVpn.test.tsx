@@ -6,7 +6,7 @@ import { res, sent, stubEventSource, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { SharedVpn } from './SharedVpn'
 
-beforeEach(() => { document.cookie = 'cs_csrf=tok' })
+beforeEach(() => { document.cookie = 'hull_csrf=tok' })
 afterEach(() => vi.unstubAllGlobals())
 
 const creds = { wireguard_private_key: { set: true }, wireguard_preshared_key: { set: false }, openvpn_user: { set: false }, openvpn_password: { set: false } }

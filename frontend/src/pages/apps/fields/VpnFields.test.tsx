@@ -183,7 +183,7 @@ test('vpnNotes: the Plex note keyed on plex, and the non-web main-container port
   const b = (container_port: number, proto = 'tcp', container = 'main') => ({ container, container_port, proto })
   expect(vpnNotes('sonarr')).toEqual([])
   expect(vpnNotes('plex')).toEqual([PLEX_VPN_NOTE])
-  const lan = { mode: 'lan', allowed: ['lan'], url: 'http://cs.example.com:32400' }
+  const lan = { mode: 'lan', allowed: ['lan'], url: 'http://hull.example.com:32400' }
   expect(vpnNotes('plex', [b(32400), b(32400)], lan)).toEqual([PLEX_VPN_NOTE])
   expect(vpnNotes('qbit', [b(6881), b(6881), b(6881, 'udp'), b(9000, 'tcp', 'sidecar')])).toEqual(
     ['Behind the VPN, 6881/tcp, 6881/udp take no incoming internet connections unless the VPN provider forwards a port.'])

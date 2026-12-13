@@ -12,28 +12,28 @@ const wrap = (ui: React.ReactElement) => render(<MemoryRouter>{ui}</MemoryRouter
 // Test 6
 test('apps are grouped by home network in the server order, one h3 each', () => {
   const doc = mapDoc()
-  wrap(<AppsByNetwork networks={doc.networks} apps={[mapApp({ id: 'z', home: 'cs-media' }), mapApp({ id: 'o', home: 'stackhull' })]} />)
-  expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['stackhull', 'cs-media'])
+  wrap(<AppsByNetwork networks={doc.networks} apps={[mapApp({ id: 'z', home: 'hull-media' }), mapApp({ id: 'o', home: 'stackhull' })]} />)
+  expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['stackhull', 'hull-media'])
 })
 
 test('other joins read "<network> via <label>", live in words, and the home row is not repeated', () => {
   const app = mapApp({
     memberships: [
       membership(),
-      membership({ network: 'cs-observe', via: 'link_net' }),
-      membership({ network: 'cs-tools', via: 'provider', provider: 'jellyfin', live: true }),
-      membership({ network: 'cs-tools', via: 'grant', live: true, expires_at: '2026-01-01T13:00:00Z', seconds_left: 600 }),
-      membership({ network: 'cs-x', via: 'future' }),
+      membership({ network: 'hull-observe', via: 'link_net' }),
+      membership({ network: 'hull-tools', via: 'provider', provider: 'jellyfin', live: true }),
+      membership({ network: 'hull-tools', via: 'grant', live: true, expires_at: '2026-01-01T13:00:00Z', seconds_left: 600 }),
+      membership({ network: 'hull-x', via: 'future' }),
     ],
   })
   wrap(<AppsByNetwork networks={mapDoc().networks} apps={[app]} />)
   const also = screen.getByRole('list', { name: 'sonarr also on' })
   const rows = within(also).getAllByRole('listitem').map((li) => li.textContent)
   expect(rows).toEqual([
-    'cs-observe via link network',
-    'cs-tools via link to jellyfin live',
-    'cs-tools via grant until 2026-01-01 13:00 UTC live',
-    'cs-x via future',
+    'hull-observe via link network',
+    'hull-tools via link to jellyfin live',
+    'hull-tools via grant until 2026-01-01 13:00 UTC live',
+    'hull-x via future',
   ])
   expect(within(also).getAllByText('live')[0]).toHaveAttribute('title', 'joined while running; re-applied after a recreate')
 })
@@ -63,7 +63,7 @@ test('an app with no ports says so and the shared VPN flag is a word', () => {
 })
 
 // Test 7
-const grant = { id: 1, tool: 'portainer', app: 'sonarr', network: 'cs-media', expires_at: '2026-01-01T12:02:05Z', seconds_left: 125, reachable_apps: ['qbittorrent', 'sonarr'] }
+const grant = { id: 1, tool: 'portainer', app: 'sonarr', network: 'hull-media', expires_at: '2026-01-01T12:02:05Z', seconds_left: 125, reachable_apps: ['qbittorrent', 'sonarr'] }
 
 test('grants: empty state, a countdown in minutes, reachable apps as links, and no write controls', () => {
   const { unmount } = wrap(<GrantsPanel grants={[]} />)
@@ -76,7 +76,7 @@ test('grants: empty state, a countdown in minutes, reachable apps as links, and 
   expect(screen.queryByRole('button')).toBeNull()
 })
 
-const vpn = (over: Partial<MapVpn> = {}): MapVpn => ({ deployed: true, members: ['qbittorrent'], deployed_members: [], networks: ['cs-vpn'], port_forwarding: true, ...over })
+const vpn = (over: Partial<MapVpn> = {}): MapVpn => ({ deployed: true, members: ['qbittorrent'], deployed_members: [], networks: ['hull-vpn'], port_forwarding: true, ...over })
 
 test('the VPN panel is one line when nothing uses it', () => {
   wrap(<VpnPanel vpn={vpn({ deployed: false, members: [] })} />)

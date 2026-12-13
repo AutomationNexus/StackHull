@@ -5,7 +5,7 @@ import { res, sent, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { SafeApplyDialog } from './SafeApplyDialog'
 
-beforeEach(() => { document.cookie = 'cs_csrf=tok' })
+beforeEach(() => { document.cookie = 'hull_csrf=tok' })
 afterEach(() => vi.unstubAllGlobals())
 
 const entry = (over: Record<string, unknown> = {}) => ({

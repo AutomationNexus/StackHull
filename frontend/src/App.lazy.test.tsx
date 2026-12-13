@@ -28,7 +28,7 @@ const reload = vi.fn()
 beforeAll(async () => { await import('./pages/Dashboard') }, 60_000)
 
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
   reload.mockClear()
   vi.stubGlobal('location', { ...window.location, reload })
   // React and the boundary both report a caught error through console.error.

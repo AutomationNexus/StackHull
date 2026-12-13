@@ -5,7 +5,7 @@ import { res, sent, stubFetch } from '../test/helpers'
 import { StopDialog } from './StopDialog'
 
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
 })
 afterEach(() => vi.unstubAllGlobals())
 

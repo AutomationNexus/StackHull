@@ -13,7 +13,7 @@ const INFO = 'GET /api/system/info'
 const info = (version: string) => ({
   apps_installed: 2, jobs_interrupted: 0, jobs_oldest_queued_s: null, jobs_queued: 0, jobs_running: 1,
   listeners: { loopback: '127.0.0.1:8800', bridge: null, bridge_up: false },
-  network: { exists: true, name: 'cs' }, state_dir: '/srv/cs', version,
+  network: { exists: true, name: 'hull' }, state_dir: '/srv/hull', version,
 })
 
 function Probe({ tag }: { tag: string }) {

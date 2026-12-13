@@ -7,7 +7,7 @@ import { SelfUpdate } from './SelfUpdate'
 
 // target and bump, automatic updates, release notes, what's new, rollback.
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
   stubEventSource()
 })
 afterEach(() => vi.unstubAllGlobals())

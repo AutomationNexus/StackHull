@@ -141,7 +141,7 @@ export function Migration() {
         <Panel title="Already migrated">
           <p>
             A finished v1 migration left its old state directory behind. It still holds v1 secrets; delete it by hand once
-            you are sure you no longer need it. <code>cs doctor --preflight</code> names it.
+            you are sure you no longer need it. <code>hull doctor --preflight</code> names it.
           </p>
         </Panel>
       </div>

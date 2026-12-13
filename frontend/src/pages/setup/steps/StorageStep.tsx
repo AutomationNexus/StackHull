@@ -8,7 +8,7 @@ import { preflight, put, type Shared, type StepProps } from '../steps'
 type Check = Schemas['CheckOut']
 // The wizard's Install step queues system.setup, which creates the folders; the API's wording is for doctor.
 const atInstall = (c: Check) =>
-  c.hint === 'run cs setup' && (c.id === 'storage.same_device' || c.id === 'storage.hardlink') ? 'the folders are created at Install' : c.hint
+  c.hint === 'run hull setup' && (c.id === 'storage.same_device' || c.id === 'storage.hardlink') ? 'the folders are created at Install' : c.hint
 type Roots = Record<string, { entries: number; wrong: number }>
 
 export function StorageSummary({ shared }: { shared: Shared }) {

@@ -6,7 +6,7 @@ import { configureClient } from '../../api/client'
 import { res, sent, stubFetch } from '../../test/helpers'
 import { SwitchAliases, SwitchBanner } from './SwitchBanner'
 
-beforeEach(() => { document.cookie = 'cs_csrf=tok' })
+beforeEach(() => { document.cookie = 'hull_csrf=tok' })
 afterEach(() => {
   vi.unstubAllGlobals()
   configureClient({ onUnauthorized: () => {}, requestReauth: async () => false })
@@ -79,12 +79,12 @@ test('finalize needs the typed phrase FINALIZE <from>', async () => {
 
 test('a rolled back switch finalizes the new app and shows the rollback fields', async () => {
   show(sw({
-    state: 'rolled_back', restored: true, retained_path: '/srv/cs/rustdesk.parked',
+    state: 'rolled_back', restored: true, retained_path: '/srv/hull/rustdesk.parked',
     rollback_warnings: ['reinstalled at the bundled tag'], rollback_error: null,
   }))
   expect(screen.getByText('The old app was restored.')).toBeInTheDocument()
   expect(screen.getByText('reinstalled at the bundled tag')).toBeInTheDocument()
-  expect(screen.getByText('/srv/cs/rustdesk.parked')).toBeInTheDocument()
+  expect(screen.getByText('/srv/hull/rustdesk.parked')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Roll back/ })).toBeNull()
   expect(screen.getByRole('button', { name: 'Finalize rustdesk' })).toBeInTheDocument()
 })
