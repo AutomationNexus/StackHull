@@ -6,6 +6,47 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-13
+
+The sites release: a host can declare who it is for the metrics a hub collects, any app's data mount
+can point at a volume or share of its own instead of `data_root`, and the fleet gauges cover sites,
+apps and pending updates. It also finishes the one-time host rename for hosts whose pass stopped
+part-way after updating from 1.1.x. There is no database migration.
+
+### Upgrade notes
+
+- A declared app data source that is missing at start now holds its app (`restart: "no"`, startup
+  owned by the manager) instead of letting the app write into the empty local directory beneath the
+  mountpoint. This is deliberate: an app only ever writes to the storage the operator declared, so a
+  vanished disk cannot silently receive new data. Nothing changes for hosts that declare no app
+  bind.
+- A host whose one-time rename stopped part-way (the new default network's addresses collided with
+  the old one) finishes it on the first start of this release. Affected containers and networks are
+  recreated once; app data is untouched. Do not run `hull migrate-host` by hand meanwhile.
+
+### Added
+
+- Per-app data source (Settings, Storage): an app bind `app:<app>:<container>:<target>` with a
+  `path` renders that directory into the app's data mount instead of `data_root`; declared
+  `required_external` it is gated like a root, declared `optional_external` it never blocks or
+  holds anything. Any bundled media app can keep its data on a dedicated disk or NAS share of its
+  own without editing its bundle, a declared source that is absent fails the doctor's
+  `storage.app_mountpoint` check (doctor-only; it never blocks installing another app) and holds
+  that app's deploy and start, and a live app's bind is read-only once installed.
+- Site identity (Settings, Site): an optional short id and name marking this host as one of
+  several sites for a hub to collect; unset means a standalone install, and a name requires an id.
+- Fleet metrics for a hub: `hull_site_info{site,version}`, `hull_site_configured`,
+  `hull_apps_total`, `hull_updates_available` (installed apps only) and `hull_apps_unhealthy`.
+
+### Fixed
+
+- The one-time host rename never lets the old and new default networks claim the same addresses at
+  once: it removes the old containers, then the old networks, then creates the new network, then
+  redeploys the apps, taking the network lock for every recreate. A resumed pass rediscovers the
+  old networks from the stored values it already rewrote, keeps the network creation planned across
+  a second interruption, and redeploys every app the failed pass had left down instead of trusting
+  a stale journal.
+
 ## [1.3.0] - 2026-12-13
 
 The settings release: the tuneables the catalog had fixed in code are typed settings with their
