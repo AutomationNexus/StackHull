@@ -842,7 +842,8 @@ def _repair_links() -> None:
         if held is not None:
             link.unlink()
         os.symlink(target, link)
-    cli_link.repoint_links()
+    if ready:  # repointing while the entry point is missing would trade a working link for a dangling one
+        cli_link.repoint_links()
 
 
 def execute(rt: Any, *, plan: Plan | None = None, ops: Any | None = None, ctx: Any | None = None,

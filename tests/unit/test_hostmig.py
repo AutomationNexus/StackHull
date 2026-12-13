@@ -379,6 +379,8 @@ def test_a_foreign_command_at_every_link_name_plans_no_link_work(tmp_path, monke
 def test_a_broken_install_keeps_a_working_old_link(tmp_path, monkeypatch):
     import os
 
+    from stackhull.core import cli_link
+
     base = tmp_path / "usr/local/bin"
     base.mkdir(parents=True)
     probe = base / "probe"
@@ -388,9 +390,40 @@ def test_a_broken_install_keeps_a_working_old_link(tmp_path, monkeypatch):
         pytest.skip("symlinks unavailable")
     probe.unlink()
     monkeypatch.setenv(naming.env("INSTALL_ROOT"), str(tmp_path))
+    repointed: list[str] = []
+    monkeypatch.setattr(cli_link, "repoint_links", lambda: repointed.append("called"))
     stale = base / naming.CLI
     stale.symlink_to(str(tmp_path / "opt/stackhull/current/bin" / naming.OLD_TAG))
 
     hostmig._repair_links()  # the entry point it would point at does not exist
 
+    assert repointed == []  # a repoint would move the kept link onto the missing entry point
     assert stale.is_symlink() and os.readlink(stale).endswith(naming.OLD_TAG)
+    assert not (base / naming.LONG_CLI).exists()
+
+
+def test_a_ready_install_repoints_old_links(tmp_path, monkeypatch):
+    import os
+
+    from stackhull.core import cli_link
+
+    base = tmp_path / "usr/local/bin"
+    (tmp_path / "opt/stackhull/current/bin").mkdir(parents=True)
+    (tmp_path / "opt/stackhull/current/bin/stackhull").write_text("#!/bin/sh" + chr(10))
+    base.mkdir(parents=True)
+    probe = base / "probe"
+    try:
+        probe.symlink_to("/usr/bin/elsewhere")
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    probe.unlink()
+    monkeypatch.setenv(naming.env("INSTALL_ROOT"), str(tmp_path))
+    repointed: list[str] = []
+    monkeypatch.setattr(cli_link, "repoint_links", lambda: repointed.append("called"))
+    stale = base / naming.CLI
+    stale.symlink_to(str(tmp_path / "opt/stackhull/current/bin" / naming.OLD_TAG))
+
+    hostmig._repair_links()
+
+    assert repointed == ["called"]
+    assert os.readlink(stale) == str(tmp_path) + naming.INSTALL_TARGET
