@@ -4,6 +4,25 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 1.2.0
+
+- Rename: the command is `hull` now, and the old two-letter tag is gone from every name StackHull writes. On
+  the first start after the update the service moves the Docker objects, stack networks, command links and
+  recorded values that still carry it, in one journalled pass that resumes after a restart midway. Docker has
+  no rename, so affected containers and networks are recreated. `hull migrate-host` previews the plan without
+  changing anything; `hull doctor` reports what it finds afterwards.
+- You will be signed out of the panel once (the session cookie follows the tag). The old `CS_STATE_DIR` and a
+  custom old `state_dir` still resolve; re-set any old-prefix variables a service file set outside StackHull.
+- Rolling back with `hull self-update --rollback` to a release from before the rename is refused by name —
+  restore the pre-update database backup by hand instead. A failed update that rolls back onto this release
+  is unaffected.
+- New: every app accepts extra environment variables, from the panel (Settings → Extra environment variables)
+  and from `hull app settings <app> --env NAME=VALUE` (`--secret` keeps the value out of view). Names StackHull
+  sets itself are refused with the reason.
+- Fixed: `hull doctor` names the stale command links it finds, `hull app settings` explains an app with no
+  declared settings instead of printing nothing, and the rename never points a command link at an entry point
+  the release does not ship.
+
 ## 1.1.2
 
 - Fixed: a BetterDesk backup no longer stops the app. Its three SQLite databases are declared, so the
