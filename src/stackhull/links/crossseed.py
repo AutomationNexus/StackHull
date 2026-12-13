@@ -3,8 +3,8 @@
 Notes
 -----
 Everything here is text work: no JavaScript is run or parsed beyond the
-string-literal scan of ``split_user``. The managed region is strict JSON between ``/* BEGIN CS MANAGED */`` and
-``/* END CS MANAGED */`` and is re-serialised with sorted keys and two-space indent, so a no-op gives the same bytes.
+string-literal scan of ``split_user``. The managed region is strict JSON between ``/* BEGIN HULL MANAGED */`` and
+``/* END HULL MANAGED */`` and is re-serialised with sorted keys and two-space indent, so a no-op gives the same bytes.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ def fresh(api_key: str) -> dict[str, Any]:
 
     ``linkDirs`` stays empty while ``action`` is ``save`` (cross-seed logs an error for both); the
     torrent-client link sets it with ``inject``, and ``useClientTorrents`` with ``torrentDir: null``. The
-    block owns ``useClientTorrents`` outright: ``...cs`` wins over ``user``, so a v1 file's own value cannot clash.
+    block owns ``useClientTorrents`` outright: ``...hull`` wins over ``user``, so a v1 file's own value cannot clash.
     """
     return {"action": "save", "apiKey": api_key, "dataDirs": [], "linkDirs": [],
             "linkType": "hardlink", "outputDir": "/cross-seeds", "radarr": [], "sonarr": [], "torznab": [],

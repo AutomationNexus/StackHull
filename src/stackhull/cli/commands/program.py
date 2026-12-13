@@ -23,7 +23,7 @@ from stackhull.updates import selfupdate, selftest as selftest_checks
 
 
 def install_unit(a: Any) -> int:
-    """Hidden ``cs _install-unit [--port P]``: the unit, ``cs.toml``, the state tree and the local token."""
+    """Hidden ``hull _install-unit [--port P]``: the unit, ``hull.toml``, the state tree and the local token."""
     changed = write_unit(a.port)
     say("changed: " + (", ".join(changed) if changed else "nothing"))
     return 0
@@ -38,7 +38,7 @@ def selftest(a: Any) -> int:
 
 
 def selfupdate_finish(a: Any) -> int:
-    """Hidden ``cs _selfupdate-finish <ts>``: the swap, run by the transient unit from the old venv."""
+    """Hidden ``hull _selfupdate-finish <ts>``: the swap, run by the transient unit from the old venv."""
     cfg = _common.load_bootstrap_config()
     state = selfupdate.finish(a.ts, paths=StatePaths(cfg.state_dir), opt=selfupdate.install_root(),
                               health=selfupdate.http_health(cfg.port))  # fmt: skip
@@ -254,8 +254,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     s.add_argument("--confirm", action="store_true", help="confirm --rollback without asking")
     s.add_argument("--notes", action="store_true", help="show the release notes since the last update; mark them read")
 
-    s = sub.add_parser("selftest", help="check the install: imports, manifests, migrations on a copy of cs.db, settings")
-    s.add_argument("--db-copy", help="migrate this disposable copy of cs.db (default: copy the live one, or skip)")
+    s = sub.add_parser("selftest", help="check the install: imports, manifests, migrations on a copy of hull.db, settings")
+    s.add_argument("--db-copy", help="migrate this disposable copy of hull.db (default: copy the live one, or skip)")
 
     sub.add_parser("_selfupdate-finish", help=argparse.SUPPRESS).add_argument("ts")  # the transient unit only
     sub.add_parser("_install-unit", help=argparse.SUPPRESS).add_argument("--port", type=int, default=None)  # install.sh only

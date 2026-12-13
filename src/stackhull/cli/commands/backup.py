@@ -176,7 +176,7 @@ def restore_manager(a: Any) -> int:
         if not _common.interactive():
             warn("not confirmed; pass --yes to restore without a terminal")
             return False
-        say(f"This replaces cs.db, secrets, stacks, traefik and certs with set {info['set_id']}.")
+        say(f"This replaces hull.db, secrets, stacks, traefik and certs with set {info['set_id']}.")
         try:
             return input(f"Type the set id ({info['set_id']}) to continue: ").strip() == info["set_id"]
         except EOFError:
@@ -206,7 +206,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     r = act.add_parser("restore", help="restore one app's config, or the manager, from a set")
     r.add_argument("set", help="the backup set id (the manager restore also takes a set directory)")
     r.add_argument("--app", help="restore this app's config (a job; the app is stopped and started)")
-    r.add_argument("--manager", action="store_true", help="restore cs.db, secrets, stacks, traefik, certs (offline)")
+    r.add_argument("--manager", action="store_true", help="restore hull.db, secrets, stacks, traefik, certs (offline)")
     r.add_argument("--dry-run", action="store_true", help="check the set and report; change nothing")
     r.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     r.add_argument("--key-file", help="file holding the recovery key of an encrypted set (with --manager)")

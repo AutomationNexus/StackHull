@@ -1,4 +1,4 @@
-"""The systemd unit, ``cs.toml`` and state tree the installer writes."""
+"""The systemd unit, ``hull.toml`` and state tree the installer writes."""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ def _write(path: Path, text: str, mode: int) -> bool:
         return False
     if not path.parent.exists():
         path.parent.mkdir(parents=True)
-        os.chmod(path.parent, 0o755)  # nosec B103 - a systemd/etc dir; the unit and cs.toml hold no secret
+        os.chmod(path.parent, 0o755)  # nosec B103 - a systemd/etc dir; the unit and hull.toml hold no secret
     atomic_write(path, text.encode("utf-8"), mode)
     return True
 
@@ -72,9 +72,9 @@ def install_unit(
     port: int | None = None, *, unit_path: Path = UNIT_PATH, config_path: Path = DEFAULT_CONFIG,
     systemd: Systemd | None = None,
 ) -> list[str]:  # fmt: skip
-    """Write the unit and ``cs.toml``, create the state tree and local token, reload systemd.
+    """Write the unit and ``hull.toml``, create the state tree and local token, reload systemd.
 
-    ``cs.toml`` gets only the port and the state dir, never a ``[dev]`` table. An existing file keeps
+    ``hull.toml`` gets only the port and the state dir, never a ``[dev]`` table. An existing file keeps
     everything but a ``port`` that ``--port`` changes. Returns the names of the files that changed.
     """
     changed = []

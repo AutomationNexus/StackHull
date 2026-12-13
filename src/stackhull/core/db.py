@@ -67,8 +67,8 @@ class Database:
 
     A connection lives as long as its thread. Short-lived threads (anyio threadpool workers,
     which exit after 10 s idle, and per-hook and other one-off threads) open one each, so a dead
-    thread's connection must be closed. Otherwise every one leaks two descriptors (``cs.db`` and
-    ``cs.db-wal``) until the process hits its fd limit (prod, 2026-11-29: 490 leaked in 3.7 days).
+    thread's connection must be closed. Otherwise every one leaks two descriptors (``hull.db`` and
+    ``hull.db-wal``) until the process hits its fd limit (prod, 2026-11-29: 490 leaked in 3.7 days).
     Two mechanisms close it: a finaliser tied to the thread's local slot, and a sweep of dead
     owners each time a new connection opens. Open descriptors then track peak concurrency.
     """

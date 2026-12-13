@@ -53,7 +53,7 @@ _redact_leaves = reports.redact_leaves
 
 
 def _cs_hosts(state_dir: Any, registry: Any) -> dict[str, str]:
-    """Return the hosts the apps StackHull already runs serve, from ``cs.db`` when it exists; never created."""
+    """Return the hosts the apps StackHull already runs serve, from ``hull.db`` when it exists; never created."""
     path = StatePaths(Path(state_dir)).db
     if not path.is_file():
         return {}
@@ -70,7 +70,7 @@ def _cs_hosts(state_dir: Any, registry: Any) -> dict[str, str]:
 def migrate(a: Any) -> int:
     """``hull migrate --dry-run``: in-process and read-only against v1; never opens the runtime.
 
-    The report is stored in ``cs.db`` only when the manager's state dir already exists.
+    The report is stored in ``hull.db`` only when the manager's state dir already exists.
 
     Exit codes: 0 no blockers, 2 blockers, 1 no report.
     """
@@ -172,7 +172,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     s.add_argument("--confirm", metavar="PHRASE", help="the typed phrase of apply, rollback or finalize")
     s.add_argument("--yes", action="store_true", help="refused: the phrase is always typed")
     s.add_argument("--report-id", help="apply this stored dry-run report (default: the newest)")
-    s.add_argument("--move-panel-port", action="store_true", help="finalize: write port = 8800 to cs.toml")
+    s.add_argument("--move-panel-port", action="store_true", help="finalize: write port = 8800 to hull.toml")
     s.add_argument("--mounts", metavar="FILE", help="dry-run: the confirmed mount declarations and foreign guards (YAML)")
 
 

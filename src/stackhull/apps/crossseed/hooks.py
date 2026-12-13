@@ -20,7 +20,7 @@ from stackhull.links.formats import quote_userinfo
 
 FILE = "config.js"
 ITEM = "config-layout"  # declared in app.yml's checklist
-MOVE = "crossseed: move config.js to the user/cs layout"
+MOVE = "crossseed: move config.js to the user/hull layout"
 
 
 def _text(ctx):
@@ -56,7 +56,7 @@ def configure(ctx):
     user = cfg.split_user(text)
     if user is not None:
         _render(ctx, user, text)
-        ctx.activity.log("link.config_split", {"text": "split crossseed's config.js into the user/cs layout"})
+        ctx.activity.log("link.config_split", {"text": "split crossseed's config.js into the user/hull layout"})
 
 
 def adopt(ctx, v1):
@@ -68,7 +68,7 @@ def adopt(ctx, v1):
     if key:
         ctx.secrets.adopt("api_key", key)
     if cfg.BLOCK.search(text) or cfg.split_user(text) is not None:
-        note = "crossseed: config.js is split into user/cs; entries for the linked apps move into the StackHull block"
+        note = "crossseed: config.js is split into user/hull; entries for the linked apps move into the StackHull block"
         return AdoptResult(secrets_adopted=["api_key"] if key else [], notes=[note])
     return AdoptResult(secrets_adopted=["api_key"] if key else [], checklist=[MOVE + " (computed values)"],
                        notes=["crossseed: config.js is left untouched; every link waits on the config-layout item"])  # fmt: skip

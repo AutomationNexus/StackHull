@@ -138,7 +138,7 @@ def api_error(exc: ApiFailure, a: Any) -> int:
     """Map an API error answer to a message and an exit code."""
     app = getattr(a, "app", None)
     if exc.status == 401:
-        warn("the local token was rejected; is cs.toml pointing at the same state dir as the service?")
+        warn("the local token was rejected; is hull.toml pointing at the same state dir as the service?")
         return 1
     if exc.status == 404 and app:
         warn(f"unknown app {app!r}")

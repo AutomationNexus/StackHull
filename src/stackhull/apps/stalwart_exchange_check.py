@@ -55,7 +55,7 @@ def check_stalwart_exchange(ctx: CheckContext) -> CheckResult | None:
                            "new mail-rule objects stay unavailable", FIX, {"attempts": n})
     tag = None
     try:
-        info = ctx.docker.inspect_container("cs-stalwart") if ctx.docker is not None else None
+        info = ctx.docker.inspect_container("hull-stalwart") if ctx.docker is not None else None
         tag = (((info or {}).get("Config") or {}).get("Labels") or {}).get(LABEL)
     except Exception:  # a daemon that cannot answer is not a stale-roles problem
         return None

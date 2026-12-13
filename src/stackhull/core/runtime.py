@@ -78,17 +78,17 @@ DEFAULT_PORT = 8800
 
 
 class BootstrapError(ValueError):
-    """``cs.toml`` is unreadable or invalid; the message names the file."""
+    """``hull.toml`` is unreadable or invalid; the message names the file."""
 
 
 @dataclass(frozen=True)
 class BootstrapConfig:
-    """What ``cs.toml`` decides before the database exists."""
+    """What ``hull.toml`` decides before the database exists."""
 
     port: int = DEFAULT_PORT
     state_dir: Path | None = None
     raw: dict[str, Any] = field(default_factory=dict)
-    path: Path | None = None  # the cs.toml that was read
+    path: Path | None = None  # the hull.toml that was read
 
 
 def load_bootstrap_config(
@@ -199,7 +199,7 @@ def bridge_endpoint(rt: Runtime, port: int | None = None) -> tuple[str, int] | N
 
     Configured, not live: it answers whether or not the bridge listener is up yet.
     """
-    # core by design: the host answers at the core gateway; a segmented app on cs-<stack> reaches it through
+    # core by design: the host answers at the core gateway; a segmented app on hull-<stack> reaches it through
     # the host's routing table and the listener checks no source subnet, so nothing to widen here
     net = rt.settings.network
     if net.v4_subnet is None:

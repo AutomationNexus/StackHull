@@ -1,4 +1,4 @@
-// Managed by Stackhull: edit `user`; the `cs` block is rewritten on link sync.
+// Managed by Stackhull: edit `user`; the `hull` block is rewritten on link sync.
 {{ user | default("const user = {};") }}
 const {{ tag }} = { /* BEGIN {{ tag|upper }} MANAGED */{{ managed | default("") }}/* END {{ tag|upper }} MANAGED */ };
 module.exports = { ...user, ...{{ tag }},

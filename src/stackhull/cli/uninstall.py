@@ -58,7 +58,7 @@ def _typed(a: Any, key: str, tty: bool, prompt: Callable[[str], str]) -> bool:
 
 
 def _read_state(state: Path) -> tuple[list[str], Settings | None]:
-    """Return the installed app ids and the settings from ``cs.db`` (``None``: it was never created)."""
+    """Return the installed app ids and the settings from ``hull.db`` (``None``: it was never created)."""
     paths = StatePaths(state)
     if not paths.db.is_file():
         return [], None

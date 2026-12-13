@@ -61,7 +61,7 @@ SECRET_SLOT = "{secret}"  # where ``ProvideAuth.value`` takes the provider's sec
 _STATUS_CLASSES = frozenset({"2xx", "3xx", "4xx"})
 # pydantic puts the union tag after an index in a location; drop it for readability
 _MOUNT_KINDS = frozenset({"config", "data", "files", "certs", "state", "host", "config_root"})
-# state-dir sub-paths a built-in app may mount; never secrets, cs.db, local-token or stacks
+# state-dir sub-paths a built-in app may mount; never secrets, hull.db, local-token or stacks
 STATE_MOUNT_SUBPATHS = frozenset({"traefik", "certs"})
 
 # an explicit config-dir owner: numeric UID and GID, e.g. "2000:2000"
