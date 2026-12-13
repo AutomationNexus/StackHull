@@ -7,7 +7,7 @@ if it fails.
 ## Install over a route
 
 ```
-cs install <app> --take-over-route <host> [--import <data.tar.gz>]
+hull install <app> --take-over-route <host> [--import <data.tar.gz>]
 ```
 
 - `<host>` must be a stored external route and one of the app's own host names. Otherwise the install is refused
@@ -18,11 +18,11 @@ cs install <app> --take-over-route <host> [--import <data.tar.gz>]
   app (its config and data stay), puts the saved route back unchanged, queues the edge apply and fails with the
   original error plus `external route <host> restored`.
 - If the half-installed app cannot be removed, the route is **not** put back: the error says
-  `app <x> could not be removed; external route <host> NOT restored (cs app takeover-undo <x>)`. If the restore
+  `app <x> could not be removed; external route <host> NOT restored (hull app takeover-undo <x>)`. If the restore
   itself fails, the error keeps the original cause and appends the restore error.
 - A restore applies the same checks as creating a route (valid host and backend, not held by a group, another
   route, an app or a switch). When one refuses, nothing changes: the takeover stays open, the error says
-  `NOT restored: <why>`, and `cs app takeover-undo <app>` can retry once the host is free.
+  `NOT restored: <why>`, and `hull app takeover-undo <app>` can retry once the host is free.
 - Crash recovery: if the daemon dies between the delete and the install's end, the next start restores every open
   takeover whose app is not installed (and has no install job in flight) and logs it. An open takeover of a
   missing app is never pruned.
@@ -42,7 +42,7 @@ actions; the local operator token passes. The panel has no upload field: use the
 
 Before one byte is written the whole archive is checked: regular files and directories only (no symlink, hardlink,
 device or FIFO), no absolute path, no `..`, no control character in a name, no file listed twice, no extended
-(GNU long-name or pax) header over 1 MiB, at most 200000 members, at most 20 GiB in total (`CS_IMPORT_MAX_BYTES`
+(GNU long-name or pax) header over 1 MiB, at most 200000 members, at most 20 GiB in total (`HULL_IMPORT_MAX_BYTES`
 changes the cap), and enough free disk. The archive is opened once (no symlink followed) and both passes read that
 same file; the caps are enforced again while writing. The target (the dir the app's first `config` mount maps)
 must be empty or absent: nothing is overwritten. The import is refused when the app has a `mount_sources` override
@@ -59,7 +59,7 @@ names it.
 ## Undo
 
 ```
-cs app takeover-undo <app> [--yes]
+hull app takeover-undo <app> [--yes]
 ```
 
 For 7 days after the install, this removes the app (config and data stay), puts the saved route back and queues the

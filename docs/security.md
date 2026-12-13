@@ -19,7 +19,7 @@ separate from it.
   that asks for re-auth.
 - **The certificates' private keys** and the Cloudflare tokens.
 - **The backup key** (`backups.key`). It is never written to a backup target.
-- **The database** (`cs.db`), which holds the settings, jobs and session records.
+- **The database** (`hull.db`), which holds the settings, jobs and session records.
 
 No secret value is written to a log, a job record, an event or a notification. The daemon writes
 every log record, tracebacks included, through one redacting handler, so a registered secret is
@@ -35,8 +35,8 @@ it, and no path or digest is ever logged alongside a value.
 ## The admin login
 
 - One admin, created in the setup wizard with the **setup token** that `install.sh` prints. A setup
-  token is valid for 24 hours and works once. `cs setup --issue-token` prints a new one;
-  `cs setup --reset-admin` deletes the admin (and every session) so you can create it again.
+  token is valid for 24 hours and works once. `hull setup --issue-token` prints a new one;
+  `hull setup --reset-admin` deletes the admin (and every session) so you can create it again.
 - The password is 12 to 1024 characters and must differ from the username. There are no
   composition rules. It is stored as an argon2id hash.
 - **Failed logins are rate limited:** 5 failures in 15 minutes from one address lock that address,
@@ -47,18 +47,18 @@ it, and no path or digest is ever logged alongside a value.
   password alone only earns a challenge and does not clear it. Loopback is never locked by the
   global slow-down.
 - **The second factor** is TOTP (RFC 6238, any authenticator app), with 10 one-use recovery codes.
-  Enrol it in Settings, Auth. `cs auth totp status` shows it, and `cs auth totp disable` turns it
+  Enrol it in Settings, Auth. `hull auth totp status` shows it, and `hull auth totp disable` turns it
   off from the host (when you lost the device and the recovery codes). Keep the host clock in sync:
   a clock off by more than about 30 seconds rejects every code (doctor `os.time_sync`).
 
 ### Sessions
 
-- The panel cookie (`cs_admin`) is host-only, `SameSite=Strict`, and paired with a CSRF token.
-- With a domain set, a second cookie (`cs_sso`) lets the built-in Traefik check your login in front
+- The panel cookie (`hull_admin`) is host-only, `SameSite=Strict`, and paired with a CSRF token.
+- With a domain set, a second cookie (`hull_sso`) lets the built-in Traefik check your login in front
   of apps. It can only verify; it cannot change anything in the panel.
 - `auth.session_ttl` (at most 90 days), `auth.session_idle` (at most 7 days) and
   `auth.reauth_window` (at most 1 hour) are capped. A larger stored value is clamped and
-  `cs doctor` warns (`auth.session_caps`) until you save Settings, Auth once. A session older than
+  `hull doctor` warns (`auth.session_caps`) until you save Settings, Auth once. A session older than
   `session_ttl` is refused whatever its stored expiry.
 - Changing the password signs out every other session.
 
@@ -100,7 +100,7 @@ StackHull allows "off" only while the app's own login is on, and a guard checks 
 app's own login turns out to be off, the StackHull login is turned back on. The guard covers only apps that
 allow a StackHull sign-in mode. An app whose manifest allows its own login only (plex, rustdesk, stalwart) has
 no sign-in to go back to, so the guard skips it and nothing turns a StackHull sign-in on for it.
-For those apps the signal is `cs doctor`: it warns about every app published on its own login only
+For those apps the signal is `hull doctor`: it warns about every app published on its own login only
 (`edge.app_login_only`) and fails when an app's own login is off (`edge.app_login_off`).
 
 The panel's cookies are stripped from every request before it reaches an app, in every mode.
@@ -123,8 +123,8 @@ the app itself enforces. Only Plex's client port is routed: its Companion (8324)
 [networking.md](networking.md#raw-tcp-routes).
 
 **Grandfathered installs.** An app already `internal` when this rule arrived keeps exactly the ports it
-published (a flag set once by the upgrade, `publish_legacy`), so nothing stops working. `cs app legacy-ports`
-lists them and `cs app close-ports <app>` (or the panel) closes them by redeploying the app, so it restarts; `cs doctor`
+published (a flag set once by the upgrade, `publish_legacy`), so nothing stops working. `hull app legacy-ports`
+lists them and `hull app close-ports <app>` (or the panel) closes them by redeploying the app, so it restarts; `hull doctor`
 reports them as `net.wildcard_published` (warn). To narrow a `lan`/`domain` port to one address instead of the
 wildcard, set a publish address ([networking.md](networking.md#the-publish-address)); it applies to app ports without
 a router forward, while the edge (80/443, Traefik's TCP entrypoints such as mail) and forward-declared ports (for
@@ -192,13 +192,13 @@ Every installable app is one of four login classes. The class comes from the app
 | Prometheus | Observe | No | StackHull sign-in only | StackHull sign-in only | — | Locked to StackHull sign-in |
 | UptimeKuma | Observe | Yes | StackHull sign-in, then own login | Own login, once verified | — | Login switch |
 
-**Login switch** is the app's Settings → **Require StackHull login** switch. Turning it off makes the app's own login the only gate; StackHull allows that only while that login is on, and a guard checks every 15 minutes and turns the StackHull sign-in back on if it is off. The guard covers only apps that allow a StackHull sign-in mode; crossseed, plex, rustdesk and stalwart allow their own login only, so the guard skips them and the `edge.app_login_only` doctor warning is the signal for those. Changing the mode asks for re-auth. There is no `cs` verb for the login mode today: the panel switch calls `PUT /api/apps/<app>/auth-mode`, and the CLI has none. The other values are fixed by the app's definition — an app with no login of its own can never get one, and an app whose login exists only after its setup (Seerr, Wizarr, Autobrr) starts behind the StackHull sign-in on a new install and then moves to its own login.
+**Login switch** is the app's Settings → **Require StackHull login** switch. Turning it off makes the app's own login the only gate; StackHull allows that only while that login is on, and a guard checks every 15 minutes and turns the StackHull sign-in back on if it is off. The guard covers only apps that allow a StackHull sign-in mode; crossseed, plex, rustdesk and stalwart allow their own login only, so the guard skips them and the `edge.app_login_only` doctor warning is the signal for those. Changing the mode asks for re-auth. There is no `hull` verb for the login mode today: the panel switch calls `PUT /api/apps/<app>/auth-mode`, and the CLI has none. The other values are fixed by the app's definition — an app with no login of its own can never get one, and an app whose login exists only after its setup (Seerr, Wizarr, Autobrr) starts behind the StackHull sign-in on a new install and then moves to its own login.
 
 StackHull moves a "StackHull sign-in, then own login" app to its own login once that login (or, for an app with no account until setup, its setup) checks out (retrying every 15 minutes until then). If StackHull cannot confirm it, the StackHull sign-in stays on and nothing is left open. An app already installed when this behaviour arrived keeps the mode it has. AdGuard is the exception: it starts behind the StackHull sign-in and stays there (see below). See [apps.md](apps.md#login-domain-apps).
 
-Better-ccflare starts on `sso+strict` on a new install: the StackHull sign-in covers every path, its bypass paths (`/v1`, `/health`) included, so until the app's own login is verified `/v1` is not reachable. The policy moves it to its own login once a `btr-` API key exists (the app answers 401 on `/api/accounts`), after which `/v1` is guarded by that key. An upgrade does not restyle a stored mode: a host that stored `sso+bypass`, or a plain `sso` from an earlier release, keeps its bypass, and a stored `app` is unchanged. Only a policy row that is still `pending` or `unconfirmed` is moved to `app` once the key check passes; a settled row stays where it is until the operator changes it. `cs doctor` reports `apps.ccflare_api_keys` as a failure while the app is on the domain, has no active key and its mode leaves `/v1` open.
+Better-ccflare starts on `sso+strict` on a new install: the StackHull sign-in covers every path, its bypass paths (`/v1`, `/health`) included, so until the app's own login is verified `/v1` is not reachable. The policy moves it to its own login once a `btr-` API key exists (the app answers 401 on `/api/accounts`), after which `/v1` is guarded by that key. An upgrade does not restyle a stored mode: a host that stored `sso+bypass`, or a plain `sso` from an earlier release, keeps its bypass, and a stored `app` is unchanged. Only a policy row that is still `pending` or `unconfirmed` is moved to `app` once the key check passes; a settled row stays where it is until the operator changes it. `hull doctor` reports `apps.ccflare_api_keys` as a failure while the app is on the domain, has no active key and its mode leaves `/v1` open.
 
-`cs doctor` covers the result: `auth.login_policy` (an app still waiting for its own login), `edge.lan_without_login` (an app with no login of its own on a LAN port), `edge.app_login_only` (an app published on its own login only) and `edge.app_login_off` (an app's own login is off, so the StackHull sign-in is forced back on).
+`hull doctor` covers the result: `auth.login_policy` (an app still waiting for its own login), `edge.lan_without_login` (an app with no login of its own on a LAN port), `edge.app_login_only` (an app published on its own login only) and `edge.app_login_off` (an app's own login is off, so the StackHull sign-in is forced back on).
 
 **Bypass paths differ between the Arr apps.** Sonarr, Lidarr and Prowlarr bypass `/api` and `/ping`; Radarr and Whisparr bypass `/api` only. Every one of them answers `/ping` without a login itself, so a monitor pointed at `https://<app>.<domain>/ping` gets the app's answer from Sonarr, Lidarr and Prowlarr but the StackHull sign-in redirect from Radarr and Whisparr while their StackHull login is on. StackHull's own health check reads `/ping` inside the container and is not affected; an external monitor of Radarr or Whisparr should call `/api/v3/system/status` with the app's API key instead.
 
@@ -223,12 +223,12 @@ The trade-offs:
   path. It also brings the exposure above back, so failed sign-ins from anyone pause the admin's sign-in again.
 - Only a new install starts this way, unless a stored login setting survived from a previous install (a removed and
   reinstalled AdGuard keeps the login it had stored). An AdGuard that is already installed keeps the mode it has stored,
-  and nothing changes on upgrade. While an installed AdGuard on the domain runs on its own login only, `cs doctor` names it under
+  and nothing changes on upgrade. While an installed AdGuard on the domain runs on its own login only, `hull doctor` names it under
   `edge.app_login_only`.
 
 ## Network isolation
 
-Apps are segmented by stack: each stack has its own Docker bridge (`cs-<stack>`), an app's containers
+Apps are segmented by stack: each stack has its own Docker bridge (`hull-<stack>`), an app's containers
 join only their own stack's bridge, and a consumer joins a provider's bridge only while an active link
 keeps it there. The container-to-container reach that one shared bridge used to give every app — Chrome
 reaching Vaultwarden's internal port, a media app reaching Stalwart — is what closes. See
@@ -256,14 +256,14 @@ Traefik (the edge proxy, found by its core-network address) reaches the whole ap
 proxies the panel and the certificate challenge through it. The loopback listener is unchanged.
 
 **The VPN trust zone.** Every app with the VPN on runs inside the one shared tunnel namespace,
-`cs-vpn-gluetun`. Those members therefore share a namespace and can reach one another whatever stack
+`hull-vpn-gluetun`. Those members therefore share a namespace and can reach one another whatever stack
 they are in. From outside the namespace, a VPN member is reachable at `gluetun-IP:<port>` from a
 container on a network the tunnel joined **only on the ports that network's members publish**: the tunnel
 writes a port filter (`vpn.port_filter`; see [networking.md](networking.md#vpn)), so
 another app on a joined network, and a compromised helper container on a member's sidecar network, sees
 that subnet's member ports and nothing else. The trust boundary the filter does *not* narrow is inside
 the namespace: turning the VPN on for apps in different stacks merges those members into one zone, and
-`cs doctor` warns (`vpn.trust_zone`) while your members span stacks.
+`hull doctor` warns (`vpn.trust_zone`) while your members span stacks.
 
 What that means today, concretely. The members share one loopback and one set of ports, so a member
 can connect to `127.0.0.1:<port>` of every other member with no Traefik, no StackHull sign-in and no stack
@@ -292,7 +292,7 @@ The one pre-existing sidecar exception is Immich's postgres, which sets `hardene
 image's capabilities to chown its data dir and drop to postgres) and records the reason as a manifest comment.
 
 The limits apply when a container is created, so an installed app keeps its old settings until its next
-redeploy. After the 1.8 update `cs doctor` (`apps.pending_redeploy`) lists every app whose render changed and
+redeploy. After the 1.8 update `hull doctor` (`apps.pending_redeploy`) lists every app whose render changed and
 says why; nothing is redeployed automatically. The check cannot tell which part of a definition
 changed, so a domain change and a render change read alike.
 
@@ -308,14 +308,14 @@ manifest, not defaults:
 | immich-machine-learning | 2048m | Model inference, spikes on a first run |
 
 **Temporary access grants.** An operator can grant an installed tool (a browser, an admin tool) live
-access to an app's whole stack network for a bounded time (1 minute to 24 hours; `cs net grant`, or
+access to an app's whole stack network for a bounded time (1 minute to 24 hours; `hull net grant`, or
 the panel's Networking, Networks & ports page). The grant joins the tool's containers to that network with no aliases, so it
 opens the whole stack net in both directions for as long as it is active, and the app's internal ports
 are reachable from the tool as if it were a member. That is deliberate and bounded: it is refused for a
-legacy (core-network) app, the edge and `cs-observe`, and a tool inside the shared VPN; it is removed
+legacy (core-network) app, the edge and `hull-observe`, and a tool inside the shared VPN; it is removed
 within a minute of expiry (and at daemon startup), or at once on revoke; and every grant, extension,
 revoke and expiry is written to the activity log with the apps and the network, never an address.
-`cs doctor` reports active grants and fails on one that outlived its expiry.
+`hull doctor` reports active grants and fails on one that outlived its expiry.
 
 **The log and Docker-API exposure.** Alloy reads every app's logs
 through the GET-only socket proxy, and that exposure is accepted because it is behind StackHull sign-in: logs
@@ -333,7 +333,7 @@ its read-only access (the container list and one container's stats, never inspec
   (`--require-hashes`, against the sha256 PyPI publishes for that release). An offline install or
   self-update takes a local wheel (`--wheel`); a local wheel has no published hash to check, so
   only use one you built or verified yourself.
-- A self-update installs into a new venv, runs `cs selftest` there, and switches only when it
+- A self-update installs into a new venv, runs `hull selftest` there, and switches only when it
   passes; a failing health check after the switch rolls back (see
   [updates-and-backups.md](updates-and-backups.md)).
 
@@ -341,7 +341,7 @@ its read-only access (the container list and one container's stats, never inspec
 
 Backups are encrypted at rest by default on a fresh install (AES-256-GCM). The key is the secret
 `backups.key`, kept on the host and never written to the target. Save the recovery key
-(`cs backup recovery-key`, then `cs backup recovery-key --ack`): without it, an encrypted set
+(`hull backup recovery-key`, then `hull backup recovery-key --ack`): without it, an encrypted set
 cannot be restored on a new host. Restores never follow a symlink, and a symlinked app config root
 fails that app's backup.
 
@@ -352,16 +352,16 @@ than its general rules, because the feature needs it.
 
 - **Portainer** gets the Docker socket. Installing it is the same as giving it root on the host.
 - **Alloy** (the Observe app stack's log shipper) reads the Docker API: it lists the StackHull containers and follows their
-  logs. It never holds the socket: a sibling `cs-alloy-dockerapi` container holds it read-only, sits on no network,
+  logs. It never holds the socket: a sibling `hull-alloy-dockerapi` container holds it read-only, sits on no network,
   and answers `GET` on a short list of paths only. The `:ro` bind is not a write barrier; the GET allowlist
   is. Through it Alloy can still read every container's environment,
   where apps keep their secrets, so only a bundled, reviewed app can use it; a custom app cannot ask for it.
   Logs themselves can hold secrets an app prints: Loki keeps them for 14 days, and Grafana's admin can read them.
   Loki, Prometheus and Alloy have no login of their own, so each defaults to the domain behind the StackHull
-  sign-in, or internal on request; never a LAN port. They sit on their own `cs-observe` network, so the other apps
+  sign-in, or internal on request; never a LAN port. They sit on their own `hull-observe` network, so the other apps
   cannot reach them there ([networking.md](networking.md#the-observe-network)).
 - **Homepage** (the Manage stack's start page) also reads the Docker API, through its own
-  `cs-homepage-dockerapi` proxy: GET only, on no network, and limited to the container list and one container's
+  `hull-homepage-dockerapi` proxy: GET only, on no network, and limited to the container list and one container's
   CPU and memory stats. It cannot inspect a container or read a log, so it cannot see any app's environment.
   For its tiles' widgets it keeps the keys of the apps you link to it in `config/services.yaml`, in plain text,
   readable by root and the media group (mode 0640), and inside the Homepage container; the qBittorrent entry is
@@ -370,7 +370,7 @@ than its general rules, because the feature needs it.
   still call its API port directly and make it ask a linked app for the numbers a widget shows (never a key),
   which is why the widget set stays small and read-only.
 - **The download-pipeline exporters** (Sonarr, Radarr, Lidarr, Prowlarr, SABnzbd and qBittorrent each have one) sit on
-  their app's stack network, where they reach the app, and on `cs-observe`, where Prometheus reaches them. Only those six
+  their app's stack network, where they reach the app, and on `hull-observe`, where Prometheus reaches them. Only those six
   listed sidecars may; a custom app cannot. An exporter publishes no port and has no web route. Its app's API key (or
   qBittorrent's WebUI login) is an environment variable of the exporter container, like every StackHull secret; it does not
   read the app's config file. The qBittorrent exporter holds the WebUI login itself, which is admin-equivalent: an
@@ -412,13 +412,13 @@ than its general rules, because the feature needs it.
 - **A registry on loopback may use plain HTTP** (for a local mirror). Every other registry needs
   HTTPS.
 - **The IPv6 and connectivity probes** contact public test addresses.
-- **`[dev] fixture_apps_dir`** in `cs.toml` loads app definitions from a directory; it exists for
-  development only, and `cs doctor` fails while it is set (`dev.fixture_apps`).
+- **`[dev] fixture_apps_dir`** in `hull.toml` loads app definitions from a directory; it exists for
+  development only, and `hull doctor` fails while it is set (`dev.fixture_apps`).
 
 ## Reporting a problem
 
 Report a security problem privately to the maintainers, not in a public issue. Include the version
-(`cs --version`) and the output of `cs doctor --json` with any domain and address replaced.
+(`hull --version`) and the output of `hull doctor --json` with any domain and address replaced.
 
 ## HTTP Strict Transport Security
 

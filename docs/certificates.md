@@ -23,8 +23,8 @@ whole path (DNS, ports, challenge, swap) without spending Let's Encrypt's produc
 Once a staging issue succeeds, turn staging off (Settings, Domain & certs) and issue again:
 
 ```
-cs cert issue --wait
-cs cert status
+hull cert issue --wait
+hull cert status
 ```
 
 ### HTTP-01
@@ -40,7 +40,7 @@ DNS-01 needs no inbound port, and it is the only way to get a wildcard. Store a 
 with the DNS edit permission for the zone. The CLI reads it from **stdin only**:
 
 ```
-cs cert cloudflare-token < token.txt
+hull cert cloudflare-token < token.txt
 ```
 
 No command prints the token again. Set `certs.challenge` to `dns01_cloudflare` and, if you want one,
@@ -52,18 +52,18 @@ new issue.
 Besides `default`, you can add named certificates for other base domains, and assign apps to them.
 
 ```
-cs cert add media --domain media.example.com --wildcard --challenge dns01_cloudflare
-cs cert cloudflare-token --name media < token.txt
-cs cert assign plex-companion media      # an app id, then the certificate name
-cs cert assignments
-cs cert issue --name media --wait
+hull cert add media --domain media.example.com --wildcard --challenge dns01_cloudflare
+hull cert cloudflare-token --name media < token.txt
+hull cert assign plex-companion media      # an app id, then the certificate name
+hull cert assignments
+hull cert issue --name media --wait
 ```
 
 - `default` is reserved: it follows `edge.domain` and the `certs.*` settings, and the panel always
   stays on it. Assigning an app to `default` un-assigns it.
 - An app assigned to a named certificate is published on that certificate's base domain.
 - A named certificate needs names before it is issued: `<base>` and `*.<base>` for a wildcard,
-  otherwise the hosts of the `domain`-exposed apps assigned to it. `cs cert status` says why one is
+  otherwise the hosts of the `domain`-exposed apps assigned to it. `hull cert status` says why one is
   not issued.
 - Two certificates may not cover the same name. An add, a domain change or an assignment that would
   overlap another certificate is refused, because the served certificate would be ambiguous.
@@ -71,15 +71,15 @@ cs cert issue --name media --wait
   token.
 - Certificate consumers (plex, stalwart, sftpgo, adguard) stay on `default`; assigning one elsewhere is
   refused.
-- `cs cert rm <name>` removes a named certificate that no app is assigned to.
+- `hull cert rm <name>` removes a named certificate that no app is assigned to.
 
 ## Renewal
 
 - A daily check renews any certificate with fewer than **30 days** left. Each certificate backs off
   on its own after a failure, so one broken certificate does not stall the others.
-- `cs cert renew [<name>]` queues an issue only when one is due, and waits. `--all` queues every due
+- `hull cert renew [<name>]` queues an issue only when one is due, and waits. `--all` queues every due
   certificate.
-- `cs cert renew <name> --force` issues even when nothing is due, for example after you changed the
+- `hull cert renew <name> --force` issues even when nothing is due, for example after you changed the
   names or want to prove the swap. Mind the production rate limits.
 
 ## The swap and the restarts
@@ -163,17 +163,17 @@ While that list is empty it never binds 853, so your resolver is never opened to
 count ClientIDs, from the stored `AdGuardHome.yaml`, and never changes it. Each step is recorded in the activity
 log (`adguard.dot.*`, counts and ports only). It runs once: if you later unbind 853, turn the wildcard off or
 drop adguard from the consumers, it records that and leaves it. Under http-01 it changes nothing (the challenge
-is never switched) and `cs doctor` says so as `apps.adguard_dot`. Step 3 (the router forward) always stays
+is never switched) and `hull doctor` says so as `apps.adguard_dot`. Step 3 (the router forward) always stays
 yours; the forward notice tracks it.
 
 A non-empty **allowed clients** list is AdGuard's allowlist mode: it answers only the listed entries, so a
 ClientID alone refuses every other client, your LAN included. Add the LAN subnet(s) next to the ClientIDs (or
-keep the list empty while 853 is unbound); `cs doctor` reports the state as `apps.adguard_dot` and warns while
+keep the list empty while 853 is unbound); `hull doctor` reports the state as `apps.adguard_dot` and warns while
 the list holds ClientIDs but no subnet entry, before and after the bind. An unbind is recorded as
 `adguard.dot.unbound`; the job stays in its terminal `done` state and the doctor goes quiet.
 
 1. Turn on the wildcard certificate (DNS-01), and add `adguard` to `certs.consumers`.
-2. Bind 853/tcp and 853/udp for adguard (`cs network bind` or Settings).
+2. Bind 853/tcp and 853/udp for adguard (`hull network bind` or Settings).
 3. On the router, forward 853 tcp and udp to the host (IPv4 dst-nat) and accept 853 tcp and udp for the
    host in the IPv6 firewall.
 4. On each device: Android Private DNS `<clientid>.adguard.<domain>`; iOS and other clients
@@ -183,19 +183,19 @@ StackHull sets AdGuard's encryption settings itself (server name = `adguard.<dom
 `/opt/certs/current/`, the web UI and DoH stay behind Traefik). It leaves an encryption setup that has its own
 certificate alone, and it never changes AdGuard's allowed or disallowed clients (it only counts the allowed
 ClientIDs): with the allowed clients empty and 853 bound by hand, anyone who reaches port 853 can use
-your resolver. `cs doctor` reports the result as `apps.adguard_tls`.
+your resolver. `hull doctor` reports the result as `apps.adguard_tls`.
 
 StackHull enables AdGuard's plain-HTTP DoH (`http.doh.insecure_enabled`) on the configure path, so a fresh install
 and an adopted or migrated AdGuard all get it: Traefik terminates TLS and hands DoH to AdGuard over HTTP. It also
 adds Traefik's network to AdGuard's `dns.trusted_proxies`, so DoH clients keep their own addresses instead of all
 looking like Traefik and sharing one login bucket. Until `http.doh.insecure_enabled` is on,
-`https://adguard.<domain>/dns-query` answers 404; `cs doctor` reports the state (and a live `/dns-query` probe)
+`https://adguard.<domain>/dns-query` answers 404; `hull doctor` reports the state (and a live `/dns-query` probe)
 as `apps.adguard_doh`.
 
 ## Verify
 
 ```
-cs cert verify [<name>] [--json]
+hull cert verify [<name>] [--json]
 ```
 
 This is read-only. It does a TLS handshake against the edge and every consumer port and reports the
@@ -205,9 +205,9 @@ certificate is old. A mismatch found on a schedule sends `cert_verify_failed`.
 ## Troubleshooting
 
 - **The issue fails on HTTP-01:** check that port 80 from the internet reaches `edge.http_port`,
-  and that the A/AAAA records point at this host. `cs doctor` lists the edge ports
+  and that the A/AAAA records point at this host. `hull doctor` lists the edge ports
   (`net.privileged_ports`).
 - **The issue fails on DNS-01:** check the token's zone and permission; store it again with
-  `cs cert cloudflare-token`.
+  `hull cert cloudflare-token`.
 - **Browsers warn about the certificate:** staging is still on. Turn it off and issue again.
 - See [troubleshooting.md](troubleshooting.md) for every doctor check.

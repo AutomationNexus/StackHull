@@ -6,7 +6,7 @@ Developer notes for StackHull. User documentation is in `docs/` (start with
 ## Orientation
 
 ```
-pyproject.toml          # hatchling; console scripts `cs` and `stackhull`
+pyproject.toml          # hatchling; console scripts `hull` and `stackhull`
 hatch_build.py          # bundles frontend/dist into stackhull/web/static at build time
 install.sh              # the host bootstrap, fetched by operators at a release tag
 src/stackhull/          # the package
@@ -15,7 +15,7 @@ tests/                  # pytest, runs on any OS; tests/golden/ holds the CLI he
 docs/                   # operator documentation
 ```
 
-v1 (the old `cognitivesystems` 0.1.x package) is migration input only: `src/stackhull/migrate/` reads and
+v1 (the old 0.1.x package) is migration input only: `src/stackhull/migrate/` reads and
 converts a v1 host, and its names stay v1's on purpose.
 
 ## QA commands

@@ -16,12 +16,12 @@
 #                                                   to the V wheel, or --sums <file>; install.sh next to this script)
 #   --domain <domain>      isolation only: saved in the state file; later phases read it from there
 #   --blocked-probe <host:port> / --allowed-probe <url>   isolation: the egress allowlist must block / allow these
-#   --port <p>             the manager's panel port for later phases (clean-vm uses the cs.toml port)
+#   --port <p>             the manager's panel port for later phases (clean-vm uses the hull.toml port)
 #   --logs <dir>           evidence: where the m5-<phase>.log files are (default the cwd)
-#   --work-dir <dir>       default /root/cs-m5-gate (0700; files 0600): the state and each phase result
+#   --work-dir <dir>       default /root/hull-m5-gate (0700; files 0600): the state and each phase result
 #   --install-args "<args>" extra install.sh flags (e.g. an offline kit's --offline --find-links <dir>), word-split
 #                          into every install of this phase; empty by default; only the flag names are printed
-# Environment (later phases): CS_GATE_QBIT_USER and CS_GATE_QBIT_PASSWORD, read by name and never printed.
+# Environment (later phases): HULL_GATE_QBIT_USER and HULL_GATE_QBIT_PASSWORD, read by name and never printed.
 # Prints one `PASS <check>` or `FAIL <check>: <reason>` line per check, then `SUMMARY <phase>: <p>/<t> passed`;
 # exits non-zero when any check fails. A failing check never aborts the rest of its phase.
 # Every phase after `isolation` calls `interlock` first: it refuses to run unless the work dir holds a passed
@@ -35,7 +35,7 @@ umask 077
 PHASES=(clean-vm isolation baseline bootstrap dryrun apply rollback reapply finalize post-reboot evidence)
 PHASE=""
 WHEEL="" GATE1="" GATE2="" SUMS="" DOMAIN="" BLOCKED_PROBE="" ALLOWED_PROBE="" PORT_ARG="" LOGS_DIR="." INSTALL_ARGS=""
-WORK="/root/cs-m5-gate"
+WORK="/root/hull-m5-gate"
 usage() { sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed -n 's/^# \{0,1\}//p' | sed '$d' >&2; }
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -65,7 +65,7 @@ _known=0
 for _p in "${PHASES[@]}"; do [ "$PHASE" = "$_p" ] && _known=1; done
 [ "$_known" = 1 ] || { echo "--phase must be one of: ${PHASES[*]}" >&2; exit 2; }
 
-CS="/usr/local/bin/cs"
+HULL="/usr/local/bin/cs"
 OPT="/opt/stackhull"
 ETC="/etc/stackhull"
 STATE="/var/lib/stackhull"
@@ -148,7 +148,7 @@ for k in sys.argv[1].split("."):
 print(d if isinstance(d, str) else json.dumps(d))
 PYEOF
 
-# stdin: `cs doctor --json`. Prints one `BAD <id>: <summary>` per failing check.
+# stdin: `hull doctor --json`. Prints one `BAD <id>: <summary>` per failing check.
 read -r -d '' DOCFAIL_PY <<'PYEOF' || true
 import json
 import sys
@@ -566,7 +566,7 @@ with os.fdopen(fd, "w", encoding="utf-8") as fh:
 print("loaded %d" % len(vals))
 PYEOF
 
-# stdin: `cs migrate --status --json`. argv: state | runid | steps | summary | downtime | owned | kept <config_root>.
+# stdin: `hull migrate --status --json`. argv: state | runid | steps | summary | downtime | owned | kept <config_root>.
 # steps: `BAD` per step that is not done. summary: `INFO` lines (wall time, step 7a, per-app table) as names and counts only.
 # kept: the dirs of kept_data, one per line, absolute. owned: the sum of the per-root changed counts.
 read -r -d '' MIG_PY <<'PYEOF' || true
@@ -617,7 +617,7 @@ elif mode == "kept":
     print("\n".join(sorted(out)))
 PYEOF
 
-# stdin: `cs links list --json` (a bare list) or `cs links sync --json`. argv: list | sync.
+# stdin: `hull links list --json` (a bare list) or `hull links sync --json`. argv: list | sync.
 # Prints `BAD` lines, an `INFO` count line, and for sync `WRITES <n>`. The manual steps may be `checklist`.
 read -r -d '' LNK_PY <<'PYEOF' || true
 import json
@@ -676,7 +676,7 @@ if any("rarrnomore" in n.lower() for _, _, n in new):
     print("a rarrnomore entry is still there")
 PYEOF
 
-# argv: app ids. Run with the cs venv python (as the M4 gate's REG_PY): the bundled manifests, never a per-app list.
+# argv: app ids. Run with the hull venv python (as the M4 gate's REG_PY): the bundled manifests, never a per-app list.
 # `RUNAS <id>`: main does not run as 911 during the rehearsal, either `runs_as: image` or `v1.cutover.runs_as:
 # v1` (v1's own user while on the v1 digest, which V24 requires). `SSO <id> <host>...`: auth default has sso.
 read -r -d '' MANI_PY <<'PYEOF' || true
@@ -842,7 +842,7 @@ want_sha() { # <file>: the sha256 SHA256SUMS lists for the file's basename
 }
 wheel_version() { basename -- "$1" | sed -n 's/^stackhull-\(.*\)-py3-none-any\.whl$/\1/p'; }
 
-cfg_port() { sed -n 's/^port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$ETC/cs.toml" 2>/dev/null | head -n 1; }
+cfg_port() { sed -n 's/^port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$ETC/hull.toml" 2>/dev/null | head -n 1; }
 set_port() { PORT="${PORT_ARG:-$(cfg_port)}"; PORT="${PORT:-8800}"; }
 
 health_json() { curl -fsS --max-time 5 "http://127.0.0.1:${PORT}/api/health" 2>/dev/null; }
@@ -949,7 +949,7 @@ phase_clean_vm() {
             [ "$(sha256sum "${i%%:*}" 2>/dev/null | cut -d' ' -f1)" = "${i##*:}" ] || why="${why}$(basename -- "${i%%:*}") does not match SHA256SUMS; "
         done
     fi
-    exists_any "$OPT" "$ETC" "$STATE" "$UNIT_FILE" "$CS" && why="${why}this is not a clean VM (a StackHull path exists); "
+    exists_any "$OPT" "$ETC" "$STATE" "$UNIT_FILE" "$HULL" && why="${why}this is not a clean VM (a StackHull path exists); "
     command -v docker >/dev/null 2>&1 || why="${why}docker is missing; "
     if [ -n "$why" ]; then
         bad clean-vm.prerequisites "$why" || true
@@ -1028,13 +1028,13 @@ phase_clean_vm() {
     [ "$n" = 0 ] || why="${why}${n} paths are group/other writable under the config dir; "
     n="$(find "$ETC" ! -user root -print 2>/dev/null | wc -l)"
     [ "$n" = 0 ] || why="${why}${n} paths are not root-owned under the config dir; "
-    grep -Eq '^\[dev\]|fixture_apps_dir' "$ETC/cs.toml" 2>/dev/null && why="${why}cs.toml has a [dev] table or fixture_apps_dir; "
+    grep -Eq '^\[dev\]|fixture_apps_dir' "$ETC/hull.toml" 2>/dev/null && why="${why}hull.toml has a [dev] table or fixture_apps_dir; "
     [ "$(cur_venv)" = "venv-${V}" ] || why="${why}current is $(cur_venv), want venv-${V}; "
-    [ "$(readlink "$CS" 2>/dev/null)" = "$OPT/current/bin/stackhull" ] || why="${why}${CS} does not link to the current venv; "
+    [ "$(readlink "$HULL" 2>/dev/null)" = "$OPT/current/bin/stackhull" ] || why="${why}${HULL} does not link to the current venv; "
     verdict cv.layout "$why"
 
     # 7 cv.doctor
-    out="$("$CS" doctor --preflight --json 2>&1)" r1=$?
+    out="$("$HULL" doctor --preflight --json 2>&1)" r1=$?
     why=""
     [ "$r1" -eq 0 ] || why="exit ${r1}; "
     why="${why}$(printf '%s' "$out" | pyrun "$DOCFAIL_PY" 2>&1 | tr '\n' ';')"
@@ -1042,19 +1042,19 @@ phase_clean_vm() {
 
     # 8 cv.rerun: no restart, no file change
     a="$(systemctl show "$SVC" -p ActiveEnterTimestamp --value)"
-    b="$(sha256sum "$UNIT_FILE" "$ETC/cs.toml" | cut -d' ' -f1 | tr '\n' ' ')"
+    b="$(sha256sum "$UNIT_FILE" "$ETC/hull.toml" | cut -d' ' -f1 | tr '\n' ' ')"
     run_install "$WHEEL" --yes
     why=""
     [ "$IRC" -eq 0 ] || why="exit ${IRC}; "
     [ "$(systemctl show "$SVC" -p ActiveEnterTimestamp --value)" = "$a" ] || why="${why}the service restarted; "
-    [ "$(sha256sum "$UNIT_FILE" "$ETC/cs.toml" | cut -d' ' -f1 | tr '\n' ' ')" = "$b" ] || why="${why}the unit file or cs.toml changed; "
+    [ "$(sha256sum "$UNIT_FILE" "$ETC/hull.toml" | cut -d' ' -f1 | tr '\n' ' ')" = "$b" ] || why="${why}the unit file or hull.toml changed; "
     shred_rm "$TMP/install.out"
     verdict cv.rerun "$why"
 
     # 9 cv.selfupdate_ok
     tok_header || true
     a="$(act_count ok)"
-    out="$("$CS" self-update --wheel "$GATE1" --yes 2>&1)" r1=$?
+    out="$("$HULL" self-update --wheel "$GATE1" --yes 2>&1)" r1=$?
     info "$(printf '%s' "$out" | tail -n 1)"
     why=""
     [ "$r1" -eq 0 ] && printf '%s' "$out" | grep -q 'self-update ok' || why="result is not ok (exit ${r1}); "
@@ -1068,8 +1068,8 @@ phase_clean_vm() {
     a="$(cur_venv)"
     b="$(ls "$STATE/selfupdate" 2>/dev/null | wc -l)"
     why=""
-    "$CS" self-update --wheel "$GATE1" --yes >"$TMP/su1.out" 2>&1 && why="V+gate1 was accepted again; "
-    "$CS" self-update --wheel "$WHEEL" --yes >"$TMP/su2.out" 2>&1 && why="${why}the lower V was accepted; "
+    "$HULL" self-update --wheel "$GATE1" --yes >"$TMP/su1.out" 2>&1 && why="V+gate1 was accepted again; "
+    "$HULL" self-update --wheel "$WHEEL" --yes >"$TMP/su2.out" 2>&1 && why="${why}the lower V was accepted; "
     info "$(tail -n 1 "$TMP/su1.out")"
     info "$(tail -n 1 "$TMP/su2.out")"
     [ "$(cur_venv)" = "$a" ] || why="${why}current moved; "
@@ -1082,7 +1082,7 @@ phase_clean_vm() {
     printf '[Service]\nExecStartPre=/bin/sh -c '"'"'! readlink -f %s/current | grep -q +gate2'"'"'\n' "$OPT" >"$DROPIN"
     DROPIN_ACTIVE=1
     systemctl daemon-reload
-    out="$("$CS" self-update --wheel "$GATE2" --yes 2>&1)" r1=$?
+    out="$("$HULL" self-update --wheel "$GATE2" --yes 2>&1)" r1=$?
     cleanup_phase
     info "$(printf '%s' "$out" | tail -n 1)"
     why=""
@@ -1092,13 +1092,13 @@ phase_clean_vm() {
     [ -e "$OPT/venv-${V2}" ] && why="${why}venv-${V2} is still there; "
     b="$(ls -t "$STATE"/selfupdate/*.json 2>/dev/null | head -n 1)"
     [ -n "$b" ] && [ "$(stat -c %a "$b")" = 600 ] || why="${why}the result file is missing or not 0600; "
-    "$CS" status --json >/dev/null 2>&1 || why="${why}cs status --json fails; "
+    "$HULL" status --json >/dev/null 2>&1 || why="${why}hull status --json fails; "
     wait_act rolled_back $((a + 1)) && [ "$(act_count rolled_back)" = $((a + 1)) ] || why="${why}no single new rolled_back activity row; "
     verdict cv.selfupdate_forced_rollback "$why"
 
     # 12 cv.selfupdate_retry
     a="$(act_count ok)"
-    out="$("$CS" self-update --wheel "$GATE2" --yes 2>&1)" r1=$?
+    out="$("$HULL" self-update --wheel "$GATE2" --yes 2>&1)" r1=$?
     info "$(printf '%s' "$out" | tail -n 1)"
     why=""
     [ "$r1" -eq 0 ] && printf '%s' "$out" | grep -q 'self-update ok' || why="result is not ok (exit ${r1}); "
@@ -1109,18 +1109,18 @@ phase_clean_vm() {
 
     # 13 cv.uninstall_purge_refused
     why=""
-    "$CS" uninstall --purge-state --yes >"$TMP/un.out" 2>&1 && why="--purge-state without the phrase exited 0; "
+    "$HULL" uninstall --purge-state --yes >"$TMP/un.out" 2>&1 && why="--purge-state without the phrase exited 0; "
     info "$(tail -n 1 "$TMP/un.out")"
     systemctl is-active --quiet "$SVC" || why="${why}the unit is not active; "
-    for i in "$OPT" "$ETC" "$STATE" "$CS"; do [ -e "$i" ] || why="${why}${i} was removed; "; done
+    for i in "$OPT" "$ETC" "$STATE" "$HULL"; do [ -e "$i" ] || why="${why}${i} was removed; "; done
     verdict cv.uninstall_purge_refused "$why"
 
     # 14 cv.uninstall_default
-    out="$("$CS" uninstall --yes 2>&1)" r1=$?
+    out="$("$HULL" uninstall --yes 2>&1)" r1=$?
     info "$(printf '%s' "$out" | tail -n 2 | tr '\n' ' ')"
     why=""
     [ "$r1" -eq 0 ] || why="exit ${r1}; "
-    exists_any "$UNIT_FILE" "$CS" "$OPT" && why="${why}the unit file, ${CS} or ${OPT} is still there; "
+    exists_any "$UNIT_FILE" "$HULL" "$OPT" && why="${why}the unit file, ${HULL} or ${OPT} is still there; "
     [ -d "$STATE" ] && [ -d "$ETC" ] || why="${why}the state or config dir was removed; "
     printf '%s' "$out" | grep -F "$STATE" | grep -qF "$ETC" || why="${why}the output does not list both kept dirs; "
     verdict cv.uninstall_default "$why"
@@ -1137,7 +1137,7 @@ phase_clean_vm() {
     verdict cv.reinstall_keeps_state "$why"
 
     # 16 cv.uninstall_purge
-    out="$("$CS" uninstall --purge-state --yes --confirm "purge state" 2>&1)" r1=$?
+    out="$("$HULL" uninstall --purge-state --yes --confirm "purge state" 2>&1)" r1=$?
     info "$(printf '%s' "$out" | tail -n 2 | tr '\n' ' ')"
     why=""
     [ "$r1" -eq 0 ] || why="exit ${r1}; "
@@ -1337,13 +1337,13 @@ qb_login() { # leaves QB_BASE and the cookie jar; 1 no qbit, 2 no credentials in
     local ip out end
     ip="$(v1_ip qbittorrent)"
     [ -n "$ip" ] || return 1
-    [ -n "${CS_GATE_QBIT_USER:-}" ] && [ -n "${CS_GATE_QBIT_PASSWORD:-}" ] || return 2
+    [ -n "${HULL_GATE_QBIT_USER:-}" ] && [ -n "${HULL_GATE_QBIT_PASSWORD:-}" ] || return 2
     QB_BASE="http://${ip}:8080"
-    printf '%s' "$CS_GATE_QBIT_USER" >"$TMP/qb.user"
-    printf '%s' "$CS_GATE_QBIT_PASSWORD" >"$TMP/qb.pw"
+    printf '%s' "$HULL_GATE_QBIT_USER" >"$TMP/qb.user"
+    printf '%s' "$HULL_GATE_QBIT_PASSWORD" >"$TMP/qb.pw"
     # right after a (re)start v1 CrossSeed floods the WebUI past its connection limit for ~2 min, so a
-    # timeout/5xx is retried until CS_GATE_QBIT_SETTLE (default 240 s); a real refusal ("Fails.", 403 ban) is not
-    end=$(( $(date +%s) + ${CS_GATE_QBIT_SETTLE:-240} ))
+    # timeout/5xx is retried until HULL_GATE_QBIT_SETTLE (default 240 s); a real refusal ("Fails.", 403 ban) is not
+    end=$(( $(date +%s) + ${HULL_GATE_QBIT_SETTLE:-240} ))
     while :; do
         # qBittorrent 5.x answers 204 with no body; 4.x answers 200 "Ok." (a refusal is 200 "Fails.")
         out="$(curl -sS --max-time 20 -c "$TMP/qb.jar" -H "Referer: ${QB_BASE}" --data-urlencode "username@$TMP/qb.user" \
@@ -1392,9 +1392,9 @@ crossseed_sha() {
     src="$(v1_mount crossseed /config)"
     if [ -z "$src" ]; then echo none; elif [ -f "$src/config.js" ]; then sha256sum <"$src/config.js" | cut -d' ' -f1; else echo unreadable; fi
 }
-cs_stalwart_gen() { # 0 (tag 0.15.x), 1 (tag 1.x) or unknown, from the active deployment of CS's Stalwart
+hull_stalwart_gen() { # 0 (tag 0.15.x), 1 (tag 1.x) or unknown, from the active deployment of HULL's Stalwart
     local t
-    t="$("${CS:-cs}" status stalwart --json 2>/dev/null </dev/null | "$PY3" -I -c 'import json,sys
+    t="$("${HULL:-hull}" status stalwart --json 2>/dev/null </dev/null | "$PY3" -I -c 'import json,sys
 try:
     print(((json.load(sys.stdin).get("deployment") or {}).get("images") or {}).get("main", {}).get("tag", ""))
 except ValueError:
@@ -1422,7 +1422,7 @@ snap_apps() { # <prefix>: torrents, *arr names, hashes; SNAP_WHY says why it fai
         0) curl -fsS --max-time 60 --retry 6 --retry-delay 10 --retry-connrefused -b "$TMP/qb.jar" -H "Referer: ${QB_BASE}" "${QB_BASE}/api/v2/torrents/info" 2>/dev/null | pyrun "$TORR_PY" >"$p.torrents.tsv" \
             || SNAP_WHY="${SNAP_WHY}the torrent list is unreadable; " ;;
         1) SNAP_WHY="${SNAP_WHY}no qbittorrent container; " ;;
-        2) SNAP_WHY="${SNAP_WHY}CS_GATE_QBIT_USER and CS_GATE_QBIT_PASSWORD are not both set; " ;;
+        2) SNAP_WHY="${SNAP_WHY}HULL_GATE_QBIT_USER and HULL_GATE_QBIT_PASSWORD are not both set; " ;;
         *) SNAP_WHY="${SNAP_WHY}qbit refused the login; " ;;
     esac
     arr_names >"$p.arr-names.tsv" || true
@@ -1447,9 +1447,9 @@ snap_edge() { # <prefix>: the router hosts' serial and status class, then the co
         printf 'E %s %s %s %s\n' "$h" "${sn:-none}" "${c%??}xx" "${loc:--}" >>"$p"
         [ -n "$sn" ] || SNAP_WHY="${SNAP_WHY}no handshake for a router host; "
     done
-    # every Stalwart value read here is v1's own config.toml (a v1 product file, not a CS generation) or a
-    # TLS serial on 465/993, which both CS generations serve; the CS generation is recorded for the evidence only
-    info "cs stalwart generation: $(cs_stalwart_gen)" >&2
+    # every Stalwart value read here is v1's own config.toml (a v1 product file, not a HULL generation) or a
+    # TLS serial on 465/993, which both HULL generations serve; the HULL generation is recorded for the evidence only
+    info "hull stalwart generation: $(hull_stalwart_gen)" >&2
     # the cert consumer ports (certs.verify_ports of plex and stalwart), on the container address: V14 holds a
     # migrated consumer to the edge's imported leaf, and a restored v1 (rollback) to the baseline serial
     for e in "plex 32400" "stalwart 465" "stalwart 993"; do
@@ -1510,7 +1510,7 @@ phase_bootstrap() {
     [ -n "$V" ] && [ -f "$WHEEL" ] || why="${why}--wheel must be a stackhull-<V>-py3-none-any.whl file; "
     [ -n "$V" ] && [ "$(sha256sum "$WHEEL" 2>/dev/null | cut -d' ' -f1)" = "$(want_sha "$WHEEL")" ] || why="${why}the wheel does not match SHA256SUMS; "
     case "$P" in '' | *[!0-9]*) why="${why}--port <free port> is required; " ;; *) [ -z "$(ss -Hltn "sport = :${P}")" ] || why="${why}port ${P} is in use; " ;; esac
-    exists_any "$OPT" "$ETC" "$STATE" "$UNIT_FILE" "$CS" && why="${why}a StackHull path exists already; "
+    exists_any "$OPT" "$ETC" "$STATE" "$UNIT_FILE" "$HULL" && why="${why}a StackHull path exists already; "
     if [ -n "$why" ]; then
         bad boot.prerequisites "$why" || true
         return
@@ -1529,7 +1529,7 @@ phase_bootstrap() {
         [ "$r" -ne 0 ] || why="the preflight exited 0 although v1 holds 8800; "
         printf '%s' "$out" | grep -q 8800 && printf '%s' "$out" | grep -q -e '--port' || why="${why}the message does not name 8800 and --port; "
     fi
-    exists_any "$OPT" "$ETC" "$STATE" "$UNIT_FILE" "$CS" && why="${why}a path was created; "
+    exists_any "$OPT" "$ETC" "$STATE" "$UNIT_FILE" "$HULL" && why="${why}a path was created; "
     info "$(printf '%s' "$out" | tail -n 1)"
     verdict boot.port_conflict "$why"
 
@@ -1541,7 +1541,7 @@ phase_bootstrap() {
     grep -q "^wheel sha256: $(want_sha "$WHEEL")\$" "$TMP/install.out" || why="${why}the printed sha256 differs from SHA256SUMS; "
     PORT="$P"
     wait_health "$V" 90 || why="${why}health is not ok at ${V} on port ${P}; "
-    [ "$(cfg_port)" = "$P" ] || why="${why}cs.toml does not hold port ${P}; "
+    [ "$(cfg_port)" = "$P" ] || why="${why}hull.toml does not hold port ${P}; "
     ss -Hltn "sport = :${P}" | grep -q "127.0.0.1:${P}" || why="${why}nothing listens on 127.0.0.1:${P}; "
     [ "$(token_lines)" = 1 ] || why="${why}$(token_lines) setup-token lines, want 1; "
     tok="$(token_value)"
@@ -1560,7 +1560,7 @@ phase_bootstrap() {
     why=""
     INV_SKIP="$P" snap_inv boot
     [ "$(grep -E '^(CMD|REAL) ' "$WORK/base.inventory")" = "$(grep -E '^(CMD|REAL) ' "$WORK/boot.inventory")" ] || why="command -v stackhull changed; "
-    [ -x "$CS" ] || why="${why}${CS} does not exist; "
+    [ -x "$HULL" ] || why="${why}${HULL} does not exist; "
     verdict boot.no_shadow "$why"
 
     # 32 boot.v1_untouched: the baseline plus the new panel listener, which snap_inv leaves out via INV_SKIP
@@ -1584,19 +1584,19 @@ phase_dryrun() {
 
     # 34 dry.rerun_no_token
     a="$(systemctl show "$SVC" -p ActiveEnterTimestamp --value)"
-    b="$(sha256sum "$UNIT_FILE" "$ETC/cs.toml" | cut -d' ' -f1 | tr '\n' ' ')"
+    b="$(sha256sum "$UNIT_FILE" "$ETC/hull.toml" | cut -d' ' -f1 | tr '\n' ' ')"
     run_install "$WHEEL" --port "$PORT" --yes
     why=""
     [ "$IRC" -eq 0 ] || why="exit ${IRC}; "
     [ "$(token_lines)" = 0 ] || why="${why}the re-run printed a setup-token line; "
     [ "$(systemctl show "$SVC" -p ActiveEnterTimestamp --value)" = "$a" ] || why="${why}the service restarted; "
-    [ "$(sha256sum "$UNIT_FILE" "$ETC/cs.toml" | cut -d' ' -f1 | tr '\n' ' ')" = "$b" ] || why="${why}the unit file or cs.toml changed; "
+    [ "$(sha256sum "$UNIT_FILE" "$ETC/hull.toml" | cut -d' ' -f1 | tr '\n' ' ')" = "$b" ] || why="${why}the unit file or hull.toml changed; "
     shred_rm "$TMP/install.out"
     verdict dry.rerun_no_token "$why"
 
     # 35 dry.report: counts only on stdout, the report itself stays in the work dir
     t0=$SECONDS
-    "$CS" migrate --dry-run --json >"$rep" 2>"$TMP/dry.err"
+    "$HULL" migrate --dry-run --json >"$rep" 2>"$TMP/dry.err"
     r=$?
     tm dryrun.report $((SECONDS - t0))
     why=""
@@ -1670,10 +1670,10 @@ restore_state() { # the part b settings every later phase needs, and the report 
     for m in map roots ips images sideimages kept takeovers; do pyrun "$DRYRPT_PY" "$m" "$REP" >"$TMP/$m.tsv" 2>/dev/null || true; done
     IFS=$'\t' read -r CFG_ROOT DATA_ROOT V1_ROOT < <(pyrun "$DRYRPT_PY" settings "$REP" 2>/dev/null) || true
 }
-mig() { "$CS" migrate --status --json </dev/null 2>/dev/null | pyrun "$MIG_PY" "$@"; }
+mig() { "$HULL" migrate --status --json </dev/null 2>/dev/null | pyrun "$MIG_PY" "$@"; }
 mig_do() { # <timing label> <verb> <phrase>: the documented command; sets MRC, keeps the output in $TMP/<verb>.out
     local t0=$SECONDS
-    "$CS" migrate "--$2" --confirm "$3" </dev/null >"$TMP/$2.out" 2>&1
+    "$HULL" migrate "--$2" --confirm "$3" </dev/null >"$TMP/$2.out" 2>&1
     MRC=$?
     tm "$1" $((SECONDS - t0))
     tail -n 3 "$TMP/$2.out" | sed 's/^/     /'
@@ -1691,22 +1691,22 @@ app_cid() { # <app id>: its main container (service label = the app id, ARCH sec
     [ -n "$id" ] || id="$(docker ps -a -q --filter "label=io.stackhull.app=$1" 2>/dev/null | head -n 1)"
     printf '%s' "$id"
 }
-manifest_facts() { # the MANI_PY lines for the migrated apps, once per phase (non-zero when the cs venv cannot read them)
+manifest_facts() { # the MANI_PY lines for the migrated apps, once per phase (non-zero when the hull venv cannot read them)
     local py
     [ -s "$TMP/mani.txt" ] && return 0
-    py="$(dirname "$(readlink -f "$CS" 2>/dev/null)")/python"
+    py="$(dirname "$(readlink -f "$HULL" 2>/dev/null)")/python"
     [ -x "$py" ] || { : >"$TMP/mani.txt"; return 1; }
     "$py" -I -c "$MANI_PY" $(cut -f2 "$TMP/map.tsv" 2>/dev/null) </dev/null >"$TMP/mani.txt" 2>/dev/null || { : >"$TMP/mani.txt"; return 1; }
 }
-helper_ref() { # <name>: the HELPER_IMAGES pin from the cs venv (docker/images.py)
+helper_ref() { # <name>: the HELPER_IMAGES pin from the hull venv (docker/images.py)
     local py
-    py="$(dirname "$(readlink -f "$CS" 2>/dev/null)")/python"
+    py="$(dirname "$(readlink -f "$HULL" 2>/dev/null)")/python"
     [ -x "$py" ] && "$py" -I -c 'import sys
 from stackhull.docker.images import helper_image
 print(helper_image(sys.argv[1]))' "$1" </dev/null 2>/dev/null
 }
-links_sync() { # `cs links sync --json` through LNK_PY: the JSON is read whatever the exit (1 = an auto link is not ok, by design)
-    "$CS" links sync --json </dev/null >"$TMP/sync.json" 2>/dev/null
+links_sync() { # `hull links sync --json` through LNK_PY: the JSON is read whatever the exit (1 = an auto link is not ok, by design)
+    "$HULL" links sync --json </dev/null >"$TMP/sync.json" 2>/dev/null
     pyrun "$LNK_PY" sync <"$TMP/sync.json" 2>&1
 }
 net_ip() { docker inspect -f "{{with index .NetworkSettings.Networks \"${V1_NET}\"}}{{.IPAddress}}{{end}}" "$1" 2>/dev/null; }
@@ -1777,7 +1777,7 @@ apps_settle() { # <max s>: wait while an app's container is still running/starti
 }
 v_apps_healthy() { # V1
     local id s x
-    "$CS" status --json </dev/null >/dev/null 2>&1 || W="cs status --json failed; "
+    "$HULL" status --json </dev/null >/dev/null 2>&1 || W="hull status --json failed; "
     while IFS=$'\t' read -r _ id; do
         [ -n "$id" ] || continue
         s="$(app_states "$id")"
@@ -1789,21 +1789,21 @@ v_apps_healthy() { # V1
 }
 v_doctor() { # V2
     local out
-    "$CS" doctor --json </dev/null >"$TMP/doctor.json" 2>/dev/null
+    "$HULL" doctor --json </dev/null >"$TMP/doctor.json" 2>/dev/null
     out="$(pyrun "$DOCFAIL_PY" probe <"$TMP/doctor.json" 2>&1)" || { W="the doctor output is unreadable; "; return; }
     printf '%s\n' "$out" | sed -n 's/^INFO /     /p'
     W="$(printf '%s\n' "$out" | sed -n 's/^BAD //p' | tr '\n' ';')"
 }
 v_links() { # V3
     local out
-    out="$("$CS" links list --json </dev/null 2>/dev/null | pyrun "$LNK_PY" list 2>&1)" || { W="cs links list --json is unreadable; "; return; }
+    out="$("$HULL" links list --json </dev/null 2>/dev/null | pyrun "$LNK_PY" list 2>&1)" || { W="hull links list --json is unreadable; "; return; }
     printf '%s\n' "$out" | sed -n 's/^INFO /     /p'
     W="$(printf '%s\n' "$out" | sed -n 's/^BAD //p' | tr '\n' ';')"
 }
 v_links_resync_zero_write() { # V4
     local before out
     before="$(starts)"
-    out="$(links_sync)" || { W="cs links sync --json is unreadable; "; return; }
+    out="$(links_sync)" || { W="hull links sync --json is unreadable; "; return; }
     printf '%s\n' "$out" | sed -n 's/^INFO /     /p'
     W="$(printf '%s\n' "$out" | sed -n 's/^BAD //p' | tr '\n' ';')"
     [ "$(printf '%s\n' "$out" | sed -n 's/^WRITES //p')" = 0 ] || W="${W}the sync reported writes; "
@@ -1831,7 +1831,7 @@ v_paths() { # V6: check 37's test -e list, in the new containers
     [ "$bad" = 0 ] || W="${bad} of ${n} paths differ from check 37; "
     [ "$n" -gt 0 ] || W="${W}no path was compared; "
 }
-v2_sources() { # the resolved bind-mount sources of the cs app containers (main and sidecars), sorted; 1 when none run
+v2_sources() { # the resolved bind-mount sources of the hull app containers (main and sidecars), sorted; 1 when none run
     local ids s
     ids="$(docker ps -a -q --filter label=io.stackhull.app 2>/dev/null)"
     [ -n "$ids" ] || return 1
@@ -1850,8 +1850,8 @@ v_ownership() { # V7: only the paths at or below a v2 container's bind source (o
     # does not run as 911 (MANI_PY RUNAS: the image default, v1 cutover user) is not held to 911 in its root
     local l root top r n depth sec
     [ -s "$TMP/roots.tsv" ] || W="the report lists no ownership roots; "
-    manifest_facts || W="${W}the cs venv cannot read the manifests' runs_as; "
-    v2_sources >"$TMP/own.sources" || W="${W}no cs app container to read the bind sources from; "
+    manifest_facts || W="${W}the hull venv cannot read the manifests' runs_as; "
+    v2_sources >"$TMP/own.sources" || W="${W}no hull app container to read the bind sources from; "
     while IFS=$'\t' read -r l root _; do
         [ -d "$root" ] || { W="${W}${l}: the root is not a directory; "; continue; }
         if grep -qx "RUNAS ${l}" "$TMP/mani.txt" 2>/dev/null; then info "${l}: runs as its image or v1 user, not held to ${OWN}"; continue; fi
@@ -1861,11 +1861,11 @@ v_ownership() { # V7: only the paths at or below a v2 container's bind source (o
         while IFS= read -r r; do
             depth=0
             [ "$l" != data ] || [ "$r" != "$top" ] || depth=1
-            # a CS-managed secret file (hookctx Files.render secret=True, e.g. CrossSeed's config.js) is
+            # a HULL-managed secret file (hookctx Files.render secret=True, e.g. CrossSeed's config.js) is
             # root:<pgid> 0640 by design, so it is reported, not counted; root:root files and every dir still count
             sec=(-type f -user 0 -group "$OWN" -perm 0640)
             n="$(find "$r" -mindepth "$depth" "${sec[@]}" 2>/dev/null | head -n 1000 | wc -l)"
-            [ "$n" = 0 ] || info "${l}: ${n} CS-managed secret files are root:${OWN} 0640"
+            [ "$n" = 0 ] || info "${l}: ${n} HULL-managed secret files are root:${OWN} 0640"
             n="$(find "$r" -mindepth "$depth" ! \( "${sec[@]}" \) \( ! -user "$OWN" -o ! -group "$OWN" \) 2>/dev/null |
                 head -n 1000 | wc -l)"
             [ "$n" = 0 ] || W="${W}${l}: ${n} paths are not owned ${OWN}:${OWN}; "
@@ -1921,7 +1921,7 @@ v_certs_served() { # V14: the router hosts serve the baseline serials (the impor
 }
 v_certs_no_issue() { # V15
     local vers prev
-    vers="$("$CS" cert status --json </dev/null 2>/dev/null | pyrun 'import json, sys
+    vers="$("$HULL" cert status --json </dev/null 2>/dev/null | pyrun 'import json, sys
 for r in json.load(sys.stdin):
     print(r["name"], r.get("version"), "err" if r.get("last_error") else "ok")' 2>/dev/null)" || vers=""
     [ -n "$vers" ] || { W="no certificate row; "; return; }
@@ -1935,9 +1935,9 @@ v_edge_routes() { # V16: the baseline classes, except that a migrated app whose 
     if [ "$SP" = rb ]; then
         W="${SE_WHY}$(edge_diff '$1 == "E" {print $2, $4}' "$SP")"
     else
-        manifest_facts || W="the cs venv cannot read the manifests' auth defaults; "
-        panel="$(awk '/^\[/ {s = ($0 == "[edge]")} s && /^panel_host[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*"/, ""); sub(/".*/, ""); print; exit}' "$ETC/cs.toml" 2>/dev/null)"
-        out="$(awk -v dom="$DOMAIN" -v panel="${panel:-cs}.${DOMAIN}" '
+        manifest_facts || W="the hull venv cannot read the manifests' auth defaults; "
+        panel="$(awk '/^\[/ {s = ($0 == "[edge]")} s && /^panel_host[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*"/, ""); sub(/".*/, ""); print; exit}' "$ETC/hull.toml" 2>/dev/null)"
+        out="$(awk -v dom="$DOMAIN" -v panel="${panel:-hull}.${DOMAIN}" '
             FILENAME == ARGV[1] { if ($1 == "SSO") for (i = 3; i <= NF; i++) sso[tolower($i "." dom)] = 1; next }
             FILENAME == ARGV[2] { if ($1 == "E") bc[$2] = $4; next }
             $1 == "E" && $4 != bc[$2] {
@@ -2003,7 +2003,7 @@ v_secrets_leak() { # V23
     loaded="$(pyrun "$SECVALS_PY" "$STATE/secrets" "$TMP/secret-values" 2>/dev/null | sed -n 's/^loaded //p')"
     case "$loaded" in '' | *[!0-9]*) W="the secrets-store value collector failed; "; return ;; esac
     journalctl -u "$SVC" --no-pager >"$TMP/journal.txt" 2>/dev/null
-    "$CS" migrate --status --json </dev/null >"$TMP/status.json" 2>/dev/null
+    "$HULL" migrate --status --json </dev/null >"$TMP/status.json" 2>/dev/null
     for f in "$STATE"/jobs/*.log "$STATE"/migration/*/ledger.json "$STATE"/stacks/*/compose.yml "$REP" "$TMP/journal.txt" "$TMP/status.json"; do
         [ -f "$f" ] || continue
         c="$(grep -c -F -f "$TMP/secret-values" "$f" 2>/dev/null)"
@@ -2019,7 +2019,7 @@ v_projects_digests() { # V24: only main is pinned to the replaced v1 container's
     docker compose ls -a --format json 2>/dev/null | pyrun 'import json, sys
 print("\n".join(sorted(p["Name"] for p in json.load(sys.stdin))))' >"$TMP/projects.txt" 2>/dev/null || true
     while IFS=$'\t' read -r id want; do
-        grep -qx "cs-${id}" "$TMP/projects.txt" || W="${W}no project cs-${id}; "
+        grep -qx "hull-${id}" "$TMP/projects.txt" || W="${W}no project hull-${id}; "
         # the built-in edge is replaced, not taken over (s05 skips EDGE; s6 apply_edge runs the HELPER_IMAGES pin)
         if [ "$id" = traefik ]; then want="$(helper_ref traefik)"; [ -n "$want" ] || W="${W}traefik: the helper-image pin is unreadable; "; fi
         for c in $(docker ps -a -q --filter "label=io.stackhull.app=${id}"); do
@@ -2034,7 +2034,7 @@ print("\n".join(sorted(p["Name"] for p in json.load(sys.stdin))))' >"$TMP/projec
 }
 
 # --- phases: checks 40-123 --------------------------------------------------------------------------
-# The only commands here that change v1 are the documented `cs migrate --apply / --rollback / --finalize`
+# The only commands here that change v1 are the documented `hull migrate --apply / --rollback / --finalize`
 # (RISKS R14); the probes of check 82 write and remove one file each. Output shows names and counts only.
 
 phase_apply() {
@@ -2044,7 +2044,7 @@ phase_apply() {
     state_put CERT_VERS ""
     # 40 apply.refused_without_phrase
     id0="$(mig runid)"
-    "$CS" migrate --apply --yes </dev/null >/dev/null 2>&1
+    "$HULL" migrate --apply --yes </dev/null >/dev/null 2>&1
     rc=$?
     why=""
     [ "$rc" -ne 0 ] || why="exit 0 without the typed phrase; "
@@ -2094,18 +2094,18 @@ phase_rollback() {
     [ "$DASH" != unit ] || http_reachable "http://127.0.0.1:8800/" || why="${why}the dashboard on 8800 does not answer; "
     verdict rb.v1_units "$why"
 
-    # 70 rb.cs_gone
+    # 70 rb.hull_gone
     why=""
-    [ -z "$(docker ps -q --filter label=io.stackhull.app)" ] || why="a cs app container runs: $(docker ps --filter label=io.stackhull.app --format '{{.Names}}' | tr '\n' ' '); "
-    ! docker compose ls -a --format json 2>/dev/null | grep -q '"Name":"cs-' || why="${why}a cs-<id> compose project is left; "
-    c="$("$CS" list --json </dev/null 2>/dev/null | pyrun 'import json, sys
+    [ -z "$(docker ps -q --filter label=io.stackhull.app)" ] || why="a hull app container runs: $(docker ps --filter label=io.stackhull.app --format '{{.Names}}' | tr '\n' ' '); "
+    ! docker compose ls -a --format json 2>/dev/null | grep -q '"Name":"hull-' || why="${why}a hull-<id> compose project is left; "
+    c="$("$HULL" list --json </dev/null 2>/dev/null | pyrun 'import json, sys
 ids = set(sys.argv[1:])
 print(" ".join(a["id"] for a in json.load(sys.stdin)["apps"] if a["id"] in ids and a.get("state") != "absent"))' $(cut -f2 "$TMP/map.tsv") 2>&1)"
-    verdict rb.cs_gone "${why}${c:+migrated apps still listed: ${c}}"
+    verdict rb.hull_gone "${why}${c:+migrated apps still listed: ${c}}"
 
     # 71 rb.manager_quiet
     why=""
-    c="$(links_sync)" || why="cs links sync --json is unreadable; "
+    c="$(links_sync)" || why="hull links sync --json is unreadable; "
     [ "$(printf '%s\n' "$c" | sed -n 's/^WRITES //p')" = 0 ] || why="${why}the sync reported writes; "
     snap_apps rbq || why="${why}${SNAP_WHY}"
     verdict rb.manager_quiet "${why}$(app_diff names rb rbq)$(app_diff hash rb rbq)$(app_diff torrents rb rbq)"
@@ -2135,7 +2135,7 @@ print(" ".join(a["id"] for a in json.load(sys.stdin)["apps"] if a["id"] in ids a
 
     # 81 rb.apply_needs_fresh_report: the stale report must be refused (a refusal leaves no new run)
     id0="$(mig runid)"
-    "$CS" migrate --apply --confirm "migrate stackhull" </dev/null >/dev/null 2>&1
+    "$HULL" migrate --apply --confirm "migrate stackhull" </dev/null >/dev/null 2>&1
     rc=$?
     why=""
     [ "$rc" -ne 0 ] || why="the apply ran on a stale report; "
@@ -2185,7 +2185,7 @@ phase_reapply() {
     restore_state
     id0="$(mig runid)"
     # 83 re.dryrun
-    "$CS" migrate --dry-run --json >"$TMP/re.report.json" 2>/dev/null </dev/null
+    "$HULL" migrate --dry-run --json >"$TMP/re.report.json" 2>/dev/null </dev/null
     why="$([ $? -eq 0 ] || echo "the dry-run failed; ")"
     why="${why}$(pyrun "$DRYRPT_PY" check "$TMP/re.report.json" "${IPV6:-false}" "${DASH:-none}" 2>&1 | sed -n 's/^BAD //p' | tr '\n' ';')"
     for m in map takeovers kept; do
@@ -2210,7 +2210,7 @@ phase_finalize() {
     restore_state
     # 109 fin.run: non-interactive, so the panel stays on its port (the move is offered, not taken)
     mig_do finalize.run finalize "finalize migration"
-    n="$("$CS" backup list --json </dev/null 2>/dev/null | pyrun 'import json, sys
+    n="$("$HULL" backup list --json </dev/null 2>/dev/null | pyrun 'import json, sys
 print(sum(1 for r in json.load(sys.stdin) if r.get("pinned")))' 2>/dev/null)"
     why="$(mig_ok finalized none)"
     [ "${n:-0}" -ge 1 ] || why="${why}no pinned pre-finalize backup; "
@@ -2236,14 +2236,14 @@ print(sum(1 for r in json.load(sys.stdin) if r.get("pinned")))' 2>/dev/null)"
 
     # 112 fin.cli_link
     why=""
-    [ "$(readlink -f "$(command -v stackhull)" 2>/dev/null)" = "$(readlink -f "$CS")" ] || why="stackhull does not resolve to cs; "
+    [ "$(readlink -f "$(command -v stackhull)" 2>/dev/null)" = "$(readlink -f "$HULL")" ] || why="stackhull does not resolve to cs; "
     for u in stackhull cs; do "$u" --version </dev/null 2>&1 | grep -qF "$V" || why="${why}${u} --version does not report ${V}; "; done
     grep -q 8800 "$TMP/finalize.out" || why="${why}the output did not offer the move to 8800; "
     [ "$(cfg_port)" = "$(state_get PORT)" ] || why="${why}the panel port changed; "
     verdict fin.cli_link "$why"
 
     # 113 fin.rollback_refused
-    "$CS" migrate --rollback --confirm "roll back migration" </dev/null >/dev/null 2>&1
+    "$HULL" migrate --rollback --confirm "roll back migration" </dev/null >/dev/null 2>&1
     why="$([ $? -ne 0 ] || echo "the rollback ran after finalize; ")"
     [ "$(mig state)" = finalized ] || why="${why}the run state is no longer finalized; "
     verdict fin.rollback_refused "$why"

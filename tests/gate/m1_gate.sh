@@ -2,20 +2,20 @@
 # M1 gate: 14 checks on a real Linux + Docker host (the test VM), run as root.
 #
 # Run AFTER `install.sh` and
-#   cs setup --yes --config-root /srv/cs-gate/config --data-root /srv/cs-gate/data --v6-mode nat66
+#   hull setup --yes --config-root /srv/cs-gate/config --data-root /srv/cs-gate/data --v6-mode nat66
 # Prints one `PASS <n> <check>` or `FAIL <n> <check>: <reason>` line per check and a
 # `<passed>/14 passed` summary; exits non-zero when any check fails. A failing check never
 # aborts the rest. All output is masked: public IPv4/IPv6 addresses are replaced; 2001:db8::/32,
 # RFC 1918, loopback, link-local and ULA stay. No secret value is ever read or printed.
 set -uo pipefail
 
-CONFIG_ROOT="${CS_GATE_CONFIG_ROOT:-/srv/cs-gate/config}"
-DATA_ROOT="${CS_GATE_DATA_ROOT:-/srv/cs-gate/data}"
-STATE_DIR="${CS_STATE_DIR:-/var/lib/stackhull}"
+CONFIG_ROOT="${HULL_GATE_CONFIG_ROOT:-/srv/cs-gate/config}"
+DATA_ROOT="${HULL_GATE_DATA_ROOT:-/srv/cs-gate/data}"
+STATE_DIR="${HULL_STATE_DIR:-/var/lib/stackhull}"
 NET="stackhull"
 APP="heimdall"
-CONTAINER="cs-${APP}"
-PROJECT="cs-${APP}"
+CONTAINER="hull-${APP}"
+PROJECT="hull-${APP}"
 CONFIG_DIR="${CONFIG_ROOT}/Heimdall"
 LABEL_APP="io.stackhull.app"
 # Test-only digest-pinned busybox (same pin as tests/integration/conftest.py TEST_BUSYBOX).
@@ -75,22 +75,22 @@ pyjson() { "$PY" -c "$1"; }
 tail_of() { printf '%s' "$1" | tail -n 5; }
 
 find_python() {
-    local cs_bin
-    cs_bin="$(readlink -f "$(command -v cs 2>/dev/null)" 2>/dev/null || true)"
-    if [ -n "$cs_bin" ] && [ -x "$(dirname "$cs_bin")/python" ]; then
-        PY="$(dirname "$cs_bin")/python" # the installed venv: has the stackhull package
+    local hull_bin
+    hull_bin="$(readlink -f "$(command -v hull 2>/dev/null)" 2>/dev/null || true)"
+    if [ -n "$hull_bin" ] && [ -x "$(dirname "$hull_bin")/python" ]; then
+        PY="$(dirname "$hull_bin")/python" # the installed venv: has the stackhull package
     else
         PY="$(command -v python3 2>/dev/null || true)"
     fi
     if [ -z "$PY" ]; then
-        echo "FAIL 0 prerequisites: no python found (need the installed cs venv or python3)" >&2
+        echo "FAIL 0 prerequisites: no python found (need the installed hull venv or python3)" >&2
         exit 2
     fi
 }
 
-home_net() { # <app>: the stack network cs-<group> when the container is attached there, else the core bridge (NETSEG, v1.7.1)
+home_net() { # <app>: the stack network hull-<group> when the container is attached there, else the core bridge (NETSEG, v1.7.1)
     local c g nets n
-    c="cs-$1"
+    c="hull-$1"
     g="$("$PY" -c '
 import sys
 from stackhull.apps.registry import Registry
@@ -98,12 +98,12 @@ print(Registry.load().get(sys.argv[1]).group)
 ' "$1" 2>/dev/null)"
     nets="$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' "$c" 2>/dev/null)"
     [ -n "$nets" ] || { echo "$NET"; return; }
-    if [ -n "$g" ] && printf '%s\n' "$nets" | grep -qx "cs-${g}"; then echo "cs-${g}"; return; fi
+    if [ -n "$g" ] && printf '%s\n' "$nets" | grep -qx "hull-${g}"; then echo "hull-${g}"; return; fi
     if printf '%s\n' "$nets" | grep -qx "$NET"; then echo "$NET"; return; fi
     for n in $nets; do
         case "$n" in
-            cs-observe | cs-vpn-gluetun | cs-edge | cs-vpn-*) ;;
-            cs-*) echo "$n"; return ;;
+            hull-observe | hull-vpn-gluetun | hull-edge | hull-vpn-*) ;;
+            hull-*) echo "$n"; return ;;
         esac
     done
     printf '%s\n' "$nets" | head -n 1
@@ -115,8 +115,8 @@ check_1() {
     local name="network is dual-stack" insp settings reason
     insp="$(docker network inspect "$NET" --format '{{.EnableIPv6}} {{json .IPAM.Config}}' 2>&1)" ||
         { bad 1 "$name" "docker network inspect failed: $(tail_of "$insp")"; return; }
-    settings="$(cs settings show network --json 2>/dev/null)" ||
-        { bad 1 "$name" "cs settings show network --json failed"; return; }
+    settings="$(hull settings show network --json 2>/dev/null)" ||
+        { bad 1 "$name" "hull settings show network --json failed"; return; }
     reason="$(printf '%s\n%s\n' "$insp" "$settings" | pyjson '
 import ipaddress, json, sys
 lines = sys.stdin.read().split("\n", 1)
@@ -143,7 +143,7 @@ print("; ".join(bad))
 
 check_2() {
     local name="doctor" out reason
-    out="$(cs doctor --json 2>/dev/null)"
+    out="$(hull doctor --json 2>/dev/null)"
     reason="$(printf '%s' "$out" | pyjson '
 import json, sys
 d = json.load(sys.stdin)
@@ -200,10 +200,10 @@ check_4() {
 
 check_5() {
     local name="install" out rc job_id logfile
-    out="$(timeout 900 cs install "$APP" 2>&1)"
+    out="$(timeout 900 hull install "$APP" 2>&1)"
     rc=$?
     if [ "$rc" -ne 0 ]; then
-        bad 5 "$name" "cs install exited $rc: $(tail_of "$out")"
+        bad 5 "$name" "hull install exited $rc: $(tail_of "$out")"
         return
     fi
     if printf '%s\n' "$out" | grep -qF 'health gate passed'; then
@@ -302,11 +302,11 @@ started_at() { docker inspect "$CONTAINER" --format '{{.State.StartedAt}}' 2>/de
 check_11() {
     local name="real restart" before after out rc
     before="$(started_at)"
-    out="$(timeout 600 cs restart "$APP" 2>&1)"
+    out="$(timeout 600 hull restart "$APP" 2>&1)"
     rc=$?
     after="$(started_at)"
     if [ "$rc" -ne 0 ]; then
-        bad 11 "$name" "cs restart exited $rc: $(tail_of "$out")"
+        bad 11 "$name" "hull restart exited $rc: $(tail_of "$out")"
     elif [ -z "$before" ] || [ -z "$after" ]; then
         bad 11 "$name" "StartedAt unreadable (before='${before}' after='${after}')"
     elif [ "$before" = "$after" ]; then
@@ -318,9 +318,9 @@ check_11() {
 
 check_12() {
     local name="remove keeps config" out rc reason=""
-    out="$(timeout 600 cs remove "$APP" --yes 2>&1)"
+    out="$(timeout 600 hull remove "$APP" --yes 2>&1)"
     rc=$?
-    [ "$rc" -eq 0 ] || reason="cs remove exited ${rc}: $(tail_of "$out"); "
+    [ "$rc" -eq 0 ] || reason="hull remove exited ${rc}: $(tail_of "$out"); "
     docker inspect "$CONTAINER" >/dev/null 2>&1 && reason="${reason}container still exists; "
     projects | grep -qF "\"${PROJECT}\"" && reason="${reason}project ${PROJECT} still exists; "
     [ -d "$CONFIG_DIR" ] || reason="${reason}${CONFIG_DIR} is gone; "
@@ -332,13 +332,13 @@ check_12() {
 
 check_13() {
     local name="re-install is idempotent" out rc reason=""
-    out="$(timeout 900 cs install "$APP" 2>&1)"
+    out="$(timeout 900 hull install "$APP" 2>&1)"
     rc=$?
-    [ "$rc" -eq 0 ] || reason="cs install exited ${rc}: $(tail_of "$out"); "
+    [ "$rc" -eq 0 ] || reason="hull install exited ${rc}: $(tail_of "$out"); "
     [ -e "${CONFIG_DIR}/.m1-gate-marker" ] || reason="${reason}config dir was not reused (marker gone); "
-    out="$(timeout 600 cs remove "$APP" --yes 2>&1)"
+    out="$(timeout 600 hull remove "$APP" --yes 2>&1)"
     rc=$?
-    [ "$rc" -eq 0 ] || reason="${reason}cs remove exited ${rc}: $(tail_of "$out"); "
+    [ "$rc" -eq 0 ] || reason="${reason}hull remove exited ${rc}: $(tail_of "$out"); "
     rm -f -- "${CONFIG_DIR}/.m1-gate-marker"
     if [ -z "$reason" ]; then ok 13 "$name"; else bad 13 "$name" "$reason"; fi
 }
@@ -347,8 +347,8 @@ check_14() {
     local name="state perms" got reason=""
     got="$(stat -c '%a' "$STATE_DIR" 2>&1)" || reason="stat ${STATE_DIR} failed; "
     [ "$got" = "700" ] || reason="${reason}${STATE_DIR} is ${got}, want 700; "
-    got="$(stat -c '%a' "${STATE_DIR}/cs.db" 2>&1)" || reason="${reason}stat cs.db failed; "
-    [ "$got" = "600" ] || reason="${reason}cs.db is ${got}, want 600; "
+    got="$(stat -c '%a' "${STATE_DIR}/hull.db" 2>&1)" || reason="${reason}stat hull.db failed; "
+    [ "$got" = "600" ] || reason="${reason}hull.db is ${got}, want 600; "
     if [ -z "$reason" ]; then ok 14 "$name"; else bad 14 "$name" "$reason"; fi
 }
 

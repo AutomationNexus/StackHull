@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Adopt gate: rehearse `cs adopt` against a real cognitivesystems 1.10.1 host (the
+# Adopt gate: rehearse `hull adopt` against a real cognitivesystems 1.10.1 host (the
 # disposable test VM, as root). Never run this on the production VM.
 #
 # Setup on a fresh, disposable host:
 #   - cognitivesystems 1.10.1 installed and serving several apps (its normal state)
 #   - StackHull installed but not started:  sudo sh install.sh --no-start
-#   - `cs` resolves to /opt/stackhull/current/bin/stackhull (install.sh links it there)
+#   - `hull` resolves to /opt/stackhull/current/bin/hull (install.sh links it there)
 #
 # Stages (each prints PASS/FAIL lines and its own summary; run them in order):
 #   ./adopt_cs_gate.sh preflight          before anything changes
@@ -17,14 +17,14 @@
 #   ./adopt_cs_gate.sh fault              SIGKILL between steps, boot guard, --resume
 #   ./adopt_cs_gate.sh purge              remove the predecessor tree (the snapshot stays)
 #
-# The fault stage sets CS_ADOPT_FAULT=<step>, the debug seam in adopt/apply.py: the process
+# The fault stage sets HULL_ADOPT_FAULT=<step>, the debug seam in adopt/apply.py: the process
 # dies exactly between two steps, as a power cut would.
 #
 # Output masks public addresses the same way tests/gate/m1_gate.sh does; no secret is read.
 set -uo pipefail
 
-CS="${CS_BIN:-/opt/stackhull/current/bin/cs}"  # the StackHull binary: after a rollback `cs` is the predecessor again
-CS_LINK=/usr/local/bin/cs
+HULL="${HULL_GATE_BIN:-/opt/stackhull/current/bin/hull}"  # the StackHull binary: the predecessor is the separate
+HULL_LINK=/usr/local/bin/hull                           # cognitivesystems tree, so this path never changes meaning
 OLD_STATE=/var/lib/cognitivesystems
 NEW_STATE=/var/lib/stackhull
 OLD_ETC=/etc/cognitivesystems
@@ -38,8 +38,8 @@ BASELINE="$WORK/baseline.env"
 PHRASE_APPLY="adopt cognitivesystems"
 PHRASE_ROLLBACK="roll back adoption"
 PHRASE_PURGE="purge the old install"
-PORT="${CS_GATE_PORT:-8800}"
-NEW_EXEC=/opt/stackhull/current/bin/stackhull
+PORT="${HULL_GATE_PORT:-8800}"
+NEW_EXEC=/opt/stackhull/current/bin/hull
 OLD_EXEC=/opt/cognitivesystems/current/bin/cs
 
 mkdir -p "$WORK"
@@ -121,13 +121,13 @@ stage_preflight() {
     local db_before toml_before
     db_before=$(db_sha "$OLD_STATE/cs.db")
     toml_before=$(sha256sum "$OLD_ETC/cs.toml" | cut -d' ' -f1)
-    "$CS" adopt --dry-run >"$WORK/dry-run.txt" 2>&1
+    "$HULL" adopt --dry-run >"$WORK/dry-run.txt" 2>&1
     eq "the dry run exits 0 on an adoptable host" 0 "$?"
     eq "the dry run leaves cs.db untouched" "$db_before" "$(db_sha "$OLD_STATE/cs.db")"
     eq "the dry run leaves cs.toml untouched" "$toml_before" "$(sha256sum "$OLD_ETC/cs.toml" | cut -d' ' -f1)"
     [ -d "$OLD_ETC" ] && ok "the dry run leaves /etc/cognitivesystems in place" || bad "etc still in place" "missing"
 
-    "$CS" adopt --apply --yes >"$WORK/refuse-yes.txt" 2>&1
+    "$HULL" adopt --apply --yes >"$WORK/refuse-yes.txt" 2>&1
     eq "--apply --yes is refused (exit 2)" 2 "$?"
     grep -q "does not satisfy the phrase" "$WORK/refuse-yes.txt" \
         && ok "--yes names the phrase it needs" || bad "--yes message" "$(tail -1 "$WORK/refuse-yes.txt")"
@@ -149,7 +149,7 @@ stage_apply() {
     note "apply: move in place and verify"
     # shellcheck disable=SC1090
     . "$BASELINE"
-    "$CS" adopt --apply --confirm "$PHRASE_APPLY" >"$WORK/apply.txt" 2>&1
+    "$HULL" adopt --apply --confirm "$PHRASE_APPLY" >"$WORK/apply.txt" 2>&1
     eq "the adoption completes" 0 "$?"
     check_link_report "$WORK/apply.txt"
     eq "no container left stopped by the adoption" "$EXITED" "$(exited_count)"
@@ -157,11 +157,11 @@ stage_apply() {
     eq "cognitivesystems.service is stopped and disabled" inactive "$(systemctl is-active cognitivesystems.service 2>/dev/null)"
     health && ok "the panel answers /api/health" || bad "health" "no 200 on 127.0.0.1:${PORT}"
     [ ! -e "$OLD_STATE" ] && ok "/var/lib/cognitivesystems is gone" || bad "old state dir" "still there"
-    grep -q "state_dir = \"$NEW_STATE\"" "$NEW_ETC/cs.toml" \
-        && ok "cs.toml names the new state dir" || bad "cs.toml state_dir" "$(grep '^state_dir' "$NEW_ETC/cs.toml")"
-    eq "the app count is unchanged" "$APP_COUNT" "$(app_count "$NEW_STATE/cs.db")"
+    grep -q "state_dir = \"$NEW_STATE\"" "$NEW_ETC/hull.toml" \
+        && ok "hull.toml names the new state dir" || bad "hull.toml state_dir" "$(grep '^state_dir' "$NEW_ETC/hull.toml")"
+    eq "the app count is unchanged" "$APP_COUNT" "$(app_count "$NEW_STATE/hull.db")"
     eq "no container id changed by the adoption itself" "$CONTAINERS" "$(containers)"
-    eq "the cs link points at the StackHull binary" "$NEW_EXEC" "$(readlink "$CS_LINK")"
+    eq "the hull link points at the StackHull binary" "$NEW_EXEC" "$(readlink "$HULL_LINK")"
     check_network_ids
 
     local legacy
@@ -170,12 +170,12 @@ stage_apply() {
         docker inspect -f '{{index .Config.Labels "io.cognitivesystems.managed"}}' "$legacy" | grep -qx true \
             && ok "an un-redeployed container still carries the predecessor labels" \
             || bad "legacy label" "not true"
-        "$CS" list 2>/dev/null | grep -q running && ok "cs list still shows the adopted apps running" || bad "cs list" "no running app"
+        "$HULL" list 2>/dev/null | grep -q running && ok "hull list still shows the adopted apps running" || bad "hull list" "no running app"
     else
         note "no container still carries the legacy labels (they were redeployed); label read covered by tests"
     fi
 
-    "$CS" adopt --apply --confirm "$PHRASE_APPLY" >"$WORK/apply-twice.txt" 2>&1
+    "$HULL" adopt --apply --confirm "$PHRASE_APPLY" >"$WORK/apply-twice.txt" 2>&1
     eq "a second apply is refused (exit 1)" 1 "$?"
     grep -q "already adopted" "$WORK/apply-twice.txt" \
         && ok "the second apply says already adopted" || bad "second apply message" "$(tail -1 "$WORK/apply-twice.txt")"
@@ -196,11 +196,11 @@ stage_after_reboot() {
     . "$BASELINE"
     eq "stackhull.service is active after the reboot" active "$(systemctl is-active stackhull.service 2>/dev/null)"
     health && ok "the panel answers after the reboot" || bad "health after reboot" "no 200"
-    eq "the app count survives the reboot" "$APP_COUNT" "$(app_count "$NEW_STATE/cs.db")"
+    eq "the app count survives the reboot" "$APP_COUNT" "$(app_count "$NEW_STATE/hull.db")"
     # the first start converges the per-stack networks, which redeploys each app once:
     # container ids change by design, the managed set must not
     eq "the managed container count survives the reboot" "$CONTAINER_COUNT" "$(container_count)"
-    "$CS" adopt --dry-run >"$WORK/dry-run-adopted.txt" 2>&1
+    "$HULL" adopt --dry-run >"$WORK/dry-run-adopted.txt" 2>&1
     eq "dry-run on an adopted host exits 2" 2 "$?"
     summary
 }
@@ -209,9 +209,9 @@ stage_rollback() {
     note "rollback: predecessor restored, database byte-equal to the snapshot"
     # shellcheck disable=SC1090
     . "$BASELINE"
-    "$CS" adopt --rollback --yes >"$WORK/refuse-rollback.txt" 2>&1
+    "$HULL" adopt --rollback --yes >"$WORK/refuse-rollback.txt" 2>&1
     eq "--rollback --yes is refused (exit 2)" 2 "$?"
-    "$CS" adopt --rollback --confirm "$PHRASE_ROLLBACK" >"$WORK/rollback.txt" 2>&1
+    "$HULL" adopt --rollback --confirm "$PHRASE_ROLLBACK" >"$WORK/rollback.txt" 2>&1
     eq "the rollback completes" 0 "$?"
     eq "cognitivesystems.service is serving again" active "$(systemctl is-active cognitivesystems.service 2>/dev/null)"
     eq "stackhull.service is stopped" inactive "$(systemctl is-active stackhull.service 2>/dev/null)"
@@ -227,10 +227,10 @@ stage_rollback() {
     [ "$apps_running" = 1 ] && ok "the predecessor lists the apps running" || bad "cs list" "no running app after 30 s"
     eq "cs.toml is byte-equal to the pre-adoption file" "$TOML_SHA" \
         "$(sha256sum "$OLD_ETC/cs.toml" | cut -d' ' -f1)"
-    eq "the cs link points at the predecessor again" "$OLD_EXEC" "$(readlink "$CS_LINK")"
+    eq "the hull link points at the predecessor again" "$OLD_EXEC" "$(readlink "$HULL_LINK")"
     note "stack networks the new manager created stay; the predecessor reports them as a name conflict:"
     note "$(journalctl -u cognitivesystems.service --since "-10 min" --no-pager 2>/dev/null | grep -c StackNetworkConflict) net.segment conflicts in the last 10 min"
-    "$CS" adopt --rollback --confirm "$PHRASE_ROLLBACK" >"$WORK/rollback-twice.txt" 2>&1
+    "$HULL" adopt --rollback --confirm "$PHRASE_ROLLBACK" >"$WORK/rollback-twice.txt" 2>&1
     eq "a second rollback is refused" 1 "$?"
     summary
 }
@@ -239,14 +239,14 @@ stage_re_adopt() {
     note "re-adopt: the host adopts again after a rollback"
     # shellcheck disable=SC1090
     . "$BASELINE"
-    "$CS" adopt --apply --confirm "$PHRASE_APPLY" >"$WORK/readopt.txt" 2>&1
+    "$HULL" adopt --apply --confirm "$PHRASE_APPLY" >"$WORK/readopt.txt" 2>&1
     eq "the second adoption completes" 0 "$?"
     check_link_report "$WORK/readopt.txt"
     eq "stackhull.service is active" active "$(systemctl is-active stackhull.service 2>/dev/null)"
     health && ok "the panel answers" || bad "health" "no 200"
-    eq "the app count is unchanged" "$APP_COUNT" "$(app_count "$NEW_STATE/cs.db")"
+    eq "the app count is unchanged" "$APP_COUNT" "$(app_count "$NEW_STATE/hull.db")"
     eq "the managed container count is the baseline" "$CONTAINER_COUNT" "$(container_count)"
-    eq "the cs link points at the StackHull binary" "$NEW_EXEC" "$(readlink "$CS_LINK")"
+    eq "the hull link points at the StackHull binary" "$NEW_EXEC" "$(readlink "$HULL_LINK")"
     summary
 }
 
@@ -255,9 +255,9 @@ stage_fault() {
     # shellcheck disable=SC1090
     . "$BASELINE"
     # Start from the predecessor again: undo the run re-adopt left behind.
-    "$CS" adopt --rollback --confirm "$PHRASE_ROLLBACK" >"$WORK/fault-rollback.txt" 2>&1 \
+    "$HULL" adopt --rollback --confirm "$PHRASE_ROLLBACK" >"$WORK/fault-rollback.txt" 2>&1 \
         || { bad "fault setup: rollback" "$(tail -1 "$WORK/fault-rollback.txt")"; summary; return; }
-    CS_ADOPT_FAULT=rename-etc "$CS" adopt --apply --confirm "$PHRASE_APPLY" >"$WORK/fault-apply.txt" 2>&1
+    HULL_ADOPT_FAULT=rename-etc "$HULL" adopt --apply --confirm "$PHRASE_APPLY" >"$WORK/fault-apply.txt" 2>&1
     eq "the apply dies between steps (SIGKILL, exit 137)" 137 "$?"
     grep -q '"rename-etc": {' "$(ls -1d "$RUN_ROOT"/*/ | tail -1)/ledger.json" \
         && ok "the ledger shows rename-etc ran" || bad "ledger" "rename-etc not recorded"
@@ -279,12 +279,12 @@ stage_resume() {
     note "resume: finish the killed adoption without redoing a step"
     # shellcheck disable=SC1090
     . "$BASELINE"
-    "$CS" adopt --resume >"$WORK/resume.txt" 2>&1
+    "$HULL" adopt --resume >"$WORK/resume.txt" 2>&1
     eq "the resume completes" 0 "$?"
     check_link_report "$WORK/resume.txt"
     eq "stackhull.service is active" active "$(systemctl is-active stackhull.service 2>/dev/null)"
     health && ok "the panel answers" || bad "health" "no 200"
-    eq "the app count is unchanged" "$APP_COUNT" "$(app_count "$NEW_STATE/cs.db")"
+    eq "the app count is unchanged" "$APP_COUNT" "$(app_count "$NEW_STATE/hull.db")"
     eq "the managed container count is the baseline" "$CONTAINER_COUNT" "$(container_count)"
     summary
 }
@@ -293,13 +293,13 @@ stage_purge() {
     note "purge: remove the predecessor tree, keep the snapshot"
     # shellcheck disable=SC1090
     . "$BASELINE"
-    "$CS" adopt --purge-old --yes >"$WORK/refuse-purge.txt" 2>&1
+    "$HULL" adopt --purge-old --yes >"$WORK/refuse-purge.txt" 2>&1
     eq "--purge-old --yes is refused (exit 2)" 2 "$?"
     # Containers the adopt left on the old path block the purge until each app is redeployed.
-    "$CS" adopt --purge-old --confirm "$PHRASE_PURGE" >"$WORK/purge-blocked.txt" 2>&1
+    "$HULL" adopt --purge-old --confirm "$PHRASE_PURGE" >"$WORK/purge-blocked.txt" 2>&1
     local rc=$?
     local apps
-    apps=$(grep -o 'cs redeploy [^ ]*' "$WORK/purge-blocked.txt" | awk '{print $3}' | sort -u)
+    apps=$(grep -o 'hull redeploy [^ ]*' "$WORK/purge-blocked.txt" | awk '{print $3}' | sort -u)
     if [ -n "$apps" ]; then
         [ "$rc" -ne 0 ] && ok "the purge is refused while containers still mount the old state dir" \
             || bad "purge guard" "exit 0 with legacy binds present"
@@ -307,13 +307,13 @@ stage_purge() {
             || bad "purge refusal text" "$(head -3 "$WORK/purge-blocked.txt")"
         local app
         for app in $apps; do
-            "$CS" redeploy "$app" >>"$WORK/redeploy.txt" 2>&1 && ok "redeployed $app" || bad "redeploy $app" "non-zero"
+            "$HULL" redeploy "$app" >>"$WORK/redeploy.txt" 2>&1 && ok "redeployed $app" || bad "redeploy $app" "non-zero"
         done
     else
         eq "no legacy binds remain, so the purge is not blocked" 0 "$rc"
     fi
     if [ -n "$apps" ]; then
-        "$CS" adopt --purge-old --confirm "$PHRASE_PURGE" >"$WORK/purge.txt" 2>&1
+        "$HULL" adopt --purge-old --confirm "$PHRASE_PURGE" >"$WORK/purge.txt" 2>&1
         rc=$?
     fi
     eq "the purge completes" 0 "$rc"

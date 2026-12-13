@@ -47,7 +47,6 @@ nav:
   - Getting started:
       - Install: install.md
       - Migrating from v1: migration-from-v1.md
-      - Adopting from CognitiveSystems 1.x: adopting-from-cognitivesystems.md
   - Running it:
       - The command line: cli.md
       - Apps: apps.md

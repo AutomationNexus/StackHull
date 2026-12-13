@@ -21,7 +21,7 @@ that a generic container UI leaves to you.
 | Updates | Digest-pinned, inside a window you choose, gated on the app's own health check, with rollback | App-store updates, mostly without health gating | Whatever the image tag gives you | Package updates | Scripts and manual steps |
 | Backups of app data | Built in, encrypted at rest by default, restore without the app working | Varies by app store | Volumes only | App data covers config; broader backup is yours | You script it |
 | Per-app VPN, GPU, static addressing | Built in, per app | Rarely | Through Compose | No | VPN through a script |
-| Panel and CLI | Same reach: every panel action has a `cs` verb | Panel only | Panel plus `docker` | Panel and CLI | Panel and shell |
+| Panel and CLI | Same reach: every panel action has a `hull` verb | Panel only | Panel plus `docker` | Panel and CLI | Panel and shell |
 | Multi-host / clustering | No, by design | No | Swarm and Kubernetes in the paid tiers | No | No |
 | Rootless Docker | No | Varies | Yes | Not applicable | Not applicable |
 | Builds your own code | No: it runs published images | No | No | No | No |
@@ -45,7 +45,7 @@ moves, so check its current documentation before deciding.*
 - **One host is the unit of design.** No cluster, no control plane, no agent on other machines.
   That is why the installer can check the host before it changes a thing, why the database is a
   single SQLite file, and why every operation is reversible with a snapshot.
-- **The operator keeps the command line.** `cs` is not a wrapper over the panel RPC with half the
+- **The operator keeps the command line.** `hull` is not a wrapper over the panel RPC with half the
   verbs: the panel and the CLI call the same API, and the host-direct verbs (`setup`, `serve`,
   `doctor`, `migrate`, `adopt`, `uninstall`, `self-update`) work with the service stopped.
 - **Nothing leaves the host.** No telemetry, no account, no hosted control plane. The apps are
@@ -63,7 +63,7 @@ upstream release notes:
 
 ![The Updates page: pinned apps with current to target tag, bump class and release notes](assets/screenshots/update-diff-dark.png)
 
-Doctor runs the same checks as `cs doctor` and prints the command that resolves a warning next to it:
+Doctor runs the same checks as `hull doctor` and prints the command that resolves a warning next to it:
 
 ![The Doctor page: host and install checks, with one warning and the command that resolves it](assets/screenshots/doctor-light.png)
 
