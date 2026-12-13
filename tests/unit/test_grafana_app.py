@@ -35,9 +35,12 @@ def test_the_tag_fits_its_update_series_and_the_notes_link_adds_the_v(manifest):
 def test_the_env_switches_off_sign_up_telemetry_and_plugin_downloads(manifest):
     env = manifest.containers.main.env
     assert env["GF_SECURITY_ADMIN_USER"] == "admin" and env["GF_SERVER_ROOT_URL"] == "{{ app.url }}"
+    # the four switches are settings now; their defaults are the safe ones, so a fresh render keeps them off
+    defaults = {s.env: s.default for s in manifest.settings}
+    assert {k: v for k, v in defaults.items() if k.startswith(("GF_USERS", "GF_ANALYTICS"))} == {
+        "GF_USERS_ALLOW_SIGN_UP": False, "GF_ANALYTICS_REPORTING_ENABLED": False,
+        "GF_ANALYTICS_CHECK_FOR_UPDATES": False, "GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES": False}  # fmt: skip
     assert {k: v for k, v in env.items() if k.startswith(("GF_USERS", "GF_ANALYTICS", "GF_PLUGINS"))} == {
-        "GF_USERS_ALLOW_SIGN_UP": "false", "GF_ANALYTICS_REPORTING_ENABLED": "false",
-        "GF_ANALYTICS_CHECK_FOR_UPDATES": "false", "GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES": "false",
         "GF_PLUGINS_PREINSTALL_DISABLED": "true"}  # fmt: skip
 
 
