@@ -9,6 +9,7 @@ import pytest
 from _links_helpers import LinkCtx
 from asserts import assert_literal_secret
 
+from stackhull.apps.manifest import load_manifest
 from stackhull.links import crossseed as cfg
 from stackhull.links import reconcile
 from stackhull.links.formats import quote_userinfo
@@ -16,7 +17,13 @@ from stackhull.links.reconcile import sync
 from stackhull.lifecycle import hookctx
 
 GOLDEN = Path(__file__).parents[1] / "golden" / "crossseed" / "config.js"
+BUNDLED = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
 APPS = ("crossseed", "qbittorrent", "sonarr", "radarr", "prowlarr")
+
+
+def test_the_backup_snapshots_its_database_without_a_stop():
+    m = load_manifest(BUNDLED / "crossseed" / "app.yml")
+    assert m.snapshot.sqlite == ("config/cross-seed.db",) and m.snapshot.stop is False
 
 
 @pytest.fixture

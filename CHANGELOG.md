@@ -11,6 +11,18 @@ All notable changes to StackHull are documented here. The format follows
 - The authenticator issuer stays `Stackhull`; an authenticator enrolled before a display rename of the
   product keeps its label, with no re-enrolment needed.
 
+## [1.1.2] - 2026-12-12
+
+A one-fix release. BetterDesk's backup no longer stops its containers; there are no migrations,
+schema changes or rendered-output changes, so an installed host needs nothing beyond the update
+itself and nothing has to be redeployed.
+
+### Fixed
+
+- A BetterDesk backup no longer stops the app. Its three SQLite databases (the console's sign-in
+  database, the console's and the server's own databases) are declared, so the backup copies them
+  with the online backup API while the app keeps running.
+
 ## [1.1.1] - 2026-12-12
 
 A follow-up to 1.1.0: the mail DNS plan reads every key a Stalwart 1.x host publishes, the Wizarr
@@ -482,7 +494,8 @@ Polish found by the 1.0.0 fresh-install smoke test. No migrations, no pin change
   wheel or version): it no longer waits out the full result-poll timeout for a result
   file that a pre-swap refusal never writes.
 
-[Unreleased]: https://github.com/AutomationNexus/StackHull/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/AutomationNexus/StackHull/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/AutomationNexus/StackHull/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/AutomationNexus/StackHull/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/AutomationNexus/StackHull/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/AutomationNexus/StackHull/compare/v1.0.1...v1.0.2

@@ -6,8 +6,8 @@ run. One `## X.Y.Z` heading per release, newest first. The full notes are in the
 
 ## 1.1.2
 
-- Fixed: a BetterDesk backup no longer stops the app. Its three databases are declared, so the
-  backup copies them while the app keeps running. Nothing to redeploy.
+- Fixed: a BetterDesk backup no longer stops the app. Its three SQLite databases are declared, so the
+  backup copies them with the online backup API while the app keeps running. Nothing to redeploy.
 
 ## 1.1.1
 

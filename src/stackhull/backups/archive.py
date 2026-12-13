@@ -469,11 +469,34 @@ def _is_sqlite(path: str, size: int) -> bool:
         return False
 
 
-def online_copy(source: str, dest: str) -> bool:
+def _copy_readable(dest: str) -> bool:
+    """Return True when the copy reads end to end and its schema page parses.
+
+    A check that could not run is only accepted when the file itself is sound: an I/O fault on the
+    staging disk must still stop the app rather than archive an unreadable copy.
+    """
+    try:
+        with open(dest, "rb") as f:
+            while f.read(1 << 20):
+                pass
+        c = sqlite3.connect(dest)
+        try:
+            c.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        finally:
+            c.close()
+    except (OSError, sqlite3.Error):
+        return False
+    return True
+
+
+def online_copy(source: str, dest: str) -> str:
     """Copy a database with the online backup API and run ``quick_check`` on the copy.
 
-    Returns False when the source stays busy or the copy fails the check (the caller then stops
-    the app). The source is opened ``query_only`` with a 10 s busy timeout.
+    Returns the check's verdict for the copy: ``"ok"``, or ``""`` when the source stays busy or
+    the copy fails the check (the caller then stops the app). A schema that needs an FTS tokenizer
+    this interpreter does not have (Plex's own build adds ``collating``) cannot be checked here,
+    but the backup API's copy is still consistent, so the verdict is then ``"unavailable"``.
+    The source is opened ``query_only`` with a 10 s busy timeout.
     """
     try:
         src = sqlite3.connect(source, timeout=10)
@@ -482,14 +505,17 @@ def online_copy(source: str, dest: str) -> bool:
             dst = sqlite3.connect(dest)
             try:
                 src.backup(dst, pages=-1)
-                ok = dst.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+                try:
+                    ok = dst.execute("PRAGMA quick_check").fetchone()[0]
+                except sqlite3.OperationalError:  # the check could not run
+                    return "unavailable" if _copy_readable(dest) else ""
+                return "ok" if ok == "ok" else ""
             finally:
                 dst.close()
         finally:
             src.close()
     except sqlite3.Error:
-        return False
-    return ok
+        return ""
 
 
 def _guard_side_files(db_path: str, log: Callable[[str], None], dir_fd: int | None = None) -> None:
@@ -561,6 +587,21 @@ def same(first):
     return now.get(NAME) == WANT and WANT in ids and all(i in ours for i in ids)
 
 
+def readable():
+    try:
+        with open(DEST, "rb") as f:
+            while f.read(1 << 20):
+                pass
+        c = sqlite3.connect(DEST)
+        try:
+            c.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        finally:
+            c.close()
+    except (OSError, sqlite3.Error):
+        return False
+    return True
+
+
 def main():
     first = pinned()
     if first.get(NAME) != WANT:
@@ -574,7 +615,13 @@ def main():
                 src.backup(dst, pages=-1)
                 if not same(first):
                     return {"result": "swapped"}
-                return {"result": "ok", "quick_check": dst.execute("PRAGMA quick_check").fetchone()[0]}
+                try:
+                    check = dst.execute("PRAGMA quick_check").fetchone()[0]
+                except sqlite3.OperationalError:  # the check could not run
+                    if not readable():
+                        return {"result": "failed"}
+                    check = "unavailable"
+                return {"result": "ok", "quick_check": check}
             finally:
                 dst.close()
         finally:
@@ -604,7 +651,7 @@ def _spawn_copy(pfd: int, name: str, dest: str, want: tuple[int, int], size: int
     return res if isinstance(res, dict) else {"result": "failed"}
 
 
-def _pinned_copy(dirs: _Dirs, e: _Entry, dest: str, say: Callable[[str], None]) -> bool:
+def _pinned_copy(dirs: _Dirs, e: _Entry, dest: str, say: Callable[[str], None]) -> str:
     """Copy a database online on Linux in a spawned child, checked through the walk-checked dir fd.
 
     SQLite opens by path: it resolves ``/proc/self/fd/N`` to the dir's current path and ignores a
@@ -614,15 +661,16 @@ def _pinned_copy(dirs: _Dirs, e: _Entry, dest: str, say: Callable[[str], None]) 
     outside the stage must be an inode the pinned dir held under the database's or a side file's
     name before or after the copy, the walked inode among them. A host file can never pass, and the
     child inherits no other fd (SQLite cannot reuse one; another thread's files are not seen).
-    Raises ``_Swapped`` otherwise; False (copy failed: the caller stops the app) when the database
-    is gone, the copy fails ``quick_check`` or the child fails or times out.
+    Raises ``_Swapped`` otherwise; ``""`` (copy failed: the caller stops the app) when the database
+    is gone, the copy fails ``quick_check`` or the child fails or times out. A copy the host's
+    SQLite cannot check (an FTS tokenizer it lacks) still returns ``"unavailable"``.
     """
     parent, _, name = e.rel.rpartition("/")
     want = (e.st.st_dev, e.st.st_ino)
     try:
         pfd = dirs.fd(parent)
     except FileNotFoundError:
-        return False
+        return ""
     except OSError as err:
         if err.errno not in _SWAPPED:
             raise
@@ -637,7 +685,7 @@ def _pinned_copy(dirs: _Dirs, e: _Entry, dest: str, say: Callable[[str], None]) 
 
     first = ident()
     if first is None:
-        return False
+        return ""
     if first != want:
         raise _Swapped(e.rel)
     try:
@@ -646,7 +694,8 @@ def _pinned_copy(dirs: _Dirs, e: _Entry, dest: str, say: Callable[[str], None]) 
         _guard_side_files(name, say, pfd)
     if res.get("result") == "swapped" or ident() != want:
         raise _Swapped(e.rel)
-    return res.get("result") == "ok" and res.get("quick_check") == "ok"
+    check = res.get("quick_check", "")
+    return check if res.get("result") == "ok" and check in ("ok", "unavailable") else ""
 
 
 class _Exact(io.RawIOBase):
@@ -724,17 +773,17 @@ def archive_dir(
                 abs_ = os.path.join(src, *rel.split("/"))
                 try:
                     if dirs is not None:
-                        ok = _pinned_copy(dirs, byrel[rel], tmp, say)
+                        verdict = _pinned_copy(dirs, byrel[rel], tmp, say)
                     else:
-                        ok = online_copy(abs_, tmp)
+                        verdict = online_copy(abs_, tmp)
                         _guard_side_files(abs_, say)
                 except _Swapped:  # the stop path reads it through the checked dir fds, or refuses it
                     say(f"warning: {rel} is not the file the walk saw; stopping the app instead")
                     need_stop = True
                     Path(tmp).unlink(missing_ok=True)
                     break
-                if ok:
-                    copies[rel], methods[rel], checks[rel] = tmp, "online", "ok"
+                if verdict:
+                    copies[rel], methods[rel], checks[rel] = tmp, "online", verdict
                 else:
                     say(f"warning: online copy of {rel} failed; stopping the app instead")
                     need_stop = True
