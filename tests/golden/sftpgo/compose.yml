@@ -12,6 +12,8 @@ services:
       SFTPGO_COMMON__DEFENDER__ENABLED: 'true'
       SFTPGO_COMMON__DEFENDER__OBSERVATION_TIME: '30'
       SFTPGO_COMMON__DEFENDER__THRESHOLD: '15'
+      SFTPGO_COMMON__IDLE_TIMEOUT: '15'
+      SFTPGO_COMMON__MAX_PER_HOST_CONNECTIONS: '20'
       SFTPGO_DATA_PROVIDER__CREATE_DEFAULT_ADMIN: 'true'
       SFTPGO_DEFAULT_ADMIN_PASSWORD: ${HULL_SECRET__ADMIN_PASSWORD:?missing}
       SFTPGO_DEFAULT_ADMIN_USERNAME: admin
@@ -26,7 +28,7 @@ services:
       io.stackhull.app: sftpgo
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:4341ff5cd1199f97d675cfe58ec4d8c6cef73ddca074eb2c98457bb7bc084172
+      io.stackhull.render-hash: sha256:31ff5e08b19da1d49fffe7c56ce9b848960c017d1b9dd1dcec256aa230e31cdb
       io.stackhull.rev: '1'
       io.stackhull.service: sftpgo
       io.stackhull.tag: v2.8.0-alpine-slim

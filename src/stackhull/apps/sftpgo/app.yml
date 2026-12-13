@@ -46,6 +46,10 @@ settings:
       label: Failures before a ban }
   - { key: defender_window, env: SFTPGO_COMMON__DEFENDER__OBSERVATION_TIME, type: int, min: 1, max: 1440, default: 30,
       label: Failure window (minutes), help: How long failures count towards a ban. }
+  - { key: idle_timeout, env: SFTPGO_COMMON__IDLE_TIMEOUT, type: int, min: 1, max: 1440, default: 15,
+      label: Idle timeout (minutes), help: How long a session may sit idle before it is closed; below 1 the default is used. }
+  - { key: max_per_host_connections, env: SFTPGO_COMMON__MAX_PER_HOST_CONNECTIONS, type: int, min: 0, max: 10000,
+      default: 20, label: Connections per address, help: Concurrent connections one address may open; 0 means unlimited. }
 exposure: { default: domain, allowed: [internal, lan, domain] }
 auth: { default: app }
 own_login: true

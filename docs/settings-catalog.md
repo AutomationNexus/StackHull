@@ -501,6 +501,8 @@ Reviewed image: `v2.8.0-alpine-slim`.
 | Extra ban time per repeat (minutes) | `SFTPGO_COMMON__DEFENDER__BAN_TIME_INCREMENT` | int | `50` |  |
 | Failures before a ban | `SFTPGO_COMMON__DEFENDER__THRESHOLD` | int | `15` |  |
 | Failure window (minutes) | `SFTPGO_COMMON__DEFENDER__OBSERVATION_TIME` | int | `30` | How long failures count towards a ban. |
+| Idle timeout (minutes) | `SFTPGO_COMMON__IDLE_TIMEOUT` | int | `15` | How long a session may sit idle before it is closed; below 1 the default is used. |
+| Connections per address | `SFTPGO_COMMON__MAX_PER_HOST_CONNECTIONS` | int | `20` | Concurrent connections one address may open; 0 means unlimited. |
 
 Set by StackHull, not tunable:
 
@@ -587,6 +589,10 @@ Reviewed image: `1.13.0`.
 | Setting | Variable | Type | Default | Notes |
 |---|---|---|---|---|
 | Intercepting proxy | `MITM_ENABLED` | bool | true | Off fetches through its plain proxy without the interception; some sites then see the browser differently. |
+| Warm browsers | `BROWSER_POOL_SIZE` | int | `1` | How many browsers stay warm for concurrent scrapes. |
+| Scrape deadline (ms) | `SCRAPE_MAX_TIMEOUT_MS` | int | `60000` | Default deadline for a scrape; a request can set its own. |
+| Named sessions kept | `BROWSER_SESSION_MAX_ENTRIES` | int | `4` |  |
+| First-tier transport | `TIER1_TRANSPORT` | one of `bun`, `wreq` | `bun` | wreq impersonates Firefox TLS and HTTP2; bun is the upstream default. |
 
 Set by StackHull, not tunable:
 

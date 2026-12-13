@@ -49,5 +49,13 @@ health: { http: { container: main, port: 8191, path: /health, expect: [200] }, t
 settings:
   - { key: mitm_enabled, env: MITM_ENABLED, type: bool, default: true, label: Intercepting proxy,
       help: "Off fetches through its plain proxy without the interception; some sites then see the browser differently." }
+  - { key: browser_pool_size, env: BROWSER_POOL_SIZE, type: int, min: 1, max: 16, default: 1,
+      label: Warm browsers, help: How many browsers stay warm for concurrent scrapes. }
+  - { key: scrape_max_timeout_ms, env: SCRAPE_MAX_TIMEOUT_MS, type: int, min: 1000, max: 600000, default: 60000,
+      label: Scrape deadline (ms), help: Default deadline for a scrape; a request can set its own. }
+  - { key: browser_session_max_entries, env: BROWSER_SESSION_MAX_ENTRIES, type: int, min: 1, max: 64, default: 4,
+      label: Named sessions kept }
+  - { key: tier1_transport, env: TIER1_TRANSPORT, type: enum, choices: [bun, wreq], default: bun,
+      label: First-tier transport, help: wreq impersonates Firefox TLS and HTTP2; bun is the upstream default. }
 auto_update: { default: true }
 v1: { container_names: [Trawl] }
