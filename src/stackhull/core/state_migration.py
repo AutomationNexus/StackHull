@@ -3,9 +3,12 @@
 Runs before the database is opened. A host that holds only the pre-rename ``cs.db`` adopts it by
 renaming the file and its ``-wal``/``-shm``/``-journal`` side files, in a journal recorded in the
 state dir, so that a crash resumes instead of leaving the manager to create an empty new database
-beside the real old one. Two databases, or an unrecognised ``*.db``, fail closed: nothing is picked
-silently. The database copy a self-update keeps beside the old file is resolved separately, by the
-only database in its directory (``updates.selfupdate.db_backup``).
+beside the real old one. Two databases fail closed unless the journal shows an adoption already
+ran: then the old file was restored by the previous release's failed-update rollback, which knows
+nothing of the new name, so the leftover is kept aside and the restored database is adopted again.
+An unrecognised ``*.db`` always fails closed: nothing is picked silently. The database copy a
+self-update keeps beside the old file is resolved separately, by the only database in its
+directory (``updates.selfupdate.db_backup``).
 """
 
 from __future__ import annotations
@@ -29,6 +32,8 @@ JOURNAL_SCHEMA = 1
 _STATES = ("pending", "done")
 # A pre-migration copy kept for a manual rollback (D6-d); it is never the live database.
 _KEPT_SUFFIX = ".pre-hull.db"
+# The set left by an adoption the previous release rolled back; kept, never live, never scanned.
+_SUPERSEDED = ".superseded"
 
 
 class StateMigrationError(RuntimeError):
@@ -156,6 +161,24 @@ def _keep_copy(old: Path, root: Path) -> Path:
     return target
 
 
+def _set_aside(root: Path, main: Path) -> Path:
+    """Move a database set aside under ``<name>.superseded-<stamp>``; return the main file's new path.
+
+    The stamp keeps a second recovery from overwriting the first; nothing is deleted.
+    """
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    target = root / f"{main.name}{_SUPERSEDED}-{stamp}"
+    attempt = 1
+    while target.exists():  # a second recovery within the same second never overwrites the first
+        attempt += 1
+        target = root / f"{main.name}{_SUPERSEDED}-{stamp}-{attempt}"
+    os.replace(main, target)
+    for side in _side_files(main):
+        if side.exists():
+            os.replace(side, target.with_name(f"{target.name}{side.name[len(main.name):]}"))
+    return target
+
+
 def adopt_database(root: Path) -> Path:
     """Adopt a pre-rename database into the new name; return the live database path.
 
@@ -178,9 +201,25 @@ def adopt_database(root: Path) -> Path:
             )
         return new
     if old.exists() and new.exists():
-        raise StateMigrationError(
-            _reason(f"both {old.name} and {new.name} exist; refusing to pick one")
+        if state is None:
+            raise StateMigrationError(
+                _reason(f"both {old.name} and {new.name} exist; refusing to pick one")
+            )
+        # The journal proves an adoption ran here, so the old file was renamed away and has
+        # reappeared since. Only the previous release's failed update puts it back: its finisher
+        # restores the pre-update database under the old name and cannot know the new one, which
+        # it leaves behind. Keep that leftover aside and adopt the restored database again, so
+        # the update loop resumes instead of failing every run on the same pair.
+        try:
+            kept = _set_aside(root, new)
+        except OSError as exc:
+            raise StateMigrationError(_reason(f"cannot set {new.name} aside ({exc})")) from None
+        log.warning(
+            "both %s and %s exist although an adoption ran: the previous release's failed update "
+            "restored %s after the rename, so %s is its leftover; kept it as %s and adopting %s again",
+            old.name, new.name, old.name, new.name, kept.name, old.name,
         )
+        state = None  # this start is a fresh adoption: re-journal it below
     if not old.exists() and not new.exists():
         base = old if _present(_side_files(old)) else new
         raise StateMigrationError(

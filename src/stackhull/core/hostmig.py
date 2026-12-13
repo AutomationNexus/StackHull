@@ -449,7 +449,8 @@ def _setting_actions(settings: Settings, db: Database | Any | None,
         out.append(Action(KIND_SETTING, "network.name", f"the stored network name is {name}",
                           "a custom network name carries the old tag; choose the new name by hand"))
     panel = settings.edge.panel_host
-    if panel == OLD_PACKAGE:
+    # Both pre-rename defaults are migrated: the 1.x value and the v1 adoption value.
+    if panel in (naming.OLD_TAG, OLD_PACKAGE):
         if resolve(naming.PANEL_HOST_DEFAULT):
             out.append(Action(KIND_PANEL, "panel_host", f"store {naming.PANEL_HOST_DEFAULT} instead of {panel}"))
         else:
@@ -809,19 +810,22 @@ def _repair_links() -> None:
     root = os.environ.get(naming.env("INSTALL_ROOT"), "")
     base = Path(root + "/usr/local/bin")
     target = root + naming.INSTALL_TARGET
+    ours = {root + t for t in cli_link.TARGETS}
     for name in (naming.OLD_TAG, OLD_PACKAGE):
         link = base / name
-        if link.is_symlink():
+        # A link this install made to one of its own entry points; a foreign command of the same
+        # name stays, like everywhere else links are touched.
+        if link.is_symlink() and os.readlink(link) in ours:
             link.unlink()
     for name in (naming.CLI, naming.LONG_CLI):
         link = base / name
         if link.is_symlink() and os.readlink(link) == target:
             continue
         if link.exists() or link.is_symlink():
-            if link.is_symlink():
-                link.unlink()
+            if link.is_symlink() and os.readlink(link) in ours:
+                link.unlink()  # ours, at an earlier entry point: replaced below
             else:
-                continue
+                continue  # a foreign file or link keeps the name; doctor's install.cli_link reports it
         if Path(target).is_file():
             os.symlink(target, link)
     cli_link.repoint_links()

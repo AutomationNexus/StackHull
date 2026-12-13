@@ -18,7 +18,7 @@ import pytest
 
 from _http_stub import Stub
 
-from stackhull.core import activity, jobs
+from stackhull.core import activity, jobs, naming
 from stackhull.core.db import Database
 from stackhull.core.locks import acquire
 from stackhull import notify
@@ -348,7 +348,7 @@ def test_failed_health_check_rolls_back(host, opt, state_dir):
     assert target(opt) == "venv-1.0.0"  # the relative link, back on the old version
     assert not (opt / "venv-1.1.0").exists()
     assert host.calls == ["stop", "start:venv-1.1.0", "stop", "start:venv-1.0.0"]
-    assert not (state_dir.db.with_name("cs.db-wal")).exists() and not (state_dir.db.with_name("cs.db-shm")).exists()
+    assert not any(state_dir.db.with_name(f"{state_dir.db.name}{s}").exists() for s in naming.DB_SIDE)
     assert 9990 not in schema_ids(state_dir.db)  # the new version's migration is undone
     doc = su.results(state_dir)[0]
     assert (doc["state"], doc["reason"]) == ("rolled_back", "timeout")
@@ -356,8 +356,9 @@ def test_failed_health_check_rolls_back(host, opt, state_dir):
 
 def test_the_database_is_restored_byte_equal_to_the_backup(host, opt, state_dir):
     assert host.run() == "rolled_back"
-    assert state_dir.db.read_bytes() == (state_dir.selfupdate / TS / "cs.db").read_bytes()
-    assert schema_ids(state_dir.selfupdate / TS / "cs.db") == schema_ids(state_dir.db)
+    backup = state_dir.selfupdate / TS / state_dir.db.name  # the finisher backs up the live name
+    assert state_dir.db.read_bytes() == backup.read_bytes()
+    assert schema_ids(backup) == schema_ids(state_dir.db)
 
 
 def test_a_new_version_reporting_the_wrong_version_rolls_back(host, opt):

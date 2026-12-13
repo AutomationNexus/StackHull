@@ -70,6 +70,8 @@ LEGACY = {
     "OLD_DB_FILE": "cs.db",
     "OLD_ROOT_MARKER": ".cs-root",
     "OLD_BACKUP_MAGIC": b"CSBK1\n",
+    "OLD_CROSSSEED_BEGIN": "/* BEGIN CS MANAGED */",
+    "OLD_CROSSSEED_END": "/* END CS MANAGED */",
 }
 FIXED = {
     "PACKAGE": "stackhull",
@@ -101,7 +103,8 @@ def test_names_are_built_from_one_tag():
     for name in LEGACY:
         value = getattr(naming, name)
         text = value.decode().lower() if isinstance(value, bytes) else value
-        assert naming.OLD_TAG in text or naming.OLD_ENV_PREFIX in text, name
+        assert (naming.OLD_TAG in text or naming.OLD_ENV_PREFIX in text
+                or naming.OLD_TAG.upper() in text), name
     assert naming.BACKUP_MAGIC.startswith(upper.encode())
     assert naming.OLD_BACKUP_MAGIC.startswith(naming.OLD_TAG.upper().encode())
     # Every derived value is written in terms of TAG (or of another derived name), never as a literal.

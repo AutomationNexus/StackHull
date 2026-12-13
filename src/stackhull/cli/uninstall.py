@@ -40,7 +40,7 @@ class Layout:
 
     opt: Path = Path("/opt/stackhull")
     unit: Path = UNIT_PATH
-    links: tuple[Path, ...] = (Path("/usr/local/bin/cs"), Path("/usr/local/bin/stackhull"))
+    links: tuple[Path, ...] = cli_link.our_links()
     config_path: Path = DEFAULT_CONFIG
 
 

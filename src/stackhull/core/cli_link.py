@@ -37,6 +37,11 @@ _LINKS = (*(f"/usr/local/bin/{name}" for name in _OLD_NAMES), _LINK, "/usr/local
 _STD_DIRS = ("/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin")
 
 
+def our_links() -> tuple[Path, ...]:
+    """Return every PATH link this install maintains: the current names and an adopted host's old ones."""
+    return tuple(Path(p) for p in _LINKS)
+
+
 def _root() -> str:
     return os.environ.get(naming.env("INSTALL_ROOT"), "")
 

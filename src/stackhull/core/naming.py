@@ -178,6 +178,8 @@ def grafana_uid(provider: str) -> str:
 ALLOY_COMPONENT = TAG
 CROSSSEED_BEGIN = f"/* BEGIN {TAG.upper()} MANAGED */"
 CROSSSEED_END = f"/* END {TAG.upper()} MANAGED */"
+OLD_CROSSSEED_BEGIN = f"/* BEGIN {OLD_TAG.upper()} MANAGED */"
+OLD_CROSSSEED_END = f"/* END {OLD_TAG.upper()} MANAGED */"
 CROSSSEED_VAR = TAG
 PLEX_VPN_PREFS = f"{PREFIX}vpn-prefs.json"
 PLEX_VPN_FAILED = f"{PREFIX}vpn-prefs.failed"

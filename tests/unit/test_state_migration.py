@@ -105,6 +105,52 @@ def test_two_databases_fail_closed(tmp_path):
     assert (tmp_path / naming.DB_FILE).exists() and (tmp_path / naming.OLD_DB_FILE).exists()
 
 
+def test_a_failed_update_rollback_is_adopted_again_and_the_leftover_kept(tmp_path):
+    old, new = tmp_path / naming.OLD_DB_FILE, tmp_path / naming.DB_FILE
+    _db(old, rows=("adopted",))
+    state_migration.adopt_database(tmp_path)
+    # The previous release's finisher restored its pre-update database under the old name and
+    # could not know the new one: both exist, the journal says the rename finished.
+    _db(old, rows=("restored",))
+
+    assert state_migration.adopt_database(tmp_path) == new
+
+    assert _values(new) == ["restored"] and not old.exists()
+    leftovers = sorted(tmp_path.glob(f"{naming.DB_FILE}{state_migration._SUPERSEDED}-*"))
+    assert len(leftovers) == 1 and _values(leftovers[0]) == ["adopted"]
+    assert _read_journal(tmp_path)["state"] == "done"
+
+
+def test_a_pending_journal_with_both_databases_is_the_same_rollback(tmp_path):
+    old, new = tmp_path / naming.OLD_DB_FILE, tmp_path / naming.DB_FILE
+    _db(old, rows=("restored",))
+    _pending(tmp_path)  # the crash window: renamed, the journal not yet settled
+    _db(new, rows=("half-adopted",))
+
+    assert state_migration.adopt_database(tmp_path) == new
+
+    assert _values(new) == ["restored"]
+    assert list(tmp_path.glob(f"{naming.DB_FILE}{state_migration._SUPERSEDED}-*"))
+
+
+def test_a_recovery_keeps_its_side_files_and_never_overwrites_an_earlier_one(tmp_path):
+    old, new = tmp_path / naming.OLD_DB_FILE, tmp_path / naming.DB_FILE
+    _db(old, rows=("adopted",))
+    state_migration.adopt_database(tmp_path)
+    for round_ in range(2):
+        _db(old, rows=(f"restored-{round_}",))
+        new.with_name(f"{new.name}-wal").write_bytes(b"side")
+        state_migration.adopt_database(tmp_path)
+
+    pattern = f"{naming.DB_FILE}{state_migration._SUPERSEDED}-*"
+    mains = [p for p in sorted(tmp_path.glob(pattern)) if not p.name.endswith(tuple(naming.DB_SIDE))]
+    assert len(mains) == 2  # neither recovery overwrote the other
+    # Each recovery kept its own side files beside it. Read them before opening any main file:
+    # SQLite checkpoints and drops a side file the moment the database is opened.
+    assert len(list(tmp_path.glob(f"{naming.DB_FILE}{state_migration._SUPERSEDED}-*-wal"))) == 2
+    assert sorted(_values(p)[0] for p in mains) == ["adopted", "restored-0"]
+
+
 def test_side_files_without_a_main_file_are_refused(tmp_path):
     (tmp_path / f"{naming.OLD_DB_FILE}-wal").write_bytes(b"side")
     with pytest.raises(StateMigrationError, match="side files exist without"):

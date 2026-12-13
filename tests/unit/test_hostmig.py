@@ -114,10 +114,10 @@ def _old_host(paths: StatePaths, db: Any, *, apps: tuple[str, ...] = ("sonarr",)
     return docker
 
 
-def _old_settings() -> Settings:
+def _old_settings(panel: str = naming.OLD_TAG) -> Settings:
     return Settings(
         network=NetworkSettings(name=hostmig.OLD_PACKAGE),
-        edge=EdgeSettings(panel_host=hostmig.OLD_PACKAGE),
+        edge=EdgeSettings(panel_host=panel),
     )
 
 
@@ -188,6 +188,16 @@ def test_a_custom_network_name_blocks_the_start(paths: StatePaths, db: Any) -> N
     settings = Settings(network=NetworkSettings(name=f"{naming.OLD_TAG}-private"))
     plan = hostmig.plan_host(FakeDocker(), paths, settings, db, bin_dir=paths.root / "bin")
     assert any(a.blocked and a.key == "network.name" for a in plan.actions)
+
+
+@pytest.mark.parametrize("panel", [naming.OLD_TAG, hostmig.OLD_PACKAGE])
+def test_every_pre_rename_panel_host_default_is_migrated(panel: str, paths: StatePaths, db: Any) -> None:
+    plan = hostmig.plan_host(
+        FakeDocker(), paths, _old_settings(panel), db, bin_dir=paths.root / "bin",
+        resolve=lambda host: True,
+    )  # fmt: skip
+    panels = [a for a in plan.actions if a.kind == hostmig.KIND_PANEL]
+    assert [a.key for a in panels] == ["panel_host"] and not panels[0].blocked
 
 
 def test_an_unresolvable_panel_host_is_reported_not_changed(paths: StatePaths, db: Any) -> None:
@@ -317,3 +327,32 @@ def test_stored_names_are_rewritten_in_place(db: Any) -> None:
         "SELECT config_json FROM notify_channels WHERE id='n'"
     ).fetchone()[0]
     assert json.loads(config) == {"topic": f"{naming.TAG}-alerts", "keep": "x"}
+
+
+def test_the_link_repair_keeps_a_foreign_command_of_the_same_name(tmp_path, monkeypatch):
+    import os
+
+    base = tmp_path / "usr/local/bin"
+    (tmp_path / "opt/stackhull/current/bin").mkdir(parents=True)
+    (tmp_path / "opt/stackhull/current/bin/stackhull").write_text("#!/bin/sh" + chr(10))
+    base.mkdir(parents=True)
+    probe = base / "probe"
+    try:
+        probe.symlink_to("/usr/bin/elsewhere")
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    probe.unlink()
+    monkeypatch.setenv(naming.env("INSTALL_ROOT"), str(tmp_path))
+
+    ours = base / naming.OLD_TAG
+    ours.symlink_to(str(tmp_path / "opt/stackhull/current/bin" / naming.OLD_TAG))
+    foreign = base / hostmig.OLD_PACKAGE
+    foreign.symlink_to("/usr/bin/elsewhere")
+    hijack = base / naming.CLI
+    hijack.write_text("#!/bin/sh" + chr(10))  # a file, not ours: never replaced
+
+    hostmig._repair_links()
+
+    assert not ours.is_symlink() and not ours.exists()  # ours at an old entry point: removed
+    assert foreign.is_symlink() and os.readlink(foreign) == "/usr/bin/elsewhere"
+    assert hijack.is_file() and not hijack.is_symlink()
