@@ -216,7 +216,7 @@ def _record_failure(ctx: JobContext, name: str, exc: Exception) -> None:
     """Record the failure and leave the notify seam; a row still serving a valid version stays active.
 
     Any earlier version stays referenced either way. Only a row with no valid version becomes ``failed``;
-    ``last_error`` and ``last_attempt_at`` are written in both cases, so the status route, ``cs cert
+    ``last_error`` and ``last_attempt_at`` are written in both cases, so the status route, ``hull cert
     status`` and the backoff (``in_backoff``) see the failure.
     """
     error = redact(f"{type(exc).__name__}: {exc}")[:500]

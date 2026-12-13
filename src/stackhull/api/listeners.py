@@ -184,7 +184,7 @@ def serve(
     server_factory: Callable[[uvicorn.Config, ListenOpts], Any] | None = None,
     bridge_server_factory: Callable[[Any, socket.socket], Any] | None = None,
 ) -> int:  # fmt: skip
-    """Run ``cs serve``: bind loopback first, then serve until a signal. Returns an exit code."""
+    """Run ``hull serve``: bind loopback first, then serve until a signal. Returns an exit code."""
     from stackhull.api.app import create_app
     from stackhull.core.logsetup import configure_logging
 

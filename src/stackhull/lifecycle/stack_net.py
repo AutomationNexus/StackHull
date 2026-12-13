@@ -313,7 +313,7 @@ def _ensure(rt: Any, stack: str, say: Any = None) -> tuple[str | None, bool]:
             raise StackNetworkConflict(f"a network named {name} exists and is not managed; remove or rename it")
         if why := differs(net, row, strict=True):
             say(f"warning: {name} differs from its stored row ({', '.join(why)}); it is kept while its "
-                f"members use it (cs doctor reports it)")  # fmt: skip
+                f"members use it (hull doctor reports it)")  # fmt: skip
         return name, False
     say(f"creating {name}: the network of the {stack} stack")
     try:
@@ -341,7 +341,7 @@ def _legacy_observe(rt: Any, say: Any, prefix: str = linknet.PREFIX) -> tuple[st
             raise link_net._conflict(name)
         if why := link_net.drift(net):
             say(f"warning: {name} differs from what StackHull creates ({', '.join(why)}); it is kept while "
-                f"its members use it (cs doctor reports it)")  # fmt: skip
+                f"its members use it (hull doctor reports it)")  # fmt: skip
         return name, False
     say(f"creating {name}: the private link network of observe")
     try:

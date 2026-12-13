@@ -13,7 +13,7 @@ containers:
       notes:
         repo: stalwartlabs/mail-server
       blocks:
-        - { from_below: "0.16.0", reason: "a one-way storage migration: use `cs app upgrade stalwart`" }
+        - { from_below: "0.16.0", reason: "a one-way storage migration: use `hull app upgrade stalwart`" }
     runs_as: uid
     web_port: 8080
     mounts:

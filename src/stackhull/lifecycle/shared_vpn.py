@@ -384,7 +384,7 @@ def ensure_sidecar_networks(ctx: JobContext, ids: list[str]) -> list[str]:
             if not (why := sidecar_net.drift(rt, a, net)):
                 continue
             if users := sidecar_net.users(rt, a, net):
-                fix = (f"redeploy {a} (cs redeploy {a}) to take over its subnets" if why == [sidecar_net.SUBNETS]
+                fix = (f"redeploy {a} (hull redeploy {a}) to take over its subnets" if why == [sidecar_net.SUBNETS]
                        else f"turn {a}'s VPN off and on again to recreate it")
                 ctx.log(f"warning: {name} differs from what {a} needs ({', '.join(why)}) but is in use by "
                         f"{', '.join(users)}; {fix}")  # fmt: skip
@@ -567,7 +567,7 @@ def _precheck_ipv6(ctx: JobContext, had_tunnel: bool) -> None:
             return
     if res != (True, False):
         ctx.log(f"warning: IPv4 does not connect through the new {vpn.SHARED_CONTAINER} either, so its IPv6 "
-                "check says nothing; continuing (cs doctor checks it again)")  # fmt: skip
+                "check says nothing; continuing (hull doctor checks it again)")  # fmt: skip
         return
     ctx.log(f"{vpn.SHARED_CONTAINER}: IPv4 connects through the new tunnel and IPv6 does not ({V6_TRIES} tries)")
     raise Ipv6DoesNotRoute(f"{vpn.SHARED_CONTAINER}: {V6_REFUSED} {V6_KEPT if had_tunnel else V6_NONE}")

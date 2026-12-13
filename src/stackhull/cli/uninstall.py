@@ -1,4 +1,4 @@
-"""``cs uninstall``: remove the program, keep the operator's data unless a purge is typed.
+"""``hull uninstall``: remove the program, keep the operator's data unless a purge is typed.
 
 In-process, no runtime and no daemon: it works with the service stopped. ``config_root`` and
 ``data_root`` are never deleted, and an adopted network is never removed.
@@ -100,7 +100,7 @@ def run(
     a: Any, *, tty: bool, make_docker: Callable[[], Any], layout: Layout = Layout(),
     systemd: Systemd | None = None, prompt: Callable[[str], str] = input,
 ) -> int:  # fmt: skip
-    """``cs uninstall [--purge-state] [--purge-apps] [--confirm PHRASE] [--yes]``."""
+    """``hull uninstall [--purge-state] [--purge-apps] [--confirm PHRASE] [--yes]``."""
     state, etc = load_bootstrap_config(layout.config_path).state_dir, layout.config_path.parent
     if a.purge_state:
         say(f"--purge-state removes {state} and {etc}: secrets, certificates and local backups live there.")

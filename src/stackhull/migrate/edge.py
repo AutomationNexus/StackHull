@@ -199,7 +199,7 @@ def _remove_imported(env: Env) -> None:
     except Exception as exc:  # v1's restore matters more than this cleanup
         env.ctx.log(f"edge: the imported external routes could not be removed ({type(exc).__name__})")
         env.ledger.add_checklist("edge: remove the external routes the migration imported by hand "
-                                 f"(`cs routes remove <host>`): {', '.join(hosts)}")  # fmt: skip
+                                 f"(`hull routes remove <host>`): {', '.join(hosts)}")  # fmt: skip
         return
     if gone:
         env.ctx.log(f"edge: removed {len(gone)} imported external route(s): {', '.join(gone)}")

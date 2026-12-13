@@ -316,7 +316,7 @@ def check_accept_ra(ctx: CheckContext) -> CheckResult:
         return CheckResult(cid, "fail",
                            f"RA-configured uplink(s) {', '.join(bad)} need accept_ra=2 once "
                            "forwarding is on, or the host loses its IPv6 default route",
-                           "cs doctor --fix ipv6.accept_ra", data)  # fmt: skip
+                           "hull doctor --fix ipv6.accept_ra", data)  # fmt: skip
     summary = "accept_ra=2 on every RA uplink" if ra else "no RA-configured uplink"
     return CheckResult(cid, "ok", summary, data=data)
 
@@ -359,7 +359,7 @@ def check_default_network(ctx: CheckContext) -> CheckResult:
         unset = isinstance(exc, ValueError)
         mismatches = [str(exc)] if unset else exc.mismatches
         absent = unset or mismatches == ["network does not exist"]
-        hint = "cs setup" if absent else (
+        hint = "hull setup" if absent else (
             "the live network differs from settings; it is never recreated, "
             "so migrate or fix it by hand"
         )
@@ -375,7 +375,7 @@ def check_bridge_host(ctx: CheckContext) -> CheckResult:
     net, port = ctx.settings.network, ctx.listen_port
     if net.v4_subnet is None or ctx.docker.network_inspect(net.name) is None:
         return CheckResult(cid, "warn", "skipped: the default network does not exist yet",
-                           "cs setup", {"skipped": True})  # fmt: skip
+                           "hull setup", {"skipped": True})  # fmt: skip
     gateway = str(net.v4_gateway or gateway_for(net.v4_subnet))
     listening = ctx.host.tcp_open(gateway, port)
 
@@ -442,7 +442,7 @@ def check_metrics_scrape(ctx: CheckContext) -> CheckResult | None:
     from stackhull.links import observe as obs
 
     base = ctx.paths.stacks / "prometheus" / "files"
-    hint = "a links sync (cs links sync) rewrites the scrape files"
+    hint = "a links sync (hull links sync) rewrites the scrape files"
     try:
         cred = (base / obs.cred_file(ds.JOB)).read_text(encoding="utf-8")
         have_scrape = (base / obs.scrape_file(ds.JOB)).is_file()
@@ -555,7 +555,7 @@ def check_vpn_namespace(ctx: CheckContext) -> CheckResult | None:
     stale = [a for a in apps if namespace_stale(ctx, a) or namespace_gone(ctx, a)]
     if stale:
         first = stale[0]
-        fix = f"Redeploy {first} (cs redeploy {first})"
+        fix = f"Redeploy {first} (hull redeploy {first})"
         return CheckResult("vpn.namespace_stale", "warn",
                            f"{', '.join(stale)} still use a replaced gluetun's network",
                            fix, {"apps": stale})  # fmt: skip
@@ -618,12 +618,12 @@ def check_vpn_applied(ctx: CheckContext) -> CheckResult | None:
     leaking = [a for a in bad if state(a).get("Running")]
     if leaking:
         return CheckResult("vpn.applied", "fail", f"{', '.join(leaking)} run outside the VPN tunnel (direct network)",
-                           f"Redeploy {leaking[0]} (cs redeploy {leaking[0]})", {"apps": leaking})  # fmt: skip
+                           f"Redeploy {leaking[0]} (hull redeploy {leaking[0]})", {"apps": leaking})  # fmt: skip
     held = [a for a in bad if records.wants_running(ctx.db, a)
             and activity.list_recent(ctx.db, 1, action="vpn.join_failed_stopped", target=a)]  # fmt: skip
     if held:
         return CheckResult("vpn.applied", "warn", f"{', '.join(held)} stay stopped: the VPN join failed",
-                           f"Start {held[0]} (cs start {held[0]}) to recreate it on the VPN", {"apps": held})  # fmt: skip
+                           f"Start {held[0]} (hull start {held[0]}) to recreate it on the VPN", {"apps": held})  # fmt: skip
     return CheckResult("vpn.applied", "ok", "VPN apps run inside their tunnel")
 
 
@@ -798,7 +798,7 @@ def check_vpn_port_filter(ctx: CheckContext) -> CheckResult | None:
 def check_vpn_egress(ctx: CheckContext) -> CheckResult | None:
     """``vpn.egress``: the cheap leak checks (applied, route, dns, sidecar routes) pass for every VPN app.
 
-    The bypass connects (main's and the sidecars') and the public-IP read take time and run in ``cs vpn verify``
+    The bypass connects (main's and the sidecars') and the public-IP read take time and run in ``hull vpn verify``
     only. An app still on its old per-app tunnel (``vpn.pending_join``) is checked in that tunnel's namespace,
     IPv4 route only: its old tunnel's IPv6 settings are not known (the route row is a skip).
     """
@@ -810,11 +810,11 @@ def check_vpn_egress(ctx: CheckContext) -> CheckResult | None:
     if bad:
         first = bad[0]
         return CheckResult("vpn.egress", "fail", "; ".join(f"{r.app}: {r.check}: {r.reason}" for r in bad),
-                           f"Redeploy {first.app} (cs redeploy {first.app}), then run cs vpn verify",
+                           f"Redeploy {first.app} (hull redeploy {first.app}), then run hull vpn verify",
                            {"apps": sorted({r.app for r in bad})})  # fmt: skip
     if not any(r.status == "ok" for r in rows):
         return None  # nothing could be checked here (stopped, or no nsenter)
-    return CheckResult("vpn.egress", "ok", f"{', '.join(apps)}: traffic leaves through the tunnel (cs vpn verify probes more)")
+    return CheckResult("vpn.egress", "ok", f"{', '.join(apps)}: traffic leaves through the tunnel (hull vpn verify probes more)")
 
 
 def check_vpn_listeners(ctx: CheckContext) -> CheckResult | None:
@@ -877,7 +877,7 @@ def check_vpn_pending_join(ctx: CheckContext) -> CheckResult | None:
     if old:  # name them; vpn.ipv6 reads the shared tunnel only, so their old tunnel's IPv6 is not checked
         summary += f"; still on their old per-app tunnel: {', '.join(old)}"
     return CheckResult("vpn.pending_join", "warn", summary,
-                       "Redeploy them to join the shared VPN (cs redeploy <app>); set it up under Settings → Shared VPN "
+                       "Redeploy them to join the shared VPN (hull redeploy <app>); set it up under Settings → Shared VPN "
                        "first. Until then an app on its old per-app tunnel keeps running in it, and its start, "
                        "restore and secret rotation are refused. In its old tunnel vpn.egress checks only its "
                        "IPv4 route, DNS and sidecar routes, not IPv6; vpn.ipv6 checks the shared tunnel only",
@@ -930,13 +930,13 @@ def _legacy_link_networks(ctx: CheckContext) -> CheckResult | None:
                 need = f"{name} is missing ({', '.join(m.id for m in members)} need it)"
                 if all(pending(m) for m in members):  # their redeploy makes it
                     warns.append((f"{need}: not redeployed since the update",
-                                  f"Redeploy {', '.join(m.id for m in members)} (cs redeploy <app>)"))  # fmt: skip
+                                  f"Redeploy {', '.join(m.id for m in members)} (hull redeploy <app>)"))  # fmt: skip
                 else:
-                    fails.append((need, f"Redeploy {first} (cs redeploy {first})"))
+                    fails.append((need, f"Redeploy {first} (hull redeploy {first})"))
                 continue
             if not linknet.is_ours(net, n):
                 fails.append((f"a network named {name} exists and is not managed",
-                              f"Remove or rename {name}, then redeploy {first} (cs redeploy {first})"))  # fmt: skip
+                              f"Remove or rename {name}, then redeploy {first} (hull redeploy {first})"))  # fmt: skip
                 continue
             if extra := link_net.attached_unexpected(ctx, n):
                 fails.append((f"{name} carries containers that are no member's: {', '.join(extra)}",
@@ -944,7 +944,7 @@ def _legacy_link_networks(ctx: CheckContext) -> CheckResult | None:
             for m in members:
                 app = records.get_app(ctx.db, m.id)
                 for why in link_net.problems(ctx, m, (app.exposure if app else None) or "internal"):
-                    fix = f"Redeploy {m.id} (cs redeploy {m.id})"
+                    fix = f"Redeploy {m.id} (hull redeploy {m.id})"
                     if link_net.awaits_redeploy(why) and pending(m):  # never the isolation drift
                         warns.append((f"{m.id} not redeployed since the update: {why}", fix))
                     else:
@@ -1111,12 +1111,12 @@ def check_stack_networks(ctx: CheckContext) -> CheckResult | None:
                 who = sorted(need)
                 text = f"{name} is missing ({', '.join(who)} need it)"
                 if phase != "done" and all(pending(a) for a in who):
-                    warns.append((f"{text}: not redeployed since the update", f"Redeploy {', '.join(who)} (cs redeploy <app>)"))
+                    warns.append((f"{text}: not redeployed since the update", f"Redeploy {', '.join(who)} (hull redeploy <app>)"))
                 else:
-                    fails.append((text, f"Redeploy {who[0]} (cs redeploy {who[0]})"))
+                    fails.append((text, f"Redeploy {who[0]} (hull redeploy {who[0]})"))
                 continue
             first = sorted(need)[0] if need else None
-            redo = f"cs redeploy {first}" if first else "cs redeploy <app>"
+            redo = f"hull redeploy {first}" if first else "hull redeploy <app>"
             if not stacknet.is_ours(net, stack):
                 fails.append((f"a network named {name} exists and is not managed",
                               f"Remove or rename {name}, then redeploy ({redo})"))  # fmt: skip
@@ -1134,20 +1134,20 @@ def check_stack_networks(ctx: CheckContext) -> CheckResult | None:
                     gl = ctx.docker.inspect_container(vpn.SHARED_CONTAINER)
                     if gl is not None and a not in (_nets_of(gl).get(name) or {}).get("Aliases", []):
                         report(a, f"{a} is not on {name}: {vpn.SHARED_CONTAINER} has no {a} alias there",
-                               f"Redeploy {a} (cs redeploy {a})")  # fmt: skip
+                               f"Redeploy {a} (hull redeploy {a})")  # fmt: skip
                 for who in sorted(need[a]):
                     info = ctx.docker.inspect_container(who)
                     if info is not None and name not in _nets_of(info):
-                        report(a, f"{who} is not on {name}", f"Redeploy {a} (cs redeploy {a})")
+                        report(a, f"{who} is not on {name}", f"Redeploy {a} (hull redeploy {a})")
             attached = sorted(str(c.get("Name") or cid) for cid, c in (net.get("Containers") or {}).items())
             for who in sorted(set(attached) - allowed - granted.get(name, set())):
                 if who in stray:
                     warns.append((f"{name} carries {who} ({stray[who]}): a link joins {stray[who]}'s main only, so "
                                   "this sidecar join is left over",
-                                  f"removed by the next reconcile; or cs redeploy {stray[who]}"))  # fmt: skip
+                                  f"removed by the next reconcile; or hull redeploy {stray[who]}"))  # fmt: skip
                     continue
                 owner = _owner(who, installed)
-                fixes = f"docker network disconnect {name} {who}" + (f", or cs redeploy {owner}" if owner else "")
+                fixes = f"docker network disconnect {name} {who}" + (f", or hull redeploy {owner}" if owner else "")
                 fails.append((f"{name} carries {who}{f' ({owner})' if owner else ''}, which is neither a member of "
                               f"{stack!r} nor a linked consumer", fixes))  # fmt: skip
             if attached or need:  # an empty stack network is the normal case: nothing to say about it
@@ -1165,7 +1165,7 @@ def check_stack_networks(ctx: CheckContext) -> CheckResult | None:
                     on_core.append(a)
             if on_core:
                 fails.append((f"{', '.join(on_core)} still on {core} although the stack-network migration is done",
-                              f"Redeploy them (cs redeploy {on_core[0]}) or run the migration again (cs net segment)"))  # fmt: skip
+                              f"Redeploy them (hull redeploy {on_core[0]}) or run the migration again (hull net segment)"))  # fmt: skip
         names = {r["network"] for r in srows}
         for r in ctx.db.connection().execute("SELECT app_id, container, network, family, address FROM addresses "
                                              "ORDER BY app_id, network, container, family"):  # fmt: skip
@@ -1181,7 +1181,7 @@ def check_stack_networks(ctx: CheckContext) -> CheckResult | None:
                 same = False
             if not same:
                 warns.append((f"{r['app_id']}: the stored static {r['family']} address is not the live one on {r['network']}",
-                              f"Redeploy {r['app_id']} (cs redeploy {r['app_id']}) to apply the stored address"))  # fmt: skip
+                              f"Redeploy {r['app_id']} (hull redeploy {r['app_id']}) to apply the stored address"))  # fmt: skip
     except (DockerError, DockerUnavailable):
         return None
     warns += _ipam_warnings(ctx)
@@ -1211,17 +1211,17 @@ def check_segmentation(ctx: CheckContext) -> CheckResult | None:
     apps = _manifest_map(ctx, installed) if ctx.registry is not None else {}
     scope = [a for a in installed if a not in apps or stacknet.stack_of(apps[a]) != stacknet.CORE]
     states = {s["app_id"]: s for s in stack_net.app_states(ctx.db) if s["app_id"] in installed}
-    redo = "Re-run the migration job (cs net segment); it retries the apps that failed"
+    redo = "Re-run the migration job (hull net segment); it retries the apps that failed"
     failed = sorted(a for a, s in states.items() if s["status"] == "failed")
     data = {"phase": phase, "failed": failed}
     if phase == "reverting":  # a rollback's revert stopped midway; a retry resumes it
         return CheckResult("net.segmentation", "fail",
                            "a rollback started reverting the stack networks and did not finish",
-                           "Run `cs self-update --rollback` again; it resumes the revert", data)  # fmt: skip
+                           "Run `hull self-update --rollback` again; it resumes the revert", data)  # fmt: skip
     if phase == "reverted":  # the revert finished, the rollback itself did not
         return CheckResult("net.segmentation", "warn",
                            "the stack networks were reverted for a rollback that did not complete",
-                           "Finish the rollback (cs self-update --rollback), or run `cs net segment` to migrate again",
+                           "Finish the rollback (hull self-update --rollback), or run `hull net segment` to migrate again",
                            data)  # fmt: skip
     if failed:
         why = "; ".join(f"{a} ({states[a].get('last_error') or 'no error recorded'})" for a in failed)
@@ -1241,7 +1241,7 @@ def check_segmentation(ctx: CheckContext) -> CheckResult | None:
         return CheckResult("net.segmentation", "warn",
                            f"the stack-network migration has not run: {len(scope)} installed apps share the core "
                            f"network{more}",
-                           "Run the migration job (cs net segment)", data)  # fmt: skip
+                           "Run the migration job (hull net segment)", data)  # fmt: skip
     if phase == "running":
         moved = sum(1 for a in scope if (states.get(a) or {}).get("status") == "segmented")
         return CheckResult("net.segmentation", "warn", f"the stack-network migration is running: {moved}/{len(scope)} apps segmented",
@@ -1252,7 +1252,7 @@ def check_segmentation(ctx: CheckContext) -> CheckResult | None:
                            f"the stack-network migration is partial: {', '.join(left) or 'some apps'} not moved",
                            redo, {**data, "apps": left})  # fmt: skip
     return CheckResult("net.segmentation", "warn", f"the stack-network migration is in phase {phase!r}, which this check does not know",
-                       "Check the migration job with cs net segment", data)  # fmt: skip
+                       "Check the migration job with hull net segment", data)  # fmt: skip
 
 
 def check_vpn_sidecars(ctx: CheckContext) -> CheckResult | None:
@@ -1290,16 +1290,16 @@ def check_vpn_sidecars(ctx: CheckContext) -> CheckResult | None:
     if wrong:
         ids = list(dict.fromkeys(a for a, _ in wrong))
         return CheckResult("vpn.sidecars", "fail", "sidecars on the wrong network: " + "; ".join(w for _, w in wrong),
-                           f"Redeploy {ids[0]} (cs redeploy {ids[0]})", {"apps": ids})  # fmt: skip
+                           f"Redeploy {ids[0]} (hull redeploy {ids[0]})", {"apps": ids})  # fmt: skip
     if left:
         ids = list(dict.fromkeys(a for a, _, _ in left))
         first, kind = left[0][0], left[0][2]
-        fix = {"join": f"The VPN join of {first} did not complete: retry it (cs redeploy {first}); a failed join "
+        fix = {"join": f"The VPN join of {first} did not complete: retry it (hull redeploy {first}); a failed join "
                        "names its cause in the job log",
-               "drift": f"Redeploy {first} (cs redeploy {first}): it takes over the subnets of "
+               "drift": f"Redeploy {first} (hull redeploy {first}): it takes over the subnets of "
                         f"{vpn.sidecar_network(first)}; if the network is not internal or lacks IPv6, turn "
                         f"{first}'s VPN off and on again to recreate it",
-               "leave": f"Redeploy {first} (cs redeploy {first}): an app off the VPN drops its unused network"}[kind]
+               "leave": f"Redeploy {first} (hull redeploy {first}): an app off the VPN drops its unused network"}[kind]
         if first not in installed:
             fix = f"Remove the unused network: docker network rm {vpn.sidecar_network(first)}"
         return CheckResult("vpn.sidecars", "warn", "; ".join(w for _, w, _ in left), fix, {"apps": ids})
@@ -1398,7 +1398,7 @@ def check_vpn_ipv6(ctx: CheckContext) -> CheckResult | None:
     if not drop:
         return CheckResult("vpn.ipv6", "ok", f"IPv6 and IPv4 both pass through {len(up)} tunnel(s)", data=data)
     owner, group = tunnels[drop[0]]
-    redeploy = f"cs redeploy {owner}" if owner else "save it under Settings → Shared VPN, then redeploy it there; API: PUT /api/vpn, then POST /api/vpn/redeploy"
+    redeploy = f"hull redeploy {owner}" if owner else "save it under Settings → Shared VPN, then redeploy it there; API: PUT /api/vpn, then POST /api/vpn/redeploy"
     return CheckResult(
         "vpn.ipv6", "warn",
         f"{', '.join(drop)} drops IPv6: IPv4 connects through the tunnel and IPv6 does not, "
@@ -1535,7 +1535,7 @@ def check_grants(ctx: CheckContext) -> CheckResult | None:
 
     One line per active grant (tool -> network, expires in N min) as a warn: it is an open hole by design, so it is
     shown, not fixed. An expired grant whose tool is still attached is a fail (report-only): the
-    ``net.grant_expire`` job runs every minute and at startup, so waiting or ``cs net revoke`` clears it.
+    ``net.grant_expire`` job runs every minute and at startup, so waiting or ``hull net revoke`` clears it.
     Silent when there is no grant row at all. Names only, never an address.
     """
     if ctx.db is None or ctx.registry is None or ctx.docker is None:
@@ -1566,7 +1566,7 @@ def check_grants(ctx: CheckContext) -> CheckResult | None:
             if net_grants.is_active(r):
                 left = (net_grants.seconds_left(r) + 59) // 60
                 warns.append((f"{r['tool']} has temporary access to every app on {r['network']} (expires in "
-                              f"{left} min)", "cs net grants · cs net revoke <id>"))  # fmt: skip
+                              f"{left} min)", "hull net grants · hull net revoke <id>"))  # fmt: skip
                 continue
             tool, network = str(r["tool"]), str(r["network"])
             if any(o is not r and o["tool"] == tool and o["network"] == network and net_grants.is_active(o)
@@ -1585,13 +1585,13 @@ def check_grants(ctx: CheckContext) -> CheckResult | None:
             if by_link and joined:  # 1.7.1 joined every container on a link; reapply now disconnects the sidecars
                 warns.append((f"leftover link join: {tool}'s link to {network} joins its main only, but "
                               f"{', '.join(joined)} is still there",
-                              f"removed by the next reconcile; or cs redeploy {tool}"))  # fmt: skip
+                              f"removed by the next reconcile; or hull redeploy {tool}"))  # fmt: skip
                 continue
             if not joined:
                 continue
             if net_grants.expired(r):
                 fails.append((f"grant expired but {r['tool']} is still on {r['network']} ({', '.join(joined)})",
-                              "wait for net.grant_expire (it runs every minute) or run cs net revoke <id>"))  # fmt: skip
+                              "wait for net.grant_expire (it runs every minute) or run hull net revoke <id>"))  # fmt: skip
             else:
                 fails.append((f"grant revoked but {r['tool']} is still on {r['network']} ({', '.join(joined)})",
                               "the revoke is reapplied by net.stack_reconcile; wait for it"))  # fmt: skip
@@ -1774,10 +1774,10 @@ def check_wildcard_published(ctx: CheckContext) -> CheckResult | None:
     hints: list[str] = []
     if data["legacy"]:
         msgs.append(f"internal apps still publish host ports ({names('legacy')})")
-        hints.append("Close them with `cs app close-ports <app>` (or the panel); nothing is closed automatically")
+        hints.append("Close them with `hull app close-ports <app>` (or the panel); nothing is closed automatically")
     if data["drift"]:
         msgs.append(f"internal apps publish host ports until their next redeploy ({names('drift')})")
-        hints.append("Run `cs redeploy <app>` to apply the exposure rule")
+        hints.append("Run `hull redeploy <app>` to apply the exposure rule")
     if data["wildcard"]:
         use = " and ".join(f"{set_ips[f]}" for f in ("v4", "v6") if set_ips[f]) or "their expected address"
         what = "the publish address" if any(set_ips.values()) else "their expected address"

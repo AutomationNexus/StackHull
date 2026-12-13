@@ -191,7 +191,7 @@ def probe(layout: Layout = Layout(), *, docker: Any = None) -> Probe:  # (seam)
     if not db.is_file():
         if (state / "state.json").is_file():
             blockers.append(
-                f"{state} holds a v1 install (state.json, no cs.db); run `cs migrate` instead — "
+                f"{state} holds a v1 install (state.json, no cs.db); run `hull migrate` instead — "
                 "this verb only moves cognitivesystems 1.x"
             )
         else:

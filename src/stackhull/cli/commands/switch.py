@@ -1,6 +1,6 @@
-"""``cs switch``: switch an installed app for another of its group, and manage the parked old app.
+"""``hull switch``: switch an installed app for another of its group, and manage the parked old app.
 
-``cs switch <from> <to>`` previews, asks, then confirms with the preview's hash. ``ls``, ``show``, ``rollback``,
+``hull switch <from> <to>`` previews, asks, then confirms with the preview's hash. ``ls``, ``show``, ``rollback``,
 ``finalize`` and ``alias rm`` use the ``/api/switches`` routes. The local token passes the re-auth check the
 API puts on the sensitive routes; a ``reauth_required`` answer is reported as such.
 """
@@ -116,7 +116,7 @@ def _need_id(a: Any, args: list[str]) -> int | None:
 
 
 def switch(client: LocalClient, a: Any) -> int:
-    """Run ``cs switch``: the verb is the first word when it is one of ``VERBS``, else ``<from> <to>``."""
+    """Run ``hull switch``: the verb is the first word when it is one of ``VERBS``, else ``<from> <to>``."""
     args: list[str] = list(a.args)
     verb = args[0] if args and args[0] in VERBS else None
     if a.json and (verb in ("rollback", "finalize") or (verb is None and not a.preview)):
@@ -169,9 +169,9 @@ def switch(client: LocalClient, a: Any) -> int:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add the ``cs switch`` parser."""
+    """Add the ``hull switch`` parser."""
     s = sub.add_parser("switch", help="switch an app for another of its group; list, roll back or finalize switches",
-                       usage="cs switch <from> <to> [--preview] [--keep-days N] [--yes] | ls | show <id> | "
+                       usage="hull switch <from> <to> [--preview] [--keep-days N] [--yes] | ls | show <id> | "
                              "rollback <id> | finalize <id> | alias rm <group> <label>")  # fmt: skip
     s.add_argument("args", nargs="*", metavar="ARG", help="<from> <to>, or ls, show <id>, rollback <id>, "
                    "finalize <id>, alias rm <group> <label>")  # fmt: skip

@@ -1,4 +1,4 @@
-"""``cs network``: static IPs, host binds, ports, extra networks and timed grants (through the local API)."""
+"""``hull network``: static IPs, host binds, ports, extra networks and timed grants (through the local API)."""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def _apply_group(client: LocalClient, a: Any, group: dict[str, Any]) -> int:
 
 
 def _attach(client: LocalClient, a: Any, group: dict[str, Any]) -> int:
-    """``cs network attach|detach``: edit the app's ``attach[]`` and send it through the options routes."""
+    """``hull network attach|detach``: edit the app's ``attach[]`` and send it through the options routes."""
     kept = [e for e in group.get("attach") or []
             if e.get("network") != a.network or (a.action == "attach" and e.get("container", "main") != a.container)]  # fmt: skip
     if a.action == "detach" and len(kept) == len(group.get("attach") or []):
@@ -71,7 +71,7 @@ def _findings(findings: list[dict[str, Any]]) -> bool:
 
 
 def _extra(client: LocalClient, a: Any) -> int:
-    """``cs network extra list|add|rm``: preview first, apply (a job) only with ``--yes``."""
+    """``hull network extra list|add|rm``: preview first, apply (a job) only with ``--yes``."""
     if a.extra_action == "list":
         rows = client.get("/api/network/extra")["extras"]
         if a.json:
@@ -125,7 +125,7 @@ def _grant_line(r: dict[str, Any]) -> str:
 
 
 def grant(client: LocalClient, a: Any) -> int:
-    """``cs net grant``: ask for the grant (the server checks every guard) and say what it opened."""
+    """``hull net grant``: ask for the grant (the server checks every guard) and say what it opened."""
     try:
         minutes = net_grants.parse_minutes(a.duration)
     except net_grants.GrantRefused as exc:
@@ -137,7 +137,7 @@ def grant(client: LocalClient, a: Any) -> int:
 
 
 def grants(client: LocalClient, a: Any) -> int:
-    """``cs net grants``: the active timed grants with their countdown."""
+    """``hull net grants``: the active timed grants with their countdown."""
     rows = client.get("/api/network/grants")["grants"]
     if a.json:
         say_json(rows)
@@ -151,7 +151,7 @@ def grants(client: LocalClient, a: Any) -> int:
 
 
 def revoke(client: LocalClient, a: Any) -> int:
-    """``cs net revoke <id>`` or ``cs net revoke <tool> <app>``: remove the join now."""
+    """``hull net revoke <id>`` or ``hull net revoke <tool> <app>``: remove the join now."""
     targets = list(a.targets)
     if len(targets) == 1 and targets[0].isdigit():
         grant_id = int(targets[0])
@@ -172,7 +172,7 @@ def revoke(client: LocalClient, a: Any) -> int:
 
 
 def network(client: LocalClient, a: Any) -> int:
-    """``cs network show|ports|set-ip|bind|attach|detach|extra|grant|grants|revoke``."""
+    """``hull network show|ports|set-ip|bind|attach|detach|extra|grant|grants|revoke``."""
     if a.action == "grant":
         return grant(client, a)
     if a.action == "grants":
@@ -257,7 +257,7 @@ def add_grant_actions(act: argparse._SubParsersAction) -> None:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add the ``cs network`` parser and its actions."""
+    """Add the ``hull network`` parser and its actions."""
     s = sub.add_parser("network", help="static IPs, host binds and ports (through the local API)")
     act = s.add_subparsers(dest="action", required=True)
     act.add_parser("show", help="static addresses and binds of every app").add_argument("--json", action="store_true")

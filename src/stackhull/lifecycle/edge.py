@@ -189,7 +189,7 @@ def _plan(rt: Any) -> tuple[dict[str, bytes], tuple[str, ...]]:
 
     manager = bridge_endpoint(rt)
     if manager is None:
-        raise LifecycleError("the managed network is not set up yet; run `cs setup`")
+        raise LifecycleError("the managed network is not set up yet; run `hull setup`")
     rendered = render_edge(rt.settings, edge_apps(rt), manager, ping_sources=ping_sources(rt))
     files = dict(rendered.files)
     for name, fn in sorted(_PROVIDERS.items()):
@@ -782,7 +782,7 @@ def _close_restore(ctx: JobContext, m: Any, before: Any) -> list[str]:
 def close_ports(ctx: JobContext, app_id: str) -> None:
     """Stop publishing a grandfathered internal app's host ports: clear the flag, redeploy, check.
 
-    The operator asked for it (``POST /api/apps/{id}/ports/close``, ``cs app close-ports``), so this is the one place
+    The operator asked for it (``POST /api/apps/{id}/ports/close``, ``hull app close-ports``), so this is the one place
     a published port is closed: the flag goes first, the redeploy drops the binds, the check reads them back. A
     redeploy or a check that fails puts the flag back and redeploys, so the app keeps what it had, and the job says
     what was not put back - the rule ``set_app_edge`` keeps for a move. An app with no flag has nothing to close.

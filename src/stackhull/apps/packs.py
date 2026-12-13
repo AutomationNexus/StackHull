@@ -3,7 +3,7 @@
 A pack is a directory with a ``pack.yml`` and an ``apps/`` subtree of ``app.yml`` manifests, each
 optionally shipping ``hooks.py`` and ``files/``. A pack hook runs as root, so a pack loads only while
 its whole tree matches the sha256 recorded in ``.trusted.json`` when it was trusted; any change makes
-it untrusted again until the operator runs ``cs pack trust``.
+it untrusted again until the operator runs ``hull pack trust``.
 """
 
 from __future__ import annotations
@@ -68,7 +68,7 @@ class PackInUse(PackError):
     def __init__(self, pack_id: str, apps: Iterable[str]) -> None:
         self.apps = sorted(apps)
         super().__init__(f"cannot remove {pack_id}: its apps are installed: {', '.join(self.apps)}; "
-                         "remove them first (cs remove <app>)")
+                         "remove them first (hull remove <app>)")
 
 
 class PackManifest(BaseModel):
@@ -359,7 +359,7 @@ def _leftover_problem(path: Path) -> str:
     if path.name.startswith(STAGE):
         return f"{path}: left over from an interrupted pack replace (never loaded); it is safe to delete"
     return (f"{path}: the old tree set aside by an interrupted pack replace (never loaded); run the replace again "
-            "(cs pack add <path> --replace), which restores or deletes it")  # fmt: skip
+            "(hull pack add <path> --replace), which restores or deletes it")  # fmt: skip
 
 
 def load_packs(
@@ -389,7 +389,7 @@ def load_packs(
             pack_dir, pack_id=pack_id, expected_digest=trust.get(pack_id), root_uid=root_uid, top=top,
             reserved_ids=bundled_ids, claimed_ids=claimed,
             mismatch=f"{pack_id}: not trusted (its contents changed or it was never trusted); "
-                     f"run: cs pack trust {pack_id}",
+                     f"run: hull pack trust {pack_id}",
         )  # fmt: skip
         if found.info is None:
             problems.extend(found.problems)
@@ -421,7 +421,7 @@ def check_packs(ctx: CheckContext) -> CheckResult | None:
     data = {"dir": state.dir, "packs": [pack.id for pack in state.packs], "problems": list(state.problems)}
     if state.problems:
         return CheckResult("apps.packs", "fail", f"app packs refused: {'; '.join(state.problems)}",
-                           "Run: cs pack list", data)  # fmt: skip
+                           "Run: hull pack list", data)  # fmt: skip
     if state.packs:
         loaded = ", ".join(f"{pack.id} {pack.version}" for pack in state.packs)
         return CheckResult("apps.packs", "ok", f"app packs loaded: {loaded}", None, data)
@@ -826,7 +826,7 @@ def _replace_locked(
     _confirmed(src, digest, expected_digest)
     if stuck := _vanishing(old_apps, new, set(installed())):
         raise PackError(f"cannot replace {pack_id}: the new pack no longer provides installed apps: "
-                        f"{', '.join(stuck)}; cs remove <app> first")  # fmt: skip
+                        f"{', '.join(stuck)}; hull remove <app> first")  # fmt: skip
     for stale in _leftovers_of(root, STAGE, pack_id):
         shutil.rmtree(stale, ignore_errors=True)
     stage = root / f"{STAGE}{pack_id}-{_suffix()}"
@@ -848,7 +848,7 @@ def _replace_locked(
             have = set(installed())  # an install may have finished while we waited for its app lock
             if stuck := _vanishing(old_apps, new, have):
                 raise PackError(f"cannot replace {pack_id}: the new pack no longer provides installed apps: "
-                                f"{', '.join(stuck)}; cs remove <app> first")  # fmt: skip
+                                f"{', '.join(stuck)}; hull remove <app> first")  # fmt: skip
             dest, aside = _swap(root, pack_id, stage, digest)
     except BaseException:
         shutil.rmtree(stage, ignore_errors=True)
@@ -899,7 +899,7 @@ def _swap(root: Path, pack_id: str, stage: Path, digest: str) -> tuple[Path, Pat
                             f"the old tree is at {aside}: run the replace again to restore it") from None
         if isinstance(exc, OSError):
             raise PackError(f"{pack_id}: the replace failed ({exc.strerror or exc}); the old pack is back in place; "
-                            "if `cs pack list` refuses it, run the replace again") from None  # fmt: skip
+                            "if `hull pack list` refuses it, run the replace again") from None  # fmt: skip
         raise
     return dest, aside if moved_old else None
 

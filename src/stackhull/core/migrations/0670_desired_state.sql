@@ -3,7 +3,7 @@
 -- A service that binds a `required_external` root renders `restart: "no"` (it is not restored by
 -- dockerd at boot), so something has to remember what the operator wanted it to be doing:
 -- `running` (start it once its declared mounts verify) or `stopped` (never start it, from any
--- path). `cs app start`/`redeploy`/`install` write `running`, `cs app stop` and `remove` write
+-- path). `hull app start`/`redeploy`/`install` write `running`, `hull app stop` and `remove` write
 -- `stopped`, and the scheduled `mounts.reconcile` reads it. It is manager state, not a panel
 -- feature: no API model, route or `cs` verb exposes it.
 --

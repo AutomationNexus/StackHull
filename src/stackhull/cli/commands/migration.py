@@ -1,4 +1,4 @@
-"""``cs migrate``: the dry run in this process; apply, rollback, finalize and status through the API."""
+"""``hull migrate``: the dry run in this process; apply, rollback, finalize and status through the API."""
 
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ def _cs_hosts(state_dir: Any, registry: Any) -> dict[str, str]:
 
 
 def migrate(a: Any) -> int:
-    """``cs migrate --dry-run``: in-process and read-only against v1; never opens the runtime.
+    """``hull migrate --dry-run``: in-process and read-only against v1; never opens the runtime.
 
     The report is stored in ``cs.db`` only when the manager's state dir already exists.
 
@@ -125,7 +125,7 @@ def _show_migration(st: dict[str, Any]) -> None:
 
 
 def migrate_client(client: LocalClient, a: Any) -> int:
-    """``cs migrate --apply | --rollback | --finalize | --status``: through the local API with the local token.
+    """``hull migrate --apply | --rollback | --finalize | --status``: through the local API with the local token.
 
     The three that change the host print the operator preconditions (apply), then need the typed phrase
     (``--confirm`` or the TTY); ``--yes`` never counts.
@@ -159,7 +159,7 @@ def migrate_client(client: LocalClient, a: Any) -> int:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add the ``cs migrate`` parser."""
+    """Add the ``hull migrate`` parser."""
     s = sub.add_parser("migrate", help="plan, apply, roll back or finalize the move from a v1 install")
     verb = s.add_mutually_exclusive_group(required=True)
     verb.add_argument("--dry-run", action="store_true", help="report only; change nothing")

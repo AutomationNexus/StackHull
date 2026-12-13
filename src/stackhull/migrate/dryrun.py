@@ -77,7 +77,7 @@ OPERATOR_PRECONDITION = (
     "the v1 update timer stopped on every host that runs one, so no v1 update changes an "
     "image between the copies and the apply",
 )
-STORED_HINT = "not stored: set up the manager first (cs setup), then run the dry-run again"
+STORED_HINT = "not stored: set up the manager first (hull setup), then run the dry-run again"
 TARGET_OWNER = (911, 911)
 NFS = ("nfs", "nfs4")
 EXPECTED_SQUASH_UID = "65534"
@@ -1139,7 +1139,7 @@ def _s6(ctx: _Ctx, s: Section, plan: Plan) -> None:
         s.data["qbittorrent"] = res
         s.lines.append(f"qbittorrent password candidates: {res['result']} (a login check happens at apply)")
         if res["result"] == "no_match":
-            s.warnings.append("no qbittorrent credential candidate matches the stored hash; before the apply, record it with `cs credentials set qbittorrent webui_password --current` (or, if the apply stops at step 5 on the 401, record it then and resume)")
+            s.warnings.append("no qbittorrent credential candidate matches the stored hash; before the apply, record it with `hull credentials set qbittorrent webui_password --current` (or, if the apply stops at step 5 on the 401, record it then and resume)")
     js = v1_probes.read_text(ctx.dirs("crossseed"), ("config.js",))
     parsed = v1_probes.parse_config_js(js) if js else None
     if js and parsed is None:

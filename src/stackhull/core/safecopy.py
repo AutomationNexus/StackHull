@@ -3,7 +3,7 @@
 The manager unit runs with ``RestrictSUIDSGID=yes``: its seccomp filter fails every ``chmod`` whose
 mode holds ``S_ISUID`` or ``S_ISGID`` with EPERM. ``shutil.copytree``, ``copy2`` and ``copystat``
 chmod the source mode onto the copy, so a setgid source dir (v1's state root, a shared-group config
-dir) failed the copy inside ``cs serve`` while it passed in every test run outside the unit.
+dir) failed the copy inside ``hull serve`` while it passed in every test run outside the unit.
 
 These copy file bytes and keep symlinks as symlinks (never followed). ``keep_attrs=True`` then
 carries what ``copystat`` would (mtimes, xattrs such as POSIX ACLs, the ``rwx`` bits) but never the

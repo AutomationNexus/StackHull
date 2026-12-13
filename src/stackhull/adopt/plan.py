@@ -1,4 +1,4 @@
-"""The adoption plan: what ``cs adopt --dry-run`` prints and ``--json`` emits.
+"""The adoption plan: what ``hull adopt --dry-run`` prints and ``--json`` emits.
 
 Building the plan is read-only. Blockers make the command exit 2; nothing in this module
 writes to the host.
@@ -99,5 +99,5 @@ def render(plan: dict[str, Any]) -> list[str]:
         lines += [f"  - {b}" for b in plan["blockers"]]
         lines += ["", "Nothing can be adopted on this host until the blockers are cleared."]
     else:
-        lines += ["", "Dry run: nothing was changed. Apply with `cs adopt --apply` (it asks for a typed phrase)."]
+        lines += ["", "Dry run: nothing was changed. Apply with `hull adopt --apply` (it asks for a typed phrase)."]
     return lines

@@ -88,13 +88,13 @@ def check_adguard_doh(ctx: CheckContext) -> CheckResult | None:
         return CheckResult(DOH_CHECK, "warn",
                            "adguard: DoH is off (http.doh.insecure_enabled is false), so "
                            "https://adguard.<domain>/dns-query answers 404",
-                           "redeploy adguard (`cs redeploy adguard`); its configure step turns plain-HTTP DoH on",
+                           "redeploy adguard (`hull redeploy adguard`); its configure step turns plain-HTTP DoH on",
                            d)  # fmt: skip
     if d.get("doh_answers") is False:
         status = d.get("probe_status")
         why = "404" if status == 404 else ("no answer" if status is None else f"HTTP {status}")
         return CheckResult(DOH_CHECK, "warn", f"adguard: DoH is enabled but /dns-query answers {why}",
-                           "redeploy adguard so the setting applies, then re-run `cs doctor`", d)  # fmt: skip
+                           "redeploy adguard so the setting applies, then re-run `hull doctor`", d)  # fmt: skip
     if d.get("doh_answers") is True:
         return CheckResult(DOH_CHECK, "ok", "adguard: DoH answers on /dns-query (http.doh.insecure_enabled is on)",
                            data=d)  # fmt: skip

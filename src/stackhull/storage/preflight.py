@@ -180,7 +180,7 @@ def _tree(ctx: CheckContext) -> dict[str, str] | None:
 
 
 def _skipped(cid: str) -> CheckResult:
-    return CheckResult(cid, "warn", "skipped: the data layout does not exist yet", "run cs setup",
+    return CheckResult(cid, "warn", "skipped: the data layout does not exist yet", "run hull setup",
                        {"skipped": True})  # fmt: skip
 
 
@@ -287,7 +287,7 @@ def check_layout(ctx: CheckContext) -> CheckResult:
             wrong.append({"path": p, "uid": st.st_uid, "gid": st.st_gid,
                           "mode": stat.S_IMODE(st.st_mode)})  # fmt: skip
     if missing:
-        return CheckResult(cid, "warn", f"{len(missing)} layout directories are missing", "run cs setup",
+        return CheckResult(cid, "warn", f"{len(missing)} layout directories are missing", "run hull setup",
                            {"skipped": len(missing) == len(expected), "missing": missing})  # fmt: skip
     if wrong:
         return CheckResult(cid, "warn", _wrong_summary(wrong, media), _wrong_hint(wrong, media),
@@ -319,7 +319,7 @@ def _wrong_hint(wrong: list[dict[str, Any]], media: Any) -> str:
     if owner:
         parts.append(f"run the ownership fix for the {media.puid}:{media.pgid} owner")
     if low:
-        raise_ = "Re-create layout (Settings, Storage) or cs setup raises the mode to 0775"
+        raise_ = "Re-create layout (Settings, Storage) or hull setup raises the mode to 0775"
         parts.append(f"then {raise_}" if owner else raise_)
     if any(w["mode"] & ~DIR_MODE for w in wrong):
         parts.append("a mode with bits beyond 0775 is never narrowed for you: chmod 0775 it by hand")

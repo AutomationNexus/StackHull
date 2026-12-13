@@ -58,7 +58,7 @@ def check_parked_config(ctx: CheckContext) -> CheckResult | None:
     parts += [f"switch {s.id}: {s.from_app}'s changed config kept at {path}" for s, path in kept]
     hints = []
     if late:
-        hints.append("finalize or roll back: cs switch finalize <id> deletes the parked config, cs switch rollback "
+        hints.append("finalize or roll back: hull switch finalize <id> deletes the parked config, hull switch rollback "
                      "<id> undoes it")  # fmt: skip
     if kept:
         hints.append("a rollback set the changed config aside instead of overwriting it: look through it, then "
@@ -87,14 +87,14 @@ def check_interrupted(ctx: CheckContext) -> CheckResult | None:
     text = "; ".join(f"switch {s.id}: {s.from_app} -> {s.to_app} at {s.phase}" for s in bad)
     return CheckResult(
         INTERRUPTED, "fail", f"a switch was interrupted and holds its group ({text})",
-        "roll back: cs switch rollback <id> brings the old app back from its retained config or its snapshot",
+        "roll back: hull switch rollback <id> brings the old app back from its retained config or its snapshot",
         {"switches": [{"id": s.id, "from_app": s.from_app, "to_app": s.to_app, "phase": s.phase,
                        "action": "rollback"} for s in bad]},
     )  # fmt: skip
 
 
 def check_relink_degraded(ctx: CheckContext) -> CheckResult | None:
-    """Warn for each parked switch whose relink failed; a clean ``cs links sync <app>`` of each degraded app, a rollback or a finalize ends it."""
+    """Warn for each parked switch whose relink failed; a clean ``hull links sync <app>`` of each degraded app, a rollback or a finalize ends it."""
     if ctx.db is None:
         return None
     bad = [s for s in switch_state.list_(ctx.db, state="parked")
@@ -105,7 +105,7 @@ def check_relink_degraded(ctx: CheckContext) -> CheckResult | None:
     apps = sorted({x for s in bad for x in (s.report.get("degraded_apps") or [s.to_app])})
     return CheckResult(
         RELINK, "warn", f"a switch left links unsynced ({text})",
-        "run " + " and ".join(f"cs links sync {a}" for a in apps) + ", or roll the switch back; the warning ends "
+        "run " + " and ".join(f"hull links sync {a}" for a in apps) + ", or roll the switch back; the warning ends "
         "when each of those apps' links syncs cleanly",
         {"switches": [{"id": s.id, "from_app": s.from_app, "to_app": s.to_app,
                        "apps": list(s.report.get("degraded_apps") or [])} for s in bad]},
@@ -122,7 +122,7 @@ def check_aliases(ctx: CheckContext) -> CheckResult | None:
     text = ", ".join(f"{a.host_label} ({gid})" for gid, a in rows)
     return CheckResult(
         ALIAS, "ok", f"switch aliases kept: {text}",
-        "remove one when no client uses it: cs switch alias rm <group> <label> "
+        "remove one when no client uses it: hull switch alias rm <group> <label> "
         "(DELETE /api/switch-groups/<group>/aliases/<label>)",
         {"aliases": [{"group": gid, "label": a.host_label, "from_app": a.from_app, "switch_id": a.switch_id}
                      for gid, a in rows]},

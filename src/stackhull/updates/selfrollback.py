@@ -251,7 +251,7 @@ def _stalwart_exchange_safe(conn: sqlite3.Connection, since: str) -> str | None:
         if d is None or not isinstance(d.get("enabled"), bool):
             return "the outcome of an Exchange toggle could not be read"
         on = d["enabled"]  # the latest row: a later disable turns it back off
-    return "Stalwart's Exchange service is on: run `cs stalwart exchange disable` first" if on else None
+    return "Stalwart's Exchange service is on: run `hull stalwart exchange disable` first" if on else None
 
 
 def _vpn_boot_safe(conn: sqlite3.Connection, since: str) -> str | None:

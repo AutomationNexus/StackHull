@@ -1,4 +1,4 @@
-"""``cs links``: list and sync how the installed apps are wired together."""
+"""``hull links``: list and sync how the installed apps are wired together."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ def _link_doc(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def links(client: LocalClient, a: Any) -> int:
-    """``cs links list|sync [<app>] [--strict] [--json]``; ``sync`` fails only on a real problem."""
+    """``hull links list|sync [<app>] [--strict] [--json]``; ``sync`` fails only on a real problem."""
     job: int | None = None
     if a.action == "sync":
         body = {**({"app": a.app} if a.app else {}), **({"force_secrets": True} if a.force_secrets else {})}
@@ -54,7 +54,7 @@ def links(client: LocalClient, a: Any) -> int:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add the ``cs links`` parser and its actions."""
+    """Add the ``hull links`` parser and its actions."""
     s = sub.add_parser("links", help="how the installed apps are wired together")
     act = s.add_subparsers(dest="action", required=True)
     lst = act.add_parser("list", help="the links, with their mode and status")

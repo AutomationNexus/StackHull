@@ -751,7 +751,7 @@ class _Update:
             self._emit("update_failed", error="rollback", reason=failure.cls)
             self._done("update.rollback_failed", reason=failure.cls)
             prune_snapshots(rt, self.id, ctx.job_id)
-            raise UpdateFailed(f"the rollback of {self.id} failed; run `cs update {self.id} --rollback` "
+            raise UpdateFailed(f"the rollback of {self.id} failed; run `hull update {self.id} --rollback` "
                                "after fixing the cause") from None
         records.mark_rolled_back(rt.db, self.dep_id)
         self._mark(f"error:{failure.cls}")
@@ -1162,7 +1162,7 @@ class _Rollback(_Update):
             self._emit("update_failed", error="rollback", reason="manual")
             self._done("update.rollback_failed")
             raise UpdateFailed(f"the rollback of {self.id} failed; fix the cause and run "
-                               f"`cs update {self.id} --rollback` again") from None
+                               f"`hull update {self.id} --rollback` again") from None
         now, was = snap["image_refs"], self.active.image_refs
         with rt.db.transaction() as conn:
             if row["id"] != self.active.id:

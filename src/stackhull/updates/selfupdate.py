@@ -1,7 +1,7 @@
 """Self-update by venv swap, with rollback.
 
 The ``system.self_update`` job resolves a target, builds ``venv-<new>`` (the package pinned to the
-sha256 PyPI publishes for its wheel, the dependencies by the hash-checked argv), runs ``cs selftest``
+sha256 PyPI publishes for its wheel, the dependencies by the hash-checked argv), runs ``hull selftest``
 there and starts the detached finisher (``finish``) from the OLD venv.
 The finisher stops the unit, backs up the live database, swaps ``current``, starts the unit and waits for
 ``/api/health`` to report the new version; otherwise it swaps back and restores the database.
@@ -342,7 +342,7 @@ def build_venv(
     python: str | None = None, hashes: Callable[[str], list[str]] = release_hashes,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:  # fmt: skip
-    """Build ``venv-<target>`` hash-checked, rename it into place and run ``cs selftest`` there.
+    """Build ``venv-<target>`` hash-checked, rename it into place and run ``hull selftest`` there.
 
     From the index, the package is installed by a one-line requirement pinned to the wheel sha256s
     ``hashes`` returns, under ``--require-hashes``: a missing hash fails before anything is built, a

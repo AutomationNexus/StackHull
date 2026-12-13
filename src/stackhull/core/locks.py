@@ -2,7 +2,7 @@
 
 Names are ``self_update``, ``setup``, ``network``, ``cert:<name>``, ``edge``, ``packs`` and ``app:<id>``; the canonical
 order is ``self_update`` < ``setup`` < ``network`` < ``cert:*`` < ``edge`` < ``packs`` < ``app:*`` (certs and apps
-sorted by name). ``packs`` serializes changes to the app packs on disk (``cs pack``, the panel's pack removal); an
+sorted by name). ``packs`` serializes changes to the app packs on disk (``hull pack``, the panel's pack removal); an
 in-place pack upgrade or a pack removal takes it with the ``app:*`` locks of the pack's apps, so it waits for
 their running jobs. ``setup``
 serializes ``system.setup`` jobs, which take ``network`` themselves; ``cert:<name>`` serializes

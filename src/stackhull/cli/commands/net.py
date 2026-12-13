@@ -1,4 +1,4 @@
-"""``cs net``: the net.segment migration and the timed network grants (through the local API; root-only, local token)."""
+"""``hull net``: the net.segment migration and the timed network grants (through the local API; root-only, local token)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from stackhull.cli.output import say
 
 
 def net(client: LocalClient, a: Any) -> int:
-    """``cs net segment|grant|grants|revoke``: the migration, or a timed grant (names apps, never addresses)."""
+    """``hull net segment|grant|grants|revoke``: the migration, or a timed grant (names apps, never addresses)."""
     if a.action == "grant":
         return grant(client, a)
     if a.action == "grants":
@@ -32,7 +32,7 @@ def net(client: LocalClient, a: Any) -> int:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add the ``cs net`` parser."""
+    """Add the ``hull net`` parser."""
     s = sub.add_parser("net", help="Stack networks: move every app onto its own stack network")
     act = s.add_subparsers(dest="action", required=True)
     seg = act.add_parser("segment", help="run (or resume) the migration to per-stack Docker networks")

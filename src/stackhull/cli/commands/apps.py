@@ -1,4 +1,4 @@
-"""The app verbs: ``cs install``, the lifecycle verbs, ``list``, ``status`` and ``logs``."""
+"""The app verbs: ``hull install``, the lifecycle verbs, ``list``, ``status`` and ``logs``."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def _known(rt: Any, app: str) -> bool:
 
 
 def install(client: LocalClient, a: Any) -> int:
-    """``cs install <app>``; a one-shot input is read from stdin or an echo-off prompt, never an argument."""
+    """``hull install <app>``; a one-shot input is read from stdin or an echo-off prompt, never an argument."""
     try:
         sources = secret_sources(a.secret)  # before any request: ``NAME=VALUE`` is refused (S-2)
     except _Usage as exc:
@@ -155,7 +155,7 @@ def _stage_import(client: LocalClient, source: str) -> str | None:
 
 
 def takeover_undo(client: LocalClient, a: Any) -> int:
-    """``cs app takeover-undo <app>``: remove the app (config and data stay) and put the external route back."""
+    """``hull app takeover-undo <app>``: remove the app (config and data stay) and put the external route back."""
     if not a.yes:
         if not _common.interactive():
             warn(f"takeover-undo {a.app} removes the app and restores its external route: pass --yes to confirm")
@@ -185,7 +185,7 @@ def _show_remove_preview(p: dict[str, Any]) -> None:
 
 
 def remove_app(client: LocalClient, a: Any) -> int:
-    """``cs remove <app>``: print the preview, then confirm (``--yes``, or ``[y/N]`` on a terminal) before the job."""
+    """``hull remove <app>``: print the preview, then confirm (``--yes``, or ``[y/N]`` on a terminal) before the job."""
     p = client.post(f"/api/apps/{a.app}/remove/preview")
     _show_remove_preview(p)
     if p.get("required_by"):
@@ -238,17 +238,17 @@ def _guarded(client: LocalClient, a: Any, verb: str, *, always_ask: bool) -> int
 
 
 def stop_app(client: LocalClient, a: Any) -> int:
-    """``cs stop <app>``: destructive, so it asks ``[y/N]`` on a terminal and needs ``--yes`` off one."""
+    """``hull stop <app>``: destructive, so it asks ``[y/N]`` on a terminal and needs ``--yes`` off one."""
     return _guarded(client, a, "stop", always_ask=True)
 
 
 def restart_app(client: LocalClient, a: Any) -> int:
-    """``cs restart <app>``: no prompt unless other apps depend on it."""
+    """``hull restart <app>``: no prompt unless other apps depend on it."""
     return _guarded(client, a, "restart", always_ask=False)
 
 
 def list_apps(client: LocalClient, a: Any) -> int:
-    """``cs list``."""
+    """``hull list``."""
     data = client.get("/api/apps")
     if a.json:
         say_json(data)
@@ -259,7 +259,7 @@ def list_apps(client: LocalClient, a: Any) -> int:
 
 
 def show_status(client: LocalClient, a: Any) -> int:
-    """``cs status [app]``."""
+    """``hull status [app]``."""
     data = client.get(f"/api/apps/{a.app}" if a.app else "/api/system/info")
     if a.json:
         say_json(data)
@@ -278,7 +278,7 @@ def show_status(client: LocalClient, a: Any) -> int:
 
 
 def logs(rt: Any, a: Any) -> int:
-    """``cs logs <app> [--container NAME]``: the main container, or a sidecar by its key or its ``cs-`` name."""
+    """``hull logs <app> [--container NAME]``: the main container, or a sidecar by its key or its ``cs-`` name."""
     from stackhull.lifecycle.health import container_name  # the lifecycle is loaded only here
 
     if not _known(rt, a.app):
@@ -310,12 +310,12 @@ def logs(rt: Any, a: Any) -> int:
 
 
 def close_ports(client: LocalClient, a: Any) -> int:
-    """``cs app close-ports <app>``: stop publishing an internal app's legacy host ports."""
+    """``hull app close-ports <app>``: stop publishing an internal app's legacy host ports."""
     return _show_job(client, client.post(f"/api/apps/{a.app}/ports/close"), "app.close_ports", a)
 
 
 def legacy_ports(client: LocalClient, a: Any) -> int:
-    """``cs app legacy-ports``: the internal apps whose host ports the grandfather path still publishes (read-only).
+    """``hull app legacy-ports``: the internal apps whose host ports the grandfather path still publishes (read-only).
 
     It reads the state database directly, never the daemon (the same read-only listing the design's Q10 asks for):
     a database that predates migration ``2140`` has no column to read and lists nothing, as does a missing one.
@@ -371,7 +371,7 @@ def register(sub: argparse._SubParsersAction) -> None:
                    help="a one-shot install input (plex claim), never a value: NAME=- reads one stdin line, "
                         "NAME alone asks on a terminal")  # fmt: skip
     s.add_argument("--take-over-route", metavar="HOST", default=None,
-                   help="take over this external route's host (its label or the full name cs routes list prints): the "
+                   help="take over this external route's host (its label or the full name hull routes list prints): the "
                         "route is replaced by the app and put back if the install fails")  # fmt: skip
     s.add_argument("--import", dest="import_file", metavar="TAR", default=None,
                    help="seed the app's config dir from this .tar/.tar.gz before its first start")
@@ -405,7 +405,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     s.add_argument("--tail", type=_tail, default=100)
     s.add_argument("-f", "--follow", action="store_true")
     s.add_argument("--container", default="main", metavar="NAME",
-                   help="a sidecar by its key or its cs- name, as cs status <app> lists them (default: main)")
+                   help="a sidecar by its key or its cs- name, as hull status <app> lists them (default: main)")
 
     s = sub.add_parser("app", help="app operations: generation upgrades, settings, takeover undo and legacy ports")
     act = s.add_subparsers(dest="action", required=True)
@@ -430,7 +430,7 @@ def register(sub: argparse._SubParsersAction) -> None:
 
 
 def app_verb(client: LocalClient, a: Any) -> int:
-    """``cs app <upgrade|settings|takeover-undo|close-ports|legacy-ports> ...``."""
+    """``hull app <upgrade|settings|takeover-undo|close-ports|legacy-ports> ...``."""
     if a.action == "takeover-undo":
         return takeover_undo(client, a)
     if a.action == "close-ports":

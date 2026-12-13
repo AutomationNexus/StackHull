@@ -102,7 +102,7 @@ def _set_dir(rt: Any, set_id: str, *, remember: bool = True) -> Path:
     d = Path(row["path"]) if row and row["path"] else None
     if d is None or d.name != set_id or d.is_symlink() or not d.is_dir():
         # the row's path is stale (the set was moved, or exported and unpacked on a new host): look for it
-        # under the configured target, as `cs backup list` does, and remember the path that works
+        # under the configured target, as `hull backup list` does, and remember the path that works
         try:
             entries = list(run._target(rt).iterdir())
         except (run._Fail, OSError):

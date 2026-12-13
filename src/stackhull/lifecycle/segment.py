@@ -776,7 +776,7 @@ def revert(rt: Any, ctx: Any) -> None:
 def _reset_ledger(rt: Any, counts: dict[str, Any], ts: str) -> None:
     """Make the ledger the pre-migration one again, in one transaction with the marker.
 
-    Every ``net_segmentation`` row goes (a later ``cs net segment`` re-walks every app instead of skipping a
+    Every ``net_segmentation`` row goes (a later ``hull net segment`` re-walks every app instead of skipping a
     ``segmented`` one that is on core now, and ``app_network`` resolves core); every ``stack_networks`` row but
     the observe one goes (their networks were removed; the observe row's name is the link network again and
     the next migration rebuilds it from that row); the snapshot and observe-member keys go, so a later
@@ -978,7 +978,7 @@ def _job(ctx: Any, params: dict[str, Any]) -> None:
             return
     # ``retry_tick`` submits without ``retry`` and ``_due`` skips a ``done`` host: those need the operator
     if params.get("retry") or stack_net.phase(rt.db) == "done":
-        again = "run it again with `cs net segment --retry`"
+        again = "run it again with `hull net segment --retry`"
     else:
         again = "the next scheduled retry runs it"
     ctx.log(f"deferred: the installed set kept changing for {LOCK_ATTEMPTS} attempts; nothing was started and the "

@@ -626,7 +626,7 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
             continue
         if restamp_only and not _is_restamp(p, body):  # defence in depth: this path writes a note, nothing else
             res.skipped += 1
-            why = f"refused: the queued {p.action} is not a re-stamp; review it on its own (`cs dns pending`)"
+            why = f"refused: the queued {p.action} is not a re-stamp; review it on its own (`hull dns pending`)"
             log_line(f"dns restamp: {p.action} {rec.type} at {mask(rec.name, zone)} {why}")
             row(p, "skipped", why)
             continue

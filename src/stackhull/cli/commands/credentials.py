@@ -1,4 +1,4 @@
-"""``cs credentials``: an app's secrets over the credential routes.
+"""``hull credentials``: an app's secrets over the credential routes.
 
 ``list`` shows facts only. ``reveal`` prints the one value alone on stdout (the server writes the ``secret.reveal``
 activity row). ``verify`` checks the stored values with one login each against the running apps and prints the
@@ -106,14 +106,14 @@ def _stored(client: LocalClient, a: Any, job_id: int | None) -> int:
         return 0
     status = follow(client, job_id, quiet=True)
     if status != "succeeded":
-        say(f"{line}; the check did not finish ({status or 'interrupted'}): cs credentials verify {a.app}")
+        say(f"{line}; the check did not finish ({status or 'interrupted'}): hull credentials verify {a.app}")
         return 0
     doc = client.get(f"/api/apps/{a.app}/credentials")
     last = next((c.get("last_check") for c in doc["credentials"] if c["name"] == a.name), None) or {}
     if last.get("job_id") != job_id:
         # #31: a skipped check writes no row (a log line only, never an error on a job that succeeded), and a row
         # from an earlier check is not this job's answer.
-        say(f"{line}; not checked; run cs credentials verify {a.app}")
+        say(f"{line}; not checked; run hull credentials verify {a.app}")
         return 0
     verdict, reason = last.get("verdict"), last.get("reason") or "-"
     if verdict == "accepted":
@@ -188,7 +188,7 @@ VERBS = {"list": _list, "reveal": _reveal, "rotate": _rotate, "reharvest": _reha
 
 
 def credentials_cmd(client: LocalClient, a: Any) -> int:
-    """``cs credentials <verb>``; a refused input is a usage error (exit 2)."""
+    """``hull credentials <verb>``; a refused input is a usage error (exit 2)."""
     try:
         return VERBS[a.action](client, a)
     except _Usage as exc:
@@ -202,7 +202,7 @@ def credentials_cmd(client: LocalClient, a: Any) -> int:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add ``cs credentials`` and its verbs."""
+    """Add ``hull credentials`` and its verbs."""
     s = sub.add_parser("credentials", help="an app's secrets: list, reveal, rotate, re-harvest, set and verify")
     act = s.add_subparsers(dest="action", required=True)
     ls = act.add_parser("list", help="list an app's secrets (facts only, never a value)")

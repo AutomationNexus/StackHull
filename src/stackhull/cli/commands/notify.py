@@ -1,4 +1,4 @@
-"""``cs notify``: notification channels and the event catalogue over ``/api/notifications``.
+"""``hull notify``: notification channels and the event catalogue over ``/api/notifications``.
 
 A channel's secret fields (``KINDS[kind][0]``) are write-only. A value is read from stdin (``--secret NAME=-``, one
 line per occurrence, in the order given) or an echo-off prompt on a terminal, never from an argument, and it never
@@ -212,7 +212,7 @@ VERBS = {"list": _list, "show": _show, "add": _add, "edit": _edit, "rm": _rm, "t
 
 
 def notify_cmd(client: LocalClient, a: Any) -> int:
-    """``cs notify channels <verb>`` and ``cs notify events``; a refused argument is a usage error (exit 2)."""
+    """``hull notify channels <verb>`` and ``hull notify events``; a refused argument is a usage error (exit 2)."""
     try:
         return _events(client, a) if a.group == "events" else VERBS[a.action](client, a)
     except _Usage as exc:
@@ -229,7 +229,7 @@ SECRET_HELP = "a secret field; NAME=- reads one stdin line (per flag, in order),
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add ``cs notify`` and its verbs."""
+    """Add ``hull notify`` and its verbs."""
     s = sub.add_parser("notify", help="notification channels and events")
     grp = s.add_subparsers(dest="group", required=True)
     grp.add_parser("events", help="list the events a channel can subscribe to").add_argument("--json", action="store_true")

@@ -83,7 +83,7 @@ ROLE_ROW = "stalwart.role_migration"  # activity ``hook.stalwart.role_migration`
 TAG_LABEL = "io.stackhull.tag"  # the tag a container was rendered with (the image reference is a digest)
 # a hook may import only the allowlist (``updates.versions`` is not on it), so the one release-tag shape lives here
 _TAG = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
-RETRY = "cs redeploy stalwart"  # always runs configure (``cs links sync`` only does per link row)
+RETRY = "hull redeploy stalwart"  # always runs configure (``hull links sync`` only does per link row)
 # no variable name or value in this text: ``Docker.helper`` registers its env values for redaction, so a literal one
 # would reach the operator, the audit rows and the job log scrubbed
 MANUAL_ROLES = ("Stalwart's default role permissions could not be migrated automatically. In Stalwart's admin UI, open "
@@ -420,7 +420,7 @@ def _roles_due(ctx, crossing, *, unattended=False):
     ``unattended`` (a link reconcile, which also runs nightly) only runs the step when no marker exists, as before
     markers named a release. A marker that is present but older is not rerun there: an older StackHull wrote ``1.2``
     whichever 1.2.x it ran on, so on a 1.2.4 host that marker cannot tell a step that is due from one that already ran,
-    and the step pauses the mail server for minutes. An update, ``cs redeploy stalwart`` or turning Exchange on runs it.
+    and the step pauses the mail server for minutes. An update, ``hull redeploy stalwart`` or turning Exchange on runs it.
     """
     if crossing:
         return True
@@ -517,7 +517,7 @@ def _ensure_roles(ctx, zone, pw, *, crossing, backoff=False, unattended=False):
         try:  # the helper is gone; the app must answer again, or the step is a visible failure
             _wait_ready(ctx, ctx.http)
         except LinkFailed:
-            raise LinkFailed(f"Stalwart did not answer again after the role-permission step; check `cs logs stalwart` "
+            raise LinkFailed(f"Stalwart did not answer again after the role-permission step; check `hull logs stalwart` "
                              f"and run `{RETRY}`") from None
     except (HookRevoked, ScopeError):
         raise
@@ -627,14 +627,14 @@ def _prereq(ctx):
     """Return ``(zone, pw)``, or raise the operator text when Exchange cannot be toggled here."""
     running = _running_version(ctx)
     if running is not None and running < roles.FIRST:
-        raise LinkFailed("Stalwart 1.2 is needed for Exchange: run `cs update stalwart` first")
+        raise LinkFailed("Stalwart 1.2 is needed for Exchange: run `hull update stalwart` first")
     zone, pw = _zone(ctx), cv.stored(ctx, "admin_password")
     if _generation(ctx) < 1:
-        raise LinkFailed("Exchange needs Stalwart 1.x: upgrade Stalwart first (`cs stalwart upgrade`)")
+        raise LinkFailed("Exchange needs Stalwart 1.x: upgrade Stalwart first (`hull stalwart upgrade`)")
     if not zone:
         raise LinkFailed("set the mail domain (Settings, domain) before turning Exchange on")
     if pw is None:
-        raise LinkFailed("Stalwart has no admin password yet: run `cs redeploy stalwart` first")
+        raise LinkFailed("Stalwart has no admin password yet: run `hull redeploy stalwart` first")
     return zone, pw
 
 

@@ -285,7 +285,7 @@ def _gua(subnet: Any) -> bool:
 
 
 def standing_warnings(extra: ExtraNetwork, static_v6: bool) -> list[Finding]:
-    """Return the warnings that belong to the network itself (``cs network extra list``, the panel)."""
+    """Return the warnings that belong to the network itself (``hull network extra list``, the panel)."""
     out: list[Finding] = []
     if extra.driver == "macvlan" or (extra.driver == "ipvlan" and extra.ipvlan_mode == "l2"):
         out.append(Finding("warn", "host_isolation", f"the host cannot reach containers on {extra.name} directly "

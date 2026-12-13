@@ -1,4 +1,4 @@
-"""``cs custom``: the custom-app editor over ``/api/custom-apps``.
+"""``hull custom``: the custom-app editor over ``/api/custom-apps``.
 
 ``list``, ``show`` and ``preview`` read; ``add``, ``edit`` and ``rm`` write. A definition file is YAML or JSON in
 the API body's schema, checked locally first so a bad field is a usage error. Every guardrail a write triggers
@@ -205,7 +205,7 @@ VERBS = {"list": _list, "show": _show, "preview": _preview, "add": _add, "edit":
 
 
 def custom_cmd(client: LocalClient, a: Any) -> int:
-    """``cs custom <verb>``; a bad definition file is a usage error (exit 2)."""
+    """``hull custom <verb>``; a bad definition file is a usage error (exit 2)."""
     try:
         return VERBS[a.action](client, a)
     except _Usage as exc:
@@ -214,7 +214,7 @@ def custom_cmd(client: LocalClient, a: Any) -> int:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add ``cs custom`` and its verbs."""
+    """Add ``hull custom`` and its verbs."""
     s = sub.add_parser("custom", help="custom apps: list, show, preview, add, edit and remove definitions")
     act = s.add_subparsers(dest="action", required=True)
     act.add_parser("list", help="list the custom apps").add_argument("--json", action="store_true")

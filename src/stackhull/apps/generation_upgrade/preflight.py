@@ -40,7 +40,7 @@ def restore_refusals(rt: Any, provider: Provider) -> list[Refusal]:
     if row is None or row["state"] != "restore_needed":
         return []
     return [Refusal("restore_needed", f"the last {provider.to_label} upgrade failed and was not restored",
-                    f"roll it back first: cs app upgrade {provider.app} --rollback")]  # fmt: skip
+                    f"roll it back first: hull app upgrade {provider.app} --rollback")]  # fmt: skip
 
 
 def recheck(rt: Any, provider: Provider) -> list[Refusal]:

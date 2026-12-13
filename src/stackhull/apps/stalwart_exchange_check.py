@@ -7,7 +7,7 @@ only for an older release than the one now running (the marker names the release
 ``links/stalwart_roles.py``) or failed recently (``cs-role-permissions-failed``) has roles that deny Exchange, the 1.2
 mail-rule objects or the permissions a later 1.2.x release added. The check reads the two marker files and the running
 container's tag label only (no Stalwart login, nothing sent), so it never tells the operator to turn Exchange on: it
-names the retry (`cs redeploy stalwart`) and the manual fix.
+names the retry (`hull redeploy stalwart`) and the manual fix.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ CHECK = "apps.stalwart_exchange"
 APP = "stalwart"
 MARK, FAIL = "cs-role-permissions", "cs-role-permissions-failed"
 LABEL = "io.stackhull.tag"
-FIX = ("run `cs redeploy stalwart` to retry the automatic step; if it keeps failing, add the permissions by hand "
+FIX = ("run `hull redeploy stalwart` to retry the automatic step; if it keeps failing, add the permissions by hand "
        "(Stalwart admin UI, Roles: see docs/operator/mail-exchange.md)")
 
 
@@ -71,7 +71,7 @@ def check_stalwart_exchange(ctx: CheckContext) -> CheckResult | None:
     if running is None and not roles.is_current(marker, None):  # below the newest step: the release decides
         return CheckResult(CHECK, "warn", f"Stalwart's running release cannot be read (no {LABEL} label), so whether "
                            f"its role permissions are current is unknown; they were last migrated for {marked}",
-                           f"run `cs redeploy stalwart` so the container reports its release; {FIX}",
+                           f"run `hull redeploy stalwart` so the container reports its release; {FIX}",
                            {"marker": marked, "needs": "unknown"})  # fmt: skip
     if not roles.is_current(marker, running):
         needs = roles.text(roles.required(running) or roles.FIRST)

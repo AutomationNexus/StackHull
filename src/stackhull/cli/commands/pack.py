@@ -1,4 +1,4 @@
-"""``cs pack``: add, list, trust and remove an app pack (in this process, over the state dir).
+"""``hull pack``: add, list, trust and remove an app pack (in this process, over the state dir).
 
 A pack is a directory, or a wheel/zip of one, holding ``pack.yml`` and ``apps/<id>/app.yml`` (docs/app-packs.md).
 ``add`` shows the id, version and content hash and asks the operator to type the id before copying the pack into
@@ -116,7 +116,7 @@ def _typed(pack_id: str, verb: str, a: Any) -> int | None:
 
 
 def _add(rt: Any, a: Any) -> int:
-    """``cs pack add PATH [--replace] [--yes]``."""
+    """``hull pack add PATH [--replace] [--yes]``."""
     src = Path(a.path)
     if not src.exists():
         warn(f"{a.path}: no such file or directory")
@@ -258,7 +258,7 @@ def _finish(a: Any, *, replaced: bool, mixed: bool) -> int:
 
 
 def _list(rt: Any, a: Any) -> int:
-    """``cs pack list [--json]``: what is on disk, loaded or refused, plus every problem."""
+    """``hull pack list [--json]``: what is on disk, loaded or refused, plus every problem."""
     state = packs.load_packs(rt.paths.packs, bundled_ids=_reserved(rt))
     rows = [{"id": p.id, "name": p.name, "version": p.version, "description": p.description,
              "apps": list(p.apps), "sha256": p.sha256, "path": str(p.path),
@@ -274,7 +274,7 @@ def _list(rt: Any, a: Any) -> int:
 
 
 def _trust(rt: Any, a: Any) -> int:
-    """``cs pack trust ID [--yes]``: show the pack's current hash and record it."""
+    """``hull pack trust ID [--yes]``: show the pack's current hash and record it."""
     root = rt.paths.packs
     try:
         base = _pack_dir(root, a.pack)
@@ -300,7 +300,7 @@ def _trust(rt: Any, a: Any) -> int:
 
 
 def _remove(rt: Any, a: Any) -> int:
-    """``cs pack remove ID [--yes]``: refused while any app from the pack is installed."""
+    """``hull pack remove ID [--yes]``: refused while any app from the pack is installed."""
     root = rt.paths.packs
     try:
         base = _pack_dir(root, a.pack)
@@ -331,12 +331,12 @@ VERBS = {"add": _add, "list": _list, "trust": _trust, "remove": _remove}
 
 
 def pack_cmd(rt: Any, a: Any) -> int:
-    """``cs pack <verb>``."""
+    """``hull pack <verb>``."""
     return VERBS[a.action](rt, a)
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add ``cs pack`` and its verbs."""
+    """Add ``hull pack`` and its verbs."""
     s = sub.add_parser("pack", help="app packs: add, list, trust and remove")
     act = s.add_subparsers(dest="action", required=True)
     add = act.add_parser("add", help="validate a pack, show its hash, confirm, install and trust it")

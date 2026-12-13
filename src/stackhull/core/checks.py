@@ -229,7 +229,7 @@ def fix_link(check_id: str) -> str | None:
 
 
 def checks_document(results: list[CheckResult]) -> dict[str, Any]:
-    """Build the ``cs doctor --json`` document, shared with ``POST /api/system/doctor``.
+    """Build the ``hull doctor --json`` document, shared with ``POST /api/system/doctor``.
 
     A warn or fail carries ``link``: the settings page where it is fixed, for the panel's "Fix it" jump. An ok
     check never does: there is nothing to fix.

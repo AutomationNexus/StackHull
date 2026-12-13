@@ -1,4 +1,4 @@
-"""``cs routes``: external routes, edge routes to backends that are not StackHull apps (through the local API)."""
+"""``hull routes``: external routes, edge routes to backends that are not StackHull apps (through the local API)."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def _line(r: dict[str, Any]) -> str:
 
 
 def routes(client: LocalClient, a: Any) -> int:
-    """``cs routes list|add|set|remove``; ``set`` with nothing to change exits 2."""
+    """``hull routes list|add|set|remove``; ``set`` with nothing to change exits 2."""
     if a.action == "list":
         rows = client.get(_PATH)
         if a.json:
@@ -57,7 +57,7 @@ def routes(client: LocalClient, a: Any) -> int:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add the ``cs routes`` parser and its actions."""
+    """Add the ``hull routes`` parser and its actions."""
     s = sub.add_parser("routes", help="external routes: edge hostnames for backends that are not StackHull apps")
     act = s.add_subparsers(dest="action", required=True)
     act.add_parser("list", help="the external routes").add_argument("--json", action="store_true")

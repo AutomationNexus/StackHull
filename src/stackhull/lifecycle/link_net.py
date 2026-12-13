@@ -25,8 +25,8 @@ from stackhull.net import ipam
 LOCK = "network"
 LOCK_TIMEOUT_S = 120.0
 # the two ``problems`` items an app's redeploy fixes when an update gave it link networks (``awaits_redeploy``)
-_MISSING = re.compile(r"^\S+ is missing \(cs redeploy \S+\)$")
-_NOT_ON_LINK = re.compile(r"^\S+ is not on (?!the Stack[Hh]ull network )\S+ \(cs redeploy \S+\)$")
+_MISSING = re.compile(r"^\S+ is missing \(hull redeploy \S+\)$")
+_NOT_ON_LINK = re.compile(r"^\S+ is not on (?!the Stack[Hh]ull network )\S+ \(hull redeploy \S+\)$")
 _held = locks.held  # a seam for the tests
 
 
@@ -140,7 +140,7 @@ def problems(rt: Any, m: Any, exposure: str, *, name_prefix: str = linknet.PREFI
         name = linknet.docker_name(n, name_prefix)
         net = rt.docker.network_inspect(name)
         if net is None:
-            out.append(f"{name} is missing (cs redeploy {m.id})")
+            out.append(f"{name} is missing (hull redeploy {m.id})")
         elif not linknet.is_ours(net, n):
             out.append(f"a network named {name} exists and is not managed; remove or rename it")
     from stackhull.lifecycle import stack_net  # stack_net imports this module
@@ -156,13 +156,13 @@ def problems(rt: Any, m: Any, exposure: str, *, name_prefix: str = linknet.PREFI
         for n in own:
             name = linknet.docker_name(n, name_prefix)
             if name not in nets and not any(name in p for p in out):
-                out.append(f"{who} is not on {name} (cs redeploy {m.id})")
+                out.append(f"{who} is not on {name} (hull redeploy {m.id})")
         if not linknet.on_cs(m, key, exposure) and cs_net in nets:
             only = ", ".join(linknet.docker_name(n, name_prefix) for n in own)
             out.append(f"{who} is on the StackHull network {cs_net} but must be on {only} only "
-                       f"(isolation drift; cs redeploy {m.id})")  # fmt: skip
+                       f"(isolation drift; hull redeploy {m.id})")  # fmt: skip
         elif key != "main" and own and cs_net not in nets:
-            out.append(f"{who} is not on the StackHull network {cs_net}, so it cannot reach {m.id} (cs redeploy {m.id})")
+            out.append(f"{who} is not on the StackHull network {cs_net}, so it cannot reach {m.id} (hull redeploy {m.id})")
     return out
 
 

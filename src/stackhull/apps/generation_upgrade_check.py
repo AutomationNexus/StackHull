@@ -39,7 +39,7 @@ def check_generation_upgrade(ctx: CheckContext) -> CheckResult | None:
         have = installed_generation(ctx.db, app_id)
         if have < max(ctx.registry.generations_of(app_id)):
             provider = provider_for(app_id, have)
-            how = (f"upgrade to {provider.to_label} available: cs app upgrade {app_id}" if provider
+            how = (f"upgrade to {provider.to_label} available: hull app upgrade {app_id}" if provider
                    else "no upgrade path shipped yet")  # fmt: skip
             notes.append(f"{app_id}: generation {have} installed, {how}")
             data[app_id] = {"installed": have, "newest": max(ctx.registry.generations_of(app_id))}
@@ -50,7 +50,7 @@ def check_generation_upgrade(ctx: CheckContext) -> CheckResult | None:
         if win["needs_finalize"]:
             stale.append(app_id)
             notes.append(f"{app_id}: the upgrade is older than {state.WINDOW_DAYS} days, finalize or roll back: "
-                         f"cs app upgrade {app_id} --finalize")  # fmt: skip
+                         f"hull app upgrade {app_id} --finalize")  # fmt: skip
         else:
             notes.append(f"{app_id}: upgrade rollback window open, {_days_left(win['window_remaining_seconds'])} left")
         data.setdefault(app_id, {})["window_remaining_seconds"] = win["window_remaining_seconds"]

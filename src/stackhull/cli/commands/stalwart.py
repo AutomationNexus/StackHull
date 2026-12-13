@@ -1,10 +1,10 @@
-"""``cs stalwart upgrade``: an alias of ``cs app upgrade stalwart``: same flags and output.
+"""``hull stalwart upgrade``: an alias of ``hull app upgrade stalwart``: same flags and output.
 
 ``--dry-run`` runs the preflight only (nothing changes). The upgrade and the rollback need the typed phrase
 (``--confirm`` or the TTY); ``--yes`` never counts; ``--finalize`` releases the snapshot. A rollback goes through
 ``backup.restore`` of the upgrade's snapshot: mail received on Stalwart 1.x since the cutover is lost. The alias
 keeps the deprecated ``/api/stalwart/upgrade*`` paths and, as it always did, a bare ``upgrade`` runs the upgrade
-(it still needs the phrase); ``cs app upgrade stalwart`` without a flag prints the state instead.
+(it still needs the phrase); ``hull app upgrade stalwart`` without a flag prints the state instead.
 """
 
 from __future__ import annotations
@@ -24,14 +24,14 @@ PATHS = app_upgrade.Paths("/api/stalwart/upgrade/preflight", "/api/stalwart/upgr
 
 
 def stalwart(client: LocalClient, a: Any) -> int:
-    """Run the ``cs stalwart`` action."""
+    """Run the ``hull stalwart`` action."""
     if a.action == "exchange":
         return _exchange(client, a)
     return app_upgrade.run(client, "stalwart", a, paths=PATHS, rollback=(ROLLBACK_PHRASE, LOST), bare_runs=True)
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add the ``cs stalwart`` parser."""
+    """Add the ``hull stalwart`` parser."""
     s = sub.add_parser("stalwart", help="the Stalwart mail server: upgrade 0.15.5 to 1.2.x (alias of `app upgrade`); Exchange on/off")
     act = s.add_subparsers(dest="action", required=True)
     up = act.add_parser("upgrade", help="upgrade Stalwart 0.15.5 to 1.2.x (snapshot first; rollback by restore)")
@@ -46,7 +46,7 @@ CLIENT_HANDLERS = {"stalwart": stalwart}
 
 
 def _exchange(client: LocalClient, a: Any) -> int:
-    """``cs stalwart exchange status|enable|disable``: read the toggle, or queue ``stalwart.exchange``."""
+    """``hull stalwart exchange status|enable|disable``: read the toggle, or queue ``stalwart.exchange``."""
     if a.exchange_action == "status":
         d = client.get("/api/stalwart/exchange")
         if not d["installed"]:

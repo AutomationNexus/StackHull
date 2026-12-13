@@ -1,4 +1,4 @@
-"""``cs adopt --purge-old``: remove the predecessor's unit, install tree and alias.
+"""``hull adopt --purge-old``: remove the predecessor's unit, install tree and alias.
 
 Only after a verified adoption. The snapshot and ledger in the run directory stay as evidence;
 the state and config directories must already have been moved (their old paths absent) or this
@@ -44,12 +44,12 @@ def _refuse_legacy_binds(led: Ledger, docker: Any) -> None:
     except DockerUnavailable:
         raise AdoptError(
             "Docker is not reachable, so containers still mounting the old state dir cannot be ruled out; "
-            "start Docker and retry `cs adopt --purge-old`"
+            "start Docker and retry `hull adopt --purge-old`"
         ) from None
     except DockerError as exc:
         raise AdoptError(
             f"Docker answered with an error ({type(exc).__name__}), so containers still mounting the old "
-            "state dir cannot be ruled out; fix Docker and retry `cs adopt --purge-old`"
+            "state dir cannot be ruled out; fix Docker and retry `hull adopt --purge-old`"
         ) from None
     if binds:
         containers = sorted({b.container for b in binds})
@@ -57,7 +57,7 @@ def _refuse_legacy_binds(led: Ledger, docker: Any) -> None:
         names = ", ".join(containers)
         raise AdoptError(
             f"{len(binds)} container(s) still mount {old} ({names}); they cannot start again after a "
-            "restart or reboot. Redeploy first:\n" + "\n".join(lines) + "\nthen retry `cs adopt --purge-old`"
+            "restart or reboot. Redeploy first:\n" + "\n".join(lines) + "\nthen retry `hull adopt --purge-old`"
         )
 
 
@@ -73,7 +73,7 @@ def purge(
     if led.state != "applied":
         raise AdoptError(
             f"the newest adoption run is {led.state}; purge only after a verified adoption "
-            "(`cs adopt --apply` must finish with verify and finalize)"
+            "(`hull adopt --apply` must finish with verify and finalize)"
         )
     if layout.state.exists() or layout.etc.exists():
         raise AdoptError(

@@ -6,7 +6,7 @@ Notes
 took the generated value, or a hook that found another login set). The panel then shows the stored value as
 "not the app's current password"; this check names those apps (names only, never a value) so the operator
 records the real one with "Use as current value" or lets StackHull set one with "Rotate". Unknown states are counted
-in ``data`` but do not warn: StackHull never claims either way without evidence. ``cs credentials verify``
+in ``data`` but do not warn: StackHull never claims either way without evidence. ``hull credentials verify``
 turns either into a known state with one login per stored value; the hint names it.
 
 An app whose login the operator manages (an identity-provider login, or a Forms/Basic login under a name StackHull
@@ -58,13 +58,13 @@ def check_credentials_in_use(ctx: CheckContext) -> CheckResult | None:
     data = {"apps": sorted(stale), "unknown": sorted(unknown - stale),
             "operator": sorted(operator - stale - unknown)}  # fmt: skip
     if not stale:
-        hint = "run cs credentials verify to check the unconfirmed ones" if data["unknown"] else None
+        hint = "run hull credentials verify to check the unconfirmed ones" if data["unknown"] else None
         return CheckResult(CHECK, "ok", "every stored app password is in use, operator-managed or not yet confirmed",
                            hint, data)  # fmt: skip
     return CheckResult(
         CHECK, "warn", f"stored password not in use by: {', '.join(sorted(stale))}",
-        "run cs credentials verify <app> to re-check it against the running app; if the app kept the password "
-        "it had before, enter it with Use as current value (cs credentials set <app> <name> --current) "
+        "run hull credentials verify <app> to re-check it against the running app; if the app kept the password "
+        "it had before, enter it with Use as current value (hull credentials set <app> <name> --current) "
         "or Rotate to let StackHull set a new one", data,
     )  # fmt: skip
 

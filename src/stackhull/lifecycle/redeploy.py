@@ -165,7 +165,7 @@ HOLDS_FILE = "mount-holds.json"
 
 
 def _mount_table(rt: Any) -> MountTable:
-    """Read the one bounded mount table through the runtime's host seam (the ``cs doctor`` seam)."""
+    """Read the one bounded mount table through the runtime's host seam (the ``hull doctor`` seam)."""
     read = getattr(getattr(rt, "host", None), "read_text", None)
     return read_table(read) if read is not None else read_host_mount_table()
 
@@ -525,7 +525,7 @@ def join_pending(ctx: JobContext, app_id: str, *, timeout: float | None = None) 
     if shared_vpn.LOCK not in shared_vpn._held():
         raise LifecycleError(
             f"{app_id} is set to use the shared VPN but has not joined it yet; "
-            f"start it with `cs start {app_id}` or `cs redeploy {app_id}`, which join it first"
+            f"start it with `hull start {app_id}` or `hull redeploy {app_id}`, which join it first"
         )
     ctx.log(f"{app_id} is set to use the shared VPN but is not on it yet: joining it (a redeploy), not starting it plain")
     redeploy_app(ctx, app_id, timeout=timeout)
@@ -638,7 +638,7 @@ def refuse_pending_join(rt: Any, app_id: str, what: str) -> None:
     starts it on the way (a restore, a rotation) would take it off its old own tunnel with no way back.
     """
     if pending_join(rt, app_id):
-        raise LifecycleError(f"{app_id}: join the shared VPN first (redeploy it: cs redeploy {app_id}); "
+        raise LifecycleError(f"{app_id}: join the shared VPN first (redeploy it: hull redeploy {app_id}); "
                              f"{what} is refused until then")  # fmt: skip
 
 

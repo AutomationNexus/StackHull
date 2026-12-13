@@ -115,7 +115,7 @@ def _upgrade(ctx: JobContext) -> None:
                     snap = (su.get(rt.db, row) or {}).get("snapshot_id")
                     su.update(rt.db, row, state="restore_needed",
                               verdict=f"{why}; the 0.15 dir CHANGED while Stalwart was stopped, so 0.15.5 was not "
-                                      f"restarted: restore {snap} with 'cs stalwart upgrade --rollback'")  # fmt: skip
+                                      f"restarted: restore {snap} with 'hull stalwart upgrade --rollback'")  # fmt: skip
                 else:
                     su.update(rt.db, row, state="rolled_back",
                               verdict=f"{why}; " + ("the 0.15 dir is unchanged" if same else
@@ -172,7 +172,7 @@ def _after(ctx: JobContext, d: steps.Dirs, row: int, set_id: str, images: dict[s
     except BaseException as exc:
         su.update(rt.db, row, state="restore_needed",
                   verdict=f"{why}; the restore of {set_id} failed ({_why(exc)}): run "
-                          f"'cs stalwart upgrade --rollback' again or restore {set_id} by hand")  # fmt: skip
+                          f"'hull stalwart upgrade --rollback' again or restore {set_id} by hand")  # fmt: skip
         raise
     su.update(rt.db, row, state="rolled_back",
               verdict=f"{why}; restored {set_id}: mail received on 1.x since the cutover is lost")

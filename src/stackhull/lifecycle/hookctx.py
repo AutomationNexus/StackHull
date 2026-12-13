@@ -912,7 +912,7 @@ def _trusted(own: Any, core: Any) -> tuple[str, ...]:
     Traefik sits on core and on every stack net, and a shared-VPN member keeps gluetun's core aliases, so Traefik may
     reach a segmented app from either: own stack subnets first, then core's (what 1.6.1 trusted), no duplicates.
     Each network's gateway is left out through the same ``open_network`` the file templates use: the recorded one,
-    else the address the network was created on (``cs setup`` records none for core).
+    else the address the network was created on (``hull setup`` records none for core).
     """
     out: list[str] = []
     for view in (own, core):

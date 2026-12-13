@@ -357,7 +357,7 @@ def _num(version: str | None) -> tuple[int, ...] | None:
 class NotesSource(_Model):
     """Where StackHull reads the app's own release notes: its GitHub repository's releases.
 
-    Reading is user-triggered (the panel's notes disclosure, or ``cs updates notes``), never the schedule.
+    Reading is user-triggered (the panel's notes disclosure, or ``hull updates notes``), never the schedule.
     The address is ``https://api.github.com`` and the repository is validated, so a manifest cannot point
     StackHull at another host.
     """

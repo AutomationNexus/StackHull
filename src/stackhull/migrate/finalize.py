@@ -120,7 +120,7 @@ def _space(env: Env) -> None:
         return
     if free < need:
         msg = (f"the pre-finalize backup needs about {gb(need)} ({need} bytes) on the backup target {target}, "
-               f"{gb(free)} ({free} bytes) free: {FIX.replace('the dry-run', 'cs migrate --finalize')}; "
+               f"{gb(free)} ({free} bytes) free: {FIX.replace('the dry-run', 'hull migrate --finalize')}; "
                "the migration stays applied")  # fmt: skip
         env.ctx.log(msg)
         raise StepError("disk_space", msg)

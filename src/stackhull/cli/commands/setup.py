@@ -1,4 +1,4 @@
-"""``cs setup``: the layout and network, the first-admin token and the admin reset."""
+"""``hull setup``: the layout and network, the first-admin token and the admin reset."""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def _reset_admin(rt: Any, a: Any) -> int:
 
 
 def setup(rt: Any, a: Any) -> int:
-    """``cs setup``."""
+    """``hull setup``."""
     if a.reset_admin:
         return _reset_admin(rt, a)
     if a.issue_token:
@@ -78,7 +78,7 @@ def setup(rt: Any, a: Any) -> int:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add the ``cs setup`` parser."""
+    """Add the ``hull setup`` parser."""
     s = sub.add_parser("setup", help="choose paths and network, create the layout and network")
     s.add_argument("--yes", action="store_true", help="do not ask")
     s.add_argument("--config-root")

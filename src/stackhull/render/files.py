@@ -101,7 +101,7 @@ def open_subnets(subnet: str, gateway: Any) -> list[str]:
 def open_network(subnet: str, recorded: Any = None) -> list[str]:
     """Return ``open_subnets`` for a network StackHull created: around its recorded gateway, else ``ipam.gateway_for``.
 
-    ``cs setup`` records no gateway for the core network, and ``net.network`` then creates it on ``gateway_for``; a
+    ``hull setup`` records no gateway for the core network, and ``net.network`` then creates it on ``gateway_for``; a
     stack network is created on it too. So a missing record still names the real gateway. The file templates and the
     hooks both go through here, so they leave out the same address.
     """
