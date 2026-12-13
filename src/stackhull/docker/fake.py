@@ -701,6 +701,18 @@ class FakeDocker:
             raise DockerError(403, f"network {name} has active endpoints")
         del self.networks[name]
 
+    def v1_network_remove(self, name: str) -> None:
+        """Remove one network of the v1 Compose project; any other network is refused."""
+        self._enter("v1_network_remove", name=name)
+        net = self.networks.get(name)
+        if net is None:
+            return
+        if net["Labels"].get(_PROJECT_LABEL) != _V1_PROJECT:
+            raise UnmanagedRefused(f"network {name!r} is not in the v1 project")
+        if any(name in c.networks for c in self.containers.values()):
+            raise DockerError(403, f"network {name} has active endpoints")
+        del self.networks[name]
+
     def network_connect(
         self, network: str, container: str, *, aliases: Sequence[str] = (),
         ipv4: str | None = None, ipv6: str | None = None, gw_priority: int | None = None,

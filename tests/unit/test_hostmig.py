@@ -12,8 +12,18 @@ from stackhull.core import hostmig, naming
 from stackhull.core.db import Database
 from stackhull.core.paths import StatePaths
 from stackhull.core.settings import EdgeSettings, NetworkSettings, Settings
-from stackhull.docker.controller import MANAGED_LABEL
+from stackhull.docker.controller import LEGACY_MANAGED_LABEL, MANAGED_LABEL, UnmanagedRefused
 from stackhull.docker.fake import FakeDocker
+
+
+class Runner:
+    """Record the inline jobs the startup path submits."""
+
+    def __init__(self) -> None:
+        self.submitted: list[tuple[str, dict[str, Any]]] = []
+
+    def run_inline(self, kind: str, params: dict[str, Any], actor: str | None = None) -> None:
+        self.submitted.append((kind, params))
 
 
 class RT:
@@ -24,6 +34,7 @@ class RT:
         self.paths = paths
         self.db = db
         self.settings = settings or Settings()
+        self.runner = Runner()
 
 
 class RecordingOps:
@@ -44,7 +55,7 @@ class RecordingOps:
 
 
 class ConvergingOps(RecordingOps):
-    """Remove the old Docker objects so a second plan is empty."""
+    """Remove the old Docker objects and deploy the apps so a second plan is empty."""
 
     def __init__(self, docker: FakeDocker) -> None:
         super().__init__()
@@ -55,7 +66,13 @@ class ConvergingOps(RecordingOps):
         if action.kind == hostmig.KIND_REMOVE:
             self._drop_project(action.key.split(":", 1)[1])
         elif action.kind == hostmig.KIND_NETREMOVE:
-            self.docker.network_remove(action.key)
+            try:
+                self.docker.network_remove(action.key)
+            except UnmanagedRefused:
+                self.docker.v1_network_remove(action.key)
+        elif action.kind in (hostmig.KIND_APP, hostmig.KIND_VPN):
+            project = naming.project(action.key)
+            self.docker.add_container(project, project=project, labels={MANAGED_LABEL: "true"})
 
     def _drop_project(self, project: str) -> None:
         for container in self.docker.list_containers(
@@ -203,6 +220,90 @@ def test_the_shared_vpn_is_recreated_before_its_members(paths: StatePaths, db: A
     kinds = [a.kind for a in plan.actions]
     assert kinds.index(hostmig.KIND_VPN) < kinds.index(hostmig.KIND_APP)
     assert kinds.index(hostmig.KIND_VPN) < kinds.index(hostmig.KIND_DOCKERAPI)
+
+
+def test_a_resumed_host_finds_old_networks_its_rewritten_rows_no_longer_name(
+    paths: StatePaths, db: Any,
+) -> None:  # fmt: skip
+    # The settings rewrite replaces cs-* rows with hull-* before the networks are touched; the
+    # networks themselves keep the old spelling, so the plan must recover it from the stored names.
+    docker = FakeDocker()
+    docker.add_network(f"{naming.OLD_TAG}-arr", labels={LEGACY_MANAGED_LABEL: "true"})
+    docker.add_network(hostmig.OLD_PACKAGE, labels={hostmig.PROJECT_LABEL: hostmig.OLD_PACKAGE})
+    _stack_network(db, "arr", f"{naming.TAG}-arr")
+    settings = Settings(network=NetworkSettings(name=naming.PACKAGE))
+    plan = hostmig.plan_host(docker, paths, settings, db, bin_dir=paths.root / "bin")
+    removed = {a.key for a in plan.actions if a.kind == hostmig.KIND_NETREMOVE}
+    assert removed == {f"{naming.OLD_TAG}-arr", hostmig.OLD_PACKAGE}
+    network = [a for a in plan.actions if a.kind == hostmig.KIND_NETWORK]
+    assert [a.key for a in network] == [naming.PACKAGE] and not network[0].blocked
+
+
+def test_an_app_left_down_by_an_interrupted_pass_is_deployed_again(paths: StatePaths, db: Any) -> None:
+    # The pass may have removed the old project before deploying the new one; the old project
+    # list is then empty while the app is still recorded as running.
+    _install(db, "sonarr")
+    plan = hostmig.plan_host(FakeDocker(), paths, Settings(), db, bin_dir=paths.root / "bin")
+    assert [a.key for a in plan.actions if a.kind == hostmig.KIND_APP] == ["sonarr"]
+
+
+def test_an_app_already_deployed_onto_the_new_networks_is_not_deployed_twice(
+    paths: StatePaths, db: Any,
+) -> None:  # fmt: skip
+    docker = FakeDocker()
+    docker.add_container("hull-sonarr", project="hull-sonarr", labels={MANAGED_LABEL: "true"})
+    _install(db, "sonarr")
+    plan = hostmig.plan_host(docker, paths, Settings(), db, bin_dir=paths.root / "bin")
+    assert [a for a in plan.actions if a.kind == hostmig.KIND_APP] == []
+
+
+def test_the_adopted_v1_network_is_removed_with_its_own_guard(paths: StatePaths, db: Any) -> None:
+    docker = FakeDocker()
+    docker.add_network(hostmig.OLD_PACKAGE, labels={hostmig.PROJECT_LABEL: hostmig.OLD_PACKAGE})
+    ops = hostmig.LiveOps(RT(docker, paths, db), None)
+    ops._do_netremove(hostmig.Action(hostmig.KIND_NETREMOVE, hostmig.OLD_PACKAGE, "remove"))
+    assert docker.network_inspect(hostmig.OLD_PACKAGE) is None
+
+
+def test_an_unmanaged_foreign_network_blocks_the_new_one(paths: StatePaths, db: Any) -> None:
+    docker = FakeDocker()
+    docker.add_network(hostmig.OLD_PACKAGE, labels={})
+    plan = hostmig.plan_host(docker, paths, Settings(), db, bin_dir=paths.root / "bin")
+    report = [a for a in plan.actions if a.kind == hostmig.KIND_REPORT and a.key.startswith("net:")]
+    assert [a.key for a in report] == [f"net:{hostmig.OLD_PACKAGE}"]
+    network = [a for a in plan.actions if a.kind == hostmig.KIND_NETWORK]
+    assert network and network[0].blocked and hostmig.OLD_PACKAGE in (network[0].blocked or "")
+
+
+def test_the_panel_host_is_written_before_the_edge_reads_it(paths: StatePaths, db: Any) -> None:
+    plan = hostmig.plan_host(
+        _old_host(paths, db), paths, _old_settings(), db,
+        bin_dir=paths.root / "bin", resolve=lambda host: True,
+    )  # fmt: skip
+    kinds = [a.kind for a in plan.actions]
+    assert _first(kinds, hostmig.KIND_PANEL) < _first(kinds, hostmig.KIND_EDGE)
+
+
+def test_an_unfinished_journal_on_a_clean_host_must_pass_verification(paths: StatePaths, db: Any) -> None:
+    journal = hostmig.Journal(
+        hostmig.journal_path(paths), {"schema": hostmig.JOURNAL_SCHEMA, "steps": {}}
+    )
+    journal.set("app:sonarr", "done", "deployed")
+    with pytest.raises(hostmig.HostMigrationError, match="verification failed"):
+        hostmig.execute(RT(FakeDocker(), paths, db), ops=RecordingOps(problems=["sonarr is down"]))
+    assert hostmig.journal_path(paths).exists()
+
+
+def test_startup_verifies_an_unfinished_journal_instead_of_dropping_it(
+    paths: StatePaths, db: Any,
+) -> None:  # fmt: skip
+    journal = hostmig.Journal(
+        hostmig.journal_path(paths), {"schema": hostmig.JOURNAL_SCHEMA, "steps": {}}
+    )
+    journal.set("app:sonarr", "pending", "deployed")
+    rt = RT(FakeDocker(), paths, db)
+    hostmig.start_host_migration(rt)
+    assert [kind for kind, _ in rt.runner.submitted] == [hostmig.KIND]
 
 
 def test_two_databases_block_the_start(paths: StatePaths, db: Any) -> None:

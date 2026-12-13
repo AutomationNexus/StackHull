@@ -1215,3 +1215,20 @@ def test_an_edge_reconcile_follows_the_observe_recreate(srt, monkeypatch):
     monkeypatch.setattr(segment.edge, "trigger_reconcile", again.append)
     segment._recreate_observe(Ctx(srt))  # already equal to its row: nothing recreated, nothing queued
     assert again == []
+
+
+def test_the_stack_reconcile_stands_down_while_the_host_rename_is_unfinished(srt, monkeypatch):
+    """The rename removes and recreates every network; a reconcile in between would race it."""
+    from stackhull.core import hostmig
+
+    calls = []
+    monkeypatch.setattr(stack_net, "reapply_all", lambda *a, **kw: calls.append(1) or [])
+    journal = hostmig.Journal(
+        hostmig.journal_path(srt.paths), {"schema": hostmig.JOURNAL_SCHEMA, "steps": {}}
+    )
+    journal.set("network:stackhull", "blocked", "create", "failed")
+    stack_net._job(Ctx(srt), {})
+    assert calls == []
+    journal.remove()
+    stack_net._job(Ctx(srt), {})
+    assert calls == [1]

@@ -35,7 +35,7 @@ from stackhull.core.checks import CheckResult, register_check
 from stackhull.core.db import Database
 from stackhull.core.paths import StatePaths, ensure_dir
 from stackhull.core.settings import Settings
-from stackhull.docker.controller import MANAGED_LABEL, DockerError
+from stackhull.docker.controller import MANAGED_LABEL, DockerError, UnmanagedRefused, managed_labels
 
 log = logging.getLogger(__name__)
 
@@ -66,12 +66,12 @@ KIND_VPN = "vpn"
 KIND_APP = "app"
 KIND_DOCKERAPI = "dockerapi"
 KIND_FILE = "file"
+KIND_PANEL = "panel"
 KIND_EDGE = "edge"
 KIND_LINKS = "links"
 KIND_GRAFANA = "grafana"
 KIND_PATH = "path"
 KIND_DNS = "dns"
-KIND_PANEL = "panel"
 KIND_QBIT = "qbittorrent"
 KIND_REPORT = "report"
 KIND_STATE = "state"
@@ -86,12 +86,12 @@ KINDS = (
     KIND_APP,
     KIND_DOCKERAPI,
     KIND_FILE,
+    KIND_PANEL,
     KIND_EDGE,
     KIND_LINKS,
     KIND_GRAFANA,
     KIND_PATH,
     KIND_DNS,
-    KIND_PANEL,
     KIND_REPORT,
 )
 _ORDER = {kind: index for index, kind in enumerate(KINDS)}
@@ -176,6 +176,21 @@ def new_name(value: str) -> str:
     if value.startswith(f"{OLD_PACKAGE}-"):
         return naming.PACKAGE + value[len(OLD_PACKAGE):]
     return value
+
+
+def old_name(value: str) -> str | None:
+    """Return the pre-rename spelling of a stored object name, or ``None`` when it has none.
+
+    The inverse of ``new_name``: a resumed run reads names an earlier pass already rewrote, while the
+    Docker objects behind them still carry the old spelling.
+    """
+    if value == naming.PACKAGE:
+        return OLD_PACKAGE
+    if value.startswith(naming.PREFIX):
+        return OLD_PREFIX + value[len(naming.PREFIX):]
+    if value.startswith(f"{naming.PACKAGE}-"):
+        return OLD_PACKAGE + value[len(naming.PACKAGE):]
+    return None
 
 
 def _old_app(project: str) -> str | None:
@@ -333,11 +348,16 @@ def plan_host(
     resolve = _resolves if resolve is None else resolve
     actions: list[Action] = []
     actions.extend(_state_actions(paths))
-    projects = _old_projects(docker)
+    live = _live_projects(docker)
+    projects: dict[str, str] = {}
+    for project in live:
+        app = _old_app(project)
+        if app is not None:
+            projects[app] = project
     installed = _installed(db)
-    apps = _app_actions(projects, installed)
-    actions.extend(apps)
-    actions.extend(_network_actions(docker, settings, db, projects))
+    deployable = _deployable(db)
+    actions.extend(_app_actions(projects, live, installed, deployable))
+    actions.extend(_network_actions(docker, settings, db, projects, installed))
     actions.extend(_setting_actions(settings, db, resolve))
     actions.extend(_file_actions(paths, projects))
     actions.extend(_path_actions(bin_dir))
@@ -371,14 +391,9 @@ def _state_actions(paths: StatePaths) -> list[Action]:
     return out
 
 
-def _old_projects(docker: Any) -> dict[str, str]:
-    """Return ``app -> project`` for every old Compose project on the daemon."""
-    out: dict[str, str] = {}
-    for info in docker.compose_ls():
-        app = _old_app(info.name)
-        if app is not None:
-            out[app] = info.name
-    return out
+def _live_projects(docker: Any) -> set[str]:
+    """Return the name of every Compose project on the daemon, old or current."""
+    return {info.name for info in docker.compose_ls()}
 
 
 def _installed(db: Database | Any | None) -> set[str] | None:
@@ -391,58 +406,93 @@ def _installed(db: Database | Any | None) -> set[str] | None:
     return {row[0] for row in rows}
 
 
-def _app_actions(projects: Mapping[str, str], installed: set[str] | None) -> list[Action]:
+def _deployable(db: Database | Any | None) -> set[str] | None:
+    """Return the installed apps recorded as running; ``None`` when the database cannot be read."""
+    if db is None:
+        return None
+    try:
+        rows = db.connection().execute(
+            "SELECT id FROM apps WHERE installed = 1 AND desired_state = 'running'"
+        ).fetchall()
+    except sqlite3.Error:
+        return None
+    return {row[0] for row in rows}
+
+
+def _app_actions(projects: Mapping[str, str], live: set[str], installed: set[str] | None,
+                 deployable: set[str] | None) -> list[Action]:  # fmt: skip
     out: list[Action] = []
-    for app, project in sorted(projects.items()):
-        # Every old container stops before any old network is removed; only the installed apps
-        # are deployed again afterwards.
+    for project in sorted(projects.values()):
+        # Every old container stops before any old network is removed.
         out.append(Action(KIND_REMOVE, f"project:{project}", f"stop and remove the {project} containers"))
-        if installed is None:
+    if deployable is None or installed is None:
+        # What has to run again is unknown; an earlier pass may already have removed the old
+        # project whose app is now down, so every app it touched is retried or reported.
+        for app in sorted(projects):
             out.append(Action(KIND_APP, app, f"deploy {naming.project(app)}",
                               "the app list could not be read"))
-            continue
-        if app not in installed:
-            continue
+        return out
+    for app in sorted(installed):
+        project = naming.project(app)
+        if project in live:
+            continue  # an earlier pass already deployed it onto the new networks
+        if app not in deployable:
+            continue  # recorded as stopped: the project stays down, like every other stop
         kind = KIND_VPN if app == "vpn" else KIND_APP
-        out.append(Action(kind, app, f"deploy {naming.project(app)} onto the new networks, wait healthy"))
+        out.append(Action(kind, app, f"deploy {project} onto the new networks, wait healthy"))
         out.append(Action(KIND_DOCKERAPI, app, f"remove the old {OLD_PREFIX}{app}-{naming.DOCKERAPI_KEY} volume"))
     return out
 
 
-def _network_actions(docker: Any, settings: Settings,
-                     db: Database | Any | None, projects: Mapping[str, str]) -> list[Action]:  # fmt: skip
-    # The old default network is always a candidate: an interrupted run may have rewritten the
-    # stored name already, while the network itself still holds the subnet the new one needs.
+def _network_actions(docker: Any, settings: Settings, db: Database | Any | None,
+                     projects: Mapping[str, str], installed: set[str] | None) -> list[Action]:  # fmt: skip
+    # Candidate names come from the stored values and from what an earlier pass already rewrote:
+    # the settings rewrite replaces ``cs-*`` rows with ``hull-*`` while the networks themselves keep
+    # the old spelling until this action runs, so both spellings are inspected. Only names that
+    # carry the old tag are candidates; a current or custom name is never removed.
     names: set[str] = {OLD_PACKAGE}
-    stored = settings.network.name
-    if stored == OLD_PACKAGE or (stored.startswith(OLD_PREFIX) and _has_old_token(stored)):
-        names.add(stored)
     rows: Iterable[Any] = ()
     if db is not None:
         try:
             rows = db.connection().execute("SELECT stack, network FROM stack_networks").fetchall()
         except sqlite3.Error:
             rows = ()
-    for row in rows:
-        name = row[1]
-        if name == OLD_PACKAGE or name.startswith(OLD_PREFIX):
-            names.add(name)
-    for app, project in projects.items():
-        names.add(f"{OLD_PREFIX}{app}")
-        names.add(f"{OLD_PREFIX}{app}-vpn")
-        if project != f"{OLD_PREFIX}{app}":
-            names.add(project)
+    values = [settings.network.name, *(row[1] for row in rows), *projects.values()]
+    values.extend(f"{OLD_PREFIX}{app}" for app in (installed or ()))
+    for value in values:
+        if _has_old_token(value):
+            names.add(value)
+        previous = old_name(value)
+        if previous is not None:
+            names.add(previous)
     out: list[Action] = []
     existing: list[str] = []
+    foreign: list[str] = []
     for name in sorted(names):
-        if docker.network_inspect(name) is None:
+        info = docker.network_inspect(name)
+        if info is None:
             continue
         existing.append(name)
-        out.append(Action(KIND_NETREMOVE, name, f"remove the old network {name}"))
+        labels = {str(k): str(v) for k, v in (info.get("Labels") or {}).items()}
+        if managed_labels(labels):
+            out.append(Action(KIND_NETREMOVE, name, f"remove the old network {name}"))
+        elif labels.get(PROJECT_LABEL) == OLD_PACKAGE:
+            # The adopted v1 network carries no StackHull label; its Compose project label still
+            # proves it belongs to the predecessor this release replaces.
+            out.append(Action(KIND_NETREMOVE, name, f"remove the old v1 network {name}"))
+        else:
+            foreign.append(name)
+            out.append(Action(KIND_REPORT, f"net:{name}",
+                              f"{name} names the old tag but is not managed by this install; left unchanged"))
     # The new network carries the same subnets, so it is only created once every old one is gone.
+    stored = settings.network.name
     target = naming.PACKAGE if stored == OLD_PACKAGE else stored
     if (existing or projects) and docker.network_inspect(target) is None:
-        out.append(Action(KIND_NETWORK, target, f"create the {target} network"))
+        blocked = None
+        if foreign:
+            blocked = (f"the old network {', '.join(foreign)} is not managed by this install; "
+                       "remove it by hand before the new network can use its address space")
+        out.append(Action(KIND_NETWORK, target, f"create the {target} network", blocked))
     return out
 
 
@@ -690,10 +740,22 @@ class LiveOps:
 
     def _do_netremove(self, action: Action) -> None:
         name = action.key
+        docker = self.rt.docker
         try:
-            self.rt.docker.network_remove(name)
+            docker.network_remove(name)
+        except UnmanagedRefused:
+            # The adopted v1 network has no StackHull label; its Compose project label is the
+            # ownership proof the v1 helper checks, and the rename replaces it either way.
+            try:
+                docker.v1_network_remove(name)
+            except UnmanagedRefused:
+                raise HostMigrationError(
+                    f"old network {name} is not managed by this install; remove it by hand"
+                ) from None
+            except DockerError as exc:
+                raise HostMigrationError(f"old network {name} could not be removed ({exc})") from None
         except DockerError as exc:
-            if self.rt.docker.network_inspect(name) is not None:
+            if docker.network_inspect(name) is not None:
                 raise HostMigrationError(f"old network {name} could not be removed ({exc})") from None
 
     def _do_vpn(self, action: Action) -> None:
@@ -887,10 +949,19 @@ def execute(rt: Any, *, plan: Plan | None = None, ops: Any | None = None, ctx: A
     plan = plan_host(rt.docker, paths, rt.settings, rt.db) if plan is None else plan
     path = journal_path(paths)
     journal = Journal.load(path)
+    ops = LiveOps(rt, ctx) if ops is None else ops
     if not plan.actions:
-        # Nothing on the host needs renaming; a journal left by an earlier release is stale.
-        if journal is not None:
-            journal.remove()
+        if journal is None:
+            return plan
+        # No old object is left, but an earlier pass journalled work it never verified. The host
+        # may have finished anyway (an app redeployed by hand); verification decides, so a
+        # journal that reports an unfinished migration is never dropped unproven.
+        recorded = journal.data.get("row_counts") or _table_counts(rt.db)
+        problems = ops.verify(plan, recorded)
+        if problems:
+            journal.set("verify", "blocked", "verification", "; ".join(problems))
+            raise HostMigrationError("verification failed: " + "; ".join(problems))
+        journal.remove()
         return plan
     baseline = _table_counts(rt.db)
     if journal is None:
@@ -904,7 +975,6 @@ def execute(rt: Any, *, plan: Plan | None = None, ops: Any | None = None, ctx: A
         raise HostMigrationBlocked(reasons)
     if not plan.known:
         raise HostMigrationError("the plan contains an action this release does not know")
-    ops = LiveOps(rt, ctx) if ops is None else ops
     for action in plan.pending:
         if journal.done(action.id):
             continue
@@ -934,10 +1004,18 @@ def start_host_migration(rt: Any) -> None:
     """Run the migration at startup when old objects exist; the cheap path writes nothing."""
     plan = plan_host(rt.docker, rt.paths, rt.settings, rt.db)
     path = journal_path(rt.paths)
+    journal = Journal.load(path)
+    unfinished = journal is not None and any(
+        step.get("state") != "done" for step in journal.data["steps"].values()
+    )
     if not plan.actions:
-        journal = Journal.load(path)
-        if journal is not None:  # nothing left to rename: an older journal is stale
-            journal.remove()
+        if not unfinished:
+            if journal is not None:  # nothing left to rename: an older journal is stale
+                journal.remove()
+            return
+        # The journal reports work the current host no longer shows. The job verifies before the
+        # journal is dropped, so an app left down by an interrupted pass still surfaces.
+        rt.runner.run_inline(KIND, {"source": "startup"}, actor="system")
         return
     if plan.blocked:
         journal = Journal.load(path) or Journal(path, {
