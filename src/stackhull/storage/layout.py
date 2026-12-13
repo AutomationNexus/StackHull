@@ -75,6 +75,24 @@ def declared_mounts(paths: Any) -> tuple[DeclaredMount, ...]:
     return tuple(out)
 
 
+def app_declared_paths(paths: Any) -> tuple[DeclaredMount, ...]:
+    """Return the app binds that name their own source: ``app:<id>:<container>:<target>`` keys with a path.
+
+    These are data mounts an operator pointed at a volume or share instead of ``data_root``; the
+    deploy gates resolve them per app (``redeploy.app_declared_mounts``), and the doctor's
+    ``storage.app_mountpoint`` check lists them, so a missing volume is visible before an app
+    refuses to start. Doctor only: one app's absent volume never blocks another app's install.
+    """
+    from stackhull.core.mountinfo import split_app_key
+
+    mounts = getattr(paths, "mounts", None) or {}
+    return tuple(
+        DeclaredMount(key, req.path, req)
+        for key, req in sorted(mounts.items())
+        if req.path and split_app_key(key) is not None
+    )
+
+
 def mount_problem(declared: DeclaredMount, observation: MountObservation) -> str:
     """Return the operator-facing refusal: the path, what the table shows, and the action to take."""
     return (

@@ -216,3 +216,19 @@ def test_a_stale_stored_stalwart_group_loads_and_migration_2060_deletes_it(tmp_p
     assert conn.execute("SELECT 1 FROM settings WHERE key = 'stalwart'").fetchone() is None
     assert store.load().backups is not None
     db.close()
+
+
+def test_site_identity_is_a_validated_slug_and_a_display_name():
+    from stackhull.core.settings import SiteSettings
+
+    assert SiteSettings() == SiteSettings(id=None, name=None)
+    assert SiteSettings(id=" Node-B ", name=" Node B ").model_dump() == {"id": "node-b", "name": "Node B"}
+    for bad in ("-node", "node-", "node_b", "node b", "NODE-B!", "a" * 33, ""):
+        with pytest.raises(ValidationError):
+            SiteSettings(id=bad)
+    assert SiteSettings(id="a").id == "a" and SiteSettings(id="a" * 32).id == "a" * 32
+    with pytest.raises(ValidationError):
+        SiteSettings(name="Node B")  # a display name without an id has nothing to label
+    for bad in ("", "  ", "a\nb", "x" * 65):
+        with pytest.raises(ValidationError):
+            SiteSettings(id="node-b", name=bad)

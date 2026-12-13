@@ -23,6 +23,7 @@ const ROUTES: [string, string][] = [
   ['settings-external-routes', '/settings/external-routes'],
   ['settings-notifications', '/settings/notifications'],
   ['settings-auth', '/settings/auth'],
+  ['settings-site', '/settings/site'],
   ['settings-updates', '/settings/updates'],
   ['settings-backups', '/settings/backups'],
   ['settings-registries', '/settings/registries'],
