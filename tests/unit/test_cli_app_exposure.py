@@ -116,9 +116,9 @@ def test_the_exposure_the_app_is_on_is_no_move(world, capsys):
 
 
 def test_without_the_flag_the_command_still_lists_the_settings(world, capsys):
-    """Sonarr declares no settings, so the listing names that and points at the extra-env flag."""
-    install(world, "sonarr", "domain")
-    assert world.run("app", "settings", "sonarr") == 0
+    """Bazarr declares no settings, so the listing names that and points at the extra-env flag."""
+    install(world, "bazarr", "domain")
+    assert world.run("app", "settings", "bazarr") == 0
     assert ("this app declares no settings; extra environment variables are available with --env NAME=VALUE"
             in capsys.readouterr().out)  # fmt: skip
 

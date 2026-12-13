@@ -16,12 +16,13 @@ services:
       INIT_PORT: '5369'
       INIT_USERNAME: admin
       INSECURE: 'true'
+      TZ: Etc/UTC
     image: ghcr.io/wg-easy/wg-easy@sha256:e2dfccdb3838283f157292a7a94307ab53252af2bf7f55d5c29e8f7a52c38aaf
     labels:
       io.stackhull.app: wg-easy
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:aeddec2373baab36c173d8de61ab255459c4f3e99bbaa6caad82501be0b2544d
+      io.stackhull.render-hash: sha256:5482d0afb32e38b58267030c33a07b67b65b515914c2cebdfb553a7d78027e9d
       io.stackhull.rev: '1'
       io.stackhull.service: wg-easy
       io.stackhull.tag: 15.5.0

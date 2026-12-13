@@ -27,7 +27,7 @@ def test_the_manifest_is_in_the_registry_with_its_settings():
     assert m.auth.default == "app" and m.login_policy and m.sso_mode == "sso+strict"
     assert m.install_auth_mode == "sso+strict" and "sso+bypass" in m.auth_allowed
     assert m.auth.bypass_paths == ("/v1", "/health")
-    assert m.settings_extra_env.enabled and len(m.settings) == 14
+    assert m.settings_extra_env.enabled and len(m.settings) == 22
 
 
 def test_the_rendered_command_is_the_image_default():
@@ -44,6 +44,9 @@ READ_BY_THE_PIN = frozenset({
     "LB_STRATEGY", "SESSION_DURATION_MS", "CCFLARE_DISABLE_COMBO_SESSION_FALLBACK", "RETRY_ATTEMPTS", "RETRY_DELAY_MS",
     "RETRY_BACKOFF", "STORE_PAYLOADS", "DATA_RETENTION_DAYS", "REQUEST_RETENTION_DAYS", "LOG_LEVEL", "LOG_FORMAT",
     "NIGHT_WINDOW", "NIGHT_TZ", "HEALTH_DETAIL_ENABLED",
+    "BETTER_CCFLARE_MODELS_REFRESH_HOURS", "CF_PRICING_REFRESH_HOURS", "CF_PRICING_OFFLINE",
+    "BETTER_CCFLARE_AUTO_VACUUM", "USAGE_POLL_INTERVAL_MS", "CCFLARE_STREAM_READ_TIMEOUT_MS",
+    "CCFLARE_POOL_EXHAUSTED_STATUS", "ALERT_DAILY_SPEND_USD",
 })  # fmt: skip
 
 

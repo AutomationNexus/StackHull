@@ -15,10 +15,22 @@ containers:
         repo: FlareSolverr/FlareSolverr
     runs_as: image
     web_port: 8191
-    env:
-      LOG_LEVEL: info
-      LOG_HTML: "false"
-      CAPTCHA_SOLVER: none
+settings:
+  - { key: log_level, env: LOG_LEVEL, type: enum, choices: [info, debug, warning, error], default: info, label: Log level }
+  - { key: log_html, env: LOG_HTML, type: bool, default: false, label: Log HTML,
+      help: Writes every fetched page to the log; useful while debugging one site. }
+  - { key: captcha_solver, env: CAPTCHA_SOLVER, type: enum, choices: [none, hcaptcha-solver], default: none,
+      label: CAPTCHA solver, help: hcaptcha-solver needs the solver's service and key configured in the app. }
+  - { key: headless, env: HEADLESS, type: bool, default: true, label: Headless browser,
+      help: Runs the browser without a visible window. Only turn it off for debugging on a desktop session. }
+  - { key: disable_media, env: DISABLE_MEDIA, type: bool, default: false, label: Skip images and CSS,
+      help: "Blocks images, stylesheets and other media so challenge pages load faster and use less bandwidth." }
+  - { key: browser_wait_timeout, env: BROWSER_WAIT_TIMEOUT, type: int, default: 1, min: 1,
+      label: Browser wait (seconds), help: Seconds to wait for a page to reach the expected state on each attempt. }
+  - { key: prometheus_enabled, env: PROMETHEUS_ENABLED, type: bool, default: false, label: Prometheus metrics,
+      help: Serves metrics on port 8192 inside the container; StackHull does not scrape that port. }
+  - { key: browser_lang, env: LANG, type: string, label: Browser language,
+      help: An Accept-Language value such as en_GB; unset keeps the image default. }
 capabilities: [vpn]
 exposure: { default: internal, allowed: [internal] }
 health: { http: { container: main, port: 8191, path: /health, expect: [200] }, timeout: 120 }

@@ -27,6 +27,9 @@ containers:
       - { kind: config, subpath: blobs, target: /blobs }
       - { kind: config, subpath: generated, target: /generated }
       - { kind: data, target: /homeserver/data, read_only: true }
+settings:
+  - { key: external_host, env: STASH_EXTERNAL_HOST, type: string, label: External host,
+      help: The host Stash writes into the links it generates. Leave it unset behind the StackHull proxy. }
 exposure: { default: domain, allowed: [internal, lan, domain] }
 auth: { default: app }
 own_login: true

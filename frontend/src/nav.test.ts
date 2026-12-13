@@ -4,7 +4,7 @@ import { NAV, NAV_ICONS } from './nav'
 // The table is grouped into six sections; the exact sequence is the sidebar's reading order. It has the
 // Needs attention entry straight after Dashboard; Network map right after Networks & ports; and
 // Logs right after Jobs.
-test('the nav is 26 entries in six sections, in table order', () => {
+test('the nav is 27 entries in six sections, in table order', () => {
   expect(NAV).toEqual([
     { path: '/', label: 'Dashboard', section: 'Overview' },
     { path: '/attention', label: 'Needs attention', section: 'Overview' },
@@ -23,6 +23,7 @@ test('the nav is 26 entries in six sections, in table order', () => {
     { path: '/settings/domain', label: 'Domain & certs', section: 'Networking' },
     { path: '/settings/dns', label: 'DNS', section: 'Networking' },
     { path: '/settings/external-routes', label: 'External routes', section: 'Networking' },
+    { path: '/settings/general', label: 'General', section: 'Settings' },
     { path: '/settings/storage', label: 'Storage', section: 'Settings' },
     { path: '/settings/backups', label: 'Backups', section: 'Settings' },
     { path: '/settings/updates', label: 'Updates', section: 'Settings' },

@@ -2937,6 +2937,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/general": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get General Settings
+         * @description Return the general group.
+         */
+        get: operations["get_general_settings_api_settings_general_get"];
+        /**
+         * Put General Settings
+         * @description Patch the general group.
+         */
+        put: operations["put_general_settings_api_settings_general_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/media": {
         parameters: {
             query?: never;
@@ -4285,6 +4309,7 @@ export interface components {
             certs: components["schemas"]["CertsSettingsResponse"];
             dns: components["schemas"]["DnsSettingsResponse"];
             edge: components["schemas"]["EdgeSettingsResponse"];
+            general: components["schemas"]["GeneralSettingsResponse"];
             media: components["schemas"]["MediaSettingsResponse"];
             network: components["schemas"]["NetworkSettingsResponse"];
             paths: components["schemas"]["PathsSettingsResponse"];
@@ -6776,6 +6801,32 @@ export interface components {
             reason: "major" | "unverified" | "held" | "untested";
             /** Tag */
             tag: string;
+        };
+        /**
+         * GeneralSettings
+         * @description System-wide behaviour every app container inherits.
+         */
+        GeneralSettings: {
+            /** Timezone */
+            timezone?: string;
+        };
+        /** GeneralSettingsPatch */
+        GeneralSettingsPatch: {
+            /** Timezone */
+            timezone?: string | null;
+        };
+        /** GeneralSettingsResponse */
+        GeneralSettingsResponse: {
+            /** Read Only */
+            read_only: string[];
+            /**
+             * Read Only Reasons
+             * @default {}
+             */
+            read_only_reasons: {
+                [key: string]: string;
+            };
+            values: components["schemas"]["GeneralSettings"];
         };
         /**
          * GenerationPreflight
@@ -14938,6 +14989,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EdgeSettingsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_general_settings_api_settings_general_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeneralSettingsResponse"];
+                };
+            };
+        };
+    };
+    put_general_settings_api_settings_general_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GeneralSettingsPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeneralSettingsResponse"];
                 };
             };
             /** @description Validation Error */

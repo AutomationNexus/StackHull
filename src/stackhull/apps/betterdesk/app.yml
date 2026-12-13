@@ -115,6 +115,21 @@ sidecars:
       DOCKER: "true"
       ADMIN_USERNAME: admin
     health: { http: { container: server, port: 21114, path: /api/health, expect: [200] } }
+settings:
+  - { key: enrollment_mode, env: ENROLLMENT_MODE, container: server, type: enum, default: open,
+      choices: [open, managed, locked], label: Device enrollment mode,
+      help: open lets any client register; managed queues new devices for approval; locked refuses them. }
+  - { key: always_use_relay, env: ALWAYS_USE_RELAY, container: server, type: bool, default: false,
+      label: Relay every connection, help: Skips direct peer-to-peer connections and relays every session through this host. }
+  - { key: p2p_first, env: P2P_FIRST, container: server, type: bool, default: true, label: Try peer-to-peer first,
+      help: Waits for a direct connection before answering through the relay. Turn off to prefer the relay immediately. }
+  - { key: signal_rate_limit_per_ip, env: SIGNAL_RATE_LIMIT_PER_IP, container: server, type: int, default: 20, min: 0,
+      label: Signal registrations per IP/minute,
+      help: Limits signal registrations per client each minute; 0 disables the limit. }
+  - { key: peer_timeout, env: PEER_TIMEOUT_SECS, container: server, type: int, default: 15, min: 1,
+      label: Peer offline timeout (seconds), help: Seconds before a peer is marked offline. Raise it for slow networks. }
+  - { key: session_idle_timeout, env: SESSION_IDLE_TIMEOUT, type: int, default: 1800000, min: 1,
+      label: Console idle timeout (ms), help: Milliseconds a console session may sit idle. 1800000 is 30 minutes. }
 exposure: { default: domain, allowed: [internal, lan, domain] }
 auth: { default: app }
 own_login: true

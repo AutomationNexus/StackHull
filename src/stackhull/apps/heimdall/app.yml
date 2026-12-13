@@ -20,6 +20,13 @@ containers:
     listens: [443, 9000]
     mounts:
       - { kind: config, subpath: config, target: /config }
+settings:
+  - { key: allow_internal_requests, env: ALLOW_INTERNAL_REQUESTS, type: bool, default: false,
+      label: Allow lookups to private addresses,
+      help: Heimdall blocks icon and metadata lookups to private or reserved addresses. Enable only when it must
+        reach LAN services; it widens what the app may fetch. }
+  - { key: app_locale, env: APP_LOCALE, type: string, default: en, max_length: 16, label: Application locale,
+      help: The app's language. Keep en unless the language code is known to ship with this release. }
 capabilities: [vpn]
 # no login enabled by StackHull (upstream has an optional htpasswd / Laravel login that is off here): a LAN port
 # would skip the StackHull sign-in, so it is internal-only or on the domain

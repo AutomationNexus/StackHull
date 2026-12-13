@@ -11,13 +11,14 @@ services:
       CUSTOM_PORT: '3010'
       PGID: '911'
       PUID: '911'
+      TZ: Etc/UTC
       UMASK: '002'
     image: lscr.io/linuxserver/firefox@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: firefox
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:3f536e1c08adb67f03bdd2f0b0b8781f328ac12e88b8fb3c04bf1a4c2d023f2d
+      io.stackhull.render-hash: sha256:a868f5849df3061f38b8f41e93fe8db3c3f5602a27f315046206e8246af786c6
       io.stackhull.rev: '1'
       io.stackhull.service: firefox
       io.stackhull.tag: 1161.0.1

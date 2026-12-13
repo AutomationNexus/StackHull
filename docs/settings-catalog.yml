@@ -1,0 +1,275 @@
+# The settings review record: which upstream image tag was reviewed, and which declared
+# variables stay fixed. Generated once from the manifests; edited by hand from here on.
+# tests/unit/test_settings_catalog.py keeps it honest. See docs/settings-catalog.md.
+apps:
+  adguard:
+    fixed: {}
+    reviewed_image: v1.0.2
+  alloy:
+    fixed: {}
+    reviewed_image: v1.22.0
+  audiobookshelf:
+    fixed: {}
+    reviewed_image: 2.38.0
+  autobrr:
+    fixed:
+      AUTOBRR__TRUSTED_PROXIES: the edge is the only proxy allowed to set the client
+        address
+    reviewed_image: v1.92.0
+  bazarr:
+    fixed: {}
+    reviewed_image: v1.6.2-ls375
+  better-ccflare:
+    fixed:
+      BETTER_CCFLARE_DB_PATH: a path under the config mount
+      BETTER_CCFLARE_LOG_DIR: a path under the config mount
+      NODE_ENV: the image's own runtime mode
+      XDG_CONFIG_HOME: a config path StackHull owns
+    reviewed_image: 3.6.23
+  betterdesk:
+    fixed:
+      ADMIN_USERNAME: the login account StackHull provisions
+      API_KEY_PATH: where the generated API key lives
+      BETTERDESK_API_PORT: the API port its health probe expects
+      BETTERDESK_API_URL: the app's internal API address on the StackHull network
+      CDAP_PORT: the CDAP port its health checks count
+      CLIENT_API_PORT: the client API port its health checks count
+      DATA_DIR: a config path StackHull owns
+      DB_PATH: a path under a mount StackHull owns
+      DOCKER: marks the container so the app's own controls behave in Docker
+      ENCRYPTED_ONLY: off would turn session encryption off on a remotely reachable
+        app
+      MAP_CDAP_PORT: a published-to-container port mapping
+      MAP_CLIENT_API_PORT: a published-to-container port mapping
+      MAP_RELAY_SERVICE_PORT: a published-to-container port mapping
+      MAP_TCP_UDP_SERVICE_PORT: a published-to-container port mapping
+      MAP_WEB_CONSOLE_PORT: a published-to-container port mapping
+      MAP_WS_RELAY_PORT: a published-to-container port mapping
+      MAP_WS_SIGNAL_PORT: a published-to-container port mapping
+      NAT_SERVICE_PORT: the NAT service port clients are given
+      NODE_ENV: the image's own runtime mode
+      PORT: the listen port its health probe and route expect
+      PUB_KEY_PATH: where the generated public key lives
+      RELAY_SERVERS: clients are pointed at the group's shared name
+      RELAY_SERVICE_PORT: the relay port clients and the forwarders use
+      RUSTDESK_PATH: where the app's files live under the config mount
+      SERVER_BACKEND: the protocol mode StackHull provisions around
+      TCP_UDP_SERVICE_PORT: the TCP/UDP service port clients and the forwarders use
+      WEB_CONSOLE_PORT: the WebConsole port the edge route and probes expect
+      WS_HBBR_HOST: the WebSocket bind the nginx bridge expects
+      WS_HBBR_PORT: the WebSocket host port the nginx bridge expects
+      WS_HBBS_HOST: the WebSocket bind the nginx bridge expects
+      WS_HBBS_PORT: the WebSocket host port the nginx bridge expects
+      WS_RELAY_PORT: the relay port its health checks count
+      WS_SIGNAL_PORT: the signalling port its health checks count
+    reviewed_image: 3.6.20
+  byparr:
+    fixed: {}
+    reviewed_image: 3.1.1
+  chrome:
+    fixed: {}
+    reviewed_image: 158.0.8127.107-1-ls143
+  cleanuparr:
+    fixed: {}
+    reviewed_image: 2.11.3
+  code-server:
+    fixed:
+      DEFAULT_WORKSPACE: the workspace directory under the managed mounts
+    reviewed_image: 4.149.0-ls381
+  cortendesk:
+    fixed:
+      APP_URL: the public URL its clients are told to use, computed from the route
+      CORTENDESK_ADMIN_USER: the login account StackHull provisions
+      CORTENDESK_ID_SERVER: clients are pointed at the group's shared name
+      CORTENDESK_RELAY_SERVER: clients are pointed at the group's shared name
+    reviewed_image: 1.24.0
+  crossseed:
+    fixed: {}
+    reviewed_image: 6.13.9
+  firefox:
+    fixed: {}
+    reviewed_image: 1161.0.1
+  flaresolverr:
+    fixed: {}
+    reviewed_image: v3.5.2
+  grafana:
+    fixed:
+      GF_PLUGINS_PREINSTALL_DISABLED: no plugin downloads at start; the image runs
+        offline
+      GF_SECURITY_ADMIN_USER: the login account StackHull provisions
+      GF_SERVER_ROOT_URL: the route's public URL, so links and redirects stay on it
+    reviewed_image: 13.3.2
+  heimdall:
+    fixed: {}
+    reviewed_image: v2.8.5-ls376
+  homepage:
+    fixed:
+      HOMEPAGE_ALLOWED_HOSTS: the route host, so Homepage answers it
+      PGID: the media group StackHull grants on the mounts
+      PUID: the media user StackHull grants on the mounts
+    reviewed_image: v2.9.1
+  immich:
+    fixed:
+      DB_DATABASE_NAME: the database its backups expect
+      DB_HOSTNAME: the database sidecar's name on the StackHull network
+      DB_USERNAME: the database account the app and its dumps share
+      IMMICH_MACHINE_LEARNING_URL: the ML sidecar's name on the StackHull network
+      IMMICH_MEDIA_LOCATION: a media path under the managed mounts
+      IMMICH_TRUSTED_PROXIES: the edge is the only proxy allowed to set the client
+        address
+      POSTGRES_DB: the database its backups expect
+      POSTGRES_INITDB_ARGS: fixed encoding/locale so restores stay faithful
+      POSTGRES_USER: the database account the app and its dumps share
+      REDIS_HOSTNAME: the Redis sidecar's name on the StackHull network
+    reviewed_image: v3.4.2
+  jackett:
+    fixed: {}
+    reviewed_image: 0.25.109
+  jellyfin:
+    fixed: {}
+    reviewed_image: 12.4.20261026-211555
+  lidarr:
+    fixed:
+      PORT: the listen port its health probe and route expect
+      URL: the sidecar's internal app address and port
+    reviewed_image: 3.1.6.5079-ls51
+  loki:
+    fixed: {}
+    reviewed_image: 3.7.11
+  maintainerr:
+    fixed: {}
+    reviewed_image: 3.33.0
+  ntfy:
+    fixed:
+      NTFY_BASE_URL: the internal base URL the metrics store links with
+    reviewed_image: v2.38.3
+  paperless:
+    fixed:
+      PAPERLESS_ADMIN_USER: the login account StackHull provisions
+      PAPERLESS_ALLAUTH_TRUSTED_PROXY_COUNT: how many proxy hops to trust, which follows
+        the exposure
+      PAPERLESS_REDIS: the Redis sidecar's URL on the StackHull network
+      PAPERLESS_TIKA_ENABLED: the Tika sidecars it runs stay switched on together
+      PAPERLESS_TIKA_ENDPOINT: the Tika sidecar's name on the StackHull network
+      PAPERLESS_TIKA_GOTENBERG_ENDPOINT: the Gotenberg sidecar's name on the StackHull
+        network
+      PAPERLESS_URL: the route's public URL; CSRF and links must match it
+    reviewed_image: 3.5.1
+  plex:
+    fixed:
+      VERSION: the image pin; StackHull updates the image, not this
+    reviewed_image: 1.43.6.11212-fa660d0cd-ls336
+  portainer:
+    fixed: {}
+    reviewed_image: 2.45.4-alpine
+  profilarr:
+    fixed:
+      AUTH: the app's own login stays on; StackHull's sign-in decides who gets through
+    reviewed_image: 2.3.1
+  prometheus:
+    fixed: {}
+    reviewed_image: v3.16.0
+  prowlarr:
+    fixed:
+      PORT: the listen port its health probe and route expect
+      URL: the sidecar's internal app address and port
+    reviewed_image: 3.1.0.5799-ls171
+  qbittorrent:
+    fixed:
+      DOCKER_MODS: the add-on set the image was pinned with
+      EXPORTER_PORT: the exporter sidecar's port, scraped by Prometheus
+      QBITTORRENT_BASE_URL: the app's internal address on the StackHull network
+      QBITTORRENT_COOKIE_NAME: names its session cookie after the URL's scheme
+    reviewed_image: 5.3.1-libtorrentv1
+  radarr:
+    fixed:
+      PORT: the listen port its health probe and route expect
+      URL: the sidecar's internal app address and port
+    reviewed_image: 7.0.3.10918-ls330
+  rustdesk:
+    fixed:
+      KEY: the relay key pair, which StackHull generates and keeps
+    reviewed_image: 1.1.16
+  sabnzbd:
+    fixed:
+      PORT: the listen port its health probe and route expect
+      URL: the sidecar's internal app address and port
+    reviewed_image: 5.1.3-ls284
+  seerr:
+    fixed: {}
+    reviewed_image: v3.5.2
+  sftpgo:
+    fixed:
+      SFTPGO_DATA_PROVIDER__CREATE_DEFAULT_ADMIN: the admin seeding step; the account
+        is StackHull's
+      SFTPGO_DEFAULT_ADMIN_USERNAME: the login account StackHull provisions
+      SFTPGO_HTTPD__BINDINGS__0__CLIENT_IP_HEADER_DEPTH: how deep in the header list
+        the client address sits
+      SFTPGO_HTTPD__BINDINGS__0__CLIENT_IP_PROXY_HEADER: the header the edge sets
+        the client address in
+      SFTPGO_HTTPD__BINDINGS__0__PORT: the port its health probe and edge route expect
+      SFTPGO_HTTPD__BINDINGS__0__PROXY_ALLOWED: the edge network is the only proxy
+        allowed to set the client address
+      SFTPGO_SFTPD__BINDINGS__0__PORT: the SFTP port the forwarders and probes expect
+    reviewed_image: v2.8.0-alpine-slim
+  snappymail:
+    fixed: {}
+    reviewed_image: v3.2.1
+  sonarr:
+    fixed:
+      PORT: the listen port its health probe and route expect
+      URL: the sidecar's internal app address and port
+    reviewed_image: 4.0.20.3014-ls8
+  stalwart:
+    fixed: {}
+    reviewed_image: v0.15.5
+  stash:
+    fixed:
+      STASH_CACHE: a path under a mount StackHull owns
+      STASH_GENERATED: a path under a mount StackHull owns
+      STASH_METADATA: a path under a mount StackHull owns
+      STASH_STASH: a library path StackHull owns
+    reviewed_image: v0.32.0
+  tautulli:
+    fixed: {}
+    reviewed_image: v2.19.1-ls254
+  threadfin:
+    fixed: {}
+    reviewed_image: 1.2.37
+  traefik:
+    fixed: {}
+    reviewed_image: v3.7.19
+  trawl:
+    fixed:
+      MITM_CA_DIR: the proxy CA store StackHull creates
+      MITM_HOST: the intercepting proxy's loopback bind
+      MITM_PORT: the intercepting proxy's port, counted by the VPN checks
+      PORT: the listen port its health probe and route expect
+      REDIS_URL: the Redis sidecar's URL on the StackHull network
+    reviewed_image: 1.13.0
+  uptime-kuma:
+    fixed:
+      UPTIME_KUMA_DB_TYPE: the snapshot and backup model expect SQLite
+    reviewed_image: 2.5.13
+  vaultwarden:
+    fixed:
+      DOMAIN: the route's public URL; push and links must match it
+      ROCKET_PORT: the listen port its health probe and route expect
+    reviewed_image: 1.37.5
+  wg-easy:
+    fixed:
+      DISABLE_IPV6: part of the VPN's address plan
+      INIT_HOST: the VPN's initial address plan
+      INIT_PORT: the wizard port StackHull's setup step uses
+      INIT_USERNAME: the identity StackHull gives the app while setting it up
+      INSECURE: TLS is terminated at the edge; the app's own plain listener must stay
+        off
+    reviewed_image: 15.5.0
+  whisparr:
+    fixed: {}
+    reviewed_image: v2-2.3.0-release.455
+  wizarr:
+    fixed:
+      HOME: a config path StackHull owns
+      TRUST_PROXY_HEADERS: the edge is the only proxy allowed to set the client address
+    reviewed_image: v2026.12.0

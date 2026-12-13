@@ -13,16 +13,24 @@ services:
       lidarr-exporter:
         condition: service_started
     environment:
+      LIDARR__APP__INSTANCENAME: Lidarr
       LIDARR__AUTH__APIKEY: ${HULL_SECRET__API_KEY:?missing}
+      LIDARR__LOG__ANALYTICSENABLED: 'true'
+      LIDARR__LOG__DBENABLED: 'false'
+      LIDARR__LOG__LEVEL: info
+      LIDARR__LOG__ROTATE: '7'
+      LIDARR__LOG__SIZELIMIT: '1'
+      LIDARR__UPDATE__AUTOMATICALLY: 'true'
       PGID: '911'
       PUID: '911'
+      TZ: Etc/UTC
       UMASK: '002'
     image: lscr.io/linuxserver/lidarr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: lidarr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:e1e7a090009a4779c653fcb3142c0f52bade4c8d6b6af2856dbac7bc3cba9411
+      io.stackhull.render-hash: sha256:14ee3dca9264705eb879910a538d6855d7d706e4dd842e2d93974121ee05236a
       io.stackhull.rev: '1'
       io.stackhull.service: lidarr
       io.stackhull.tag: 3.1.6.5079-ls51
@@ -76,13 +84,14 @@ services:
     environment:
       APIKEY: ${HULL_SECRET__API_KEY:?missing}
       PORT: '9707'
+      TZ: Etc/UTC
       URL: http://lidarr:8686
     image: ghcr.io/onedr0p/exportarr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: lidarr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:e1e7a090009a4779c653fcb3142c0f52bade4c8d6b6af2856dbac7bc3cba9411
+      io.stackhull.render-hash: sha256:14ee3dca9264705eb879910a538d6855d7d706e4dd842e2d93974121ee05236a
       io.stackhull.rev: '1'
       io.stackhull.service: lidarr-exporter
       io.stackhull.tag: v2.3.0

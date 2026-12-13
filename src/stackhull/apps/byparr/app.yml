@@ -19,10 +19,10 @@ containers:
     # the image HEALTHCHECK runs every 15 min and its first check precedes the app's start, so the container stays
     # `starting` long past the health gate (seen on a real host); the /health probe below is the signal
     image_healthcheck: disable
-    # the image reads only its own settings class (pydantic, unknown names ignored): LOG_LEVEL is the one set here, and
+    # the image reads only its own settings class (pydantic, unknown names ignored): LOG_LEVEL is the one it takes, and
     # it writes nothing that needs a mount (v3.1.1 has no screenshot, LOG_HTML or CAPTCHA_SOLVER setting)
-    env:
-      LOG_LEVEL: info
+settings:
+  - { key: log_level, env: LOG_LEVEL, type: enum, choices: [debug, info, warning, error], default: info, label: Log level }
 capabilities: [vpn]
 exposure: { default: internal, allowed: [internal] }
 health: { http: { container: main, port: 8191, path: /health, expect: [200] }, timeout: 120 }

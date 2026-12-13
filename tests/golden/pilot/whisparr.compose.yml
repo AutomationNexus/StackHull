@@ -9,13 +9,14 @@ services:
     environment:
       PGID: '911'
       PUID: '911'
+      TZ: Etc/UTC
       UMASK: '002'
     image: ghcr.io/hotio/whisparr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: whisparr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:b9d7b6dbffa5abd8e69670ae984adcc53a4224d08ab516c7e16d1d24350e5d23
+      io.stackhull.render-hash: sha256:9323dc84d7b349015b930a5d84e34b036e867d3cdb07af5b13da8ff558e8ba27
       io.stackhull.rev: '1'
       io.stackhull.service: whisparr
       io.stackhull.tag: v2-2.3.0-release.455

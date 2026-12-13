@@ -6,13 +6,16 @@ networks:
 services:
   seerr:
     container_name: hull-seerr
+    environment:
+      LOG_LEVEL: debug
+      TZ: Etc/UTC
     image: ghcr.io/seerr-team/seerr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     init: true
     labels:
       io.stackhull.app: seerr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:e8bfe9fef8fc4b6a0d330ea0d6e595a044e3503dbbdc16e3057b0db1946b84dd
+      io.stackhull.render-hash: sha256:b37c14ec0d460f66d81f5716a14c4afeafbde14eeb91f40d2f6ff3458ff8f990
       io.stackhull.rev: '1'
       io.stackhull.service: seerr
       io.stackhull.tag: v3.5.2

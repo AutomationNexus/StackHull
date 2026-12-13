@@ -6,9 +6,10 @@ import ipaddress
 import json
 import logging
 import re
+import zoneinfo
 from collections.abc import Callable
 from datetime import time
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
@@ -65,6 +66,37 @@ class _Group(BaseModel):
 def _gateway_in_subnet(subnet: Any, gateway: Any, what: str) -> None:
     if subnet is not None and gateway is not None and gateway not in subnet:
         raise ValueError(f"{what} gateway {gateway} is outside {subnet}")
+
+
+def host_timezone(localtime: Path | None = None, zone_file: Path | None = None) -> str:
+    """Return the host's IANA time zone, or ``Etc/UTC`` when the host does not name one."""
+    target = (localtime or Path("/etc/localtime")).resolve(strict=False).as_posix()
+    marker = "/zoneinfo/"
+    if marker in target and target.rsplit(marker, 1)[1]:
+        return target.rsplit(marker, 1)[1]
+    try:
+        return (zone_file or Path("/etc/timezone")).read_text(encoding="utf-8").strip() or "Etc/UTC"
+    except OSError:
+        return "Etc/UTC"
+
+
+def _iana_zone(value: str) -> str:
+    try:
+        zoneinfo.ZoneInfo(value)
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+        raise ValueError("must be an IANA time zone name such as Europe/Berlin") from None
+    return value
+
+
+class GeneralSettings(_Group):
+    """System-wide behaviour every app container inherits."""
+
+    timezone: str = Field(default_factory=lambda: host_timezone(), validate_default=True)
+
+    @field_validator("timezone")
+    @classmethod
+    def _zone(cls, v: str) -> str:
+        return _iana_zone(v)
 
 
 _DECLARABLE_ROOTS = frozenset({"config_root", "data_root", "backup_target"})  # paths with a mount
@@ -385,6 +417,7 @@ class DnsSettings(_Group):
 
 
 GROUPS: dict[str, type[_Group]] = {
+    "general": GeneralSettings,
     "paths": PathsSettings,
     "media": MediaSettings,
     "network": NetworkSettings,
@@ -401,6 +434,7 @@ GROUPS: dict[str, type[_Group]] = {
 class Settings(_Group):
     """All groups together."""
 
+    general: GeneralSettings = Field(default_factory=GeneralSettings)
     paths: PathsSettings = PathsSettings()
     media: MediaSettings = MediaSettings()
     network: NetworkSettings = NetworkSettings()
