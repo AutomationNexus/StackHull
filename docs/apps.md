@@ -178,6 +178,13 @@ a contact point, with no operator step. The one exception is a credential only y
 The built-in Traefik dashboard is not one of these apps: it is off by default, and when you turn it on it is
 already served on its own host name behind the StackHull sign-in.
 
+Each install is independent. Give it an identity with Settings, Site (`site.id`, a slug such as
+`node-b`, and an optional `site.name`); the manager's `/api/metrics` then reports it as
+`hull_site_info{site="node-b"}`, next to `hull_apps_total`, `hull_apps_unhealthy`,
+`hull_updates_available` and the daemon's own health. A central observe host can read those
+labels from each site; nothing is sent anywhere until you configure it, and a site keeps working
+without one.
+
 - **Prometheus** ([Apache-2.0](https://github.com/prometheus/prometheus)) runs the upstream image
   `docker.io/prom/prometheus` (pinned, semver `v3.x`) on port 9090. It has no login of its own, so it is never opened
   on the LAN: it defaults to `domain` behind the StackHull login, and `internal` is available on request. Every app that provides `metrics` becomes a

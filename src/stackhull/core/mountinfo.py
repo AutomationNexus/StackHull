@@ -277,6 +277,26 @@ class MountRequirement(_Declaration):
     policy: MountPolicy = "managed"
     identity: MountIdentity | None = None
     sentinel: str | None = None  # a relative directory that must exist inside the mount
+    path: str | None = None  # the source of an ``app:<id>:<container>:<target>`` bind, data mounts only
+
+    @field_validator("path")
+    @classmethod
+    def _path(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value.startswith("/"):
+            raise ValueError("must be an absolute POSIX path")
+        if len(value) > 1024:
+            raise ValueError("must be at most 1024 characters")
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+            raise ValueError("must not contain control characters")
+        value = value.rstrip("/")
+        if not value:
+            raise ValueError("must name a directory below /")
+        if any(part in ("", ".", "..") for part in value.split("/")[1:]):
+            raise ValueError("must not contain empty, '.' or '..' segments")
+        return value
 
     @field_validator("sentinel")
     @classmethod
@@ -294,9 +314,11 @@ class MountRequirement(_Declaration):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        if self.policy == "managed" and (self.identity is not None or self.sentinel is not None):
+        if self.policy == "managed" and (self.identity is not None or self.sentinel is not None
+                                         or self.path is not None):  # fmt: skip
             raise ValueError(
-                "a managed path has no declared identity; use required_external or optional_external"
+                "a managed path has no declared identity, sentinel or source; use "
+                "required_external or optional_external"
             )
         if self.policy == "required_external" and self.identity is None:
             raise ValueError(

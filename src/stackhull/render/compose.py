@@ -21,6 +21,7 @@ from stackhull.apps import dockerapi, linknet, stacknet, vpn
 from stackhull.apps.manifest import V1_LABEL, AppManifest, ContainerSpec, SidecarSpec, on_v1_line, resolved_port
 from stackhull.core import naming
 from stackhull.core.gpu import GPU_MODES
+from stackhull.core.mountinfo import split_app_key
 from stackhull.core.paths import StatePaths
 from stackhull.core.settings import Settings
 from stackhull.docker.images import helper_image, pin_parts
@@ -353,6 +354,7 @@ def _mounts(
 ) -> tuple[list[dict[str, Any]], list[str], list[str]]:
     paths = ctx.settings.paths
     overrides = _mount_sources(manifest, ctx)
+    requirements = getattr(paths, "mounts", None) or {}
     files_dir = f"{ctx.state.stacks.as_posix()}/{manifest.id}/files"
     mounts: list[dict[str, Any]] = []
     managed_dirs: list[str] = []
@@ -364,7 +366,16 @@ def _mounts(
                 mounts.append(_bind(f"{ctx.state.root.as_posix()}/certs/{ctx.cert}", m.target, True))
             continue
         if m.kind == "data":
-            mounts.append(_bind(paths.data_root, m.target, m.read_only))
+            declared_key = f"app:{manifest.id}:{key}:{m.target}"
+            requirement = requirements.get(declared_key)
+            if requirement is None:
+                mounts.append(_bind(paths.data_root, m.target, m.read_only))
+            elif requirement.path:
+                mounts.append(_bind(requirement.path, m.target, m.read_only))
+            else:
+                raise RenderError(
+                    f"app {manifest.id}: mounts entry {declared_key} declares no path for its data mount"
+                )
             continue
         if m.kind == "host":  # custom apps only; the custom-app guardrails judged the source
             mounts.append(_bind(m.source, m.target, m.read_only))
@@ -383,6 +394,12 @@ def _mounts(
             mounts.append(_bind(files_dir + sub, m.target, True))
         else:
             mount_key = f"{key}:{m.target}"
+            declared_key = f"app:{manifest.id}:{mount_key}"
+            if (requirements.get(declared_key) is not None and requirements[declared_key].path):
+                raise RenderError(
+                    f"app {manifest.id}: mounts entry {declared_key} sets 'path' for a config mount; "
+                    "'path' is for data mounts"
+                )
             source = config_mount_source(manifest, key, m, paths.config_root, overrides)
             (override_dirs if mount_key in overrides else managed_dirs).append(source)
             mounts.append(_bind(source, m.target, m.read_only))
@@ -495,6 +512,23 @@ def _environment(
     return env
 
 
+def _check_app_mount_keys(manifest: AppManifest, paths: Any) -> None:
+    """Refuse an app data source that names no data mount of this app.
+
+    A key whose container or target matches nothing would be inert: the render would silently keep
+    ``data_root``, so the operator's declaration would look accepted while nothing used it.
+    """
+    for key, requirement in (getattr(paths, "mounts", None) or {}).items():
+        parts = split_app_key(key)
+        if parts is None or parts[0] != manifest.id or not requirement.path:
+            continue  # another app's key, or a config bind (its ``path`` is refused where it renders)
+        spec = manifest.all_containers.get(parts[1])
+        if spec is None or not any(mo.kind == "data" and mo.target == parts[2] for mo in spec.mounts):
+            raise RenderError(
+                f"app {manifest.id}: mounts entry {key} names no data mount of this app; "
+                "an app data source must match one of its containers' data mount targets")
+
+
 def _check_inputs(manifest: AppManifest, ctx: RenderContext) -> None:
     if ctx.rev < 1:
         raise RenderError("rev must be >= 1")
@@ -534,6 +568,7 @@ def _check_inputs(manifest: AppManifest, ctx: RenderContext) -> None:
     for key, repo in ctx.repos.items():  # a v1 repository comes from the host's inspect data: never trusted raw
         if key not in manifest.all_containers or not _REPO_RE.match(repo):
             raise RenderError(f"app {manifest.id}: malformed v1 image repository for {key}")
+    _check_app_mount_keys(manifest, ctx.settings.paths)
     if ctx.v1_user and not _USER_RE.match(ctx.v1_user):
         raise RenderError(f"app {manifest.id}: malformed v1 user")
 
@@ -649,6 +684,16 @@ def _extra_networks(key: str, ctx: RenderContext) -> dict[str, Any]:
     return out
 
 
+def declared_app_keys(paths: Any) -> tuple[str, ...]:
+    """Every ``app:<id>:<container>:<target>`` key declared in ``paths.mounts``, in a stable order.
+
+    The restart policy and the manager-owned startup need the whole set, not just the required
+    ones: a data mount redirected to any app bind is no longer a ``data_root`` consumer, and an
+    ``optional_external`` redirect must not be mistaken for one.
+    """
+    return tuple(sorted(k for k in (getattr(paths, "mounts", None) or {}) if k.startswith("app:")))
+
+
 def required_mount_keys(paths: Any) -> frozenset[str]:
     """Every ``required_external`` declaration: the roots plus the app binds."""
     apps = {k for k, r in (getattr(paths, "mounts", None) or {}).items()
@@ -672,7 +717,9 @@ def _restart_policy(manifest: AppManifest, key: str, ctx: RenderContext) -> str:
     required = required_mount_keys(ctx.settings.paths)
     if not required:
         return _RESTART
-    consumers = mount_consumers(manifest, ctx.options, required)
+    # every declared app bind shapes the consumer map, so a redirected data mount is never
+    # also counted as a data_root consumer; only the required ones decide the policy
+    consumers = mount_consumers(manifest, ctx.options, declared_app_keys(ctx.settings.paths))
     return "no" if any(key in consumers.get(root, ()) for root in required) else _RESTART
 
 

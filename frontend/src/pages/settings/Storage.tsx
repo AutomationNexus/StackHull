@@ -4,6 +4,7 @@ import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
 import { JobView } from '../../components/JobView'
 import { Setting } from '../../components/settings/Setting'
+import { DataSources } from '../../components/storage/DataSources'
 import { MediaEditor } from '../../components/storage/MediaEditor'
 import { StorageChecks } from '../../components/storage/StorageChecks'
 import { Button } from '../../components/ui/Button'
@@ -32,6 +33,9 @@ export function Storage() {
       {paths.data && media.data ? (
         <>
           <Roots paths={paths.data} media={media.data} onSaved={() => { paths.reload(); media.reload() }} />
+          <Panel title="App data sources">
+            <DataSources paths={paths.data} onSaved={paths.reload} />
+          </Panel>
           <Health busy={running} onJob={start} paths={paths.data} media={media.data} />
           <Panel title="Categories and libraries">
             <MediaEditor initial={media.data.values} onSaved={media.reload} />

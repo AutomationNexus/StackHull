@@ -155,7 +155,8 @@ See [networking.md](networking.md).
 | `storage.root_squash` | A network export squashes root, so StackHull cannot set ownership | Allow root for this host on the export, or pre-own the directories as `911:911`. |
 | `storage.layout` | The folder layout under `data_root` is incomplete | Run `hull setup`, or the layout fix in Settings, Storage. |
 | `storage.ownership` | Folders are not owned by the media user (`911:911` by default) | Run the ownership fix in Settings, Storage. |
-| `storage.mountpoint` | A declared external mount is not mounted (fail); apps on it are not started | Mount the filesystem, or change the declaration. StackHull never mounts it. |
+| `storage.mountpoint` | A declared external root is not mounted (fail); apps on it are not started | Mount the filesystem, or change the declaration. StackHull never mounts it. |
+| `storage.app_mountpoint` | An app's declared data source is not mounted (fail); that app's deploy and start refuse | Mount the filesystem, or change the declaration. StackHull never mounts it. |
 | `storage.transcode_capacity` | The Plex transcode scratch is nearly full | Check it with `df -h`; give it more space or clear it. |
 
 See [storage.md](storage.md).
@@ -244,7 +245,9 @@ masked names (`<label>.<zone>`) and counts only, never the token, an address or 
 ## Daemon metrics
 
 `GET /api/metrics` returns the daemon's own health as Prometheus text (format 0.0.4), admin only: a session
-cookie, or the local token from 127.0.0.1. It is read-only; it never calls Docker and stores nothing.
+cookie, or the local token from 127.0.0.1. It is read-only and stores nothing; the one Docker-dependent family
+(`hull_apps_unhealthy`) reads the panel's attention document, at most 15 s old and shared with its badge, and is
+omitted from a scrape (logged) when that build fails rather than reported as zero.
 
 ```
 curl -H "Authorization: Bearer $(cat <state_dir>/local-token)" http://127.0.0.1:<port>/api/metrics
@@ -264,6 +267,11 @@ curl -H "Authorization: Bearer $(cat <state_dir>/local-token)" http://127.0.0.1:
 | `hull_sse_job_subscribers` | Open job event streams |
 | `hull_log_streams` | Open container log streams |
 | `hull_shell_sessions` | Open shell sessions |
+| `hull_site_info{site,version}` | Always 1; this install's site id (empty until set in Settings → Site) and version |
+| `hull_site_configured` | 1 when the operator set a site id, else 0 |
+| `hull_apps_total` | Installed apps, custom and missing-definition ones included |
+| `hull_updates_available` | Installed apps with an update offer that is not the held value (any offer counts when nothing is held); a removed app's lingering offer is not counted |
+| `hull_apps_unhealthy` | Apps stopped, partially up or failing a healthcheck, counted once each; absent when the attention document cannot be built |
 
 ## Scraping the daemon
 

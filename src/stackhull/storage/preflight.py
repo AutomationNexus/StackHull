@@ -17,6 +17,8 @@ from stackhull.storage.layout import (
     DIR_MODE,
     REQUIRED,
     TOP_DIRS,
+    DeclaredMount,
+    app_declared_paths,
     declared_mounts,
     mount_problem,
 )
@@ -343,17 +345,8 @@ def check_ownership(ctx: CheckContext) -> CheckResult:
     return CheckResult(cid, "ok", f"{report.entries} entries checked, all owned correctly", data=data)
 
 
-def check_mountpoint(ctx: CheckContext) -> CheckResult:
-    """``storage.mountpoint``: every declared mount is present and identity-matching.
-
-    Mount-table identity only: a declared path is never stat-ed, realpath-ed or read, so an absent
-    or dead external filesystem cannot hang the check or be mistaken for a mounted one. A
-    ``required_external`` mount that is absent, of the wrong filesystem type, at the wrong
-    source/root, or unverifiable (the mount table itself could not be read) is a FAIL; an
-    ``optional_external`` one that is unavailable is a warning, never a blocker.
-    """
-    cid = "storage.mountpoint"
-    declared = declared_mounts(ctx.settings.paths)
+def _mountpoint_result(cid: str, declared: tuple[DeclaredMount, ...], ctx: CheckContext) -> CheckResult:
+    """Judge each declared mount by the mount table alone; this never stats or reads the path."""
     if not declared:
         return CheckResult(cid, "ok", "no external mount is declared", data={"declared": {}})
     table = read_table(ctx.host.read_text)
@@ -375,6 +368,30 @@ def check_mountpoint(ctx: CheckContext) -> CheckResult:
         return CheckResult(cid, "warn", "; ".join(soft), _MOUNT_HINT, {"declared": facts})
     return CheckResult(cid, "ok", f"{len(facts)} declared mount(s) match the mount table",
                        data={"declared": facts})  # fmt: skip
+
+
+def check_mountpoint(ctx: CheckContext) -> CheckResult:
+    """``storage.mountpoint``: every declared root is present and identity-matching.
+
+    Mount-table identity only: a declared path is never stat-ed, realpath-ed or read, so an absent
+    or dead external filesystem cannot hang the check or be mistaken for a mounted one. A
+    ``required_external`` mount that is absent, of the wrong filesystem type, at the wrong
+    source/root, or unverifiable (the mount table itself could not be read) is a FAIL; an
+    ``optional_external`` one that is unavailable is a warning, never a blocker.
+
+    App data sources are judged separately by ``storage.app_mountpoint``: this check gates
+    setup and every install, and one app's absent volume must not block installing another app.
+    """
+    return _mountpoint_result("storage.mountpoint", declared_mounts(ctx.settings.paths), ctx)
+
+
+def check_app_mountpoint(ctx: CheckContext) -> CheckResult:
+    """``storage.app_mountpoint``: every declared app data source is present and identity-matching.
+
+    Same mount-table semantics as ``storage.mountpoint``. Doctor-only: a deploy or start of the
+    app itself re-verifies its own bind through the lifecycle gate, which is the check that counts.
+    """
+    return _mountpoint_result("storage.app_mountpoint", app_declared_paths(ctx.settings.paths), ctx)
 
 
 def _same_mount(a: Any, b: Any) -> bool:
@@ -450,6 +467,7 @@ def check_transcode_capacity(ctx: CheckContext) -> CheckResult:
 
 _ALL = ["setup", "install", "doctor"]
 register_check("storage.mountpoint", check_mountpoint, order=50, phases=_ALL)
+register_check("storage.app_mountpoint", check_app_mountpoint, order=59, phases=["doctor"])
 register_check("storage.roots", check_roots, order=50, phases=_ALL)
 register_check("storage.free_space", check_free_space, order=51, phases=_ALL)
 register_check("storage.fs_type", check_fs_type, order=52, phases=["doctor"])
