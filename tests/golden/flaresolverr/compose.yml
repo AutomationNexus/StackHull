@@ -1,11 +1,11 @@
-name: cs-flaresolverr
+name: hull-flaresolverr
 networks:
   stackhull:
     external: true
     name: stackhull
 services:
   flaresolverr:
-    container_name: cs-flaresolverr
+    container_name: hull-flaresolverr
     environment:
       CAPTCHA_SOLVER: none
       LOG_HTML: 'false'
@@ -15,7 +15,7 @@ services:
       io.stackhull.app: flaresolverr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:41e7eb7cef5dad981d1d8f4450b8536056ff56cd7826cef4643e7d2592dabaa3
+      io.stackhull.render-hash: sha256:9af506d005d20c8628294f4cd596e65523edc18ec2a16c7e0343b63ed92da34e
       io.stackhull.rev: '1'
       io.stackhull.service: flaresolverr
       io.stackhull.tag: v3.5.2

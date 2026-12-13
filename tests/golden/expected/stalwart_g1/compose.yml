@@ -1,11 +1,11 @@
-name: cs-stalwart
+name: hull-stalwart
 networks:
   stackhull:
     external: true
     name: stackhull
 services:
   stalwart:
-    container_name: cs-stalwart
+    container_name: hull-stalwart
     group_add:
     - '911'
     image: stalwartlabs/stalwart@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -13,7 +13,7 @@ services:
       io.stackhull.app: stalwart
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:14da3eaf18328071cb8d960bd440acf8492d311dfc1e1c3a1dcbd606d2e2f133
+      io.stackhull.render-hash: sha256:b8f1acc9f27ffda45a43a3033c0c0e4cb6ec2d65e8aaa6bc730a885c67aeb815
       io.stackhull.rev: '1'
       io.stackhull.service: stalwart
       io.stackhull.tag: v1.2.4

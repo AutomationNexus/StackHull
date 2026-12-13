@@ -4,8 +4,8 @@ http:
       entryPoints:
       - websecure
       middlewares:
-      - cs-hsts@file
-      - cs-sso@file
+      - hull-hsts@file
+      - hull-sso@file
       priority: 100
       rule: Host(`appbypass.example.com`)
       service: app-appbypass@file
@@ -14,8 +14,8 @@ http:
       entryPoints:
       - websecure
       middlewares:
-      - cs-hsts@file
-      - cs-strip@file
+      - hull-hsts@file
+      - hull-strip@file
       priority: 200
       rule: Host(`appbypass.example.com`) && (Path(`/api`) || PathPrefix(`/api/`) || Path(`/hook`) || PathPrefix(`/hook/`))
       service: app-appbypass@file

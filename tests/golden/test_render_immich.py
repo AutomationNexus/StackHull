@@ -64,8 +64,8 @@ def services():
 
 def test_four_containers_with_their_names_and_aliases():
     svc = services()
-    want = {"immich": "cs-immich", "immich-database": "cs-immich-database",
-            "immich-ml": "cs-immich-ml", "immich-redis": "cs-immich-redis"}  # fmt: skip
+    want = {"immich": "hull-immich", "immich-database": "hull-immich-database",
+            "immich-ml": "hull-immich-ml", "immich-redis": "hull-immich-redis"}  # fmt: skip
     assert {key: s["container_name"] for key, s in svc.items()} == want
     # each container answers on its own name on the shared network, which is what the server's env URLs use
     assert {key: s["networks"]["stackhull"]["aliases"] for key, s in svc.items()} == {k: [k] for k in want}
@@ -74,13 +74,13 @@ def test_four_containers_with_their_names_and_aliases():
 def test_one_password_reaches_both_sides_under_their_own_names():
     svc = services()
     # one value, rendered as the same placeholder: the server's DB_PASSWORD and Postgres's POSTGRES_PASSWORD
-    ref = "${CS_SECRET__DB_PASSWORD:?missing}"
+    ref = "${HULL_SECRET__DB_PASSWORD:?missing}"
     assert svc["immich"]["environment"]["DB_PASSWORD"] == ref
     assert svc["immich-database"]["environment"]["POSTGRES_PASSWORD"] == ref
     # and no second secret appeared: the mapping reuses one value, it does not mint another
     text = compose().decode()
     assert text.count(ref) >= 2
-    assert "CS_SECRET__POSTGRES_PASSWORD" not in text
+    assert "HULL_SECRET__POSTGRES_PASSWORD" not in text
 
 
 def test_machine_learning_follows_the_server():

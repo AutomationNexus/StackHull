@@ -1,17 +1,17 @@
-name: cs-jellyfin
+name: hull-jellyfin
 networks:
   stackhull:
     external: true
     name: stackhull
 services:
   jellyfin:
-    container_name: cs-jellyfin
+    container_name: hull-jellyfin
     image: docker.io/jellyfin/jellyfin@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: jellyfin
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:7986f8a8690948a82dd613202b5defe3db32e9964e9ea84809b3246c4dfb3af8
+      io.stackhull.render-hash: sha256:23547ab2843bda108eecc92253856eed3326cfed78ffeab65fa533d580a69b10
       io.stackhull.rev: '1'
       io.stackhull.service: jellyfin
       io.stackhull.tag: 12.4.20261026-211555

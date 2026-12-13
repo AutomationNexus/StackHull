@@ -1,17 +1,17 @@
-name: cs-seedbox
+name: hull-seedbox
 networks:
   stackhull:
     external: true
     name: stackhull
 services:
   seedbox:
-    container_name: cs-seedbox
+    container_name: hull-seedbox
     image: example.com/seedbox@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: seedbox
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:1b669fc5d50491889a73a79dc7f77e1c98ad0fbf8fc09415a962be2f4960ef3c
+      io.stackhull.render-hash: sha256:92a8fde827df26f99526b9d84d169791ad6c4a858adff11ff109986c643809fd
       io.stackhull.rev: '1'
       io.stackhull.service: seedbox
       io.stackhull.tag: '1'

@@ -1,11 +1,11 @@
-name: cs-immich
+name: hull-immich
 networks:
   stackhull:
     external: true
     name: stackhull
 services:
   immich:
-    container_name: cs-immich
+    container_name: hull-immich
     depends_on:
       immich-database:
         condition: service_started
@@ -16,7 +16,7 @@ services:
     environment:
       DB_DATABASE_NAME: immich
       DB_HOSTNAME: immich-database
-      DB_PASSWORD: ${CS_SECRET__DB_PASSWORD:?missing}
+      DB_PASSWORD: ${HULL_SECRET__DB_PASSWORD:?missing}
       DB_USERNAME: immich
       IMMICH_MACHINE_LEARNING_URL: http://immich-ml:3003
       IMMICH_MEDIA_LOCATION: /homeserver/data/immich
@@ -27,7 +27,7 @@ services:
       io.stackhull.app: immich
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:2981a92754e657bf065fbb80b352bf286b477d645a4d5cb412773bf55959ffd3
+      io.stackhull.render-hash: sha256:a289298a14a54204fb4e559a00a835aa2a462ce481787b35e65cb962baa00664
       io.stackhull.rev: '1'
       io.stackhull.service: immich
       io.stackhull.tag: v3.4.2
@@ -59,18 +59,18 @@ services:
       target: /etc/localtime
       type: bind
   immich-database:
-    container_name: cs-immich-database
+    container_name: hull-immich-database
     environment:
       POSTGRES_DB: immich
       POSTGRES_INITDB_ARGS: --data-checksums
-      POSTGRES_PASSWORD: ${CS_SECRET__DB_PASSWORD:?missing}
+      POSTGRES_PASSWORD: ${HULL_SECRET__DB_PASSWORD:?missing}
       POSTGRES_USER: immich
     image: ghcr.io/immich-app/postgres@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: immich
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:2981a92754e657bf065fbb80b352bf286b477d645a4d5cb412773bf55959ffd3
+      io.stackhull.render-hash: sha256:a289298a14a54204fb4e559a00a835aa2a462ce481787b35e65cb962baa00664
       io.stackhull.rev: '1'
       io.stackhull.service: immich-database
       io.stackhull.tag: 14-vectorchord0.4.3-pgvectors0.2.0
@@ -102,13 +102,13 @@ services:
   immich-ml:
     cap_drop:
     - ALL
-    container_name: cs-immich-ml
+    container_name: hull-immich-ml
     image: ghcr.io/immich-app/immich-machine-learning@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: immich
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:2981a92754e657bf065fbb80b352bf286b477d645a4d5cb412773bf55959ffd3
+      io.stackhull.render-hash: sha256:a289298a14a54204fb4e559a00a835aa2a462ce481787b35e65cb962baa00664
       io.stackhull.rev: '1'
       io.stackhull.service: immich-ml
       io.stackhull.tag: v3.4.2
@@ -142,13 +142,13 @@ services:
   immich-redis:
     cap_drop:
     - ALL
-    container_name: cs-immich-redis
+    container_name: hull-immich-redis
     image: docker.io/valkey/valkey@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: immich
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:2981a92754e657bf065fbb80b352bf286b477d645a4d5cb412773bf55959ffd3
+      io.stackhull.render-hash: sha256:a289298a14a54204fb4e559a00a835aa2a462ce481787b35e65cb962baa00664
       io.stackhull.rev: '1'
       io.stackhull.service: immich-redis
       io.stackhull.tag: 9.2.1

@@ -62,6 +62,6 @@ def test_vaultwarden_env_matches_its_table_and_has_no_token_literal():
     assert env["SIGNUPS_ALLOWED"] == "false" and env["INVITATIONS_ALLOWED"] == "false"
     assert env["ROCKET_PORT"] == "8080" and env["PUSH_ENABLED"] == "false" and env["ENABLE_WEBSOCKET"] == "true"
     assert env["DOMAIN"] == "https://vaultwarden.example.com" and "TZ" not in env
-    assert env["ADMIN_TOKEN"] == "${CS_SECRET__ADMIN_TOKEN_HASH:?missing}"  # the derived hash, by reference only
+    assert env["ADMIN_TOKEN"] == "${HULL_SECRET__ADMIN_TOKEN_HASH:?missing}"  # the derived hash, by reference only
     assert "$argon2" not in text
     assert binds("vaultwarden")["/data"]["source"] == f"{SETTINGS.paths.config_root}/Vaultwarden/data"

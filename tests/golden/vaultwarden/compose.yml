@@ -1,13 +1,13 @@
-name: cs-vaultwarden
+name: hull-vaultwarden
 networks:
   stackhull:
     external: true
     name: stackhull
 services:
   vaultwarden:
-    container_name: cs-vaultwarden
+    container_name: hull-vaultwarden
     environment:
-      ADMIN_TOKEN: ${CS_SECRET__ADMIN_TOKEN_HASH:?missing}
+      ADMIN_TOKEN: ${HULL_SECRET__ADMIN_TOKEN_HASH:?missing}
       DOMAIN: https://vaultwarden.example.com
       ENABLE_WEBSOCKET: 'true'
       INVITATIONS_ALLOWED: 'false'
@@ -19,7 +19,7 @@ services:
       io.stackhull.app: vaultwarden
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:91f2e8c7e32810d3cdf121bb387617393ab897ba23a80202236fcc8cf98b5867
+      io.stackhull.render-hash: sha256:6597e4ac873d8d408f971e700631f82a03d1746aefcdd538d2ebe3c00d261a3a
       io.stackhull.rev: '1'
       io.stackhull.service: vaultwarden
       io.stackhull.tag: 1.37.5

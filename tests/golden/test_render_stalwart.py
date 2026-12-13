@@ -84,7 +84,7 @@ def test_no_443_passthrough_and_every_tcp_route_sends_proxy_v2():
 def test_the_stack_has_no_privilege_and_the_certs_and_hash():
     text = compose().decode()
     assert "cap_add" not in text and "sysctls" not in text and "privileged" not in text
-    assert "CS_FALLBACK_ADMIN_HASH: ${CS_SECRET__ADMIN_PASSWORD_HASH:?missing}" in text
+    assert "CS_FALLBACK_ADMIN_HASH: ${HULL_SECRET__ADMIN_PASSWORD_HASH:?missing}" in text
     assert "/opt/certs" in text and "/opt/stalwart" in text
 
 

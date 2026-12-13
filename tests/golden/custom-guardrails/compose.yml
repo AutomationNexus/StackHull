@@ -1,4 +1,4 @@
-name: cs-custom-guarded
+name: hull-custom-guarded
 networks:
   stackhull:
     external: true
@@ -8,14 +8,14 @@ services:
     cap_add:
     - NET_ADMIN
     - SYS_TIME
-    container_name: cs-custom-guarded
+    container_name: hull-custom-guarded
     image: example/guarded@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: custom-guarded
       io.stackhull.custom: 'true'
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:cad1056fdaf78ff1df9c2495fdc86b75125f9ffce8c3c532d5f26c2b4f6c4a0c
+      io.stackhull.render-hash: sha256:55a3cdaa6f32a0eabbe99f7ee9e874400cbc5305d813804d902f46e8b5acbfc1
       io.stackhull.rev: '1'
       io.stackhull.service: custom-guarded
       io.stackhull.tag: latest

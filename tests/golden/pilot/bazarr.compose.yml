@@ -1,11 +1,11 @@
-name: cs-bazarr
+name: hull-bazarr
 networks:
   stackhull:
     external: true
     name: stackhull
 services:
   bazarr:
-    container_name: cs-bazarr
+    container_name: hull-bazarr
     environment:
       PGID: '911'
       PUID: '911'
@@ -15,7 +15,7 @@ services:
       io.stackhull.app: bazarr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:0d0b2f613283508b25d6fb447ac0fcf9dc0a63ca019e0f12e8e0191eecb90977
+      io.stackhull.render-hash: sha256:e5998c3408ce0b22c49fb0328a1ffa7144defb626263eb264db03d9a7dcb8794
       io.stackhull.rev: '1'
       io.stackhull.service: bazarr
       io.stackhull.tag: v1.6.2-ls375
