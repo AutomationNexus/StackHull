@@ -234,7 +234,7 @@ def test_labels_are_filtered_before_the_capture_reaches_disk() -> None:
     )
 
 
-def test_parity_help_documents_the_cs_json_inputs() -> None:
+def test_parity_help_documents_the_hull_json_inputs() -> None:
     for text in ("hull list --json", "hull status <app> --json", "hull links list --json", "hull cert status --json",
                  "n/a (input missing)", "--mask-domain", "--wheel-order", "--ps-compare"):  # fmt: skip
         assert text in pr.__doc__
@@ -527,7 +527,7 @@ def test_report_on_the_fixtures(captured: SimpleNamespace, tmp_path: Path) -> No
     assert doc["v2_extras"] == [{"app": "prowlarr", "source": "bundled"}, {"app": "whoami", "source": "custom"}]
     probes = {r["target"]: r["status"] for r in doc["certs"]["probes"]}
     assert probes == {"paperless.example.com:443": "gap", "sonarr.example.com:443": "ok"}
-    assert [(r["name"], r["status"]) for r in doc["certs"]["cs"]] == [("default", "ok")]
+    assert [(r["name"], r["status"]) for r in doc["certs"]["hull"]] == [("default", "ok")]
     assert "| App | Installed | Image | Ports | Vpn | Links | Probe | Project | Ownership | Verdict |" in md
     assert "n/a (input missing)" in md and "by design (911:911 media user): 0:0 -> 911:911" in md
     for text in (md, js_path.read_text(encoding="utf-8")):
@@ -990,7 +990,7 @@ sys.exit(97)
 
 
 def _smoke_parser(func: str) -> str:
-    """The Python a cli_smoke.sh helper pipes ``cs ... --json`` into, exactly as the script holds it."""
+    """The Python a cli_smoke.sh helper pipes ``hull ... --json`` into, exactly as the script holds it."""
     m = re.search(rf"^ *{func}\(\) \{{[^\n]*\n[^\n]*\| \"\$PY3\" -I -c '\n(.*?)\n' \"\$1\"$", SMOKE_TEXT, re.M | re.S)
     assert m, func
     return m.group(1)
@@ -1004,8 +1004,8 @@ def _smoke_parse(func: str, stdout: str, arg: str) -> str:
 
 
 @pytest.fixture
-def cert_cs(cli: Any, capsys: pytest.CaptureFixture[str]) -> Any:
-    """``cert_cs(*argv)`` runs the real ``hull`` over the real API and returns ``(exit code, stdout)``."""
+def cert_cli(cli: Any, capsys: pytest.CaptureFixture[str]) -> Any:
+    """``cert_cli(*argv)`` runs the real ``hull`` over the real API and returns ``(exit code, stdout)``."""
     rt = cli.build(apps={SMOKE_APP: {}})
     configure(rt)
     add_app(rt, SMOKE_APP)
@@ -1018,26 +1018,26 @@ def cert_cs(cli: Any, capsys: pytest.CaptureFixture[str]) -> Any:
     return run
 
 
-def _cert_outputs(cert_cs: Any) -> dict[str, str]:
+def _cert_outputs(cert_cli: Any) -> dict[str, str]:
     """What section_cert's ``hull`` calls print, from the real CLI: before and after ``cert rm --yes``."""
     out = {}
-    rc, out["app_status.json"] = cert_cs("status", SMOKE_APP, "--json")
+    rc, out["app_status.json"] = cert_cli("status", SMOKE_APP, "--json")
     assert rc == 0
-    assert cert_cs("cert", "add", SMOKE_CERT, "--domain", "smoke.example.com", "--challenge", "http01")[0] == 0
-    rc, out["status_with.json"] = cert_cs("cert", "status", "--json")
+    assert cert_cli("cert", "add", SMOKE_CERT, "--domain", "smoke.example.com", "--challenge", "http01")[0] == 0
+    rc, out["status_with.json"] = cert_cli("cert", "status", "--json")
     assert rc == 0
-    rc, out["assignments.json"] = cert_cs("cert", "assignments", "--json")
+    rc, out["assignments.json"] = cert_cli("cert", "assignments", "--json")
     assert rc == 0
-    assert cert_cs("cert", "rm", SMOKE_CERT)[0] == 2  # off a terminal without --yes: refused
-    assert cert_cs("cert", "status", "--json")[1] == out["status_with.json"]  # and nothing was removed
-    assert cert_cs("cert", "rm", SMOKE_CERT, "--yes")[0] == 0
-    rc, out["status_without.json"] = cert_cs("cert", "status", "--json")
+    assert cert_cli("cert", "rm", SMOKE_CERT)[0] == 2  # off a terminal without --yes: refused
+    assert cert_cli("cert", "status", "--json")[1] == out["status_with.json"]  # and nothing was removed
+    assert cert_cli("cert", "rm", SMOKE_CERT, "--yes")[0] == 0
+    rc, out["status_without.json"] = cert_cli("cert", "status", "--json")
     assert rc == 0
     return out
 
 
-def test_cert_parsers_read_what_cs_cert_prints(cert_cs: Any) -> None:
-    out = _cert_outputs(cert_cs)
+def test_cert_parsers_read_what_hull_cert_prints(cert_cli: Any) -> None:
+    out = _cert_outputs(cert_cli)
     assert isinstance(json.loads(out["status_with.json"]), list)  # the contract: a bare list of rows
     assert isinstance(json.loads(out["assignments.json"]), list)
     assert _smoke_parse("_cert_status", out["status_with.json"], SMOKE_CERT) == "pending"
@@ -1045,18 +1045,18 @@ def test_cert_parsers_read_what_cs_cert_prints(cert_cs: Any) -> None:
     assert _smoke_parse("_cert_status", out["status_without.json"], SMOKE_CERT) == ""
     assert _smoke_parse("_cert_lists", out["assignments.json"], SMOKE_APP) == "yes"
     assert _smoke_parse("_cert_lists", out["assignments.json"], "ghost") == ""
-    for func in ("_cert_status", "_cert_lists"):  # no output (cs failed) or a non-JSON one reads as nothing
+    for func in ("_cert_status", "_cert_lists"):  # no output (hull failed) or a non-JSON one reads as nothing
         assert _smoke_parse(func, "", SMOKE_CERT) == "" and _smoke_parse(func, "not json\n", SMOKE_CERT) == ""
 
 
 @pytest.mark.linux
 @pytest.mark.parametrize("refused_rm_deletes", [False, True])
-def test_the_cert_section_end_to_end_with_a_stub_cs(tmp_path: Path, cert_cs: Any, refused_rm_deletes: bool) -> None:
+def test_the_cert_section_end_to_end_with_a_stub_hull(tmp_path: Path, cert_cli: Any, refused_rm_deletes: bool) -> None:
     stub = tmp_path / "hull-stub"
     stub.mkdir()
-    for name, text in _cert_outputs(cert_cs).items():
+    for name, text in _cert_outputs(cert_cli).items():
         (stub / name).write_text(text, encoding="utf-8")
-    exe = stub / "cs"
+    exe = stub / "hull"
     exe.write_text("#!" + sys.executable + "\n" + SMOKE_STUB, encoding="utf-8")
     exe.chmod(0o755)
     bindir = tmp_path / "smoke-bin"  # the script insists on root; `id -u` says so without being root
@@ -1065,12 +1065,12 @@ def test_the_cert_section_end_to_end_with_a_stub_cs(tmp_path: Path, cert_cs: Any
     (bindir / "id").chmod(0o755)
     state = tmp_path / "smoke-state"  # the cli fixture already holds tmp_path / "state"
     state.mkdir()
-    with contextlib.closing(sqlite3.connect(state / "cs.db")) as con:
+    with contextlib.closing(sqlite3.connect(state / "hull.db")) as con:
         con.execute("CREATE TABLE jobs (id INTEGER PRIMARY KEY, status TEXT)")
         con.commit()
-    env = {"PATH": f"{bindir}:/usr/bin:/bin", "LC_ALL": "C", "CS_GATE_PY3": sys.executable,
+    env = {"PATH": f"{bindir}:/usr/bin:/bin", "LC_ALL": "C", "HULL_GATE_PY3": sys.executable,
            **({"STUB_REFUSED_RM_DELETES": "1"} if refused_rm_deletes else {})}  # fmt: skip
-    res = subprocess.run(["bash", str(SMOKE), "--app", SMOKE_APP, "--only", "cert", "--cs", str(exe),
+    res = subprocess.run(["bash", str(SMOKE), "--app", SMOKE_APP, "--only", "cert", "--hull", str(exe),
                           "--state-dir", str(state)], env=env, stdin=subprocess.DEVNULL,
                          capture_output=True, text=True, timeout=120, check=False)  # fmt: skip
     rows = {ln.split()[1]: ln.split()[0] for ln in res.stdout.splitlines() if ln.startswith(("PASS ", "FAIL "))}
@@ -1168,7 +1168,7 @@ def _custom_ids(stdout: str) -> str:
     return res.stdout.strip() if res.returncode == 0 else f"exit {res.returncode}"
 
 
-def test_custom_parser_reads_what_cs_custom_list_prints(custom_list: str) -> None:
+def test_custom_parser_reads_what_hull_custom_list_prints(custom_list: str) -> None:
     assert _custom_ids(custom_list) == "custom-whoami"  # defined but not installed is not an installed app
     assert _custom_ids("[]") == ""
     assert _custom_ids('[{"id": "custom-x y", "installed": true}]') == ""  # never word-split into the list
@@ -1192,7 +1192,7 @@ def _check_3(tmp_path: Path, custom_list: str, containers: dict[str, tuple[str, 
     catalog = sorted(m.id for m in Registry.load().all())[0]
     stub = tmp_path / "m4-bin"
     stub.mkdir()
-    for name, body in (("docker", M4_DOCKER), ("cs", M4_CS), ("curl", M4_CURL)):
+    for name, body in (("docker", M4_DOCKER), ("hull", M4_CS), ("curl", M4_CURL)):
         (stub / name).write_text(body, encoding="utf-8")
         (stub / name).chmod(0o755)
     (stub / "custom.json").write_text(custom_list, encoding="utf-8")
@@ -1207,7 +1207,7 @@ def _check_3(tmp_path: Path, custom_list: str, containers: dict[str, tuple[str, 
     work.mkdir()
     harness = "\n".join([
         "set -uo pipefail", "declare -A RES=([2]=ok)", "TOTAL=0 PASSED=0 RC=0", f"IDS=({catalog})", "CUSTOM_IDS=()",
-        f"PY3='{sys.executable}'", "CS=cs", f"TMP='{work}'", "PORT=8800", f"TOKH='{work}/token.h'", 'API_CODE=""',
+        f"PY3='{sys.executable}'", "HULL=hull", f"TMP='{work}'", "PORT=8800", f"TOKH='{work}/token.h'", 'API_CODE=""',
         _m4_helper("CUSTOM_PY"),
         *(_m4_func(f) for f in M4_FUNCS), "check_3", 'printf "IDS=%s\\n" "${IDS[*]}"', "",
     ])  # fmt: skip

@@ -22,7 +22,7 @@
 #                  not selectable: it always runs last and prints nothing when the baseline step did not run
 # Environment (no default for any host or secret; nothing secret is passed on argv):
 #   HULL_GATE_SANDBOX=1      required: confirms this is the disposable test VM
-#   HULL_GATE_CS             the hull binary
+#   HULL_GATE_BIN            the hull binary
 #   HULL_STATE_DIR           the state dir (hull.db, local-token, traefik/static.yml live here)
 #   HULL_GATE_HULL_TOML        hull.toml, for the manager's own port (default /etc/stackhull/hull.toml)
 #   HULL_GATE_PUBLIC_V4      the VM's own public address (outside-scan; unset -> the scan steps are MANUAL)
@@ -58,7 +58,7 @@ if [ -n "$unknown" ]; then
     exit 2
 fi
 
-HULL="${HULL_GATE_BIN:?set HULL_GATE_CS to the hull binary}"
+HULL="${HULL_GATE_BIN:?set HULL_GATE_BIN to the hull binary}"
 STATE="${HULL_STATE_DIR:?set HULL_STATE_DIR to the manager state dir}"
 HULL_TOML="${HULL_GATE_HULL_TOML:-/etc/stackhull/hull.toml}"
 PUB_V4="${HULL_GATE_PUBLIC_V4:-}"

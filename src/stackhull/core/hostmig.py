@@ -660,7 +660,8 @@ class LiveOps:
         try:
             self.rt.docker.volume_remove(old)
         except DockerError as exc:
-            log.info("old volume %s was not removed (%s)", old, exc)
+            # The volume name embeds the socket-proxy suffix; log the app instead.
+            log.info("old socket-proxy volume for %s was not removed (%s)", action.key, exc)
 
     def _do_cleanup(self, action: Action) -> None:
         kind, _, name = action.key.partition(":")

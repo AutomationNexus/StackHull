@@ -19,7 +19,7 @@
 #   HULL_GATE_USER           the ordinary test account (an email, or a local part taken as local@zone)
 #   HULL_GATE_USER_PWFILE    0600 file of that account's password
 #   HULL_GATE_ADMIN_PWFILE   0600 file of cs-admin's password (stalwart_g1.py)
-#   HULL_GATE_CS / HULL_STATE_DIR / HULL_GATE_HULL_TOML   as in m4_gate.sh
+#   HULL_GATE_BIN / HULL_STATE_DIR / HULL_GATE_HULL_TOML   as in m4_gate.sh
 #   HULL_GATE_NET            the Docker network to read container addresses on (default `stackhull`;
 #                          when a container is not on it, as on a post-NETSEG install, its first joined
 #                          network by name is used)
@@ -311,7 +311,7 @@ fi
 
 # --- G10: the 0.15.5 -> 1.2.3 hop, delegated to the upgrade gate --------------------------------------------------
 if wanted G10; then
-    if HULL_GATE_SANDBOX=1 HULL_GATE_DOMAIN="$DOMAIN" HULL_GATE_MAIL_HOST="$MAIL_HOST" HULL_GATE_CS="$HULL" \
+    if HULL_GATE_SANDBOX=1 HULL_GATE_DOMAIN="$DOMAIN" HULL_GATE_MAIL_HOST="$MAIL_HOST" HULL_GATE_BIN="$HULL" \
         HULL_STATE_DIR="$STATE_DIR" HULL_GATE_HULL_TOML="$HULL_TOML" \
         bash "$SCRIPT_DIR/stalwart_upgrade_gate.sh" >"$TMP/upgrade.out" 2>&1; then
         up_rc=0

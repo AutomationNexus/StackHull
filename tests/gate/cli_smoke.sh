@@ -40,7 +40,7 @@
 # log, never runs Docker, and never prints an env file or a secret. The EXIT trap starts the app
 # again when the script stops while it is down.
 #
-# Environment: HULL_GATE_CS, HULL_GATE_HULL_TOML and HULL_GATE_PY3 override the defaults (and HULL_STATE_DIR is
+# Environment: HULL_GATE_BIN, HULL_GATE_HULL_TOML and HULL_GATE_PY3 override the defaults (and HULL_STATE_DIR is
 # honoured as core/paths.py does). All of them name a path or an interpreter, never a secret.
 set -euo pipefail
 umask 077

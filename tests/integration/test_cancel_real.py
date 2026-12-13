@@ -42,7 +42,7 @@ WAIT_S = 120
 
 def test_cancel_running_install_then_remove(state_dir, tmp_path, busybox, monkeypatch):
     tag = secrets.token_hex(3)
-    app_id, net = f"cancl{tag}", f"cs-cancl{tag}"
+    app_id, net = f"cancl{tag}", f"hull-cancl{tag}"
     settings = Settings.model_validate({**SETTINGS, "network": {**SETTINGS["network"], "name": net}})
     write_app(
         tmp_path / "apps", app_id,
@@ -88,7 +88,7 @@ def test_cancel_running_install_then_remove(state_dir, tmp_path, busybox, monkey
     monkeypatch.setattr(redeploy, "health_gate", held_gate)
     monkeypatch.setattr(install_mod, "run_checks", lambda *a, **k: [])  # no host checks here
     docker.network_create(net, driver="bridge", enable_ipv6=False, ipam=[], labels={MANAGED_LABEL: "true"})
-    container = f"cs-{app_id}"
+    container = f"hull-{app_id}"
     try:
         box: dict[str, int] = {}
 

@@ -3,7 +3,7 @@
 An early warning on a Linux dev box (the binding proof is the gate run): Traefik runs on the
 host network with the rendered ``static.yml`` and dynamic files, high ports and 127.0.0.1
 upstreams substituted. The verifier is the real ``filter_cookie_header``; the echo upstream
-reports the ``Cookie`` header it received, which must carry no ``cs_*`` pair.
+reports the ``Cookie`` header it received, which must carry no ``hull_*`` pair.
 Needs Linux and Docker (``-m "linux and docker"``).
 """
 
@@ -33,7 +33,7 @@ from stackhull.render.traefik import AppEdge, render_edge  # noqa: E402
 
 pytestmark = [pytest.mark.linux, pytest.mark.docker]
 HTTPS, HTTP, PING = 18443, 18080, 18082
-COOKIES = "cs_admin=a; theme=dark; cs_sso=s; cs_csrf=c; sid=1"
+COOKIES = "hull_admin=a; theme=dark; hull_sso=s; hull_csrf=c; sid=1"
 
 
 def serve(handler):
@@ -82,7 +82,7 @@ def request(host, cookies=COOKIES):
             time.sleep(1)
 
 
-def test_upstream_sees_no_cs_cookies(tmp_path):
+def test_upstream_sees_no_hull_cookies(tmp_path):
     verifier, echo = serve(Verifier), serve(Echo)
     app = load_manifest(FIXTURES / "traefik" / "appsso" / "app.yml")
     rendered = render_edge(settings(), [AppEdge(app, "domain", "sso")], ("127.0.0.1", verifier.server_port))
@@ -94,7 +94,7 @@ def test_upstream_sees_no_cs_cookies(tmp_path):
         path = tmp_path / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
-    name = f"cs-fa-{secrets.token_hex(3)}"
+    name = f"hull-fa-{secrets.token_hex(3)}"
     subprocess.run(
         ["docker", "run", "-d", "--name", name, "--network", "host", "-v", f"{tmp_path}:/etc/traefik:ro",
          HELPER_IMAGES["traefik"].ref, "--configFile=/etc/traefik/static.yml"],
@@ -103,9 +103,9 @@ def test_upstream_sees_no_cs_cookies(tmp_path):
     try:
         status, seen = request("appsso.example.com")
         assert status == 200, seen
-        assert seen == "theme=dark; sid=1"  # no cs_admin, cs_sso or cs_csrf reached the upstream
-        # only cs_* cookies: the verifier sends no Cookie, and Traefik must drop the original
-        status, seen = request("appsso.example.com", "cs_admin=a; cs_sso=s; cs_csrf=c")
+        assert seen == "theme=dark; sid=1"  # no hull_admin, hull_sso or hull_csrf reached the upstream
+        # only hull_* cookies: the verifier sends no Cookie, and Traefik must drop the original
+        status, seen = request("appsso.example.com", "hull_admin=a; hull_sso=s; hull_csrf=c")
         assert status == 200, seen
         assert seen == "<none>"
     finally:
@@ -159,7 +159,7 @@ def _run_traefik(tmp_path, sources):
         path = tmp_path / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
-    name = f"cs-pa-{secrets.token_hex(3)}"
+    name = f"hull-pa-{secrets.token_hex(3)}"
     subprocess.run(
         ["docker", "run", "-d", "--name", name, "--network", "host", "-v", f"{tmp_path}:/etc/traefik:ro",
          HELPER_IMAGES["traefik"].ref, "--configFile=/etc/traefik/static.yml"],

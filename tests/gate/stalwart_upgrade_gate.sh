@@ -13,7 +13,7 @@
 #   HULL_GATE_DOMAIN          the mail domain, e.g. example.com
 #   HULL_GATE_MAIL_HOST       the address Traefik answers the mail ports on (25/465/993), e.g. 127.0.0.1 on the host
 #                           itself; 587/143 go to the stalwart bridge address
-#   HULL_GATE_CS / HULL_STATE_DIR / HULL_GATE_HULL_TOML   as in m4_gate.sh
+#   HULL_GATE_BIN / HULL_STATE_DIR / HULL_GATE_HULL_TOML   as in m4_gate.sh
 # Prints `PASS <n> <check>` / `FAIL <n> <check>: <reason>` and `<passed>/<total> passed`; exits non-zero on a FAIL.
 # The two drills depend on timing (a cancel must land in a phase): a drill that cannot land prints SKIP, not PASS.
 set -uo pipefail

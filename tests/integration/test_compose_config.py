@@ -30,7 +30,7 @@ def test_compose_config_accepts_golden(case, tmp_path):
         timeout=60,
     ).stdout
     parsed = json.loads(out)
-    assert parsed["name"] == f"cs-{case.removesuffix('-adopted')}"
+    assert parsed["name"] == f"hull-{case.removesuffix('-adopted')}"
     if names:
         env = parsed["services"][case.removesuffix("-adopted")]["environment"]
         assert DUMMY_FORMS & set(env.values())
