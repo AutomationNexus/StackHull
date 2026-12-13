@@ -259,6 +259,9 @@
           "registries": {
             "$ref": "#/components/schemas/RegistriesSettingsResponse"
           },
+          "site": {
+            "$ref": "#/components/schemas/SiteSettingsResponse"
+          },
           "updates": {
             "$ref": "#/components/schemas/UpdatesSettingsResponse"
           }
@@ -273,7 +276,8 @@
           "updates",
           "backups",
           "registries",
-          "dns"
+          "dns",
+          "site"
         ],
         "title": "AllSettings",
         "type": "object"
@@ -9169,6 +9173,17 @@
               }
             ]
           },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
           "policy": {
             "default": "managed",
             "enum": [
@@ -12810,6 +12825,93 @@
           "changed"
         ],
         "title": "SharedVpnSaved",
+        "type": "object"
+      },
+      "SiteSettings": {
+        "additionalProperties": false,
+        "description": "This install's identity among independent sites; unset means a standalone single-host install.",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "SiteSettings",
+        "type": "object"
+      },
+      "SiteSettingsPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "SiteSettingsPatch",
+        "type": "object"
+      },
+      "SiteSettingsResponse": {
+        "properties": {
+          "read_only": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Read Only",
+            "type": "array"
+          },
+          "read_only_reasons": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Read Only Reasons",
+            "type": "object"
+          },
+          "values": {
+            "$ref": "#/components/schemas/SiteSettings"
+          }
+        },
+        "required": [
+          "values",
+          "read_only"
+        ],
+        "title": "SiteSettingsResponse",
         "type": "object"
       },
       "StackInstall": {
@@ -21739,6 +21841,62 @@
           }
         },
         "summary": "Put Registries Settings"
+      }
+    },
+    "/api/settings/site": {
+      "get": {
+        "description": "Return the site group.",
+        "operationId": "get_site_settings_api_settings_site_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Site Settings"
+      },
+      "put": {
+        "description": "Patch the site group.",
+        "operationId": "put_site_settings_api_settings_site_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteSettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Site Settings"
       }
     },
     "/api/settings/storage/check": {

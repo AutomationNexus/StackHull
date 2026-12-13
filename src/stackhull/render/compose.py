@@ -365,14 +365,15 @@ def _mounts(
                 mounts.append(_bind(f"{ctx.state.root.as_posix()}/certs/{ctx.cert}", m.target, True))
             continue
         if m.kind == "data":
-            requirement = requirements.get(f"app:{manifest.id}:{key}:{m.target}")
+            declared_key = f"app:{manifest.id}:{key}:{m.target}"
+            requirement = requirements.get(declared_key)
             if requirement is None:
                 mounts.append(_bind(paths.data_root, m.target, m.read_only))
             elif requirement.path:
                 mounts.append(_bind(requirement.path, m.target, m.read_only))
             else:
                 raise RenderError(
-                    f"app {manifest.id}: mounts entry {key}:{m.target} declares no path for its data mount"
+                    f"app {manifest.id}: mounts entry {declared_key} declares no path for its data mount"
                 )
             continue
         if m.kind == "host":  # custom apps only; the custom-app guardrails judged the source

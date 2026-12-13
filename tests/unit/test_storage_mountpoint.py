@@ -139,6 +139,16 @@ def test_backup_target_declarations_are_checked_too():
     assert res.status == "fail" and "/srv/backup" in res.summary
 
 
+def test_an_app_data_source_is_checked_like_any_declared_mount():
+    key = "app:immich:main:/homeserver/data"
+    source = MountRequirement(policy="required_external", identity=MountIdentity(fstype="nfs4"), path="/srv/data")
+    settings = make_settings(data="/srv/data", mounts={"data_root": nfs(), key: source})
+    ok = pf.check_mountpoint(ctx_for(settings, Host(NFS)))
+    assert ok.status == "ok" and ok.data["declared"][key]["state"] == "matched"
+    absent = pf.check_mountpoint(ctx_for(settings, Host(ROOT)))
+    assert absent.status == "fail" and key in absent.summary and "immich" in absent.summary
+
+
 def test_the_check_never_touches_a_declared_path(monkeypatch):
     """A dead hard-NFS path cannot block it: the mount table is the only source."""
     def boom(*_a, **_k):

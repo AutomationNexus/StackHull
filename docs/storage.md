@@ -60,6 +60,27 @@ A root may be on NFS or another network filesystem.
   `console=ttyS0,115200` next to `console=tty0`), so a host that fails to mount at boot can still be
   repaired.
 
+## An app's own data source
+
+By default every app's data mount is the whole `data_root`. One app can instead keep its data on
+a volume or share of its own (a dedicated disk, a second NAS share) without leaving StackHull:
+
+- Declare an app bind under Settings, Storage: the key is
+  `app:<app>:<container>:<target>` (for example `app:immich:main:/homeserver/data`), the policy
+  `required_external` or `optional_external`, and `path` the directory to bind from. Name the
+  mount's identity (`fstype`, `source`, `root`) or a `sentinel` directory the same way a root's
+  declaration does.
+- Rendering binds that path into that container instead of `data_root`; every other app keeps
+  `data_root`. A declared key without a `path` is refused, so a typo can never fall back silently.
+- A `required_external` app data source is gated like a root: `storage.mountpoint` fails while it
+  is absent, the app's containers are held (`restart: "no"`, startup owned by the manager), and
+  nothing is created beneath the absent path.
+- `path` is for data mounts only. A config mount's source is fixed to `<config_root>/<Name>`;
+  a path on a config bind is refused at render time.
+- An app bind may be added or edited in the API while the roots stay locked, but once that app is
+  installed its bind is read-only, like every other root field, so a live container's bind cannot
+  be re-pointed behind its back.
+
 ## What StackHull keeps and for how long
 
 StackHull's own state is one SQLite database (`hull.db`) plus the files under the state directory. Every table

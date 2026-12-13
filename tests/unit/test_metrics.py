@@ -24,6 +24,7 @@ FAMILIES = [
     "hull_build_info", "hull_process_open_fds", "hull_process_threads", "hull_db_connections", "hull_jobs",
     "hull_jobs_oldest_queued_seconds", "hull_jobs_failed_24h", "hull_scheduler_alive",
     "hull_scheduler_lag_seconds", "hull_sse_job_subscribers", "hull_log_streams", "hull_shell_sessions",
+    "hull_site_info", "hull_site_configured", "hull_apps_total", "hull_updates_available",
 ]
 
 
@@ -132,7 +133,7 @@ def test_no_secret_or_app_id_in_the_body(api):
           app_id="secretapp")
     body = _get(api).text
     assert "metrics-secret-value-1" not in body and "secretapp" not in body
-    assert set(re.findall(r'(\w+)="', body)) == {"version", "status"}
+    assert set(re.findall(r'(\w+)="', body)) == {"version", "status", "site"}
     assert f'hull_build_info{{version="{__version__}"}} 1' in body
 
 
@@ -179,3 +180,55 @@ def test_route_registered_and_in_schema():
     from stackhull.api.openapi import SCHEMA_PATH
 
     assert "/api/metrics" in json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))["paths"]
+
+
+def _install(api, *app_ids):
+    now = "2026-01-01T00:00:00Z"
+    with api.rt.db.transaction() as conn:
+        for app_id in app_ids:
+            conn.execute(
+                "INSERT INTO apps (id, installed, created_at, updated_at) VALUES (?, 1, ?, ?)",
+                (app_id, now, now),
+            )
+
+
+def _offer(api, app_id, *, available_digest, held_digest=None, available_tag=None, held_tag=None):
+    with api.rt.db.transaction() as conn:
+        conn.execute(
+            "INSERT INTO updates (app_id, container, image, tag, available_digest, held_digest,"
+            " available_tag, held_tag) VALUES (?, 'main', 'img', 'x', ?, ?, ?, ?)",
+            (app_id, available_digest, held_digest, available_tag, held_tag),
+        )
+
+
+def test_site_identity_labels(api):
+    s = _samples(_get(api).text)
+    assert s["hull_site_configured"] == 0
+    assert s[f'hull_site_info{{site="",version="{__version__}"}}'] == 1
+    api.rt.store.update("site", {"id": "node-b", "name": "Node B"}, actor="operator")
+    got = _get(api).text
+    assert f'hull_site_info{{site="node-b",version="{__version__}"}} 1' in got
+    assert "hull_site_configured 1" in got
+    assert "Node B" not in got  # the display name never enters the exposition
+
+
+def test_fleet_counts(api):
+    assert _samples(_get(api).text)["hull_apps_total"] == 0
+    _install(api, "immich", "qbittorrent")
+    _offer(api, "immich", available_digest="sha256:new", held_digest="sha256:old")
+    _offer(api, "qbittorrent", available_digest="sha256:same", held_digest="sha256:same")
+    s = _samples(_get(api).text)
+    assert s["hull_apps_total"] == 2  # a settled check is not an offer
+    assert s["hull_updates_available"] == 1
+
+
+def test_unhealthy_count_from_the_attention_document(api, monkeypatch):
+    from stackhull.lifecycle import attention
+
+    doc = {"items": [{"kind": "app.exited", "app_id": "immich"}, {"kind": "app.unhealthy", "app_id": "immich"},
+                     {"kind": "app.unhealthy", "app_id": "plex"}, {"kind": "backup.stale", "app_id": None}]}  # fmt: skip
+    monkeypatch.setattr(attention, "attention", lambda rt: doc)
+    assert _samples(_get(api).text)["hull_apps_unhealthy"] == 2  # counted once per app
+    monkeypatch.setattr(attention, "attention", lambda rt: (_ for _ in ()).throw(RuntimeError("docker gone")))
+    body = _get(api).text  # an optional family: the scrape still answers
+    assert "hull_apps_unhealthy" not in body and "hull_apps_total" in body

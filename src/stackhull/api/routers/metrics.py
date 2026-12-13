@@ -1,7 +1,8 @@
-"""``metrics`` route: the daemon's own health as Prometheus text 0.0.4.
+"""``metrics`` route: the daemon's own health and this site's fleet facts as Prometheus text 0.0.4.
 
-Hand-written exposition, gauges only. Every sample is a number; the one string is the package version.
-No label comes from a request or from stored data, so nothing here can carry a secret or an app id.
+Hand-written exposition, gauges only. Every sample is a number. The one label taken from stored
+data is the site id, which settings validate down to a slug and ``escape_label`` escapes like any
+other; app ids, error text and secrets never enter the body.
 """
 
 from __future__ import annotations
@@ -56,12 +57,46 @@ def _failed_24h(db: Any) -> int:
     return int(row[0])
 
 
+def _installed(db: Any) -> int:
+    from stackhull.lifecycle.records import installed_apps
+
+    return len(installed_apps(db))
+
+
+def _updates_available(db: Any) -> int:
+    """Apps with a pending offer the held value differs from (an errored check keeps its offer)."""
+    row = db.connection().execute(
+        "SELECT COUNT(DISTINCT app_id) FROM updates WHERE"
+        " (available_digest IS NOT NULL AND available_digest IS NOT held_digest)"
+        " OR (available_tag IS NOT NULL AND available_tag IS NOT held_tag)"
+    ).fetchone()
+    return int(row[0])
+
+
+def _unhealthy(rt: Any) -> int | None:
+    """Apps not fully running, from the panel's cached attention document; ``None`` when it failed.
+
+    Stopped, partial and healthcheck-failing apps each carry ``app.exited`` or ``app.unhealthy``;
+    the document is at most 15 s old and shares its Docker calls with the panel's badge.
+    """
+    try:
+        from stackhull.lifecycle import attention
+
+        doc = attention.attention(rt)
+    except Exception:  # a broken attention build must not take the scrape down; the family is omitted
+        return None
+    return len({i["app_id"] for i in doc["items"]
+                if i["kind"] in ("app.exited", "app.unhealthy") and i.get("app_id")})  # fmt: skip
+
+
 def render(request: Request, rt: Any) -> str:
-    """Build the whole body: twelve families (eleven when ``/proc/self/fd`` is unreadable)."""
+    """Build the whole body: the daemon's families, then this site's fleet facts."""
     state = request.app.state
     queue = rt.runner.queue_stats()
     scheduler = getattr(state, "scheduler", None)
     hub = getattr(state, "event_hub", None)  # created lazily by the first job stream
+    site = getattr(rt.settings, "site", None)
+    site_id = (getattr(site, "id", None) or "") if site is not None else ""
     fams: list[list[str]] = [_family(naming.metric("build_info"), "Daemon version; always 1.", [({"version": __version__}, 1)])]
     if fds_readable():
         try:
@@ -85,6 +120,21 @@ def render(request: Request, rt: Any) -> str:
         _family(naming.metric("log_streams"), "Open container log streams.", [({}, state.log_streams.count())]),
         _family(naming.metric("shell_sessions"), "Open shell sessions.", [({}, len(state.shell_sessions.live()))]),
     ]
+    fams += [
+        _family(naming.metric("site_info"), "This install's site id (empty until set) and version; always 1.",
+                [({"site": site_id, "version": __version__}, 1)]),  # fmt: skip
+        _family(naming.metric("site_configured"), "1 when the operator set a site id, else 0.",
+                [({}, 1 if site_id else 0)]),  # fmt: skip
+        _family(naming.metric("apps_total"), "Installed apps, custom and missing-definition ones included.",
+                [({}, _installed(rt.db))]),  # fmt: skip
+        _family(naming.metric("updates_available"), "Installed apps with a pending update offer, manual-only ones included.",
+                [({}, _updates_available(rt.db))]),  # fmt: skip
+    ]
+    sick = _unhealthy(rt)
+    if sick is not None:  # a failed attention build omits the family rather than claiming zero
+        fams.append(_family(naming.metric("apps_unhealthy"),
+                            "Installed apps not fully running: stopped, partial or failing a healthcheck.",
+                            [({}, sick)]))  # fmt: skip
     return "\n".join(line for fam in fams for line in fam) + "\n"
 
 

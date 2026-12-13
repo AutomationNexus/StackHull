@@ -386,6 +386,45 @@ class DnsSettings(_Group):
         return v
 
 
+_SITE_ID = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?")
+
+
+class SiteSettings(_Group):
+    """Site identity among independent sites; unset means a standalone single-host install."""
+
+    id: str | None = None  # a short slug such as ``node-b``; it labels this site's metrics on a hub
+    name: str | None = None  # what an operator reads in the fleet view; plain text, never a URL
+
+    @field_validator("id")
+    @classmethod
+    def _id(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = v.strip().lower()
+        if not _SITE_ID.fullmatch(v):
+            raise ValueError("must be 1-32 lowercase letters, digits or interior hyphens")
+        return v
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = v.strip()
+        if not v or len(v) > 64:
+            raise ValueError("must be 1-64 characters")
+        if any(ch < " " or ch == "\x7f" for ch in v):
+            raise ValueError("must not contain control characters")
+        return v
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.name is not None and self.id is None:
+            raise ValueError("site: a name needs an id")
+        return self
+
+
+
 GROUPS: dict[str, type[_Group]] = {
     "paths": PathsSettings,
     "media": MediaSettings,
@@ -397,6 +436,7 @@ GROUPS: dict[str, type[_Group]] = {
     "backups": BackupsSettings,
     "registries": RegistriesSettings,
     "dns": DnsSettings,
+    "site": SiteSettings,
 }
 
 
@@ -413,6 +453,7 @@ class Settings(_Group):
     backups: BackupsSettings = BackupsSettings()
     registries: RegistriesSettings = RegistriesSettings()
     dns: DnsSettings = DnsSettings()
+    site: SiteSettings = SiteSettings()
 
 
 CAPS: dict[str, dict[str, int]] = {"auth": AUTH_CAPS}

@@ -17,6 +17,7 @@ from stackhull.storage.layout import (
     DIR_MODE,
     REQUIRED,
     TOP_DIRS,
+    app_declared_paths,
     declared_mounts,
     mount_problem,
 )
@@ -353,7 +354,7 @@ def check_mountpoint(ctx: CheckContext) -> CheckResult:
     ``optional_external`` one that is unavailable is a warning, never a blocker.
     """
     cid = "storage.mountpoint"
-    declared = declared_mounts(ctx.settings.paths)
+    declared = (*declared_mounts(ctx.settings.paths), *app_declared_paths(ctx.settings.paths))
     if not declared:
         return CheckResult(cid, "ok", "no external mount is declared", data={"declared": {}})
     table = read_table(ctx.host.read_text)

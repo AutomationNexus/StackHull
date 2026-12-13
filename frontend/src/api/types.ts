@@ -3033,6 +3033,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/site": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Site Settings
+         * @description Return the site group.
+         */
+        get: operations["get_site_settings_api_settings_site_get"];
+        /**
+         * Put Site Settings
+         * @description Patch the site group.
+         */
+        put: operations["put_site_settings_api_settings_site_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/storage/check": {
         parameters: {
             query?: never;
@@ -4289,6 +4313,7 @@ export interface components {
             network: components["schemas"]["NetworkSettingsResponse"];
             paths: components["schemas"]["PathsSettingsResponse"];
             registries: components["schemas"]["RegistriesSettingsResponse"];
+            site: components["schemas"]["SiteSettingsResponse"];
             updates: components["schemas"]["UpdatesSettingsResponse"];
         };
         /**
@@ -7804,6 +7829,8 @@ export interface components {
          */
         MountRequirement: {
             identity?: components["schemas"]["MountIdentity"] | null;
+            /** Path */
+            path?: string | null;
             /**
              * Policy
              * @default managed
@@ -9209,6 +9236,36 @@ export interface components {
             problems: components["schemas"]["VpnProblem"][];
             /** Running */
             running: boolean;
+        };
+        /**
+         * SiteSettings
+         * @description This install's identity among independent sites; unset means a standalone single-host install.
+         */
+        SiteSettings: {
+            /** Id */
+            id?: string | null;
+            /** Name */
+            name?: string | null;
+        };
+        /** SiteSettingsPatch */
+        SiteSettingsPatch: {
+            /** Id */
+            id?: string | null;
+            /** Name */
+            name?: string | null;
+        };
+        /** SiteSettingsResponse */
+        SiteSettingsResponse: {
+            /** Read Only */
+            read_only: string[];
+            /**
+             * Read Only Reasons
+             * @default {}
+             */
+            read_only_reasons: {
+                [key: string]: string;
+            };
+            values: components["schemas"]["SiteSettings"];
         };
         /**
          * StackInstall
@@ -15150,6 +15207,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RegistriesSettingsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_site_settings_api_settings_site_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteSettingsResponse"];
+                };
+            };
+        };
+    };
+    put_site_settings_api_settings_site_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteSettingsPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteSettingsResponse"];
                 };
             };
             /** @description Validation Error */
