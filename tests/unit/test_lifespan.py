@@ -112,6 +112,36 @@ def test_the_vpn_boot_check_is_registered_and_the_start_only_queues_it(traced, m
     assert submitted == [shared_vpn.BOOT_KIND]
 
 
+def test_the_startup_hooks_after_the_rename_wait_for_the_pass(traced, monkeypatch):
+    from stackhull.core import hostmig
+
+    moves: list[str] = []
+    deferred: list = []
+    monkeypatch.setattr(hostmig, "defer_startup", lambda hooks: moves.append("defer") or deferred.extend(hooks))
+    monkeypatch.setattr(hostmig, "undefer_startup", lambda hooks: moves.append("undefer"))
+    monkeypatch.setattr(hostmig, "start_host_migration", lambda rt: moves.append("hook") or True)
+    lifespan.STARTUP_HOOKS.extend([hostmig.start_host_migration, lambda rt: moves.append("later")])
+    with TestClient(create_app(), base_url="http://127.0.0.1:8800") as client:
+        assert client.get("/api/health").status_code == 200
+        assert traced.order[-1] == "scheduler.start"  # the held-back hooks never skip the scheduler
+    # the deferral is registered before the submit: a fast pass cannot drain an empty list
+    assert moves == ["defer", "hook"]
+    assert len(deferred) == 1
+
+
+def test_without_a_pass_the_later_hooks_run_where_they_always_did(traced, monkeypatch):
+    from stackhull.core import hostmig
+
+    moves: list[str] = []
+    monkeypatch.setattr(hostmig, "defer_startup", lambda hooks: moves.append("defer"))
+    monkeypatch.setattr(hostmig, "undefer_startup", lambda hooks: moves.append("undefer"))
+    monkeypatch.setattr(hostmig, "start_host_migration", lambda rt: moves.append("hook") or False)
+    lifespan.STARTUP_HOOKS.extend([hostmig.start_host_migration, lambda rt: moves.append("later")])  # fmt: skip
+    with TestClient(create_app(), base_url="http://127.0.0.1:8800"):
+        pass
+    assert moves == ["defer", "hook", "undefer", "later"]
+
+
 def test_a_borrowed_runtime_is_not_closed(cli, monkeypatch):
     rt = configure(cli.build())
     monkeypatch.setattr(lifespan, "SCHEDULES", [])

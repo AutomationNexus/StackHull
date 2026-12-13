@@ -936,6 +936,11 @@ def _needs_fix(rt: Any, app_id: str) -> bool:
 
 def _boot_check_job(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     """Wait for ``hull-vpn-gluetun``, then restart the wanted members that are not on its namespace; fail closed."""
+    from stackhull.core import hostmig
+
+    if hostmig.migration_pending(ctx.runtime.paths):  # the rename recreates the members itself
+        ctx.log("the shared VPN is not checked while the host rename is unfinished")
+        return {"fixed": [], "stopped": []}
     rt, ids = ctx.runtime, _boot_members(ctx.runtime)
     if not ids:
         ctx.log("no app is on the shared VPN: nothing to do")

@@ -807,7 +807,10 @@ class LiveOps:
     def _do_edge(self, action: Action) -> None:
         from stackhull.lifecycle import edge
 
-        edge.apply_edge(self.ctx)
+        # The job registers no locks, and the recreate of Traefik inside apply_edge asserts the
+        # same set an edge apply takes: a missing ``app:traefik`` raised LockNotHeld mid-pass.
+        with self.ctx.locked("network", "edge", f"app:{edge.TRAEFIK}"):
+            edge.apply_edge(self.ctx)
 
     def _do_links(self, action: Action) -> None:
         from stackhull.links import reconcile
@@ -1033,8 +1036,12 @@ def execute(rt: Any, *, plan: Plan | None = None, ops: Any | None = None, ctx: A
 KIND = "migration.host_rename"
 
 
-def start_host_migration(rt: Any) -> None:
-    """Run the migration at startup when old objects exist; the cheap path writes nothing."""
+def start_host_migration(rt: Any) -> bool:
+    """Queue the migration at startup when old objects exist; the cheap path writes nothing.
+
+    Returns True when a pass is queued or already running: the caller then holds back the
+    remaining startup hooks, which would start work the pass recreates networks under.
+    """
     plan = plan_host(rt.docker, rt.paths, rt.settings, rt.db)
     path = journal_path(rt.paths)
     journal = Journal.load(path)
@@ -1045,30 +1052,91 @@ def start_host_migration(rt: Any) -> None:
         if not unfinished:
             if journal is not None:  # nothing left to rename: an older journal is stale
                 journal.remove()
-            return
+            return False
         # The journal reports work the current host no longer shows. The job verifies before the
         # journal is dropped, so an app left down by an interrupted pass still surfaces.
-        rt.runner.run_inline(KIND, {"source": "startup"}, actor="system")
-        return
+        return _queue(rt)
+    _open_journal(rt, plan)  # the pending marker exists before any other job can see the queue empty
     if plan.blocked:
-        journal = Journal.load(path) or Journal(path, {
-            "schema": JOURNAL_SCHEMA, "release": _RELEASE, "created": _now(),
-            "steps": {}, "row_counts": _table_counts(rt.db),
-        })  # fmt: skip
-        journal.merge(plan)
         reasons = "; ".join(f"{a.id}: {a.blocked}" for a in plan.blocked)
         log.warning("host rename needs a decision: %s", reasons)
-        return
-    rt.runner.run_inline(KIND, {"source": "startup"}, actor="system")
+        return False
+    return _queue(rt)
+
+
+def _open_journal(rt: Any, plan: Plan) -> Journal:
+    """Load or create the journal and merge the plan; the journal is what ``migration_pending`` reads."""
+    path = journal_path(rt.paths)
+    journal = Journal.load(path) or Journal(path, {
+        "schema": JOURNAL_SCHEMA, "release": _RELEASE, "created": _now(),
+        "steps": {}, "row_counts": _table_counts(rt.db),
+    })  # fmt: skip
+    journal.merge(plan)
+    return journal
+
+
+def _queue(rt: Any) -> bool:
+    """Queue the pass for the worker pool; startup itself must stay short.
+
+    An inline pass holds application startup for as long as the rename takes (tens of minutes on
+    a real host), and the self-update health gate (``HEALTH_WAIT``) gives the new version about
+    two minutes to turn healthy: run inline, every update off a pre-rename release rolled back.
+    The queued job takes its locks per step (``_redeploy_locks``, the edge set); the startup hooks
+    that would start more work are deferred to the end of the pass, and the network and link jobs
+    that would race it stand down while ``migration_pending`` reports the journal.
+    """
+    from stackhull.core.jobs import JobConflict
+
+    try:
+        rt.runner.submit(KIND, {"source": "startup"}, actor="system")
+        return True
+    except JobConflict as exc:  # a pass is already queued or running: later work must wait for it too
+        log.info("the host rename is already queued: %s", exc)
+        return True
+    except Exception as exc:  # a broken runner must not fail the start; the journal retries next boot
+        log.warning("the host rename could not be queued: %s", exc)
+        return False
+
+
+_DEFERRED: list[Callable[[Any], None]] = []
+
+
+def defer_startup(hooks: Iterable[Callable[[Any], None]]) -> None:
+    """Hold the remaining startup hooks for the queued pass; ``_run_deferred`` runs them when it ends.
+
+    Register the hooks in the same breath as the submit: a verify-only pass can finish at once and
+    drain this list, so a deferral made after ``_queue`` returned could be drained by nobody.
+    """
+    _DEFERRED.extend(hooks)
+
+
+def undefer_startup(hooks: Iterable[Callable[[Any], None]]) -> None:
+    """Take a deferral back: no pass was queued, so the hooks run in the startup loop after all."""
+    taken = {id(hook) for hook in hooks}
+    _DEFERRED[:] = [hook for hook in _DEFERRED if id(hook) not in taken]
+
+
+def _run_deferred(rt: Any) -> None:
+    """Run the startup hooks held back for the queued pass, in their original order."""
+    while _DEFERRED:
+        hook = _DEFERRED.pop(0)
+        try:
+            hook(rt)
+        except Exception:
+            log.exception("a startup hook deferred behind the host rename failed: %s",
+                          getattr(hook, "__name__", hook))  # fmt: skip
 
 
 def _job(ctx: Any, params: dict[str, Any]) -> None:
-    execute(ctx.runtime, ctx=ctx)
-    ctx.log("host rename complete")
+    try:
+        execute(ctx.runtime, ctx=ctx)
+        ctx.log("host rename complete")
+    finally:  # a failed or blocked pass still hands the host back to the hooks that waited for it
+        _run_deferred(ctx.runtime)
 
 
 def register_kind() -> None:
-    """Register the startup job."""
+    """Register the migration job; the body takes its locks per step (locks are not re-entrant)."""
     from stackhull.core.jobs import register_kind as _register
 
     _register(KIND, _job, locks=lambda params, rt: [], single_flight=True)

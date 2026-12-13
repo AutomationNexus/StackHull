@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -18,13 +19,22 @@ from stackhull.docker.fake import FakeDocker
 
 
 class Runner:
-    """Record the inline jobs the startup path submits."""
+    """Record the jobs the startup path submits; startup must never run the pass inline."""
 
-    def __init__(self) -> None:
+    def __init__(self, failure: Exception | None = None) -> None:
         self.submitted: list[tuple[str, dict[str, Any]]] = []
+        self.inline: list[tuple[str, dict[str, Any]]] = []
+        self.failure = failure
+
+    def submit(self, kind: str, params: dict[str, Any], *, app_id: str | None = None,
+               actor: str | None = None) -> int:  # fmt: skip
+        if self.failure is not None:
+            raise self.failure
+        self.submitted.append((kind, params))
+        return 1
 
     def run_inline(self, kind: str, params: dict[str, Any], actor: str | None = None) -> None:
-        self.submitted.append((kind, params))
+        self.inline.append((kind, params))
 
 
 class RT:
@@ -308,6 +318,20 @@ def test_every_app_recreate_takes_its_locks(paths: StatePaths, db: Any, monkeypa
     assert {"network", "app:sonarr"} <= set(ctx.scopes[0])
 
 
+def test_the_edge_step_takes_the_locks_a_traefik_recreate_asserts(
+    paths: StatePaths, db: Any, monkeypatch,
+) -> None:  # fmt: skip
+    from stackhull.lifecycle import edge
+
+    applied: list[bool] = []
+    monkeypatch.setattr(edge, "apply_edge", lambda ctx: applied.append(True))
+    ctx = LockedCtx()
+    ops = hostmig.LiveOps(RT(FakeDocker(), paths, db), ctx)
+    ops._do_edge(hostmig.Action(hostmig.KIND_EDGE, "edge", "re-render Traefik and apply it"))
+    assert applied == [True]
+    assert ctx.scopes == [["network", "edge", f"app:{edge.TRAEFIK}"]]
+
+
 def test_an_app_already_deployed_onto_the_new_networks_is_not_deployed_twice(
     paths: StatePaths, db: Any,
 ) -> None:  # fmt: skip
@@ -377,6 +401,106 @@ def test_startup_verifies_an_unfinished_journal_instead_of_dropping_it(
     rt = RT(FakeDocker(), paths, db)
     hostmig.start_host_migration(rt)
     assert [kind for kind, _ in rt.runner.submitted] == [hostmig.KIND]
+    assert rt.runner.inline == []
+
+
+def test_startup_queues_the_pass_instead_of_holding_the_startup(paths: StatePaths, db: Any) -> None:
+    # Inline, the pass holds application startup for its whole run and the self-update health
+    # gate rolls the new version back; the job must be queued for the worker pool instead.
+    settings = Settings(network=NetworkSettings(name=hostmig.OLD_PACKAGE))
+    rt = RT(_old_host(paths, db), paths, db, settings)
+    assert hostmig.start_host_migration(rt) is True  # later startup hooks must wait for the pass
+    assert [kind for kind, _ in rt.runner.submitted] == [hostmig.KIND]
+    assert rt.runner.submitted[0][1] == {"source": "startup"}
+    assert rt.runner.inline == []
+
+
+def test_the_pending_marker_exists_before_the_pass_is_queued(paths: StatePaths, db: Any) -> None:
+    # A job that reads migration_pending between the submit and the pass start must see the
+    # journal, or it races the pass with the old networks still in place.
+    settings = Settings(network=NetworkSettings(name=hostmig.OLD_PACKAGE))
+    rt = RT(_old_host(paths, db), paths, db, settings)
+    seen: list[bool] = []
+    submit = rt.runner.submit
+
+    def spy(kind, params, *, app_id=None, actor=None):
+        seen.append(hostmig.migration_pending(paths))
+        return submit(kind, params, app_id=app_id, actor=actor)  # fmt: skip
+
+    rt.runner.submit = spy
+    hostmig.start_host_migration(rt)
+    assert seen == [True]
+
+
+def test_a_busy_runner_still_holds_the_startup_back(paths: StatePaths, db: Any) -> None:
+    from stackhull.core.jobs import JobConflict
+
+    settings = Settings(network=NetworkSettings(name=hostmig.OLD_PACKAGE))
+    rt = RT(_old_host(paths, db), paths, db, settings)
+    rt.runner = Runner(failure=JobConflict(f"a {hostmig.KIND} job is already queued or running"))
+    # a pass is already queued or running: it still owns the host until its journal is gone
+    assert hostmig.start_host_migration(rt) is True
+
+
+def test_a_broken_runner_never_fails_the_start(paths: StatePaths, db: Any) -> None:
+    settings = Settings(network=NetworkSettings(name=hostmig.OLD_PACKAGE))
+    rt = RT(_old_host(paths, db), paths, db, settings)
+    rt.runner = Runner(failure=RuntimeError("the job database is gone"))
+    assert hostmig.start_host_migration(rt) is False  # no pass queued, so nothing waits for one
+    assert hostmig.migration_pending(paths)  # the journal retries the pass on the next boot
+
+
+def test_the_deferred_startup_hooks_run_when_the_pass_ends(
+    paths: StatePaths, db: Any, monkeypatch,
+) -> None:  # fmt: skip
+    ran: list[str] = []
+    monkeypatch.setattr(hostmig, "_DEFERRED", [])
+    monkeypatch.setattr(hostmig, "execute", lambda rt, ctx=None: None)
+
+    def broken(rt):
+        raise RuntimeError("hook exploded")
+
+    hostmig.defer_startup([lambda rt: ran.append("one"), broken, lambda rt: ran.append("two")])
+    rt = RT(FakeDocker(), paths, db)
+    hostmig._job(SimpleNamespace(runtime=rt, log=lambda message: None), {"source": "startup"})
+    assert ran == ["one", "two"]  # in order, and a failing hook never stops the next
+    assert hostmig._DEFERRED == []
+
+
+def test_the_edge_and_links_jobs_stand_down_while_the_rename_is_pending(paths: StatePaths) -> None:
+    # Both rewrite what the pass rewrites (the rendered edge, the managed link refs); a job that
+    # ran mid-pass would fight it, so they no-op and the pass or the next tick catches up.
+    from stackhull.certs import swap
+    from stackhull.lifecycle import edge
+    from stackhull.lifecycle import shared_vpn
+    from stackhull.links import reconcile as links
+
+    journal = hostmig.Journal(
+        hostmig.journal_path(paths), {"schema": hostmig.JOURNAL_SCHEMA, "steps": {}}
+    )
+    journal.set("app:sonarr", "pending", "deployed")
+    logs: list[str] = []
+    ctx = SimpleNamespace(runtime=SimpleNamespace(paths=paths), log=logs.append)
+    assert edge._apply_job(ctx, {}) == edge.EdgeResult()
+    assert edge._reconcile_job(ctx, {}) == edge.EdgeResult()
+    assert links._job(ctx, {}) is None
+    assert shared_vpn._boot_check_job(ctx, {}) == {"fixed": [], "stopped": []}
+    with pytest.raises(swap.SwapError):  # a cert swap fails clean and retries, it never half-applies
+        swap.run(ctx, "default", b"", b"")
+    assert all("host rename" in message for message in logs) and len(logs) == 4
+
+
+def test_an_undeferred_hook_is_not_drained_with_the_pass(monkeypatch) -> None:
+    # The lifespan defers before the submit and takes the deferral back when no pass was queued;
+    # only the hooks still held run with the pass.
+    monkeypatch.setattr(hostmig, "_DEFERRED", [])
+    ran: list[str] = []
+    first = lambda rt: ran.append("first")  # noqa: E731 - a hook is a lambda here on purpose
+    second = lambda rt: ran.append("second")  # noqa: E731
+    hostmig.defer_startup([first, second])
+    hostmig.undefer_startup([first])
+    hostmig._run_deferred(SimpleNamespace())
+    assert ran == ["second"]
 
 
 def test_two_databases_block_the_start(paths: StatePaths, db: Any) -> None:
