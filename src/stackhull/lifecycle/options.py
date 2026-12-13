@@ -87,8 +87,12 @@ def validate(rt: Any, m: Any, incoming: dict[str, Any], *, installing: bool = Fa
             got.append(msg)
 
     app = records.get_app(rt.db, m.id)
-    # a combined PUT changes both groups: judge the binds on the settings the request carries
-    incoming_settings = incoming.get("settings") if isinstance(incoming.get("settings"), dict) else None
+    # a combined PUT changes both groups: judge the binds on the settings the request leaves stored, so a
+    # partial settings patch still resolves a port-setting row from the stored value it does not touch
+    incoming_settings = None
+    if isinstance(incoming.get("settings"), Mapping):
+        merged = effective((app.options if app else None) or {}, {"settings": incoming["settings"]})
+        incoming_settings = merged.get("settings")
     for key, value in incoming.items():
         if key in FORBIDDEN:
             bad(key, "set by migration only" if key == "mount_sources" else "written by StackHull jobs only")

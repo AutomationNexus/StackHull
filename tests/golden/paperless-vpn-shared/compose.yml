@@ -33,6 +33,7 @@ services:
       PAPERLESS_TIKA_ENDPOINT: http://paperless-tika:9998
       PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://paperless-gotenberg:3000
       PAPERLESS_URL: https://paperless.example.com
+      TZ: Etc/UTC
     healthcheck:
       disable: true
     image: ghcr.io/paperless-ngx/paperless-ngx@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -40,7 +41,7 @@ services:
       io.stackhull.app: paperless
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:92fffe09447bcc5e52db3dcc4cd47dd7cb0e0832fbd88baf8b52c189b95ea4fb
+      io.stackhull.render-hash: sha256:765ccf8024fa86b7e7aa4e0f5b86e123d5960ac7ab749be56617c06d193529cf
       io.stackhull.rev: '1'
       io.stackhull.service: paperless
       io.stackhull.tag: 3.5.1
@@ -94,12 +95,14 @@ services:
     - --chromium-disable-javascript=true
     - --chromium-allow-list=file:///tmp/.*
     container_name: hull-paperless-gotenberg
+    environment:
+      TZ: Etc/UTC
     image: docker.io/gotenberg/gotenberg@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: paperless
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:92fffe09447bcc5e52db3dcc4cd47dd7cb0e0832fbd88baf8b52c189b95ea4fb
+      io.stackhull.render-hash: sha256:765ccf8024fa86b7e7aa4e0f5b86e123d5960ac7ab749be56617c06d193529cf
       io.stackhull.rev: '1'
       io.stackhull.service: paperless-gotenberg
       io.stackhull.tag: 8.7.0
@@ -134,12 +137,14 @@ services:
     - --appendonly
     - 'no'
     container_name: hull-paperless-redis
+    environment:
+      TZ: Etc/UTC
     image: docker.io/library/redis@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: paperless
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:92fffe09447bcc5e52db3dcc4cd47dd7cb0e0832fbd88baf8b52c189b95ea4fb
+      io.stackhull.render-hash: sha256:765ccf8024fa86b7e7aa4e0f5b86e123d5960ac7ab749be56617c06d193529cf
       io.stackhull.rev: '1'
       io.stackhull.service: paperless-redis
       io.stackhull.tag: 7.4.12
@@ -168,12 +173,14 @@ services:
     cap_drop:
     - ALL
     container_name: hull-paperless-tika
+    environment:
+      TZ: Etc/UTC
     image: docker.io/apache/tika@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: paperless
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:92fffe09447bcc5e52db3dcc4cd47dd7cb0e0832fbd88baf8b52c189b95ea4fb
+      io.stackhull.render-hash: sha256:765ccf8024fa86b7e7aa4e0f5b86e123d5960ac7ab749be56617c06d193529cf
       io.stackhull.rev: '1'
       io.stackhull.service: paperless-tika
       io.stackhull.tag: 3.3.1.0

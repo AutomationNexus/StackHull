@@ -162,6 +162,17 @@ def test_a_plain_container_port_resolves_to_itself():
     assert resolved_port(QBT, "main", p, {"settings": {"torrent_port": 50000}}) == 6881
 
 
+def test_a_port_setting_cannot_take_the_containers_web_port():
+    from stackhull.lifecycle import app_env
+
+    errs: dict[str, list[str]] = {}
+    app_env.check_settings(QBT, {"torrent_port": 8080}, lambda p, msg: errs.setdefault(p, []).append(msg))
+    assert "8080 is the web port" in " ".join(errs["settings.torrent_port"])
+    errs.clear()
+    app_env.check_settings(QBT, {"torrent_port": 50000}, lambda p, msg: errs.setdefault(p, []).append(msg))
+    assert not errs
+
+
 # -- binds -----------------------------------------------------------------------------------------
 
 
@@ -194,6 +205,43 @@ def test_a_changed_setting_that_collides_is_refused_at_allocation(life, tmp_path
                 ("other", "main", 1234, "tcp", fam, ip, 50000, "2026-01-01T00:00:00Z"))  # fmt: skip
     with pytest.raises(alloc.AllocationError, match="50000"):
         alloc.allocate_app(rt, m, {"settings": {"torrent_port": 50000}}, "lan")
+
+
+def _seed_stored_port(life, tmp_path, port):
+    from stackhull.lifecycle import records
+
+    (tmp_path / "apps").mkdir(exist_ok=True)  # an empty registry root: the bundled apps are looked up by id
+    rt = life.build()
+    records.upsert_app(rt.db, "qbittorrent", options={"settings": {"torrent_port": port}},
+                       exposure="lan", auth_mode="app")  # fmt: skip
+    with rt.db.transaction() as conn:
+        for fam, ip in (("v4", "0.0.0.0"), ("v6", "::")):
+            conn.execute(
+                "INSERT INTO ports(app_id, container, container_port, proto, family, host_ip, host_port, created_at)"
+                " VALUES (?,?,?,?,?,?,?,?)",
+                ("other", "main", 1234, "tcp", fam, ip, port, "2026-01-01T00:00:00Z"))  # fmt: skip
+    return rt
+
+
+def test_the_bind_preview_resolves_the_stored_port_setting(life, tmp_path):
+    rt = _seed_stored_port(life, tmp_path, 50000)
+    text = "\n".join(alloc.preview_lines(rt, QBT, {}))
+    assert "main 50000/tcp -> 0.0.0.0:50000 (v4)" in text
+    assert "42069" not in text
+
+
+def test_network_validation_sees_the_stored_port_setting(life, tmp_path):
+    rt = _seed_stored_port(life, tmp_path, 50000)
+    assert "50000" in str(alloc.validate_network_options(rt, QBT, {}))
+
+
+def test_a_combined_put_judges_binds_on_the_merged_settings(life, tmp_path):
+    from stackhull.lifecycle import options as options_module
+
+    rt = _seed_stored_port(life, tmp_path, 50000)
+    # a settings patch that does not name the port key still leaves the stored 50000 in force
+    errs = options_module.validate(rt, QBT, {"network": {}, "settings": {}})
+    assert "50000" in str(errs)
 
 
 # -- rendering -------------------------------------------------------------------------------------

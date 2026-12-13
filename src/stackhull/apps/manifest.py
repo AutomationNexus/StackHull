@@ -1851,10 +1851,11 @@ def resolved_port(m: AppManifest, key: str, p: PortSpec, options: Any = None) ->
     """Return the port number ``p`` uses: a static ``container``, or a setting's stored/default value.
 
     A setting-linked port (``p.setting``) follows ``options["settings"][key]`` when that value is valid for
-    the setting, else the setting's default — a port row is always resolved, so a stale stored value leaves
-    the app on the setting's default port (``render.compose.settings_env`` omits the environment variable
-    in that case; the image's own default equals ours, so the two agree). ``key`` is the container that
-    owns the port. No database, no I/O.
+    the setting, else the setting's default — a port row is always resolved, so a value the validator would
+    refuse never reaches the host binds. The rendered environment omits an invalid stored value the same
+    way (``render.compose.settings_env``), leaving the image on its own default, which can differ from
+    ours: the binds then follow the setting's default and the app can listen elsewhere until the setting
+    is reset. ``key`` is the container that owns the port. No database, no I/O.
     """
     if p.setting is None:
         return p.container
