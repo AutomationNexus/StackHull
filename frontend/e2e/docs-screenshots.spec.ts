@@ -5,7 +5,7 @@ import { writeShot } from './png-strip'
 import { setTheme, settle, type Theme } from './visual-helpers'
 
 // The four docs screenshots (docs/index.md, docs/comparison.md). Run only by the `docs-shots` project, which
-// playwright.config.ts defines when CS_DOCS_SHOTS=1; the default projects never match this file. The data is the
+// playwright.config.ts defines when HULL_DOCS_SHOTS=1; the default projects never match this file. The data is the
 // deterministic fake backend's visual instance (example.com, no host addresses) with the lists pinned through
 // page.route so the panel looks like a settled install. Every number, version and name below is made up; nothing
 // here is read from real infrastructure.
@@ -108,7 +108,7 @@ const UPDATES = [
 ]
 
 const check = (id: string, status: 'ok' | 'warn', summary: string, hint: string | null = null) => ({ id, status, summary, hint, data: {}, link: null })
-// Real check ids, in registration order, with the messages `cs doctor` prints for them (src/stackhull/core/hostchecks.py,
+// Real check ids, in registration order, with the messages `hull doctor` prints for them (src/stackhull/core/hostchecks.py,
 // net/preflight.py, docker/versions.py, storage/preflight.py, certs/renewal_check.py).
 const CHECKS = [
   check('os.systemd', 'ok', 'systemd is running'),
@@ -117,7 +117,7 @@ const CHECKS = [
   check('docker.daemon', 'ok', 'Docker Engine 28.1.0 (rootful)'),
   check('docker.version', 'ok', 'Docker Engine 28.1.0, Compose 2.40.0.'),
   check('ipv6.accept_ra', 'ok', 'accept_ra=2 on every RA uplink'),
-  check('backups.recovery_key_unsaved', 'warn', 'the recovery key for 3f9a1c7be25d04ab was never saved: without it an encrypted set cannot be restored on a host that lost secrets/backups.key', 'Run `cs backup recovery-key`, store it away from this host, then `cs backup recovery-key --ack`.'),
+  check('backups.recovery_key_unsaved', 'warn', 'the recovery key for 3f9a1c7be25d04ab was never saved: without it an encrypted set cannot be restored on a host that lost secrets/backups.key', 'Run `hull backup recovery-key`, store it away from this host, then `hull backup recovery-key --ack`.'),
   check('storage.roots', 'ok', 'storage roots exist and are writable'),
   check('certs.renewal', 'ok', '1 certificate(s) in use can renew (challenge, email and token set)'),
 ]
@@ -207,6 +207,6 @@ test('@fake-only docs shot: doctor-light', async ({ page }) => {
   await page.goto('/system/doctor')
   await expect(page.getByText(`${CHECKS.length} checks: ${DOCTOR.summary.ok} ok, 1 warn, 0 fail`)).toBeVisible()
   await settle(page)
-  await expect(page.getByText('cs backup recovery-key --ack', { exact: false })).toBeVisible()
+  await expect(page.getByText('hull backup recovery-key --ack', { exact: false })).toBeVisible()
   await capture(page, 'doctor-light', 'light')
 })

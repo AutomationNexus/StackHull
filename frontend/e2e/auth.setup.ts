@@ -5,7 +5,7 @@ import { ADMIN_USER, adminPassword, stateFile } from './fixtures'
 // The `visual-login` project logs in to the visual spec's own seeded instance (playwright.config.ts).
 setup('log in once', async ({ page }, info) => {
   const visual = info.project.name === 'visual-login'
-  const password = visual ? process.env.CS_E2E_ADMIN_PASSWORD ?? stateFile('visual-seeded', 'e2e-admin-password') : adminPassword()
+  const password = visual ? process.env.HULL_E2E_ADMIN_PASSWORD ?? stateFile('visual-seeded', 'e2e-admin-password') : adminPassword()
   await page.goto('/login')
   await page.getByLabel('Username').fill(ADMIN_USER)
   await page.getByLabel('Password').fill(password)

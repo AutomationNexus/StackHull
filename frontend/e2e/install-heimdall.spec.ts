@@ -16,7 +16,7 @@ test('install heimdall from the store, see it healthy, then remove it', async ({
   await expect(page.getByText('Finished successfully.')).toBeVisible({ timeout: 60_000 })
 
   await openApp(page, 'heimdall')
-  await expect(page.getByRole('listitem').filter({ hasText: 'cs-heimdall: running' })).toBeVisible()
+  await expect(page.getByRole('listitem').filter({ hasText: 'hull-heimdall: running' })).toBeVisible()
   await expect(page.getByText('Status: active')).toBeVisible()
 
   await page.getByRole('tab', { name: 'Actions' }).click()

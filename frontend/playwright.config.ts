@@ -7,17 +7,17 @@ import { defineConfig, devices } from '@playwright/test'
 // totp on PORT + 2 (its own admin, so enrolling a factor cannot revoke the seeded one), a
 // second fresh instance on PORT + 3 for the visual spec's wizard steps, and a second seeded
 // instance on PORT + 4 that only the visual spec uses.
-// CS_E2E_BASE_URL points every project at an existing instance instead (VM mode).
+// HULL_E2E_BASE_URL points every project at an existing instance instead (VM mode).
 //
 // Parallelism: every project talks to its own server instance(s), so two projects may run at once
 // (workers: 2). A project whose specs share their instance's *mutable* state keeps one worker (chromium,
 // wizard, totp); the visual project only reads its seeded instance (page.route pins every answer) and is
 // split across three files, so it may use two. The long visual project then runs beside chromium, and
 // its files beside each other, instead of after them.
-const PORT = Number(process.env.CS_E2E_PORT ?? '8801')
-const vm = process.env.CS_E2E_BASE_URL
+const PORT = Number(process.env.HULL_E2E_PORT ?? '8801')
+const vm = process.env.HULL_E2E_BASE_URL
 const url = (p: number) => vm ?? `http://127.0.0.1:${p}`
-if (!vm) process.env.CS_E2E_STATE_DIR ??= mkdtempSync(join(tmpdir(), 'cs-e2e-')) // read by the server and the fixtures
+if (!vm) process.env.HULL_E2E_STATE_DIR ??= mkdtempSync(join(tmpdir(), 'hull-e2e-')) // read by the server and the fixtures
 const grepInvert = vm ? /@fake-only/ : undefined
 // CI's e2e job builds the SPA in place before `npm run e2e` (shared ci.yml, spa-build-in-place), so only
 // a local run (or a CI run without a build) builds here.
@@ -32,7 +32,7 @@ export default defineConfig({
   grepInvert,
   use: {
     trace: 'retain-on-failure',
-    ignoreHTTPSErrors: process.env.CS_E2E_IGNORE_TLS === '1',
+    ignoreHTTPSErrors: process.env.HULL_E2E_IGNORE_TLS === '1',
     launchOptions: { args: process.env.CI ? ['--no-sandbox', '--disable-dev-shm-usage'] : [] },
   },
   projects: [
@@ -68,7 +68,7 @@ export default defineConfig({
     },
     // The docs screenshots (docs/assets/screenshots): only when asked for, never in CI or the default run. They
     // read the visual instance (PORT + 4) with every list pinned by page.route, and write PNGs into docs/.
-    ...(process.env.CS_DOCS_SHOTS === '1' && !vm
+    ...(process.env.HULL_DOCS_SHOTS === '1' && !vm
       ? [{
           name: 'docs-shots',
           testMatch: 'docs-screenshots.spec.ts',

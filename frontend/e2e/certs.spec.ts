@@ -15,8 +15,8 @@ test('@fake-only Domain & certs refuses a bad hostname and lists the seeded cert
   await expect(form.getByRole('alert')).toContainText(/validation failed|invalid edge settings/)
   await expect(page.getByText('Saved.')).toHaveCount(0)
 
-  // A valid hostname (the seeded one) saves and reports success.
-  await host.fill('cs')
+  // A valid hostname saves and reports success.
+  await host.fill('hull')
   await form.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('status')).toHaveText('Saved.')
 
