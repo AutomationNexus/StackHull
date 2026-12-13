@@ -9,14 +9,13 @@ services:
     environment:
       API_KEY: ${HULL_SECRET__API_KEY:?missing}
       MODE: fast
-      TZ: Etc/UTC
     image: example/basic@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: custom-basic
       io.stackhull.custom: 'true'
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:7cbba94617ba8e8596116057b36721b279b4aeb526e75834cb144aaa5e8af0b3
+      io.stackhull.render-hash: sha256:9ec544c7fd78563ddedc3f98cd24ad483af9400ad08c1010e8e87a4096fb6816
       io.stackhull.rev: '1'
       io.stackhull.service: custom-basic
       io.stackhull.tag: '1.2'

@@ -9,14 +9,12 @@ services:
     - --config.file=/etc/prometheus/prometheus.yml
     - --storage.tsdb.path=/prometheus
     container_name: hull-prometheus
-    environment:
-      TZ: Etc/UTC
     image: docker.io/prom/prometheus@sha256:3ccd15422f6eb15817d61b1253f128303754aa389f27461794f562fe5566c60f
     labels:
       io.stackhull.app: prometheus
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:7fd1ad96dc7b4ef4e6f760698fb281ace7a06b061747cd2a9f2537a79a9cee29
+      io.stackhull.render-hash: sha256:4d5f6f9180477cf4ea689c5894e174e7572aef5772c0c863ae2c713974758bdc
       io.stackhull.rev: '1'
       io.stackhull.service: prometheus
       io.stackhull.tag: v3.16.0

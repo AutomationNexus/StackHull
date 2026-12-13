@@ -11,14 +11,13 @@ services:
       PASSWORD: ${HULL_SECRET__PASSWORD:?missing}
       PGID: '911'
       PUID: '911'
-      TZ: Etc/UTC
       UMASK: '002'
     image: lscr.io/linuxserver/code-server@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: code-server
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:c4aaed4619d7a54611f18acfd69d94e31c67012191de6e647564cb9ead16f345
+      io.stackhull.render-hash: sha256:1ca229b502a49da3420f8a1140a824680aa42266dd668c318dd097e46836f3a5
       io.stackhull.rev: '1'
       io.stackhull.service: code-server
       io.stackhull.tag: 4.149.0-ls381

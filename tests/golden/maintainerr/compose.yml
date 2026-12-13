@@ -6,14 +6,12 @@ networks:
 services:
   maintainerr:
     container_name: hull-maintainerr
-    environment:
-      TZ: Etc/UTC
     image: ghcr.io/maintainerr/maintainerr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: maintainerr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:4650deed38434744751d854d714c3d01d77e2361c7bab78fc58d0dd63d2a2c5c
+      io.stackhull.render-hash: sha256:9fc34c9b4b8d3bc4265bbe46c50031b47dac81e70469a8cb6bdd67f09bcb594b
       io.stackhull.rev: '1'
       io.stackhull.service: maintainerr
       io.stackhull.tag: 3.33.0

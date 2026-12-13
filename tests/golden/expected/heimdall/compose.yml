@@ -7,18 +7,15 @@ services:
   heimdall:
     container_name: hull-heimdall
     environment:
-      ALLOW_INTERNAL_REQUESTS: 'false'
-      APP_LOCALE: en
       PGID: '911'
       PUID: '911'
-      TZ: Etc/UTC
       UMASK: '002'
     image: lscr.io/linuxserver/heimdall@sha256:8155d38a5cb92524b908390098942b820476f0f5eb30bd6b5d32d76b3e353e68
     labels:
       io.stackhull.app: heimdall
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:c6c57838692878885b77f3903d6e95748b134f48dd6582c840671b6d990d8a6a
+      io.stackhull.render-hash: sha256:d9a6fac2849ed2b71774b1775902674eb4bed3567ade8024d102d69c11a917ee
       io.stackhull.rev: '1'
       io.stackhull.service: heimdall
       io.stackhull.tag: v2.8.5-ls376

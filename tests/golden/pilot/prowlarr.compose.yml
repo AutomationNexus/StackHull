@@ -14,23 +14,15 @@ services:
         condition: service_started
     environment:
       PGID: '911'
-      PROWLARR__APP__INSTANCENAME: Prowlarr
       PROWLARR__AUTH__APIKEY: ${HULL_SECRET__API_KEY:?missing}
-      PROWLARR__LOG__ANALYTICSENABLED: 'true'
-      PROWLARR__LOG__DBENABLED: 'false'
-      PROWLARR__LOG__LEVEL: info
-      PROWLARR__LOG__ROTATE: '7'
-      PROWLARR__LOG__SIZELIMIT: '1'
-      PROWLARR__UPDATE__AUTOMATICALLY: 'true'
       PUID: '911'
-      TZ: Etc/UTC
       UMASK: '002'
     image: lscr.io/linuxserver/prowlarr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: prowlarr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:42a313e19edbe8c799613661fd998b5d8aed48e5813625995258d8793e436312
+      io.stackhull.render-hash: sha256:d471e2136dcd70b45038065cc90e0529775f3c8b676df2d0ebb4a4f5284c8c3d
       io.stackhull.rev: '1'
       io.stackhull.service: prowlarr
       io.stackhull.tag: 3.1.0.5799-ls171
@@ -78,14 +70,13 @@ services:
     environment:
       APIKEY: ${HULL_SECRET__API_KEY:?missing}
       PORT: '9707'
-      TZ: Etc/UTC
       URL: http://prowlarr:9696
     image: ghcr.io/onedr0p/exportarr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: prowlarr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:42a313e19edbe8c799613661fd998b5d8aed48e5813625995258d8793e436312
+      io.stackhull.render-hash: sha256:d471e2136dcd70b45038065cc90e0529775f3c8b676df2d0ebb4a4f5284c8c3d
       io.stackhull.rev: '1'
       io.stackhull.service: prowlarr-exporter
       io.stackhull.tag: v2.3.0

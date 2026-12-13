@@ -9,14 +9,12 @@ services:
     environment:
       AUTH: 'on'
       PROFILARR_API_KEY: ${HULL_SECRET__API_KEY:?missing}
-      PROFILARR_BULLETIN_URL: https://raw.githubusercontent.com/Dictionarry-Hub/bulletin/main
-      TZ: Etc/UTC
     image: ghcr.io/dictionarry-hub/profilarr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: profilarr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:4b5f6f7e539cb9b97608d741008151aa4d8b38ddee315f7071e6a663f48a70e4
+      io.stackhull.render-hash: sha256:06a46843767e42698a2eef213e3d9ef39e56031d549e3c88672b2cd05777c4e5
       io.stackhull.rev: '1'
       io.stackhull.service: profilarr
       io.stackhull.tag: 2.3.1

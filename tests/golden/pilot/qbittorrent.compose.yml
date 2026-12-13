@@ -17,14 +17,13 @@ services:
       PGID: '911'
       PUID: '911'
       TORRENTING_PORT: '42069'
-      TZ: Etc/UTC
       UMASK: '002'
     image: lscr.io/linuxserver/qbittorrent@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: qbittorrent
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:75b93fdbfd3349f603a6246d57f75a836318ecf2c3aa83312c71757f05eaa99b
+      io.stackhull.render-hash: sha256:09e0631bc54eb03cafa5f0a301a421ad6991c767077310e9d2ed1b86130d994d
       io.stackhull.rev: '1'
       io.stackhull.service: qbittorrent
       io.stackhull.tag: 5.3.1-libtorrentv1
@@ -101,13 +100,12 @@ services:
       QBITTORRENT_COOKIE_NAME: QBT_SID_8080
       QBITTORRENT_PASSWORD: ${HULL_SECRET__WEBUI_PASSWORD:?missing}
       QBITTORRENT_USERNAME: ${HULL_SECRET__WEBUI_USERNAME:?missing}
-      TZ: Etc/UTC
     image: ghcr.io/martabal/qbittorrent-exporter@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: qbittorrent
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:75b93fdbfd3349f603a6246d57f75a836318ecf2c3aa83312c71757f05eaa99b
+      io.stackhull.render-hash: sha256:09e0631bc54eb03cafa5f0a301a421ad6991c767077310e9d2ed1b86130d994d
       io.stackhull.rev: '1'
       io.stackhull.service: qbittorrent-exporter
       io.stackhull.tag: v2.0.4

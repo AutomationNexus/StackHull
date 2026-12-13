@@ -13,20 +13,17 @@ services:
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
       GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
       GF_ANALYTICS_REPORTING_ENABLED: 'false'
-      GF_DASHBOARDS_VERSIONS_TO_KEEP: '20'
-      GF_DEFAULT_THEME: dark
       GF_PLUGINS_PREINSTALL_DISABLED: 'true'
       GF_SECURITY_ADMIN_PASSWORD: ${HULL_SECRET__ADMIN_PASSWORD:?missing}
       GF_SECURITY_ADMIN_USER: admin
       GF_SERVER_ROOT_URL: https://grafana.example.com
       GF_USERS_ALLOW_SIGN_UP: 'false'
-      TZ: Etc/UTC
     image: docker.io/grafana/grafana@sha256:7c1695ccdb90e623828a1afa7c4efc49e74644cb5b694fa85decb3c4927c2c64
     labels:
       io.stackhull.app: grafana
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:30a0d0a7c4f86b418b95833015d0829c9717f55e792807dde3c937273177c601
+      io.stackhull.render-hash: sha256:9b0272dc0fe72c17096a887b8df4cda25f10a810de79bb370893cecf018e850c
       io.stackhull.rev: '1'
       io.stackhull.service: grafana
       io.stackhull.tag: 13.3.2

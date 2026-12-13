@@ -9,14 +9,12 @@ networks:
 services:
   seedbox:
     container_name: hull-seedbox
-    environment:
-      TZ: Etc/UTC
     image: example.com/seedbox@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: seedbox
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:89553bf02756fb42b3150e0b531e4498f828b59872ac4de08a9d7fe3fd1f3736
+      io.stackhull.render-hash: sha256:dd517b841a7242ca246b9e80d5e29f42158b13d3bf2b24aa708beacd3ea94b80
       io.stackhull.rev: '1'
       io.stackhull.service: seedbox
       io.stackhull.tag: '1'

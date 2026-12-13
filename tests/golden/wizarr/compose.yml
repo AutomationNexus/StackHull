@@ -7,22 +7,14 @@ services:
   wizarr:
     container_name: hull-wizarr
     environment:
-      GUNICORN_WORKERS: '1'
       HOME: /tmp
-      PERMANENT_SESSION_LIFETIME: '604800'
-      RATELIMIT_ENABLED: 'true'
-      REMEMBER_COOKIE_DURATION: '2592000'
-      SESSION_COOKIE_SAMESITE: Lax
-      SESSION_COOKIE_SECURE: auto
-      SESSION_FILE_THRESHOLD: '10000'
       TRUST_PROXY_HEADERS: 'true'
-      TZ: Etc/UTC
     image: ghcr.io/wizarrrr/wizarr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: wizarr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:87cc47df09be120a323a896a2177863c7d19adf866cdeca9460fb59533a4bc22
+      io.stackhull.render-hash: sha256:50194856a404403309741f1edcbb5e3eab79121550152052b60993c86ae1b526
       io.stackhull.rev: '1'
       io.stackhull.service: wizarr
       io.stackhull.tag: v2026.12.0

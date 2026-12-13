@@ -6,14 +6,12 @@ networks:
 services:
   plexlike:
     container_name: hull-plexlike
-    environment:
-      TZ: Etc/UTC
     image: example.com/plexlike@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: plexlike
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:eb01ca3b6da5597d46477d0548e93336ed33018f4780e0b8a922cd33009a3655
+      io.stackhull.render-hash: sha256:a374896b5b9472995c6797e922c875244792790329d19e03930ac7c0cdf2a141
       io.stackhull.rev: '1'
       io.stackhull.service: plexlike
       io.stackhull.tag: '1'

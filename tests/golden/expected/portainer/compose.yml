@@ -9,15 +9,12 @@ services:
     - --admin-password-file
     - /credentials/portainer.pass
     container_name: hull-portainer
-    environment:
-      COMPACT_DB: 'false'
-      TZ: Etc/UTC
     image: docker.io/portainer/portainer-ce@sha256:b9a25b812b8290473464db0a59039228dceae1a08f53daded98c2774c1e7952f
     labels:
       io.stackhull.app: portainer
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:f73892e950aec7e60cca08f84df2f4aa60a24bf309ecae02d300214465317423
+      io.stackhull.render-hash: sha256:a433f5273dab8930d8b99a19092b31a4c5597fac2661494931583127dfd73744
       io.stackhull.rev: '1'
       io.stackhull.service: portainer
       io.stackhull.tag: 2.45.4-alpine

@@ -9,15 +9,13 @@ services:
     - NET_ADMIN
     - SYS_TIME
     container_name: hull-custom-guarded
-    environment:
-      TZ: Etc/UTC
     image: example/guarded@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: custom-guarded
       io.stackhull.custom: 'true'
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:a1d304b7eec3ebe796808f1cc6015b172372d855fb5c40e8d65756b17124ed57
+      io.stackhull.render-hash: sha256:55a3cdaa6f32a0eabbe99f7ee9e874400cbc5305d813804d902f46e8b5acbfc1
       io.stackhull.rev: '1'
       io.stackhull.service: custom-guarded
       io.stackhull.tag: latest

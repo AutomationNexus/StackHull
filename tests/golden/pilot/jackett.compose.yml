@@ -9,14 +9,13 @@ services:
     environment:
       PGID: '911'
       PUID: '911'
-      TZ: Etc/UTC
       UMASK: '002'
     image: lscr.io/linuxserver/jackett@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: jackett
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:ed84d971283e0fe91c79c5b34559146d6196457a40d6b133ecc07cf5586e6cd3
+      io.stackhull.render-hash: sha256:f8645dae2040bbf75cad3c5791acd50775e3c45f78035d4d72ddb59e1412414b
       io.stackhull.rev: '1'
       io.stackhull.service: jackett
       io.stackhull.tag: 0.25.109

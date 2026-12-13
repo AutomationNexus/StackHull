@@ -8,14 +8,12 @@ services:
     command:
     - daemon
     container_name: hull-crossseed
-    environment:
-      TZ: Etc/UTC
     image: ghcr.io/cross-seed/cross-seed@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: crossseed
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:1b31628ecee651c61cba75db24ddd76561c612208e50be0660edc1db43befadc
+      io.stackhull.render-hash: sha256:34f59eacef3a8d30a7f16718626eba0f6e9f0ec825f8c81b922f9bd39dd82a5f
       io.stackhull.rev: '1'
       io.stackhull.service: crossseed
       io.stackhull.tag: 6.13.9

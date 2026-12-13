@@ -6,14 +6,12 @@ networks:
 services:
   audiobookshelf:
     container_name: hull-audiobookshelf
-    environment:
-      TZ: Etc/UTC
     image: ghcr.io/advplyr/audiobookshelf@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: audiobookshelf
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:200bdedc3b337cb2b0a6e56ff64d40c1a0349da537b88239a88f471d802b5803
+      io.stackhull.render-hash: sha256:278c55e9ac5536e3b7d9d0113f8aec67888d0644dac17d75a9c3a5fefaae6235
       io.stackhull.rev: '1'
       io.stackhull.service: audiobookshelf
       io.stackhull.tag: 2.38.0

@@ -7,20 +7,15 @@ services:
   flaresolverr:
     container_name: hull-flaresolverr
     environment:
-      BROWSER_WAIT_TIMEOUT: '1'
       CAPTCHA_SOLVER: none
-      DISABLE_MEDIA: 'false'
-      HEADLESS: 'true'
       LOG_HTML: 'false'
       LOG_LEVEL: info
-      PROMETHEUS_ENABLED: 'false'
-      TZ: Etc/UTC
     image: ghcr.io/flaresolverr/flaresolverr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: flaresolverr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:a2f95a13378449e75fbc7dadc5fb0a8c0143a438a16cda84692fc76a0c22517a
+      io.stackhull.render-hash: sha256:9af506d005d20c8628294f4cd596e65523edc18ec2a16c7e0343b63ed92da34e
       io.stackhull.rev: '1'
       io.stackhull.service: flaresolverr
       io.stackhull.tag: v3.5.2

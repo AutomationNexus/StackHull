@@ -6,14 +6,12 @@ networks:
 services:
   adguard:
     container_name: hull-adguard
-    environment:
-      TZ: Etc/UTC
     image: docker.io/adguard/adguardhome@sha256:312b6bc93f6ecc7cfde3d7490ffc6b476c5ed7154f9d01f0aa4398b2aed092d0
     labels:
       io.stackhull.app: adguard
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:def326eb8273c16288c6dc1ca9ace5a58237656ffc34c746a7bde30a2682170e
+      io.stackhull.render-hash: sha256:e1454273c7c93c0ab555b1d0ee50834171545713810d832dac157e90e37de29f
       io.stackhull.rev: '1'
       io.stackhull.service: adguard
       io.stackhull.tag: v1.0.2

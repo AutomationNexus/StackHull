@@ -11,23 +11,14 @@ services:
     - '8080'
     container_name: hull-better-ccflare
     environment:
-      ALERT_DAILY_SPEND_USD: '0'
-      BETTER_CCFLARE_AUTO_VACUUM: 'true'
       BETTER_CCFLARE_DB_PATH: /data/better-ccflare.db
       BETTER_CCFLARE_LOG_DIR: /data/logs
-      BETTER_CCFLARE_MODELS_REFRESH_HOURS: '168'
       CCFLARE_DISABLE_COMBO_SESSION_FALLBACK: 'true'
-      CCFLARE_POOL_EXHAUSTED_STATUS: '503'
-      CCFLARE_STREAM_READ_TIMEOUT_MS: '300000'
-      CF_PRICING_OFFLINE: 'false'
-      CF_PRICING_REFRESH_HOURS: '24'
       LB_STRATEGY: session-affinity
       NODE_ENV: production
       RETRY_ATTEMPTS: '3'
       RETRY_DELAY_MS: '1000'
       SESSION_DURATION_MS: '18000000'
-      TZ: Etc/UTC
-      USAGE_POLL_INTERVAL_MS: '90000'
       XDG_CONFIG_HOME: /data
     healthcheck:
       disable: true
@@ -36,7 +27,7 @@ services:
       io.stackhull.app: better-ccflare
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:0b8333c538e3e58b9f69f64ef8f4bcbad6452e8c13a5aa325812f64a2b139b1f
+      io.stackhull.render-hash: sha256:594ccf6770d0e2179cd938e7b8fcab215a81c39f4836df67e2f7606551a5c3e5
       io.stackhull.rev: '1'
       io.stackhull.service: better-ccflare
       io.stackhull.tag: 3.6.23

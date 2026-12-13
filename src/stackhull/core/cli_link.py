@@ -125,7 +125,8 @@ def check_cli_link(ctx: CheckContext) -> CheckResult | None:
     if not is_opt_install():
         return None
     if old := _old_links():
-        return CheckResult(CHECK, "warn", f"{', '.join(map(str, old))} still point at {_OLD_TARGETS[0]}, an entry "
+        stale = ", ".join(sorted({os.readlink(p) for p in old}))
+        return CheckResult(CHECK, "warn", f"{', '.join(map(str, old))} still point at {stale}, an entry "
                            f"point a later release may not ship", naming.cmd("doctor", "--fix", CHECK))  # fmt: skip
     kind, found = _provider()
     if kind == "ok":

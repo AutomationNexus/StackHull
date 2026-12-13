@@ -6,17 +6,12 @@ networks:
 services:
   snappymail:
     container_name: hull-snappymail
-    environment:
-      DEBUG: 'false'
-      MEMORY_LIMIT: 128M
-      TZ: Etc/UTC
-      UPLOAD_MAX_SIZE: 25M
     image: djmaze/snappymail@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: snappymail
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:9d0ad01f69ce4b73edae10caa68dc5c16d8a9ba78e16cf7cd9330867a3e7e585
+      io.stackhull.render-hash: sha256:b7defaa91efb773232f3f7bc0096f18f269abd82a60de7e05bbc627d6a22842c
       io.stackhull.rev: '1'
       io.stackhull.service: snappymail
       io.stackhull.tag: v3.2.1

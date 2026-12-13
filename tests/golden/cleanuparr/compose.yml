@@ -6,14 +6,12 @@ networks:
 services:
   cleanuparr:
     container_name: hull-cleanuparr
-    environment:
-      TZ: Etc/UTC
     image: ghcr.io/cleanuparr/cleanuparr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: cleanuparr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:223ee7c6e012bfb92d5933c41a9d524c255ea61887e23e5279d95d890973caf7
+      io.stackhull.render-hash: sha256:e9fde49fb5b04f2cd30ddb03530209ea92db31f4f25b08334e2aba4fbb5d25cd
       io.stackhull.rev: '1'
       io.stackhull.service: cleanuparr
       io.stackhull.tag: 2.11.3

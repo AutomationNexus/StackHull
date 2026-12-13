@@ -13,13 +13,12 @@ services:
         condition: service_started
     environment:
       KEY: _
-      TZ: Etc/UTC
     image: rustdesk/rustdesk-server@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
     labels:
       io.stackhull.app: rustdesk
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:5c961e86597bbdb4ac3dbcf238e83c756315f002993e3b88fbf09b401323bfd5
+      io.stackhull.render-hash: sha256:0e8009a7f4f8dcffa7942cf7ec408c1541e4eb85dc3ecf42987c0cd321269025
       io.stackhull.rev: '1'
       io.stackhull.service: rustdesk
       io.stackhull.tag: 1.1.16
@@ -82,13 +81,12 @@ services:
     container_name: hull-rustdesk-relay
     environment:
       KEY: _
-      TZ: Etc/UTC
     image: rustdesk/rustdesk-server@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
     labels:
       io.stackhull.app: rustdesk
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:5c961e86597bbdb4ac3dbcf238e83c756315f002993e3b88fbf09b401323bfd5
+      io.stackhull.render-hash: sha256:0e8009a7f4f8dcffa7942cf7ec408c1541e4eb85dc3ecf42987c0cd321269025
       io.stackhull.rev: '1'
       io.stackhull.service: rustdesk-relay
       io.stackhull.tag: 1.1.16

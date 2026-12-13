@@ -6,8 +6,6 @@ networks:
 services:
   stalwart:
     container_name: hull-stalwart
-    environment:
-      TZ: Etc/UTC
     group_add:
     - '911'
     image: stalwartlabs/stalwart@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -15,7 +13,7 @@ services:
       io.stackhull.app: stalwart
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:f853768cc27699f55767848732f69c822d4aa3319fbf9371769300b4008d1340
+      io.stackhull.render-hash: sha256:b8f1acc9f27ffda45a43a3033c0c0e4cb6ec2d65e8aaa6bc730a885c67aeb815
       io.stackhull.rev: '1'
       io.stackhull.service: stalwart
       io.stackhull.tag: v1.2.4
