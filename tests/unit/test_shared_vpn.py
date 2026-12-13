@@ -20,7 +20,7 @@ from stackhull.apps import vpn
 from stackhull.apps.manifest import load_manifest
 from stackhull.core.settings import Settings
 from stackhull.docker.controller import ProjectName
-from stackhull.lifecycle import edge, health, options, records, redeploy, remove, shared_vpn
+from stackhull.lifecycle import alloc, edge, health, options, records, redeploy, remove, shared_vpn
 from stackhull.lifecycle.alloc import desired_binds
 from stackhull.lifecycle.health import HealthGateFailed
 from stackhull.lifecycle.install import install_app
@@ -127,6 +127,157 @@ def test_the_three_member_tunnel_golden_carries_the_union():
 def test_the_shared_tunnel_refuses_to_render_without_its_credentials():
     with pytest.raises(RenderError, match="shared vpn: vpn.wireguard_private_key"):
         render_shared_vpn(TUNNEL, [shared_member("qbittorrent")], Settings.model_validate(SETTINGS), frozenset())
+
+
+CUSTOM = {"provider": "custom", "type": "wireguard", "endpoint_ip": "203.0.113.9", "endpoint_port": 51820,
+          "server_public_key": "A" * 43 + "=", "wireguard_addresses": ["10.64.0.2/32"]}
+
+
+def tunnel_env(group, ports=()):
+    doc = yaml.safe_load(render_shared_vpn(group, [shared_member("qbittorrent")],
+                                           Settings.model_validate(SETTINGS), KEY,
+                                           vpn_input_ports=ports).compose_yaml)  # fmt: skip
+    return doc["services"][vpn.SHARED_SERVICE]["environment"]
+
+
+def test_a_custom_tunnel_opens_the_members_p2p_ports_on_the_tunnel_only():
+    env = tunnel_env(CUSTOM, [42024, 19000, 42024])
+    assert env["FIREWALL_VPN_INPUT_PORTS"] == "19000,42024"  # sorted, deduplicated
+    assert "FIREWALL_INPUT_PORTS" not in env  # never on every interface
+    assert "FIREWALL_VPN_INPUT_PORTS" not in tunnel_env(CUSTOM)  # nothing to open, nothing rendered
+
+
+def test_only_a_custom_tunnel_renders_a_static_input_list():
+    # gluetun asks a named provider for a forwarded port and opens the dynamic one itself
+    assert "FIREWALL_VPN_INPUT_PORTS" not in tunnel_env(TUNNEL, [42024])
+    forwarding = vpn.VpnOptions.model_validate({**TUNNEL, "provider": "protonvpn", "port_forwarding": True})
+    assert "FIREWALL_VPN_INPUT_PORTS" not in vpn.gluetun_env(forwarding, (), vpn_input_ports=[42024])
+    assert vpn.gluetun_env(forwarding, (), vpn_input_ports=[42024])["VPN_PORT_FORWARDING"] == "on"
+
+
+def test_input_ports_are_derived_from_the_members_p2p_ports(life):
+    rt = life.build(
+        qb={"port": 8080, "capabilities": ["vpn"], "ports": [
+            {"container": 42024, "proto": "tcp", "p2p": True},
+            {"container": 42024, "proto": "udp", "p2p": True}]},  # fmt: skip
+        web={"port": 8081},
+    )  # fmt: skip
+    records.upsert_app(rt.db, "qb", options={"vpn": dict(SHARED)}, exposure="lan", auth_mode="none")
+    records.upsert_app(rt.db, "web", options={"vpn": dict(SHARED)}, exposure="lan", auth_mode="none")
+    assert shared_vpn.input_ports(rt, ["qb"]) == [42024]  # tcp and udp make one port
+    assert shared_vpn.input_ports(rt, ["web"]) == []  # a non-p2p app can never open a hole
+    assert shared_vpn.input_ports(rt, ["qb", "web"]) == [42024]
+    assert shared_vpn.input_ports(rt, []) == []
+
+
+def test_the_custom_tunnel_render_carries_the_derived_ports(life):
+    rt = life.build(qb={"port": 8080, "capabilities": ["vpn"],
+                        "ports": [{"container": 42024, "proto": "tcp", "p2p": True}]})  # fmt: skip
+    records.upsert_app(rt.db, "vpn", options={"vpn": CUSTOM}, exposure="internal", auth_mode="none")
+    rt.secrets.set("vpn.wireguard_private_key", "synthetic-wg-key", kind="password", owner_app="vpn")
+    records.upsert_app(rt.db, "qb", options={"vpn": dict(SHARED)}, exposure="lan", auth_mode="none")
+    doc = yaml.safe_load(shared_vpn._render(rt, ["qb"]).compose_yaml)
+    assert doc["services"][vpn.SHARED_SERVICE]["environment"]["FIREWALL_VPN_INPUT_PORTS"] == "42024"
+
+
+TORRENT_PORT = {"key": "torrent_port", "env": "TORRENTING_PORT", "type": "int", "default": 42069,
+                "min": 1024, "max": 65535, "label": "Torrent listen port"}  # fmt: skip
+
+
+def test_a_listen_port_setting_resolves_both_p2p_protocols():
+    # the real qBittorrent row: TCP and UDP both follow the stored setting, never a default
+    m = manifest("qbittorrent")
+    assert alloc.p2p_ports(m, {"settings": {"torrent_port": 42024}}) == {("main", 42024, "tcp"),
+                                                                        ("main", 42024, "udp")}
+    assert alloc.p2p_ports(m, {}) == {("main", 42069, "tcp"), ("main", 42069, "udp")}
+    assert alloc.p2p_ports(m, {"settings": {"torrent_port": 80}}) == {("main", 42069, "tcp"),
+                                                                     ("main", 42069, "udp")}  # out of range
+
+
+def test_input_ports_follow_the_stored_setting_not_the_default(life):
+    rt = life.build(qb={"port": 8080, "capabilities": ["vpn"], "settings": [TORRENT_PORT],
+                        "ports": [{"setting": "torrent_port", "proto": "tcp", "p2p": True},
+                                  {"setting": "torrent_port", "proto": "udp", "p2p": True}]})  # fmt: skip
+    assert shared_vpn.input_ports(rt, ["qb"]) == [42069]  # no record yet: the setting's default
+    records.upsert_app(rt.db, "qb", options={"vpn": dict(SHARED), "settings": {"torrent_port": 42024}},
+                       exposure="lan", auth_mode="none")  # fmt: skip
+    assert shared_vpn.input_ports(rt, ["qb"]) == [42024]  # the operator's port, not the default
+
+
+def test_moving_a_members_listen_port_changes_the_tunnel_render(life):
+    rt = life.build(qb={"port": 8080, "capabilities": ["vpn"], "settings": [TORRENT_PORT],
+                        "ports": [{"setting": "torrent_port", "proto": "tcp", "p2p": True}]})  # fmt: skip
+    records.upsert_app(rt.db, "vpn", options={"vpn": CUSTOM}, exposure="internal", auth_mode="none")
+    rt.secrets.set("vpn.wireguard_private_key", "synthetic-wg-key", kind="password", owner_app="vpn")
+    records.upsert_app(rt.db, "qb", options={"vpn": dict(SHARED), "settings": {"torrent_port": 42024}},
+                       exposure="lan", auth_mode="none")  # fmt: skip
+    before = shared_vpn._render(rt, ["qb"]).render_hash
+    records.upsert_app(rt.db, "qb", options={"vpn": dict(SHARED), "settings": {"torrent_port": 43000}},
+                       exposure="lan", auth_mode="none")  # fmt: skip
+    after = shared_vpn._render(rt, ["qb"])
+    assert after.render_hash != before  # the port is part of the render, so the tunnel is recreated
+    assert yaml.safe_load(after.compose_yaml)["services"][vpn.SHARED_SERVICE]["environment"][
+        "FIREWALL_VPN_INPUT_PORTS"] == "43000"
+
+
+def test_a_stale_allow_list_counts_as_a_pending_change(life):
+    rt = life.build(qb={"port": 8080, "capabilities": ["vpn"], "settings": [TORRENT_PORT],
+                        "ports": [{"setting": "torrent_port", "proto": "tcp", "p2p": True}]})  # fmt: skip
+    records.upsert_app(rt.db, "vpn", options={"vpn": CUSTOM, "members": ["qb"]}, exposure="internal",
+                       auth_mode="none")  # fmt: skip
+    records.upsert_app(rt.db, "qb", options={"vpn": dict(SHARED), "settings": {"torrent_port": 42024}},
+                       exposure="lan", auth_mode="none")  # fmt: skip
+    rt.db.connection().execute("UPDATE apps SET installed = 1 WHERE id = 'qb'")
+    rt.docker.add_container(vpn.SHARED_CONTAINER, env=["FIREWALL_VPN_INPUT_PORTS=42069"])
+    assert shared_vpn._tunnel_ports_stale(rt) is True  # the app moved to 42024; the tunnel kept 42069
+    rt.docker.containers[vpn.SHARED_CONTAINER].env = ["FIREWALL_VPN_INPUT_PORTS=42024"]
+    assert shared_vpn._tunnel_ports_stale(rt) is False
+    records.upsert_app(rt.db, "vpn", options={"vpn": TUNNEL, "members": ["qb"]}, exposure="internal",
+                       auth_mode="none")  # fmt: skip
+    rt.docker.containers[vpn.SHARED_CONTAINER].env = []
+    assert shared_vpn._tunnel_ports_stale(rt) is False  # a forwarding provider never renders the key
+
+
+def test_an_update_refuses_a_moved_listen_port_on_a_custom_tunnel(life, monkeypatch):
+    # the whole wiring, end to end: a rendered custom tunnel, a moved setting, the update gate
+    from stackhull.updates import apply
+
+    rt = life.build(qb={"port": 8080, "capabilities": ["vpn"], "settings": [TORRENT_PORT],
+                        "ports": [{"setting": "torrent_port", "proto": "tcp", "p2p": True}]})  # fmt: skip
+    records.upsert_app(rt.db, "vpn", options={"vpn": CUSTOM}, exposure="internal", auth_mode="none")
+    rt.secrets.set("vpn.wireguard_private_key", "synthetic-wg-key", kind="password", owner_app="vpn")
+    monkeypatch.setattr(shared_vpn, "_held", lambda: (shared_vpn.LOCK,))
+    up, rt.docker.tunnel_health = rt.docker.compose_up, "healthy"
+
+    def compose_up(project, stack_dir, **kw):
+        res = up(project, stack_dir, **kw)
+        if str(project) == "hull-vpn" and res.ok and rt.docker.inspect_container(vpn.SHARED_CONTAINER):
+            rt.docker.set_health(vpn.SHARED_CONTAINER, rt.docker.tunnel_health)
+        return res
+
+    monkeypatch.setattr(rt.docker, "compose_up", compose_up)
+    opts = {"vpn": dict(SHARED), "settings": {"torrent_port": 42069}}
+    records.upsert_app(rt.db, "qb", options=opts, exposure="lan", auth_mode="none")
+    records.mark_installed(rt.db, "qb", 1)
+    records.set_desired_state(rt.db, "qb", "running")
+    alloc.allocate_app(rt, rt.registry.get("qb"), opts, "lan")
+    shared_vpn.reconcile(StubCtx(rt), "qb")
+    assert shared_vpn.member_pending(rt, "qb") is False  # freshly reconciled: nothing pending
+    moved = {**opts, "settings": {"torrent_port": 42024}}
+    records.upsert_app(rt.db, "qb", options=moved, exposure="lan", auth_mode="none")
+    assert shared_vpn.member_pending(rt, "qb") is True  # the running tunnel still opens 42069
+    with pytest.raises(apply._Step, match="redeploy qb first"):
+        apply._Update._render(SimpleNamespace(rt=rt, id="qb"))
+
+
+def test_a_sidecar_p2p_port_never_reaches_the_tunnel(life, monkeypatch):
+    # only the main container is in the tunnel's namespace: a sidecar listener would be a dead hole on tun0
+    rt = life.build(qb={"port": 8080, "capabilities": ["vpn"],
+                        "ports": [{"container": 42024, "proto": "tcp", "p2p": True}]})  # fmt: skip
+    records.upsert_app(rt.db, "qb", options={"vpn": dict(SHARED)}, exposure="lan", auth_mode="none")
+    monkeypatch.setattr(shared_vpn.alloc, "p2p_ports",
+                        lambda m, options=None: {("main", 42024, "tcp"), ("exporter", 5000, "tcp")})
+    assert shared_vpn.input_ports(rt, ["qb"]) == [42024]
 
 
 # --- membership, reconcile and the cascade (fake docker) --------------------------------------

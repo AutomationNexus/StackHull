@@ -263,6 +263,17 @@ it) and `hull doctor` (`vpn.port_forward`) compares the actual listen port with 
 qBittorrent's WebUI password, redeploy the tunnel afterwards: its `.env` keeps the old credentials until it
 re-renders.
 
+With a `custom` provider gluetun cannot negotiate a port, so the provider's static forwarding rule decides it:
+set qBittorrent's **Torrent listen port** to the port the provider forwards to your tunnel address. The tunnel
+opens exactly that setting's value on its own interface (every VPN-routed app's `p2p` ports, never a host bind),
+and changing the setting recreates the tunnel on the member's next redeploy, closing the old port. Nothing here
+assumes a number: a different installation with a different rule sets a different value.
+
+A named provider outside that forwarding list gets no static list either: gluetun cannot confirm a port for
+it, so inbound peers need one of the four forwarding providers above, or `custom` with the setting matched to
+the provider's rule. Changing a member's listen port marks its shared-VPN state pending until the member is
+redeployed: until then its updates are refused with "redeploy <app> first: its shared-VPN change is pending".
+
 ## Mail listeners (Stalwart)
 
 StackHull manages six listeners on Stalwart, the same on both generations: 25 (SMTP), 465 (SMTPS), 587 (submission),

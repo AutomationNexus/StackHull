@@ -712,7 +712,8 @@ def _norm(s: str) -> str:
 
 
 def gluetun_env(o: VpnOptions, subnets: Sequence[str], move_listeners: bool = False,
-                connected: Sequence[str] = ()) -> dict[str, str]:
+                connected: Sequence[str] = (),
+                vpn_input_ports: Sequence[int] = ()) -> dict[str, str]:
     """Return gluetun's non-secret environment; ``subnets`` are the bridge networks it must still reach.
 
     Gluetun routes every ``FIREWALL_OUTBOUND_SUBNETS`` entry via its default route's interface and gateway, so a
@@ -725,6 +726,13 @@ def gluetun_env(o: VpnOptions, subnets: Sequence[str], move_listeners: bool = Fa
     ``connected``: subnets of the stack networks gluetun joins for its members. A stack subnet is never
     listed; an entry equal to one is dropped here and logged once. How gluetun treats added interfaces at start is
     a VM-gate item.
+
+    ``vpn_input_ports``: the members' p2p ports, opened on the tunnel interface only (a custom provider
+    forwards its static ports to the tunnel address, so unsolicited peers arrive there and gluetun's INPUT
+    policy would drop them). A provider gluetun can ask for a forwarded port is not listed: gluetun opens the
+    dynamic one itself. ``FIREWALL_INPUT_PORTS`` is deliberately never used: gluetun seeds it on the interfaces
+    present at start (its Docker network, not the tunnel), so it cannot open ``tun0`` at all, while it would
+    open the port on the Docker-side interface the port filter narrows to members' TCP ports.
     """
     if connected:
         have = {_norm(c) for c in connected}
@@ -747,6 +755,8 @@ def gluetun_env(o: VpnOptions, subnets: Sequence[str], move_listeners: bool = Fa
         env["WIREGUARD_ENDPOINT_IP"] = str(o.endpoint_ip)
         env["WIREGUARD_ENDPOINT_PORT"] = str(o.endpoint_port)
         env["WIREGUARD_PUBLIC_KEY"] = str(o.server_public_key)
+        if ports := sorted({int(p) for p in vpn_input_ports}):
+            env["FIREWALL_VPN_INPUT_PORTS"] = ",".join(str(p) for p in ports)
     if o.port_forwarding:
         env["VPN_PORT_FORWARDING"] = "on"
         env["VPN_PORT_FORWARDING_UP_COMMAND"] = PF_UP_COMMAND

@@ -31,7 +31,7 @@ containers:
     runs_as: {runs_as}
     web_port: {web_port}
     mounts: {mounts}
-exposure: {{ default: lan, allowed: [lan] }}
+{ports}exposure: {{ default: lan, allowed: [lan] }}
 {login}health: {health}
 requires: {requires}
 secrets: {secrets}
@@ -40,9 +40,12 @@ LOGIN = "own_login: true\nauth: { default: sso, allowed: [sso] }\n"  # one SSO m
 
 
 def write_app(root, app_id, *, port=1, web_port=None, health=None, requires=(), secrets=(), mounts=(), runs_as="image",
-              switch=None, own_login=True, capabilities=(), install_note=None, login=None):
+              ports=None, switch=None, own_login=True, capabilities=(), install_note=None, login=None,
+              settings=None):
     """Write a minimal manifest; the default probe is ``http`` on ``port`` at ``/``; ``switch`` is a group block.
 
+    ``ports`` becomes the main container's ``ports`` list (flow-style YAML, e.g. a ``p2p`` listener).
+    ``settings`` becomes the document's settings list (flow-style YAML, e.g. a port-linked listen port).
     The app has a login of its own by default, so a LAN install of it is not a ``no_login`` risk and the many
     tests that install it need no acknowledgement; ``own_login=False`` writes one that carries the risk. ``login``
     overrides the whole login block, for an app whose allowed modes differ from the default one SSO mode.
@@ -57,6 +60,7 @@ def write_app(root, app_id, *, port=1, web_port=None, health=None, requires=(), 
             health=health, requires=list(requires),
             login=login if login is not None else (LOGIN if own_login else ""),
             secrets=list(secrets), mounts=list(mounts), runs_as=runs_as,
+            ports=f"    ports: {json.dumps(list(ports))}\n" if ports else "",
         ),
         encoding="utf-8",
     )  # fmt: skip
@@ -67,6 +71,8 @@ def write_app(root, app_id, *, port=1, web_port=None, health=None, requires=(), 
         extra.append(f"capabilities: {json.dumps(list(capabilities))}")
     if install_note is not None:
         extra.append(f"install_note: {json.dumps(install_note)}")
+    if settings:
+        extra.append(f"settings: {json.dumps(list(settings))}")  # JSON is flow-style YAML
     if extra:
         with (d / "app.yml").open("a", encoding="utf-8") as f:
             f.write(chr(10).join(extra) + chr(10))

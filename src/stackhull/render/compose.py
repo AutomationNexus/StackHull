@@ -1048,7 +1048,8 @@ class SharedMember:
 def render_shared_vpn(group: Mapping[str, Any], members: Sequence[SharedMember], settings: Settings,
                       secrets: frozenset[str], rev: int = 1, connected: Sequence[str] = (),
                       port_filter: Sequence[port_filter_mod.FilterNet] = (), files_dir: str | None = None,
-                      supports_gw_priority: bool = False, forward_auth: bool = False) -> RenderResult:  # fmt: skip
+                      supports_gw_priority: bool = False, forward_auth: bool = False,
+                      vpn_input_ports: Sequence[int] = ()) -> RenderResult:  # fmt: skip
     """Render ``hull-vpn``: one gluetun whose namespace every member joins.
 
     It carries the union of the members' aliases, published ports and extra hosts, and their LAN
@@ -1065,6 +1066,9 @@ def render_shared_vpn(group: Mapping[str, Any], members: Sequence[SharedMember],
 
     ``port_forwarding`` adds the UP script under ``files/`` and mounts it read-only; ``forward_auth`` (the
     qBittorrent WebUI secrets exist) also hands it their values through the tunnel's ``.env``, by variable name.
+
+    ``vpn_input_ports`` are the members' p2p ports, opened on the tunnel interface only (see
+    :func:`stackhull.apps.vpn.gluetun_env`); they are part of the render hash like everything else here.
     """
     bad = vpn.shared_problems(group, secrets.__contains__)
     if bad:
@@ -1073,7 +1077,8 @@ def render_shared_vpn(group: Mapping[str, Any], members: Sequence[SharedMember],
     lan = list(dict.fromkeys([*opts.lan_subnets, *sorted({s for m in members for s in m.lan_subnets})]))
     env: dict[str, Any] = vpn.gluetun_env(opts.model_copy(update={"lan_subnets": lan}),
                                           settings.network.trusted_proxy_cidrs,
-                                          vpn.moves_listeners({p for m in members for p in m.ports}), connected)  # fmt: skip
+                                          vpn.moves_listeners({p for m in members for p in m.ports}), connected,
+                                          vpn_input_ports=vpn_input_ports)  # fmt: skip
     env_vars: dict[str, str] = {}
     for env_name, fld in vpn.secret_env(group, secrets.__contains__):
         var = f"{SECRET_VAR_PREFIX}VPN_{fld.upper()}"

@@ -14,7 +14,7 @@ import os
 import shutil
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -185,7 +185,10 @@ def pending(rt: Any) -> bool:
 
 
 def member_pending(rt: Any, app_id: str) -> bool:
-    """Say whether the app's shared-VPN change waits for its own job: joining, leaving, or the ports hull-vpn publishes."""
+    """Say whether the app's shared-VPN change waits for its own job.
+
+    Joining, leaving, the ports hull-vpn publishes, or the tunnel-side listen ports hull-vpn opens.
+    """
     on = app_id in deployed(rt)
     if is_member(rt, app_id) != on:
         return True
@@ -200,13 +203,13 @@ def member_pending(rt: Any, app_id: str) -> bool:
     rows = rt.db.connection().execute("SELECT * FROM ports WHERE app_id = ? AND container = 'main'", (app_id,))
     have = [HostBind(r["proto"], r["host_port"], r["family"], r["host_ip"], "main", r["container_port"]) for r in rows]
 
-    p2p = alloc.p2p_ports(rt.registry.get(app_id), app.options)  # never published on the tunnel; a stale row is not a pending change
+    p2p = alloc.p2p_ports(rt.registry.get(app_id), app.options)  # never a host bind: filtered out below
 
     def keys(binds: Any) -> set[tuple[Any, ...]]:
         return {(b.proto, b.host_port, b.family, b.ip(), b.container_port) for b in binds
                 if b.container == "main" and ("main", b.container_port, b.proto) not in p2p}
 
-    return keys(want) != keys(have)
+    return keys(want) != keys(have) or _tunnel_ports_stale(rt)
 
 
 def view(rt: Any) -> dict[str, Any]:
@@ -316,6 +319,52 @@ def port_filter(rt: Any, members: list[SharedMember]) -> tuple[port_filter_mod.F
     return got
 
 
+def input_ports(rt: Any, ids: Sequence[str]) -> list[int]:
+    """Return the tunnel-side ports a custom provider forwards: every member's resolved p2p ports.
+
+    A member's ``p2p`` entries are its listen ports (qBittorrent: TCP and UDP on its ``torrent_port``
+    setting), the same numbers the provider forwards. Derived at render time from the apps' manifests and
+    stored settings, never stored themselves: an app that leaves the tunnel, or moves its listen port,
+    drops the port from the next render and gluetun is recreated without it. Only the ``main`` container
+    counts (the only one in the tunnel's namespace), and only manifest entries marked ``p2p``: a sidecar
+    port or a non-p2p port cannot enter the set.
+    """
+    ports: set[int] = set()
+    for app_id in ids:
+        app = records.get_app(rt.db, app_id)
+        ports.update(port for container, port, _ in alloc.p2p_ports(rt.registry.get(app_id),
+                                                                    app.options if app else {})
+                     if container == "main")  # fmt: skip
+    return sorted(ports)
+
+
+def _tunnel_ports_stale(rt: Any) -> bool:
+    """Say whether the running tunnel's ``FIREWALL_VPN_INPUT_PORTS`` differs from what a fresh render sets.
+
+    The members' p2p listen ports now feed the tunnel's own environment (custom providers only), so a
+    changed listen-port setting is a pending tunnel change even though no host bind moves. Without this an
+    update applied before the tunnel is re-rendered would recreate the app on its new port while gluetun
+    kept the old one open, silently dropping inbound peers.
+
+    The running tunnel decides, not the stored group: a save that switches the provider away from ``custom``
+    leaves the running tunnel on the old allow-list until its own redeploy, and that window is covered too.
+    """
+    wanted = sorted(a for a in deployed(rt) if a in set(records.installed_apps(rt.db)))
+    if not wanted:
+        return False  # nothing deployed, nothing to compare
+    try:
+        info = rt.docker.inspect_container(vpn.SHARED_CONTAINER, include_env=True)
+    except (DockerError, DockerUnavailable):
+        return False  # cannot read the tunnel: no verdict, and the update's own pull would report a dead daemon
+    if not info:
+        return False  # no tunnel to be stale; joining is a pending change of its own
+    env = dict(str(e).split("=", 1) for e in ((info.get("Config") or {}).get("Env") or []) if "=" in str(e))
+    if "FIREWALL_VPN_INPUT_PORTS" not in env and group(rt).get("provider") != "custom":
+        return False  # neither the running nor the stored tunnel renders the key
+    live = {int(p) for p in env.get("FIREWALL_VPN_INPUT_PORTS", "").split(",") if p.strip().isdigit()}
+    return live != set(input_ports(rt, wanted))
+
+
 def _gw_priority_ok(rt: Any) -> bool:
     """Say whether the daemon's Compose takes ``gw_priority``; an unreachable daemon reads as no."""
     try:
@@ -330,7 +379,8 @@ def _render(rt: Any, want: list[str]) -> Any:
                              connected=_connected(rt, members), port_filter=port_filter(rt, members),
                              files_dir=f"{rt.paths.stacks.as_posix()}/{ID}/files",
                              supports_gw_priority=_gw_priority_ok(rt),
-                             forward_auth=all(rt.secrets.exists(s) for s in vpn.PF_SECRETS.values()))  # fmt: skip
+                             forward_auth=all(rt.secrets.exists(s) for s in vpn.PF_SECRETS.values()),
+                             vpn_input_ports=input_ports(rt, want))  # fmt: skip
 
 
 def nets_drift(rt: Any) -> bool:
