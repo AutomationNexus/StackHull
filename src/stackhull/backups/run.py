@@ -400,7 +400,7 @@ def _finish(ctx: JobContext, rt: Any, set_id: str, setdir: Path, started: str, r
     status = "failed" if not run.files else ("partial" if run.errors else "ok")
     if run.files:
         index = {
-            "set_id": set_id, "cs_version": __version__, "schema_version": _schema_version(rt),
+            "set_id": set_id, "hull_version": __version__, "schema_version": _schema_version(rt),
             "started_at": started, "finished_at": now_iso(), "status": status, "pinned": bool(pinned),
             "label": label, "apps": sorted(run.details), "app_details": run.details,
             "files": run.files, "sqlite": run.methods,

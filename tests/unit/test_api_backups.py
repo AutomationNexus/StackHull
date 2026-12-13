@@ -203,7 +203,7 @@ def test_switching_on_shows_the_recovery_key_once_and_off_keeps_the_key(api, cap
     assert body["key_id"] in activity_rows(api, "backups.encryption")
     assert not any(s in activity_rows(api) or s in caplog.text for s in seen)
     api.rt.db.connection().execute("PRAGMA wal_checkpoint(TRUNCATE)")
-    raw = b"".join(p.read_bytes() for p in api.rt.paths.root.glob("cs.db*"))
+    raw = b"".join(p.read_bytes() for p in api.rt.paths.root.glob("hull.db*"))
     assert raw and not any(s.encode() in raw for s in seen) and key not in raw
 
 

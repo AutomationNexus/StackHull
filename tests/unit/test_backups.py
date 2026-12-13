@@ -210,13 +210,13 @@ def test_set_layout_and_index_fields(world, events):
         blob = (d / name).read_bytes()
         assert f["sha256"] == hashlib.sha256(blob).hexdigest() and f["size"] == len(blob)
         assert "excludes" in f and "sqlite" in f
-    assert by["manager.tar.gz"]["sqlite"] == {"cs.db": "online"}
+    assert by["manager.tar.gz"]["sqlite"] == {"hull.db": "online"}
     r = row(rt, d.name)
     assert (r["status"], r["scope"], r["pinned"]) == ("ok", "all", 0)
     assert r["size"] == sum(f["size"] for f in by.values()) and r["path"] == str(d)
     text = log_text(rt, rec)
     assert text.index("-- manager") < text.index("-- app alpha") < text.index("-- app beta")
-    assert "sqlite manager cs.db: method=online quick_check=ok" in text
+    assert "sqlite manager hull.db: method=online quick_check=ok" in text
     assert '"backup.run"' in activity_text(rt) or "backup.run" in activity_text(rt)
 
 
@@ -224,15 +224,15 @@ def test_the_manager_part_holds_exactly_the_explicit_list(world):
     go(world.rt)
     (d,) = world.set_dirs()
     names = set(members(d / "manager.tar.gz"))
-    assert {"cs.db", "secrets/alpha_password", "stacks/alpha/compose.yml", "traefik/dynamic.yml",
+    assert {"hull.db", "secrets/alpha_password", "stacks/alpha/compose.yml", "traefik/dynamic.yml",
             "certs/default/fullchain.pem"} <= names  # fmt: skip
     for banned in ("local-token", "jobs", "snapshots", "backups", "docker-config", "locks", "acme"):
         assert not any(n == banned or n.startswith(banned + "/") for n in names), banned
-    assert not any(n.startswith("cs.db-") for n in names)  # the live -wal/-shm stay out
+    assert not any(n.startswith("hull.db-") for n in names)  # the live -wal/-shm stay out
     assert "secrets/backups.key" not in names
     with tarfile.open(d / "manager.tar.gz") as tf:
         copy = d.parent / "copy.db"
-        copy.write_bytes(tf.extractfile("cs.db").read())
+        copy.write_bytes(tf.extractfile("hull.db").read())
     con = sqlite3.connect(copy)
     assert con.execute("PRAGMA quick_check").fetchone()[0] == "ok"
     assert con.execute("SELECT count(*) FROM backups").fetchone()[0] >= 1  # the run's own row
@@ -247,7 +247,7 @@ def test_a_manager_db_that_fails_the_checked_copy_makes_the_set_partial(world, m
     text = log_text(world.rt, rec)
     assert rec.status == "failed", text
     (d,) = world.set_dirs()
-    assert index(d)["status"] == "partial" and index(d)["sqlite"]["manager/cs.db"] == "plain"
+    assert index(d)["status"] == "partial" and index(d)["sqlite"]["manager/hull.db"] == "plain"
     assert row(world.rt, d.name)["status"] == "partial"
     assert "manager: failed (manager_db)" in text and "db.integrity" in text
     assert ("backup_failed", {"job_id": rec.id, "error": "manager_db"}) in events
@@ -390,7 +390,7 @@ def test_key_never_written_to_target(world, events):
             assert raw.startswith(archive.MAGIC) and b"alpha config" not in raw
     with archive._open_source(d / "manager.tar.gz", encrypt=True, key=KEY) as f, tarfile.open(fileobj=f, mode="r|gz") as tf:
         names = {m.name for m in tf}
-    assert "cs.db" in names and "secrets/backups.key" not in names and "secrets/alpha_password" in names
+    assert "hull.db" in names and "secrets/backups.key" not in names and "secrets/alpha_password" in names
     assert recovery not in log_text(world.rt, rec) + activity_text(world.rt)
 
 

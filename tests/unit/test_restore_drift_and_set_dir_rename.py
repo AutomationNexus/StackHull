@@ -76,7 +76,7 @@ def alpha(dep, *, state="running", rhash=None):
 
 
 def doctor(state):
-    db = Database(state / "cs.db")
+    db = Database(state / "hull.db")
     try:
         return drift.check_apps_drift(SimpleNamespace(db=db))
     finally:

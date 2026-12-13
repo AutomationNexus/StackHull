@@ -26,7 +26,7 @@ def api(cli):
 def _lan(api, n=1):
     """A LAN client as the edge serves it today: Traefik (a trusted peer) forwards its address."""
     return Browser(api, base=BRIDGE, peer=PROXY,
-                   headers={"host": "cs.example.com", "x-forwarded-for": f"198.51.100.{n}"})
+                   headers={"host": "stackhull.example.com", "x-forwarded-for": f"198.51.100.{n}"})
 
 
 def test_login_sets_the_session_and_a_bad_login_is_generic(api):
@@ -122,7 +122,7 @@ def test_client_ip_ignores_xff_from_an_untrusted_peer(api, monkeypatch):
 
 def test_xff_from_a_trusted_peer_uses_the_last_entry(api, monkeypatch):
     trust_proxy(monkeypatch)
-    b = Browser(api, base=BRIDGE, peer=PROXY, headers={"host": "cs.example.com"})
+    b = Browser(api, base=BRIDGE, peer=PROXY, headers={"host": "stackhull.example.com"})
     for i in range(5):
         b.request("POST", "/api/auth/login", json={"username": USER, "password": BAD},
                   headers={"x-forwarded-for": f"198.51.100.{i}, 203.0.113.7"})

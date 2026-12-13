@@ -18,7 +18,7 @@ def _host_side_sentence() -> str:
 
 
 def test_every_verb_the_docs_call_host_side_runs_without_the_service():
-    named = re.findall(r"`cs ([^`]+)`", _host_side_sentence())
+    named = re.findall(r"`hull ([^`]+)`", _host_side_sentence())
     assert named, "the host-side sentence of docs/cli.md was not found"
     for text in named:
         verb = text.split()[0]

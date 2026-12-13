@@ -403,6 +403,6 @@ def test_v1_is_restored_even_when_removing_the_imported_rows_fails(x, monkeypatc
 
 
 def test_a_host_taken_since_the_dry_run_is_logged_not_fatal(x):
-    x.env.plan["edge"]["external"].append(entry("cs"))
+    x.env.plan["edge"]["external"].append(entry("stackhull"))
     s06_edge.do(x.env)
-    assert "cs" not in external_routes.stored_hosts(x.rt.db)
+    assert "stackhull" not in external_routes.stored_hosts(x.rt.db)

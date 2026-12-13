@@ -106,9 +106,9 @@ def test_managed_on_the_v1_config_parses_and_is_idempotent(certs):
     assert doc["config"]["local-keys"] == {"0000": "store.*", "0001": "server.*"}  # untouched
     assert hooks._managed(out, [V4, V6], certs) == out
     if certs:
-        assert defaults(doc) == ["cs"] and "cert" in doc["certificate"]["traefik"]
+        assert defaults(doc) == ["hull"] and "cert" in doc["certificate"]["traefik"]
     else:
-        assert defaults(doc) == ["traefik"] and "cs" not in doc["certificate"]
+        assert defaults(doc) == ["traefik"] and "hull" not in doc["certificate"]
 
 
 def test_adopt_notes_name_the_removed_default_and_the_replaced_secret():

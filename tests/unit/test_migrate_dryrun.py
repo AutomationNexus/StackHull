@@ -626,7 +626,7 @@ def test_links_are_classified_and_the_rest_is_deferred(tmp_path):
     s7 = section(rep, 7)
     by = {x["name"]: x for x in rep.plan.links if x["app"] == "sonarr"}
     assert by["Webhook - Rarrnomore"]["class"] == "remove"
-    assert by["qBittorrent"]["class"] == "takeover" and by["qBittorrent"]["rename"] == "Qbittorrent (CS)"
+    assert by["qBittorrent"]["class"] == "takeover" and by["qBittorrent"]["rename"] == "Qbittorrent (HULL)"
     assert by["Plex"]["class"] == "takeover"
     assert by["Discord"]["class"] == "untouched" and by["Discord"]["rename"] is None
     assert any(x["app"] == "bazarr" and x["class"] == "takeover" for x in rep.plan.links)
@@ -702,7 +702,7 @@ def test_prowlarrs_v1_flaresolverr_proxy_is_listed_as_a_takeover(tmp_path):
     db.close()
     rep = go(fx, tmp_path)
     by = {x["name"]: x for x in rep.plan.links if x["app"] == "prowlarr" and x["kind"] == "indexer_proxies"}
-    assert (by["FlareSolverr"]["class"], by["FlareSolverr"]["rename"]) == ("takeover", "FlareSolverr (CS)")
+    assert (by["FlareSolverr"]["class"], by["FlareSolverr"]["rename"]) == ("takeover", "FlareSolverr (HULL)")
     assert by["Socks"]["class"] == "untouched"
     assert (by["FS slow"]["class"], by["FS slow"]["rename"]) == ("takeover", None)  # retargeted, name kept
     n = sum(x["class"] == "takeover" for x in rep.plan.links)

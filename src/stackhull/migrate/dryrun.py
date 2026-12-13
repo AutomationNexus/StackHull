@@ -30,6 +30,7 @@ from typing import Any
 
 from stackhull.apps.registry import Registry, RegistryError
 from stackhull.certs.store import covers
+from stackhull.core import naming
 from stackhull.core.settings import CertsSettings, EdgeSettings, Settings
 from stackhull.docker.versions import check_versions
 from stackhull.migrate import cert_output, cert_settings, mount_policy, space, v1_file_routes, v1_health, v1_probes
@@ -680,7 +681,7 @@ def _build_plan(ctx: _Ctx, layout: dict[str, Any]) -> Plan:
             continue
         app = row["app"]
         plan.apps.append({
-            "app_id": app, "project": f"cs-{app}", "container": f"cs-{app}",
+            "app_id": app, "project": naming.project(app), "container": naming.project(app),
             "aliases": [app, *([row["name"]] if row["name"] != app else [])],
             "manifest": "present" if ctx.manifest(app) else "missing",
             **_entry(ctx, row), "sidecars": side.get(app, []),

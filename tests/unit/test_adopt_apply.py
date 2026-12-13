@@ -10,6 +10,7 @@ import pytest
 from _adopt_helpers import MANAGED, FakeDocker, bind, build
 from stackhull.adopt.apply import AdoptError, apply
 from stackhull.adopt.ledger import Ledger
+from stackhull.core import naming
 from stackhull.core.unit import EXEC_PATH
 
 
@@ -27,11 +28,11 @@ def test_apply_moves_everything_in_place(tmp_path):
 
     assert ledger.state == "applied"
     assert (ledger.run_dir / "snapshot/manifest.json").is_file()
-    assert not old_state.exists() and (new_state / "cs.db").is_file()
+    assert not old_state.exists() and (new_state / naming.OLD_DB_FILE).is_file()
     assert (new_state / "secrets/host.env").read_text(encoding="utf-8") == "SECRET=value\n"
-    assert (new_state / "local-token").read_text(encoding="utf-8").strip() == "the-hull-token"
+    assert (new_state / "local-token").read_text(encoding="utf-8").strip() == f"the-{naming.OLD_TAG}-token"
     assert (new_state / ".hull-root").read_text(encoding="utf-8") == "stackhull\n"
-    assert not (new_state / ".hull-root").exists()
+    assert not (new_state / naming.OLD_ROOT_MARKER).exists()
 
     toml = tomllib.loads(host.layout.target_config_path.read_text(encoding="utf-8"))
     assert toml["state_dir"] == str(new_state)

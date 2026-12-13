@@ -97,7 +97,7 @@ def test_existing_state_dir_stores_the_report_and_prints_its_id(mig, capsys):
     assert mig.run("--dry-run", "--json", "--v1-state", str(mig.fx.state_path)) == 2
     data = json.loads(capsys.readouterr().out)
     assert data["stored"] is True and "stored_hint" not in data
-    db = Database(mig.mgr / "cs.db")
+    db = Database(mig.mgr / "hull.db")
     try:
         stored = reports.get_report(db, data["id"])
         assert stored["stored"] is True and stored["plan_hash"] == data["plan_hash"]

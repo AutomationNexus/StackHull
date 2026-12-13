@@ -59,11 +59,11 @@ def test_no_session_redirects_get_and_head_to_the_panel_login(api):
         r = verify(edge_client(api, **{"x-forwarded-method": method}))
         assert r.status_code == 302 and r.headers["cache-control"] == "no-store"
         loc = urlsplit(r.headers["location"])
-        assert (loc.scheme, loc.netloc, loc.path) == ("https", "cs.example.com", "/login")
+        assert (loc.scheme, loc.netloc, loc.path) == ("https", "stackhull.example.com", "/login")
         assert parse_qs(loc.query)["rd"] == ["https://app.example.com/a/b?c=1"]
     api.rt.store.update("edge", {"https_port": 8443}, actor="operator")
     r = verify(edge_client(api, **{"x-forwarded-host": "app.example.com:8443"}))
-    assert urlsplit(r.headers["location"]).netloc == "cs.example.com:8443"
+    assert urlsplit(r.headers["location"]).netloc == "stackhull.example.com:8443"
 
 
 def test_other_methods_get_401_and_a_bad_cookie_is_no_session(api):
@@ -80,13 +80,13 @@ def test_untrusted_peer_gets_401_and_no_forwarded_header_is_read(api):
 
 def test_rd_outside_domain_rejected(api):
     r = verify(edge_client(api, **{"x-forwarded-host": "evil.example.net"}))
-    assert r.status_code == 302 and r.headers["location"] == "https://cs.example.com/login"
+    assert r.status_code == 302 and r.headers["location"] == "https://stackhull.example.com/login"
     r = verify(edge_client(api, **{"x-forwarded-proto": "http"}))
-    assert r.headers["location"] == "https://cs.example.com/login"
+    assert r.headers["location"] == "https://stackhull.example.com/login"
 
 
 def test_strip_mode_filters_for_any_peer_without_reading_a_session(api):
-    b = edge_client(api, "a=1; hull_sso=bad; CS_admin=x; b=2", peer=OUTSIDER)
+    b = edge_client(api, "a=1; hull_sso=bad; hull_admin=x; b=2", peer=OUTSIDER)
     r = verify(b, "/api/auth/verify?mode=strip")
     assert r.status_code == 200 and r.headers["cookie"] == "a=1; b=2" and r.headers["cache-control"] == "no-store"
 
@@ -138,7 +138,7 @@ def test_login_returns_a_validated_rd_only_with_an_sso_login(api):
 
 def test_login_through_the_edge_passes_check_origin_only_from_the_trusted_peer(api):
     body = {"username": USER, "password": PASSWORD}
-    headers = {**PANEL, "origin": "https://cs.example.com"}
+    headers = {**PANEL, "origin": "https://stackhull.example.com"}
     ok = Browser(api, base=BRIDGE, peer=PROXY, headers=headers).post("/api/auth/login", body)
     assert ok.status_code == 200 and "hull_sso" in cookies_of(ok)
     bad = Browser(api, base=BRIDGE, peer=OUTSIDER, headers=headers).post("/api/auth/login", body)

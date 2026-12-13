@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from stackhull.core import naming
 from stackhull.core import unit as unit_mod
 from stackhull.core.systemd import Systemd, SystemdError
 from stackhull.core.unit import EXEC_PATH, install_unit, render_unit
@@ -117,11 +118,11 @@ def test_install_unit_renames_a_pre_rename_root_marker(tmp_path):
     toml.parent.mkdir()
     toml.write_text(f'state_dir = "{state.as_posix()}"\n')
     state.mkdir()
-    (state / ".hull-root").write_text("stackhull\n")
-    (toml.parent / ".hull-root").write_text("stackhull\n")
+    (state / naming.OLD_ROOT_MARKER).write_text("stackhull\n")
+    (toml.parent / naming.OLD_ROOT_MARKER).write_text("stackhull\n")
     install_unit(None, unit_path=unit, config_path=toml, systemd=Systemd(run=rec))
-    assert (state / ".hull-root").is_file() and not (state / ".hull-root").exists()
-    assert (toml.parent / ".hull-root").is_file() and not (toml.parent / ".hull-root").exists()
+    assert (state / naming.ROOT_MARKER).is_file() and not (state / naming.OLD_ROOT_MARKER).exists()
+    assert (toml.parent / naming.ROOT_MARKER).is_file() and not (toml.parent / naming.OLD_ROOT_MARKER).exists()
 
 
 def test_install_unit_is_idempotent_and_keeps_config(tmp_path):

@@ -124,7 +124,7 @@ def test_extra_env_rules(tuned):
     def put(*entries):
         return errors(c.put("/api/apps/tuned/options", json={"extra_env": list(entries)}))
 
-    for name in ("PATH", "HOME", "PUID", "PGID", "UMASK", "TZ", "LD_PRELOAD", "DOCKER_HOST", "CS_X", "COMPOSE_FILE",
+    for name in ("PATH", "HOME", "PUID", "PGID", "UMASK", "TZ", "LD_PRELOAD", "DOCKER_HOST", "HULL_X", "COMPOSE_FILE",
                  "NODE_OPTIONS", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "BASH_ENV", "ENV", "PERL5OPT", "RUBYOPT", "GCONV_PATH",
                  "HOSTALIASES", "NVIDIA_VISIBLE_DEVICES", "NVIDIA_DRIVER_CAPABILITIES", "PYTHONPATH", "PYTHONSTARTUP",
                  "SSL_CERT_FILE", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "FTP_PROXY"):
