@@ -730,8 +730,9 @@ def gluetun_env(o: VpnOptions, subnets: Sequence[str], move_listeners: bool = Fa
     ``vpn_input_ports``: the members' p2p ports, opened on the tunnel interface only (a custom provider
     forwards its static ports to the tunnel address, so unsolicited peers arrive there and gluetun's INPUT
     policy would drop them). A provider gluetun can ask for a forwarded port is not listed: gluetun opens the
-    dynamic one itself. ``FIREWALL_INPUT_PORTS`` is deliberately never used -- it opens the ports on every
-    interface, including the stack networks the port filter narrows to members' TCP ports.
+    dynamic one itself. ``FIREWALL_INPUT_PORTS`` is deliberately never used: gluetun seeds it on the interfaces
+    present at start (its Docker network, not the tunnel), so it cannot open ``tun0`` at all, while it would
+    open the port on the Docker-side interface the port filter narrows to members' TCP ports.
     """
     if connected:
         have = {_norm(c) for c in connected}
