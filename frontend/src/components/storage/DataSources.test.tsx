@@ -72,7 +72,7 @@ test('editing a bind replaces its key in the same PUT', async () => {
   const f = stubFetch({ 'PUT /api/settings/paths': res({}) })
   const onSaved = open({
     data_root: ROOT,
-    'app:sonarr:main:/tv': { policy: 'optional_external', path: '/mnt/tv' },
+    'app:sonarr:main:/tv': { policy: 'optional_external', path: '/mnt/tv', identity: { fstype: 'cifs', major_minor: '0:47' } },
   })
   await userEvent.click(screen.getByRole('button', { name: 'Edit sonarr /tv' }))
   const target = screen.getByLabelText('Target directory')
@@ -85,7 +85,7 @@ test('editing a bind replaces its key in the same PUT', async () => {
   expect(mounts).not.toHaveProperty('app:sonarr:main:/tv')
   expect(mounts).toEqual({
     data_root: { policy: 'required_external', identity: { fstype: 'nfs4' } },
-    'app:sonarr:main:/media/tv': { policy: 'optional_external', path: '/mnt/tv' },
+    'app:sonarr:main:/media/tv': { policy: 'optional_external', path: '/mnt/tv', identity: { fstype: 'cifs', major_minor: '0:47' } },
   })
 })
 
