@@ -16,12 +16,13 @@ services:
       MITM_PORT: '8192'
       PORT: '8191'
       REDIS_URL: redis://trawl-redis:6379
+      TZ: Etc/UTC
     image: ghcr.io/germondai/trawl@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: trawl
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:2aac08a85b82baa6d3a1bb7b8f9abf63275a0d17397ea07277815eda2dc768e9
+      io.stackhull.render-hash: sha256:11781335d7d71730db2f64708559425883f185897d67c8ba98aaf312aca640b7
       io.stackhull.rev: '1'
       io.stackhull.service: trawl
       io.stackhull.tag: 1.13.0
@@ -62,12 +63,14 @@ services:
     - --appendonly
     - 'no'
     container_name: hull-trawl-redis
+    environment:
+      TZ: Etc/UTC
     image: docker.io/library/redis@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: trawl
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:2aac08a85b82baa6d3a1bb7b8f9abf63275a0d17397ea07277815eda2dc768e9
+      io.stackhull.render-hash: sha256:11781335d7d71730db2f64708559425883f185897d67c8ba98aaf312aca640b7
       io.stackhull.rev: '1'
       io.stackhull.service: trawl-redis
       io.stackhull.tag: 7.4.12

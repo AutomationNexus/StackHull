@@ -16,14 +16,24 @@ containers:
     runs_as: uid
     web_port: 8080
     env:
-      SIGNUPS_ALLOWED: "false"
-      INVITATIONS_ALLOWED: "false"
       ROCKET_PORT: "8080"
       DOMAIN: "{{ app.url }}"
-      ENABLE_WEBSOCKET: "true"
-      PUSH_ENABLED: "false"
     mounts:
       - { kind: config, subpath: data, target: /data }
+settings:
+  - { key: signups_allowed, env: SIGNUPS_ALLOWED, type: bool, default: false, label: Allow sign-ups,
+      help: "On lets anyone who reaches the site create an account, including from the internet on a domain." }
+  - { key: invitations_allowed, env: INVITATIONS_ALLOWED, type: bool, default: false, label: Allow invitations,
+      help: On lets existing users invite people by mail. }
+  - { key: push_enabled, env: PUSH_ENABLED, type: bool, default: false, label: Mobile push notifications,
+      help: Needs the upstream push relay set up; see the app's wiki. }
+  - { key: websocket_enabled, env: ENABLE_WEBSOCKET, type: bool, default: true, label: Live sync (websocket),
+      help: Pushes changes to open clients instead of polling. }
+  - { key: sends_allowed, env: SENDS_ALLOWED, type: bool, default: true, label: Allow Bitwarden Send }
+  - { key: signups_verify, env: SIGNUPS_VERIFY, type: bool, default: false, label: Verify sign-up e-mail,
+      help: Sign-ups must confirm their address by mail before the account works. }
+  - { key: trash_days, env: TRASH_AUTO_DELETE_DAYS, type: int, min: 0, max: 3650, default: 30,
+      label: Trash retention (days), help: Deleted items are purged after this many days; 0 never purges. }
 capabilities: [vpn]
 # the web vault needs a secure context (https) and a LAN port is plain http, so with no domain it does not fall back to lan
 exposure: { default: domain, allowed: [internal, lan, domain], needs_https: true }

@@ -20,11 +20,6 @@ containers:
     env:
       SFTPGO_DATA_PROVIDER__CREATE_DEFAULT_ADMIN: "true"
       SFTPGO_DEFAULT_ADMIN_USERNAME: admin
-      SFTPGO_COMMON__DEFENDER__ENABLED: "true"
-      SFTPGO_COMMON__DEFENDER__BAN_TIME: "30"
-      SFTPGO_COMMON__DEFENDER__BAN_TIME_INCREMENT: "50"
-      SFTPGO_COMMON__DEFENDER__THRESHOLD: "15"
-      SFTPGO_COMMON__DEFENDER__OBSERVATION_TIME: "30"
       SFTPGO_HTTPD__BINDINGS__0__PORT: "1111"
       # the web UI is reached through the edge: trust its forwarded client address from the edge network only, so the
       # defender bans the real client and not the shared proxy address (the SFTP port is not a proxy path)
@@ -40,6 +35,17 @@ containers:
       - { kind: data, target: /homeserver/data }
     ports:
       - { container: 2222, proto: tcp, default_host: 2222, forward: required, probe: tcp }
+settings:
+  - { key: defender_enabled, env: SFTPGO_COMMON__DEFENDER__ENABLED, type: bool, default: true,
+      label: Ban brute-force clients, help: Bans an address for a while after too many failed logins. }
+  - { key: defender_ban_time, env: SFTPGO_COMMON__DEFENDER__BAN_TIME, type: int, min: 1, max: 1440, default: 30,
+      label: Ban time (minutes) }
+  - { key: defender_ban_increment, env: SFTPGO_COMMON__DEFENDER__BAN_TIME_INCREMENT, type: int, min: 0, max: 1440,
+      default: 50, label: Extra ban time per repeat (minutes) }
+  - { key: defender_threshold, env: SFTPGO_COMMON__DEFENDER__THRESHOLD, type: int, min: 1, max: 1000, default: 15,
+      label: Failures before a ban }
+  - { key: defender_window, env: SFTPGO_COMMON__DEFENDER__OBSERVATION_TIME, type: int, min: 1, max: 1440, default: 30,
+      label: Failure window (minutes), help: How long failures count towards a ban. }
 exposure: { default: domain, allowed: [internal, lan, domain] }
 auth: { default: app }
 own_login: true

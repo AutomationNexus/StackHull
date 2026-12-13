@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from stackhull.apps import vpn
-from stackhull.apps.manifest import AppManifest
+from stackhull.apps.manifest import AppManifest, resolved_port
 from stackhull.core import activity, naming
 from stackhull.core.db import Database, now_iso
 from stackhull.docker.controller import DockerUnavailable, managed_labels
@@ -113,23 +113,32 @@ def lan_web_key(m: AppManifest) -> tuple[str, int, str] | None:
 P2P_BIND = "a p2p port is reached through the VPN's forwarded port, never a host bind"
 
 
-def p2p_ports(m: AppManifest) -> set[tuple[str, int, str]]:
-    """Return the ``(container, port, proto)`` of every ``p2p`` port ``m`` declares."""
-    return {(k, p.container, p.proto) for k, c in m.all_containers.items() for p in c.ports if p.p2p}
+def p2p_ports(m: AppManifest, options: Any = None) -> set[tuple[str, int, str]]:
+    """Return the ``(container, port, proto)`` of every ``p2p`` port ``m`` declares, a setting-linked one resolved."""
+    out: set[tuple[str, int, str]] = set()
+    for k, c in m.all_containers.items():
+        for p in c.ports:
+            if p.p2p and (port := resolved_port(m, k, p, options)) is not None:
+                out.add((k, port, p.proto))
+    return out
 
 
 def forward_ports(m: AppManifest) -> set[tuple[str, int, str]]:
     """Return the ``(container, port, proto)`` of every port the manifest declares with a router ``forward``."""
-    return {(k, p.container, p.proto) for k, c in m.all_containers.items() for p in c.ports if p.forward}
+    return {(k, p.container, p.proto) for k, c in m.all_containers.items() for p in c.ports
+            if p.forward and p.container is not None}  # fmt: skip
 
 
 def default_ports(m: AppManifest, exposure: str,
                   edge: Mapping[tuple[str, int, str], int] | None = None, *,
-                  publish_legacy: bool = False, on_shared_vpn: bool = False) -> dict[tuple[str, int, str], int]:  # fmt: skip
+                  options: Any = None, publish_legacy: bool = False,
+                  on_shared_vpn: bool = False) -> dict[tuple[str, int, str], int]:  # fmt: skip
     """Return ``{(container, container_port, proto): host_port}`` the app gets before any operator bind.
 
     The manifest ``default_host`` ports (an ``edge`` entry replaces one), then the lan web port, which keeps
     the same number on the host. A ``default_host: null`` port seeds nothing until the operator binds it.
+    A setting-linked port takes its container number from ``options`` (stored value, else its default) and
+    seeds the host bind at that same number.
     An ``internal`` app publishes nothing unless it is grandfathered (``publish_legacy``): then it
     gets exactly the list the earlier rule gave it, which is what migration 2140 preserved.
     A ``p2p`` port is never seeded on the shared VPN (``on_shared_vpn``): the tunnel's own address carries it.
@@ -139,12 +148,15 @@ def default_ports(m: AppManifest, exposure: str,
     out: dict[tuple[str, int, str], int] = {}
     for key, spec in m.all_containers.items():
         for p in spec.ports:
-            host = edge.get((key, p.container, p.proto), p.default_host)
+            cport = resolved_port(m, key, p, options)
+            if cport is None:  # a malformed setting: the manifest check refuses it before this runs
+                continue
+            host = edge.get((key, cport, p.proto), cport if p.setting is not None else p.default_host)
             if p.p2p and on_shared_vpn:
                 continue
-            if host is None or (gate and (key, p.container, p.proto) not in edge):
+            if host is None or (gate and (key, cport, p.proto) not in edge):
                 continue  # nothing published at internal: no manifest default and no edge port (Traefik is never internal)
-            out[(key, p.container, p.proto)] = host
+            out[(key, cport, p.proto)] = host
         web = m.http_port
         if key == "main" and exposure == "lan" and web and (key, web, "tcp") not in out:
             out[(key, web, "tcp")] = web  # the same number
@@ -174,9 +186,10 @@ def desired_binds(m: AppManifest, options: Any, exposure: str, settings: Any,
     edge = _edge_ports(m, settings, tcp)
     web = lan_web_key(m)
     gate = exposure == "internal" and not publish_legacy
-    p2p = p2p_ports(m)
+    p2p = p2p_ports(m, options)
     wanted: dict[tuple[str, int, str], tuple[int, list[str], dict[str, str]]] = {}
-    for k, host in default_ports(m, exposure, edge, publish_legacy=publish_legacy, on_shared_vpn=on_shared_vpn).items():
+    for k, host in default_ports(m, exposure, edge, options=options, publish_legacy=publish_legacy,
+                                 on_shared_vpn=on_shared_vpn).items():  # fmt: skip
         wanted[k] = (host, families, {})
     for k, host in edge.items():  # edge ports no manifest declares (the TCP entrypoints)
         wanted.setdefault(k, (host, families, {}))
@@ -737,15 +750,16 @@ def _check_addresses(rt: Any, m: AppManifest, group: dict[str, Any], bad: Any) -
                     seen[ip] = container
 
 
-def _check_binds(m: AppManifest, entries: Any, settings: Any, bad: Any) -> None:
+def _check_binds(m: AppManifest, entries: Any, settings: Any, bad: Any, options: Any = None) -> None:
     if entries is None:
         return
     if not isinstance(entries, list):
         bad("network.binds", "must be a list")
         return
     edge = _edge_ports(m, settings)
-    declared = {(k, p.container, p.proto) for k, c in m.all_containers.items() for p in c.ports}
-    p2p = p2p_ports(m)
+    declared = {(k, cport, p.proto) for k, c in m.all_containers.items() for p in c.ports
+                if (cport := resolved_port(m, k, p, options)) is not None}  # fmt: skip
+    p2p = p2p_ports(m, options)
     web = lan_web_key(m)  # only a first install's `auto` entry may bind it: an operator's still needs a manifest row
     v6_off, seen = settings.network.v6_mode == "off", set()
     for i, e in enumerate(entries):
@@ -838,8 +852,10 @@ def validate_network_options(rt: Any, m: AppManifest, group: Any) -> dict[str, l
         return {"network": ["must be an object"]}
     for k in sorted(set(group) - {"static_v4", "static_v6", "binds", "attach"}):
         bad(f"network.{k}", "unknown field")
+    app = records.get_app(rt.db, m.id)
+    stored = (app.options if app else None) or {}
     _check_addresses(rt, m, group, bad)
-    _check_binds(m, group.get("binds"), rt.settings, bad)
+    _check_binds(m, group.get("binds"), rt.settings, bad, stored)
     if group.get("attach") is not None:
         app = records.get_app(rt.db, m.id)
         try:

@@ -6,12 +6,14 @@ networks:
 services:
   snappymail:
     container_name: hull-snappymail
+    environment:
+      TZ: Etc/UTC
     image: djmaze/snappymail@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: snappymail
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:b7defaa91efb773232f3f7bc0096f18f269abd82a60de7e05bbc627d6a22842c
+      io.stackhull.render-hash: sha256:b06c9c405dba4075b302a2d6cf1ae0502e36cc684ec56429ce32b691e257c6bb
       io.stackhull.rev: '1'
       io.stackhull.service: snappymail
       io.stackhull.tag: v3.2.1

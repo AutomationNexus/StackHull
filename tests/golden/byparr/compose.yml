@@ -8,6 +8,7 @@ services:
     container_name: hull-byparr
     environment:
       LOG_LEVEL: info
+      TZ: Etc/UTC
     healthcheck:
       disable: true
     image: ghcr.io/thephaseless/byparr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -15,7 +16,7 @@ services:
       io.stackhull.app: byparr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:ddee8a31b9ea36798d2a97d001c63ede1fcf124be7aad198a1e4304fa910d9a8
+      io.stackhull.render-hash: sha256:64da8876b90286271c3578c0da9b4604ed93ca4a487241d3c291ccd560a2b898
       io.stackhull.rev: '1'
       io.stackhull.service: byparr
       io.stackhull.tag: 3.1.1

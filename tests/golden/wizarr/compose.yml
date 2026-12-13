@@ -9,12 +9,13 @@ services:
     environment:
       HOME: /tmp
       TRUST_PROXY_HEADERS: 'true'
+      TZ: Etc/UTC
     image: ghcr.io/wizarrrr/wizarr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: wizarr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:50194856a404403309741f1edcbb5e3eab79121550152052b60993c86ae1b526
+      io.stackhull.render-hash: sha256:b516901cbe6582c043d490bf586e680a99fe64ac2d9cc6f79ef643070f976f94
       io.stackhull.rev: '1'
       io.stackhull.service: wizarr
       io.stackhull.tag: v2026.12.0

@@ -1,0 +1,195 @@
+r"""Write ``docs/settings-catalog.md``: what every app lets an operator tune, and what StackHull owns.
+
+The doc is generated, never edited: it lists each app's manifest settings (the tunables the panel
+and ``hull app settings`` expose) and every other variable the manifest declares, which StackHull
+computes as wiring. ``docs/settings-catalog.yml`` carries the two facts the manifests cannot say:
+
+``reviewed_image``
+    the main image tag whose upstream environment reference was last read. A settings review is
+    version-specific, so a bump asks for a new one; the catalog test fails until both records move
+    together.
+``fixed``
+    the declared variables kept fixed, each with why. A new constant in a manifest fails the
+    catalog test until it is either converted to a setting or recorded here.
+
+Run ``python tools/env_catalog.py --write`` to rewrite the doc; the test runs ``--check``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+APPS = ROOT / "src" / "stackhull" / "apps"
+REVIEW = ROOT / "docs" / "settings-catalog.yml"
+DOC = ROOT / "docs" / "settings-catalog.md"
+
+
+def manifests() -> dict[str, dict[str, Any]]:
+    """Return every bundled manifest, by app id."""
+    out: dict[str, dict[str, Any]] = {}
+    for path in sorted(APPS.glob("*/app.yml")):
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("id"), str):
+            out[data["id"]] = data
+    return out
+
+
+def containers(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Return every container of a manifest (main and sidecars), by name."""
+    out: dict[str, dict[str, Any]] = {}
+    for kind in ("containers", "sidecars"):
+        for name, spec in (data.get(kind) or {}).items():
+            if isinstance(spec, dict):
+                out[name] = spec
+    return out
+
+
+def declared(data: dict[str, Any]) -> dict[str, list[str]]:
+    """Return the variables the manifest declares in ``env:``, by name, naming their containers."""
+    out: dict[str, list[str]] = {}
+    for name, spec in containers(data).items():
+        for key in (spec.get("env") or {}):
+            out.setdefault(str(key), []).append(name)
+    return out
+
+
+def settings_of(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the manifest's settings rows."""
+    return [s for s in (data.get("settings") or []) if isinstance(s, dict)]
+
+
+def review() -> dict[str, dict[str, Any]]:
+    """Return the catalog review record's per-app entries."""
+    data = yaml.safe_load(REVIEW.read_text(encoding="utf-8"))
+    return (data or {}).get("apps") or {}
+
+
+def default_text(value: Any) -> str:
+    """Render a setting's default for the document."""
+    if value is None:
+        return "the app's own default"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return f"`{value}`"
+
+
+def type_text(s: dict[str, Any]) -> str:
+    """Render a setting's type, naming the choices of an enum."""
+    kind = str(s.get("type"))
+    if kind == "enum":
+        return "one of " + ", ".join(f"`{c}`" for c in s.get("choices") or ())
+    return kind
+
+
+def problems() -> list[str]:
+    """Return every way the review record and the manifests disagree; empty means the catalog holds."""
+    out: list[str] = []
+    apps, reviewed = manifests(), review()
+    for app_id in sorted(set(reviewed) - set(apps)):
+        out.append(f"{app_id}: reviewed but not a bundled app")
+    for app_id, data in apps.items():
+        entry = reviewed.get(app_id)
+        if entry is None:
+            out.append(f"{app_id}: no catalog entry; review its environment reference and record one")
+            continue
+        tag = ((data.get("containers") or {}).get("main") or {}).get("tag")
+        if str(entry.get("reviewed_image")) != str(tag):
+            out.append(f"{app_id}: reviewed_image {entry.get('reviewed_image')!r} is not the pinned tag {tag!r}")
+        fixed = entry.get("fixed") or {}
+        declared_keys = declared(data)
+        settings_env = {str(s.get("env")) for s in settings_of(data)}
+        clash = sorted(settings_env & set(fixed))
+        if clash:
+            out.append(f"{app_id}: {clash[0]} is both a setting and recorded fixed")
+        missing = sorted(set(declared_keys) - settings_env - set(fixed))
+        if missing:
+            out.append(f"{app_id}: {missing[0]} is declared and neither a setting nor recorded fixed")
+        stale = sorted(set(fixed) - set(declared_keys))
+        if stale:
+            out.append(f"{app_id}: {stale[0]} is recorded fixed but the manifest no longer declares it")
+    return out
+
+
+def render() -> str:
+    """Return the catalog document."""
+    apps, reviewed = manifests(), review()
+    lines = [
+        "# App settings catalog",
+        "",
+        "What each bundled app lets an operator tune, and what StackHull owns. Generated by",
+        "`tools/env_catalog.py` from `src/stackhull/apps/*/app.yml` and `docs/settings-catalog.yml`;",
+        "do not edit by hand.",
+        "",
+        "A *setting* is a validated field of the app's Settings tab and of `hull app settings`: it has a",
+        "default, the rendered container is unchanged until someone edits it, and the value is checked",
+        "against the type before it can be stored. *Fixed* variables are wiring: addresses, ports,",
+        "managed paths, proxy trust lists and credentials that other parts of StackHull (health probes,",
+        "edge routes, VPN, DNS) read from the same manifest, so overriding them would desynchronize the",
+        "app from the host.",
+        "",
+        "Anything an app supports that StackHull neither sets nor exposes can still be set per app as a",
+        "free-form extra environment variable (App → Settings → Extra environment variables, or",
+        "`hull app settings <app> --env NAME=VALUE`); StackHull refuses only the names it owns.",
+        "Each app's entry records the pinned image tag whose upstream environment reference was last",
+        "read.",
+        "",
+    ]
+    for app_id in sorted(apps):
+        data = apps[app_id]
+        entry = reviewed.get(app_id) or {}
+        name = data.get("name", app_id)
+        tag = ((data.get("containers") or {}).get("main") or {}).get("tag")
+        lines += [f"## {name} (`{app_id}`)", "", f"Reviewed image: `{tag}`.", ""]
+        specs = settings_of(data)
+        if specs:
+            lines += ["| Setting | Variable | Type | Default | Notes |", "|---|---|---|---|---|"]
+            for s in specs:
+                notes = str(s.get("help") or "").replace("|", "\\|")
+                default = default_text(s.get("default"))
+                lines.append(
+                    f"| {s.get('label')} | `{s.get('env')}` | {type_text(s)} | {default} | {notes} |"
+                )
+            lines.append("")
+        else:
+            lines += ["No tunable settings.", ""]
+        fixed = entry.get("fixed") or {}
+        if fixed:
+            lines += ["Set by StackHull, not tunable:", ""]
+            for key in sorted(fixed):
+                lines.append(f"- `{key}` — {fixed[key]}")
+            lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the tool: print, write or check the document."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--write", action="store_true", help=f"rewrite {DOC.relative_to(ROOT)}")
+    mode.add_argument("--check", action="store_true", help="fail when the doc or the review record is stale")
+    args = parser.parse_args(argv)
+    text = render()
+    if args.write:
+        DOC.write_text(text, encoding="utf-8", newline="\n")
+        print(f"wrote {DOC.relative_to(ROOT)}")
+        return 0
+    if args.check:
+        stale = not DOC.exists() or DOC.read_text(encoding="utf-8") != text
+        bad = problems()
+        for problem in bad:
+            print(problem, file=sys.stderr)
+        if stale:
+            print(f"{DOC.relative_to(ROOT)} is stale; run: python tools/env_catalog.py --write", file=sys.stderr)
+        return 1 if bad or stale else 0
+    print(text, end="")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

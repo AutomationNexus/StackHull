@@ -19,7 +19,7 @@ MAX_ENTRIES = 50
 MAX_VALUE = 4096
 _NAME_RE = re.compile(r"[A-Z_][A-Z0-9_]{0,127}")
 _OWNED = frozenset({
-    "PATH", "HOME", "TZ", *GENERATED_ENV,  # StackHull sets these
+    "PATH", "HOME", "TZ", *GENERATED_ENV,  # StackHull sets these (TZ from the general settings)
     "NODE_OPTIONS", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "BASH_ENV", "ENV", "PERL5OPT", "RUBYOPT",  # code injection
     "GCONV_PATH", "HOSTALIASES", "NVIDIA_VISIBLE_DEVICES", "NVIDIA_DRIVER_CAPABILITIES",
     "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY"})  # fmt: skip

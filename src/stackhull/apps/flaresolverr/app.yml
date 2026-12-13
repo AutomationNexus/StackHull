@@ -15,10 +15,12 @@ containers:
         repo: FlareSolverr/FlareSolverr
     runs_as: image
     web_port: 8191
-    env:
-      LOG_LEVEL: info
-      LOG_HTML: "false"
-      CAPTCHA_SOLVER: none
+settings:
+  - { key: log_level, env: LOG_LEVEL, type: enum, choices: [info, debug, warning, error], default: info, label: Log level }
+  - { key: log_html, env: LOG_HTML, type: bool, default: false, label: Log HTML,
+      help: Writes every fetched page to the log; useful while debugging one site. }
+  - { key: captcha_solver, env: CAPTCHA_SOLVER, type: enum, choices: [none, hcaptcha-solver], default: none,
+      label: CAPTCHA solver, help: hcaptcha-solver needs the solver's service and key configured in the app. }
 capabilities: [vpn]
 exposure: { default: internal, allowed: [internal] }
 health: { http: { container: main, port: 8191, path: /health, expect: [200] }, timeout: 120 }

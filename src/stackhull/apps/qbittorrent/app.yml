@@ -13,7 +13,6 @@ containers:
     runs_as: lsio
     web_port: 8080
     env:
-      TORRENTING_PORT: "42069"
       # VueTorrent 2.36.1, pinned by digest (resolved 2026-10-17 from ghcr.io)
       DOCKER_MODS: ghcr.io/vuetorrent/vuetorrent-lsio-mod:2.36.1@sha256:2750543ce2f9868e12bca941482431eb59b5517e89c2538cb2229124aa79d2c2
     mounts:
@@ -21,8 +20,17 @@ containers:
       - { kind: data, target: /homeserver/data }
       - { kind: files, target: /scripts }  # ext_webhooks.sh, webhooks.env, sinks.json (hook-written)
     ports:
-      - { container: 42069, proto: tcp, default_host: 42069, p2p: true }  # never on the host while on the shared VPN
-      - { container: 42069, proto: udp, default_host: 42069, p2p: true }
+      - { setting: torrent_port, proto: tcp, p2p: true }  # never on the host while on the shared VPN
+      - { setting: torrent_port, proto: udp, p2p: true }
+settings:
+  - key: torrent_port
+    env: TORRENTING_PORT
+    type: int
+    default: 42069
+    min: 1024
+    max: 65535
+    label: Torrent listen port
+    help: The port qBittorrent accepts peer connections on; the host port follows it when the app is not on the shared VPN.
 # a metrics exporter beside qBittorrent, on the StackHull network (reaches qbittorrent:8080, through the gluetun alias
 # when it is VPN-routed) and on hull-observe (Prometheus reaches it), in both VPN states. No web route, no host port
 sidecars:

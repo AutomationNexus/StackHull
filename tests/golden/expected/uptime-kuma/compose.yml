@@ -10,13 +10,14 @@ services:
   uptime-kuma:
     container_name: hull-uptime-kuma
     environment:
+      TZ: Etc/UTC
       UPTIME_KUMA_DB_TYPE: sqlite
     image: docker.io/louislam/uptime-kuma@sha256:3b8d6f1a9c2e5047d8b1f3a6c9e2d5047b8a1c4f7e0d3b6a9c2f5e8b1d4a7c03
     labels:
       io.stackhull.app: uptime-kuma
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:736f7c531f9b32127643f86c3f65a9ccb2551ea66028e1ce77bfae59a19f25c7
+      io.stackhull.render-hash: sha256:d7dbde1abfdfd2002999ad158daf4c3f92ccc2262625a4c556c3f5299f86af01
       io.stackhull.rev: '1'
       io.stackhull.service: uptime-kuma
       io.stackhull.tag: 2.5.13

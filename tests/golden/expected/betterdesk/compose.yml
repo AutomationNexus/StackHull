@@ -36,6 +36,7 @@ services:
       RUSTDESK_PATH: /opt/rustdesk
       SERVER_BACKEND: betterdesk
       TCP_UDP_SERVICE_PORT: '21116'
+      TZ: Etc/UTC
       WEB_CONSOLE_PORT: '5000'
       WS_HBBR_HOST: betterdesk-server
       WS_HBBR_PORT: '21117'
@@ -48,7 +49,7 @@ services:
       io.stackhull.app: betterdesk
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:bad3afdfa57b22ccae0d92fa7a5cca5108d39d6e14594f66180e177478829d11
+      io.stackhull.render-hash: sha256:3bbf04a5b886972b683c9b730bab8071f434ef60862ade5ccbc06a81c1773da2
       io.stackhull.rev: '1'
       io.stackhull.service: betterdesk
       io.stackhull.tag: 3.6.20
@@ -116,6 +117,7 @@ services:
       RELAY_SERVICE_PORT: '21117'
       SERVER_BACKEND: betterdesk
       TCP_UDP_SERVICE_PORT: '21116'
+      TZ: Etc/UTC
       WEB_CONSOLE_PORT: '5000'
       WS_RELAY_PORT: '21119'
       WS_SIGNAL_PORT: '21118'
@@ -126,7 +128,7 @@ services:
       io.stackhull.app: betterdesk
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:bad3afdfa57b22ccae0d92fa7a5cca5108d39d6e14594f66180e177478829d11
+      io.stackhull.render-hash: sha256:3bbf04a5b886972b683c9b730bab8071f434ef60862ade5ccbc06a81c1773da2
       io.stackhull.rev: '1'
       io.stackhull.service: betterdesk-server
       io.stackhull.tag: 3.6.20

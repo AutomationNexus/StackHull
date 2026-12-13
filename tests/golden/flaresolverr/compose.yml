@@ -10,12 +10,13 @@ services:
       CAPTCHA_SOLVER: none
       LOG_HTML: 'false'
       LOG_LEVEL: info
+      TZ: Etc/UTC
     image: ghcr.io/flaresolverr/flaresolverr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: flaresolverr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:9af506d005d20c8628294f4cd596e65523edc18ec2a16c7e0343b63ed92da34e
+      io.stackhull.render-hash: sha256:9f28d99314885363dd080a4f36e172b4e2771c94d49e53cf9d1d06a90a929080
       io.stackhull.rev: '1'
       io.stackhull.service: flaresolverr
       io.stackhull.tag: v3.5.2

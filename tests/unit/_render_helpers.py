@@ -12,6 +12,7 @@ from stackhull.render.files import load_templates
 ROOT = Path(__file__).parents[2]
 FIXTURES = ROOT / "tests" / "golden" / "fixtures"
 SETTINGS = {
+    "general": {"timezone": "Etc/UTC"},  # pinned: the host default would make goldens machine-dependent
     "paths": {"config_root": "/srv/cs/config", "data_root": "/srv/cs/data"},
     "network": {
         "v4_subnet": "172.30.0.0/24",

@@ -23,7 +23,6 @@ containers:
     env:
       PORT: "8191"
       REDIS_URL: redis://trawl-redis:6379
-      MITM_ENABLED: "true"
       MITM_HOST: 127.0.0.1
       MITM_PORT: "8192"
       MITM_CA_DIR: /data/proxy-ca
@@ -47,5 +46,8 @@ capabilities: [vpn]
 exposure: { default: internal, allowed: [internal] }
 # /health answers 503 until a browser is warm and again while the pool is stalled: an open socket says nothing about it
 health: { http: { container: main, port: 8191, path: /health, expect: [200] }, timeout: 120 }
+settings:
+  - { key: mitm_enabled, env: MITM_ENABLED, type: bool, default: true, label: Intercepting proxy,
+      help: "Off fetches through its plain proxy without the interception; some sites then see the browser differently." }
 auto_update: { default: true }
 v1: { container_names: [Trawl] }

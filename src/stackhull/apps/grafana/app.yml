@@ -21,10 +21,6 @@ containers:
     env:
       GF_SECURITY_ADMIN_USER: admin
       GF_SERVER_ROOT_URL: "{{ app.url }}"
-      GF_USERS_ALLOW_SIGN_UP: "false"
-      GF_ANALYTICS_REPORTING_ENABLED: "false"
-      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
-      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       # no plugin downloads at start: the image works offline and nothing unreviewed is installed
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
     mounts:
@@ -32,6 +28,19 @@ containers:
       # datasources/hull-<provider>.yml, written by the metrics-store and log-store link hooks, and dashboards/ (the StackHull
       # overview, shipped with CS), read-only
       - { kind: files, target: /etc/grafana/provisioning }
+settings:
+  - { key: allow_sign_up, env: GF_USERS_ALLOW_SIGN_UP, type: bool, default: false, label: Allow sign-ups,
+      help: "On lets anyone who reaches the URL create an account with viewer access. Leave off on a domain." }
+  - { key: analytics_reporting, env: GF_ANALYTICS_REPORTING_ENABLED, type: bool, default: false,
+      label: Send usage analytics to Grafana Labs }
+  - { key: analytics_update_check, env: GF_ANALYTICS_CHECK_FOR_UPDATES, type: bool, default: false,
+      label: Check for Grafana updates, help: StackHull pins and updates the image itself. }
+  - { key: analytics_plugin_check, env: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES, type: bool, default: false,
+      label: Check for plugin updates }
+  - { key: dashboard_versions, env: GF_DASHBOARDS_VERSIONS_TO_KEEP, type: int, min: 1, max: 1000, default: 20,
+      label: Dashboard versions kept, help: How many saved revisions Grafana keeps per dashboard. }
+  - { key: default_theme, env: GF_DEFAULT_THEME, type: enum, choices: [dark, light, system], default: dark,
+      label: Default theme, help: The theme for users who have not picked one. }
 exposure: { default: domain, allowed: [internal, lan, domain] }
 # Grafana's own login is on: /api/user answers 401 until a session or basic auth is sent
 auth: { default: app }

@@ -19,6 +19,7 @@ services:
       RETRY_ATTEMPTS: '3'
       RETRY_DELAY_MS: '1000'
       SESSION_DURATION_MS: '18000000'
+      TZ: Etc/UTC
       XDG_CONFIG_HOME: /data
     healthcheck:
       disable: true
@@ -27,7 +28,7 @@ services:
       io.stackhull.app: better-ccflare
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:594ccf6770d0e2179cd938e7b8fcab215a81c39f4836df67e2f7606551a5c3e5
+      io.stackhull.render-hash: sha256:f51ae06240c59cf8b373183d5ef4892dfddc31c7018b2c9a3e331fbe8253dcaf
       io.stackhull.rev: '1'
       io.stackhull.service: better-ccflare
       io.stackhull.tag: 3.6.23

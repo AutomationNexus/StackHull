@@ -9,13 +9,14 @@ services:
     environment:
       PGID: '911'
       PUID: '911'
+      TZ: Etc/UTC
       UMASK: '002'
     image: lscr.io/linuxserver/heimdall@sha256:fb64b953aff10dfe155f2b8d662b3f25f11d2327a08152a54c24a004d36e3ba0
     labels:
       io.stackhull.app: heimdall
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:dc39af483074fbd604611d09920bae378590c8bef518bf6cbbc453da20c6e9ea
+      io.stackhull.render-hash: sha256:bf519f6e9caa84da9e5f6499cca2df2584699f6785eac421796a4816ebba2b07
       io.stackhull.rev: '2'
       io.stackhull.service: heimdall
       io.stackhull.tag: v2.8.5-ls376
