@@ -1,22 +1,22 @@
-name: cs-tuned
+name: hull-tuned
 networks:
   stackhull:
     external: true
     name: stackhull
 services:
   tuned:
-    container_name: cs-tuned
+    container_name: hull-tuned
     environment:
       DEBUG_ON: 'false'
       FIXED: 'yes'
       LB_STRATEGY: session
-      TUNED_API_KEY: ${CS_SECRET__API_KEY:?missing}
+      TUNED_API_KEY: ${HULL_SECRET__API_KEY:?missing}
     image: ghcr.io/example/tuned@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: tuned
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:bf968bb9063c14dbb3874582deae8b6aced83dac7d9454bda2defdf5d13fdac3
+      io.stackhull.render-hash: sha256:04ccb874822cf3830bc1d941d86b739e563c33f769d981c97c192a32fd5aa821
       io.stackhull.rev: '1'
       io.stackhull.service: tuned
       io.stackhull.tag: '1'

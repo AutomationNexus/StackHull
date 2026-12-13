@@ -8,7 +8,7 @@ Which tables are checked how:
 - networking.md apps-by-stack and VPN tables: cells and lists are checked against apps/stacks.py and the
   manifests.
 - networking.md networks-at-a-glance: row presence is checked, plus the stack rows' IPv6 cell must state the
-  no-IPv6-in-routed rule and the `cs-observe` row its upgraded-host caveat (the other cells are not checked).
+  no-IPv6-in-routed rule and the `hull-observe` row its upgraded-host caveat (the other cells are not checked).
 - networking.md add/remove table: row presence is checked, plus each row's effect cells must be non-empty
   (their wording is not checked).
 """
@@ -201,7 +201,7 @@ def test_networking_apps_by_stack_matches_the_catalog(installable):
     assert got == want, f"{NETWORKING_MD} apps-by-stack rows are {got}, apps/stacks.py order is {want}"
     for row, stack_id in zip(rows, STACK_IDS, strict=True):
         members = sorted(i for i, m in installable.items() if m.group == stack_id)
-        want_row = [STACKS[stack_id].title, ", ".join(members), f"`cs-{stack_id}`"]
+        want_row = [STACKS[stack_id].title, ", ".join(members), f"`hull-{stack_id}`"]
         assert row == want_row, (
             f"{NETWORKING_MD} apps-by-stack row {STACKS[stack_id].title!r} is {row}, the catalog gives {want_row}")
 
@@ -216,28 +216,28 @@ def test_networking_networks_table_names_every_network_kind():
     names = [r[0] for r in rows]
     dupes = sorted({n for n in names if names.count(n) > 1})
     assert not dupes, f"{NETWORKING_MD} networks table lists {dupes} more than once"
-    want = ["`stackhull`", *(f"`cs-{s}`" for s in STACK_IDS), "`cs-custom`", "`cs-<app>-vpn`",
-            "`cs-vpn-gluetun`"]  # fmt: skip
+    want = ["`stackhull`", *(f"`hull-{s}`" for s in STACK_IDS), "`hull-custom`", "`hull-<app>-vpn`",
+            "`hull-vpn-gluetun`"]  # fmt: skip
     missing = [w for w in want if not any(n.startswith(w) for n in names)]
     assert not missing, f"{NETWORKING_MD} networks table has no row for {missing}; the code can create {want}"
 
 
 def test_networking_stack_rows_state_the_no_ipv6_in_routed_rule():
-    """A stack net gets no IPv6 in `routed`, and `cs-observe` may stay a legacy net on an upgraded host."""
+    """A stack net gets no IPv6 in `routed`, and `hull-observe` may stay a legacy net on an upgraded host."""
     body = section(read("networking.md"), "## Networks at a glance", "\n## ")
     header, rows = find_table(body, "Network")
     ipv6_col = header.index("IPv6")
     by_name = {r[0]: r for r in rows}
-    stack_names = [f"`cs-{s}`" for s in STACK_IDS] + ["`cs-custom`"]
+    stack_names = [f"`hull-{s}`" for s in STACK_IDS] + ["`hull-custom`"]
     for name in stack_names:
         row = by_name.get(name)
         assert row is not None, f"{NETWORKING_MD} networks table has no {name} row"
         ipv6 = row[ipv6_col]
         assert "routed" in ipv6, (
             f"{NETWORKING_MD} networks row {name!r} IPv6 cell {ipv6!r} omits the no-IPv6-in-routed rule")
-    observe = by_name["`cs-observe`"][ipv6_col]
+    observe = by_name["`hull-observe`"][ipv6_col]
     assert "1.6.1" in observe or "legacy" in observe, (
-        f"{NETWORKING_MD} cs-observe IPv6 cell {observe!r} omits the upgraded-from-1.6.1 legacy-net caveat")
+        f"{NETWORKING_MD} hull-observe IPv6 cell {observe!r} omits the upgraded-from-1.6.1 legacy-net caveat")
 
 
 # -- docs/networking.md: adding and removing ------------------------------------------------------

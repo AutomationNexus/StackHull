@@ -303,7 +303,7 @@ def test_totp_off_domain_mode_warns_while_a_published_panel_has_no_factor(cli):
     res = totp.check_totp_off_domain_mode(rt.check_context)
     assert (res.id, res.status) == (totp.TOTP_CHECK, "warn")
     assert "no second factor" in res.summary and "example.com" in res.summary
-    assert res.hint and "cs auth totp status" in res.hint
+    assert res.hint and "hull auth totp status" in res.hint
     core.enable_totp(rt.db, 100, [])
     res = totp.check_totp_off_domain_mode(rt.check_context)
     assert (res.status, res.summary) == ("ok", "TOTP is enabled for the admin login")

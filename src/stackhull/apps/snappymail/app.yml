@@ -25,8 +25,8 @@ capabilities: [vpn]
 exposure: { default: domain, allowed: [internal, lan, domain], needs_https: true }
 auth: { default: app }
 own_login: true
-# its login is CS's harvested first admin, so it starts behind the CS sign-in; a harvest that never
-# found the password leaves `login_check` short of "on", the CS sign-in stays on and doctor says `auth.login_policy`
+# its login is StackHull's harvested first admin, so it starts behind the StackHull sign-in; a harvest that never
+# found the password leaves `login_check` short of "on", the StackHull sign-in stays on and doctor says `auth.login_policy`
 login_policy: true
 login_check: hook
 health: { http: { container: main, port: 8888, path: /, expect: [200] } }

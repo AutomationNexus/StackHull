@@ -1,4 +1,4 @@
-"""``cs doctor``, its JSON shape and the one ``--fix``."""
+"""``hull doctor``, its JSON shape and the one ``--fix``."""
 
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ def _external_data(cli, table, base):
 
 
 def test_doctor_json_fails_the_mountpoint_check_when_the_mount_is_absent(cli, capsys):
-    """Acceptance C at the CLI: a missing required mount is a FAIL in ``cs doctor --json``."""
+    """Acceptance C at the CLI: a missing required mount is a FAIL in ``hull doctor --json``."""
     base = f"/srv/check-{secrets.token_hex(4)}"
     _external_data(cli, ROOTFS, base)  # only ``/`` covers base/data: a directory, not the mount
     _, data = doctor_json(cli, capsys)

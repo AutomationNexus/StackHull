@@ -48,7 +48,7 @@ def _host_path() -> str:
 
 
 CS_STUB = """#!/bin/sh
-echo "cs $*" >> "$STUB_LOG"
+echo "hull $*" >> "$STUB_LOG"
 case "$1" in
   doctor) [ -e "$STUB_STATE/v1" ] && echo '{"checks": [{"id": "v1.detected", "status": "warn"}]}' || echo '{"checks": []}';;
   _install-unit) echo "changed: ${STUB_CHANGED:-nothing}";;
@@ -79,7 +79,7 @@ case "$1" in
       ln -s /bin/sh "$last/bin/sh"
       {{ printf '#!%s/bin/sh\\n' "$last"; tail -n +2 "$STUB_CS"; }} > "$last/bin/stackhull"
       chmod 0755 "$last/bin/python" "$last/bin/stackhull"
-      [ -n "${{STUB_NO_SHORT:-}}" ] || {{ cp "$last/bin/stackhull" "$last/bin/cs"; chmod 0755 "$last/bin/cs"; }}
+      [ -n "${{STUB_NO_SHORT:-}}" ] || {{ cp "$last/bin/stackhull" "$last/bin/hull"; chmod 0755 "$last/bin/hull"; }}
     fi;;
 esac
 exit 0
@@ -104,7 +104,7 @@ class Box:
         self.wheel.write_bytes(b"wheel one")
         for name, body in STUBS.items():
             _script(self.bin / name, body)
-        _script(self.bin / "cs-stub", CS_STUB)
+        _script(self.bin / "hull-stub", CS_STUB)
         _script(self.bin / "py-stub", PY_STUB)
 
     @property
@@ -113,7 +113,7 @@ class Box:
 
     def stub_uv(self) -> None:
         (self.opt / "bin").mkdir(parents=True, exist_ok=True)
-        (self.opt / ".cs-root").write_text("stackhull\n")
+        (self.opt / ".hull-root").write_text("stackhull\n")
         _script(self.opt / "bin/uv", UV_STUB)
 
     def calls(self) -> list[str]:
@@ -121,8 +121,8 @@ class Box:
 
     def run(self, *args: str, **env: str):
         argv = list(args) if args else ["--wheel", str(self.wheel)]
-        full = {**os.environ, "PATH": f"{self.bin}:{_host_path()}", "CS_INSTALL_ROOT": str(self.root),
-                "STUB_LOG": str(self.log), "STUB_STATE": str(self.state), "STUB_CS": str(self.bin / "cs-stub"),
+        full = {**os.environ, "PATH": f"{self.bin}:{_host_path()}", "HULL_INSTALL_ROOT": str(self.root),
+                "STUB_LOG": str(self.log), "STUB_STATE": str(self.state), "STUB_CS": str(self.bin / "hull-stub"),
                 "STUB_PY": str(self.bin / "py-stub"),
                 "UV_INDEX_URL": "https://evil.example.com/simple", **env}  # fmt: skip
         return subprocess.run(["bash", str(INSTALL), *argv], env=full, capture_output=True, text=True, timeout=60,
@@ -236,7 +236,7 @@ def test_happy_path(box):
     assert not (box.opt / f"venv-{VERSION}.tmp").exists()
     shebang = (box.opt / f"venv-{VERSION}/bin/stackhull").read_text().splitlines()[0]
     assert shebang == f"#!{box.opt}/venv-{VERSION}/bin/sh"  # repointed at the final venv, not the .tmp build dir
-    assert os.readlink(box.root / "usr/local/bin/cs") == "/opt/stackhull/current/bin/stackhull"
+    assert os.readlink(box.root / "usr/local/bin/hull") == "/opt/stackhull/current/bin/stackhull"
     assert os.readlink(box.root / "usr/local/bin/stackhull") == "/opt/stackhull/current/bin/stackhull"
     assert f"Installed StackHull {VERSION}" in res.stdout
     assert "AAAA-FAKE" in res.stdout
@@ -245,7 +245,7 @@ def test_happy_path(box):
     assert any(c.startswith("uv --no-config python install --no-bin 3.12") for c in calls)
     assert any("--no-deps" in c and str(box.wheel) in c for c in calls)
     assert any("--require-hashes" in c for c in calls)  # the lock install, built by install_argv
-    assert "cs doctor --preflight --json" in calls
+    assert "hull doctor --preflight --json" in calls
 
 
 def _url_hosts(calls: list[str]) -> set[str]:
@@ -316,7 +316,7 @@ def test_v1_host_gets_the_stackhull_link_too(box):
     (box.state / "v1").touch()
     res = box.run()
     assert res.returncode == 0, res.stderr
-    assert (box.root / "usr/local/bin/cs").is_symlink()
+    assert (box.root / "usr/local/bin/hull").is_symlink()
     assert (box.root / "usr/local/bin/stackhull").is_symlink()
 
 
@@ -339,7 +339,7 @@ def test_a_dangling_foreign_stackhull_link_is_left(box):
     res = box.run()
     assert res.returncode == 0, res.stderr
     assert os.readlink(box.root / "usr/local/bin/stackhull") == "/nonexistent/elsewhere"
-    assert (box.root / "usr/local/bin/cs").is_symlink()
+    assert (box.root / "usr/local/bin/hull").is_symlink()
 
 
 def test_our_own_stackhull_link_is_kept(box):
@@ -364,25 +364,25 @@ def test_a_venv_without_the_short_entry_point_installs(box):
     box.stub_uv()
     res = box.run(STUB_NO_SHORT="1")
     assert res.returncode == 0, res.stderr
-    assert not (box.opt / f"venv-{VERSION}/bin/cs").exists()
-    assert os.readlink(box.root / "usr/local/bin/cs") == "/opt/stackhull/current/bin/stackhull"
+    assert not (box.opt / f"venv-{VERSION}/bin/hull").exists()
+    assert os.readlink(box.root / "usr/local/bin/hull") == "/opt/stackhull/current/bin/stackhull"
     calls = box.calls()
-    assert "cs _install-unit" in calls
-    assert any(c.startswith("cs setup --issue-token") for c in calls)
+    assert "hull _install-unit" in calls
+    assert any(c.startswith("hull setup --issue-token") for c in calls)
 
 
 def test_installer_accepts_any_install_marker_with_our_content(box):
     box.stub_uv()
-    (box.opt / ".cs-root").rename(box.opt / ".other-root")
+    (box.opt / ".hull-root").rename(box.opt / ".other-root")
     res = box.run()
     assert res.returncode == 0, res.stderr
-    assert (box.opt / ".cs-root").read_text() == "stackhull\n"
+    assert (box.opt / ".hull-root").read_text() == "stackhull\n"
 
 
 @pytest.mark.parametrize("content", ["something else\n", ""])
 def test_an_install_marker_with_other_content_is_refused(box, content):
     box.stub_uv()
-    (box.opt / ".cs-root").unlink()
+    (box.opt / ".hull-root").unlink()
     (box.opt / ".other-root").write_text(content)
     before = tree(box.root)
     res = box.run()
@@ -406,7 +406,7 @@ def test_a_directory_at_the_link_path_is_left_without_aborting(box):
     res = box.run()
     assert res.returncode == 0, res.stderr
     assert (box.root / "usr/local/bin/stackhull").is_dir()
-    assert (box.root / "usr/local/bin/cs").is_symlink()
+    assert (box.root / "usr/local/bin/hull").is_symlink()
 
 
 def test_second_run_changes_nothing_and_does_not_restart(box):
@@ -430,7 +430,7 @@ def test_other_version_is_handed_to_self_update(box):
     newer.write_bytes(b"newer")
     res = box.run("--wheel", str(newer))
     assert res.returncode == 0, res.stderr
-    assert f"cs self-update --yes --wheel {newer}" in box.calls()
+    assert f"hull self-update --yes --wheel {newer}" in box.calls()
     assert os.readlink(box.opt / "current") == f"venv-{VERSION}"
 
 
@@ -447,7 +447,7 @@ def test_bad_uv_hash_aborts_before_uv_runs(box):
 
 def test_failed_preflight_in_python_leaves_no_install(box):
     box.stub_uv()
-    cs = box.bin / "cs-stub"
+    cs = box.bin / "hull-stub"
     cs.write_text(CS_STUB.replace("doctor)", 'doctor) echo "{}"; exit 1;;\n  nope)'))
     res = box.run()
     assert res.returncode == 1
@@ -513,8 +513,8 @@ def test_unhealthy_service_prints_hint_and_keeps_install(box):
 
 def test_works_from_stdin(box):
     box.stub_uv()
-    full = {**os.environ, "PATH": f"{box.bin}:{_host_path()}", "CS_INSTALL_ROOT": str(box.root),
-            "STUB_LOG": str(box.log), "STUB_STATE": str(box.state), "STUB_CS": str(box.bin / "cs-stub"),
+    full = {**os.environ, "PATH": f"{box.bin}:{_host_path()}", "HULL_INSTALL_ROOT": str(box.root),
+            "STUB_LOG": str(box.log), "STUB_STATE": str(box.state), "STUB_CS": str(box.bin / "hull-stub"),
             "STUB_PY": str(box.bin / "py-stub")}  # fmt: skip
     res = subprocess.run(["bash", "-s", "--", "--wheel", str(box.wheel)], input=INSTALL.read_text(),
                          env=full, capture_output=True, text=True, timeout=60)  # fmt: skip

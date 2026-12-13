@@ -104,4 +104,4 @@ jobs:
           cmp <(sha256sum < "dist/$name") <(sha256sum < "/tmp/fetched/$name")
           /tmp/verify/bin/pip install --disable-pip-version-check -q --no-cache-dir "/tmp/fetched/$name"
           /tmp/verify/bin/stackhull --version
-          /tmp/verify/bin/cs --version
+          /tmp/verify/bin/hull --version

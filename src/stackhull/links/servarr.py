@@ -179,7 +179,7 @@ def link_qbit(ctx: Any, provider: Any, api: str, category: str) -> list[ManagedR
 
 
 def link_sab(ctx: Any, provider: Any, api: str, category: str) -> list[ManagedRef]:
-    """Ensure the managed ``SABnzbd (CS)`` client; the category field is read from the app's own schema.
+    """Ensure the managed ``SABnzbd (HULL)`` client; the category field is read from the app's own schema.
 
     SABnzbd is reached on its bridge alias over plain HTTP with its API key (no UI login: the key is what the arrs
     send). The category is one of ``media.categories``; the provider's ``configure`` has already created it.
@@ -193,7 +193,7 @@ def link_sab(ctx: Any, provider: Any, api: str, category: str) -> list[ManagedRe
 
 
 def link_plex(ctx: Any, provider: Any, api: str, *, import_flag: str = "onDownload") -> list[ManagedRef]:
-    """Ensure the managed ``Plex (CS)`` notification; an operator ``PlexServer`` entry on the alias blocks it.
+    """Ensure the managed ``Plex (HULL)`` notification; an operator ``PlexServer`` entry on the alias blocks it.
 
     ``import_flag`` is the app's own name for "a download was imported": ``onDownload`` for Sonarr, Radarr and
     Whisparr, ``onReleaseImport`` for Lidarr (its schema has no ``onDownload``, so Plex would never be told).
@@ -217,7 +217,7 @@ def link_plex(ctx: Any, provider: Any, api: str, *, import_flag: str = "onDownlo
 
 
 def unlink_plex(ctx: Any, api: str) -> None:
-    """Delete the managed ``Plex (CS)`` notification only."""
+    """Delete the managed ``Plex (HULL)`` notification only."""
     ctx.http.headers["X-Api-Key"] = ctx.secrets.get("api_key").reveal()
     delete_refs(ctx, api, "notification", "notification", ctx.link.managed_refs)
 

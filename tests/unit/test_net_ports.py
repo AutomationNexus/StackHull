@@ -142,7 +142,7 @@ def test_probe_prefers_ss_then_falls_back_to_proc():
 def test_published_port_explains_the_listener(db):
     d = FakeDocker()
     ports = {"80/tcp": [{"HostIp": "0.0.0.0", "HostPort": "5000"}]}
-    d.add_container("cs-web", labels={APP: "web"}, inspect_extra=published(ports))
+    d.add_container("hull-web", labels={APP: "web"}, inspect_extra=published(ports))
     a = alloc(db, d, "ss_bindv6only0.txt")
     assert a.check([bind(5000)], "web") == []  # the same app's own container
     (c,) = a.check([bind(5000)], "other")
@@ -157,10 +157,10 @@ def test_a_shared_vpn_publication_is_skipped_only_when_a_members_row_backs_it(db
              "81/tcp": [{"HostIp": "0.0.0.0", "HostPort": "18081"}]}  # fmt: skip
     records.upsert_app(db, "vpn", options={"members": ["m"]}, exposure="internal", auth_mode="none")
     a = alloc(db, d)
-    a.allocate("m", [bind(18080)])  # the member's row first; then cs-vpn publishes it
-    d.add_container("cs-vpn-gluetun", labels={APP: "vpn", SERVICE: "vpn-gluetun"}, inspect_extra=published(ports))
+    a.allocate("m", [bind(18080)])  # the member's row first; then hull-vpn publishes it
+    d.add_container("hull-vpn-gluetun", labels={APP: "vpn", SERVICE: "vpn-gluetun"}, inspect_extra=published(ports))
     a.allocate("m", [bind(18080)])  # a member's own redeploy keeps its port
-    assert a.check([bind(18080)], "m") == []  # the member's own row: cs-vpn publishes it for m
+    assert a.check([bind(18080)], "m") == []  # the member's own row: hull-vpn publishes it for m
     assert {(c.kind, c.holder) for c in a.check([bind(18080)], "x")} == {("app", "m")}
     (c,) = a.check([bind(18081)], "x")  # no member's row backs it: still a real publication
     assert (c.kind, c.holder) == ("app", "vpn")
@@ -220,7 +220,7 @@ def test_backfill_inserts_rows_and_is_idempotent(db):
     }
     nets = {"cs": {"IPAMConfig": {"IPv4Address": "172.30.0.20"}}, "other": {"IPAMConfig": None}}
     d.add_container(
-        "cs-web", labels={APP: "web", SERVICE: "main"}, inspect_extra=published(ports, nets)
+        "hull-web", labels={APP: "web", SERVICE: "main"}, inspect_extra=published(ports, nets)
     )
     a = alloc(db, d)
     assert a.backfill("web") == 3

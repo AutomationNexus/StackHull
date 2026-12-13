@@ -1,14 +1,14 @@
-name: cs-cortendesk
+name: hull-cortendesk
 networks:
   stackhull:
     external: true
     name: stackhull
 services:
   cortendesk:
-    container_name: cs-cortendesk
+    container_name: hull-cortendesk
     environment:
       APP_URL: https://cortendesk.example.com
-      CORTENDESK_ADMIN_PASSWORD: ${CS_SECRET__ADMIN_PASSWORD:?missing}
+      CORTENDESK_ADMIN_PASSWORD: ${HULL_SECRET__ADMIN_PASSWORD:?missing}
       CORTENDESK_ADMIN_USER: admin
       CORTENDESK_ID_SERVER: desk.example.com:21116
       CORTENDESK_RELAY_SERVER: desk.example.com:21117
@@ -18,7 +18,7 @@ services:
       io.stackhull.app: cortendesk
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:c718e76ff9177bfbf87487329fff1b169240e0e195382bd5cf81966d5f8c9804
+      io.stackhull.render-hash: sha256:aae491deb75e23c22cc48202298c26fba5f88357a8408da5c7989ca8b59f997f
       io.stackhull.rev: '1'
       io.stackhull.service: cortendesk
       io.stackhull.tag: 1.24.0

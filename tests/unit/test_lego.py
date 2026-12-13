@@ -16,7 +16,7 @@ TOKEN = "cf-test-token-0123456789-abcdef"  # obviously fake  # noqa: S105
 
 
 def req(challenge="http01", staging=False, names=("cs.example.com", "app.example.com"), job_id=7):
-    return LegoRequest(names, "ops@example.com", challenge, staging, "cs_net", job_id)
+    return LegoRequest(names, "ops@example.com", challenge, staging, "hull_net", job_id)
 
 
 @pytest.fixture
@@ -51,7 +51,7 @@ def test_run_uses_the_pinned_image_the_unprivileged_user_and_the_network(rt):
     out = run_lego(rt, req())
     call = next(c for c in rt.docker.calls if c.method == "run_oneshot")
     assert call.args["image_ref"] == helper_image("lego")
-    assert (call.args["user"], call.args["network"], call.args["timeout"]) == ("65534:65534", "cs_net", 600)
+    assert (call.args["user"], call.args["network"], call.args["timeout"]) == ("65534:65534", "hull_net", 600)
     assert call.args["env"] == []  # an http01 run needs no env at all
     targets = {t: ro for _, t, ro in call.args["mounts"]}
     assert targets == {"/data": False, "/webroot": False}
@@ -64,11 +64,11 @@ def test_dns01_passes_the_token_only_as_a_read_only_file(rt, caplog):
     caplog.set_level(logging.DEBUG)
     run_lego(rt, req("dns01_cloudflare"))
     run = rt.docker.lego_runs[0]
-    assert run["env"] == {"CLOUDFLARE_DNS_API_TOKEN_FILE": "/run/cs/cf_token"}
+    assert run["env"] == {"CLOUDFLARE_DNS_API_TOKEN_FILE": lego.TOKEN_FILE}
     assert run["token"] == TOKEN
     assert not any(TOKEN in a for a in run["argv"])
     assert not any(TOKEN in v for v in run["env"].values())
-    assert "/run/cs" in {t for _, t, _ in run["mounts"]}
+    assert lego.TOKEN_FILE.rsplit("/", 1)[0] in {t for _, t, _ in run["mounts"]}
     assert TOKEN not in caplog.text
     assert not (rt.paths.root / "acme" / "run" / "7").exists()
 
@@ -183,7 +183,7 @@ def test_csr_argv_follows_run_and_drops_domains():
     argv = lego_argv(replace(req(), csr=csr))
     assert argv[:4] == ["--log.format", "text", "run", "--accept-tos"]
     i = argv.index("--csr")
-    assert argv[i + 1] == "/run/cs/cert.csr" and i > argv.index("run")
+    assert argv[i + 1] == lego.CSR_FILE and i > argv.index("run")
     assert "--domains" not in argv  # v5.5.2 validation.go: --domains and --csr together is an error
     assert argv[argv.index("--cert.name") + 1] == "default"  # still names certificates/<name>.crt
     assert argv[-3:] == ["--http", "--http.webroot", "/webroot"]
@@ -200,7 +200,7 @@ def test_csr_run_mounts_the_csr_read_only_and_returns_no_key(rt):
     out = run_lego(rt, replace(req(), csr=csr))
     run = rt.docker.lego_runs[0]
     assert run["csr"] == csr and run["token"] is None
-    assert {t: ro for _, t, ro in run["mounts"]}["/run/cs"] is True
+    assert {t: ro for _, t, ro in run["mounts"]}[lego.CSR_FILE.rsplit("/", 1)[0]] is True
     assert out.key == b""  # lego never sees the key; StackHull holds it
     from cryptography import x509
 

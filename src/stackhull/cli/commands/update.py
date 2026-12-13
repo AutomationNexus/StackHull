@@ -1,4 +1,4 @@
-"""``cs update``: check for, apply and roll back image updates."""
+"""``hull update``: check for, apply and roll back image updates."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def gated(r: dict[str, Any]) -> tuple[str, str] | None:
     """Return ``(tag, reason)`` for a version offer ``--all`` never applies, else ``None``.
 
     A major, a move of an unidentified running version (``track_manual``) and a held offer wait for
-    ``cs updates apply``; a skipped offer is no offer.
+    ``hull updates apply``; a skipped offer is no offer.
     """
     offer = r.get("available_tag")
     if not offer or offer == r.get("skipped_tag"):
@@ -134,7 +134,7 @@ def _show_gated(listed: list[dict[str, Any]], gated_rows: list[tuple[str, str, d
 
 
 def _rollback(client: LocalClient, a: Any) -> int:
-    """``cs update APP --rollback [--dry-run] [--yes]``: preview, confirm, queue and follow the rollback."""
+    """``hull update APP --rollback [--dry-run] [--yes]``: preview, confirm, queue and follow the rollback."""
     p = client.post(f"/api/updates/rollback/{a.app}/preview")
     say(f"roll back {a.app} to the snapshot of update job {p['snapshot_job']} (rev {p['source_rev']}, "
         f"{p['age_seconds'] // 60} min old)")  # fmt: skip
@@ -152,7 +152,7 @@ def _rollback(client: LocalClient, a: Any) -> int:
 
 
 def _safe_all(client: LocalClient, a: Any) -> int:
-    """``cs update --all --safe``: preview the safe version offers, confirm, then queue just those."""
+    """``hull update --all --safe``: preview the safe version offers, confirm, then queue just those."""
     plan = client.get("/api/updates/plan")
     for e in plan["entries"]:
         say(f"{'update':<18} {e['app']:<16} {e['container']:<12} {e['current']} -> {e['target']} ({e['bump']})")
@@ -177,7 +177,7 @@ def _safe_all(client: LocalClient, a: Any) -> int:
 
 
 def _update_apps(client: LocalClient, a: Any) -> int:
-    """``cs update APP`` and ``--all``: list what would change, confirm, queue and follow each job in turn."""
+    """``hull update APP`` and ``--all``: list what would change, confirm, queue and follow each job in turn."""
     if getattr(a, "safe", False):
         return _safe_all(client, a) if a.all and not a.app else _usage()
     listed = client.get("/api/updates")
@@ -208,7 +208,7 @@ def _update_apps(client: LocalClient, a: Any) -> int:
 
 
 def update(client: LocalClient, a: Any) -> int:
-    """``cs update``: ``--check`` runs the digest check; ``APP`` or ``--all`` applies; ``--rollback`` undoes.
+    """``hull update``: ``--check`` runs the digest check; ``APP`` or ``--all`` applies; ``--rollback`` undoes.
 
     ``--json`` is offered with ``--check`` only: an apply or a rollback prints text, so it is refused there (exit 2)
     rather than printing text to a caller that asked for JSON.
@@ -245,7 +245,7 @@ def update(client: LocalClient, a: Any) -> int:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add the ``cs update`` parser."""
+    """Add the ``hull update`` parser."""
     s = sub.add_parser("update", help="check for newer images, update an app or every app, or roll one back")
     s.add_argument("--check", action="store_true", help="HEAD every container's image and list the results")
     s.add_argument("app", nargs="?", help="the app to update or roll back (with --check: only this app)")

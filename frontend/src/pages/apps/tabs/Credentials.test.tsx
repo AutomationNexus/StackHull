@@ -8,7 +8,7 @@ import { res, sent, stubFetch } from '../../../test/helpers'
 import { Credentials } from './Credentials'
 
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
 })
 afterEach(() => {
   vi.useRealTimers()

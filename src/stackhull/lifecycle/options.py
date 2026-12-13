@@ -361,7 +361,7 @@ def pending_verdict(rt: Any, m: Any) -> tuple[str | None, str | None]:
 
     ``error`` is ``None``, or the exception type when the current definition does not dry-render (``reason`` is
     then ``None``: whether a redeploy is pending cannot be told). For a report that must not claim "no redeploy
-    pending" when it does not know (``cs pack add --replace``); :func:`pending_reason` keeps its contract.
+    pending" when it does not know (``hull pack add --replace``); :func:`pending_reason` keeps its contract.
     """
     app, active = records.get_app(rt.db, m.id), records.active_deployment(rt.db, m.id)
     if app is None or active is None:

@@ -38,10 +38,10 @@ def layout(monkeypatch, homes, provs=None):
 def test_member_nets_derive_from_home_and_provider_homes(srt, monkeypatch):
     core = srt.settings.network.name
     member(srt, "a")
-    layout(monkeypatch, {"a": "cs-downloads", "b": "cs-arr", "c": None}, {"a": ["b", "c"]})
-    assert shared_vpn._member(srt, "a").nets == tuple(sorted({"cs-downloads", "cs-arr", core}))
-    layout(monkeypatch, {"a": "cs-downloads", "b": "cs-downloads"}, {"a": ["b"]})
-    assert shared_vpn._member(srt, "a").nets == ("cs-downloads",)  # a provider on its own net appears once
+    layout(monkeypatch, {"a": "hull-downloads", "b": "hull-arr", "c": None}, {"a": ["b", "c"]})
+    assert shared_vpn._member(srt, "a").nets == tuple(sorted({"hull-downloads", "hull-arr", core}))
+    layout(monkeypatch, {"a": "hull-downloads", "b": "hull-downloads"}, {"a": ["b"]})
+    assert shared_vpn._member(srt, "a").nets == ("hull-downloads",)  # a provider on its own net appears once
     layout(monkeypatch, {}, {"a": ["b"]})
     assert shared_vpn._member(srt, "a").nets == (core,)  # legacy: core only
 
@@ -57,11 +57,11 @@ def test_legacy_nets_leave_the_render_untouched(srt):
 
 def test_render_joins_each_net_with_its_members_aliases(srt):
     core = srt.settings.network.name
-    ms = [SharedMember("a", nets=("cs-arr", core)), SharedMember("b", nets=("cs-arr", "cs-media", core))]
+    ms = [SharedMember("a", nets=("hull-arr", core)), SharedMember("b", nets=("hull-arr", "hull-media", core))]
     doc = yaml.safe_load(render_shared_vpn(GROUP, ms, srt.settings, SECRETS).compose_yaml)
     nets = doc["services"][vpn.SHARED_SERVICE]["networks"]
     assert nets[core] == {"aliases": ["a", "b"]}
-    assert nets["cs-arr"] == {"aliases": ["a", "b"]} and nets["cs-media"] == {"aliases": ["b"]}
+    assert nets["hull-arr"] == {"aliases": ["a", "b"]} and nets["hull-media"] == {"aliases": ["b"]}
 
 
 def test_gluetun_env_never_lists_a_stack_subnet():
@@ -89,7 +89,7 @@ def test_nets_drift_and_redeploy_submit(srt, monkeypatch):
     srt.runner = SimpleNamespace(accepting=True, submit=lambda *a, **kw: submitted.append((a, kw)))
     assert stack_net.request_vpn_redeploy(srt, ["a"]) is False and submitted == []
     stack_net.allocate_all(srt)
-    layout(monkeypatch, {"a": "cs-downloads"})  # segmentation moved the member: cs-vpn must join cs-downloads
+    layout(monkeypatch, {"a": "hull-downloads"})  # segmentation moved the member: hull-vpn must join hull-downloads
     assert shared_vpn.nets_drift(srt) is True
     assert stack_net.request_vpn_redeploy(srt, ["b"]) is False  # not a member
     lines = []
@@ -107,9 +107,9 @@ def test_nets_drift_and_redeploy_submit(srt, monkeypatch):
 def test_reapply_never_connects_a_vpn_member_main(srt, monkeypatch):
     member(srt, "a")
     stack_net.allocate_all(srt)
-    layout(monkeypatch, {"a": "cs-downloads", "b": "cs-arr"}, {"a": ["b"]})
-    srt.docker.add_container("cs-a", project="cs-a", service="a", labels=MANAGED,
-                             inspect_extra={"HostConfig": {"NetworkMode": "container:cs-vpn-gluetun"}}, networks=[])
+    layout(monkeypatch, {"a": "hull-downloads", "b": "hull-arr"}, {"a": ["b"]})
+    srt.docker.add_container("hull-a", project="hull-a", service="a", labels=MANAGED,
+                             inspect_extra={"HostConfig": {"NetworkMode": "container:hull-vpn-gluetun"}}, networks=[])
     assert stack_net.reapply_app(srt, "a") == []
     assert not [c for c in srt.docker.calls if c.method in ("network_connect", "network_disconnect")]
 
@@ -122,7 +122,7 @@ def test_trust_zone_check(srt, monkeypatch):
     assert preflight.check_vpn_trust_zone(ctx).status == "ok"
     member(srt, "b")
     assert preflight.check_vpn_trust_zone(ctx).status == "ok"
-    layout(monkeypatch, {"a": "cs-arr", "b": "cs-media"})
+    layout(monkeypatch, {"a": "hull-arr", "b": "hull-media"})
     r = preflight.check_vpn_trust_zone(ctx)
     assert r.status == "warn" and "a, b" in r.summary and "filtered ports" in r.summary
     from stackhull.core import checks

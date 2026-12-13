@@ -1,6 +1,6 @@
-// Managed by Stackhull: edit `user`; the `cs` block is rewritten on link sync.
+// Managed by Stackhull: edit `user`; the `hull` block is rewritten on link sync.
 const user = {};
-const cs = { /* BEGIN CS MANAGED */
+const hull = { /* BEGIN HULL MANAGED */
   "action": "save",
   "apiKey": "<api_key>",
   "dataDirs": [],
@@ -13,8 +13,8 @@ const cs = { /* BEGIN CS MANAGED */
   "torrentDir": "/torrents",
   "torznab": [],
   "useClientTorrents": false
-/* END CS MANAGED */ };
-module.exports = { ...user, ...cs,
-  torznab: [...(user.torznab ?? []), ...cs.torznab],
-  sonarr: [...(user.sonarr ?? []), ...cs.sonarr],
-  radarr: [...(user.radarr ?? []), ...cs.radarr] };
+/* END HULL MANAGED */ };
+module.exports = { ...user, ...hull,
+  torznab: [...(user.torznab ?? []), ...hull.torznab],
+  sonarr: [...(user.sonarr ?? []), ...hull.sonarr],
+  radarr: [...(user.radarr ?? []), ...hull.radarr] };

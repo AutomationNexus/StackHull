@@ -218,8 +218,8 @@ def test_a_hold_is_released_without_a_start_when_the_intent_is_stopped(box):
     """``stop`` writes the intent before it drops the hold; a crash between the two stays stopped."""
     box.absent()
     with pytest.raises(LifecycleError):
-        require_app_mounts(StubCtx(box.rt), "web")  # holds cs-web
-    assert set(holds(box.rt)) == {"cs-web"}
+        require_app_mounts(StubCtx(box.rt), "web")  # holds hull-web
+    assert set(holds(box.rt)) == {"hull-web"}
     records.set_desired_state(box.rt.db, "web", "stopped")  # the crash window
     box.mounted()
     box.rt.docker.calls.clear()
@@ -227,7 +227,7 @@ def test_a_hold_is_released_without_a_start_when_the_intent_is_stopped(box):
     require_app_mounts(StubCtx(box.rt), "web")
     assert holds(box.rt) == {}  # the hold is consumed…
     assert "start_container" not in [c.method for c in box.rt.docker.calls]  # …and nothing starts
-    assert status(box.rt, "cs-web") == "exited" and intent(box.rt) == "stopped"
+    assert status(box.rt, "hull-web") == "exited" and intent(box.rt) == "stopped"
 
 
 # -- the scheduled reconcile
@@ -236,7 +236,7 @@ def test_a_hold_is_released_without_a_start_when_the_intent_is_stopped(box):
 def test_nothing_declared_means_docker_owns_startup_and_the_sweep_reads_nothing(box):
     object.__setattr__(box.rt.settings.paths, "mounts", {})
     box.rt.host = Host(DATA_MOUNTED)
-    box.rt.docker.stop_container("cs-web")  # a boot with the container still exited
+    box.rt.docker.stop_container("hull-web")  # a boot with the container still exited
     box.rt.docker.calls.clear()
     ctx = Ctx(box.rt)
 
@@ -251,7 +251,7 @@ def test_a_hand_stopped_app_is_never_started(box):
 
     assert reconcile(Ctx(box.rt)) == []
     assert compose(box.rt) == []
-    assert status(box.rt, "cs-web") == "exited"
+    assert status(box.rt, "hull-web") == "exited"
 
 
 def test_a_crash_is_recovered_and_an_unbound_app_is_left_to_docker(life, server):
@@ -263,15 +263,15 @@ def test_a_crash_is_recovered_and_an_unbound_app_is_left_to_docker(life, server)
     rt.host = Host(DATA_MOUNTED)
     install_app(StubCtx(rt), "web")
     install_app(StubCtx(rt), "dns")
-    rt.docker.stop_container("cs-web")  # a crash, or a boot dockerd did not restore them on
-    rt.docker.stop_container("cs-dns")
+    rt.docker.stop_container("hull-web")  # a crash, or a boot dockerd did not restore them on
+    rt.docker.stop_container("hull-dns")
     rt.docker.calls.clear()
 
     assert reconcile(Ctx(rt)) == []
-    assert status(rt, "cs-web") == "running"
+    assert status(rt, "hull-web") == "running"
     # dns binds only a managed config_root: `restart: unless-stopped` is still its owner
-    assert status(rt, "cs-dns") == "exited"
-    assert [c.args["project"] for c in compose(rt)] == ["cs-web"]
+    assert status(rt, "hull-dns") == "exited"
+    assert [c.args["project"] for c in compose(rt)] == ["hull-web"]
 
 
 def test_an_absent_mount_holds_one_app_and_never_the_unrelated_one(life, server):
@@ -284,14 +284,14 @@ def test_an_absent_mount_holds_one_app_and_never_the_unrelated_one(life, server)
     rt.host = Host(DATA_MOUNTED + CONFIG_MOUNTED)
     install_app(StubCtx(rt), "web")
     install_app(StubCtx(rt), "dns")
-    rt.docker.stop_container("cs-dns")  # crashed; its own root is still mounted
+    rt.docker.stop_container("hull-dns")  # crashed; its own root is still mounted
     rt.host = Host(CONFIG_MOUNTED)  # the declared data mount is gone, config_root is fine
     rt.docker.calls.clear()
 
     refusals = reconcile(Ctx(rt))
     assert len(refusals) == 1 and refusals[0].startswith(f"web: data_root {DATA} ")
-    assert status(rt, "cs-web") == "exited" and status(rt, "cs-dns") == "running"
-    assert set(holds(rt)) == {"cs-web"}
+    assert status(rt, "hull-web") == "exited" and status(rt, "hull-dns") == "running"
+    assert set(holds(rt)) == {"hull-web"}
 
 
 def test_an_interrupted_update_is_not_started_under_the_reconcile(life, server):
@@ -305,12 +305,12 @@ def test_an_interrupted_update_is_not_started_under_the_reconcile(life, server):
             "INSERT INTO deployments(app_id, rev, render_hash, status, created_at) "
             "VALUES ('web', 9, 'h', 'pending', 't')"
         )
-    rt.docker.stop_container("cs-web")
+    rt.docker.stop_container("hull-web")
     rt.docker.calls.clear()
     ctx = Ctx(rt)
 
     assert reconcile(ctx) == []
-    assert compose(rt) == [] and status(rt, "cs-web") == "exited"
+    assert compose(rt) == [] and status(rt, "hull-web") == "exited"
     assert "interrupted update owns it" in ctx.text
 
 
@@ -323,12 +323,12 @@ def test_providers_start_before_the_apps_that_require_them(life, server):
     rt.host = Host(DATA_MOUNTED + CONFIG_MOUNTED)
     install_app(StubCtx(rt), "provider")
     install_app(StubCtx(rt), "consumer")
-    rt.docker.stop_container("cs-provider")
-    rt.docker.stop_container("cs-consumer")
+    rt.docker.stop_container("hull-provider")
+    rt.docker.stop_container("hull-consumer")
     rt.docker.calls.clear()
 
     assert reconcile(Ctx(rt)) == []
-    assert [c.args["project"] for c in compose(rt)] == ["cs-provider", "cs-consumer"]
+    assert [c.args["project"] for c in compose(rt)] == ["hull-provider", "hull-consumer"]
 
 
 def test_one_apps_failure_does_not_stop_the_next(life, server):
@@ -340,14 +340,14 @@ def test_one_apps_failure_does_not_stop_the_next(life, server):
     rt.host = Host(DATA_MOUNTED)
     install_app(StubCtx(rt), "web")
     install_app(StubCtx(rt), "dns")
-    rt.docker.stop_container("cs-web")
-    rt.docker.stop_container("cs-dns")
+    rt.docker.stop_container("hull-web")
+    rt.docker.stop_container("hull-dns")
     rt.docker.fail_next("compose_start", ComposeResult(False, 1, ("compose start failed",), 0.0))
 
     refusals = reconcile(Ctx(rt))
-    assert len(refusals) == 1 and "compose start failed for cs-" in refusals[0]
+    assert len(refusals) == 1 and "compose start failed for hull-" in refusals[0]
     # the one whose compose start failed stays down; the other one still started
-    assert sorted([status(rt, "cs-web"), status(rt, "cs-dns")]) == ["exited", "running"]
+    assert sorted([status(rt, "hull-web"), status(rt, "hull-dns")]) == ["exited", "running"]
 
 
 def _provider_and_consumer(life, server):
@@ -360,8 +360,8 @@ def _provider_and_consumer(life, server):
     rt.host = Host(DATA_MOUNTED)
     install_app(StubCtx(rt), "provider")
     install_app(StubCtx(rt), "consumer")
-    rt.docker.stop_container("cs-provider")
-    rt.docker.stop_container("cs-consumer")
+    rt.docker.stop_container("hull-provider")
+    rt.docker.stop_container("hull-consumer")
     rt.docker.calls.clear()
     return rt
 
@@ -390,8 +390,8 @@ def test_an_early_app_that_fails_its_start_does_not_abort_the_sweep(life, server
 
     refusals = reconcile(ctx)  # nothing raised
     assert refusals == [f"provider: {exc}"]
-    assert status(rt, "cs-consumer") == "running"  # the later app still started on this tick
-    assert [c.args["project"] for c in compose(rt)] == ["cs-provider", "cs-consumer"]
+    assert status(rt, "hull-consumer") == "running"  # the later app still started on this tick
+    assert [c.args["project"] for c in compose(rt)] == ["hull-provider", "hull-consumer"]
     assert f"provider: {exc}" in ctx.text and "1 started, 1 refused" in ctx.text
 
 
@@ -400,12 +400,12 @@ def test_a_programming_error_still_fails_the_sweep(life, server, monkeypatch):
     _gate_raising(monkeypatch, KeyError("boom"))
     with pytest.raises(KeyError):
         reconcile(Ctx(rt))
-    assert status(rt, "cs-consumer") == "exited"
+    assert status(rt, "hull-consumer") == "exited"
 
 
 def test_a_mount_refused_app_is_never_reported_as_verifying(box):
     """The sweep's own refusal is the answer; ``start_app`` is not tried, nor logged as verified."""
-    box.rt.docker.stop_container("cs-web")  # stopped, so nothing is held: only the refusal names it
+    box.rt.docker.stop_container("hull-web")  # stopped, so nothing is held: only the refusal names it
     box.absent()
     box.rt.docker.calls.clear()
     ctx = Ctx(box.rt)
@@ -418,7 +418,7 @@ def test_a_mount_refused_app_is_never_reported_as_verifying(box):
 
 
 def test_an_app_with_no_container_left_is_reported_not_retried_forever(box):
-    box.rt.docker.containers.pop("cs-web")
+    box.rt.docker.containers.pop("hull-web")
     box.rt.docker.calls.clear()
     ctx = Ctx(box.rt)
 
@@ -428,7 +428,7 @@ def test_an_app_with_no_container_left_is_reported_not_retried_forever(box):
 
 
 def test_the_sweep_holds_the_app_lock_per_app(box):
-    box.rt.docker.stop_container("cs-web")
+    box.rt.docker.stop_container("hull-web")
     ctx = Ctx(box.rt)
     reconcile(ctx)
     assert ctx.locks == ["app:web"]

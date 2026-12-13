@@ -1,4 +1,4 @@
-"""``cs cert renew`` and ``cs cert verify``."""
+"""``hull cert renew`` and ``hull cert verify``."""
 
 from __future__ import annotations
 

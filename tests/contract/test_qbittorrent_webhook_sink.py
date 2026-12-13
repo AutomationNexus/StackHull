@@ -58,7 +58,7 @@ def env(state_dir, tmp_path, monkeypatch):
     for app in ("qbittorrent", "crossseed", "sinkbox"):
         install(rt, app)
         dir_of(app).mkdir(parents=True, exist_ok=True)
-        rt.docker.add_container(f"cs-{app}", project=f"cs-{app}", service="main", labels={MANAGED_LABEL: "true"})
+        rt.docker.add_container(f"hull-{app}", project=f"hull-{app}", service="main", labels={MANAGED_LABEL: "true"})
     key = lambda a, n: rt.secrets.get(f"{a}.{n}").reveal()  # noqa: E731
     qb = FakeQbit((key("qbittorrent", "webui_username"), key("qbittorrent", "webui_password")))
     net = Net(qbittorrent=qb)
@@ -90,13 +90,13 @@ def test_one_sink_then_two_then_unlink_back_to_none(env):
     assert sinks(env)[0] == {"id": "sinkbox", "alias": "sinkbox", "port": 2470, "path": "/api/webhook",
                              "header": "X-Api-Key", "scheme": None,
                              "fields": {"source_path": "$1", "category": "$2"}, "require": ["$2"]}  # fmt: skip
-    assert read(env, "webhooks.env") == f"CS_SINK_SINKBOX_KEY='{env.key('sinkbox', 'api_key')}'\n"
+    assert read(env, "webhooks.env") == f"HULL_SINK_SINKBOX_KEY='{env.key('sinkbox', 'api_key')}'\n"
     assert env.qb.prefs == {"autorun_enabled": True, "autorun_program": PROGRAM}
     assert [r.status for r in run(env, "crossseed").results] == ["ok"]
     assert [s["id"] for s in sinks(env)] == ["crossseed", "sinkbox"]  # sorted by id
     assert read(env, "webhooks.env").splitlines() == [
-        f"CS_SINK_CROSSSEED_KEY='{env.key('crossseed', 'api_key')}'",
-        f"CS_SINK_SINKBOX_KEY='{env.key('sinkbox', 'api_key')}'",
+        f"HULL_SINK_CROSSSEED_KEY='{env.key('crossseed', 'api_key')}'",
+        f"HULL_SINK_SINKBOX_KEY='{env.key('sinkbox', 'api_key')}'",
     ]
     script = read(env, "ext_webhooks.sh")
     assert "http://crossseed:2468/api/webhook" in script and "http://sinkbox:2470/api/webhook" in script
@@ -249,6 +249,6 @@ def test_a_rotated_key_rewrites_only_the_env_file(env):
     script, listing = read(env, "ext_webhooks.sh"), read(env, "sinks.json")
     env.rt.secrets.set("crossseed.api_key", "rotated-key-123", kind="api_key", owner_app="crossseed")
     sync(LinkCtx(env.rt), {"provider": "crossseed"}, force_secrets=True)
-    assert read(env, "webhooks.env") == "CS_SINK_CROSSSEED_KEY='rotated-key-123'\n"
+    assert read(env, "webhooks.env") == "HULL_SINK_CROSSSEED_KEY='rotated-key-123'\n"
     assert (read(env, "ext_webhooks.sh"), read(env, "sinks.json")) == (script, listing)
     assert env.restarts == []

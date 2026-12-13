@@ -165,7 +165,7 @@ def _arr(ctx, provider, kind):
 
 
 def link_torrent_client(ctx, provider):
-    """Ensure ``Qbittorrent (CS)`` with the WebUI login."""
+    """Ensure ``Qbittorrent (HULL)`` with the WebUI login."""
     password = provider.secret("webui_password").reveal()
     ctx.remember(password)
     return _link(ctx, provider, "QBITTORRENT", user=provider.secret("webui_username").reveal(), password=password)
@@ -177,7 +177,7 @@ def unlink_torrent_client(ctx, provider):
 
 
 def link_arr_tv(ctx, provider):
-    """Ensure ``Sonarr (CS)``."""
+    """Ensure ``Sonarr (HULL)``."""
     return _arr(ctx, provider, "SONARR")
 
 
@@ -187,7 +187,7 @@ def unlink_arr_tv(ctx, provider):
 
 
 def link_arr_movies(ctx, provider):
-    """Ensure ``Radarr (CS)``."""
+    """Ensure ``Radarr (HULL)``."""
     return _arr(ctx, provider, "RADARR")
 
 
@@ -197,7 +197,7 @@ def unlink_arr_movies(ctx, provider):
 
 
 def link_arr_adult(ctx, provider):
-    """Ensure ``Whisparr (CS)``."""
+    """Ensure ``Whisparr (HULL)``."""
     return _arr(ctx, provider, "WHISPARR")
 
 

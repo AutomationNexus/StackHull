@@ -27,25 +27,25 @@ containers:
       NODE_ENV: production
       XDG_CONFIG_HOME: /data
       BETTER_CCFLARE_DB_PATH: /data/better-ccflare.db
-      # the image's /app/logs belongs to its own uid 1000, not the CS app uid; upstream rotates the file at 10 MB
+      # the image's /app/logs belongs to its own uid 1000, not the StackHull app uid; upstream rotates the file at 10 MB
       BETTER_CCFLARE_LOG_DIR: /data/logs
     mounts:
       - { kind: config, target: /data }
 routes: { http: { host: ccflare } }
 exposure: { default: domain, allowed: [internal, lan, domain] }
 # its dashboard has its own login: /api/accounts answers 401 while that login is on, so the Login switch
-# may take CS SSO off the dashboard; the guard switches it back when the app's own login is found off
+# may take StackHull SSO off the dashboard; the guard switches it back when the app's own login is found off
 own_login: true
-# CS sets the login up itself; it starts behind the CS sign-in and moves to its own
+# StackHull sets the login up itself; it starts behind the StackHull sign-in and moves to its own
 # login once login_check confirms it works (lifecycle/login_policy.py)
 login_policy: true
 login_check: { path: /api/accounts, expect: [401] }
 # the login is its btr- API keys and there is none on a fresh install: at 3.6.11 /api/accounts answers 200 with zero
 # keys and 401 once one exists, and the first key can be made by anyone who reaches the app, so the
-# first visitor takes control. CS preseeds none; the doctor check apps.ccflare_api_keys fails while one is missing
+# first visitor takes control. StackHull preseeds none; the doctor check apps.ccflare_api_keys fails while one is missing
 # and the mode leaves /v1 open
 first_visitor_admin: true
-# a first install starts on sso+strict, the CS sign-in for EVERY path, and the login policy moves the app to its own
+# a first install starts on sso+strict, the StackHull sign-in for EVERY path, and the login policy moves the app to its own
 # login (where its btr- API keys protect /v1) once login_check passes. /v1 and /health are only opened by
 # sso+bypass, which every host that installed it before strict existed keeps: a stored plain sso from an earlier
 # release resolves to sso+bypass, never to strict. The bypass matches Path /v1 and PathPrefix /v1/ only.

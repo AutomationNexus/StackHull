@@ -188,7 +188,7 @@ jobs:
           python -m venv /tmp/smoke
           /tmp/smoke/bin/pip install dist/*.whl
           /tmp/smoke/bin/stackhull --version
-          /tmp/smoke/bin/cs --version
+          /tmp/smoke/bin/hull --version
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dist

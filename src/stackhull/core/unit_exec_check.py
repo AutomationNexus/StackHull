@@ -9,7 +9,7 @@ and reloads systemd, without restarting anything. A later start whose file alrea
 again when systemd has not loaded it (a reload that failed). The check judges what systemd has loaded
 (``systemctl show``), so a drop-in or a pending reload counts; when systemd cannot be asked it falls back to the
 unit file. A unit that starts anything else is the operator's and is reported, never changed.
-``CS_INSTALL_ROOT`` re-roots the unit path (tests only).
+``HULL_INSTALL_ROOT`` re-roots the unit path (tests only).
 
 ``install.legacy_env`` lists the variables this version reads that the unit's environment sets (``Environment=``
 or ``EnvironmentFile=``, as systemd loaded them; the drop-in files under ``/etc`` when systemd cannot be asked).
@@ -36,7 +36,7 @@ log = logging.getLogger(__name__)
 
 
 def installed_unit_path() -> Path:
-    """Return the unit file path, under ``CS_INSTALL_ROOT`` when that is set."""
+    """Return the unit file path, under ``HULL_INSTALL_ROOT`` when that is set."""
     return Path(os.environ.get(naming.env("INSTALL_ROOT"), "") + str(_unit().UNIT_PATH))
 
 

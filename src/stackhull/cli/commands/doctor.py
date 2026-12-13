@@ -1,4 +1,4 @@
-"""``cs doctor``: the host and network checks, ``--fix`` and ``--preflight``."""
+"""``hull doctor``: the host and network checks, ``--fix`` and ``--preflight``."""
 
 from __future__ import annotations
 
@@ -87,7 +87,7 @@ def _show_checks(results: list[CheckResult], as_json: bool) -> int:
 
 
 def doctor(rt: Any, a: Any) -> int:
-    """``cs doctor``."""
+    """``hull doctor``."""
     if a.fix:
         return _doctor_fix(rt, a)
     return _show_checks(run_checks(rt.check_context, phase="doctor"), a.json)
@@ -97,7 +97,7 @@ PREFLIGHT_IDS = ("os.systemd", "os.arch", "os.root", "docker.daemon", "os.cgroup
 
 
 def doctor_preflight(a: Any) -> int:
-    """``cs doctor --preflight``: the checks that need Python, with no runtime and no state dir (install.sh step 7).
+    """``hull doctor --preflight``: the checks that need Python, with no runtime and no state dir (install.sh step 7).
 
     Adds ``v1.detected`` (a warning) or, for a v1 whose migration finished and left only its state dir,
     ``v1.leftover_state`` (ok), and, when v1's state root overlaps the manager's, ``v1.state_root_collision``.
@@ -125,7 +125,7 @@ def doctor_preflight(a: Any) -> int:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add the ``cs doctor`` parser."""
+    """Add the ``hull doctor`` parser."""
     s = sub.add_parser("doctor", help="run the host and network checks")
     s.add_argument("--json", action="store_true")
     s.add_argument("--fix", choices=["ipv6.accept_ra", CLI_LINK, UNIT_EXEC])

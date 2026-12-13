@@ -1,17 +1,17 @@
-name: cs-cleanuparr
+name: hull-cleanuparr
 networks:
   stackhull:
     external: true
     name: stackhull
 services:
   cleanuparr:
-    container_name: cs-cleanuparr
+    container_name: hull-cleanuparr
     image: ghcr.io/cleanuparr/cleanuparr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: cleanuparr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:353aaa698ca66e985da1e158cdfc43c86511ee0bf3adaa93673c73aaa387a10e
+      io.stackhull.render-hash: sha256:e9fde49fb5b04f2cd30ddb03530209ea92db31f4f25b08334e2aba4fbb5d25cd
       io.stackhull.rev: '1'
       io.stackhull.service: cleanuparr
       io.stackhull.tag: 2.11.3

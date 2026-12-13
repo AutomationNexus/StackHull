@@ -1,11 +1,11 @@
-name: cs-firefox
+name: hull-firefox
 networks:
   stackhull:
     external: true
     name: stackhull
 services:
   firefox:
-    container_name: cs-firefox
+    container_name: hull-firefox
     environment:
       CUSTOM_HTTPS_PORT: '3011'
       CUSTOM_PORT: '3010'
@@ -17,7 +17,7 @@ services:
       io.stackhull.app: firefox
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:e36d3f44f574899547df5a9139084a6df2a4f3c06755e7d561ac8a534990daa9
+      io.stackhull.render-hash: sha256:3f536e1c08adb67f03bdd2f0b0b8781f328ac12e88b8fb3c04bf1a4c2d023f2d
       io.stackhull.rev: '1'
       io.stackhull.service: firefox
       io.stackhull.tag: 1161.0.1
@@ -27,7 +27,7 @@ services:
         max-file: '3'
         max-size: 10m
     mem_limit: 2048m
-    network_mode: container:cs-vpn-gluetun
+    network_mode: container:hull-vpn-gluetun
     pids_limit: 1024
     restart: unless-stopped
     security_opt:

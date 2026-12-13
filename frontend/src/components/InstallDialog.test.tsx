@@ -7,7 +7,7 @@ import { Where } from '../test/render'
 import { InstallDialog } from './InstallDialog'
 
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -15,7 +15,7 @@ const preview = {
   app: 'plex', installed: false, missing_requires: ['traefik'], order: ['traefik', 'plex'],
   requires: [{ app: 'traefik', installed: false }],
   will_connect_to: [{ consumer: 'plex', provider: 'tautulli', capability: 'stats', direction: 'consumes', mode: 'manual' }],
-  storage: { config_path: '/opt/cs/plex', data_root: '/data', hardlink: { status: 'ok', summary: 'same device' } },
+  storage: { config_path: '/opt/hull/plex', data_root: '/data', hardlink: { status: 'ok', summary: 'same device' } },
   exposure: { mode: 'lan', allowed: ['lan'], url: 'http://host:32400' },
   auth: { mode: 'app', allowed: ['app'], bypass_paths: ['/hook'] },
   one_shot: ['claim'], one_shot_labels: { claim: 'Plex claim token' }, capabilities: [], route_takeovers: [] as string[],
@@ -36,7 +36,7 @@ test('renders the five sections from the preview', () => {
   expect(screen.getByText('No host port clashes.')).toBeInTheDocument()
   expect(screen.getByText('traefik: will be installed')).toBeInTheDocument()
   expect(screen.getByText('plex uses tautulli for stats (manual step)')).toBeInTheDocument()
-  expect(screen.getByText('/opt/cs/plex')).toBeInTheDocument()
+  expect(screen.getByText('/opt/hull/plex')).toBeInTheDocument()
   expect(screen.getByText('same device', { exact: false })).toBeInTheDocument()
   expect(screen.getByText('lan at http://host:32400')).toBeInTheDocument()
   expect(screen.getByText('Without StackHull login: /hook')).toBeInTheDocument()

@@ -24,7 +24,7 @@ PREV = {"main": "v1.1.1"}
 MANUAL = ("Stalwart's default role permissions could not be migrated automatically. In Stalwart's admin UI, open Roles "
           "and add sysMailRule*, sysBlockedSender*, sysSafeSender* and sysCalendarSettings* to the User, Group and "
           "Administrator roles, and sysExchangeGet, sysExchangeUpdate, sysBrandingGet, sysBrandingUpdate and "
-          "sysMessagingGateway* to Administrator; or retry the automatic step with `cs redeploy stalwart`")
+          "sysMessagingGateway* to Administrator; or retry the automatic step with `hull redeploy stalwart`")
 
 
 def existing(env, monkeypatch, *, tag="v1.2.3", roles=False, marker=None):
@@ -35,7 +35,7 @@ def existing(env, monkeypatch, *, tag="v1.2.3", roles=False, marker=None):
     if net not in docker.networks:
         docker.add_network(net, subnets=["172.30.0.0/24"])
     labels = {MANAGED_LABEL: "true", **({TAG_LABEL: tag} if tag else {})}
-    docker.add_container("cs-stalwart", image="example.com/stalwart:1", project="cs-stalwart", service="main",
+    docker.add_container("hull-stalwart", image="example.com/stalwart:1", project="hull-stalwart", service="main",
                          labels=labels, networks=[net], inspect_extra=MOUNTS)
     fake = FreshStalwart(docker)
     fake.add("Domain", name=ZONE)
@@ -87,7 +87,7 @@ def test_an_existing_host_without_the_marker_migrates_once_and_leaves_exchange_o
     assert len(role_helpers(env)) == 1 and fake.migrations == 1 and fake.roles_current
     assert marker(env) == "1.2"
     assert fake.single["Exchange"]["enable"] is False and "Exchange" not in fake.set_calls  # an upgrade never enables it
-    assert env.rt.docker.containers["cs-stalwart"].status == "running"
+    assert env.rt.docker.containers["hull-stalwart"].status == "running"
     assert not [n for n in env.rt.docker.containers if n.endswith("-bootstrap")]
     again = phase(env, "configure", mode="reconcile")
     assert again.ok and len(role_helpers(env)) == 1  # the marker makes it a one-shot
@@ -155,7 +155,7 @@ def test_a_helper_that_cannot_run_is_the_manual_fix_message_unredacted_and_never
     (row,) = rows(env, "hook.failed")
     assert row.detail["message"] == "LinkFailed: " + MANUAL and row.detail["phase"] == "post_update"  # after the real redaction path
     assert len(starts) == 1 and marker(env) is None and not rows(env, "hook.stalwart.role_migration")
-    assert env.rt.docker.containers["cs-stalwart"].status == "running"
+    assert env.rt.docker.containers["hull-stalwart"].status == "running"
     assert not [n for n in env.rt.docker.containers if n.endswith("-bootstrap")]
 
 
@@ -165,7 +165,7 @@ def test_the_migration_logs_one_activity_row_and_a_later_run_logs_none(pilot, mo
     res = phase(env, "post_update", PREV, mode="update")
     assert res.ok, res.message
     assert fake.migrations == 1 and fake.roles_current and marker(env) == "1.2"
-    assert env.rt.docker.containers["cs-stalwart"].status == "running"
+    assert env.rt.docker.containers["hull-stalwart"].status == "running"
     assert fake.single["Exchange"]["enable"] is False and "Exchange" not in fake.set_calls
     (row,) = rows(env, "hook.stalwart.role_migration")
     assert row.detail == {"ran": True}
@@ -305,7 +305,7 @@ def test_a_failing_role_step_never_fails_configure_in_any_mode(pilot, monkeypatc
     assert all(r.detail["reason"] == MANUAL for r in failed)
     assert marker(env) is None and not rows(env, "hook.stalwart.role_migration")
     assert fake.single["Exchange"]["enable"] is False and "Exchange" not in fake.set_calls  # spec 5: stays off
-    assert env.rt.docker.containers["cs-stalwart"].status == "running"
+    assert env.rt.docker.containers["hull-stalwart"].status == "running"
 
 
 # ---- a release that adds permissions after 1.2.0 runs the step again ------------------------------------------
@@ -313,7 +313,7 @@ def test_a_failing_role_step_never_fails_configure_in_any_mode(pilot, monkeypatc
 
 def run_on(env, tag):
     """Make the running container report ``tag``, as an in-series update does."""
-    env.rt.docker.containers["cs-stalwart"].labels[TAG_LABEL] = tag
+    env.rt.docker.containers["hull-stalwart"].labels[TAG_LABEL] = tag
 
 
 def test_an_update_from_1_2_3_to_1_2_4_runs_the_step_again_and_marks_it(pilot, monkeypatch):
@@ -337,7 +337,7 @@ def test_a_reconcile_never_reruns_the_step_over_an_older_marker(pilot, monkeypat
     for _ in range(2):
         assert hookctx.run_phase(jctx, "stalwart", "configure", mode="reconcile").ok
     assert not role_helpers(env) and fake.migrations == 0 and marker(env) == "1.2"
-    assert any("older release" in line and "cs redeploy stalwart" in line for line in jctx.lines)
+    assert any("older release" in line and "hull redeploy stalwart" in line for line in jctx.lines)
     assert phase(env, "configure", mode="redeploy").ok
     assert len(role_helpers(env)) == 1 and fake.migrations == 1 and marker(env) == "1.2.4"
     assert phase(env, "configure", mode="redeploy").ok and len(role_helpers(env)) == 1

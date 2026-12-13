@@ -71,16 +71,16 @@ def test_docker_mods_is_pinned_by_digest():
 @pytest.mark.parametrize(("app_id", "env"), [("sonarr", "SONARR__AUTH__APIKEY"), ("prowlarr", "PROWLARR__AUTH__APIKEY")])
 def test_the_servarr_key_is_a_reference_and_the_value_lives_only_in_env(app_id, env):
     res = render(app_id)
-    assert f"{env}: ${{CS_SECRET__API_KEY:?missing}}" in res.compose_yaml.decode()
-    assert res.env_vars == {"CS_SECRET__API_KEY": f"{app_id}.api_key"}  # store names, never values
+    assert f"{env}: ${{HULL_SECRET__API_KEY:?missing}}" in res.compose_yaml.decode()
+    assert res.env_vars == {"HULL_SECRET__API_KEY": f"{app_id}.api_key"}  # store names, never values
 
 
 def test_qbittorrent_credentials_never_reach_the_compose_file():
     res = render("qbittorrent")
     text = res.compose_yaml.decode()
     # WP-267: the exporter is the only container that gets them, and only as store references
-    assert text.count("${CS_SECRET__WEBUI_USERNAME:?missing}") == 1
-    assert text.count("${CS_SECRET__WEBUI_PASSWORD:?missing}") == 1
-    assert res.env_vars == {"CS_SECRET__WEBUI_USERNAME": "qbittorrent.webui_username",
-                            "CS_SECRET__WEBUI_PASSWORD": "qbittorrent.webui_password"}
+    assert text.count("${HULL_SECRET__WEBUI_USERNAME:?missing}") == 1
+    assert text.count("${HULL_SECRET__WEBUI_PASSWORD:?missing}") == 1
+    assert res.env_vars == {"HULL_SECRET__WEBUI_USERNAME": "qbittorrent.webui_username",
+                            "HULL_SECRET__WEBUI_PASSWORD": "qbittorrent.webui_password"}
     assert "qbittorrent.webui_password" not in text and "qbittorrent.webui_username" not in text  # references only

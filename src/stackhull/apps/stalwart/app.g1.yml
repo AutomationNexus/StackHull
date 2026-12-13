@@ -14,7 +14,7 @@ containers:
       blocks:
         - { from_below: "2.0.0", reason: "a major release: Stalwart needs a reviewed upgrade path first" }
     runs_as: image
-    # the image's own user is uid/gid 2000; CS creates and owns the g1 store dirs as 2000:2000 so a fresh
+    # the image's own user is uid/gid 2000; StackHull creates and owns the g1 store dirs as 2000:2000 so a fresh
     # install writes /var/lib/stalwart//LOG without a manual chown (a 1.6.1 gate bug)
     owner: "2000:2000"
     web_port: 8080

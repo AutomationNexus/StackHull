@@ -1,7 +1,8 @@
 """The manual rollback of the last self-update.
 
 One step back only: the venv the last successful update replaced is kept (``selfupdate._prune``), and so is
-that update's pre-swap copy of ``cs.db`` (``selfupdate/<ts>/cs.db``). A rollback swaps ``current`` back to
+that update's pre-swap database copy (``selfupdate/<ts>/<name>``, read by ``selfupdate.db_backup`` so either
+tag's name resolves). A rollback swaps ``current`` back to
 the previous venv. When the update's new version migrated the database (the live ``schema_version`` lists
 an id the backup does not), the old version would refuse that database (``DatabaseTooNew``), so the
 pre-update copy is restored, after the live database is backed up under the rollback's own id.
@@ -35,6 +36,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import sqlite3
 import time
 from collections.abc import Callable, Mapping
@@ -107,6 +109,10 @@ SEGMENT_MIGRATION = 2110  # 2110_stack_networks.sql: a backup without it is a pr
 SEGMENT_NOT_REVERTED = "the stack-network migration has not been reverted"
 SEGMENT_REVERT_WARNING = ("the stack-network migration is reverted first: every app is recreated on the shared "
                           "network (short downtime per app)")
+# A rollback may not cross the release that renamed the stored files: the target would open the old
+# database name and come up empty. It is refused by name, never renamed back (the owner's decision).
+BOUNDARY = "storage_migration_boundary"
+_TAG_DECL = re.compile(r'^TAG\s*=\s*"([^"]+)"', re.MULTILINE)
 
 
 # ``DISTINCT +action``: the planner would otherwise walk ``idx_activity_action_id`` end to end to avoid the DISTINCT
@@ -245,7 +251,7 @@ def _stalwart_exchange_safe(conn: sqlite3.Connection, since: str) -> str | None:
         if d is None or not isinstance(d.get("enabled"), bool):
             return "the outcome of an Exchange toggle could not be read"
         on = d["enabled"]  # the latest row: a later disable turns it back off
-    return "Stalwart's Exchange service is on: run `cs stalwart exchange disable` first" if on else None
+    return "Stalwart's Exchange service is on: run `hull stalwart exchange disable` first" if on else None
 
 
 def _vpn_boot_safe(conn: sqlite3.Connection, since: str) -> str | None:
@@ -496,7 +502,7 @@ def preview(rt: Any, opt: Path, *, running: str | None = None, exclude_job: int 
     if p.refused_reason:
         return p
     conn = rt.db.connection()
-    backup = paths.selfupdate / uts / naming.DB_FILE
+    backup = selfupdate.db_backup(paths, uts)
     old_ids = backup_ids(backup)
     if old_ids is None:
         p.refused_reason = "the pre-update database backup is gone; a rollback could not undo the update's migrations"
@@ -550,7 +556,35 @@ def _state_refusal(rt: Any, paths: StatePaths, opt: Path, prev: str, new: str, e
     for version, role in ((prev, "the service would start after the swap"), (new, "starts the rollback finisher")):
         if (missing := _missing_exec(opt, version)) is not None:
             return f"missing_executable: {missing}, which {role}"
+    if (boundary := _boundary_refusal(opt, prev)) is not None:
+        return boundary
     return _state_dir_refusal(opt, prev)
+
+
+def _venv_tag(opt: Path, version: str) -> str | None:
+    """Return the stored-name tag ``venv-<version>`` was built with, read from its own naming module.
+
+    ``None`` when the module cannot be found or read: a venv without one is unknown, and the boundary
+    refusal never fires on a guess.
+    """
+    for code in (opt / f"venv-{version}").glob("lib/python*/site-packages/stackhull/core/naming.py"):
+        try:
+            text = code.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if (m := _TAG_DECL.search(text)) is not None:
+            return m.group(1)
+    return None
+
+
+def _boundary_refusal(opt: Path, prev: str) -> str | None:
+    """Refuse a rollback into a release that stored its state under another tag (there is no rename-back)."""
+    tag = _venv_tag(opt, prev)
+    if tag is None or tag == naming.TAG:
+        return None
+    return (f"{BOUNDARY}: the rollback target {prev} stores its state under the old name {tag!r}, while this "
+            f"release renamed it to {naming.TAG!r}; an automatic rename-back is not supported. Restore the "
+            "pre-update database backup manually instead of rolling back.")
 
 
 def _same_dir(a: Path, b: Path) -> bool:
@@ -612,7 +646,7 @@ def run_job(ctx: JobContext, params: dict[str, Any], opt: Path) -> None:
             segment.revert(rt, ctx)
         except segment.SegmentRevertError as exc:
             raise RollbackRefused(f"the stack-network revert did not complete: {exc}") from None
-        backup = rt.paths.selfupdate / str(p.update_ts) / naming.DB_FILE
+        backup = selfupdate.db_backup(rt.paths, str(p.update_ts))
         if (strict := refusal(rt.db.connection(), backup, str(p.update_ts), bool(p.db_restore))) is not None:
             raise RollbackRefused(strict[1])  # a later change, or one the revert could not settle
     selfupdate.save_rollback(rt.paths, rts, **{
@@ -631,7 +665,7 @@ def _backup_live(paths: StatePaths, rts: str) -> bool:
     if not paths.db.is_file():
         return False
     ensure_dir(paths.selfupdate / rts)
-    dest = paths.selfupdate / rts / naming.DB_FILE
+    dest = paths.selfupdate / rts / paths.db.name
     os.close(os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
     selftest.copy_db(paths.db, dest)
     return True
@@ -653,7 +687,9 @@ def finisher_refusal(paths: StatePaths, opt: Path, doc: dict[str, Any]) -> tuple
         return "state_changed", "state_changed: the installed venvs changed since the rollback was queued"
     if (missing := _missing_exec(opt, prev)) is not None:
         return "state_changed", f"state_changed: {missing} since the rollback was queued"
-    backup = paths.selfupdate / uts / naming.DB_FILE
+    if (boundary := _boundary_refusal(opt, prev)) is not None:
+        return "storage_migration_boundary", boundary
+    backup = selfupdate.db_backup(paths, uts)
     if (old_ids := backup_ids(backup)) is None or not paths.db.is_file():
         return "state_changed", "state_changed: the pre-update database backup is gone"
     conn = _ro(paths.db, immutable=False)

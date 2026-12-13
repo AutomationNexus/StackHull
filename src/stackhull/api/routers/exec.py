@@ -3,7 +3,7 @@
 The WebSocket is a plain Starlette route, not a FastAPI one: the app-wide ``require_admin`` and
 ``require_csrf`` dependencies take a ``Request`` and cannot run on a WebSocket. Its handshake does
 the same checks itself, through the same code: ``check_origin`` (instead of the CSRF header, which
-a handshake cannot carry) and ``admin_session`` (the ``cs_admin`` cookie). The first frame then
+a handshake cannot carry) and ``admin_session`` (the ``hull_admin`` cookie). The first frame then
 carries the single-use ticket. No route takes a command: it is always ``SHELL_ARGV``.
 """
 

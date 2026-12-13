@@ -1,7 +1,0 @@
-usage: cs updates unhold [-h] app
-
-positional arguments:
-  app
-
-options:
-  -h, --help  show this help message and exit

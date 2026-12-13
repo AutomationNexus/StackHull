@@ -7,12 +7,12 @@
 Every 6 hours (`updates.schedule`), StackHull asks each app's registry for the digest of the
 image tag it runs and compares it with the deployed digest. Registry logins come from Settings,
 Registries; registries are contacted over HTTPS only (a registry on loopback may use plain HTTP).
-`cs update --check` runs the check now.
+`hull update --check` runs the check now.
 
 ```
-cs update --check          # look for new digests now and list the results
-cs update --check <app>    # one app
-cs update <app> --dry-run  # what an update would change
+hull update --check          # look for new digests now and list the results
+hull update --check <app>    # one app
+hull update <app> --dry-run  # what an update would change
 ```
 
 ### When updates are applied
@@ -39,8 +39,8 @@ cs update <app> --dry-run  # what an update would change
   always need a manual, re-authenticated apply.
 - Scheduled updates run inside the **update window** (`updates.window`, 03:00 to 05:00 host time
   when unset).
-- `cs update <app>` updates one app now, whatever its toggle; `cs update --all` updates every app
-  that has an update, respecting the toggles. `cs update --all --safe` previews and applies only the safe
+- `hull update <app>` updates one app now, whatever its toggle; `hull update --all` updates every app
+  that has an update, respecting the toggles. `hull update --all --safe` previews and applies only the safe
   version offers (patch/minor/track, at or below the ceiling, not held) and never a digest-only move.
   The panel's **Apply all safe** button runs the same plan, after showing it.
 - Once a week, a digest notification reports how many updates are available and how many are safe to
@@ -51,13 +51,13 @@ cs update <app> --dry-run  # what an update would change
 ### Version offers
 
 Catalog apps pin an exact version. Besides the digest check, StackHull lists the registry's tags and
-offers a newer release in the app's series (`cs updates ls` shows each container's running version, the
+offers a newer release in the app's series (`hull updates ls` shows each container's running version, the
 offer and why it is blocked).
 
 - **Patch and minor** offers are applied by the schedule when the app's auto-update toggle is on, inside the
   update window.
 - **A major** offer is never applied by the schedule. It is **manual**: read the release notes, then
-  `cs updates apply <app> --allow-major`. It asks for confirmation (or pass `--yes`); the panel asks first too.
+  `hull updates apply <app> --allow-major`. It asks for confirmation (or pass `--yes`); the panel asks first too.
 - **How the bump reads.** The panel colours the bump class: a patch is a quiet badge, a minor is blue
   (informational), a major is amber. Red is never used for a bump class — it marks a **warning the move
   carries**, a breaking change or a required migration, so a routine major is not made to look broken.
@@ -66,7 +66,7 @@ offer and why it is blocked).
   curated against the notes, so it outranks anything read from them (one exception: a migration read from a
   note outranks a curated breaking entry, because a migration is the stronger warning). And an app whose
   definition names a source (`update.notes: {provider: github, repo: owner/name}`) can have its real upstream
-  release notes read from GitHub: `cs updates notes <app>` (or the "Read release notes" disclosure in the panel,
+  release notes read from GitHub: `hull updates notes <app>` (or the "Read release notes" disclosure in the panel,
   on the Updates page and in an app's Actions tab, shown only where a source is defined) gives the notes for the
   newest five releases the offer crosses, and a `Breaking:` or `Migration required:` line in **any** release the
   offer crosses — shown or not — becomes the red banner. The read is **only ever on request**: the
@@ -81,19 +81,19 @@ offer and why it is blocked).
 
   | Tier | Meaning | Applied by the schedule | Manual apply |
   |------|---------|-------------------------|--------------|
-  | validated | at or below the ceiling | yes (toggle on, patch or minor) | `cs updates apply <app>` |
-  | untested | above the ceiling | never | `cs updates apply <app> --allow-untested` (confirms; `--yes`) |
+  | validated | at or below the ceiling | yes (toggle on, patch or minor) | `hull updates apply <app>` |
+  | untested | above the ceiling | never | `hull updates apply <app> --allow-untested` (confirms; `--yes`) |
   | known break | the app's definition blocks it | never | refused, with the reason |
   | exempt | rolling builds and helpers carry a reason instead of a ceiling | as validated | as validated |
 
   `--allow-untested` is independent of `--allow-major` (a major above the ceiling needs both) and is not accepted
   for `--all`. The panel asks for your password again for it, like a major. A host already running above a ceiling
-  is untouched and never downgraded. `cs doctor` reports `updates.ceiling`: ok with a note for each untested offer,
+  is untouched and never downgraded. `hull doctor` reports `updates.ceiling`: ok with a note for each untested offer,
   `warn` once one has waited over 60 days. Update StackHull first: a newer release may already validate it.
 - **Blocks:** a release the app's definition blocks is never offered, and StackHull never goes to a lower version.
-- **Skip:** `cs updates skip <app> <tag>` stops offering that version.
-- **Hold:** `cs updates hold <app> <tag>` stops the schedule from applying it; only a manual apply takes it.
-  `cs updates unhold <app>` clears the hold.
+- **Skip:** `hull updates skip <app> <tag>` stops offering that version.
+- **Hold:** `hull updates hold <app> <tag>` stops the schedule from applying it; only a manual apply takes it.
+  `hull updates unhold <app>` clears the hold.
 - **Floating tags** (`latest` and similar): a new digest on such a tag may be a new major, so StackHull first tries to
   identify the release the digest is. An identified release follows the rules above. A tag it cannot identify
   is **manual only**: the schedule never applies it, and a manual apply moves it onto the pin's track without
@@ -128,7 +128,7 @@ it.
 **Roll back by hand** (asks for re-auth in the panel):
 
 ```
-cs update <app> --rollback
+hull update <app> --rollback
 ```
 
 This re-applies the newest snapshot of a completed update, or of an update the manager stopped in the
@@ -159,35 +159,35 @@ needs a pull. It never runs a blind `docker image prune`.
 ## Generation upgrades
 
 An update never moves an app to a newer **generation** (a manifest for a change an update cannot make, such as a
-one-way storage migration); the block says "use `cs app upgrade <app>`". That upgrade is manual and one-way: a
-pinned snapshot first, a 7-day rollback window (rollback stays possible until you finalize; `cs doctor` warns after
-7 days), and `cs app upgrade <app> --finalize` to release the snapshot. See
+one-way storage migration); the block says "use `hull app upgrade <app>`". That upgrade is manual and one-way: a
+pinned snapshot first, a 7-day rollback window (rollback stays possible until you finalize; `hull doctor` warns after
+7 days), and `hull app upgrade <app> --finalize` to release the snapshot. See
 [apps.md](apps.md#app-generations-and-the-one-way-upgrade).
 
 ## Self-update (the manager)
 
 ```
-cs self-update --check              # the exact target, its bump, its release notes, the rollback
-cs self-update                      # install exactly the target --check showed
-cs self-update --version 1.2.3      # a specific release
-cs self-update --notes              # what changed since the last update (marks it read)
-cs self-update --rollback --confirm # return to the version the last update replaced
+hull self-update --check              # the exact target, its bump, its release notes, the rollback
+hull self-update                      # install exactly the target --check showed
+hull self-update --version 1.2.3      # a specific release
+hull self-update --notes              # what changed since the last update (marks it read)
+hull self-update --rollback --confirm # return to the version the last update replaced
 ```
 
 Or from the panel (System, Updates; asks for re-auth). An update installs exactly the version shown
 (`current -> target`, pinned), never "whatever is newest when the job runs". The steps:
 
 1. Install the new release into a **new venv**, hash-checked against PyPI.
-2. Run `cs selftest` in the new venv (imports, app definitions, database migrations on a copy,
+2. Run `hull selftest` in the new venv (imports, app definitions, database migrations on a copy,
    settings). A failure removes the new venv and changes nothing.
-3. A finisher stops the service, backs up `cs.db`, switches to the new venv and starts the service.
+3. A finisher stops the service, backs up `hull.db`, switches to the new venv and starts the service.
 4. It waits for the panel to report the new version. On failure it switches back, **restores the
    database backup**, restarts and removes the failed venv.
 
 Two venvs are kept. A target that is not newer than the running version is refused, and a
 self-update is refused while a migration is running.
 
-**Offline:** `cs self-update --wheel <file> --find-links <dir>`. A local wheel is accepted only from
+**Offline:** `hull self-update --wheel <file> --find-links <dir>`. A local wheel is accepted only from
 the CLI on the host. It has no published hash to check, so use a wheel you trust.
 
 ### The stack-network migration
@@ -216,7 +216,7 @@ Right before the service is switched, the job checks again: an automatic run all
 the window, a manual run the other jobs. If one fails, the run ends `failed` (`busy` or `window_closed`)
 and the running version is left as it is.
 
-`cs self-update --check` and the panel say what holds it now (for example "the release is less than 24
+`hull self-update --check` and the panel say what holds it now (for example "the release is less than 24
 hours old", or which result suppresses a release). The status shows what was read already and never asks
 PyPI itself; a release the scheduled check has not read yet shows as "not checked". The check never queues
 an app generation upgrade; those stay manual. Whether the setting is on or off, you get one
@@ -225,8 +225,8 @@ an app generation upgrade; those stay manual. Whether the setting is on or off, 
 ### Release notes
 
 The release notes ship inside the package, one section per version. After an update the panel and
-`cs self-update --notes` show the sections from the version you came from up to the one you run, once.
-Before an update, `cs self-update --check` (or "Check for updates" in the panel) reads the target's notes
+`hull self-update --notes` show the sections from the version you came from up to the one you run, once.
+Before an update, `hull self-update --check` (or "Check for updates" in the panel) reads the target's notes
 out of its published wheel. The wheel is downloaded from the PyPI file host with a size cap and one 30-second
 deadline for the whole download (no proxy, and a redirect is refused), checked against its published sha256,
 and read in memory; a wheel with more than 5000 entries is refused before its zip is opened, and control
@@ -236,13 +236,13 @@ after the update.
 The target's bump class (patch, minor, major) is shown as a coloured badge — quiet, blue and amber — and a
 release's notes can carry a **warning marker**: a line that starts with `Breaking:` or `Migration required:`
 (a bullet and bold are allowed, so `**Breaking:** ...` counts). A marker makes the update red in the panel and
-prints a warning in `cs self-update --check`, because the data or an interface changes in a way that a rollback
+prints a warning in `hull self-update --check`, because the data or an interface changes in a way that a rollback
 does not undo. A migration line is the strongest: back up before you update. The word "migration" inside an
 ordinary sentence is not a marker — only a line that starts with it counts.
 
 ### Rolling back an update
 
-`cs self-update --rollback` (add `--confirm` in a script), or the panel. It is manual only and goes **one
+`hull self-update --rollback` (add `--confirm` in a script), or the panel. It is manual only and goes **one
 step back**: to the version the last successful update replaced, whose venv is kept.
 
 - When the update **migrated the database**, the pre-update copy is restored, so every setting changed since
@@ -270,12 +270,12 @@ step back**: to the version the last successful update replaced, whose venv is k
   If putting them back fails, the service is started all the same and the error is recorded.
 - It is recorded as `system.self_rollback`.
 
-The last three `cs.db` backups under `selfupdate/` are kept, plus the one a rollback needs.
+The last three `hull.db` backups under `selfupdate/` are kept, plus the one a rollback needs.
 
 ## The stack network migration
 
 The release that introduces the per-stack networks (1.7.1) moves every installed app off the shared
-`stackhull` network onto its own stack network (`cs-<stack>`, see [networking.md](networking.md#the-stack-networks)).
+`stackhull` network onto its own stack network (`hull-<stack>`, see [networking.md](networking.md#the-stack-networks)).
 It does this once, as the `net.segment` job; after that no update changes an app's network by itself (every other
 update only *reports* a redeploy it makes necessary, as a doctor warn and a link checklist step).
 
@@ -291,9 +291,9 @@ networks at setup.
 - It runs in **an operator window**: the job holds the network lock and every app lock for its whole run, so other app
   jobs (install, update, restart, redeploy) queue until it ends. Plan a quiet period; a cancel leaves the migration
   `partial` for the next retry.
-- `cs doctor` reports it (`net.segmentation`): it warns while an installed app is still on the shared network, and
+- `hull doctor` reports it (`net.segmentation`): it warns while an installed app is still on the shared network, and
   warns, naming it, for an app that rolled back or has not moved yet; it **fails** only for an app whose move could
-  not be put back. The fix is to re-run the job (`cs net segment [--retry]`), which also lists each app's state.
+  not be put back. The fix is to re-run the job (`hull net segment [--retry]`), which also lists each app's state.
 - Nothing is deleted: the shared network stays (it is the core network), and an app's old address is simply released.
 
 What it does, in order:
@@ -303,7 +303,7 @@ What it does, in order:
    app, or while a self-update or v1 migration runs.
 2. **Networks, then the edge.** It stores and creates the stack networks, then redeploys Traefik so every stack network
    is routable before any app leaves the shared one.
-3. **`cs-observe`.** If the 1.6.1 `cs-observe` is still the IPv4-only network, its members are stopped, the network is
+3. **`hull-observe`.** If the 1.6.1 `hull-observe` is still the IPv4-only network, its members are stopped, the network is
    recreated from its stored row (the one network StackHull ever recreates) and the members come back up. If the removal or
    the create fails, the old network is kept or restored and the members are put back on it; no app moves.
 4. **App by app.** Each app's rendered stack is snapshotted, redeployed onto its stack network, health-gated and
@@ -312,10 +312,10 @@ What it does, in order:
 5. **The shared tunnel** is re-rendered and its members are health-checked.
 
 When every app is `segmented` the phase is `done`; otherwise it is `partial` and is retried about hourly (with jitter).
-`cs net segment` runs it by hand and lists each app's state. The pre-migration snapshots are kept under
+`hull net segment` runs it by hand and lists each app's state. The pre-migration snapshots are kept under
 `snapshots/_netseg/` for the rollback.
 
-**Rolling back across the migration.** If you `cs self-update --rollback` to a version that does not know stack
+**Rolling back across the migration.** If you `hull self-update --rollback` to a version that does not know stack
 networks (1.6.1 or earlier), the rollback puts every app back on the shared network, in the 1.6.1 layout, *before* it
 switches versions — the old version renders only that layout. A rollback to a version that has the model leaves the
 stack networks in place. The network change is not part of what a normal update rollback undoes; it has its own step.
@@ -324,7 +324,7 @@ stack networks in place. The network change is not part of what a normal update 
 
 ### What is backed up
 
-- the manager: `cs.db` (an online copy), the secrets, the rendered compose projects, the Traefik config and
+- the manager: `hull.db` (an online copy), the secrets, the rendered compose projects, the Traefik config and
   the certificates;
 - each app's **config** (its directory under `config_root`, with the app's own exclusions; Plex
   leaves out its cache and metadata).
@@ -338,7 +338,7 @@ stack networks in place. The network change is not part of what a normal update 
 | `backups.schedule` | `03:30` | Daily, host time; unset turns the schedule off |
 | `paths.backup_target` | `backups/` in the state directory | A local directory, which may be a network mount |
 | `backups.retention` | 7 daily, 4 weekly, 6 monthly | Grandfather-father-son retention |
-| `backups.include_manager_db` | `true` | Include `cs.db` |
+| `backups.include_manager_db` | `true` | Include `hull.db` |
 | `backups.encrypt` | `true` on a fresh install | Encrypt sets at rest |
 
 Before a set is written, the target is checked: it must be an absolute path outside `config_root`,
@@ -347,10 +347,10 @@ this). Declare a network-mounted target in Settings, Storage, so a backup never 
 local disk under an absent mount (see [storage.md](storage.md)).
 
 ```
-cs backup run                        # every app and the manager, now
-cs backup run --app sonarr           # one app
-cs backup run --pin --label before-change
-cs backup list
+hull backup run                        # every app and the manager, now
+hull backup run --app sonarr           # one app
+hull backup run --pin --label before-change
+hull backup list
 ```
 
 **Pinned** sets (`--pin`, and the backup the migration takes) are never pruned.
@@ -363,9 +363,9 @@ the 7 newest sets of each kind, not 7 calendar days.
 ### Verify, export and copy a set
 
 ```
-cs backup verify <set>                                   # read every archive back (a job)
-cs backup verify <set> --key-file /root/recovery.key     # an encrypted set
-cs backup export <set> --out /media/usb/backups.tar      # one tar for an off-site copy
+hull backup verify <set>                                   # read every archive back (a job)
+hull backup verify <set> --key-file /root/recovery.key     # an encrypted set
+hull backup export <set> --out /media/usb/backups.tar      # one tar for an off-site copy
 ```
 
 Verify is a restore drill. It checks each archive's size and SHA-256 from the set's `index.json`,
@@ -381,7 +381,7 @@ directory named after the set id — the set refuses to load under another name:
 
 ```
 mkdir <set> && tar xf <set>.tar -C <set>
-cs backup restore <set> --manager     # or --app, run on the new host as root
+hull backup restore <set> --manager     # or --app, run on the new host as root
 ```
 
 Unpack it under the configured backup target (`paths.backup_target`). After a manager restore the
@@ -406,14 +406,14 @@ With `backups.encrypt` on, every set is written as AES-256-GCM chunks with the s
 The key is kept on the host and never written to a set or the target.
 
 ```
-cs backup encryption status
-cs backup encryption on              # or off
-cs backup recovery-key               # print the key once, store it offline
-cs backup recovery-key --ack         # record that you saved it
+hull backup encryption status
+hull backup encryption on              # or off
+hull backup recovery-key               # print the key once, store it offline
+hull backup recovery-key --ack         # record that you saved it
 ```
 
 **Save the recovery key.** If the host is lost, an encrypted set cannot be read without it.
-`cs doctor` warns (`backups.recovery_key_unsaved`) until you acknowledge it, and fails when
+`hull doctor` warns (`backups.recovery_key_unsaved`) until you acknowledge it, and fails when
 `backups.key` is missing while encryption is on. The key is created when you finish the first-admin
 setup in the panel, so on a fresh install before that step the check only warns.
 
@@ -425,8 +425,8 @@ a plain set is never re-encrypted.
 From app detail, Backups, or:
 
 ```
-cs backup restore <set> --app <app> --dry-run
-cs backup restore <set> --app <app>
+hull backup restore <set> --app <app> --dry-run
+hull backup restore <set> --app <app>
 ```
 
 The restore is a job (asks for re-auth in the panel). It stops the app, puts the config back,
@@ -437,9 +437,9 @@ restarts the apps that mount it, runs the app's setup steps again and re-syncs i
 The manager restore is **CLI only**, because the service cannot restore the process it runs in:
 
 ```
-cs backup restore <set> --manager --dry-run
-cs backup restore <set> --manager
-cs backup restore <set> --manager --key-file /root/recovery.key   # an encrypted set on a new host
+hull backup restore <set> --manager --dry-run
+hull backup restore <set> --manager
+hull backup restore <set> --manager --key-file /root/recovery.key   # an encrypted set on a new host
 ```
 
 Run it as root on the host. It asks you to type the set id (`--yes` skips that), stops the
@@ -447,9 +447,9 @@ service, puts the state back, starts the service and waits for it to answer; if 
 manager does not come up, the previous state is put back. It keeps a copy of the replaced state
 (`.pre-restore-<time>`) and never touches the local token. A
 set's directory name is its id: a copied set under another name is refused, with the name to rename
-it to. After the restore, `cs doctor` shows the apps whose running state differs from the restored
+it to. After the restore, `hull doctor` shows the apps whose running state differs from the restored
 definitions (`apps.drift`); redeploy them.
 
 A set holds no app packs. On a new host, the restore lists the installed apps that no bundled app,
-custom app or pack on this host defines. Add the pack that provides each with `cs pack add`, then
+custom app or pack on this host defines. Add the pack that provides each with `hull pack add`, then
 redeploy the app or restore its config.

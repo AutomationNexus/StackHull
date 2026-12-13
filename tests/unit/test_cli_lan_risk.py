@@ -1,4 +1,4 @@
-"""``cs install`` shows the risks of a new install and acknowledges them only on a yes or ``--yes-risk``.
+"""``hull install`` shows the risks of a new install and acknowledges them only on a yes or ``--yes-risk``.
 
 The CLI goes through the local API, which refuses a risky LAN install with no acknowledgement (a 422); the CLI is
 the other half: it prints the same sentences, asks on a terminal, and sends ``acknowledge`` only after that.

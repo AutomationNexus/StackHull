@@ -23,7 +23,7 @@ srt = _srt
 CORE = ("10.0.0.0/24", "fd00:0:0:1::/80")
 ARR = ("10.1.0.0/24", "fd00:0:0:2::/80")
 DL = ("10.2.0.0/24", None)  # a v6-off network
-SUBNETS = {"core": CORE, "cs-arr": ARR, "cs-dl": DL}
+SUBNETS = {"core": CORE, "hull-arr": ARR, "hull-dl": DL}
 
 
 @pytest.fixture(autouse=True)
@@ -36,27 +36,27 @@ def ports(nets):
 
 
 def test_home_only_member_opens_its_ports_on_that_net_and_core_gets_control():
-    got = pf.compute([(("cs-arr",), {8080})], SUBNETS, "core")
-    assert ports(got) == {"core": [8000, 8080], "cs-arr": [8080]}
+    got = pf.compute([(("hull-arr",), {8080})], SUBNETS, "core")
+    assert ports(got) == {"core": [8000, 8080], "hull-arr": [8080]}
 
 
 def test_cross_stack_link_opens_the_ports_on_both_nets():
-    got = pf.compute([(("cs-arr", "cs-dl"), {8080, 9000})], SUBNETS, "core")
-    assert ports(got) == {"core": [8000, 8080, 9000], "cs-arr": [8080, 9000], "cs-dl": [8080, 9000]}
+    got = pf.compute([(("hull-arr", "hull-dl"), {8080, 9000})], SUBNETS, "core")
+    assert ports(got) == {"core": [8000, 8080, 9000], "hull-arr": [8080, 9000], "hull-dl": [8080, 9000]}
 
 
 def test_two_members_with_different_nets_and_ports():
-    got = pf.compute([(("cs-arr",), {8080}), (("cs-dl",), {7000}), (("cs-arr", "cs-dl"), {6000})], SUBNETS, "core")
-    assert ports(got) == {"core": [6000, 7000, 8000, 8080], "cs-arr": [6000, 8080], "cs-dl": [6000, 7000]}
+    got = pf.compute([(("hull-arr",), {8080}), (("hull-dl",), {7000}), (("hull-arr", "hull-dl"), {6000})], SUBNETS, "core")
+    assert ports(got) == {"core": [6000, 7000, 8000, 8080], "hull-arr": [6000, 8080], "hull-dl": [6000, 7000]}
 
 
 def test_core_carries_the_union_of_member_ports_each_stack_net_only_its_own():
-    got = pf.compute([(("cs-arr",), {8080}), (("cs-dl",), {7000})], SUBNETS, "core")
-    assert ports(got) == {"core": [7000, 8000, 8080], "cs-arr": [8080], "cs-dl": [7000]}
+    got = pf.compute([(("hull-arr",), {8080}), (("hull-dl",), {7000})], SUBNETS, "core")
+    assert ports(got) == {"core": [7000, 8000, 8080], "hull-arr": [8080], "hull-dl": [7000]}
 
 
 def test_ipv4_only_tunnel_gets_no_ip6tables_lines(srt):
-    ms = [SharedMember("a", nets=("cs-arr",), ports=frozenset({8080}))]
+    ms = [SharedMember("a", nets=("hull-arr",), ports=frozenset({8080}))]
     nets = pf.compute([(m.nets, m.ports) for m in ms], SUBNETS, "core")
     assert "ip6tables" in pf.render(nets)
     v4 = {**GROUP, "wireguard_addresses": ["10.64.0.2/32"]}
@@ -73,25 +73,25 @@ def test_legacy_member_lives_on_core_with_the_control_port():
 
 def test_a_member_holding_8000_moves_the_control_port_to_18000():
     # gluetun moves its control listener to 18000 when a member holds 8000 (apps.vpn.MOVED_LISTENERS)
-    assert ports(pf.compute([(("cs-arr",), {8000})], SUBNETS, "core")) == {
-        "core": [8000, 18000], "cs-arr": [8000]}
+    assert ports(pf.compute([(("hull-arr",), {8000})], SUBNETS, "core")) == {
+        "core": [8000, 18000], "hull-arr": [8000]}
 
 
 def test_a_member_holding_9999_alone_also_moves_the_control_port():
     # the trigger is RESERVED_PORTS = {8000, 9999}, so a lone 9999 holder (stash) moves the control
     # API too; keying on 8000 alone would list a dead port and omit the live one
-    assert ports(pf.compute([(("cs-arr",), {9999})], SUBNETS, "core")) == {
-        "core": [9999, 18000], "cs-arr": [9999]}
+    assert ports(pf.compute([(("hull-arr",), {9999})], SUBNETS, "core")) == {
+        "core": [9999, 18000], "hull-arr": [9999]}
 
 
 def test_no_members_no_filter_and_unknown_subnet_is_left_out():
     assert pf.compute([], SUBNETS, "core") == ()
     assert pf.render(()) == ""
-    assert ports(pf.compute([(("cs-x",), {1})], SUBNETS, "core")) == {"core": [1, 8000]}
+    assert ports(pf.compute([(("hull-x",), {1})], SUBNETS, "core")) == {"core": [1, 8000]}
 
 
 def test_text_is_order_independent_and_structurally_safe():
-    nets = pf.compute([(("cs-arr",), {8080}), (("cs-dl",), {8080, 7000})], SUBNETS, "core")
+    nets = pf.compute([(("hull-arr",), {8080}), (("hull-dl",), {8080, 7000})], SUBNETS, "core")
     text = pf.render(nets)
     assert text == pf.render(list(reversed(nets)))
     assert text.count("neighbour-solicitation") == 1 and text.count("neighbour-advertisement") == 1
@@ -115,10 +115,10 @@ def test_text_is_order_independent_and_structurally_safe():
 
 
 def test_golden_exact():
-    nets = pf.compute([(("cs-arr",), {8080}), (("cs-dl",), {8080, 7000})], SUBNETS, "core")
+    nets = pf.compute([(("hull-arr",), {8080}), (("hull-dl",), {8080, 7000})], SUBNETS, "core")
     assert pf.render(nets) == (
         "# Stackhull port filter (WP-294): on each joined network only its members' TCP ports are open; do not edit\n"
-        "# core: tcp 7000,8000,8080\n# cs-arr: tcp 8080\n# cs-dl: tcp 7000,8080\n"
+        "# core: tcp 7000,8000,8080\n# hull-arr: tcp 8080\n# hull-dl: tcp 7000,8080\n"
         "iptables -I INPUT 1 -m conntrack --ctstate NEW,INVALID -s 10.2.0.0/24 -j DROP\n"
         "iptables -I INPUT 1 -m conntrack --ctstate NEW -s 10.2.0.0/24 -p tcp -m multiport --dports 7000,8080 -j ACCEPT\n"
         "iptables -I INPUT 1 -m conntrack --ctstate NEW,INVALID -s 10.1.0.0/24 -j DROP\n"
@@ -135,16 +135,16 @@ def test_golden_exact():
 
 
 def test_v4_only_has_no_ip6tables_lines_and_no_nd_accepts():
-    text = pf.render(pf.compute([(("cs-dl",), {7000})], {"core": ("10.0.0.0/24", None), "cs-dl": DL}, "core"))
+    text = pf.render(pf.compute([(("hull-dl",), {7000})], {"core": ("10.0.0.0/24", None), "hull-dl": DL}, "core"))
     assert "ip6tables" not in text and "neighbour" not in text
     assert " -s 10.2.0.0/24 -j DROP" in text and " -s 10.2.0.0/24 -p tcp" in text
 
 
 def test_a_net_with_no_ports_is_dropped_without_an_empty_multiport_rule():
-    got = pf.compute([(("cs-arr",), set())], SUBNETS, "core")  # a member that listens on nothing
+    got = pf.compute([(("hull-arr",), set())], SUBNETS, "core")  # a member that listens on nothing
     text = pf.render(got)
     assert " -s 10.1.0.0/24 -j DROP" in text
-    assert "# cs-arr: no open ports (all dropped)" in text
+    assert "# hull-arr: no open ports (all dropped)" in text
     assert "--dports  -j" not in text and "--dports \n" not in text
     assert " -s 10.1.0.0/24 -p tcp" not in text  # no ACCEPT line for an empty set: it would abort gluetun
 
@@ -165,7 +165,7 @@ def test_more_than_15_ports_are_split_into_multiport_chunks_all_above_the_drop()
     # iptables' multiport takes at most 15 ports ("too many ports specified", verified on gluetun v3.41.3);
     # one failing line aborts gluetun's file and kills the tunnel. Core carries every member's ports + control.
     many = set(range(9001, 9018))  # 17 member ports -> core holds 18 with the control port
-    text = pf.render(pf.compute([(("cs-arr",), many)], SUBNETS, "core"))
+    text = pf.render(pf.compute([(("hull-arr",), many)], SUBNETS, "core"))
     for cmd, sub in (("iptables", "10.0.0.0/24"), ("iptables", "10.1.0.0/24"), ("ip6tables", "fd00:0:0:1::/80")):
         lines = [ln for ln in text.splitlines() if ln.startswith(f"{cmd} ") and f"-s {sub} " in ln]
         accepts = [ln for ln in lines if ln.endswith("-j ACCEPT")]
@@ -184,7 +184,7 @@ def test_more_than_15_ports_are_split_into_multiport_chunks_all_above_the_drop()
 
 def test_exactly_15_ports_stay_one_line_so_existing_files_are_byte_identical():
     fifteen = set(range(9001, 9016))
-    text = pf.render(pf.compute([(("cs-arr",), fifteen)], SUBNETS, "core"))
+    text = pf.render(pf.compute([(("hull-arr",), fifteen)], SUBNETS, "core"))
     arr = [ln for ln in text.splitlines() if ln.startswith("iptables ") and "-s 10.1.0.0/24 " in ln and "ACCEPT" in ln]
     core = [ln for ln in text.splitlines() if ln.startswith("iptables ") and "-s 10.0.0.0/24 " in ln and "ACCEPT" in ln]
     head = "iptables -I INPUT 1 -m conntrack --ctstate NEW -s {} -p tcp -m multiport --dports {} -j ACCEPT"
@@ -222,14 +222,14 @@ def test_live_rules_ignores_look_alike_rules(line):
 
 
 def test_render_mounts_the_file_read_only_and_hash_follows_it(srt):
-    ms = [SharedMember("a", nets=("cs-arr",), ports=frozenset({8080}))]
+    ms = [SharedMember("a", nets=("hull-arr",), ports=frozenset({8080}))]
     nets = pf.compute([(m.nets, m.ports) for m in ms], SUBNETS, "core")
     one = render_shared_vpn(GROUP, ms, srt.settings, SECRETS, port_filter=nets, files_dir="/s/vpn/files")
     g = yaml.safe_load(one.compose_yaml)["services"][vpn.SHARED_SERVICE]
     (mount,) = g["volumes"]
     assert mount["source"] == "/s/vpn/files/post-rules.txt" and mount["target"] == "/iptables/post-rules.txt"
     assert mount["read_only"] is True and set(one.files) == {"post-rules.txt"}
-    nets2 = pf.compute([(("cs-arr",), {8080, 8081})], SUBNETS, "core")
+    nets2 = pf.compute([(("hull-arr",), {8080, 8081})], SUBNETS, "core")
     two = render_shared_vpn(GROUP, ms, srt.settings, SECRETS, port_filter=nets2, files_dir="/s/vpn/files")
     assert one.render_hash != two.render_hash
     none = render_shared_vpn(GROUP, ms, srt.settings, SECRETS)
@@ -262,13 +262,13 @@ def test_reconcile_writes_the_file_and_restarts_only_when_it_changes(srt, monkey
 
 def test_stack_net_member_gets_its_net_in_the_filter(srt, monkeypatch):
     member(srt, "a")
-    _stored(srt, monkeypatch, {"a": "cs-downloads"})
+    _stored(srt, monkeypatch, {"a": "hull-downloads"})
     ms = [shared_vpn._member(srt, "a")]
     got = shared_vpn.port_filter(srt, ms)
     names = {n.name for n in got}
-    assert "cs-downloads" in names and all(not (n.name == "cs-downloads" and pf.CONTROL_PORT in n.ports) for n in got)
-    row = stack_net.get_by_name(srt.db, "cs-downloads")
-    assert {n.name: n.v4 for n in got}["cs-downloads"] == row["v4_subnet"]
+    assert "hull-downloads" in names and all(not (n.name == "hull-downloads" and pf.CONTROL_PORT in n.ports) for n in got)
+    row = stack_net.get_by_name(srt.db, "hull-downloads")
+    assert {n.name: n.v4 for n in got}["hull-downloads"] == row["v4_subnet"]
 
 
 def _sidecar_rows(srt, app_id, *subnets):
@@ -280,12 +280,12 @@ def _sidecar_rows(srt, app_id, *subnets):
 
 def test_a_members_sidecar_net_opens_its_ports_and_nothing_else(srt, monkeypatch):
     member(srt, "a")
-    _stored(srt, monkeypatch, {"a": "cs-downloads"})
+    _stored(srt, monkeypatch, {"a": "hull-downloads"})
     _sidecar_rows(srt, "a", "10.98.7.0/24")  # paperless's gotenberg/tika net: joined by gluetun
-    ms = [SharedMember("a", ports=frozenset({8080}), sidecar_net="cs-a-vpn", nets=("cs-downloads",))]
+    ms = [SharedMember("a", ports=frozenset({8080}), sidecar_net="hull-a-vpn", nets=("hull-downloads",))]
     got = ports(shared_vpn.port_filter(srt, ms))
-    assert got["cs-a-vpn"] == [8080]  # the member's own ports, never another member's
-    assert got["cs-downloads"] == [8080] and 8000 in got[srt.settings.network.name]
+    assert got["hull-a-vpn"] == [8080]  # the member's own ports, never another member's
+    assert got["hull-downloads"] == [8080] and 8000 in got[srt.settings.network.name]
     text = pf.render(shared_vpn.port_filter(srt, ms))
     assert " -s 10.98.7.0/24 -p tcp -m multiport --dports 8080 -j ACCEPT" in text
     assert " -s 10.98.7.0/24 -j DROP" in text
@@ -293,11 +293,11 @@ def test_a_members_sidecar_net_opens_its_ports_and_nothing_else(srt, monkeypatch
 
 def test_a_sidecar_net_with_no_stored_subnet_is_left_out_of_the_filter(srt, monkeypatch):
     member(srt, "a")
-    _stored(srt, monkeypatch, {"a": "cs-downloads"})
-    ms = [SharedMember("a", ports=frozenset({8080}), sidecar_net="cs-a-vpn", nets=("cs-downloads",))]
+    _stored(srt, monkeypatch, {"a": "hull-downloads"})
+    ms = [SharedMember("a", ports=frozenset({8080}), sidecar_net="hull-a-vpn", nets=("hull-downloads",))]
     got = shared_vpn.port_filter(srt, ms)  # fail safe: no subnet, no rule (the doctor reports it unfiltered)
-    assert "cs-a-vpn" not in {n.name for n in got}
-    assert ports(got)["cs-downloads"] == [8080]
+    assert "hull-a-vpn" not in {n.name for n in got}
+    assert ports(got)["hull-downloads"] == [8080]
 
 
 # ---- doctor ----------------------------------------------------------------------------------------------------
@@ -305,7 +305,7 @@ def test_a_sidecar_net_with_no_stored_subnet_is_left_out_of_the_filter(srt, monk
 
 def _doctor_env(srt, monkeypatch, *, mounts, execs, networks=()):
     member(srt, "a")
-    layout(monkeypatch, {"a": "cs-arr"})
+    layout(monkeypatch, {"a": "hull-arr"})
     stack_net.allocate_all(srt)
     for n in networks:  # the live network the tunnel joined (a test may have created it with other subnets first)
         if n not in srt.docker.networks:
@@ -313,7 +313,7 @@ def _doctor_env(srt, monkeypatch, *, mounts, execs, networks=()):
             srt.docker.add_network(n, subnets=[row["v4_subnet"]] if row and row["v4_subnet"] else [])
     shared_vpn._record(srt, ["a"])
     want = shared_vpn.port_filter(srt, [shared_vpn._member(srt, "a")])
-    srt.docker.add_container(vpn.SHARED_CONTAINER, project="cs-vpn", service="gluetun",
+    srt.docker.add_container(vpn.SHARED_CONTAINER, project="hull-vpn", service="gluetun",
                              labels={"io.stackhull.managed": "true"}, networks=list(networks),
                              inspect_extra={"Mounts": mounts})
     srt.docker.set_health(vpn.SHARED_CONTAINER, "healthy")
@@ -350,7 +350,7 @@ def test_doctor_ok_when_mounted_and_chains_hold_the_member_ports(srt, monkeypatc
 
 def test_doctor_fails_when_a_member_port_is_missing_live(srt, monkeypatch):
     def execs(want):
-        port = max(next(n for n in want if n.name == "cs-arr").ports)
+        port = max(next(n for n in want if n.name == "hull-arr").ports)
         return {"iptables": _live(want, lambda n: n.v4, drop=port), "ip6tables": _live(want, lambda n: n.v6)}
 
     _doctor_env(srt, monkeypatch, mounts=RO, execs=execs)
@@ -395,10 +395,10 @@ def test_doctor_fails_when_gluetun_joined_a_net_the_filter_does_not_cover(srt, m
     def execs(want):
         return {"iptables": _live(want, lambda n: n.v4), "ip6tables": _live(want, lambda n: n.v6)}
 
-    srt.docker.add_network("cs-a-vpn")
-    _doctor_env(srt, monkeypatch, mounts=RO, execs=execs, networks=("cs-a-vpn",))
+    srt.docker.add_network("hull-a-vpn")
+    _doctor_env(srt, monkeypatch, mounts=RO, execs=execs, networks=("hull-a-vpn",))
     r = preflight.check_vpn_port_filter(srt)  # a sidecar net with no stored subnet is joined but unfiltered
-    assert r.status == "fail" and "cs-a-vpn" in r.summary and "sidecar" in r.summary
+    assert r.status == "fail" and "hull-a-vpn" in r.summary and "sidecar" in r.summary
 
 
 def test_doctor_fails_when_a_joined_networks_subnet_has_drifted(srt, monkeypatch):
@@ -406,10 +406,10 @@ def test_doctor_fails_when_a_joined_networks_subnet_has_drifted(srt, monkeypatch
     def execs(want):
         return {"iptables": _live(want, lambda n: n.v4), "ip6tables": _live(want, lambda n: n.v6)}
 
-    srt.docker.add_network("cs-arr", subnets=["10.244.0.0/24"])
-    _doctor_env(srt, monkeypatch, mounts=RO, execs=execs, networks=("cs-arr",))
+    srt.docker.add_network("hull-arr", subnets=["10.244.0.0/24"])
+    _doctor_env(srt, monkeypatch, mounts=RO, execs=execs, networks=("hull-arr",))
     r = preflight.check_vpn_port_filter(srt)
-    assert r.status == "fail" and "cs-arr" in r.summary and "the filter uses" in r.summary
+    assert r.status == "fail" and "hull-arr" in r.summary and "the filter uses" in r.summary
 
 
 def test_doctor_fails_when_a_joined_net_gained_an_address_family(srt, monkeypatch):
@@ -420,11 +420,11 @@ def test_doctor_fails_when_a_joined_net_gained_an_address_family(srt, monkeypatc
 
     net = srt.settings.network.model_copy(update={"v6_mode": "off"})  # the render saw IPv4 only
     srt.settings = srt.settings.model_copy(update={"network": net})
-    _doctor_env(srt, monkeypatch, mounts=RO, execs=execs, networks=("cs-arr",))
-    srt.docker.networks["cs-arr"]["IPAM"]["Config"].append(  # the live network grew a v6 pool after the render
+    _doctor_env(srt, monkeypatch, mounts=RO, execs=execs, networks=("hull-arr",))
+    srt.docker.networks["hull-arr"]["IPAM"]["Config"].append(  # the live network grew a v6 pool after the render
         {"Subnet": "fd00:0:0:99::/80", "Gateway": "fd00:0:0:99::1"})  # fmt: skip
     r = preflight.check_vpn_port_filter(srt)
-    assert r.status == "fail" and "cs-arr" in r.summary and "no IPv6 rule" in r.summary
+    assert r.status == "fail" and "hull-arr" in r.summary and "no IPv6 rule" in r.summary
 
 
 def test_doctor_fails_when_members_exist_but_no_subnet_is_known(srt, monkeypatch):
@@ -443,8 +443,8 @@ def test_doctor_warns_when_a_joined_net_has_only_ipv6_subnets(srt, monkeypatch):
     def execs(want):
         return {"iptables": _live(want, lambda n: n.v4)}
 
-    srt.docker.add_network("cs-a-vpn", subnets=["fd00:9::/64"], enable_ipv6=True)
-    _doctor_env(srt, monkeypatch, mounts=RO, execs=execs, networks=("cs-a-vpn",))
+    srt.docker.add_network("hull-a-vpn", subnets=["fd00:9::/64"], enable_ipv6=True)
+    _doctor_env(srt, monkeypatch, mounts=RO, execs=execs, networks=("hull-a-vpn",))
     r = preflight.check_vpn_port_filter(srt)
     assert r.status == "warn" and "only IPv6" in r.summary
 

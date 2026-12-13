@@ -79,7 +79,7 @@ export function Backups() {
       <p className="muted">
         Verify reads every archive back without extracting anything; Export downloads the whole set as one tar
         for an off-site copy. Restoring the manager itself is CLI-only:{' '}
-        <code>cs backup restore &lt;set&gt; --manager</code> (as root).
+        <code>hull backup restore &lt;set&gt; --manager</code> (as root).
       </p>
       {restoring && (
         <RestoreDialog set={restoring} onClose={() => setRestoring(null)} onStarted={(id) => { setRestoring(null); start(id) }} />

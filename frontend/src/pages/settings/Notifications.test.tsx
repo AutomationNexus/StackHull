@@ -7,7 +7,7 @@ import { renderAt } from '../../test/render'
 import { Notifications } from './Notifications'
 
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
 })
 afterEach(() => vi.unstubAllGlobals())
 

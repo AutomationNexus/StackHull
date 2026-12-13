@@ -58,7 +58,7 @@ def test_plan_apps_sidecars_and_mounts(tmp_path):
     apps = {a["app_id"]: a for a in plan.apps}
     assert set(apps) == {"traefik", "sonarr", "qbittorrent", "paperless", "heimdall"}
     sonarr = apps["sonarr"]
-    assert sonarr["project"] == sonarr["container"] == "cs-sonarr"
+    assert sonarr["project"] == sonarr["container"] == "hull-sonarr"
     assert sonarr["aliases"] == ["sonarr", "Sonarr"]
     assert sonarr["static_ips"]["cognitivesystems"] == {"ipv4": "172.30.0.20"}
     assert sonarr["image_pinned"] and "@sha256:" in sonarr["image"]
@@ -603,7 +603,7 @@ def test_qbit_candidates_are_checked_offline(tmp_path):
     s6 = section(go(fx, tmp_path), 6)
     assert s6.data["qbittorrent"]["result"] == "no_match"
     warn = next(w for w in s6.warnings if "no qbittorrent credential candidate matches" in w)
-    assert "before the apply, record it with `cs credentials set qbittorrent webui_password --current`" in warn
+    assert "before the apply, record it with `hull credentials set qbittorrent webui_password --current`" in warn
     assert "if the apply stops at step 5 on the 401, record it then and resume" in warn
     assert "step 3" not in warn
 
@@ -626,7 +626,7 @@ def test_links_are_classified_and_the_rest_is_deferred(tmp_path):
     s7 = section(rep, 7)
     by = {x["name"]: x for x in rep.plan.links if x["app"] == "sonarr"}
     assert by["Webhook - Rarrnomore"]["class"] == "remove"
-    assert by["qBittorrent"]["class"] == "takeover" and by["qBittorrent"]["rename"] == "Qbittorrent (CS)"
+    assert by["qBittorrent"]["class"] == "takeover" and by["qBittorrent"]["rename"] == "Qbittorrent (HULL)"
     assert by["Plex"]["class"] == "takeover"
     assert by["Discord"]["class"] == "untouched" and by["Discord"]["rename"] is None
     assert any(x["app"] == "bazarr" and x["class"] == "takeover" for x in rep.plan.links)
@@ -702,7 +702,7 @@ def test_prowlarrs_v1_flaresolverr_proxy_is_listed_as_a_takeover(tmp_path):
     db.close()
     rep = go(fx, tmp_path)
     by = {x["name"]: x for x in rep.plan.links if x["app"] == "prowlarr" and x["kind"] == "indexer_proxies"}
-    assert (by["FlareSolverr"]["class"], by["FlareSolverr"]["rename"]) == ("takeover", "FlareSolverr (CS)")
+    assert (by["FlareSolverr"]["class"], by["FlareSolverr"]["rename"]) == ("takeover", "FlareSolverr (HULL)")
     assert by["Socks"]["class"] == "untouched"
     assert (by["FS slow"]["class"], by["FS slow"]["rename"]) == ("takeover", None)  # retargeted, name kept
     n = sum(x["class"] == "takeover" for x in rep.plan.links)

@@ -207,7 +207,7 @@ def test_a_rotation_refused_for_a_new_container_names_it_and_the_redeploy(prt):
     with pytest.raises(ApiError) as err:
         credentials._no_pending(prt, prt.registry.get("relay"))
     assert err.value.message == ("relay: its new definition adds exporter, not deployed yet; "
-                                 "redeploy it first (cs redeploy relay)")  # fmt: skip
+                                 "redeploy it first (hull redeploy relay)")  # fmt: skip
 
 
 def test_a_rotation_refused_for_saved_options_keeps_its_message(prt, monkeypatch):
@@ -251,7 +251,7 @@ def test_the_check_warns_with_the_names_of_the_pending_apps_only(prt):
     res = drift.check_apps_pending_redeploy(check_ctx(prt))
     assert (res.id, res.status) == ("apps.pending_redeploy", "warn")
     assert res.summary == "not redeployed since their definition changed: alpha, bravo"
-    assert "cs redeploy <app>" in res.hint and "only takes effect on the app's next redeploy" in res.hint
+    assert "hull redeploy <app>" in res.hint and "only takes effect on the app's next redeploy" in res.hint
     assert drift.HARDENING_HINT in res.hint  # a definition entry carries the hardening sentence
     assert "no-new-privileges, pids limit" in res.hint
     assert res.data == {"apps": ["alpha", "bravo"], "reasons": {"alpha": "definition", "bravo": "definition"}}
@@ -264,7 +264,7 @@ def test_a_builtin_app_is_never_listed(prt):
     prt.registry = Registry.load(prt.root)
     deploy(prt, "traefik")
     deploy(prt, "relay")
-    (prt.root / "traefik" / "app.yml").write_text(real, encoding="utf-8")  # the update gives it cs-observe
+    (prt.root / "traefik" / "app.yml").write_text(real, encoding="utf-8")  # the update gives it hull-observe
     update(prt, prt.root, "relay", sidecar=True)
     assert prt.registry.get("traefik").group == "builtin"
     assert options.has_pending(prt, prt.registry.get("traefik")) is True  # pending, and still not listed
@@ -307,7 +307,7 @@ def test_an_app_embedding_its_url_is_pending_for_the_edge_domain_once_the_domain
     res, why = reasons(prt)
     assert why == {"linky": "edge_domain"} and res.data["apps"] == ["linky"] and res.status == "warn"
     assert res.summary == "not redeployed since the edge domain was set: linky"
-    assert "definition changed" not in res.summary and "cs redeploy <app>" in res.hint
+    assert "definition changed" not in res.summary and "hull redeploy <app>" in res.hint
     assert "deployed before the edge domain was set keeps its old URL" in res.hint
     assert "StackHull update" not in res.hint  # nothing here is a StackHull update: the hint does not lead with that
     assert drift.HARDENING_HINT not in res.hint  # only a `definition` entry carries it
@@ -430,8 +430,8 @@ def test_the_observe_ui_apps_installed_before_the_domain_read_as_edge_domain(prt
 
 def lan_only(rt, app_id):
     """Replace ``app_id``'s containers with one on the StackHull network only, as an older StackHull deployed it."""
-    rt.docker.containers.pop(f"cs-{app_id}", None)
-    rt.docker.add_container(f"cs-{app_id}", project=f"cs-{app_id}", service="main", networks=[rt.settings.network.name])
+    rt.docker.containers.pop(f"hull-{app_id}", None)
+    rt.docker.add_container(f"hull-{app_id}", project=f"hull-{app_id}", service="main", networks=[rt.settings.network.name])
 
 
 def with_sidecar(rt, tmp_path, app_id):
@@ -444,39 +444,39 @@ def with_sidecar(rt, tmp_path, app_id):
 
 
 def test_a_pending_member_that_is_not_on_the_network_is_a_warn(lrt, tmp_path):  # noqa: F811
-    deploy(lrt, "grafana")  # on both networks: off cs-observe is its only problem
+    deploy(lrt, "grafana")  # on both networks: off hull-observe is its only problem
     with_sidecar(lrt, tmp_path, "grafana")
     lan_only(lrt, "grafana")
     res = doctor(lrt, paths=lrt.paths, secrets=lrt.secrets, host=lrt.host)
     assert res.status == "warn" and "grafana not redeployed since the update" in res.summary
-    assert f"cs-grafana is not on {OBS}" in res.summary and res.hint == "Redeploy grafana (cs redeploy grafana)"
+    assert f"hull-grafana is not on {OBS}" in res.summary and res.hint == "Redeploy grafana (hull redeploy grafana)"
 
 
 def test_a_pending_members_isolation_drift_stays_a_fail(lrt, tmp_path):  # noqa: F811
     """A container on the StackHull network it must be off is never "just not redeployed"."""
     deploy(lrt, "loki")
     with_sidecar(lrt, tmp_path, "loki")
-    lan_only(lrt, "loki")  # on the StackHull network only: not on cs-observe (a warn) and the isolation drift (a fail)
+    lan_only(lrt, "loki")  # on the StackHull network only: not on hull-observe (a warn) and the isolation drift (a fail)
     res = doctor(lrt, paths=lrt.paths, secrets=lrt.secrets, host=lrt.host)
-    assert res.status == "fail" and "isolation drift" in res.summary and "cs redeploy loki" in res.hint
-    assert f"cs-loki is not on {OBS} " not in res.summary  # that one is only the warn; the summary lists the fails
+    assert res.status == "fail" and "isolation drift" in res.summary and "hull redeploy loki" in res.hint
+    assert f"hull-loki is not on {OBS} " not in res.summary  # that one is only the warn; the summary lists the fails
 
 
 @pytest.mark.parametrize(("why", "late"), [
-    (f"{OBS} is missing (cs redeploy loki)", True),
-    (f"cs-loki is not on {OBS} (cs redeploy loki)", True),
-    (f"cs-loki-exporter is not on {OBS} (cs redeploy loki)", True),
-    (f"cs-loki is on the StackHull network stackhull but must be on {OBS} only (isolation drift; cs redeploy loki)",
+    (f"{OBS} is missing (hull redeploy loki)", True),
+    (f"hull-loki is not on {OBS} (hull redeploy loki)", True),
+    (f"hull-loki-exporter is not on {OBS} (hull redeploy loki)", True),
+    (f"hull-loki is on the StackHull network stackhull but must be on {OBS} only (isolation drift; hull redeploy loki)",
      False),
     (f"a network named {OBS} exists and is not managed; remove or rename it", False),
-    ("cs-loki-exporter is not on the StackHull network stackhull, so it cannot reach loki (cs redeploy loki)", False),
+    ("hull-loki-exporter is not on the StackHull network stackhull, so it cannot reach loki (hull redeploy loki)", False),
 ])  # fmt: skip
 def test_only_what_a_redeploy_after_an_update_fixes_is_downgraded(why, late):
     assert link_net.awaits_redeploy(why) is late
 
 
 def test_the_real_traefik_gaining_link_networks_is_a_warn_until_its_redeploy(lrt, tmp_path):  # noqa: F811
-    """The VM gate: traefik from before 1.6.1 has no cs-observe; after the update it declares it."""
+    """The VM gate: traefik from before 1.6.1 has no hull-observe; after the update it declares it."""
     root = tmp_path / "apps"
     real = bundled(root, "traefik", drop="    link_networks: [observe]\n")
     lrt.registry = Registry.load(root)
@@ -484,7 +484,7 @@ def test_the_real_traefik_gaining_link_networks_is_a_warn_until_its_redeploy(lrt
     assert lrt.docker.network_inspect(OBS) is None
     (root / "traefik" / "app.yml").write_text(real, encoding="utf-8")
     lrt.registry = Registry.load(root)
-    assert options.has_pending(lrt, lrt.registry.get("traefik")) is True  # the render now attaches cs-observe
+    assert options.has_pending(lrt, lrt.registry.get("traefik")) is True  # the render now attaches hull-observe
     res = doctor(lrt, paths=lrt.paths, secrets=lrt.secrets, host=lrt.host)
     assert (res.status, res.summary) == ("warn", f"{OBS} is missing (traefik need it): not redeployed since the update")
     redeploy_app(StubCtx(lrt), "traefik")
@@ -499,14 +499,14 @@ def test_a_pending_member_when_the_network_is_missing_is_a_warn(lrt, tmp_path): 
     lrt.docker.network_remove(OBS)  # as if StackHull had never made it
     res = doctor(lrt, paths=lrt.paths, secrets=lrt.secrets, host=lrt.host)
     assert res.status == "warn" and f"{OBS} is missing (loki need it): not redeployed since the update" in res.summary
-    assert res.hint == "Redeploy loki (cs redeploy <app>)"
+    assert res.hint == "Redeploy loki (hull redeploy <app>)"
 
 
 def test_the_same_problem_of_a_member_that_is_not_pending_stays_a_fail(lrt):  # noqa: F811
     deploy(lrt, "loki")  # deployed, definition unchanged: the broken attachment is a real fault
     lan_only(lrt, "loki")
     res = doctor(lrt, paths=lrt.paths, secrets=lrt.secrets, host=lrt.host)
-    assert res.status == "fail" and f"cs-loki is not on {OBS}" in res.summary and "not redeployed" not in res.summary
+    assert res.status == "fail" and f"hull-loki is not on {OBS}" in res.summary and "not redeployed" not in res.summary
 
 
 def test_one_failing_member_keeps_the_whole_check_a_fail(lrt, tmp_path):  # noqa: F811
@@ -516,8 +516,8 @@ def test_one_failing_member_keeps_the_whole_check_a_fail(lrt, tmp_path):  # noqa
     lan_only(lrt, "loki")
     lan_only(lrt, "grafana")
     res = doctor(lrt, paths=lrt.paths, secrets=lrt.secrets, host=lrt.host)
-    assert res.status == "fail" and f"cs-loki is not on {OBS}" in res.summary
-    assert "cs-grafana" not in res.summary  # grafana's problem is only a warn, and the summary lists the fails
+    assert res.status == "fail" and f"hull-loki is not on {OBS}" in res.summary
+    assert "hull-grafana" not in res.summary  # grafana's problem is only a warn, and the summary lists the fails
 
 
 def test_the_pending_aware_check_is_the_registered_one():

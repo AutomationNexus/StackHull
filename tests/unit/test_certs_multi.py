@@ -55,10 +55,10 @@ def seed(rt, name, names, days=90, staging=None):
     """Write, point and activate one version of certificate ``name`` (no lego, no network)."""
     crt, key = throwaway_bundle(tuple(names), days=days,
                                 staging=rt.settings.certs.staging if staging is None else staging)
-    cs = CertStore(rt)
-    n = cs.write_version(name, crt, key, tuple(names))
-    cs.point(StubCtx(rt), name, n)
-    cs.activate(name, n)
+    certstore = CertStore(rt)
+    n = certstore.write_version(name, crt, key, tuple(names))
+    certstore.point(StubCtx(rt), name, n)
+    certstore.activate(name, n)
 
 
 def queued(rt):
@@ -79,13 +79,13 @@ def test_migration_0620_is_additive_on_a_database_at_0350(tmp_path):
             "INSERT INTO certs(name, domains_json, challenge, issuer, serial, not_after, version,"
             " status, staging, updated_at) VALUES ('default',?,'http01','CA','ab','2030-01-01T00:00:00Z',"
             "3,'active',0,'2026-10-01T00:00:00Z')",
-            (json.dumps(["cs.example.com"]),),
+            (json.dumps(["stackhull.example.com"]),),
         )
     assert db.migrate() == [490, 530, 540, 620, 670, 1590, 1870, 1890, 1900, 1920, 1960, 1980, 2000, 2010, 2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170, 2180]
     conn = db.connection()
     row = dict(conn.execute("SELECT * FROM certs WHERE name='default'").fetchone())  # no row rewritten
     assert (row["domains_json"], row["challenge"], row["version"]) == (
-        json.dumps(["cs.example.com"]), "http01", 3)
+        json.dumps(["stackhull.example.com"]), "http01", 3)
     assert (row["base_domain"], row["wildcard"], row["provider_ref"]) == (None, None, None)
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert "cert_assignments" in tables
@@ -97,7 +97,7 @@ def test_migration_0620_is_additive_on_a_database_at_0350(tmp_path):
 
 def test_two_certificates_render_both_pairs_and_default_alone_as_the_default(rt):
     CertStore(rt).add("apps", "apps.example.com")
-    seed(rt, DEFAULT, ["cs.example.com"])
+    seed(rt, DEFAULT, ["stackhull.example.com"])
     seed(rt, "apps", ["appsso.apps.example.com"])
     doc = yaml.safe_load(store.tls_provider(rt)["dynamic/_tls.yml"])["tls"]
     assert doc["certificates"] == [
@@ -115,8 +115,8 @@ def test_an_assigned_apps_host_rule_uses_its_certificate_base_domain():
     files = {k.removeprefix("dynamic/"): v for k, v in out.files.items()}
     assert yaml.safe_load(files["appsso.yml"])["http"]["routers"]["app-appsso"]["rule"] == (
         "Host(`appsso.apps.example.com`)")
-    panel = yaml.safe_load(files["_edge.yml"])["http"]["routers"]["cs-panel"]  # the panel stays on default
-    assert panel["rule"] == "Host(`cs.example.com`)"
+    panel = yaml.safe_load(files["_edge.yml"])["http"]["routers"]["hull-panel"]  # the panel stays on default
+    assert panel["rule"] == "Host(`stackhull.example.com`)"
 
 
 def test_a_host_rule_without_an_assignment_keeps_edge_domain():
@@ -131,13 +131,13 @@ def test_a_host_rule_without_an_assignment_keeps_edge_domain():
 
 
 def test_the_daily_check_queues_each_due_cert_in_sorted_name_order(rt):
-    cs = CertStore(rt)
-    cs.add("web", "apps.example.com")
-    cs.add("blog", "blog.example.com")
+    certstore = CertStore(rt)
+    certstore.add("web", "apps.example.com")
+    certstore.add("blog", "blog.example.com")
     add_app(rt, "appsso")
     add_app(rt, "appown")
-    cs.assign("appsso", "web")
-    cs.assign("appown", "blog")
+    certstore.assign("appsso", "web")
+    certstore.assign("appown", "blog")
     assert daily_check(rt) is not None
     assert [p["name"] for p in queued(rt)] == ["blog", "default", "web"]  # deterministic, alphabetical
     assert all(p["when_due"] for p in queued(rt))
@@ -157,27 +157,27 @@ def test_a_named_certificate_with_no_names_is_never_queued(rt):
 
 def test_the_hook_queues_each_uncovered_cert_once(rt, accepting):
     assert accepting
-    cs = CertStore(rt)
-    cs.add("web", "apps.example.com")
+    certstore = CertStore(rt)
+    certstore.add("web", "apps.example.com")
     add_app(rt, "appsso")
     add_app(rt, "appown")
-    cs.assign("appsso", "web")
+    certstore.assign("appsso", "web")
     seed(rt, "web", ["appsso.apps.example.com"])
-    cs.assign("appown", "web")  # installs a name the active version does not carry
+    certstore.assign("appown", "web")  # installs a name the active version does not carry
     on_edge_applied(rt)
     on_edge_applied(rt)  # the queued job already does the work: no second row
     assert [p["name"] for p in queued(rt)] == ["web"]  # default has no row: not the hook's job
 
 
 def test_an_assignment_that_leaves_a_cert_short_of_a_name_marks_it_due(rt):
-    cs = CertStore(rt)
-    cs.add("web", "apps.example.com")
+    certstore = CertStore(rt)
+    certstore.add("web", "apps.example.com")
     add_app(rt, "appsso")
-    cs.assign("appsso", "web")
+    certstore.assign("appsso", "web")
     seed(rt, "web", ["appsso.apps.example.com"])
     assert jobs.needs_issue(rt, "web") is None
     add_app(rt, "appown")
-    cs.assign("appown", "web")
+    certstore.assign("appown", "web")
     assert "appown.apps.example.com not covered" in jobs.needs_issue(rt, "web")
 
 
@@ -185,75 +185,75 @@ def test_an_assignment_that_leaves_a_cert_short_of_a_name_marks_it_due(rt):
 
 
 def test_a_wildcard_refuses_an_app_already_assigned_to_another_cert(rt):
-    cs = CertStore(rt)
-    cs.add("apps", "apps.example.com")
+    certstore = CertStore(rt)
+    certstore.add("apps", "apps.example.com")
     add_app(rt, "appsso")
-    cs.assign("appsso", "apps")
+    certstore.assign("appsso", "apps")
     with pytest.raises(ValueError, match="overlaps"):
-        cs.add("wild", "apps.example.com", wildcard=True, challenge=WILDCARD)
+        certstore.add("wild", "apps.example.com", wildcard=True, challenge=WILDCARD)
 
 
 def test_an_assignment_refuses_a_wildcard_that_already_covers_the_app(rt):
-    cs = CertStore(rt)
-    cs.add("wild", "apps.example.com", wildcard=True, challenge=WILDCARD)
-    cs.add("apps", "apps.example.com")
+    certstore = CertStore(rt)
+    certstore.add("wild", "apps.example.com", wildcard=True, challenge=WILDCARD)
+    certstore.add("apps", "apps.example.com")
     add_app(rt, "appsso")
     with pytest.raises(ValueError, match="overlaps"):
-        cs.assign("appsso", "apps")
-    assert cs.assigned("appsso") == DEFAULT  # nothing was stored
+        certstore.assign("appsso", "apps")
+    assert certstore.assigned("appsso") == DEFAULT  # nothing was stored
     # why both ways are needed: covers() matches a one-label wildcard in only one direction
     assert not store.covers(("appsso.apps.example.com",), "*.apps.example.com")
     assert store.covers(("*.apps.example.com",), "appsso.apps.example.com")
 
 
 def test_a_base_domain_change_that_would_overlap_is_refused(rt):
-    cs = CertStore(rt)
-    cs.add("apps", "apps.example.com")
+    certstore = CertStore(rt)
+    certstore.add("apps", "apps.example.com")
     add_app(rt, "appsso")
-    cs.assign("appsso", "apps")
-    cs.add("wild", "other.example.com", wildcard=True, challenge=WILDCARD)
+    certstore.assign("appsso", "apps")
+    certstore.add("wild", "other.example.com", wildcard=True, challenge=WILDCARD)
     with pytest.raises(ValueError, match="overlaps"):
-        cs.set_domain("apps", "other.example.com")
-    assert cs.row("apps")["base_domain"] == "apps.example.com"
+        certstore.set_domain("apps", "other.example.com")
+    assert certstore.row("apps")["base_domain"] == "apps.example.com"
 
 
 # --------------------------------------------------------------- the refusals the API maps
 
 
 def test_default_and_an_assigned_certificate_cannot_be_removed(rt):
-    cs = CertStore(rt)
-    cs.add("apps", "apps.example.com")
+    certstore = CertStore(rt)
+    certstore.add("apps", "apps.example.com")
     add_app(rt, "appsso")
-    cs.assign("appsso", "apps")
+    certstore.assign("appsso", "apps")
     with pytest.raises(ValueError, match="reserved"):
-        cs.remove(DEFAULT)
+        certstore.remove(DEFAULT)
     with pytest.raises(ValueError, match="still assigned"):
-        cs.remove("apps")
-    cs.assign("appsso", DEFAULT)  # no assignment row means default
-    assert cs.assigned("appsso") == DEFAULT
-    cs.remove("apps")
-    assert cs.row("apps") is None
+        certstore.remove("apps")
+    certstore.assign("appsso", DEFAULT)  # no assignment row means default
+    assert certstore.assigned("appsso") == DEFAULT
+    certstore.remove("apps")
+    assert certstore.row("apps") is None
 
 
 def test_a_consumer_cannot_be_assigned_to_a_named_certificate(rt):
-    cs = CertStore(rt)
-    cs.add("apps", "apps.example.com")
+    certstore = CertStore(rt)
+    certstore.add("apps", "apps.example.com")
     certs = rt.settings.certs.model_copy(update={"consumers": ["appsso"]})
     rt.settings = rt.settings.model_copy(update={"certs": certs})
     with pytest.raises(ValueError, match="consumer"):
-        cs.assign("appsso", "apps")
+        certstore.assign("appsso", "apps")
 
 
 def test_a_bad_name_and_a_reserved_one_are_refused(rt):
-    cs = CertStore(rt)
+    certstore = CertStore(rt)
     for bad in ("Web", "web_cert", "-web", "w" * 32):
         with pytest.raises(ValueError):
-            cs.add(bad, "apps.example.com")
+            certstore.add(bad, "apps.example.com")
     with pytest.raises(ValueError, match="reserved"):
-        cs.add(DEFAULT, "apps.example.com")
-    cs.add("apps", "apps.example.com")
+        certstore.add(DEFAULT, "apps.example.com")
+    certstore.add("apps", "apps.example.com")
     with pytest.raises(ValueError, match="already exists"):
-        cs.add("apps", "apps.example.com")
+        certstore.add("apps", "apps.example.com")
 
 
 # --------------------------------------------------------------- lego
@@ -284,7 +284,7 @@ def test_a_named_certificate_uses_its_own_dns_token(rt):
                                        False, network, 7, "apps",
                                        provider_ref="cloudflare.dns_token.apps"))
     assert rt.docker.lego_runs[-1]["token"] == "apps-token-1111"
-    lego.run_lego(rt, lego.LegoRequest(("cs.example.com",), "ops@example.com", WILDCARD,
+    lego.run_lego(rt, lego.LegoRequest(("stackhull.example.com",), "ops@example.com", WILDCARD,
                                        False, network, 8, DEFAULT))
     assert rt.docker.lego_runs[-1]["token"] == "shared-token-0000"
 
@@ -293,16 +293,16 @@ def test_a_named_certificate_uses_its_own_dns_token(rt):
 
 
 def test_choose_cert_prefers_an_assignment(rt):
-    cs = CertStore(rt)
-    cs.add("apps", "apps.example.com")
-    seed(rt, DEFAULT, ["cs.example.com"])
+    certstore = CertStore(rt)
+    certstore.add("apps", "apps.example.com")
+    seed(rt, DEFAULT, ["stackhull.example.com"])
     seed(rt, "apps", ["appsso.apps.example.com"])
     add_app(rt, "appsso")
-    cs.assign("appsso", "apps")
+    certstore.assign("appsso", "apps")
     assert swap.choose_cert(rt, rt.registry.get("appsso")) == "apps"
 
 
 def test_choose_cert_keeps_the_cover_rule_for_an_unassigned_app(rt):
-    seed(rt, DEFAULT, ["cs.example.com"])
+    seed(rt, DEFAULT, ["stackhull.example.com"])
     add_app(rt, "appsso")
     assert swap.choose_cert(rt, rt.registry.get("appsso")) == DEFAULT  # the only certificate

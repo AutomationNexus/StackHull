@@ -12,7 +12,7 @@ CREATE TABLE links (
     last_sync         TEXT,
     last_error        TEXT,
     managed_refs_json TEXT NOT NULL DEFAULT '[]',
-    last_writes       INTEGER NOT NULL DEFAULT 0,  -- the writes of the last sync (cs links sync)
+    last_writes       INTEGER NOT NULL DEFAULT 0,  -- the writes of the last sync (hull links sync)
     UNIQUE (consumer, capability, provider)
 );
 

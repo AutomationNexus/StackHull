@@ -37,7 +37,7 @@ def test_enable_runs_the_role_step_first_then_sets_the_flag_and_restarts(pilot, 
     assert res.ok, res.message
     assert len(role_helpers(env)) == 1 and marker(env) == "1.2"
     assert fake.single["Exchange"]["enable"] is True and fake.set_calls["Exchange"] == 1
-    assert env.rt.docker.containers["cs-stalwart"].status == "running"
+    assert env.rt.docker.containers["hull-stalwart"].status == "running"
 
 
 def test_enable_with_old_roles_writes_nothing_and_says_the_manual_fix(pilot, monkeypatch):
@@ -187,7 +187,7 @@ def test_enable_on_a_release_before_1_2_refuses_before_any_helper_boot(pilot, mo
     env = pilot("stalwart")
     existing(env, monkeypatch, tag="v1.1.1")
     res = phase(env, "exchange", True, mode="reconcile")
-    assert not res.ok and "Stalwart 1.2 is needed for Exchange" in res.message and "cs update stalwart" in res.message
+    assert not res.ok and "Stalwart 1.2 is needed for Exchange" in res.message and "hull update stalwart" in res.message
     assert phase(env, "exchange", False, mode="reconcile").message == res.message  # disable refuses too
     assert not role_helpers(env) and marker(env) is None and not rows(env, "hook.stalwart.role_migration")
 

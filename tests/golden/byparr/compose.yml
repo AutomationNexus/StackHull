@@ -1,11 +1,11 @@
-name: cs-byparr
+name: hull-byparr
 networks:
   stackhull:
     external: true
     name: stackhull
 services:
   byparr:
-    container_name: cs-byparr
+    container_name: hull-byparr
     environment:
       LOG_LEVEL: info
     healthcheck:
@@ -15,7 +15,7 @@ services:
       io.stackhull.app: byparr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:d49e905600e9a604ec081e630b6a2940a8c8c94defbc75331ab4a6fd49832537
+      io.stackhull.render-hash: sha256:ddee8a31b9ea36798d2a97d001c63ede1fcf124be7aad198a1e4304fa910d9a8
       io.stackhull.rev: '1'
       io.stackhull.service: byparr
       io.stackhull.tag: 3.1.1

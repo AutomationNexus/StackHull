@@ -10,7 +10,7 @@
   "body": {
     "api_key": "<apiKey>",
     "external_url": "",
-    "name": "Radarr (CS)",
+    "name": "Radarr (HULL)",
     "tags": "",
     "type": "radarr",
     "url": "http://radarr:7878"

@@ -1,7 +1,7 @@
 """An app's own release notes, read on request from its GitHub releases.
 
 The app's definition names a repository (``update.notes.repo``); StackHull asks the GitHub releases API for it
-and keeps the bodies of the releases a version move crosses, so the panel and ``cs updates notes`` carry
+and keeps the bodies of the releases a version move crosses, so the panel and ``hull updates notes`` carry
 the notes themselves instead of a link. The read is user-triggered (a disclosure in the panel, or the
 CLI), never part of the scheduled check, and it reuses the notes preview's guarantees: verified HTTPS
 only, no proxy, no redirect, one overall deadline, a byte cap, control characters stripped (``clean``).

@@ -5,7 +5,7 @@ import type { Schemas } from '../../../api/client'
 import { res, sent, stubFetch } from '../../../test/helpers'
 import { Settings } from './Settings'
 
-beforeEach(() => { document.cookie = 'cs_csrf=tok' })
+beforeEach(() => { document.cookie = 'hull_csrf=tok' })
 afterEach(() => vi.unstubAllGlobals())
 
 const app = { id: 'tuned', name: 'Tuned', group: 'network', requires: [], installed: true, has_icon: false, manifest_version: 1,

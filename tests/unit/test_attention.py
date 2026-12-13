@@ -282,10 +282,10 @@ def test_app_unhealthy_and_exited(api, monkeypatch):
     rt = api.rt
     for a in ("p", "u", "s", "g", "off", "busy"):
         install(rt, a, "stopped" if a == "off" else "running")
-    containers(rt, monkeypatch, ("p", "cs-p-main", "running", "Up"), ("p", "cs-p-db", "exited", "Exited"),
-               ("u", "cs-u-main", "running", "Up 1 hour (unhealthy)"), ("s", "cs-s-main", "exited", "Exited"),
-               ("g", "cs-g-main", "running", "Up"), ("off", "cs-off-main", "exited", "Exited"),
-               ("busy", "cs-busy-main", "exited", "Exited"))  # fmt: skip
+    containers(rt, monkeypatch, ("p", "hull-p-main", "running", "Up"), ("p", "hull-p-db", "exited", "Exited"),
+               ("u", "hull-u-main", "running", "Up 1 hour (unhealthy)"), ("s", "hull-s-main", "exited", "Exited"),
+               ("g", "hull-g-main", "running", "Up"), ("off", "hull-off-main", "exited", "Exited"),
+               ("busy", "hull-busy-main", "exited", "Exited"))  # fmt: skip
     job(rt, "app.restart", "running", None, "busy")
     unhealthy = {i["id"]: i for i in only(rt, "app.unhealthy")}
     assert set(unhealthy) == {"app.unhealthy:p", "app.unhealthy:u"}
@@ -304,10 +304,10 @@ def test_unhealthy_comes_from_the_driver_health_through_the_fake(api, monkeypatc
     fake = FakeDocker()
     for a in ("sick", "fine", "booting"):
         install(api.rt, a)
-        fake.add_container(f"cs-{a}-main", labels={MANAGED_LABEL: "true", APP_LABEL: a})
-    fake.set_health("cs-sick-main", "unhealthy")
-    fake.set_health("cs-fine-main", "healthy")
-    fake.set_health("cs-booting-main", "starting")
+        fake.add_container(f"hull-{a}-main", labels={MANAGED_LABEL: "true", APP_LABEL: a})
+    fake.set_health("hull-sick-main", "unhealthy")
+    fake.set_health("hull-fine-main", "healthy")
+    fake.set_health("hull-booting-main", "starting")
     monkeypatch.setattr(api.rt.docker, "list_containers", fake.list_containers)
     assert [i["id"] for i in only(api.rt, "app.unhealthy")] == ["app.unhealthy:sick"]
     assert only(api.rt, "app.exited") == []
@@ -318,10 +318,10 @@ def test_a_container_carrying_only_the_predecessor_labels_still_names_its_app(ap
     rt = api.rt
     install(rt, "legacy")
     install(rt, "current")
-    rows = [ContainerSummary(name="cs-legacy-main", id="1", image="i", state="running", status="Up",
+    rows = [ContainerSummary(name="hull-legacy-main", id="1", image="i", state="running", status="Up",
                              labels={LEGACY_MANAGED_LABEL: "true", f"{LEGACY_PREFIX}app": "legacy"},
                              started_at="2026-12-01T00:00:00Z"),
-            ContainerSummary(name="cs-current-main", id="2", image="i", state="running", status="Up",
+            ContainerSummary(name="hull-current-main", id="2", image="i", state="running", status="Up",
                              labels={MANAGED_LABEL: "true", APP_LABEL: "current"},
                              started_at="2026-12-01T00:00:00Z")]  # fmt: skip
     monkeypatch.setattr(rt.docker, "list_containers", lambda labels, all=True: rows)
@@ -332,7 +332,7 @@ def test_a_container_carrying_only_the_predecessor_labels_still_names_its_app(ap
 
 def test_a_never_started_container_has_no_since(api, monkeypatch):
     install(api.rt, "p")
-    rows = [ContainerSummary("cs-p-main", "1", "i", "running", "Up", {MANAGED_LABEL: "true", APP_LABEL: "p"},
+    rows = [ContainerSummary("hull-p-main", "1", "i", "running", "Up", {MANAGED_LABEL: "true", APP_LABEL: "p"},
                              "0001-01-01T00:00:00Z", health="unhealthy")]  # fmt: skip
     monkeypatch.setattr(api.rt.docker, "list_containers", lambda labels, all=True: rows)
     assert only(api.rt, "app.unhealthy")[0]["since"] is None
@@ -340,7 +340,7 @@ def test_a_never_started_container_has_no_since(api, monkeypatch):
 
 def test_exited_since_is_the_last_stop_jobs_finish_time(api, monkeypatch):
     install(api.rt, "s")
-    containers(api.rt, monkeypatch, ("s", "cs-s-main", "exited", "Exited"))
+    containers(api.rt, monkeypatch, ("s", "hull-s-main", "exited", "Exited"))
     assert only(api.rt, "app.exited")[0]["since"] is None
     job(api.rt, "app.stop", "succeeded", iso(-timedelta(hours=5)), "s")
     assert only(api.rt, "app.exited")[0]["since"] == iso(-timedelta(hours=5))

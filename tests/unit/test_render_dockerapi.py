@@ -38,7 +38,7 @@ def test_the_proxy_is_a_project_service_with_the_pinned_helper_image():
     d = doc()
     assert set(d["services"]) == {"goldenfix", "goldenfix-worker", "goldenfix-redis", "goldenfix-dockerapi"}
     p = d["services"]["goldenfix-dockerapi"]
-    assert p["container_name"] == "cs-goldenfix-dockerapi"
+    assert p["container_name"] == "hull-goldenfix-dockerapi"
     assert p["image"] == helper_image("docker-api-proxy")  # the digest pin; never a manifest digest
     assert p["labels"]["io.stackhull.service"] == "goldenfix-dockerapi"
     assert p["labels"]["io.stackhull.app"] == "goldenfix"
@@ -62,7 +62,7 @@ def test_the_proxy_forwards_get_with_the_exact_allow_regex_and_nothing_else():
     cmd = doc()["services"]["goldenfix-dockerapi"]["command"]
     assert cmd == [
         f"-allowGET={ALLOW}",
-        "-proxysocketendpoint=/run/cs-dockerapi/docker.sock",
+        "-proxysocketendpoint=/run/hull-dockerapi/docker.sock",
         "-proxysocketendpointfilemode=438",  # decimal 0666: the volume is private, the image's uid is unknown
         "-watchdoginterval=30",
         "-stoponwatchdog",
@@ -100,27 +100,27 @@ def test_the_proxy_never_gains_a_network_a_capability_or_a_writable_host_path():
     host = [v for v in p["volumes"] if v["type"] == "bind"]
     assert host and all(v["read_only"] is True for v in host)  # every host path is read-only
     assert [v for v in p["volumes"] if v["type"] != "bind"] == [
-        {"type": "volume", "source": "dockerapi", "target": "/run/cs-dockerapi"}]  # fmt: skip
+        {"type": "volume", "source": "dockerapi", "target": "/run/hull-dockerapi"}]  # fmt: skip
 
 
 def test_the_proxy_holds_the_host_socket_read_only_and_the_private_volume():
     vols = doc()["services"]["goldenfix-dockerapi"]["volumes"]
     sock = next(v for v in vols if v["target"] == "/var/run/docker.sock")
     assert sock["type"] == "bind" and sock["source"] == "/var/run/docker.sock" and sock["read_only"] is True
-    run = next(v for v in vols if v["target"] == "/run/cs-dockerapi")
-    assert run == {"type": "volume", "source": "dockerapi", "target": "/run/cs-dockerapi"}
+    run = next(v for v in vols if v["target"] == "/run/hull-dockerapi")
+    assert run == {"type": "volume", "source": "dockerapi", "target": "/run/hull-dockerapi"}
     assert len(vols) == 2
 
 
 def test_the_volume_is_named_per_app():
-    assert doc()["volumes"] == {"dockerapi": {"name": "cs-goldenfix-dockerapi"}}
+    assert doc()["volumes"] == {"dockerapi": {"name": "hull-goldenfix-dockerapi"}}
 
 
 def test_main_gets_the_runtime_mount_and_docker_host_never_the_host_socket():
     main = doc()["services"]["goldenfix"]
-    run = [v for v in main["volumes"] if v["target"] == "/run/cs-dockerapi"]
-    assert run == [{"type": "volume", "source": "dockerapi", "target": "/run/cs-dockerapi", "read_only": True}]
-    assert main["environment"]["DOCKER_HOST"] == "unix:///run/cs-dockerapi/docker.sock"
+    run = [v for v in main["volumes"] if v["target"] == "/run/hull-dockerapi"]
+    assert run == [{"type": "volume", "source": "dockerapi", "target": "/run/hull-dockerapi", "read_only": True}]
+    assert main["environment"]["DOCKER_HOST"] == "unix:///run/hull-dockerapi/docker.sock"
     assert "docker.sock" not in "".join(str(v.get("source")) for v in main["volumes"])  # no host socket bind
     assert "/var/run/docker.sock" not in yaml.safe_dump(main)
     assert main["depends_on"] == {n: {"condition": "service_started"}
@@ -130,7 +130,7 @@ def test_main_gets_the_runtime_mount_and_docker_host_never_the_host_socket():
 def test_no_other_container_sees_the_socket_or_the_proxy():
     s = doc()["services"]
     for name in ("goldenfix-worker", "goldenfix-redis"):
-        assert "docker.sock" not in yaml.safe_dump(s[name]) and "cs-dockerapi" not in yaml.safe_dump(s[name])
+        assert "docker.sock" not in yaml.safe_dump(s[name]) and "hull-dockerapi" not in yaml.safe_dump(s[name])
         assert "DOCKER_HOST" not in (s[name].get("environment") or {})
 
 
@@ -184,8 +184,8 @@ def test_an_app_in_the_shared_vpn_namespace_keeps_its_socket_and_the_proxy_stays
     d = yaml.safe_load(render_app(m, c, {}).compose_yaml)
     main, proxy = d["services"]["qbittorrent"], d["services"]["qbittorrent-dockerapi"]
     assert main["network_mode"] == f"container:{vpn.SHARED_CONTAINER}" and "networks" not in main
-    assert main["environment"]["DOCKER_HOST"] == "unix:///run/cs-dockerapi/docker.sock"
+    assert main["environment"]["DOCKER_HOST"] == "unix:///run/hull-dockerapi/docker.sock"
     assert main["depends_on"] == {n: {"condition": "service_started"}
                                   for n in ("qbittorrent-dockerapi", "qbittorrent-exporter")}  # the exporter
-    assert any(v["target"] == "/run/cs-dockerapi" and v["read_only"] for v in main["volumes"])
+    assert any(v["target"] == "/run/hull-dockerapi" and v["read_only"] for v in main["volumes"])
     assert proxy["network_mode"] == "none" and "networks" not in proxy

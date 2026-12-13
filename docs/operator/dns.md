@@ -20,14 +20,14 @@ StackHull manages only records it **owns**. Ownership is a tag in the record's C
 
 Records are matched by `(type, name, source)`; a changed TTL or comment is an update in place.
 
-The tag is read with the product name spelled either `Stackhull` or `StackHull` (`managed by StackHull [<source>]`), so a record carrying either spelling is owned and is not rewritten just to change the spelling. Backups written with either owner value restore the same way. An update rewrites the note in the current spelling; new writes use it too.
+The tag is read with the product name spelled either `Stackhull` or `StackHull` (`managed by Stackhull [<source>]`), so a record carrying either spelling is owned and is not rewritten just to change the spelling. Backups written with either owner value restore the same way. An update rewrites the note in the current spelling; new writes use it too.
 
 ## Families: IPv6 and IPv4
 
 - **AAAA** comes from the host's global IPv6 (for example `2001:db8::10`). Docker bridges are ignored.
 - **A** is published only when the *inside forward check* proved that the NAT forwards the port to this host.
   The public IPv4 is learned from outside; it is cached and marked stale when the last fetch failed. With no
-  proof, a live StackHull A is kept as it is and nothing is created or deleted. `cs dns status` and Settings, DNS show
+  proof, a live StackHull A is kept as it is and nothing is created or deleted. `hull dns status` and Settings, DNS show
   the proof per port: `ok`, `no` or `unknown`.
 - A stale or wrong IPv4 is guarded: an A is never moved to an address the proof does not support
   (doctor `dns.v4_unproven`).
@@ -36,7 +36,7 @@ The tag is read with the product name spelled either `Stackhull` or `StackHull` 
 
 | Mode | What StackHull does |
 |---|---|
-| `off` | No Cloudflare call at all: no scheduled or triggered run, no write and no read. `cs dns verify`, `cs dns plan --fresh` and `cs dns import` (and the page's token check, preview and import) answer "DNS management is off: switch it to review first"; the doctor's `dns.token_scope` says the token is not checked. `cs dns plan` still shows the last stored plan. |
+| `off` | No Cloudflare call at all: no scheduled or triggered run, no write and no read. `hull dns verify`, `hull dns plan --fresh` and `hull dns import` (and the page's token check, preview and import) answer "DNS management is off: switch it to review first"; the doctor's `dns.token_scope` says the token is not checked. `hull dns plan` still shows the last stored plan. |
 | `review` | Plans on a schedule and queues every change for you. Writes nothing. |
 | `auto` | Applies the automatic changes (create, update of its own records). Deletes, adopts and anything touching a foreign record still wait for review. |
 
@@ -54,13 +54,13 @@ from the old zone may still be listed until the next run, but applying them cann
 
 A stale A, AAAA or CNAME in the old zone can keep pointing at this host long after the move, so:
 
-- `cs dns old-zone` (needs DNS in `review` or `auto`; while it is `off` nothing is read and the command only prints the zone id) lists the old zone's records that carry the owner comment (names masked like the other DNS
+- `hull dns old-zone` (needs DNS in `review` or `auto`; while it is `off` nothing is read and the command only prints the zone id) lists the old zone's records that carry the owner comment (names masked like the other DNS
   output). It only reads: the stored token must still be able to read that zone. If it cannot, the command prints
   the zone id and says so; open that zone in Cloudflare.
-- `cs dns old-zone --export <file>` writes the same records as JSON (mode 0600, no token). The file names the
+- `hull dns old-zone --export <file>` writes the same records as JSON (mode 0600, no token). The file names the
   zone and the records, so keep it private.
 - Remove what you no longer want in Cloudflare yourself; StackHull has no delete for the old zone. Then run
-  `cs dns old-zone --forget` to clear the note.
+  `hull dns old-zone --forget` to clear the note.
 
 Doctor `dns.old_zone` warns while the note exists. A host that changed its domain before this note was kept has
 nothing remembered; clean that old zone up in Cloudflare by hand.
@@ -69,26 +69,26 @@ nothing remembered; clean that old zone up in Cloudflare by hand.
 
 Create a Cloudflare API token with **Zone: Read** and **DNS: Edit** for the one zone. There is no separate
 DNSSEC permission: the status read used by TLSA is covered by DNS Read/Edit. Store it under Networking → Domain &
-certs or with `cs cert cloudflare-token` (reads stdin; the Cloudflare
-token also used by the DNS-01 certificate challenge, secret `cloudflare.dns_token`), then check it with `cs dns verify`. It is never shown or logged. A token with
+certs or with `hull cert cloudflare-token` (reads stdin; the Cloudflare
+token also used by the DNS-01 certificate challenge, secret `cloudflare.dns_token`), then check it with `hull dns verify`. It is never shown or logged. A token with
 DNS write on the zone can change every record in it: scope it to this one zone and keep it out of other tools.
 Doctor `dns.token_scope` verifies it and reports a 403 on a write (DNS:Edit missing).
 
 ## First enable: review, import, accept, approve, auto
 
 1. Set the domain (Settings, Domain) and store the token.
-2. Set the mode to **review** (while it is `off`, StackHull makes no Cloudflare call, so `cs dns verify` and the
-   import refuse), check the token with `cs dns verify`, then `cs dns run`. Read the plan (`cs dns plan`, or Settings, DNS, Records;
+2. Set the mode to **review** (while it is `off`, StackHull makes no Cloudflare call, so `hull dns verify` and the
+   import refuse), check the token with `hull dns verify`, then `hull dns run`. Read the plan (`hull dns plan`, or Settings, DNS, Records;
    "Show records already in sync" lists what already matches).
-3. **Import**: `cs dns import` reads the zone and suggests manual rows for records you already have (a NAS, a
-   router, a CNAME). Accept the ones you want with `cs dns accept <id>`; the rest stay foreign and untouched.
-4. **Approve** the review items you agree with: `cs dns pending`, then `cs dns apply <id...>` (needs a recent
-   re-auth). Reject what you do not want with `cs dns reject <id...>`; a rejection is remembered.
+3. **Import**: `hull dns import` reads the zone and suggests manual rows for records you already have (a NAS, a
+   router, a CNAME). Accept the ones you want with `hull dns accept <id>`; the rest stay foreign and untouched.
+4. **Approve** the review items you agree with: `hull dns pending`, then `hull dns apply <id...>` (needs a recent
+   re-auth). Reject what you do not want with `hull dns reject <id...>`; a rejection is remembered.
 5. When a run shows nothing you would reject, switch the mode to **auto**.
 
 ## Manual records
 
-A manual row (`cs dns manual add`, or Settings, DNS, Manual) is named relative to the zone (`nas`, or `@` for
+A manual row (`hull dns manual add`, or Settings, DNS, Manual) is named relative to the zone (`nas`, or `@` for
 the apex):
 
 - **host**: an IPv6 *suffix* such as `::20`. StackHull joins it to the host's current /64, so a prefix change moves
@@ -100,7 +100,7 @@ the apex):
 
 ## The review queue
 
-Everything StackHull will not do by itself waits in the queue (Settings, DNS, Review; `cs dns pending`): deletes,
+Everything StackHull will not do by itself waits in the queue (Settings, DNS, Review; `hull dns pending`): deletes,
 adopts and changes that touch a foreign record. A queued item is tied to the exact live record, so an approval
 never moves to a record that changed since. Approving in the panel needs a recent re-auth; the CLI on the host does not ask for one. Doctor `dns.pending_review`
 counts the waiting items.
@@ -112,8 +112,8 @@ StackHull's own) is foreign. When it is an exact copy of a record StackHull want
 TTL and MX priority) and the note names the same source, its adopt is queued with the reason
 "carries a previous owner's note (`<word>`)". It is still a review item; nothing re-stamps it by itself.
 
-- `cs dns restamp` lists those queued adopts (count, totals per type, names masked). It writes nothing.
-- `cs dns restamp --apply` prints the count, asks for confirmation (`--yes` skips the question; without a
+- `hull dns restamp` lists those queued adopts (count, totals per type, names masked). It writes nothing.
+- `hull dns restamp --apply` prints the count, asks for confirmation (`--yes` skips the question; without a
   terminal `--yes` is required, exit 2; answering no also exits 2) and approves exactly the listed items. It
   approves them by their item key, which covers the action, the wanted record and the live record, not by
   queue id: a queue id can be reused by a different change queued while you read the list, and that change is
@@ -124,11 +124,11 @@ TTL and MX priority) and the note names the same source, its adopt is queued wit
   copy is skipped with the reason and stays queued.
 - Every row that was not applied is printed with its reason (no longer queued, changed since review, refused,
   or the Cloudflare error). The command exits 0 only when every listed row was re-stamped, and 1 when any was
-  skipped or failed (exit 3: no answer in time). Run `cs dns run`, then `cs dns restamp` again to see what is left.
+  skipped or failed (exit 3: no answer in time). Run `hull dns run`, then `hull dns restamp` again to see what is left.
 - The write cap (`dns.write_cap`) does not limit an approval from the queue, so `--apply` writes every listed
   row. The CLI on the host does not ask for a re-auth; the API asks a panel session for one.
-- `cs dns restore` cannot put a previous note back. The pre-apply backup (a database row, listed by
-  `cs dns backups`) holds the records with their old notes, but a restore only writes records that carry
+- `hull dns restore` cannot put a previous note back. The pre-apply backup (a database row, listed by
+  `hull dns backups`) holds the records with their old notes, but a restore only writes records that carry
   StackHull's note in the backup: in that backup the re-stamped records were foreign, so they are not restored.
   **Restoring a backup taken before a re-stamp deletes the re-stamped records**: they now carry StackHull's
   note and the backup has no StackHull record of that identity, so the restore treats them as records to
@@ -142,7 +142,7 @@ Run `--apply` only when you mean it: it writes your zone.
 ## Backups and restore
 
 Before each apply StackHull stores a snapshot of its own records (the newest 20 are kept). List them with
-`cs dns backups`; restore with `cs dns restore <id>` (re-auth; past the write cap it needs `--force`). A
+`hull dns backups`; restore with `hull dns restore <id>` (re-auth; past the write cap it needs `--force`). A
 restore puts back StackHull-owned records only, and it never deletes a DKIM record or a TLSA pin that an approval could
 not delete either (those are skipped, with the reason in the log).
 
@@ -221,15 +221,15 @@ Cloudflare call is made for this.
 | Check | Meaning and fix |
 |---|---|
 | `dns.mode` | Which mode is on. `off` silences the other checks (`dns.token_scope` reports "DNS management is off" and makes no Cloudflare call). |
-| `dns.token_scope` | No token, an invalid token, the zone not visible (Zone:Read), or a 403 on a write (DNS:Edit). Store a valid token and run `cs dns verify`. |
-| `dns.drift` | The last run failed or left automatic changes unapplied. Run `cs dns run` and read `cs dns plan`. |
-| `dns.pending_review` | Items wait for you: `cs dns pending`. |
+| `dns.token_scope` | No token, an invalid token, the zone not visible (Zone:Read), or a 403 on a write (DNS:Edit). Store a valid token and run `hull dns verify`. |
+| `dns.drift` | The last run failed or left automatic changes unapplied. Run `hull dns run` and read `hull dns plan`. |
+| `dns.pending_review` | Items wait for you: `hull dns pending`. |
 | `dns.v4_unproven` | A name has no proven IPv4 forward (and no IPv6: it is unreachable). Fix the router's port forward; see [networking.md](../networking.md). |
 | `dns.ptr` | The reverse DNS of the mail host is not `mail.<zone>`. Set it at your provider. |
 | `dns.dnssec` | Live probe: the zone does not validate (no AD bit; usually the DS at the registrar is missing or stale), validation fails outright (fail), or the zone is unsigned while TLSA is on (warn; TLSA stays unpublished). Falls back to the cached Cloudflare fact when no resolver answers. |
 | `dns.tlsa` | Live probe of `_25._tcp.mail.<zone>`: no served pin matches the served mail key (fail), the record is absent or invalid (fail), the next rotation pin is not published (warn), or a key change is held (warn). See the rollover above. |
 | `dns.lan_rewrites` | Unscoped legacy rewrites from StackHull still exist (the next run removes them), the LAN subnet is unknown, the rules are not in sync, or a foreign rewrite conflicts. |
 | `dns.mail` | A mail record does not follow Stalwart (a DKIM read failed, MTA-STS not served). |
-| `dns.old_zone` | A domain change left a zone behind that may still hold StackHull records (warn; silent while DNS is `off`). List them with `cs dns old-zone`, remove what you no longer want in Cloudflare, then `cs dns old-zone --forget`. |
+| `dns.old_zone` | A domain change left a zone behind that may still hold StackHull records (warn; silent while DNS is `off`). List them with `hull dns old-zone`, remove what you no longer want in Cloudflare, then `hull dns old-zone --forget`. |
 
-A check that says the DNS run is stale or has not run means the schedule has not fired yet: `cs dns run`.
+A check that says the DNS run is stale or has not run means the schedule has not fired yet: `hull dns run`.

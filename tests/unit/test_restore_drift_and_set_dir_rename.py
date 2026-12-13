@@ -51,7 +51,7 @@ class Containers:
         self.found = found
 
     def list_containers(self, labels, all=True):
-        return self.found if labels[PROJECT_LABEL] == "cs-alpha" else []
+        return self.found if labels[PROJECT_LABEL] == "hull-alpha" else []
 
 
 @pytest.fixture
@@ -76,7 +76,7 @@ def alpha(dep, *, state="running", rhash=None):
 
 
 def doctor(state):
-    db = Database(state / "cs.db")
+    db = Database(state / "hull.db")
     try:
         return drift.check_apps_drift(SimpleNamespace(db=db))
     finally:

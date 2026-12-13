@@ -88,7 +88,7 @@ def test_a_shared_member_golden_joins_the_shared_gluetun_and_keeps_nothing_of_it
     assert not {"ports", "networks", "extra_hosts"} & set(app)
     assert app["depends_on"] == {"qbittorrent-exporter": {"condition": "service_started"}}
     # the exporter is the one part that stays outside the namespace, on the StackHull and observe networks
-    assert set(svcs["qbittorrent-exporter"]["networks"]) == {"stackhull", "cs-observe"}
+    assert set(svcs["qbittorrent-exporter"]["networks"]) == {"stackhull", "hull-observe"}
 
 
 def test_a_shared_member_with_its_own_address_refuses_the_render():
@@ -111,15 +111,15 @@ def test_the_three_member_tunnel_golden_carries_the_union():
     result = render_shared_vpn(TUNNEL, members, Settings.model_validate(SETTINGS), KEY)
     compare("vpn-shared-3", result.compose_yaml)
     doc = yaml.safe_load(result.compose_yaml)
-    assert doc["name"] == "cs-vpn" and set(doc["services"]) == {vpn.SHARED_SERVICE}
+    assert doc["name"] == "hull-vpn" and set(doc["services"]) == {vpn.SHARED_SERVICE}
     g = doc["services"][vpn.SHARED_SERVICE]
-    assert g["container_name"] == "cs-vpn-gluetun"
+    assert g["container_name"] == "hull-vpn-gluetun"
     assert g["networks"]["stackhull"]["aliases"] == ["autobrr", "prowlarr", "qbittorrent"]
     assert g["environment"]["FIREWALL_OUTBOUND_SUBNETS"].count("192.168.1.0/24") == 1  # deduplicated
     assert "10.10.0.0/24" in g["environment"]["FIREWALL_OUTBOUND_SUBNETS"]
     published = {(p["target"], p["protocol"]) for p in g["ports"]}
     assert not {(42069, "tcp"), (42069, "udp")} & published  # a p2p port is never published
-    assert result.env_vars == {"CS_SECRET__VPN_WIREGUARD_PRIVATE_KEY": "vpn.wireguard_private_key"}
+    assert result.env_vars == {"HULL_SECRET__VPN_WIREGUARD_PRIVATE_KEY": "vpn.wireguard_private_key"}
     assert render_shared_vpn(TUNNEL, members[::-1], Settings.model_validate(SETTINGS), KEY).compose_yaml \
         == result.compose_yaml  # member order never changes the render
 
@@ -142,7 +142,7 @@ def srt(life, monkeypatch):
 
     def compose_up(project, stack_dir, **kw):
         res = up(project, stack_dir, **kw)
-        if str(project) == "cs-vpn" and res.ok and rt.docker.inspect_container(vpn.SHARED_CONTAINER):
+        if str(project) == "hull-vpn" and res.ok and rt.docker.inspect_container(vpn.SHARED_CONTAINER):
             rt.docker.set_health(vpn.SHARED_CONTAINER, rt.docker.tunnel_health)
         return res
 
@@ -209,17 +209,17 @@ def test_the_tunnel_is_never_recreated_without_its_lock(srt, monkeypatch):
 def test_a_join_stops_main_then_the_apps_old_own_gluetun_and_keeps_it(srt):
     member(srt, "a")
     old_id = "ab" * 32  # Docker records container:<64-hex id> for a compose service: network
-    srt.docker.add_container("cs-a-gluetun", project="cs-a", service="a-gluetun",
+    srt.docker.add_container("hull-a-gluetun", project="hull-a", service="a-gluetun",
                              labels={"io.stackhull.managed": "true"}, inspect_extra={"Id": old_id})
-    srt.docker.add_container("cs-a", project="cs-a", service="a", labels=MANAGED,
+    srt.docker.add_container("hull-a", project="hull-a", service="a", labels=MANAGED,
                              inspect_extra={"HostConfig": {"NetworkMode": f"container:{old_id}"}})
     change = shared_vpn.reconcile(StubCtx(srt), "a")
     calls = [(c.method, c.args.get("name") or c.args.get("project")) for c in srt.docker.calls]
-    assert change.stopped == ["cs-a", "cs-a-gluetun"] and change.modes[shared_vpn.STALE] == old_id
-    assert calls.index(("stop_container", "cs-a")) < calls.index(("stop_container", "cs-a-gluetun")) < calls.index(
-        ("compose_up", "cs-vpn"))
+    assert change.stopped == ["hull-a", "hull-a-gluetun"] and change.modes[shared_vpn.STALE] == old_id
+    assert calls.index(("stop_container", "hull-a")) < calls.index(("stop_container", "hull-a-gluetun")) < calls.index(
+        ("compose_up", "hull-vpn"))
     assert "remove_container" not in {c[0] for c in calls}  # only a redeploy whose gate passed removes it
-    assert not srt.docker.inspect_container("cs-a-gluetun")["State"]["Running"]
+    assert not srt.docker.inspect_container("hull-a-gluetun")["State"]["Running"]
 
 
 def test_a_failed_up_puts_the_previous_tunnel_back(srt):
@@ -244,11 +244,11 @@ def test_the_cascade_restarts_and_gates_every_running_member_and_reports_all_fai
     def restart(ctx, app_id):
         seen.append(("restart", app_id))
         if app_id == "a":
-            raise LifecycleError("cs-a did not restart")
+            raise LifecycleError("hull-a did not restart")
 
     monkeypatch.setattr(shared_vpn, "restart_onto_namespace", restart)
     monkeypatch.setattr(shared_vpn, "health_gate", lambda ctx, m, **kw: seen.append(("gate", m.id)))
-    with pytest.raises(LifecycleError, match="a: cs-a did not restart"):
+    with pytest.raises(LifecycleError, match="a: hull-a did not restart"):
         shared_vpn.cascade(StubCtx(srt), shared_vpn.Change("x", ["a", "b", "c"], []))
     assert seen == [("restart", "a"), ("restart", "b"), ("gate", "b")]  # c stays stopped
 
@@ -296,13 +296,13 @@ def test_a_remove_leaves_the_tunnel_after_the_ports_are_released(life, monkeypat
 
 def test_a_member_probes_through_the_shared_gluetun(srt):
     member(srt, "a")
-    shared_vpn._record(srt, ["a"])  # the last cs-vpn render carried it
+    shared_vpn._record(srt, ["a"])  # the last hull-vpn render carried it
     assert health.gluetun_of(srt, "a") == vpn.SHARED_CONTAINER
     assert health.gluetun_of(srt, "c") == vpn.SHARED_CONTAINER  # the only tunnel there is
     net = srt.settings.network.name
-    srt.docker.add_container(vpn.SHARED_CONTAINER, project="cs-vpn", service=vpn.SHARED_SERVICE, networks=[net])
+    srt.docker.add_container(vpn.SHARED_CONTAINER, project="hull-vpn", service=vpn.SHARED_SERVICE, networks=[net])
     info = {"HostConfig": {"NetworkMode": f"container:{vpn.SHARED_CONTAINER}"}, "NetworkSettings": {"Networks": {}}}
-    assert health._address(srt, "cs-a", info) == "127.0.0.1"  # the namespace it joined
+    assert health._address(srt, "hull-a", info) == "127.0.0.1"  # the namespace it joined
 
 
 def test_doctor_fails_while_members_have_no_running_healthy_tunnel(srt):
@@ -312,7 +312,7 @@ def test_doctor_fails_while_members_have_no_running_healthy_tunnel(srt):
     shared_vpn._record(srt, ["a"])
     got = preflight.check_vpn_shared(ctx)
     assert (got.id, got.status) == ("vpn.shared", "fail") and "missing" in got.summary
-    srt.docker.add_container(vpn.SHARED_CONTAINER, project="cs-vpn", service=vpn.SHARED_SERVICE)
+    srt.docker.add_container(vpn.SHARED_CONTAINER, project="hull-vpn", service=vpn.SHARED_SERVICE)
     srt.docker.set_health(vpn.SHARED_CONTAINER, "healthy")
     assert preflight.check_vpn_shared(ctx).status == "ok"
 
@@ -406,12 +406,12 @@ def test_a_tunnel_that_never_becomes_healthy_times_out_and_the_join_is_rolled_ba
     monkeypatch.setattr(shared_vpn, "_clock", lambda: next(ticks), raising=False)
     monkeypatch.setattr(shared_vpn, "_sleep", lambda s: None, raising=False)
     member(srt, "a")
-    srt.docker.add_container("cs-a-gluetun", project="cs-a", service="a-gluetun", labels=MANAGED)
+    srt.docker.add_container("hull-a-gluetun", project="hull-a", service="a-gluetun", labels=MANAGED)
     srt.docker.tunnel_health = "starting"
     with pytest.raises(HealthGateFailed, match="starting"):
         shared_vpn.reconcile(StubCtx(srt), "a")
     assert shared_vpn.deployed(srt) == [] and not (srt.paths.stacks / "vpn").exists()
-    assert srt.docker.inspect_container("cs-a-gluetun")["State"]["Running"]  # back up: the join failed
+    assert srt.docker.inspect_container("hull-a-gluetun")["State"]["Running"]  # back up: the join failed
 
 
 def test_a_member_that_turned_its_vpn_off_stays_on_the_tunnel_until_its_own_job(srt):
@@ -473,13 +473,13 @@ def test_a_mount_check_error_is_collected_and_the_cascade_goes_on(srt, monkeypat
 
 def test_a_rolled_back_join_starts_the_old_own_gluetun_it_stopped_again(srt):
     member(srt, "a")
-    srt.docker.add_container("cs-a-gluetun", project="cs-a", service="a-gluetun", labels=MANAGED)
+    srt.docker.add_container("hull-a-gluetun", project="hull-a", service="a-gluetun", labels=MANAGED)
     srt.docker.fail_next("compose_up", srt.docker._result(False, ["synthetic failure"], None))
     with pytest.raises(LifecycleError):
         shared_vpn.reconcile(StubCtx(srt), "a")
     calls = [(c.method, c.args.get("name")) for c in srt.docker.calls]
-    assert ("start_container", "cs-a-gluetun") in calls and "remove_container" not in {c[0] for c in calls}
-    assert srt.docker.inspect_container("cs-a-gluetun")["State"]["Running"]
+    assert ("start_container", "hull-a-gluetun") in calls and "remove_container" not in {c[0] for c in calls}
+    assert srt.docker.inspect_container("hull-a-gluetun")["State"]["Running"]
 
 
 def test_setting_a_members_edge_takes_the_tunnel_locks(srt):
@@ -524,7 +524,7 @@ def test_a_rollback_removes_a_port_filter_the_failed_attempt_added(srt):
     stack = srt.paths.stacks / "vpn"
     (stack / "files").mkdir(parents=True)
     (stack / "files" / "post-rules.txt").write_bytes(b"# the failed attempt's filter\n")
-    snap = {"compose.yml": b"name: cs-vpn\n", ".env": b"", "files/post-rules.txt": None}  # no filter before
+    snap = {"compose.yml": b"name: hull-vpn\n", ".env": b"", "files/post-rules.txt": None}  # no filter before
     shared_vpn.rollback(ctx, shared_vpn.Change("b", [], [], snap))
     assert not (stack / "files" / "post-rules.txt").exists() and (stack / "compose.yml").is_file()
 
@@ -575,7 +575,7 @@ def test_an_update_refuses_a_pending_shared_vpn_change(srt):  # L4a
     assert shared_vpn.member_pending(srt, "a") is False
     srt.db.connection().execute("UPDATE ports SET host_port = host_port + 1 WHERE app_id = 'a'")
     srt.db.connection().commit()
-    assert refused("a")  # its rows moved away from what cs-vpn publishes
+    assert refused("a")  # its rows moved away from what hull-vpn publishes
     srt.db.connection().execute("UPDATE ports SET host_port = host_port - 1 WHERE app_id = 'a'")
     srt.db.connection().commit()
     member(srt, "a", {"enabled": False})
@@ -634,22 +634,22 @@ def test_only_the_recorded_member_list_puts_an_app_on_the_shared_gluetun(srt):
     assert not health.on_shared(srt, "b") and health.pending_join(srt, "b")  # a rolled-back joiner too
 
 
-# --- Docker pins container:cs-vpn-gluetun by id; a joiner's main publishes its own ports ---------------
+# --- Docker pins container:hull-vpn-gluetun by id; a joiner's main publishes its own ports ---------------
 
 
 def on_tunnel(rt, app_id, status="running"):
-    """Create the member's main container as its render does: ``network_mode: container:cs-vpn-gluetun``."""
+    """Create the member's main container as its render does: ``network_mode: container:hull-vpn-gluetun``."""
     stack = rt.paths.stacks / app_id
     stack.mkdir(parents=True, exist_ok=True)
     (stack / "compose.yml").write_text(yaml.safe_dump({"services": {app_id: {
-        "container_name": f"cs-{app_id}", "image": "example.com/app:1", "labels": MANAGED,
+        "container_name": f"hull-{app_id}", "image": "example.com/app:1", "labels": MANAGED,
         "network_mode": f"container:{vpn.SHARED_CONTAINER}"}}}))  # fmt: skip
     assert rt.docker.compose_up(ProjectName.for_app(app_id), stack).ok
-    rt.docker.containers[f"cs-{app_id}"].status = status
+    rt.docker.containers[f"hull-{app_id}"].status = status
 
 
 def joined(rt, app_id):
-    return rt.docker.inspect_container(f"cs-{app_id}")["HostConfig"]["NetworkMode"]
+    return rt.docker.inspect_container(f"hull-{app_id}")["HostConfig"]["NetworkMode"]
 
 
 def tunnel_id(rt):
@@ -657,12 +657,12 @@ def tunnel_id(rt):
 
 
 def recreate_then_fail(rt, monkeypatch):
-    """The VM failure: the next cs-vpn up recreates cs-vpn-gluetun, then cannot bind a port."""
+    """The VM failure: the next hull-vpn up recreates hull-vpn-gluetun, then cannot bind a port."""
     up, box = rt.docker.compose_up, {"armed": True}
 
     def compose_up(project, stack_dir, **kw):
         res = up(project, stack_dir, **kw)
-        if str(project) == "cs-vpn" and box.pop("armed", False):
+        if str(project) == "hull-vpn" and box.pop("armed", False):
             return rt.docker._result(False, ["Bind for 0.0.0.0:42069 failed: port is already allocated"], None)
         return res
 
@@ -672,22 +672,22 @@ def recreate_then_fail(rt, monkeypatch):
 def test_a_joiner_with_direct_ports_stops_its_main_before_up_and_is_left_stopped_on_rollback(srt, monkeypatch):
     ctx = StubCtx(srt)
     member(srt, "a")
-    srt.docker.add_container("cs-a", project="cs-a", service="a", labels=MANAGED,
-                               inspect_extra={"HostConfig": {"NetworkMode": "container:cs-a-gluetun"}})  # an old own one
+    srt.docker.add_container("hull-a", project="hull-a", service="a", labels=MANAGED,
+                               inspect_extra={"HostConfig": {"NetworkMode": "container:hull-a-gluetun"}})  # an old own one
     seen = []
     monkeypatch.setattr(shared_vpn, "require_app_mounts", lambda c, a, **kw: seen.append(("mounts", a)))
     srt.docker.fail_next("compose_up", srt.docker._result(False, ["port is already allocated"], None))
     with pytest.raises(LifecycleError):
         shared_vpn.reconcile(ctx, "a")
     calls = [(c.method, c.args.get("name") or c.args.get("project")) for c in srt.docker.calls]
-    assert calls.index(("stop_container", "cs-a")) < calls.index(("compose_up", "cs-vpn"))
-    assert ("start_container", "cs-a") not in calls  # its own gluetun is gone: no live tunnel (fail closed)
-    assert not srt.docker.inspect_container("cs-a")["State"]["Running"]
-    assert any("stopping cs-a to free its ports" in line for line in ctx.lines)
+    assert calls.index(("stop_container", "hull-a")) < calls.index(("compose_up", "hull-vpn"))
+    assert ("start_container", "hull-a") not in calls  # its own gluetun is gone: no live tunnel (fail closed)
+    assert not srt.docker.inspect_container("hull-a")["State"]["Running"]
+    assert any("stopping hull-a to free its ports" in line for line in ctx.lines)
     assert any("left stopped" in line for line in ctx.lines)
     srt.docker.calls.clear()
-    srt.docker.containers["cs-a"].status = "running"  # the operator started it again
-    assert shared_vpn.reconcile(ctx, "a").stopped == ["cs-a"]  # the join that works stops it too
+    srt.docker.containers["hull-a"].status = "running"  # the operator started it again
+    assert shared_vpn.reconcile(ctx, "a").stopped == ["hull-a"]  # the join that works stops it too
 
 
 def test_the_cascade_recreates_a_member_onto_the_recreated_tunnel(srt, monkeypatch):
@@ -702,7 +702,7 @@ def test_the_cascade_recreates_a_member_onto_the_recreated_tunnel(srt, monkeypat
     srt.docker.calls.clear()
     shared_vpn.cascade(ctx, change)
     calls = [(c.method, c.args.get("project"), c.args.get("services")) for c in srt.docker.calls]
-    assert ("compose_recreate", "cs-a", ["a"]) in calls and "compose_restart" not in {c[0] for c in calls}
+    assert ("compose_recreate", "hull-a", ["a"]) in calls and "compose_restart" not in {c[0] for c in calls}
     assert joined(srt, "a") == f"container:{tunnel_id(srt)}" and not health.namespace_gone(srt, "a")
 
 
@@ -712,17 +712,17 @@ def test_a_rollback_recreates_every_member_onto_the_restored_tunnel(srt, monkeyp
     shared_vpn.reconcile(ctx, "a")
     on_tunnel(srt, "a")
     member(srt, "b")
-    srt.docker.add_container("cs-b", project="cs-b", service="b", labels=MANAGED,
-                             inspect_extra={"HostConfig": {"NetworkMode": "container:cs-b-gluetun"}})  # an old own one
+    srt.docker.add_container("hull-b", project="hull-b", service="b", labels=MANAGED,
+                             inspect_extra={"HostConfig": {"NetworkMode": "container:hull-b-gluetun"}})  # an old own one
     recreate_then_fail(srt, monkeypatch)
     srt.docker.calls.clear()
-    with pytest.raises(LifecycleError, match="compose up failed for cs-vpn"):
+    with pytest.raises(LifecycleError, match="compose up failed for hull-vpn"):
         shared_vpn.reconcile(ctx, "b")
     methods = [c.method for c in srt.docker.calls]
     assert "compose_recreate" in methods and "compose_restart" not in methods
     assert joined(srt, "a") == f"container:{tunnel_id(srt)}"
-    assert srt.docker.inspect_container("cs-a")["State"]["Running"]
-    assert not srt.docker.inspect_container("cs-b")["State"]["Running"]  # fail closed: its old tunnel is gone
+    assert srt.docker.inspect_container("hull-a")["State"]["Running"]
+    assert not srt.docker.inspect_container("hull-b")["State"]["Running"]  # fail closed: its old tunnel is gone
     assert shared_vpn.deployed(srt) == ["a"] and not any("warning" in line for line in ctx.lines)
 
 
@@ -731,7 +731,7 @@ def test_fix_namespace_recreates_a_shared_member_on_a_dead_namespace(srt):
     member(srt, "a")
     shared_vpn.reconcile(ctx, "a")
     on_tunnel(srt, "a", status="exited")  # the VM's prowlarr: Exited (128) on a deleted gluetun's id
-    srt.docker.containers["cs-a"].joins = "0" * 64
+    srt.docker.containers["hull-a"].joins = "0" * 64
     assert health.namespace_gone(srt, "a") and not health.namespace_stale(srt, "a")  # stale misses it
     redeploy.fix_namespace(ctx, "a")
     assert "compose_restart" not in [c.method for c in srt.docker.calls]
@@ -746,18 +746,18 @@ def test_doctor_flags_an_exited_member_stranded_on_a_replaced_tunnel_and_says_re
     shared_vpn.reconcile(StubCtx(srt), "a")
     on_tunnel(srt, "a")
     assert preflight.check_vpn_namespace(ctx).status == "ok"  # on the current tunnel
-    srt.docker.containers["cs-a"].status, srt.docker.containers["cs-a"].joins = "exited", "0" * 64
+    srt.docker.containers["hull-a"].status, srt.docker.containers["hull-a"].joins = "exited", "0" * 64
     got = preflight.check_vpn_namespace(ctx)
     assert (got.status, got.data) == ("warn", {"apps": ["a"]}), got
-    assert got.hint == "Redeploy a (cs redeploy a)"
+    assert got.hint == "Redeploy a (hull redeploy a)"
 
 
 def test_a_member_on_a_dead_namespace_is_healed_by_its_own_redeploy(life, monkeypatch, port):
     rt = life.build(a={"port": port})
     install_app(StubCtx(rt), "a")
-    rt.docker.add_container(vpn.SHARED_CONTAINER, project="cs-vpn", service=vpn.SHARED_SERVICE)
+    rt.docker.add_container(vpn.SHARED_CONTAINER, project="hull-vpn", service=vpn.SHARED_SERVICE)
     shared_vpn._record(rt, ["a"])
-    rt.docker.containers["cs-a"].joins, rt.docker.containers["cs-a"].status = "0" * 64, "exited"
+    rt.docker.containers["hull-a"].joins, rt.docker.containers["hull-a"].status = "0" * 64, "exited"
     monkeypatch.setattr(shared_vpn, "reconcile", lambda c, app_id, **kw: None)  # the tunnel itself is current
     monkeypatch.setattr(redeploy, "health_gate", lambda c, m, **kw: None)
     ctx = StubCtx(rt)
@@ -765,7 +765,7 @@ def test_a_member_on_a_dead_namespace_is_healed_by_its_own_redeploy(life, monkey
     redeploy_app(ctx, "a")
     methods = [c.method for c in rt.docker.calls]
     assert methods.index("compose_recreate") < methods.index("compose_up")  # up alone cannot start it there
-    assert rt.docker.inspect_container("cs-a")["State"]["Running"] and not health.namespace_gone(rt, "a")
+    assert rt.docker.inspect_container("hull-a")["State"]["Running"] and not health.namespace_gone(rt, "a")
 
 
 def test_vpn_redeploy_heals_stuck_members_and_skips_stopped_and_held_ones(srt, monkeypatch):
@@ -775,7 +775,7 @@ def test_vpn_redeploy_heals_stuck_members_and_skips_stopped_and_held_ones(srt, m
     shared_vpn.reconcile(ctx, "a")
     for a in ("a", "b", "c"):
         on_tunnel(srt, a, status="exited")
-        srt.docker.containers[f"cs-{a}"].joins = "0" * 64
+        srt.docker.containers[f"hull-{a}"].joins = "0" * 64
     shared_vpn._record(srt, ["a", "b", "c"])
     records.set_desired_state(srt.db, "c", "stopped")
     monkeypatch.setattr(shared_vpn, "reconcile", lambda c, app_id, **kw: None)
@@ -790,7 +790,7 @@ def test_vpn_redeploy_heals_stuck_members_and_skips_stopped_and_held_ones(srt, m
     monkeypatch.setattr(shared_vpn, "health_gate", lambda c, m, **kw: seen.append(("gate", m.id)))
     shared_vpn._redeploy_job(ctx, {})
     assert seen == [("recreate", "a"), ("gate", "a")]  # c stays stopped, b is held
-    assert any("still on a replaced cs-vpn-gluetun: a, b, c" in line for line in ctx.lines)
+    assert any("still on a replaced hull-vpn-gluetun: a, b, c" in line for line in ctx.lines)
 
 
 # --- a rolled-back reconcile keeps the stored settings pending ------------------------------------
@@ -884,7 +884,7 @@ def test_the_endpoint_comparison_normalises_and_ignores_set_flags():
     assert not vpn.needs_reauth(stored, {"enabled": True, "mode": "shared"}) and not vpn.needs_reauth(stored, None)
 
 
-# --- cs-vpn joins a member's internal sidecar network ---------------------------------------
+# --- hull-vpn joins a member's internal sidecar network ---------------------------------------
 
 
 def test_the_sidecar_network_is_created_before_cs_vpn_joins_it_and_dropped_on_remove():
@@ -906,14 +906,14 @@ def test_the_sidecar_network_is_created_before_cs_vpn_joins_it_and_dropped_on_re
                          settings=Settings.model_validate(SETTINGS))  # fmt: skip
     ctx = SimpleNamespace(runtime=rt, log=logs.append)
     shared_vpn.ensure_sidecar_networks(ctx, ["paperless", "qbittorrent"])
-    net = docker.network_inspect("cs-paperless-vpn")
+    net = docker.network_inspect("hull-paperless-vpn")
     assert net["Internal"] is True and net["IPAM"]["Config"][0]["Subnet"] == "10.98.7.0/24"
-    assert net["Labels"]["com.docker.compose.project"] == "cs-paperless"
-    assert docker.network_inspect("cs-qbittorrent-vpn") is None  # no sidecars: no network
+    assert net["Labels"]["com.docker.compose.project"] == "hull-paperless"
+    assert docker.network_inspect("hull-qbittorrent-vpn") is None  # no sidecars: no network
     shared_vpn.ensure_sidecar_networks(ctx, ["paperless"])  # idempotent
     assert len(logs) == 1
     shared_vpn.drop_sidecar_network(ctx, "paperless")
-    assert docker.network_inspect("cs-paperless-vpn") is None
+    assert docker.network_inspect("hull-paperless-vpn") is None
     shared_vpn.drop_sidecar_network(ctx, "qbittorrent")  # nothing to do, nothing asked of Docker
 
 
@@ -946,7 +946,7 @@ def test_vpn_pending_is_registered_for_the_doctor():
 
 
 def healthy_restore(rt, monkeypatch):
-    """The new tunnel comes up unhealthy; the restored one (the next cs-vpn up) is healthy again."""
+    """The new tunnel comes up unhealthy; the restored one (the next hull-vpn up) is healthy again."""
     up = rt.docker.compose_up
 
     def flip(project, stack_dir, **kw):

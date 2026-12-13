@@ -365,7 +365,7 @@ class Secrets:
 
 
 class Docker:
-    """The app's own containers only (project ``cs-<id>``)."""
+    """The app's own containers only (project ``hull-<id>``)."""
 
     def __init__(self, ctx: HookContext, docker: Any) -> None:
         self._c, self._d = ctx, docker
@@ -414,7 +414,7 @@ class Docker:
 
         The main container must be stopped first (the store is single-writer). ``env`` goes to the daemon only:
         it is in no rendered file, deployment row or job parameter, and every value is added to the scrub list.
-        The helper is named ``cs-<id>-bootstrap`` and labelled ``io.stackhull.helper=<id>`` so a
+        The helper is named ``hull-<id>-bootstrap`` and labelled ``io.stackhull.helper=<id>`` so a
         leftover of a crashed run can be found; one is removed before a new one starts.
 
         ``pause`` names an own container stopped for the helper's lifetime. It is started again and the helper is
@@ -912,7 +912,7 @@ def _trusted(own: Any, core: Any) -> tuple[str, ...]:
     Traefik sits on core and on every stack net, and a shared-VPN member keeps gluetun's core aliases, so Traefik may
     reach a segmented app from either: own stack subnets first, then core's (what 1.6.1 trusted), no duplicates.
     Each network's gateway is left out through the same ``open_network`` the file templates use: the recorded one,
-    else the address the network was created on (``cs setup`` records none for core).
+    else the address the network was created on (``hull setup`` records none for core).
     """
     out: list[str] = []
     for view in (own, core):

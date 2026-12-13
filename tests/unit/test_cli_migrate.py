@@ -1,4 +1,4 @@
-"""``cs migrate --dry-run``: in-process, read-only, no state dir needed."""
+"""``hull migrate --dry-run``: in-process, read-only, no state dir needed."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from stackhull.migrate.v1_reader import detect_v1
 
 @pytest.fixture
 def mig(tmp_path, monkeypatch):
-    """Run ``cs migrate`` over the synthetic v1 install with no manager state dir."""
+    """Run ``hull migrate`` over the synthetic v1 install with no manager state dir."""
     fx = build_v1(tmp_path)
     add_app(fx, "Autobrr")  # its manifest is taken out of the registry below: the one blocker these tests rely on
     trimmed = registry_without("autobrr")
@@ -39,7 +39,7 @@ def test_json_without_state_dir_has_blockers_and_stores_nothing(mig, capsys):
     code = mig.run("--dry-run", "--json", "--v1-state", str(mig.fx.state_path))
     data = json.loads(capsys.readouterr().out)
     assert code == 2 and data["blockers"]
-    assert data["stored"] is False and "cs setup" in data["stored_hint"]
+    assert data["stored"] is False and "hull setup" in data["stored_hint"]
     assert not mig.mgr.exists() and not mig.mgr.parent.exists()
 
 
@@ -97,7 +97,7 @@ def test_existing_state_dir_stores_the_report_and_prints_its_id(mig, capsys):
     assert mig.run("--dry-run", "--json", "--v1-state", str(mig.fx.state_path)) == 2
     data = json.loads(capsys.readouterr().out)
     assert data["stored"] is True and "stored_hint" not in data
-    db = Database(mig.mgr / "cs.db")
+    db = Database(mig.mgr / "hull.db")
     try:
         stored = reports.get_report(db, data["id"])
         assert stored["stored"] is True and stored["plan_hash"] == data["plan_hash"]
@@ -111,7 +111,7 @@ def test_an_unopenable_db_falls_back_to_not_stored(mig, capsys):
     assert mig.run("--dry-run", "--json", "--v1-state", str(mig.fx.state_path)) == 2
     captured = capsys.readouterr()
     data = json.loads(captured.out)
-    assert data["stored"] is False and "cs setup" in data["stored_hint"]
+    assert data["stored"] is False and "hull setup" in data["stored_hint"]
     assert "could not be stored" in captured.err
     assert [p.name for p in mig.mgr.iterdir()] == ["cs.db"]
 
@@ -155,7 +155,7 @@ def test_a_retired_v1_exits_one_before_reading_the_state_file_and_stores_nothing
     forbid_state_file(monkeypatch, fx.state_path)
     assert mig.run("--dry-run") == 1
     cap = capsys.readouterr()
-    assert cap.out == "" and "already migrated" in cap.err and "cs doctor --preflight" in cap.err
+    assert cap.out == "" and "already migrated" in cap.err and "hull doctor --preflight" in cap.err
     assert not (mig.mgr / "cs.db").exists()
 
 

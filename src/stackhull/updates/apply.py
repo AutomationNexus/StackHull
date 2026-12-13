@@ -567,7 +567,7 @@ class _Update:
 
     def _put_stack(self) -> None:
         """Replace ``stacks/<app>/`` with the snapshot copy."""
-        tmp = self.stack.with_name(f".cs-roll-{self.id}-{self.ctx.job_id}")
+        tmp = self.stack.with_name(f".hull-roll-{self.id}-{self.ctx.job_id}")
         shutil.rmtree(tmp, ignore_errors=True)
         _copy_tree(self.snap / "stack", tmp)
         shutil.rmtree(self.stack, ignore_errors=True)
@@ -603,7 +603,7 @@ class _Update:
         self.started = True
         kw = {"pull_never": True} if pull_never else {}
         if namespace_gone(rt, self.id):  # an unchanged stopped member only "starts", which Docker refuses
-            ctx.log(f"{self.id} was created on a cs-vpn-gluetun that is gone; recreating it onto the current one")
+            ctx.log(f"{self.id} was created on a hull-vpn-gluetun that is gone; recreating it onto the current one")
             res = rt.docker.compose_recreate(ProjectName.for_app(self.id), self.stack, [self.id], on_line=ctx.log)
             if not res.ok:
                 raise _Step("recreate", "compose recreate failed: " + redact(" ".join(res.output_tail[-2:])))
@@ -689,8 +689,8 @@ class _Update:
         live, name = run._app_base(self.rt, self.id)[0], self.m.name
         mount = live.is_dir() and os.path.ismount(live)
         where = live if mount else live.parent
-        stage = where / f".cs-restore-{name}-{self.ctx.job_id}"
-        pre = where / f".cs-pre-restore-{name}-{self.ctx.job_id}"
+        stage = where / f".hull-restore-{name}-{self.ctx.job_id}"
+        pre = where / f".hull-pre-restore-{name}-{self.ctx.job_id}"
         lchown = restore.lchown_fn()
         shutil.rmtree(stage, ignore_errors=True)
         try:
@@ -751,7 +751,7 @@ class _Update:
             self._emit("update_failed", error="rollback", reason=failure.cls)
             self._done("update.rollback_failed", reason=failure.cls)
             prune_snapshots(rt, self.id, ctx.job_id)
-            raise UpdateFailed(f"the rollback of {self.id} failed; run `cs update {self.id} --rollback` "
+            raise UpdateFailed(f"the rollback of {self.id} failed; run `hull update {self.id} --rollback` "
                                "after fixing the cause") from None
         records.mark_rolled_back(rt.db, self.dep_id)
         self._mark(f"error:{failure.cls}")
@@ -1162,7 +1162,7 @@ class _Rollback(_Update):
             self._emit("update_failed", error="rollback", reason="manual")
             self._done("update.rollback_failed")
             raise UpdateFailed(f"the rollback of {self.id} failed; fix the cause and run "
-                               f"`cs update {self.id} --rollback` again") from None
+                               f"`hull update {self.id} --rollback` again") from None
         now, was = snap["image_refs"], self.active.image_refs
         with rt.db.transaction() as conn:
             if row["id"] != self.active.id:

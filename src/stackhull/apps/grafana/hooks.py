@@ -7,7 +7,7 @@ reconciler does after ``link_*``; ``unlink_*`` restarts here). Removing a provis
 datasource, so an unlink replaces the file with one that holds only ``deleteDatasources`` (by name and org). That file
 is a no-op once the datasource is gone, survives every restart and is replaced by the next link of the same provider.
 
-The ``alert-sink`` link writes ``alerting/cs-<provider>.yml``: a webhook contact point that carries the provider's
+The ``alert-sink`` link writes ``alerting/<tag>-<provider>.yml``: a webhook contact point that carries the provider's
 credential, so the file is written with the secret flag. StackHull never provisions a notification policy (a provisioned one
 takes over Grafana's whole policy tree and makes it read-only in the UI): the operator picks the contact point as the
 default one, which the app's checklist says. An unlink writes ``deleteContactPoints`` for the same uid.
@@ -23,8 +23,10 @@ import stackhull.links.observe as obs
 def _link(ctx, provider, kind, *, default):
     if not provider.port:
         raise LinkFailed(f"{provider.name} has no port to read")
-    ctx.files.write("stack", obs.datasource_file(provider.id),
-                    obs.datasource(provider.id, provider.name, kind, provider.url, default=default))  # fmt: skip
+    rel = obs.datasource_file(provider.id)
+    retire = obs.retire_old(ctx, rel)  # a host that ran a pre-rename release: the old file goes, the old entry with it
+    ctx.files.write("stack", rel,
+                    obs.datasource(provider.id, provider.name, kind, provider.url, default=default, retire=retire))  # fmt: skip
     return [ManagedRef("datasource", naming.grafana_uid(provider.id), provider.name)]
 
 
@@ -54,7 +56,7 @@ def unlink_log_store(ctx, provider):
 
 
 def link_alert_sink(ctx, provider):
-    """Provision a webhook contact point that posts to the sink's ``cs-grafana`` topic with its credential."""
+    """Provision a webhook contact point that posts to the sink's ``hull-grafana`` topic with its credential."""
     entry = provider.provides
     port = (entry.port if entry is not None else None) or provider.port
     if not port:
@@ -73,12 +75,14 @@ def link_alert_sink(ctx, provider):
         if not auth.scheme:  # Grafana always sends "<scheme> <credential>"
             raise LinkFailed(f"{provider.name}: an alert-sink credential without a scheme is not supported")
         scheme = auth.scheme
+    rel = obs.contact_point_file(provider.id)
+    retire = obs.retire_old(ctx, rel)
     try:
         url = obs.contact_point_url(provider.alias, port, entry.path if entry is not None else None)
-        text = obs.contact_point(provider.id, provider.name, url, scheme=scheme, credentials=credentials)
+        text = obs.contact_point(provider.id, provider.name, url, scheme=scheme, credentials=credentials, retire=retire)
     except ValueError as e:
         raise LinkFailed(f"{provider.name}: {e}") from None
-    ctx.files.write("stack", obs.contact_point_file(provider.id), text, secret=True)
+    ctx.files.write("stack", rel, text, secret=True)  # fmt: skip
     return [ManagedRef("contact-point", naming.grafana_uid(provider.id), provider.name)]
 
 

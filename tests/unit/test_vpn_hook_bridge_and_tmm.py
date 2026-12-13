@@ -22,24 +22,24 @@ def _rt(daemon):
 def test_a_vpn_routed_app_resolves_to_the_shared_gluetun():  # the only gluetun
     d = FakeDocker()
     d.add_network("cs", subnets=["172.20.0.0/24"])
-    d.add_container("cs-prowlarr", project="cs-prowlarr", service="main", labels={MANAGED_LABEL: "true"},
-                    inspect_extra={"HostConfig": {"NetworkMode": "container:cs-vpn-gluetun"}})  # no networks of its own
-    d.add_container("cs-vpn-gluetun", project="cs-vpn", service="vpn-gluetun", networks=["cs"],
+    d.add_container("hull-prowlarr", project="hull-prowlarr", service="main", labels={MANAGED_LABEL: "true"},
+                    inspect_extra={"HostConfig": {"NetworkMode": "container:hull-vpn-gluetun"}})  # no networks of its own
+    d.add_container("hull-vpn-gluetun", project="hull-vpn", service="vpn-gluetun", networks=["cs"],
                     labels={MANAGED_LABEL: "true"})  # fmt: skip
-    ip = d.inspect_container("cs-vpn-gluetun")["NetworkSettings"]["Networks"]["cs"]["IPAddress"]
+    ip = d.inspect_container("hull-vpn-gluetun")["NetworkSettings"]["Networks"]["cs"]["IPAddress"]
     assert _bridge(_rt(d), "prowlarr", 9696)() == f"http://{ip}:9696"
 
 
 def test_a_host_mode_app_resolves_to_loopback():
     d = FakeDocker()
-    d.add_container("cs-web", project="cs-web", service="main", labels={MANAGED_LABEL: "true"},
+    d.add_container("hull-web", project="hull-web", service="main", labels={MANAGED_LABEL: "true"},
                     inspect_extra={"HostConfig": {"NetworkMode": "host"}})  # fmt: skip
     assert _bridge(_rt(d), "web", 8080)() == "http://127.0.0.1:8080"
 
 
 def test_a_vpn_routed_app_with_no_sidecar_still_has_no_address():
     d = FakeDocker()
-    d.add_container("cs-web", project="cs-web", service="main", labels={MANAGED_LABEL: "true"})
+    d.add_container("hull-web", project="hull-web", service="main", labels={MANAGED_LABEL: "true"})
     try:
         _bridge(_rt(d), "web", 8080)()
     except LookupError as e:

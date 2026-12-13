@@ -1,6 +1,6 @@
 """The program's own verbs.
 
-``cs uninstall``, ``self-update`` and ``selftest``, and the hidden ``_selfupdate-finish`` and ``_install-unit``.
+``hull uninstall``, ``self-update`` and ``selftest``, and the hidden ``_selfupdate-finish`` and ``_install-unit``.
 """
 
 from __future__ import annotations
@@ -23,14 +23,14 @@ from stackhull.updates import selfupdate, selftest as selftest_checks
 
 
 def install_unit(a: Any) -> int:
-    """Hidden ``cs _install-unit [--port P]``: the unit, ``cs.toml``, the state tree and the local token."""
+    """Hidden ``hull _install-unit [--port P]``: the unit, ``hull.toml``, the state tree and the local token."""
     changed = write_unit(a.port)
     say("changed: " + (", ".join(changed) if changed else "nothing"))
     return 0
 
 
 def selftest(a: Any) -> int:
-    """``cs selftest [--db-copy PATH]``: print each check; exit 1 when one fails."""
+    """``hull selftest [--db-copy PATH]``: print each check; exit 1 when one fails."""
     rows = selftest_checks.run(Path(a.db_copy) if a.db_copy else None)
     for name, ok, detail in rows:
         say(f"{'ok  ' if ok else 'FAIL'} {name}: {detail}")
@@ -38,7 +38,7 @@ def selftest(a: Any) -> int:
 
 
 def selfupdate_finish(a: Any) -> int:
-    """Hidden ``cs _selfupdate-finish <ts>``: the swap, run by the transient unit from the old venv."""
+    """Hidden ``hull _selfupdate-finish <ts>``: the swap, run by the transient unit from the old venv."""
     cfg = _common.load_bootstrap_config()
     state = selfupdate.finish(a.ts, paths=StatePaths(cfg.state_dir), opt=selfupdate.install_root(),
                               health=selfupdate.http_health(cfg.port))  # fmt: skip
@@ -111,7 +111,7 @@ def _after_update(client: LocalClient) -> None:
 
 
 def notes(client: LocalClient) -> int:
-    """``cs self-update --notes``: the release notes since the last update; marks them read."""
+    """``hull self-update --notes``: the release notes since the last update; marks them read."""
     new = client.get(STATUS).get("whats_new")
     if not new or not new.get("notes"):
         say("no release notes since an update")
@@ -143,7 +143,7 @@ def _rollback_result(client: LocalClient, ts: str, to_version: str | None, wait:
 
 
 def rollback(client: LocalClient, a: Any) -> int:
-    """``cs self-update --rollback [--confirm]``: return to the version the last update replaced."""
+    """``hull self-update --rollback [--confirm]``: return to the version the last update replaced."""
     rb = client.get(STATUS).get("rollback") or {}
     if not rb.get("available"):
         warn(f"no rollback: {rb.get('refused_reason') or 'this daemon does not offer one'}")
@@ -172,7 +172,7 @@ def rollback(client: LocalClient, a: Any) -> int:
 
 
 def self_update(client: LocalClient, a: Any) -> int:
-    """``cs self-update``: ``--check`` reports; otherwise confirm, queue the job, then wait for the result.
+    """``hull self-update``: ``--check`` reports; otherwise confirm, queue the job, then wait for the result.
 
     The update installs exactly the target the status names (pinned), never "the latest when the job runs".
     """
@@ -230,7 +230,7 @@ def self_update(client: LocalClient, a: Any) -> int:
 
 
 def uninstall(a: Any) -> int:
-    """``cs uninstall``."""
+    """``hull uninstall``."""
     return run_uninstall(a, tty=_common.interactive(), make_docker=_common.make_docker)
 
 
@@ -254,8 +254,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     s.add_argument("--confirm", action="store_true", help="confirm --rollback without asking")
     s.add_argument("--notes", action="store_true", help="show the release notes since the last update; mark them read")
 
-    s = sub.add_parser("selftest", help="check the install: imports, manifests, migrations on a copy of cs.db, settings")
-    s.add_argument("--db-copy", help="migrate this disposable copy of cs.db (default: copy the live one, or skip)")
+    s = sub.add_parser("selftest", help="check the install: imports, manifests, migrations on a copy of hull.db, settings")
+    s.add_argument("--db-copy", help="migrate this disposable copy of hull.db (default: copy the live one, or skip)")
 
     sub.add_parser("_selfupdate-finish", help=argparse.SUPPRESS).add_argument("ts")  # the transient unit only
     sub.add_parser("_install-unit", help=argparse.SUPPRESS).add_argument("--port", type=int, default=None)  # install.sh only

@@ -1,4 +1,4 @@
-"""``cs uninstall``: remove the program, keep the operator's data unless a purge is typed.
+"""``hull uninstall``: remove the program, keep the operator's data unless a purge is typed.
 
 In-process, no runtime and no daemon: it works with the service stopped. ``config_root`` and
 ``data_root`` are never deleted, and an adopted network is never removed.
@@ -40,7 +40,7 @@ class Layout:
 
     opt: Path = Path("/opt/stackhull")
     unit: Path = UNIT_PATH
-    links: tuple[Path, ...] = (Path("/usr/local/bin/cs"), Path("/usr/local/bin/stackhull"))
+    links: tuple[Path, ...] = cli_link.our_links()
     config_path: Path = DEFAULT_CONFIG
 
 
@@ -58,7 +58,7 @@ def _typed(a: Any, key: str, tty: bool, prompt: Callable[[str], str]) -> bool:
 
 
 def _read_state(state: Path) -> tuple[list[str], Settings | None]:
-    """Return the installed app ids and the settings from ``cs.db`` (``None``: it was never created)."""
+    """Return the installed app ids and the settings from ``hull.db`` (``None``: it was never created)."""
     paths = StatePaths(state)
     if not paths.db.is_file():
         return [], None
@@ -85,11 +85,11 @@ def _purge_apps(docker: Any, ids: list[str], state: Path, settings: Settings | N
     for app in ids:
         stack = state / "stacks" / app
         if not (stack / "compose.yml").is_file():
-            out.append(f"cs-{app} has no compose file; its containers were left")
+            out.append(f"hull-{app} has no compose file; its containers were left")
         elif docker.compose_down(ProjectName.for_app(app), stack, volumes=True).ok:
-            out.append(f"cs-{app} down, its named volumes removed")
+            out.append(f"hull-{app} down, its named volumes removed")
         else:
-            raise Stop(f"compose down failed for cs-{app}")
+            raise Stop(f"compose down failed for hull-{app}")
     net = settings.network if settings else None
     if net is not None and not net.adopted and docker.network_inspect(net.name) is not None:
         docker.network_remove(net.name)
@@ -100,7 +100,7 @@ def run(
     a: Any, *, tty: bool, make_docker: Callable[[], Any], layout: Layout = Layout(),
     systemd: Systemd | None = None, prompt: Callable[[str], str] = input,
 ) -> int:  # fmt: skip
-    """``cs uninstall [--purge-state] [--purge-apps] [--confirm PHRASE] [--yes]``."""
+    """``hull uninstall [--purge-state] [--purge-apps] [--confirm PHRASE] [--yes]``."""
     state, etc = load_bootstrap_config(layout.config_path).state_dir, layout.config_path.parent
     if a.purge_state:
         say(f"--purge-state removes {state} and {etc}: secrets, certificates and local backups live there.")

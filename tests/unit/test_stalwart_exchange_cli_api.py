@@ -1,4 +1,4 @@
-"""``/api/stalwart/exchange`` and ``cs stalwart exchange``; the deprecated upgrade aliases stay as they were."""
+"""``/api/stalwart/exchange`` and ``hull stalwart exchange``; the deprecated upgrade aliases stay as they were."""
 
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ def test_cli_status_prints_and_enable_posts(monkeypatch, capsys):
     c = Client({"installed": True, "enabled": False, "roles_current": False, "applicable": True})
     assert cli._exchange(c, SimpleNamespace(exchange_action="status")) == 0
     out = capsys.readouterr().out
-    assert "exchange: off" in out and "cs redeploy stalwart" in out
+    assert "exchange: off" in out and "hull redeploy stalwart" in out
     monkeypatch.setattr(cli, "_show_job", lambda client, job, kind, a: 0)
     c2 = Client()
     assert cli._exchange(c2, SimpleNamespace(exchange_action="enable", no_wait=True, app="stalwart")) == 0

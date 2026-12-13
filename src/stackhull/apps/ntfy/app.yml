@@ -15,7 +15,7 @@ containers:
       notes:
         repo: binwiederhier/ntfy
     runs_as: uid
-    # on the private cs-observe network
+    # on the private hull-observe network
     link_networks: [observe]
     web_port: 80
     command: [serve]
@@ -35,13 +35,13 @@ exposure: { default: domain, allowed: [internal, lan, domain] }
 # ntfy has its own users (deny-all by default, a login on every request); the apps and phones cannot use SSO
 auth: { default: app }
 own_login: true
-login_check: { path: /cs-alerts/auth, expect: [403] }
+login_check: { path: /hull-alerts/auth, expect: [403] }
 health: { http: { container: main, port: 80, path: /v1/health, expect: [200] }, timeout: 120 }
 secrets:
   - { name: admin_password, kind: password, harvest: preseed, rotatable: false }
   - { name: admin_password_hash, kind: derived, from: admin_password, algo: bcrypt }
-  # the publish-only token of the cs-bot user (Grafana's contact point and the managed ntfy-local channel). Made by
-  # the pre_install hook: ntfy accepts only tk_ plus 29 characters, which CS's own generator does not make
+  # the publish-only token of the hull-bot user (Grafana's contact point and the managed ntfy-local channel). Made by
+  # the pre_install hook: ntfy accepts only tk_ plus 29 characters, which StackHull's own generator does not make
   - { name: token, kind: token, rotatable: false, label: Alert publish token }
 provides:
   - { capability: alert-sink, port: 80, path: /, auth: { header: Authorization, scheme: Bearer, secret: token } }

@@ -1,6 +1,6 @@
 # Switching apps
 
-Some apps do the same job and cannot run side by side. StackHull groups them, and `cs switch` (or the panel) replaces
+Some apps do the same job and cannot run side by side. StackHull groups them, and `hull switch` (or the panel) replaces
 one with another and keeps the old one parked so you can go back.
 
 ## Groups
@@ -22,9 +22,9 @@ of betterdesk, cortendesk and rustdesk to each other.
 ## Switching
 
 ```
-cs switch betterdesk rustdesk --preview     # show what it does, change nothing
-cs switch betterdesk rustdesk               # preview, ask, switch, follow the job
-cs switch betterdesk rustdesk --yes --keep-days 14
+hull switch betterdesk rustdesk --preview     # show what it does, change nothing
+hull switch betterdesk rustdesk               # preview, ask, switch, follow the job
+hull switch betterdesk rustdesk --yes --keep-days 14
 ```
 
 The preview lists what carries and what does not, the ports released and bound, the DNS names added and
@@ -47,7 +47,7 @@ them), the switch is refused: make the overrides agree first.
 
 ## Rollback
 
-`cs switch rollback <id>` stops the new app, snapshots it, removes it and restores the old app verbatim from its
+`hull switch rollback <id>` stops the new app, snapshots it, removes it and restores the old app verbatim from its
 parked config (or the pinned snapshot). **Data created on the new app after the switch is lost**; it stays only
 in the new app's parked config and snapshot until you finalize. Rollback reinstalls at the currently bundled
 version; the job reports the recorded old version when it differs. Rollback stays possible
@@ -56,11 +56,11 @@ after the window ends, until you finalize.
 ## Parked for 7 days, never auto-deleted
 
 The old app stays parked for `--keep-days` days (default 7). Nothing is deleted when the window ends: doctor
-`switch.parked_config` only reminds you. `cs switch ls` shows each switch's state and window end.
+`switch.parked_config` only reminds you. `hull switch ls` shows each switch's state and window end.
 
 ## Finalize
 
-`cs switch finalize <id> --confirm "FINALIZE <app>"` deletes the parked app's whole config dir
+`hull switch finalize <id> --confirm "FINALIZE <app>"` deletes the parked app's whole config dir
 (`<config_root>/<Name>`, every subdirectory), unpins its snapshot and retires its secrets. A directory you moved
 elsewhere with a mount override is yours: finalize keeps it and names it in the job log, so remove it by hand. It cannot be undone. After a rollback the parked app is the new one. The
 panel needs a recent password confirmation; the CLI needs the typed phrase.
@@ -74,7 +74,7 @@ A member that had its own name (for example `betterdesk.<zone>`) leaves it behin
 so configured clients keep working. Remove it when no client uses it:
 
 ```
-cs switch alias rm remote-desktop betterdesk
+hull switch alias rm remote-desktop betterdesk
 ```
 
 The route goes at once. StackHull deletes no DNS record by itself: the delete waits in the DNS review (Settings, DNS)

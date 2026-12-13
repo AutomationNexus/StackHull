@@ -388,7 +388,7 @@ def test_encrypted_chunks_cannot_be_truncated_or_reordered(tmp_path, monkeypatch
     sink.write(os.urandom(300))
     sink.finish()
     raw = (tmp_path / "x.bin").read_bytes()
-    head, body = raw[:14], raw[14:]
+    head, body = raw[: len(archive.MAGIC) + 8], raw[len(archive.MAGIC) + 8 :]
     frames, pos = [], 0
     while pos < len(body):
         n = int.from_bytes(body[pos:pos + 4], "big")
@@ -473,3 +473,31 @@ def test_small_reads_cross_chunk_boundaries(tmp_path):
         while part := src.read(4093):  # never aligned with a chunk
             got += part
     assert bytes(got) == data
+
+
+def test_a_pre_rename_magic_is_accepted_by_shape(tmp_path):
+    key = bytes(range(32))
+    data = os.urandom(10_000)
+    sink = archive._open_sink(tmp_path / "x.bin", encrypt=True, key=key)
+    sink.write(data)
+    sink.finish()
+    raw = (tmp_path / "x.bin").read_bytes()
+    assert raw.startswith(archive.MAGIC)
+    # The old tag's magic is shorter; the reader must not assume the current length.
+    (tmp_path / "x.bin").write_bytes(archive.naming.OLD_BACKUP_MAGIC + raw[len(archive.MAGIC):])
+    got = bytearray()
+    with archive._open_source(tmp_path / "x.bin", encrypt=True, key=key) as src:
+        while part := src.read(4093):
+            got += part
+    assert bytes(got) == data
+
+
+def test_a_head_that_is_not_a_magic_is_refused(tmp_path):
+    key = bytes(range(32))
+    sink = archive._open_sink(tmp_path / "x.bin", encrypt=True, key=key)
+    sink.write(b"payload")
+    sink.finish()
+    raw = (tmp_path / "x.bin").read_bytes()
+    (tmp_path / "x.bin").write_bytes(b"not-a-magic\n" + raw[len(archive.MAGIC):])
+    with pytest.raises(archive.DecryptError, match="not an encrypted backup archive"):
+        archive._open_source(tmp_path / "x.bin", encrypt=True, key=key)

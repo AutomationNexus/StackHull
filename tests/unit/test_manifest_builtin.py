@@ -126,5 +126,5 @@ def test_remove_traefik_is_refused_as_builtin_app(cli, tmp_path):
 
 
 def test_settings_default_panel_host():
-    assert make_settings().edge.panel_host == "cs"
+    assert make_settings().edge.panel_host == "stackhull"
     assert Path(TRAEFIK).is_file()

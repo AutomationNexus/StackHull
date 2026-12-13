@@ -239,13 +239,13 @@ def test_a_sidecar_link_network_still_publishes_no_port_and_takes_no_device():
 def test_the_exporter_sits_on_the_cs_and_observe_networks_and_main_is_unchanged():
     plain = render("sonarr")
     exp, main = plain["services"]["sonarr-exporter"], plain["services"]["sonarr"]
-    assert set(exp["networks"]) == {"stackhull", "cs-observe"}
+    assert set(exp["networks"]) == {"stackhull", "hull-observe"}
     assert exp["networks"]["stackhull"]["aliases"] == ["sonarr-exporter"]
-    assert exp["networks"]["cs-observe"]["aliases"] == ["sonarr-exporter"]
+    assert exp["networks"]["hull-observe"]["aliases"] == ["sonarr-exporter"]
     assert not exp.get("ports") and "network_mode" not in exp
-    assert exp["environment"]["APIKEY"] == "${CS_SECRET__API_KEY:?missing}"
+    assert exp["environment"]["APIKEY"] == "${HULL_SECRET__API_KEY:?missing}"
     assert exp["environment"]["URL"] == "http://sonarr:8989"
-    assert main["environment"]["SONARR__AUTH__APIKEY"] == "${CS_SECRET__API_KEY:?missing}"
+    assert main["environment"]["SONARR__AUTH__APIKEY"] == "${HULL_SECRET__API_KEY:?missing}"
     assert "APIKEY" not in main["environment"]
     assert set(main["networks"]) == {"stackhull"}
     assert main["depends_on"] == {"sonarr-exporter": {"condition": "service_started"}}
@@ -254,12 +254,12 @@ def test_the_exporter_sits_on_the_cs_and_observe_networks_and_main_is_unchanged(
 def test_a_vpn_apps_exporter_stays_on_cs_and_observe_and_never_joins_the_sidecar_network():
     routed = render("sonarr", vpn_group=WG)
     exp = routed["services"]["sonarr-exporter"]
-    assert set(exp["networks"]) == {"stackhull", "cs-observe"}
+    assert set(exp["networks"]) == {"stackhull", "hull-observe"}
     assert "network_mode" not in exp and not exp.get("ports")
     # main lives in the shared gluetun's namespace; gluetun carries the "sonarr" alias the exporter calls
-    assert routed["services"]["sonarr"]["network_mode"] == "container:cs-vpn-gluetun"
-    assert "cs-sonarr-vpn" not in routed["networks"]  # no per-app VPN sidecar network was made
-    assert "cs-observe" in routed["networks"]
+    assert routed["services"]["sonarr"]["network_mode"] == "container:hull-vpn-gluetun"
+    assert "hull-sonarr-vpn" not in routed["networks"]  # no per-app VPN sidecar network was made
+    assert "hull-observe" in routed["networks"]
 
 
 def test_a_non_allowlisted_sidecar_keeps_its_networks_and_is_isolated_as_before():

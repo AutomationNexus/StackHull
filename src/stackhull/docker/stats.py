@@ -90,7 +90,7 @@ class StatsSampler:
         with self._lock:
             self._polled = self._clock()
             if self._thread is None and not self._halt.is_set():
-                self._thread = threading.Thread(target=self._loop, name="cs-stats", daemon=True)
+                self._thread = threading.Thread(target=self._loop, name="hull-stats", daemon=True)
                 self._thread.start()
             age = None if self._at is None else max(self._clock() - self._at, 0.0)
             return [dict(r) for r in self._cache.values()], age
@@ -141,7 +141,7 @@ class StatsSampler:
                 log.debug("stats: %s: %s", c.name, type(exc).__name__)
                 return c, None
 
-        with ThreadPoolExecutor(max_workers=self._workers, thread_name_prefix="cs-stats-call") as pool:
+        with ThreadPoolExecutor(max_workers=self._workers, thread_name_prefix="hull-stats-call") as pool:
             results = list(pool.map(one, found))
         cache: dict[str, dict[str, Any]] = {}
         cpu: dict[str, tuple[int, int, int]] = {}

@@ -124,7 +124,7 @@ def test_the_dry_run_lists_each_route_with_why(tmp_path):
     s = section(rep, 5)
     assert "external routes (v1 file provider): 8 found, 2 importable" in s.lines
     assert "external router: https backend, tls verify off -> imported with auth none (as in v1)" in s.lines
-    assert any(line.startswith("external down: skipped: backend unreachable") and "cs routes add" in line
+    assert any(line.startswith("external down: skipped: backend unreachable") and "hull routes add" in line
                for line in s.lines)  # fmt: skip
     assert "routes.yml:down: skipped: backend unreachable" in s.warnings
     assert "routes.yml:mw: uses middlewares" in s.warnings
@@ -398,11 +398,11 @@ def test_v1_is_restored_even_when_removing_the_imported_rows_fails(x, monkeypatc
     monkeypatch.setattr(edge.external_routes, "remove_imported", boom)
     assert edge.restore_edge(x.env) is True
     assert restored
-    assert any("nas, router" in c and "cs routes remove" in c for c in x.led.data["checklist"])
+    assert any("nas, router" in c and "hull routes remove" in c for c in x.led.data["checklist"])
     assert sorted(external_routes.stored_hosts(x.rt.db)) == ["nas", "router"]
 
 
 def test_a_host_taken_since_the_dry_run_is_logged_not_fatal(x):
-    x.env.plan["edge"]["external"].append(entry("cs"))
+    x.env.plan["edge"]["external"].append(entry("stackhull"))
     s06_edge.do(x.env)
-    assert "cs" not in external_routes.stored_hosts(x.rt.db)
+    assert "stackhull" not in external_routes.stored_hosts(x.rt.db)

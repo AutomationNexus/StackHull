@@ -3,7 +3,7 @@ entryPoints:
     address: :8082
     http:
       middlewares:
-      - cs-ping-allow@file
+      - hull-ping-allow@file
   web:
     address: :80
     forwardedHeaders:

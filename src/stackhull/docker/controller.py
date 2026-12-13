@@ -1,7 +1,7 @@
 """Docker controller: the protocol, the project guard and the real implementation.
 
 The Docker SDK handles inspect, networks, containers, exec, logs and events; the
-Compose CLI handles the per-app projects ``cs-<id>``.  Every Compose call goes
+Compose CLI handles the per-app projects ``hull-<id>``.  Every Compose call goes
 through ``Docker._compose`` and needs a validated ``ProjectName``.
 """
 
@@ -75,7 +75,7 @@ class DockerError(Exception):
 
 
 class InvalidProjectName(ValueError):
-    """The value is not a valid ``cs-<id>`` Compose project name."""
+    """The value is not a valid ``hull-<id>`` Compose project name."""
 
 
 class V1ProjectRefused(InvalidProjectName):
@@ -95,7 +95,7 @@ class RestartNotObserved(Exception):
 
 @dataclass(frozen=True)
 class ProjectName:
-    """A validated Compose project name: ``cs-<id>`` only."""
+    """A validated Compose project name: ``hull-<id>`` only."""
 
     value: str
 
@@ -358,7 +358,7 @@ class DockerController(Protocol):
         """Detach ``container`` from ``network`` (``force`` for a running one)."""
 
     def volume_remove(self, name: str) -> bool:
-        """Remove one app's socket-proxy volume ``cs-<app>-dockerapi`` by its exact name; True when it was there.
+        """Remove one app's socket-proxy volume ``hull-<app>-dockerapi`` by its exact name; True when it was there.
 
         Any other name is refused (``ValueError``), as is a volume that its own compose project did not make
         (``UnmanagedRefused``); a missing one is not an error. Never a prune, never another volume.
@@ -620,7 +620,7 @@ def _is_managed(labels: Mapping[str, str] | None) -> bool:
 
 
 def proxy_volume_project(name: str) -> str | None:
-    """Return the compose project (``cs-<app>``) of a socket-proxy volume name ``cs-<app>-dockerapi``, else ``None``.
+    """Return the compose project (``hull-<app>``) of a socket-proxy volume name ``hull-<app>-dockerapi``, else ``None``.
 
     The one volume shape ``volume_remove`` accepts: it carries a unix socket, never data.
     """
@@ -1147,7 +1147,7 @@ class Docker:
             self._sdk().api.disconnect_container_from_network(container, network, force=force)
 
     def volume_remove(self, name: str) -> bool:
-        """Remove the socket-proxy volume ``cs-<app>-dockerapi`` of an app; anything else is refused."""
+        """Remove the socket-proxy volume ``hull-<app>-dockerapi`` of an app; anything else is refused."""
         import docker.errors
 
         project = proxy_volume_project(name)
@@ -1436,7 +1436,7 @@ class Docker:
         self, project: ProjectName, stack_dir: Path, *, on_line=None, timeout: float = TIMEOUT_UP,
         pull_never: bool = False,
     ) -> ComposeResult:
-        """``up --detach --remove-orphans`` (safe: the project is always ``cs-<id>``)."""
+        """``up --detach --remove-orphans`` (safe: the project is always ``hull-<id>``)."""
         args = ["up", "--detach", "--remove-orphans", *(["--pull", "never"] if pull_never else [])]
         return self._compose(
             project, stack_dir, args, timeout=timeout, on_line=on_line, with_config=True

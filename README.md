@@ -13,26 +13,25 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-0e7490.svg)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-automationnexus.github.io-157a8e)](https://automationnexus.github.io/StackHull/)
 
-> **v1 operators: migrate, do not upgrade in place.** v1 is the `cognitivesystems` package
-> (0.1.x); StackHull is a different PyPI package (`stackhull`), installed into its own venv by
-> `install.sh`, so the two never replace each other. Follow the migration guide
+> **v1 operators: migrate, do not upgrade in place.** v1 is the earlier 0.1.x line, published as a
+> separate PyPI package. StackHull is a different PyPI package (`stackhull`), installed into its own
+> venv by `install.sh`, so the two never replace each other. Follow the migration guide
 > (`docs/migration-from-v1.md`) to adopt a running v1 host in place and move its apps with
-> `cs migrate`.
+> `hull migrate`.
 >
-> The old `cognitivesystems` PyPI project (the v1 0.1.x line) is superseded by StackHull and has
+> The old v1 PyPI project (the 0.1.x line) is superseded by StackHull and has
 > been retired; its releases are no longer available from PyPI. If you run v1, keep the wheel you
-> already have if you may need to reinstall it; StackHull's `cs`, run from a v1
+> already have if you may need to reinstall it; StackHull's `hull`, run from a v1
 > venv, refuses every verb except `--version`, `doctor` and `migrate --dry-run` and prints the
 > recovery.
 >
-> **CognitiveSystems 1.x operators: adopt, do not reinstall.** A host running CognitiveSystems
-> 1.9.1 or newer moves over in place with `cs adopt` after `install.sh --no-start` — same data,
-> same containers, same port, with a snapshot and a byte-for-byte rollback. See
-> `docs/adopting-from-cognitivesystems.md`.
+> **Operators of an earlier install: adopt, do not reinstall.** A host running an earlier install
+> of StackHull 1.9.1 or newer moves over in place with `hull adopt` after `install.sh --no-start` —
+> same data, same containers, same port, with a snapshot and a byte-for-byte rollback.
 
 StackHull installs and runs self-hosted apps on one Linux host with Docker, in the spirit of
 swizzin: pick an app, it is deployed, wired to the apps it works with, published behind one login,
-kept up to date and backed up. Everything is managed from a web panel or the `cs` command line.
+kept up to date and backed up. Everything is managed from a web panel or the `hull` command line.
 
 - **An app store** of bundled apps in ten app stacks (Arr automation, media servers, downloads,
   mail, files, network, remote access, security, management and Observe: metrics, logs, dashboards
@@ -57,7 +56,7 @@ kept up to date and backed up. Everything is managed from a web panel or the `cs
 - cgroup v2 recommended. For IPv6 NAT (the default), Docker's `ip6tables` must be on.
 - No Python on the host is needed: the installer brings its own.
 
-`install.sh` checks all of this before it changes anything, and `cs doctor` keeps checking it.
+`install.sh` checks all of this before it changes anything, and `hull doctor` keeps checking it.
 
 ## Install
 
@@ -79,7 +78,7 @@ install. Useful flags: `--version X.Y.Z`, `--port N` (default 8800), `--wheel FI
 
 1. The panel listens on `127.0.0.1:8800`. From another machine, tunnel to it:
    `ssh -L 8800:127.0.0.1:8800 root@<host>`, then open `http://127.0.0.1:8800/`.
-2. Enter the setup token (valid 24 hours, single use; `cs setup --issue-token` prints a new one)
+2. Enter the setup token (valid 24 hours, single use; `hull setup --issue-token` prints a new one)
    and create the admin account.
 3. The setup wizard walks through the paths, the network, the domain and certificates (staging
    first), and the first apps.
@@ -125,7 +124,7 @@ is missing — is in [docs/capabilities.md](docs/capabilities.md#3-app-to-app-wi
 
 The rules that keep this safe to live with:
 
-- Entries StackHull creates are named `<Provider> (CS)` and tracked by id, so a rename is repaired and a
+- Entries StackHull creates are named `<Provider> (StackHull)` and tracked by id, so a rename is repaired and a
   deleted entry is re-created (with an activity row).
 - **Operator entries are never touched.** An equivalent hand-made entry is reported as "exists
   unmanaged" with a **Take over** action, never duplicated; a single-slot conflict is reported, not
@@ -133,25 +132,25 @@ The rules that keep this safe to live with:
 - A sync is idempotent: a run with nothing to change writes nothing, and an app configured through
   a file restarts only after a sync that changed it.
 - Links re-sync on install, remove, update or rollback, restore, key rotation, a health pass, a
-  checklist tick, a domain change, nightly at 03:20, and on demand with `cs links sync [<app>]`.
+  checklist tick, a domain change, nightly at 03:20, and on demand with `hull links sync [<app>]`.
 - If a provider is not installed there is simply no link and nothing to repair; installing it
   later creates and applies the link automatically.
 - Each link has a mode you set (`auto`, `manual`, `off`) and a status the reconciler sets (`ok`,
   `pending`, `checklist`, `error`, `conflict`, `exists unmanaged`, `inactive`), visible in the
-  panel's Connections tab and in `cs links list`.
+  panel's Connections tab and in `hull links list`.
 
 ## Getting help
 
-- `cs doctor` (or the panel's Doctor page) runs every host, network, storage and app check and
+- `hull doctor` (or the panel's Doctor page) runs every host, network, storage and app check and
   prints a fix for each problem.
-- `cs --help` and `cs <verb> --help` describe every command.
+- `hull --help` and `hull <verb> --help` describe every command.
 - The repository's `docs/` directory has the guides: install, capabilities (what is automated on a
   fresh deployment), apps, app packs, networking, storage, certificates, updates and backups,
-  security, troubleshooting, the CLI reference, the migration from v1, the adoption from
-  CognitiveSystems 1.x and the release notes.
+  security, troubleshooting, the CLI reference, the migration from v1, adoption from an earlier
+  install and the release notes.
 
 ## Uninstall
 
-`sudo cs uninstall` removes the program and keeps your state, app config, app data and running apps.
+`sudo hull uninstall` removes the program and keeps your state, app config, app data and running apps.
 `--purge-state` and `--purge-apps` remove more, each after a typed confirmation phrase. Your
 `config_root` and `data_root` are never deleted.

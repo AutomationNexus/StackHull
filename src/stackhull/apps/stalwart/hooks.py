@@ -8,7 +8,7 @@ the Stalwart v0.15 docs "Configuration" / "Listeners" / "Proxy protocol" and the
 ``config.local-keys`` (so the web UI never overrides them); listener ids ``smtp`` / ``submissions`` /
 ``imaptls``; the ``%{env:NAME}%`` and ``%{file:PATH}%`` macros; an argon2id hash accepted as
 ``authentication.fallback-admin.secret``; ``server.http.use-x-forwarded``; and 911:911 binding the low ports.
-No secret value is ever written: the hash arrives through ``CS_FALLBACK_ADMIN_HASH``.
+No secret value is ever written: the hash arrives through ``HULL_FALLBACK_ADMIN_HASH``.
 
 Verified against the v0.15.5 source: the MTA-STS policy is ``session.mta-sts.mode`` / ``.mx`` /
 ``.max-age`` (``crates/common/src/config/smtp/resolver.rs`` ``Policy::try_parse``). ``session.*`` is not in
@@ -83,7 +83,7 @@ ROLE_ROW = "stalwart.role_migration"  # activity ``hook.stalwart.role_migration`
 TAG_LABEL = "io.stackhull.tag"  # the tag a container was rendered with (the image reference is a digest)
 # a hook may import only the allowlist (``updates.versions`` is not on it), so the one release-tag shape lives here
 _TAG = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
-RETRY = "cs redeploy stalwart"  # always runs configure (``cs links sync`` only does per link row)
+RETRY = "hull redeploy stalwart"  # always runs configure (``hull links sync`` only does per link row)
 # no variable name or value in this text: ``Docker.helper`` registers its env values for redaction, so a literal one
 # would reach the operator, the audit rows and the job log scrubbed
 MANUAL_ROLES = ("Stalwart's default role permissions could not be migrated automatically. In Stalwart's admin UI, open "
@@ -104,7 +104,7 @@ def _certs_mounted(ctx):
 
 
 def _other_defaults(text):
-    """Return the ids of every ``certificate.<id>`` other than ``cs`` that sets ``default = true`` (a v1 block)."""
+    """Return the ids of every ``certificate.<id>`` other than ``hull`` that sets ``default = true`` (a v1 block)."""
     certs = toml_get(text, "certificate")
     return sorted(i for i, c in certs.items() if i != naming.STALWART_CERT_ID and isinstance(c, dict) and c.get("default") is True) if isinstance(certs, dict) else []
 
@@ -133,7 +133,7 @@ def _managed(text, nets, certs, zone="", mode=None):
     With a domain (``zone`` is empty while ``dns.mode`` is ``off``), the MTA-STS policy names the real MX host (``mail.<zone>``, 7 days); its mode is
     ``settings.dns.mta_sts_mode`` (``testing`` by default).
 
-    With the certificates mounted, ``certificate.cs`` is the one default: any other block's
+    With the certificates mounted, ``certificate.hull`` is the one default: any other block's
     ``default = true`` (v1's ``certificate.traefik``) loses that flag but keeps its block.
     """
     for listener in PROXY_LISTENERS:
@@ -420,7 +420,7 @@ def _roles_due(ctx, crossing, *, unattended=False):
     ``unattended`` (a link reconcile, which also runs nightly) only runs the step when no marker exists, as before
     markers named a release. A marker that is present but older is not rerun there: an older StackHull wrote ``1.2``
     whichever 1.2.x it ran on, so on a 1.2.4 host that marker cannot tell a step that is due from one that already ran,
-    and the step pauses the mail server for minutes. An update, ``cs redeploy stalwart`` or turning Exchange on runs it.
+    and the step pauses the mail server for minutes. An update, ``hull redeploy stalwart`` or turning Exchange on runs it.
     """
     if crossing:
         return True
@@ -517,7 +517,7 @@ def _ensure_roles(ctx, zone, pw, *, crossing, backoff=False, unattended=False):
         try:  # the helper is gone; the app must answer again, or the step is a visible failure
             _wait_ready(ctx, ctx.http)
         except LinkFailed:
-            raise LinkFailed(f"Stalwart did not answer again after the role-permission step; check `cs logs stalwart` "
+            raise LinkFailed(f"Stalwart did not answer again after the role-permission step; check `hull logs stalwart` "
                              f"and run `{RETRY}`") from None
     except (HookRevoked, ScopeError):
         raise
@@ -627,14 +627,14 @@ def _prereq(ctx):
     """Return ``(zone, pw)``, or raise the operator text when Exchange cannot be toggled here."""
     running = _running_version(ctx)
     if running is not None and running < roles.FIRST:
-        raise LinkFailed("Stalwart 1.2 is needed for Exchange: run `cs update stalwart` first")
+        raise LinkFailed("Stalwart 1.2 is needed for Exchange: run `hull update stalwart` first")
     zone, pw = _zone(ctx), cv.stored(ctx, "admin_password")
     if _generation(ctx) < 1:
-        raise LinkFailed("Exchange needs Stalwart 1.x: upgrade Stalwart first (`cs stalwart upgrade`)")
+        raise LinkFailed("Exchange needs Stalwart 1.x: upgrade Stalwart first (`hull stalwart upgrade`)")
     if not zone:
         raise LinkFailed("set the mail domain (Settings, domain) before turning Exchange on")
     if pw is None:
-        raise LinkFailed("Stalwart has no admin password yet: run `cs redeploy stalwart` first")
+        raise LinkFailed("Stalwart has no admin password yet: run `hull redeploy stalwart` first")
     return zone, pw
 
 

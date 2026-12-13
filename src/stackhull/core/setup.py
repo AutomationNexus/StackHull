@@ -1,4 +1,4 @@
-"""``cs setup``: validate, preflight, persist paths and network, create the layout and network."""
+"""``hull setup``: validate, preflight, persist paths and network, create the layout and network."""
 
 from __future__ import annotations
 

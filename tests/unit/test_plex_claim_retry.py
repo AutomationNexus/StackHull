@@ -106,7 +106,7 @@ def test_one_shot_install_with_the_token_and_no_claim_is_accepted(life, server):
     assert one_shot_inputs(rt, rt.registry.get("web")) == []
     install_app(StubCtx(rt), "web")
     assert records.get_app(rt.db, "web").installed and rt.secrets.exists("web.token")
-    assert "CS_SECRET__CLAIM=" in (rt.paths.stacks / "web" / ".env").read_text(encoding="utf-8")
+    assert "HULL_SECRET__CLAIM=" in (rt.paths.stacks / "web" / ".env").read_text(encoding="utf-8")
 
 
 def test_one_shot_install_with_neither_token_nor_claim_is_refused(life, server):

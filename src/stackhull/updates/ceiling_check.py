@@ -60,7 +60,7 @@ def check_updates_ceiling(ctx: CheckContext) -> CheckResult | None:
                          "StackHull first: a newer release may already validate it")  # fmt: skip
             item.update(untested_tag=r["untested_tag"], days=days)
             if days is not None and days > UNTESTED_WARN_DAYS:
-                old.append(f"{app}: to apply it anyway, run cs updates apply {app} --allow-untested")
+                old.append(f"{app}: to apply it anyway, run hull updates apply {app} --allow-untested")
         if policy.above_ceiling(ctx, app, key, r["tag"]):
             notes.append(f"{app}: running {r['tag']}, above the tested ceiling (supported, never downgraded)")
             item["running_above_ceiling"] = r["tag"]

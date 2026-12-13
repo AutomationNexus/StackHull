@@ -63,7 +63,7 @@ def sched_action(module, rt_db):
 def add_grant(rt, expires_at, revoked_at=None):
     with rt.db.transaction() as conn:
         conn.execute("INSERT INTO net_grants(tool, app, network, expires_at, created_at, actor, revoked_at) "
-                     "VALUES ('t','a','cs-x',?,?,'operator',?)", (expires_at, "2026-01-01T00:00:00Z", revoked_at))
+                     "VALUES ('t','a','hull-x',?,?,'operator',?)", (expires_at, "2026-01-01T00:00:00Z", revoked_at))
 
 
 def test_grant_expire_is_not_submitted_while_nothing_is_due(rt):
@@ -523,7 +523,7 @@ def test_a_sweep_that_holds_a_container_keeps_its_rows_and_its_job(life, mount_s
     rt = install_web(life, mount_server.port)
     rt.host = MountHost(ROOT_ONLY)  # the declared data_root is gone: the running web is held
     rec = run_sweep(rt)
-    assert rec.status == "succeeded" and set(holds(rt)) == {"cs-web"}
+    assert rec.status == "succeeded" and set(holds(rt)) == {"hull-web"}
     assert sorted(r.action for r in job_rows(rt, "mounts.reconcile")) == [
         "job.mounts.reconcile.end", "job.mounts.reconcile.start"]
     prune_job_logs(rt.db, rt.paths, keep_days=30, keep_min=0, now=two_days_later())
@@ -535,7 +535,7 @@ def test_a_failed_start_attempt_also_counts_as_acted(life, mount_server, monkeyp
     from stackhull.lifecycle.health import HealthGateFailed
 
     rt = install_web(life, mount_server.port)
-    rt.docker.stop_container("cs-web")  # a crash the sweep should recover
+    rt.docker.stop_container("hull-web")  # a crash the sweep should recover
 
     def refuse(ctx, app_id):
         raise HealthGateFailed("web: health gate failed (test)")

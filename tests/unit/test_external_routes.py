@@ -15,6 +15,7 @@ from _render_helpers import FIXTURES
 
 from stackhull.apps.registry import Registry
 from stackhull.certs.store import CertStore
+from stackhull.core import naming
 from stackhull.core.checks import CheckContext
 from stackhull.docker.fake import FakeDocker
 from stackhull.lifecycle import edge, external_routes, install, records
@@ -154,7 +155,7 @@ def test_missing_routes_raise_not_found(env):
         delete_route(env, "nope", trigger=False)
 
 
-@pytest.mark.parametrize(("host", "owner"), [("cs", "the panel"), ("appsso", "appsso"), ("dup", "an external route")])
+@pytest.mark.parametrize(("host", "owner"), [(naming.PANEL_HOST_DEFAULT, "the panel"), ("appsso", "appsso"), ("dup", "an external route")])
 def test_a_taken_host_is_a_conflict(env, host, owner):
     add_app(env, "appsso")
     add(env, "dup")
@@ -245,8 +246,8 @@ def test_provider_matches_the_golden(env):
     assert got == GOLDEN.read_bytes()
     doc = yaml.safe_load(got)["http"]
     assert sorted(doc["routers"]) == ["ext-nas", "ext-pve", "ext-router"]  # disabled + conflicting skipped
-    assert doc["routers"]["ext-router"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
-    assert doc["routers"]["ext-nas"]["middlewares"] == ["cs-hsts@file", "cs-strip@file"]  # open route: cs_* cookies stripped
+    assert doc["routers"]["ext-router"]["middlewares"] == ["hull-hsts@file", "hull-sso@file"]
+    assert doc["routers"]["ext-nas"]["middlewares"] == ["hull-hsts@file", "hull-strip@file"]  # open route: hull_* cookies stripped
     assert doc["routers"]["ext-pve"]["rule"] == "Host(`pve.example.com`)"
     assert doc["serversTransports"] == {"ext-router": {"insecureSkipVerify": True}}
 
@@ -274,7 +275,8 @@ def test_apply_edge_writes_and_keeps_the_external_file(env):
 def test_the_default_certificate_covers_enabled_external_hosts(env):
     add(env, "router")
     add(env, "off", enabled=False)
-    assert CertStore(env).names() == ("cs.example.com", "router.example.com")
+    panel = f"{naming.PANEL_HOST_DEFAULT}.example.com"
+    assert CertStore(env).names() == (panel, "router.example.com")
 
 
 def test_the_default_certificate_leaves_out_conflicting_and_invalid_routes(env):
@@ -283,7 +285,8 @@ def test_the_default_certificate_leaves_out_conflicting_and_invalid_routes(env):
     with env.db.transaction() as conn:  # a row on that host, and a row that no longer validates
         conn.execute("INSERT INTO external_routes VALUES ('appown', 'http://192.0.2.9', 1, 'sso', 1, 'operator', 'x', 'x')")
         conn.execute("INSERT INTO external_routes VALUES ('bad', 'http://127.0.0.1', 1, 'sso', 1, 'operator', 'x', 'x')")
-    assert CertStore(env).names() == ("cs.example.com", "appsso.example.com", "nas.example.com",
+    panel = f"{naming.PANEL_HOST_DEFAULT}.example.com"
+    assert CertStore(env).names() == (panel, "appsso.example.com", "nas.example.com",
                                       "pve.example.com", "router.example.com")  # fmt: skip
 
 

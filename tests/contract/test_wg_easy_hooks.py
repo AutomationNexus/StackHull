@@ -32,7 +32,7 @@ def test_adopt_notes_the_admin_recreation_the_client_import_and_the_unrendered_d
     res = phase(env, "adopt", V1App("WG-Easy", "/old", {}, "sha256:0"), mode="adopt")
     assert res.ok and res.writes == 0
     text = " ".join(res.value.notes)
-    assert "create the admin user admin" in text and "cs credentials reveal wg-easy password" in text
+    assert "create the admin user admin" in text and "hull credentials reveal wg-easy password" in text
     assert "wg0.json" in text and "Initial setup (INIT_ENABLED) turned off" in text
     assert "WG_DEFAULT_DNS is not rendered" in text
 

@@ -1,0 +1,21 @@
+usage: hull dns [-h] {status,plan,pending,apply,reject,manual,import,accept,backups,restore,run,verify,old-zone,restamp} ...
+
+positional arguments:
+  {status,plan,pending,apply,reject,manual,import,accept,backups,restore,run,verify,old-zone,restamp}
+    status              mode, token, facts, the last run and the review count
+    plan                the last run's plan
+    pending             the review queue
+    apply               approve review items (writes the zone)
+    reject              reject review items (not queued again unless they change)
+    manual              manual records: ls, add, set, rm
+    import              read the zone: queue exact-match adopts, suggest manual rows (no write)
+    accept              create manual rows from import suggestions
+    backups             the zone backups
+    restore             restore the StackHull records of a backup
+    run                 queue a reconcile now
+    verify              check the Cloudflare token and the zone
+    old-zone            list the records the previous zone still holds (writes nothing to Cloudflare)
+    restamp             re-stamp records a previous owner's note marks (lists; --apply writes)
+
+options:
+  -h, --help            show this help message and exit

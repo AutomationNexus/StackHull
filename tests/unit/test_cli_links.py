@@ -1,4 +1,4 @@
-"""``cs links list|sync`` through the local API."""
+"""``hull links list|sync`` through the local API."""
 
 from __future__ import annotations
 

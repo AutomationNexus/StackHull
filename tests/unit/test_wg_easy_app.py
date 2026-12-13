@@ -53,7 +53,7 @@ def test_the_operator_docs_route_the_rotation_into_the_app():
     assert "Account → Password" in text  # the panel's own change-password control
     assert "cli db:admin:reset" in text and "cli db:admin:reset --password" in text
     assert "at least 12 characters" in text and "clears two-factor authentication" in text
-    assert "cs credentials set wg-easy password --current" in text
+    assert "hull credentials set wg-easy password --current" in text
 
 
 def test_a_backup_copies_the_database_online_without_an_undeclared_file_warning(tmp_path):

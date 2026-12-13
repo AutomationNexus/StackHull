@@ -1,4 +1,4 @@
-"""``cs vpn verify``: prove every VPN app is in its tunnel and leaks nothing.
+"""``hull vpn verify``: prove every VPN app is in its tunnel and leaks nothing.
 
 For each installed VPN app that wants to run, six checks: ``applied`` (the main container joins a
 gluetun namespace), ``route`` (the namespace's routes leave through the tunnel device), ``bypass`` (a
@@ -348,7 +348,7 @@ class Verifier:
                      or got[1].strip() for flag in ("-4", "-6")):  # fmt: skip
                 rows.append(Row(app, check, "fail", "has a default route, so it can reach out directly"))
             elif not connect:
-                rows.append(Row(app, check, "ok", "no default route (cs vpn verify also probes a direct connect)"))
+                rows.append(Row(app, check, "ok", "no default route (hull vpn verify also probes a direct connect)"))
             elif isinstance(targets, str):
                 rows.append(Row(app, check, "ok", "no default route (bypass connect not probed: no target)"))
             else:

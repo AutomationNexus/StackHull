@@ -11,11 +11,14 @@ from stackhull.core import naming
 
 RecordType = Literal["A", "AAAA", "CNAME", "TXT", "MX", "SRV", "CAA", "TLSA"]
 RECORD_TYPES: tuple[str, ...] = ("A", "AAAA", "CNAME", "TXT", "MX", "SRV", "CAA", "TLSA")
+# ``cs`` stays here beside ``hull`` on purpose: DNS records written by a pre-rename release carry it as their
+# owner comment, and a live record is read as ours by ``OURS`` whatever the tag was then. ``naming.DNS_OWNER``
+# is the only value written.
 Owner = Literal["cs", "hull", "manual", "foreign"]  # foreign: a live record without the owner comment
 
 OWNER_TAG = "managed by Stackhull"  # the spelling written today
 PRODUCT_WORDS = ("Stackhull", "StackHull")  # both spellings are read as ours
-OURS = ("cs", "hull")  # every owner value read as ours; the written one is ``naming.DNS_OWNER``
+OURS = (naming.OLD_TAG, naming.TAG)  # every owner value read as ours; the written one is ``naming.DNS_OWNER``
 MAX_COMMENT = 100  # Cloudflare's free-plan comment limit
 MAX_SOURCE = MAX_COMMENT - len("managed by ") - max(map(len, PRODUCT_WORDS)) - 3  # " [" + "]"
 _COMMENT = re.compile(rf"managed by (?:{'|'.join(map(re.escape, PRODUCT_WORDS))}) \[([^\]\s]{{1,{MAX_SOURCE}}})\]")

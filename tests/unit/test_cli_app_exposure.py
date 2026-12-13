@@ -1,4 +1,4 @@
-"""``cs app settings <app> --exposure`` shows the move's risks, asks, and queues the ``edge.set_app`` job."""
+"""``hull app settings <app> --exposure`` shows the move's risks, asks, and queues the ``edge.set_app`` job."""
 
 from __future__ import annotations
 
@@ -116,9 +116,11 @@ def test_the_exposure_the_app_is_on_is_no_move(world, capsys):
 
 
 def test_without_the_flag_the_command_still_lists_the_settings(world, capsys):
+    """Sonarr declares no settings, so the listing names that and points at the extra-env flag."""
     install(world, "sonarr", "domain")
     assert world.run("app", "settings", "sonarr") == 0
-    assert "this app declares no settings" in capsys.readouterr().out
+    assert ("this app declares no settings; extra environment variables are available with --env NAME=VALUE"
+            in capsys.readouterr().out)  # fmt: skip
 
 
 def test_an_unknown_app_is_an_error_not_a_traceback(world, capsys):

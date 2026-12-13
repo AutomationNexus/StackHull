@@ -13,13 +13,13 @@ from stackhull.lifecycle.redeploy import LifecycleError
 
 srt = _srt  # the shared-VPN runtime fixture of test_shared_vpn
 PLAIN = {"HostConfig": {"NetworkMode": "stackhull"}}
-TUNNEL = {"HostConfig": {"NetworkMode": "container:cs-vpn-gluetun"}}
+TUNNEL = {"HostConfig": {"NetworkMode": "container:hull-vpn-gluetun"}}
 
 
 def joiner(rt, app_id="a", extra=PLAIN):
     member(rt, app_id)
-    rt.docker.add_container(f"cs-{app_id}", project=f"cs-{app_id}", service=app_id, labels=MANAGED, inspect_extra=extra)
-    rt.docker.containers[f"cs-{app_id}"].status = "exited"
+    rt.docker.add_container(f"hull-{app_id}", project=f"hull-{app_id}", service=app_id, labels=MANAGED, inspect_extra=extra)
+    rt.docker.containers[f"hull-{app_id}"].status = "exited"
 
 
 @pytest.fixture
@@ -39,7 +39,7 @@ def methods(rt):
 def test_a_pending_joiner_is_named_and_points_at_the_shared_tunnel(srt):
     joiner(srt)
     assert health.pending_join(srt, "a")
-    assert health.gluetun_of(srt, "a") == vpn.SHARED_CONTAINER  # never cs-a-gluetun (the reported bug)
+    assert health.gluetun_of(srt, "a") == vpn.SHARED_CONTAINER  # never hull-a-gluetun (the reported bug)
     assert not health.namespace_stale(srt, "a")
     member(srt, "b", {})
     assert not health.pending_join(srt, "b")  # VPN off
@@ -61,29 +61,29 @@ def test_restarting_a_pending_joiner_runs_the_join(srt, seen, monkeypatch):
 
     def join(ctx, app_id, **_):  # the join recreates the app's container (as `compose up` does)
         seen.append(f"redeploy {app_id}")
-        srt.docker.start_container(f"cs-{app_id}")
+        srt.docker.start_container(f"hull-{app_id}")
 
     monkeypatch.setattr(redeploy, "redeploy_app", join)
     stamps = redeploy.restart_app(StubCtx(srt), "a")
-    after = srt.docker.inspect_container("cs-a")["State"]["StartedAt"]
-    assert after and stamps == {"cs-a": (None, after)}  # the new container's start, no "before"
+    after = srt.docker.inspect_container("hull-a")["State"]["StartedAt"]
+    assert after and stamps == {"hull-a": (None, after)}  # the new container's start, no "before"
     assert seen == ["redeploy a"]
     assert "compose_restart" not in methods(srt)
 
 
 def test_a_container_that_vanished_after_the_join_is_skipped_in_the_stamps(srt, seen, monkeypatch):
     joiner(srt)
-    srt.docker.add_container("cs-a-redis", project="cs-a", service="a-redis")
-    monkeypatch.setattr(redeploy, "redeploy_app", lambda ctx, app_id, **_: srt.docker.start_container("cs-a"))
+    srt.docker.add_container("hull-a-redis", project="hull-a", service="a-redis")
+    monkeypatch.setattr(redeploy, "redeploy_app", lambda ctx, app_id, **_: srt.docker.start_container("hull-a"))
     inspect = srt.docker.inspect_container
     monkeypatch.setattr(srt.docker, "inspect_container",
-                        lambda name, **kw: None if name == "cs-a-redis" else inspect(name, **kw))  # fmt: skip
+                        lambda name, **kw: None if name == "hull-a-redis" else inspect(name, **kw))  # fmt: skip
     stamps = redeploy.restart_app(StubCtx(srt), "a")  # listed, then gone: no TypeError
-    assert list(stamps) == ["cs-a"] and stamps["cs-a"][0] is None
+    assert list(stamps) == ["hull-a"] and stamps["hull-a"][0] is None
 
 
 def test_a_failed_join_on_start_leaves_the_app_stopped(srt, monkeypatch):
-    """The join's reconcile: cs-vpn cannot come up, so the rollback keeps the plain main stopped.
+    """The join's reconcile: hull-vpn cannot come up, so the rollback keeps the plain main stopped.
 
     The stub app cannot render, so the redeploy is cut down to the join it runs first.
     """
@@ -93,12 +93,12 @@ def test_a_failed_join_on_start_leaves_the_app_stopped(srt, monkeypatch):
     monkeypatch.setattr(redeploy, "require_app_mounts", lambda *a, **k: None)
     monkeypatch.setattr(shared_vpn, "require_app_mounts", lambda *a, **k: None)
     monkeypatch.setattr(redeploy, "redeploy_app", lambda c, a, **k: shared_vpn.reconcile(c, a))
-    srt.docker.containers["cs-a"].status = "running"  # it ran plain before: the join stops it first
+    srt.docker.containers["hull-a"].status = "running"  # it ran plain before: the join stops it first
     srt.docker.fail_next("compose_up", srt.docker._result(False, ["port is already allocated"], None))
     with pytest.raises(LifecycleError):
         redeploy.start_app(ctx, "a")
-    assert not srt.docker.inspect_container("cs-a")["State"]["Running"]
-    assert ("start_container", "cs-a") not in [(c.method, c.args.get("name")) for c in srt.docker.calls]
+    assert not srt.docker.inspect_container("hull-a")["State"]["Running"]
+    assert ("start_container", "hull-a") not in [(c.method, c.args.get("name")) for c in srt.docker.calls]
     assert "compose_start" not in methods(srt)
 
 

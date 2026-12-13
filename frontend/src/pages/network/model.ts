@@ -39,7 +39,7 @@ export function retryState(seg: Pick<MapSegmentation, 'phase' | 'job_active' | '
         ? { show: true, enabled: true, reason: 'The migration finished, but some apps did not move.' }
         : { show: false, enabled: false, reason: 'Every app is on its stack network.' }
     case 'pending':
-      return { show: false, enabled: false, reason: 'Not started. It starts by itself once nothing blocks it; `cs net segment` starts it by hand.' }
+      return { show: false, enabled: false, reason: 'Not started. It starts by itself once nothing blocks it; `hull net segment` starts it by hand.' }
     case 'running':
       return { show: false, enabled: false, reason: 'The migration is running.' }
     case 'reverting':

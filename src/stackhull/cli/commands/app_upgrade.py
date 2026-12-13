@@ -1,9 +1,9 @@
-"""``cs app upgrade <app>``: the manual, one-way generation upgrade of any app with a shipped provider.
+"""``hull app upgrade <app>``: the manual, one-way generation upgrade of any app with a shipped provider.
 
 Without a flag it prints the cheap state (the generation, the offered hop, the newest run and its rollback window).
 ``--dry-run`` runs the full preflight. The upgrade (``--confirm``) and the rollback (``--rollback``) need the typed
 phrase (``--confirm`` or the TTY); ``--yes`` never counts. ``--finalize`` releases the pre-upgrade snapshot: no
-rollback after it, so it asks y/N on a terminal and needs ``--confirm "finalize <app>"`` off one. ``cs stalwart upgrade`` is an alias that calls ``run`` with the legacy API paths.
+rollback after it, so it asks y/N on a terminal and needs ``--confirm "finalize <app>"`` off one. ``hull stalwart upgrade`` is an alias that calls ``run`` with the legacy API paths.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ def paths_for(app: str) -> Paths:
 
 
 def add_flags(p: argparse.ArgumentParser) -> None:
-    """Add the flags ``cs app upgrade`` and ``cs stalwart upgrade`` share."""
+    """Add the flags ``hull app upgrade`` and ``hull stalwart upgrade`` share."""
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="run the full preflight only; change nothing")
     mode.add_argument("--rollback", action="store_true", help="roll the newest upgrade back (while it is possible)")
@@ -121,7 +121,7 @@ def run(client: LocalClient, app: str, a: Any, *, paths: Paths | None = None,
 
     ``paths`` are the API paths (the generic ones by default). ``rollback`` is the (phrase, warning) of a rollback
     (default: the ones the state's newest run carries, since a rollback belongs to the run, not the offered hop).
-    ``bare_runs`` keeps the legacy ``cs stalwart upgrade``: no flag means the upgrade, which still needs the
+    ``bare_runs`` keeps the legacy ``hull stalwart upgrade``: no flag means the upgrade, which still needs the
     phrase, instead of printing the state.
     """
     p = paths or paths_for(app)
@@ -181,5 +181,5 @@ def run(client: LocalClient, app: str, a: Any, *, paths: Paths | None = None,
 
 
 def app_upgrade(client: LocalClient, a: Any) -> int:
-    """``cs app upgrade <app>``."""
+    """``hull app upgrade <app>``."""
     return run(client, a.app, a)

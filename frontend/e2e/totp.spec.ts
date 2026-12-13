@@ -5,12 +5,12 @@ import { expect, test } from './fixtures'
 
 // The third fixture server (tests/e2e/server.py, mode "totp"): its own admin and state dir, so
 // enrolling a factor here never revokes the seeded admin the other specs share. @fake-only keeps it
-// away from a VM install (playwright.config.ts's grepInvert drops it in CS_E2E_BASE_URL mode).
-const USER = process.env.CS_E2E_ADMIN_USER ?? 'e2e-admin'
+// away from a VM install (playwright.config.ts's grepInvert drops it in HULL_E2E_BASE_URL mode).
+const USER = process.env.HULL_E2E_ADMIN_USER ?? 'e2e-admin'
 
 function totpPassword(): string {
-  const dir = process.env.CS_E2E_STATE_DIR
-  if (!dir) throw new Error('CS_E2E_STATE_DIR is not set (playwright.config.ts sets it for the local server)')
+  const dir = process.env.HULL_E2E_STATE_DIR
+  if (!dir) throw new Error('HULL_E2E_STATE_DIR is not set (playwright.config.ts sets it for the local server)')
   return readFileSync(join(dir, 'totp', 'e2e-admin-password'), 'utf8').trim()
 }
 

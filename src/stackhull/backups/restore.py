@@ -3,8 +3,10 @@
 An app restore is a job: verify the archive, extract it beside the live dir, carry over what the
 archive never held (``snapshot.exclude``), stop the app, swap the dirs, start it and pass the health
 gate; a failure swaps back. The manager restore is not a job (the job runner is part of the process
-being restored): ``cs backup restore --manager`` runs in the CLI process with the unit stopped.
-Archives are read only through ``archive._open_source``; an encrypted set needs its key.
+being restored): ``hull backup restore --manager`` runs in the CLI process with the unit stopped.
+Archives are read only through ``archive._open_source``; an encrypted set needs its key. A set written
+before the rename holds its database under the old name; either name is accepted and restored to the
+live one.
 """
 
 from __future__ import annotations
@@ -29,7 +31,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from stackhull.backups import archive, keys, run
-from stackhull.core import activity, naming, safecopy
+from stackhull.core import activity, naming, safecopy, state_migration
 from stackhull.core.db import Database, load_migrations
 from stackhull.core.jobs import JobContext, register_kind
 from stackhull.core.paths import StatePaths, state_dir
@@ -46,9 +48,11 @@ log = logging.getLogger(__name__)
 
 KIND = "backup.restore"
 LOG_TAIL = 200
-RESTORE_DIRS = (".cs-restore-", ".cs-pre-restore-")
+# A stage left by a release before the rename is still recognised and never carried over.
+RESTORE_DIRS = tuple(f".{tag}-restore-" for tag in {naming.TAG, naming.OLD_TAG}) + tuple(
+    f".{tag}-pre-restore-" for tag in {naming.TAG, naming.OLD_TAG})
 ENCRYPTED = ("this backup set is encrypted with a key this host does not have; restore the manager first "
-             "(cs backup restore SET --manager --key-file PATH), which imports the recovery key")
+             f"({naming.cmd('backup restore SET --manager --key-file PATH')}), which imports the recovery key")
 WRONG_KEY = "that recovery key does not match this backup set"
 Lchown = Callable[[str, int, int], None]
 
@@ -98,7 +102,7 @@ def _set_dir(rt: Any, set_id: str, *, remember: bool = True) -> Path:
     d = Path(row["path"]) if row and row["path"] else None
     if d is None or d.name != set_id or d.is_symlink() or not d.is_dir():
         # the row's path is stale (the set was moved, or exported and unpacked on a new host): look for it
-        # under the configured target, as `cs backup list` does, and remember the path that works
+        # under the configured target, as `hull backup list` does, and remember the path that works
         try:
             entries = list(run._target(rt).iterdir())
         except (run._Fail, OSError):
@@ -234,8 +238,8 @@ def _uncompressed(path: Path, key: bytes | None = None) -> int:
 def carried_paths(live: Path, excludes: list[str]) -> list[str]:
     """Return the top-most paths of the live dir that match an exclude glob (the archive never held them).
 
-    A mount-point restore stages inside the live dir; its own ``.cs-restore-*`` and
-    ``.cs-pre-restore-*`` dirs are never carried (a ``.*`` glob would copy the stage into itself).
+    A mount-point restore stages inside the live dir; its own ``.hull-restore-*`` and
+    ``.hull-pre-restore-*`` dirs are never carried (a ``.*`` glob would copy the stage into itself).
     """
     rx = [archive.glob_re(g) for g in excludes]
     found: list[str] = []
@@ -463,8 +467,8 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
     live = Path(rt.settings.paths.config_root) / manifest.name
     mount = live.is_dir() and os.path.ismount(live)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    stage = (live if mount else live.parent) / f".cs-restore-{manifest.name}-{set_id}"
-    pre = (live if mount else live.parent) / f".cs-pre-restore-{manifest.name}-{stamp}"
+    stage = (live if mount else live.parent) / f".{naming.TAG}-restore-{manifest.name}-{set_id}"
+    pre = (live if mount else live.parent) / f".{naming.TAG}-pre-restore-{manifest.name}-{stamp}"
     with ctx.locked(*_restore_locks(app_id, deps)):
         try:
             shutil.rmtree(stage, ignore_errors=True)
@@ -581,6 +585,37 @@ MANAGER_FILE = "manager.tar.gz"
 HEALTH_WAIT = 90
 
 
+def _db_member(names: set[str]) -> str:
+    """Return the manager database member of a set; either stored name is accepted, both are ambiguous."""
+    have = [n for n in (naming.DB_FILE, naming.OLD_DB_FILE) if n in names]
+    if not have:
+        raise RestoreError("this set holds no manager database (backups.include_manager_db was off)")
+    if len(have) > 1:
+        raise RestoreError("this set holds two manager databases; refusing to restore it")
+    return have[0]
+
+
+def _adopt_staged_db(stage: Path) -> None:
+    """Rename a pre-rename manager database in a staged set to the live name, before anything is placed.
+
+    An old set holds its database under the name its release wrote; the restored host opens the live name.
+    The two names in one set is ambiguous and refused, as are side files without their main file.
+    """
+    new, old = stage / naming.DB_FILE, stage / naming.OLD_DB_FILE
+    old_sides = [stage / f"{naming.OLD_DB_FILE}{s}" for s in naming.DB_SIDE]
+    if not old.exists() and not any(p.exists() for p in old_sides):
+        return
+    if not old.exists() or new.exists():
+        raise RestoreError("this set holds an ambiguous manager database; refusing to restore it")
+    for src, dst in zip([old, *old_sides],
+                        [new, *(stage / f"{naming.DB_FILE}{s}" for s in naming.DB_SIDE)], strict=True):  # fmt: skip
+        if not src.exists():
+            continue
+        if dst.exists():
+            raise RestoreError("this set holds an ambiguous manager database; refusing to restore it")
+        os.replace(src, dst)
+
+
 def health_probe(port: int, wait: float = HEALTH_WAIT) -> Callable[[], bool]:
     """Return a probe that waits up to ``wait`` seconds for ``/api/health`` on the local port."""
     def probe() -> bool:
@@ -623,8 +658,8 @@ class ManagerHost:
 
 
 def _live(state: Path, sql: str, *args: Any) -> list[sqlite3.Row]:
-    """Read the live DB read-only; a missing or unreadable DB reads as no rows."""
-    db = state / naming.DB_FILE
+    """Read the live DB read-only, under either name; a missing or unreadable DB reads as no rows."""
+    db = state_migration.existing_db(state)
     if not db.is_file():
         return []
     conn = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
@@ -688,8 +723,7 @@ def manager_preview(ref: str, host: ManagerHost) -> dict[str, Any]:
     if have > installed:
         raise RestoreError(f"the set has schema version {have}; this code knows {installed}; upgrade first")
     with _source(path, key) as src, tarfile.open(fileobj=src, mode="r|gz") as tf:
-        if naming.DB_FILE not in {m.name for m in tf}:
-            raise RestoreError("this set holds no manager database (backups.include_manager_db was off)")
+        _db_member({m.name.split("/")[0] for m in tf})
     started = idx.get("started_at") or ""
     try:
         age = (datetime.now(UTC) - datetime.fromisoformat(started.replace("Z", "+00:00"))).days
@@ -706,7 +740,7 @@ def manager_preview(ref: str, host: ManagerHost) -> dict[str, Any]:
 
 def restore_manager(ref: str, *, dry_run: bool, confirm: Callable[[dict[str, Any]], bool] | None = None,
                     host: ManagerHost | None = None, out: Callable[[str], None] = print) -> int:  # fmt: skip
-    """Restore ``cs.db``, ``secrets/``, ``stacks/``, ``traefik/`` and ``certs/`` from a set; return the exit code.
+    """Restore the database, ``secrets/``, ``stacks/``, ``traefik/`` and ``certs/`` from a set; return the exit code.
 
     Runs in the CLI process. ``local-token`` and ``secrets/backups.key`` are never replaced.
     The five live parts move to ``.pre-restore-<ts>/`` (0700) and come back if the restored manager
@@ -738,11 +772,16 @@ def _apply_manager(setdir: Path, host: ManagerHost, out: Callable[[str], None], 
     state = host.state
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     stage, pre = state / f".restore-{stamp}", state / f".pre-restore-{stamp}"
-    # the five parts, plus what belongs to the live DB and is regenerated from it (never kept on a rollback)
-    sides = [n for p in sorted(run.MANAGER_KEEP) for n in ([p, f"{p}-wal", f"{p}-shm"] if p == naming.DB_FILE else [p])]
+    # the kept parts, plus every database side file and what is regenerated from the DB (never kept on a rollback)
+    db_names = (naming.DB_FILE, naming.OLD_DB_FILE)
+    sides = [n for p in sorted(run.MANAGER_KEEP)
+             for n in ([p, *(f"{p}{s}" for s in naming.DB_SIDE)] if p in db_names else [p])]
     sides.append("docker-config")
+    old_parts = {naming.OLD_DB_FILE, *(f"{naming.OLD_DB_FILE}{s}" for s in naming.DB_SIDE)}
+    allowed = set(run.MANAGER_KEEP) | old_parts
     try:
-        extract(setdir / MANAGER_FILE, stage, host.lchown, only=set(run.MANAGER_KEEP), key=key)
+        extract(setdir / MANAGER_FILE, stage, host.lchown, only=allowed, key=key)
+        _adopt_staged_db(stage)  # a pre-rename set's database is placed under the live name
         live_key = keys.key_file(state)
         if live_key.is_file() and (stage / "secrets").is_dir():
             shutil.copy2(live_key, stage / "secrets" / keys.NAME)  # never in a set, always kept
@@ -786,7 +825,10 @@ def _apply_manager(setdir: Path, host: ManagerHost, out: Callable[[str], None], 
 
     try:
         for name in sides:
-            if os.path.lexists(state / name) and (name not in run.MANAGER_KEEP or (stage / name).exists()):
+            # A live old-name part is always displaced: the restored database is the live name, and leaving
+            # both would put an empty new database beside a real old one (the rule this migration exists for).
+            replace = name in old_parts or name not in run.MANAGER_KEEP or (stage / name).exists()
+            if os.path.lexists(state / name) and replace:
                 os.rename(state / name, pre / name)
                 saved.append(name)
             if (stage / name).exists():
@@ -849,7 +891,7 @@ def _undefined(host: ManagerHost, state: Path) -> list[str]:
     if not missing:
         return []
     return ["installed apps this host has no definition for (a set holds no app packs): add the pack that "
-            "provides each with `cs pack add`, then redeploy it or restore its config:",
+            f"provides each with `{naming.cmd('pack add')}`, then redeploy it or restore its config:",
             *(f"  {a}" for a in missing)]  # fmt: skip
 
 

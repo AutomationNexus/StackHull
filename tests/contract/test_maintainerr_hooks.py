@@ -38,7 +38,7 @@ def test_first_sync_fills_all_three_slots(pilot):
     assert env.maintainerr.settings["plex_hostname"] == "plex" and env.maintainerr.settings["plex_port"] == 32400
     assert_literal_secret(env.maintainerr.settings["plex_auth_token"])
     (s,) = env.maintainerr.servers["sonarr"].values()
-    assert (s["serverName"], s["url"], s["apiKey"]) == ("Sonarr (CS)", "http://sonarr:8989", env.key("sonarr", "api_key"))
+    assert (s["serverName"], s["url"], s["apiKey"]) == ("Sonarr (HULL)", "http://sonarr:8989", env.key("sonarr", "api_key"))
 
 
 def test_second_sync_writes_nothing(pilot):

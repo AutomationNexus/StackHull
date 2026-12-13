@@ -96,7 +96,7 @@ def test_after_initialized_the_arrs_are_created_and_media_server_writes_nothing(
     env.seerr.initialized = True
     report = by_cap(run(env))
     assert {r.status for r in report.values()} == {"ok"}
-    assert env.seerr.names("sonarr") == ["Sonarr (CS)"] and env.seerr.names("radarr") == ["Radarr (CS)"]
+    assert env.seerr.names("sonarr") == ["Sonarr (HULL)"] and env.seerr.names("radarr") == ["Radarr (HULL)"]
     tv = next(iter(env.seerr.servers["sonarr"].values()))
     assert (tv["hostname"], tv["port"], tv["activeProfileId"], tv["activeProfileName"]) == ("sonarr", 8989, 4, "HD-1080p")
     assert tv["activeDirectory"] == "/homeserver/data/media/tv" and tv["isDefault"] is True and tv["useSsl"] is False
@@ -120,7 +120,7 @@ def test_an_existing_default_is_never_stolen_and_operator_servers_are_untouched(
     theirs = env.seerr.add("sonarr", "My Sonarr", isDefault=True)
     snapshot = json.dumps(theirs, sort_keys=True)
     assert run(env).results[0].status == "ok"
-    ours = next(e for e in env.seerr.servers["sonarr"].values() if e["name"] == "Sonarr (CS)")
+    ours = next(e for e in env.seerr.servers["sonarr"].values() if e["name"] == "Sonarr (HULL)")
     assert ours["isDefault"] is False
     assert json.dumps(env.seerr.servers["sonarr"][theirs["id"]], sort_keys=True) == snapshot
 
@@ -133,7 +133,7 @@ def test_a_rotated_provider_key_updates_only_our_entry(pilot):
     env.rt.secrets.set("sonarr.api_key", "rotated-key", kind="api_key", owner_app="sonarr")
     env.sonarr.key = "rotated-key"
     assert run(env).results[0].status == "ok"
-    ours = next(e for e in env.seerr.servers["sonarr"].values() if e["name"] == "Sonarr (CS)")
+    ours = next(e for e in env.seerr.servers["sonarr"].values() if e["name"] == "Sonarr (HULL)")
     assert ours["apiKey"] == "rotated-key" and env.seerr.servers["sonarr"][theirs["id"]]["apiKey"] == "theirs"
 
 
@@ -142,7 +142,7 @@ def test_an_adopted_entry_keeps_its_id_default_and_profile_when_its_connection_d
     env = pilot("seerr", "sonarr")
     env.seerr.initialized = True
     run(env)
-    ours = next(e for e in env.seerr.servers["sonarr"].values() if e["name"] == "Sonarr (CS)")
+    ours = next(e for e in env.seerr.servers["sonarr"].values() if e["name"] == "Sonarr (HULL)")
     ours.update(hostname="stale", isDefault=True, activeProfileId=64, syncEnabled=True)
     assert run(env).results[0].status == "ok"
     after = env.seerr.servers["sonarr"][ours["id"]]
@@ -159,7 +159,7 @@ def test_unlink_deletes_only_the_managed_server(pilot):
     assert len(refs) == 1
     from stackhull.lifecycle.hooks import LinkInfo, ManagedRef
 
-    managed = ManagedRef("sonarr", str(next(i for i, e in env.seerr.servers["sonarr"].items() if e["name"].endswith("(CS)"))), "Sonarr (CS)")
+    managed = ManagedRef("sonarr", str(next(i for i, e in env.seerr.servers["sonarr"].items() if e["name"].endswith("(HULL)"))), "Sonarr (HULL)")
     res = hookctx.run_phase(LinkCtx(env.rt), "seerr", "unlink_arr_tv", mode="reconcile", provider="sonarr",
                             link=LinkInfo("arr:tv", "auto", (managed,)))  # fmt: skip
     assert res.ok and env.seerr.names("sonarr") == ["My Sonarr"]

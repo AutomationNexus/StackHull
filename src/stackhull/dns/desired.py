@@ -53,7 +53,7 @@ def _names(rt: Any, zone: str, notes: list[str]) -> list[tuple[str, str, str]]:
     client_host: str | None = None  # adguard's host: DoT/DoQ clients connect as <clientid>.<host>
     for app_id in app_records.installed_apps(rt.db):
         rec = app_records.get_app(rt.db, app_id)
-        # A shared-VPN member keeps its name: cs-vpn-gluetun carries its alias on the edge network, so
+        # A shared-VPN member keeps its name: hull-vpn-gluetun carries its alias on the edge network, so
         # Traefik still serves it on the host's addresses. Only its own port forwards are moot.
         if rec is None or rec.exposure == "internal" or app_id == TRAEFIK:
             continue

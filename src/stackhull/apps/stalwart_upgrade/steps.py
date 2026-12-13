@@ -1,7 +1,7 @@
 """The phases of ``stalwart.upgrade``: P1 snapshot + dump, P2 convert, P3 migrate, P4 cutover, P5 verify, R.
 
 Directories. ``live`` is the generation-0 mount (``/opt/stalwart``: ``etc/config.toml`` and ``data/``) and is
-never written from P1 to P5. ``work`` is ``<config_root>/.cs-stalwart-upgrade`` (0700: the dump holds secrets;
+never written from P1 to P5. ``work`` is ``<config_root>/.hull-stalwart-upgrade`` (0700: the dump holds secrets;
 resolved and refused unless it sits directly under the resolved config root, wiped at the start of a run) with
 the downloaded ``migrate_v016.py``, the dump, a copy of the 0.15 config tree (``opt``: what a
 ``%{file:/opt/stalwart/...}%`` macro may read), the 0.16 copy (``v016/etc``, ``v016/lib``), the CLI input and the
@@ -23,6 +23,7 @@ import contextlib
 import http.client
 import io
 import json
+import logging
 import os
 import re
 import secrets
@@ -38,18 +39,21 @@ from stackhull.apps import generations
 from stackhull.apps import stalwart_upgrade as su
 from stackhull.apps.generation_upgrade.guards import tree_hash  # the 0.15 dir proof (shared)
 from stackhull.apps.stalwart.hooks import CERT_FILES, STORE_CONFIG
-from stackhull.core import redaction
+from stackhull.core import naming, redaction
 from stackhull.docker.controller import OneshotMount
 from stackhull.docker.images import helper_image, pin_parts
 from stackhull.links.stalwart_jmap import FORWARDED_HOPS, FORWARDED_IP_SOURCE
 
 APP = su.APP
-MAIN = "cs-stalwart"
-RECOVERY = "cs-stalwart-upgrade"  # the one-shot 0.16.27 recovery container
+MAIN = f"{naming.TAG}-{su.APP}"
+RECOVERY = f"{naming.TAG}-{su.APP}-upgrade"  # the one-shot 0.16.27 recovery container
 # hookctx.HELPER_LABEL: the startup sweep (lifecycle/helper_sweep.py) removes a leftover helper and restarts the app
 HELPER_LABELS = {"io.stackhull.helper": APP}
 RECOVERY_USER = "recovery"
-WORK_NAME = ".cs-stalwart-upgrade"
+WORK_NAME = f".{naming.TAG}-{su.APP}-upgrade"
+OLD_WORK_NAME = f".{naming.OLD_TAG}-{su.APP}-upgrade"  # a pre-rename release's failed upgrade may have left it
+
+log = logging.getLogger(__name__)
 RECOVERY_ENV = "STALWART_RECOVERY_ADMIN"
 ADMIN_USER = "cs-admin"
 UID = "2000:2000"  # the 0.16, 1.x, migrate and CLI images run as 2000
@@ -107,8 +111,22 @@ class Dirs:
         work = base / WORK_NAME
         if work.is_symlink() or work.resolve().parent != base:
             raise UpgradeError(f"the upgrade work dir {WORK_NAME} is not a plain directory under the config root")
+        _discard_old_work(base)
         return cls(live, live / "g1", work, work / su.MIGRATE_V016_NAME, work / "dump", work / "opt",
                    work / "v016" / "etc", work / "v016" / "lib", work / "cli", work / "migrate-state")  # fmt: skip
+
+
+def _discard_old_work(base: Path) -> None:
+    """Remove the work dir an earlier release's failed upgrade left under its own name.
+
+    It holds dumps and config copies, so it must not linger; only a plain directory is removed,
+    and nothing here reads its contents.
+    """
+    stale = base / OLD_WORK_NAME
+    if stale.name == WORK_NAME or stale.is_symlink() or not stale.is_dir():
+        return
+    shutil.rmtree(stale, ignore_errors=True)
+    log.info("removed the old upgrade work dir %s", stale.name)
 
 
 def _chown_tree(path: Path, owner: str = UID) -> None:

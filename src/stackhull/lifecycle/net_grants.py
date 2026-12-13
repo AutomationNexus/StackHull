@@ -177,7 +177,7 @@ def _guards(rt: Any, tool: str, app_id: str, minutes: int) -> tuple[Any, str]:
 def _vpn_carriers(rt: Any, network: str) -> list[str]:
     """Return the shared-VPN members whose tunnel networks include ``network`` (it is in the VPN trust zone).
 
-    Stored intent AND the last render: a member that is leaving (stored off, still in the deployed ``cs-vpn``)
+    Stored intent AND the last render: a member that is leaving (stored off, still in the deployed ``hull-vpn``)
     is still carried by gluetun until the re-render, so the union is what gluetun actually joins (as
     ``shared_vpn.lock_names`` does).
     """

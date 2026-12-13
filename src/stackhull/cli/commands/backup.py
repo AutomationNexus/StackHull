@@ -1,4 +1,4 @@
-"""``cs backup``: run, list and restore (an app through the local API, the manager in this process)."""
+"""``hull backup``: run, list and restore (an app through the local API, the manager in this process)."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ ENCRYPTION = "/api/backups/encryption"
 
 
 def backup(client: LocalClient, a: Any) -> int:
-    """``cs backup run``, ``list``, ``restore``, ``verify``, ``export``, ``encryption ...`` and ``recovery-key``."""
+    """``hull backup run``, ``list``, ``restore``, ``verify``, ``export``, ``encryption ...`` and ``recovery-key``."""
     if a.action == "restore":
         return _restore_app(client, a)
     if a.action == "verify":
@@ -57,12 +57,12 @@ def backup(client: LocalClient, a: Any) -> int:
 
 
 def _print_recovery(text: str) -> None:
-    """Print the recovery key on its own line; ``say()`` would redact it, as in ``cs setup``."""
+    """Print the recovery key on its own line; ``say()`` would redact it, as in ``hull setup``."""
     print(text, flush=True)
 
 
 def _encryption(client: LocalClient, a: Any) -> int:
-    """``cs backup encryption status|on|off``: the state, then the switch (``on`` prints a new key once)."""
+    """``hull backup encryption status|on|off``: the state, then the switch (``on`` prints a new key once)."""
     if a.encryption_action == "status":
         s = client.get(ENCRYPTION)
         say(f"encryption: {'on, AES-256-GCM' if s['encrypt'] else 'off'} (see docs/updates-and-backups.md)")
@@ -83,7 +83,7 @@ def _encryption(client: LocalClient, a: Any) -> int:
 
 
 def _reveal_recovery(client: LocalClient, a: Any) -> int:
-    """``cs backup recovery-key [--ack]``: print the key again, and record that it was saved."""
+    """``hull backup recovery-key [--ack]``: print the key again, and record that it was saved."""
     out = client.post(f"{ENCRYPTION}/recovery-key")
     say(f"recovery key for {out['key_id']}:")
     _print_recovery(out["recovery_key"])
@@ -162,7 +162,7 @@ def _export_set(client: LocalClient, a: Any) -> int:
 
 
 def restore_manager(a: Any) -> int:
-    """``cs backup restore SET --manager``: runs in this process with the service stopped."""
+    """``hull backup restore SET --manager``: runs in this process with the service stopped."""
     from stackhull.backups import restore as _restore
 
     cfg = _common.load_bootstrap_config()
@@ -176,7 +176,7 @@ def restore_manager(a: Any) -> int:
         if not _common.interactive():
             warn("not confirmed; pass --yes to restore without a terminal")
             return False
-        say(f"This replaces cs.db, secrets, stacks, traefik and certs with set {info['set_id']}.")
+        say(f"This replaces hull.db, secrets, stacks, traefik and certs with set {info['set_id']}.")
         try:
             return input(f"Type the set id ({info['set_id']}) to continue: ").strip() == info["set_id"]
         except EOFError:
@@ -186,7 +186,7 @@ def restore_manager(a: Any) -> int:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add the ``cs backup`` parser and its actions."""
+    """Add the ``hull backup`` parser and its actions."""
     s = sub.add_parser("backup", help="back up the manager and the apps' config")
     act = s.add_subparsers(dest="action", required=True)
     r = act.add_parser("run", help="run a backup now")
@@ -206,7 +206,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     r = act.add_parser("restore", help="restore one app's config, or the manager, from a set")
     r.add_argument("set", help="the backup set id (the manager restore also takes a set directory)")
     r.add_argument("--app", help="restore this app's config (a job; the app is stopped and started)")
-    r.add_argument("--manager", action="store_true", help="restore cs.db, secrets, stacks, traefik, certs (offline)")
+    r.add_argument("--manager", action="store_true", help="restore hull.db, secrets, stacks, traefik, certs (offline)")
     r.add_argument("--dry-run", action="store_true", help="check the set and report; change nothing")
     r.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     r.add_argument("--key-file", help="file holding the recovery key of an encrypted set (with --manager)")

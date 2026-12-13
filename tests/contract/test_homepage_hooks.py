@@ -54,7 +54,7 @@ def test_pre_install_writes_the_three_files_under_the_managed_header(pilot):
     assert run(env, "pre_install").ok
     for rel in CONFIG:
         assert home(env, rel).read_text(encoding="utf-8").startswith("# managed by Stackhull\n")
-    assert doc(env, "docker.yaml") == {"cs": {"socket": dockerapi.SOCKET}}
+    assert doc(env, "docker.yaml") == {"hull": {"socket": dockerapi.SOCKET}}
     settings = doc(env, "settings.yaml")
     assert settings["title"] == "Stackhull"
     assert list(settings["layout"]) == ["Management"]  # the only installed app is homepage itself
@@ -65,9 +65,9 @@ def test_tiles_are_one_group_per_stack_in_stack_order(pilot):
     assert run(env, "configure").ok
     assert [next(iter(g)) for g in doc(env)] == ["Arr automation", "Media servers", "Management", "Observe"]
     entry = tile(env, "Arr automation", "Sonarr")
-    assert entry["server"] == "cs"  # docker.yaml's one server: the read-only proxy
-    assert entry["container"] == "cs-sonarr"
-    assert entry["href"] == "http://cs.example.com:8989"  # a LAN install in the pilot fixture
+    assert entry["server"] == "hull"  # docker.yaml's one server: the read-only proxy
+    assert entry["container"] == "hull-sonarr"
+    assert entry["href"] == "http://stackhull.example.com:8989"  # a LAN install in the pilot fixture
     assert "widget" not in entry  # an installed app alone adds no widget
 
 
@@ -86,7 +86,7 @@ def test_a_sonarr_link_adds_its_widget_and_the_unlink_drops_it(pilot):
         "type": "sonarr", "url": "http://sonarr:8989", "key": env.key("sonarr", "api_key")}
     assert run(env, "unlink_arr_tv", provider="sonarr", capability="arr:tv").ok
     entry = tile(env, "Arr automation", "Sonarr")
-    assert entry["href"] == "http://cs.example.com:8989" and "widget" not in entry
+    assert entry["href"] == "http://stackhull.example.com:8989" and "widget" not in entry
 
 
 def test_a_jellyfin_link_carries_its_key_and_the_v2_api(pilot):
@@ -119,7 +119,7 @@ def test_each_bundled_widget_carries_its_url_and_the_secrets_homepage_names(pilo
     assert res.ok and res.value == [ManagedRef("widget", app, name)]
     entry = tile(env, group, name)
     assert entry["widget"] == {**base, **{field: env.key(app, secret) for field, secret in secrets.items()}}
-    assert entry["container"] == f"cs-{app}" and entry["server"] == "cs"
+    assert entry["container"] == f"hull-{app}" and entry["server"] == "hull"
     assert run(env, f"unlink_{cap.replace(':', '_').replace('-', '_')}", provider=app, capability=cap).ok
     assert "widget" not in tile(env, group, name)  # the unlink drops the widget; the tile stays
 
@@ -141,14 +141,14 @@ def test_a_provider_without_a_stored_key_keeps_a_plain_tile(pilot):
     res = run(env, "link_arr_tv", provider="sonarr", capability="arr:tv")
     assert res.ok  # the link succeeds; the widget arrives at a later configure once the key exists
     entry = tile(env, "Arr automation", "Sonarr")
-    assert entry["href"] == "http://cs.example.com:8989" and "widget" not in entry
+    assert entry["href"] == "http://stackhull.example.com:8989" and "widget" not in entry
 
 
 def test_a_whisparr_movie_link_keeps_a_plain_tile(pilot):
     env = pilot("homepage", "whisparr")  # Homepage has no Whisparr widget
     assert run(env, "link_arr_movies", provider="whisparr", capability="arr:movies").ok
     entry = tile(env, "Arr automation", "Whisparr")
-    assert entry["container"] == "cs-whisparr" and "widget" not in entry
+    assert entry["container"] == "hull-whisparr" and "widget" not in entry
 
 
 def test_a_prometheus_link_puts_its_widget_on_a_plain_internal_tile(pilot):

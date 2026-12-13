@@ -40,7 +40,7 @@ def test_the_fixed_command_runs_and_data_flows_both_ways(sh):
     ctx, ticket = sh.open()
     with ctx as ws:
         t = started(sh, ws, ticket)
-        assert t.argv == list(SHELL_ARGV) and t.user is None and t.container == "cs-web"
+        assert t.argv == list(SHELL_ARGV) and t.user is None and t.container == "hull-web"
         t.feed(b"$ ")
         assert ws.receive_bytes() == b"$ "
         ws.send_bytes(b"ls\n")
@@ -60,7 +60,7 @@ def test_the_fixed_command_runs_and_data_flows_both_ways(sh):
 def test_a_sidecar_container_is_reachable_by_its_key(sh):
     ctx, ticket = sh.open("db")
     with ctx as ws:
-        assert started(sh, ws, ticket).container == "cs-web-db"
+        assert started(sh, ws, ticket).container == "hull-web-db"
         hangup(sh, ws)
 
 
@@ -128,7 +128,7 @@ def test_a_reused_expired_or_mismatched_ticket_closes_the_socket(sh):
 
 
 def test_shell_refuses_manager_container(sh):
-    sh.rt.docker.add_container("cs-web-um", labels={APP_LABEL: "web"})  # carries the label, is not managed
+    sh.rt.docker.add_container("hull-web-um", labels={APP_LABEL: "web"})  # carries the label, is not managed
     ticket = sh.ticket().json()["ticket"]
     for kw in ({"container": "um"}, {"container": "stackhull"}, {"container": "../x"}, {"app": "idle"},
                {"app": "ghost"}):
@@ -288,12 +288,12 @@ def test_shell_session_recorded_in_activity(sh):
     for row in (opened, closed):
         assert row["actor"] == "operator" and row["target"] == "web"
         d = row["detail"]
-        assert (d["app"], d["container"], d["ip"]) == ("web", "cs-web", "127.0.0.1")
+        assert (d["app"], d["container"], d["ip"]) == ("web", "hull-web", "127.0.0.1")
         assert len(d["session"]) == 8 and d["start"]
     d = closed["detail"]
     assert d["reason"] == "client" and d["duration_s"] == 12.5 and d["end"] and d["lingering"] is False
     everything = json.dumps([r["detail_json"] for r in map(dict, sh.rt.db.connection().execute("SELECT * FROM activity"))])
-    full = sh.browser.cookies["cs_admin"]
+    full = sh.browser.cookies["hull_admin"]
     assert secret.decode() not in everything and ticket not in everything and full not in everything
     assert "output-line" not in everything and "echo" not in everything
 
@@ -308,7 +308,7 @@ def test_a_shell_that_exits_by_itself_closes_with_client(sh):
 def test_a_failing_exec_closes_with_an_error(sh):
     ctx, ticket = sh.open()
     sh.rt.docker.stop_container = None  # not used; the failure is a container that stopped meanwhile
-    sh.rt.docker.containers["cs-web"].status = "exited"
+    sh.rt.docker.containers["hull-web"].status = "exited"
     with ctx as ws:
         send_ticket(ws, ticket)
         assert closed_with(ws)[0] == 1011
@@ -324,7 +324,7 @@ def test_shutdown_closes_every_session_and_leaves_no_thread(sh):
         sh.mgr.close_all("error")
         assert closed_with(ws) == (1011, "error")
         assert t.closed and not sh.mgr.live()
-    until(lambda: not [x for x in threading.enumerate() if x.name.startswith("cs-shell") and x.ident not in before])
+    until(lambda: not [x for x in threading.enumerate() if x.name.startswith("hull-shell") and x.ident not in before])
 
 
 def test_a_dropped_socket_does_not_leave_a_session(sh):

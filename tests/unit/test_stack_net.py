@@ -57,7 +57,7 @@ def test_allocate_all_creates_one_row_per_stack_plus_custom_and_is_idempotent(db
     assert stack_net.allocate_all(rt) == {"created": len(STACK_IDS) + 1, "v6_missing": 0}
     got = stack_net.rows(db.connection())
     assert {r["stack"] for r in got} == {*STACK_IDS, "custom"}
-    assert all(r["network"] == f"cs-{r['stack']}" for r in got)
+    assert all(r["network"] == f"hull-{r['stack']}" for r in got)
     for r in got:
         v4, v6 = ipaddress.ip_network(r["v4_subnet"]), ipaddress.ip_network(r["v6_subnet"])
         assert v4.prefixlen == 24 and v6.prefixlen == 80
@@ -94,7 +94,7 @@ def test_picked_subnets_avoid_each_other_docker_and_stored_rows(db, state_dir):
     docker.add_network("busy", subnets=["10.89.0.0/24", "10.89.1.0/24"])
     rt = make_rt(db, state_dir, docker=docker)
     db.connection().execute(
-        "INSERT INTO stack_networks VALUES ('arr','cs-arr','10.89.2.0/24','10.89.2.1',NULL,NULL,'x')")
+        "INSERT INTO stack_networks VALUES ('arr','hull-arr','10.89.2.0/24','10.89.2.1',NULL,NULL,'x')")
     stack_net.allocate_all(rt)
     v4 = [ipaddress.ip_network(r["v4_subnet"]) for r in stack_net.rows(db.connection())]
     assert len(set(v4)) == len(v4)
@@ -107,18 +107,18 @@ def test_picked_subnets_avoid_each_other_docker_and_stored_rows(db, state_dir):
 def test_a_removed_stack_row_is_kept(db, state_dir):
     rt = make_rt(db, state_dir)
     db.connection().execute(
-        "INSERT INTO stack_networks VALUES ('gone','cs-gone','10.89.9.0/24','10.89.9.1',NULL,NULL,'x')")
+        "INSERT INTO stack_networks VALUES ('gone','hull-gone','10.89.9.0/24','10.89.9.1',NULL,NULL,'x')")
     stack_net.allocate_all(rt)
     assert stack_net.get(db, "gone") is not None
-    assert stack_net.get_by_name(db, "cs-gone")["stack"] == "gone"
-    assert stack_net.get(db, "nope") is None and stack_net.get_by_name(db, "cs-nope") is None
+    assert stack_net.get_by_name(db, "hull-gone")["stack"] == "gone"
+    assert stack_net.get(db, "nope") is None and stack_net.get_by_name(db, "hull-nope") is None
 
 
 def test_view_round_trips_through_address_space(db, state_dir):
     stack_net.allocate_all(make_rt(db, state_dir))
     row = stack_net.get(db, "arr")
     v = stack_net.view(row)
-    assert v.v6_mode == "on" and v.name == "cs-arr"
+    assert v.v6_mode == "on" and v.name == "hull-arr"
     lower = str(next(ipaddress.ip_network(row["v4_subnet"]).subnets(prefixlen_diff=1)))
     inspect = {"IPAM": {"Config": [{"Subnet": row["v4_subnet"], "IPRange": lower}]}}
     space = ipam.address_space(v, "v4", (), inspect)
@@ -140,10 +140,10 @@ def test_phase_and_app_state_round_trip(db):
     stack_net.set_phase(db, "partial")
     assert stack_net.phase(db) == "partial"
     assert stack_net.app_state(db, "web") is None
-    stack_net.set_app_state(db, "web", "manage", "cs-manage", "pending")
+    stack_net.set_app_state(db, "web", "manage", "hull-manage", "pending")
     assert stack_net.app_state(db, "web")["attempts"] == 0
-    stack_net.set_app_state(db, "web", "manage", "cs-manage", "failed", error="did not come up", attempt=True)
-    stack_net.set_app_state(db, "web", "manage", "cs-manage", "segmented", attempt=True)
+    stack_net.set_app_state(db, "web", "manage", "hull-manage", "failed", error="did not come up", attempt=True)
+    stack_net.set_app_state(db, "web", "manage", "hull-manage", "segmented", attempt=True)
     got = stack_net.app_state(db, "web")
     assert (got["status"], got["attempts"], got["last_error"]) == ("segmented", 2, None)
     assert [r["app_id"] for r in stack_net.app_states(db)] == ["web"]
@@ -151,6 +151,6 @@ def test_phase_and_app_state_round_trip(db):
 
 def test_network_name_is_unique(db):
     c = db.connection()
-    c.execute("INSERT INTO stack_networks VALUES ('a','cs-a','10.89.0.0/24','10.89.0.1',NULL,NULL,'x')")
+    c.execute("INSERT INTO stack_networks VALUES ('a','hull-a','10.89.0.0/24','10.89.0.1',NULL,NULL,'x')")
     with pytest.raises(sqlite3.IntegrityError):
-        c.execute("INSERT INTO stack_networks VALUES ('b','cs-a','10.89.1.0/24','10.89.1.1',NULL,NULL,'x')")
+        c.execute("INSERT INTO stack_networks VALUES ('b','hull-a','10.89.1.0/24','10.89.1.1',NULL,NULL,'x')")

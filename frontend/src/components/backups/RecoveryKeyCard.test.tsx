@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { res, sent, stubFetch } from '../../test/helpers'
 import { RecoveryKeyCard } from './RecoveryKeyCard'
 
-beforeEach(() => { document.cookie = 'cs_csrf=tok' })
+beforeEach(() => { document.cookie = 'hull_csrf=tok' })
 afterEach(() => vi.unstubAllGlobals())
 
 const CARD = 'Save your recovery key'

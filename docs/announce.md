@@ -60,14 +60,14 @@ applies those links on install, on update and after a restore.
 
 What else is in the box: a Traefik edge with Let's Encrypt (HTTP-01 or Cloudflare DNS-01
 wildcards), one panel login in front of the apps, digest-pinned app updates inside a window you
-choose with health-gated rollback, encrypted backups, per-app VPN and GPU access, and a `cs` CLI
+choose with health-gated rollback, encrypted backups, per-app VPN and GPU access, and a `hull` CLI
 that has the same reach as the panel.
 
 It is opinionated on purpose: one host, rootful Docker, one admin. If you need many hosts or
 Kubernetes, this is not that tool. The docs are honest about the trust model — the manager runs as
 root and whoever holds the admin login controls the host.
 
-If you already run the predecessor project (CognitiveSystems 1.x), `cs adopt` moves the host over
+If you already run an earlier install of StackHull (1.9.1 or newer), `hull adopt` moves the host over
 in place: same data, same containers, same port, with a snapshot and a byte-for-byte rollback.
 
 MIT, no account, no telemetry. Docs and source:
@@ -132,7 +132,7 @@ What it does:
 - Encrypted backups by default, restore without the app working.
 - Per-app VPN (one or shared), GPU access, static addressing, a Docker network per stack.
 - Notifications to ntfy, Discord, Telegram or SMTP.
-- A CLI (`cs`) with the same reach as the panel, plus host-direct verbs: `doctor`, `migrate`,
+- A CLI (`hull`) with the same reach as the panel, plus host-direct verbs: `doctor`, `migrate`,
   `adopt`, `uninstall`.
 
 Honest limits: single host, rootful Docker, one admin account, the manager runs as root (that is
@@ -141,7 +141,7 @@ not a PaaS for your own code.
 
 Docs: https://stackhull.dev/ — Source: https://github.com/AutomationNexus/StackHull
 
-If you run the earlier version of this project (CognitiveSystems 1.x), adoption is in place: same
+If you run an earlier install of StackHull (1.9.1 or newer), adoption is in place: same
 data, same containers, same port, with a snapshot and a rollback.
 
 Happy to answer anything about the wiring model, the update pipeline, or why it is one host by

@@ -52,8 +52,8 @@ def test_get_reflects_admin_storage_and_network(api, monkeypatch):
     assert state["admin"] is False and state["network"] is False
     setup_admin(api)
     monkeypatch.setattr(setup_router, "_storage_exists", lambda rt: True)
-    api.rt.docker.network_create("cs", driver="bridge", enable_ipv6=False, ipam=[], labels={})
-    api.rt.store.update("network", {"name": "cs"}, actor="operator")
+    api.rt.docker.network_create("stackhull", driver="bridge", enable_ipv6=False, ipam=[], labels={})
+    api.rt.store.update("network", {"name": "stackhull"}, actor="operator")
     assert api.client().get("/api/system/setup").json() == {
         "admin": True, "storage": True, "network": True, "domain": False,
         "install_live": False}  # fmt: skip
@@ -61,7 +61,7 @@ def test_get_reflects_admin_storage_and_network(api, monkeypatch):
 
 def test_preflight_persists_nothing(api, browser):
     before = api.rt.settings.model_dump()
-    body = {"config_root": "/srv/cs-test/config", "data_root": "/srv/cs-test/data", "v6_mode": "ula"}
+    body = {"config_root": "/srv/hull-test/config", "data_root": "/srv/hull-test/data", "v6_mode": "ula"}
     r = browser.post("/api/system/setup/preflight", body)
     assert r.status_code == 200, r.text
     out = r.json()
@@ -103,8 +103,8 @@ def test_apply_enqueues_one_job_calling_run_setup(api, browser, monkeypatch):
 
 
 def test_apply_again_after_the_network_exists_is_409(api, browser):
-    api.rt.docker.network_create("cs", driver="bridge", enable_ipv6=False, ipam=[], labels={})
-    api.rt.store.update("network", {"name": "cs"}, actor="operator")
+    api.rt.docker.network_create("stackhull", driver="bridge", enable_ipv6=False, ipam=[], labels={})
+    api.rt.store.update("network", {"name": "stackhull"}, actor="operator")
     r = browser.post("/api/system/setup", {})
     assert r.status_code == 409 and r.json()["code"] == "already_configured"
 

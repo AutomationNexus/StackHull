@@ -48,10 +48,10 @@ def test_family_without_subnet_is_rejected():
 def test_allocated_and_live_addresses_name_the_holder():
     s = space4(
         allocated={ip.ip_address("172.30.0.9"): "web/main"},
-        live={ip.ip_address("172.30.0.10"): "cs-other"},
+        live={ip.ip_address("172.30.0.10"): "hull-other"},
     )
     assert "web/main" in validate_static_address(s, "v4", "172.30.0.9")[0]
-    assert "cs-other" in validate_static_address(s, "v4", "172.30.0.10")[0]
+    assert "hull-other" in validate_static_address(s, "v4", "172.30.0.10")[0]
     # the holder itself may keep its own address
     assert validate_static_address(s, "v4", "172.30.0.9", owner="web/main") == []
 
@@ -67,7 +67,7 @@ def test_auto_takes_the_highest_free_address_and_skips_taken():
     assert allocate_address(space4(), "v4", "web", "main", "auto") == "172.30.0.254"
     s = space4(
         allocated={ip.ip_address("172.30.0.254"): "a/b"},
-        live={ip.ip_address("172.30.0.253"): "cs-x"},
+        live={ip.ip_address("172.30.0.253"): "hull-x"},
     )
     assert allocate_address(s, "v4", "web", "main", "auto") == "172.30.0.252"
 

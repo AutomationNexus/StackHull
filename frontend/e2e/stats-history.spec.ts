@@ -7,7 +7,7 @@ test('the stored history charts on Stats after one sampler run', async ({ page }
 
   // Run the sampler through its own schedule route: the action runs inline and queues no job.
   const status = await page.evaluate(async () => {
-    const csrf = document.cookie.split('; ').find((c) => c.startsWith('cs_csrf='))?.slice('cs_csrf='.length)
+    const csrf = document.cookie.split('; ').find((c) => c.startsWith('hull_csrf='))?.slice('hull_csrf='.length)
     const r = await fetch('/api/system/schedules/system.stats_sample/run', {
       method: 'POST',
       credentials: 'same-origin',

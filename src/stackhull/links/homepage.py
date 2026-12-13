@@ -2,8 +2,8 @@
 
 Notes
 -----
-``docker.yaml`` names the StackHull socket proxy as server ``cs``; every tile carries ``server: cs`` and
-``container: cs-<id>`` so Homepage shows that container's status (and, through the allowlist entry that allows
+``docker.yaml`` names the StackHull socket proxy as server ``hull``; every tile carries ``server: hull`` and
+``container: hull-<id>`` so Homepage shows that container's status (and, through the allowlist entry that allows
 ``stats`` for this app alone, its cpu/memory/network figures). ``services.yaml`` holds one group per StackHull stack, one
 tile per installed app with a public address, and a widget for each linked provider Homepage has one for.
 ``settings.yaml`` carries the title and the layout. All three are written into the app's config dir (mounted at

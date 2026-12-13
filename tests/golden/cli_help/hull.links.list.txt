@@ -1,0 +1,8 @@
+usage: hull links list [-h] [--json] [app]
+
+positional arguments:
+  app         only the links of this app
+
+options:
+  -h, --help  show this help message and exit
+  --json

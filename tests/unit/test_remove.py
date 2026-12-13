@@ -1,4 +1,4 @@
-"""Remove takes down only cs-<id>; config, data, secrets and the network are kept."""
+"""Remove takes down only hull-<id>; config, data, secrets and the network are kept."""
 
 from __future__ import annotations
 
@@ -33,13 +33,13 @@ def down_calls(rt):
 
 def test_remove_takes_down_only_its_own_project(life, server):
     rt = installed(life, server)
-    rt.docker.add_container("cs-other", project="cs-other", networks=["stackhull"])
+    rt.docker.add_container("hull-other", project="hull-other", networks=["stackhull"])
     rt.secrets.set("web.token", "s3cret-value", kind="token", owner_app="web")
     ctx = StubCtx(rt)
     remove_app(ctx, "web")
-    assert [c.args["project"] for c in down_calls(rt)] == ["cs-web"]
-    assert rt.docker.inspect_container("cs-web") is None
-    assert rt.docker.inspect_container("cs-other") is not None
+    assert [c.args["project"] for c in down_calls(rt)] == ["hull-web"]
+    assert rt.docker.inspect_container("hull-web") is None
+    assert rt.docker.inspect_container("hull-other") is not None
     assert "stackhull" in rt.docker.networks  # the shared network stays
     assert rt.secrets.exists("web.token")
     assert not (rt.paths.stacks / "web").exists()
@@ -87,7 +87,7 @@ def test_remove_refuses_while_a_dependent_is_installed(life, server):
     with pytest.raises(LifecycleError, match="dep is required by: web"):
         remove_app(StubCtx(rt), "dep")
     assert down_calls(rt) == []
-    assert rt.docker.inspect_container("cs-dep") is not None
+    assert rt.docker.inspect_container("hull-dep") is not None
     remove_app(StubCtx(rt), "web")
     remove_app(StubCtx(rt), "dep")
     assert records.installed_apps(rt.db) == []
@@ -95,12 +95,12 @@ def test_remove_refuses_while_a_dependent_is_installed(life, server):
 
 def test_remove_cleans_a_half_installed_app(life, server):
     rt = life.build(web={"port": server.port})
-    rt.docker.add_container("cs-web", project="cs-web", networks=["stackhull"])
+    rt.docker.add_container("hull-web", project="hull-web", networks=["stackhull"])
     stack = rt.paths.stacks / "web"  # a rendered stack, a stray container, no row
     stack.mkdir(parents=True)
     (stack / "compose.yml").write_text("services: {}\n", encoding="utf-8")
     remove_app(StubCtx(rt), "web")
-    assert rt.docker.inspect_container("cs-web") is None
+    assert rt.docker.inspect_container("hull-web") is None
     assert not stack.exists()
     assert records.get_app(rt.db, "web") is None
 
@@ -119,7 +119,7 @@ def test_remove_refuses_when_containers_outlive_the_compose_file(life, server):
     with pytest.raises(LifecycleError, match="compose.yml is gone"):
         remove_app(StubCtx(rt), "web")
     assert not down_calls(rt)
-    assert rt.docker.inspect_container("cs-web") is not None
+    assert rt.docker.inspect_container("hull-web") is not None
     app = records.get_app(rt.db, "web")
     assert app is not None and app.installed is True  # never recorded removed while it runs
 
@@ -127,7 +127,7 @@ def test_remove_refuses_when_containers_outlive_the_compose_file(life, server):
 def test_preview_lists_what_goes_and_what_stays(life, server):
     rt = installed(life, server)
     lines = remove_preview(rt, "web")
-    assert lines[0] == "containers removed: cs-web"
+    assert lines[0] == "containers removed: hull-web"
     assert lines[1].startswith("stack removed: ")
     assert lines[-1] == f"config kept: {rt.settings.paths.config_root}/Web"
     assert not any(line.startswith("blocked") for line in lines)

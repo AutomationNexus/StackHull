@@ -54,7 +54,7 @@ def test_first_sync_creates_the_managed_client_with_the_right_category_field_and
     report = run(env)
     assert [r.status for r in report.results] == ["ok"], [r.error for r in report.results]
     fake = getattr(env, app)
-    assert fake.names() == ["SABnzbd (CS)"]
+    assert fake.names() == ["SABnzbd (HULL)"]
     (entry,) = fake.items.values()
     got = fields(entry)
     assert (got["host"], got["port"], got["useSsl"], got[field]) == ("sabnzbd", 8080, False, category)
@@ -103,7 +103,7 @@ def test_sabnzbd_next_to_qbittorrent_gives_each_arr_two_clients_and_two_links(pi
     assert hookctx.run_phase(LinkCtx(env.rt), "sabnzbd", "harvest", stage="preseed", mode="install").ok
     report = run(env)
     assert sorted(r.status for r in report.results) == ["ok", "ok"]
-    assert getattr(env, app).names() == ["Qbittorrent (CS)", "SABnzbd (CS)"]
+    assert getattr(env, app).names() == ["Qbittorrent (HULL)", "SABnzbd (HULL)"]
     assert sorted(r["capability"] for r in rows(env.rt)) == ["torrent-client", "usenet-client"]
 
 
@@ -115,7 +115,7 @@ def test_an_operators_sabnzbd_entry_on_the_same_host_is_exists_unmanaged_and_tak
     first = run(env)
     assert first.results[0].status == "exists-unmanaged" and fake.names() == ["My SAB"] and fake.writes == 0
     taken = run(env, takeover=True)
-    assert taken.results[0].status == "ok" and fake.names() == ["SABnzbd (CS)"]
+    assert taken.results[0].status == "ok" and fake.names() == ["SABnzbd (HULL)"]
     assert fake.value(1, "apiKey") == env.key("sabnzbd", "api_key")
 
 
@@ -172,7 +172,7 @@ def test_unlink_deletes_only_the_managed_client(pilot, app):
     fake = getattr(env, app)
     mine = fake.add("Other SAB", "Sabnzbd", host="elsewhere")["id"]
     (link,) = sab_links(env)
-    assert [r["name"] for r in json.loads(link["managed_refs_json"])] == ["SABnzbd (CS)"]
+    assert [r["name"] for r in json.loads(link["managed_refs_json"])] == ["SABnzbd (HULL)"]
     assert unlink(LinkCtx(env.rt), link) is None
     assert list(fake.items) == [mine]
 

@@ -148,19 +148,19 @@ def test_failures_are_still_collected_in_dependency_order(crt, tmp_path, monkeyp
     def restart(ctx, a):
         crt.seen.append(("restart", a))
         if a == "qbittorrent":
-            raise LifecycleError("cs-qbittorrent did not restart")
+            raise LifecycleError("hull-qbittorrent did not restart")
 
     def gate(ctx, m, **kw):
         crt.seen.append(("gate", m.id))
         if m.id == "crossseed":
-            raise LifecycleError("cs-crossseed is not healthy")
+            raise LifecycleError("hull-crossseed is not healthy")
 
     monkeypatch.setattr(shared_vpn, "restart_onto_namespace", restart)
     monkeypatch.setattr(shared_vpn, "health_gate", gate)
     with pytest.raises(LifecycleError) as exc:
         shared_vpn.cascade(StubCtx(crt), shared_vpn.Change(None, ["crossseed", "plain", "qbittorrent"], []))
-    assert str(exc.value) == ("after the shared VPN was recreated: qbittorrent: cs-qbittorrent did not restart; "
-                              "crossseed: cs-crossseed is not healthy")  # fmt: skip
+    assert str(exc.value) == ("after the shared VPN was recreated: qbittorrent: hull-qbittorrent did not restart; "
+                              "crossseed: hull-crossseed is not healthy")  # fmt: skip
     assert restarted(crt) == ["plain", "qbittorrent", "crossseed"]  # every member still gets its restart
 
 

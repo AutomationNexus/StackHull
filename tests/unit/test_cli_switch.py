@@ -1,4 +1,4 @@
-"""``cs switch`` (through the local API, with a scripted transport)."""
+"""``hull switch`` (through the local API, with a scripted transport)."""
 
 from __future__ import annotations
 
@@ -139,7 +139,7 @@ def test_alias_rm_prints_the_dns_note(cli, capsys):
 
 def test_wrong_usage_exits_2(cli, capsys):
     assert run_with(cli, Fake({}), "switch", "betterdesk") == 2
-    assert "usage: cs switch" in capsys.readouterr().err
+    assert "usage: hull switch" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("argv", [("betterdesk", "rustdesk", "--yes"), ("rollback", "3", "--yes"),

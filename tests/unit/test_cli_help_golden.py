@@ -1,7 +1,7 @@
-"""Every ``cs --help`` page is byte-identical to the goldens captured before the CLI split.
+"""Every ``hull --help`` page is byte-identical to the goldens captured before the CLI split.
 
 One golden per page (the top level, every verb and every sub-verb, hidden verbs included), named
-``cs.<verb>.<sub-verb>.txt``. ``pages.txt`` records the walk order, which pins the order of the
+``hull.<verb>.<sub-verb>.txt``. ``pages.txt`` records the walk order, which pins the order of the
 verbs argparse lists in an "invalid choice" error. ``HULL_UPDATE_GOLDENS=1`` rewrites them (refused
 when CI is set). Colour is off and the width is pinned wide enough that argparse never wraps:
 Python 3.12 and 3.13 wrap a long usage line differently, so narrower goldens could not match on both.
@@ -30,7 +30,7 @@ def _walk(parser, path=()):
 
 
 def _name(path):
-    return ".".join(("cs", *path)) + ".txt"
+    return ".".join(("hull", *path)) + ".txt"
 
 
 PAGES = list(_walk(build_parser()))
@@ -62,7 +62,7 @@ def test_help_page_matches_its_golden(path, plain_terminal, capsys):
     if _updating():
         golden.write_bytes(actual)
         return
-    assert golden.is_file(), f"no golden for {' '.join(('cs', *path))} --help"
+    assert golden.is_file(), f"no golden for {' '.join(('hull', *path))} --help"
     on_disk = golden.read_bytes()
     if on_disk != actual:
         diff = difflib.unified_diff(on_disk.decode().splitlines(), out.splitlines(), golden.name, "actual", lineterm="")
@@ -74,8 +74,8 @@ def test_the_golden_set_and_the_verb_order_match_the_parser():
     listing = "".join(f"{n}\n" for n in names).encode()
     if _updating():
         (GOLDENS / ORDER).write_bytes(listing)
-        for stale in {p.name for p in GOLDENS.glob("cs*.txt")} - set(names):
+        for stale in {p.name for p in GOLDENS.glob("hull*.txt")} - set(names):
             (GOLDENS / stale).unlink()
         return
-    assert sorted(p.name for p in GOLDENS.glob("cs*.txt")) == sorted(names), "golden file set differs"
+    assert sorted(p.name for p in GOLDENS.glob("hull*.txt")) == sorted(names), "golden file set differs"
     assert (GOLDENS / ORDER).read_bytes() == listing, "verb order differs"

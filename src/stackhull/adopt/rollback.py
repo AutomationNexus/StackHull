@@ -1,4 +1,4 @@
-"""``cs adopt --rollback``: put the predecessor install back exactly as it was.
+"""``hull adopt --rollback``: put the predecessor install back exactly as it was.
 
 Probe-driven like the apply: renames are undone only when the target paths hold the adoption's
 content, the snapshot's database replaces the one the new service touched, and cs.toml is
@@ -27,9 +27,8 @@ from stackhull.adopt.apply import (
 )
 from stackhull.adopt.detect import Layout, read_db
 from stackhull.adopt.ledger import ROOT, Ledger
+from stackhull.core import naming
 from stackhull.core.systemd import Systemd, SystemdError
-
-_SIDE_FILES = ("cs.db-wal", "cs.db-shm", "cs.db-journal")
 
 
 def _restore_state(ctx: Context) -> None:
@@ -47,10 +46,11 @@ def _restore_state(ctx: Context) -> None:
             f"{target} exists and the snapshot in {ctx.run_dir} is incomplete; refusing to roll "
             "back without a consistent database. Restore it by hand from your own backup"
         )
-    ctx.out(f"restoring {target}/cs.db from the snapshot")
-    for side in _SIDE_FILES:
-        (target / side).unlink(missing_ok=True)
-    snapshot.restore_db(ctx.run_dir, target / "cs.db")
+    ctx.out(f"restoring {target}/{naming.OLD_DB_FILE} from the snapshot")
+    for name in (naming.DB_FILE, naming.OLD_DB_FILE):  # the live database may already carry either name
+        for suffix in ("", *naming.DB_SIDE):
+            (target / f"{name}{suffix}").unlink(missing_ok=True)
+    snapshot.restore_db(ctx.run_dir, target / naming.OLD_DB_FILE)  # the predecessor's own name
     os.rename(target, source)
 
 

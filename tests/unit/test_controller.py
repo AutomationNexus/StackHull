@@ -565,36 +565,36 @@ def test_network_remove_refuses_unmanaged(client, docker_):
 
 
 def test_network_remove_managed_and_missing(client, docker_):
-    client.networks.create("cs-net", labels=MANAGED)
-    docker_.network_remove("cs-net")
-    assert client._networks["cs-net"].removed
+    client.networks.create("hull-net", labels=MANAGED)
+    docker_.network_remove("hull-net")
+    assert client._networks["hull-net"].removed
     docker_.network_remove("absent")
 
 
 def test_volume_remove_takes_only_the_socket_proxy_volume_of_its_own_project(client, docker_):
-    """``compose down`` keeps ``cs-<app>-dockerapi``; this removes that one volume, by exact name."""
-    client._volumes["cs-web-dockerapi"] = StubVolume("cs-web-dockerapi", {"com.docker.compose.project": "cs-web"})
-    assert docker_.volume_remove("cs-web-dockerapi") is True
-    assert client._volumes["cs-web-dockerapi"].removed
-    del client._volumes["cs-web-dockerapi"]
-    assert docker_.volume_remove("cs-web-dockerapi") is False  # missing is not an error
+    """``compose down`` keeps ``hull-<app>-dockerapi``; this removes that one volume, by exact name."""
+    client._volumes["hull-web-dockerapi"] = StubVolume("hull-web-dockerapi", {"com.docker.compose.project": "hull-web"})
+    assert docker_.volume_remove("hull-web-dockerapi") is True
+    assert client._volumes["hull-web-dockerapi"].removed
+    del client._volumes["hull-web-dockerapi"]
+    assert docker_.volume_remove("hull-web-dockerapi") is False  # missing is not an error
 
 
-@pytest.mark.parametrize("name", ["data", "cs-web", "cs-web-data", "cs-web-dockerapi-x", "dockerapi", "cs--dockerapi",
-                                  "cs-Web-dockerapi", "x-cs-web-dockerapi", "cs-web-dockerapi\n", ""])
+@pytest.mark.parametrize("name", ["data", "hull-web", "hull-web-data", "hull-web-dockerapi-x", "dockerapi", "hull--dockerapi",
+                                  "hull-Web-dockerapi", "x-hull-web-dockerapi", "hull-web-dockerapi\n", ""])
 def test_volume_remove_refuses_any_other_name_before_the_daemon_is_asked(client, docker_, name):
-    client._volumes[name] = StubVolume(name, {"com.docker.compose.project": "cs-web"})
+    client._volumes[name] = StubVolume(name, {"com.docker.compose.project": "hull-web"})
     with pytest.raises(ValueError):
         docker_.volume_remove(name)
     assert not client._volumes[name].removed
 
 
 def test_volume_remove_refuses_a_volume_another_project_made(client, docker_):
-    for labels in ({}, {"com.docker.compose.project": "cs-other"}, {"com.docker.compose.project": "stackhull"}):
-        client._volumes["cs-web-dockerapi"] = StubVolume("cs-web-dockerapi", labels)
+    for labels in ({}, {"com.docker.compose.project": "hull-other"}, {"com.docker.compose.project": "stackhull"}):
+        client._volumes["hull-web-dockerapi"] = StubVolume("hull-web-dockerapi", labels)
         with pytest.raises(UnmanagedRefused):
-            docker_.volume_remove("cs-web-dockerapi")
-        assert not client._volumes["cs-web-dockerapi"].removed
+            docker_.volume_remove("hull-web-dockerapi")
+        assert not client._volumes["hull-web-dockerapi"].removed
 
 
 def test_compose_down_still_keeps_volumes_unless_asked(docker_, monkeypatch):
@@ -608,14 +608,14 @@ def test_compose_down_still_keeps_volumes_unless_asked(docker_, monkeypatch):
 
 def test_network_create_returns_inspect(client, docker_):
     res = docker_.network_create(
-        "cs-net",
+        "hull-net",
         driver="bridge",
         enable_ipv6=True,
         ipam=[{"subnet": "172.30.0.0/24", "gateway": "172.30.0.1", "ip_range": "172.30.0.0/25"}],
         labels=MANAGED,
         options={"com.docker.network.bridge.name": "br-cs"},
     )
-    assert res["Name"] == "cs-net" and "Id" not in res
+    assert res["Name"] == "hull-net" and "Id" not in res
     assert client.net_kwargs["enable_ipv6"] is True
     pool = client.net_kwargs["ipam"]["Config"][0]
     assert pool["Subnet"] == "172.30.0.0/24" and pool["IPRange"] == "172.30.0.0/25"
@@ -632,12 +632,12 @@ def test_network_subnets_lists_every_networks_pools(client, docker_):
 
 
 def test_oneshot_hardening(client, docker_):
-    res = docker_.run_oneshot(PIN, ["true"], network="cs-net", labels={"x": "y"}, timeout=5)
+    res = docker_.run_oneshot(PIN, ["true"], network="hull-net", labels={"x": "y"}, timeout=5)
     (image, kw) = client.created[0]
     assert image == PIN
     assert kw["read_only"] is True and kw["cap_drop"] == ["ALL"]
     assert kw["security_opt"] == ["no-new-privileges"] and kw["user"] == "65534:65534"
-    assert kw["labels"] == {"x": "y", MANAGED_LABEL: "true"} and kw["network"] == "cs-net"
+    assert kw["labels"] == {"x": "y", MANAGED_LABEL: "true"} and kw["network"] == "hull-net"
     assert res.exit_code == 0 and res.stdout == "to-stdout" and not res.timed_out
     assert len(res.stderr_tail.encode()) == 4096 and res.stderr_tail.endswith("tail-end")
     assert client.oneshot.removed is True
@@ -750,8 +750,8 @@ def test_api_error_explanation_is_redacted_and_truncated(client, docker_):
 
 
 def test_start_helper_passes_a_user_only_when_given(client, docker_):
-    docker_.start_helper("cs-h", "example.com/img@sha256:" + "a" * 64, env={"K": "v"})
-    docker_.start_helper("cs-h2", "example.com/img@sha256:" + "a" * 64, user="2000:2000")
+    docker_.start_helper("hull-h", "example.com/img@sha256:" + "a" * 64, env={"K": "v"})
+    docker_.start_helper("hull-h2", "example.com/img@sha256:" + "a" * 64, user="2000:2000")
     (_i, first), (_j, second) = client.ran
     assert "user" not in first and second["user"] == "2000:2000"
     assert "group_add" not in first and "group_add" not in second
@@ -759,7 +759,7 @@ def test_start_helper_passes_a_user_only_when_given(client, docker_):
 
 
 def test_start_helper_passes_supplementary_groups_when_given(client, docker_):
-    docker_.start_helper("cs-h", "example.com/img@sha256:" + "a" * 64, group_add=["911"])
+    docker_.start_helper("hull-h", "example.com/img@sha256:" + "a" * 64, group_add=["911"])
     ((_i, kw),) = client.ran
     assert kw["group_add"] == ["911"]
 

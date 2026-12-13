@@ -303,7 +303,7 @@ def test_resolve_path(path, dests, targets, want):
 @pytest.mark.parametrize("item,want", [
     ({"name": "Webhook - Rarrnomore", "host": "x"}, ("remove", None, None)),
     ({"name": "n", "host": "rarrnomore"}, ("remove", None, None)),
-    ({"name": "qb", "host": "qbittorrent"}, ("takeover", "qbittorrent", "Qbittorrent (CS)")),
+    ({"name": "qb", "host": "qbittorrent"}, ("takeover", "qbittorrent", "Qbittorrent (HULL)")),
     ({"name": "sync", "host": "elsewhere.example.com"}, ("untouched", None, None)),
 ])  # fmt: skip
 def test_classify_link(item, want):
@@ -316,9 +316,9 @@ SOLVERS = {"flaresolverr": "flaresolverr", "172.30.0.9": "flaresolverr"}
 
 @pytest.mark.parametrize("item,want", [
     ({"name": "FlareSolverr", "implementation": "FlareSolverr", "host": "http://flaresolverr:8191/"},
-     ("takeover", "flaresolverr", "FlareSolverr (CS)")),
+     ("takeover", "flaresolverr", "FlareSolverr (HULL)")),
     ({"name": "FS", "implementation": "FlareSolverr", "host": "http://FlareSolverr:8191"},
-     ("takeover", "flaresolverr", "FlareSolverr (CS)")),
+     ("takeover", "flaresolverr", "FlareSolverr (HULL)")),
     ({"name": "FlareSolverr (CS)", "implementation": "FlareSolverr", "host": "http://flaresolverr:8191/"},
      ("untouched", None, None)),  # already StackHull's
     ({"name": "FlareSolverr (StackHull)", "implementation": "FlareSolverr", "host": "http://flaresolverr:8191/"},
@@ -368,17 +368,17 @@ def test_adguard_web_port_and_plex_paths(fx):
 
 def _px(name, cls):
     return {"app": "prowlarr", "kind": "indexer_proxies", "name": name, "class": cls,
-            "rename": "FlareSolverr (CS)" if cls == "takeover" else None}  # fmt: skip
+            "rename": "FlareSolverr (HULL)" if cls == "takeover" else None}  # fmt: skip
 
 
 @pytest.mark.parametrize("links,want", [
-    ([_px("A", "takeover"), _px("Socks", "untouched"), _px("B", "takeover")], ["FlareSolverr (CS)", None, None]),
+    ([_px("A", "takeover"), _px("Socks", "untouched"), _px("B", "takeover")], ["FlareSolverr (HULL)", None, None]),
     ([_px("FlareSolverr (CS)", "untouched"), _px("A", "takeover")], [None, None]),  # the hook renames none again
     ([_px("FlareSolverr (StackHull)", "untouched"), _px("A", "takeover")], [None, None]),
-    ([_px("A", "takeover")], ["FlareSolverr (CS)"]),
+    ([_px("A", "takeover")], ["FlareSolverr (HULL)"]),
     # a suffixed proxy that is not FlareSolverr is never the one the hook adopts: the takeover keeps its rename
-    ([_px("Other (CS)", "untouched"), _px("A", "takeover")], [None, "FlareSolverr (CS)"]),
-    ([_px("Other (StackHull)", "untouched"), _px("A", "takeover")], [None, "FlareSolverr (CS)"]),
+    ([_px("Other (CS)", "untouched"), _px("A", "takeover")], [None, "FlareSolverr (HULL)"]),
+    ([_px("Other (StackHull)", "untouched"), _px("A", "takeover")], [None, "FlareSolverr (HULL)"]),
 ])  # fmt: skip
 def test_only_the_first_proxy_takeover_keeps_the_rename(links, want):
     """The hook renames one proxy; the other takeovers are retargeted under their own name."""

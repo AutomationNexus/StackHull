@@ -139,7 +139,7 @@ def test_browsers_edge_is_https_skip_verify_behind_sso(app):
     assert lb["servers"] == [{"url": f"https://{app}:3001"}]
     assert lb["serversTransport"].endswith("@file")
     assert next(iter(http["serversTransports"].values())) == {"insecureSkipVerify": True}
-    assert "cs-sso@file" in str(http["routers"])
+    assert "hull-sso@file" in str(http["routers"])
 
 
 def test_browser_sqlite_is_declared_and_caches_excluded():
@@ -181,7 +181,7 @@ def test_betterdesk_both_containers_get_the_admin_credentials():
     for name in ("betterdesk", "betterdesk-server"):
         env = svcs[name]["environment"]
         assert env["ADMIN_USERNAME"] == "admin"
-        assert env["ADMIN_PASSWORD"] == "${CS_SECRET__ADMIN_PASSWORD:?missing}"
+        assert env["ADMIN_PASSWORD"] == "${HULL_SECRET__ADMIN_PASSWORD:?missing}"
     assert svcs["betterdesk-server"]["environment"]["RELAY_SERVERS"] == "betterdesk.example.com"
 
 

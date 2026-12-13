@@ -4,14 +4,14 @@
 # non-zero when any row fails. A section starts no prelude of its own: use `verdict`, `wait_job`,
 # `job_status`, `job_total` and `app_state` below.
 #
-#   lifecycle  cs stop / cs start / cs redeploy reach a succeeded job and the expected
-#                        `cs status` state; `cs stop` off a terminal without --yes is refused and
-#                        adds no job row to cs.db
+#   lifecycle  hull stop / hull start / hull redeploy reach a succeeded job and the expected
+#                        `hull status` state; `hull stop` off a terminal without --yes is refused and
+#                        adds no job row to hull.db
 #   custom  add / preview / edit / rm a harmless fixture definition (busybox, internal
 #                        exposure: no port, no mount, no secret; never installed); an unacknowledged
 #                        guardrail and an unprompted rm are refused; no row adds a job
 #   notify  add / edit --disable, --enable / test / rm a fixture ntfy channel
-#                        (cs-smoke-ntfy, server https://127.0.0.1:9: the send fails and never leaves
+#                        (hull-smoke-ntfy, server https://127.0.0.1:9: the send fails and never leaves
 #                        the host); the dummy topic is piped on stdin and appears in no output
 #   credentials list / reveal / rotate / reharvest on --cred-app; reveal adds exactly one
 #                        secret.reveal row; values are captured and compared by sha256, never printed;
@@ -20,34 +20,34 @@
 #                        an empty stdin token are refused
 #
 # Usage:
-#   cli_smoke.sh --app <id> [--only <section>] [--cs <path>] [--state-dir <dir>]
-#                [--cs-toml <path>] [--timeout <seconds>]
+#   cli_smoke.sh --app <id> [--only <section>] [--hull <path>] [--state-dir <dir>]
+#                [--hull-toml <path>] [--timeout <seconds>]
 #                [--cred-app <id> --rotate-secret <name> --readback-secret <name>]
 #
 #   --app <id>         an installed bundled app; the script never installs or removes one
 #   --only <section>   run one section; the default runs every section this file defines
-#   --cs <path>        the cs executable (default: $CS_GATE_CS, else `cs` from PATH)
-#   --state-dir <dir>  the state dir; cs.db is <dir>/cs.db (default: core/paths.py's order,
-#                      $CS_STATE_DIR, then cs.toml's state_dir, then /var/lib/stackhull)
-#   --cs-toml <path>   the bootstrap file read for state_dir (default: /etc/stackhull/cs.toml)
+#   --hull <path>        the hull executable (default: $HULL_GATE_BIN, else `hull` from PATH)
+#   --state-dir <dir>  the state dir; hull.db is <dir>/hull.db (default: core/paths.py's order,
+#                      $HULL_STATE_DIR, then hull.toml's state_dir, then /var/lib/stackhull)
+#   --hull-toml <path>   the bootstrap file read for state_dir (default: /etc/stackhull/hull.toml)
 #   --timeout <s>      how long one job may run before the row fails (default: 300)
 #   --cred-app <id>    credentials: an installed app with a rotatable secret and a readback one
 #   --rotate-secret <name>    credentials: that app's rotatable secret (its value changes)
 #   --readback-secret <name>  credentials: that app's harvest-readback secret
 #
-# Outcomes come from `cs ... --no-wait` job ids, `cs status <app> --json`, and the jobs table of
-# cs.db (its status column and its row count only, opened read-only). The script never reads a job
+# Outcomes come from `hull ... --no-wait` job ids, `hull status <app> --json`, and the jobs table of
+# hull.db (its status column and its row count only, opened read-only). The script never reads a job
 # log, never runs Docker, and never prints an env file or a secret. The EXIT trap starts the app
 # again when the script stops while it is down.
 #
-# Environment: CS_GATE_CS, CS_GATE_CS_TOML and CS_GATE_PY3 override the defaults (and CS_STATE_DIR is
+# Environment: HULL_GATE_BIN, HULL_GATE_HULL_TOML and HULL_GATE_PY3 override the defaults (and HULL_STATE_DIR is
 # honoured as core/paths.py does). All of them name a path or an interpreter, never a secret.
 set -euo pipefail
 umask 077
 
-CS="${CS_GATE_CS:-cs}"
-CS_TOML="${CS_GATE_CS_TOML:-/etc/stackhull/cs.toml}"
-PY3="${CS_GATE_PY3:-python3}"
+HULL="${HULL_GATE_BIN:-hull}"
+HULL_TOML="${HULL_GATE_HULL_TOML:-/etc/stackhull/hull.toml}"
+PY3="${HULL_GATE_PY3:-python3}"
 APP=""
 CRED_APP=""
 ROTATE_SECRET=""
@@ -66,15 +66,15 @@ die() { printf '%s\n' "$*" >&2; exit 2; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --app | --only | --cs | --state-dir | --cs-toml | --timeout | --cred-app | --rotate-secret | \
+        --app | --only | --hull | --state-dir | --hull-toml | --timeout | --cred-app | --rotate-secret | \
             --readback-secret)
             [ $# -ge 2 ] || die "$1 needs a value"
             case "$1" in
                 --app) APP="$2" ;;
                 --only) ONLY="$2" ;;
-                --cs) CS="$2" ;;
+                --hull) HULL="$2" ;;
                 --state-dir) STATE_DIR_ARG="$2" ;;
-                --cs-toml) CS_TOML="$2" ;;
+                --hull-toml) HULL_TOML="$2" ;;
                 --timeout) TIMEOUT="$2" ;;
                 --cred-app) CRED_APP="$2" ;;
                 --rotate-secret) ROTATE_SECRET="$2" ;;
@@ -110,7 +110,7 @@ verdict() { # <row> <check> [<reason>]: PASS on an empty reason, FAIL otherwise
 }
 
 job_status() { # <job id>: the row's jobs.status, or nothing when the row is gone
-    "$PY3" -I - "$CS_DB" "$1" <<'PY'
+    "$PY3" -I - "$HULL_DB" "$1" <<'PY'
 import sqlite3, sys
 con = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True, timeout=10)
 try:
@@ -122,7 +122,7 @@ PY
 }
 
 job_total() { # the jobs table's row count
-    "$PY3" -I - "$CS_DB" <<'PY'
+    "$PY3" -I - "$HULL_DB" <<'PY'
 import sqlite3, sys
 con = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True, timeout=10)
 try:
@@ -147,9 +147,9 @@ wait_job() { # <job id> <timeout seconds>: the terminal status, or `timeout` / `
     done
 }
 
-app_state() { # <app>: running | partial | stopped | not-installed | unreadable, from `cs status --json`
+app_state() { # <app>: running | partial | stopped | not-installed | unreadable, from `hull status --json`
     local doc
-    if ! doc="$("$CS" status "$1" --json 2>/dev/null)"; then
+    if ! doc="$("$HULL" status "$1" --json 2>/dev/null)"; then
         printf 'unreadable\n'
         return 0
     fi
@@ -174,7 +174,7 @@ else:
 ' || printf 'unreadable\n'
 }
 
-toml_state_dir() { # <cs.toml>: its top-level state_dir, when it sets one
+toml_state_dir() { # <hull.toml>: its top-level state_dir, when it sets one
     "$PY3" -I - "$1" <<'PY'
 import re, sys
 try:
@@ -188,11 +188,11 @@ if m:
 PY
 }
 
-resolve_state_dir() { # core/paths.py::state_dir: the environment, then cs.toml, then the default
+resolve_state_dir() { # core/paths.py::state_dir: the environment, then hull.toml, then the default
     if [ -n "$STATE_DIR_ARG" ]; then printf '%s\n' "$STATE_DIR_ARG"; return 0; fi
-    if [ -n "${CS_STATE_DIR:-}" ]; then printf '%s\n' "$CS_STATE_DIR"; return 0; fi
+    if [ -n "${HULL_STATE_DIR:-}" ]; then printf '%s\n' "$HULL_STATE_DIR"; return 0; fi
     local from_toml
-    from_toml="$(toml_state_dir "$CS_TOML")" || from_toml=""
+    from_toml="$(toml_state_dir "$HULL_TOML")" || from_toml=""
     if [ -n "$from_toml" ]; then printf '%s\n' "$from_toml"; return 0; fi
     printf '%s\n' "$DEFAULT_STATE_DIR"
 }
@@ -200,8 +200,8 @@ resolve_state_dir() { # core/paths.py::state_dir: the environment, then cs.toml,
 restore_app() { # the EXIT trap: never leave the app down because a row failed
     [ "$RESTORE" -eq 1 ] || return 0
     printf 'NOTE %s may be stopped; starting it again\n' "$APP" >&2
-    if ! "$CS" start "$APP" --no-wait >/dev/null 2>&1; then
-        printf 'NOTE could not start %s again: run `cs start %s`\n' "$APP" "$APP" >&2
+    if ! "$HULL" start "$APP" --no-wait >/dev/null 2>&1; then
+        printf 'NOTE could not start %s again: run `hull start %s`\n' "$APP" "$APP" >&2
     fi
 }
 
@@ -219,36 +219,36 @@ section_lifecycle() { # WP-55a: the three verbs and the refused stop
 
     # 1. stop: --yes off a terminal, the job succeeds, the app is stopped.
     RESTORE=1 # from here the app may be down; the EXIT trap brings it back
-    if id="$("$CS" stop "$APP" --yes --no-wait 2>/dev/null)"; then
+    if id="$("$HULL" stop "$APP" --yes --no-wait 2>/dev/null)"; then
         status="$(wait_job "$id" "$TIMEOUT")"
         state="$(app_state "$APP")"
         why=""
         [ "$status" = succeeded ] || why="job $id: $status, not succeeded"
-        if [ -z "$why" ] && [ "$state" != stopped ]; then why="cs status $APP: $state, not stopped"; fi
+        if [ -z "$why" ] && [ "$state" != stopped ]; then why="hull status $APP: $state, not stopped"; fi
         verdict lifecycle.stop "--yes --no-wait: the job succeeds and the app is stopped" "$why"
     else
         verdict lifecycle.stop "--yes --no-wait: the job succeeds and the app is stopped" \
-            "cs stop exited $?"
+            "hull stop exited $?"
     fi
 
     # 2-3. start and redeploy: no prompt, the job succeeds, the app is running.
     for verb in start redeploy; do
-        if id="$("$CS" "$verb" "$APP" --no-wait 2>/dev/null)"; then
+        if id="$("$HULL" "$verb" "$APP" --no-wait 2>/dev/null)"; then
             status="$(wait_job "$id" "$TIMEOUT")"
             state="$(app_state "$APP")"
             why=""
             [ "$status" = succeeded ] || why="job $id: $status, not succeeded"
-            if [ -z "$why" ] && [ "$state" != running ]; then why="cs status $APP: $state, not running"; fi
+            if [ -z "$why" ] && [ "$state" != running ]; then why="hull status $APP: $state, not running"; fi
             verdict "lifecycle.$verb" "--no-wait: the job succeeds and the app is running" "$why"
         else
             verdict "lifecycle.$verb" "--no-wait: the job succeeds and the app is running" \
-                "cs $verb exited $?"
+                "hull $verb exited $?"
         fi
     done
 
     # 4. stop without --yes and stdin not a terminal: refused, and no job row.
     before="$(job_total)"
-    if "$CS" stop "$APP" < /dev/null > /dev/null 2>&1; then
+    if "$HULL" stop "$APP" < /dev/null > /dev/null 2>&1; then
         verdict lifecycle.no_yes "stop without --yes off a terminal is refused and adds no job" \
             "it exited 0; it must refuse without --yes"
     else
@@ -256,7 +256,7 @@ section_lifecycle() { # WP-55a: the three verbs and the refused stop
         after="$(job_total)"
         why=""
         if [ "$after" -ne "$before" ]; then
-            why="the refusal added $((after - before)) job row(s) to cs.db"
+            why="the refusal added $((after - before)) job row(s) to hull.db"
         fi
         verdict lifecycle.no_yes "stop without --yes off a terminal is refused and adds no job" "$why"
     fi
@@ -269,8 +269,8 @@ section_lifecycle() { # WP-55a: the three verbs and the refused stop
 section_cert() { # WP-62b: add / status / assignments / assign / rm; the unprompted rm is refused
     local name="smoke-cert" status why listed
 
-    _cert_status() { # <name>: its status from `cs cert status --json`, or nothing
-        "$CS" cert status --json 2>/dev/null | "$PY3" -I -c '
+    _cert_status() { # <name>: its status from `hull cert status --json`, or nothing
+        "$HULL" cert status --json 2>/dev/null | "$PY3" -I -c '
 import json, sys
 try:
     rows = json.load(sys.stdin)
@@ -282,8 +282,8 @@ for row in rows if isinstance(rows, list) else []:  # the CLI prints a bare list
 ' "$1"
     }
 
-    _cert_lists() { # <name>: "yes" when `cs cert assignments --json` still holds a row for it
-        "$CS" cert assignments --json 2>/dev/null | "$PY3" -I -c '
+    _cert_lists() { # <name>: "yes" when `hull cert assignments --json` still holds a row for it
+        "$HULL" cert assignments --json 2>/dev/null | "$PY3" -I -c '
 import json, sys
 try:
     rows = json.load(sys.stdin)
@@ -296,28 +296,28 @@ if any(r.get("app") == sys.argv[1] and r.get("cert") == "default" for r in rows)
 
     # 1-2. add a named certificate, then read it back from status as pending.
     why=""
-    if "$CS" cert add "$name" --domain smoke.example.com --challenge http01 >/dev/null 2>&1; then
+    if "$HULL" cert add "$name" --domain smoke.example.com --challenge http01 >/dev/null 2>&1; then
         status="$(_cert_status "$name")"
-        [ "$status" = pending ] || why="cs cert status --json: $name is ${status:-missing}, not pending"
+        [ "$status" = pending ] || why="hull cert status --json: $name is ${status:-missing}, not pending"
     else
-        why="cs cert add exited $?"
+        why="hull cert add exited $?"
     fi
     verdict cert.add "add --domain: the status lists it pending" "$why"
 
     # 3. the assignments list names this installed app on default.
     listed="$(_cert_lists "$APP")"
     verdict cert.assignments "assignments --json lists the installed app on default" \
-        "$([ "$listed" = yes ] || printf 'cs cert assignments --json does not list %s on default' "$APP")"
+        "$([ "$listed" = yes ] || printf 'hull cert assignments --json does not list %s on default' "$APP")"
 
     # 4. assigning default is the un-assign path; it must succeed without moving anything.
-    if "$CS" cert assign "$APP" default >/dev/null 2>&1; then
+    if "$HULL" cert assign "$APP" default >/dev/null 2>&1; then
         verdict cert.assign "assign <app> default exits 0" ""
     else
-        verdict cert.assign "assign <app> default exits 0" "cs cert assign exited $?"
+        verdict cert.assign "assign <app> default exits 0" "hull cert assign exited $?"
     fi
 
     # 5. an empty stdin token is refused before any request.
-    if "$CS" cert cloudflare-token --name "$name" < /dev/null >/dev/null 2>&1; then
+    if "$HULL" cert cloudflare-token --name "$name" < /dev/null >/dev/null 2>&1; then
         verdict cert.token_empty "cloudflare-token with an empty stdin is refused" \
             "it exited 0; it must refuse an empty token"
     else
@@ -326,7 +326,7 @@ if any(r.get("app") == sys.argv[1] and r.get("cert") == "default" for r in rows)
 
     # 6. rm off a terminal without --yes is refused and removes nothing.
     why=""
-    if "$CS" cert rm "$name" < /dev/null >/dev/null 2>&1; then
+    if "$HULL" cert rm "$name" < /dev/null >/dev/null 2>&1; then
         why="it exited 0; it must refuse without --yes"
     elif [ -z "$(_cert_status "$name")" ]; then
         why="$name is gone after the refused rm"
@@ -335,10 +335,10 @@ if any(r.get("app") == sys.argv[1] and r.get("cert") == "default" for r in rows)
 
     # 7. rm --yes removes the row.
     why=""
-    if "$CS" cert rm "$name" --yes >/dev/null 2>&1; then
+    if "$HULL" cert rm "$name" --yes >/dev/null 2>&1; then
         [ -z "$(_cert_status "$name")" ] || why="$name is still listed after rm --yes"
     else
-        why="cs cert rm --yes exited $?"
+        why="hull cert rm --yes exited $?"
     fi
     verdict cert.rm "rm --yes removes the row from status" "$why"
 }
@@ -356,8 +356,8 @@ section_custom() { # WP-55b: add / preview / edit / rm a fixture definition; ref
     printf 'slug: %s\nimage: busybox\ntag: "1.37"\nexposure: internal\n' "$slug" > "$edited"
     printf 'slug: %s-guard\nimage: busybox\ntag: "1.36"\nprivileged: true\n' "$slug" > "$guarded"
 
-    _custom_tag() { # <id>: its tag from `cs custom show <id> --json`, or nothing when it is not stored
-        "$CS" custom show "$1" --json 2>/dev/null | "$PY3" -I -c '
+    _custom_tag() { # <id>: its tag from `hull custom show <id> --json`, or nothing when it is not stored
+        "$HULL" custom show "$1" --json 2>/dev/null | "$PY3" -I -c '
 import json, sys
 try:
     print(json.load(sys.stdin).get("tag") or "")
@@ -367,57 +367,57 @@ except ValueError:
     }
 
     if [ -n "$(_custom_tag "$id")" ]; then # a leftover from an earlier run: start clean
-        "$CS" custom rm "$id" --yes >/dev/null 2>&1 || true
+        "$HULL" custom rm "$id" --yes >/dev/null 2>&1 || true
     fi
     before="$(job_total)"
 
     # 1. preview: the compose names the image; nothing is stored.
     why=""
-    if out="$("$CS" custom preview --file "$def" 2>/dev/null)"; then
+    if out="$("$HULL" custom preview --file "$def" 2>/dev/null)"; then
         case "$out" in *"image: busybox:1.36"*) ;; *) why="the compose does not name busybox:1.36" ;; esac
         if [ -z "$why" ] && [ -n "$(_custom_tag "$id")" ]; then why="preview stored $id"; fi
     else
-        why="cs custom preview exited $?"
+        why="hull custom preview exited $?"
     fi
     verdict custom.preview "preview --file prints the compose and stores nothing" "$why"
 
     # 2. add: stored, and show reads it back.
     why=""
-    if "$CS" custom add --file "$def" >/dev/null 2>&1; then
-        [ "$(_custom_tag "$id")" = "1.36" ] || why="cs custom show $id --json: tag is not 1.36"
+    if "$HULL" custom add --file "$def" >/dev/null 2>&1; then
+        [ "$(_custom_tag "$id")" = "1.36" ] || why="hull custom show $id --json: tag is not 1.36"
     else
-        why="cs custom add exited $?"
+        why="hull custom add exited $?"
     fi
     verdict custom.add "add --file stores it; show --json reads it back" "$why"
 
     # 3. a triggered guardrail without --acknowledge (and with --yes) is refused; nothing is stored.
     why=""
-    if "$CS" custom add --file "$guarded" < /dev/null >/dev/null 2>&1; then
+    if "$HULL" custom add --file "$guarded" < /dev/null >/dev/null 2>&1; then
         why="the unacknowledged add exited 0"
-    elif "$CS" custom add --file "$guarded" --yes < /dev/null >/dev/null 2>&1; then
+    elif "$HULL" custom add --file "$guarded" --yes < /dev/null >/dev/null 2>&1; then
         why="--yes satisfied the acknowledgement"
     elif [ -n "$(_custom_tag "$guard")" ]; then
         why="$guard was stored"
-        "$CS" custom rm "$guard" --yes >/dev/null 2>&1 || true
+        "$HULL" custom rm "$guard" --yes >/dev/null 2>&1 || true
     fi
     verdict custom.guardrail "an unacknowledged guardrail is refused, --yes does not help" "$why"
 
     # 4. edit: the diff shows the tag change, and show reads the new tag.
     why=""
-    if out="$("$CS" custom edit "$id" --file "$edited" 2>/dev/null)"; then
+    if out="$("$HULL" custom edit "$id" --file "$edited" 2>/dev/null)"; then
         case "$out" in
             *"-    image: busybox:1.36"*"+    image: busybox:1.37"*) ;;
             *) why="the diff does not show the image line changing" ;;
         esac
         if [ -z "$why" ] && [ "$(_custom_tag "$id")" != "1.37" ]; then why="the tag is not 1.37 after edit"; fi
     else
-        why="cs custom edit exited $?"
+        why="hull custom edit exited $?"
     fi
     verdict custom.edit "edit --file prints the compose diff and stores the new tag" "$why"
 
     # 5. rm without --yes off a terminal: refused, and the definition stays.
     why=""
-    if "$CS" custom rm "$id" < /dev/null >/dev/null 2>&1; then
+    if "$HULL" custom rm "$id" < /dev/null >/dev/null 2>&1; then
         why="it exited 0; it must refuse without --yes"
     elif [ -z "$(_custom_tag "$id")" ]; then
         why="$id is gone after the refused rm"
@@ -426,32 +426,32 @@ except ValueError:
 
     # 6. rm --yes: gone.
     why=""
-    if "$CS" custom rm "$id" --yes >/dev/null 2>&1; then
+    if "$HULL" custom rm "$id" --yes >/dev/null 2>&1; then
         [ -z "$(_custom_tag "$id")" ] || why="$id is still stored after rm --yes"
     else
-        why="cs custom rm --yes exited $?"
+        why="hull custom rm --yes exited $?"
     fi
     verdict custom.rm "rm --yes deletes the definition" "$why"
 
     # 7. none of these verbs queues a job.
     why=""
-    if [ "$(job_total)" -ne "$before" ]; then why="the section added job row(s) to cs.db"; fi
+    if [ "$(job_total)" -ne "$before" ]; then why="the section added job row(s) to hull.db"; fi
     verdict custom.no_jobs "no custom verb adds a job row" "$why"
 
     rm -rf -- "$dir"
 }
 
 section_notify() { # WP-55c: a fixture ntfy channel round trip; the dummy topic never appears in any output
-    local id="cs-smoke-ntfy" topic out shown why rc state
+    local id="hull-smoke-ntfy" topic out shown why rc state
     # A closed loopback port: the test send fails fast and never leaves the host.
     topic="smoke-notify-topic-$$-$RANDOM"
 
     _notify_cleanup() { # only ever the fixture channel (a literal: the EXIT trap may run outside this function)
-        "$CS" notify channels rm cs-smoke-ntfy --yes >/dev/null 2>&1 || true
+        "$HULL" notify channels rm hull-smoke-ntfy --yes >/dev/null 2>&1 || true
     }
 
-    _notify_state() { # "<enabled> <topic set>" from `cs notify channels show --json`, or nothing when it is gone
-        "$CS" notify channels show "$id" --json 2>/dev/null | "$PY3" -I -c '
+    _notify_state() { # "<enabled> <topic set>" from `hull notify channels show --json`, or nothing when it is gone
+        "$HULL" notify channels show "$id" --json 2>/dev/null | "$PY3" -I -c '
 import json, sys
 try:
     doc = json.load(sys.stdin)
@@ -468,14 +468,14 @@ print(str(doc.get("enabled")).lower(), str(((doc.get("secrets") or {}).get("topi
 
     # 1. add: the topic is piped on stdin, show --json says it is set, and no output carries it.
     why=""
-    if out="$(printf '%s\n' "$topic" | "$CS" notify channels add "$id" --kind ntfy \
+    if out="$(printf '%s\n' "$topic" | "$HULL" notify channels add "$id" --kind ntfy \
         --config server=https://127.0.0.1:9 --secret topic=- 2>&1)"; then
-        shown="$("$CS" notify channels show "$id" --json 2>&1 || true)$("$CS" notify channels list 2>&1 || true)"
+        shown="$("$HULL" notify channels show "$id" --json 2>&1 || true)$("$HULL" notify channels list 2>&1 || true)"
         state="$(_notify_state)"
         [ "$state" = "true true" ] || why="show --json: enabled/topic set is '${state:-missing}', not 'true true'"
         case "$out$shown" in *"$topic"*) why="the topic appears in the output" ;; esac
     else
-        why="cs notify channels add exited $?"
+        why="hull notify channels add exited $?"
         case "$out" in *"$topic"*) why="$why, and the topic appears in its output" ;; esac
     fi
     verdict notify.add "add --secret topic=- stores it; show --json has it set; no output carries it" "$why"
@@ -483,7 +483,7 @@ print(str(doc.get("enabled")).lower(), str(((doc.get("secrets") or {}).get("topi
     # 2. edit --disable, then --enable: each is reflected, and the topic stays set.
     for state in disable enable; do
         why=""
-        if "$CS" notify channels edit "$id" "--$state" >/dev/null 2>&1; then
+        if "$HULL" notify channels edit "$id" "--$state" >/dev/null 2>&1; then
             out="$(_notify_state)"
             if [ "$state" = disable ]; then
                 [ "$out" = "false true" ] || why="show --json: '${out:-missing}', not 'false true'"
@@ -491,14 +491,14 @@ print(str(doc.get("enabled")).lower(), str(((doc.get("secrets") or {}).get("topi
                 [ "$out" = "true true" ] || why="show --json: '${out:-missing}', not 'true true'"
             fi
         else
-            why="cs notify channels edit --$state exited $?"
+            why="hull notify channels edit --$state exited $?"
         fi
         verdict "notify.$state" "edit --$state is reflected and the topic stays set" "$why"
     done
 
     # 3. test: the send to the closed port fails, so the verb exits non-zero with ok false and an error class.
     why=""
-    if out="$("$CS" notify channels test "$id" --json 2>/dev/null)"; then
+    if out="$("$HULL" notify channels test "$id" --json 2>/dev/null)"; then
         why="it exited 0; a send to a closed port must fail"
     else
         rc=$?
@@ -517,10 +517,10 @@ print("yes" if doc.get("ok") is False and doc.get("error_class") else "no")
 
     # 4. rm --yes: gone.
     why=""
-    if "$CS" notify channels rm "$id" --yes >/dev/null 2>&1; then
+    if "$HULL" notify channels rm "$id" --yes >/dev/null 2>&1; then
         [ -z "$(_notify_state)" ] || why="$id is still listed after rm --yes"
     else
-        why="cs notify channels rm --yes exited $?"
+        why="hull notify channels rm --yes exited $?"
     fi
     verdict notify.rm "rm --yes removes the channel" "$why"
 
@@ -532,7 +532,7 @@ section_credentials() { # WP-55c: list / reveal / rotate / reharvest on --cred-a
     local why id status before after v1 v2 d1 d2 names
 
     _activity_count() { # <action>: the activity rows of that action for --cred-app (a count only)
-        "$PY3" -I - "$CS_DB" "$1" "$CRED_APP" <<'PY' || echo "?"
+        "$PY3" -I - "$HULL_DB" "$1" "$CRED_APP" <<'PY' || echo "?"
 import sqlite3, sys
 con = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True, timeout=10)
 try:
@@ -545,7 +545,7 @@ PY
 
     # 1. list --json names both secrets.
     why=""
-    if names="$("$CS" credentials list "$CRED_APP" --json 2>/dev/null)"; then
+    if names="$("$HULL" credentials list "$CRED_APP" --json 2>/dev/null)"; then
         names="$(printf '%s' "$names" | "$PY3" -I -c '
 import json, sys
 try:
@@ -556,31 +556,31 @@ except ValueError:
         case " $names " in *" $ROTATE_SECRET "*) ;; *) why="$ROTATE_SECRET is not listed" ;; esac
         case " $names " in *" $READBACK_SECRET "*) ;; *) why="${why:+$why; }$READBACK_SECRET is not listed" ;; esac
     else
-        why="cs credentials list exited $?"
+        why="hull credentials list exited $?"
     fi
     verdict credentials.list "list --json names both secrets" "$why"
 
     # 2. reveal: a non-empty value (captured, never printed) and exactly one new secret.reveal row.
     why=""
     before="$(_activity_count secret.reveal)"
-    if v1="$("$CS" credentials reveal "$CRED_APP" "$ROTATE_SECRET" 2>/dev/null)"; then
+    if v1="$("$HULL" credentials reveal "$CRED_APP" "$ROTATE_SECRET" 2>/dev/null)"; then
         after="$(_activity_count secret.reveal)"
         [ -n "$v1" ] || why="the revealed value is empty"
         if [ "$before" = "?" ] || [ "$after" != "$((before + 1))" ]; then
             why="${why:+$why; }secret.reveal rows went from $before to $after, not up by one"
         fi
     else
-        why="cs credentials reveal exited $?"
+        why="hull credentials reveal exited $?"
     fi
     verdict credentials.reveal "reveal prints a value and the server adds one secret.reveal row" "$why"
 
     # 3. rotate --yes --no-wait: the job succeeds and a fresh reveal differs (sha256 compared, neither printed).
     why=""
-    if id="$("$CS" credentials rotate "$CRED_APP" "$ROTATE_SECRET" --yes --no-wait 2>/dev/null)"; then
+    if id="$("$HULL" credentials rotate "$CRED_APP" "$ROTATE_SECRET" --yes --no-wait 2>/dev/null)"; then
         status="$(wait_job "$id" "$TIMEOUT")"
         if [ "$status" != succeeded ]; then
             why="job $id: $status, not succeeded"
-        elif ! v2="$("$CS" credentials reveal "$CRED_APP" "$ROTATE_SECRET" 2>/dev/null)"; then
+        elif ! v2="$("$HULL" credentials reveal "$CRED_APP" "$ROTATE_SECRET" 2>/dev/null)"; then
             why="the reveal after the rotation exited $?"
         else
             d1="$(printf '%s' "$v1" | sha256sum | cut -d' ' -f1)"
@@ -588,29 +588,29 @@ except ValueError:
             [ -n "$v2" ] && [ "$d1" != "$d2" ] || why="the value after the rotation is empty or unchanged"
         fi
     else
-        why="cs credentials rotate exited $?"
+        why="hull credentials rotate exited $?"
     fi
     verdict credentials.rotate "rotate --yes --no-wait succeeds and the value changes" "$why"
     unset v1 v2 d1 d2
 
     # 4. reharvest --no-wait: the job succeeds.
     why=""
-    if id="$("$CS" credentials reharvest "$CRED_APP" "$READBACK_SECRET" --no-wait 2>/dev/null)"; then
+    if id="$("$HULL" credentials reharvest "$CRED_APP" "$READBACK_SECRET" --no-wait 2>/dev/null)"; then
         status="$(wait_job "$id" "$TIMEOUT")"
         [ "$status" = succeeded ] || why="job $id: $status, not succeeded"
     else
-        why="cs credentials reharvest exited $?"
+        why="hull credentials reharvest exited $?"
     fi
     verdict credentials.reharvest "reharvest --no-wait succeeds" "$why"
 
     # 5. set --current off a terminal without --yes: refused, and no secret.set row.
     why=""
     before="$(_activity_count secret.set)"
-    if printf 'smoke-not-a-secret\n' | "$CS" credentials set "$CRED_APP" "$ROTATE_SECRET" --current \
+    if printf 'smoke-not-a-secret\n' | "$HULL" credentials set "$CRED_APP" "$ROTATE_SECRET" --current \
         >/dev/null 2>&1; then
         why="it exited 0; it must refuse without --yes"
     elif [ "$before" = "?" ] || [ "$(_activity_count secret.set)" != "$before" ]; then
-        why="the refusal added a secret.set row (or cs.db could not be read)"
+        why="the refusal added a secret.set row (or hull.db could not be read)"
     fi
     verdict credentials.set_no_yes "set without --yes off a terminal is refused and adds no secret.set row" "$why"
 }
@@ -649,12 +649,12 @@ for name in "${RUN[@]}"; do
 done
 
 [ "$(id -u)" -eq 0 ] || die "run as root: the local token is root-only"
-command -v "$CS" >/dev/null 2>&1 || die "cs not found: $CS (pass --cs)"
-command -v "$PY3" >/dev/null 2>&1 || die "python3 not found: $PY3 (set CS_GATE_PY3)"
+command -v "$HULL" >/dev/null 2>&1 || die "hull not found: $HULL (pass --hull)"
+command -v "$PY3" >/dev/null 2>&1 || die "python3 not found: $PY3 (set HULL_GATE_PY3)"
 STATE_DIR="$(resolve_state_dir)"
-CS_DB="$STATE_DIR/cs.db"
-[ -f "$CS_DB" ] || die "no cs.db at $CS_DB (pass --state-dir or --cs-toml)"
-job_total >/dev/null || die "cannot read the jobs table of $CS_DB"
+HULL_DB="$STATE_DIR/hull.db"
+[ -f "$HULL_DB" ] || die "no hull.db at $HULL_DB (pass --state-dir or --hull-toml)"
+job_total >/dev/null || die "cannot read the jobs table of $HULL_DB"
 
 if [ -n "$APP" ]; then
     state="$(app_state "$APP")"

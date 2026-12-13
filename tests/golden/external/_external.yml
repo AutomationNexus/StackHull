@@ -4,8 +4,8 @@ http:
       entryPoints:
       - websecure
       middlewares:
-      - cs-hsts@file
-      - cs-strip@file
+      - hull-hsts@file
+      - hull-strip@file
       priority: 100
       rule: Host(`nas.example.com`)
       service: ext-nas@file
@@ -14,8 +14,8 @@ http:
       entryPoints:
       - websecure
       middlewares:
-      - cs-hsts@file
-      - cs-sso@file
+      - hull-hsts@file
+      - hull-sso@file
       priority: 100
       rule: Host(`pve.example.com`)
       service: ext-pve@file
@@ -24,8 +24,8 @@ http:
       entryPoints:
       - websecure
       middlewares:
-      - cs-hsts@file
-      - cs-sso@file
+      - hull-hsts@file
+      - hull-sso@file
       priority: 100
       rule: Host(`router.example.com`)
       service: ext-router@file

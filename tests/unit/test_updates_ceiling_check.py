@@ -88,7 +88,7 @@ def test_warns_only_past_sixty_days(db, days, status):
     r = cc.check_updates_ceiling(ctx(db))
     assert r.status == status
     if status == "warn":
-        assert "cs updates apply grafana --allow-untested" in r.summary
+        assert "hull updates apply grafana --allow-untested" in r.summary
 
 
 def test_a_stale_untested_tag_the_ceiling_now_covers_is_not_reported(db):

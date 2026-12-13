@@ -29,7 +29,7 @@ def test_a_1_2_host_without_the_marker_warns_with_the_retry_and_never_says_enabl
     env = pilot("stalwart")
     existing(env, monkeypatch, tag="v1.2.3")
     res = chk.check_stalwart_exchange(ctx(env))
-    assert res.status == "warn" and "cs redeploy stalwart" in res.hint and "exchange enable" not in res.hint
+    assert res.status == "warn" and "hull redeploy stalwart" in res.hint and "exchange enable" not in res.hint
 
 
 def test_a_current_marker_is_ok(pilot, monkeypatch):
@@ -43,7 +43,7 @@ def test_a_1_2_marker_on_a_1_2_4_host_warns_until_the_1_2_4_step_ran(pilot, monk
     existing(env, monkeypatch, tag="v1.2.4", marker="1.2")
     res = chk.check_stalwart_exchange(ctx(env))
     assert res.status == "warn" and res.data == {"marker": "1.2", "needs": "1.2.4"}
-    assert "1.2.4" in res.summary and "cs redeploy stalwart" in res.hint and "exchange enable" not in res.hint
+    assert "1.2.4" in res.summary and "hull redeploy stalwart" in res.hint and "exchange enable" not in res.hint
     assert "may be missing" in res.summary and "reconcile does not rerun" in res.summary
     seed_marker(env, "1.2.4")
     assert chk.check_stalwart_exchange(ctx(env)).status == "ok"
@@ -62,7 +62,7 @@ def test_a_host_whose_tag_cannot_be_read_says_the_needed_step_is_unknown(pilot, 
     existing(env, monkeypatch, tag="not-a-release", marker="1.2")
     res = chk.check_stalwart_exchange(ctx(env))
     assert res.status == "warn" and res.data == {"marker": "1.2", "needs": "unknown"}
-    assert "unknown" in res.summary and "1.2.4" not in res.summary and "cs redeploy stalwart" in res.hint
+    assert "unknown" in res.summary and "1.2.4" not in res.summary and "hull redeploy stalwart" in res.hint
     seed_marker(env, "1.2.4")  # the newest known step: current whatever release runs
     assert chk.check_stalwart_exchange(ctx(env)).status == "ok"
 

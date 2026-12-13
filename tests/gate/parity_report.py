@@ -10,26 +10,26 @@ written.
 Report (the default mode): one row per app in E (the v1 apps ``migrate/v1_names.py::classify`` finds), then
 the v1 extras, the v2 extras and the certificate parity, as Markdown and JSON.
 
-  parity_report.py --v1 V1_INVENTORY [--v2 V2_INVENTORY] [--cs-list FILE] [--cs-status FILE]...
-                   [--cs-links FILE] [--cs-cert FILE] [--ownership FILE]
+  parity_report.py --v1 V1_INVENTORY [--v2 V2_INVENTORY] [--hull-list FILE] [--hull-status FILE]...
+                   [--hull-links FILE] [--hull-cert FILE] [--ownership FILE]
                    [--mask-domain D]... [--mask-host H]... [--mask-file FILE]
                    [--out-md FILE] [--out-json FILE]
 
   --v1 FILE         masked/inventory.json from ``v1_inventory.sh`` run against the v1 host (required)
   --v2 FILE         masked/inventory.json from the same script run against a fresh install
-  --cs-list FILE    ``cs list --json`` on the sandbox: ``{"apps": [AppSummary]}``
-  --cs-status FILE  ``cs status <app> --json`` (an AppDetail), repeatable; a list of AppDetails and the bare
-                    ``cs status --json`` (system info, ignored) are accepted too
-  --cs-links FILE   ``cs links list --json``: the list of link rows (id, consumer, provider, capability, mode,
+  --hull-list FILE    ``hull list --json`` on the sandbox: ``{"apps": [AppSummary]}``
+  --hull-status FILE  ``hull status <app> --json`` (an AppDetail), repeatable; a list of AppDetails and the bare
+                    ``hull status --json`` (system info, ignored) are accepted too
+  --hull-links FILE   ``hull links list --json``: the list of link rows (id, consumer, provider, capability, mode,
                     status, writes, error, hint)
-  --cs-cert FILE    ``cs cert status --json``: the list of certificate rows (CertOut plus needs_issue, reason)
+  --hull-cert FILE    ``hull cert status --json``: the list of certificate rows (CertOut plus needs_issue, reason)
   --ownership FILE  manual, optional: ``{"<app>": {"v1": "uid:gid", "v2": "uid:gid"}}``; no CLI or inspect
                     field carries it, so the ownership column is "n/a (input missing)" without it
-  --mask-domain/--mask-host/--mask-file  applied to every input before it is parsed (the cs JSON comes
+  --mask-domain/--mask-host/--mask-file  applied to every input before it is parsed (the hull JSON comes
                     from the sandbox unmasked); the report is scanned for any of them before it is written
   --out-md/--out-json  where to write; without them the Markdown goes to stdout
 
-  Either --cs-list or --v2 is required (the installed column). Exit 0 with the report written (gaps are
+  Either --hull-list or --v2 is required (the installed column). Exit 0 with the report written (gaps are
   findings, not a tool failure), 1 when the report would contain an unmasked value (nothing is written), 2 on
   bad input. The last line is ``SUMMARY apps match=.. differs-by-design=.. gap=..; v1-extras gap=..; certs gap=..``.
 
@@ -707,7 +707,7 @@ def cmd_wheel_order(argv: list[str]) -> int:
 
 BY_DESIGN = {
     "digest-pin": "pinned by digest",  # updates recreate the container pinned to image@sha256
-    "compose-project": "one compose project per app",  # one compose project per app, cs-<id>
+    "compose-project": "one compose project per app",  # one compose project per app, hull-<id>
     "managed-links": "links are automatic",  # links are automatic; hand-made entries are taken over
     "out-of-set": "out-of-set apps removed",  # out-of-set v1 apps are stopped and removed, data kept
     "puid-pgid": "911:911 media user",  # the 911:911 media user
@@ -764,11 +764,11 @@ def _fmt_ports(ports: set[tuple[int, str, int | None]]) -> str:
 class Report:
     """Score the v2 side against the v1 inventory."""
 
-    def __init__(self, v1: dict[str, Any], v2: dict[str, Any] | None, cs_list: dict[str, Any] | None,
+    def __init__(self, v1: dict[str, Any], v2: dict[str, Any] | None, hull_list: dict[str, Any] | None,
                  status: dict[str, dict[str, Any]], links: list[dict[str, Any]] | None,
                  certs: list[dict[str, Any]] | None, ownership: dict[str, Any] | None) -> None:  # fmt: skip
         self.v1, self.v2, self.links, self.certs, self.ownership = v1, v2, links, certs, ownership
-        self.cs_list = {a["id"]: a for a in cs_list["apps"]} if cs_list else None
+        self.hull_list = {a["id"]: a for a in hull_list["apps"]} if hull_list else None
         self.status = status
         self.cls = classify_inventory(v1)
         self.v1_by = {c["name"]: c for c in v1["containers"]} | {c["id"]: c for c in v1["containers"]}
@@ -795,15 +795,16 @@ class Report:
         if self.v2 is None:
             return None
         return [c for c in self.v2.get("containers", [])
-                if c["labels"].get("com.docker.compose.project") == f"cs-{app}" or c["name"] == f"cs-{app}"]  # fmt: skip
+                if c["labels"].get("com.docker.compose.project") in (f"hull-{app}", f"cs-{app}")
+                or c["name"] in (f"hull-{app}", f"cs-{app}")]  # fmt: skip
 
     def _v2_main(self, app: str) -> dict[str, Any] | None:
-        return next((c for c in self._v2_containers(app) or [] if c["name"] == f"cs-{app}"), None)
+        return next((c for c in self._v2_containers(app) or [] if c["name"] in (f"hull-{app}", f"cs-{app}")), None)
 
     # each column returns a cell
     def installed(self, app: str) -> dict[str, Any]:
-        if self.cs_list is not None:
-            ok = bool(self.cs_list.get(app, {}).get("installed"))
+        if self.hull_list is not None:
+            ok = bool(self.hull_list.get(app, {}).get("installed"))
         elif self.v2 is not None:
             ok = bool(self._v2_containers(app))
         else:
@@ -884,13 +885,13 @@ class Report:
         v1c = self._v1_main(app)
         v1_up = _up(v1c.get("state"), v1c.get("health"))
         detail = self.status.get(app)
-        main = next((c for c in (detail or {}).get("containers", []) if c.get("name") == f"cs-{app}"), None)
+        main = next((c for c in (detail or {}).get("containers", []) if c.get("name") in (f"hull-{app}", f"cs-{app}")), None)
         if main is not None:
             v2_up = _up(main.get("state"), main.get("health"))
         elif self._v2_main(app) is not None:
             v2_up = _up(self._v2_main(app)["state"], self._v2_main(app)["health"])
-        elif self.cs_list is not None and app in self.cs_list:
-            v2_up = self.cs_list[app].get("state") == "running"
+        elif self.hull_list is not None and app in self.hull_list:
+            v2_up = self.hull_list[app].get("state") == "running"
         else:
             return missing()
         if v2_up:
@@ -905,7 +906,7 @@ class Report:
         v2p = main["labels"].get("com.docker.compose.project")
         if v2p == v1p:
             return cell("ok", v2p)
-        if v2p == f"cs-{app}":
+        if v2p in (f"hull-{app}", f"cs-{app}"):
             return cell("by-design", f"{v1p} -> {v2p}", "compose-project")
         return cell("gap", f"unexpected compose project {v2p}")
 
@@ -954,10 +955,12 @@ class Report:
 
     def v2_extras(self) -> list[dict[str, Any]]:
         e = set(self.cls["E"])
-        if self.cs_list is not None:
-            return [{"app": a, "source": s.get("source")} for a, s in sorted(self.cs_list.items())
+        if self.hull_list is not None:
+            return [{"app": a, "source": s.get("source")} for a, s in sorted(self.hull_list.items())
                     if s.get("installed") and a not in e]  # fmt: skip
-        return [{"app": p[3:], "source": None} for p in sorted(self.v2_projects) if p.startswith("cs-") and p[3:] not in e]
+        return [{"app": p[5:] if p.startswith("hull-") else p[3:], "source": None}
+                for p in sorted(self.v2_projects)
+                if p.startswith(("hull-", "cs-")) and (p[5:] if p.startswith("hull-") else p[3:]) not in e]  # fmt: skip
 
     def cert_rows(self) -> dict[str, list[dict[str, Any]]]:
         v1 = {f"{t.get('host')}:{t.get('port')}": t for t in self.v1.get("tls", [])}
@@ -976,14 +979,14 @@ class Report:
             else:
                 c = cell("ok", ", ".join(b.get("sans") or []))
             probes.append({"target": target, **c})
-        cs = []
+        hull = []
         for r in self.certs or []:
             bad = [why for why, hit in (("status " + str(r.get("status")), r.get("status") != "active"),
                                         ("staging", bool(r.get("staging"))),
                                         ("needs issue: " + str(r.get("reason")), bool(r.get("needs_issue")))) if hit]  # fmt: skip
-            cs.append({"name": r.get("name"), **(cell("gap", "; ".join(bad)) if bad else
+            hull.append({"name": r.get("name"), **(cell("gap", "; ".join(bad)) if bad else
                                                  cell("ok", f"{r.get('days_left')} days left"))})  # fmt: skip
-        return {"probes": probes, "cs": cs}
+        return {"probes": probes, "hull": hull}
 
     def build(self) -> dict[str, Any]:
         apps = [self.app_row(a) for a in self.cls["E"]]
@@ -991,12 +994,12 @@ class Report:
         certs = self.cert_rows()
         count = {v: sum(r["verdict"] == v for r in apps) for v in ("match", "differs-by-design", "gap")}
         summary = {"apps": count, "v1_extras_gap": sum(r["verdict"] == "gap" for r in extras),
-                   "certs_gap": sum(r["status"] == "gap" for r in certs["probes"] + certs["cs"])}  # fmt: skip
+                   "certs_gap": sum(r["status"] == "gap" for r in certs["probes"] + certs["hull"])}  # fmt: skip
         return {"schema": 1, "E": self.cls["E"], "apps": apps, "v1_extras": extras,
                 "foreign": len(self.cls["foreign"]), "v2_extras": self.v2_extras(), "certs": certs,
-                "summary": summary, "inputs": {"v2": self.v2 is not None, "cs_list": self.cs_list is not None,
-                "cs_status": sorted(self.status), "cs_links": self.links is not None,
-                "cs_cert": self.certs is not None, "ownership": self.ownership is not None}}  # fmt: skip
+                "summary": summary, "inputs": {"v2": self.v2 is not None, "hull_list": self.hull_list is not None,
+                "hull_status": sorted(self.status), "hull_links": self.links is not None,
+                "hull_cert": self.certs is not None, "ownership": self.ownership is not None}}  # fmt: skip
 
 
 def verdict(cells: Any) -> dict[str, Any]:
@@ -1041,7 +1044,7 @@ def render_md(doc: dict[str, Any]) -> str:
     out += [f"- {r['app']}" + (f" ({r['source']})" if r["source"] else "") for r in doc["v2_extras"]] or ["- none"]
     out += ["", "## Certificates", "", "| Target or certificate | Result |", "|---|---|"]
     out += [f"| {r['target']} | {_md_cell(r)} |" for r in doc["certs"]["probes"]]
-    out += [f"| cs cert {r['name']} | {_md_cell(r)} |" for r in doc["certs"]["cs"]]
+    out += [f"| hull cert {r['name']} | {_md_cell(r)} |" for r in doc["certs"]["hull"]]
     return "\n".join(out + ["", summary_line(doc), ""])
 
 
@@ -1054,30 +1057,30 @@ def cmd_report(argv: list[str]) -> int:
                                 formatter_class=argparse.RawDescriptionHelpFormatter)  # fmt: skip
     p.add_argument("--v1", required=True)
     p.add_argument("--v2")
-    p.add_argument("--cs-list")
-    p.add_argument("--cs-status", action="append", default=[])
-    p.add_argument("--cs-links")
-    p.add_argument("--cs-cert")
+    p.add_argument("--hull-list")
+    p.add_argument("--hull-status", action="append", default=[])
+    p.add_argument("--hull-links")
+    p.add_argument("--hull-cert")
     p.add_argument("--ownership")
     _add_mask_args(p, "mask-")
     p.add_argument("--out-md")
     p.add_argument("--out-json")
     a = p.parse_args(argv)
-    if not a.cs_list and not a.v2:
-        p.error("one of --cs-list or --v2 is needed for the installed column")
+    if not a.hull_list and not a.v2:
+        p.error("one of --hull-list or --v2 is needed for the installed column")
     domains, hosts = read_names(a.domain, a.host, a.mask_file)
     m = Masker(domains, hosts)
     try:
         status: dict[str, dict[str, Any]] = {}
-        for f in a.cs_status:
+        for f in a.hull_status:
             doc = _load(f, m)
             for d in doc if isinstance(doc, list) else [doc]:
                 if isinstance(d, dict) and "id" in d and "binds" in d:
                     status[d["id"]] = d
-        certs = _load(a.cs_cert, m)
+        certs = _load(a.hull_cert, m)
         if isinstance(certs, dict):
             certs = certs.get("certs", [])
-        rep = Report(_load(a.v1, m), _load(a.v2, m), _load(a.cs_list, m), status, _load(a.cs_links, m), certs,
+        rep = Report(_load(a.v1, m), _load(a.v2, m), _load(a.hull_list, m), status, _load(a.hull_links, m), certs,
                      _load(a.ownership, m))  # fmt: skip
         doc = rep.build()
     except (OSError, ValueError, KeyError, TypeError, IndexError) as e:

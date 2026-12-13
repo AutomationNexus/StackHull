@@ -1,4 +1,4 @@
-"""``cs settings show``."""
+"""``hull settings show``."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ def _flat(group: str, data: dict[str, Any]) -> list[str]:
 
 
 def settings_show(rt: Any, a: Any) -> int:
-    """``cs settings show [group] [--json]``."""
+    """``hull settings show [group] [--json]``."""
     if a.group and a.group not in GROUPS:
         warn(f"unknown settings group {a.group!r}; one of: {', '.join(sorted(GROUPS))}")
         return 2
@@ -34,7 +34,7 @@ def settings_show(rt: Any, a: Any) -> int:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add the ``cs settings`` parser."""
+    """Add the ``hull settings`` parser."""
     s = sub.add_parser("settings", help="show settings")
     show = s.add_subparsers(dest="action", required=True).add_parser("show")
     show.add_argument("group", nargs="?")

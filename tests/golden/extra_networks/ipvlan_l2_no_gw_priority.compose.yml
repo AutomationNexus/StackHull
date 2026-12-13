@@ -1,4 +1,4 @@
-name: cs-seedbox
+name: hull-seedbox
 networks:
   stackhull:
     external: true
@@ -8,13 +8,13 @@ networks:
     name: vlan
 services:
   seedbox:
-    container_name: cs-seedbox
+    container_name: hull-seedbox
     image: example.com/seedbox@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: seedbox
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:4e236f689a751c1fd8c769cbe82fcda2971872260d5d4216bee42a509f3cdacf
+      io.stackhull.render-hash: sha256:cb1bb43cfeb6eea8a02195bedfee6e27d3d8a7dfd67aba6b2dd984e795b60fa2
       io.stackhull.rev: '1'
       io.stackhull.service: seedbox
       io.stackhull.tag: '1'

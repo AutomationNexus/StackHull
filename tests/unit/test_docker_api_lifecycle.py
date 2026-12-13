@@ -1,6 +1,6 @@
 """The docker_api proxy counts as part of the app's lifecycle without being a manifest sidecar.
 
-An installed app whose main sets ``docker_api: read`` has a second container, ``cs-<app>-dockerapi``, in its
+An installed app whose main sets ``docker_api: read`` has a second container, ``hull-<app>-dockerapi``, in its
 compose project. Install brings it up, stop/start and remove cover it, health and status see it, and the nightly
 drift check expects it (never ``extra``). It has no manifest key, no image digest in the deployment and no probe.
 """
@@ -18,8 +18,8 @@ from stackhull.lifecycle.install import install_app
 from stackhull.lifecycle.redeploy import start_app, stop_app
 from stackhull.lifecycle.remove import remove_app
 
-PROXY = "cs-web-dockerapi"
-VOLUME = "cs-web-dockerapi"  # ``dockerapi.volume_name("web")``: the proxy's socket volume
+PROXY = "hull-web-dockerapi"
+VOLUME = "hull-web-dockerapi"  # ``dockerapi.volume_name("web")``: the proxy's socket volume
 
 
 @pytest.fixture
@@ -40,9 +40,9 @@ def running(rt, name):
 
 
 def test_install_brings_the_proxy_up_in_the_apps_project(rt):
-    c = next(c for c in rt.docker.list_containers({health.PROJECT_LABEL: "cs-web"}) if c.name == PROXY)
+    c = next(c for c in rt.docker.list_containers({health.PROJECT_LABEL: "hull-web"}) if c.name == PROXY)
     assert c.state == "running" and c.labels["io.stackhull.app"] == "web"
-    assert running(rt, "cs-web") and running(rt, PROXY)
+    assert running(rt, "hull-web") and running(rt, PROXY)
     assert PROXY in (rt.paths.stacks / "web" / "compose.yml").read_text(encoding="utf-8")
 
 
@@ -69,9 +69,9 @@ def test_status_counts_the_proxy(rt):
 
 def test_stop_and_start_cover_the_proxy(rt):
     stop_app(StubCtx(rt), "web")
-    assert not running(rt, "cs-web") and not running(rt, PROXY)
+    assert not running(rt, "hull-web") and not running(rt, PROXY)
     start_app(StubCtx(rt), "web")
-    assert running(rt, "cs-web") and running(rt, PROXY)
+    assert running(rt, "hull-web") and running(rt, PROXY)
 
 
 def test_start_recreates_a_proxy_that_is_gone(rt):
@@ -85,7 +85,7 @@ def test_start_recreates_a_proxy_that_is_gone(rt):
 
 def test_remove_takes_the_proxy_down_with_the_app(rt):
     remove_app(StubCtx(rt), "web")
-    assert rt.docker.inspect_container("cs-web") is None and rt.docker.inspect_container(PROXY) is None
+    assert rt.docker.inspect_container("hull-web") is None and rt.docker.inspect_container(PROXY) is None
 
 
 def test_install_makes_the_socket_volume_and_compose_down_alone_keeps_it(rt):
@@ -107,7 +107,7 @@ def test_remove_survives_a_volume_that_cannot_be_removed(rt):
     rt.docker.fail_next("volume_remove", DockerError(409, "volume is in use"))
     ctx = StubCtx(rt)
     remove_app(ctx, "web")
-    assert rt.docker.inspect_container("cs-web") is None and not records.get_app(rt.db, "web").installed
+    assert rt.docker.inspect_container("hull-web") is None and not records.get_app(rt.db, "web").installed
     assert any("warning" in line and VOLUME in line for line in ctx.lines)
     assert VOLUME in rt.docker.volumes
 
@@ -146,6 +146,6 @@ def test_drift_expects_the_proxy(rt):
 
 
 def test_drift_checks_the_proxys_labels(rt):
-    rt.docker.add_container(PROXY, image="example.com/proxy@sha256:" + "e" * 64, project="cs-web",
+    rt.docker.add_container(PROXY, image="example.com/proxy@sha256:" + "e" * 64, project="hull-web",
                             labels={"io.stackhull.rev": "99", "io.stackhull.render-hash": "sha256:x"})  # fmt: skip
     assert drift.check_drift(rt).drift == {"web": ["labels"]}

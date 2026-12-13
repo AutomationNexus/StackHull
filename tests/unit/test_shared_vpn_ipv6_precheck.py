@@ -27,7 +27,7 @@ def probes(rt, monkeypatch, results):
     """Answer the ``vpn.ipv6`` probe's oneshot from ``results`` (the last one repeats); return the probed ids.
 
     The real ``preflight._probe_tunnel`` parses the answer. Each entry of the returned list is the id of the
-    ``cs-vpn-gluetun`` whose namespace the probe ran in. An entry that is a string is the probe's raw stdout.
+    ``hull-vpn-gluetun`` whose namespace the probe ran in. An entry that is a string is the probe's raw stdout.
     """
     seen = []
 
@@ -66,7 +66,7 @@ def moved(srt, monkeypatch):
 
 
 def on_v4_tunnel(rt):
-    """``a`` on a running IPv4-only tunnel, its main on ``container:cs-vpn-gluetun``."""
+    """``a`` on a running IPv4-only tunnel, its main on ``container:hull-vpn-gluetun``."""
     member(rt, "a")
     shared_vpn.reconcile(StubCtx(rt), "a")
     on_tunnel(rt, "a")
@@ -173,7 +173,7 @@ def test_a_probe_that_cannot_run_warns_and_the_redeploy_goes_on(srt, monkeypatch
         probes(srt, monkeypatch, [answer])
     ctx = StubCtx(srt)
     shared_vpn._redeploy(ctx)
-    assert any(line.startswith("warning: the IPv6 check of cs-vpn-gluetun could not run") for line in ctx.lines)
+    assert any(line.startswith("warning: the IPv6 check of hull-vpn-gluetun could not run") for line in ctx.lines)
     assert sleeps == [] and shared_vpn.pending(srt) is False and moved
 
 
@@ -184,7 +184,7 @@ def test_a_tunnel_where_ipv4_fails_too_is_not_refused_by_the_ipv6_check(srt, mon
     ctx = StubCtx(srt)
     shared_vpn._redeploy(ctx)
     assert len(seen) == shared_vpn.V6_TRIES and shared_vpn.pending(srt) is False
-    assert any("IPv4 does not connect through the new cs-vpn-gluetun either" in line for line in ctx.lines)
+    assert any("IPv4 does not connect through the new hull-vpn-gluetun either" in line for line in ctx.lines)
 
 
 @pytest.mark.parametrize("dirty", [True, False], ids=["saved-settings", "no-flag"])

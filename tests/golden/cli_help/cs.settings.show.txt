@@ -1,8 +1,0 @@
-usage: cs settings show [-h] [--json] [group]
-
-positional arguments:
-  group
-
-options:
-  -h, --help  show this help message and exit
-  --json

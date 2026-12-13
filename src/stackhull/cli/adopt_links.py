@@ -1,6 +1,6 @@
-"""After ``cs adopt``: sync the app links through the running service, then report every link that is not fine.
+"""After ``hull adopt``: sync the app links through the running service, then report every link that is not fine.
 
-The sync is queued as the service's own ``links.sync`` job (the route ``cs links sync`` uses), never run in this
+The sync is queued as the service's own ``links.sync`` job (the route ``hull links sync`` uses), never run in this
 process: the service is up by now, and two processes reconciling the same links race on the database and the app
 locks. Only a broken ``auto`` link fails the check; an intended state, a link the operator set to ``manual`` or
 ``off``, and a sync that cannot run or does not finish in time are warnings.

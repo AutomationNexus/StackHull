@@ -341,7 +341,7 @@ def test_the_child_inherits_no_parent_fd_so_a_parent_host_connection_cannot_coun
     h = os.stat(host / "app.db")
     assert any(i == (h.st_dev, h.st_ino) for _, i in theirs.values())  # the parent did hold the host db
     child = [(p, tuple(i)) for p, i in json.loads((tmp_path / "dump.json").read_text())]
-    assert child and all(p.startswith((str(src) + "/", str(tmp_path / ".cs-stage-"))) for p, _ in child)
+    assert child and all(p.startswith((str(src) + "/", str(tmp_path / ".hull-stage-"))) for p, _ in child)
     assert not {i for _, i in child} & {i for _, i in theirs.values()}
     assert online(res, stopper) and res.refused == ()
 

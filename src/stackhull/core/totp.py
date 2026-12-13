@@ -109,7 +109,7 @@ def check_totp_off_domain_mode(ctx: CheckContext) -> CheckResult | None:
     return CheckResult(
         TOTP_CHECK, "warn",
         f"{panel} is published and the admin login has no second factor",
-        "enrol an authenticator in the panel (Settings, Auth) or from the host: cs auth totp status",
+        "enrol an authenticator in the panel (Settings, Auth) or from the host: hull auth totp status",
         {"panel": panel},
     )  # fmt: skip
 

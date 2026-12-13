@@ -42,7 +42,7 @@ def make_ctx(app_id="hookdemo", *, mode="install", stage=None, spy=None):
     """A bare ``HookContext`` with recording sinks (no accessors attached)."""
     spy = spy or Spy()
     app = AppView(app_id, app_id, {}, "lan", 8080)
-    settings = SettingsView("example.com", "/c", "/d", 1000, 1000, "002", "cs")
+    settings = SettingsView("example.com", "/c", "/d", 1000, 1000, "002", "stackhull")
     ctx = HookContext(
         app, settings, PathsView(Path("/s"), None), mode=mode, stage=stage, dry_run=False, link=None,
         log=spy.lines.append, record=lambda a, d: spy.rows.append((a, d)),

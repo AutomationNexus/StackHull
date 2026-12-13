@@ -10,7 +10,7 @@ import { res, stubFetch } from '../test/helpers'
 const stats = (cpu: number) => ({
   age_seconds: 2,
   containers: [{
-    name: 'cs-plex', app: 'plex', cpu_percent: cpu, memory_used: 1024, memory_limit: 4096, memory_percent: 25,
+    name: 'hull-plex', app: 'plex', cpu_percent: cpu, memory_used: 1024, memory_limit: 4096, memory_percent: 25,
     net_rx_bytes: 0, net_tx_bytes: 0, block_read_bytes: 0, block_write_bytes: 0,
   }],
 })

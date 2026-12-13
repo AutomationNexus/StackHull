@@ -3,7 +3,7 @@
 ``take_over_route: <host>`` on an install saves the stored external route (the whole row, as JSON, in
 ``external_route_takeovers``), deletes it so the app may serve the same host, and, if anything fails afterwards,
 removes the half-installed app (its config and data stay) and puts the saved row back. A finished takeover can be
-undone for 7 days (``cs app takeover-undo``). Activity rows carry host names only; the backend URL stays in the
+undone for 7 days (``hull app takeover-undo``). Activity rows carry host names only; the backend URL stays in the
 saved row, never in a log.
 """
 
@@ -31,7 +31,7 @@ def _domain(rt: Any) -> str:
 
 
 def normalize_host(rt: Any, host: str) -> str:
-    """Return the route label for ``host``: ``cs routes list`` prints ``<label>.<edge.domain>``, the row holds the label."""
+    """Return the route label for ``host``: ``hull routes list`` prints ``<label>.<edge.domain>``, the row holds the label."""
     h = host.strip().rstrip(".").lower()
     d = _domain(rt).strip().rstrip(".").lower()
     if d and h.endswith("." + d) and "." not in h[: -len(d) - 1]:
@@ -151,7 +151,7 @@ def rollback(ctx: JobContext, app_id: str, host: str, exc: BaseException, takeov
     from stackhull.lifecycle.remove import remove_app
 
     rt = ctx.runtime
-    again = f"cs app takeover-undo {app_id}"
+    again = f"hull app takeover-undo {app_id}"
     with ctx.shielded():
         row = rt.db.connection().execute("SELECT * FROM external_route_takeovers WHERE id = ?",
                                          (takeover_id,)).fetchone()

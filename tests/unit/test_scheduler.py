@@ -253,12 +253,12 @@ def test_the_loop_thread_runs_actions_and_stops_promptly():
     s.start()
     try:
         assert count.wait(5)
-        assert any(t.name == "cs-scheduler" and t.daemon for t in threading.enumerate())
+        assert any(t.name == "hull-scheduler" and t.daemon for t in threading.enumerate())
     finally:
         began = time.monotonic()
         s.stop()
     assert time.monotonic() - began < 3
-    assert not any(t.name == "cs-scheduler" for t in threading.enumerate())
+    assert not any(t.name == "hull-scheduler" for t in threading.enumerate())
 
 
 @pytest.fixture

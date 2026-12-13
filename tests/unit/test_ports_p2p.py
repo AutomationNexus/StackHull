@@ -102,15 +102,15 @@ def test_forwarding_renders_the_env_script_and_never_a_credential():
     g = yaml.safe_load(r.compose_yaml)["services"][vpn.SHARED_SERVICE]
     env = g["environment"]
     assert env["VPN_PORT_FORWARDING"] == "on"
-    assert env["VPN_PORT_FORWARDING_UP_COMMAND"] == "/bin/sh /cs/pf-up.sh {{PORTS}}"
-    assert env["CS_PF_USER"].startswith("${CS_SECRET__VPN_PF_USER") and env["CS_PF_PASS"].startswith("${CS_SECRET__VPN_PF_PASS")
-    assert r.env_vars["CS_SECRET__VPN_PF_PASS"] == "qbittorrent.webui_password"
+    assert env["VPN_PORT_FORWARDING_UP_COMMAND"] == "/bin/sh /hull/pf-up.sh {{PORTS}}"
+    assert env["HULL_PF_USER"].startswith("${HULL_SECRET__VPN_PF_USER") and env["HULL_PF_PASS"].startswith("${HULL_SECRET__VPN_PF_PASS")
+    assert r.env_vars["HULL_SECRET__VPN_PF_PASS"] == "qbittorrent.webui_password"
     assert vpn.PF_SCRIPT in r.files and "{{" not in r.files[vpn.PF_SCRIPT] and "{%" not in r.files[vpn.PF_SCRIPT]
-    assert {"type": "bind", "source": "/s/vpn/files/pf-up.sh", "target": "/cs/pf-up.sh", "read_only": True,
+    assert {"type": "bind", "source": "/s/vpn/files/pf-up.sh", "target": "/hull/pf-up.sh", "read_only": True,
             "bind": {"create_host_path": False}} in g["volumes"]
 
 
 def test_forwarding_off_renders_none_of_it():
     g = yaml.safe_load(tunnel().compose_yaml)["services"][vpn.SHARED_SERVICE]
-    assert not {"VPN_PORT_FORWARDING", "VPN_PORT_FORWARDING_UP_COMMAND", "CS_PF_USER"} & set(g["environment"])
+    assert not {"VPN_PORT_FORWARDING", "VPN_PORT_FORWARDING_UP_COMMAND", "HULL_PF_USER"} & set(g["environment"])
     assert "volumes" not in g

@@ -63,8 +63,8 @@ def test_the_filter_variants_are_ours_then_the_twins_and_one_query_when_they_coi
         {MANAGED_LABEL: "true", APP: "x"},
         {LEGACY_MANAGED_LABEL: "true", LEGACY_APP: "x"},
     ]
-    assert label_filter_variants({"com.docker.compose.project": "cs-x"}) == [
-        {"com.docker.compose.project": "cs-x"},
+    assert label_filter_variants({"com.docker.compose.project": "hull-x"}) == [
+        {"com.docker.compose.project": "hull-x"},
     ]
 
 
@@ -111,39 +111,39 @@ def _docker(*rows):
 
 
 def test_a_legacy_labelled_container_is_found_by_our_label_filter():
-    mine = _Row("cs-mine", {MANAGED_LABEL: "true"})
-    legacy = _Row("cs-legacy", {LEGACY_MANAGED_LABEL: "true"})
-    foreign = _Row("cs-foreign", {"com.docker.compose.project": "other"})
+    mine = _Row("hull-mine", {MANAGED_LABEL: "true"})
+    legacy = _Row("hull-legacy", {LEGACY_MANAGED_LABEL: "true"})
+    foreign = _Row("hull-foreign", {"com.docker.compose.project": "other"})
     d, queries = _docker(mine, legacy, foreign)
-    assert {c.name for c in d.list_containers({MANAGED_LABEL: "true"})} == {"cs-mine", "cs-legacy"}
+    assert {c.name for c in d.list_containers({MANAGED_LABEL: "true"})} == {"hull-mine", "hull-legacy"}
     assert queries.queries == [{"label": ["io.stackhull.managed=true"]},
                                 {"label": ["io.cognitivesystems.managed=true"]}]  # fmt: skip
 
 
 def test_the_legacy_twin_filter_carries_every_requested_label_not_only_the_managed_one():
-    sonarr = _Row("cs-sonarr", {LEGACY_MANAGED_LABEL: "true", LEGACY_APP: "sonarr"})
-    radarr = _Row("cs-radarr", {LEGACY_MANAGED_LABEL: "true", LEGACY_APP: "radarr"})
+    sonarr = _Row("hull-sonarr", {LEGACY_MANAGED_LABEL: "true", LEGACY_APP: "sonarr"})
+    radarr = _Row("hull-radarr", {LEGACY_MANAGED_LABEL: "true", LEGACY_APP: "radarr"})
     d, queries = _docker(sonarr, radarr)
-    assert [c.name for c in d.list_containers({MANAGED_LABEL: "true", APP: "sonarr"})] == ["cs-sonarr"]
+    assert [c.name for c in d.list_containers({MANAGED_LABEL: "true", APP: "sonarr"})] == ["hull-sonarr"]
     assert queries.queries[1] == {"label": ["io.cognitivesystems.managed=true",
                                             "io.cognitivesystems.app=sonarr"]}  # fmt: skip
 
 
 def test_a_container_found_by_both_queries_is_listed_once():
-    both = _Row("cs-both", {MANAGED_LABEL: "true", LEGACY_MANAGED_LABEL: "true"})
+    both = _Row("hull-both", {MANAGED_LABEL: "true", LEGACY_MANAGED_LABEL: "true"})
     d, queries = _docker(both)
-    assert [c.name for c in d.list_containers({MANAGED_LABEL: "true"})] == ["cs-both"]
+    assert [c.name for c in d.list_containers({MANAGED_LABEL: "true"})] == ["hull-both"]
     assert len(queries.queries) == 2
 
 
 def test_a_legacy_only_container_can_be_stopped_and_an_unmanaged_one_still_cannot():
-    legacy = _Row("cs-legacy", {LEGACY_MANAGED_LABEL: "true"})
-    foreign = _Row("cs-foreign", {})
+    legacy = _Row("hull-legacy", {LEGACY_MANAGED_LABEL: "true"})
+    foreign = _Row("hull-foreign", {})
     d, _ = _docker(legacy, foreign)
-    d.stop_container("cs-legacy")
+    d.stop_container("hull-legacy")
     assert legacy.stopped
     with pytest.raises(UnmanagedRefused):
-        d.stop_container("cs-foreign")
+        d.stop_container("hull-foreign")
 
 
 # -- the fake, same behaviour -----------------------------------------------------------------------------------------
@@ -151,22 +151,22 @@ def test_a_legacy_only_container_can_be_stopped_and_an_unmanaged_one_still_canno
 
 def test_the_fake_lists_stops_and_removes_legacy_labelled_objects():
     fake = FakeDocker()
-    fake.add_network("cs-legacy", subnets=["172.31.9.0/24"],
+    fake.add_network("hull-legacy", subnets=["172.31.9.0/24"],
                      labels={LEGACY_MANAGED_LABEL: "true", "io.cognitivesystems.network": "stack:x"})  # fmt: skip
-    fake.start_helper("cs-legacy", "img:1")
-    c = fake.containers["cs-legacy"]
+    fake.start_helper("hull-legacy", "img:1")
+    c = fake.containers["hull-legacy"]
     c.labels.clear()
     c.labels.update({LEGACY_MANAGED_LABEL: "true", LEGACY_APP: "x"})  # what an adopted container carries
-    assert [row.name for row in fake.list_containers({MANAGED_LABEL: "true", APP: "x"})] == ["cs-legacy"]
-    fake.stop_container("cs-legacy")
-    fake.remove_container("cs-legacy")
-    fake.network_remove("cs-legacy")
-    assert "cs-legacy" not in fake.containers and "cs-legacy" not in fake.networks
+    assert [row.name for row in fake.list_containers({MANAGED_LABEL: "true", APP: "x"})] == ["hull-legacy"]
+    fake.stop_container("hull-legacy")
+    fake.remove_container("hull-legacy")
+    fake.network_remove("hull-legacy")
+    assert "hull-legacy" not in fake.containers and "hull-legacy" not in fake.networks
 
 
 def test_the_fake_still_refuses_an_unmanaged_container():
     fake = FakeDocker()
-    fake.start_helper("cs-x", "img:1")
-    fake.containers["cs-x"].labels.clear()
+    fake.start_helper("hull-x", "img:1")
+    fake.containers["hull-x"].labels.clear()
     with pytest.raises(UnmanagedRefused):
-        fake.stop_container("cs-x")
+        fake.stop_container("hull-x")

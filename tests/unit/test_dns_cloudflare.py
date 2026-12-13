@@ -8,6 +8,7 @@ import urllib.error
 
 import pytest
 
+from stackhull.core import naming
 from stackhull.dns.cloudflare import TOKEN_SECRET, CloudflareClient, CloudflareError, from_json
 from stackhull.dns.model import Record
 
@@ -78,7 +79,7 @@ def test_list_records_paginates_and_maps_owner():
     c, fake = client(p1, p2)
     live = c.list_records("z1")
     assert [x.id for x in live] == ["1", "2"]
-    assert live[0].record.owner == "cs" and live[0].record.source == "app:demo"
+    assert live[0].record.owner == naming.DNS_OWNER and live[0].record.source == "app:demo"
     assert live[1].record.owner == "foreign" and live[1].record.source.startswith("foreign:") and live[1].record.name == "b.example.com"
     assert "page=1" in fake.calls[0][1] and "page=2" in fake.calls[1][1]
 
@@ -240,4 +241,4 @@ def test_a_reply_over_the_cap_is_refused(monkeypatch):
 def test_a_live_record_with_either_note_spelling_is_owned(word):
     lv = from_json({"id": "r1", "type": "A", "name": "a.example.com", "content": "192.0.2.1", "ttl": 300,
                     "comment": f"managed by {word} [app:demo]"})
-    assert lv.record.owner == "cs" and lv.record.source == "app:demo"
+    assert lv.record.owner == naming.DNS_OWNER and lv.record.source == "app:demo"

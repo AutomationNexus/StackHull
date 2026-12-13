@@ -1,8 +1,8 @@
-"""The shared VPN: one ``cs-vpn`` gluetun whose namespace member apps join.
+"""The shared VPN: one ``hull-vpn`` gluetun whose namespace member apps join.
 
 The tunnel is the ``apps`` row ``vpn`` (never marked installed): ``options.vpn`` is its group,
 ``options.members`` the apps its last render carried. Membership moves only with a member's own
-job (redeploy, install, remove) or ``vpn.redeploy``: each re-renders ``cs-vpn`` and, when gluetun
+job (redeploy, install, remove) or ``vpn.redeploy``: each re-renders ``hull-vpn`` and, when gluetun
 was recreated, restarts every other member onto the new namespace in the same job.
 """
 
@@ -58,7 +58,7 @@ V6_NONE = "No tunnel ran before, so none runs now and no app was moved onto it."
 V6_PENDING_LOG = (f"{vpn.SHARED_CONTAINER}: the new settings' IPv6 does not route; the previous settings run again "
                   "and the new ones stay saved (pending)")  # the log line for this cause
 V6_TRIES, V6_GAP_S = 3, 10.0  # the IPv6 pre-check: a dead route fails every try, a flake passes a later one
-TUNNEL_TIMEOUT_S = 300  # how long a recreated cs-vpn-gluetun may take to become healthy
+TUNNEL_TIMEOUT_S = 300  # how long a recreated hull-vpn-gluetun may take to become healthy
 OLD_TUNNEL_TIMEOUT_S = 120  # how long a failed joiner's restarted old own gluetun may take
 _held = locks.held  # a seam for the tests
 _clock, _sleep = time.monotonic, time.sleep  # seams for the tests
@@ -90,7 +90,7 @@ def group(rt: Any) -> dict[str, Any]:
 
 
 def deployed(rt: Any) -> list[str]:
-    """Return the members the last ``cs-vpn`` render carried."""
+    """Return the members the last ``hull-vpn`` render carried."""
     return list(_row(rt).get("members") or [])
 
 
@@ -180,7 +180,7 @@ def pending(rt: Any) -> bool:
 
 
 def member_pending(rt: Any, app_id: str) -> bool:
-    """Say whether the app's shared-VPN change waits for its own job: joining, leaving, or the ports cs-vpn publishes."""
+    """Say whether the app's shared-VPN change waits for its own job: joining, leaving, or the ports hull-vpn publishes."""
     on = app_id in deployed(rt)
     if is_member(rt, app_id) != on:
         return True
@@ -219,7 +219,7 @@ def view(rt: Any) -> dict[str, Any]:
 
 @dataclass
 class Change:
-    """One re-render of ``cs-vpn``: what a cascade restarts and what a rollback puts back."""
+    """One re-render of ``hull-vpn``: what a cascade restarts and what a rollback puts back."""
 
     app_id: str | None
     others: list[str]
@@ -227,7 +227,7 @@ class Change:
     snapshot: dict[str, bytes | None] = field(default_factory=dict)
     stopped: list[str] = field(default_factory=list)  # the joiner's containers stopped to free its ports
     modes: dict[str, str] = field(default_factory=dict)  # each stopped container's NetworkMode
-    upped: bool = False  # cs-vpn was brought up or down: without it Docker never changed
+    upped: bool = False  # hull-vpn was brought up or down: without it Docker never changed
     dirty: bool = False  # the stored settings were pending when the job began: a rollback keeps them pending
 
 
@@ -269,7 +269,7 @@ def _connected(rt: Any, members: list[SharedMember]) -> list[str]:
 def _sidecar_subnets(rt: Any, m: SharedMember) -> tuple[str | None, str | None]:
     """Return ``(v4, v6)`` of a member's internal sidecar network, ``(None, None)`` when none is stored.
 
-    ``render_shared_vpn`` joins gluetun to ``cs-<app>-vpn`` for every member with sidecars, so that subnet is a
+    ``render_shared_vpn`` joins gluetun to ``hull-<app>-vpn`` for every member with sidecars, so that subnet is a
     way in to the namespace exactly like a stack net: without a filter line there, a
     compromised helper (paperless's gotenberg or tika) reaches ``gluetun-IP:<any member port>``. The subnets are
     the ones the allocation persisted (``alloc.vpn_subnets``), the same rows ``ensure_sidecar_networks`` creates
@@ -329,7 +329,7 @@ def _render(rt: Any, want: list[str]) -> Any:
 
 
 def nets_drift(rt: Any) -> bool:
-    """Say whether a fresh ``cs-vpn`` render differs from the running tunnel (same path as ``reconcile``).
+    """Say whether a fresh ``hull-vpn`` render differs from the running tunnel (same path as ``reconcile``).
 
     False while no tunnel runs or deployed members are gone; a render problem is not drift (the redeploy reports it).
     """
@@ -362,17 +362,17 @@ def _recreate_as_was(rt: Any, name: str, net: dict[str, Any]) -> None:
 
 
 def ensure_sidecar_networks(ctx: JobContext, ids: list[str]) -> list[str]:
-    """Create the internal sidecar network of every member that has sidecars before ``cs-vpn`` joins it.
+    """Create the internal sidecar network of every member that has sidecars before ``hull-vpn`` joins it.
 
-    ``cs-vpn`` is reconciled before the member's own ``up``, and it declares the network external, so the network
+    ``hull-vpn`` is reconciled before the member's own ``up``, and it declares the network external, so the network
     must exist by then. It is created with the member project's Compose labels, so the member's ``up`` adopts it
-    and its ``down`` removes it (``remove_app`` drops it again when cs-vpn still held it).
+    and its ``down`` removes it (``remove_app`` drops it again when hull-vpn still held it).
 
     An existing network whose settings differ from these (internal flag, IPv6, the stored subnets; a leftover of
     an earlier join) is recreated while no container of any state is configured on it, else reported by
     name. When the new one cannot be created (e.g. its subnet overlaps another network) the old one is put back
     as it was, so the stack never loses an external network. Returns the networks created or recreated: no
-    running ``cs-vpn-gluetun`` is on them yet.
+    running ``hull-vpn-gluetun`` is on them yet.
     """
     rt, made = ctx.runtime, []
     for a in ids:
@@ -384,7 +384,7 @@ def ensure_sidecar_networks(ctx: JobContext, ids: list[str]) -> list[str]:
             if not (why := sidecar_net.drift(rt, a, net)):
                 continue
             if users := sidecar_net.users(rt, a, net):
-                fix = (f"redeploy {a} (cs redeploy {a}) to take over its subnets" if why == [sidecar_net.SUBNETS]
+                fix = (f"redeploy {a} (hull redeploy {a}) to take over its subnets" if why == [sidecar_net.SUBNETS]
                        else f"turn {a}'s VPN off and on again to recreate it")
                 ctx.log(f"warning: {name} differs from what {a} needs ({', '.join(why)}) but is in use by "
                         f"{', '.join(users)}; {fix}")  # fmt: skip
@@ -397,7 +397,7 @@ def ensure_sidecar_networks(ctx: JobContext, ids: list[str]) -> list[str]:
                 continue
             try:
                 _create_sidecar_network(rt, a, name)
-            except Exception as exc:  # put the old one back: cs-vpn declares it external
+            except Exception as exc:  # put the old one back: hull-vpn declares it external
                 ctx.log(f"warning: {name} could not be recreated ({type(exc).__name__}: {exc}); "
                         "restoring its previous settings")  # fmt: skip
                 try:
@@ -417,7 +417,7 @@ def ensure_sidecar_networks(ctx: JobContext, ids: list[str]) -> list[str]:
 def drop_sidecar_network(ctx: JobContext, app_id: str) -> bool:
     """Remove an app's internal sidecar network by its exact name when nothing uses it; best effort.
 
-    Used after a remove (its ``compose down`` leaves it while cs-vpn holds it) and after a leave. A
+    Used after a remove (its ``compose down`` leaves it while hull-vpn holds it) and after a leave. A
     container of any state still configured on it keeps it (``sidecar_net.users``). Never a prune or
     ``--remove-orphans``: every app shares one Compose project name. A failure is logged, never raised.
     Returns True when the network is gone.
@@ -441,7 +441,7 @@ def drop_sidecar_network(ctx: JobContext, app_id: str) -> bool:
 
 
 def drop_left_network(ctx: JobContext, app_id: str) -> None:
-    """After an app's own ``up``: remove its ``cs-<app>-vpn`` when it is not on the shared VPN (a leave)."""
+    """After an app's own ``up``: remove its ``hull-<app>-vpn`` when it is not on the shared VPN (a leave)."""
     rt = ctx.runtime
     try:
         if not rt.registry.get(app_id).vpn_sidecars or on_shared(rt, app_id):
@@ -468,7 +468,7 @@ def _read(path: Path) -> bytes | None:
 
 
 def reconcile(ctx: JobContext, app_id: str | None, *, leaving: bool = False) -> Change | None:
-    """Bring ``cs-vpn`` to its members (``app_id`` joins, leaves or changed); None when nothing moved.
+    """Bring ``hull-vpn`` to its members (``app_id`` joins, leaves or changed); None when nothing moved.
 
     ``app_id=None`` re-renders for the stored settings (``vpn.redeploy``). A failure puts the
     previous stack back before it raises.
@@ -481,7 +481,7 @@ def reconcile(ctx: JobContext, app_id: str | None, *, leaving: bool = False) -> 
     if LOCK not in _held():  # the job's lock list decides this; never recreate the tunnel under a member alone
         raise LifecycleError(f"changing the shared VPN needs the {LOCK} lock")
     installed = set(records.installed_apps(rt.db))
-    # a member leaves only in its own job: until then it still runs on container:cs-vpn-gluetun
+    # a member leaves only in its own job: until then it still runs on container:hull-vpn-gluetun
     want = sorted({a for a in was if a != app_id and a in installed} | ({app_id} if joining else set()))
     stack = rt.paths.stacks / ID
     change = Change(app_id, [a for a in want if a != app_id], was, {n: _read(stack / n) for n in _STACK_FILES},
@@ -504,7 +504,7 @@ def reconcile(ctx: JobContext, app_id: str | None, *, leaving: bool = False) -> 
         sw = write_stack(result, SimpleNamespace(id=ID, secrets=()), rt.secrets, rt.paths,
                          files_gid=rt.settings.media.pgid)  # fmt: skip
         same = want == was and not sw.changed and _running_hash(rt) == result.render_hash
-        # cs-vpn joins them as external: they exist before its pull/up, on the unchanged path too
+        # hull-vpn joins them as external: they exist before its pull/up, on the unchanged path too
         made = ensure_sidecar_networks(ctx, want)
         if same and not made:
             if _row(rt).get("dirty"):
@@ -567,14 +567,14 @@ def _precheck_ipv6(ctx: JobContext, had_tunnel: bool) -> None:
             return
     if res != (True, False):
         ctx.log(f"warning: IPv4 does not connect through the new {vpn.SHARED_CONTAINER} either, so its IPv6 "
-                "check says nothing; continuing (cs doctor checks it again)")  # fmt: skip
+                "check says nothing; continuing (hull doctor checks it again)")  # fmt: skip
         return
     ctx.log(f"{vpn.SHARED_CONTAINER}: IPv4 connects through the new tunnel and IPv6 does not ({V6_TRIES} tries)")
     raise Ipv6DoesNotRoute(f"{vpn.SHARED_CONTAINER}: {V6_REFUSED} {V6_KEPT if had_tunnel else V6_NONE}")
 
 
 def _free_ports(ctx: JobContext, change: Change) -> None:
-    """Free the ports ``cs-vpn`` takes over: stop the joiner's main, then its old own gluetun.
+    """Free the ports ``hull-vpn`` takes over: stop the joiner's main, then its old own gluetun.
 
     Only main-container ports move to the tunnel (``SharedMember.binds``); a sidecar keeps its own, on its
     internal network, which publishes nothing. Main stops first, so it never runs a moment without
@@ -598,7 +598,7 @@ def _free_ports(ctx: JobContext, change: Change) -> None:
 
 
 def _wait_tunnel(ctx: JobContext) -> None:
-    """Wait for ``cs-vpn-gluetun`` to be Docker-healthy, as an own sidecar's ``depends_on: service_healthy`` does.
+    """Wait for ``hull-vpn-gluetun`` to be Docker-healthy, as an own sidecar's ``depends_on: service_healthy`` does.
 
     ``unhealthy`` fails at once, like Compose; so does a missing or exited container.
     """
@@ -697,7 +697,7 @@ def follow_moves(ctx: JobContext, before: dict[str, tuple[Any, ...] | None]) -> 
 
 
 def rollback(ctx: JobContext, change: Change, *, unhealthy: bool = False, pending_log: str = PENDING_LOG) -> None:
-    """Best effort: put the previous ``cs-vpn`` stack and membership back and restart what it moved.
+    """Best effort: put the previous ``hull-vpn`` stack and membership back and restart what it moved.
 
     ``unhealthy``: the new tunnel failed its health gate (or the IPv6 pre-check); once the restored one
     is healthy with saved settings still pending, the line ``pending_log`` says so. It changes nothing
@@ -814,9 +814,9 @@ def _old_healthy(ctx: JobContext, app_id: str) -> bool:
 
 
 def _stack_on_shared(rt: Any, app_id: str) -> bool:
-    """Say whether the app's written stack puts main in ``cs-vpn-gluetun``'s namespace (a recreate keeps it there).
+    """Say whether the app's written stack puts main in ``hull-vpn-gluetun``'s namespace (a recreate keeps it there).
 
-    The job's own app was re-rendered before ``cs-vpn`` was: a member that is leaving now has a stack with its
+    The job's own app was re-rendered before ``hull-vpn`` was: a member that is leaving now has a stack with its
     own gluetun or a plain network. An unreadable stack counts as off the tunnel, so the caller fails closed.
     """
     import yaml
@@ -903,7 +903,7 @@ register_kind("vpn.redeploy", _held_set(_redeploy_job), locks=lambda p, rt: [])
 
 
 # --- after a host or dockerd restart -------------------------------------------------
-# A member (``container:cs-vpn-gluetun``, another project) has no compose ordering on the tunnel, so this
+# A member (``container:hull-vpn-gluetun``, another project) has no compose ordering on the tunnel, so this
 # job puts it right once the manager is up.
 
 BOOT_KIND = "vpn.boot_check"
@@ -928,7 +928,7 @@ def _needs_fix(rt: Any, app_id: str) -> bool:
 
 
 def _boot_check_job(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
-    """Wait for ``cs-vpn-gluetun``, then restart the wanted members that are not on its namespace; fail closed."""
+    """Wait for ``hull-vpn-gluetun``, then restart the wanted members that are not on its namespace; fail closed."""
     rt, ids = ctx.runtime, _boot_members(ctx.runtime)
     if not ids:
         ctx.log("no app is on the shared VPN: nothing to do")

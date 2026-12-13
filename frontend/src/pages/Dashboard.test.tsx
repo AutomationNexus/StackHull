@@ -16,7 +16,7 @@ const INFO = {
   jobs_running: 1,
   listeners: { bridge: '172.29.0.1', bridge_up: true, loopback: '127.0.0.1' },
   network: { exists: true, name: 'stackhull' },
-  state_dir: '/var/lib/cs',
+  state_dir: '/var/lib/hull',
   version: '1.0.0',
 }
 
@@ -116,7 +116,7 @@ test('the host metres and system facts come from the stats poll and system info'
   expect(screen.getByRole('meter', { name: 'Memory use' })).toHaveAttribute('aria-valuenow', '33.3')
   expect(screen.getByRole('meter', { name: 'Disk /srv' })).toHaveAttribute('aria-valuenow', '40')
   expect(await screen.findByText('1.0.0')).toBeInTheDocument()
-  expect(screen.getByText('/var/lib/cs')).toBeInTheDocument()
+  expect(screen.getByText('/var/lib/hull')).toBeInTheDocument()
   expect(screen.getByText('127.0.0.1, 172.29.0.1')).toBeInTheDocument()
 })
 
@@ -124,8 +124,8 @@ test('per-app CPU and memory are summed from the same container rows', async () 
   stubFetch(routes({
     'GET /api/apps?installed=true': res({ apps: [app('a', 'Alpha', 'running')] }),
     'GET /api/system/stats': res(stats([
-      { app: 'a', name: 'cs-alpha', cpu_percent: 1.5, memory_used: 100 },
-      { app: 'a', name: 'cs-alpha-side', cpu_percent: 2.5, memory_used: 200 },
+      { app: 'a', name: 'hull-alpha', cpu_percent: 1.5, memory_used: 100 },
+      { app: 'a', name: 'hull-alpha-side', cpu_percent: 2.5, memory_used: 200 },
       { app: 'zzz', name: 'other', cpu_percent: 9, memory_used: 900 },
     ])),
   }))
@@ -246,7 +246,7 @@ test('"By stack" lists the stacks that have an installed app, with their dots an
 })
 
 test('"By stack" says so when /api/stacks fails or no stack has an installed app', async () => {
-  localStorage.setItem('cs.dashboard.apps-view', 'stack')
+  localStorage.setItem('hull.dashboard.apps-view', 'stack')
   stubFetch(routes({ 'GET /api/apps?installed=true': res({ apps: [app('x', 'Xapp', 'running')] }) }))
   const first = renderAt(<Dashboard />, '/')
   expect(await screen.findByRole('alert')).toHaveTextContent('nope') // the unanswered /api/stacks is a 404

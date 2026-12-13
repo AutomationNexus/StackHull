@@ -54,7 +54,7 @@ def test_values_and_secret_references():
     assert env["LB_STRATEGY"] == "round_robin" and env["RETRIES"] == "3" and env["DEBUG_ON"] == "true"
     assert env["NOTE"] == "a $$b"  # compose escaping, as for any env value
     r = render(CASES["extra"])
-    assert r.env_vars["CS_SECRET__EXTRA_ENV_ALPHA_TOKEN"] == "tuned.extra_env_alpha_token"
+    assert r.env_vars["HULL_SECRET__EXTRA_ENV_ALPHA_TOKEN"] == "tuned.extra_env_alpha_token"
     assert b"ZED" in r.compose_yaml and b"value" not in r.compose_yaml
 
 

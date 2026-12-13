@@ -38,7 +38,7 @@ AFTER = BEFORE.replace("exposure:", """sidecars:
 exposure:""") + "provides: [{ capability: metrics, container: exporter, port: 8090, path: /metrics }]\n"
 REFS = [{"kind": "scrape", "id": "expprov", "name": "http://expprov-exporter:8090/metrics"}]
 WHY = ("expprov: its exporter container is not deployed yet (added by a StackHull update); "
-       "redeploy expprov (cs redeploy expprov) and this syncs")
+       "redeploy expprov (hull redeploy expprov) and this syncs")
 
 
 def define(rt, text):
@@ -64,7 +64,7 @@ def srt(life, tmp_path, monkeypatch):
     records.upsert_app(rt.db, "expprov", options={}, exposure="internal", auth_mode="none")
     records.mark_installed(rt.db, "expprov", 1)
     records.set_desired_state(rt.db, "expprov", "running")
-    redeploy_app(StubCtx(rt), "expprov")  # the old definition: only cs-expprov
+    redeploy_app(StubCtx(rt), "expprov")  # the old definition: only hull-expprov
     define(rt, AFTER)  # the update: nothing is redeployed
     return rt
 
@@ -75,8 +75,8 @@ def only(rt):
 
 
 def test_a_sidecar_that_the_update_added_stops_the_link_at_a_checklist(srt):
-    assert srt.docker.inspect_container("cs-expprov") is not None
-    assert srt.docker.inspect_container("cs-expprov-exporter") is None
+    assert srt.docker.inspect_container("hull-expprov") is not None
+    assert srt.docker.inspect_container("hull-expprov-exporter") is None
     (res,) = sync(LinkCtx(srt)).results
     assert (res.consumer, res.capability, res.provider, res.status) == ("linkmetrics", "metrics", "expprov", "checklist")
     row = only(srt)
@@ -95,7 +95,7 @@ def test_what_the_link_had_written_is_kept(srt):
 
 def test_the_message_says_added_by_an_update_only_for_a_container_the_deployment_lacks(srt):
     redeploy_app(StubCtx(srt), "expprov")  # the exporter now has an image ref ...
-    srt.docker.containers.pop("cs-expprov-exporter")  # ... but its container is gone (removed by hand)
+    srt.docker.containers.pop("hull-expprov-exporter")  # ... but its container is gone (removed by hand)
     sync(LinkCtx(srt))
     assert only(srt)["last_error"] == WHY.replace(" (added by a StackHull update)", "")
 
@@ -104,7 +104,7 @@ def test_the_redeploy_creates_the_exporter_and_the_requeued_sync_goes_ok(srt):
     sync(LinkCtx(srt))
     srt.runner = JobRunner(srt)  # not started: jobs stay queued
     redeploy_app(StubCtx(srt), "expprov")
-    assert srt.docker.inspect_container("cs-expprov-exporter") is not None
+    assert srt.docker.inspect_container("hull-expprov-exporter") is not None
     job = reconcile.on_app_healthy(srt, "expprov")  # what the redeploy's health gate calls
     assert job is not None
     params = srt.db.connection().execute("SELECT params_json FROM jobs WHERE id = ?", (job,)).fetchone()[0]
@@ -122,13 +122,13 @@ def test_a_healthy_provider_with_no_such_link_queues_nothing(srt):
 
 
 def test_a_restarting_exporter_keeps_the_unchanged_path(srt):
-    srt.docker.add_container("cs-expprov-exporter", project="cs-expprov", service="exporter", status="restarting")
+    srt.docker.add_container("hull-expprov-exporter", project="hull-expprov", service="exporter", status="restarting")
     (res,) = sync(LinkCtx(srt)).results
     assert res.status == "ok" and only(srt)["last_error"] is None  # its health is the gate's business
 
 
 def test_a_provider_whose_main_is_gone_is_left_to_the_health_check(srt):
-    srt.docker.containers.pop("cs-expprov")
+    srt.docker.containers.pop("hull-expprov")
     (res,) = sync(LinkCtx(srt)).results
     assert res.status == "ok"  # the probe is stubbed healthy; "redeploy it" would not explain a missing app
     assert "not deployed yet" not in (only(srt)["last_error"] or "")

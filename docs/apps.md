@@ -32,44 +32,44 @@ with a second generation. The generation an installed app runs is recorded per h
 - **Fresh install = newest.** A fresh install always takes the newest generation an app ships; no setting gates it.
 - **Older generations stay supported.** A host that runs an older generation keeps it, fully supported. Updates never
   cross a generation, and nothing ever moves a host automatically (not the scheduler, not a self-update).
-- **The upgrade is manual and one-way.** `cs app upgrade <app>` (or the panel) offers it per app, one generation at a
+- **The upgrade is manual and one-way.** `hull app upgrade <app>` (or the panel) offers it per app, one generation at a
   time. Without a flag the command prints the cheap state: the generation, the offered hop with what it keeps, what
   it loses and the operator notes, the newest run and its rollback window. `--dry-run` runs the full preflight
   (every refusal with its fix, nothing changes). `--confirm "upgrade <app>"` runs it; it needs a recent re-auth, a
   clean preflight and the typed phrase (`--yes` is refused), and takes a pinned snapshot before anything is
   stopped.
 - **The 7-day window and the finalize.** After a successful upgrade you can roll back for 7 days
-  (`cs app upgrade <app> --rollback --confirm "roll back <app>"`). Rollback stays possible after that until you
-  finalize, but `cs doctor` (`apps.generation_upgrade`) then warns: finalize or roll back. `cs app upgrade <app>
+  (`hull app upgrade <app> --rollback --confirm "roll back <app>"`). Rollback stays possible after that until you
+  finalize, but `hull doctor` (`apps.generation_upgrade`) then warns: finalize or roll back. `hull app upgrade <app>
   --finalize` releases the pre-upgrade snapshot (the retention may prune it later); there is no rollback after it.
   Nothing is deleted automatically.
 - **Rollback** before the cutover is exact; after it the only way back is the restore of the pre-upgrade snapshot,
   so whatever the new generation received since the cutover is lost (each app's warning is shown first).
 - **No path yet.** An app on an older generation with no shipped upgrade says "no upgrade path shipped yet" in
-  `cs doctor`; it stays on its generation.
+  `hull doctor`; it stays on its generation.
 
 ## Stalwart: two generations and the upgrade
 
 Stalwart (the mail server) has two generations. Generation 0 is Stalwart 0.15.5 (a `config.toml`, a REST `/api`).
 Generation 1 is Stalwart 1.2.x (pinned to 1.2.4; no `config.toml`; settings are objects managed over JMAP, with the `cs-admin@<mail
 domain>` account that StackHull keeps for itself). The generation is recorded per host. Updates never cross it: an
-update of generation 0 stops at 0.15.5, and `cs app upgrade stalwart` is the only way to 1.2.x (`cs stalwart upgrade` is the same command).
+update of generation 0 stops at 0.15.5, and `hull app upgrade stalwart` is the only way to 1.2.x (`hull stalwart upgrade` is the same command).
 
 Inside generation 1, an ordinary update (1.1.1 to 1.2.x) runs a `post_update` step once after the health check:
-one extra brief restart of Stalwart migrates the default roles' permissions (a marker file `cs-role-permissions`
+one extra brief restart of Stalwart migrates the default roles' permissions (a marker file `hull-role-permissions`
 in Stalwart's config directory records the release it ran for, so a later 1.2.x release that adds permissions,
 1.2.4 for one, runs it once more). A failure is a warning, never a rollback, and does not fail the
-update; `cs redeploy stalwart` retries it. `cs app upgrade stalwart` runs it once after its verify (one more
+update; `hull redeploy stalwart` retries it. `hull app upgrade stalwart` runs it once after its verify (one more
 restart); on a host with SnappyMail linked, the link sync that verify triggers may apply the step first, and the
 job's own retry afterwards is idempotent. A fresh install enables Exchange; an upgraded host keeps it off.
 Generation 1 also publishes the SRV `_autodiscover._tcp` (`0 1 443 mail.<domain>`).
 
 - **Which generation you get.** A fresh install always takes the newest generation an app ships (Stalwart
   1.2.4); no setting gates it. A host that already runs generation 0 (0.15.5) stays on it, fully supported, and is
-  never moved automatically. The upgrade is one-way and manual, offered per app; `cs app upgrade stalwart` is always
-  available to a generation-0 Stalwart host. `cs doctor` (`apps.generation_upgrade`) says when one is available.
-- **Run it:** `cs app upgrade stalwart --dry-run` shows the preflight (every refusal with its fix, nothing
-  changes). `cs app upgrade stalwart --confirm "upgrade stalwart"` runs it; it is manual, needs a recent re-auth, and
+  never moved automatically. The upgrade is one-way and manual, offered per app; `hull app upgrade stalwart` is always
+  available to a generation-0 Stalwart host. `hull doctor` (`apps.generation_upgrade`) says when one is available.
+- **Run it:** `hull app upgrade stalwart --dry-run` shows the preflight (every refusal with its fix, nothing
+  changes). `hull app upgrade stalwart --confirm "upgrade stalwart"` runs it; it is manual, needs a recent re-auth, and
   takes a pinned snapshot of Stalwart first.
 - **What it does:** snapshot, stop 0.15.5, convert a copy of the data to 0.16.27, migrate that to 1.x, start 1.2.x
   on the StackHull certificate, then verify (accounts, DKIM selectors, the six listeners, the served certificate, the
@@ -81,14 +81,14 @@ Generation 1 also publishes the SRV `_autodiscover._tcp` (`0 1 443 mail.<domain>
   the panel of Stalwart once afterwards.
 - **Rollback.** Before the cutover (a failure or a cancel in P1-P3) the rollback is exact: 0.15.5 starts again on
   its untouched directory. After the cutover the only way back is to restore the pre-upgrade snapshot:
-  `cs app upgrade stalwart --rollback --confirm "roll back stalwart"`. Mail that arrived on 1.x since the cutover
+  `hull app upgrade stalwart --rollback --confirm "roll back stalwart"`. Mail that arrived on 1.x since the cutover
   is lost by that restore. A failure after the cutover rolls back by itself the same way.
 
 ## Stalwart: Exchange (ActiveSync)
 
-`cs stalwart exchange status|enable|disable` turns Stalwart 1.2's Exchange service on or off (a fresh install has it on, an
+`hull stalwart exchange status|enable|disable` turns Stalwart 1.2's Exchange service on or off (a fresh install has it on, an
 updated host keeps it off). `enable` runs the role-permission step first; a failed step is retried by
-`cs redeploy stalwart`, not by every reconcile (it backs off for an hour, doubling to a day), and `cs doctor` reports it
+`hull redeploy stalwart`, not by every reconcile (it backs off for an hour, doubling to a day), and `hull doctor` reports it
 as `apps.stalwart_exchange`. See `docs/operator/mail-exchange.md`.
 
 ## better-ccflare: a load-balancing proxy for Claude and Codex accounts
@@ -107,12 +107,12 @@ with the image's own default command (`--serve --port 8080`). The host is `ccfla
   `sso+strict`); it is what a host that installed better-ccflare before `sso+strict` existed keeps, and a plain `sso`
   stored by such a release also still renders the bypass. The bypass is not temporary: the login policy only moves a
   row it is still checking (`pending` or `unconfirmed`), so a host whose policy row is already settled stays on
-  `sso+bypass` until the operator changes it through `PUT /api/apps/better-ccflare/auth-mode`. `cs doctor` fails
+  `sso+bypass` until the operator changes it through `PUT /api/apps/better-ccflare/auth-mode`. `hull doctor` fails
   (`apps.ccflare_api_keys`) when the app is on the domain, has no active key and its mode leaves `/v1` open
   (`sso+bypass` or `app`) — reachable without the StackHull sign-in; under `sso+strict` it reports ok, because
   nothing is reachable. The check reads `api_keys.is_active` from the database read-only and never prints a key.
 - **Clients.** Set `ANTHROPIC_BASE_URL=https://ccflare.<domain>` and `ANTHROPIC_AUTH_TOKEN=btr-...`.
-- **Settings** (`cs app settings better-ccflare`, or the app's Settings tab): `lb_strategy` (default
+- **Settings** (`hull app settings better-ccflare`, or the app's Settings tab): `lb_strategy` (default
   `session-affinity`, which is not upstream's default `session`: a client that sends no `metadata.user_id` is routed
   per request to the least-used account), `session_duration_ms` (18000000), `disable_combo_session_fallback` (on;
   legacy, the app reads it on the first start only and the config file wins once set), `retry_attempts` (3),
@@ -125,7 +125,7 @@ with the image's own default command (`--serve --port 8080`). The host is `ccfla
   `better-ccflare/better-ccflare.json` (its config file).
 - **Moving from a standalone install.** Stop the old instance first: the OAuth refresh tokens rotate, so two
   instances on one database log each other out. The takeover and import of the old data is
-  `cs install better-ccflare --take-over-route <host> --import <tar>`.
+  `hull install better-ccflare --take-over-route <host> --import <tar>`.
 
 ## AdGuard: the StackHull sign-in goes first
 
@@ -135,7 +135,7 @@ switch on: the StackHull sign-in is in front of the panel, and AdGuard's own log
 paths bypass the StackHull sign-in because DNS clients cannot sign in to it: DoH at `/dns-query` (also
 `/dns-query/<clientid>`) and the Apple profile downloads under `/apple/`. They keep answering with no session.
 
-- **Two sign-ins.** The admin signs in to StackHull, then to AdGuard (`cs credentials reveal adguard admin_password`).
+- **Two sign-ins.** The admin signs in to StackHull, then to AdGuard (`hull credentials reveal adguard admin_password`).
 - **Basic-auth clients.** An AdGuard mobile app or script that signs in to the panel host directly (Basic auth) is
   answered by the StackHull sign-in first and loses that path.
 - **Switching back.** Turn **Require StackHull login** off in the app's Settings (this is `app` mode, AdGuard's own login
@@ -172,7 +172,7 @@ a contact point, with no operator step. The one exception is a credential only y
 | Grafana | Dashboards and alerts over Prometheus and Loki | `domain` (`lan` with no domain yet) | Its own login (`admin`); the StackHull sign-in can be added |
 | Loki | Stores the container logs | `domain` (or `internal` on request) | StackHull's sign-in on a domain; no login of its own |
 | Alloy | Ships every StackHull container's log to Loki | `domain` (or `internal` on request) | StackHull's sign-in on a domain; no login of its own |
-| ntfy | Push notifications for StackHull, Grafana and Kuma | `domain` (`lan` with no domain yet) | Its own logins (`admin`, and the publish-only `cs-bot`) |
+| ntfy | Push notifications for StackHull, Grafana and Kuma | `domain` (`lan` with no domain yet) | Its own logins (`admin`, and the publish-only `hull-bot`) |
 | Uptime Kuma | Checks that your apps answer (optional) | `domain` (a first install is behind StackHull's sign-in; `lan` with no domain yet) | Its own admin, created by StackHull (the StackHull sign-in can be turned back on) |
 
 The built-in Traefik dashboard is not one of these apps: it is off by default, and when you turn it on it is
@@ -197,7 +197,7 @@ already served on its own host name behind the StackHull sign-in.
   `exporter` container beside the app: `ghcr.io/onedr0p/exportarr:v2.3.0` for the four Arrs and SABnzbd, and
   `ghcr.io/martabal/qbittorrent-exporter:v2.0.4` for qBittorrent. It is never in the app's VPN namespace. It sits on
   the StackHull network, where it reaches the app by `<app>:<port>` (through the shared VPN's alias when the app is routed),
-  and on `cs-observe`, where Prometheus reaches it. It publishes no port, gets no Traefik route and has no web UI of
+  and on `hull-observe`, where Prometheus reaches it. It publishes no port, gets no Traefik route and has no web UI of
   its own; its API key or WebUI login comes from the app's existing credentials. Idle RAM is 2.9-8.8 MiB per exporter,
   and each job is scraped every 60 seconds instead of the global 30. StackHull generates an Arr's API key as 32 letters or
   digits, and only the four Arrs mark it `format: api_key_alnum` — the shape exportarr v2.3.0 accepts in its arr
@@ -210,7 +210,7 @@ already served on its own host name behind the StackHull sign-in.
   an app removes its exporter. Whisparr and Cleanuparr have none: exportarr has no command for either, so there is
   nothing to run (see [Music, Usenet and download cleanup](#music-usenet-and-download-cleanup-lidarr-sabnzbd-and-cleanuparr)).
 - **Grafana** ([AGPL-3.0](https://github.com/grafana/grafana)) runs `docker.io/grafana/grafana` (pinned, semver
-  `13.x`) on port 3000. It keeps its own login (user `admin`, a generated password: `cs credentials reveal grafana
+  `13.x`) on port 3000. It keeps its own login (user `admin`, a generated password: `hull credentials reveal grafana
   admin_password`), so it needs no StackHull login: it defaults to `domain` (and to `lan` while the host has no domain, see
   [No domain yet?](#no-domain-yet)); the StackHull login can be added in Settings. The generated password is
   used on the first start only: change it in Grafana afterwards (the stored value then no longer matches, and StackHull
@@ -225,7 +225,7 @@ already served on its own host name behind the StackHull sign-in.
   dashboards next to it, or import one from grafana.com.
 - **Loki** ([AGPL-3.0](https://github.com/grafana/loki), run unmodified) runs `docker.io/grafana/loki` (pinned,
   semver `3.x`) on port 3100. It has no login of its own, so it defaults to `domain` behind the StackHull login;
-  `internal` is available on request, and it is never a LAN port. Grafana and Alloy still reach it over `cs-observe`.
+  `internal` is available on request, and it is never a LAN port. Grafana and Alloy still reach it over `hull-observe`.
   It keeps 14 days of logs (fixed: a bigger window is a follow-up) and the compactor
   deletes what is older. The store lives under the config dir (`<config_root>/Loki/data`) and is not part of a
   snapshot. Open Grafana, then Explore, then Loki, and filter on the labels below.
@@ -236,7 +236,7 @@ already served on its own host name behind the StackHull sign-in.
   `stream` (`stdout` or `stderr`); no environment variable and no other container label is sent. Loki's own
   log and the Docker API proxies' are not read. Until Loki is installed Alloy reads nothing.
   Alloy is one of two bundled apps that read the Docker API (the other is Homepage), and it does so **only
-  through a read-only proxy** (`cs-alloy-dockerapi`: GET only, on no network): it never holds the Docker
+  through a read-only proxy** (`hull-alloy-dockerapi`: GET only, on no network): it never holds the Docker
   socket. Through that proxy it can read every container's environment, which includes the secrets other apps
   are started with (see [security](security.md), documented exceptions), so it stays an allowlisted bundled
   app. Homepage's own proxy is narrower: the container list and one container's stats, no inspect and no logs.
@@ -244,21 +244,21 @@ already served on its own host name behind the StackHull sign-in.
   (pinned, semver `v2.x`) on port 80. Phones and browsers subscribe to it, so it defaults to `domain` (an https
   hostname, with ntfy's own login rather than the StackHull login in front); `internal` and `lan` work for a LAN-only
   setup. Access is **deny-all**: nobody reads or writes a topic without a login. StackHull creates two users from one
-  generated password (`cs credentials reveal ntfy admin_password`): `admin`, who can read everything and is the login
-  for the phone app and the web page, and `cs-bot`, who can only **publish** to topics that start with `cs-` and has
-  no read access. `cs-bot`'s access token is made by StackHull (`cs credentials reveal ntfy token`) and is the credential
+  generated password (`hull credentials reveal ntfy admin_password`): `admin`, who can read everything and is the login
+  for the phone app and the web page, and `hull-bot`, who can only **publish** to topics that start with `hull-` and has
+  no read access. `hull-bot`'s access token is made by StackHull (`hull credentials reveal ntfy token`) and is the credential
   Grafana and StackHull itself use to publish. The token is written into ntfy's `server.yml`, `stacks/ntfy/files/server.yml`
   (mode 0640, readable by the media group only), the one place ntfy reads it from, so treat that directory like the
   secret store. Metrics are served on port
   9091, which the edge never routes, and Prometheus scrapes them over the StackHull network.
   - **Alerts from Grafana.** The `alert-sink` link provisions a contact point named `ntfy` that posts to the topic
-    `cs-grafana` with the Bearer token. StackHull never provisions a notification policy (that would replace the one you
+    `hull-grafana` with the Bearer token. StackHull never provisions a notification policy (that would replace the one you
     edit), so one step stays yours: in Grafana, Alerting, Notification policies, set the default contact point to
     `ntfy`. The same checklist item is on the Grafana card. Removing the link deletes the contact point again.
   - **StackHull's own notifications.** With ntfy installed and on `domain`, StackHull adds a notification channel named
-    `ntfy-local` (topic `cs-alerts`, the same token) under Settings, Notifications, with the default events on.
+    `ntfy-local` (topic `hull-alerts`, the same token) under Settings, Notifications, with the default events on.
     You can mute it or change its events and StackHull keeps that; the server, topic and token are put back whenever they
-    differ. Subscribe to `cs-alerts` and `cs-grafana` as `admin` in the ntfy app. Uninstalling ntfy removes the
+    differ. Subscribe to `hull-alerts` and `hull-grafana` as `admin` in the ntfy app. Uninstalling ntfy removes the
     channel; moving ntfy off `domain` removes it too (the ntfy sender needs an https server), and moving it back
     adds it again.
 - **Uptime Kuma** ([MIT](https://github.com/louislam/uptime-kuma)) runs `docker.io/louislam/uptime-kuma` (pinned,
@@ -281,14 +281,14 @@ already served on its own host name behind the StackHull sign-in.
   - **Add the monitors.** Add one for each app you want watched; the addresses are on StackHull's Installed page. StackHull adds no
     monitor itself.
   - **Optional, with ntfy installed:** in Kuma, Settings, Notifications, add ntfy with ntfy's address and the topic
-    `cs-kuma`. Use an access token made in ntfy's web app (Account, Access tokens) as `admin`, not StackHull's publish token:
-    `cs-bot` can write only to the topics StackHull owns, and its token stays StackHull's own.
-- **The Observe network.** Loki, Prometheus and Alloy are on a private network, `cs-observe`, with Grafana,
+    `hull-kuma`. Use an access token made in ntfy's web app (Account, Access tokens) as `admin`, not StackHull's publish token:
+    `hull-bot` can write only to the topics StackHull owns, and its token stays StackHull's own.
+- **The Observe network.** Loki, Prometheus and Alloy are on a private network, `hull-observe`, with Grafana,
   ntfy, Uptime Kuma and Traefik; the other apps cannot reach them there. They join the StackHull network only when
   exposed on a domain (the default). Two manifest fields on the main container say so:
   `link_networks: [observe]` (the only name there is) and `on_default_network: false` (off the StackHull network while
   the exposure is `internal`). Only these seven bundled apps may use them; a custom app cannot. A sidecar may join
-  `cs-observe` too, but only an allowlisted `(app, sidecar)` pair: the six download-pipeline exporters. See
+  `hull-observe` too, but only an allowlisted `(app, sidecar)` pair: the six download-pipeline exporters. See
   [networking.md](networking.md#the-observe-network).
 - **Logs can hold secrets.** An app that prints a password, a token or a cookie into its log has that line stored
   in Loki for 14 days, and Grafana's admin can read it. StackHull cannot know what an app prints; at the default
@@ -314,7 +314,7 @@ its login, and links it to the apps that are there (see [capabilities.md](capabi
   the StackHull sign-in. With no domain yet it is published on the host's LAN address and has no login until that step
   has run, so anyone on the LAN who reaches it in that short window could set one first; install it on a network you
   trust. StackHull links it to qBittorrent, SABnzbd and Plex, and Prowlarr gets a
-  `Lidarr (CS)` application that syncs indexers to it. It can run behind the shared VPN. It saves into the `music`
+  `Lidarr (StackHull)` application that syncs indexers to it. It can run behind the shared VPN. It saves into the `music`
   library (`<data_root>/media/music`) and sends downloads to the category `lidarr`. On a host that predates
   Lidarr, installing it adds both names to Settings, Media and creates the folders (names already there are never
   removed or renamed). The root folder StackHull adds is called Music and takes the lowest-numbered quality and metadata
@@ -325,7 +325,7 @@ its login, and links it to the apps that are there (see [capabilities.md](capabi
   it is a checklist item on the app's card. StackHull writes the API key and a login into `sabnzbd.ini` before the first
   start, creates `usenet/incomplete` and `usenet/complete` under the data root (inside the same bind mount as
   the media, so imports hardlink), makes one SABnzbd category per media category (`tv-sonarr`, `radarr`, `lidarr`,
-  ...), and adds a `SABnzbd (CS)` download client to Sonarr, Radarr, Lidarr and Whisparr, and to Cleanuparr. Its API
+  ...), and adds a `SABnzbd (StackHull)` download client to Sonarr, Radarr, Lidarr and Whisparr, and to Cleanuparr. Its API
   key belongs to SABnzbd: one you make under Config, General is picked up at the next configure and pushed to the
   linked apps, which show it masked. **SABnzbd never runs behind the VPN:** it listens on 8080 like qBittorrent,
   and two apps cannot share the tunnel's one 8080; a Usenet account is a TLS login with your provider, not a swarm
@@ -344,7 +344,7 @@ its login, and links it to the apps that are there (see [capabilities.md](capabi
   - **Never on a LAN port.** With no domain yet, Cleanuparr is refused (see [No domain yet?](#no-domain-yet)): use
     `internal` or set a domain first.
   - **Connections are made for you.** qBittorrent, SABnzbd, Sonarr, Radarr, Lidarr and Whisparr, when installed, are
-    added as `<App> (CS)` entries with their keys; the entries an operator made are left alone, and unlinking removes
+    added as `<App> (StackHull)` entries with their keys; the entries an operator made are left alone, and unlinking removes
     only StackHull's own. If someone made the account before StackHull did, StackHull reads the key and writes nothing, and the stored admin
     password is not theirs.
 - **Metrics.** Lidarr and SABnzbd get an `exporter` like the other download-pipeline apps (see the Observe section
@@ -415,7 +415,7 @@ and stays off the host — a client still using an old API URL can go through th
 by binding 21121, which is not published by default). Point clients at
 `desk.<zone>`, the group's own name: it always follows the installed member, so a switch needs no client
 change. The app's own name (`rustdesk.<zone>`, ...) works too, but it changes when you switch desk servers, so
-use `desk.<zone>`. Any of the three switches to any other (all six directions): `cs switch <from> <to>` moves
+use `desk.<zone>`. Any of the three switches to any other (all six directions): `hull switch <from> <to>` moves
 the server key across, so clients need no re-keying; the old app is parked for 7 days and can be rolled back.
 
 CortenDesk is a third-party image from a single maintainer (AGPL-3.0). StackHull pins it to an exact version and
@@ -426,8 +426,8 @@ digest, but trusting that image is your decision.
 From the app store, or:
 
 ```
-cs install sonarr
-cs install plex --secret claim=-          # a one-shot input read from stdin
+hull install sonarr
+hull install plex --secret claim=-          # a one-shot input read from stdin
 ```
 
 The install dialog shows:
@@ -444,14 +444,14 @@ The install dialog shows:
   Immich's first-run admin claim lives in its API. The Immich mobile app cannot connect through the StackHull sign-in, so
   Immich's own login (`app`), which StackHull moves it to once it has set the admin up, is the mode for mobile use.
 
-The install pulls the images by digest, renders the app's compose project (`cs-<app>`), creates its
+The install pulls the images by digest, renders the app's compose project (`hull-<app>`), creates its
 config directory under `config_root`, generates its secrets, starts it, waits for its health probe,
 then configures it and **links** it to the other installed apps (API keys, download clients,
-indexers, notification hooks). `cs links list` shows the links and their state; `cs links sync`
+indexers, notification hooks). `hull links list` shows the links and their state; `hull links sync`
 reconciles them now. The end-to-end view of what a fresh deployment automates, and the full map of
 which app is wired to which, is in [capabilities.md](capabilities.md).
 
-Every app runs in its own compose project. `cs remove <app>` takes the app down and forgets it; its
+Every app runs in its own compose project. `hull remove <app>` takes the app down and forgets it; its
 config, data and secrets are kept, and it is refused while another app requires it.
 
 ## Exposure
@@ -467,7 +467,7 @@ config, data and secrets are kept, and it is refused while another app requires 
 An installed app can be moved between the exposures its definition allows, in either direction, from **App →
 Settings → Access → Address**: a radio group of Internal, LAN port and Domain, each with what it means and its
 address. The same move is `PUT /api/apps/{id}/exposure` (a 202 with a job id) and
-`cs app settings <app> --exposure internal|lan|domain`.
+`hull app settings <app> --exposure internal|lan|domain`.
 
 The server decides the sign-in, never the client:
 
@@ -522,7 +522,7 @@ With no domain (none set, or the step skipped) a **new install** therefore takes
 - A **LAN port skips the StackHull login.** An app with no login of its own may not take one: no bundled app with a web
   port is without either its own login or an internal/domain-only exposure. A custom app that still allows `lan`
   without a login is warned about in the stack checklist, the wizard and the Store's install summary (the summary
-  also when you pick LAN under Advanced). An app already on a LAN port keeps working: `cs doctor` says how to move it
+  also when you pick LAN under Advanced). An app already on a LAN port keeps working: `hull doctor` says how to move it
   ("App → Settings → Address"), and nothing is moved automatically.
 - A **LAN port can hand the administrator to the first visitor.** An app that has a login of its own but makes its
   administrator when the first person opens it gives that account to anyone on your network who gets there first:
@@ -570,7 +570,7 @@ StackHull 1.6.1 asks again), a domain cleared after you acknowledged (the instal
 no login, and the job refuses it), and a switch (checked in its preflight, before the old app is removed). The job's
 error carries the same sentence as the 422.
 
-On the command line `cs install <app>` prints the same sentences and asks `Install <app> on the LAN anyway? [y/N]`
+On the command line `hull install <app>` prints the same sentences and asks `Install <app> on the LAN anyway? [y/N]`
 (`on your domain` for the domain case) on a terminal. Off a terminal it refuses and tells you to pass `--yes-risk`
 (`--yes-lan-risk` is the old name and still works), which acknowledges the app in that install.
 
@@ -593,7 +593,7 @@ StackHull sign-in, see [AdGuard](#adguard-the-stackhull-sign-in-goes-first)): St
 password, a claimed first admin) and shows it under Credentials. A **new install** of an app whose login StackHull
 sets up renders with the StackHull login in front first, and moves to the app's own login once StackHull has verified it
 works. If the check cannot confirm the login, the StackHull login stays on, the app's checklist says so, and
-`cs doctor` warns; nothing is left open. On upgrade StackHull makes the same check once per host: an app still on
+`hull doctor` warns; nothing is left open. On upgrade StackHull makes the same check once per host: an app still on
 its old SSO default moves to its own login once it is confirmed, and a mode you chose yourself is left alone.
 
 An app with only one possible state (no own login, or only its own login) shows a one-line note instead.
@@ -612,7 +612,7 @@ SnappyMail shows why a new install can wait behind the StackHull sign-in. Its ow
 app generates on the first visit to its admin page, which StackHull makes at install and then stores under
 Credentials. Until the app has that password, its admin page would let anyone in without one, so the app's login
 check never reads `on` (it reads `unknown` before the app has written its configuration file, then `off`), the
-StackHull sign-in stays on, and `cs doctor` lists the app under `auth.login_policy`. On a
+StackHull sign-in stays on, and `hull doctor` lists the app under `auth.login_policy`. On a
 domain nothing is reachable without a login in that window. The check runs right after the install, then every
 15 minutes, and moves the app to its own login once the password is set.
 
@@ -630,19 +630,20 @@ and a reset-to-default button) and are saved with the rest of the app's options.
 effect when the app is redeployed: the panel offers "Apply now".
 
 ```
-cs app settings <app>                       # key, env, type and value (a default is marked)
-cs app settings <app> --set strategy=session --set retries=3
-cs app settings <app> --reset retries       # back to the default
+hull app settings <app>                       # key, env, type and value (a default is marked)
+hull app settings <app> --set strategy=session --set retries=3
+hull app settings <app> --reset retries       # back to the default
 ```
 
-Apps that opt in also accept **extra environment variables**: any name and value except the ones StackHull or
-the manifest already sets (PATH, HOME, TZ, PUID, PGID, UMASK, NODE_OPTIONS, JAVA_TOOL_OPTIONS, _JAVA_OPTIONS, BASH_ENV, ENV, PERL5OPT, RUBYOPT, GCONV_PATH, HOSTALIASES, NVIDIA_VISIBLE_DEVICES, NVIDIA_DRIVER_CAPABILITIES, `*_PROXY`, `LD_*`, `DOCKER_*`, `COMPOSE_*`, `CS_*`, `PYTHON*`, `SSL_CERT_*`),
+Every app also accepts **extra environment variables** (a manifest whose image cannot be customised safely
+opts out with `settings_extra_env: { enabled: false }`): any name and value except the ones StackHull or
+the manifest already sets (PATH, HOME, TZ, PUID, PGID, UMASK, NODE_OPTIONS, JAVA_TOOL_OPTIONS, _JAVA_OPTIONS, BASH_ENV, ENV, PERL5OPT, RUBYOPT, GCONV_PATH, HOSTALIASES, NVIDIA_VISIBLE_DEVICES, NVIDIA_DRIVER_CAPABILITIES, `*_PROXY`, `LD_*`, `DOCKER_*`, `COMPOSE_*`, `HULL_*`, `PYTHON*`, `SSL_CERT_*`),
 at most 50, each value printable and at most 4096 characters.
 
 ```
-cs app settings <app> --env LOG_LEVEL=debug
-cs app settings <app> --env API_TOKEN=- --secret    # the value is read from stdin, not argv
-cs app settings <app> --unset-env LOG_LEVEL
+hull app settings <app> --env LOG_LEVEL=debug
+hull app settings <app> --env API_TOKEN=- --secret    # the value is read from stdin, not argv
+hull app settings <app> --unset-env LOG_LEVEL
 ```
 
 A secret variable is write-only: it is stored with the other credentials, shown as "set", needs a
@@ -651,10 +652,10 @@ recent re-auth to change (so does any change to the extra variables) and is neve
 ## Credentials
 
 ```
-cs credentials list sonarr
-cs credentials reveal sonarr api_key
-cs credentials rotate sonarr api_key
-cs credentials set qbittorrent webui_password --current < pw.txt
+hull credentials list sonarr
+hull credentials reveal sonarr api_key
+hull credentials rotate sonarr api_key
+hull credentials set qbittorrent webui_password --current < pw.txt
 ```
 
 A reveal, a set and a rotate ask for re-auth in the panel and are recorded in the audit log. A value is
@@ -665,21 +666,21 @@ own login on the old one: those secrets cannot be rotated by StackHull, and the 
 the app. For wg-easy, use Account → Password in its panel (the user menu), or the image's own CLI inside the
 container: `cli db:admin:reset` (it asks for the new password, which must be at least 12 characters, and clears
 two-factor authentication) or `cli db:admin:reset --password <new password>`. Record the new value back with
-`cs credentials set wg-easy password --current` (the value is read from stdin); otherwise the daily check
+`hull credentials set wg-easy password --current` (the value is read from stdin); otherwise the daily check
 reports the stored password as rejected.
 
-For an app with a credentials check, `cs credentials set <app> <name> --current` waits for the check it starts
+For an app with a credentials check, `hull credentials set <app> <name> --current` waits for the check it starts
 and prints the verdict: `stored and verified: the app accepts it`, `stored, but the app rejects it (<reason>)`
 (exit 1; the value stays stored, so fix it in the app or set the right one) or `not confirmed (<reason>)`.
 When the check could not run (the app was busy the whole time, or has no image to check with) the command prints
-`not checked; run cs credentials verify <app>` and exits 0; when the check job itself failed it prints
-`the check did not finish (<status>): cs credentials verify <app>` and exits 0. `--no-wait` prints the check's job
+`not checked; run hull credentials verify <app>` and exits 0; when the check job itself failed it prints
+`the check did not finish (<status>): hull credentials verify <app>` and exits 0. `--no-wait` prints the check's job
 id instead. The panel shows the same check as a job.
 
 The check also runs after every install, redeploy, start, restart and rotation of the app and once a day. When
 an automatic check finds a stored value the app now refuses, StackHull sends a `credential_rejected` notification
 (warning) once; it sends no further login with that value until the value changes or you check it by hand
-(`cs credentials verify <app>`).
+(`hull credentials verify <app>`).
 
 A rotation stores the new value only after the app has started with it and passed its health gate. An app pack
 can ship a `rotate` hook that also writes the new value into the app's own copy; see
@@ -701,7 +702,7 @@ to wait for its image's HEALTHCHECK with `wait_healthy: true`.
 
 **code-server and the app configs.** code-server's workspace is `config_root/Code-Server/workspace`. To edit
 the other apps' config files from it, set the option `workspace_configs` to `true` (default `false`) and
-redeploy (turning it on asks for a recent login, and `cs doctor` check `apps.workspace_configs` warns while it
+redeploy (turning it on asks for a recent login, and `hull doctor` check `apps.workspace_configs` warns while it
 cannot be honoured): the whole `config_root` then appears read-write at `/home/workspace/configs`. StackHull refuses the option
 when `config_root` is `/` or holds the StackHull state, the install dir or the secrets dir, and it never mounts
 `/home`, the data root or any `.env`. code-server runs as the media user (`puid:pgid`, default 911:911, umask
@@ -711,10 +712,10 @@ You can add an app that is not bundled from a definition file (an image, a tag, 
 environment and secrets):
 
 ```
-cs custom preview --file myapp.yml
-cs custom add --file myapp.yml --acknowledge privileged
-cs custom edit custom-myapp --file myapp.yml
-cs custom rm custom-myapp
+hull custom preview --file myapp.yml
+hull custom add --file myapp.yml --acknowledge privileged
+hull custom edit custom-myapp --file myapp.yml
+hull custom rm custom-myapp
 ```
 
 A custom app's id is `custom-<slug>`, so it can never shadow a bundled app. Custom apps get no
@@ -737,6 +738,6 @@ get around the tunnel.
 
 Apps that are not in the bundled catalog — including a private app whose image sits behind a
 registry login — can be added as a **pack**: a directory with a `pack.yml` and one
-`apps/<id>/app.yml` per app, installed with `cs pack add`. Pack apps are first-class once loaded.
+`apps/<id>/app.yml` per app, installed with `hull pack add`. Pack apps are first-class once loaded.
 A pack's `hooks.py` runs as root, so a pack loads only after you confirm its content hash. See
 [app-packs.md](app-packs.md).

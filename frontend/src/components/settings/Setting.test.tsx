@@ -14,7 +14,7 @@ test('the label names the input and a change reports the new value', async () =>
 })
 
 test('a read-only setting is disabled and describes itself with the API reason', () => {
-  render(<Setting label="Config root" value="/srv/cs/config" reason="Apps are installed." onChange={() => {}} />)
+  render(<Setting label="Config root" value="/srv/hull/config" reason="Apps are installed." onChange={() => {}} />)
   const input = screen.getByLabelText('Config root')
   expect(input).toBeDisabled()
   expect(input).toHaveAccessibleDescription('Apps are installed.')

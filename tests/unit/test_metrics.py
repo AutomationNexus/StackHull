@@ -21,9 +21,9 @@ from stackhull.core.scheduler import Interval, Scheduler
 
 CT = "text/plain; version=0.0.4; charset=utf-8"
 FAMILIES = [
-    "cs_build_info", "cs_process_open_fds", "cs_process_threads", "cs_db_connections", "cs_jobs",
-    "cs_jobs_oldest_queued_seconds", "cs_jobs_failed_24h", "cs_scheduler_alive",
-    "cs_scheduler_lag_seconds", "cs_sse_job_subscribers", "cs_log_streams", "cs_shell_sessions",
+    "hull_build_info", "hull_process_open_fds", "hull_process_threads", "hull_db_connections", "hull_jobs",
+    "hull_jobs_oldest_queued_seconds", "hull_jobs_failed_24h", "hull_scheduler_alive",
+    "hull_scheduler_lag_seconds", "hull_sse_job_subscribers", "hull_log_streams", "hull_shell_sessions",
 ]
 
 
@@ -64,7 +64,7 @@ def test_all_families_with_help_and_type_before_samples(api, monkeypatch):
     assert r.status_code == 200 and r.headers["content-type"] == CT
     lines = r.text.splitlines()
     for fam in FAMILIES:
-        if fam == "cs_process_open_fds" and not metrics_router.fds_readable():
+        if fam == "hull_process_open_fds" and not metrics_router.fds_readable():
             continue
         h = [i for i, ln in enumerate(lines) if ln.startswith(f"# HELP {fam} ")]
         t = [i for i, ln in enumerate(lines) if ln == f"# TYPE {fam} gauge"]
@@ -73,8 +73,8 @@ def test_all_families_with_help_and_type_before_samples(api, monkeypatch):
         assert h[0] < t[0] < min(s)
     monkeypatch.setattr(metrics_router, "fds_readable", lambda: False)
     body = _get(api).text
-    assert "cs_process_open_fds" not in body
-    assert "cs_process_threads" in body
+    assert "hull_process_open_fds" not in body
+    assert "hull_process_threads" in body
 
 
 def test_auth(api):
@@ -112,8 +112,8 @@ def test_db_connections_count_live_threads_only(api):
 
 def test_job_gauges_match_seeded_rows(api):
     s = _samples(_get(api).text)
-    assert s['cs_jobs{status="queued"}'] == 0 and s['cs_jobs{status="running"}'] == 0
-    assert s["cs_jobs_oldest_queued_seconds"] == 0 and s["cs_jobs_failed_24h"] == 0
+    assert s['hull_jobs{status="queued"}'] == 0 and s['hull_jobs{status="running"}'] == 0
+    assert s["hull_jobs_oldest_queued_seconds"] == 0 and s["hull_jobs_failed_24h"] == 0
     _seed(api, "queued", created=_iso(-timedelta(seconds=100)))
     _seed(api, "queued")
     _seed(api, "running")
@@ -121,9 +121,9 @@ def test_job_gauges_match_seeded_rows(api):
     _seed(api, "failed", finished=_iso(-timedelta(hours=25)))
     _seed(api, "succeeded", finished=_iso(-timedelta(hours=1)))
     s = _samples(_get(api).text)
-    assert s['cs_jobs{status="queued"}'] == 2 and s['cs_jobs{status="running"}'] == 1
-    assert 95 <= s["cs_jobs_oldest_queued_seconds"] <= 130
-    assert s["cs_jobs_failed_24h"] == 1
+    assert s['hull_jobs{status="queued"}'] == 2 and s['hull_jobs{status="running"}'] == 1
+    assert 95 <= s["hull_jobs_oldest_queued_seconds"] <= 130
+    assert s["hull_jobs_failed_24h"] == 1
 
 
 def test_no_secret_or_app_id_in_the_body(api):
@@ -133,11 +133,11 @@ def test_no_secret_or_app_id_in_the_body(api):
     body = _get(api).text
     assert "metrics-secret-value-1" not in body and "secretapp" not in body
     assert set(re.findall(r'(\w+)="', body)) == {"version", "status"}
-    assert f'cs_build_info{{version="{__version__}"}} 1' in body
+    assert f'hull_build_info{{version="{__version__}"}} 1' in body
 
 
 def test_scheduler_gauges(api):
-    assert _samples(_get(api).text)["cs_scheduler_alive"] == 0
+    assert _samples(_get(api).text)["hull_scheduler_alive"] == 0
     now = datetime(2026, 6, 1, 12, 0).astimezone()
     clock = SimpleNamespace(now=lambda: now)
     s = Scheduler(SimpleNamespace(settings=SimpleNamespace(), store=SimpleNamespace(add_listener=lambda f: None)),
@@ -149,12 +149,12 @@ def test_scheduler_gauges(api):
     assert s.lag_seconds(now) == pytest.approx(42)
     api.app.state.scheduler = SimpleNamespace(alive=True, lag_seconds=lambda n: 7.0)
     got = _samples(_get(api).text)
-    assert got["cs_scheduler_alive"] == 1 and got["cs_scheduler_lag_seconds"] == 7
+    assert got["hull_scheduler_alive"] == 1 and got["hull_scheduler_lag_seconds"] == 7
 
 
 def test_streams_and_shells(api):
     s = _samples(_get(api).text)
-    assert s["cs_sse_job_subscribers"] == 0 and s["cs_log_streams"] == 0 and s["cs_shell_sessions"] == 0
+    assert s["hull_sse_job_subscribers"] == 0 and s["hull_log_streams"] == 0 and s["hull_shell_sessions"] == 0
     lim = StreamLimiter()
     assert lim.count() == 0
     release = lim.acquire("k")
@@ -164,7 +164,7 @@ def test_streams_and_shells(api):
     api.app.state.log_streams.acquire("k1")
     api.app.state.shell_sessions = SimpleNamespace(live=lambda: [object(), object()])
     s = _samples(_get(api).text)
-    assert s["cs_log_streams"] == 1 and s["cs_shell_sessions"] == 2
+    assert s["hull_log_streams"] == 1 and s["hull_shell_sessions"] == 2
 
 
 def test_label_escaping_and_trailing_newline(api):

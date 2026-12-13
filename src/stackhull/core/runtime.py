@@ -23,7 +23,7 @@ from stackhull.core import totp as _totp  # noqa: F401  (registers auth.totp_off
 from stackhull.core.db import Database
 from stackhull.core.gpu import detect_gpu_facts
 from stackhull.core.jobs import JobRunner
-from stackhull.core.paths import DEFAULT_CONFIG, StatePaths, ensure_state_tree, state_dir
+from stackhull.core.paths import DEFAULT_CONFIG, StatePaths, config_source, ensure_state_tree, state_dir
 from stackhull.core.secrets import SecretStore
 from stackhull.core.settings import Settings, SettingsStore
 from stackhull.docker.controller import Docker
@@ -78,25 +78,30 @@ DEFAULT_PORT = 8800
 
 
 class BootstrapError(ValueError):
-    """``cs.toml`` is unreadable or invalid; the message names the file."""
+    """``hull.toml`` is unreadable or invalid; the message names the file."""
 
 
 @dataclass(frozen=True)
 class BootstrapConfig:
-    """What ``cs.toml`` decides before the database exists."""
+    """What ``hull.toml`` decides before the database exists."""
 
     port: int = DEFAULT_PORT
     state_dir: Path | None = None
     raw: dict[str, Any] = field(default_factory=dict)
-    path: Path | None = None  # the cs.toml that was read
+    path: Path | None = None  # the hull.toml that was read
 
 
 def load_bootstrap_config(
     path: Path = DEFAULT_CONFIG, env: dict[str, str] | None = None
 ) -> BootstrapConfig:
-    """Read ``port`` and the state dir; a missing file means the defaults."""
+    """Read ``port`` and the state dir; a missing file means the defaults.
+
+    The pre-rename config file is read when the new one is absent, so an operator's custom values
+    survive the rename (H1.3).
+    """
+    source = config_source(path)
     try:
-        data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
+        data = tomllib.loads(Path(source).read_text(encoding="utf-8"))
     except FileNotFoundError:
         data = {}
     except (tomllib.TOMLDecodeError, OSError, UnicodeDecodeError) as exc:
@@ -108,7 +113,7 @@ def load_bootstrap_config(
         root = state_dir(env, Path(path))
     except ValueError as exc:
         raise BootstrapError(f"{path}: {exc}") from None
-    return BootstrapConfig(port=port, state_dir=root, raw=data, path=Path(path))
+    return BootstrapConfig(port=port, state_dir=root, raw=data, path=Path(source))
 
 
 class Runtime:
@@ -161,6 +166,9 @@ def open_runtime(
 
     refuse_if_incomplete()
     paths = ensure_state_tree(bootstrap.state_dir)
+    from stackhull.core import state_migration  # before the database is opened: rename cs.db first
+
+    state_migration.adopt_database(paths.root)
     db = Database(paths.db)
     db.migrate()
     secrets = SecretStore(paths, db)
@@ -191,7 +199,7 @@ def bridge_endpoint(rt: Runtime, port: int | None = None) -> tuple[str, int] | N
 
     Configured, not live: it answers whether or not the bridge listener is up yet.
     """
-    # core by design: the host answers at the core gateway; a segmented app on cs-<stack> reaches it through
+    # core by design: the host answers at the core gateway; a segmented app on hull-<stack> reaches it through
     # the host's routing table and the listener checks no source subnet, so nothing to widen here
     net = rt.settings.network
     if net.v4_subnet is None:

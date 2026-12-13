@@ -100,7 +100,7 @@ def test_delete_is_409_while_a_cs_pack_change_holds_the_packs_lock(papi, tmp_pat
     monkeypatch.setattr(router, "LOCK_WAIT_S", 0.2)
     held, release = threading.Event(), threading.Event()
 
-    def holder():  # another thread stands in for the ``cs pack add --replace`` process
+    def holder():  # another thread stands in for the ``hull pack add --replace`` process
         with locks.acquire(packs.LOCK, timeout=1, owner="cli.pack_replace", paths=papi.rt.paths):
             held.set()
             release.wait(5)

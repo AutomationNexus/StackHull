@@ -232,7 +232,7 @@ def test_doctor_no_vantage_says_not_confirmed(bundled, monkeypatch):
     res = forward.check_forwards(bundled.check_context)
     assert res.status == "warn" and "not confirmed" in res.summary and "need a router forward" not in res.summary
     assert "no VPN tunnel, no router hairpin" in res.summary and "sftpgo:2222/tcp" in res.summary
-    assert "cs forwards confirm --all" in res.hint
+    assert "hull forwards confirm --all" in res.hint
     assert res.data["not_confirmed"] == ["sftpgo:2222/tcp"]
 
 

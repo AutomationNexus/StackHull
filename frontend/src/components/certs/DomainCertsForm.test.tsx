@@ -6,7 +6,7 @@ import { res, sent, stubFetch } from '../../test/helpers'
 import { DomainCertsForm } from './DomainCertsForm'
 
 const edge = (over: Record<string, unknown> = {}) => ({
-  domain: 'example.com', panel_host: 'cs', http_port: 80, traefik_dashboard: false, ...over,
+  domain: 'example.com', panel_host: 'hull', http_port: 80, traefik_dashboard: false, ...over,
 })
 const certs = (over: Record<string, unknown> = {}) => ({ challenge: 'http01', email: null, staging: false, wildcard: false, ...over })
 const routes = (over: { edge?: unknown; certs?: unknown; status?: unknown } = {}) => ({
@@ -29,7 +29,7 @@ test('it loads, then saves the trimmed lower-case domain and the panel host with
   expect(screen.getByText('Loading...')).toBeInTheDocument()
   const domain = await screen.findByLabelText('Domain')
   expect(domain).toHaveValue('example.com')
-  expect(screen.getByText('Panel address: https://cs.example.com')).toBeInTheDocument()
+  expect(screen.getByText('Panel address: https://hull.example.com')).toBeInTheDocument()
 
   fireEvent.change(domain, { target: { value: '  Example.COM  ' } })
   fireEvent.change(screen.getByLabelText('Panel host'), { target: { value: ' panel ' } })

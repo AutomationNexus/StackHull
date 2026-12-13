@@ -36,8 +36,8 @@ def test_only_allowlisted_routes_skip_auth(cli):
                 open_routes.add((method, route.path))
             else:
                 assert r.json()["code"] == "unauthorized"
-    # verify is public by design but answers 401 without a valid cs_sso, so the probe above
-    # cannot tell it from a protected route; test_auth_cookies proves cs_sso alone gets 200.
+    # verify is public by design but answers 401 without a valid hull_sso, so the probe above
+    # cannot tell it from a protected route; test_auth_cookies proves hull_sso alone gets 200.
     open_routes |= {key for key in VERIFY_LIKE if key in PUBLIC_ROUTES}
     assert open_routes == EXPECTED_PUBLIC
 

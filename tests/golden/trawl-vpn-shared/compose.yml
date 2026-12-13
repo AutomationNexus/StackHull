@@ -1,19 +1,19 @@
-name: cs-trawl
+name: hull-trawl
 networks:
-  cs-trawl-vpn:
+  hull-trawl-vpn:
     enable_ipv6: true
     internal: true
     ipam:
       config:
       - subnet: 10.98.7.0/24
       - subnet: fd00:1:2:3::/80
-    name: cs-trawl-vpn
+    name: hull-trawl-vpn
   stackhull:
     external: true
     name: stackhull
 services:
   trawl:
-    container_name: cs-trawl
+    container_name: hull-trawl
     depends_on:
       trawl-redis:
         condition: service_started
@@ -29,7 +29,7 @@ services:
       io.stackhull.app: trawl
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:471a9f5e900a42049bf2d4358b7b473e27c798759311eba03da69f8df8bbce34
+      io.stackhull.render-hash: sha256:f16f4517495b3359b21499b2a232836e7e0d253e8f7a14ab85f40c1d0bf033f2
       io.stackhull.rev: '1'
       io.stackhull.service: trawl
       io.stackhull.tag: 1.13.0
@@ -38,7 +38,7 @@ services:
       options:
         max-file: '3'
         max-size: 10m
-    network_mode: container:cs-vpn-gluetun
+    network_mode: container:hull-vpn-gluetun
     pids_limit: 1024
     restart: unless-stopped
     security_opt:
@@ -66,13 +66,13 @@ services:
     - ''
     - --appendonly
     - 'no'
-    container_name: cs-trawl-redis
+    container_name: hull-trawl-redis
     image: docker.io/library/redis@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: trawl
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:471a9f5e900a42049bf2d4358b7b473e27c798759311eba03da69f8df8bbce34
+      io.stackhull.render-hash: sha256:f16f4517495b3359b21499b2a232836e7e0d253e8f7a14ab85f40c1d0bf033f2
       io.stackhull.rev: '1'
       io.stackhull.service: trawl-redis
       io.stackhull.tag: 7.4.12
@@ -82,7 +82,7 @@ services:
         max-file: '3'
         max-size: 10m
     networks:
-      cs-trawl-vpn:
+      hull-trawl-vpn:
         aliases:
         - trawl-redis
     pids_limit: 1024

@@ -18,7 +18,7 @@ import pytest
 
 from _http_stub import Stub
 
-from stackhull.core import activity, jobs
+from stackhull.core import activity, jobs, naming
 from stackhull.core.db import Database
 from stackhull.core.locks import acquire
 from stackhull import notify
@@ -348,7 +348,7 @@ def test_failed_health_check_rolls_back(host, opt, state_dir):
     assert target(opt) == "venv-1.0.0"  # the relative link, back on the old version
     assert not (opt / "venv-1.1.0").exists()
     assert host.calls == ["stop", "start:venv-1.1.0", "stop", "start:venv-1.0.0"]
-    assert not (state_dir.db.with_name("cs.db-wal")).exists() and not (state_dir.db.with_name("cs.db-shm")).exists()
+    assert not any(state_dir.db.with_name(f"{state_dir.db.name}{s}").exists() for s in naming.DB_SIDE)
     assert 9990 not in schema_ids(state_dir.db)  # the new version's migration is undone
     doc = su.results(state_dir)[0]
     assert (doc["state"], doc["reason"]) == ("rolled_back", "timeout")
@@ -356,8 +356,9 @@ def test_failed_health_check_rolls_back(host, opt, state_dir):
 
 def test_the_database_is_restored_byte_equal_to_the_backup(host, opt, state_dir):
     assert host.run() == "rolled_back"
-    assert state_dir.db.read_bytes() == (state_dir.selfupdate / TS / "cs.db").read_bytes()
-    assert schema_ids(state_dir.selfupdate / TS / "cs.db") == schema_ids(state_dir.db)
+    backup = state_dir.selfupdate / TS / state_dir.db.name  # the finisher backs up the live name
+    assert state_dir.db.read_bytes() == backup.read_bytes()
+    assert schema_ids(backup) == schema_ids(state_dir.db)
 
 
 def test_a_new_version_reporting_the_wrong_version_rolls_back(host, opt):
@@ -578,7 +579,7 @@ def test_a_finisher_for_a_settled_plan_touches_nothing(host, state_dir):
 
 
 def test_the_job_refuses_while_a_migration_runs(opt, state_dir, monkeypatch):
-    monkeypatch.setenv("CS_INSTALL_ROOT", str(opt.parent.parent))
+    monkeypatch.setenv("HULL_INSTALL_ROOT", str(opt.parent.parent))
     monkeypatch.setattr(su, "migration_running", lambda root=None: True)
     ctx = SimpleNamespace(runtime=SimpleNamespace(paths=state_dir), log=lambda _: None)
     with pytest.raises(su.SelfUpdateError, match="migration is running"):
@@ -596,7 +597,7 @@ def test_start_records_the_plan_and_launches_the_finisher_from_the_old_venv(opt,
     systemd = SimpleNamespace(run_transient=lambda unit, argv: calls.append((unit, argv)))
     su.start(plan(), opt, state_dir, systemd)
     # The long entry point: every published venv ships it, so the old venv can always start its finisher.
-    assert calls == [(f"cs-selfupdate-{TS}", [str(opt / "venv-1.0.0" / "bin" / "stackhull"), "_selfupdate-finish", TS])]
+    assert calls == [(f"hull-selfupdate-{TS}", [str(opt / "venv-1.0.0" / "bin" / "stackhull"), "_selfupdate-finish", TS])]
     doc = su.results(state_dir)[0]
     assert (doc["state"], doc["from"], doc["to"], doc["had_db"]) == ("pending", "1.0.0", "1.1.0", False)
 

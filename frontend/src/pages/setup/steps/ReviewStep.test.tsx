@@ -6,7 +6,7 @@ import { stepProps } from '../../../test/stepProps'
 import { ReviewStep } from './ReviewStep'
 
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
 })
 afterEach(() => vi.unstubAllGlobals())
 

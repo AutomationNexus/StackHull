@@ -1,4 +1,4 @@
-"""The render attaches the observe apps to ``cs-observe`` and keeps the internal ones off the StackHull network."""
+"""The render attaches the observe apps to ``hull-observe`` and keeps the internal ones off the StackHull network."""
 
 from __future__ import annotations
 

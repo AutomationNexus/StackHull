@@ -1,4 +1,4 @@
-"""``cs adopt --rollback`` and ``--purge-old`` on a synthetic host."""
+"""``hull adopt --rollback`` and ``--purge-old`` on a synthetic host."""
 
 from __future__ import annotations
 
@@ -118,7 +118,7 @@ def test_purge_refuses_while_a_container_still_mounts_the_old_state_dir(tmp_path
         labels={"sonarr": {"io.stackhull.app": "sonarr"}},
     )
     _apply(host)
-    with pytest.raises(AdoptError, match="cs redeploy sonarr"):
+    with pytest.raises(AdoptError, match="hull redeploy sonarr"):
         purge(layout=host.layout, root=host.run_root, systemd=host.systemd, docker=host.docker)
     assert Ledger.newest(host.run_root).state == "applied"
     assert host.layout.unit.exists(), "nothing was removed"

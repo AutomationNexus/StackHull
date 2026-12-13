@@ -27,7 +27,7 @@ router = APIRouter(prefix="/api")  # the full path lives on the router; see app.
 Runtime = Annotated[Any, Depends(get_runtime)]
 REAUTH = [Depends(require_recent_reauth)]
 _LOCK = threading.Lock()  # one removal at a time in this process; the cross-process locks are taken in ``packs.remove``
-LOCK_WAIT_S = 10.0  # the total wait for ``packs`` and the pack's ``app:*`` locks (a ``cs pack`` change or a job holds them)
+LOCK_WAIT_S = 10.0  # the total wait for ``packs`` and the pack's ``app:*`` locks (a ``hull pack`` change or a job holds them)
 
 
 class PackOut(BaseModel):

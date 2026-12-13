@@ -159,7 +159,7 @@ def ensure_network(
             return "adopted"
         raise NetworkConflict(
             f"a network named {name} exists and is not managed; "
-            "migrate it (cs migrate) or choose another name"
+            "migrate it (hull migrate) or choose another name"
         )
 
 

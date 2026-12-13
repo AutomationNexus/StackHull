@@ -10,7 +10,7 @@ variable names the templates use. Never a blocker: an unreadable provider is a w
 Each mappable route's backend is probed (the ``Probes.resolve`` and ``Probes.tcp`` seams; nothing is
 sent on a connection). A route is skipped only when its backend is, or resolves to, an IP address
 that refuses or times out the TCP connect (``CONNECT_TIMEOUT``); the operator adds it later with
-``cs routes add``. A name the StackHull host cannot resolve is imported with a warning, and once the whole
+``hull routes add``. A name the StackHull host cannot resolve is imported with a warning, and once the whole
 probe budget (``PROBE_DEADLINE``) is spent the remaining routes are imported unprobed, with a
 warning. The probe outcome lives in the step data only, never in the hashed plan: only the skip
 decision itself (``importable``) can move the plan hash.
@@ -486,7 +486,7 @@ def section(ctx: Any, s: Any, plan: Any) -> None:
                                   "ran out); imported anyway")  # fmt: skip
         elif e["reason"] == UNREACHABLE:
             s.lines.append(f"external {e['host']}: {UNREACHABLE} (no TCP connect in {CONNECT_TIMEOUT:g}s); "
-                           "add it later with `cs routes add`")  # fmt: skip
+                           "add it later with `hull routes add`")  # fmt: skip
             s.warnings.append(f"{e['file']}:{e['router']}: {UNREACHABLE}")
         else:
             s.warnings.append(f"{e['file']}:{e['router']}: {e['reason']}")

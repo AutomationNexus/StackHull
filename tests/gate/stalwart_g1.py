@@ -97,7 +97,7 @@ def main(argv: list[str]) -> int:
             try:
                 got = c.call(("x:Exchange/get", {"ids": ["singleton"]}))
                 items = got[0].get("list", []) if got else []
-            except MethodError:  # forbidden or absent: the same "cannot read" the CS side maps to None
+            except MethodError:  # forbidden or absent: the same "cannot read" the HULL side maps to None
                 items = []  # transport errors and a 401 are NOT swallowed: they print "NO <class>" below
             val = items[0].get("enable") if items and isinstance(items[0], dict) else None
             print(f"enable {str(val).lower()}" if isinstance(val, bool) else "unreadable")

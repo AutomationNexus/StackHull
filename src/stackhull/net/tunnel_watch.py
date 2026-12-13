@@ -50,7 +50,7 @@ def watch(ctx: Any, only: str | None = None) -> list[str]:
                 continue
             owner = tunnels[name][0]
             ctx.log(f"warning: {name} drops IPv6 (IPv4 connects, IPv6 does not); apps that try IPv6 first stall. "
-                    "Run cs doctor for the fix")  # fmt: skip
+                    "Run hull doctor for the fix")  # fmt: skip
             if was:
                 continue
             activity.record(rt.db, actor="system", action=DROP, target=name, detail={"app": owner})

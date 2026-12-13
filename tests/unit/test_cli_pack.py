@@ -1,4 +1,4 @@
-"""The ``cs pack`` verb: parser wiring, add/list/trust/remove over a temp state dir."""
+"""The ``hull pack`` verb: parser wiring, add/list/trust/remove over a temp state dir."""
 
 from __future__ import annotations
 
@@ -262,7 +262,7 @@ def test_replace_refuses_a_pack_that_drops_an_installed_app(prt, tmp_path, capsy
     deployed(prt, versioned_pack(tmp_path, "v1", version="0.1.0"))
     before = packs.read_trust(prt.paths.packs)
     code, _out, err = replace(prt, versioned_pack(tmp_path, "v2", version="0.2.0", apps=("other",)), capsys)
-    assert code == 1 and "no longer provides installed apps: papp" in err and "cs remove" in err
+    assert code == 1 and "no longer provides installed apps: papp" in err and "hull remove" in err
     assert packs.read_trust(prt.paths.packs) == before
     assert [p.version for p in packs.load_packs(prt.paths.packs, bundled_ids=set()).packs] == ["0.1.0"]
 
@@ -273,7 +273,7 @@ def test_replace_reports_a_definition_change_as_pending(prt, tmp_path, capsys):
                              edit=lambda t: t.replace("    runs_as: image\n", "    runs_as: image\n    command: [serve]\n"))
     code, out, err = replace(prt, changed, capsys)
     assert code == 0, err
-    assert f"{APP}: redeploy pending: definition - `cs redeploy {APP}` after the restart" in out.splitlines()
+    assert f"{APP}: redeploy pending: definition - `hull redeploy {APP}` after the restart" in out.splitlines()
 
 
 def test_replace_with_a_health_only_change_is_not_pending(prt, tmp_path, capsys):

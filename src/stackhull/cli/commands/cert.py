@@ -1,4 +1,4 @@
-"""``cs cert``: add, remove, assign, issue, renew, verify, status and the Cloudflare token."""
+"""``hull cert``: add, remove, assign, issue, renew, verify, status and the Cloudflare token."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from stackhull.core.redaction import register_secret_value
 
 
 def cert(client: LocalClient, a: Any) -> int:
-    """``cs cert`` verbs; the token is read from stdin, never an argument."""
+    """``hull cert`` verbs; the token is read from stdin, never an argument."""
     if a.action == "add":
         out = client.post("/api/certs", {"name": a.name, "base_domain": a.domain,
                                          "wildcard": a.wildcard, "challenge": a.challenge})
@@ -96,7 +96,7 @@ def cert(client: LocalClient, a: Any) -> int:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add the ``cs cert`` parser and its actions."""
+    """Add the ``hull cert`` parser and its actions."""
     s = sub.add_parser("cert", help="certificates: add, remove, assign, issue, renew and verify")
     act = s.add_subparsers(dest="action", required=True)
     add = act.add_parser("add", help="add a pending named certificate")

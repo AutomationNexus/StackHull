@@ -1,4 +1,4 @@
-"""``cs backup run|list`` through the local API."""
+"""``hull backup run|list`` through the local API."""
 
 from __future__ import annotations
 

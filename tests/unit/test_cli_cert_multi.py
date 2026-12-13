@@ -1,4 +1,4 @@
-"""``cs cert add / rm / assign / assignments / renew --all`` and the per-cert token."""
+"""``hull cert add / rm / assign / assignments / renew --all`` and the per-cert token."""
 
 from __future__ import annotations
 

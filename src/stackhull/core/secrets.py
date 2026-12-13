@@ -126,7 +126,7 @@ class SecretMeta:
 
 @dataclass(frozen=True)
 class VerifyReport:
-    """Mismatches between ``secrets/`` and ``secrets_index`` (for ``cs doctor``)."""
+    """Mismatches between ``secrets/`` and ``secrets_index`` (for ``hull doctor``)."""
 
     orphan_files: list[str]
     missing_files: list[str]

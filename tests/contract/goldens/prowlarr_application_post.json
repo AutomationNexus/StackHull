@@ -37,7 +37,7 @@
     "id": 1,
     "implementation": "Sonarr",
     "implementationName": "Sonarr",
-    "name": "Sonarr (CS)",
+    "name": "Sonarr (HULL)",
     "syncLevel": "fullSync"
   }
 }

@@ -8,16 +8,16 @@
 # Checks the host, installs a pinned uv and a uv-managed Python 3.12, builds one hash-checked venv
 # per version, writes the systemd unit and starts the service, then prints the setup token. Nothing
 # is written until the preflight passes. Re-running repairs the install; a different version is
-# handed to `cs self-update`. It never touches app containers, config_root, data_root or the
-# Docker network, and it never runs the full `cs setup`.
+# handed to `hull self-update`. It never touches app containers, config_root, data_root or the
+# Docker network, and it never runs the full `hull setup`.
 #
-# --no-start prepares an install that `cs adopt` will put in place: the unit and cs.toml are
+# --no-start prepares an install that `hull adopt` will put in place: the unit and hull.toml are
 # written but the service is neither enabled nor started, and a listening port (the manager being
 # adopted still holds it) is not an error.
 #
 # It runs the same as `bash install.sh` and `bash < install.sh`: the body is one function, so bash
 # has read the whole script before anything executes, and nothing looks for sibling files.
-# CS_INSTALL_ROOT (tests only; never set it on a host) prefixes every absolute path.
+# HULL_INSTALL_ROOT (tests only; never set it on a host) prefixes every absolute path.
 set -euo pipefail
 umask 022
 
@@ -35,7 +35,7 @@ SERVICE="stackhull.service"
 TARGET="/opt/stackhull/current/bin/stackhull"
 OLD_TARGET="/opt/stackhull/current/bin/cs" # what an earlier install linked to: still ours, re-pointed at TARGET
 
-ROOT="${CS_INSTALL_ROOT:-}"
+ROOT="${HULL_INSTALL_ROOT:-}"
 OPT="${ROOT}/opt/stackhull"
 ETC="${ROOT}/etc/stackhull"
 STATE="${ROOT}/var/lib/stackhull"
@@ -64,7 +64,8 @@ h = [str(f["digests"]["sha256"]) for f in d["urls"] if f.get("packagetype") == "
 if str(d["info"]["version"]) != sys.argv[1] or not h or not all(re.fullmatch("[0-9a-f]{64}", x) for x in h):
     sys.exit(1)
 print(" ".join("--hash=sha256:" + x for x in h))'
-cfg_port() { sed -n 's/^port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$ETC/cs.toml" 2>/dev/null | head -n 1 || true; }
+# A pre-rename install keeps its settings in cs.toml; read it after hull.toml so a repair in place works.
+cfg_port() { { sed -n 's/^port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$ETC/hull.toml" 2>/dev/null; sed -n 's/^port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$ETC/cs.toml" 2>/dev/null; } | head -n 1 || true; }
 # Succeeds when something accepts a connection on 127.0.0.1:<port>.
 port_in_use() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 # swap_link <target> <link>: point <link> at <target> atomically (a no-op when it already does; a failure exits).
@@ -162,8 +163,8 @@ main() {
         bad "port $port on 127.0.0.1 is in use (a v1 install holds 8800); pass a free one with --port."
     fi
     for dir in "$OPT" "$STATE" "$ETC"; do
-        if [ -e "$dir" ] && [ ! -f "$dir/.cs-root" ] && ! has_install_marker "$dir"; then
-            bad "install_root_occupied: $dir exists but was not created by this installer; move it, or add an empty .cs-root file to adopt it."
+        if [ -e "$dir" ] && [ ! -f "$dir/.hull-root" ] && [ ! -f "$dir/.cs-root" ] && ! has_install_marker "$dir"; then
+            bad "install_root_occupied: $dir exists but was not created by this installer; move it, or add an empty .hull-root file to adopt it."
         fi
     done
     if [ -n "$PYBIN" ]; then
@@ -197,7 +198,7 @@ main() {
     local installed=""
     if [ -L "$OPT/current" ]; then installed="$(readlink -- "$OPT/current")"; installed="${installed#venv-}"; fi
     if [ -n "$installed" ] && [ "$installed" != "$VERSION" ]; then
-        echo "Version $installed is installed; handing over to cs self-update."
+        echo "Version $installed is installed; handing over to hull self-update."
         local args=(--yes)
         if [ -n "$WHEEL" ]; then
             args+=(--wheel "$WHEEL")
@@ -211,7 +212,7 @@ main() {
     [ -e "$OPT" ] || FRESH_OPT=1
     trap cleanup EXIT
     install -d -m 0755 "$OPT"
-    echo stackhull >"$OPT/.cs-root"
+    echo stackhull >"$OPT/.hull-root"
     install -d -m 0755 "$OPT/bin" "$OPT/.staging"
     TMP="$(mktemp -d "$OPT/.staging/install.XXXXXX")"
     local VENV="$OPT/venv-${VERSION}" UV="$OPT/bin/uv" CS BUILT=0
@@ -278,7 +279,7 @@ main() {
         echo "$report" >&2
         die "the full preflight failed (see the checks above); nothing was installed."
     fi
-    case "$report" in *'"v1.detected"'*) echo "A v1 install was found; it stays untouched (cs and stackhull are linked unless something else provides stackhull)." ;; esac
+    case "$report" in *'"v1.detected"'*) echo "A v1 install was found; it stays untouched (hull and stackhull are linked unless something else provides stackhull)." ;; esac
 
     # --- step 8: commit the venv ---------------------------------------------------------------
     if [ "$BUILT" = 1 ]; then
@@ -294,7 +295,7 @@ main() {
     fi
     COMMITTED=1
 
-    # --- step 9: unit, cs.toml, state tree, local token ------------------------------------------
+    # --- step 9: unit, hull.toml, state tree, local token -----------------------------------------
     local changed
     changed="$("$OPT/current/bin/stackhull" _install-unit ${PORT_FLAG:+--port "$PORT_FLAG"})"
     port="${PORT_FLAG:-$(cfg_port)}"
@@ -302,7 +303,7 @@ main() {
 
     # --- step 10: links on PATH ----------------------------------------------------------------
     install -d -m 0755 "$BIN_DIR"
-    swap_link "$TARGET" "$BIN_DIR/cs"
+    swap_link "$TARGET" "$BIN_DIR/hull"
     local other
     other="$(command -v stackhull || true)"
     if [ -L "$BIN_DIR/stackhull" ] && [ "$(readlink -- "$BIN_DIR/stackhull" || true)" = "$TARGET" ]; then
@@ -315,11 +316,16 @@ main() {
         || [ "$(readlink -- "$other" || true)" = "$OLD_TARGET" ]; then
         swap_link "$TARGET" "$BIN_DIR/stackhull"
     fi
+    # A short-command link an earlier install made is ours: point it at the long command, never create one.
+    local legacy="$BIN_DIR/${OLD_TARGET##*/}"
+    if [ -L "$legacy" ] && [ "$(readlink -- "$legacy" || true)" = "$OLD_TARGET" ]; then
+        swap_link "$TARGET" "$legacy"
+    fi
 
     # --- step 11: start and wait for health -------------------------------------------------------
     if [ "$NO_START" = 1 ]; then
         echo "Installed StackHull ${VERSION}; the service was not started (--no-start)."
-        echo "Next step: sudo cs adopt --dry-run, then sudo cs adopt --apply."
+        echo "Next step: sudo hull adopt --dry-run, then sudo hull adopt --apply."
         return 0
     fi
     local active=0
@@ -347,7 +353,7 @@ main() {
     if ! "$OPT/current/bin/stackhull" setup --issue-token; then
         echo "Panel: http://127.0.0.1:${port}/  (from another machine: ssh -L ${port}:127.0.0.1:${port} <host>)"
     fi
-    echo "Next step: run  cs setup"
+    echo "Next step: run  hull setup"
     : "$YES"
 }
 

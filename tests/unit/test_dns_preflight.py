@@ -85,7 +85,7 @@ def test_a_wildcard_probes_a_random_label_and_no_email_or_challenge_fails(rt):
     rt.settings = rt.settings.model_copy(update={"certs": certs})
     res = dns_preflight(rt, ("example.com", "*.example.com"),
                         resolver=lambda n: seen.append(n) or ["93.184.216.34"], interfaces=lambda: set())
-    assert seen[0] == "example.com" and seen[1].startswith("cs-probe-") and seen[1].endswith(".example.com")
+    assert seen[0] == "example.com" and seen[1].startswith("hull-probe-") and seen[1].endswith(".example.com")
     assert {"certs.challenge", "certs.email"} <= {r.id for r in by(res, "fail")}
 
 

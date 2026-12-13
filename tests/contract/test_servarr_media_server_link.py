@@ -1,4 +1,4 @@
-"""The ``Plex (CS)`` notification that sonarr and radarr get from a ``media-server`` provider."""
+"""The ``Plex (HULL)`` notification that sonarr and radarr get from a ``media-server`` provider."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def test_first_sync_creates_the_managed_plex_notification_and_matches_the_golden
     assert [r.status for r in run(env).results] == ["ok"]
     (entry,) = env.notif.items.values()
     fields = {f["name"]: f["value"] for f in entry["fields"]}
-    assert entry["name"] == "Plex (CS)" and (fields["host"], fields["port"], fields["useSsl"]) == ("plex", 32400, False)
+    assert entry["name"] == "Plex (HULL)" and (fields["host"], fields["port"], fields["useSsl"]) == ("plex", 32400, False)
     assert fields["updateLibrary"] is True and fields["authToken"] == env.key("plex", "token")
     assert_literal_secret(fields["authToken"])
     assert entry["onDownload"] and entry["onUpgrade"] and entry["onRename"]
@@ -59,7 +59,7 @@ def test_an_operators_plexserver_entry_on_the_alias_is_not_taken_over(env):
 def test_an_entry_for_another_server_does_not_block_the_link(env):
     env.notif.add("Other Plex", "PlexServer", host="192.0.2.9")
     assert run(env).results[0].status == "ok"
-    assert env.notif.names() == ["Other Plex", "Plex (CS)"]
+    assert env.notif.names() == ["Other Plex", "Plex (HULL)"]
 
 
 def test_unlink_deletes_only_the_managed_entry(env):

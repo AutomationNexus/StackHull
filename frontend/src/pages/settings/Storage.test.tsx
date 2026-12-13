@@ -10,13 +10,13 @@ import { check } from '../../test/stepProps'
 import { Storage } from './Storage'
 
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
   stubEventSource()
 })
 afterEach(() => vi.unstubAllGlobals())
 
 const paths = (read_only: string[] = [], reasons: Record<string, string> = {}) => res({
-  values: { config_root: '/srv/cs/config', data_root: '/srv/cs/data', backup_target: null }, read_only, read_only_reasons: reasons,
+  values: { config_root: '/srv/hull/config', data_root: '/srv/hull/data', backup_target: null }, read_only, read_only_reasons: reasons,
 })
 const media = (over = {}) => res({
   values: { puid: 911, pgid: 911, umask: '002', categories: ['tv-sonarr', 'radarr'], libraries: ['movies'], ...over },
@@ -61,7 +61,7 @@ test('the hardlink badge is OK when both checks pass and shows the remedy when o
   expect(sent(f, 'POST /api/settings/storage/check')?.headers['X-CSRF-Token']).toBe('tok')
   vi.unstubAllGlobals()
   stubFetch(routes({ 'POST /api/settings/storage/check': doctor(
-    check('storage.same_device', 'fail', { hint: 'put both on one filesystem' }), check('storage.hardlink', 'warn', { hint: 'run cs setup' })) }))
+    check('storage.same_device', 'fail', { hint: 'put both on one filesystem' }), check('storage.hardlink', 'warn', { hint: 'run hull setup' })) }))
   await userEvent.click(screen.getByRole('button', { name: 'Run storage check' }))
   const badge = await screen.findByText('put both on one filesystem', { selector: 'p' })
   expect(badge).toHaveAttribute('data-hardlinks', 'fail')
@@ -71,7 +71,7 @@ test('the hardlink badge is OK when both checks pass and shows the remedy when o
 test('the ownership preview shows the counts and samples; Fix and Re-create run jobs', async () => {
   const f = stubFetch(routes({
     'POST /api/settings/storage/ownership/preview': res({
-      roots: [{ root: '/srv/cs/data', entries: 40, wrong: 7, wrong_bytes: 1, samples: ['/srv/cs/data/a'] }],
+      roots: [{ root: '/srv/hull/data', entries: 40, wrong: 7, wrong_bytes: 1, samples: ['/srv/hull/data/a'] }],
       entries: 40, wrong: 7, skipped_mounts: 2, truncated: true,
     }),
     'POST /api/settings/storage/ownership': res({ job_id: 5 }, 202),
@@ -82,7 +82,7 @@ test('the ownership preview shows the counts and samples; Fix and Re-create run 
   await userEvent.click(screen.getByRole('button', { name: 'Preview ownership' }))
   const box = await screen.findByLabelText('Ownership preview')
   expect(box).toHaveTextContent('7 of 40 entries have the wrong owner; 2 other mounts skipped; the scan stopped at its limit')
-  expect(box).toHaveTextContent('/srv/cs/data: 7 of 40 (e.g. /srv/cs/data/a)')
+  expect(box).toHaveTextContent('/srv/hull/data: 7 of 40 (e.g. /srv/hull/data/a)')
   expect(JSON.parse(sent(f, 'POST /api/settings/storage/ownership/preview')?.body as string)).toEqual({ cross_mounts: true })
   await userEvent.click(screen.getByRole('button', { name: 'Fix ownership' }))
   await userEvent.click(await screen.findByRole('button', { name: 'Confirm fix ownership' }))
@@ -98,8 +98,8 @@ test('Fix ownership names the folders and the ids, and sends nothing until it is
   await userEvent.click(await screen.findByLabelText('Include other mounts'))
   await userEvent.click(screen.getByRole('button', { name: 'Fix ownership' }))
   const ask = await screen.findByRole('alertdialog', { name: 'Fix ownership?' })
-  expect(ask).toHaveTextContent('/srv/cs/data')
-  expect(ask).toHaveTextContent('/srv/cs/config')
+  expect(ask).toHaveTextContent('/srv/hull/data')
+  expect(ask).toHaveTextContent('/srv/hull/config')
   expect(ask).toHaveTextContent('911:911')
   expect(ask).toHaveTextContent('Other mounts are included')
   expect(sentCount(f, 'POST /api/settings/storage/ownership')).toBe(0)
@@ -118,7 +118,7 @@ test('Re-create layout asks first, then queues the job on Confirm', async () => 
   open()
   await userEvent.click(await screen.findByRole('button', { name: 'Re-create layout' }))
   const ask = await screen.findByRole('alertdialog', { name: 'Re-create the folder layout?' })
-  expect(ask).toHaveTextContent('/srv/cs/data')
+  expect(ask).toHaveTextContent('/srv/hull/data')
   expect(ask).toHaveTextContent('911:911')
   expect(sentCount(f, 'POST /api/settings/storage/layout')).toBe(0)
   await userEvent.click(within(ask).getByRole('button', { name: 'Confirm re-create layout' }))

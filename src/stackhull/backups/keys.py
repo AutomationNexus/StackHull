@@ -160,7 +160,7 @@ def check_recovery_key_unsaved(ctx: CheckContext) -> CheckResult | None:
     return CheckResult(
         CHECK_ID, "warn", f"the recovery key for {kid} was never saved: without it an encrypted set "
         "cannot be restored on a host that lost secrets/backups.key",
-        "Run `cs backup recovery-key`, store it away from this host, then `cs backup recovery-key --ack`.",
+        "Run `hull backup recovery-key`, store it away from this host, then `hull backup recovery-key --ack`.",
         {"key_id": kid})  # fmt: skip
 
 

@@ -41,9 +41,9 @@ def gapi(cli, state_dir, tmp_path, cheap_hash):
     for app_id, stack in (("firefox", "remote"), ("plex", "media")):
         records.upsert_app(rt.db, app_id, options={}, exposure="internal", auth_mode="none")
         records.mark_installed(rt.db, app_id, 1)
-        rt.docker.add_container(f"cs-{app_id}", project=f"cs-{app_id}", service="main",
-                                networks=[f"cs-{stack}"])  # fmt: skip
-        stack_net.set_app_state(rt.db, app_id, stack, f"cs-{stack}", "segmented")
+        rt.docker.add_container(f"hull-{app_id}", project=f"hull-{app_id}", service="main",
+                                networks=[f"hull-{stack}"])  # fmt: skip
+        stack_net.set_app_state(rt.db, app_id, stack, f"hull-{stack}", "segmented")
     api = Api(rt)
     yield api
     rt.db.close()
@@ -68,7 +68,7 @@ def test_grant_list_and_revoke_shapes(gapi):
     r = c.post("/api/network/grants", json=BODY)
     assert r.status_code == 200, r.text
     g = r.json()
-    assert (g["tool"], g["app"], g["network"]) == ("firefox", "plex", "cs-media")
+    assert (g["tool"], g["app"], g["network"]) == ("firefox", "plex", "hull-media")
     assert g["seconds_left"] > 3500 and g["reachable_apps"] == ["plex"]
     assert set(g) == {"id", "tool", "app", "network", "expires_at", "seconds_left", "reachable_apps"}
 

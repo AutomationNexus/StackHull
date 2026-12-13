@@ -8,7 +8,7 @@ import { renderAt } from '../../test/render'
 import { Dns } from './Dns'
 
 // Fixtures use example.com, 2001:db8:: and RFC 1918 only.
-beforeEach(() => { document.cookie = 'cs_csrf=tok' })
+beforeEach(() => { document.cookie = 'hull_csrf=tok' })
 afterEach(() => { vi.unstubAllGlobals(); configureClient({ onUnauthorized: () => {}, requestReauth: async () => false }) })
 
 const status = (o: object = {}) => ({
@@ -19,7 +19,7 @@ const status = (o: object = {}) => ({
   pending: 1, ...o,
 })
 const rec = (o: object = {}) => ({ type: 'AAAA', name: 'plex.example.com', content: '2001:db8:1:2::10', ttl: 300, priority: null,
-  data: null, owner: 'cs', source: 'app:plex', ...o })
+  data: null, owner: 'hull', source: 'app:plex', ...o })
 const item = (o: object = {}) => ({ id: 'i1', class: 'auto', action: 'create', record: rec(), live_id: null, reason: 'create', ...o })
 const plan = { fresh: false, at: '2026-11-20T10:00:00Z', counts: { kept: 4 }, notes: [], items: [
   item(), item({ id: 'i2', class: 'review', action: 'delete', record: rec({ type: 'A', name: 'old.example.com', content: '198.51.100.9', owner: 'foreign' }) }),

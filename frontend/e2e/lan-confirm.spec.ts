@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 
-// a new LAN subnet that holds the CS network answers 409 until the same body is re-sent acknowledged. The
+// a new LAN subnet that holds the hull network answers 409 until the same body is re-sent acknowledged. The
 // 409 is the backend's rule; this spec drives only the panel it opens, so `PUT /api/vpn` is answered by the test
 // (nothing is stored, the seeded server's tunnel is untouched, no real host sees a write). Same axe tags, widths and
 // reduced motion as visual.spec.ts.
@@ -26,7 +26,7 @@ async function axe(page: Page): Promise<string[]> {
   return violations.flatMap((v) => v.nodes.map((n) => `axe ${v.id} (${v.impact}): ${n.target.join(' ')}`))
 }
 
-test('a LAN subnet that holds the CS network asks first, is axe-clean in both themes at three widths, and Confirm saves it', async ({ page }) => {
+test('a LAN subnet that holds the hull network asks first, is axe-clean in both themes at three widths, and Confirm saves it', async ({ page }) => {
   const sent: Record<string, unknown>[] = []
   await page.route('**/api/vpn', async (route) => {
     const request = route.request()
@@ -36,7 +36,7 @@ test('a LAN subnet that holds the CS network asks first, is axe-clean in both th
       return route.fulfill({
         status: 409, contentType: 'application/json',
         body: JSON.stringify({
-          code: 'guardrail_confirmation_required', message: 'a LAN subnet contains the CS network: confirm it',
+          code: 'guardrail_confirmation_required', message: 'a LAN subnet contains the hull network: confirm it',
           detail: { lan_subnets: ['vpn.lan_subnets[0]'] },
         }),
       })

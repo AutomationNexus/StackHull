@@ -4,8 +4,8 @@ http:
       entryPoints:
       - websecure
       middlewares:
-      - cs-hsts@file
-      - cs-sso@file
+      - hull-hsts@file
+      - hull-sso@file
       priority: 100
       rule: Host(`secure.example.com`)
       service: app-appinsecure@file

@@ -26,8 +26,8 @@ log = logging.getLogger(__name__)
 TOKEN_SECRET = "cloudflare.dns_token"
 LEGO_UID = LEGO_GID = 65534
 TIMEOUT = 600  # a DNS-01 order waits for propagation
-TOKEN_FILE = "/run/cs/cf_token"
-CSR_FILE = "/run/cs/cert.csr"  # a CSR from a StackHull-held key (DANE); lego then writes no .key
+TOKEN_FILE = "/run/hull/cf_token"
+CSR_FILE = "/run/hull/cert.csr"  # a CSR from a StackHull-held key (DANE); lego then writes no .key
 LEGO_DATA = "/data"  # not /lego: the image's entrypoint binary lives there
 LE_SERVERS = ("letsencrypt", "letsencrypt-staging")  # the CAs lego_argv can pick (its default and --server)
 
@@ -157,7 +157,7 @@ def run_lego(rt: Any, req: LegoRequest) -> LegoOutput:
         if req.csr is not None:
             _put_run_file(run_dir, "cert.csr", req.csr)
         if run_dir.is_dir():
-            mounts.append(OneshotMount(str(run_dir), "/run/cs"))  # read-only
+            mounts.append(OneshotMount(str(run_dir), "/run/hull"))  # read-only
             store.chown(run_dir, LEGO_UID, LEGO_GID)
         result = rt.docker.run_oneshot(
             helper_image("lego"), lego_argv(req), network=req.network, user=f"{LEGO_UID}:{LEGO_GID}",

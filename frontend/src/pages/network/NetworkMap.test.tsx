@@ -22,7 +22,7 @@ test('a healthy host: one h1, panels as h2, the configured-intent line and the t
     .toEqual(['Network segmentation', 'Networks', 'Apps', 'Timed access grants', 'Shared VPN'])
   expect(screen.getByText('Published on IPv4 192.0.2.10, IPv6 on every interface')).toBeInTheDocument()
   const table = screen.getByRole('table')
-  expect(within(table).getByText('cs-media')).toBeInTheDocument()
+  expect(within(table).getByText('hull-media')).toBeInTheDocument()
   expect(within(table).getAllByText('IPv6 not recorded').length).toBeGreaterThan(0)
 })
 
@@ -54,9 +54,9 @@ test('an empty host points at the setup checklist', async () => {
 test('values this build has never seen render as plain text and do not throw', async () => {
   const doc = mapDoc({
     phase: 'zzz',
-    networks: [{ name: 'cs-x', kind: 'zzz', stack: null, v4_subnet: null, v6_subnet: null, home_apps: ['a'], visitors: [] }],
+    networks: [{ name: 'hull-x', kind: 'zzz', stack: null, v4_subnet: null, v6_subnet: null, home_apps: ['a'], visitors: [] }],
     apps: [
-      mapApp({ id: 'a', home: 'cs-x', memberships: [{ network: 'cs-y', via: 'future', live: false, provider: null, grant_id: null, expires_at: null, seconds_left: null }], ports: [{ container: 'a', container_port: 1, proto: 'sctp', family: 'ipv9', host_ip: '192.0.2.1', host_port: 1, wildcard: false, p2p: false }] }),
+      mapApp({ id: 'a', home: 'hull-x', memberships: [{ network: 'hull-y', via: 'future', live: false, provider: null, grant_id: null, expires_at: null, seconds_left: null }], ports: [{ container: 'a', container_port: 1, proto: 'sctp', family: 'ipv9', host_ip: '192.0.2.1', host_port: 1, wildcard: false, p2p: false }] }),
       mapApp({ id: 'b', home: null as unknown as string, ports: [], memberships: [] }),
     ],
     segmentation: { phase: 'zzz', job_active: false, apps: [{ app_id: 'a', status: 'weird', attempts: 0 }] },
@@ -68,7 +68,7 @@ test('values this build has never seen render as plain text and do not throw', a
   await screen.findByRole('heading', { level: 1, name: 'Network map' })
   expect(screen.getAllByText('zzz').length).toBeGreaterThan(0)
   expect(screen.getByText('weird')).toBeInTheDocument()
-  expect(screen.getByText('cs-y via future')).toBeInTheDocument()
+  expect(screen.getByText('hull-y via future')).toBeInTheDocument()
   expect(screen.getByText('1 port, ipv9')).toBeInTheDocument()
   expect(screen.getByRole('heading', { level: 3, name: 'Other' })).toBeInTheDocument()
   expect(screen.getByText(/Published on every interface/)).toBeInTheDocument()
@@ -106,6 +106,6 @@ test('a reload that fails after a good load keeps the tables and shows the messa
   const alert = await screen.findByText(/shows the last answer/)
   expect(alert).toHaveTextContent('Error id: abcdef123456')
   expect(screen.getByRole('region', { name: 'Networks' })).toBeInTheDocument()
-  expect(within(screen.getByRole('table')).getByText('cs-media')).toBeInTheDocument()
+  expect(within(screen.getByRole('table')).getByText('hull-media')).toBeInTheDocument()
   await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled())
 })

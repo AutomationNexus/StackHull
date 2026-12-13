@@ -21,7 +21,7 @@ containers:
     mounts:
       - { kind: config, subpath: config, target: /config }
       - { kind: data, target: /homeserver/data }
-# a metrics exporter beside SABnzbd, on the CS network (reaches sabnzbd:8080) and on cs-observe (Prometheus
+# a metrics exporter beside SABnzbd, on the StackHull network (reaches sabnzbd:8080) and on hull-observe (Prometheus
 # reaches it). No web route, no host port
 sidecars:
   exporter:
@@ -64,7 +64,7 @@ provides:
   - { capability: metrics, container: exporter, port: 9707, path: /metrics, scrape_interval: 60 }
 secrets:
   # both are written into sabnzbd.ini before the first start (harvest: preseed). SABnzbd owns the API key afterwards: a key
-  # made in its own Config > General is read back at the next configure. Only the password is rotated by CS, because one
+  # made in its own Config > General is read back at the next configure. Only the password is rotated by StackHull, because one
   # hook cannot tell which of two secrets of this app is the one being rotated without overwriting the other
   - { name: api_key, kind: api_key, harvest: preseed, rotatable: false, container_env: { exporter: APIKEY } }
   - { name: ui_password, kind: password, harvest: preseed }

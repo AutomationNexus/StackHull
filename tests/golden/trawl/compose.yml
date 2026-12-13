@@ -1,11 +1,11 @@
-name: cs-trawl
+name: hull-trawl
 networks:
   stackhull:
     external: true
     name: stackhull
 services:
   trawl:
-    container_name: cs-trawl
+    container_name: hull-trawl
     depends_on:
       trawl-redis:
         condition: service_started
@@ -21,7 +21,7 @@ services:
       io.stackhull.app: trawl
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:e65d6e4c9532ae4af1e8d9007f43f2511243756aa87cba7bf47d7ca083185d77
+      io.stackhull.render-hash: sha256:2aac08a85b82baa6d3a1bb7b8f9abf63275a0d17397ea07277815eda2dc768e9
       io.stackhull.rev: '1'
       io.stackhull.service: trawl
       io.stackhull.tag: 1.13.0
@@ -61,13 +61,13 @@ services:
     - ''
     - --appendonly
     - 'no'
-    container_name: cs-trawl-redis
+    container_name: hull-trawl-redis
     image: docker.io/library/redis@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: trawl
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:e65d6e4c9532ae4af1e8d9007f43f2511243756aa87cba7bf47d7ca083185d77
+      io.stackhull.render-hash: sha256:2aac08a85b82baa6d3a1bb7b8f9abf63275a0d17397ea07277815eda2dc768e9
       io.stackhull.rev: '1'
       io.stackhull.service: trawl-redis
       io.stackhull.tag: 7.4.12

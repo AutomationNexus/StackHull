@@ -1,4 +1,4 @@
-"""``cs forwards``: list the port-forward notices and confirm them by hand."""
+"""``hull forwards``: list the port-forward notices and confirm them by hand."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def _matrix(cells: list[dict[str, Any]]) -> list[str]:
 
 
 def forwards(client: LocalClient, a: Any) -> int:
-    """``cs forwards list|confirm``; ``confirm`` exits 1 when an id is unknown."""
+    """``hull forwards list|confirm``; ``confirm`` exits 1 when an id is unknown."""
     rows = client.get(_PATH)["forwards"]
     if a.action == "confirm":
         done = not a.undo
@@ -72,7 +72,7 @@ def forwards(client: LocalClient, a: Any) -> int:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add the ``cs forwards`` parser and its actions."""
+    """Add the ``hull forwards`` parser and its actions."""
     s = sub.add_parser("forwards", help="port forwards StackHull cannot confirm on its own")
     act = s.add_subparsers(dest="action", required=True)
     lst = act.add_parser("list", help="every forward with its state and reason")

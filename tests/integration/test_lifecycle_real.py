@@ -43,7 +43,7 @@ def _locked(ctx, app_id, fn, *args, **kwargs):
 
 def test_install_restart_stop_start_remove(state_dir, tmp_path, busybox, monkeypatch):
     tag = secrets.token_hex(3)
-    app_id, net = f"lifet{tag}", f"cs-lifet{tag}"
+    app_id, net = f"lifet{tag}", f"hull-lifet{tag}"
     settings = Settings.model_validate({**SETTINGS, "network": {**SETTINGS["network"], "name": net}})
     write_app(
         tmp_path / "apps", app_id,
@@ -77,7 +77,7 @@ def test_install_restart_stop_start_remove(state_dir, tmp_path, busybox, monkeyp
     # check context; this test has none, so skip the preflight (the gate script covers it).
     monkeypatch.setattr(install_mod, "run_checks", lambda *a, **k: [])
     docker.network_create(net, driver="bridge", enable_ipv6=False, ipam=[], labels={MANAGED_LABEL: "true"})
-    container = f"cs-{app_id}"
+    container = f"hull-{app_id}"
     try:
         ctx = StubCtx(rt)
         _locked(ctx, app_id, install_app)

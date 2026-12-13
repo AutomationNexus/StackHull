@@ -29,7 +29,7 @@ health: {{ http: {{ container: main, port: 1, path: / }}, timeout: 3 }}
 {extra}
 """
 APPS = {
-    "plain": "",
+    "plain": "settings_extra_env: { enabled: false }",
     "gpuvpn": "capabilities: [gpu, vpn]",
     "login": "auth: { default: app }\nown_login: true\nlogin_check: { path: /v, expect: [403] }",
     "hooked": "auth: { default: sso }\nown_login: true\nlogin_check: hook",

@@ -1,4 +1,4 @@
-"""``cs forwards list|confirm`` through the local API."""
+"""``hull forwards list|confirm`` through the local API."""
 
 from __future__ import annotations
 

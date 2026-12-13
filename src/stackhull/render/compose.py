@@ -1,7 +1,7 @@
 """Pure render of one app manifest into a Compose file.
 
 ``render_app`` touches neither Docker nor the disk. Secret values never reach it:
-the compose file holds ``${CS_SECRET__<NAME>:?missing}`` references only.
+the compose file holds ``${HULL_SECRET__<NAME>:?missing}`` references only.
 """
 
 from __future__ import annotations
@@ -426,7 +426,7 @@ def _extra_hosts(manifest: AppManifest, spec: ContainerSpec, ctx: RenderContext)
 
 
 
-EXTRA_STEM = "EXTRA_ENV_"  # an extra secret's compose variable is CS_SECRET__EXTRA_ENV_<NAME>
+EXTRA_STEM = "EXTRA_ENV_"  # an extra secret's compose variable is HULL_SECRET__EXTRA_ENV_<NAME>
 
 
 def extra_secret_name(app_id: str, env_name: str) -> str:
@@ -581,7 +581,7 @@ def _below_home(manifest: AppManifest, key: str, ctx: RenderContext) -> set[str]
     """Return the StackHull-managed networks a segmented container joins that must not win its default route.
 
     A segmented app lives on its stack network (``ctx.stack_net``); beside it compose joins link networks
-    (``cs-observe``) and the home networks of its ``extra_hosts`` app targets. Docker picks the
+    (``hull-observe``) and the home networks of its ``extra_hosts`` app targets. Docker picks the
     default gateway by ``gw_priority`` (highest wins, ties by network name), and no stack/link name sorts before the
     home the way the core network did in 1.6.1, so each such attachment gets ``stacknet.JOIN_GW_PRIORITY``. The
     operator's own ``network.attach[]`` entries are never here: they keep exactly the priority the operator set.
@@ -821,7 +821,7 @@ def _apply_vpn(manifest: AppManifest, ctx: RenderContext, services: dict[str, An
 
     The shared tunnel holds the app's alias, ports and hosts; it is the only VPN mode.
     Docker forbids ``ports``, ``networks``, ``extra_hosts`` and friends on a container in
-    ``network_mode: container:``, so ``render_shared_vpn`` puts them on ``cs-vpn-gluetun``.
+    ``network_mode: container:``, so ``render_shared_vpn`` puts them on ``hull-vpn-gluetun``.
     """
     group = vpn.app_group(ctx.options["vpn"])
     bad = vpn.problems(manifest, group, bool(ctx.attachments))
@@ -908,7 +908,7 @@ def render_app(
         inner = _isolate_sidecars(manifest, ctx, services)
     project = naming.project(manifest.id)
     keys = manifest.all_containers
-    on_cs = any(linknet.on_cs(manifest, k, ctx.exposure) for k in keys)  # loki: only cs-observe
+    on_cs = any(linknet.on_cs(manifest, k, ctx.exposure) for k in keys)  # loki: only hull-observe
     links = sorted({linknet.docker_name(n) for k in keys for n in linknet.container_networks(manifest, k, ctx.exposure)
                     if n != linknet.CORE})  # fmt: skip
     used_cs = sorted({n for sv in services.values() for n in (sv.get("networks") or {})
@@ -977,7 +977,7 @@ class SharedMember:
     extra_hosts: tuple[str, ...] = ()
     lan_subnets: tuple[str, ...] = ()
     ports: frozenset[int] = frozenset()
-    sidecar_net: str | None = None  # its internal sidecar network, which cs-vpn joins as external
+    sidecar_net: str | None = None  # its internal sidecar network, which hull-vpn joins as external
     nets: tuple[str, ...] = ()  # the stack networks the tunnel joins for it, under its alias
 
     @classmethod
@@ -998,7 +998,7 @@ def render_shared_vpn(group: Mapping[str, Any], members: Sequence[SharedMember],
                       secrets: frozenset[str], rev: int = 1, connected: Sequence[str] = (),
                       port_filter: Sequence[port_filter_mod.FilterNet] = (), files_dir: str | None = None,
                       supports_gw_priority: bool = False, forward_auth: bool = False) -> RenderResult:  # fmt: skip
-    """Render ``cs-vpn``: one gluetun whose namespace every member joins.
+    """Render ``hull-vpn``: one gluetun whose namespace every member joins.
 
     It carries the union of the members' aliases, published ports and extra hosts, and their LAN
     subnets after its own; the tunnel rules are the per-app ones.
@@ -1066,7 +1066,7 @@ def render_shared_vpn(group: Mapping[str, Any], members: Sequence[SharedMember],
         g["extra_hosts"] = hosts
     files: dict[str, str] = {}
     if forwarding and files_dir is not None:
-        files[vpn.PF_SCRIPT] = vpn.PF_UP_SCRIPT
+        files[vpn.PF_SCRIPT] = vpn.pf_up_script()
         g["volumes"] = [*g.get("volumes", []), _bind(f"{files_dir}/{vpn.PF_SCRIPT}", vpn.PF_MOUNT, True)]
     if vpn.ipv4_only(opts):  # no ip6tables lines then: gluetun aborts the whole file on one it cannot run
         port_filter = port_filter_mod.without_v6(port_filter)

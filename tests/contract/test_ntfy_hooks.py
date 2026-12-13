@@ -25,7 +25,7 @@ def env(state_dir, tmp_path, monkeypatch):
     e.doc = lambda: yaml.safe_load(e.file.read_text(encoding="utf-8"))
     e.token = lambda: e.rt.secrets.get("ntfy.token").reveal()
     e.run = lambda phase: hookctx.run_phase(e.ctx(), "ntfy", phase, mode="install")
-    e.restarts_of_ntfy = lambda: [c for c in e.docker_restarts() if c == "cs-ntfy"]
+    e.restarts_of_ntfy = lambda: [c for c in e.docker_restarts() if c == "hull-ntfy"]
     return e
 
 
@@ -38,21 +38,21 @@ def test_pre_install_makes_the_token_in_the_shape_ntfy_accepts_and_stores_it(env
 def test_pre_install_writes_the_full_config_with_the_token_on_the_bot_user(env):
     assert env.run("pre_install").ok
     doc = env.doc()
-    assert doc["auth-tokens"] == [f"cs-bot:{env.token()}:stackhull"]
+    assert doc["auth-tokens"] == [f"hull-bot:{env.token()}:stackhull"]
     assert doc["auth-users"][0] == f"admin:{NTFY_HASH}:admin" and len(doc["auth-users"]) == 2
-    assert doc["auth-access"] == ["cs-bot:cs-*:wo"] and doc["auth-default-access"] == "deny-all"
+    assert doc["auth-access"] == ["hull-bot:hull-*:wo"] and doc["auth-default-access"] == "deny-all"
 
 
 def bot_hash(doc):
-    """The hash on the ``cs-bot`` line of ``auth-users``."""
-    (line,) = [u for u in doc["auth-users"] if u.startswith("cs-bot:")]
+    """The hash on the ``hull-bot`` line of ``auth-users``."""
+    (line,) = [u for u in doc["auth-users"] if u.startswith("hull-bot:")]
     name, digest, role = line.split(":")
-    assert (name, role) == ("cs-bot", "user")
+    assert (name, role) == ("hull-bot", "user")
     return digest
 
 
 def test_cs_bot_has_a_hash_of_its_own_that_is_not_the_admins(env):
-    """The admin password must not log in as cs-bot, so the two lines hold two different hashes."""
+    """The admin password must not log in as hull-bot, so the two lines hold two different hashes."""
     assert env.run("pre_install").ok
     doc = env.doc()
     digest = bot_hash(doc)
@@ -77,17 +77,17 @@ def test_an_install_that_shares_the_admin_hash_is_switched_by_the_next_configure
     env.file.write_text(
         "auth-users:\n"
         f'  - "admin:{NTFY_HASH}:admin"\n'
-        f'  - "cs-bot:{NTFY_HASH}:user"\n'
+        f'  - "hull-bot:{NTFY_HASH}:user"\n'
         "auth-access:\n"
-        '  - "cs-bot:cs-*:wo"\n'
+        '  - "hull-bot:hull-*:wo"\n'
         "auth-tokens:\n"
-        f'  - "cs-bot:{token}:stackhull"\n',
+        f'  - "hull-bot:{token}:stackhull"\n',
         encoding="utf-8",
     )
     assert env.run("configure").ok
-    assert bot_hash(env.doc()) != NTFY_HASH and env.doc()["auth-tokens"] == [f"cs-bot:{token}:stackhull"]
-    assert env.restarts_of_ntfy() == ["cs-ntfy"]
-    assert env.run("configure").ok and env.restarts_of_ntfy() == ["cs-ntfy"]  # current now: nothing more
+    assert bot_hash(env.doc()) != NTFY_HASH and env.doc()["auth-tokens"] == [f"hull-bot:{token}:stackhull"]
+    assert env.restarts_of_ntfy() == ["hull-ntfy"]
+    assert env.run("configure").ok and env.restarts_of_ntfy() == ["hull-ntfy"]  # current now: nothing more
 
 
 def test_a_second_pre_install_keeps_the_token_and_the_file(env):
@@ -120,15 +120,15 @@ def test_configure_restarts_ntfy_once_when_the_config_it_reads_changed(env):
     env.run("pre_install")
     env.file.write_text("# a stale file from an older StackHull\n", encoding="utf-8")
     assert env.run("configure").ok
-    assert env.doc()["auth-tokens"] == [f"cs-bot:{env.token()}:stackhull"]
-    assert env.restarts_of_ntfy() == ["cs-ntfy"]
-    assert env.run("configure").ok and env.restarts_of_ntfy() == ["cs-ntfy"]  # now current: nothing more
+    assert env.doc()["auth-tokens"] == [f"hull-bot:{env.token()}:stackhull"]
+    assert env.restarts_of_ntfy() == ["hull-ntfy"]
+    assert env.run("configure").ok and env.restarts_of_ntfy() == ["hull-ntfy"]  # now current: nothing more
 
 
 def test_configure_makes_a_token_an_app_that_lost_it_and_never_replaces_one(env):
     assert env.run("configure").ok  # a redeploy of an app whose token was deleted: made again, file rewritten
     token = env.token()
-    assert TOKEN.fullmatch(token) and env.doc()["auth-tokens"] == [f"cs-bot:{token}:stackhull"]
+    assert TOKEN.fullmatch(token) and env.doc()["auth-tokens"] == [f"hull-bot:{token}:stackhull"]
     assert env.run("configure").ok and env.token() == token
 
 
@@ -171,8 +171,8 @@ def test_an_exposure_change_from_domain_to_lan_rewrites_the_config_and_restarts_
     assert env.run("configure").ok and env.restarts_of_ntfy() == []  # nothing changed: nothing restarted
     set_exposure(env, "lan")  # what an exposure change stores, before the redeploy's configure
     assert env.run("configure").ok
-    assert "behind-proxy" not in env.doc() and env.restarts_of_ntfy() == ["cs-ntfy"]
-    assert env.run("configure").ok and env.restarts_of_ntfy() == ["cs-ntfy"]  # current now: nothing more
+    assert "behind-proxy" not in env.doc() and env.restarts_of_ntfy() == ["hull-ntfy"]
+    assert env.run("configure").ok and env.restarts_of_ntfy() == ["hull-ntfy"]  # current now: nothing more
 
 
 def test_an_exposure_change_from_lan_back_to_domain_puts_the_line_back(env):
@@ -180,4 +180,4 @@ def test_an_exposure_change_from_lan_back_to_domain_puts_the_line_back(env):
     assert env.run("pre_install").ok and "behind-proxy" not in env.doc()
     set_exposure(env, "domain")
     assert env.run("configure").ok
-    assert env.doc()["behind-proxy"] is True and env.restarts_of_ntfy() == ["cs-ntfy"]
+    assert env.doc()["behind-proxy"] is True and env.restarts_of_ntfy() == ["hull-ntfy"]

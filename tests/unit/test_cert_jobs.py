@@ -26,7 +26,7 @@ from stackhull.docker.fake import FakeDocker
 from stackhull.lifecycle import edge
 
 TOKEN = "cf-test-token-0123456789-abcdef"  # obviously fake  # noqa: S105
-NAMES = ("cs.example.com",)
+NAMES = ("stackhull.example.com",)
 
 
 def edge_held(rt) -> bool:
@@ -74,8 +74,8 @@ def logtext(rt, job):
     return "\n".join(rt.runner.read_log(job.id)[0])
 
 
-def current(cs) -> str:
-    link = cs.root / "default" / "current"
+def current(store) -> str:
+    link = store.root / "default" / "current"
     return link.read_text() if os.name == "nt" else os.readlink(link)
 
 
@@ -85,11 +85,11 @@ def lego_dir(rt) -> Path:
 
 def test_issue_stores_points_activates_and_cleans_lego_copy(rt):
     job = run(rt)
-    cs = CertStore(rt)
+    store = CertStore(rt)
     assert job.status == "succeeded", job.error
-    row = cs.row()
+    row = store.row()
     assert (row["version"], row["status"], row["staging"]) == (1, "active", 0)
-    assert cs.active() == 1 and current(cs) == "v1"
+    assert store.active() == 1 and current(store) == "v1"
     assert not list(lego_dir(rt).glob("default.*"))  # lego's copy of the key is gone
     acts = [r["action"] for r in rt.db.connection().execute("SELECT action FROM activity")]
     assert "cert.issued" in acts
@@ -146,7 +146,7 @@ def test_cert_failed_goes_into_emitted_so_no_extra_job_failed_is_sent(rt):
 
 
 def test_a_preflight_fail_ends_the_job_before_lego_runs(rt, monkeypatch):
-    bad = [CheckResult("certs.dns", "fail", "cs.example.com has no record")]
+    bad = [CheckResult("certs.dns", "fail", "stackhull.example.com has no record")]
     monkeypatch.setattr(jobs, "dns_preflight", lambda *a: bad)
     job = run(rt)
     assert job.status == "failed" and "no record" in job.error
@@ -165,10 +165,10 @@ def test_cancel_after_lego_stores_no_version_and_keeps_the_issued_certificate(rt
 
     monkeypatch.setattr(jobs, "run_lego", cancelling)
     job = run(rt)
-    cs = CertStore(rt)
+    store = CertStore(rt)
     assert job.status == "cancelled"
-    assert cs.versions() == [] and cs.active() is None
-    assert cs.has_issued("default")  # the CA's certificate waits for the next issue, not a new order
+    assert store.versions() == [] and store.active() is None
+    assert store.has_issued("default")  # the CA's certificate waits for the next issue, not a new order
     assert not list(lego_dir(rt).glob("default.*"))
 
 
@@ -255,10 +255,10 @@ def test_coalescing_reuses_the_queued_job_and_queues_after_it_starts(rt):
 
 def seed(rt, names=NAMES, days=90, staging=False):
     crt, key = throwaway_bundle(names, days=days, staging=staging)
-    cs = CertStore(rt)
-    n = cs.write_version("default", crt, key, names)
-    cs.point(SimpleNamespace(), "default", n)
-    cs.activate("default", n)
+    store = CertStore(rt)
+    n = store.write_version("default", crt, key, names)
+    store.point(SimpleNamespace(), "default", n)
+    store.activate("default", n)
 
 
 def test_needs_issue_reasons(rt):
@@ -270,7 +270,7 @@ def test_needs_issue_reasons(rt):
     assert needs_issue(rt, now=datetime.now(UTC) + timedelta(days=80)) is not None
     add_app(rt, "appsso")
     assert "appsso.example.com not covered" in needs_issue(rt)
-    seed(rt, ("cs.example.com", "appsso.example.com"), staging=False)
+    seed(rt, ("stackhull.example.com", "appsso.example.com"), staging=False)
     assert needs_issue(rt) == "the staging setting changed"
     rt.settings = rt.settings.model_copy(update={"edge": rt.settings.edge.model_copy(update={"domain": None})})
     assert needs_issue(rt) is None
@@ -319,7 +319,7 @@ def test_the_hook_queues_for_an_uncovered_host_only_with_an_active_certificate(r
 
 
 def test_the_hook_stays_quiet_when_a_wildcard_covers_the_host(rt, accepting):
-    seed(rt, ("cs.example.com", "*.example.com"))
+    seed(rt, ("stackhull.example.com", "*.example.com"))
     add_app(rt, "appsso")
     on_edge_applied(rt)
     assert queued(rt) == []
@@ -434,10 +434,10 @@ def test_interrupted_swap_reuses_the_issued_certificate(rt, monkeypatch):
     serial = staged_serial(rt)
     monkeypatch.setattr(jobs, "run_lego", real)
     job = run(rt)
-    cs = CertStore(rt)
+    store = CertStore(rt)
     assert job.status == "succeeded", job.error
     assert len(rt.docker.lego_runs) == 1  # no second order
-    assert cs.row()["serial"] == serial and cs.active() == 1 and not cs.has_issued("default")
+    assert store.row()["serial"] == serial and store.active() == 1 and not store.has_issued("default")
     assert "no new order" in logtext(rt, job)
 
 
@@ -466,10 +466,10 @@ def test_a_death_in_the_lock_wait_is_swapped_after_start_without_a_new_order(rt,
     assert json.loads(row["params_json"]) == {"name": "default", "when_due": True}
     serial = staged_serial(rt)
     job = rt.runner.run_inline("cert.issue", {"name": "default", "when_due": True}, actor="system")
-    cs = CertStore(rt)
+    store = CertStore(rt)
     assert job.status == "succeeded", job.error
-    assert len(rt.docker.lego_runs) == 1 and cs.row()["serial"] == serial and cs.active() == 2
-    assert not cs.has_issued("default")
+    assert len(rt.docker.lego_runs) == 1 and store.row()["serial"] == serial and store.active() == 2
+    assert not store.has_issued("default")
 
 
 def test_the_start_hook_is_registered_after_the_safety_net():
@@ -509,53 +509,53 @@ def test_an_unusable_staged_certificate_is_discarded_and_ordered_afresh(rt, bad)
 
 def test_a_staged_certificate_already_stored_is_discarded_without_an_order(rt):
     assert run(rt).status == "succeeded"
-    cs = CertStore(rt)
-    d = cs.version_dir("default", 1)  # a death after the swap, before the staged copy was removed
-    cs.stage_issued("default", (d / "fullchain.pem").read_bytes(), (d / "privkey.pem").read_bytes(),
+    store = CertStore(rt)
+    d = store.version_dir("default", 1)  # a death after the swap, before the staged copy was removed
+    store.stage_issued("default", (d / "fullchain.pem").read_bytes(), (d / "privkey.pem").read_bytes(),
                     {"staging": True})
     with rt.db.transaction() as conn:  # make it not due, so a due-only job has nothing else to do
         conn.execute("UPDATE certs SET staging=1")
     job = rt.runner.run_inline("cert.issue", {"name": "default", "when_due": True}, actor="system")
     assert job.status == "succeeded" and len(rt.docker.lego_runs) == 1
-    assert not cs.has_issued("default") and cs.versions() == [1]
+    assert not store.has_issued("default") and store.versions() == [1]
     assert "already stored" in logtext(rt, job)
 
 
 def stage_v1_with_current_lagging(rt) -> CertStore:
     """A death after the row referenced v1 and before ``current`` served it, with the bundle still staged."""
     assert run(rt).status == "succeeded"
-    cs = CertStore(rt)
-    d = cs.version_dir("default", 1)
-    cs.stage_issued("default", (d / "fullchain.pem").read_bytes(), (d / "privkey.pem").read_bytes(),
+    store = CertStore(rt)
+    d = store.version_dir("default", 1)
+    store.stage_issued("default", (d / "fullchain.pem").read_bytes(), (d / "privkey.pem").read_bytes(),
                     {"staging": True})
-    (cs.root / "default" / "current").unlink()
+    (store.root / "default" / "current").unlink()
     with rt.db.transaction() as conn:  # not due, so a due-only job has nothing else to do
         conn.execute("UPDATE certs SET staging=1")
-    return cs
+    return store
 
 
 def test_a_referenced_certificate_that_is_not_served_yet_is_kept_and_swapped(rt):
-    cs = stage_v1_with_current_lagging(rt)
+    store = stage_v1_with_current_lagging(rt)
     job = rt.runner.run_inline("cert.issue", {"name": "default", "when_due": True}, actor="system")
     assert job.status == "succeeded", job.error
-    assert len(rt.docker.lego_runs) == 1 and current(cs) == "v2" and not cs.has_issued("default")
+    assert len(rt.docker.lego_runs) == 1 and current(store) == "v2" and not store.has_issued("default")
     assert "is not used" not in logtext(rt, job)
 
 
 def test_a_swap_the_safety_net_finished_during_the_lock_wait_is_not_written_again(rt, monkeypatch):
-    cs = stage_v1_with_current_lagging(rt)
+    store = stage_v1_with_current_lagging(rt)
     real_locked = swap.locked
 
     @contextmanager
     def net_finishes_first(ctx, extra=()):
-        cs.activate("default", 1)  # the safety net held the locks first and completed v1
+        store.activate("default", 1)  # the safety net held the locks first and completed v1
         with real_locked(ctx, extra):
             yield
 
     monkeypatch.setattr(swap, "locked", net_finishes_first)
     job = rt.runner.run_inline("cert.issue", {"name": "default", "when_due": True}, actor="system")
     assert job.status == "succeeded", job.error
-    assert cs.versions() == [1] and current(cs) == "v1" and not cs.has_issued("default")
+    assert store.versions() == [1] and current(store) == "v1" and not store.has_issued("default")
     assert "already stored as v1" in logtext(rt, job)
 
 
@@ -564,10 +564,10 @@ def test_a_failed_swap_keeps_the_certificate_once_and_discards_it_the_second_tim
         raise swap.SwapError("the edge does not serve the new certificate")
 
     monkeypatch.setattr(swap, "run", broken)
-    cs = CertStore(rt)
-    assert run(rt).status == "failed" and cs.has_issued("default")  # a transient failure keeps it
-    assert jobs.in_backoff(rt) and not jobs.swap_pending(cs, "default")
-    assert run(rt).status == "failed" and not cs.has_issued("default")
+    store = CertStore(rt)
+    assert run(rt).status == "failed" and store.has_issued("default")  # a transient failure keeps it
+    assert jobs.in_backoff(rt) and not jobs.swap_pending(store, "default")
+    assert run(rt).status == "failed" and not store.has_issued("default")
     assert len(rt.docker.lego_runs) == 1 and jobs.in_backoff(rt)
 
 
@@ -588,8 +588,8 @@ def test_a_consumer_failure_after_the_swap_removes_the_stored_copy(rt, monkeypat
 
     monkeypatch.setattr(swap, "run", consumer_fails)
     job = run(rt)
-    cs = CertStore(rt)
-    assert job.status == "failed" and cs.active() == 1 and not cs.has_issued("default")
+    store = CertStore(rt)
+    assert job.status == "failed" and store.active() == 1 and not store.has_issued("default")
     assert "its staged copy is removed" in logtext(rt, job)
 
 
@@ -705,10 +705,10 @@ def test_a_staged_next_tlsa_key_is_swapped_in_and_rotated(rt, monkeypatch):
 
 
 def test_one_certificate_failing_in_the_start_hook_does_not_skip_another(rt, monkeypatch):
-    cs = CertStore(rt)
+    store = CertStore(rt)
     crt, key = throwaway_bundle(NAMES)
     for name in ("broken", "default"):
-        cs.stage_issued(name, crt, key, {"staging": True})
+        store.stage_issued(name, crt, key, {"staging": True})
     seen = []
 
     def queue(rt_, name, actor="operator", when_due=False):
@@ -725,19 +725,19 @@ def test_one_certificate_failing_in_the_start_hook_does_not_skip_another(rt, mon
 def test_the_staged_certificate_is_ignored_by_version_listing_and_prune(rt):
     for _ in range(3):
         seed(rt)
-    cs = CertStore(rt)
+    store = CertStore(rt)
     crt, key = throwaway_bundle(NAMES)
-    cs.stage_issued("default", crt, key, {"staging": True})
-    assert cs.versions() == [2, 3]  # prune kept two versions
-    cs.prune("default")
-    assert cs.has_issued("default") and cs.staged_issued("default").fullchain == crt
-    assert cs.versions() == [2, 3]
+    store.stage_issued("default", crt, key, {"staging": True})
+    assert store.versions() == [2, 3]  # prune kept two versions
+    store.prune("default")
+    assert store.has_issued("default") and store.staged_issued("default").fullchain == crt
+    assert store.versions() == [2, 3]
 
 
 def test_a_failed_restage_keeps_the_bundle_staged_before(rt, monkeypatch):
-    cs = CertStore(rt)
+    store = CertStore(rt)
     old_crt, old_key = throwaway_bundle(NAMES)
-    cs.stage_issued("default", old_crt, old_key, {"staging": True})
+    store.stage_issued("default", old_crt, old_key, {"staging": True})
     real = Path.rename
 
     def rename(self, target):
@@ -748,20 +748,20 @@ def test_a_failed_restage_keeps_the_bundle_staged_before(rt, monkeypatch):
     monkeypatch.setattr(Path, "rename", rename)
     crt, key = throwaway_bundle(NAMES)
     with pytest.raises(OSError):
-        cs.stage_issued("default", crt, key, {"staging": True})
+        store.stage_issued("default", crt, key, {"staging": True})
     monkeypatch.setattr(Path, "rename", real)
-    assert cs.staged_issued("default").fullchain == old_crt
-    assert sorted(p.name for p in (cs.root / "default").iterdir() if p.name.startswith(".issued")) == []
+    assert store.staged_issued("default").fullchain == old_crt
+    assert sorted(p.name for p in (store.root / "default").iterdir() if p.name.startswith(".issued")) == []
 
 
 def test_clearing_the_staged_bundle_removes_half_written_copies(rt):
-    cs = CertStore(rt)
+    store = CertStore(rt)
     crt, key = throwaway_bundle(NAMES)
-    cs.stage_issued("default", crt, key, {"staging": True})
-    base = cs.root / "default"
+    store.stage_issued("default", crt, key, {"staging": True})
+    base = store.root / "default"
     for left in (".issued.tmp-0001", ".issued.old-0002"):  # a death between the two renames leaves these
         (base / left).mkdir()
         (base / left / "privkey.pem").write_bytes(key)
-    cs.clear_issued("default")
-    assert not cs.has_issued("default")
+    store.clear_issued("default")
+    assert not store.has_issued("default")
     assert [p.name for p in base.iterdir() if p.name.startswith(".issued")] == []

@@ -3,21 +3,21 @@
 Notes
 -----
 ntfy is provisioned by its config file alone (no exec into the container, no API call): the ``admin`` user and the
-publish-only ``cs-bot`` user are ``auth-users``, ``cs-bot`` may only write ``cs-*`` topics (``auth-access``) and holds
+publish-only ``hull-bot`` user are ``auth-users``, ``hull-bot`` may only write ``hull-*`` topics (``auth-access``) and holds
 one token (``auth-tokens``). ntfy accepts a token only as ``tk_`` plus 29 characters of ``[-_A-Za-z0-9]``, which StackHull's
 own secret generator does not make, so ``pre_install`` makes it (once: a redeploy never changes it).
 
-``cs-bot`` has no password anyone can use. StackHull only ever sends its token, so its ``auth-users`` entry holds a
+``hull-bot`` has no password anyone can use. StackHull only ever sends its token, so its ``auth-users`` entry holds a
 bcrypt-shaped hash of nothing: 53 characters made from the token with HMAC-SHA-512, which no password hashes to, and
-which is not the admin hash (the admin password therefore never logs in as ``cs-bot``). ntfy takes a hash by its
+which is not the admin hash (the admin password therefore never logs in as ``hull-bot``). ntfy takes a hash by its
 shape alone (the ``$2a$`` prefix, a cost of at least 10 and 53 characters of the bcrypt alphabet) and only compares
 it at a login, where it matches nothing. A hook may not import ``bcrypt``, and a derived secret would need the
 password stored, so the value is computed and stored nowhere: the same token always gives the same line, a redeploy
 changes nothing, and an upgraded install switches to it at the next ``configure`` with no step for the operator.
 
 ``files/server.yml.j2`` is rendered by the install before ``pre_install`` runs, when the token does not exist yet:
-that first render is the safe deny-all config with the admin login alone (no ``cs-bot``, no rule, no token). The hook
-renders the same template again with the token and the ``cs-bot`` hash, and the stack keeps a hook-written file, so
+that first render is the safe deny-all config with the admin login alone (no ``hull-bot``, no rule, no token). The hook
+renders the same template again with the token and the ``hull-bot`` hash, and the stack keeps a hook-written file, so
 the hook owns ``server.yml`` from then on. ``configure`` renders it again on every redeploy, so a template that
 changed with a StackHull update reaches ntfy; a changed file restarts the container here (a ``configure`` write is never
 followed by a restart). The public URL is an env var of the container, not a line of this file, so a changed domain
@@ -38,6 +38,7 @@ import hmac
 import re
 import secrets
 
+from stackhull.core import naming
 import stackhull.links.observe as obs
 
 FILE = "server.yml"
@@ -45,7 +46,7 @@ TEMPLATE = "server.yml.j2"
 _ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
 _BCRYPT_ALPHABET = "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"  # bcrypt's own base 64
 _BOT_PREFIX = "$2a$12$"  # ntfy takes only ``$2a$`` (its own tools make that one), at cost 10 or more
-_BOT_LABEL = b"stackhull ntfy cs-bot: a hash that no password has"
+_BOT_LABEL = f"stackhull ntfy {naming.NTFY_USER}: a hash that no password has".encode()
 _TOKEN = re.compile(r"tk_[-_A-Za-z0-9]{29}")  # what ntfy accepts as an access token
 _BCRYPT = re.compile(r"\$2[aby]\$\d\d\$[./A-Za-z0-9]{53}")  # what ntfy accepts as a password hash
 
@@ -56,7 +57,7 @@ def _make_token() -> str:
 
 
 def _bot_hash(token: str) -> str:
-    """Return the bcrypt-shaped line value of ``cs-bot``: 53 characters from ``token`` that match no password.
+    """Return the bcrypt-shaped line value of ``hull-bot``: 53 characters from ``token`` that match no password.
 
     HMAC-SHA-512 gives 512 bits and 53 characters of base 64 take 318, so the value is the same on every render and
     differs per install. It is not a hash of anything: bcrypt has no known input for it, so the login is unusable and
@@ -81,15 +82,15 @@ def _token(ctx) -> str:
 
 
 def _render(ctx) -> bool:
-    """Write the full ``server.yml`` (it holds the admin hash, ``cs-bot``'s and the token); return whether it changed."""
+    """Write the full ``server.yml`` (it holds the admin hash, ``hull-bot``'s and the token); return whether it changed."""
     digest, token = ctx.secrets.get("admin_password_hash").reveal(), _token(ctx)
     if not _BCRYPT.fullmatch(digest):
         raise ValueError("ntfy: the stored admin password hash is not a bcrypt hash")
     if not _TOKEN.fullmatch(token):
         raise ValueError("ntfy: the stored token is not tk_ and 29 characters of [-_A-Za-z0-9]")
     bot = _bot_hash(token)
-    if not _BCRYPT.fullmatch(bot) or bot == digest:  # never the admin's: the admin password must not log in as cs-bot
-        raise ValueError("ntfy: the cs-bot hash is not a bcrypt-shaped value of its own")
+    if not _BCRYPT.fullmatch(bot) or bot == digest:  # never the admin's: the admin password must not log in as hull-bot
+        raise ValueError("ntfy: the hull-bot hash is not a bcrypt-shaped value of its own")
     return ctx.files.render("stack", FILE, TEMPLATE, secret=True, admin_hash=digest, bot_hash=bot, token=token,
                             exposure=ctx.app.exposure)  # fmt: skip
 

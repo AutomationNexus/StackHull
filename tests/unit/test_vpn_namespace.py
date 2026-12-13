@@ -1,6 +1,6 @@
 """A VPN app shares gluetun's network namespace, so a replaced gluetun strands it until it restarts.
 
-The gluetun is always the shared ``cs-vpn-gluetun``; only a recorded member has its namespace.
+The gluetun is always the shared ``hull-vpn-gluetun``; only a recorded member has its namespace.
 """
 
 from __future__ import annotations
@@ -47,17 +47,17 @@ def stamp(docker, name, value):
 
 
 def pair(docker, app_stamp, side_stamp, **kw):
-    docker.add_container("cs-web", project="cs-web", service="web", **kw)
+    docker.add_container("hull-web", project="hull-web", service="web", **kw)
     docker.add_container(
-        "cs-vpn-gluetun", project="cs-vpn", service="vpn-gluetun", **kw
+        "hull-vpn-gluetun", project="hull-vpn", service="vpn-gluetun", **kw
     )
-    stamp(docker, "cs-web", app_stamp)
-    stamp(docker, "cs-vpn-gluetun", side_stamp)
+    stamp(docker, "hull-web", app_stamp)
+    stamp(docker, "hull-vpn-gluetun", side_stamp)
 
 
 @pytest.fixture
 def member(monkeypatch):
-    """The app is on the last ``cs-vpn`` render's member list."""
+    """The app is on the last ``hull-vpn`` render's member list."""
     monkeypatch.setattr(health, "on_shared", lambda r, app_id: True)
 
 
@@ -119,10 +119,10 @@ def rt(life, server, monkeypatch):
 
 def test_a_recreated_gluetun_restarts_the_app_and_never_runs_up(rt):
     docker = rt.docker
-    docker.add_container("cs-vpn-gluetun", project="cs-vpn", service="vpn-gluetun")
-    stamp(docker, "cs-web", "2000-01-01T00:00:00Z")
+    docker.add_container("hull-vpn-gluetun", project="hull-vpn", service="vpn-gluetun")
+    stamp(docker, "hull-web", "2000-01-01T00:00:00Z")
     stamp(
-        docker, "cs-vpn-gluetun", "2000-01-02T00:00:00Z"
+        docker, "hull-vpn-gluetun", "2000-01-02T00:00:00Z"
     )  # newer than the app's start
     assert namespace_stale(rt, "web")
     docker.calls.clear()
@@ -136,8 +136,8 @@ def test_a_recreated_gluetun_restarts_the_app_and_never_runs_up(rt):
 
 
 def test_a_current_namespace_is_left_alone(rt):
-    rt.docker.add_container("cs-vpn-gluetun", project="cs-vpn", service="vpn-gluetun")
-    stamp(rt.docker, "cs-vpn-gluetun", "2000-01-01T00:00:00Z")
+    rt.docker.add_container("hull-vpn-gluetun", project="hull-vpn", service="vpn-gluetun")
+    stamp(rt.docker, "hull-vpn-gluetun", "2000-01-01T00:00:00Z")
     rt.docker.calls.clear()
     fix_namespace(StubCtx(rt), "web")
     assert rt.docker.calls == [] or all(
@@ -146,10 +146,10 @@ def test_a_current_namespace_is_left_alone(rt):
 
 
 def test_a_restart_that_leaves_the_app_stale_fails(rt):
-    rt.docker.add_container("cs-vpn-gluetun", project="cs-vpn", service="vpn-gluetun")
-    stamp(rt.docker, "cs-web", "2000-01-01T00:00:00Z")
-    stamp(rt.docker, "cs-vpn-gluetun", "2000-01-02T00:00:00Z")
-    rt.docker.freeze_restart("cs-web")
+    rt.docker.add_container("hull-vpn-gluetun", project="hull-vpn", service="vpn-gluetun")
+    stamp(rt.docker, "hull-web", "2000-01-01T00:00:00Z")
+    stamp(rt.docker, "hull-vpn-gluetun", "2000-01-02T00:00:00Z")
+    rt.docker.freeze_restart("hull-web")
     with pytest.raises(
         LifecycleError, match="did not restart onto the new VPN namespace"
     ):
@@ -179,9 +179,9 @@ def test_doctor_reports_a_stale_namespace_and_a_missing_tun(rt):
     assert preflight.check_vpn_tun(ctx).status == "ok"
     ok = preflight.check_vpn_namespace(ctx)
     assert ok.status == "ok"
-    rt.docker.add_container("cs-vpn-gluetun", project="cs-vpn", service="vpn-gluetun")
-    stamp(rt.docker, "cs-web", "2000-01-01T00:00:00Z")
-    stamp(rt.docker, "cs-vpn-gluetun", "2000-01-02T00:00:00Z")
+    rt.docker.add_container("hull-vpn-gluetun", project="hull-vpn", service="vpn-gluetun")
+    stamp(rt.docker, "hull-web", "2000-01-01T00:00:00Z")
+    stamp(rt.docker, "hull-vpn-gluetun", "2000-01-02T00:00:00Z")
     stale = preflight.check_vpn_namespace(ctx)
     assert stale.status == "warn" and "web" in stale.summary
     missing = SimpleNamespace(
@@ -228,16 +228,16 @@ def gate(monkeypatch):
     docker = ProbeDocker()
     docker.network_create(NET, driver="bridge", enable_ipv6=False, ipam=[], labels={})
     docker.add_container(
-        "cs-prowlarr", project="cs-prowlarr", service="prowlarr",
-        inspect_extra={"HostConfig": {"NetworkMode": "container:cs-vpn-gluetun"}},
+        "hull-prowlarr", project="hull-prowlarr", service="prowlarr",
+        inspect_extra={"HostConfig": {"NetworkMode": "container:hull-vpn-gluetun"}},
     )  # joins no network: it lives in the shared gluetun's namespace
     docker.add_container(
-        "cs-vpn-gluetun",
-        project="cs-vpn",
+        "hull-vpn-gluetun",
+        project="hull-vpn",
         service="vpn-gluetun",
         networks=[NET],
     )
-    docker.set_health("cs-vpn-gluetun", "healthy")
+    docker.set_health("hull-vpn-gluetun", "healthy")
     rt = SimpleNamespace(docker=docker, settings=Settings(network={"name": NET}))
     monkeypatch.setattr(health, "vpn_enabled", lambda r, app_id: True)
     yield app, rt, srv
@@ -256,7 +256,7 @@ def test_the_probe_targets_the_gluetun_bridge_address_and_gluetun_health_comes_f
 
 def test_an_unhealthy_gluetun_fails_the_gate_before_the_app_is_probed(gate):
     app, rt, srv = gate
-    rt.docker.set_health("cs-vpn-gluetun", "unhealthy")
+    rt.docker.set_health("hull-vpn-gluetun", "unhealthy")
     srv.status = 500  # would fail too, but must not be reached
     result = probe_once(app, rt)
     assert not result.ok and result.detail.startswith("vpn sidecar:")
@@ -266,7 +266,7 @@ def test_an_unhealthy_gluetun_fails_the_gate_before_the_app_is_probed(gate):
 def test_a_failing_app_probe_also_logs_gluetuns_tail(gate):
     app, rt, srv = gate
     srv.status = 503
-    rt.docker.add_log_lines("cs-vpn-gluetun", ["tunnel up"])
+    rt.docker.add_log_lines("hull-vpn-gluetun", ["tunnel up"])
     lines: list[str] = []
     ctx = SimpleNamespace(runtime=rt, log=lines.append)
     now = [0.0]
@@ -277,7 +277,7 @@ def test_a_failing_app_probe_also_logs_gluetuns_tail(gate):
     with pytest.raises(HealthGateFailed):
         health_gate(ctx, app, timeout=20, clock=lambda: now[0], sleep=sleep)
     text = "\n".join(lines)
-    assert "log lines of cs-vpn-gluetun" in text and "tunnel up" in text
+    assert "log lines of hull-vpn-gluetun" in text and "tunnel up" in text
 
 
 def test_a_vpn_app_without_any_address_reports_it(gate):
@@ -285,7 +285,7 @@ def test_a_vpn_app_without_any_address_reports_it(gate):
         gate  # gluetun's own check passes, but the app has no network and gluetun is absent
     )
     rt2 = SimpleNamespace(docker=ProbeDocker(), settings=rt.settings)
-    rt2.docker.add_container("cs-prowlarr", project="cs-prowlarr", service="prowlarr")
+    rt2.docker.add_container("hull-prowlarr", project="hull-prowlarr", service="prowlarr")
     result = probe_once(app, rt2)
     assert not result.ok
 
@@ -296,10 +296,10 @@ def test_a_saved_vpn_no_redeploy_applied_yet_does_not_send_the_probe_to_a_missin
     app, rt, _ = gate
     rt2 = SimpleNamespace(docker=ProbeDocker(), settings=rt.settings)
     rt2.docker.network_create(NET, driver="bridge", enable_ipv6=False, ipam=[], labels={})
-    rt2.docker.add_container("cs-prowlarr", project="cs-prowlarr", service="prowlarr", networks=[NET],
+    rt2.docker.add_container("hull-prowlarr", project="hull-prowlarr", service="prowlarr", networks=[NET],
                              inspect_extra={"HostConfig": {"NetworkMode": NET}})  # fmt: skip
     result = probe_once(app, rt2)
     assert result.ok, result.detail
-    rt2.docker.containers["cs-prowlarr"].inspect_extra = {"HostConfig": {"NetworkMode": "container:" + "0" * 64}}
+    rt2.docker.containers["hull-prowlarr"].inspect_extra = {"HostConfig": {"NetworkMode": "container:" + "0" * 64}}
     result = probe_once(app, rt2)  # in a gluetun's namespace: the sidecar is probed (and is missing)
-    assert not result.ok and result.detail == "vpn sidecar: container cs-vpn-gluetun does not exist"
+    assert not result.ok and result.detail == "vpn sidecar: container hull-vpn-gluetun does not exist"

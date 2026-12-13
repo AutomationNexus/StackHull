@@ -1,11 +1,11 @@
-name: cs-stash
+name: hull-stash
 networks:
   stackhull:
     external: true
     name: stackhull
 services:
   stash:
-    container_name: cs-stash
+    container_name: hull-stash
     devices:
     - /dev/dri:/dev/dri
     environment:
@@ -21,7 +21,7 @@ services:
       io.stackhull.app: stash
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:f198f20fde8d1fe8784f59a1f2f5166b8ddbc30641ab321737640f770aab302c
+      io.stackhull.render-hash: sha256:70b5cff042fde4728fd824484fcd96ed240451ad3a91a5abecaa0cc789ec62bb
       io.stackhull.rev: '1'
       io.stackhull.service: stash
       io.stackhull.tag: v0.32.0

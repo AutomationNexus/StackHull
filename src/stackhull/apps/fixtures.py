@@ -1,4 +1,4 @@
-"""The dev fixture apps dir: ``cs.toml [dev] fixture_apps_dir``.
+"""The dev fixture apps dir: ``hull.toml [dev] fixture_apps_dir``.
 
 Off by default. Read once at daemon start and by the in-process CLI commands; never part of the
 settings model, the API or an installer. The chain is checked with ``lstat`` (no symlinks, root
@@ -131,10 +131,10 @@ def check_fixture_apps(ctx: CheckContext) -> CheckResult | None:
     data = {"dir": state.dir, "ids": list(state.ids), "problems": list(state.problems)}
     if state.problems:
         return CheckResult("dev.fixture_apps", "fail", f"fixture apps refused: {'; '.join(state.problems)}",
-                           "Fix the path, or remove [dev] fixture_apps_dir from cs.toml.", data)
+                           "Fix the path, or remove [dev] fixture_apps_dir from hull.toml.", data)
     return CheckResult("dev.fixture_apps", "warn",
                        f"dev fixture apps loaded from {state.dir}: {', '.join(state.ids) or 'none'}",
-                       "Remove [dev] fixture_apps_dir from cs.toml on a production host.", data)
+                       "Remove [dev] fixture_apps_dir from hull.toml on a production host.", data)
 
 
 register_check("dev.fixture_apps", check_fixture_apps, order=70, phases=["doctor"])

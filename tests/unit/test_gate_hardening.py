@@ -91,34 +91,34 @@ def test_listen_check_honours_an_allow_extra(tmp_path):
 
 
 INSPECT = [
-    {"Name": "/cs-sonarr", "HostConfig": {"PidsLimit": 1024, "SecurityOpt": ["no-new-privileges:true"]},
+    {"Name": "/hull-sonarr", "HostConfig": {"PidsLimit": 1024, "SecurityOpt": ["no-new-privileges:true"]},
      "State": {"Health": {"Status": "healthy"}}},
-    {"Name": "/cs-immich", "HostConfig": {"PidsLimit": 0, "SecurityOpt": []},
+    {"Name": "/hull-immich", "HostConfig": {"PidsLimit": 0, "SecurityOpt": []},
      "State": {"Health": {"Status": "healthy"}}},
-    {"Name": "/cs-qbittorrent", "HostConfig": {"PidsLimit": 1024, "SecurityOpt": ["no-new-privileges:true"]},
+    {"Name": "/hull-qbittorrent", "HostConfig": {"PidsLimit": 1024, "SecurityOpt": ["no-new-privileges:true"]},
      "State": {"Health": {"Status": "unhealthy"}}},
 ]
 
 
 def test_inspect_hardening_reports_a_missing_default_and_a_missing_no_new_privileges():
     probe = _load("hardening_probe")
-    docs = [d for d in INSPECT if d["Name"] == "/cs-sonarr"]
+    docs = [d for d in INSPECT if d["Name"] == "/hull-sonarr"]
     assert probe.inspect_hardening(docs, opt_outs={}, default_pids=1024) == ([], False)
     # drop no-new-privileges from sonarr: flagged; qBittorrent's unhealthy state: flagged
-    broken = [json.loads(json.dumps(d)) for d in INSPECT if d["Name"] != "/cs-immich"]
+    broken = [json.loads(json.dumps(d)) for d in INSPECT if d["Name"] != "/hull-immich"]
     broken[0]["HostConfig"]["SecurityOpt"] = []
     lines, bad = probe.inspect_hardening(broken, opt_outs={}, default_pids=1024)
     assert bad is True
-    assert any("cs-sonarr" in line and "no-new-privileges" in line for line in lines), lines
-    assert any("cs-qbittorrent" in line and "unhealthy" in line for line in lines), lines
+    assert any("hull-sonarr" in line and "no-new-privileges" in line for line in lines), lines
+    assert any("hull-qbittorrent" in line and "unhealthy" in line for line in lines), lines
 
 
 def test_inspect_hardening_honours_a_per_manifest_opt_out():
     probe = _load("hardening_probe")
-    docs = [d for d in INSPECT if d["Name"] == "/cs-immich"]
+    docs = [d for d in INSPECT if d["Name"] == "/hull-immich"]
     without = probe.inspect_hardening(docs, opt_outs={}, default_pids=1024)
     assert without[1] is True
-    with_opt_out = probe.inspect_hardening(docs, opt_outs={"cs-immich": {
+    with_opt_out = probe.inspect_hardening(docs, opt_outs={"hull-immich": {
         "pids_limit": None, "no_new_privileges": False}}, default_pids=1024)
     assert with_opt_out == ([], False)
 
@@ -242,10 +242,10 @@ def test_the_jobs_connection_is_read_only(tmp_path):
 
 def test_namespace_ok_stale_gone():
     probe = _load("hardening_probe")
-    tunnel = {"Id": "c0ffee", "Name": "/cs-vpn-gluetun"}
+    tunnel = {"Id": "c0ffee", "Name": "/hull-vpn-gluetun"}
     members = {
         "ok-one": {"HostConfig": {"NetworkMode": "container:c0ffee"}},
-        "ok-by-name": {"HostConfig": {"NetworkMode": "container:cs-vpn-gluetun"}},
+        "ok-by-name": {"HostConfig": {"NetworkMode": "container:hull-vpn-gluetun"}},
         "stale": {"HostConfig": {"NetworkMode": "container:deadbeef"}},
         "gone": {"HostConfig": {"NetworkMode": "bridge"}},
     }
@@ -262,7 +262,7 @@ def test_namespace_compares_started_at_with_the_tunnel():
         return {"HostConfig": {"NetworkMode": "container:c0ffee"},
                 "State": {"Status": status, "StartedAt": started}}
 
-    tunnel = {"Id": "c0ffee", "Name": "/cs-vpn-gluetun",
+    tunnel = {"Id": "c0ffee", "Name": "/hull-vpn-gluetun",
               "State": {"Status": "running", "StartedAt": "2026-12-05T22:00:00.5Z"}}
     members = {
         "before": doc("2026-12-05T21:59:59.999999999Z"),
@@ -308,12 +308,12 @@ def test_the_probe_help_exits_zero():
 def test_the_driver_refuses_without_the_sandbox_flag():
     text = (GATE / "hardening_gate.sh").read_bytes().replace(CRLF, LF)
     res = subprocess.run(["bash", "-s"], input=text, capture_output=True, check=False,
-                         env={**os.environ, "CS_GATE_SANDBOX": ""})
+                         env={**os.environ, "HULL_GATE_SANDBOX": ""})
     assert res.returncode == 2, res.stderr[:300]
-    assert b"CS_GATE_SANDBOX=1" in res.stderr
+    assert b"HULL_GATE_SANDBOX=1" in res.stderr
 
 
-def test_every_docker_and_cs_call_in_the_driver_is_bounded():
+def test_every_docker_and_hull_call_in_the_driver_is_bounded():
     text = (GATE / "hardening_gate.sh").read_text(encoding="utf-8")
     offenders = []
     for n, line in enumerate(text.splitlines(), 1):
@@ -324,7 +324,7 @@ def test_every_docker_and_cs_call_in_the_driver_is_bounded():
                 or '"$CS"' in code)
         if runs and "timeout " not in code:
             offenders.append(f"{n}: {line.strip()}")
-    assert offenders == [], "\n".join(offenders)  # a wedged docker or cs call never hangs the gate
+    assert offenders == [], "\n".join(offenders)  # a wedged docker or hull call never hangs the gate
 
 
 def test_the_outer_scan_and_the_delegated_gate_are_bounded_too():
@@ -350,10 +350,10 @@ def test_vpn_self_heal_never_passes_namespace_over_zero_members():
 def test_an_unknown_step_name_exits_2_before_any_step_runs():
     text = (GATE / "hardening_gate.sh").read_bytes().replace(CRLF, LF)
     # the variables go in with the script itself: a bash that is a Windows launcher would not forward the environment
-    exports = b"export CS_GATE_SANDBOX=1 CS_GATE_STEPS=baseline,A3\n"
+    exports = b"export HULL_GATE_SANDBOX=1 HULL_GATE_STEPS=baseline,A3\n"
     res = subprocess.run(["bash", "-s"], input=exports + text, capture_output=True, check=False)
     assert res.returncode == 2, res.stderr[:300]
-    assert b"unknown step name(s) in CS_GATE_STEPS: A3" in res.stderr
+    assert b"unknown step name(s) in HULL_GATE_STEPS: A3" in res.stderr
     assert b"valid steps:" in res.stderr
     assert res.stdout == b""
 
@@ -361,22 +361,22 @@ def test_an_unknown_step_name_exits_2_before_any_step_runs():
 @pytest.mark.skipif(shutil.which("bash") is None, reason="no bash on this host")
 def test_a_space_separated_step_list_is_refused_not_silently_empty():
     text = (GATE / "hardening_gate.sh").read_bytes().replace(CRLF, LF)
-    exports = b"export CS_GATE_SANDBOX=1 CS_GATE_STEPS='baseline listeners'\n"
+    exports = b"export HULL_GATE_SANDBOX=1 HULL_GATE_STEPS='baseline listeners'\n"
     res = subprocess.run(["bash", "-s"], input=exports + text, capture_output=True, check=False)
     assert res.returncode == 2, res.stderr[:300]
-    assert b"unknown step name(s) in CS_GATE_STEPS: baseline listeners" in res.stderr
+    assert b"unknown step name(s) in HULL_GATE_STEPS: baseline listeners" in res.stderr
     assert res.stdout == b""
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="no bash on this host")
 def test_an_empty_entry_in_the_step_list_is_ignored():
     text = (GATE / "hardening_gate.sh").read_bytes().replace(CRLF, LF)
-    exports = b"export CS_GATE_SANDBOX=1 CS_GATE_STEPS=baseline,,listeners\nunset CS_GATE_CS\n"
+    exports = b"export HULL_GATE_SANDBOX=1 HULL_GATE_STEPS=baseline,,listeners\nunset HULL_GATE_BIN\n"
     res = subprocess.run(["bash", "-s"], input=exports + text, capture_output=True, check=False)
     assert b"unknown step name" not in res.stderr
-    assert b"CS_GATE_CS" in res.stderr  # got past the step check to the first required setting
+    assert b"HULL_GATE_BIN" in res.stderr  # got past the step check to the first required setting
 
 
 def test_the_delegated_gates_do_not_inherit_this_gates_step_list():
     text = (GATE / "hardening_gate.sh").read_text(encoding="utf-8")
-    assert 'env -u CS_GATE_STEPS timeout 3600 bash "$SCRIPT_DIR/$f"' in text
+    assert 'env -u HULL_GATE_STEPS timeout 3600 bash "$SCRIPT_DIR/$f"' in text

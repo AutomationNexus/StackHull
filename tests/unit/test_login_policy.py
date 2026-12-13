@@ -327,12 +327,12 @@ def test_an_operator_choice_is_kept_and_never_retried(world):
 
 def test_a_stopped_app_is_left_pending_and_retried(world):
     up(world)
-    world.rt.docker.containers["cs-policy"].status = "exited"
+    world.rt.docker.containers["hull-policy"].status = "exited"
     world.status = "on"
     world.run()
     assert world.rows() == {"policy": {"state": "pending", "detail": "not running"}}
     assert world.edge == [] and world.probes == []
-    world.rt.docker.containers["cs-policy"].status = "running"
+    world.rt.docker.containers["hull-policy"].status = "running"
     world.run()
     assert world.edge == [("policy", "app")] and world.probes == ["policy"]
 
@@ -486,7 +486,7 @@ def _keep(w, event):
 def up(w, mode="sso", *, app="policy"):
     """Install ``app`` at ``mode`` with its main container running."""
     install(w.rt, app, auth_mode=mode)
-    w.rt.docker.add_container(f"cs-{app}", project=f"cs-{app}", service="main")
+    w.rt.docker.add_container(f"hull-{app}", project=f"hull-{app}", service="main")
 
 
 def activity(rt):

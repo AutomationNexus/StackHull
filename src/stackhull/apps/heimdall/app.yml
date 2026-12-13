@@ -22,7 +22,7 @@ containers:
       - { kind: config, subpath: config, target: /config }
 capabilities: [vpn]
 # no login enabled by StackHull (upstream has an optional htpasswd / Laravel login that is off here): a LAN port
-# would skip the CS sign-in, so it is internal-only or on the domain
+# would skip the StackHull sign-in, so it is internal-only or on the domain
 exposure: { default: domain, allowed: [internal, domain] }
 auth: { default: sso }
 health: { http: { container: main, port: 80, path: /, expect: [200, "3xx"] }, timeout: 120 }

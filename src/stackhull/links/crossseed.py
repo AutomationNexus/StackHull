@@ -3,8 +3,9 @@
 Notes
 -----
 Everything here is text work: no JavaScript is run or parsed beyond the
-string-literal scan of ``split_user``. The managed region is strict JSON between ``/* BEGIN CS MANAGED */`` and
-``/* END CS MANAGED */`` and is re-serialised with sorted keys and two-space indent, so a no-op gives the same bytes.
+string-literal scan of ``split_user``. The managed region is strict JSON between ``/* BEGIN HULL MANAGED */`` and
+``/* END HULL MANAGED */`` (a block written before the rename is read and rewritten under the current
+markers) and is re-serialised with sorted keys and two-space indent, so a no-op gives the same bytes.
 """
 
 from __future__ import annotations
@@ -20,7 +21,12 @@ from stackhull.links.harvest import crossseed_candidates
 from stackhull.storage import layout
 from stackhull.storage.ownership import Chown
 
-BLOCK = re.compile(re.escape(naming.CROSSSEED_BEGIN) + r"(.*?)" + re.escape(naming.CROSSSEED_END), re.S)
+BLOCK = re.compile(
+    "(?:" + "|".join(re.escape(m) for m in (naming.CROSSSEED_BEGIN, naming.OLD_CROSSSEED_BEGIN)) + ")"
+    r"(.*?)"
+    "(?:" + "|".join(re.escape(m) for m in (naming.CROSSSEED_END, naming.OLD_CROSSSEED_END)) + ")",
+    re.S,
+)
 ALIASES = frozenset({"qbittorrent", "sonarr", "radarr", "prowlarr"})  # providers crossseed links to; v1 names differ in case
 LISTS = ("torrentClients", "sonarr", "radarr", "torznab")
 _EXPORT = re.compile(r"\bmodule\.exports\b")
@@ -41,7 +47,7 @@ def fresh(api_key: str) -> dict[str, Any]:
 
     ``linkDirs`` stays empty while ``action`` is ``save`` (cross-seed logs an error for both); the
     torrent-client link sets it with ``inject``, and ``useClientTorrents`` with ``torrentDir: null``. The
-    block owns ``useClientTorrents`` outright: ``...cs`` wins over ``user``, so a v1 file's own value cannot clash.
+    block owns ``useClientTorrents`` outright: ``...hull`` wins over ``user``, so a v1 file's own value cannot clash.
     """
     return {"action": "save", "apiKey": api_key, "dataDirs": [], "linkDirs": [],
             "linkType": "hardlink", "outputDir": "/cross-seeds", "radarr": [], "sonarr": [], "torznab": [],
@@ -107,9 +113,12 @@ def parse(text: str) -> dict[str, Any] | None:
 
 
 def replace(text: str, block: dict[str, Any]) -> str:
-    """``text`` with the managed region rewritten."""
+    """``text`` with the managed region rewritten under the current markers."""
     m = BLOCK.search(text)
-    return text[: m.start(1)] + region(block) + text[m.end(1):] if m else text
+    if not m:
+        return text
+    # normalise a pre-rename marker pair on the first rewrite
+    return text[: m.start()] + naming.CROSSSEED_BEGIN + region(block) + naming.CROSSSEED_END + text[m.end():]
 
 
 def host(entry: str) -> str:

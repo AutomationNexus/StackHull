@@ -174,7 +174,7 @@ def _login(env: Env, user: str, password: str, webui: int = QBIT_PORT) -> bool:
 
 
 QBIT_CHECKLIST = ("qbittorrent: no v1 password candidate matched; record the WebUI password v1 uses with "
-                  "`cs credentials set qbittorrent webui_password --current` (or Credentials, current), "
+                  "`hull credentials set qbittorrent webui_password --current` (or Credentials, current), "
                   "then resume the apply")
 
 

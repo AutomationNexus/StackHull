@@ -1,4 +1,4 @@
-/* The switch dialog: the same preview the CLI prints for `cs switch`, then a confirm that repeats the
+/* The switch dialog: the same preview the CLI prints for `hull switch`, then a confirm that repeats the
    preview's hash. A 409 `preview_stale` means the world moved since the preview: it is reloaded, not retried.
    The re-auth prompt is the client's. The job that the confirm queues is followed by the caller (JobView).
    the target is a new install, so a risky placement of it (a LAN port with no login, a domain with no sign-in

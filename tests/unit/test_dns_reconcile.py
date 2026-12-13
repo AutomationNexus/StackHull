@@ -10,6 +10,7 @@ import pytest
 from _dns_helpers import PANEL, TOKEN, V4, Z, Zone, client, contents, go, proven, setup, tag
 from _forward_helpers import A6, Host, widen
 
+from stackhull.core import naming
 from stackhull.core.jobs import JobEvent
 from stackhull.core.scheduler import Interval
 from stackhull.dns import reconcile, store
@@ -307,7 +308,7 @@ def test_nothing_secret_reaches_logs_activity_or_state(rt, monkeypatch, caplog):
     assert len(rows) == 3 and lines
     for secret in (TOKEN, Z, V4, A6, "198.51.100.9", "2001:db8"):
         assert secret not in text, secret
-    assert "cs.<zone>" in text or "old.<zone>" in text
+    assert f"{naming.PANEL_HOST_DEFAULT}.<zone>" in text or "old.<zone>" in text
 
 
 # -- job, schedule, triggers ---------------------------------------------------------------------------------
@@ -643,7 +644,7 @@ def test_the_restamp_path_refuses_a_row_that_is_not_a_restamp(rt):
     assert [c for c in zone.calls[before:] if c[0] != "GET"] == []
     assert res.rows == [{"item": body["item"], "status": "skipped",
                          "reason": "refused: the queued adopt is not a re-stamp; review it on its own "
-                                   "(`cs dns pending`)"}]  # fmt: skip
+                                   "(`hull dns pending`)"}]  # fmt: skip
     assert any("refused: the queued adopt is not a re-stamp" in line for line in lines)
     assert [q.id for q in store.list_pending(rt.db) if q.id == p.id] == [p.id]
     assert reconcile.restamp_pending(rt, [str(p.id)], client=client(zone)).applied == 0  # a queue id never matches

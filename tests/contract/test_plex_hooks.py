@@ -35,7 +35,7 @@ def cert(env):
 
 
 def started(env):
-    return env.rt.docker.inspect_container("cs-plex")["State"]["StartedAt"]
+    return env.rt.docker.inspect_container("hull-plex")["State"]["StartedAt"]
 
 
 def test_manifest_claim_is_one_shot_and_plex_provides_media_server():
@@ -109,10 +109,10 @@ def test_renew_sets_the_versioned_pfx_path_once_and_really_restarts(pilot):
 
 def test_renew_leaves_an_operator_stopped_plex_stopped(pilot):
     env = pilot("plex")
-    env.rt.docker.stop_container("cs-plex")
+    env.rt.docker.stop_container("hull-plex")
     res = phase(env, "on_cert_renew", cert(env), mode="reconcile", pfx="certs.pfx_passphrase")
     assert res.ok and not res.value.restarted and not env.plex.puts and not env.plex.requests
-    assert env.rt.docker.inspect_container("cs-plex")["State"]["Running"] is False
+    assert env.rt.docker.inspect_container("hull-plex")["State"]["Running"] is False
 
 
 def test_the_passphrase_and_token_never_reach_the_log(pilot):

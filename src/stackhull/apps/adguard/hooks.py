@@ -349,7 +349,7 @@ def _certs_mounted(ctx):
     return any(m.get("Destination") == CERTS for m in mounts)
 
 
-def _cs_path(path):
+def _our_path(path):
     """Whether ``path`` is a plain path under ``/opt/certs/`` (no ``.``/``..``/empty segment can climb out)."""
     path = str(path or "")
     if not path.startswith(f"{CERTS}/"):
@@ -360,33 +360,33 @@ def _cs_path(path):
 
 
 def _owner(tls):
-    """Who owns AdGuard's TLS settings (a status answer or the yaml ``tls`` block): ``cs``, ``none`` or ``foreign``.
+    """Who owns AdGuard's TLS settings (a status answer or the yaml ``tls`` block): ``ours``, ``none`` or ``foreign``.
 
     ``foreign``: a certificate or key of its own, enabled or not (a path outside ``/opt/certs/``, a pasted PEM, or
     a saved key). ``none``: switched on with no certificate and no key at all, a setup that never served anything,
-    which StackHull takes over (a v1 shape: on, a server name, 443/853/853, every certificate field empty). ``cs``: off
+    which StackHull takes over (a v1 shape: on, a server name, 443/853/853, every certificate field empty). ``ours``: off
     with nothing of its own, or on with StackHull's files.
     """
     cert, key = tls.get("certificate_path"), tls.get("private_key_path")
-    own_cert = bool(tls.get("certificate_chain")) or (bool(cert) and not _cs_path(cert))
+    own_cert = bool(tls.get("certificate_chain")) or (bool(cert) and not _our_path(cert))
     own_key = (
         bool(tls.get("private_key"))
         or bool(tls.get("private_key_saved"))
-        or (bool(key) and not _cs_path(key))
+        or (bool(key) and not _our_path(key))
     )
     if own_cert or own_key:
         return "foreign"
     if tls.get("enabled") and not cert:
         return "none"
-    return "cs"
+    return "ours"
 
 
 def _cs_enabled(tls):
     """Whether TLS is on with StackHull's own files (what needs releasing once the certificate is unmounted)."""
     return (
         bool(tls.get("enabled"))
-        and _owner(tls) == "cs"
-        and _cs_path(tls.get("certificate_path"))
+        and _owner(tls) == "ours"
+        and _our_path(tls.get("certificate_path"))
     )
 
 

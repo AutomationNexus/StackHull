@@ -39,7 +39,7 @@ def test_stack_of_is_the_group_for_every_stack_id(stack):
 
 
 def test_the_builtin_app_is_on_the_core_stack_not_cs_builtin():
-    # Traefik (group: builtin) lives on the core network and joins every stack network: there is no cs-builtin
+    # Traefik (group: builtin) lives on the core network and joins every stack network: there is no hull-builtin
     traefik = load_manifest(BUNDLED / "traefik" / "app.yml")
     assert stacknet.stack_of(traefik) == stacknet.CORE
     assert stacknet.stack_of(_manifest("builtin")) == stacknet.CORE
@@ -53,7 +53,7 @@ def test_stack_of_never_raises_without_a_group():
 
 
 def test_name_prefixes_a_stack_and_keeps_core():
-    assert [stacknet.name(s) for s in ("arr", "observe", "custom")] == ["cs-arr", "cs-observe", "cs-custom"]
+    assert [stacknet.name(s) for s in ("arr", "observe", "custom")] == ["hull-arr", "hull-observe", "hull-custom"]
     assert stacknet.name(stacknet.CORE) == stacknet.CORE  # the caller supplies the StackHull network's real name
     assert stacknet.name("arr", prefix="x-") == "x-arr"
 
@@ -68,7 +68,7 @@ def test_labels_and_is_ours():
 
 
 def test_is_ours_accepts_the_legacy_link_label_on_the_observe_stack():
-    # cs-observe IS the observe stack net; a network made earlier still carries the old link label,
+    # hull-observe IS the observe stack net; a network made earlier still carries the old link label,
     # and the migration recreates it with the stack label. One network, either label.
     legacy = {"Labels": {linknet.MANAGED_LABEL: "true", linknet.NETWORK_LABEL: "link:observe"}}
     assert stacknet.is_ours(legacy, "observe")
@@ -155,7 +155,7 @@ def test_no_row_joins_nothing():
 
 
 def test_a_link_to_the_builtin_app_joins_nothing():
-    # Traefik is on the core network and joins every stack net itself: there is no cs-builtin for a consumer to join
+    # Traefik is on the core network and joins every stack net itself: there is no hull-builtin for a consumer to join
     apps = {**APPS, "traefik": _manifest("builtin")}
     assert stacknet.memberships(apps, [_row("homepage", "traefik")])["homepage"] == frozenset()
 
@@ -192,52 +192,52 @@ def test_a_row_for_an_unknown_consumer_is_ignored():
 
 def test_fake_connect_adds_the_endpoint_with_aliases_and_addresses():
     fake = FakeDocker()
-    fake.add_network("cs-arr", subnets=["10.90.1.0/24"], enable_ipv6=True)
-    fake.add_container("cs-sonarr")
-    fake.network_connect("cs-arr", "cs-sonarr", aliases=["sonarr"], ipv4="10.90.1.5", ipv6="fd00::5")
-    endpoint = fake.inspect_container("cs-sonarr")["NetworkSettings"]["Networks"]["cs-arr"]
+    fake.add_network("hull-arr", subnets=["10.90.1.0/24"], enable_ipv6=True)
+    fake.add_container("hull-sonarr")
+    fake.network_connect("hull-arr", "hull-sonarr", aliases=["sonarr"], ipv4="10.90.1.5", ipv6="fd00::5")
+    endpoint = fake.inspect_container("hull-sonarr")["NetworkSettings"]["Networks"]["hull-arr"]
     assert endpoint["Aliases"] == ["sonarr"]
     assert endpoint["IPAddress"] == "10.90.1.5" and endpoint["GlobalIPv6Address"] == "fd00::5"
-    entry = next(iter(fake.network_inspect("cs-arr")["Containers"].values()))
-    assert (entry["Name"], entry["IPv4Address"], entry["IPv6Address"]) == ("cs-sonarr", "10.90.1.5", "fd00::5")
+    entry = next(iter(fake.network_inspect("hull-arr")["Containers"].values()))
+    assert (entry["Name"], entry["IPv4Address"], entry["IPv6Address"]) == ("hull-sonarr", "10.90.1.5", "fd00::5")
 
 
 def test_fake_connect_defaults_the_alias_to_the_container_name():
     fake = FakeDocker()
-    fake.add_network("cs-arr", subnets=["10.90.1.0/24"])
-    fake.add_container("cs-sonarr")
-    fake.network_connect("cs-arr", "cs-sonarr")
-    assert fake.inspect_container("cs-sonarr")["NetworkSettings"]["Networks"]["cs-arr"]["Aliases"] == ["cs-sonarr"]
+    fake.add_network("hull-arr", subnets=["10.90.1.0/24"])
+    fake.add_container("hull-sonarr")
+    fake.network_connect("hull-arr", "hull-sonarr")
+    assert fake.inspect_container("hull-sonarr")["NetworkSettings"]["Networks"]["hull-arr"]["Aliases"] == ["hull-sonarr"]
 
 
 def test_fake_connect_errors_on_an_unknown_container_or_network_or_a_second_attach():
     fake = FakeDocker()
-    fake.add_network("cs-arr", subnets=["10.90.1.0/24"])
-    fake.add_container("cs-sonarr")
+    fake.add_network("hull-arr", subnets=["10.90.1.0/24"])
+    fake.add_container("hull-sonarr")
     with pytest.raises(DockerError):
-        fake.network_connect("cs-arr", "ghost")
+        fake.network_connect("hull-arr", "ghost")
     with pytest.raises(DockerError):
-        fake.network_connect("cs-nope", "cs-sonarr")
-    fake.network_connect("cs-arr", "cs-sonarr")
+        fake.network_connect("hull-nope", "hull-sonarr")
+    fake.network_connect("hull-arr", "hull-sonarr")
     with pytest.raises(DockerError, match="already exists"):
-        fake.network_connect("cs-arr", "cs-sonarr")
+        fake.network_connect("hull-arr", "hull-sonarr")
     assert fake.calls[-1].method == "network_connect"
 
 
 def test_fake_disconnect_removes_the_endpoint_and_errors_when_not_attached():
     fake = FakeDocker()
-    fake.add_network("cs-arr", subnets=["10.90.1.0/24"])
-    fake.add_container("cs-sonarr")
-    fake.network_connect("cs-arr", "cs-sonarr")
-    fake.network_disconnect("cs-arr", "cs-sonarr")
-    assert "cs-arr" not in fake.inspect_container("cs-sonarr")["NetworkSettings"]["Networks"]
-    assert fake.network_inspect("cs-arr")["Containers"] == {}
+    fake.add_network("hull-arr", subnets=["10.90.1.0/24"])
+    fake.add_container("hull-sonarr")
+    fake.network_connect("hull-arr", "hull-sonarr")
+    fake.network_disconnect("hull-arr", "hull-sonarr")
+    assert "hull-arr" not in fake.inspect_container("hull-sonarr")["NetworkSettings"]["Networks"]
+    assert fake.network_inspect("hull-arr")["Containers"] == {}
     with pytest.raises(DockerError, match="not connected"):
-        fake.network_disconnect("cs-arr", "cs-sonarr")
+        fake.network_disconnect("hull-arr", "hull-sonarr")
     with pytest.raises(DockerError):
-        fake.network_disconnect("cs-nope", "cs-sonarr")
+        fake.network_disconnect("hull-nope", "hull-sonarr")
     with pytest.raises(DockerError):
-        fake.network_disconnect("cs-arr", "ghost")
+        fake.network_disconnect("hull-arr", "ghost")
 
 
 # -- the real controller's request shape -------------------------------------------------------------
@@ -268,10 +268,10 @@ class _Sdk:
 
 def test_the_real_network_connect_posts_the_endpoint_config():
     sdk = _Sdk()
-    Docker(client=sdk).network_connect("cs-arr", "cs-sonarr", aliases=("sonarr",),
+    Docker(client=sdk).network_connect("hull-arr", "hull-sonarr", aliases=("sonarr",),
                                        ipv4="10.90.1.5", ipv6="fd00::5", gw_priority=2)  # fmt: skip
-    assert sdk.api.posts == [("/networks/cs-arr/connect", {
-        "Container": "cs-sonarr",
+    assert sdk.api.posts == [("/networks/hull-arr/connect", {
+        "Container": "hull-sonarr",
         "EndpointConfig": {"Aliases": ["sonarr"],
                            "IPAMConfig": {"IPv4Address": "10.90.1.5", "IPv6Address": "fd00::5"},
                            "GwPriority": 2},
@@ -280,11 +280,11 @@ def test_the_real_network_connect_posts_the_endpoint_config():
 
 def test_the_real_network_connect_omits_unset_endpoint_fields():
     sdk = _Sdk()
-    Docker(client=sdk).network_connect("cs-arr", "cs-sonarr")
-    assert sdk.api.posts == [("/networks/cs-arr/connect", {"Container": "cs-sonarr", "EndpointConfig": {}})]
+    Docker(client=sdk).network_connect("hull-arr", "hull-sonarr")
+    assert sdk.api.posts == [("/networks/hull-arr/connect", {"Container": "hull-sonarr", "EndpointConfig": {}})]
 
 
 def test_the_real_network_disconnect_calls_the_sdk():
     sdk = _Sdk()
-    Docker(client=sdk).network_disconnect("cs-arr", "cs-sonarr", force=True)
-    assert sdk.api.disconnects == [("cs-sonarr", "cs-arr", True)]
+    Docker(client=sdk).network_disconnect("hull-arr", "hull-sonarr", force=True)
+    assert sdk.api.disconnects == [("hull-sonarr", "hull-arr", True)]

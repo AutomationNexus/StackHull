@@ -91,7 +91,7 @@ def test_the_view_has_the_refusal_code_and_the_risk_sentences(api):
     body = api.client().get(path("heimdall")).json()
     # heimdall has no login of its own, so its manifest no longer allows a LAN port at all
     assert [o["exposure"] for o in body["options"]] == ["internal", "domain"]
-    assert {o["exposure"]: o for o in body["options"]}["domain"]["signin"] == "cs"
+    assert {o["exposure"]: o for o in body["options"]}["domain"]["signin"] == "hull"
     install(api, "seerr", "internal", auth="app")
     seerr = {o["exposure"]: o for o in api.client().get(path("seerr")).json()["options"]}
     assert seerr["domain"]["risks"] == ["first_visitor_admin"]

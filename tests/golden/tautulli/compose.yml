@@ -1,11 +1,11 @@
-name: cs-tautulli
+name: hull-tautulli
 networks:
   stackhull:
     external: true
     name: stackhull
 services:
   tautulli:
-    container_name: cs-tautulli
+    container_name: hull-tautulli
     environment:
       PGID: '911'
       PUID: '911'
@@ -15,7 +15,7 @@ services:
       io.stackhull.app: tautulli
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:ee33d730b1d1c543218fc30104ba07979f7eadca2c6079ec8171bd9d4f32b4f4
+      io.stackhull.render-hash: sha256:fb6973c25d75c00fb6919ca265e63b498b71a9b4844b6d448293f937dab242ea
       io.stackhull.rev: '1'
       io.stackhull.service: tautulli
       io.stackhull.tag: v2.19.1-ls254

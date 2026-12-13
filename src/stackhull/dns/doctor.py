@@ -36,8 +36,8 @@ PTR_TIMEOUT = 5.0
 LIVE_TIMEOUT = 3.0  # the live DNS probes' per-resolver timeout (s)
 TOKEN_FIX = ("a Cloudflare API token with Zone:Read and DNS:Edit for the zone "
              "(DNS Read/Edit also covers the DNSSEC status read used by TLSA)")  # fmt: skip
-TOKEN_SET = "store it with `cs cert cloudflare-token` (reads stdin) or under Networking → Domain & certs"
-PENDING_FIX = "review them with `cs dns pending` or under Settings → DNS"
+TOKEN_SET = "store it with `hull cert cloudflare-token` (reads stdin) or under Networking → Domain & certs"
+PENDING_FIX = "review them with `hull dns pending` or under Settings → DNS"
 DS_FIX = "check the DS record at your registrar (Cloudflare's DNSSEC page shows what to publish)"
 MODES = {"off": "DNS management off (StackHull does not touch the zone)", "review": "review (StackHull plans, never writes)",
          "auto": "auto (StackHull writes its own records)"}  # fmt: skip
@@ -76,10 +76,10 @@ def _stale(ctx: CheckContext, check: str) -> CheckResult | None:
     age = _age_s(last.get("at")) if isinstance(last, dict) else None
     if age is None:
         return CheckResult(check, "warn", "DNS has not run yet, nothing to check",
-                           "wait for the next `dns.reconcile` run or start one with `cs dns apply`")  # fmt: skip
+                           "wait for the next `dns.reconcile` run or start one with `hull dns apply`")  # fmt: skip
     if age > STALE_S:
         return CheckResult(check, "warn", f"the last DNS run is stale ({_age_text(age)})",
-                           "see the Jobs page for dns.reconcile or run `cs dns status`; the scheduler runs it every 6 hours",
+                           "see the Jobs page for dns.reconcile or run `hull dns status`; the scheduler runs it every 6 hours",
                            {"age_s": int(age)})  # fmt: skip
     return None
 
@@ -192,7 +192,7 @@ def check_drift(ctx: CheckContext) -> CheckResult | None:
     data = {"failed": failed, "held": held, "last_status": last.get("status")}
     if last.get("status") == "failed" and not failed:
         return CheckResult(DRIFT, "warn", f"the last DNS run failed ({last.get('reason') or 'no plan'})",
-                           "see the dns.reconcile job log on the Jobs page, or run `cs dns status`", data)  # fmt: skip
+                           "see the dns.reconcile job log on the Jobs page, or run `hull dns status`", data)  # fmt: skip
     if failed or held:
         parts = [f"{_counts(failed)} write(s) failed" if failed else "",
                  f"{_counts(held)} held for review (stale facts, a family move or the write cap)" if held else ""]
@@ -228,7 +228,7 @@ def check_v4_unproven(ctx: CheckContext) -> CheckResult | None:
     h = _health(ctx)
     unknown, v6_only, dead = (sorted(h.get(k) or []) for k in ("unknown_a", "v6_only", "unreachable"))
     data = {"unknown_a": unknown, "v6_only": v6_only, "unreachable": dead}
-    fix = "check the IPv4 port forwards with `cs forwards list`"
+    fix = "check the IPv4 port forwards with `hull forwards list`"
     if dead:
         return CheckResult(V4, "fail", f"unreachable (no IPv6 and no proven IPv4): {', '.join(dead)}", fix, data)
     if unknown or v6_only:
@@ -385,7 +385,7 @@ def check_tlsa(ctx: CheckContext) -> CheckResult | None:
     data = {"live_pins": len(hexes), "live_state": state, "served": cur is not None}
     if state == "absent":
         return CheckResult(TLSA, "fail", "no TLSA record is served at the mail TLSA name: DANE senders refuse mail",
-                           "run `cs dns apply` now (publish the pins); check that no DNS run removed them", data)  # fmt: skip
+                           "run `hull dns apply` now (publish the pins); check that no DNS run removed them", data)  # fmt: skip
     if state == "bogus":
         return CheckResult(TLSA, "fail", "the mail TLSA name fails DNSSEC validation (bogus): DANE senders refuse mail",
                            "see dns.dnssec, a validating resolver rejects the zone's DNSSEC chain", data)  # fmt: skip
@@ -396,11 +396,11 @@ def check_tlsa(ctx: CheckContext) -> CheckResult | None:
                            "see dns.dnssec, the zone's DNSSEC chain must validate at a public resolver", data)  # fmt: skip
     if cur not in hexes:
         return CheckResult(TLSA, "fail", "no published TLSA pin matches the served mail key: DANE senders refuse mail",
-                           "run `cs dns apply` now (publish the pin) or roll the mail certificate back", data)  # fmt: skip
+                           "run `hull dns apply` now (publish the pin) or roll the mail certificate back", data)  # fmt: skip
     nxt = tlsa_keys.next_spki(view, cert)
     if state == "ok" and nxt and nxt not in hexes:
         return CheckResult(TLSA, "warn", "the next rotation pin is not published: the next mail certificate renewal will hold",
-                           "run `cs dns apply` now (publish the next pin)", data)  # fmt: skip
+                           "run `hull dns apply` now (publish the next pin)", data)  # fmt: skip
     if _hold_since_swap(ctx, cert):
         return CheckResult(TLSA, "warn", "a mail key change is held until its TLSA pin is live (dns.tlsa_hold)",
                            "wait for the next DNS run to publish the next pin, then issue again", data)  # fmt: skip
@@ -421,7 +421,7 @@ def check_lan_rewrites(ctx: CheckContext) -> CheckResult | None:
     if legacy:  # plain rewrites answer remote DoT/DoQ/DoH clients too; the next DNS run removes them
         return CheckResult(LAN, "warn", f"{len(legacy)} unscoped AdGuard rewrite(s) from StackHull still exist: they "
                            "answer remote clients with private LAN addresses",
-                           "wait for the next DNS run (or run `cs dns apply`), it removes them", {"legacy": len(legacy)})  # fmt: skip
+                           "wait for the next DNS run (or run `hull dns apply`), it removes them", {"legacy": len(legacy)})  # fmt: skip
     if not ctx.settings.dns.lan_rewrites:
         return None
     if stale := _stale(ctx, LAN):
@@ -450,13 +450,13 @@ def check_lan_rewrites(ctx: CheckContext) -> CheckResult | None:
 def check_old_zone(ctx: CheckContext) -> CheckResult | None:
     """``dns.old_zone``: a domain change left a zone behind (silent until one is remembered, and while ``dns.mode`` is ``off``; no Cloudflare call).
 
-    The zone is not named (the doctor output ends up in support pastes); ``cs dns old-zone`` lists its records.
+    The zone is not named (the doctor output ends up in support pastes); ``hull dns old-zone`` lists its records.
     """
     if not _on(ctx) or (note := old_zone.note(ctx)) is None:
         return None
     return CheckResult(OLD_ZONE, "warn", "the previous DNS zone may still hold StackHull records after the domain change",
-                       "list them with `cs dns old-zone`, remove what you no longer want in Cloudflare, "
-                       "then run `cs dns old-zone --forget`", {"since": note.get("at")})  # fmt: skip
+                       "list them with `hull dns old-zone`, remove what you no longer want in Cloudflare, "
+                       "then run `hull dns old-zone --forget`", {"since": note.get("at")})  # fmt: skip
 
 
 def check_mail(ctx: CheckContext) -> CheckResult | None:
@@ -491,7 +491,7 @@ def check_mail(ctx: CheckContext) -> CheckResult | None:
     if warns:
         return CheckResult(MAIL, "warn", "; ".join(warns),
                            "check Stalwart's admin (Credentials), remove a stray apex MX by hand, "
-                           "or redeploy Stalwart (`cs redeploy stalwart`)", data)  # fmt: skip
+                           "or redeploy Stalwart (`hull redeploy stalwart`)", data)  # fmt: skip
     return CheckResult(MAIL, "ok", "the mail records follow Stalwart", data=data)
 
 

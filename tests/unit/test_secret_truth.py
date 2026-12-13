@@ -274,7 +274,7 @@ def test_doctor_warns_with_app_names_only(db, store):
     store.generate("sonarr.ui_password", kind="password", owner_app="sonarr")
     r = check_credentials_in_use(_ctx(db))
     assert (r.id, r.status, r.data) == (CHECK, "ok", {"apps": [], "unknown": ["sonarr"], "operator": []})
-    assert "cs credentials verify" in r.hint  # the way to settle an unknown state
+    assert "hull credentials verify" in r.hint  # the way to settle an unknown state
     store.generate("adguard.admin_password", kind="password", owner_app="adguard")
     store.mark("adguard.admin_password", False)
     store.generate("ghost.admin_password", kind="password", owner_app="ghost")  # not installed: ignored
@@ -282,7 +282,7 @@ def test_doctor_warns_with_app_names_only(db, store):
     r = check_credentials_in_use(_ctx(db))
     assert r.status == "warn" and r.data["apps"] == ["adguard"]
     assert "adguard" in r.summary and "ghost" not in r.summary and "Use as current value" in r.hint
-    assert "cs credentials verify <app>" in r.hint
+    assert "hull credentials verify <app>" in r.hint
 
 
 def test_doctor_does_not_warn_for_an_operator_managed_login(db, store):

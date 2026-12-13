@@ -22,7 +22,7 @@ from stackhull.lifecycle import records
 CHECK = "certs.renewal"
 TOKEN_SECRET = "cloudflare.dns_token"  # noqa: S105 - the secret's name, not a value
 EDGE = "traefik"
-FIX = "set them under Networking → Domain & certs (the token also with `cs cert cloudflare-token`)"
+FIX = "set them under Networking → Domain & certs (the token also with `hull cert cloudflare-token`)"
 
 
 def _gaps(ctx: CheckContext, row: dict[str, Any]) -> list[str]:
@@ -68,7 +68,7 @@ def check_cert_renewal(ctx: CheckContext) -> CheckResult | None:
     if gaps:
         what = "; ".join(f"{n}: {', '.join(g)}" for n, g in sorted(gaps.items()))
         return CheckResult(CHECK, "warn", f"a certificate in use cannot renew, missing {what}",
-                           f"{FIX}; then run `cs cert issue` or wait for the daily check", data)  # fmt: skip
+                           f"{FIX}; then run `hull cert issue` or wait for the daily check", data)  # fmt: skip
     return CheckResult(CHECK, "ok", f"{len(used)} certificate(s) in use can renew (challenge, email and token set)",
                        data=data)  # fmt: skip
 

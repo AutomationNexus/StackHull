@@ -50,7 +50,7 @@ def test_a_healthy_tunnel_with_healthy_members_restarts_nothing(srt):
 
 def test_a_member_on_a_gone_namespace_is_recreated_by_the_cascade(srt):
     deployed_member(srt)
-    srt.docker.containers["cs-a"].joins = "0" * 64
+    srt.docker.containers["hull-a"].joins = "0" * 64
     assert health.namespace_gone(srt, "a")
     out = shared_vpn._boot_check_job(StubCtx(srt), {})
     assert out["fixed"] == ["a"]
@@ -75,11 +75,11 @@ def test_a_tunnel_that_never_turns_healthy_stops_every_running_member(srt):
     deployed_member(srt, "a")
     deployed_member(srt, "b")
     srt.docker.tunnel_health = "starting"
-    srt.docker.set_health("cs-vpn-gluetun", "starting")
+    srt.docker.set_health("hull-vpn-gluetun", "starting")
     out = shared_vpn._boot_check_job(StubCtx(srt), {})
     assert out == {"fixed": [], "stopped": ["a", "b"]}
-    assert not srt.docker.inspect_container("cs-a")["State"]["Running"]
-    assert not srt.docker.inspect_container("cs-b")["State"]["Running"]
+    assert not srt.docker.inspect_container("hull-a")["State"]["Running"]
+    assert not srt.docker.inspect_container("hull-b")["State"]["Running"]
     assert records.wants_running(srt.db, "a") and records.wants_running(srt.db, "b")  # intent untouched
     assert len(actions(srt, shared_vpn.BOOT_DOWN)) == 1
 
@@ -107,7 +107,7 @@ def test_a_conflicting_boot_check_is_not_an_error(srt):
 
 
 def running(rt, app_id):
-    return bool(((rt.docker.inspect_container(f"cs-{app_id}") or {}).get("State") or {}).get("Running"))
+    return bool(((rt.docker.inspect_container(f"hull-{app_id}") or {}).get("State") or {}).get("Running"))
 
 
 def no_runner(rt):
@@ -117,7 +117,7 @@ def no_runner(rt):
 
 
 def test_an_upgraded_own_app_on_its_live_old_tunnel_queues_no_boot_check(srt):
-    old_own(srt, "a")  # stored VPN-on, never joined: main runs in cs-a-gluetun by its 64-hex id
+    old_own(srt, "a")  # stored VPN-on, never joined: main runs in hull-a-gluetun by its 64-hex id
     assert health.pending_join(srt, "a") and health.on_old_gluetun(srt, "a")
     submitted = no_runner(srt)
     assert shared_vpn.start_boot_check(srt) is None and submitted == []
@@ -128,7 +128,7 @@ def test_an_upgraded_own_app_on_its_live_old_tunnel_queues_no_boot_check(srt):
 def test_an_unhealthy_tunnel_stops_the_members_but_not_an_app_on_its_old_tunnel(srt):
     deployed_member(srt, "b")
     old_own(srt, "a")
-    srt.docker.set_health("cs-vpn-gluetun", "starting")
+    srt.docker.set_health("hull-vpn-gluetun", "starting")
     out = shared_vpn._boot_check_job(StubCtx(srt), {})
     assert out == {"fixed": [], "stopped": ["b"]}
     assert running(srt, "a") and not running(srt, "b")

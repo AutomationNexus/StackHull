@@ -1,7 +1,7 @@
 """The per-app "own" VPN mode is removed; every VPN app uses the one shared tunnel.
 
 Covers the 1590 migration (and :func:`vpn.app_group`, which mirrors it on read), the per-app ``PUT``
-422s, the stale ``cs-<app>-gluetun`` removal by name, and the ``vpn.legacy_own`` doctor check.
+422s, the stale ``hull-<app>-gluetun`` removal by name, and the ``vpn.legacy_own`` doctor check.
 """
 
 from __future__ import annotations
@@ -220,11 +220,11 @@ def test_the_options_view_shows_every_vpn_group_as_shared(srt):
     assert "provider" not in shown
 
 
-# --- the stale cs-<app>-gluetun ----------------------------------------------------------------------------
+# --- the stale hull-<app>-gluetun ----------------------------------------------------------------------------
 
 
 def stale(rt, app_id="a", project=None, status="running"):
-    rt.docker.add_container(f"cs-{app_id}-gluetun", project=project or f"cs-{app_id}", service=f"{app_id}-gluetun",
+    rt.docker.add_container(f"hull-{app_id}-gluetun", project=project or f"hull-{app_id}", service=f"{app_id}-gluetun",
                             labels=MANAGED, status=status)  # fmt: skip
 
 
@@ -233,11 +233,11 @@ def test_a_stale_own_gluetun_is_stopped_and_removed_by_name(srt, status):
     ctx = StubCtx(srt)
     stale(srt, status=status)
     assert redeploy.remove_stale_gluetun(ctx, "a")
-    assert srt.docker.inspect_container("cs-a-gluetun") is None
+    assert srt.docker.inspect_container("hull-a-gluetun") is None
     called = [(c.method, c.args.get("name")) for c in srt.docker.calls
               if c.method in ("stop_container", "remove_container")]  # fmt: skip
-    assert called == ([("stop_container", "cs-a-gluetun")] if status == "running" else []) + [
-        ("remove_container", "cs-a-gluetun")]
+    assert called == ([("stop_container", "hull-a-gluetun")] if status == "running" else []) + [
+        ("remove_container", "hull-a-gluetun")]
     assert not redeploy.remove_stale_gluetun(ctx, "a")  # nothing left: a no-op
 
 
@@ -245,7 +245,7 @@ def test_another_project_s_container_of_that_name_is_left_alone(srt):
     ctx = StubCtx(srt)
     stale(srt, project="someone-else")
     assert not redeploy.remove_stale_gluetun(ctx, "a")
-    assert srt.docker.inspect_container("cs-a-gluetun") is not None
+    assert srt.docker.inspect_container("hull-a-gluetun") is not None
     assert any("left alone" in line for line in ctx.lines)
 
 
@@ -256,18 +256,18 @@ def test_stop_stops_a_stale_gluetun_but_keeps_it_and_never_uses_remove_orphans(s
     monkeypatch.setattr(redeploy, "_compose", lambda *a, **k: None)
     stale(srt)
     redeploy.stop_app(ctx, "a")
-    assert not srt.docker.inspect_container("cs-a-gluetun")["State"]["Running"]  # stopped, kept
+    assert not srt.docker.inspect_container("hull-a-gluetun")["State"]["Running"]  # stopped, kept
     assert "remove_container" not in {c.method for c in srt.docker.calls}
     assert not any(c.args.get("remove_orphans") for c in srt.docker.calls)
 
 
 def test_the_shared_tunnel_is_never_a_stale_gluetun(srt):
     ctx = StubCtx(srt)
-    srt.docker.add_container("cs-vpn-gluetun", project="cs-vpn", service="vpn-gluetun", labels=MANAGED)
+    srt.docker.add_container("hull-vpn-gluetun", project="hull-vpn", service="vpn-gluetun", labels=MANAGED)
     assert not redeploy.remove_stale_gluetun(ctx, vpn.SHARED_ID)
     assert not redeploy.stop_stale_gluetun(ctx, vpn.SHARED_ID, "test")
     assert health.old_gluetun(srt, vpn.SHARED_ID) is None
-    assert srt.docker.inspect_container("cs-vpn-gluetun")["State"]["Running"]
+    assert srt.docker.inspect_container("hull-vpn-gluetun")["State"]["Running"]
     assert {c.method for c in srt.docker.calls}.isdisjoint({"stop_container", "remove_container"})
 
 
@@ -288,16 +288,16 @@ def _redeploy(life, monkeypatch, port, gate):
 
 
 def app_ups(rt):
-    return [c.args for c in rt.docker.calls if c.method == "compose_up" and c.args["project"] == "cs-a"]
+    return [c.args for c in rt.docker.calls if c.method == "compose_up" and c.args["project"] == "hull-a"]
 
 
 def test_a_redeploy_stops_the_stale_gluetun_before_its_up_and_the_up_drops_it(life, monkeypatch, port):
     rt, ctx, order = _redeploy(life, monkeypatch, port, lambda: None)
     rt.docker.calls.clear()
     redeploy.redeploy_app(ctx, "a")
-    assert order.index(("stop_container", "cs-a-gluetun")) < order.index("gate")
-    assert rt.docker.inspect_container("cs-a-gluetun") is None  # an orphan of cs-a: `up --remove-orphans`
-    assert ("remove_container", "cs-a-gluetun") not in order  # nothing left for remove_stale_gluetun
+    assert order.index(("stop_container", "hull-a-gluetun")) < order.index("gate")
+    assert rt.docker.inspect_container("hull-a-gluetun") is None  # an orphan of hull-a: `up --remove-orphans`
+    assert ("remove_container", "hull-a-gluetun") not in order  # nothing left for remove_stale_gluetun
     assert len(app_ups(rt)) == 1
 
 
@@ -308,9 +308,9 @@ def test_a_redeploy_whose_gate_fails_after_its_up_has_no_old_tunnel_to_go_back_t
     rt, ctx, order = _redeploy(life, monkeypatch, port, fail)
     with pytest.raises(redeploy.LifecycleError):
         redeploy.redeploy_app(ctx, "a")
-    assert ("remove_container", "cs-a-gluetun") not in order  # never removed by name before a passed gate
-    assert rt.docker.inspect_container("cs-a-gluetun") is None  # the up's orphan cleanup took it
-    assert "start_container" not in {c.method for c in rt.docker.calls if c.args.get("name") == "cs-a-gluetun"}
+    assert ("remove_container", "hull-a-gluetun") not in order  # never removed by name before a passed gate
+    assert rt.docker.inspect_container("hull-a-gluetun") is None  # the up's orphan cleanup took it
+    assert "start_container" not in {c.method for c in rt.docker.calls if c.args.get("name") == "hull-a-gluetun"}
 
 
 # --- the vpn.legacy_own doctor check -----------------------------------------------------------------------
@@ -355,9 +355,9 @@ def test_the_doctor_names_apps_that_have_not_joined_the_shared_vpn(srt):
     member(srt, "c", {"enabled": True})
     shared_vpn._record(srt, ["c"])  # c is on the shared tunnel
     old_id = "ef" * 32
-    srt.docker.add_container("cs-a-gluetun", project="cs-a", service="a-gluetun", labels=MANAGED,
+    srt.docker.add_container("hull-a-gluetun", project="hull-a", service="a-gluetun", labels=MANAGED,
                              inspect_extra={"Id": old_id})  # fmt: skip
-    srt.docker.add_container("cs-a", project="cs-a", service="a", labels=MANAGED,
+    srt.docker.add_container("hull-a", project="hull-a", service="a", labels=MANAGED,
                              inspect_extra={"HostConfig": {"NetworkMode": f"container:{old_id}"}})  # fmt: skip
     res = pending_check(srt)
     assert (res.id, res.status) == ("vpn.pending_join", "warn")
@@ -366,7 +366,7 @@ def test_the_doctor_names_apps_that_have_not_joined_the_shared_vpn(srt):
     assert res.summary.endswith("still on their old per-app tunnel: a")  # named, not only in data
     assert "vpn.ipv6 checks the shared tunnel only" in res.hint
     assert "vpn.egress checks only its IPv4 route, DNS and sidecar routes, not IPv6" in res.hint
-    srt.docker.containers["cs-a"].inspect_extra = {"HostConfig": {"NetworkMode": "stackhull"}}
+    srt.docker.containers["hull-a"].inspect_extra = {"HostConfig": {"NetworkMode": "stackhull"}}
     assert "old per-app tunnel:" not in pending_check(srt).summary  # pending, but not in its old tunnel
 
 
@@ -407,9 +407,9 @@ def test_a_join_that_fails_before_its_up_goes_back_onto_the_old_tunnel_or_stays_
     rt = life.build(a={"port": port})
     install_app(StubCtx(rt), "a")
     stale(rt)
-    rt.docker.set_health("cs-a-gluetun", old_health)
-    old_id = rt.docker.containers["cs-a-gluetun"].id
-    rt.docker.containers["cs-a"].inspect_extra = {"HostConfig": {"NetworkMode": f"container:{old_id}"}}
+    rt.docker.set_health("hull-a-gluetun", old_health)
+    old_id = rt.docker.containers["hull-a-gluetun"].id
+    rt.docker.containers["hull-a"].inspect_extra = {"HostConfig": {"NetworkMode": f"container:{old_id}"}}
     monkeypatch.setattr(shared_vpn, "require_app_mounts", lambda c, a, **kw: None)
 
     def reconcile(ctx, app_id, **kw):  # the join's part that runs before the app's own steps
@@ -424,9 +424,9 @@ def test_a_join_that_fails_before_its_up_goes_back_onto_the_old_tunnel_or_stays_
     with pytest.raises(redeploy.LifecycleError):
         redeploy.redeploy_app(ctx, "a")
     assert not app_ups(rt) and "remove_container" not in {c.method for c in rt.docker.calls}
-    gluetun, main = rt.docker.inspect_container("cs-a-gluetun"), rt.docker.inspect_container("cs-a")
+    gluetun, main = rt.docker.inspect_container("hull-a-gluetun"), rt.docker.inspect_container("hull-a")
     assert gluetun["Id"] == old_id and gluetun["State"]["Running"]  # the old tunnel is back, never removed
     assert main["HostConfig"]["NetworkMode"] == f"container:{old_id}"  # never moved onto a plain network
     assert main["State"]["Running"] is (old_health == "healthy")  # main starts only in a healthy old tunnel
     starts = [c.args["name"] for c in rt.docker.calls if c.method == "start_container"]
-    assert starts == (["cs-a-gluetun", "cs-a"] if old_health == "healthy" else ["cs-a-gluetun"])
+    assert starts == (["hull-a-gluetun", "hull-a"] if old_health == "healthy" else ["hull-a-gluetun"])

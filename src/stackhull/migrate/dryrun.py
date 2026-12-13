@@ -30,6 +30,7 @@ from typing import Any
 
 from stackhull.apps.registry import Registry, RegistryError
 from stackhull.certs.store import covers
+from stackhull.core import naming
 from stackhull.core.settings import CertsSettings, EdgeSettings, Settings
 from stackhull.docker.versions import check_versions
 from stackhull.migrate import cert_output, cert_settings, mount_policy, space, v1_file_routes, v1_health, v1_probes
@@ -77,7 +78,7 @@ OPERATOR_PRECONDITION = (
     "the v1 update timer stopped on every host that runs one, so no v1 update changes an "
     "image between the copies and the apply",
 )
-STORED_HINT = "not stored: set up the manager first (cs setup), then run the dry-run again"
+STORED_HINT = "not stored: set up the manager first (hull setup), then run the dry-run again"
 TARGET_OWNER = (911, 911)
 NFS = ("nfs", "nfs4")
 EXPECTED_SQUASH_UID = "65534"
@@ -680,7 +681,7 @@ def _build_plan(ctx: _Ctx, layout: dict[str, Any]) -> Plan:
             continue
         app = row["app"]
         plan.apps.append({
-            "app_id": app, "project": f"cs-{app}", "container": f"cs-{app}",
+            "app_id": app, "project": naming.project(app), "container": naming.project(app),
             "aliases": [app, *([row["name"]] if row["name"] != app else [])],
             "manifest": "present" if ctx.manifest(app) else "missing",
             **_entry(ctx, row), "sidecars": side.get(app, []),
@@ -1139,7 +1140,7 @@ def _s6(ctx: _Ctx, s: Section, plan: Plan) -> None:
         s.data["qbittorrent"] = res
         s.lines.append(f"qbittorrent password candidates: {res['result']} (a login check happens at apply)")
         if res["result"] == "no_match":
-            s.warnings.append("no qbittorrent credential candidate matches the stored hash; before the apply, record it with `cs credentials set qbittorrent webui_password --current` (or, if the apply stops at step 5 on the 401, record it then and resume)")
+            s.warnings.append("no qbittorrent credential candidate matches the stored hash; before the apply, record it with `hull credentials set qbittorrent webui_password --current` (or, if the apply stops at step 5 on the 401, record it then and resume)")
     js = v1_probes.read_text(ctx.dirs("crossseed"), ("config.js",))
     parsed = v1_probes.parse_config_js(js) if js else None
     if js and parsed is None:

@@ -5,7 +5,7 @@ import { res, sent, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { CustomAppForm } from './CustomAppForm'
 
-beforeEach(() => { document.cookie = 'cs_csrf=tok' })
+beforeEach(() => { document.cookie = 'hull_csrf=tok' })
 afterEach(() => vi.unstubAllGlobals())
 
 const PATH = 'store/custom/:id'

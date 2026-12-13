@@ -1,4 +1,4 @@
-"""``install.cli_link``: the ``stackhull`` command on an /opt/stackhull install, and ``cs doctor --fix`` for it."""
+"""``install.cli_link``: the ``stackhull`` command on an /opt/stackhull install, and ``hull doctor --fix`` for it."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def host(tmp_path, monkeypatch):
         exe.parent.mkdir(parents=True, exist_ok=True)
         exe.write_text("#!/bin/sh" + chr(10))
         exe.chmod(0o755)
-    monkeypatch.setenv("CS_INSTALL_ROOT", str(tmp_path))
+    monkeypatch.setenv("HULL_INSTALL_ROOT", str(tmp_path))
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
     monkeypatch.setattr(sys, "prefix", str(prefix))
     monkeypatch.setattr(sys, "argv", ["cs"])
@@ -52,8 +52,8 @@ def link_path(root):
 def test_warns_when_an_opt_install_has_no_command(host):
     res = cli_link.check_cli_link(ctx())
     assert res.id == "install.cli_link" and res.status == "warn"
-    assert res.hint == "cs doctor --fix install.cli_link"  # copyable: no backticks, no sudo
-    assert re.match(r"^cs [a-z]", res.hint)
+    assert res.hint == "hull doctor --fix install.cli_link"  # copyable: no backticks, no sudo
+    assert re.match(r"^hull [a-z]", res.hint)
 
 
 def test_nothing_to_report_on_a_dev_or_pip_install(host, monkeypatch):
@@ -111,7 +111,7 @@ def test_the_fix_refuses_without_root(host):
     assert not link_path(host).is_symlink()
 
 
-def test_cs_doctor_fix_wires_through_the_cli(cli, host, capsys):
+def test_hull_doctor_fix_wires_through_the_cli(cli, host, capsys):
     cli.build()
     assert cli.run("doctor", "--fix", "install.cli_link", "--yes") == 0
     assert os.readlink(link_path(host)) == TARGET
@@ -123,7 +123,7 @@ def test_cs_doctor_fix_wires_through_the_cli(cli, host, capsys):
     assert checks["install.cli_link"]["status"] == "ok"
 
 
-def test_cs_doctor_fix_as_non_root_is_refused_cleanly(cli, host, capsys):
+def test_hull_doctor_fix_as_non_root_is_refused_cleanly(cli, host, capsys):
     cli.build(host=CliHost(uid=1000))
     assert cli.run("doctor", "--fix", "install.cli_link", "--yes") == 1
     assert "run as root" in capsys.readouterr().err
@@ -217,7 +217,7 @@ def test_cli_link_repair_points_at_the_long_command(host):
     for link in (cs_link, link_path(host)):
         link.symlink_to(OLD)
     res = cli_link.check_cli_link(ctx())
-    assert res.status == "warn" and OLD in res.summary and res.hint == "cs doctor --fix install.cli_link"
+    assert res.status == "warn" and OLD in res.summary and res.hint == "hull doctor --fix install.cli_link"
     out = cli_link.fix_cli_link(euid=0)
     assert "re-pointed" in out and out.endswith("already linked")
     assert os.readlink(cs_link) == TARGET and os.readlink(link_path(host)) == TARGET

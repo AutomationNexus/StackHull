@@ -1,4 +1,4 @@
-"""``cs schedule``: list the scheduler's automations and run one now."""
+"""``hull schedule``: list the scheduler's automations and run one now."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ def _trigger(t: dict[str, Any] | None) -> str:
 
 
 def schedule(client: LocalClient, a: Any) -> int:
-    """``cs schedule list|run``; ``run`` calls the schedule's own action, guards included."""
+    """``hull schedule list|run``; ``run`` calls the schedule's own action, guards included."""
     if a.action == "list":
         rows = client.get("/api/system/schedules")
         if a.json:
@@ -47,13 +47,13 @@ def schedule(client: LocalClient, a: Any) -> int:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add the ``cs schedule`` parser and its actions."""
+    """Add the ``hull schedule`` parser and its actions."""
     s = sub.add_parser("schedule", help="scheduled automations: list them, run one now")
     act = s.add_subparsers(dest="action", required=True)
     ls = act.add_parser("list", help="show each schedule's trigger, next run and live job")
     ls.add_argument("--json", action="store_true", help="print the API answer as JSON")
     run = act.add_parser("run", help="run a schedule's action now; the next natural run stays")
-    run.add_argument("name", help="the schedule name, as `cs schedule list` shows it")
+    run.add_argument("name", help="the schedule name, as `hull schedule list` shows it")
     run.add_argument("--wait", action="store_true", help="follow the job to its end")
     run.add_argument("--json", action="store_true", help="print the API answer as JSON")
 

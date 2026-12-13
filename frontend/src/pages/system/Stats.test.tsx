@@ -19,7 +19,7 @@ const host: Schemas['HostOut'] = {
   disks: [{ name: 'data', path: '/srv/data', total: 100 * GiB, used: 40 * GiB, free: 60 * GiB, percent: 40 }],
 }
 const row = (over: Partial<Schemas['ContainerStats']> = {}): Schemas['ContainerStats'] => ({
-  name: 'cs-sonarr', app: 'sonarr', cpu_percent: 3.2, memory_used: 512 * 1024 ** 2, memory_limit: GiB, memory_percent: 50,
+  name: 'hull-sonarr', app: 'sonarr', cpu_percent: 3.2, memory_used: 512 * 1024 ** 2, memory_limit: GiB, memory_percent: 50,
   net_rx_bytes: 2048, net_tx_bytes: 1024, block_read_bytes: 0, block_write_bytes: 4096, ...over,
 })
 const view = () => render(<MemoryRouter><Stats /></MemoryRouter>)
@@ -47,8 +47,8 @@ test('renders the host figures and a row per container', async () => {
   expect(screen.getByText('0.5 / 0.4 / 0.3')).toBeInTheDocument()
   expect(screen.getByText('1d 1h')).toBeInTheDocument()
   expect(screen.getByRole('row', { name: /data/ })).toHaveTextContent('40.0 GiB of 100.0 GiB')
-  const r = within(screen.getByRole('row', { name: /cs-sonarr/ }))
-  expect(r.getByRole('link', { name: 'cs-sonarr' })).toHaveAttribute('href', '/apps/sonarr')
+  const r = within(screen.getByRole('row', { name: /hull-sonarr/ }))
+  expect(r.getByRole('link', { name: 'hull-sonarr' })).toHaveAttribute('href', '/apps/sonarr')
   expect(r.getByText('3.2%')).toBeInTheDocument()
   expect(r.getByText('2.0 KiB / 1.0 KiB')).toBeInTheDocument()
 })
@@ -107,7 +107,7 @@ test('the page adds no interval of its own: one poller, the shared hook', async 
   spy.mockRestore()
 })
 
-const names = () => screen.getAllByRole('row').slice(1).map((r) => r.querySelector('td')?.textContent).filter((n) => n?.startsWith('cs-'))
+const names = () => screen.getAllByRole('row').slice(1).map((r) => r.querySelector('td')?.textContent).filter((n) => n?.startsWith('hull-'))
 
 test('the containers table sorts by CPU and by memory', async () => {
   const MiB = 1024 ** 2
@@ -116,27 +116,27 @@ test('the containers table sorts by CPU and by memory', async () => {
       host,
       age_seconds: 1,
       containers: [
-        row({ name: 'cs-a', app: 'a', cpu_percent: 5, memory_used: 300 * MiB }),
-        row({ name: 'cs-b', app: 'b', cpu_percent: 40, memory_used: 100 * MiB }),
-        row({ name: 'cs-c', app: 'c', cpu_percent: null, memory_used: 900 * MiB }),
+        row({ name: 'hull-a', app: 'a', cpu_percent: 5, memory_used: 300 * MiB }),
+        row({ name: 'hull-b', app: 'b', cpu_percent: 40, memory_used: 100 * MiB }),
+        row({ name: 'hull-c', app: 'c', cpu_percent: null, memory_used: 900 * MiB }),
       ],
     }),
     [HKEY]: res({ range: '1h', generated_at: '2026-11-24T12:00:00Z', host: [] }),
   })
   view()
   await flush()
-  expect(names()).toEqual(['cs-a', 'cs-b', 'cs-c']) // the sampler's order until asked
+  expect(names()).toEqual(['hull-a', 'hull-b', 'hull-c']) // the sampler's order until asked
   const cpu = screen.getByRole('button', { name: 'CPU' })
   await act(async () => { cpu.click() })
-  expect(names()).toEqual(['cs-c', 'cs-a', 'cs-b']) // no figure sorts below every figure
+  expect(names()).toEqual(['hull-c', 'hull-a', 'hull-b']) // no figure sorts below every figure
   expect(screen.getByRole('columnheader', { name: 'CPU' })).toHaveAttribute('aria-sort', 'ascending')
   await act(async () => { cpu.click() })
-  expect(names()).toEqual(['cs-b', 'cs-a', 'cs-c'])
+  expect(names()).toEqual(['hull-b', 'hull-a', 'hull-c'])
   expect(screen.getByRole('columnheader', { name: 'CPU' })).toHaveAttribute('aria-sort', 'descending')
   await act(async () => { screen.getByRole('button', { name: 'Memory' }).click() })
-  expect(names()).toEqual(['cs-b', 'cs-a', 'cs-c'])
+  expect(names()).toEqual(['hull-b', 'hull-a', 'hull-c'])
   await act(async () => { screen.getByRole('button', { name: 'Memory' }).click() })
-  expect(names()).toEqual(['cs-c', 'cs-a', 'cs-b'])
+  expect(names()).toEqual(['hull-c', 'hull-a', 'hull-b'])
 })
 
 test('the history panel charts the stored samples and repeats them as a table', async () => {

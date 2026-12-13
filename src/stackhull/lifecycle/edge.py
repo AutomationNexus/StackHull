@@ -156,7 +156,7 @@ register_edge_provider("external", external_routes.provider)  # likewise for _ex
 def ping_sources(rt: Any) -> list[str]:
     """Return the CIDRs besides loopback that may read Traefik's ``/ping`` and ``/metrics``.
 
-    The core gateways (the host's own health probe arrives from there) and the ``cs-observe`` subnets
+    The core gateways (the host's own health probe arrives from there) and the ``hull-observe`` subnets
     (Prometheus scrapes from there): read live from Docker, else from the stored row, else nothing. Never a
     stack net.
     """
@@ -189,7 +189,7 @@ def _plan(rt: Any) -> tuple[dict[str, bytes], tuple[str, ...]]:
 
     manager = bridge_endpoint(rt)
     if manager is None:
-        raise LifecycleError("the managed network is not set up yet; run `cs setup`")
+        raise LifecycleError("the managed network is not set up yet; run `hull setup`")
     rendered = render_edge(rt.settings, edge_apps(rt), manager, ping_sources=ping_sources(rt))
     files = dict(rendered.files)
     for name, fn in sorted(_PROVIDERS.items()):
@@ -237,7 +237,7 @@ def _started(rt: Any) -> str:
 
 
 def traefik_addresses(rt: Any) -> frozenset[str]:
-    """Return the addresses ``cs-traefik`` holds on the managed network; empty when it is not running."""
+    """Return the addresses ``hull-traefik`` holds on the managed network; empty when it is not running."""
     info = rt.docker.inspect_container(container_name(TRAEFIK, "main"))
     if not info or not info["State"].get("Running"):
         return frozenset()
@@ -411,7 +411,7 @@ def check_app_edge(rt: Any, m: Any, exposure: str, auth: str, *, ports: bool = F
 
     This reads what ``apply_edge`` wrote, not what it meant to write, so a broken render is caught where it counts
     (SECURITY S-edge). On the domain the web router exists on the app's host, on HTTPS with TLS, behind the
-    StackHull forwardAuth for an SSO mode (``cs-strip`` for ``app``), and an app with no login of its own has no route
+    StackHull forwardAuth for an SSO mode (``hull-strip`` for ``app``), and an app with no login of its own has no route
     without StackHull sign-in; its TCP routes exist. Anywhere else the app has no route at all. ``ports`` (after a redeploy)
     also compares the published ports with those the exposure calls for.
     """
@@ -782,7 +782,7 @@ def _close_restore(ctx: JobContext, m: Any, before: Any) -> list[str]:
 def close_ports(ctx: JobContext, app_id: str) -> None:
     """Stop publishing a grandfathered internal app's host ports: clear the flag, redeploy, check.
 
-    The operator asked for it (``POST /api/apps/{id}/ports/close``, ``cs app close-ports``), so this is the one place
+    The operator asked for it (``POST /api/apps/{id}/ports/close``, ``hull app close-ports``), so this is the one place
     a published port is closed: the flag goes first, the redeploy drops the binds, the check reads them back. A
     redeploy or a check that fails puts the flag back and redeploys, so the app keeps what it had, and the job says
     what was not put back - the rule ``set_app_edge`` keeps for a move. An app with no flag has nothing to close.
@@ -1114,7 +1114,7 @@ def recover_pending_apply(rt: Any) -> None:
 
 
 def trigger_reconcile(rt: Any) -> None:
-    """Queue the existing ``edge.reconcile`` (daemon only): the ping source list follows a recreated ``cs-observe``."""
+    """Queue the existing ``edge.reconcile`` (daemon only): the ping source list follows a recreated ``hull-observe``."""
     runner = getattr(rt, "runner", None)
     if runner is None or not runner.accepting or not rt.settings.edge.domain:
         return

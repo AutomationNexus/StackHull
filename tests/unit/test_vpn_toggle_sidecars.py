@@ -55,7 +55,7 @@ def prt(life, tmp_path, monkeypatch):
     up, recreate = rt.docker.compose_up, rt.docker.compose_recreate
 
     def healthy(project, res):  # gluetun's HEALTHCHECK, as the test sets it
-        if str(project) == "cs-vpn" and res.ok and rt.docker.inspect_container(vpn.SHARED_CONTAINER):
+        if str(project) == "hull-vpn" and res.ok and rt.docker.inspect_container(vpn.SHARED_CONTAINER):
             rt.docker.set_health(vpn.SHARED_CONTAINER, "healthy")
         return res
 
@@ -87,14 +87,14 @@ def test_join_leave_join_moves_the_sidecar_and_removes_its_network_by_name_on_le
     default = prt.settings.network.name
     put(prt, "p", OFF)
     redeploy_app(StubCtx(prt), "p")
-    assert nets(prt, "cs-p-redis") == {default} and prt.docker.network_inspect(INNER) is None
+    assert nets(prt, "hull-p-redis") == {default} and prt.docker.network_inspect(INNER) is None
     assert doctor(prt).status == "ok"
 
     put(prt, "p", SHARED)  # on
     prt.docker.calls.clear()
     redeploy_app(StubCtx(prt), "p")
     assert ("network_create", INNER) in net_calls(prt)
-    assert nets(prt, "cs-p-redis") == {INNER} and INNER in nets(prt, vpn.SHARED_CONTAINER)
+    assert nets(prt, "hull-p-redis") == {INNER} and INNER in nets(prt, vpn.SHARED_CONTAINER)
     assert health.on_shared(prt, "p") and doctor(prt).status == "ok"
 
     put(prt, "p", OFF)  # off
@@ -103,7 +103,7 @@ def test_join_leave_join_moves_the_sidecar_and_removes_its_network_by_name_on_le
     redeploy_app(ctx, "p")
     assert ("network_remove", INNER) in net_calls(prt)  # by its exact name; never a prune
     assert not any(c.method.startswith("prune") or "remove_orphans" in c.args for c in prt.docker.calls)
-    assert prt.docker.network_inspect(INNER) is None and nets(prt, "cs-p-redis") == {default}
+    assert prt.docker.network_inspect(INNER) is None and nets(prt, "hull-p-redis") == {default}
     assert any(f"removed {INNER}" in line for line in ctx.lines)
     assert doctor(prt).status == "ok"
 
@@ -113,33 +113,33 @@ def test_join_leave_join_moves_the_sidecar_and_removes_its_network_by_name_on_le
     assert net_calls(prt) == [("network_create", INNER)]
     net = prt.docker.network_inspect(INNER)
     assert net["Internal"] is True and sidecar_net.drift(prt, "p", net) == []
-    assert nets(prt, "cs-p-redis") == {INNER} and doctor(prt).status == "ok"
+    assert nets(prt, "hull-p-redis") == {INNER} and doctor(prt).status == "ok"
 
 
 def test_a_sidecar_compose_left_on_the_old_network_is_recreated_by_the_redeploy(prt):
     put(prt, "p", SHARED)
     redeploy_app(StubCtx(prt), "p")
-    c = prt.docker.containers["cs-p-redis"]
+    c = prt.docker.containers["hull-p-redis"]
     c.networks = {prt.settings.network.name: c.networks.pop(INNER)}  # as Compose kept an unchanged container
     got = doctor(prt)
-    assert (got.status, got.hint, got.data) == ("fail", "Redeploy p (cs redeploy p)", {"apps": ["p"]})
-    assert "cs-p-redis is not on cs-p-vpn" in got.summary
+    assert (got.status, got.hint, got.data) == ("fail", "Redeploy p (hull redeploy p)", {"apps": ["p"]})
+    assert "hull-p-redis is not on hull-p-vpn" in got.summary
     prt.docker.calls.clear()
     ctx = StubCtx(prt)
     redeploy_app(ctx, "p")  # an unchanged render: the wrong network alone makes it act
     assert ("compose_recreate", ["p-redis"]) in [(c.method, c.args.get("services")) for c in prt.docker.calls]
-    assert nets(prt, "cs-p-redis") == {INNER} and doctor(prt).status == "ok"
+    assert nets(prt, "hull-p-redis") == {INNER} and doctor(prt).status == "ok"
     assert "no changes" not in ctx.lines
 
 
 def test_doctor_fails_a_non_member_sidecar_left_on_the_vpn_network(prt):
     put(prt, "p", SHARED)
     redeploy_app(StubCtx(prt), "p")
-    shared_vpn._record(prt, [])  # the member list says p is off the tunnel, its sidecar is still on cs-p-vpn
+    shared_vpn._record(prt, [])  # the member list says p is off the tunnel, its sidecar is still on hull-p-vpn
     got = doctor(prt)
     assert got.status == "fail" and got.data == {"apps": ["p"]}
-    assert "cs-p-redis is still on cs-p-vpn (its app is off the shared VPN)" in got.summary
-    assert got.hint == "Redeploy p (cs redeploy p)"
+    assert "hull-p-redis is still on hull-p-vpn (its app is off the shared VPN)" in got.summary
+    assert got.hint == "Redeploy p (hull redeploy p)"
 
 
 def test_doctor_warns_for_an_orphan_vpn_network_and_names_no_address(prt):
@@ -178,7 +178,7 @@ def test_an_unchanged_reconcile_still_ensures_the_sidecar_networks(prt):
     assert shared_vpn.reconcile(StubCtx(prt), "p") is None  # nothing moved: the early return
     assert prt.docker.inspect_container(vpn.SHARED_CONTAINER)["Id"] == first
     prt.docker.containers[vpn.SHARED_CONTAINER].networks.pop(INNER)
-    prt.docker.containers["cs-p-redis"].networks.pop(INNER)
+    prt.docker.containers["hull-p-redis"].networks.pop(INNER)
     del prt.docker.networks[INNER]  # gone behind StackHull's back
     ctx = StubCtx(prt)
     change = shared_vpn.reconcile(ctx, "p")
@@ -251,19 +251,19 @@ def test_a_stopped_sidecar_keeps_its_network(prt, monkeypatch):  # review fix 1
     put(prt, "p", SHARED)
     redeploy_app(StubCtx(prt), "p")
     prt.docker.containers[vpn.SHARED_CONTAINER].networks.pop(INNER)  # gluetun is off it already
-    prt.docker.stop_container("cs-p-redis")  # still configured on it, not running
+    prt.docker.stop_container("hull-p-redis")  # still configured on it, not running
     running_only(prt, monkeypatch)
     net = prt.docker.network_inspect(INNER)
-    assert sidecar_net.attached(net) == [] and sidecar_net.users(prt, "p", net) == ["cs-p-redis"]
+    assert sidecar_net.attached(net) == [] and sidecar_net.users(prt, "p", net) == ["hull-p-redis"]
     prt.docker.calls.clear()
     ctx = StubCtx(prt)
     assert shared_vpn.drop_sidecar_network(ctx, "p") is False
-    assert any(f"{INNER} is kept: still attached to cs-p-redis" in line for line in ctx.lines)
+    assert any(f"{INNER} is kept: still attached to hull-p-redis" in line for line in ctx.lines)
     prt.docker.networks[INNER]["Internal"] = False  # drifted: still never recreated under the stopped sidecar
     ctx = StubCtx(prt)
     assert shared_vpn.ensure_sidecar_networks(ctx, ["p"]) == []
     assert ("network_remove", INNER) not in net_calls(prt) and prt.docker.network_inspect(INNER) is not None
-    assert any("in use by cs-p-redis" in line for line in ctx.lines)
+    assert any("in use by hull-p-redis" in line for line in ctx.lines)
 
 
 def test_a_failing_network_remove_is_never_fatal(prt):  # review fix 1
@@ -306,7 +306,7 @@ def test_doctor_says_a_join_did_not_complete_and_its_rollback_drops_the_network(
     put(prt, "p", SHARED)
     calls = []
 
-    def mounts(ctx, app_id, **kw):  # the second check is right before the pull: after cs-vpn was reconciled
+    def mounts(ctx, app_id, **kw):  # the second check is right before the pull: after hull-vpn was reconciled
         calls.append(app_id)
         if len(calls) == 2:
             raise LifecycleError("synthetic mount loss")
@@ -323,7 +323,7 @@ def test_doctor_says_a_join_did_not_complete_and_its_rollback_drops_the_network(
                               labels={"io.stackhull.managed": "true"})  # as a rollback that kept it
     got = doctor(prt)
     assert got.status == "warn" and "its join did not complete" in got.summary
-    assert got.hint.startswith("The VPN join of p did not complete: retry it (cs redeploy p)")
+    assert got.hint.startswith("The VPN join of p did not complete: retry it (hull redeploy p)")
     assert "drops its unused network" not in got.hint
 
 
@@ -339,7 +339,7 @@ def test_the_sidecar_network_takes_only_the_wanted_families(prt):  # review fix 
     both = prt.docker.network_inspect(INNER)  # created with IPv6 and both subnets
     assert sidecar_net.drift(off, "p", both) == []  # a v6 pool StackHull does not want is no drift, never a recreate
     del prt.docker.networks[INNER]
-    for c in (vpn.SHARED_CONTAINER, "cs-p-redis"):
+    for c in (vpn.SHARED_CONTAINER, "hull-p-redis"):
         prt.docker.containers[c].networks.pop(INNER)
     prt.docker.calls.clear()
     shared_vpn._create_sidecar_network(off, "p", INNER)
@@ -371,10 +371,10 @@ def test_rows_that_differ_from_a_network_in_use_heal_on_a_redeploy(prt):
                      "ELSE 'fd00:dead:beef::/80' END WHERE app_id = 'p' AND container = ?", (vpn.SIDECAR_NET_CONTAINER,))
     ctx = StubCtx(prt)
     assert shared_vpn.ensure_sidecar_networks(ctx, ["p"]) == []
-    assert any("in use by" in line and "redeploy p (cs redeploy p) to take over its subnets" in line
+    assert any("in use by" in line and "redeploy p (hull redeploy p) to take over its subnets" in line
                for line in ctx.lines)
     got = doctor(prt)
-    assert got.status == "warn" and got.hint.startswith("Redeploy p (cs redeploy p): it takes over the subnets")
+    assert got.status == "warn" and got.hint.startswith("Redeploy p (hull redeploy p): it takes over the subnets")
     redeploy_app(StubCtx(prt), "p")
     assert sidecar_net.drift(prt, "p", prt.docker.network_inspect(INNER)) == [] and doctor(prt).status == "ok"
 

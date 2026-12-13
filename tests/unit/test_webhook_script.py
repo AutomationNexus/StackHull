@@ -28,7 +28,7 @@ SINKS = [
      "require": ["$2"]},
 ]
 ARGS = ["/data/torrents/tv/x", "tv", "My Show", "https://tracker.example.com/announce", "abc123", "1000"]
-SKIP_LINE = "cs-webhook: sinkbox skipped (missing required field)"
+SKIP_LINE = "hull-webhook: sinkbox skipped (missing required field)"
 # The crossseed-only render of the template, byte for byte (no required-field guard around it).
 CROSSSEED_ONLY = (
     "#!/bin/sh\n"
@@ -47,7 +47,7 @@ CROSSSEED_ONLY = (
     '  if [ "$2" -eq 0 ]; then\n'
     '    rm -f "$DELIVERY_DIR/$1.failed" 2>/dev/null\n'
     "  else\n"
-    '    echo "cs-webhook: $1 failed" >&2\n'
+    '    echo "hull-webhook: $1 failed" >&2\n'
     '    { mkdir -p "$DELIVERY_DIR" && printf \'%s %s\\n\' "$(date +%s)" "$2" > "$DELIVERY_DIR/$1.failed"; }'
     " 2>/dev/null\n"
     "  fi\n"
@@ -55,7 +55,7 @@ CROSSSEED_ONLY = (
     "}\n"
     "\n"
     "curl --silent --show-error --fail --max-time 30 \\\n"
-    '  --header "X-Api-Key: ${CS_SINK_CROSSSEED_KEY:-}" \\\n'
+    '  --header "X-Api-Key: ${HULL_SINK_CROSSSEED_KEY:-}" \\\n'
     '  --data-urlencode "infoHash=$5" \\\n'
     '  "http://crossseed:2468/api/webhook" >/dev/null\n'
     'delivered "crossseed" "$?"\n'
@@ -80,7 +80,7 @@ def run(tmp_path, sinks, args, fail=()):
         '"*) [ -n "' + "|".join(fail) + '" ] && exit 22;; esac; done\nexit 0\n', encoding="utf-8")
     (bin_dir / "curl").chmod(0o755)
     env_file = tmp_path / "webhooks.env"
-    env_file.write_text("CS_SINK_CROSSSEED_KEY='cs-secret-1'\nCS_SINK_SINKBOX_KEY='ua-secret-2'\n", encoding="utf-8")
+    env_file.write_text("HULL_SINK_CROSSSEED_KEY='hull-secret-1'\nHULL_SINK_SINKBOX_KEY='ua-secret-2'\n", encoding="utf-8")
     script = tmp_path / "ext.sh"
     text = render(sinks).replace("/scripts/webhooks.env", str(env_file))
     script.write_text(text.replace("/config/webhook-delivery", str(tmp_path / "delivery")), encoding="utf-8",
@@ -95,18 +95,18 @@ def run(tmp_path, sinks, args, fail=()):
 def test_each_sink_gets_one_call_with_its_header_and_fields(tmp_path):
     res, calls = run(tmp_path, SINKS, ARGS)
     assert res.returncode == 0 and len(calls) == 2
-    assert "X-Api-Key: cs-secret-1" in calls[0] and "infoHash=abc123" in calls[0]
+    assert "X-Api-Key: hull-secret-1" in calls[0] and "infoHash=abc123" in calls[0]
     assert "http://crossseed:2468/api/webhook" in calls[0]
     assert "Authorization: Bearer ua-secret-2" in calls[1] and "source_path=/data/torrents/tv/x" in calls[1]
     assert "category=tv" in calls[1] and "torrent_size_bytes=1000" in calls[1] and "forced=false" in calls[1]
-    assert "cs-secret-1" not in res.stderr and "ua-secret-2" not in res.stderr
+    assert "hull-secret-1" not in res.stderr and "ua-secret-2" not in res.stderr
 
 
 @POSIX_SH
 def test_the_second_sink_still_runs_when_the_first_curl_fails(tmp_path):
     res, calls = run(tmp_path, SINKS, ARGS, fail=("crossseed:2468",))
     assert res.returncode == 0 and len(calls) == 2
-    assert "cs-webhook: crossseed failed" in res.stderr and "secret" not in res.stderr
+    assert "hull-webhook: crossseed failed" in res.stderr and "secret" not in res.stderr
 
 
 @POSIX_SH
@@ -126,7 +126,7 @@ def test_an_empty_required_token_skips_its_sink_and_still_calls_crossseed(tmp_pa
     res, calls = run(tmp_path, SINKS, [ARGS[0], "", *ARGS[2:]])
     assert res.returncode == 0 and len(calls) == 1
     assert "http://crossseed:2468/api/webhook" in calls[0] and "infoHash=abc123" in calls[0]
-    assert "X-Api-Key: cs-secret-1" in calls[0] and "sinkbox" not in calls[0]
+    assert "X-Api-Key: hull-secret-1" in calls[0] and "sinkbox" not in calls[0]
     assert res.stderr.splitlines() == [SKIP_LINE]  # one line, no "failed" line and no key
 
 
@@ -140,7 +140,7 @@ def test_a_present_required_token_calls_both_sinks_and_skips_nothing(tmp_path):
     failing.mkdir()
     res, calls = run(failing, SINKS, ARGS, fail=("sinkbox:2469",))
     assert res.returncode == 0 and len(calls) == 2
-    assert res.stderr.splitlines() == ["cs-webhook: sinkbox failed"]
+    assert res.stderr.splitlines() == ["hull-webhook: sinkbox failed"]
 
 
 @POSIX_SH

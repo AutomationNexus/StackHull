@@ -1,4 +1,4 @@
-"""``cs update APP`` / ``--all`` / ``--rollback`` / ``--dry-run`` / ``--yes``."""
+"""``hull update APP`` / ``--all`` / ``--rollback`` / ``--dry-run`` / ``--yes``."""
 
 from __future__ import annotations
 
@@ -124,9 +124,9 @@ def test_all_lists_gated_offers_with_the_command_and_queues_only_the_rest(cli, c
     assert run_with(cli, f, "update", "--all", "--yes") == 0
     out = capsys.readouterr().out
     assert "update             a" in out and "1.2.3 -> 1.3.0" in out  # a version offer counts as an update
-    assert "skip (major)" in out and "run cs updates apply b --allow-major" in out
-    assert "skip (unverified)" in out and "run cs updates apply c --allow-major" in out
-    assert "skip (held)" in out and "run cs updates apply d\n" in out  # a held patch needs no --allow-major
+    assert "skip (major)" in out and "run hull updates apply b --allow-major" in out
+    assert "skip (unverified)" in out and "run hull updates apply c --allow-major" in out
+    assert "skip (held)" in out and "run hull updates apply d\n" in out  # a held patch needs no --allow-major
     assert [c[1] for c in f.calls].count("/api/updates/apply") == 1
 
 
@@ -139,7 +139,7 @@ def test_all_lists_a_gated_row_with_a_digest_move_once_as_a_digest_update(cli, c
     lines = [ln for ln in out.splitlines() if ln.split()[1:2] == ["b"]]  # the row lines (not the hint)
     assert len(lines) == 1 and lines[0].startswith("update ") and "1" * 12 + " -> " + "ab" * 6 in lines[0]
     assert "1.2.3 -> 2.0.0" not in out and "skip (major)" not in out
-    assert "2.0.0 is a major update; read the release notes: run cs updates apply b --allow-major" in out
+    assert "2.0.0 is a major update; read the release notes: run hull updates apply b --allow-major" in out
 
 
 def test_all_says_nothing_queued_when_the_server_queues_no_job(cli, capsys):

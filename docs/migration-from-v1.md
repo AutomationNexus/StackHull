@@ -1,22 +1,23 @@
 # Migrating from v1
 
-> **Do not upgrade v1 in place.** v1 is the `cognitivesystems` package (0.1.x). StackHull is a
-> different PyPI package, installed into its own venv by `install.sh`, so it never replaces v1 by
-> accident; this guide adopts a running v1 host in place instead.
+> **Do not upgrade v1 in place.** v1 is the earlier 0.1.x line, published as a separate PyPI
+> package. StackHull is a different PyPI package, installed into its own venv by `install.sh`, so it
+> never replaces v1 by accident; this guide adopts a running v1 host in place instead.
 >
-> The old `cognitivesystems` PyPI project is retired and its releases are no longer available
+> The old v1 PyPI project is retired and its releases are no longer available
 > from PyPI. If you may need to reinstall v1 before migrating, keep the wheel you already have.
-> StackHull's `cs`,
+> StackHull's `hull`,
 > run from v1's venv, refuses every verb except `--version`, `doctor` and `migrate --dry-run` and
 > prints the recovery.
 
-Running CognitiveSystems 1.9.1 or newer rather than v1? That host moves with `cs adopt`, not
-`cs migrate`; see [adopting-from-cognitivesystems.md](adopting-from-cognitivesystems.md).
+Running an earlier install of StackHull 1.9.1 or newer rather than v1? That host moves with
+`hull adopt`, not `hull migrate`; see the
+[command line](cli.md#adopting-from-an-earlier-install-of-stackhull-1x).
 
 The migration adopts a running v1 host **in place**. It keeps your app data and config
 (`config_root`, `data_root`), the Docker network (name and subnets unchanged), the certificates
 and the secrets each app needs. It moves every app from v1's shared compose project to its own
-`cs-<app>` project, one app at a time, and swaps v1's Traefik and cert dumper for the built-in
+`hull-<app>` project, one app at a time, and swaps v1's Traefik and cert dumper for the built-in
 edge and certificate store.
 
 The whole procedure, in order:
@@ -69,7 +70,7 @@ sudo bash install.sh --port 8801
 
 - The preflight refuses port 8800 while v1's dashboard holds it. Any free port works; you can move
   the panel to 8800 at finalize.
-- On a v1 host the installer links `/usr/local/bin/cs` and `/usr/local/bin/stackhull`, unless something
+- On a v1 host the installer links `/usr/local/bin/hull` and `/usr/local/bin/stackhull`, unless something
   else already provides `stackhull`. v1's own command is `cognitivesystems`, so the names do not clash.
 - The installer never touches v1's venv, units or state.
 
@@ -80,9 +81,9 @@ the migration adopts them.
 ## 3. Dry-run
 
 ```
-sudo cs migrate --dry-run
-sudo cs migrate --dry-run --json          # the same report as JSON
-sudo cs migrate --dry-run --mounts mounts.yml
+sudo hull migrate --dry-run
+sudo hull migrate --dry-run --json          # the same report as JSON
+sudo hull migrate --dry-run --mounts mounts.yml
 ```
 
 The dry-run is read-only against v1: it changes nothing. It discovers v1's state on its own
@@ -102,7 +103,7 @@ the subnet-dependent settings, the firewall rules that mention the bridge subnet
 reminders, and v1 Traefik's file-provider routes (backends that are not containers): each one is
 listed as imported (as an external route with no StackHull login, as in v1; see
 [networking.md](networking.md#external-routes)), skipped because its backend address refused or did
-not answer a TCP connect within 2 seconds (add it later with `cs routes add`), or not imported with the
+not answer a TCP connect within 2 seconds (add it later with `hull routes add`), or not imported with the
 reason. A backend name this host cannot resolve, or one left unprobed once the 20-second probe budget
 is spent, is still imported, with a warning.
 **Blockers come first.** Fix each one on the v1 host, then run the dry-run again.
@@ -121,7 +122,7 @@ Common blockers:
 | `path_continuity` | A path an app uses would stop resolving after the move; the hint says how |
 | `vaultwarden_admin_token` | Vaultwarden's live `ADMIN_TOKEN` differs from the one v1 holds; make them match |
 | `v1_outside_install_root` | A container of the v1 project has its compose dir outside v1's install root |
-| `v1_compose_in_run_dir` | A v1 container's compose label names a CognitiveSystems snapshot copy and no v1 compose file defines it; put its compose file back and recreate it from there |
+| `v1_compose_in_run_dir` | A v1 container's compose label names a v1 snapshot copy and no v1 compose file defines it; put its compose file back and recreate it from there |
 
 Two v1 registry entries that map to one secret name are refused at the apply (step 3); fix the v1
 entries so each registry has its own secret.
@@ -139,14 +140,14 @@ with `--mounts`:
 ```yaml
 mounts:
   data_root:
-    sentinel: .cs-mounted        # a directory inside the mounted root; omit for no sentinel
+    sentinel: .hull-mounted        # a directory inside the mounted root; omit for no sentinel
   config_root: {}
 foreign_guards:
   - example-mount-guard.service  # a host unit that stops and starts containers on its own
 ```
 
 - A `sentinel` is relative to the mounted root (no `..`, not absolute). A missing sentinel counts
-  as the mount being **absent**: setup, `cs doctor`, the start gates and the sweep all treat it so.
+  as the mount being **absent**: setup, `hull doctor`, the start gates and the sweep all treat it so.
 - With no declaration confirmed, the report says "no declarations — legacy restart path" and every
   container keeps `unless-stopped`.
 - Keep your own host units that wait for the mount or bind a scratch disk. They are not v1 units,
@@ -173,8 +174,8 @@ refused (`report_used`), so run the dry-run again. The newest stored report is u
 picks another.
 
 ```
-sudo cs migrate --dry-run
-sudo cs migrate --apply
+sudo hull migrate --dry-run
+sudo hull migrate --apply
 ```
 
 The apply prints the four preconditions, then asks you to type `migrate stackhull` (or pass
@@ -193,7 +194,7 @@ stops and undoes that step only, and `--apply` can be run again:
    so StackHull can renew the imported certificate. Anything that cannot carry (TLS-ALPN-01, another
    DNS provider, no email) is a checklist item and a `certs.renewal` doctor warning.
 5. **Ownership** of `data_root` and each app's config dir moves to `911:911`.
-6. **Cut over each app**, providers first: the v1 container stops, the new `cs-<app>` project
+6. **Cut over each app**, providers first: the v1 container stops, the new `hull-<app>` project
    starts on the same data, ports and network. Downtime is one app at a time. An app v1 never routed
    takes its definition's default exposure, so one with no login of its own (Prometheus, Loki, Alloy)
    now comes up as a signed-in page on the domain; choosing Internal keeps it off the domain.
@@ -204,7 +205,7 @@ stops and undoes that step only, and `--apply` can be run again:
    step that affects every route at once, and it takes under a minute.
 8. **Links, subnet-dependent settings, leftovers and a final verify.**
 
-`cs migrate --status` (or System → v1 import) shows the run. When it ends, the run is `applied`.
+`hull migrate --status` (or System → v1 import) shows the run. When it ends, the run is `applied`.
 
 **Never run** `docker compose -p stackhull down`, any compose command with
 `--remove-orphans` against the v1 project, or `docker compose … -v`. Every v1 container shares one
@@ -213,7 +214,7 @@ project, so these remove every v1 container, including what rollback needs.
 ## 5. The rollback window
 
 After the apply, rollback stays possible until you finalize. **Wait 7 clean days.**
-`cs migrate --status` and System → v1 import show the day count and warn after day 7; nothing
+`hull migrate --status` and System → v1 import show the day count and warn after day 7; nothing
 finalizes or rolls back on its own.
 
 During the window:
@@ -225,15 +226,15 @@ During the window:
 
 Check, over the window:
 
-1. **Daily:** `cs status` and `cs doctor` are clean: every app healthy, no failing check.
-2. **Links:** `cs links list <app>` shows every link `ok` or `checklist`.
-3. **Certificates:** `cs cert status` shows the imported certificate, not near expiry, and
-   `cs doctor` has no `certs.renewal` warning. After the
-   first renewal, `cs cert verify` shows the new serial on every endpoint.
-4. **Backups:** `cs backup list` shows a scheduled backup after the cutover.
-5. **Updates:** `cs update --check` lists what is available (applies stay held).
+1. **Daily:** `hull status` and `hull doctor` are clean: every app healthy, no failing check.
+2. **Links:** `hull links list <app>` shows every link `ok` or `checklist`.
+3. **Certificates:** `hull cert status` shows the imported certificate, not near expiry, and
+   `hull doctor` has no `certs.renewal` warning. After the
+   first renewal, `hull cert verify` shows the new serial on every endpoint.
+4. **Backups:** `hull backup list` shows a scheduled backup after the cutover.
+5. **Updates:** `hull update --check` lists what is available (applies stay held).
 6. **GPU** (if you use it): turn on the per-app GPU option (plex, stash), then check that
-   `cs doctor` shows `gpu.dri` green and a hardware transcode runs.
+   `hull doctor` shows `gpu.dri` green and a hardware transcode runs.
 7. **Notifications** arrive on the channel you set up.
 
 **Go:** all of the above are clean for 7 days → [finalize](#7-finalize).
@@ -242,12 +243,12 @@ Check, over the window:
 ## 6. Rollback
 
 ```
-sudo cs migrate --rollback
+sudo hull migrate --rollback
 ```
 
 Type `roll back migration` (or pass `--confirm "roll back migration"`). Rollback reverses the
 apply: it recreates v1's containers one service at a time from the snapshot (never project-wide,
-never `-v`), stops the `cs-*` projects, restarts v1's Traefik and cert dumper, restores the link
+never `-v`), stops the `hull-*` projects, restarts v1's Traefik and cert dumper, restores the link
 entries, and re-enables the v1 timer and dashboard unit. v1's state is never written, and nothing
 is pulled.
 
@@ -260,7 +261,7 @@ Plex and Stalwart onto them. If the dir is a symlink, the copy and the write-bac
 It checks free space before it changes any file. If no fresh dump was seen, it restores anyway and
 adds a checklist item. If that part fails, the rest of the rollback still runs, and the log step
 `restore v1's cert output` and a checklist item name the dir, the saved copy under the run
-directory and what to restart. Run `cs migrate --rollback` again to retry just that part. If the
+directory and what to restart. Run `hull migrate --rollback` again to retry just that part. If the
 apply's first step could not save the dir (or the snapshot predates the copy), a checklist item
 asks you to check the certificates Plex and Stalwart serve.
 
@@ -288,8 +289,8 @@ dry-run.
 After 7 clean days:
 
 ```
-sudo cs migrate --finalize
-sudo cs migrate --finalize --move-panel-port   # also move the panel to 8800
+sudo hull migrate --finalize
+sudo hull migrate --finalize --move-panel-port   # also move the panel to 8800
 ```
 
 Type `finalize migration` (or pass `--confirm "finalize migration"`). Finalize:
@@ -298,8 +299,8 @@ Type `finalize migration` (or pass `--confirm "finalize migration"`). Finalize:
 - removes v1's units, the recorded v1 install (its pipx venv and console-script links) and the
   migration snapshot. A v1 install that is not a pipx venv is listed with the command to remove it,
   never guessed at;
-- links `/usr/local/bin/cognitivesystems` to `cs`, when nothing else provides that name;
-- with `--move-panel-port` (or "yes" at the prompt), writes `port = 8800` to `cs.toml`, which v1's
+- links `/usr/local/bin/cognitivesystems` to `hull`, when nothing else provides that name;
+- with `--move-panel-port` (or "yes" at the prompt), writes `port = 8800` to `hull.toml`, which v1's
   dashboard no longer holds. Restart the manager to use it:
   `sudo systemctl restart stackhull`;
 - **keeps v1's state root** and prints its path. It holds v1's secrets: copy it off-host if you
@@ -318,20 +319,20 @@ preconditions.
   images. Do each only after finalize, one at a time:
   - **Profilarr v1 → v2.** v2 does not read v1's data. Stop the app and copy its whole `/config`;
     record the id of each Arr quality profile; start the v2 image on a fresh `/config`; let the
-    setup and mirror-link hooks run; `cs links sync profilarr`; choose the profiles to sync in
+    setup and mirror-link hooks run; `hull links sync profilarr`; choose the profiles to sync in
     Profilarr's UI; sync; check that each profile kept its id. Profilarr's sync replaces the whole
     Arr profile, so a custom format that exists only in the Arr is reset to score 0. Rollback:
     restore the `/config` copy and the v1 image, and restore the Arr profiles from a backup.
   - **Maintainerr 2.x → 3.x.** Its database migration is **not backwards compatible.** Stop the
     app and copy its whole `/opt/data`; switch to the 3.x image (pinned by digest) and start it;
     check that `/api/health/ready` answers (the install gate probes both the port and this path),
-    the UI loads through the edge, and `cs links list maintainerr` shows its links `ok` or
+    the UI loads through the edge, and `hull links list maintainerr` shows its links `ok` or
     `checklist`. Rollback: restore the data copy and the 2.x image.
 - Day-to-day operation from here is in [updates-and-backups.md](updates-and-backups.md) and
   [troubleshooting.md](troubleshooting.md).
 
 The migration never enables a VPN. Afterwards, set the shared tunnel up (Networking, Shared VPN), turn it on per app, then
-run `cs vpn verify`.
+run `hull vpn verify`.
 
 ## What not to do
 

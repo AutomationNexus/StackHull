@@ -1,17 +1,17 @@
-name: cs-adguard
+name: hull-adguard
 networks:
   stackhull:
     external: true
     name: stackhull
 services:
   adguard:
-    container_name: cs-adguard
+    container_name: hull-adguard
     image: docker.io/adguard/adguardhome@sha256:312b6bc93f6ecc7cfde3d7490ffc6b476c5ed7154f9d01f0aa4398b2aed092d0
     labels:
       io.stackhull.app: adguard
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:95ef09fd38c33d14aba55c0be84e9e87fe16eb56d6fe17e4fc3f1b4a6d61e214
+      io.stackhull.render-hash: sha256:e1454273c7c93c0ab555b1d0ee50834171545713810d832dac157e90e37de29f
       io.stackhull.rev: '1'
       io.stackhull.service: adguard
       io.stackhull.tag: v1.0.2

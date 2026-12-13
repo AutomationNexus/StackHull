@@ -1,9 +1,9 @@
-"""``cs adopt --apply``: move a cognitivesystems 1.x install in place.
+"""``hull adopt --apply``: move a cognitivesystems 1.x install in place.
 
 The order matters: everything that reads the old paths happens before the renames; cs.toml is
 rewritten before ``install_unit`` (which keeps an existing state_dir); the service starts only
 after the tree is in place; verification comes before the ledger says ``applied``. Each step is
-idempotent and probes the filesystem, so ``cs adopt --resume`` after a crash or reboot simply
+idempotent and probes the filesystem, so ``hull adopt --resume`` after a crash or reboot simply
 re-runs the unfinished part.
 """
 
@@ -27,6 +27,7 @@ from typing import Any
 from stackhull.adopt import legacy_mounts, snapshot
 from stackhull.adopt.detect import Install, Layout, probe, read_db
 from stackhull.adopt.ledger import ROOT, Ledger
+from stackhull.core import naming, state_migration
 from stackhull.core.atomic import atomic_write
 from stackhull.core.systemd import Systemd, SystemdError
 from stackhull.core.unit import install_unit
@@ -34,7 +35,8 @@ from stackhull.docker.controller import MANAGED_LABEL, DockerError, DockerUnavai
 
 # The state dirs install_unit creates empty; anything else in a target state dir means real data.
 _SKELETON_DIRS = ("secrets", "docker-config", "stacks", "jobs", "locks", "packs")
-_SKELETON_FILES = (".cs-root", "local-token")
+# Either root marker makes the tree ours: a host installed before the rename carries the old one.
+_SKELETON_FILES = (naming.ROOT_MARKER, naming.OLD_ROOT_MARKER, "local-token")
 
 
 class AdoptError(RuntimeError):
@@ -63,7 +65,7 @@ def check_links(ledger: Ledger, links: LinkCheck | None, out: Callable[[str], No
     """Run the post-adoption link check; raise ``LinksBroken`` (the ledger stays ``applied``) when it fails."""
     if links is not None and not links(out, held_by_legacy_binds(ledger)):
         raise LinksBroken(f"the adoption is applied ({ledger.run_dir}), but app links are broken (listed above); "
-                          "fix them, then run `cs links sync`")
+                          "fix them, then run `hull links sync`")
 
 
 @dataclass(frozen=True)
@@ -139,7 +141,7 @@ def _check_target(layout: Layout, install: Install, systemd: Systemd) -> None:
     if not is_skeleton(layout.target_state):
         raise AdoptError(
             f"{layout.target_state} already holds data; this host looks adopted already — "
-            "inspect it with `cs adopt --dry-run`"
+            "inspect it with `hull adopt --dry-run`"
         )
     if layout.systemd_dir.is_dir() and systemd.is_active(layout.target_unit.name):
         raise AdoptError(
@@ -160,13 +162,13 @@ def _refuse_prior(prior: Ledger | None) -> None:
         return
     if prior.state == "running":
         raise AdoptError(
-            f"an unfinished adoption exists ({prior.run_dir}); finish it with `sudo cs adopt --resume` "
-            "or undo it with `sudo cs adopt --rollback`"
+            f"an unfinished adoption exists ({prior.run_dir}); finish it with `sudo hull adopt --resume` "
+            "or undo it with `sudo hull adopt --rollback`"
         )
     if prior.state == "applied":
         raise AdoptError(
             f"this host was already adopted ({prior.run_dir}); nothing to do. "
-            "Run `cs adopt --dry-run` to inspect, or `cs adopt --rollback` to undo it"
+            "Run `hull adopt --dry-run` to inspect, or `hull adopt --rollback` to undo it"
         )
 
 
@@ -235,10 +237,10 @@ def _step_snapshot(ctx: Context) -> None:
 def _step_rename_state(ctx: Context) -> None:
     source, target = ctx.install.state, ctx.layout.target_state
     if not source.exists():
-        if (target / "cs.db").is_file():
+        if (target / naming.DB_FILE).is_file() or (target / naming.OLD_DB_FILE).is_file():
             ctx.out(f"state already at {target}")
             return
-        raise AdoptError(f"neither {source} nor {target} holds cs.db; refusing to continue")
+        raise AdoptError(f"neither {source} nor {target} holds a database; refusing to continue")
     if target.exists():
         if not is_skeleton(target):
             raise AdoptError(f"{target} already holds data; refusing to overwrite it")
@@ -279,13 +281,13 @@ def _step_verify(ctx: Context) -> None:
     if not ctx.health(ctx.install.port):
         raise AdoptError(
             f"the service is not answering on port {ctx.install.port}; check "
-            f"`journalctl -u {ctx.layout.target_unit.name}` and rerun `cs adopt --resume`"
+            f"`journalctl -u {ctx.layout.target_unit.name}` and rerun `hull adopt --resume`"
         )
-    db = ctx.layout.target_state / "cs.db"
+    db = state_migration.existing_db(ctx.layout.target_state)
     try:
         schema, apps = read_db(db)
     except sqlite3.Error as exc:
-        raise AdoptError(f"cannot read {db} ({type(exc).__name__}); rerun `cs adopt --resume`") from exc
+        raise AdoptError(f"cannot read {db} ({type(exc).__name__}); rerun `hull adopt --resume`") from exc
     want = tuple(ctx.ledger.data["source"]["apps"])
     if tuple(apps) != want:
         raise AdoptError(
@@ -327,7 +329,7 @@ def _note_legacy_binds(ctx: Context) -> None:
 
 
 def report_redeploys(ledger: Ledger, out: Callable[[str], None]) -> None:
-    """Print the sorted ``cs redeploy <app>`` list verify found, then the purge step."""
+    """Print the sorted ``hull redeploy <app>`` list verify found, then the purge step."""
     noted = ledger.data["facts"].get("legacy_binds") or {}
     apps = list(noted.get("apps") or [])
     containers = list(noted.get("containers") or [])
@@ -341,10 +343,10 @@ def report_redeploys(ledger: Ledger, out: Callable[[str], None]) -> None:
 def report_dns(out: Callable[[str], None]) -> None:
     """Print the post-adopt DNS step: the predecessor's records read as foreign and need a run then review."""
     out("DNS: records the previous product created read as foreign to StackHull; after you switch DNS on, "
-        "run `cs dns run` first, wait for the dns.reconcile job to finish (watch it on the Jobs page in the panel), then open the review "
-        "queue with `cs dns pending` (it only lists it) and approve with `cs dns apply --all`. Only records "
+        "run `hull dns run` first, wait for the dns.reconcile job to finish (watch it on the Jobs page in the panel), then open the review "
+        "queue with `hull dns pending` (it only lists it) and approve with `hull dns apply --all`. Only records "
         "that conflict with a StackHull record, or are exact duplicates, become review items; the rest are "
-        "listed as foreign. `cs dns status` shows the mode, the last run and how many items wait for review.")
+        "listed as foreign. `hull dns status` shows the mode, the last run and how many items wait for review.")
 
 
 def _step_finalize(ctx: Context) -> None:
@@ -384,15 +386,15 @@ def run_steps(ctx: Context, *, only_pending: bool = False) -> None:
             raise AdoptError(
                 f"adoption stopped at {step}: {exc}\n"
                 "The host is unchanged for the steps that did not run. Finish with "
-                "`sudo cs adopt --resume`, or undo everything with `sudo cs adopt --rollback`."
+                "`sudo hull adopt --resume`, or undo everything with `sudo hull adopt --rollback`."
             ) from exc
         except Exception as exc:  # (something unexpected: record and stop)
             ctx.ledger.set_step(step, "failed", type(exc).__name__)
             raise AdoptError(
-                f"adoption stopped at {step}: {type(exc).__name__} — see `cs adopt --dry-run` and "
+                f"adoption stopped at {step}: {type(exc).__name__} — see `hull adopt --dry-run` and "
                 "the ledger in " + str(ctx.run_dir)
             ) from exc
-        if os.environ.get("CS_ADOPT_FAULT") == step:  # the VM gate: die exactly between two steps
+        if os.environ.get("HULL_ADOPT_FAULT") == step:  # the VM gate: die exactly between two steps
             os.kill(os.getpid(), signal.SIGKILL)
         ctx.ledger.set_step(step, "done")
 
@@ -456,7 +458,7 @@ def apply(
     ledger.set_state("applied")
     report_dns(out)
     out("adoption complete; the predecessor unit and /opt/cognitivesystems stay on disk until "
-        "`cs adopt --purge-old`")
+        "`hull adopt --purge-old`")
     report_redeploys(ledger, out)
     check_links(ledger, links, out)
     return ledger

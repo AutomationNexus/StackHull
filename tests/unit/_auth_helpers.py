@@ -13,7 +13,7 @@ from stackhull.core import auth as core
 PASSWORD = "fake-password-for-tests-1"
 USER = "admin"
 PROXY = ("172.30.0.5", 40000)
-PANEL = {"host": "cs.example.com", "x-forwarded-proto": "https"}
+PANEL = {"host": "stackhull.example.com", "x-forwarded-proto": "https"}
 
 
 class Clock:
@@ -60,8 +60,8 @@ class Browser:
         headers = {**self.headers, **kw.pop("headers", {})}
         if self.cookies:
             headers["cookie"] = "; ".join(f"{k}={v}" for k, v in self.cookies.items())
-        if csrf and "cs_csrf" in self.cookies:
-            headers.setdefault("x-csrf-token", self.cookies["cs_csrf"])
+        if csrf and "hull_csrf" in self.cookies:
+            headers.setdefault("x-csrf-token", self.cookies["hull_csrf"])
         r = self.client.request(method, path, headers=headers, **kw)
         for name, morsel in cookies_of(r).items():
             if morsel.value:

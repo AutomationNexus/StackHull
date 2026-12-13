@@ -1,4 +1,4 @@
--- WP-187 (ADR-083): external routes, operator-managed Traefik routes to backends that are not CS apps.
+-- WP-187 (ADR-083): external routes, operator-managed Traefik routes to backends that are not StackHull apps.
 --
 -- Additive only: a new table, no existing row is touched. `host` is one DNS label served as
 -- `<host>.<edge.domain>`; `lifecycle/external_routes.py` validates it (render.traefik's label rule)

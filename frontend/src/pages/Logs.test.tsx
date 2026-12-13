@@ -32,8 +32,8 @@ const detail = (id: string, ...names: string[]) => ({
 /** Two installed apps; sonarr has a sidecar, qbittorrent has one container. */
 const backend = () => stubFetch({
   'GET /api/apps?installed=true': res(apps('sonarr', 'qbittorrent')),
-  'GET /api/apps/sonarr': res(detail('sonarr', 'cs-sonarr', 'cs-sonarr-db')),
-  'GET /api/apps/qbittorrent': res(detail('qbittorrent', 'cs-qbittorrent')),
+  'GET /api/apps/sonarr': res(detail('sonarr', 'hull-sonarr', 'hull-sonarr-db')),
+  'GET /api/apps/qbittorrent': res(detail('qbittorrent', 'hull-qbittorrent')),
 })
 
 const last = () => ES.instances[ES.instances.length - 1]
@@ -238,7 +238,7 @@ test('the app stream waits for the app detail, and opens on the first container 
   expect(screen.getByText('Loading containers...')).toBeInTheDocument()
   expect(ES.instances.map((e) => e.url)).toEqual([`${DAEMON}&tail=200&follow=true`]) // nothing opened on a guessed main
 
-  await act(async () => { release(res(detail('wizarr', 'cs-wizarr-web', 'cs-wizarr-worker'))) })
+  await act(async () => { release(res(detail('wizarr', 'hull-wizarr-web', 'hull-wizarr-worker'))) })
   await settle()
   expect(screen.getByLabelText('Container')).toHaveValue('web') // the picker and the stream agree
   expect(ES.instances.map((e) => e.url)).toEqual([

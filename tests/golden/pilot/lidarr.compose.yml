@@ -1,19 +1,19 @@
-name: cs-lidarr
+name: hull-lidarr
 networks:
-  cs-observe:
+  hull-observe:
     external: true
-    name: cs-observe
+    name: hull-observe
   stackhull:
     external: true
     name: stackhull
 services:
   lidarr:
-    container_name: cs-lidarr
+    container_name: hull-lidarr
     depends_on:
       lidarr-exporter:
         condition: service_started
     environment:
-      LIDARR__AUTH__APIKEY: ${CS_SECRET__API_KEY:?missing}
+      LIDARR__AUTH__APIKEY: ${HULL_SECRET__API_KEY:?missing}
       PGID: '911'
       PUID: '911'
       UMASK: '002'
@@ -22,7 +22,7 @@ services:
       io.stackhull.app: lidarr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:d5b9b960bef40f8975796d1b9c01eb4e04330b68e2ef2283be31e1b3cdcc34cd
+      io.stackhull.render-hash: sha256:e1e7a090009a4779c653fcb3142c0f52bade4c8d6b6af2856dbac7bc3cba9411
       io.stackhull.rev: '1'
       io.stackhull.service: lidarr
       io.stackhull.tag: 3.1.6.5079-ls51
@@ -72,9 +72,9 @@ services:
     - ALL
     command:
     - lidarr
-    container_name: cs-lidarr-exporter
+    container_name: hull-lidarr-exporter
     environment:
-      APIKEY: ${CS_SECRET__API_KEY:?missing}
+      APIKEY: ${HULL_SECRET__API_KEY:?missing}
       PORT: '9707'
       URL: http://lidarr:8686
     image: ghcr.io/onedr0p/exportarr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -82,7 +82,7 @@ services:
       io.stackhull.app: lidarr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:d5b9b960bef40f8975796d1b9c01eb4e04330b68e2ef2283be31e1b3cdcc34cd
+      io.stackhull.render-hash: sha256:e1e7a090009a4779c653fcb3142c0f52bade4c8d6b6af2856dbac7bc3cba9411
       io.stackhull.rev: '1'
       io.stackhull.service: lidarr-exporter
       io.stackhull.tag: v2.3.0
@@ -92,7 +92,7 @@ services:
         max-file: '3'
         max-size: 10m
     networks:
-      cs-observe:
+      hull-observe:
         aliases:
         - lidarr-exporter
       stackhull:

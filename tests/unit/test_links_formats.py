@@ -97,7 +97,7 @@ def test_edit_config_stops_writes_and_starts_only_when_the_text_changes():
     ctx = _Ctx("a: 1\n")
     assert formats.edit_config(ctx, "c.yaml", lambda t: t) is False and ctx.docker.calls == []
     assert formats.edit_config(ctx, "c.yaml", lambda t: "a: 2\n") is True
-    assert ctx.docker.calls == [("stop", "cs-bazarr"), ("start", "cs-bazarr")] and ctx.files.text == "a: 2\n"
+    assert ctx.docker.calls == [("stop", "hull-bazarr"), ("start", "hull-bazarr")] and ctx.files.text == "a: 2\n"
 
 
 def test_edit_config_starts_the_app_again_when_the_edit_raises():
@@ -108,7 +108,7 @@ def test_edit_config_starts_the_app_again_when_the_edit_raises():
 
     with pytest.raises(LinkFailed):
         formats.edit_config(ctx, "c.yaml", boom)
-    assert ctx.docker.calls in ([], [("stop", "cs-bazarr"), ("start", "cs-bazarr")])
+    assert ctx.docker.calls in ([], [("stop", "hull-bazarr"), ("start", "hull-bazarr")])
 
 
 def test_edit_config_leaves_a_stopped_app_stopped():

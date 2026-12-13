@@ -75,7 +75,7 @@ def test_configure_posts_the_link_once_then_does_nothing(env):
     assert method == "POST" and body["personal_access_token"] == TOKEN
     assert body == {**pcd.link_body(pcd.parse(OPTS), TOKEN)}
     assert body["conflict_strategy"] == "override" and body["branch"] == "v2" and body["auto_pull"] is True
-    assert body["repository_url"] == OPTS["repo_url"] and body["name"] == "Mirror (CS)"
+    assert body["repository_url"] == OPTS["repo_url"] and body["name"] == "Mirror (HULL)"
     assert phase(env, "configure", mode="install").ok
     assert len(env.profilarr.db_writes) == 1  # the reply shows hasPat, the fields match: no write
 

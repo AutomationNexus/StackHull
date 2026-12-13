@@ -1,4 +1,4 @@
-"""Install, remove and restart through ``cs`` with the real job runner."""
+"""Install, remove and restart through ``hull`` with the real job runner."""
 
 from __future__ import annotations
 
@@ -99,7 +99,7 @@ def test_second_remove_still_exits_0(world):
 
 def test_restart_with_a_frozen_container_fails(world, capsys):
     assert world.run("install", "base") == 0
-    world.rt.docker.freeze_restart("cs-base")
+    world.rt.docker.freeze_restart("hull-base")
     capsys.readouterr()
     assert world.run("restart", "base") == 1
 

@@ -56,7 +56,7 @@ def occupy(api, port, proto="tcp"):
     """Another app's container publishes ``port`` on every address."""
     ports = {f"1/{proto}": [{"HostIp": "0.0.0.0", "HostPort": str(port)}]}
     spec = {"NetworkSettings": {"Ports": ports, "Networks": {}}}  # noqa: S104
-    api.rt.docker.add_container("cs-other", labels={APP: "other"}, inspect_extra=spec)
+    api.rt.docker.add_container("hull-other", labels={APP: "other"}, inspect_extra=spec)
 
 
 def bind(**kw):
@@ -266,8 +266,8 @@ SERVICE = "io.stackhull.service"
 def installed_with_container(api, host_port=6881):
     install_web(api)
     ports = {"6881/tcp": [{"HostIp": "0.0.0.0", "HostPort": str(host_port)}]}
-    nets = {"cs_net": {"IPAMConfig": {"IPv4Address": "172.30.0.9"}}}
-    api.rt.docker.add_container("cs-web", labels={APP: "web", SERVICE: "main"},
+    nets = {"hull_net": {"IPAMConfig": {"IPv4Address": "172.30.0.9"}}}
+    api.rt.docker.add_container("hull-web", labels={APP: "web", SERVICE: "main"},
                                 inspect_extra={"NetworkSettings": {"Ports": ports, "Networks": nets}})  # fmt: skip
 
 

@@ -1,5 +1,0 @@
-usage: cs serve [-h] [--port PORT]
-
-options:
-  -h, --help   show this help message and exit
-  --port PORT  default: the cs.toml port

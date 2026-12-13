@@ -1,4 +1,4 @@
-"""``cs migrate``: the dry run in this process; apply, rollback, finalize and status through the API."""
+"""``hull migrate``: the dry run in this process; apply, rollback, finalize and status through the API."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ _redact_leaves = reports.redact_leaves
 
 
 def _cs_hosts(state_dir: Any, registry: Any) -> dict[str, str]:
-    """Return the hosts the apps StackHull already runs serve, from ``cs.db`` when it exists; never created."""
+    """Return the hosts the apps StackHull already runs serve, from ``hull.db`` when it exists; never created."""
     path = StatePaths(Path(state_dir)).db
     if not path.is_file():
         return {}
@@ -68,9 +68,9 @@ def _cs_hosts(state_dir: Any, registry: Any) -> dict[str, str]:
 
 
 def migrate(a: Any) -> int:
-    """``cs migrate --dry-run``: in-process and read-only against v1; never opens the runtime.
+    """``hull migrate --dry-run``: in-process and read-only against v1; never opens the runtime.
 
-    The report is stored in ``cs.db`` only when the manager's state dir already exists.
+    The report is stored in ``hull.db`` only when the manager's state dir already exists.
 
     Exit codes: 0 no blockers, 2 blockers, 1 no report.
     """
@@ -125,7 +125,7 @@ def _show_migration(st: dict[str, Any]) -> None:
 
 
 def migrate_client(client: LocalClient, a: Any) -> int:
-    """``cs migrate --apply | --rollback | --finalize | --status``: through the local API with the local token.
+    """``hull migrate --apply | --rollback | --finalize | --status``: through the local API with the local token.
 
     The three that change the host print the operator preconditions (apply), then need the typed phrase
     (``--confirm`` or the TTY); ``--yes`` never counts.
@@ -159,7 +159,7 @@ def migrate_client(client: LocalClient, a: Any) -> int:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add the ``cs migrate`` parser."""
+    """Add the ``hull migrate`` parser."""
     s = sub.add_parser("migrate", help="plan, apply, roll back or finalize the move from a v1 install")
     verb = s.add_mutually_exclusive_group(required=True)
     verb.add_argument("--dry-run", action="store_true", help="report only; change nothing")
@@ -172,7 +172,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     s.add_argument("--confirm", metavar="PHRASE", help="the typed phrase of apply, rollback or finalize")
     s.add_argument("--yes", action="store_true", help="refused: the phrase is always typed")
     s.add_argument("--report-id", help="apply this stored dry-run report (default: the newest)")
-    s.add_argument("--move-panel-port", action="store_true", help="finalize: write port = 8800 to cs.toml")
+    s.add_argument("--move-panel-port", action="store_true", help="finalize: write port = 8800 to hull.toml")
     s.add_argument("--mounts", metavar="FILE", help="dry-run: the confirmed mount declarations and foreign guards (YAML)")
 
 

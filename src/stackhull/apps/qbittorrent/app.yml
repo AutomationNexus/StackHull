@@ -23,8 +23,8 @@ containers:
     ports:
       - { container: 42069, proto: tcp, default_host: 42069, p2p: true }  # never on the host while on the shared VPN
       - { container: 42069, proto: udp, default_host: 42069, p2p: true }
-# a metrics exporter beside qBittorrent, on the CS network (reaches qbittorrent:8080, through the gluetun alias
-# when it is VPN-routed) and on cs-observe (Prometheus reaches it), in both VPN states. No web route, no host port
+# a metrics exporter beside qBittorrent, on the StackHull network (reaches qbittorrent:8080, through the gluetun alias
+# when it is VPN-routed) and on hull-observe (Prometheus reaches it), in both VPN states. No web route, no host port
 sidecars:
   exporter:
     image: ghcr.io/martabal/qbittorrent-exporter

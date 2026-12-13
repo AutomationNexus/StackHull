@@ -1,4 +1,4 @@
-"""The systemd unit, ``cs.toml`` and state tree the installer writes."""
+"""The systemd unit, ``hull.toml`` and state tree the installer writes."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 from stackhull.core import naming
 from stackhull.core.atomic import atomic_write
 from stackhull.core.localtoken import ensure_local_token
-from stackhull.core.paths import DEFAULT_CONFIG, ensure_state_tree
+from stackhull.core.paths import DEFAULT_CONFIG, adopt_config, ensure_state_tree
 from stackhull.core.runtime import DEFAULT_PORT, load_bootstrap_config
 from stackhull.core.systemd import Systemd
 
@@ -18,7 +18,8 @@ UNIT_PATH = Path("/etc/systemd/system") / UNIT_NAME
 EXEC_PATH = naming.INSTALL_TARGET
 ROOT_MARKER = naming.ROOT_MARKER
 # Entry points an earlier install started the unit with; each sits beside EXEC_PATH in every published venv.
-OLD_EXECS = (naming.CLI,)
+# ``cs`` is the pre-rename command, ``hull`` the renamed one that a bridge release may have used.
+OLD_EXECS = tuple(dict.fromkeys((naming.OLD_TAG, naming.CLI)))
 _EXEC_START = re.compile(r"(?m)^ExecStart=(?P<prefix>[-@:+!]*)(?P<exe>/\S+)(?P<rest>[^\n]*)$")
 SHOWN = ("LoadState", "NeedDaemonReload", "ExecStart", "DropInPaths", "FragmentPath")  # what the check asks systemd
 _SHOWN_PATH = re.compile(r"\bpath=(\S+)")
@@ -62,7 +63,7 @@ def _write(path: Path, text: str, mode: int) -> bool:
         return False
     if not path.parent.exists():
         path.parent.mkdir(parents=True)
-        os.chmod(path.parent, 0o755)  # nosec B103 - a systemd/etc dir; the unit and cs.toml hold no secret
+        os.chmod(path.parent, 0o755)  # nosec B103 - a systemd/etc dir; the unit and hull.toml hold no secret
     atomic_write(path, text.encode("utf-8"), mode)
     return True
 
@@ -71,14 +72,15 @@ def install_unit(
     port: int | None = None, *, unit_path: Path = UNIT_PATH, config_path: Path = DEFAULT_CONFIG,
     systemd: Systemd | None = None,
 ) -> list[str]:  # fmt: skip
-    """Write the unit and ``cs.toml``, create the state tree and local token, reload systemd.
+    """Write the unit and ``hull.toml``, create the state tree and local token, reload systemd.
 
-    ``cs.toml`` gets only the port and the state dir, never a ``[dev]`` table. An existing file keeps
+    ``hull.toml`` gets only the port and the state dir, never a ``[dev]`` table. An existing file keeps
     everything but a ``port`` that ``--port`` changes. Returns the names of the files that changed.
     """
     changed = []
     if _write(unit_path, render_unit(), 0o644):
         changed.append(str(unit_path))
+    config_path = adopt_config(config_path)  # the old file is moved, never shadowed by an empty new one
     toml = config_path.read_text(encoding="utf-8") if config_path.is_file() else None
     if toml is None:
         toml = f'port = {port or DEFAULT_PORT}\nstate_dir = "/var/lib/stackhull"\n'
@@ -89,7 +91,12 @@ def install_unit(
         changed.append(str(config_path))
     paths = ensure_state_tree(load_bootstrap_config(config_path).state_dir)
     for root in (paths.root, config_path.parent):  # install.sh refuses a root without this marker (step 3)
+        old = root / naming.OLD_ROOT_MARKER
+        if old.is_file() and not (root / ROOT_MARKER).exists():
+            os.replace(old, root / ROOT_MARKER)  # a pre-rename marker is renamed, never left beside the new one
         _write(root / ROOT_MARKER, "stackhull\n", 0o600)
+        if old.is_file():
+            old.unlink()
     ensure_local_token(paths)
     if str(unit_path) in changed:
         (systemd or Systemd()).daemon_reload()

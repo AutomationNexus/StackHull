@@ -142,7 +142,7 @@ def test_reconcile_rewrites_an_edited_file_and_records_it(env):
 
 def test_static_change_restarts_traefik_and_dynamic_only_does_not(env):
     add(env, "appsso")
-    env.docker.add_container("cs-traefik", networks=[env.settings.network.name])
+    env.docker.add_container("hull-traefik", networks=[env.settings.network.name])
     run(env)  # first write: static.yml is new
     env.acts.clear()
     add(env, "appown")
@@ -161,7 +161,7 @@ def test_static_change_restarts_traefik_and_dynamic_only_does_not(env):
 def test_an_upgrade_that_adds_the_metrics_block_restarts_traefik_once(env):
     """A host upgraded from before ``metrics`` gets the block, and one restart, from the next edge apply."""
     add(env, "appsso")
-    env.docker.add_container("cs-traefik", networks=[env.settings.network.name])
+    env.docker.add_container("hull-traefik", networks=[env.settings.network.name])
     run(env)
     static = env.paths.root / "traefik" / "static.yml"
     old = yaml.safe_load(static.read_bytes())
@@ -208,7 +208,7 @@ def test_set_app_edge_refuses_what_the_manifest_does_not_allow(env):
     assert not (env.paths.root / "traefik").exists()
     edge.set_app_edge(StubCtx(env), "appown", auth="app")
     assert records.get_app(env.db, "appown").auth_mode == "app"
-    assert b"cs-strip@file" in tree(env)["dynamic/appown.yml"]
+    assert b"hull-strip@file" in tree(env)["dynamic/appown.yml"]
     edge.set_app_edge(StubCtx(env), "appown", exposure="lan")
     assert ("redeploy_app", "appown") in env.acts
     assert "dynamic/appown.yml" not in tree(env)
@@ -254,7 +254,7 @@ def test_an_adguard_stored_on_its_own_login_before_the_sign_in_default_warns_wit
 
 def test_traefik_addresses_and_trigger(env):
     assert edge.traefik_addresses(env) == frozenset()
-    env.docker.add_container("cs-traefik", networks=[env.settings.network.name])
+    env.docker.add_container("hull-traefik", networks=[env.settings.network.name])
     assert isinstance(edge.traefik_addresses(env), frozenset)
     sent = []
     env.runner = SimpleNamespace(accepting=True, submit=lambda *a, **k: sent.append(a))
@@ -347,25 +347,25 @@ def test_app_links_url_for_domain_lan_port_for_lan_nothing_for_internal(env):
 
 
 def test_traefik_addresses_are_its_cs_network_ones_never_its_observe_ones(env, monkeypatch):
-    """Traefik is on ``cs-observe`` too (scraped on 8082); the trusted edge addresses stay StackHull-network only."""
+    """Traefik is on ``hull-observe`` too (scraped on 8082); the trusted edge addresses stay StackHull-network only."""
     nets = {env.settings.network.name: {"IPAddress": "172.30.0.9", "GlobalIPv6Address": "2001:db8:30::9"},
-            "cs-observe": {"IPAddress": "10.77.0.2", "GlobalIPv6Address": ""}}  # fmt: skip
+            "hull-observe": {"IPAddress": "10.77.0.2", "GlobalIPv6Address": ""}}  # fmt: skip
     monkeypatch.setattr(env.docker, "inspect_container", lambda name: {
-        "State": {"Running": True}, "NetworkSettings": {"Networks": nets}} if name == "cs-traefik" else None)
+        "State": {"Running": True}, "NetworkSettings": {"Networks": nets}} if name == "hull-traefik" else None)
     assert edge.traefik_addresses(env) == frozenset({"172.30.0.9", "2001:db8:30::9"})
 
 
 # ---- who may read Traefik's /ping and /metrics
 
 def _observe(rt, subnets=("10.77.0.0/24",), **kw):
-    rt.docker.network_create("cs-observe", driver="bridge", enable_ipv6=len(subnets) > 1, labels={}, **kw,
+    rt.docker.network_create("hull-observe", driver="bridge", enable_ipv6=len(subnets) > 1, labels={}, **kw,
                              ipam=[{"subnet": s} for s in subnets])
 
 
 def _observe_row(rt, v4="10.78.0.0/24", v6=None):
     with rt.db.transaction() as conn:
         conn.execute("INSERT INTO stack_networks(stack, network, v4_subnet, v4_gateway, v6_subnet, v6_gateway, created_at)"
-                     " VALUES ('observe','cs-observe',?,?,?,?,'2026-01-01T00:00:00Z')", (v4, v4[:-4] + "1", v6, None))
+                     " VALUES ('observe','hull-observe',?,?,?,?,'2026-01-01T00:00:00Z')", (v4, v4[:-4] + "1", v6, None))
 
 
 def test_ping_sources_are_the_core_gateways_and_the_live_observe_subnets(env):
@@ -400,9 +400,9 @@ def test_ping_sources_fall_back_to_the_stored_row_when_docker_is_down(env):
 def test_the_plan_renders_the_sources_into_the_middleware(env):
     _observe(env)
     files, _ = edge._plan(env)
-    rng = yaml.safe_load(files["dynamic/_middlewares.yml"])["http"]["middlewares"]["cs-ping-allow"]["ipAllowList"]["sourceRange"]
+    rng = yaml.safe_load(files["dynamic/_middlewares.yml"])["http"]["middlewares"]["hull-ping-allow"]["ipAllowList"]["sourceRange"]
     assert "10.77.0.0/24" in rng and "127.0.0.1/32" in rng
-    assert "cs-ping-allow@file" in files["static.yml"].decode()
+    assert "hull-ping-allow@file" in files["static.yml"].decode()
 
 
 def test_trigger_reconcile_submits_the_existing_kind_and_swallows_a_conflict(env):

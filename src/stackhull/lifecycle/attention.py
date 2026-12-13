@@ -411,7 +411,7 @@ def _update_interrupted(ctx: Ctx) -> list[Item]:
             else "stopped before it finished"  # fmt: skip
         detail = (f"The update of {app_id}{f' (job {job})' if job else ''} {how}, so the app may "
                   f"run a mix of the old and new version. Restore the previous version with "
-                  f"`cs update {app_id} --rollback`, or Roll back on the app's Actions tab.")  # fmt: skip
+                  f"`hull update {app_id} --rollback`, or Roll back on the app's Actions tab.")  # fmt: skip
         out.append(Item(f"update.interrupted:{app_id}", "update.interrupted", "warning",
                         f"Update of {app_id} was interrupted", detail, app_id, snap.get("created_at"),
                         ("Open app", f"/apps/{app_id}")))  # fmt: skip

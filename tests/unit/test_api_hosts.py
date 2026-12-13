@@ -16,11 +16,11 @@ def test_host_allowlist_dns_rebinding(cli):
     # loopback: any port, three names, case-insensitive
     for host in ("localhost:9000", "127.0.0.1:8800", "LOCALHOST", "[::1]:1234"):
         assert get(api, host).status_code == 200, host
-    for host in ("evil.example.org", f"cs.{DOMAIN}", f"{DOMAIN}:8800"):
+    for host in ("evil.example.org", f"stackhull.{DOMAIN}", f"{DOMAIN}:8800"):
         r = get(api, host)
         assert r.status_code == 400 and r.json()["code"] == "bad_host", host
-    # bridge: <gw>:<port> and cs.<domain> (with or without a port), nothing else
-    for host in ("172.30.0.1:8800", f"cs.{DOMAIN}", f"CS.{DOMAIN}:8443"):
+    # bridge: <gw>:<port> and stackhull.<domain> (with or without a port), nothing else
+    for host in ("172.30.0.1:8800", f"stackhull.{DOMAIN}", f"STACKHULL.{DOMAIN}:8443"):
         assert get(api, host, BRIDGE).status_code == 200, host
     for host in ("evil.example.org", "localhost", "127.0.0.1:8800", DOMAIN, "172.30.0.1:9"):
         r = get(api, host, BRIDGE)
@@ -35,8 +35,8 @@ def test_missing_host_is_rejected(cli):
 def test_panel_name_needs_a_domain_and_follows_settings(cli):
     api = make_api(cli)
     api.rt.store.update("edge", {"domain": "other.org"}, actor="operator")  # the hook refreshes
-    assert get(api, "cs.other.org", BRIDGE).status_code == 200
-    assert get(api, f"cs.{DOMAIN}", BRIDGE).status_code == 400
+    assert get(api, "stackhull.other.org", BRIDGE).status_code == 200
+    assert get(api, f"stackhull.{DOMAIN}", BRIDGE).status_code == 400
 
 
 def test_acme_path_accepts_names_under_the_domain(cli):

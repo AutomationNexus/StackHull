@@ -11,7 +11,7 @@ import pytest
 from test_backups import go, index, world  # noqa: F401
 
 from stackhull.backups import restore, run
-from stackhull.core import activity
+from stackhull.core import activity, naming
 from stackhull.core.db import Database
 from stackhull.docker.controller import ContainerSummary
 from stackhull.lifecycle import records
@@ -23,12 +23,13 @@ TOKEN = b"synthetic-local-token-bytes\n"
 class Host:
     """A fresh live state dir (own migrated DB) plus recorders for systemctl and the health probe."""
 
-    def __init__(self, tmp_path, world, *, healthy=True):  # noqa: F811
+    def __init__(self, tmp_path, world, *, healthy=True, live_name=naming.DB_FILE):  # noqa: F811
         assert go(world.rt).status == "succeeded"
         (self.setdir,) = world.set_dirs()
         self.state = tmp_path / "live"
         self.state.mkdir(mode=0o700)
-        db = Database(self.state / "cs.db")
+        self.db = self.state / live_name
+        db = Database(self.db)
         db.migrate()
         activity.record(db, actor="operator", action="live.marker")
         db.close()
@@ -63,7 +64,7 @@ class Host:
         return snap
 
     def activities(self):
-        conn = sqlite3.connect(self.state / "cs.db")
+        conn = sqlite3.connect(self.db)
         try:
             return [r[0] for r in conn.execute("SELECT action FROM activity")]
         finally:
@@ -119,7 +120,7 @@ def test_an_encrypted_set_is_refused(h):
 def test_a_set_without_a_database_is_refused(h):
     run_idx = index(h.setdir)
     assert run_idx["files"]
-    # an archive with no cs.db member, index fixed to match
+    # an archive with no database member, index fixed to match
     import io
     import tarfile
 
@@ -175,7 +176,7 @@ def test_apply_replaces_the_parts_and_never_touches_local_token(h):
     assert (h.state / "certs" / "default" / "fullchain.pem").is_file() and (h.state / "traefik" / "dynamic.yml").is_file()
     assert (h.state / "docker-config" / "config.json").is_file()
     (pre,) = [p for p in h.state.iterdir() if p.name.startswith(".pre-restore-")]
-    assert (pre / "secrets" / "live-only").read_bytes() == b"live secret" and (pre / "cs.db").is_file()
+    assert (pre / "secrets" / "live-only").read_bytes() == b"live secret" and (pre / naming.DB_FILE).is_file()
     assert not [p for p in h.state.iterdir() if p.name.startswith(".restore-")]
     assert "restored the manager" in h.text and "drift report" in h.text
 
@@ -184,7 +185,7 @@ def test_apply_replaces_the_parts_and_never_touches_local_token(h):
 def test_modes_of_the_pre_restore_dir_and_the_database(h):
     assert h.go() == 0
     (pre,) = [p for p in h.state.iterdir() if p.name.startswith(".pre-restore-")]
-    assert (pre.stat().st_mode & 0o777, (h.state / "cs.db").stat().st_mode & 0o777) == (0o700, 0o600)
+    assert (pre.stat().st_mode & 0o777, (h.state / naming.DB_FILE).stat().st_mode & 0o777) == (0o700, 0o600)
 
 
 def test_a_failed_health_wait_puts_the_previous_state_back(h):
@@ -235,7 +236,7 @@ class Containers:
         self.found = found
 
     def list_containers(self, labels, all=True):
-        return self.found if labels[PROJECT_LABEL] == "cs-alpha" else []
+        return self.found if labels[PROJECT_LABEL] == naming.project("alpha") else []
 
 
 @pytest.mark.parametrize("want", ["no drift", "missing", "digest", "labels"])
@@ -384,7 +385,7 @@ def test_a_restore_names_the_installed_apps_this_host_cannot_define(world, tmp_p
     h.host.defined = lambda state: {"alpha"}  # beta came from a pack this host does not have
     assert h.go() == 0, h.text
     i = h.out.index(next(line for line in h.out if "no definition for" in line))
-    assert "cs pack add" in h.out[i] and h.out[i + 1:] == ["  beta"]
+    assert naming.cmd("pack add") in h.out[i] and h.out[i + 1:] == ["  beta"]
 
 
 def test_a_restore_where_every_app_is_defined_adds_no_report(world, tmp_path):  # noqa: F811
@@ -392,3 +393,48 @@ def test_a_restore_where_every_app_is_defined_adds_no_report(world, tmp_path):  
     h.host.defined = lambda state: {"alpha", "beta"}
     assert h.go() == 0, h.text
     assert not any("no definition for" in line or "definition check" in line for line in h.out)
+
+
+# -- the stored-name bridge --------------------------------------------------------------------
+
+
+def test_the_database_member_is_found_under_either_name():
+    assert restore._db_member({"hull.db", "secrets"}) == "hull.db"
+    assert restore._db_member({"cs.db", "secrets"}) == "cs.db"
+
+
+def test_a_set_with_no_database_or_with_both_is_refused():
+    with pytest.raises(restore.RestoreError, match="no manager database"):
+        restore._db_member({"secrets"})
+    with pytest.raises(restore.RestoreError, match="two manager databases"):
+        restore._db_member({"hull.db", "cs.db"})
+
+
+def test_a_staged_old_name_database_is_moved_to_the_live_name(tmp_path):
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    (stage / "cs.db").write_bytes(b"db")
+    (stage / "cs.db-wal").write_bytes(b"wal")
+
+    restore._adopt_staged_db(stage)
+
+    assert (stage / "hull.db").read_bytes() == b"db"
+    assert (stage / "hull.db-wal").read_bytes() == b"wal"
+    assert not (stage / "cs.db").exists() and not (stage / "cs.db-wal").exists()
+
+
+def test_an_ambiguous_staged_database_is_refused(tmp_path):
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    (stage / "cs.db").write_bytes(b"old")
+    (stage / "hull.db").write_bytes(b"new")
+    with pytest.raises(restore.RestoreError, match="ambiguous manager database"):
+        restore._adopt_staged_db(stage)
+
+
+def test_restoring_over_a_live_old_name_leaves_one_database(world, tmp_path):  # noqa: F811
+    h = Host(tmp_path, world, live_name=naming.OLD_DB_FILE)  # a host that has not migrated yet
+    assert h.go() == 0, h.text
+    assert (h.state / naming.DB_FILE).is_file()
+    assert not (h.state / naming.OLD_DB_FILE).exists()
+    assert not any(p.name.startswith(f"{naming.OLD_DB_FILE}-") for p in h.state.iterdir())

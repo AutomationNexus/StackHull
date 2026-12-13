@@ -37,7 +37,7 @@ exposure: { default: domain, allowed: [internal, lan, domain] }
 auth: { default: sso+bypass, bypass_paths: [/dns-query, /apple] }
 own_login: true
 login_check: { path: /, expect: ["3xx"], location: login.html }
-# verify_ports stays empty: the swap handshakes 853 on every renewal and attach, which would fail while CS does
+# verify_ports stays empty: the swap handshakes 853 on every renewal and attach, which would fail while StackHull does
 # not own AdGuard's TLS (a v1 setup, no certificate yet); the hooks check AdGuard's own TLS status instead
 capabilities: [certs]
 certs: { pfx: false, verify_ports: [] }

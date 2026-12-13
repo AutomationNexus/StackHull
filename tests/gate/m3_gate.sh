@@ -3,9 +3,9 @@
 # (see the M3 gate notes). Two modes:
 #   m3_gate.sh            checks 1-34 plus H1 (the human attests the LAN reach at a prompt on /dev/tty).
 #   m3_gate.sh --cleanup  undoes everything the gate set up; idempotent.
-# Inputs (environment): CS_GATE_DOMAIN (the test domain), CS_GATE_MACVLAN_PARENT, CS_GATE_MACVLAN_SUBNET,
-# CS_GATE_MACVLAN_GATEWAY, CS_GATE_MACVLAN_IP (an unused address outside the LAN's DHCP pool), and
-# optionally CS_GATE_CERT_NAME (default: default).
+# Inputs (environment): HULL_GATE_DOMAIN (the test domain), HULL_GATE_MACVLAN_PARENT, HULL_GATE_MACVLAN_SUBNET,
+# HULL_GATE_MACVLAN_GATEWAY, HULL_GATE_MACVLAN_IP (an unused address outside the LAN's DHCP pool), and
+# optionally HULL_GATE_CERT_NAME (default: default).
 # Prints one `PASS <n> <check>` or `FAIL <n> <check>: <reason>` line per check, then `<passed>/<total>
 # passed`; exits non-zero when any check fails. A failing check never aborts the rest: a check that needs
 # the state of a failed one prints `FAIL <n> <check>: blocked by <m>`, and independent sections still run.
@@ -17,27 +17,27 @@ set -uo pipefail
 umask 077
 
 MODE="${1:-run}"
-CS="${CS_GATE_CS:-cs}"
-DOMAIN="${CS_GATE_DOMAIN:-}"
-CERT_NAME="${CS_GATE_CERT_NAME:-default}"
-MAC_PARENT="${CS_GATE_MACVLAN_PARENT:-}"
-MAC_SUBNET="${CS_GATE_MACVLAN_SUBNET:-}"
-MAC_GW="${CS_GATE_MACVLAN_GATEWAY:-}"
-MAC_IP="${CS_GATE_MACVLAN_IP:-}"
-STATE_DIR="${CS_STATE_DIR:-/var/lib/stackhull}"
-CS_TOML="${CS_GATE_CS_TOML:-/etc/stackhull/cs.toml}"
+HULL="${HULL_GATE_BIN:-hull}"
+DOMAIN="${HULL_GATE_DOMAIN:-}"
+CERT_NAME="${HULL_GATE_CERT_NAME:-default}"
+MAC_PARENT="${HULL_GATE_MACVLAN_PARENT:-}"
+MAC_SUBNET="${HULL_GATE_MACVLAN_SUBNET:-}"
+MAC_GW="${HULL_GATE_MACVLAN_GATEWAY:-}"
+MAC_IP="${HULL_GATE_MACVLAN_IP:-}"
+STATE_DIR="${HULL_STATE_DIR:-/var/lib/stackhull}"
+HULL_TOML="${HULL_GATE_HULL_TOML:-/etc/stackhull/hull.toml}"
 UNIT="stackhull.service"
 NET="stackhull"
-GATE_HOME="/root/cs-gate"
+GATE_HOME="/root/hull-gate"
 FIX_APPS="${GATE_HOME}/fixtures/apps"
-TOML_ORIG="${GATE_HOME}/cs.toml.orig"
+TOML_ORIG="${GATE_HOME}/hull.toml.orig"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FIXTURES="${SCRIPT_DIR}/fixtures"
-REG_NAME="cs-gate-registry"
+REG_NAME="hull-gate-registry"
 REG_ADDR="127.0.0.1:5000"
-IMG="${REG_ADDR}/cs-gate/tls-echo"
-LAN_NET="cs-gate-lan"
-SENTINEL_NAME="cs-gate-sentinel.bin"
+IMG="${REG_ADDR}/hull-gate/tls-echo"
+LAN_NET="hull-gate-lan"
+SENTINEL_NAME="hull-gate-sentinel.bin"
 SENTINEL_BYTES=52428800
 LISTEN_PORT=42070
 
@@ -160,7 +160,7 @@ def named(name):
 
 if mode == "check":
     kind = sys.argv[2]
-    name = "Qbittorrent (CS)" if kind == "dc" else "Sonarr (CS)"
+    name = "Qbittorrent (HULL)" if kind == "dc" else "Sonarr (HULL)"
     m = named(name)
     if len(m) != 1:
         print("BAD %d entries named %s, want exactly 1" % (len(m), name))
@@ -331,7 +331,7 @@ import sys
 
 state, q = sys.argv[1], sys.argv[2]
 arg = sys.argv[3] if len(sys.argv) > 3 else ""
-db = sqlite3.connect("file:%s/cs.db?mode=ro" % state, uri=True, timeout=10)
+db = sqlite3.connect("file:%s/hull.db?mode=ro" % state, uri=True, timeout=10)
 db.execute("PRAGMA query_only = ON")
 if q == "deps":
     out = []
@@ -390,7 +390,7 @@ for j in json.load(sys.stdin)["jobs"]:
         break
 PYEOF
 
-# argv: the installed app ids (comma separated); stdin: `cs backup list --json`. Prints `SET <id> <path>`
+# argv: the installed app ids (comma separated); stdin: `hull backup list --json`. Prints `SET <id> <path>`
 # for the newest set and `BAD` lines.
 read -r -d '' BK_PY <<'PYEOF' || true
 import json
@@ -470,7 +470,7 @@ if mode == "set":
         except (tarfile.TarError, OSError) as exc:
             bad.append("%s cannot be listed (%s)" % (rel, type(exc).__name__))
             continue
-        if any("cs-gate-sentinel" in n for n in ns):
+        if any("hull-gate-sentinel" in n for n in ns):
             bad.append("%s lists the sentinel" % rel)
         if rel.endswith("tls-echo.tar.gz") and any(re.search(r"(^|/)cache(/|$)", n) for n in ns):
             bad.append("%s has a cache/ entry" % rel)
@@ -665,11 +665,11 @@ cleanup() {
 }
 
 find_python() {
-    local cs_bin
+    local hull_bin
     PY3="$(command -v python3 2>/dev/null || true)"
-    cs_bin="$(readlink -f "$(command -v "$CS" 2>/dev/null)" 2>/dev/null || true)"
-    if [ -n "$cs_bin" ] && [ -x "$(dirname "$cs_bin")/python" ]; then
-        HULLPY="$(dirname "$cs_bin")/python"
+    hull_bin="$(readlink -f "$(command -v "$HULL" 2>/dev/null)" 2>/dev/null || true)"
+    if [ -n "$hull_bin" ] && [ -x "$(dirname "$hull_bin")/python" ]; then
+        HULLPY="$(dirname "$hull_bin")/python"
     fi
     if [ -z "$PY3" ]; then
         echo "FAIL 1 prerequisites: python3 not found" >&2
@@ -677,9 +677,9 @@ find_python() {
     fi
 }
 
-# cs with a timeout: stdout -> $TMP/out, stderr -> $TMP/err, exit status in RC.
+# hull with a timeout: stdout -> $TMP/out, stderr -> $TMP/err, exit status in RC.
 hullx() {
-    timeout "${HULLX_TIMEOUT:-1800}" "$CS" "$@" >"$TMP/out" 2>"$TMP/err" </dev/null
+    timeout "${HULLX_TIMEOUT:-1800}" "$HULL" "$@" >"$TMP/out" 2>"$TMP/err" </dev/null
     RC=$?
 }
 
@@ -687,15 +687,15 @@ allout() { cat "$TMP/out" "$TMP/err"; }
 
 init_api() {
     local p
-    p="$(sed -n 's/^port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$CS_TOML" 2>/dev/null | head -n 1)"
+    p="$(sed -n 's/^port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$HULL_TOML" 2>/dev/null | head -n 1)"
     PORT="${p:-8800}"
     TOKH="$TMP/token.h"
     [ -r "$STATE_DIR/local-token" ] || return 1
     printf 'Authorization: Bearer %s\n' "$(tr -d '\r\n' <"$STATE_DIR/local-token")" >"$TOKH"
 }
 
-# cs_api METHOD PATH [JSON]: prints the body; returns 0 for a 2xx answer.
-cs_api() {
+# hull_api METHOD PATH [JSON]: prints the body; returns 0 for a 2xx answer.
+hull_api() {
     local m="$1" p="$2" code args
     args=(-sS --max-time 90 -X "$m" -H "@${TOKH}" -H 'Accept: application/json' -o "$TMP/api.body" -w '%{http_code}')
     if [ $# -ge 3 ]; then args+=(-H 'Content-Type: application/json' --data-binary "$3"); fi
@@ -715,7 +715,7 @@ wait_health() { # up to 90 s
 wait_job() { # <id>: prints the terminal status (up to 10 minutes)
     local st
     for _ in $(seq 1 200); do
-        st="$(cs_api GET "/api/jobs/$1" | jget status)"
+        st="$(hull_api GET "/api/jobs/$1" | jget status)"
         case "$st" in succeeded | failed | cancelled | interrupted) echo "$st"; return 0 ;; esac
         sleep 3
     done
@@ -725,7 +725,7 @@ wait_job() { # <id>: prints the terminal status (up to 10 minutes)
 
 wait_idle() { # up to 15 minutes: no job queued or running (the wizard's install/cert jobs)
     for _ in $(seq 1 300); do
-        cs_api GET '/api/jobs?limit=100' | pyrun 'import json,sys
+        hull_api GET '/api/jobs?limit=100' | pyrun 'import json,sys
 sys.exit(1 if any(j["status"] in ("queued","running") for j in json.load(sys.stdin)["jobs"]) else 0)' && return 0
         sleep 3
     done
@@ -733,23 +733,23 @@ sys.exit(1 if any(j["status"] in ("queued","running") for j in json.load(sys.std
 }
 
 latest_job() { # <kind prefix> [excluded kind]: the newest matching job id
-    cs_api GET '/api/jobs?limit=100' | pyrun "$JOB_PY" "$@"
+    hull_api GET '/api/jobs?limit=100' | pyrun "$JOB_PY" "$@"
 }
 
 job_log() { cat "$STATE_DIR/jobs/$1.log" 2>/dev/null; }
 
-dinspect() { docker inspect -f "$2" "cs-$1" 2>/dev/null; }
+dinspect() { docker inspect -f "$2" "hull-$1" 2>/dev/null; }
 
 started() { dinspect "$1" '{{.State.StartedAt}}'; }
 
-# The app's home network: its stack network (cs-<group>) when attached, else the core bridge.
+# The app's home network: its stack network (hull-<group>) when attached, else the core bridge.
 # NETSEG (v1.7.1) moved every stack app off the one bridge; a custom/stackless app stays on core,
 # which is what stack_net.home() returns. The group comes from GET /api/apps.
 declare -A APP_GROUP=()
 app_group() { # <app>: its group, from the apps API (cached)
     local out
     if [ "${#APP_GROUP[@]}" -eq 0 ]; then
-        out="$(cs_api GET /api/apps 2>/dev/null)" || return 1
+        out="$(hull_api GET /api/apps 2>/dev/null)" || return 1
         while read -r id g; do
             [ -n "$id" ] && APP_GROUP[$id]="$g"
         done < <(printf '%s' "$out" | pyrun 'import json,sys
@@ -760,19 +760,19 @@ for a in json.load(sys.stdin).get("apps", []):
 }
 
 app_nets() { # <app>: the networks its container is attached to, one per line
-    docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' "cs-$1" 2>/dev/null
+    docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' "hull-$1" 2>/dev/null
 }
 
-home_net() { # <app>: cs-<group> when attached, else the core bridge (stack_net.home())
+home_net() { # <app>: hull-<group> when attached, else the core bridge (stack_net.home())
     local app="$1" g n nets
     nets="$(app_nets "$app")"
     [ -n "$nets" ] || { echo "$NET"; return; }
     g="$(app_group "$app")"
-    if [ -n "$g" ] && printf '%s\n' "$nets" | grep -qx "cs-${g}"; then echo "cs-${g}"; return; fi
+    if [ -n "$g" ] && printf '%s\n' "$nets" | grep -qx "hull-${g}"; then echo "hull-${g}"; return; fi
     for n in $nets; do
         case "$n" in
-            cs-observe | cs-vpn-gluetun | cs-edge | "$NET") ;;
-            cs-*) echo "$n"; return ;;
+            hull-observe | hull-vpn-gluetun | hull-edge | "$NET") ;;
+            hull-*) echo "$n"; return ;;
         esac
     done
     echo "$NET"
@@ -781,13 +781,13 @@ home_net() { # <app>: cs-<group> when attached, else the core bridge (stack_net.
 brip() { # <app>: its v4 address on the app's home network
     local net
     net="$(home_net "$1")"
-    docker inspect -f "{{(index .NetworkSettings.Networks \"${net}\").IPAddress}}" "cs-$1" 2>/dev/null
+    docker inspect -f "{{(index .NetworkSettings.Networks \"${net}\").IPAddress}}" "hull-$1" 2>/dev/null
 }
 
-hei_addrs() { # prints "<v4> <v6>" of cs-heimdall on its home network
+hei_addrs() { # prints "<v4> <v6>" of hull-heimdall on its home network
     local net
     net="$(home_net heimdall)"
-    docker inspect -f "{{(index .NetworkSettings.Networks \"${net}\").IPAddress}} {{(index .NetworkSettings.Networks \"${net}\").GlobalIPv6Address}}" cs-heimdall 2>/dev/null
+    docker inspect -f "{{(index .NetworkSettings.Networks \"${net}\").IPAddress}} {{(index .NetworkSettings.Networks \"${net}\").GlobalIPv6Address}}" hull-heimdall 2>/dev/null
 }
 
 sha_of() { sha256sum <"$1" 2>/dev/null | cut -d' ' -f1; }
@@ -803,7 +803,7 @@ serial_at() { # <host> <port> <sni>
 file_serial() { openssl x509 -in "$1" -noout -serial 2>/dev/null; }
 
 reg_digest() { # the registry's own digest of the `gate` tag
-    curl -sSI --max-time 15 -H "Accept: ${MANIFEST_ACCEPT}" "http://${REG_ADDR}/v2/cs-gate/tls-echo/manifests/gate" 2>/dev/null |
+    curl -sSI --max-time 15 -H "Accept: ${MANIFEST_ACCEPT}" "http://${REG_ADDR}/v2/hull-gate/tls-echo/manifests/gate" 2>/dev/null |
         tr -d '\r' | sed -n 's/^[Dd]ocker-[Cc]ontent-[Dd]igest: *//p' | head -n 1
 }
 
@@ -859,23 +859,23 @@ http_code() { curl -g -sS -o /dev/null -w '%{http_code}' --max-time 10 "$1" 2>/d
 
 check_1() {
     local n="bundle and registry" reason="" t missing="" v want ref d
-    for t in curl openssl ss nsenter ip sha256sum docker "$CS" python3 tar find stat systemctl journalctl; do
+    for t in curl openssl ss nsenter ip sha256sum docker "$HULL" python3 tar find stat systemctl journalctl; do
         command -v "$t" >/dev/null 2>&1 || missing="${missing}${t} "
     done
     if [ -n "$missing" ]; then bad 1 "$n" "missing tools: ${missing}"; return; fi
     for ref in "$REG_IMAGE" "$BASE_IMAGE" "$BUSYBOX_IMAGE"; do
         case "$ref" in *@sha256:????????????????????????????????????????????????????????????????) ;; *) reason="${reason}an image constant lacks @sha256; " ;; esac
     done
-    [ -z "$DOMAIN" ] && reason="${reason}CS_GATE_DOMAIN is not set; "
+    [ -z "$DOMAIN" ] && reason="${reason}HULL_GATE_DOMAIN is not set; "
     grep -q "^FROM ${BASE_IMAGE}\$" "$FIXTURES/images/tls-echo/Dockerfile" 2>/dev/null ||
         reason="${reason}the fixture Dockerfile FROM is not the pinned base; "
     if [ -n "$reason" ]; then bad 1 "$n" "$reason"; return; fi
-    v="$("$CS" --version 2>&1 | head -n 1)"
+    v="$("$HULL" --version 2>&1 | head -n 1)"
     if [ -n "$HULLPY" ]; then
         want="$("$HULLPY" -I -c 'from importlib.metadata import version; print(version("stackhull"))' 2>/dev/null)"
-        case "$v" in *"$want"*) ;; *) reason="${reason}cs --version '${v}' lacks the installed package version '${want}'; " ;; esac
+        case "$v" in *"$want"*) ;; *) reason="${reason}hull --version '${v}' lacks the installed package version '${want}'; " ;; esac
     fi
-    info "cs: ${v}; docker $(docker version --format '{{.Server.Version}}' 2>/dev/null); compose $(docker compose version --short 2>/dev/null)"
+    info "hull: ${v}; docker $(docker version --format '{{.Server.Version}}' 2>/dev/null); compose $(docker compose version --short 2>/dev/null)"
     systemctl is-active --quiet "$UNIT" || reason="${reason}${UNIT} is not active; "
     init_api || reason="${reason}the local token is unreadable; "
     wait_health || reason="${reason}/api/health does not answer; "
@@ -902,30 +902,30 @@ check_1() {
     push_variant good || { bad 1 "$n" "docker push of good failed: $(tail -n 2 "$TMP/push.good.log")"; return; }
     D1="$(reg_digest)"
     case "$D1" in sha256:????????????????????????????????????????????????????????????????) ;; *) bad 1 "$n" "no digest for ${IMG}:gate"; return ;; esac
-    # fixture dir + cs.toml
+    # fixture dir + hull.toml
     mkdir -p "$FIX_APPS" || { bad 1 "$n" "cannot create ${FIX_APPS}"; return; }
     rm -rf -- "${FIX_APPS:?}/tls-echo"
     cp -r "$FIXTURES/apps/tls-echo" "$FIX_APPS/" || { bad 1 "$n" "cannot copy the fixture app"; return; }
     chown -R root:root "$GATE_HOME" && chmod -R go-w "$GATE_HOME"
-    [ -f "$TOML_ORIG" ] || cp -p "$CS_TOML" "$TOML_ORIG" || { bad 1 "$n" "cannot save cs.toml"; return; }
-    if ! grep -q 'fixture_apps_dir' "$CS_TOML"; then
-        if grep -q '^\[dev\]' "$CS_TOML"; then bad 1 "$n" "cs.toml already has a [dev] table; not guessing"; return; fi
-        printf '\n[dev]\nfixture_apps_dir = "%s"\n' "$FIX_APPS" >>"$CS_TOML"
+    [ -f "$TOML_ORIG" ] || cp -p "$HULL_TOML" "$TOML_ORIG" || { bad 1 "$n" "cannot save hull.toml"; return; }
+    if ! grep -q 'fixture_apps_dir' "$HULL_TOML"; then
+        if grep -q '^\[dev\]' "$HULL_TOML"; then bad 1 "$n" "hull.toml already has a [dev] table; not guessing"; return; fi
+        printf '\n[dev]\nfixture_apps_dir = "%s"\n' "$FIX_APPS" >>"$HULL_TOML"
     fi
     systemctl restart "$UNIT"
-    wait_health || { bad 1 "$n" "the unit did not come back after the cs.toml change"; return; }
+    wait_health || { bad 1 "$n" "the unit did not come back after the hull.toml change"; return; }
     # heimdall
-    if ! "$CS" list --json 2>/dev/null | pyrun 'import json,sys
+    if ! "$HULL" list --json 2>/dev/null | pyrun 'import json,sys
 sys.exit(0 if any(a["id"]=="heimdall" and a["installed"] for a in json.load(sys.stdin)["apps"]) else 1)'; then
         hullx install heimdall --yes
-        [ "$RC" = 0 ] || { bad 1 "$n" "cs install heimdall failed: $(tail -n 2 "$TMP/err")"; return; }
+        [ "$RC" = 0 ] || { bad 1 "$n" "hull install heimdall failed: $(tail -n 2 "$TMP/err")"; return; }
     fi
     ok 1 "$n"
 }
 
 load_paths() {
     local s
-    s="$(cs_api GET /api/settings)" || return 0
+    s="$(hull_api GET /api/settings)" || return 0
     d="$(printf '%s' "$s" | jget paths.values.config_root)"; [ -n "$d" ] && [ "$d" != null ] && CONFIG_ROOT="$d"
     d="$(printf '%s' "$s" | jget paths.values.data_root)"; [ -n "$d" ] && [ "$d" != null ] && DATA_ROOT="$d"
     d="$(printf '%s' "$s" | jget paths.values.backup_target)"
@@ -940,14 +940,14 @@ load_paths() {
 check_2() {
     local n="fixture loaded" reason="" apps src doc act
     blocked 2 "$n" 1 && return
-    apps="$(cs_api GET /api/apps)"
+    apps="$(hull_api GET /api/apps)"
     src="$(printf '%s' "$apps" | pyrun 'import json,sys
 print(next((a.get("source") for a in json.load(sys.stdin)["apps"] if a["id"]=="tls-echo"), "absent"))')"
     [ "$src" = fixture ] || reason="tls-echo source is '${src}', want fixture; "
     hullx doctor --json
     doc="$(pyrun "$DOC_PY" doctor want <"$TMP/out" 2>&1)"
     reason="${reason}$(reason_of "$doc")"
-    act="$(cs_api GET '/api/activity?limit=200' | pyrun "$ACT_PY" dev.fixture_apps_loaded)"
+    act="$(hull_api GET '/api/activity?limit=200' | pyrun "$ACT_PY" dev.fixture_apps_loaded)"
     [ "${act:-0}" -ge 1 ] 2>/dev/null || reason="${reason}no dev.fixture_apps_loaded activity row; "
     verdict 2 "$n" "$reason"
 }
@@ -967,7 +967,7 @@ check_4() {
     local n="auto-linked" out=""
     blocked 4 "$n" 3 && return
     for _ in $(seq 1 10); do
-        out="$(cs_api GET /api/links | pyrun "$LINKS_PY" 2>&1)"
+        out="$(hull_api GET /api/links | pyrun "$LINKS_PY" 2>&1)"
         [ -z "$out" ] && break
         sleep 3
     done
@@ -992,8 +992,8 @@ check_5() {
 check_6() {
     local n="links work" reason="" a
     blocked 6 "$n" 5 && return
-    pyrun "$SERVARR_PY" entry 'Qbittorrent (CS)' "$TMP/dc.entry" <"$TMP/dc.list" >/dev/null
-    pyrun "$SERVARR_PY" entry 'Sonarr (CS)' "$TMP/app.entry" <"$TMP/app.list" >/dev/null
+    pyrun "$SERVARR_PY" entry 'Qbittorrent (HULL)' "$TMP/dc.entry" <"$TMP/dc.list" >/dev/null
+    pyrun "$SERVARR_PY" entry 'Sonarr (HULL)' "$TMP/app.entry" <"$TMP/app.list" >/dev/null
     a="$(servarr sonarr POST /downloadclient/test "$TMP/dc.entry")" || reason="sonarr downloadclient/test failed: $(printf '%s' "$a" | cut -c1-150); "
     a="$(servarr prowlarr POST /applications/test "$TMP/app.entry")" || reason="${reason}prowlarr applications/test failed: $(printf '%s' "$a" | cut -c1-150); "
     verdict 6 "$n" "$reason"
@@ -1003,7 +1003,7 @@ check_7() {
     local n="zero-write second sync" reason="" h
     blocked 7 "$n" 5 && return
     hullx links sync --json
-    [ "$RC" = 0 ] || reason="cs links sync exit ${RC}; "
+    [ "$RC" = 0 ] || reason="hull links sync exit ${RC}; "
     reason="${reason}$(reason_of "$(pyrun "$DOC_PY" links <"$TMP/out" 2>&1 | grep -v '^TOTAL 0$')")"
     servarr sonarr GET /downloadclient | pyrun "$SERVARR_PY" hash >"$TMP/h1" 2>/dev/null
     servarr prowlarr GET /applications | pyrun "$SERVARR_PY" hash >"$TMP/h2" 2>/dev/null
@@ -1015,18 +1015,18 @@ check_7() {
 check_8() {
     local n="drift repair" reason="" id before after
     blocked 8 "$n" 5 && return
-    before="$(cs_api GET '/api/activity?limit=200' | pyrun "$ACT_PY" link.recreated - 'Qbittorrent (CS)')"
-    id="$(servarr sonarr GET /downloadclient | pyrun "$SERVARR_PY" id 'Qbittorrent (CS)')"
-    [ -n "$id" ] || { bad 8 "$n" "no Qbittorrent (CS) entry to delete"; return; }
+    before="$(hull_api GET '/api/activity?limit=200' | pyrun "$ACT_PY" link.recreated - 'Qbittorrent (HULL)')"
+    id="$(servarr sonarr GET /downloadclient | pyrun "$SERVARR_PY" id 'Qbittorrent (HULL)')"
+    [ -n "$id" ] || { bad 8 "$n" "no Qbittorrent (HULL) entry to delete"; return; }
     servarr sonarr DELETE "/downloadclient/${id}" >/dev/null || { bad 8 "$n" "DELETE of the entry failed"; return; }
     hullx links sync sonarr --json
     [ "$RC" = 0 ] || reason="first sync exit ${RC}; "
     case "$(pyrun "$DOC_PY" links <"$TMP/out" 2>&1 | sed -n 's/^TOTAL //p')" in
         '' | 0 | None) reason="${reason}the first sync wrote 0, want at least 1; " ;;
     esac
-    servarr sonarr GET /downloadclient | pyrun "$SERVARR_PY" id 'Qbittorrent (CS)' >"$TMP/id.new"
+    servarr sonarr GET /downloadclient | pyrun "$SERVARR_PY" id 'Qbittorrent (HULL)' >"$TMP/id.new"
     [ -n "$(cat "$TMP/id.new")" ] || reason="${reason}the entry was not re-created; "
-    after="$(cs_api GET '/api/activity?limit=200' | pyrun "$ACT_PY" link.recreated - 'Qbittorrent (CS)')"
+    after="$(hull_api GET '/api/activity?limit=200' | pyrun "$ACT_PY" link.recreated - 'Qbittorrent (HULL)')"
     [ "${after:-0}" -gt "${before:-0}" ] 2>/dev/null || reason="${reason}no link.recreated activity row; "
     hullx links sync sonarr --json
     [ "$(pyrun "$DOC_PY" links <"$TMP/out" 2>&1 | sed -n 's/^TOTAL //p')" = 0 ] || reason="${reason}the second sync did not write 0; "
@@ -1042,7 +1042,7 @@ check_9() {
     [ "$RC" = 0 ] || { bad 9 "$n" "set-ip exit ${RC}: $(tail -n 2 "$TMP/err" | tr '\n' ' ')"; return; }
     HEI_NET="$(home_net heimdall)"
     docker network inspect "$HEI_NET" >"$TMP/net.json" 2>/dev/null
-    out="$(cs_api GET /api/network/addresses | pyrun "$ADDR_PY" heimdall "$TMP/net.json" "$HEI_NET" 2>&1)"
+    out="$(hull_api GET /api/network/addresses | pyrun "$ADDR_PY" heimdall "$TMP/net.json" "$HEI_NET" 2>&1)"
     HEI_V4="$(printf '%s\n' "$out" | sed -n 's/^V4 //p')"
     HEI_V6="$(printf '%s\n' "$out" | sed -n 's/^V6 //p')"
     reason="$(printf '%s\n' "$out" | grep -v '^V[46] ' | sed -n 's/^BAD //p' | tr '\n' ';')"
@@ -1063,7 +1063,7 @@ check_10() {
     hullx restart heimdall
     [ "$RC" = 0 ] || reason="restart exit ${RC}; "
     a="$(hei_addrs)"; [ "$a" = "${HEI_V4} ${HEI_V6}" ] || reason="${reason}addresses after restart: '${a}'; "
-    id="$(cs_api POST /api/apps/heimdall/redeploy | jget job_id)"
+    id="$(hull_api POST /api/apps/heimdall/redeploy | jget job_id)"
     st="$(wait_job "$id")"
     [ "$st" = succeeded ] || reason="${reason}redeploy job ${st}; "
     job_log "$id" | grep -q 'no changes' || reason="${reason}the redeploy log lacks 'no changes'; "
@@ -1088,7 +1088,7 @@ check_11() {
     hullx network set-ip sonarr --v4 auto --v6 auto --yes
     [ "$RC" = 0 ] || reason="sonarr set-ip exit ${RC}; "
     docker network inspect "$son_net" >"$TMP/net.son.json" 2>/dev/null
-    out="$(cs_api GET /api/network/addresses | pyrun "$ADDR_PY" sonarr "$TMP/net.son.json" "$son_net" 2>&1)"
+    out="$(hull_api GET /api/network/addresses | pyrun "$ADDR_PY" sonarr "$TMP/net.son.json" "$son_net" 2>&1)"
     reason="${reason}$(printf '%s\n' "$out" | sed -n 's/^BAD //p' | tr '\n' ';')"
     son_v4="$(printf '%s\n' "$out" | sed -n 's/^V4 //p')"
     [ -n "$son_v4" ] || { bad 11 "$n" "${reason}no sonarr v4 address on ${son_net}"; return; }
@@ -1120,7 +1120,7 @@ check_12() {
     local n="per-family binds" reason="" r q0 q1 cport=53 hport=15353
     blocked 12 "$n" 3 && return
     # a legal non-p2p declared port pair: adguard declares 53/tcp and 53/udp (both opt-in, default_host null)
-    if ! cs_api GET /api/apps 2>/dev/null | pyrun 'import json,sys
+    if ! hull_api GET /api/apps 2>/dev/null | pyrun 'import json,sys
 sys.exit(0 if any(a["id"] == "adguard" and a["installed"] for a in json.load(sys.stdin)["apps"]) else 1)'; then
         hullx install adguard --yes
         [ "$RC" = 0 ] || reason="adguard install exit ${RC}: $(tail -n 1 "$TMP/err" | cut -c1-120); "
@@ -1181,10 +1181,10 @@ check_13() {
 
 mac_inputs() {
     local m=""
-    [ -n "$MAC_PARENT" ] || m="${m}CS_GATE_MACVLAN_PARENT "
-    [ -n "$MAC_SUBNET" ] || m="${m}CS_GATE_MACVLAN_SUBNET "
-    [ -n "$MAC_GW" ] || m="${m}CS_GATE_MACVLAN_GATEWAY "
-    [ -n "$MAC_IP" ] || m="${m}CS_GATE_MACVLAN_IP "
+    [ -n "$MAC_PARENT" ] || m="${m}HULL_GATE_MACVLAN_PARENT "
+    [ -n "$MAC_SUBNET" ] || m="${m}HULL_GATE_MACVLAN_SUBNET "
+    [ -n "$MAC_GW" ] || m="${m}HULL_GATE_MACVLAN_GATEWAY "
+    [ -n "$MAC_IP" ] || m="${m}HULL_GATE_MACVLAN_IP "
     printf '%s' "$m"
 }
 
@@ -1269,8 +1269,8 @@ check_17() {
 check_18() {
     local n="cert consumer installed" reason="" body img s served want
     blocked 18 "$n" 1 2 && return
-    body="$(cs_api GET /api/settings | pyrun "$CONSUMERS_PY" add tls-echo)"
-    cs_api PUT /api/settings/certs "$body" >/dev/null || { bad 18 "$n" "PUT /api/settings/certs failed"; return; }
+    body="$(hull_api GET /api/settings | pyrun "$CONSUMERS_PY" add tls-echo)"
+    hull_api PUT /api/settings/certs "$body" >/dev/null || { bad 18 "$n" "PUT /api/settings/certs failed"; return; }
     # the fixture lands on its manifest default `internal`, so the install needs the risk acknowledged
     # (an internal landing publishes no host ports) and the consumer is probed on its stack address
     hullx install tls-echo --yes --yes-risk
@@ -1341,7 +1341,7 @@ check_22() {
     link="$(readlink "$CERTS/current")"; link="${link%/}"
     case "$link" in /*) reason="${reason}current is an absolute link; " ;; esac
     [ "$link" = "v$((OLD_VER + 1))" ] || reason="${reason}current is '${link}'; "
-    act="$(cs_api GET '/api/activity?limit=200' | pyrun "$ACT_PY" cert.swapped)"
+    act="$(hull_api GET '/api/activity?limit=200' | pyrun "$ACT_PY" cert.swapped)"
     [ "${act:-0}" -ge 1 ] 2>/dev/null || reason="${reason}no cert.swapped activity row; "
     verdict 22 "$n" "$reason"
 }
@@ -1372,7 +1372,7 @@ check_24() {
     blocked 24 "$n" 23 21 && return
     h0="$(config_hash)"; s0="$(tree_hash "$STATE_DIR/stacks/tls-echo")"
     hullx update tls-echo --yes   # the tls-echo fixture app
-    [ "$RC" != 0 ] || reason="cs update exited 0 for the failing version; "
+    [ "$RC" != 0 ] || reason="hull update exited 0 for the failing version; "
     img="$(dinspect tls-echo '{{.Config.Image}}')"
     [ "$img" = "${IMG}@${D1}" ] || reason="${reason}tls-echo runs '${img}', want D1; "
     for _ in $(seq 1 20); do healthy_main tls-echo && break; sleep 2; done
@@ -1409,9 +1409,9 @@ bad=[]
 if r.get("available_digest")!=sys.argv[1]: bad.append("updates.available_digest is not the bad digest")
 if r.get("last_result")!="error:health": bad.append("updates.last_result is %r, want error:health" % r.get("last_result"))
 print("; ".join(bad))' "$DBAD" 2>&1)"
-    act="$(cs_api GET '/api/activity?limit=200' | pyrun "$ACT_PY" update.rolled_back tls-echo)"
+    act="$(hull_api GET '/api/activity?limit=200' | pyrun "$ACT_PY" update.rolled_back tls-echo)"
     [ "${act:-0}" -ge 1 ] 2>/dev/null || reason="${reason}; no update.rolled_back activity row"
-    bad_act="$(cs_api GET '/api/activity?limit=200' | pyrun "$ACT_PY" update.rollback_failed tls-echo)"
+    bad_act="$(hull_api GET '/api/activity?limit=200' | pyrun "$ACT_PY" update.rollback_failed tls-echo)"
     [ "${bad_act:-0}" = 0 ] || reason="${reason}; an update.rollback_failed row exists"
     verdict 25 "$n" "$(printf '%s' "$reason" | sed 's/^; //')"
 }
@@ -1423,7 +1423,7 @@ check_26() {
     D2="$(reg_digest)"
     st0="$(started tls-echo)"
     hullx update tls-echo --yes   # the tls-echo fixture app
-    [ "$RC" = 0 ] || reason="cs update exit ${RC}; "
+    [ "$RC" = 0 ] || reason="hull update exit ${RC}; "
     img="$(dinspect tls-echo '{{.Config.Image}}')"
     [ "$img" = "${IMG}@${D2}" ] || reason="${reason}tls-echo runs '${img}', want D2; "
     [ "$(started tls-echo)" != "$st0" ] || reason="${reason}StartedAt is unchanged; "
@@ -1476,7 +1476,7 @@ check_28() {
     hullx backup run
     [ "$RC" = 0 ] || reason="backup run exit ${RC}: $(tail -n 2 "$TMP/err" | tr '\n' ' '); "
     # a builtin (traefik) has no config dir: the set has no apps/ part for it, its files ride in the manager part
-    ids="$(cs_api GET /api/apps | pyrun 'import json,sys
+    ids="$(hull_api GET /api/apps | pyrun 'import json,sys
 print(",".join(a["id"] for a in json.load(sys.stdin)["apps"] if a["installed"] and a["group"] != "builtin"))')"
     hullx backup list --json
     out="$(pyrun "$BK_PY" "$ids" <"$TMP/out" 2>&1)"
@@ -1511,7 +1511,7 @@ check_31() {
     local n="app restore (sonarr)" reason="" cfg marker st0 chk bad_own
     blocked 31 "$n" 28 3 && return
     cfg="$CONFIG_ROOT/Sonarr"
-    marker="$cfg/cs-gate-marker"
+    marker="$cfg/hull-gate-marker"
     printf 'post-backup\n' >"$marker" || { bad 31 "$n" "cannot write the marker"; return; }
     st0="$(started sonarr)"
     hullx backup restore "$SET_ID" --app sonarr --dry-run
@@ -1540,7 +1540,7 @@ check_32() {
     case "$v0" in 0) flip=true ;; 1) flip=false ;; *) bad 32 "$n" "cannot read heimdall's update toggle ('${v0}')"; return ;; esac
     apps0="$(pyrun "$DB_PY" "$STATE_DIR" apps)"
     tok0="$(sha_of "$STATE_DIR/local-token")"
-    cs_api PUT /api/updates/policy/heimdall "{\"auto_update\": ${flip}}" >/dev/null || { bad 32 "$n" "flipping the toggle failed"; return; }
+    hull_api PUT /api/updates/policy/heimdall "{\"auto_update\": ${flip}}" >/dev/null || { bad 32 "$n" "flipping the toggle failed"; return; }
     hullx backup restore "$SET_ID" --manager --dry-run
     [ "$RC" = 0 ] || reason="dry-run exit ${RC}; "
     allout | grep -qi 'integrity ok' || reason="${reason}the dry-run shows no 'integrity ok'; "
@@ -1581,7 +1581,7 @@ check_33() {
     loaded="$(pyrun "$SECVALS_PY" "$STATE_DIR/secrets" "$vals" 2>&1 | sed -n 's/^loaded //p')"
     case "$loaded" in '' | *[!0-9]*) bad 33 "$n" "the value collector failed"; return ;; esac
     journalctl -u stackhull --since "$GATE_START_ISO" --no-pager >"$TMP/journal.txt" 2>/dev/null
-    cs_api GET '/api/activity?limit=200' >"$TMP/activity.txt" 2>/dev/null
+    hull_api GET '/api/activity?limit=200' >"$TMP/activity.txt" 2>/dev/null
     for f in "$STATE_DIR"/jobs/*.log "$TMP/run.log" "$TMP/journal.txt" "$TMP/activity.txt"; do
         [ -f "$f" ] || continue
         c="$(grep -c -F -f "$vals" "$f" 2>/dev/null)"
@@ -1676,9 +1676,9 @@ step_must() { # like step, but a failure fails the cleanup
 
 # shellcheck disable=SC2329  # invoked through step_must
 restore_toml() {
-    [ -f "$TOML_ORIG" ] || { echo "no saved cs.toml; nothing to restore"; return 0; }
-    cp -p "$TOML_ORIG" "$CS_TOML" || return 1
-    [ "$(sha_of "$TOML_ORIG")" = "$(sha_of "$CS_TOML")" ] || { echo "sha256 differs after the restore"; return 1; }
+    [ -f "$TOML_ORIG" ] || { echo "no saved hull.toml; nothing to restore"; return 0; }
+    cp -p "$TOML_ORIG" "$HULL_TOML" || return 1
+    [ "$(sha_of "$TOML_ORIG")" = "$(sha_of "$HULL_TOML")" ] || { echo "sha256 differs after the restore"; return 1; }
     systemctl restart "$UNIT"
 }
 
@@ -1686,22 +1686,22 @@ cleanup_run() {
     local body d
     init_api || echo "note: the local token is unreadable; API steps will be skipped"
     load_paths
-    step "detach heimdall from ${LAN_NET}" "$CS" network detach heimdall "$LAN_NET" --yes
-    step "remove the ${LAN_NET} network" "$CS" network extra rm "$LAN_NET" --yes
-    step "clear heimdall's static addresses" "$CS" network set-ip heimdall --v4 none --v6 none --yes
-    step "clear sonarr's static addresses" "$CS" network set-ip sonarr --v4 none --v6 none --yes
-    step "drop the qbittorrent tcp bind" "$CS" network bind qbittorrent 42069/tcp --remove --yes
-    step "drop the qbittorrent udp bind" "$CS" network bind qbittorrent 42069/udp --remove --yes
-    step "drop the adguard bind" "$CS" network bind adguard 53/tcp --remove --yes
-    step "drop the adguard udp bind" "$CS" network bind adguard 53/udp --remove --yes
+    step "detach heimdall from ${LAN_NET}" "$HULL" network detach heimdall "$LAN_NET" --yes
+    step "remove the ${LAN_NET} network" "$HULL" network extra rm "$LAN_NET" --yes
+    step "clear heimdall's static addresses" "$HULL" network set-ip heimdall --v4 none --v6 none --yes
+    step "clear sonarr's static addresses" "$HULL" network set-ip sonarr --v4 none --v6 none --yes
+    step "drop the qbittorrent tcp bind" "$HULL" network bind qbittorrent 42069/tcp --remove --yes
+    step "drop the qbittorrent udp bind" "$HULL" network bind qbittorrent 42069/udp --remove --yes
+    step "drop the adguard bind" "$HULL" network bind adguard 53/tcp --remove --yes
+    step "drop the adguard udp bind" "$HULL" network bind adguard 53/udp --remove --yes
     if [ -f "$GATE_HOME/adguard-gate-install" ]; then
-        step "remove adguard (check 12 installed it)" "$CS" remove adguard --yes
+        step "remove adguard (check 12 installed it)" "$HULL" remove adguard --yes
     else
         echo "left in place: adguard (it pre-existed this gate's check 12)"
     fi
-    step "remove tls-echo" "$CS" remove tls-echo --yes
-    body="$(cs_api GET /api/settings 2>/dev/null | pyrun "$CONSUMERS_PY" drop tls-echo 2>/dev/null)"
-    if [ -n "$body" ]; then step "drop tls-echo from certs.consumers" cs_api PUT /api/settings/certs "$body"; fi
+    step "remove tls-echo" "$HULL" remove tls-echo --yes
+    body="$(hull_api GET /api/settings 2>/dev/null | pyrun "$CONSUMERS_PY" drop tls-echo 2>/dev/null)"
+    if [ -n "$body" ]; then step "drop tls-echo from certs.consumers" hull_api PUT /api/settings/certs "$body"; fi
     step "delete tls-echo's config dir" rm -rf -- "${CONFIG_ROOT:?}/TlsEcho"
     step "delete tls-echo's snapshots" rm -rf -- "${STATE_DIR:?}/snapshots/tls-echo"
     step "stop and remove the registry" docker rm -f "$REG_NAME"
@@ -1711,15 +1711,15 @@ cleanup_run() {
     done
     for d in "$REG_IMAGE" "$BASE_IMAGE" "$BUSYBOX_IMAGE"; do step "remove image ${d%%@*}" docker rmi "$d"; done
     step "remove the sentinel" rm -f -- "${DATA_ROOT:?}/torrents/${SENTINEL_NAME}"
-    step_must "restore cs.toml and restart the unit" restore_toml
+    step_must "restore hull.toml and restart the unit" restore_toml
     wait_health || { echo "FAIL the unit does not answer after the restore"; CLEAN_FAIL=1; }
     init_api
-    "$CS" doctor --json >"$TMP/doctor.json" 2>/dev/null
+    "$HULL" doctor --json >"$TMP/doctor.json" 2>/dev/null
     if pyrun "$DOC_PY" doctor absent <"$TMP/doctor.json" | grep -q '^BAD'; then
         pyrun "$DOC_PY" doctor absent <"$TMP/doctor.json" | sed 's/^BAD /FAIL /'
         CLEAN_FAIL=1
     else
-        echo "done cs doctor --json lists no dev.fixture_apps entry"
+        echo "done hull doctor --json lists no dev.fixture_apps entry"
     fi
     step "remove ${GATE_HOME}" rm -rf -- "${GATE_HOME:?}"
     echo "left in place: the pilot trio, heimdall and the gate's backup sets (sandbox only)"

@@ -28,13 +28,13 @@ function verifyRows(v: Schemas['DnsVerify']): CheckRow[] {
   const inUse = v.tlsa_records > 0 || v.current_pin_live === false || v.next_pin_live != null
   if (!inUse) return rows // no mail TLSA set is published yet: nothing to verify
   if (v.current_pin_live === false) {
-    rows.push({ id: 'dns.tlsa', status: 'fail', data: {}, hint: 'publish the pin (cs dns apply) or roll the mail certificate back',
+    rows.push({ id: 'dns.tlsa', status: 'fail', data: {}, hint: 'publish the pin (hull dns apply) or roll the mail certificate back',
                 summary: 'no published TLSA pin matches the served mail key: DANE senders refuse mail' })
   } else if (v.tlsa === 'unvalidated' || v.tlsa === 'bogus') {
     rows.push({ id: 'dns.tlsa', status: v.tlsa === 'bogus' ? 'fail' : 'warn', data: {},
                 summary: 'the TLSA records are served but DNSSEC does not validate them', hint: null })
   } else if (v.next_pin_live === false) {
-    rows.push({ id: 'dns.tlsa', status: 'warn', data: {}, hint: 'run cs dns apply (publish the next pin)',
+    rows.push({ id: 'dns.tlsa', status: 'warn', data: {}, hint: 'run hull dns apply (publish the next pin)',
                 summary: 'the next rotation pin is not published: the next mail certificate renewal will hold' })
   } else {
     rows.push({ id: 'dns.tlsa', status: 'ok', data: {}, hint: null,

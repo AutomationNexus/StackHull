@@ -795,8 +795,8 @@ def test_a_secret_with_no_env_mapping_reaches_the_stack_only_through_a_template_
     if carried == "hash-file":  # the new value's hash, left in the file by the failed restore render
         assert bcrypt_verify(rendered.read_text().strip().removeprefix("hash="), kept)
     if carried == "hash-env" and fails == "render":  # the restore never rewrote .env: it holds the new value's hash
-        line = next(ln for ln in env_text(runtime).splitlines() if ln.startswith("CS_SECRET__CFG_HASH="))
-        assert bcrypt_verify(line.removeprefix("CS_SECRET__CFG_HASH=").strip("'").replace("$$", "$"), kept)
+        line = next(ln for ln in env_text(runtime).splitlines() if ln.startswith("HULL_SECRET__CFG_HASH="))
+        assert bcrypt_verify(line.removeprefix("HULL_SECRET__CFG_HASH=").strip("'").replace("$$", "$"), kept)
 
 
 def test_the_recovery_command_survives_the_cut_a_job_makes_to_its_error(rt, rot, synced, monkeypatch):
@@ -814,7 +814,7 @@ def test_the_recovery_command_survives_the_cut_a_job_makes_to_its_error(rt, rot,
     with pytest.raises(LifecycleError) as err:
         rotate.rotate_secret(ctx, "web", "pw")
     error = f"{type(err.value).__name__}: {err.value}"
-    assert len(error) > 500 and "`cs credentials set web pw --current`" in error[:500]
+    assert len(error) > 500 and "`hull credentials set web pw --current`" in error[:500]
     assert [ln for ln in ctx.lines if ln.startswith("the new value is kept, unconfirmed")
             and "the old value is back except in the app's own copy" in ln]  # fmt: skip
 
@@ -827,7 +827,7 @@ def test_the_recovery_command_comes_before_the_places_that_may_still_hold_the_ne
     app, every = "a" * 32, {key for key, _text in rotate._WHERE}
     said = rotate._outcome(None, None, app, "pw", "new", "generated", {"placed": every, "raised": False},
                            {"placed": {"config"}})  # fmt: skip
-    assert said.index(f"`cs credentials set {app} pw --current`") < said.index("the old value is back except in")
+    assert said.index(f"`hull credentials set {app} pw --current`") < said.index("the old value is back except in")
 
 
 def test_a_kept_reset_value_is_recorded_as_the_operator_s(rt, rot, synced):

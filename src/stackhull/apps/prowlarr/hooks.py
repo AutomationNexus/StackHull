@@ -90,7 +90,7 @@ def unlink_arr_music(ctx, provider):
 
 
 def _tag(ctx):
-    """Return the id of the ``cs-cf`` tag, creating it when missing; it is a managed ref too."""
+    """Return the id of the ``hull-cf`` tag, creating it when missing; it is a managed ref too."""
     tags = _check(ctx, ctx.http.get(f"{API}/tag"), f"GET {API}/tag").json()
     by_id = {str(t["id"]): t for t in tags}
     mine = [r for r in ctx.link.managed_refs if r.kind == "tag"]
@@ -143,7 +143,7 @@ def _retarget_others(ctx, managed_id, host, save):
 
 
 def link_cf_solver(ctx, provider):
-    """Ensure the managed ``FlareSolverr (CS)`` indexer proxy, tagged ``cs-cf``, on the chosen solver.
+    """Ensure the managed ``FlareSolverr (HULL)`` indexer proxy, tagged ``hull-cf``, on the chosen solver.
 
     Every proxy write waits for Prowlarr's own proxy test first (``tested_save``, never ``forceSave``). Under the
     migration's takeover the other v1 solver proxies are retargeted too (``_retarget_others``).

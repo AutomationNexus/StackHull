@@ -3,7 +3,7 @@
 ``refuse_if_incomplete`` is the boot guard ``open_runtime`` calls: while a run is ``running``
 and its ``start`` step has not begun, the state tree is not in place yet, so starting the
 service would create a fresh, empty database beside the real one. Refusing loudly is safer than
-guessing — ``cs adopt --resume`` finishes the move, ``--rollback`` undoes it.
+guessing — ``hull adopt --resume`` finishes the move, ``--rollback`` undoes it.
 
 Once ``start`` is running or done, the tree is in place and the service may boot normally;
 ``--resume`` then completes verification and finalization.
@@ -33,7 +33,7 @@ from stackhull.core.systemd import Systemd
 GUARD_MESSAGE = (
     "an adoption of this host is unfinished, so the service must not start now: "
     "its state tree has not been moved into place and an empty database would be created. "
-    "Run `sudo cs adopt --resume` to finish the adoption, or `sudo cs adopt --rollback` to undo it."
+    "Run `sudo hull adopt --resume` to finish the adoption, or `sudo hull adopt --rollback` to undo it."
 )
 
 
@@ -55,7 +55,7 @@ def resume(
     """Continue the newest ``running`` run from the first step that is not done; ``links`` as in ``apply``."""
     led = Ledger.newest(root)
     if led is None:
-        raise AdoptError("no adoption run found on this host; start one with `cs adopt --apply`")
+        raise AdoptError("no adoption run found on this host; start one with `hull adopt --apply`")
     if led.state != "running":
         raise AdoptError(f"the newest adoption run is {led.state}; there is nothing to resume")
     ctx = make_context(layout=layout, install=install_from_ledger(led), ledger=led,

@@ -5,7 +5,7 @@ The driver (``hardening_gate.sh``) always runs this file with ``python3 -I`` so 
 working directory cannot shadow anything. Every answer is a short line; the exit code is the verdict (0 pass,
 1 fail). Hosts, ports and column names are read from what the driver passes in, never from this file:
 
-    hardening_probe.py listen-check --static FILE --cs-toml FILE [--allow tcp/25 ...]   (ss -H -lntup on stdin)
+    hardening_probe.py listen-check --static FILE --hull-toml FILE [--allow tcp/25 ...]   (ss -H -lntup on stdin)
     hardening_probe.py inspect-hardening --default-pids N [--opt-outs FILE]             (docker inspect JSON on stdin)
     hardening_probe.py jobs --db FILE --kind KIND --since TS [--status succeeded ...]
     hardening_probe.py pending                                                          (doctor JSON on stdin;
@@ -17,7 +17,7 @@ working directory cannot shadow anything. Every answer is a short line; the exit
     hardening_probe.py targets                                                          (Prometheus /api/v1/targets on stdin)
 
 ``listen-check`` allows only what the rendered Traefik static config opens, sshd, the manager's own port from
-``cs.toml``, and ``--allow`` extras; any other listener on a non-loopback address is ``UNEXPECTED``. The SQLite
+``hull.toml``, and ``--allow`` extras; any other listener on a non-loopback address is ``UNEXPECTED``. The SQLite
 connection is opened with a read-only URI (``mode=ro``): the gate never writes the live database.
 """
 
@@ -45,7 +45,7 @@ def static_ports(path: Path) -> set[str]:
 
 
 def daemon_port(path: Path) -> str | None:
-    """Return the manager's own port from ``cs.toml`` (the settings, never a constant in this file)."""
+    """Return the manager's own port from ``hull.toml`` (the settings, never a constant in this file)."""
     if not path.is_file():
         return None
     found = TOML_PORT.findall(path.read_text(encoding="utf-8"))
@@ -194,7 +194,7 @@ def namespace(tunnel: dict, members: dict[str, dict]) -> tuple[list[str], bool]:
     ``container:`` mode at all. ``down``: it is not running while the tunnel is.
     """
     tid = str(tunnel.get("Id") or "")
-    tname = str(tunnel.get("Name") or "").lstrip("/") or "cs-vpn-gluetun"
+    tname = str(tunnel.get("Name") or "").lstrip("/") or "hull-vpn-gluetun"
     since = started_key(tunnel)
     lines = []
     for name, doc in sorted(members.items()):
@@ -258,7 +258,7 @@ def main(argv: list[str]) -> int:
 
     lc = sub.add_parser("listen-check", help="flag a public listener outside the allowed set (ss -H -lntup on stdin)")
     lc.add_argument("--static", required=True, type=Path, help="the rendered Traefik static.yml")
-    lc.add_argument("--config-path", required=True, type=Path, help="the cs.toml with the manager's own port")
+    lc.add_argument("--config-path", required=True, type=Path, help="the hull.toml with the manager's own port")
     lc.add_argument("--allow", action="append", default=[], help="an extra allowed listener, e.g. tcp/25")
 
     ih = sub.add_parser("inspect-hardening", help="check pids_limit, no-new-privileges and health (inspect JSON on stdin)")

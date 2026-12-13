@@ -47,16 +47,8 @@ OLD_SPELLING = re.compile(r"Stackhull")  # case-sensitive: lowercase ``stackhull
 
 # (path relative to the repo, substring on the line or in the literal) -> why the tag may stay.
 ALLOWED: dict[tuple[str, str], str] = {
-    ("README.md", "<Provider> (CS)"): "the managed-entry name suffix shown in servarr UIs; a parsed marker",
-    ("docs/apps.md", "`Lidarr (CS)`"): "the same managed-entry name",
-    ("docs/apps.md", "`SABnzbd (CS)`"): "the same managed-entry name",
-    ("docs/apps.md", "<App> (CS)"): "the same managed-entry name",
-    ("docs/capabilities.md", "<Provider> (CS)"): "the same managed-entry name",
-    ("src/stackhull/apps/profilarr/hooks.py", "(CS)"): "the managed-entry suffix; an exact-match parse",
     ("src/stackhull/apps/prowlarr/hooks.py", "(CS)"): "the managed-entry suffix; an exact-match parse",
     ("src/stackhull/links/markers.py", "(CS)"): "the one place the managed-entry suffix is written; every read accepts it",
-    ("src/stackhull/links/crossseed.py", "CS MANAGED"): "the config.js block sentinel the splitter parses",
-    ("src/stackhull/links/servarr.py", "(CS)"): "the managed-entry suffix; an exact-match parse",
     ("src/stackhull/migrate/v1_probes.py", "(CS)"): "the managed-entry suffix; an exact-match parse",
     # the earlier spelling: values another app or record is matched on, and text rendered into app files
     ("src/stackhull/links/markers.py", "Stackhull"): "the spelling ownership markers are written with; read back by name",
@@ -233,7 +225,7 @@ def test_the_scan_reads_every_display_surface():
         yaml.safe_load((APPS / "uptime-kuma" / "app.yml").read_text(encoding="utf-8")), ""))
     assert "Installed page" in titles  # the manifest surface parses its checklist titles
     assert any("(CS)" in literal for _rel, _line, literal in _python_literals())  # the AST surface
-    assert any("<Provider> (CS)" in line for _n, line in _prose_lines(
+    assert any("<Provider> (StackHull)" in line for _n, line in _prose_lines(
         (ROOT / "README.md").read_text(encoding="utf-8")))  # the doc surface
     assert any("The predecessor (cognitivesystems" in line for _n, line in _strip_js_comments(
         (PANEL / "pages" / "setup" / "Wizard.tsx").read_text(encoding="utf-8")))  # the panel surface

@@ -68,9 +68,9 @@ def test_a_password_with_a_factor_sets_no_session_and_asks_for_a_code(api, clock
     b = Browser(api)
     r = b.login()
     assert (r.status_code, r.json()) == (200, {"redirect": None, "next": "totp"})
-    assert "cs_admin" not in b.cookies and "cs_csrf" not in b.cookies and "cs_sso" not in b.cookies
+    assert "hull_admin" not in b.cookies and "hull_csrf" not in b.cookies and "hull_sso" not in b.cookies
     assert b.get("/api/auth/session").status_code == 401
-    morsel = cookies_of(r)["cs_challenge"]
+    morsel = cookies_of(r)["hull_challenge"]
     assert morsel["httponly"] and morsel["secure"] and morsel["samesite"] == "strict"
     assert (morsel["path"], morsel["max-age"], morsel["domain"]) == ("/api/auth", "300", "")
 
@@ -83,7 +83,7 @@ def test_the_code_step_starts_the_session_as_the_password_step_did(api, clock):
     assert b.login().json()["next"] == "totp"
     r = b.post("/api/auth/login/totp", {"code": totp.current_code(secret)})
     assert (r.status_code, r.json()) == (200, {"redirect": None, "next": None})
-    assert "cs_admin" in b.cookies and "cs_challenge" not in b.cookies
+    assert "hull_admin" in b.cookies and "hull_challenge" not in b.cookies
     assert b.get("/api/auth/session").status_code == 200
 
 
@@ -123,7 +123,7 @@ def test_a_dead_cookie_and_a_missing_cookie_answer_the_same(api, clock):
     assert (r.status_code, r.json()) == (401, {
         "code": "unauthorized", "message": "invalid credentials", "detail": None,
     })
-    assert "cs_challenge" not in b.cookies
+    assert "hull_challenge" not in b.cookies
 
 
 def test_the_body_must_carry_exactly_one_code(api):
@@ -148,7 +148,7 @@ def test_five_wrong_codes_kill_the_challenge(api, clock):
         r = b.post("/api/auth/login/totp", {"code": wrong_code(secret)})
         assert r.status_code == 401
         assert (r.headers.get("set-cookie") is not None) == (attempt == 4)
-    assert "cs_challenge" not in b.cookies
+    assert "hull_challenge" not in b.cookies
     assert api.rt.db.connection().execute("SELECT COUNT(*) FROM login_challenges").fetchone()[0] == 0
 
 
@@ -175,7 +175,7 @@ def test_an_expired_challenge_fails_and_is_cleared(api, clock):
     clock.advance(minutes=5, seconds=1)
     r = b.post("/api/auth/login/totp", {"code": totp.current_code(secret)})
     assert (r.status_code, r.json()["message"]) == (401, "invalid credentials")
-    assert "cs_challenge" not in b.cookies
+    assert "hull_challenge" not in b.cookies
 
 
 # -- recovery codes -----------------------------------------------------------------------

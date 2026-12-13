@@ -44,7 +44,7 @@ def _clean(monkeypatch):
 
 
 def stale(rt, app_id="a"):
-    rt.docker.containers[f"cs-{app_id}"].joins = "0" * 64  # the gluetun it joined is gone
+    rt.docker.containers[f"hull-{app_id}"].joins = "0" * 64  # the gluetun it joined is gone
 
 
 def tick(rt, n=2):
@@ -138,7 +138,7 @@ def test_backoff_gives_up_after_three_unresolved_submissions_and_a_clean_check_r
     _clean["now"] += 600
     tick(srt, 3)
     assert len(srt.runner.submitted) == 3 and len(rows(srt, "vpn.self_heal_gave_up")) == 1
-    srt.docker.containers["cs-a"].joins = srt.docker.inspect_container("cs-vpn-gluetun")["Id"]  # healed
+    srt.docker.containers["hull-a"].joins = srt.docker.inspect_container("hull-vpn-gluetun")["Id"]  # healed
     shared_vpn._watch(srt)
     stale(srt)
     _clean["now"] += 600
@@ -167,8 +167,8 @@ def test_a_clean_then_stuck_cycle_inside_the_gap_does_not_submit(srt, _clean):
     stale(srt)
     srt.runner = Runner()
     tick(srt)
-    healed = srt.docker.inspect_container("cs-vpn-gluetun")["Id"]
-    srt.docker.containers["cs-a"].joins = healed
+    healed = srt.docker.inspect_container("hull-vpn-gluetun")["Id"]
+    srt.docker.containers["hull-a"].joins = healed
     shared_vpn._watch(srt)
     stale(srt)
     _clean["now"] += 360
@@ -209,8 +209,8 @@ def test_a_member_stuck_throughout_is_not_starved_by_a_changing_set(srt):
 
 def test_a_namespace_stale_member_on_the_same_gluetun_id_submits_once(srt):
     deployed_member(srt)
-    srt.docker._need("cs-a").started_at = "2000-01-01T00:00:00Z"
-    srt.docker._need("cs-vpn-gluetun").started_at = "2000-01-02T00:00:00Z"
+    srt.docker._need("hull-a").started_at = "2000-01-01T00:00:00Z"
+    srt.docker._need("hull-vpn-gluetun").started_at = "2000-01-02T00:00:00Z"
     assert not health.namespace_gone(srt, "a") and health.namespace_stale(srt, "a")
     srt.runner = Runner()
     tick(srt)
@@ -220,7 +220,7 @@ def test_a_namespace_stale_member_on_the_same_gluetun_id_submits_once(srt):
 def test_a_member_held_by_a_mount_hold_is_not_stuck(srt):
     deployed_member(srt, status="exited")
     (srt.paths.root / redeploy.HOLDS_FILE).write_text(
-        json.dumps({"held": {"cs-a": {"app": "a", "mount": "/m", "held_at": "x"}}}), encoding="utf-8")
+        json.dumps({"held": {"hull-a": {"app": "a", "mount": "/m", "held_at": "x"}}}), encoding="utf-8")
     srt.runner = Runner()
     tick(srt, 3)
     assert srt.runner.submitted == [] and not rows(srt, "vpn.self_heal")
@@ -272,7 +272,7 @@ def test_an_unreadable_gluetun_leaves_the_backoff_state_unchanged(srt, _clean):
     srt.runner = Runner()
     tick(srt)
     before = copy.deepcopy(shared_vpn._heal)
-    srt.docker.containers["cs-vpn-gluetun"].status = "exited"
+    srt.docker.containers["hull-vpn-gluetun"].status = "exited"
     _clean["now"] += 5
     tick(srt)
     assert shared_vpn._heal == before and len(srt.runner.submitted) == 1
@@ -285,7 +285,7 @@ def test_gluetun_is_inspected_once_per_tick(srt):
     srt.docker.calls.clear()
     shared_vpn._watch(srt)
     inspected = [c.args["name"] for c in srt.docker.calls if c.method == "inspect_container"]
-    assert inspected.count("cs-vpn-gluetun") == 1
+    assert inspected.count("hull-vpn-gluetun") == 1
 
 
 def test_a_conflicting_boot_check_is_not_an_error_and_writes_no_row(srt):

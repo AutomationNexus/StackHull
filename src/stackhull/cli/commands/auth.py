@@ -1,11 +1,11 @@
-"""``cs auth``: the admin login's second factor (status, and the host-side disable).
+"""``hull auth``: the admin login's second factor (status, and the host-side disable).
 
 Notes
 -----
 Enrolling a factor is a panel
 action (it needs the pending secret's code); these two verbs are what a host shell has when the
 authenticator is lost: read the state, or turn the factor off. Both go through the local API and
-so need no admin session, exactly like ``cs backup``.
+so need no admin session, exactly like ``hull backup``.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ TOTP = "/api/auth/totp"
 
 
 def auth(client: LocalClient, a: Any) -> int:
-    """``cs auth totp status|disable``."""
+    """``hull auth totp status|disable``."""
     if a.totp_action == "status":
         return _status(client, a)
     return _disable(client, a)
@@ -42,7 +42,7 @@ def _status(client: LocalClient, a: Any) -> int:
 
 
 def _disable(client: LocalClient, a: Any) -> int:
-    """Turn the factor off, confirming first exactly as ``cs setup --reset-admin`` does."""
+    """Turn the factor off, confirming first exactly as ``hull setup --reset-admin`` does."""
     if not a.yes:
         if not _common.interactive():
             warn(f"{naming.cmd('auth', 'totp', 'disable')} needs --yes when not run from a terminal")
@@ -56,7 +56,7 @@ def _disable(client: LocalClient, a: Any) -> int:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add the ``cs auth`` parser and its ``totp`` actions."""
+    """Add the ``hull auth`` parser and its ``totp`` actions."""
     s = sub.add_parser("auth", help="the admin login's second factor")
     act = s.add_subparsers(dest="action", required=True)
     t = act.add_parser("totp", help="the authenticator-app second factor")

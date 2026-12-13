@@ -165,7 +165,7 @@ HOLDS_FILE = "mount-holds.json"
 
 
 def _mount_table(rt: Any) -> MountTable:
-    """Read the one bounded mount table through the runtime's host seam (the ``cs doctor`` seam)."""
+    """Read the one bounded mount table through the runtime's host seam (the ``hull doctor`` seam)."""
     read = getattr(getattr(rt, "host", None), "read_text", None)
     return read_table(read) if read is not None else read_host_mount_table()
 
@@ -373,13 +373,13 @@ def reconcile_mounts(ctx: JobContext, *, table: MountTable | None = None) -> lis
 
 
 def _compose(ctx: JobContext, what: str, call: Any, app_id: str, explain: Any = None) -> None:
-    """Run one controller compose call for ``cs-<app_id>``, streaming its output to the log."""
+    """Run one controller compose call for ``hull-<app_id>``, streaming its output to the log."""
     rt = ctx.runtime
     res = call(ProjectName.for_app(app_id), rt.paths.stacks / app_id, on_line=ctx.log)
     attempt = 1
     while what == "pull" and not res.ok and attempt < PULL_ATTEMPTS and _transient_pull(res):
         delay = _pull_delay(res, attempt)
-        ctx.log(f"pull of cs-{app_id} hit a transient registry error; retry {attempt}/{PULL_ATTEMPTS - 1} in {delay:g}s")
+        ctx.log(f"pull of hull-{app_id} hit a transient registry error; retry {attempt}/{PULL_ATTEMPTS - 1} in {delay:g}s")
         ctx.check_cancel()
         _sleep(delay)
         attempt += 1
@@ -391,7 +391,7 @@ def _compose(ctx: JobContext, what: str, call: Any, app_id: str, explain: Any = 
             raise LifecycleError(f"{app_id} has no image for {arch}.")
         if explain and (why := explain(text)):
             raise LifecycleError(why)
-        raise LifecycleError(f"compose {what} failed for cs-{app_id}")
+        raise LifecycleError(f"compose {what} failed for hull-{app_id}")
     if what in ("up", "recreate", "start"):  # a recreated container lost its live joins; best effort
         stack_net.reapply_app(rt, app_id)
 
@@ -449,7 +449,7 @@ def fix_namespace(ctx: JobContext, app_id: str) -> None:
 def move_sidecars(ctx: JobContext, m: AppManifest) -> None:
     """Recreate every sidecar whose networks do not match the app's VPN state.
 
-    A join or a leave renders the sidecars onto ``cs-<app>-vpn`` or back onto the default network; Compose
+    A join or a leave renders the sidecars onto ``hull-<app>-vpn`` or back onto the default network; Compose
     leaves a container whose config it sees as unchanged where it runs, so one left behind is recreated here.
     """
     rt = ctx.runtime
@@ -466,7 +466,7 @@ def move_sidecars(ctx: JobContext, m: AppManifest) -> None:
 def restart_onto_namespace(ctx: JobContext, app_id: str) -> None:
     """Move the app's main container onto its gluetun's current namespace, then check it did.
 
-    A shared member is recreated (``up --no-deps --force-recreate``): Docker pins ``container:cs-vpn-gluetun``
+    A shared member is recreated (``up --no-deps --force-recreate``): Docker pins ``container:hull-vpn-gluetun``
     to the id at create time, so a restart cannot follow a recreated tunnel. An own sidecar's app
     (``service:gluetun``) is restarted: Compose recreates it whenever it recreates that gluetun.
     """
@@ -493,14 +493,14 @@ def restart_onto_namespace(ctx: JobContext, app_id: str) -> None:
 
 
 def recreate_if_gone(ctx: JobContext, app_id: str) -> bool:
-    """Recreate a shared member created on a ``cs-vpn-gluetun`` that is gone; ``True`` when it did.
+    """Recreate a shared member created on a ``hull-vpn-gluetun`` that is gone; ``True`` when it did.
 
     ``compose start``/``restart``/``up`` of an unchanged stopped member only starts the old container, which
     Docker refuses (its namespace is gone), and ``fix_namespace`` runs only after that start.
     """
     if not namespace_gone(ctx.runtime, app_id):
         return False
-    ctx.log(f"{app_id} was created on a cs-vpn-gluetun that is gone; recreating it onto the current one")
+    ctx.log(f"{app_id} was created on a hull-vpn-gluetun that is gone; recreating it onto the current one")
     restart_onto_namespace(ctx, app_id)
     return True
 
@@ -513,7 +513,7 @@ def join_pending(ctx: JobContext, app_id: str, *, timeout: float | None = None) 
 
     The join is the redeploy's: the same reconcile, gate and fail-closed rollback, so a failed join
     leaves the app stopped. Refused without a configured shared tunnel, and outside a job that holds the
-    tunnel's lock (the boot sweep, a restore): such a caller cannot move ``cs-vpn``.
+    tunnel's lock (the boot sweep, a restore): such a caller cannot move ``hull-vpn``.
     """
     rt = ctx.runtime
     if not pending_join(rt, app_id):
@@ -525,7 +525,7 @@ def join_pending(ctx: JobContext, app_id: str, *, timeout: float | None = None) 
     if shared_vpn.LOCK not in shared_vpn._held():
         raise LifecycleError(
             f"{app_id} is set to use the shared VPN but has not joined it yet; "
-            f"start it with `cs start {app_id}` or `cs redeploy {app_id}`, which join it first"
+            f"start it with `hull start {app_id}` or `hull redeploy {app_id}`, which join it first"
         )
     ctx.log(f"{app_id} is set to use the shared VPN but is not on it yet: joining it (a redeploy), not starting it plain")
     redeploy_app(ctx, app_id, timeout=timeout)
@@ -584,8 +584,8 @@ def start_app(ctx: JobContext, app_id: str, *, timeout: float | None = None) -> 
 
 
 def _own_stale(ctx: JobContext, app_id: str) -> dict[str, Any] | None:
-    """Return the app's old own ``cs-<app>-gluetun``, logging one of that name in another project."""
-    if app_id == vpn.SHARED_ID:  # cs-vpn-gluetun is the shared tunnel, never a stale one
+    """Return the app's old own ``hull-<app>-gluetun``, logging one of that name in another project."""
+    if app_id == vpn.SHARED_ID:  # hull-vpn-gluetun is the shared tunnel, never a stale one
         return None
     info = old_gluetun(ctx.runtime, app_id)
     if info is None and (other := ctx.runtime.docker.inspect_container(gluetun_name(app_id))) is not None:
@@ -610,10 +610,10 @@ def stop_stale_gluetun(ctx: JobContext, app_id: str, why: str) -> bool:
 
 
 def remove_stale_gluetun(ctx: JobContext, app_id: str) -> bool:
-    """Remove the app's ``cs-<app>-gluetun`` from the removed own mode, by name; ``True`` when one was there.
+    """Remove the app's ``hull-<app>-gluetun`` from the removed own mode, by name; ``True`` when one was there.
 
     No render carries it any more, so any ``up`` of the app also removes it, as an orphan of its own
-    ``cs-<app>`` project (``--remove-orphans``); this covers the paths without an ``up`` (a files-only restart,
+    ``hull-<app>`` project (``--remove-orphans``); this covers the paths without an ``up`` (a files-only restart,
     an unchanged render, a remove). Stopped first, then removed: never forced, volumes kept. Called only once
     the app runs without it (a redeploy whose gate passed) or when the app is removed: a stop, a restore or a
     join that fails before its ``up`` keeps it, so the app can go back onto its own tunnel.
@@ -638,7 +638,7 @@ def refuse_pending_join(rt: Any, app_id: str, what: str) -> None:
     starts it on the way (a restore, a rotation) would take it off its old own tunnel with no way back.
     """
     if pending_join(rt, app_id):
-        raise LifecycleError(f"{app_id}: join the shared VPN first (redeploy it: cs redeploy {app_id}); "
+        raise LifecycleError(f"{app_id}: join the shared VPN first (redeploy it: hull redeploy {app_id}); "
                              f"{what} is refused until then")  # fmt: skip
 
 
@@ -913,7 +913,7 @@ def _pinned(images: Mapping[str, Mapping[str, Any]] | None) -> dict[str, Any]:
 def _up_with_links(ctx: JobContext, m: AppManifest, app_id: str, plan: Any) -> None:
     """Run ``compose up``; retry once when it failed because a link network vanished.
 
-    The last other member's remove may drop ``cs-observe`` between this job's ensure and its up: the network is
+    The last other member's remove may drop ``hull-observe`` between this job's ensure and its up: the network is
     ensured again and the up runs a second time. Any other failure is raised as it was.
     """
     rt, seen = ctx.runtime, []
@@ -949,7 +949,7 @@ def redeploy_app(
     tag and its ``v1``/``adopted`` marks, never a fresh resolve.
     ``network_override`` (the migration's step 5c) makes the render, the allocation and every hook of this
     one run resolve ``stack_net.app_network`` as its stack network while the ledger row is still ``pending``.
-    ``force_recreate`` (after ``cs-observe`` was recreated under the same name) recreates every service even
+    ``force_recreate`` (after ``hull-observe`` was recreated under the same name) recreates every service even
     when the render is unchanged: a container still references the removed network's id, and Compose keeps it.
 
     With ``installing`` the app need not be installed yet, always runs up and the gate, and is
@@ -993,7 +993,7 @@ def redeploy_app(
     checked = False
     try:
         ctx.step("assign ports and IPs")  # install step 3; the caller holds the network lock
-        try:  # the render declares cs-observe external, so it must exist before the up
+        try:  # the render declares hull-observe external, so it must exist before the up
             made_links = stack_net.ensure_app(ctx, m)
         except link_net.LinkNetworkConflict as exc:
             raise LifecycleError(str(exc)) from None
@@ -1011,13 +1011,13 @@ def redeploy_app(
             # unless the operator's recorded intent is `stopped`: then it stays a no-op.
             wants = records.wants_running(rt.db, app_id)
             missing, down = _absent(rt, app_id) if wants else ([], [])
-            gone = wants and namespace_gone(rt, app_id)  # created on a cs-vpn-gluetun that was replaced
+            gone = wants and namespace_gone(rt, app_id)  # created on a hull-vpn-gluetun that was replaced
             # a sidecar left on the network of the other VPN state (Compose keeps an unchanged one)
             wrong = [container_name(app_id, k) for k, _ in sidecar_net.problems(rt, m)] if wants else []
             if not (missing or down or gone or wrong):
                 if on_shared(rt, app_id):  # a member never runs in an old own tunnel: a stopped leftover
                     remove_stale_gluetun(ctx, app_id)
-                shared_vpn.drop_left_network(ctx, app_id)  # an off-VPN app's leftover cs-<app>-vpn
+                shared_vpn.drop_left_network(ctx, app_id)  # an off-VPN app's leftover hull-<app>-vpn
                 stackfiles.harvest(rt, app_id, active.id if active is not None else None, ctx=ctx)
                 ctx.log("no changes")
                 return
@@ -1061,7 +1061,7 @@ def redeploy_app(
                 project, stack_dir, services, on_line=on_line), app_id)  # fmt: skip
         fix_namespace(ctx, app_id)
         move_sidecars(ctx, m)
-        shared_vpn.drop_left_network(ctx, app_id)  # a leave: its sidecars just moved off cs-<app>-vpn
+        shared_vpn.drop_left_network(ctx, app_id)  # a leave: its sidecars just moved off hull-<app>-vpn
         if change:  # the shared gluetun was recreated: every other member restarts onto it, in this job
             shared_vpn.cascade(ctx, change)
         ctx.step("health gate")
@@ -1107,7 +1107,7 @@ def redeploy_app(
             clear_generation(rt.db, app_id)
         if change and not upped:  # nothing of the app ran on the new shared tunnel yet: put the old one back
             shared_vpn.rollback(ctx, change)
-            with contextlib.suppress(Exception):  # a rolled-back join leaves no cs-<app>-vpn nothing uses
+            with contextlib.suppress(Exception):  # a rolled-back join leaves no hull-<app>-vpn nothing uses
                 shared_vpn.drop_left_network(ctx, app_id)
         if dep_id:
             records.fail(rt.db, dep_id)

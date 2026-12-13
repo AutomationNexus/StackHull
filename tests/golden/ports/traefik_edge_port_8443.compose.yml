@@ -1,8 +1,8 @@
-name: cs-traefik
+name: hull-traefik
 networks:
-  cs-observe:
+  hull-observe:
     external: true
-    name: cs-observe
+    name: hull-observe
   stackhull:
     external: true
     name: stackhull
@@ -10,13 +10,13 @@ services:
   traefik:
     command:
     - --configFile=/etc/traefik/static.yml
-    container_name: cs-traefik
+    container_name: hull-traefik
     image: docker.io/library/traefik@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: traefik
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:953f43a79492375967a11a579268da0ba2c2cd9f398cfa2bd6e1a011b62b1857
+      io.stackhull.render-hash: sha256:18e3a58b1d53b6e4a90e171b280f60590062d8bdeb59e598a928d57a9f7f0dda
       io.stackhull.rev: '1'
       io.stackhull.service: traefik
       io.stackhull.tag: v3.7.19
@@ -26,7 +26,7 @@ services:
         max-file: '3'
         max-size: 10m
     networks:
-      cs-observe:
+      hull-observe:
         aliases:
         - traefik
       stackhull:

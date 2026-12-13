@@ -14,13 +14,13 @@ delivered() {
   if [ "$2" -eq 0 ]; then
     rm -f "$DELIVERY_DIR/$1.failed" 2>/dev/null
   else
-    echo "cs-webhook: $1 failed" >&2
+    echo "hull-webhook: $1 failed" >&2
     { mkdir -p "$DELIVERY_DIR" && printf '%s %s\n' "$(date +%s)" "$2" > "$DELIVERY_DIR/$1.failed"; } 2>/dev/null
   fi
   return 0
 }
 {% for s in sinks %}
-{%- set key = "CS_SINK_" ~ (s.id | upper | replace("-", "_")) ~ "_KEY" %}
+{%- set key = "HULL_SINK_" ~ (s.id | upper | replace("-", "_")) ~ "_KEY" %}
 {%- set require = s.require | default([]) %}
 {%- if require %}
 if [ -n "{{ require | join('" ] && [ -n "') }}" ]; then
@@ -38,7 +38,7 @@ delivered "{{ s.id }}" "$?"
 {%- endfilter %}
 {%- if require %}
 else
-  echo "cs-webhook: {{ s.id }} skipped (missing required field)" >&2
+  echo "hull-webhook: {{ s.id }} skipped (missing required field)" >&2
 fi
 {%- endif %}
 {% endfor %}

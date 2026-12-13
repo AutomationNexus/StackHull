@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import re
 
-TAG = "cs"
+TAG = "hull"
+OLD_TAG = "cs"  # the tag every release before the rename used; stored names must stay readable
 PACKAGE = "stackhull"  # fixed: the Python package, the unit, the dirs and the label namespace
 
 # ---------------------------------------------------------------- commands
@@ -22,30 +23,42 @@ INSTALL_TARGET = f"/opt/{PACKAGE}/current/bin/{INTERNAL_EXEC}"
 
 
 def cmd(*words: object) -> str:
-    """Return the command line a person types, e.g. ``cmd("doctor", "--fix", x)`` -> ``"cs doctor --fix x"``."""
+    """Return the command line a person types, e.g. ``cmd("doctor", "--fix", x)`` -> ``"hull doctor --fix x"``."""
     return " ".join((CLI, *(str(w) for w in words)))
 
 
 # ---------------------------------------------------------------- environment and files
 
 ENV_PREFIX = f"{TAG.upper()}_"
+OLD_ENV_PREFIX = f"{OLD_TAG.upper()}_"
 
 
 def env(name: str) -> str:
-    """Return the environment variable ``name`` under our prefix, e.g. ``env("STATE_DIR")`` -> ``"CS_STATE_DIR"``."""
+    """Return the environment variable ``name`` under our prefix, e.g. ``env("STATE_DIR")`` -> ``"HULL_STATE_DIR"``."""
     return ENV_PREFIX + name
+
+
+def old_env(name: str) -> str:
+    """Return the pre-rename spelling of ``name``, e.g. ``old_env("STATE_DIR")`` -> ``"CS_STATE_DIR"``."""
+    return OLD_ENV_PREFIX + name
 
 
 # Stored on hosts and in backup archives. Changing TAG must keep every old name readable. Before the tag
 # moves: read the old config file and database first (rename or a read fallback), match backup archives by
 # the magic's shape rather than its exact bytes, accept the old root marker in adopt's target checks, and
 # resolve the database copy a self-update keeps beside the old file. Panel session cookies and any CS_*
-# variables hosts set are expected to reset with the tag; say so in the release notes.
+# variables hosts set are expected to reset with the tag; say so in the release notes. The state directory
+# is the exception: ``CS_STATE_DIR`` still resolves (H1.2), and so does an operator's custom ``state_dir``
+# in the old config file (H1.3).
 CONFIG_FILE = f"{TAG}.toml"
+OLD_CONFIG_FILE = f"{OLD_TAG}.toml"
 DB_FILE = f"{TAG}.db"
+OLD_DB_FILE = f"{OLD_TAG}.db"
 DB_SIDE = ("-wal", "-shm", "-journal")
 ROOT_MARKER = f".{TAG}-root"
+OLD_ROOT_MARKER = f".{OLD_TAG}-root"
 BACKUP_MAGIC = f"{TAG.upper()}BK1\n".encode()
+OLD_BACKUP_MAGIC = f"{OLD_TAG.upper()}BK1\n".encode()
 
 # ---------------------------------------------------------------- Docker objects
 
@@ -111,7 +124,7 @@ METRIC_PREFIX = f"{TAG}_"
 
 
 def metric(name: str) -> str:
-    """Return the Prometheus name ``name`` under our prefix, e.g. ``metric("jobs")`` -> ``"cs_jobs"``."""
+    """Return the Prometheus name ``name`` under our prefix, e.g. ``metric("jobs")`` -> ``"hull_jobs"``."""
     return METRIC_PREFIX + name
 
 
@@ -141,7 +154,7 @@ EDGE_TRAEFIK_DASHBOARD = edge("traefik-dashboard")
 EDGE_MANAGER = edge("manager")
 EDGE_PING_ALLOW = edge("ping-allow")
 
-PANEL_HOST_DEFAULT = "cs"  # fixed: the panel host label a fresh install uses
+PANEL_HOST_DEFAULT = PACKAGE  # the panel host label a fresh install uses; a stored pre-rename default is migrated
 SIGNIN_PRODUCT = TAG  # the API value for "behind our sign-in"
 DNS_OWNER = TAG
 
@@ -165,6 +178,8 @@ def grafana_uid(provider: str) -> str:
 ALLOY_COMPONENT = TAG
 CROSSSEED_BEGIN = f"/* BEGIN {TAG.upper()} MANAGED */"
 CROSSSEED_END = f"/* END {TAG.upper()} MANAGED */"
+OLD_CROSSSEED_BEGIN = f"/* BEGIN {OLD_TAG.upper()} MANAGED */"
+OLD_CROSSSEED_END = f"/* END {OLD_TAG.upper()} MANAGED */"
 CROSSSEED_VAR = TAG
 PLEX_VPN_PREFS = f"{PREFIX}vpn-prefs.json"
 PLEX_VPN_FAILED = f"{PREFIX}vpn-prefs.failed"

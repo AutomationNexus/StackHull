@@ -31,7 +31,7 @@ def test_a_lan_app_gets_an_http_address_on_the_panel_host(rt):
     install(rt, "sonarr")
     (view,) = _installed_views(rt)
     assert (view.id, view.name, view.group, view.exposure) == ("sonarr", "Sonarr", "arr", "lan")
-    assert view.url == "http://cs.example.com:8989"
+    assert view.url == "http://stackhull.example.com:8989"
     assert (view.lan_port, view.fqdn) == (8989, "sonarr.example.com")
 
 

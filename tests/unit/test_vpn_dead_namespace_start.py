@@ -26,7 +26,7 @@ def stranded(monkeypatch, srt):
     member(srt, "a")
     shared_vpn.reconcile(StubCtx(srt), "a")
     on_tunnel(srt, "a", status="exited")
-    srt.docker.containers["cs-a"].joins = "0" * 64
+    srt.docker.containers["hull-a"].joins = "0" * 64
     assert health.namespace_gone(srt, "a")
     srt.docker.calls.clear()
     return srt
@@ -41,7 +41,7 @@ def test_start_recreates_a_stopped_member_whose_tunnel_is_gone(stranded):
     redeploy.start_app(ctx, "a")
     assert "compose_recreate" in methods(stranded)
     assert joined(stranded, "a") == f"container:{tunnel_id(stranded)}"
-    assert stranded.docker.inspect_container("cs-a")["State"]["Running"]
+    assert stranded.docker.inspect_container("hull-a")["State"]["Running"]
     assert not health.namespace_gone(stranded, "a")
     assert any("gluetun that is gone; recreating it" in line for line in ctx.lines)
 
@@ -50,7 +50,7 @@ def test_restart_recreates_a_stopped_member_whose_tunnel_is_gone(stranded):
     redeploy.restart_app(StubCtx(stranded), "a")
     assert "compose_recreate" in methods(stranded)
     assert joined(stranded, "a") == f"container:{tunnel_id(stranded)}"
-    assert stranded.docker.inspect_container("cs-a")["State"]["Running"]
+    assert stranded.docker.inspect_container("hull-a")["State"]["Running"]
 
 
 def test_rollback_recreate_step_moves_a_member_off_a_gone_tunnel(stranded, monkeypatch):
@@ -58,12 +58,12 @@ def test_rollback_recreate_step_moves_a_member_off_a_gone_tunnel(stranded, monke
     me = SimpleNamespace(rt=rt, id="a", stack=rt.paths.stacks / "a", m=None, started=False)
     me.m = SimpleNamespace(health=SimpleNamespace(timeout=1))
     ctx = StubCtx(rt)
-    before = rt.docker.inspect_container("cs-a")["Id"]
+    before = rt.docker.inspect_container("hull-a")["Id"]
     monkeypatch.setattr(apply, "health_gate", lambda *a, **k: None)
     monkeypatch.setattr(apply.vpn_listeners, "verify", lambda *a, **k: None)
     apply._Update._recreate(me, ctx, {"main": REF}, pull_never=True, gate_hook=False)
     assert "compose_recreate" in methods(rt)
-    assert rt.docker.inspect_container("cs-a")["Id"] != before
+    assert rt.docker.inspect_container("hull-a")["Id"] != before
     assert joined(rt, "a") == f"container:{tunnel_id(rt)}"
 
 

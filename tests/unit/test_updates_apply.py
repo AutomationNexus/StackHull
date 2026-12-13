@@ -40,7 +40,7 @@ def test_happy_path(upd):
     assert (row["current_digest"], row["available_digest"], row["last_result"]) == (NEW, None, "up_to_date")
     assert names(upd.events) == ["update_applied"] and upd.events[0][1]["new"] == NEW
     assert [j["app_id"] for j in upd.jobs("links.sync")] == ["web"]
-    info = upd.rt.docker.inspect_container("cs-web")
+    info = upd.rt.docker.inspect_container("hull-web")
     assert info["Config"]["Image"].endswith(NEW)
 
 
@@ -71,7 +71,7 @@ def test_retention_keeps_three_and_the_rollback_source(upd):
 
 def test_health_failure_rolls_back_byte_for_byte(upd):
     before = (tree_hash(upd.stack), tree_hash(upd.cfg))
-    old_id = upd.rt.docker.inspect_container("cs-web")["Id"]
+    old_id = upd.rt.docker.inspect_container("hull-web")["Id"]
     upd.script_gate("probe failed", True)
     orig_up = upd.rt.docker.compose_up
 
@@ -86,8 +86,8 @@ def test_health_failure_rolls_back_byte_for_byte(upd):
     assert rec.status == "failed" and "rolled back" in rec.error
     assert (tree_hash(upd.stack), tree_hash(upd.cfg)) == before
     assert not (upd.cfg / "marker").exists()
-    assert upd.rt.docker.inspect_container("cs-web")["Config"]["Image"].endswith(OLD)
-    assert upd.rt.docker.inspect_container("cs-web")["Id"] != old_id  # recreated onto the old image
+    assert upd.rt.docker.inspect_container("hull-web")["Config"]["Image"].endswith(OLD)
+    assert upd.rt.docker.inspect_container("hull-web")["Id"] != old_id  # recreated onto the old image
     assert [x["status"] for x in upd.deployments()] == ["active", "rolled_back"]
     assert names(upd.events) == ["update_rolled_back"] and "job_failed" not in names(upd.events)
     (snap,) = upd.snaps()
@@ -129,7 +129,7 @@ def test_a_stop_that_does_not_stop_the_app_fails_the_snapshot_and_the_update(upd
     assert rec.status == "failed" and "snapshot" in (rec.error or "")
     assert upd.snaps() == [] and names(upd.events) == ["update_failed"]
     assert [d["status"] for d in upd.deployments()] == ["active"]  # nothing new was deployed
-    assert upd.rt.docker.inspect_container("cs-web")["State"]["Running"] is True  # started again in a finally
+    assert upd.rt.docker.inspect_container("hull-web")["State"]["Running"] is True  # started again in a finally
 
 
 @pytest.mark.parametrize("upd", [True], indirect=True)
@@ -139,14 +139,14 @@ def test_a_sidecar_that_exits_gives_a_rollback(upd):
     def up(*a, **k):
         res = orig_up(*a, **k)
         if not k.get("pull_never"):
-            upd.rt.docker.stop_container("cs-web-db")  # exits after the update; the main probe passes
+            upd.rt.docker.stop_container("hull-web-db")  # exits after the update; the main probe passes
         return res
 
     upd.rt.docker.compose_up = up
     upd.reg.answers["example.com/db:1"] = SIDE_OLD
     rec = upd.run()
     assert rec.status == "failed" and names(upd.events) == ["update_rolled_back"]
-    assert upd.rt.docker.inspect_container("cs-web-db")["State"]["Status"] == "running"
+    assert upd.rt.docker.inspect_container("hull-web-db")["State"]["Status"] == "running"
 
 
 @pytest.mark.parametrize("upd", [True], indirect=True)
@@ -252,7 +252,7 @@ def test_an_absent_required_mount_fails_before_the_pull_and_leaves_no_journal_en
     r = upd.rt.db.connection().execute("SELECT * FROM updates WHERE container = 'main'").fetchone()
     assert r["fail_count"] == 1 and r["quarantined_until"]
     # holding what was running against the vanished mount is the point: it is stopped, not left on it
-    assert upd.rt.docker.inspect_container("cs-web")["State"]["Status"] == "exited"
+    assert upd.rt.docker.inspect_container("hull-web")["State"]["Status"] == "exited"
     apply.recover_interrupted(upd.rt)  # nothing to recover: the failure left no pending row
     assert [x["status"] for x in upd.deployments()] == ["active"]
 
@@ -303,7 +303,7 @@ def test_rollback_checks_the_snapshots_repo_after_a_catalog_image_change(upd, tm
     upd.script_gate("probe failed", True)
     rec = upd.run()
     assert rec.status == "failed" and "rolled back" in rec.error
-    assert upd.rt.docker.inspect_container("cs-web")["Config"]["Image"] == f"example.com/web@{OLD}"
+    assert upd.rt.docker.inspect_container("hull-web")["Config"]["Image"] == f"example.com/web@{OLD}"
     (snap,) = upd.snaps()
     assert upd.read_snap(snap)["outcome"] == "rolled_back"
 

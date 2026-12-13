@@ -37,7 +37,7 @@ def host(tmp_path):
     paths = SimpleNamespace(stacks=tmp_path / "stacks")
     files = paths.stacks / "qbittorrent" / "files"
     files.mkdir(parents=True)
-    (files / "webhooks.env").write_text(f"CS_SINK_CROSSSEED_KEY='{KEY}'\n", encoding="utf-8")
+    (files / "webhooks.env").write_text(f"HULL_SINK_CROSSSEED_KEY='{KEY}'\n", encoding="utf-8")
     delivery = Path(config_dir(registry.get("qbittorrent"), settings.paths.config_root, {})) / wd.DELIVERY_DIR
     ctx = SimpleNamespace(db=db, settings=settings, registry=registry, paths=paths)
     yield SimpleNamespace(ctx=ctx, files=files, delivery=delivery)

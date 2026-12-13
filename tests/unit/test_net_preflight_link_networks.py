@@ -29,7 +29,7 @@ def deployed(rt, *ids, exposure="internal"):
         put(rt, a, exposure)
         m = rt.registry.get(a)
         nets = [OBS] + ([rt.settings.network.name] if linknet.on_cs(m, "main", exposure) else [])
-        rt.docker.add_container(f"cs-{a}", project=f"cs-{a}", service="main", networks=nets)
+        rt.docker.add_container(f"hull-{a}", project=f"hull-{a}", service="main", networks=nets)
 
 
 def test_it_is_registered_for_the_doctor_only():
@@ -48,13 +48,13 @@ def test_none_when_no_member_is_installed_and_no_network_exists(lrt):  # noqa: F
 def test_ok_names_what_it_carries(lrt):  # noqa: F811
     deployed(lrt, "loki", "grafana")
     res = doctor(lrt)
-    assert (res.status, res.summary) == ("ok", f"{OBS} carries only cs-grafana, cs-loki")
+    assert (res.status, res.summary) == ("ok", f"{OBS} carries only hull-grafana, hull-loki")
 
 
 def test_fails_when_a_needed_network_is_missing(lrt):  # noqa: F811
     put(lrt, "loki")
     res = doctor(lrt)
-    assert res.status == "fail" and f"{OBS} is missing" in res.summary and "cs redeploy loki" in res.hint
+    assert res.status == "fail" and f"{OBS} is missing" in res.summary and "hull redeploy loki" in res.hint
 
 
 def test_fails_for_an_unmanaged_same_name_network(lrt):  # noqa: F811
@@ -73,18 +73,18 @@ def test_fails_for_a_container_that_belongs_to_no_member(lrt):  # noqa: F811
 
 def test_fails_for_a_member_not_on_it(lrt):  # noqa: F811
     deployed(lrt, "grafana")
-    lrt.docker.add_container("cs-loki", project="cs-loki", service="main", networks=[lrt.settings.network.name])
+    lrt.docker.add_container("hull-loki", project="hull-loki", service="main", networks=[lrt.settings.network.name])
     put(lrt, "loki")
     res = doctor(lrt)
-    assert res.status == "fail" and f"cs-loki is not on {OBS}" in res.summary
+    assert res.status == "fail" and f"hull-loki is not on {OBS}" in res.summary
 
 
 def test_fails_for_the_isolation_drift(lrt):  # noqa: F811
     deployed(lrt, "loki")
-    (loki,) = [c for c in lrt.docker.containers.values() if c.name == "cs-loki"]
+    (loki,) = [c for c in lrt.docker.containers.values() if c.name == "hull-loki"]
     lrt.docker._attach(loki, lrt.settings.network.name, ["loki"])  # a manual `docker network connect`
     res = doctor(lrt)
-    assert res.status == "fail" and "isolation drift" in res.summary and "cs redeploy loki" in res.hint
+    assert res.status == "fail" and "isolation drift" in res.summary and "hull redeploy loki" in res.hint
 
 
 def test_a_domain_exposed_observe_only_app_on_the_cs_network_is_not_drift(lrt):  # noqa: F811

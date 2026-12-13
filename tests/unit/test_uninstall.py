@@ -1,4 +1,4 @@
-"""``cs uninstall`` removes the program and keeps the operator's data unless a purge is typed."""
+"""``hull uninstall`` removes the program and keeps the operator's data unless a purge is typed."""
 
 from __future__ import annotations
 
@@ -190,3 +190,11 @@ def test_second_uninstall_is_a_noop(host, capsys):
     assert host.run(yes=True) == 0
     assert "Removed: nothing" in capsys.readouterr().out
     assert os.path.isdir(host.state)
+
+
+def test_the_default_link_set_names_every_command_the_install_creates():
+    from stackhull.core import cli_link, hostmig, naming
+
+    names = {p.name for p in un.Layout().links}
+    assert names == {naming.CLI, naming.OLD_TAG, naming.LONG_CLI, hostmig.OLD_PACKAGE}
+    assert names == {p.name for p in cli_link.our_links()}

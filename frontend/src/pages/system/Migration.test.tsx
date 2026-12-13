@@ -10,7 +10,7 @@ import { Migration } from './Migration'
 
 let es: ReturnType<typeof stubEventSource>
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
   es = stubEventSource()
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -51,7 +51,7 @@ const FULL = report({
       { router: 'wiki', container: 'Wiki', app: 'wiki', host: null, mappable: false, reason: 'router on an out-of-set container', host_changed: false },
     ] } },
     { n: 7, name: 'Links', status: 'ok', warnings: [], data: { links: [
-      { app: 'prowlarr', kind: 'applications', name: 'Sonarr', host: 'sonarr', port: 8989, class: 'takeover', target: 'sonarr', rename: 'Sonarr (CS)' },
+      { app: 'prowlarr', kind: 'applications', name: 'Sonarr', host: 'sonarr', port: 8989, class: 'takeover', target: 'sonarr', rename: 'Sonarr (HULL)' },
       { app: 'sonarr', kind: 'notifications', name: 'rarrnomore', host: 'rarrnomore', port: null, class: 'remove', target: null, rename: null },
       { app: 'sonarr', kind: 'download_clients', name: 'Remote', host: 'nas.example.com', port: 8080, class: 'untouched', target: null, rename: null },
     ] } },
@@ -86,7 +86,7 @@ test('the report shows the edge mapping, removals, takeovers, ownership counts a
   const tk = within(screen.getByRole('region', { name: 'Takeovers' }))
   expect(tk.getByRole('heading', { name: 'Takeovers (1)' })).toBeInTheDocument()
   expect(tk.getByText('1 taken over, 1 removed, 1 left untouched.')).toBeInTheDocument()
-  expect(tk.getByText('taken over, renamed Sonarr (CS)')).toBeInTheDocument()
+  expect(tk.getByText('taken over, renamed Sonarr (HULL)')).toBeInTheDocument()
   expect(tk.getByText('sonarr:8989')).toBeInTheDocument()
   const own = within(screen.getByRole('region', { name: 'Ownership' }))
   expect(own.getByText('1050 entries change owner to 911:911.')).toBeInTheDocument()
@@ -255,11 +255,11 @@ test('13c: Finalize needs its phrase, carries move_panel_port and says the manag
 
 test('13c: rolled_back is a read-only summary with the ownership counts and the change-list path', async () => {
   stubFetch(ok({ [STATUS]: res(status({
-    state: 'rolled_back', rollback: { ownership: { data: { changed: 12 } }, ownership_list: '/var/lib/cs/run/ownership-paths.jsonl.gz' },
+    state: 'rolled_back', rollback: { ownership: { data: { changed: 12 } }, ownership_list: '/var/lib/hull/run/ownership-paths.jsonl.gz' },
   })) }))
   open()
   expect(await screen.findByText('data: 12 entries stay 911:911')).toBeInTheDocument()
-  expect(screen.getByText('/var/lib/cs/run/ownership-paths.jsonl.gz')).toBeInTheDocument()
+  expect(screen.getByText('/var/lib/hull/run/ownership-paths.jsonl.gz')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Roll back' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Finalize' })).toBeNull()
 })
@@ -296,7 +296,7 @@ test('no run yet and a retired v1: the leftover note, no actions', async () => {
   stubFetch(ok({ [V1]: v1Body(true) }))
   open()
   expect(await screen.findByText(/finished v1 migration left its old state directory behind/)).toBeInTheDocument()
-  expect(screen.getByText(/cs doctor --preflight/)).toBeInTheDocument()
+  expect(screen.getByText(/hull doctor --preflight/)).toBeInTheDocument()
   expect(screen.queryByRole('button')).toBeNull()
 })
 

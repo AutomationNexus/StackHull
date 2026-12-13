@@ -1,5 +1,5 @@
 -- WP-240: one row per external route an app install took over (the saved route, for the automatic rollback and
--- `cs app takeover-undo`). Forward-only, additive: a new table, no existing row is touched.
+-- `hull app takeover-undo`). Forward-only, additive: a new table, no existing row is touched.
 --   app, host: the app installed and the route host it took (one DNS label);
 --   row_json: the full external_routes row as it was (restored byte for byte);
 --   taken_at: when the install deleted the route; restored_at: when the route was put back (NULL while taken).

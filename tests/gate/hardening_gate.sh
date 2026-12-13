@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # The hardening gate, run as root on the DISPOSABLE sandbox VM only (never production).
 # It turns every deferred runtime claim about exposure, listeners and container hardening into one scripted,
-# repeatable run. Steps (selected by name in CS_GATE_STEPS; an unknown name exits 2), each ending PASS/FAIL, RECORD, SKIP or MANUAL:
+# repeatable run. Steps (selected by name in HULL_GATE_STEPS; an unknown name exits 2), each ending PASS/FAIL, RECORD, SKIP or MANUAL:
 #   baseline       doctor JSON and every installed app's exposure (RECORD)
 #   listeners      every bundled app moved to `internal`; no public listener outside the edge
 #   outside-scan   outside scan over v4 and v6: the manifest port list closed, 80/443 open (or MANUAL)
 #   app-to-app     with every app internal, each still reaches its peers (sonarr/radarr -> prowlarr and qbittorrent,
 #                  prowlarr -> flaresolverr/byparr, tautulli/seerr -> plex)
-#   links-sync     links.sync succeeded (cs.db truth) and doctor not worse than the baseline
+#   links-sync     links.sync succeeded (hull.db truth) and doctor not worse than the baseline
 #   observability  Prometheus targets, Loki recent line, ntfy round trip (homepage is a RECORD)
 #   reopen-ports   one app back on `lan` re-opens its ports; the Close ports / Move to LAN actions
 #   peer-port      qbittorrent's peer port is not on the host address; the forwarded port (RECORD)
 #   grant-overlap  a timed grant expires while a redeploy overlaps it; both jobs clean
-#   vpn-self-heal  self-heal after a gluetun restart (needs CS_GATE_VPN_READY=1; or SKIP)
+#   vpn-self-heal  self-heal after a gluetun restart (needs HULL_GATE_VPN_READY=1; or SKIP)
 #   vpn-leak       vpn_leak.sh, then the ULA reachability check (or SKIP)
 #   hardening      a redeploy with container hardening on, then the doctor hint
 #   gluetun-caps   the gluetun capability bisection (MANUAL)
@@ -21,59 +21,59 @@
 #   restore        the exact commands that put every app back on its baseline exposure (MANUAL);
 #                  not selectable: it always runs last and prints nothing when the baseline step did not run
 # Environment (no default for any host or secret; nothing secret is passed on argv):
-#   CS_GATE_SANDBOX=1      required: confirms this is the disposable test VM
-#   CS_GATE_CS             the cs binary
-#   CS_STATE_DIR           the state dir (cs.db, local-token, traefik/static.yml live here)
-#   CS_GATE_CS_TOML        cs.toml, for the manager's own port (default /etc/stackhull/cs.toml)
-#   CS_GATE_PUBLIC_V4      the VM's own public address (outside-scan; unset -> the scan steps are MANUAL)
-#   CS_GATE_PUBLIC_V6      the same over IPv6
-#   CS_GATE_SCAN_CMD       a command prefix that runs nmap from a second machine, e.g. "ssh scanner"
-#   CS_GATE_VPN_READY=1    the operator's VPN account is configured (vpn-self-heal/vpn-leak/peer-port records)
-#   CS_GATE_LEAK_TARGET    a reachable internet TCP service (host:port) for vpn_leak.sh (vpn-leak; unset -> SKIP)
-#   CS_GATE_LEAK_APPS      the apps on the shared VPN for vpn_leak.sh's --shared-apps (vpn-leak; default: its own)
-#   CS_GATE_PY3            a python that imports the installed stackhull package (the facts steps);
+#   HULL_GATE_SANDBOX=1      required: confirms this is the disposable test VM
+#   HULL_GATE_BIN            the hull binary
+#   HULL_STATE_DIR           the state dir (hull.db, local-token, traefik/static.yml live here)
+#   HULL_GATE_HULL_TOML        hull.toml, for the manager's own port (default /etc/stackhull/hull.toml)
+#   HULL_GATE_PUBLIC_V4      the VM's own public address (outside-scan; unset -> the scan steps are MANUAL)
+#   HULL_GATE_PUBLIC_V6      the same over IPv6
+#   HULL_GATE_SCAN_CMD       a command prefix that runs nmap from a second machine, e.g. "ssh scanner"
+#   HULL_GATE_VPN_READY=1    the operator's VPN account is configured (vpn-self-heal/vpn-leak/peer-port records)
+#   HULL_GATE_LEAK_TARGET    a reachable internet TCP service (host:port) for vpn_leak.sh (vpn-leak; unset -> SKIP)
+#   HULL_GATE_LEAK_APPS      the apps on the shared VPN for vpn_leak.sh's --shared-apps (vpn-leak; default: its own)
+#   HULL_GATE_PY3            a python that imports the installed stackhull package (the facts steps);
 #                          default python3 on PATH -- on an install.sh host point it at the install's venv python
-#   CS_GATE_ULA_PEER       an in-LAN service URL a member may GET, for the ULA check
-#   CS_GATE_STEPS          comma list (default: every step but delegation, which is opt-in)
+#   HULL_GATE_ULA_PEER       an in-LAN service URL a member may GET, for the ULA check
+#   HULL_GATE_STEPS          comma list (default: every step but delegation, which is opt-in)
 # Prints PASS/FAIL/SKIP/RECORD/MANUAL lines and `<passed>/<total> passed`; exits non-zero on any FAIL.
 # The driver never restores an exposure silently: the restore step prints the way back.
 set -uo pipefail
 umask 077
 
-if [ "${CS_GATE_SANDBOX:-}" != 1 ]; then
-    echo "refusing: set CS_GATE_SANDBOX=1 to confirm this is the disposable sandbox VM" >&2
+if [ "${HULL_GATE_SANDBOX:-}" != 1 ]; then
+    echo "refusing: set HULL_GATE_SANDBOX=1 to confirm this is the disposable sandbox VM" >&2
     exit 2
 fi
 
 VALID_STEPS="baseline listeners outside-scan app-to-app links-sync observability reopen-ports peer-port grant-overlap vpn-self-heal vpn-leak hardening gluetun-caps refusals delegation"
 unknown=""
-IFS=',' read -r -a _req <<<"${CS_GATE_STEPS:-}"
+IFS=',' read -r -a _req <<<"${HULL_GATE_STEPS:-}"
 for _s in "${_req[@]+"${_req[@]}"}"; do
     [ -z "$_s" ] && continue
     case ",${VALID_STEPS// /,}," in *",$_s,"*) ;; *) unknown="$unknown $_s" ;; esac
 done
 if [ -n "$unknown" ]; then
-    echo "unknown step name(s) in CS_GATE_STEPS:$unknown" >&2
+    echo "unknown step name(s) in HULL_GATE_STEPS:$unknown" >&2
     echo "valid steps: ${VALID_STEPS// /,}" >&2
     exit 2
 fi
 
-CS="${CS_GATE_CS:?set CS_GATE_CS to the cs binary}"
-STATE="${CS_STATE_DIR:?set CS_STATE_DIR to the manager state dir}"
-CS_TOML="${CS_GATE_CS_TOML:-/etc/stackhull/cs.toml}"
-PUB_V4="${CS_GATE_PUBLIC_V4:-}"
-PUB_V6="${CS_GATE_PUBLIC_V6:-}"
-SCAN="${CS_GATE_SCAN_CMD:-}"
-VPN_READY="${CS_GATE_VPN_READY:-0}"
-ULA_PEER="${CS_GATE_ULA_PEER:-}"
-STEPS="${CS_GATE_STEPS:-baseline,listeners,outside-scan,app-to-app,links-sync,observability,reopen-ports,peer-port,grant-overlap,vpn-self-heal,vpn-leak,hardening,gluetun-caps,refusals}"
+HULL="${HULL_GATE_BIN:?set HULL_GATE_BIN to the hull binary}"
+STATE="${HULL_STATE_DIR:?set HULL_STATE_DIR to the manager state dir}"
+HULL_TOML="${HULL_GATE_HULL_TOML:-/etc/stackhull/hull.toml}"
+PUB_V4="${HULL_GATE_PUBLIC_V4:-}"
+PUB_V6="${HULL_GATE_PUBLIC_V6:-}"
+SCAN="${HULL_GATE_SCAN_CMD:-}"
+VPN_READY="${HULL_GATE_VPN_READY:-0}"
+ULA_PEER="${HULL_GATE_ULA_PEER:-}"
+STEPS="${HULL_GATE_STEPS:-baseline,listeners,outside-scan,app-to-app,links-sync,observability,reopen-ports,peer-port,grant-overlap,vpn-self-heal,vpn-leak,hardening,gluetun-caps,refusals}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROBE="$SCRIPT_DIR/hardening_probe.py"
-PY3="${CS_GATE_PY3:-$(command -v python3 || true)}"
-DB="$STATE/cs.db"
+PY3="${HULL_GATE_PY3:-$(command -v python3 || true)}"
+DB="$STATE/hull.db"
 STATIC="$STATE/traefik/static.yml"
 PASSED=0 TOTAL=0 FAILED=0
-B0_OK=0 B0_WARN=0 B0_FAIL=0  # baseline defaults: CS_GATE_STEPS=links-sync alone must not trip set -u
+B0_OK=0 B0_WARN=0 B0_FAIL=0  # baseline defaults: HULL_GATE_STEPS=links-sync alone must not trip set -u
 
 if [ -z "$PY3" ]; then
     echo "python3 is required" >&2
@@ -92,7 +92,7 @@ verdict() { if [ -z "${3:-}" ]; then pass "$1" "$2"; else fail "$1" "$2" "$3"; f
 want() { case ",$STEPS," in *",$1,"*) return 0 ;; esac; return 1; }
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
-PORT="$(sed -n 's/^port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$CS_TOML" 2>/dev/null | head -n 1)"
+PORT="$(sed -n 's/^port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$HULL_TOML" 2>/dev/null | head -n 1)"
 PORT="${PORT:-8800}"
 TOKH="$TMP/token.h"
 : >"$TOKH"
@@ -169,10 +169,10 @@ try:
             alt = (apps[p.id].vpn_shared.ports.get(p.port) if apps[p.id].vpn_shared else None)
             print(f"PAIR {consumer} {p.alias} {p.port} {path or '/'} {alt or ''}".rstrip())
     # The two managed containers the manifests do not describe: both render their own fixed pids limit.
-    print(f"OPTOUT cs-vpn-gluetun {GLUETUN_PIDS_LIMIT} 0")  # no no-new-privileges on the tunnel
+    print(f"OPTOUT hull-vpn-gluetun {GLUETUN_PIDS_LIMIT} 0")  # no no-new-privileges on the tunnel
     for m in apps.values():
         if dockerapi.enabled(m):
-            print(f"OPTOUT cs-{dockerapi.service(m.id)} {dockerapi.PIDS_LIMIT} 1")
+            print(f"OPTOUT hull-{dockerapi.service(m.id)} {dockerapi.PIDS_LIMIT} 1")
 except Exception as exc:  # noqa: BLE001 - the driver only needs the class
     print(f"FACTFAIL {type(exc).__name__}")
 PYFACT
@@ -198,7 +198,7 @@ public_listeners() { ss -H -lntup 2>/dev/null; }
 
 doctor_counts() { # "ok warn fail"
     local doc="$TMP/doctor.json"
-    timeout 120 "$CS" doctor --json >"$doc" 2>/dev/null
+    timeout 120 "$HULL" doctor --json >"$doc" 2>/dev/null
     jx "d['summary']['ok'], d['summary']['warn'], d['summary']['fail']" <"$doc" | tr -d '(),' | sed 's/  */ /g'
 }
 
@@ -212,7 +212,7 @@ health_ok() { # the container serves: healthy, or no HEALTHCHECK at all and runn
 
 # --- baseline: doctor state and every app's exposure ---------------------------------------------------------------------------------------------------
 if want baseline; then
-    timeout 120 "$CS" doctor --json >"$TMP/b0.json" 2>/dev/null
+    timeout 120 "$HULL" doctor --json >"$TMP/b0.json" 2>/dev/null
     chmod 600 "$TMP/b0.json"
     B0_OK="$(jx "d['summary']['ok']" <"$TMP/b0.json")"
     B0_WARN="$(jx "d['summary']['warn']" <"$TMP/b0.json")"
@@ -231,7 +231,7 @@ MOVED=""
 if want listeners; then
     for a in $(installed_apps); do
         [ "$(app_state "$a" | cut -d' ' -f1)" = internal ] && continue
-        if timeout 120 "$CS" app settings "$a" --exposure internal --yes-risk >"$TMP/move.$a" 2>&1 </dev/null; then
+        if timeout 120 "$HULL" app settings "$a" --exposure internal --yes-risk >"$TMP/move.$a" 2>&1 </dev/null; then
             MOVED="$MOVED $a"
         else
             record listeners "$a: stays off internal ($(tail -n 1 "$TMP/move.$a" | cut -c1-120))"
@@ -239,7 +239,7 @@ if want listeners; then
     done
     record listeners "moved to internal:${MOVED:- none}"
     public_listeners >"$TMP/ss.txt"
-    out="$(probe listen-check --static "$STATIC" --config-path "$CS_TOML" <"$TMP/ss.txt")"
+    out="$(probe listen-check --static "$STATIC" --config-path "$HULL_TOML" <"$TMP/ss.txt")"
     rc=$?
     verdict 1 "listeners: with every movable app internal, only the allowed set listens publicly" "$(probe_reason "$rc" "$out")"
 fi
@@ -260,9 +260,9 @@ if want outside-scan; then
                 "$(probe_reason "$rc" "$out")"
         done
     else
-        manual 2 "outside-scan: set CS_GATE_SCAN_CMD (e.g. ssh scanner) and CS_GATE_PUBLIC_V4; then, from a second machine:"
+        manual 2 "outside-scan: set HULL_GATE_SCAN_CMD (e.g. ssh scanner) and HULL_GATE_PUBLIC_V4; then, from a second machine:"
         manual 2 "${SCAN:+$SCAN }nmap -Pn -p- <vm-v4> -oG - | python3 -I $PROBE scan-parse --expect-closed $CLOSED --expect-open 80,443"
-        manual 2 "repeat for <vm-v6> (CS_GATE_PUBLIC_V6) and record both transcripts"
+        manual 2 "repeat for <vm-v6> (HULL_GATE_PUBLIC_V6) and record both transcripts"
     fi
 fi
 
@@ -285,9 +285,9 @@ if want app-to-app; then
                 echo "SKIP app-to-app $consumer -> $alias $port: $alias is not installed"
                 continue
             fi
-            if probe_get "cs-$consumer" "http://$alias:$port$path"; then
+            if probe_get "hull-$consumer" "http://$alias:$port$path"; then
                 echo "PASS app-to-app $consumer -> $alias $port (internal app-to-app)"
-            elif [ -n "${alt:-}" ] && probe_get "cs-$consumer" "http://$alias:$alt$path"; then
+            elif [ -n "${alt:-}" ] && probe_get "hull-$consumer" "http://$alias:$alt$path"; then
                 echo "PASS app-to-app $consumer -> $alias $alt (VPN-moved port)"
             else
                 echo "FAIL app-to-app $consumer -> $alias $port: connect error or 5 s timeout (both ports tried)"
@@ -302,7 +302,7 @@ fi
 # --- links-sync: links.sync and doctor at baseline --------------------------------------------------------------------------
 if want links-sync; then
     since="$(now)"
-    timeout 120 "$CS" links sync >"$TMP/links.out" 2>&1 </dev/null
+    timeout 120 "$HULL" links sync >"$TMP/links.out" 2>&1 </dev/null
     rc=1
     out=""
     for i in $(seq 1 60); do
@@ -311,7 +311,7 @@ if want links-sync; then
         [ "$rc" = 0 ] && break
         sleep 1
     done
-    verdict 3 "links-sync: links.sync succeeded (cs.db truth, no log grep)" "$(probe_reason "$rc" "$out")"
+    verdict 3 "links-sync: links.sync succeeded (hull.db truth, no log grep)" "$(probe_reason "$rc" "$out")"
     read -r ok warn bad <<EOC
 $(doctor_counts)
 EOC
@@ -324,14 +324,14 @@ fi
 
 # --- observability: Prometheus, Loki and notification checks ----------------------------------------------------------------------------------------------
 if want observability; then
-    out="$(timeout 15 docker exec cs-prometheus sh -c "wget -q -T 5 -O - http://127.0.0.1:9090/api/v1/targets" 2>/dev/null | probe targets)"
+    out="$(timeout 15 docker exec hull-prometheus sh -c "wget -q -T 5 -O - http://127.0.0.1:9090/api/v1/targets" 2>/dev/null | probe targets)"
     rc=$?
     verdict 5 "observability: every Prometheus target is up (incl. the daemon scrape)" "$(probe_reason "$rc" "$out")"
     since_ns="$("$PY3" -I -c 'import time
 print(int((time.time() - 300) * 1e9))')"
-    # cs-loki ships distroless (no sh to exec into) and alloy lines carry app/container/service/stream, never a
+    # hull-loki ships distroless (no sh to exec into) and alloy lines carry app/container/service/stream, never a
     # job label (see the daemon scrape): query the API from the host over the container's own address instead.
-    loki_ip="$(timeout 15 docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' cs-loki 2>/dev/null | cut -d' ' -f1)"
+    loki_ip="$(timeout 15 docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' hull-loki 2>/dev/null | cut -d' ' -f1)"
     loki="$(timeout 15 "$PY3" -I -c 'import json, sys, urllib.request
 ip, start = sys.argv[1], sys.argv[2]
 url = f"http://{ip}:3100/loki/api/v1/query_range?query=%7Bapp%3D~%22.%2B%22%7D&limit=1&start={start}"
@@ -340,11 +340,11 @@ try:
 except Exception:
     sys.exit(1)' "$loki_ip" "$since_ns" 2>/dev/null)"
     verdict 6 "observability: Loki has a line from the last 5 min pushed by alloy" "$([ "$loki" = 1 ] || echo "no stream in the last 5 min")"
-    channel="$(timeout 60 "$CS" notify channels list --json 2>/dev/null | jx "next((c.get('id') for c in (d if isinstance(d, list) else []) if c.get('enabled')), '')")"
+    channel="$(timeout 60 "$HULL" notify channels list --json 2>/dev/null | jx "next((c.get('id') for c in (d if isinstance(d, list) else []) if c.get('enabled')), '')")"
     if [ -z "$channel" ]; then
         skip 7 "observability: notification publish + poll round trip" "no enabled notification channel is configured"
     else
-        if timeout 60 "$CS" notify channels test "$channel" >"$TMP/ntfy.out" 2>&1 </dev/null; then
+        if timeout 60 "$HULL" notify channels test "$channel" >"$TMP/ntfy.out" 2>&1 </dev/null; then
             pass 7 "observability: notification channel $channel publish + poll round trip"
         else
             fail 7 "observability: notification channel $channel publish + poll round trip" "$(tail -n 1 "$TMP/ntfy.out" | cut -c1-120)"
@@ -359,7 +359,7 @@ if want reopen-ports; then
     if [ -z "$back" ]; then
         skip 9 "reopen-ports: one app back on lan re-opens its declared ports" "listeners moved nothing in this run"
     else
-        if timeout 120 "$CS" app settings "$back" --exposure lan --yes-risk >"$TMP/back.out" 2>&1 </dev/null; then
+        if timeout 120 "$HULL" app settings "$back" --exposure lan --yes-risk >"$TMP/back.out" 2>&1 </dev/null; then
             ports="$(facts $back | sed -n 's/^PORT //p' | sort -n | tail -n 3 | tr '\n' ' ')"
             seen=""
             for p in $ports; do ss -H -lntup 2>/dev/null | grep -q ":$p " && seen="$seen $p"; done
@@ -387,10 +387,10 @@ if want peer-port; then
     leaked="$(ss -H -lntup 2>/dev/null | awk '$1 == "tcp" || $1 == "udp" {print $5}' | grep -E '(^|[^0-9])42069$' | awk '!/^(127\.|\[::1\])/' | head -n 1)"
     verdict 11 "peer-port: qbittorrent's peer port 42069 is not published on the host address" "$([ -z "$leaked" ] || echo "listener at $leaked")"
     if [ "$VPN_READY" = 1 ]; then
-        fwd="$(timeout 10 docker exec cs-vpn-gluetun sh -c 'cat /tmp/gluetun/forwarded_port' 2>/dev/null)"
+        fwd="$(timeout 10 docker exec hull-vpn-gluetun sh -c 'cat /tmp/gluetun/forwarded_port' 2>/dev/null)"
         record 12 "peer-port: VPN port-forwarding status: forwarded port ${fwd:-none (provider forwarding off or not up)}"
     else
-        skip 12 "peer-port: VPN port-forwarding status" "CS_GATE_VPN_READY is not 1"
+        skip 12 "peer-port: VPN port-forwarding status" "HULL_GATE_VPN_READY is not 1"
     fi
 fi
 
@@ -438,7 +438,7 @@ if want grant-overlap; then
         [ -n "$expired" ] || why="${why}grant $grant_id not expired and processed within 240 s "
         probe jobs --db "$DB" --kind app.redeploy --since "$since" --status succeeded >"$TMP/n6.out" 2>&1 \
             || why="${why}redeploy not succeeded "
-        health="$(health_state "cs-$app")"
+        health="$(health_state "hull-$app")"
         { [ "$health" = healthy ] || [ "$health" = none:running ]; } || why="${why}app health $health "
         record 13 "grant-overlap: granted $tool -> $app for 1 minute (grant $grant_id) and redeployed $app; the expiry and the redeploy overlap"
         verdict 13 "grant-overlap: the grant expired during a redeploy; both jobs are clean and $app serves" "$why"
@@ -447,14 +447,14 @@ fi
 
 # --- vpn-self-heal: the self-heal after a gluetun restart ---------------------------------------------------------------
 members_json() { # {"tunnel": inspect, "members": {name: inspect}} from docker, the gate's own definition of a member
-    timeout 30 docker inspect cs-vpn-gluetun >"$TMP/tunnel.json" 2>/dev/null
-    tid="$(timeout 10 docker inspect -f '{{.Id}}' cs-vpn-gluetun 2>/dev/null)"
+    timeout 30 docker inspect hull-vpn-gluetun >"$TMP/tunnel.json" 2>/dev/null
+    tid="$(timeout 10 docker inspect -f '{{.Id}}' hull-vpn-gluetun 2>/dev/null)"
     : >"$TMP/members.tsv"
     for c in $(timeout 30 docker ps -q 2>/dev/null); do
         name="$(timeout 10 docker inspect -f '{{.Name}}' "$c" 2>/dev/null | sed 's#^/##')"
         mode="$(timeout 10 docker inspect -f '{{.HostConfig.NetworkMode}}' "$c" 2>/dev/null)"
         # docker stores the resolved id here (``container:<id>``), never the container name, so match both.
-        case "$mode" in container:cs-vpn-gluetun* | container:"$tid") timeout 10 docker inspect "$c" >"$TMP/m.$name.json" 2>/dev/null && printf '%s\t%s\n' "$name" "$TMP/m.$name.json" >>"$TMP/members.tsv" ;; esac
+        case "$mode" in container:hull-vpn-gluetun* | container:"$tid") timeout 10 docker inspect "$c" >"$TMP/m.$name.json" 2>/dev/null && printf '%s\t%s\n' "$name" "$TMP/m.$name.json" >>"$TMP/members.tsv" ;; esac
     done
     "$PY3" -I - "$TMP/tunnel.json" "$TMP/members.tsv" <<'PYNS'
 import json, sys
@@ -468,15 +468,15 @@ PYNS
 }
 if want vpn-self-heal; then
     if [ "$VPN_READY" != 1 ]; then
-        skip 14 "vpn-self-heal: self-heal after a gluetun restart" "CS_GATE_VPN_READY is not 1"
+        skip 14 "vpn-self-heal: self-heal after a gluetun restart" "HULL_GATE_VPN_READY is not 1"
     else
         since="$(now)"
         members_json >"$TMP/ns.json" 2>/dev/null
         nmembers="$(cut -f1 "$TMP/members.tsv" 2>/dev/null | grep -c . || true)"
         if [ "${nmembers:-0}" = 0 ]; then
-            skip 14 "vpn-self-heal: self-heal after a gluetun restart" "no running container joins cs-vpn-gluetun"
+            skip 14 "vpn-self-heal: self-heal after a gluetun restart" "no running container joins hull-vpn-gluetun"
         else
-            timeout 60 docker restart cs-vpn-gluetun >/dev/null 2>&1
+            timeout 60 docker restart hull-vpn-gluetun >/dev/null 2>&1
             ok=""
             n_now="$nmembers"
             for i in $(seq 1 90); do
@@ -512,15 +512,15 @@ fi
 # --- vpn-leak: vpn_leak.sh, then the ULA reachability --------------------------------------------------------------
 if want vpn-leak; then
     if [ "$VPN_READY" != 1 ]; then
-        skip 15 "vpn-leak: vpn_leak.sh" "CS_GATE_VPN_READY is not 1"
-        skip 16 "vpn-leak: ULA lan_subnets reachable from a member" "CS_GATE_VPN_READY is not 1"
+        skip 15 "vpn-leak: vpn_leak.sh" "HULL_GATE_VPN_READY is not 1"
+        skip 16 "vpn-leak: ULA lan_subnets reachable from a member" "HULL_GATE_VPN_READY is not 1"
     else
-        leak_target="${CS_GATE_LEAK_TARGET:-}"
-        leak_apps="${CS_GATE_LEAK_APPS:-}"
+        leak_target="${HULL_GATE_LEAK_TARGET:-}"
+        leak_apps="${HULL_GATE_LEAK_APPS:-}"
         if [ ! -f "$SCRIPT_DIR/vpn_leak.sh" ]; then
             skip 15 "vpn-leak: vpn_leak.sh" "tests/gate/vpn_leak.sh is missing"
         elif [ -z "$leak_target" ]; then
-            skip 15 "vpn-leak: vpn_leak.sh" "set CS_GATE_LEAK_TARGET to an operator-chosen reachable TCP service (host:port)"
+            skip 15 "vpn-leak: vpn_leak.sh" "set HULL_GATE_LEAK_TARGET to an operator-chosen reachable TCP service (host:port)"
         else
             timeout 3600 bash "$SCRIPT_DIR/vpn_leak.sh" --target "$leak_target" ${leak_apps:+--shared-apps "$leak_apps"} run >"$TMP/leak.out" 2>&1
             rc=$?
@@ -537,7 +537,7 @@ if want vpn-leak; then
         if [ -z "$ula" ]; then
             skip 16 "vpn-leak: ULA lan_subnets reachable from a member" "no lan_subnets configured on this VM"
         elif [ -z "$ULA_PEER" ]; then
-            skip 16 "vpn-leak: ULA lan_subnets reachable from a member" "set CS_GATE_ULA_PEER to an in-LAN service URL; configured: $ula"
+            skip 16 "vpn-leak: ULA lan_subnets reachable from a member" "set HULL_GATE_ULA_PEER to an in-LAN service URL; configured: $ula"
         else
             member="$(cut -f1 "$TMP/members.tsv" 2>/dev/null | head -n 1)"
             if [ -z "$member" ]; then  # vpn-self-heal skipped in this run: rebuild the member list from docker
@@ -545,8 +545,8 @@ if want vpn-leak; then
                 member="$(cut -f1 "$TMP/members.tsv" 2>/dev/null | head -n 1)"
             fi
             if [ -z "$member" ]; then
-                skip 16 "vpn-leak: ULA lan_subnets reachable from a member" "no running container joins cs-vpn-gluetun"
-            elif probe_get "cs-${member#cs-}" "$ULA_PEER"; then
+                skip 16 "vpn-leak: ULA lan_subnets reachable from a member" "no running container joins hull-vpn-gluetun"
+            elif probe_get "hull-${member#hull-}" "$ULA_PEER"; then
                 pass 16 "vpn-leak: a ULA LAN address answers from a VPN member while the tunnel is up"
             else
                 fail 16 "vpn-leak: a ULA LAN address answers from a VPN member while the tunnel is up" "$ULA_PEER unreachable"
@@ -603,19 +603,19 @@ json.dump(out, sys.stdout)' <"$TMP/h1.facts" >"$TMP/h1.optouts.json"
                 record 17 "hardening: no app was pending a redeploy (the absent row is the pass state); inspect-hardening is the proof"
             fi
             bad=""
-            for a in $targets; do health_ok "cs-$a" || bad="$bad $a:$(health_state "cs-$a")"; done
-            timeout 30 docker ps -q --filter 'name=^cs-' | xargs -r timeout 30 docker inspect >"$TMP/h1.inspect.json" 2>/dev/null
+            for a in $targets; do health_ok "hull-$a" || bad="$bad $a:$(health_state "hull-$a")"; done
+            timeout 30 docker ps -q --filter 'name=^hull-' | xargs -r timeout 30 docker inspect >"$TMP/h1.inspect.json" 2>/dev/null
             inspected="$(grep -c '"Name":' "$TMP/h1.inspect.json" 2>/dev/null || true)"
             ih="$(probe inspect-hardening --default-pids "$total_pids" --opt-outs "$TMP/h1.optouts.json" <"$TMP/h1.inspect.json")"
             irc=$?
-            record 17 "hardening: manifests that disable the image healthcheck: $(sed -n 's/^NOHEALTH cs-//p' "$TMP/h1.facts" | tr '\n' ' ' | sed 's/ $//')"
+            record 17 "hardening: manifests that disable the image healthcheck: $(sed -n 's/^NOHEALTH hull-//p' "$TMP/h1.facts" | tr '\n' ' ' | sed 's/ $//')"
             st="$(api POST /api/system/doctor | jx "next((c for c in d.get('checks', []) if c.get('id') == 'apps.pending_redeploy'), {}).get('status', '')")"
             why=""
             [ -z "$bad" ] || why="${why}unhealthy:${bad} "
-            { [ "${inspected:-0}" -ge 1 ] || why="${why}no cs-* container inspected "; }
+            { [ "${inspected:-0}" -ge 1 ] || why="${why}no hull-* container inspected "; }
             [ "$irc" = 0 ] || why="${why}hardening: $(probe_reason "$irc" "$ih") "
             [ -z "$st" ] || [ "$st" = ok ] || why="${why}pending_redeploy still $st "
-            verdict 17 "hardening: inspect-hardening passes on every running cs-* container and no pending redeploy remains" "$why"
+            verdict 17 "hardening: inspect-hardening passes on every running hull-* container and no pending redeploy remains" "$why"
         fi
     fi
 fi
@@ -633,14 +633,14 @@ if want refusals; then
     if [ -z "$stack_app" ]; then
         skip 19 "refusals: traefik:8082 refused from a stack net" "listeners moved nothing in this run"
     else
-        if probe_get "cs-$stack_app" "http://traefik:8082/ping"; then
-            fail 19 "refusals: traefik:8082 refused from a stack net" "it answered from cs-$stack_app"
+        if probe_get "hull-$stack_app" "http://traefik:8082/ping"; then
+            fail 19 "refusals: traefik:8082 refused from a stack net" "it answered from hull-$stack_app"
         else
             pass 19 "refusals: traefik:8082 refused from a stack net"
         fi
         gw="$(api GET /api/settings | jx "((d.get('network') or {}).get('values') or {}).get('v4_gateway', '')")"
-        if [ -n "$gw" ] && probe_get "cs-$stack_app" "http://$gw:$PORT/api/system/info"; then
-            fail 20 "refusals: the bridge listener refuses a stack net" "it answered from cs-$stack_app at $gw:$PORT"
+        if [ -n "$gw" ] && probe_get "hull-$stack_app" "http://$gw:$PORT/api/system/info"; then
+            fail 20 "refusals: the bridge listener refuses a stack net" "it answered from hull-$stack_app at $gw:$PORT"
         else
             pass 20 "refusals: the bridge listener refuses a stack net"
         fi
@@ -659,7 +659,7 @@ if want delegation; then
             continue
         fi
         # each child selects its own steps: this gate's list would name none of them and run nothing
-        env -u CS_GATE_STEPS timeout 3600 bash "$SCRIPT_DIR/$f" >"$TMP/s1.$f.out" 2>&1
+        env -u HULL_GATE_STEPS timeout 3600 bash "$SCRIPT_DIR/$f" >"$TMP/s1.$f.out" 2>&1
         rc=$?
         fails="$(grep -c '^FAIL ' "$TMP/s1.$f.out" || true)"
         if [ "$rc" != 0 ] && [ "$fails" -eq 0 ]; then
@@ -675,7 +675,7 @@ fi
 if [ -s "$TMP/b0.exposure" ]; then
     while read -r app exposure legacy; do
         [ "$exposure" = internal ] && continue
-        manual restore "$app was $exposure at baseline: cs app settings $app --exposure $exposure --yes-risk"
+        manual restore "$app was $exposure at baseline: hull app settings $app --exposure $exposure --yes-risk"
     done <"$TMP/b0.exposure"
 fi
 

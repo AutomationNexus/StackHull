@@ -1,4 +1,4 @@
-"""The external-routes API and ``cs routes``."""
+"""The external-routes API and ``hull routes``."""
 
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ def test_errors_are_422_409_and_404(api):
     assert c.post(BASE, json=body()).status_code == 201
     r = c.post(BASE, json=body())
     assert r.status_code == 409 and r.json()["code"] == "conflict"
-    assert c.post(BASE, json=body(host="cs")).status_code == 409
+    assert c.post(BASE, json=body(host="stackhull")).status_code == 409
     assert c.put(f"{BASE}/router", json={"host": "other"}).status_code == 422
     assert c.put(f"{BASE}/router", json={"backend_url": "ftp://192.0.2.1"}).status_code == 422
     assert c.put(f"{BASE}/nope", json={"enabled": False}).status_code == 404
@@ -99,7 +99,7 @@ def test_a_new_backend_or_an_open_route_needs_a_recent_reauth(api, monkeypatch):
     assert b.request("DELETE", f"{BASE}/router").status_code == 204
 
 
-# -- cs routes ------------------------------------------------------------------------------------
+# -- hull routes ------------------------------------------------------------------------------------
 
 
 def test_cli_add_list_set_remove(api, cli, capsys):
@@ -121,6 +121,6 @@ def test_cli_add_list_set_remove(api, cli, capsys):
 
 def test_cli_errors(api, cli, capsys):
     assert cli.run("routes", "add", "router", "http://127.0.0.1") == 2
-    assert cli.run("routes", "add", "cs", "http://192.0.2.1") == 1
+    assert cli.run("routes", "add", "stackhull", "http://192.0.2.1") == 1
     assert cli.run("routes", "remove", "nope") == 1
     assert "no such external route" in capsys.readouterr().err

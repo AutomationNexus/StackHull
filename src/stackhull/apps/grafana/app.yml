@@ -15,7 +15,7 @@ containers:
       notes:
         repo: grafana/grafana
     runs_as: uid
-    # on the private cs-observe network
+    # on the private hull-observe network
     link_networks: [observe]
     web_port: 3000
     env:
@@ -29,7 +29,7 @@ containers:
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
     mounts:
       - { kind: config, subpath: data, target: /var/lib/grafana }
-      # datasources/cs-<provider>.yml, written by the metrics-store and log-store link hooks, and dashboards/ (the CS
+      # datasources/hull-<provider>.yml, written by the metrics-store and log-store link hooks, and dashboards/ (the StackHull
       # overview, shipped with CS), read-only
       - { kind: files, target: /etc/grafana/provisioning }
 exposure: { default: domain, allowed: [internal, lan, domain] }
@@ -44,10 +44,10 @@ secrets:
 consumes:
   - { capability: metrics-store, need: optional, cardinality: one }
   - { capability: log-store, need: optional, cardinality: one }
-  # a contact point (cs-<provider>.yml in alerting/) per linked sink; Grafana keeps its own notification policy
+  # a contact point (hull-<provider>.yml in alerting/) per linked sink; Grafana keeps its own notification policy
   - { capability: alert-sink, need: optional, cardinality: one }
 checklist:
-  # CS never provisions a policy: a provisioned one takes over the whole policy tree and makes it read-only
+  # StackHull never provisions a policy: a provisioned one takes over the whole policy tree and makes it read-only
   - id: alert-policy
     title: "Send alerts to ntfy: with ntfy installed, open Alerting, then Notification policies in Grafana, and set the default contact point to ntfy"
 snapshot: { sqlite: [data/grafana.db] }

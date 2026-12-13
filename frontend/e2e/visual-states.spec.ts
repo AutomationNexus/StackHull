@@ -219,7 +219,7 @@ test(`@fake-only visual: app detail tabs (${APP})`, async ({ page }, info) => {
 const PORT_FORWARDED = { container: 'main', container_port: 42069, proto: 'udp', host_port: 42069 }
 const PORT_WEB = { container: 'main', container_port: 8989, proto: 'tcp', host_port: 8989 }
 const exposureOption = (exposure: string, over: Record<string, unknown>) => ({
-  exposure, current: false, auth_mode: 'sso', signin: 'cs', risks: [], messages: {}, url: null, lan_port: null,
+  exposure, current: false, auth_mode: 'sso', signin: 'hull', risks: [], messages: {}, url: null, lan_port: null,
   refusal: null, refusal_code: null, published: [], would_close: [], ...over,
 })
 const LEGACY_EXPOSURE = {

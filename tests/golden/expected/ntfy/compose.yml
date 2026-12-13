@@ -1,8 +1,8 @@
-name: cs-ntfy
+name: hull-ntfy
 networks:
-  cs-observe:
+  hull-observe:
     external: true
-    name: cs-observe
+    name: hull-observe
   stackhull:
     external: true
     name: stackhull
@@ -10,7 +10,7 @@ services:
   ntfy:
     command:
     - serve
-    container_name: cs-ntfy
+    container_name: hull-ntfy
     environment:
       NTFY_BASE_URL: https://ntfy.example.com
     image: docker.io/binwiederhier/ntfy@sha256:9e4c1a7d3b0f6285e1d4a7c0b3f6e9a2d5c8b1e4f7a0d3c6b9e2a5d8c1f4b7e0
@@ -18,7 +18,7 @@ services:
       io.stackhull.app: ntfy
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:d38471a82c63893f7f8fdc7bcdbe391692ba5f904928726fd699acf64dc22fa2
+      io.stackhull.render-hash: sha256:cf2ad41eb685a9ddb456eeb53d7bdc995eaa57fc6734970c119c3c3f9f561222
       io.stackhull.rev: '1'
       io.stackhull.service: ntfy
       io.stackhull.tag: v2.38.3
@@ -28,7 +28,7 @@ services:
         max-file: '3'
         max-size: 10m
     networks:
-      cs-observe:
+      hull-observe:
         aliases:
         - ntfy
       stackhull:

@@ -72,7 +72,7 @@ class LocalClient:
 
     @classmethod
     def from_state(cls) -> LocalClient:
-        """Build from ``cs.toml`` and the token file; ``DaemonDown`` when there is no token."""
+        """Build from ``hull.toml`` and the token file; ``DaemonDown`` when there is no token."""
         cfg = load_bootstrap_config()
         try:
             token = read_local_token(StatePaths(cfg.state_dir))

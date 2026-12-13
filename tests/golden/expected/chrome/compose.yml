@@ -1,11 +1,11 @@
-name: cs-chrome
+name: hull-chrome
 networks:
   stackhull:
     external: true
     name: stackhull
 services:
   chrome:
-    container_name: cs-chrome
+    container_name: hull-chrome
     environment:
       PGID: '911'
       PUID: '911'
@@ -15,7 +15,7 @@ services:
       io.stackhull.app: chrome
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:d16ba5201b730e8206f2706c9ab838d577a0e2186eea6d1702ffbcb5fbd79564
+      io.stackhull.render-hash: sha256:0a6f4f7610e9ed3813a6726fb37f3f7f09358f562b93c4a90face1f73812f2b7
       io.stackhull.rev: '1'
       io.stackhull.service: chrome
       io.stackhull.tag: 158.0.8127.107-1-ls143

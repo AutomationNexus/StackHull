@@ -6,7 +6,7 @@ import { res, sent, stubFetch } from '../../../test/helpers'
 import { Connections } from './Connections'
 
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -35,13 +35,13 @@ test('each status renders, and Take over only for exists-unmanaged and conflict'
 
 test('mode off lists the entries that will be deleted and only then puts', async () => {
   const f = stubFetch({
-    'GET /api/apps/sonarr/links': res([link(4, 'ok', { managed: [{ kind: 'indexer', id: '1', name: 'Sonarr (CS)' }, { kind: 'tag', id: '2', name: 'cs' }] })]),
+    'GET /api/apps/sonarr/links': res([link(4, 'ok', { managed: [{ kind: 'indexer', id: '1', name: 'Sonarr (HULL)' }, { kind: 'tag', id: '2', name: 'hull' }] })]),
     'PUT /api/links/4/mode': res({ job_id: 9 }, 202),
   })
   const onJob = vi.fn()
   render(<Connections app={app} busy={false} onJob={onJob} />)
   await userEvent.selectOptions(await screen.findByLabelText('Mode of sonarr to prov4'), 'off')
-  expect(screen.getByRole('alertdialog')).toHaveTextContent('Will be deleted from sonarr: Sonarr (CS), cs.')
+  expect(screen.getByRole('alertdialog')).toHaveTextContent('Will be deleted from sonarr: Sonarr (HULL), hull.')
   expect(sent(f, 'PUT /api/links/4/mode')).toBeUndefined()
   await userEvent.click(screen.getByRole('button', { name: 'Turn off' }))
   expect(JSON.parse(sent(f, 'PUT /api/links/4/mode')?.body as string)).toEqual({ mode: 'off' })

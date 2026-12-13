@@ -15,8 +15,8 @@ from stackhull.apps.registry import Registry
 from stackhull.core import naming
 from stackhull.render.files import load_templates, render_files
 
-PROVIDER = "dashboards/cs.yml"
-DASHBOARD = "dashboards/cs/cs-overview.json"
+PROVIDER = f"dashboards/{naming.GRAFANA_PROVIDER_FILE}"
+DASHBOARD = f"{naming.GRAFANA_DIR}/hull-overview.json"
 VARIABLES = {"ds_prom": ("prometheus", "${ds_prom}"), "ds_loki": ("loki", "${ds_loki}")}
 # Grafana's named colours, and the one neutral grey of the "Scrape targets" base step (an empty panel must not look red)
 COLOURS = {"green", "red", "yellow", "blue", "orange", "#6E7681"}
@@ -77,7 +77,7 @@ def _panels(dash: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def test_the_json_parses_and_identifies_the_dashboard(dash):
-    assert (dash["uid"], dash["title"]) == ("cs-overview", "Stackhull overview")
+    assert (dash["uid"], dash["title"]) == ("hull-overview", "Stackhull overview")
     assert dash["schemaVersion"] >= 39 and dash["refresh"] == "1m"
     assert dash["time"] == {"from": "now-6h", "to": "now"}
     assert dash["tags"] == ["stackhull"]
@@ -89,9 +89,9 @@ def test_every_data_source_is_a_template_variable_never_a_hard_coded_uid(dash):
     for path, value in sources:
         assert isinstance(value, dict), path
         assert (value["type"], value["uid"]) in VARIABLES.values(), path
-    # the provisioned uids appear only as the variables' defaults (cs-prometheus / cs-loki when they exist)
-    named = {p: v for p, v in _walk(dash) if isinstance(v, str) and v in {"cs-prometheus", "cs-loki"}}
-    assert named == {"$.templating.list[0].current.value": "cs-prometheus", "$.templating.list[1].current.value": "cs-loki"}
+    # the provisioned uids appear only as the variables' defaults (hull-prometheus / hull-loki when they exist)
+    named = {p: v for p, v in _walk(dash) if isinstance(v, str) and v in {"hull-prometheus", "hull-loki"}}
+    assert named == {"$.templating.list[0].current.value": "hull-prometheus", "$.templating.list[1].current.value": "hull-loki"}
 
 
 def test_a_panel_and_its_targets_use_the_same_data_source(dash):
@@ -110,7 +110,7 @@ def test_the_variables_pick_the_data_sources_and_the_apps(dash):
     ds_prom, ds_loki, app = dash["templating"]["list"]
     assert [(v["name"], v["type"], v["query"]) for v in (ds_prom, ds_loki)] == [
         ("ds_prom", "datasource", "prometheus"), ("ds_loki", "datasource", "loki")]
-    assert (ds_prom["current"]["value"], ds_loki["current"]["value"]) == ("cs-prometheus", "cs-loki")
+    assert (ds_prom["current"]["value"], ds_loki["current"]["value"]) == ("hull-prometheus", "hull-loki")
     assert (app["name"], app["type"], app["definition"]) == ("app", "query", "label_values(app)")
     assert app["datasource"] == {"type": "loki", "uid": "${ds_loki}"}
     assert app["multi"] and app["includeAll"] and app["allValue"] == ".+" and app["current"]["value"] == ["$__all"]
@@ -145,7 +145,7 @@ def test_lidarrs_missing_count_sits_on_missing_media_not_cutoff_unmet(dash):
     by_title = {p["title"]: p for p in dash["panels"] if p["type"] != "row"}
     missing = {t["expr"] for t in by_title["Missing media"]["targets"]}
     cutoff = [t["expr"] for t in by_title["Cutoff unmet"]["targets"]]
-    assert "sum by (cs_app) (lidarr_albums_missing_total)" in missing
+    assert "sum by (hull_app) (lidarr_albums_missing_total)" in missing
     assert not any("lidarr_" in expr for expr in cutoff)
 
 
@@ -206,9 +206,9 @@ def test_the_daemon_row_queries_the_cs_daemon_job_with_the_real_metric_names(das
     start = next(i for i, p in enumerate(panels) if p["title"] == "Stackhull daemon")
     assert panels[start]["type"] == "row"
     exprs = [t["expr"] for p in panels[start + 1:] for t in p["targets"]]
-    assert exprs and all('cs_app="cs-daemon"' in e for e in exprs)
-    names = {"cs_db_connections", "cs_process_open_fds", "cs_jobs", "cs_jobs_oldest_queued_seconds",
-             "cs_scheduler_lag_seconds"}
+    assert exprs and all('hull_app="hull-daemon"' in e for e in exprs)
+    names = {"hull_db_connections", "hull_process_open_fds", "hull_jobs", "hull_jobs_oldest_queued_seconds",
+             "hull_scheduler_lag_seconds"}
     assert {n for n in names if any(n + "{" in e for e in exprs)} == names
 
 

@@ -20,7 +20,7 @@ srt = _srt  # the shared-VPN runtime fixture of test_shared_vpn
 
 
 def two_members(rt, ctx):
-    """``a`` and ``b`` on the tunnel, each main created on ``container:cs-vpn-gluetun``."""
+    """``a`` and ``b`` on the tunnel, each main created on ``container:hull-vpn-gluetun``."""
     for a in ("a", "b"):
         member(rt, a)
         shared_vpn.reconcile(ctx, a)
@@ -30,7 +30,7 @@ def two_members(rt, ctx):
 
 
 def new_port(rt, app_id, host_port=18081):
-    """A changed main port: the member's next job re-renders ``cs-vpn``."""
+    """A changed main port: the member's next job re-renders ``hull-vpn``."""
     rt.db.connection().execute(
         "INSERT INTO ports(app_id, container, container_port, proto, family, host_ip, host_port, created_at)"
         f" VALUES ('{app_id}', 'main', 8081, 'tcp', 'v4', '0.0.0.0', {host_port}, 'x')")  # fmt: skip
@@ -43,7 +43,7 @@ def unhealthy_once(rt, monkeypatch):
 
     def compose_up(project, stack_dir, **kw):
         res = up(project, stack_dir, **kw)
-        if str(project) == "cs-vpn" and res.ok:
+        if str(project) == "hull-vpn" and res.ok:
             rt.docker.set_health(vpn.SHARED_CONTAINER, "unhealthy" if box.pop("armed", False) else "healthy")
         return res
 
@@ -54,14 +54,14 @@ def unhealthy_once(rt, monkeypatch):
 def test_a_rollback_moves_the_jobs_own_member_onto_the_restored_tunnel(srt, monkeypatch, fail):
     ctx = StubCtx(srt)
     two_members(srt, ctx)
-    new_port(srt, "b")  # b's own job re-renders cs-vpn (the VM's paperless/trawl redeploy)
+    new_port(srt, "b")  # b's own job re-renders hull-vpn (the VM's paperless/trawl redeploy)
     fail(srt, monkeypatch)
     with pytest.raises((LifecycleError, HealthGateFailed)):
         shared_vpn.reconcile(ctx, "b")
     live = tunnel_id(srt)
     for a in ("a", "b"):  # before the fix, b stayed on the replaced gluetun's id with only `lo`
         assert joined(srt, a) == f"container:{live}", a
-        assert srt.docker.inspect_container(f"cs-{a}")["State"]["Running"], a
+        assert srt.docker.inspect_container(f"hull-{a}")["State"]["Running"], a
         assert not health.namespace_gone(srt, a), a
     assert shared_vpn.deployed(srt) == ["a", "b"]
     assert not any("warning" in line for line in ctx.lines)
@@ -70,17 +70,17 @@ def test_a_rollback_moves_the_jobs_own_member_onto_the_restored_tunnel(srt, monk
 def test_a_rolled_back_leaver_whose_stack_left_the_tunnel_is_stopped_not_recreated_off_it(srt, monkeypatch):
     ctx = StubCtx(srt)
     two_members(srt, ctx)
-    member(srt, "b", {"enabled": False})  # b turns its VPN off; its job writes that stack before cs-vpn moves
+    member(srt, "b", {"enabled": False})  # b turns its VPN off; its job writes that stack before hull-vpn moves
     stack = srt.paths.stacks / "b"
     (stack / "compose.yml").write_text(yaml.safe_dump({"services": {"b": {
-        "container_name": "cs-b", "image": "example.com/app:1", "labels": MANAGED}}}))  # fmt: skip
+        "container_name": "hull-b", "image": "example.com/app:1", "labels": MANAGED}}}))  # fmt: skip
     recreate_then_fail(srt, monkeypatch)
     srt.docker.calls.clear()
     with pytest.raises(LifecycleError):
         shared_vpn.reconcile(ctx, "b")  # a leave: b is no longer a member
     assert shared_vpn.deployed(srt) == ["a", "b"]  # the restored record still carries b
     assert joined(srt, "a") == f"container:{tunnel_id(srt)}"
-    assert not srt.docker.inspect_container("cs-b")["State"]["Running"]  # fail closed: no plain net until its own job
+    assert not srt.docker.inspect_container("hull-b")["State"]["Running"]  # fail closed: no plain net until its own job
     assert ("compose_recreate", ["b"]) not in [(c.method, c.args.get("services")) for c in srt.docker.calls]
     assert any(line.startswith("b: left stopped: its render left the shared VPN") for line in ctx.lines)
     assert records.wants_running(srt.db, "b")
@@ -90,7 +90,7 @@ def test_a_rollback_never_restarts_a_member_that_is_being_removed(srt, monkeypat
     ctx = StubCtx(srt)
     two_members(srt, ctx)
     records.set_desired_state(srt.db, "b", "stopped")  # remove_app: down, then stopped, then the reconcile
-    srt.docker.containers["cs-b"].status = "exited"
+    srt.docker.containers["hull-b"].status = "exited"
     recreate_then_fail(srt, monkeypatch)
     srt.docker.calls.clear()
     with pytest.raises(LifecycleError):
@@ -105,7 +105,7 @@ def test_an_unreadable_member_stack_counts_as_off_the_tunnel(srt):
     stack.mkdir(parents=True, exist_ok=True)
     (stack / "compose.yml").write_text("services: [")
     assert shared_vpn._stack_on_shared(srt, "a") is False
-    (stack / "compose.yml").write_text(yaml.safe_dump({"services": {"a": {"network_mode": "container:cs-vpn-gluetun"}}}))
+    (stack / "compose.yml").write_text(yaml.safe_dump({"services": {"a": {"network_mode": "container:hull-vpn-gluetun"}}}))
     assert shared_vpn._stack_on_shared(srt, "a") is True
 
 

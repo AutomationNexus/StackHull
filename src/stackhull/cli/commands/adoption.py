@@ -1,6 +1,6 @@
-"""``cs adopt``: move a cognitivesystems 1.x install to StackHull in place.
+"""``hull adopt``: move a cognitivesystems 1.x install to StackHull in place.
 
-In-process and pre-runtime, like ``cs uninstall``: it works with both services stopped, and the
+In-process and pre-runtime, like ``hull uninstall``: it works with both services stopped, and the
 boot guard in ``open_runtime`` must not fire for the command that clears it.
 """
 
@@ -51,7 +51,7 @@ def _links(out: Callable[[str], None], held: list[str] | None) -> bool:
 
 
 def adopt(a: Any) -> int:
-    """``cs adopt``: plan by default; apply/resume/rollback/purge behind their gates."""
+    """``hull adopt``: plan by default; apply/resume/rollback/purge behind their gates."""
     layout = Layout()
     if a.dry_run or not (a.apply or a.resume or a.rollback or a.purge_old):
         unfinished = Ledger.newest()

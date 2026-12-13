@@ -1,4 +1,4 @@
-"""Prowlarr <- radarr and whisparr (the ``Radarr (CS)`` and ``Whisparr (CS)`` applications)."""
+"""Prowlarr <- radarr and whisparr (the ``Radarr (HULL)`` and ``Whisparr (HULL)`` applications)."""
 
 from __future__ import annotations
 
@@ -22,18 +22,18 @@ def fields(entry):
 def test_radarr_and_whisparr_get_their_own_managed_applications(pilot):
     env = pilot("prowlarr", "sonarr", "radarr", "whisparr")
     assert sorted(r.status for r in run(env).results) == ["ok", "ok", "ok"]
-    assert env.prowlarr.names() == ["Radarr (CS)", "Sonarr (CS)", "Whisparr (CS)"]
+    assert env.prowlarr.names() == ["Radarr (HULL)", "Sonarr (HULL)", "Whisparr (HULL)"]
     by_name = {e["name"]: e for e in env.prowlarr.items.values()}
-    radarr, whisparr = fields(by_name["Radarr (CS)"]), fields(by_name["Whisparr (CS)"])
+    radarr, whisparr = fields(by_name["Radarr (HULL)"]), fields(by_name["Whisparr (HULL)"])
     assert radarr["baseUrl"] == "http://radarr:7878" and whisparr["baseUrl"] == "http://whisparr:6969"
-    assert by_name["Radarr (CS)"]["implementation"] == "Radarr"
-    assert by_name["Whisparr (CS)"]["implementation"] == "Whisparr"
+    assert by_name["Radarr (HULL)"]["implementation"] == "Radarr"
+    assert by_name["Whisparr (HULL)"]["implementation"] == "Whisparr"
     assert_literal_secret(radarr["apiKey"])
     assert radarr["apiKey"] == env.key("radarr", "api_key") and whisparr["apiKey"] == env.key("whisparr", "api_key")
     mask = lambda e: {**e, "fields": [{**f, "value": "<apiKey>" if f["name"] == "apiKey" else f["value"]}  # noqa: E731
                                       for f in e["fields"]]}
-    golden("prowlarr_application_radarr_post", mask(by_name["Radarr (CS)"]))
-    golden("prowlarr_application_whisparr_post", mask(by_name["Whisparr (CS)"]))
+    golden("prowlarr_application_radarr_post", mask(by_name["Radarr (HULL)"]))
+    golden("prowlarr_application_whisparr_post", mask(by_name["Whisparr (HULL)"]))
 
 
 def test_second_sync_makes_zero_writes(pilot):
@@ -48,7 +48,7 @@ def test_a_foreign_radarr_application_is_exists_unmanaged_and_takeover_adopts_it
     env.prowlarr.add("Radarr", "Radarr", baseUrl="http://192.168.1.9:7878")
     assert run(env).results[0].status == "exists-unmanaged" and env.prowlarr.writes == 0
     assert run(env, takeover=True).results[0].status == "ok"
-    assert env.prowlarr.names() == ["Radarr (CS)"] and env.prowlarr.value(1, "baseUrl") == "http://radarr:7878"
+    assert env.prowlarr.names() == ["Radarr (HULL)"] and env.prowlarr.value(1, "baseUrl") == "http://radarr:7878"
 
 
 def test_unlink_removes_only_the_managed_application(pilot):
@@ -56,19 +56,19 @@ def test_unlink_removes_only_the_managed_application(pilot):
     run(env)
     mine = env.prowlarr.add("Radarr 4K", "Radarr")["id"]
     link = rows(env.rt)[0]
-    assert json.loads(link["managed_refs_json"])[0]["name"] == "Radarr (CS)"
+    assert json.loads(link["managed_refs_json"])[0]["name"] == "Radarr (HULL)"
     assert unlink(LinkCtx(env.rt), link) is None
     assert list(env.prowlarr.items) == [mine]
 
 
-# -- prowlarr <- lidarr (the ``Lidarr (CS)`` application; ``arr:music``) -------------------
+# -- prowlarr <- lidarr (the ``Lidarr (HULL)`` application; ``arr:music``) -------------------
 
 
 def test_lidarr_gets_its_own_managed_application_and_a_second_sync_writes_nothing(pilot):
     env = pilot("prowlarr", "sonarr", "lidarr")
     assert sorted(r.status for r in run(env).results) == ["ok", "ok"]
-    assert env.prowlarr.names() == ["Lidarr (CS)", "Sonarr (CS)"]
-    entry = next(e for e in env.prowlarr.items.values() if e["name"] == "Lidarr (CS)")
+    assert env.prowlarr.names() == ["Lidarr (HULL)", "Sonarr (HULL)"]
+    entry = next(e for e in env.prowlarr.items.values() if e["name"] == "Lidarr (HULL)")
     lidarr = fields(entry)
     assert entry["implementation"] == "Lidarr" and lidarr["baseUrl"] == "http://lidarr:8686"
     assert_literal_secret(lidarr["apiKey"])
@@ -84,6 +84,6 @@ def test_unlinking_lidarr_removes_only_its_managed_application(pilot):
     run(env)
     mine = env.prowlarr.add("Lidarr Classical", "Lidarr")["id"]
     link = rows(env.rt)[0]
-    assert json.loads(link["managed_refs_json"])[0]["name"] == "Lidarr (CS)"
+    assert json.loads(link["managed_refs_json"])[0]["name"] == "Lidarr (HULL)"
     assert unlink(LinkCtx(env.rt), link) is None
     assert list(env.prowlarr.items) == [mine]

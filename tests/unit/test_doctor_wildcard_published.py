@@ -62,14 +62,14 @@ def test_legacy_lists_an_internal_app_with_grandfathered_rows(env):
     assert res.status == "warn" and res.id == "net.wildcard_published"
     assert res.data["legacy"] == [{"app": "sftpgo", "port": 2222, "proto": "tcp", "families": ["v4", "v6"]}]
     assert res.data["drift"] == []
-    assert "cs app close-ports" in res.hint and "sftpgo" in res.summary
+    assert "hull app close-ports" in res.hint and "sftpgo" in res.summary
 
 
 def test_drift_lists_an_internal_app_whose_redeploy_is_pending(env):
     env.put("sftpgo", "internal", SFTP)
     res = env.run()
     assert res.data["drift"] == [{"app": "sftpgo", "port": 2222, "proto": "tcp", "families": ["v4"]}]
-    assert res.data["legacy"] == [] and "cs redeploy" in res.hint
+    assert res.data["legacy"] == [] and "hull redeploy" in res.hint
 
 
 def test_wildcard_needs_a_publish_address_and_a_wildcard_row(env):

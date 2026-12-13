@@ -84,7 +84,7 @@ def stops(env):
 
 def with_certs(env):
     env.rt.docker.add_container(
-        "cs-stalwart", project="cs-stalwart", service="main", labels={MANAGED_LABEL: "true"}, inspect_extra=CERTS
+        "hull-stalwart", project="hull-stalwart", service="main", labels={MANAGED_LABEL: "true"}, inspect_extra=CERTS
     )
 
 
@@ -102,7 +102,7 @@ def test_manifest_shape():
     assert all(r.host_sni == "*" for r in m.routes.tcp) and 443 not in {r.port for r in m.routes.tcp}
     assert m.certs.verify_ports == (465, 993) and m.snapshot.stop is True and m.auto_update.default is False
     assert [s.name for s in m.secrets] == ["admin_password", "admin_password_hash"]
-    assert m.secrets[1].env == "CS_FALLBACK_ADMIN_HASH" and m.secrets[1].algo == "argon2id"
+    assert m.secrets[1].env == "HULL_FALLBACK_ADMIN_HASH" and m.secrets[1].algo == "argon2id"
     assert m.login_check.expect == (401,) and [p.capability for p in m.provides] == ["mail-server"]
 
 
@@ -117,10 +117,10 @@ def test_configure_writes_the_managed_keys_with_one_stop(pilot):
     for lid in ("imap", "submission"):  # 143 and 587 take no PROXY header
         assert toml_get(out, f"server.listener.{lid}.proxy.trusted-networks") is None
     assert toml_get(out, "authentication.fallback-admin.user") == "admin"
-    assert toml_get(out, "authentication.fallback-admin.secret") == "%{env:CS_FALLBACK_ADMIN_HASH}%"
-    assert toml_get(out, "certificate.cs.cert") == "%{file:/opt/certs/current/fullchain.pem}%"
-    assert toml_get(out, "certificate.cs.private-key") == "%{file:/opt/certs/current/privkey.pem}%"
-    assert toml_get(out, "certificate.cs.default") is True
+    assert toml_get(out, "authentication.fallback-admin.secret") == "%{env:HULL_FALLBACK_ADMIN_HASH}%"
+    assert toml_get(out, "certificate.hull.cert") == "%{file:/opt/certs/current/fullchain.pem}%"
+    assert toml_get(out, "certificate.hull.private-key") == "%{file:/opt/certs/current/privkey.pem}%"
+    assert toml_get(out, "certificate.hull.default") is True
     assert toml_get(out, "server.http.use-x-forwarded") is True and toml_get(out, "storage.data") == "rocksdb"
 
 
@@ -138,10 +138,10 @@ def test_no_certs_mount_removes_the_certificate_keys(pilot):
     put(env)
     with_certs(env)
     assert phase(env, "configure", mode="reconcile").ok
-    env.rt.docker.add_container("cs-stalwart", project="cs-stalwart", service="main", labels={MANAGED_LABEL: "true"})
+    env.rt.docker.add_container("hull-stalwart", project="hull-stalwart", service="main", labels={MANAGED_LABEL: "true"})
     assert phase(env, "configure", mode="reconcile").ok
-    assert toml_get(text(env), "certificate.cs.cert") is None
-    assert toml_get(text(env), "certificate.cs.default") is None
+    assert toml_get(text(env), "certificate.hull.cert") is None
+    assert toml_get(text(env), "certificate.hull.default") is None
     assert toml_get(text(env), "authentication.fallback-admin.user") == "admin"
 
 
@@ -178,9 +178,9 @@ def test_configure_edits_the_v015_first_boot_file_with_table_headers(pilot):
     for lid in ("smtp", "submissions", "imaptls"):  # new keys land inside their own [server.listener.<id>] table
         assert toml_get(out, f"server.listener.{lid}.proxy.trusted-networks") == [*V4_OPEN, *V6_OPEN]
     assert toml_get(out, "authentication.fallback-admin.user") == "admin"
-    assert toml_get(out, "authentication.fallback-admin.secret") == "%{env:CS_FALLBACK_ADMIN_HASH}%"
+    assert toml_get(out, "authentication.fallback-admin.secret") == "%{env:HULL_FALLBACK_ADMIN_HASH}%"
     assert out.count("[authentication.fallback-admin]") == 1 and "fallback-admin.secret" not in out
-    assert toml_get(out, "certificate.cs.default") is True and toml_get(out, "storage.data") == "rocksdb"
+    assert toml_get(out, "certificate.hull.default") is True and toml_get(out, "storage.data") == "rocksdb"
     assert out.index("server.http.use-x-forwarded") < out.index("[server.listener.smtp]")  # a root key stays in the root
     again = phase(env, "configure", mode="reconcile")
     assert again.ok and stops(env) == 1 and not again.files_changed
@@ -202,7 +202,7 @@ def test_adopt_is_read_only_and_returns_four_notes(pilot):
 # the MTA-STS policy keys and the read-only DKIM read
 
 ZONE = "example.com"
-MANAGED_ADMIN = 'authentication.fallback-admin.user = "admin"\nauthentication.fallback-admin.secret = "%{env:CS_FALLBACK_ADMIN_HASH}%"\n'
+MANAGED_ADMIN = 'authentication.fallback-admin.user = "admin"\nauthentication.fallback-admin.secret = "%{env:HULL_FALLBACK_ADMIN_HASH}%"\n'
 
 
 def with_zone(env, zone=ZONE, dns_mode="review"):
@@ -521,7 +521,7 @@ def fresh(env, monkeypatch):
     docker, net = env.rt.docker, env.rt.settings.network.name
     if net not in docker.networks:
         docker.add_network(net, subnets=["172.30.0.0/24"])
-    docker.add_container("cs-stalwart", image="example.com/stalwart:1", project="cs-stalwart", service="main",
+    docker.add_container("hull-stalwart", image="example.com/stalwart:1", project="hull-stalwart", service="main",
                          labels={MANAGED_LABEL: "true"}, networks=[net], inspect_extra=MOUNTS)
     fake = FreshStalwart(docker)
     monkeypatch.setattr(hookctx, "_transport", fake.transport)
@@ -564,7 +564,7 @@ def test_a_fresh_g1_install_bootstraps_once_and_leaves_no_helper(pilot, monkeypa
     assert call.args["labels"] == {"io.stackhull.helper": "stalwart"}
     docker = env.rt.docker
     assert not [n for n in docker.containers if n.endswith("-bootstrap")]  # removed again
-    assert docker.containers["cs-stalwart"].status == "running"  # the normal container is back
+    assert docker.containers["hull-stalwart"].status == "running"  # the normal container is back
     assert fake.helper_requests and fake.main_requests  # the helper did the setup, the app answered after
     pw = env.key("stalwart", "admin_password")
     assert fake.logins == {f"cs-admin@{ZONE}": pw}
@@ -624,13 +624,13 @@ def test_a_failure_in_the_setup_removes_the_helper_and_restarts_the_app(pilot, m
     assert not res.ok
     docker = env.rt.docker
     assert not [n for n in docker.containers if n.endswith("-bootstrap")]
-    assert docker.containers["cs-stalwart"].status == "running"
+    assert docker.containers["hull-stalwart"].status == "running"
 
 
 def test_a_leftover_helper_of_a_dead_run_is_replaced(pilot, monkeypatch):
     env = pilot("stalwart")
     fresh(env, monkeypatch)
-    env.rt.docker.add_container("cs-stalwart-bootstrap", labels={MANAGED_LABEL: "true"})
+    env.rt.docker.add_container("hull-stalwart-bootstrap", labels={MANAGED_LABEL: "true"})
     assert phase(env, "configure", mode="install").ok
     assert not [n for n in env.rt.docker.containers if n.endswith("-bootstrap")]
 
@@ -703,7 +703,7 @@ def test_a_revoked_hook_still_leaves_the_app_running_and_no_helper(pilot, monkey
     assert not res.ok
     docker = env.rt.docker
     assert not [n for n in docker.containers if n.endswith("-bootstrap")]
-    assert docker.containers["cs-stalwart"].status == "running"
+    assert docker.containers["hull-stalwart"].status == "running"
     drops = [c for c in docker.calls if c.method == "remove_container" and c.args["name"].endswith("-bootstrap")]
     assert drops and all(c.args["force"] is True for c in drops)  # a running helper is removed by force
 
@@ -716,7 +716,7 @@ def test_too_little_time_stops_nothing(pilot, monkeypatch):
     res = phase(env, "configure", mode="install")
     assert not res.ok and "too little time" in res.message
     assert not helper_calls(env) and stops(env) == 0 and fake.writes == 0
-    assert env.rt.docker.containers["cs-stalwart"].status == "running"
+    assert env.rt.docker.containers["hull-stalwart"].status == "running"
 
 
 def test_a_fresh_install_without_a_domain_says_so(pilot, monkeypatch):
@@ -734,12 +734,12 @@ def test_the_startup_sweep_removes_a_leftover_helper_and_starts_the_app(pilot, m
     env = pilot("stalwart")
     fresh(env, monkeypatch)
     docker = env.rt.docker
-    docker.stop_container("cs-stalwart")
-    docker.add_container("cs-stalwart-bootstrap", labels={MANAGED_LABEL: "true", hookctx.HELPER_LABEL: "stalwart"})
-    docker.add_container("cs-other", labels={MANAGED_LABEL: "true"})
-    assert sweep_helpers(env.rt) == ["cs-stalwart-bootstrap"]
-    assert "cs-stalwart-bootstrap" not in docker.containers and "cs-other" in docker.containers
-    assert docker.containers["cs-stalwart"].status == "running"
+    docker.stop_container("hull-stalwart")
+    docker.add_container("hull-stalwart-bootstrap", labels={MANAGED_LABEL: "true", hookctx.HELPER_LABEL: "stalwart"})
+    docker.add_container("hull-other", labels={MANAGED_LABEL: "true"})
+    assert sweep_helpers(env.rt) == ["hull-stalwart-bootstrap"]
+    assert "hull-stalwart-bootstrap" not in docker.containers and "hull-other" in docker.containers
+    assert docker.containers["hull-stalwart"].status == "running"
     assert sweep_helpers(env.rt) == []  # nothing left: a second start changes nothing
 
 

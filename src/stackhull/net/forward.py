@@ -6,7 +6,7 @@ the ``ports`` table on a wildcard or global host IP, of an installed app whose e
 (no table of its own, the ``apps/checklist.py`` pattern): none or ``forward.undone`` = open,
 ``forward.verified``, ``forward.broken`` (open again) or ``forward.done`` (hand-ticked).
 
-Evidence comes from two vantages. **tunnel**: the shared VPN namespace (``cs-vpn-gluetun``), entered with
+Evidence comes from two vantages. **tunnel**: the shared VPN namespace (``hull-vpn-gluetun``), entered with
 ``nsenter -n`` as ``vpn_verify`` does, only while it is running and healthy and its exit address is neither a
 host nor a domain address. **inside** (fallback): an IPv4 hairpin from the host to the name's A record with an
 identity proof (our TLS leaf, a webroot token, or for plain TCP a local listener on the port), never to an address on a host interface. Only the tunnel
@@ -882,14 +882,14 @@ def check_forwards(ctx: CheckContext) -> CheckResult | None:
         listed = ", ".join("{} ({})".format(i, "/".join(why_bad[i])) for i in bad)
         summary.append(f"{len(bad)} port(s) misconfigured on this host (not listening on a public address, "
                        f"or the host firewall drops them): {listed}.")
-        hint.append("Fix the listener or the host firewall rule for each (`cs forwards list` shows every cell); "
+        hint.append("Fix the listener or the host firewall rule for each (`hull forwards list` shows every cell); "
                     "a router forward alone does not help.")
     if shown:
         why = "for more than 7 days" if arrival_ran else "(no VPN tunnel, no router hairpin)"
         summary.append(f"{len(shown)} port(s) not confirmed: StackHull cannot test them from outside on this host "
                        f"{why}: {', '.join(shown)}.")
         hint.append("Check the forwards at your router, then mark them confirmed "
-                    "(`cs forwards confirm --all` or the panel).")
+                    "(`hull forwards confirm --all` or the panel).")
         if not arrival_ran:
             hint.append("The arrival probe needs Linux and root (CAP_NET_RAW) to prove a port live.")
     if summary:

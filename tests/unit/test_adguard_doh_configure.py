@@ -122,7 +122,7 @@ def test_configure_applies_insecure_enabled_on_the_management_path():
     new = conf_of(ctx)
     assert new["http"]["doh"]["insecure_enabled"] is True
     assert new["dns"]["trusted_proxies"] == [SUBNET]
-    assert ("stop", "cs-adguard") in ctx.events and ("start", "cs-adguard") in ctx.events
+    assert ("stop", "hull-adguard") in ctx.events and ("start", "hull-adguard") in ctx.events
     action, detail = ctx.logs[-1]
     assert action == hooks.DOH
     assert detail["insecure_enabled"] is True and detail["doh_answers"] is True
@@ -162,7 +162,7 @@ def test_a_matching_config_is_not_rewritten_but_is_still_probed():
         f"http:\n  doh:\n    insecure_enabled: true\ndns:\n  trusted_proxies:\n    - {SUBNET}\n"
     )
     hooks.configure(ctx)
-    assert ("stop", "cs-adguard") not in ctx.events
+    assert ("stop", "hull-adguard") not in ctx.events
     assert ("write", hooks.CONF) not in ctx.events
     assert ("POST", hooks.DOH_PATH) in ctx.events
     assert ctx.logs[-1] == (hooks.DOH, {"insecure_enabled": True, "doh_answers": True, "probe_status": 200})
@@ -172,7 +172,7 @@ def test_a_stopped_adguard_is_rewritten_but_not_started_and_not_probed():
     ctx = make_ctx("http:\n  doh:\n    insecure_enabled: false\n", running=False)
     hooks.configure(ctx)
     assert conf_of(ctx)["http"]["doh"]["insecure_enabled"] is True
-    assert ("start", "cs-adguard") not in ctx.events
+    assert ("start", "hull-adguard") not in ctx.events
     assert ("POST", hooks.DOH_PATH) not in ctx.events
     assert ctx.logs[-1][1]["insecure_enabled"] is True and ctx.logs[-1][1]["doh_answers"] is None
 
@@ -188,7 +188,7 @@ def test_a_write_failure_is_recorded_and_never_raised():
     hooks.configure(ctx)  # never raises
     action, detail = ctx.logs[-1]
     assert action == hooks.DOH and detail["insecure_enabled"] is None and "disk full" in detail["error"]
-    assert ("start", "cs-adguard") in ctx.events  # the failed write did not leave DNS stopped
+    assert ("start", "hull-adguard") in ctx.events  # the failed write did not leave DNS stopped
 
 
 def test_post_install_also_sets_trusted_proxies():
@@ -196,7 +196,7 @@ def test_post_install_also_sets_trusted_proxies():
     hooks._enable_plain_doh(ctx)
     new = conf_of(ctx)
     assert new["http"]["doh"]["insecure_enabled"] is True and new["dns"]["trusted_proxies"] == [SUBNET]
-    assert ("stop", "cs-adguard") in ctx.events
+    assert ("stop", "hull-adguard") in ctx.events
 
 
 def _probe_ctx(status=None, *, error=None):

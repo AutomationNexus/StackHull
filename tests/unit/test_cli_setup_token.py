@@ -1,4 +1,4 @@
-"""``cs setup --issue-token`` and ``--reset-admin``."""
+"""``hull setup --issue-token`` and ``--reset-admin``."""
 
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ def test_the_panel_url_hint_uses_the_domain_when_set(cli, capsys):
     rt = cli.build()
     rt.store.update("edge", {"domain": "example.com"}, actor="operator")
     assert cli.run("setup", "--issue-token") == 0
-    assert "https://cs.example.com/" in capsys.readouterr().out
+    assert "https://stackhull.example.com/" in capsys.readouterr().out
 
 
 def test_issue_token_refuses_when_an_admin_exists(cli, capsys):

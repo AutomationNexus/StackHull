@@ -191,7 +191,7 @@ def test_a_reserved_port_member_moves_gluetuns_listeners(app_id, moved):
     m = manifest(app_id)
     assert vpn.moves_listeners(vpn.main_ports(m, shared=False))  # both hold 8000 or 9999 off the VPN
     env = tunnel(member(app_id))["services"][vpn.SHARED_SERVICE]["environment"]
-    # paperless has moved to 8010 on cs-vpn and moves nothing; stash keeps 9999 and moves them
+    # paperless has moved to 8010 on hull-vpn and moves nothing; stash keeps 9999 and moves them
     assert ({k: env.get(k) for k in LISTENERS} == vpn.MOVED_LISTENERS) is moved
 
 
@@ -373,7 +373,7 @@ def test_the_catalog_has_the_sidecar_apps_the_wp_names():
 @pytest.mark.parametrize("app_id", WITH_SIDECARS)
 def test_no_sidecar_has_a_gateway_network_or_a_published_port(app_id, group):
     doc = yaml.safe_load(render(app_id, group, exposure=exposure_of(app_id)).compose_yaml)
-    net = f"cs-{app_id}-vpn"
+    net = f"hull-{app_id}-vpn"
     assert doc["networks"][net]["internal"] is True and doc["networks"][net]["name"] == net
     assert doc["networks"][net]["ipam"]["config"] == [{"subnet": s} for s in INNER]
     for key in manifest(app_id).sidecars:
@@ -383,7 +383,7 @@ def test_no_sidecar_has_a_gateway_network_or_a_published_port(app_id, group):
     internal = {n for n, d in doc["networks"].items() if d.get("internal")}
     assert all(set(sc["networks"]) <= internal for k, sc in doc["services"].items()
                if k.startswith(f"{app_id}-") and k.removeprefix(f"{app_id}-") in manifest(app_id).sidecars)  # fmt: skip
-    assert f"{app_id}-{vpn.GLUETUN}" not in doc["services"]  # cs-vpn-gluetun joins the network instead
+    assert f"{app_id}-{vpn.GLUETUN}" not in doc["services"]  # hull-vpn-gluetun joins the network instead
 
 
 @pytest.mark.parametrize("app_id", WITH_SIDECARS)
@@ -394,8 +394,8 @@ def test_no_sidecar_subnet_is_a_gluetun_outbound_route(app_id):
     t = tunnel(member(app_id), member("qbittorrent"))
     g = t["services"][vpn.SHARED_SERVICE]
     assert not set(INNER) & set(g["environment"]["FIREWALL_OUTBOUND_SUBNETS"].split(","))
-    assert f"cs-{app_id}-vpn" in g["networks"]
-    assert t["networks"][f"cs-{app_id}-vpn"] == {"external": True, "name": f"cs-{app_id}-vpn"}
+    assert f"hull-{app_id}-vpn" in g["networks"]
+    assert t["networks"][f"hull-{app_id}-vpn"] == {"external": True, "name": f"hull-{app_id}-vpn"}
 
 
 def test_a_member_without_sidecars_adds_nothing_to_the_tunnel():

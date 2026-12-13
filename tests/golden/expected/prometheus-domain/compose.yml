@@ -1,8 +1,8 @@
-name: cs-prometheus
+name: hull-prometheus
 networks:
-  cs-observe:
+  hull-observe:
     external: true
-    name: cs-observe
+    name: hull-observe
   stackhull:
     external: true
     name: stackhull
@@ -11,13 +11,13 @@ services:
     command:
     - --config.file=/etc/prometheus/prometheus.yml
     - --storage.tsdb.path=/prometheus
-    container_name: cs-prometheus
+    container_name: hull-prometheus
     image: docker.io/prom/prometheus@sha256:3ccd15422f6eb15817d61b1253f128303754aa389f27461794f562fe5566c60f
     labels:
       io.stackhull.app: prometheus
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:a977d7a8aaedd84e2e9e4c86e5f8fe2be95394565ac8ea70d52972ca11479b5f
+      io.stackhull.render-hash: sha256:3c435430b2c41708f0bb99b58bc66f47c6e65f9f7254943e618b7c597059f44d
       io.stackhull.rev: '1'
       io.stackhull.service: prometheus
       io.stackhull.tag: v3.16.0
@@ -27,7 +27,7 @@ services:
         max-file: '3'
         max-size: 10m
     networks:
-      cs-observe:
+      hull-observe:
         aliases:
         - prometheus
       stackhull:

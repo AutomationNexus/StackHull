@@ -285,7 +285,7 @@ class FakeDocker:
 
     def _lego_run(self, argv: list[str], mounts: Sequence[OneshotMount], env: Mapping[str, str]) -> None:
         src = {m.target: Path(m.source) for m in mounts}
-        run = src.get("/run/cs")
+        run = src.get("/run/hull")
         csr = (run / "cert.csr").read_bytes() if "--csr" in argv and run else None
         self.lego_runs.append({
             "argv": argv, "env": dict(env), "mounts": [(m.source, m.target, m.read_only) for m in mounts],

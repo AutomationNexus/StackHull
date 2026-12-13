@@ -214,7 +214,7 @@ def check_apps_drift(ctx: CheckContext) -> CheckResult | None:
     if unchecked:  # a pre-baseline deployment is a note, never a warn
         summary += f"; file drift not checked yet (no baseline): {', '.join(sorted(unchecked))}"
     if failed:
-        status, hint = "warn", f"cs schedule run {KIND}"
+        status, hint = "warn", f"hull schedule run {KIND}"
         summary += f"; {since['failed']} deployment(s) failed since the last drift check ({', '.join(failed)})"
     elif since:
         summary += f"; {sum(since.values())} deploy(s) since"
@@ -249,7 +249,7 @@ def check_apps_restarts(ctx: CheckContext) -> CheckResult | None:
     summary = "restarting in a loop: " + "; ".join(
         f"{r['app']} ({r['container']}, {r['restart_count']} restarts)" for r in looping)  # fmt: skip
     first = looping[0]["app"]
-    hint = (f"read the app's log (cs logs {first}, or GET /api/apps/{first}/logs?container=<key>); "
+    hint = (f"read the app's log (hull logs {first}, or GET /api/apps/{first}/logs?container=<key>); "
             "the deploy health gate may have passed before the loop began")
     return CheckResult(RESTARTS, "warn", summary, hint, {"containers": looping})
 
@@ -268,7 +268,7 @@ def check_apps_definition_missing(ctx: CheckContext) -> CheckResult | None:
         return None
     return CheckResult(DEFINITION_MISSING_CHECK, "fail",
                        f"installed app(s) with no definition: {', '.join(missing)}",
-                       "reinstall the app's pack (cs pack add <path>); until its definition is back the app cannot be removed",
+                       "reinstall the app's pack (hull pack add <path>); until its definition is back the app cannot be removed",
                        {"apps": missing})  # fmt: skip
 
 
@@ -343,9 +343,9 @@ def check_apps_pending_redeploy(ctx: CheckContext) -> CheckResult | None:
     update_hint = ("a StackHull update that adds a container or setting only takes effect on the app's next redeploy")
     domain_hint = "an app deployed before the edge domain was set keeps its old URL until it is redeployed"
     if definition:
-        hint = f"Redeploy them (cs redeploy <app>); {update_hint}; {HARDENING_HINT}" + (f"; {domain_hint}" if domain else "")
+        hint = f"Redeploy them (hull redeploy <app>); {update_hint}; {HARDENING_HINT}" + (f"; {domain_hint}" if domain else "")
     else:
-        hint = f"Redeploy them (cs redeploy <app>); {domain_hint}"
+        hint = f"Redeploy them (hull redeploy <app>); {domain_hint}"
     return CheckResult(PENDING_REDEPLOY, "warn", "; ".join(parts), hint,
                        {"apps": list(found), "reasons": found})  # fmt: skip
 

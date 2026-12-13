@@ -6,7 +6,7 @@ import { configureClient, type Schemas } from '../../../api/client'
 import { res, sent, stubFetch } from '../../../test/helpers'
 import { Settings } from './Settings'
 
-beforeEach(() => { document.cookie = 'cs_csrf=tok' })
+beforeEach(() => { document.cookie = 'hull_csrf=tok' })
 afterEach(() => {
   vi.unstubAllGlobals()
   configureClient({ onUnauthorized: () => {}, requestReauth: async () => false })
@@ -30,7 +30,7 @@ const address = res({
   app: 'qbit', exposure: 'domain', auth_mode: 'sso', domain: true,
   options: [
     { exposure: 'internal', current: false, auth_mode: 'sso', signin: 'none', risks: [], messages: {}, url: null, lan_port: null, refusal: null, refusal_code: null },
-    { exposure: 'domain', current: true, auth_mode: 'sso', signin: 'cs', risks: [], messages: {}, url: 'https://q.example.com', lan_port: null, refusal: null, refusal_code: null },
+    { exposure: 'domain', current: true, auth_mode: 'sso', signin: 'hull', risks: [], messages: {}, url: 'https://q.example.com', lan_port: null, refusal: null, refusal_code: null },
   ],
 })
 const routes = () => ({
@@ -271,7 +271,7 @@ test('a lan app whose only host port is its web UI gets no port-forwarding hint'
     ...routes(),
     'POST /api/apps/qbit/install/preview': res({
       app: 'qbit', installed: true, missing_requires: [], order: ['qbit'], requires: [], will_connect_to: [], one_shot: [],
-      capabilities: ['vpn'], storage: {}, exposure: { mode: 'lan', allowed: ['lan'], url: 'http://cs.example.com:8080' },
+      capabilities: ['vpn'], storage: {}, exposure: { mode: 'lan', allowed: ['lan'], url: 'http://hull.example.com:8080' },
       auth: { mode: 'app', allowed: ['app'], bypass_paths: [] },
     }),
   })

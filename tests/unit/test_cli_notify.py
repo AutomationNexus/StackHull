@@ -1,4 +1,4 @@
-"""``cs notify`` channels and events through the local API."""
+"""``hull notify`` channels and events through the local API."""
 
 from __future__ import annotations
 
@@ -278,15 +278,15 @@ def test_test_prints_the_send_result_and_exits_by_ok(cli, capsys, sent, code):
 def test_a_round_trip_through_the_real_api_never_returns_the_secret(cli, monkeypatch, capsys, caplog):
     cli.build()
     stdin(monkeypatch, f"{TOPIC}\n")
-    assert cli.run("notify", "channels", "add", "cs-test", "--kind", "ntfy", "--config",
+    assert cli.run("notify", "channels", "add", "hull-test", "--kind", "ntfy", "--config",
                    "server=https://127.0.0.1:9", "--secret", "topic=-") == 0  # fmt: skip
-    assert cli.rt.secrets.get("notify.cs-test.topic").reveal() == TOPIC
-    assert cli.run("notify", "channels", "edit", "cs-test", "--disable") == 0
-    assert cli.rt.secrets.get("notify.cs-test.topic").reveal() == TOPIC  # an omitted secret keeps its value
+    assert cli.rt.secrets.get("notify.hull-test.topic").reveal() == TOPIC
+    assert cli.run("notify", "channels", "edit", "hull-test", "--disable") == 0
+    assert cli.rt.secrets.get("notify.hull-test.topic").reveal() == TOPIC  # an omitted secret keeps its value
     capsys.readouterr()
-    assert cli.run("notify", "channels", "show", "cs-test", "--json") == 0
+    assert cli.run("notify", "channels", "show", "hull-test", "--json") == 0
     doc = json.loads(capsys.readouterr().out)
     assert doc["secrets"]["topic"] == {"set": True} and doc["enabled"] is False
-    assert cli.run("notify", "channels", "rm", "cs-test", "--yes") == 0
-    assert not cli.rt.secrets.exists("notify.cs-test.topic")
+    assert cli.run("notify", "channels", "rm", "hull-test", "--yes") == 0
+    assert not cli.rt.secrets.exists("notify.hull-test.topic")
     no_value_anywhere(capsys, caplog, TOPIC)

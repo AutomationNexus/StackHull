@@ -48,7 +48,7 @@ def gapi(cli, state_dir, tmp_path):
     for app_id, stack in (("firefox", "remote"), ("plex", "media")):
         records.upsert_app(rt.db, app_id, options={}, exposure="internal", auth_mode="none")
         records.mark_installed(rt.db, app_id, 1)
-        stack_net.set_app_state(rt.db, app_id, stack, f"cs-{stack}", "segmented")
+        stack_net.set_app_state(rt.db, app_id, stack, f"hull-{stack}", "segmented")
     api = Api(rt)
     yield api
     rt.db.close()
@@ -82,12 +82,12 @@ def test_a_segmented_host_answers_the_configured_picture(gapi):
     assert set(body) == KEYS and body["errors"] == [] and body["phase"] == "done"
     nets = {n["name"]: n for n in body["networks"]}
     assert (nets[body["core"]]["kind"], nets[body["core"]]["stack"]) == ("core", None)
-    for name, stack in (("cs-remote", "remote"), ("cs-media", "media")):
+    for name, stack in (("hull-remote", "remote"), ("hull-media", "media")):
         assert (nets[name]["kind"], nets[name]["stack"]) == ("stack", stack)
         assert nets[name]["v4_subnet"].endswith("/24") and nets[name]["v6_subnet"].startswith("2001:db8:")
     apps = {a["id"]: a for a in body["apps"]}
-    assert (apps["firefox"]["home"], apps["firefox"]["segment"]) == ("cs-remote", "segmented")
-    assert nets["cs-remote"]["home_apps"] == ["firefox"] and nets["cs-media"]["home_apps"] == ["plex"]
+    assert (apps["firefox"]["home"], apps["firefox"]["segment"]) == ("hull-remote", "segmented")
+    assert nets["hull-remote"]["home_apps"] == ["firefox"] and nets["hull-media"]["home_apps"] == ["plex"]
     assert body["vpn"] == {"deployed": False, "members": [], "deployed_members": [], "networks": [],
                            "port_forwarding": False}  # fmt: skip
 

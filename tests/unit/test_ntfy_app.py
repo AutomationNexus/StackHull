@@ -19,7 +19,7 @@ from stackhull.render.files import load_templates, render_files, render_text
 HOOKS = Path(__file__).parents[2] / "src" / "stackhull" / "apps" / "ntfy" / "hooks.py"
 TOKEN = re.compile(r"^tk_[-_A-Za-z0-9]{29}$")  # the one shape ntfy accepts as an access token
 HASH = "$2a$12$" + "a" * 53
-BOT = "$2a$12$" + "b" * 53  # cs-bot's own hash, as the hook passes it
+BOT = "$2a$12$" + "b" * 53  # hull-bot's own hash, as the hook passes it
 NTFY_HASH_SHAPE = re.compile(r"^\$2a\$\d{2}\$[./A-Za-z0-9]{53}$")  # what ntfy's ``auth-users`` check takes: ``$2a$``, cost, 53
 
 
@@ -75,7 +75,7 @@ def test_the_tag_fits_its_update_series_and_the_notes_link_keeps_the_v(manifest)
 def test_it_has_its_own_login_and_is_on_the_domain_by_default_because_phones_subscribe_there(manifest):
     assert (manifest.exposure.default, manifest.exposure.allowed) == ("domain", ("internal", "lan", "domain"))
     assert manifest.own_login and manifest.auth.default == "app"
-    assert manifest.login_check.path == "/cs-alerts/auth" and manifest.login_check.expect == (403,)
+    assert manifest.login_check.path == "/hull-alerts/auth" and manifest.login_check.expect == (403,)
 
 
 def test_health_is_the_unauthenticated_health_endpoint(manifest):
@@ -120,23 +120,23 @@ def test_the_install_render_is_the_safe_deny_all_config_with_the_admin_login_alo
     text = first_render()
     doc = yaml.safe_load(text)
     assert doc["auth-default-access"] == "deny-all" and doc["enable-login"] is True and doc["require-login"] is True
-    # no cs-bot (it would need a hash of its own), so no rule for it and no token; never the admin's hash twice
+    # no hull-bot (it would need a hash of its own), so no rule for it and no token; never the admin's hash twice
     assert doc["auth-users"] == ["admin:<secret:admin_password_hash>:admin"]
-    assert "auth-access" not in doc and "auth-tokens" not in doc and "cs-bot" not in text and "tk_" not in text
+    assert "auth-access" not in doc and "auth-tokens" not in doc and "hull-bot" not in text and "tk_" not in text
 
 
 def test_the_hook_render_adds_the_bot_with_its_own_hash_its_rule_and_the_token_and_nothing_else():
     full, first = yaml.safe_load(hook_render()), yaml.safe_load(first_render())
-    assert full["auth-tokens"] == ["cs-bot:tk_" + "a" * 29 + ":stackhull"]
-    assert full["auth-users"] == [f"admin:{HASH}:admin", f"cs-bot:{BOT}:user"]
-    assert full["auth-access"] == ["cs-bot:cs-*:wo"]  # write-only, and only to the cs-* topics
+    assert full["auth-tokens"] == ["hull-bot:tk_" + "a" * 29 + ":stackhull"]
+    assert full["auth-users"] == [f"admin:{HASH}:admin", f"hull-bot:{BOT}:user"]
+    assert full["auth-access"] == ["hull-bot:hull-*:wo"]  # write-only, and only to the hull-* topics
     assert {k: v for k, v in full.items() if k not in ("auth-tokens", "auth-users", "auth-access")} == {
         k: v for k, v in first.items() if k != "auth-users"}  # fmt: skip
 
 
 def test_the_admin_hash_never_reaches_the_bot_line():
     text = hook_render()
-    assert text.count(HASH) == 1 and f"admin:{HASH}:admin" in text and HASH not in text.split("cs-bot:", 1)[1]
+    assert text.count(HASH) == 1 and f"admin:{HASH}:admin" in text and HASH not in text.split("hull-bot:", 1)[1]
 
 
 def test_the_config_listens_for_a_proxy_on_a_domain_install_and_serves_metrics_on_their_own_port():
@@ -165,7 +165,7 @@ def test_the_install_render_has_no_behind_proxy_line_because_it_has_no_exposure(
 
 def test_the_config_has_no_anonymous_access_line():
     for text in (first_render(), hook_render()):
-        assert "everyone" not in text and "*:" not in text.replace("cs-*", "")
+        assert "everyone" not in text and "*:" not in text.replace("hull-*", "")
 
 
 def test_a_made_token_is_in_the_one_shape_ntfy_accepts(hooks):

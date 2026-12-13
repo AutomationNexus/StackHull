@@ -347,7 +347,7 @@ class Scheduler:
             for entry in self._entries.values():
                 self._reschedule(entry, now, force=True)
         self.runtime.store.add_listener(self._on_settings)
-        self._thread = threading.Thread(target=self._loop, name="cs-scheduler", daemon=True)
+        self._thread = threading.Thread(target=self._loop, name="hull-scheduler", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:

@@ -1,4 +1,4 @@
-"""``cs updates``: the version offers: list them, skip or hold one, apply it (a major needs ``--allow-major``)."""
+"""``hull updates``: the version offers: list them, skip or hold one, apply it (a major needs ``--allow-major``)."""
 
 from __future__ import annotations
 
@@ -156,7 +156,7 @@ def _notes(client: LocalClient, a: Any) -> int:
 
 
 def updates(client: LocalClient, a: Any) -> int:
-    """Dispatch ``cs updates ls | notes | skip | hold | unhold | apply``."""
+    """Dispatch ``hull updates ls | notes | skip | hold | unhold | apply``."""
     if a.action == "ls":
         return _ls(client, a)
     if a.action == "notes":
@@ -173,7 +173,7 @@ def updates(client: LocalClient, a: Any) -> int:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add the ``cs updates`` parser and its actions."""
+    """Add the ``hull updates`` parser and its actions."""
     s = sub.add_parser("updates", help="version offers: list, skip, hold, unhold or apply one")
     act = s.add_subparsers(dest="action", required=True)
     ls = act.add_parser("ls", help="show each container's running version, the offer and why it is blocked")

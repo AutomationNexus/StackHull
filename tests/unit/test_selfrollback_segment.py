@@ -86,7 +86,7 @@ def install(rt, *ids: str) -> None:
 
 
 def nets(rt, app_id: str) -> set[str]:
-    return set(rt.docker.inspect_container(f"cs-{app_id}")["NetworkSettings"]["Networks"])
+    return set(rt.docker.inspect_container(f"hull-{app_id}")["NetworkSettings"]["Networks"])
 
 
 def recreated(rt) -> list[str]:
@@ -108,7 +108,7 @@ def run_job(ctx, params=None):
 
 @pytest.fixture
 def migrated(life, tmp_path, monkeypatch):
-    """A host that ran the migration: every app segmented, cs-observe rebuilt, snapshots written."""
+    """A host that ran the migration: every app segmented, hull-observe rebuilt, snapshots written."""
     rt = build(life, tmp_path, monkeypatch, only=("sonarr", "plex", "loki", "traefik"))
     install(rt, "sonarr", "plex", "loki", "traefik")
     run_job(Ctx(rt))
@@ -126,9 +126,9 @@ def test_revert_puts_every_app_back_on_core_with_the_edge_last(migrated):
     revert(rt)
     assert stack_net.phase(rt.db) == "reverted"
     assert nets(rt, "sonarr") == {CORE} and nets(rt, "plex") == {CORE} and nets(rt, "traefik") == {CORE}
-    assert nets(rt, "loki") == {"cs-observe"}  # its 1.6.1 layout: the link network, never core
-    assert sorted(recreated(rt)) == ["cs-loki", "cs-plex", "cs-sonarr", "cs-traefik"]
-    assert recreated(rt)[-1] == "cs-traefik"  # it stays on every net until every app is back on core
+    assert nets(rt, "loki") == {"hull-observe"}  # its 1.6.1 layout: the link network, never core
+    assert sorted(recreated(rt)) == ["hull-loki", "hull-plex", "hull-sonarr", "hull-traefik"]
+    assert recreated(rt)[-1] == "hull-traefik"  # it stays on every net until every app is back on core
     # verified, so the copies go with the ledger key; a later migration takes fresh ones
     assert snaps and segment.snapshots(rt.db) == {}
     assert not (rt.paths.root / segment.SNAP_ROOT).exists()
@@ -139,10 +139,10 @@ def test_revert_recreates_cs_observe_from_the_stored_1_6_1_spec(migrated):
     legacy = segment._state(rt.db.connection(), segment.OBSERVE_LEGACY)
     assert legacy and legacy["EnableIPv6"] is False  # the stored spec is the IPv4-only 1.6.1 one
     revert(rt)
-    net = rt.docker.network_inspect("cs-observe")
+    net = rt.docker.network_inspect("hull-observe")
     assert net is not None and not segment._legacy_differs(net, legacy)
     assert net["EnableIPv6"] is False and net["Labels"]["io.stackhull.network"] == "link:observe"
-    assert rt.docker.inspect_container("cs-loki")["State"]["Running"] is True
+    assert rt.docker.inspect_container("hull-loki")["State"]["Running"] is True
 
 
 def test_revert_removes_every_stack_network_and_its_row_but_the_observe_one(migrated):
@@ -150,9 +150,9 @@ def test_revert_removes_every_stack_network_and_its_row_but_the_observe_one(migr
     rows = stack_net.rows(rt.db.connection())
     expected = len([r for r in rows if r["stack"] != "observe"])  # the observe row's name is the link net again
     revert(rt)
-    assert rt.docker.network_inspect("cs-arr") is None and rt.docker.network_inspect("cs-media") is None
-    assert rt.docker.network_inspect("cs-observe") is not None
-    # the removed networks' rows go; the observe row stays so a later migration rebuilds cs-observe from it
+    assert rt.docker.network_inspect("hull-arr") is None and rt.docker.network_inspect("hull-media") is None
+    assert rt.docker.network_inspect("hull-observe") is not None
+    # the removed networks' rows go; the observe row stays so a later migration rebuilds hull-observe from it
     assert stack_net.rows(rt.db.connection()) == [r for r in rows if r["stack"] == "observe"]
     counts = segment._state(rt.db.connection(), segment.REVERTED_COUNTS)
     assert counts["networks_removed"] == expected and counts["apps"] == 4
@@ -171,7 +171,7 @@ def test_revert_resets_every_app_row_and_the_observe_member_list(migrated, monke
 
     monkeypatch.setattr(segment, "_observe_back", observe_back)
     revert(rt)
-    assert seen and seen[0]  # the revert recorded cs-observe's members while it rebuilt it
+    assert seen and seen[0]  # the revert recorded hull-observe's members while it rebuilt it
     assert stack_net.app_states(rt.db) == []  # nothing says segmented while every app is on core
     assert segment._state(rt.db.connection(), segment.OBSERVE_REVERTED) is None  # S3
     for app_id in ("sonarr", "plex"):
@@ -179,13 +179,13 @@ def test_revert_resets_every_app_row_and_the_observe_member_list(migrated, monke
 
 
 def test_a_migration_after_a_completed_revert_moves_every_app_again(migrated):
-    """`cs net segment` after a revert re-walks every app; core is dropped only after it joined its stack net."""
+    """`hull net segment` after a revert re-walks every app; core is dropped only after it joined its stack net."""
     rt = migrated
     revert(rt)
-    stack_net.set_phase(rt.db, "pending")  # what `cs net segment` (POST /network/segment) does on a reverted host
+    stack_net.set_phase(rt.db, "pending")  # what `hull net segment` (POST /network/segment) does on a reverted host
     run_job(Ctx(rt))
     assert stack_net.phase(rt.db) == "done"
-    assert nets(rt, "sonarr") == {"cs-arr"} and nets(rt, "plex") == {"cs-media"}  # never an empty network set
+    assert nets(rt, "sonarr") == {"hull-arr"} and nets(rt, "plex") == {"hull-media"}  # never an empty network set
     assert {s["status"] for s in stack_net.app_states(rt.db)} == {"segmented"}
     assert set(segment.snapshots(rt.db)) >= {"sonarr", "plex", "loki", "traefik"}  # fresh copies were taken
 
@@ -194,20 +194,20 @@ def test_a_vpn_member_in_container_mode_verifies_against_its_tunnel(migrated):
     """A shared member has no network of its own; it is checked against the tunnel it joins."""
     rt = migrated
     revert(rt)
-    rt.docker.add_container("cs-vpn-gluetun", networks=[CORE])
-    sonarr = rt.docker.containers["cs-sonarr"]
+    rt.docker.add_container("hull-vpn-gluetun", networks=[CORE])
+    sonarr = rt.docker.containers["hull-sonarr"]
     sonarr.networks.clear()
-    sonarr.joins = rt.docker.containers["cs-vpn-gluetun"].id
-    assert rt.docker.inspect_container("cs-sonarr")["HostConfig"]["NetworkMode"].startswith("container:")
+    sonarr.joins = rt.docker.containers["hull-vpn-gluetun"].id
+    assert rt.docker.inspect_container("hull-sonarr")["HostConfig"]["NetworkMode"].startswith("container:")
     segment._verify_reverted(Ctx(rt))  # passes: on the tunnel's namespace, not "off core"
     sonarr.joins = "0" * 64  # a tunnel that is gone: a dead namespace is not reverted
-    with pytest.raises(segment.SegmentRevertError, match="cs-sonarr joins the namespace of a container"):
+    with pytest.raises(segment.SegmentRevertError, match="hull-sonarr joins the namespace of a container"):
         segment._verify_reverted(Ctx(rt))
 
 
 
 def test_a_vpn_apps_isolated_sidecar_on_its_vpn_net_verifies(migrated, monkeypatch):
-    """Re-review should-fix 1: a VPN app's ``vpn_sidecars`` live only on ``cs-<app>-vpn``, in 1.6.1 too.
+    """Re-review should-fix 1: a VPN app's ``vpn_sidecars`` live only on ``hull-<app>-vpn``, in 1.6.1 too.
 
     They are not "off core": without the skip a revert on a host with such a sidecar stayed ``reverting`` forever.
     A sidecar on neither its VPN net nor core still fails.
@@ -226,19 +226,19 @@ def test_a_vpn_apps_isolated_sidecar_on_its_vpn_net_verifies(migrated, monkeypat
 
     orig_get = rt.registry.get
     monkeypatch.setattr(rt.registry, "get", lambda app_id: WithSidecar() if app_id == "sonarr" else orig_get(app_id))
-    rt.docker.add_network("cs-sonarr-vpn", subnets=["10.98.0.0/24"])
-    rt.docker.add_network("cs-other", subnets=["10.97.0.0/24"])
-    rt.docker.add_container("cs-sonarr-helper", networks=["cs-sonarr-vpn"])
+    rt.docker.add_network("hull-sonarr-vpn", subnets=["10.98.0.0/24"])
+    rt.docker.add_network("hull-other", subnets=["10.97.0.0/24"])
+    rt.docker.add_container("hull-sonarr-helper", networks=["hull-sonarr-vpn"])
     segment._verify_reverted(Ctx(rt))  # passes: an isolated sidecar is not expected on core
-    helper = rt.docker.containers["cs-sonarr-helper"]
-    helper.networks = {"cs-other": helper.networks.pop("cs-sonarr-vpn")}  # off its VPN net, and not on core
-    with pytest.raises(segment.SegmentRevertError, match="cs-sonarr-helper is not back on the core network"):
+    helper = rt.docker.containers["hull-sonarr-helper"]
+    helper.networks = {"hull-other": helper.networks.pop("hull-sonarr-vpn")}  # off its VPN net, and not on core
+    with pytest.raises(segment.SegmentRevertError, match="hull-sonarr-helper is not back on the core network"):
         segment._verify_reverted(Ctx(rt))
 
 
 VPN_COMPOSE = """services:
   gluetun:
-    container_name: cs-vpn-gluetun
+    container_name: hull-vpn-gluetun
     image: example.com/gluetun:1
     networks: [{nets}]
 networks:
@@ -251,7 +251,7 @@ def vpn_stack(nets: tuple[str, ...]) -> str:
 
 
 def test_the_tunnel_copy_is_taken_before_the_walk_re_renders_it(life, tmp_path, monkeypatch):
-    """The walk re-renders cs-vpn onto the stack nets; the copy the revert restores must predate that."""
+    """The walk re-renders hull-vpn onto the stack nets; the copy the revert restores must predate that."""
     rt = build(life, tmp_path, monkeypatch, only=("sonarr",))
     install(rt, "sonarr")
     (rt.paths.stacks / shared_vpn.ID).mkdir(parents=True)
@@ -259,14 +259,14 @@ def test_the_tunnel_copy_is_taken_before_the_walk_re_renders_it(life, tmp_path, 
     real_walk = segment._walk
 
     def walk(ctx):  # what a member's move does: shared_vpn.reconcile re-renders the tunnel onto its stack net
-        (rt.paths.stacks / shared_vpn.ID / "compose.yml").write_text(vpn_stack((CORE, "cs-arr")), encoding="utf-8")
+        (rt.paths.stacks / shared_vpn.ID / "compose.yml").write_text(vpn_stack((CORE, "hull-arr")), encoding="utf-8")
         return real_walk(ctx)
 
     monkeypatch.setattr(segment, "_walk", walk)
     monkeypatch.setattr(shared_vpn, "reconcile", lambda ctx, app_id: None)
     run_job(Ctx(rt))
     text = (Path(segment.snapshots(rt.db)[shared_vpn.ID]) / "compose.yml").read_text(encoding="utf-8")
-    assert "cs-arr" not in text and CORE in text
+    assert "hull-arr" not in text and CORE in text
 
 
 def test_the_revert_recreates_the_tunnel_before_its_members(migrated):
@@ -278,17 +278,17 @@ def test_the_revert_recreates_the_tunnel_before_its_members(migrated):
     segment._record_snapshot(rt.db, shared_vpn.ID, snap)
     revert(rt)
     order = recreated(rt)
-    assert order[0] == "cs-vpn" and order[-1] == "cs-traefik"
-    assert sorted(order[1:-1]) == ["cs-loki", "cs-plex", "cs-sonarr"]
-    assert set(rt.docker.inspect_container("cs-vpn-gluetun")["NetworkSettings"]["Networks"]) == {CORE}
+    assert order[0] == "hull-vpn" and order[-1] == "hull-traefik"
+    assert sorted(order[1:-1]) == ["hull-loki", "hull-plex", "hull-sonarr"]
+    assert set(rt.docker.inspect_container("hull-vpn-gluetun")["NetworkSettings"]["Networks"]) == {CORE}
 
 
 def test_revert_names_an_unknown_container_still_attached_and_leaves_the_networks(migrated):
     rt = migrated
-    rt.docker.add_container("rogue", networks=["cs-arr"])
-    with pytest.raises(segment.SegmentRevertError, match="cs-arr still has rogue"):
+    rt.docker.add_container("rogue", networks=["hull-arr"])
+    with pytest.raises(segment.SegmentRevertError, match="hull-arr still has rogue"):
         revert(rt)
-    assert rt.docker.network_inspect("cs-arr") is not None and stack_net.phase(rt.db) == "reverting"
+    assert rt.docker.network_inspect("hull-arr") is not None and stack_net.phase(rt.db) == "reverting"
 
 
 def test_a_failure_mid_restore_leaves_reverting_and_a_second_attempt_finishes(migrated, monkeypatch):
@@ -297,7 +297,7 @@ def test_a_failure_mid_restore_leaves_reverting_and_a_second_attempt_finishes(mi
     state = {"fail": True}
 
     def flaky(project, stack_dir, services, **kw):
-        if str(project) == "cs-plex" and state["fail"]:
+        if str(project) == "hull-plex" and state["fail"]:
             state["fail"] = False
             return ComposeResult(False, 1, ("boom",), 0.0)
         return real(project, stack_dir, services, **kw)
@@ -322,17 +322,17 @@ def test_revert_moves_the_phase_from_reverting_to_reverted(migrated, monkeypatch
 
 
 def test_a_member_that_never_moved_without_a_snapshot_is_recreated_from_its_current_stack(life, tmp_path, monkeypatch):
-    """A rolled_back/pending app detached from the rebuilt cs-observe must reference the new network's id."""
+    """A rolled_back/pending app detached from the rebuilt hull-observe must reference the new network's id."""
     rt = build(life, tmp_path, monkeypatch, only=("loki",))
     install(rt, "loki")
     run_job(Ctx(rt))
-    stack_net.set_app_state(rt.db, "loki", "observe", "cs-observe", "rolled_back")
+    stack_net.set_app_state(rt.db, "loki", "observe", "hull-observe", "rolled_back")
     with rt.db.transaction() as conn:  # pretend its move never took a copy
         conn.execute("DELETE FROM net_segment_state WHERE key = ?", (segment.SNAPSHOTS,))
     rt.docker.calls.clear()
     revert(rt)
-    assert recreated(rt) == ["cs-loki"]
-    assert nets(rt, "loki") == {"cs-observe"} and stack_net.phase(rt.db) == "reverted"
+    assert recreated(rt) == ["hull-loki"]
+    assert nets(rt, "loki") == {"hull-observe"} and stack_net.phase(rt.db) == "reverted"
 
 
 def test_nothing_runs_while_the_phase_is_reverting_or_reverted(migrated):
@@ -497,12 +497,12 @@ def test_a_failed_revert_refuses_and_never_starts_the_finisher(host, monkeypatch
     started: list[str] = []
 
     def boom(rt, ctx):
-        raise segment.SegmentRevertError("cs-arr still has cs-sonarr attached")
+        raise segment.SegmentRevertError("hull-arr still has hull-sonarr attached")
 
     monkeypatch.setattr(segment, "revert", boom)
     monkeypatch.setattr(selfrollback.Systemd, "run_transient", lambda *a: started.append("finisher"))
     ctx = ctx_for(host)
-    with pytest.raises(selfrollback.RollbackRefused, match="did not complete: cs-arr still has cs-sonarr"):
+    with pytest.raises(selfrollback.RollbackRefused, match="did not complete: hull-arr still has hull-sonarr"):
         selfrollback.run_job(ctx, {"ts": RTS, "confirm": True}, host.opt)
     assert started == [] and ctx.steps == ["segment_revert"]
     assert not su.result_file(host.paths, RTS, rollback=True).exists()
@@ -562,7 +562,7 @@ def test_the_rollback_locks_include_the_shared_tunnel_and_fail_closed(host, monk
     """The same list as net.segment (app:vpn in canonical order); an unreadable ledger raises, never [LOCK]."""
     with host.db.transaction() as conn:
         conn.execute("INSERT INTO stack_networks(stack, network, v4_subnet, v4_gateway, created_at)"
-                     " VALUES ('arr','cs-arr','172.30.0.0/24','172.30.0.1','2026-11-22T10:00:00Z')")  # fmt: skip
+                     " VALUES ('arr','hull-arr','172.30.0.0/24','172.30.0.1','2026-11-22T10:00:00Z')")  # fmt: skip
     records.upsert_app(host.db, "sonarr", options={}, exposure="internal", auth_mode="none")
     records.mark_installed(host.db, "sonarr", 1)
     records.upsert_app(host.db, "zulu", options={}, exposure="internal", auth_mode="none")
@@ -583,7 +583,7 @@ def test_the_rollback_locks_include_the_shared_tunnel_and_fail_closed(host, monk
 def test_a_rollback_on_a_segmented_host_takes_the_network_and_app_locks(host):
     with host.db.transaction() as conn:
         conn.execute("INSERT INTO stack_networks(stack, network, v4_subnet, v4_gateway, created_at)"
-                     " VALUES ('arr','cs-arr','172.30.0.0/24','172.30.0.1','2026-11-22T10:00:00Z')")  # fmt: skip
+                     " VALUES ('arr','hull-arr','172.30.0.0/24','172.30.0.1','2026-11-22T10:00:00Z')")  # fmt: skip
     records.upsert_app(host.db, "sonarr", options={}, exposure="internal", auth_mode="none")
     records.mark_installed(host.db, "sonarr", 1)
     want = ["self_update", "network", "app:sonarr", "app:traefik", f"app:{shared_vpn.ID}"]  # the tunnel's lock too
@@ -706,7 +706,7 @@ class RacingJobCtx(Ctx):
 def _segmented(host):
     with host.db.transaction() as conn:
         conn.execute("INSERT INTO stack_networks(stack, network, v4_subnet, v4_gateway, created_at)"
-                     " VALUES ('arr','cs-arr','172.30.0.0/24','172.30.0.1','2026-11-22T10:00:00Z')")  # fmt: skip
+                     " VALUES ('arr','hull-arr','172.30.0.0/24','172.30.0.1','2026-11-22T10:00:00Z')")  # fmt: skip
     records.upsert_app(host.db, "sonarr", options={}, exposure="internal", auth_mode="none")
     records.mark_installed(host.db, "sonarr", 1)
 

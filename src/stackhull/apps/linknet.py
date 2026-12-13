@@ -1,10 +1,10 @@
-"""Link networks: private bridges a closed set of bundled apps share beside the CS network.
+"""Link networks: private bridges a closed set of bundled apps share beside the StackHull network.
 
 Pure: no Docker, no disk. A manifest's main container may declare ``link_networks`` (names from ``NAMES``) and
 ``on_default_network: false``; the registry allows that only for ``registry.LINK_NETWORK_ALLOWED``. A sidecar
 may declare ``link_networks`` too (a metrics exporter), only for ``registry.SIDECAR_LINK_NETWORK_ALLOWED``
-and always beside the CS network. The manager creates each network as ``cs-<name>`` (``lifecycle/link_net``); the
-render attaches the container to it with the same aliases it has on the CS network, so link hooks keep reaching a
+and always beside the StackHull network. The manager creates each network as ``hull-<name>`` (``lifecycle/link_net``); the
+render attaches the container to it with the same aliases it has on the StackHull network, so link hooks keep reaching a
 provider by its app id.
 """
 
@@ -24,12 +24,12 @@ PREFIX = naming.PREFIX
 
 
 def docker_name(name: str, prefix: str = PREFIX) -> str:
-    """Return the Docker network name of link network ``name``: ``cs-<name>`` (the smoke passes its own prefix)."""
+    """Return the Docker network name of link network ``name``: ``hull-<name>`` (the smoke passes its own prefix)."""
     return f"{prefix}{name}"
 
 
 def labels(name: str) -> dict[str, str]:
-    """Return the labels CS puts on link network ``name``; both mark it as one CS made for that name."""
+    """Return the labels StackHull puts on link network ``name``; both mark it as one StackHull made for that name."""
     return {MANAGED_LABEL: "true", NETWORK_LABEL: f"link:{name}"}
 
 
@@ -50,7 +50,7 @@ def declared(m: Any) -> tuple[str, ...]:
 
 
 def on_cs(m: Any, key: str, exposure: str) -> bool:
-    """Say whether container ``key`` is on the CS network: by default, and always when not ``internal``.
+    """Say whether container ``key`` is on the StackHull network: by default, and always when not ``internal``.
 
     A ``domain`` or ``lan`` exposure keeps it there, so Traefik's ``http://<id>:<port>`` backend still resolves.
     """

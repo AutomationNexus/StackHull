@@ -2,7 +2,7 @@ import { expect, test } from './fixtures'
 
 // On the seeded instance, which has a domain: the Store says where each app will live, and an app installs on the
 // domain by default. An app with no login of its own can no longer take a LAN port (so the no-login warning is
-// never offered), and one with its own login starts behind the CS sign-in and says it switches once CS confirms it.
+// never offered), and one with its own login starts behind the StackHull sign-in and says it switches once StackHull confirms it.
 // Nothing is installed.
 const NO_LOGIN = /has no login of its own, and a LAN port skips the StackHull sign-in: anyone on your network can open it/
 
@@ -12,14 +12,14 @@ test('@fake-only the stack dialog says where each app will live', async ({ page 
   const dialog = page.getByRole('dialog', { name: 'Install Arr automation' })
   const where = dialog.locator('.app-where')
   await expect(where.first()).toBeVisible()
-  // a member with its own login starts behind the CS sign-in ("Securing…"), so a LAN label is fine here too
+  // a member with its own login starts behind the StackHull sign-in ("Securing…"), so a LAN label is fine here too
   for (const text of await where.allTextContents()) expect(text).toMatch(/^(Domain|LAN|Internal)$/)
   await expect(dialog.getByText('Needs a domain')).toHaveCount(0) // this host has a domain
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toBeHidden()
 })
 
-test('@fake-only the install dialog offers no LAN port for an app with no login and keeps it behind the CS sign-in', async ({ page }) => {
+test('@fake-only the install dialog offers no LAN port for an app with no login and keeps it behind the StackHull sign-in', async ({ page }) => {
   const listed = page.waitForResponse((r) => r.url().includes('/api/apps?installed=false') && r.ok())
   await page.goto('/store')
   const { apps } = (await (await listed).json()) as { apps: { id: string }[] }
@@ -47,7 +47,7 @@ test('@fake-only the install dialog renders the internal_ports_closed risk throu
     const resp = await route.fetch()
     const json = await resp.json() as { exposure: Record<string, unknown> }
     json.exposure.mode = 'lan'
-    json.exposure.url = 'http://cs.example.com:7878'
+    json.exposure.url = 'http://hull.example.com:7878'
     json.exposure.lan_risk_messages = {
       internal_ports_closed: 'Radarr would stop publishing host ports 7878/tcp on internal, where it is reachable only inside its stack.',
     }
@@ -64,7 +64,7 @@ test('@fake-only the install dialog renders the internal_ports_closed risk throu
   await expect(dialog).toBeHidden()
 })
 
-test('@fake-only the install dialog starts an own-login app behind the CS sign-in and switches it once verified', async ({ page }) => {
+test('@fake-only the install dialog starts an own-login app behind the StackHull sign-in and switches it once verified', async ({ page }) => {
   const listed = page.waitForResponse((r) => r.url().includes('/api/apps?installed=false') && r.ok())
   await page.goto('/store')
   const { apps } = (await (await listed).json()) as { apps: { id: string }[] }

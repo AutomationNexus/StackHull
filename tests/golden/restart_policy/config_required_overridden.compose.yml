@@ -1,11 +1,11 @@
-name: cs-restartpolicy
+name: hull-restartpolicy
 networks:
   stackhull:
     external: true
     name: stackhull
 services:
   restartpolicy:
-    container_name: cs-restartpolicy
+    container_name: hull-restartpolicy
     depends_on:
       restartpolicy-plain:
         condition: service_started
@@ -16,7 +16,7 @@ services:
       io.stackhull.app: restartpolicy
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:a4e807aa5fa2ba142e425858ab63167987c9854ceaca886e3325f8abceb069a9
+      io.stackhull.render-hash: sha256:fffc3719e508d6be19638b3a4a1861c2318af9ec0cb753303e2f50ed3e040ff8
       io.stackhull.rev: '1'
       io.stackhull.service: restartpolicy
       io.stackhull.tag: '1'
@@ -55,13 +55,13 @@ services:
   restartpolicy-plain:
     cap_drop:
     - ALL
-    container_name: cs-restartpolicy-plain
+    container_name: hull-restartpolicy-plain
     image: example.com/restartpolicy-plain@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: restartpolicy
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:a4e807aa5fa2ba142e425858ab63167987c9854ceaca886e3325f8abceb069a9
+      io.stackhull.render-hash: sha256:fffc3719e508d6be19638b3a4a1861c2318af9ec0cb753303e2f50ed3e040ff8
       io.stackhull.rev: '1'
       io.stackhull.service: restartpolicy-plain
       io.stackhull.tag: '1'
@@ -88,13 +88,13 @@ services:
   restartpolicy-worker:
     cap_drop:
     - ALL
-    container_name: cs-restartpolicy-worker
+    container_name: hull-restartpolicy-worker
     image: example.com/restartpolicy-worker@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: restartpolicy
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:a4e807aa5fa2ba142e425858ab63167987c9854ceaca886e3325f8abceb069a9
+      io.stackhull.render-hash: sha256:fffc3719e508d6be19638b3a4a1861c2318af9ec0cb753303e2f50ed3e040ff8
       io.stackhull.rev: '1'
       io.stackhull.service: restartpolicy-worker
       io.stackhull.tag: '1'

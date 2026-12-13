@@ -174,7 +174,7 @@ def test_a_running_from_at_the_transfer_refuses(env, monkeypatch):
 
     def transfer_spy(ctx, run):
         calls["n"] += 1
-        monkeypatch.setattr(switch, "_running", lambda rt, a: ["cs-olddesk-main"] if a == "olddesk" else [])
+        monkeypatch.setattr(switch, "_running", lambda rt, a: ["hull-olddesk-main"] if a == "olddesk" else [])
         try:
             return real_transfer(ctx, run)
         finally:

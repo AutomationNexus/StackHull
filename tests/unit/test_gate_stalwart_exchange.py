@@ -740,7 +740,7 @@ def test_g1_exchange_op(doc, line, rc, serve, pwfile, capsys):
     import json
 
     s = serve(lambda h, b: reply(h, 200, json.dumps(doc).encode(), {"Content-Type": "application/json"}))
-    got = G1.main(["--url", f"http://127.0.0.1:{s.port}", "--user", "cs-admin@example.com", "--pwfile", pwfile, "exchange"])
+    got = G1.main(["--url", f"http://127.0.0.1:{s.port}", "--user", "hull-admin@example.com", "--pwfile", pwfile, "exchange"])
     out = capsys.readouterr().out
     assert got == rc and line in out and PW not in out
     assert "x:Exchange/get" in s.seen[0]["body"].decode()
@@ -748,6 +748,6 @@ def test_g1_exchange_op(doc, line, rc, serve, pwfile, capsys):
 
 def test_g1_exchange_op_does_not_hide_a_401_as_unreadable(serve, pwfile, capsys):
     s = serve(lambda h, b: reply(h, 401, b"{}"))
-    got = G1.main(["--url", f"http://127.0.0.1:{s.port}", "--user", "cs-admin@example.com", "--pwfile", pwfile, "exchange"])
+    got = G1.main(["--url", f"http://127.0.0.1:{s.port}", "--user", "hull-admin@example.com", "--pwfile", pwfile, "exchange"])
     out = capsys.readouterr().out
     assert got == 1 and "unreadable" not in out and out.startswith("NO") and PW not in out

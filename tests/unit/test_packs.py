@@ -148,7 +148,7 @@ def test_untrusted_and_changed_hash_are_refused(tmp_path, no_safety):
     build_pack(root, trust=False)
     state = load_packs(root, bundled_ids=set())
     assert state.manifests == {} and state.packs == ()
-    assert any("not trusted" in p and "cs pack trust demo" in p for p in state.problems)
+    assert any("not trusted" in p and "hull pack trust demo" in p for p in state.problems)
 
     write_trust(root, {"demo": "0" * 64})
     state = load_packs(root, bundled_ids=set())
@@ -421,7 +421,7 @@ def test_check_packs_states():
 
     failed = check_packs(ctx(PackState(dir="/p", problems=("demo: broken",))))
     assert failed is not None and failed.status == "fail"
-    assert "demo: broken" in failed.summary and failed.hint == "Run: cs pack list"
+    assert "demo: broken" in failed.summary and failed.hint == "Run: hull pack list"
 
 
 def test_unpack_returns_a_directory_unchanged(tmp_path):

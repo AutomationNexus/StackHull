@@ -174,7 +174,7 @@ def classify(run: ProbeRun, v6_mode: str, host_egress: bool | None = None) -> Ch
         if host_egress is False:
             return CheckResult(
                 cid, "warn", "this host has no IPv6 egress, so containers cannot have it either",
-                "to turn container IPv6 off run `cs setup --v6-mode off`, or fix the host's IPv6", data,
+                "to turn container IPv6 off run `hull setup --v6-mode off`, or fix the host's IPv6", data,
             )
         hint = (
             "the prefix does not route back to the host; add the return route"
@@ -195,7 +195,7 @@ def _check(libc: str):
         net = ctx.settings.network
         if net.v6_mode != "off" and ctx.docker.network_inspect(net.name) is None:
             return CheckResult(f"ipv6.probe.{libc}", "warn", "skipped: the network does not exist",
-                               "cs setup", {"skipped": True})  # fmt: skip
+                               "hull setup", {"skipped": True})  # fmt: skip
         run = run_probe(ctx.docker, libc, ctx.settings)
         out = run.output or {}
         host = None

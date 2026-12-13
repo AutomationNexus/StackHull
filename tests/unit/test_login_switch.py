@@ -86,24 +86,24 @@ def test_a_stored_plain_sso_still_renders_the_bypass_router():
     m = Registry.load().get("better-ccflare")
     assert m.effective_auth_mode("sso") == "sso+bypass"
     routers = _routers(m, "sso")
-    assert routers["app-better-ccflare"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
+    assert routers["app-better-ccflare"]["middlewares"] == ["hull-hsts@file", "hull-sso@file"]
     assert "app-better-ccflare-bypass" in routers
 
 
 def test_only_the_bypass_mode_renders_the_bypass_router():
     m = Registry.load().get("better-ccflare")
     strict = _routers(m, "sso+strict")
-    assert strict["app-better-ccflare"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
+    assert strict["app-better-ccflare"]["middlewares"] == ["hull-hsts@file", "hull-sso@file"]
     assert "app-better-ccflare-bypass" not in strict
     bypass = _routers(m, "sso+bypass")  # the opt-in mode keeps its bypass router
     assert "app-better-ccflare-bypass" in bypass
-    assert _routers(m, "app")["app-better-ccflare"]["middlewares"] == ["cs-hsts@file", "cs-strip@file"]
+    assert _routers(m, "app")["app-better-ccflare"]["middlewares"] == ["hull-hsts@file", "hull-strip@file"]
 
 
 def test_a_stored_bypass_on_an_app_without_paths_renders_plain_sso():
     m = Registry.load().get("heimdall")
     routers = _routers(m, "sso+bypass")
-    assert routers["app-heimdall"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"] and "app-heimdall-bypass" not in routers
+    assert routers["app-heimdall"]["middlewares"] == ["hull-hsts@file", "hull-sso@file"] and "app-heimdall-bypass" not in routers
 
 
 def test_a_mode_the_app_never_allows_is_still_refused():

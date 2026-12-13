@@ -76,7 +76,7 @@ def _reapply(rt: Any, *app_ids: str) -> None:
     """Make each app's live stack-network joins match its links; a failure never fails the hook."""
     for app_id in dict.fromkeys(app_ids):
         _reapply_one(rt, app_id)
-    stack_net.request_vpn_redeploy(rt, app_ids)  # a VPN member's nets change in the cs-vpn render only
+    stack_net.request_vpn_redeploy(rt, app_ids)  # a VPN member's nets change in the hull-vpn render only
 
 
 class LinkError(Exception):
@@ -441,7 +441,7 @@ class _Sync:
         new = options.new_containers(m, active) if active is not None else []
         added = " (added by a StackHull update)" if entry.container in new else ""
         return (f"{prov}: its {entry.container}{UNDEPLOYED}{added}; "
-                f"redeploy {prov} (cs redeploy {prov}) and this syncs")  # fmt: skip
+                f"redeploy {prov} (hull redeploy {prov}) and this syncs")  # fmt: skip
 
     def apply(self, row: sqlite3.Row) -> tuple[str, str | None, int, Any, list[ManagedRef]]:
         cons, prov, cap = row["consumer"], row["provider"], row["capability"]
@@ -545,7 +545,7 @@ def sync(ctx: Any, scope: dict[str, Any] | None = None, *, force_secrets: bool =
             # its restart is its join, which a link sync never runs: the new config is written but not
             # loaded, so the link stays pending (no last_sync) and is synced again once the join's gate passed
             ctx.log(f"{cons} has not joined the shared VPN yet: restart skipped; its redeploy "
-                    f"(cs redeploy {cons}) joins it and loads the new config")  # fmt: skip
+                    f"(hull redeploy {cons}) joins it and loads the new config")  # fmt: skip
             done = [(r, "deferred", JOIN_DEFERRED, w, refs) if s == "ok" else (r, s, e, w, refs)
                     for r, s, e, w, refs in done]  # fmt: skip
         elif restart and (why := _restart(st, cons)):
@@ -1151,7 +1151,7 @@ def needs_attention(status: str, last_error: str | None) -> bool:
     A ``pending`` row carrying no error has not been attempted yet (it was created before its first hook, or it was
     seen by a scoped sync or by the doctor running beside one), so it is not a failure. A ``pending`` row carrying an
     error is one that did not sync cleanly, unless that error is exactly a deferral, compared by equality. The
-    doctor's ``links.status`` check and ``cs links sync`` both read this rule, so they agree on what is intended.
+    doctor's ``links.status`` check and ``hull links sync`` both read this rule, so they agree on what is intended.
     """
     if status in LINK_OK:
         return False
@@ -1183,7 +1183,7 @@ def check_links(ctx: CheckContext) -> CheckResult | None:
             return CheckResult(CHECK, "ok", "no auto link is configured")
         return CheckResult(CHECK, "ok", f"every one of the {len(found)} auto link(s) is ok or intended")
     parts = [_link_text(r) for r in bad + warn]
-    hint = ("fix the app's error and run cs links sync (or open the app's Connections tab); a link kept after a "
+    hint = ("fix the app's error and run hull links sync (or open the app's Connections tab); a link kept after a "
             "failed unlink, or no longer declared, names the entries the consumer still holds — a sync never "
             f"clears it: {kept.ADVICE}; "
             "a conflict or an exists-unmanaged entry is adopted with Take over in the panel, "

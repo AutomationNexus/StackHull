@@ -47,7 +47,7 @@ def test_a_networks_gateway_is_never_trusted():
 
 
 def test_a_core_network_without_a_recorded_gateway_still_leaves_its_gateway_out():
-    # `cs setup` records the subnets only; the network is created on each subnet's first address all the same
+    # `hull setup` records the subnets only; the network is created on each subnet's first address all the same
     s = settings(network={"v4_subnet": "172.30.0.0/24", "v6_subnet": "2001:db8:30::/64"})
     assert s.network.v4_gateway is None and s.network.v6_gateway is None
     assert app_trusted_cidrs(s) == tuple(CORE)

@@ -2,7 +2,7 @@
 
 Allowed only from ``applied``. A pinned ``pre-finalize`` backup comes first; then the recorded v1 units
 and the pipx install go, the snapshot goes, the v1 state root is kept and listed (it holds v1 secrets),
-``cognitivesystems`` links to ``cs`` when nothing else provides it, and the panel port moves to 8800 only
+``cognitivesystems`` links to the current command when nothing else provides it, and the panel port moves to 8800 only
 when asked. An install layout that is not a pipx venv is listed with its command, never guessed at. Not
 cancellable. Afterwards the run is ``finalized``: rollback, the update hold and the extra image keeps end.
 """
@@ -18,6 +18,7 @@ from typing import Any
 
 from stackhull.core.atomic import atomic_write
 from stackhull.core.jobs import JobContext, register_kind
+from stackhull.core import naming
 from stackhull.core.paths import DEFAULT_CONFIG
 from stackhull.core.systemd import Systemd
 from stackhull.core.unit import UNIT_NAME
@@ -83,11 +84,11 @@ def _install(env: Env, run: Callable[[list[str]], int]) -> str:
 
 
 def _link(env: Env, link_dir: Path) -> bool:
-    """Add ``cognitivesystems`` -> ``cs`` unless something already provides the name."""
+    """Add ``cognitivesystems`` -> the current command unless something already provides the name."""
     dest = link_dir / "cognitivesystems"
     if env.host.which("cognitivesystems") or dest.exists() or dest.is_symlink():
         return False
-    dest.symlink_to(link_dir / "cs")
+    dest.symlink_to(link_dir / naming.CLI)
     return True
 
 
@@ -120,7 +121,7 @@ def _space(env: Env) -> None:
         return
     if free < need:
         msg = (f"the pre-finalize backup needs about {gb(need)} ({need} bytes) on the backup target {target}, "
-               f"{gb(free)} ({free} bytes) free: {FIX.replace('the dry-run', 'cs migrate --finalize')}; "
+               f"{gb(free)} ({free} bytes) free: {FIX.replace('the dry-run', 'hull migrate --finalize')}; "
                "the migration stays applied")  # fmt: skip
         env.ctx.log(msg)
         raise StepError("disk_space", msg)

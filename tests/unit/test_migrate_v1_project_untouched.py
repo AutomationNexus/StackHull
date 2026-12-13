@@ -54,13 +54,13 @@ def real(boxes):
 
 
 def test_v1_verbs_act_only_on_the_v1_project():
-    boxes = {"Old": Box({LABEL: V1_PROJECT}), "cs-x": Box({LABEL: "cs-x"}), "bare": Box({})}
+    boxes = {"Old": Box({LABEL: V1_PROJECT}), "hull-x": Box({LABEL: "hull-x"}), "bare": Box({})}
     d = real(boxes)
     d.v1_stop("Old")
     d.v1_start("Old")
     d.v1_remove("Old")
     assert boxes["Old"].calls == [("stop", 30), ("start",), ("remove", {"v": False, "force": False})]
-    for name in ("cs-x", "bare"):
+    for name in ("hull-x", "bare"):
         for verb in (d.v1_stop, d.v1_start, d.v1_remove):
             with pytest.raises(UnmanagedRefused):
                 verb(name)
@@ -127,7 +127,7 @@ def assert_v1_project_untouched(x, before_net, before_names, state_tree, extra=(
     plan_names = {e["v1_container"] for e in [x.app, *x.app["sidecars"]]} | set(extra)
     for c in x.docker.calls[x.mark :]:
         if c.method.startswith("compose_"):
-            assert str(c.args["project"]).startswith("cs-"), c  # never the v1 project
+            assert str(c.args["project"]).startswith("hull-"), c  # never the v1 project
         assert not c.method.startswith(("network_create", "network_remove", "network_connect", "network_disconnect")), c
         assert "volume" not in c.method, c
         if c.method in ("v1_remove", "v1_stop", "v1_start"):
@@ -162,7 +162,7 @@ def test_network_never_removed_or_recreated(world):
     s05_cutover.do(world.env)
     assert not [c for c in world.docker.calls[world.mark :] if c.method.startswith(("network_create", "network_remove", "network_connect", "network_disconnect"))]
     assert_v1_project_untouched(world, *before)
-    assert project_names(world.docker) == ["keep-other"]  # the plan's containers moved to cs-<id>
+    assert project_names(world.docker) == ["keep-other"]  # the plan's containers moved to hull-<id>
 
 
 def test_v1_project_untouched_after_a_health_gate_failure_and_the_scoped_restore(world, monkeypatch):
@@ -211,7 +211,7 @@ def test_restore_composes_down_only_the_new_project(world, monkeypatch):
     with pytest.raises(StepError):
         s05_cutover.do(world.env)
     downs = [c for c in world.docker.calls if c.method == "compose_down"]
-    assert [str(c.args["project"]) for c in downs] == ["cs-alpha"]
+    assert [str(c.args["project"]) for c in downs] == ["hull-alpha"]
 
 
 def test_a_foreign_project_container_is_refused_by_the_v1_verbs(world):
@@ -265,7 +265,7 @@ def test_edge_restore_after_a_failed_route_recreates_only_the_edge(edge_x, monke
     s06_edge.undo(edge_x.env)
     assert_v1_project_untouched(edge_x, *before, extra=EDGE_NAMES)
     assert [c.args["service"] for c in edge_x.docker.calls if c.method == "v1_scoped_up_no_deps"] == ["traefik_cert_dumper"]
-    assert [str(c.args["project"]) for c in edge_x.docker.calls if c.method == "compose_down"] == []  # no cs-traefik stack yet
+    assert [str(c.args["project"]) for c in edge_x.docker.calls if c.method == "compose_down"] == []  # no hull-traefik stack yet
 
 
 def test_removals_and_their_undo_touch_only_the_listed_containers(edge_x):

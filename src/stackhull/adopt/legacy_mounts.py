@@ -74,15 +74,15 @@ def apps_of(binds: list[LegacyBind]) -> list[str]:
 
 
 def redeploy_lines(apps: list[str], containers: list[str] | None = None) -> list[str]:
-    """Return the operator's next steps: one ``cs redeploy`` per app, then the purge.
+    """Return the operator's next steps: one ``hull redeploy`` per app, then the purge.
 
     Containers without an app label cannot be named by app; with no app ids at all they are listed
     so the operator can find the app that owns each.
     """
-    lines = [f"cs redeploy {app}" for app in sorted(apps)]
+    lines = [f"hull redeploy {app}" for app in sorted(apps)]
     if not lines:
         lines = [f"redeploy the app that owns container {name}" for name in sorted(containers or [])]
-    return lines + ["then `cs adopt --purge-old`"]
+    return lines + ["then `hull adopt --purge-old`"]
 
 
 def check_legacy_mounts(ctx: CheckContext, *, root: Path | str = ROOT) -> CheckResult | None:
@@ -104,7 +104,7 @@ def check_legacy_mounts(ctx: CheckContext, *, root: Path | str = ROOT) -> CheckR
     apps = apps_of(binds)
     names = ", ".join(sorted({b.container for b in binds}))
     containers = sorted({b.container for b in binds})
-    hint = "; ".join(f"cs redeploy {a}" for a in apps) or "redeploy the app that owns each container listed"
+    hint = "; ".join(f"hull redeploy {a}" for a in apps) or "redeploy the app that owns each container listed"
     return CheckResult(
         CHECK_ID, "warn",
         f"{len(binds)} container(s) still mount {old} and cannot start again after a restart or "

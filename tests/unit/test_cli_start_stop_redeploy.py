@@ -1,4 +1,4 @@
-"""``cs start``, ``cs stop`` and ``cs redeploy`` through the local API."""
+"""``hull start``, ``hull stop`` and ``hull redeploy`` through the local API."""
 
 from __future__ import annotations
 

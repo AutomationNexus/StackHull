@@ -145,7 +145,7 @@ def test_start_lock_takes_network_first_only_when_a_network_would_be_created(grt
     assert stack_net.creates_network(grt, "firefox") is False  # its stack network exists
     assert redeploy._start_lock({"app": "firefox"}, grt) == ["app:firefox"]
     real = grt.docker.network_inspect
-    monkeypatch.setattr(grt.docker, "network_inspect", lambda n: None if n == "cs-remote" else real(n))
+    monkeypatch.setattr(grt.docker, "network_inspect", lambda n: None if n == "hull-remote" else real(n))
     assert stack_net.creates_network(grt, "firefox") is True
     assert redeploy._start_lock({"app": "firefox"}, grt)[:2] == ["network", "app:firefox"]
 

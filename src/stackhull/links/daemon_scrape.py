@@ -1,11 +1,11 @@
-"""Prometheus scrapes the daemon: ``scrape/cs-daemon.yml`` plus its credential file.
+"""Prometheus scrapes the daemon: ``scrape/hull-daemon.yml`` plus its credential file.
 
 Notes
 -----
 The daemon is not an app, so no ``link_metrics`` hook can write its scrape file. This module writes the same two files
 that hook writes (credential first, as ``link_metrics`` does), straight into Prometheus's ``stack`` files root through
 a Prometheus hook context. The secret ``metrics_scrape_token`` lives in the ordinary ``SecretStore``; its only copy
-outside ``secrets/`` is ``scrape/cs-daemon.cred`` (0640). The scrape file names that file and never holds the value.
+outside ``secrets/`` is ``scrape/hull-daemon.cred`` (0640). The scrape file names that file and never holds the value.
 The bearer is valid only for ``GET /api/metrics`` (``api/deps.py``).
 
 Whatever stops the sync (an unreadable secret, no bridge endpoint, a token a header cannot hold) removes both files, so

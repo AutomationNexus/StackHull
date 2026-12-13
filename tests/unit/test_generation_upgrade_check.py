@@ -33,7 +33,7 @@ def test_generation_zero_stalwart_is_ok_with_the_upgrade_notice(tmp_path):
     r = gc.check_generation_upgrade(_ctx(db))
     assert r.status == "ok"  # a supported state is never a warning
     assert "stalwart: generation 0 installed" in r.summary
-    assert "upgrade to Stalwart 1.2.x available: cs app upgrade stalwart" in r.summary
+    assert "upgrade to Stalwart 1.2.x available: hull app upgrade stalwart" in r.summary
     assert r.data["apps"]["stalwart"] == {"installed": 0, "newest": 1}
 
 
@@ -79,7 +79,7 @@ def test_a_done_upgrade_past_seven_days_warns_to_finalize(tmp_path):
     db = _db(tmp_path)
     rid = _done(db, _ago(days=8))
     r = gc.check_generation_upgrade(_ctx(db))
-    assert r.status == "warn" and "finalize or roll back: cs app upgrade stalwart --finalize" in r.summary
+    assert r.status == "warn" and "finalize or roll back: hull app upgrade stalwart --finalize" in r.summary
     upgrade_state.mark_finalized(db, rid)  # finalized: the nag ends
     r = gc.check_generation_upgrade(_ctx(db))
     assert r.status == "ok" and "newest generation" in r.summary

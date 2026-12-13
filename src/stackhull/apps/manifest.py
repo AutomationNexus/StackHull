@@ -61,7 +61,7 @@ SECRET_SLOT = "{secret}"  # where ``ProvideAuth.value`` takes the provider's sec
 _STATUS_CLASSES = frozenset({"2xx", "3xx", "4xx"})
 # pydantic puts the union tag after an index in a location; drop it for readability
 _MOUNT_KINDS = frozenset({"config", "data", "files", "certs", "state", "host", "config_root"})
-# state-dir sub-paths a built-in app may mount; never secrets, cs.db, local-token or stacks
+# state-dir sub-paths a built-in app may mount; never secrets, hull.db, local-token or stacks
 STATE_MOUNT_SUBPATHS = frozenset({"traefik", "certs"})
 
 # an explicit config-dir owner: numeric UID and GID, e.g. "2000:2000"
@@ -357,7 +357,7 @@ def _num(version: str | None) -> tuple[int, ...] | None:
 class NotesSource(_Model):
     """Where StackHull reads the app's own release notes: its GitHub repository's releases.
 
-    Reading is user-triggered (the panel's notes disclosure, or ``cs updates notes``), never the schedule.
+    Reading is user-triggered (the panel's notes disclosure, or ``hull updates notes``), never the schedule.
     The address is ``https://api.github.com`` and the repository is validated, so a manifest cannot point
     StackHull at another host.
     """
@@ -920,7 +920,7 @@ class SecretSpec(_Model):
     # to be rotatable, and only while the app ships a ``rotate`` hook (#31); explicit false: rotate and reset answer
     # 409 not_rotatable, ``current`` stays allowed.
     rotatable: bool | None = None
-    one_shot: bool = False  # an install input, rendered ${CS_SECRET__<NAME>:-} and deleted after readback
+    one_shot: bool = False  # an install input, rendered ${HULL_SECRET__<NAME>:-} and deleted after readback
     unless_secret: Annotated[str, Field(pattern=_SECRET_RE.pattern)] | None = None  # one_shot: not asked once it exists
     from_: Annotated[str, Field(pattern=_SECRET_RE.pattern)] | None = Field(default=None, alias="from")
     algo: Literal["bcrypt", "argon2id"] | None = None  # derived only: the hash of ``from``
@@ -1174,7 +1174,7 @@ class MediaNeeds(_Model):
 class VpnSharedSpec(_Model):
     """The fixed in-namespace port moves of the main container on the shared VPN.
 
-    ``ports`` maps a port the image listens on to the one it uses in ``cs-vpn-gluetun``'s namespace;
+    ``ports`` maps a port the image listens on to the one it uses in ``hull-vpn-gluetun``'s namespace;
     ``env`` is the image's own setting that makes it listen there, and ``args`` the command flags appended to
     main's command for an image that reads its port from a flag only. Applied only in shared mode, always.
     ``image_healthcheck`` replaces main's there: ``disable`` for an image whose HEALTHCHECK hard-codes the old port.
@@ -1320,9 +1320,12 @@ class SettingSpec(_Model):
 
 
 class ExtraEnvSpec(_Model):
-    """Opt in to operator-added environment variables the manifest does not declare."""
+    """Operator-added environment variables the manifest does not declare.
 
-    enabled: bool = False
+    On for every app; a manifest whose image cannot be customised safely opts out with ``enabled: false``.
+    """
+
+    enabled: bool = True
     container: str = "main"
 
 
@@ -1430,7 +1433,7 @@ class AppManifest(_Model):
 
     @property
     def vpn_sidecars(self) -> dict[str, SidecarSpec]:
-        """The sidecars that move onto ``cs-<app>-vpn`` when the app is VPN-routed.
+        """The sidecars that move onto ``hull-<app>-vpn`` when the app is VPN-routed.
 
         A sidecar on a link network (a metrics exporter) is not one: it stays on the StackHull network and its link
         network in both VPN states, and reaches main by its alias through gluetun.

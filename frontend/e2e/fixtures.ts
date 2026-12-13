@@ -4,13 +4,13 @@ import { expect, test, type Browser, type Page } from '@playwright/test'
 
 /** Read a secret the test server generated at start (0600 file; never committed, never printed). */
 export function stateFile(instance: 'fresh' | 'seeded' | 'visual-seeded', name: string): string {
-  const dir = process.env.CS_E2E_STATE_DIR
-  if (!dir) throw new Error('CS_E2E_STATE_DIR is not set (playwright.config.ts sets it for the local server)')
+  const dir = process.env.HULL_E2E_STATE_DIR
+  if (!dir) throw new Error('HULL_E2E_STATE_DIR is not set (playwright.config.ts sets it for the local server)')
   return readFileSync(join(dir, instance, name), 'utf8').trim()
 }
 
-export const ADMIN_USER = process.env.CS_E2E_ADMIN_USER ?? 'e2e-admin'
-export const adminPassword = () => process.env.CS_E2E_ADMIN_PASSWORD ?? stateFile('seeded', 'e2e-admin-password')
+export const ADMIN_USER = process.env.HULL_E2E_ADMIN_USER ?? 'e2e-admin'
+export const adminPassword = () => process.env.HULL_E2E_ADMIN_PASSWORD ?? stateFile('seeded', 'e2e-admin-password')
 
 /** A new login in its own context: its re-auth window is empty, and logging out leaves the shared session alone. */
 export async function freshSession(browser: Browser, baseURL: string | undefined): Promise<Page> {
@@ -47,7 +47,7 @@ export async function reauthIfAsked(page: Page) {
 
 /** An absolute POSIX path under the run's temp dir (the server strips the drive letter on Windows). */
 export function tempRoot(name: string): string {
-  const dir = (process.env.CS_E2E_STATE_DIR ?? '').split(String.fromCharCode(92)).join('/').replace(/^[A-Za-z]:/, '')
+  const dir = (process.env.HULL_E2E_STATE_DIR ?? '').split(String.fromCharCode(92)).join('/').replace(/^[A-Za-z]:/, '')
   return `/${dir}/${name}`.replace(/\/+/g, '/')
 }
 export { expect, test }

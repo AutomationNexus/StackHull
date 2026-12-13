@@ -71,7 +71,7 @@ class Listeners(BaseModel):
 
 
 class SystemInfo(BaseModel):
-    """``cs status`` plus the listeners."""
+    """``hull status`` plus the listeners."""
 
     version: str
     state_dir: str
@@ -104,7 +104,7 @@ class DoctorCounts(BaseModel):
 
 
 class Doctor(BaseModel):
-    """The ``cs doctor --json`` document."""
+    """The ``hull doctor --json`` document."""
 
     version: int
     checks: list[CheckOut]

@@ -7,7 +7,7 @@ import { res, stubFetch } from '../../test/helpers'
 import { Doctor } from './Doctor'
 
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -21,7 +21,7 @@ const doc = (checks: Schemas['CheckOut'][]): Schemas['Doctor'] => ({
 const show = () => render(<MemoryRouter><Doctor /></MemoryRouter>)
 const CHECKS = [
   check('storage.roots', 'ok', 'roots are writable'),
-  check('ipv6.accept_ra', 'warn', 'accept_ra is off', 'cs doctor --fix ipv6.accept_ra'),
+  check('ipv6.accept_ra', 'warn', 'accept_ra is off', 'hull doctor --fix ipv6.accept_ra'),
   check('apps.drift', 'warn', 'drift: a (digest); b (extra)', 'redeploy a, b to restore the managed state', {
     apps: { a: ['digest'], b: ['extra'] },
   }),
@@ -65,7 +65,7 @@ test('the apps.drift row links each app to its detail page', async () => {
 test('a CLI-only fix is shown as the command text and is not a button', async () => {
   stubFetch({ 'POST /api/system/doctor': res(doc(CHECKS)) })
   show()
-  const cmd = await screen.findByText('cs doctor --fix ipv6.accept_ra')
+  const cmd = await screen.findByText('hull doctor --fix ipv6.accept_ra')
   expect(cmd.tagName).toBe('CODE')
   expect(screen.queryByRole('button', { name: /fix/i })).toBeNull()
   expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Run again'])
@@ -90,11 +90,11 @@ test('an unknown doctor key renders as an ordinary row in its own group', async 
   expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Run again'])
 })
 
-test('a cs hint is text in its row, not a button or a link', async () => {
+test('a hull hint is text in its row, not a button or a link', async () => {
   stubFetch({ 'POST /api/system/doctor': res(doc(CHECKS)) })
   show()
   const row = within((await screen.findAllByRole('row', { name: /ipv6\.accept_ra/ }))[0])
-  expect(row.getByText('cs doctor --fix ipv6.accept_ra').tagName).toBe('CODE')
+  expect(row.getByText('hull doctor --fix ipv6.accept_ra').tagName).toBe('CODE')
   expect(row.queryByRole('button')).toBeNull()
   expect(row.queryByRole('link')).toBeNull()
 })

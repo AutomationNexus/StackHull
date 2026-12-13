@@ -1,4 +1,4 @@
-"""The ``cs cert`` verbs."""
+"""The ``hull cert`` verbs."""
 
 from __future__ import annotations
 

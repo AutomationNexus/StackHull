@@ -52,16 +52,16 @@ def test_option_off_adds_no_mount():
 
 
 def test_option_on_binds_the_config_root_read_write():
-    res = render({"workspace_configs": True}, config_root="/srv/cs/config")
+    res = render({"workspace_configs": True}, config_root="/srv/stackhull/config")
     b = binds(res)[TARGET]
-    assert b["source"] == "/srv/cs/config" and b["read_only"] is False
-    assert "/srv/cs/config/Code-Server/workspace/configs" in res.managed_config_dirs  # a StackHull-owned mountpoint stub
+    assert b["source"] == "/srv/stackhull/config" and b["read_only"] is False
+    assert "/srv/stackhull/config/Code-Server/workspace/configs" in res.managed_config_dirs  # a StackHull-owned mountpoint stub
 
 
-@pytest.mark.parametrize("state", ["/srv/cs/config/state", "/srv/cs/config"])
+@pytest.mark.parametrize("state", ["/srv/stackhull/config/state", "/srv/stackhull/config"])
 def test_a_state_root_inside_the_config_root_is_refused(state):
     with pytest.raises(RenderError, match="workspace_configs refused"):
-        render({"workspace_configs": True}, state=state, config_root="/srv/cs/config")
+        render({"workspace_configs": True}, state=state, config_root="/srv/stackhull/config")
 
 
 def test_a_config_root_of_slash_is_refused():
@@ -70,13 +70,13 @@ def test_a_config_root_of_slash_is_refused():
 
 
 def test_the_install_and_secrets_dirs_are_checked():
-    got = config_root_problems(state_root="/var/lib/cs", install_root="/opt/stackhull",
+    got = config_root_problems(state_root="/var/lib/stackhull", install_root="/opt/stackhull",
                                secrets_dir="/srv/cfg/secrets", config_root="/srv/cfg")  # fmt: skip
     assert len(got) == 1 and "secrets dir" in got[0]
-    assert config_root_problems(state_root="/var/lib/cs", install_root="/opt/stackhull",
-                                secrets_dir="/var/lib/cs/secrets", config_root="/opt") == [
+    assert config_root_problems(state_root="/var/lib/stackhull", install_root="/opt/stackhull",
+                                secrets_dir="/var/lib/stackhull/secrets", config_root="/opt") == [
         "the install root /opt/stackhull is inside config_root"]  # fmt: skip
-    assert config_root_problems(state_root="/var/lib/cs", install_root="/opt/cs", secrets_dir="/var/lib/cs/secrets",
+    assert config_root_problems(state_root="/var/lib/stackhull", install_root="/opt/stackhull", secrets_dir="/var/lib/stackhull/secrets",
                                 config_root="/srv/cfg") == []  # fmt: skip
 
 
@@ -149,11 +149,11 @@ def test_apply_sets_the_option_only_when_planned(life, tmp_path, monkeypatch):
 def test_the_data_root_a_relative_install_root_and_a_symlinked_state_dir_are_refused(tmp_path):
     cfg = tmp_path / "config"
     cfg.mkdir()
-    base = {"install_root": "/opt/cs", "config_root": cfg.as_posix()}
-    got = config_root_problems(state_root="/var/lib/cs", secrets_dir="/var/lib/cs/secrets",
+    base = {"install_root": "/opt/stackhull", "config_root": cfg.as_posix()}
+    got = config_root_problems(state_root="/var/lib/stackhull", secrets_dir="/var/lib/stackhull/secrets",
                                data_root=(cfg / "data").as_posix(), **base)  # fmt: skip
     assert got == [f"the data root {(cfg / 'data').as_posix()} is inside config_root"]
-    got = config_root_problems(state_root="/var/lib/cs", secrets_dir="/var/lib/cs/secrets",
+    got = config_root_problems(state_root="/var/lib/stackhull", secrets_dir="/var/lib/stackhull/secrets",
                                **{**base, "install_root": "opt/cs"})  # fmt: skip
     assert got == ["the install root opt/cs is not an absolute path"]
     real = cfg / "state"
@@ -182,11 +182,11 @@ def validate_wc(rt, value):
 
 
 def test_the_put_guard_refuses_unsafe_roots_and_non_booleans():
-    ok = put_rt("/srv/cs/config", Path("/var/lib/cs"))
+    ok = put_rt("/srv/stackhull/config", Path("/var/lib/stackhull"))
     assert validate_wc(ok, True) == {} and validate_wc(ok, False) == {}
-    bad = validate_wc(put_rt("/srv/cs/config", Path("/srv/cs/config/state")), True)
+    bad = validate_wc(put_rt("/srv/stackhull/config", Path("/srv/stackhull/config/state")), True)
     assert "the state root" in bad["workspace_configs"][0]
-    assert validate_wc(put_rt("/", Path("/var/lib/cs")), True)["workspace_configs"] == ["refused: config_root is /"]
+    assert validate_wc(put_rt("/", Path("/var/lib/stackhull")), True)["workspace_configs"] == ["refused: config_root is /"]
     for junk in ("true", 1, None, {}):
         assert validate_wc(ok, junk) == {"workspace_configs": ["must be true or false"]}
 
@@ -205,7 +205,7 @@ def test_the_doctor_check_warns_only_when_the_option_is_on_and_unsafe(monkeypatc
     from stackhull.lifecycle import workspace_check as wc
 
     def ctx(root):
-        paths = SimpleNamespace(config_root="/srv/cs/config", data_root="/srv/data")
+        paths = SimpleNamespace(config_root="/srv/stackhull/config", data_root="/srv/data")
         return CheckContext(settings=SimpleNamespace(paths=paths), docker=None, paths=SimpleNamespace(root=Path(root)),
                             listen_port=0, host=None, db=object())  # fmt: skip
 
@@ -213,10 +213,10 @@ def test_the_doctor_check_warns_only_when_the_option_is_on_and_unsafe(monkeypatc
         monkeypatch.setattr(wc.records, "get_app", lambda _db, _id: SimpleNamespace(options=opts))
 
     app({})
-    assert wc.check_workspace_configs(ctx("/var/lib/cs")) is None
+    assert wc.check_workspace_configs(ctx("/var/lib/stackhull")) is None
     app({"workspace_configs": True})
-    assert wc.check_workspace_configs(ctx("/var/lib/cs")).status == "ok"
-    res = wc.check_workspace_configs(ctx("/srv/cs/config/state"))
+    assert wc.check_workspace_configs(ctx("/var/lib/stackhull")).status == "ok"
+    res = wc.check_workspace_configs(ctx("/srv/stackhull/config/state"))
     assert res.status == "warn" and "state root" in res.summary
 
 
@@ -311,7 +311,7 @@ def test_tautulli_starts_on_sso_then_keeps_only_api_open_to_its_own_login():
     for k, v in out.files.items():
         if k != "static.yml":
             rs |= yaml.safe_load(v)["http"].get("routers") or {}
-    assert rs["app-tautulli"]["middlewares"] == ["cs-hsts@file", "cs-sso@file"]
+    assert rs["app-tautulli"]["middlewares"] == ["hull-hsts@file", "hull-sso@file"]
     byp = rs["app-tautulli-bypass"]
-    assert byp["middlewares"] == ["cs-hsts@file", "cs-strip@file"] and byp["priority"] > rs["app-tautulli"]["priority"]
+    assert byp["middlewares"] == ["hull-hsts@file", "hull-strip@file"] and byp["priority"] > rs["app-tautulli"]["priority"]
     assert "Path(`/api`)" in byp["rule"] and "PathPrefix(`/api/`)" in byp["rule"] and "/home" not in byp["rule"]

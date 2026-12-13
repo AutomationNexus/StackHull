@@ -11,7 +11,7 @@ import { desk, domainRiskText, member, needsDomain, openOnDomain, openOnLan, ris
 import { StackInstallDialog } from './StackInstallDialog'
 
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
 })
 afterEach(() => vi.unstubAllGlobals())
 

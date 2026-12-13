@@ -77,7 +77,7 @@ def _preflight(ctx: JobContext) -> None:
     if failed:
         for r in failed:
             ctx.log(f"preflight failed: {r.summary}")
-        raise LifecycleError("preflight failed; run `cs doctor`")
+        raise LifecycleError("preflight failed; run `hull doctor`")
 
 
 def _host_conflicts(ctx: JobContext, app_id: str) -> None:

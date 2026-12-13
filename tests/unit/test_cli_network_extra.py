@@ -1,4 +1,4 @@
-"""``cs network extra list|add|rm`` and ``cs network attach|detach`` (scripted transport)."""
+"""``hull network extra list|add|rm`` and ``hull network attach|detach`` (scripted transport)."""
 
 from __future__ import annotations
 

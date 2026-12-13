@@ -75,7 +75,7 @@ def test_import_needs_recent_reauth_but_a_plain_install_does_not(api, monkeypatc
 
 
 def test_take_over_route_accepts_the_full_name_routes_list_prints(api, monkeypatch):
-    """``cs routes list`` shows ``<label>.<edge.domain>``; that form names the same route."""
+    """``hull routes list`` shows ``<label>.<edge.domain>``; that form names the same route."""
     from stackhull.lifecycle import route_takeover
 
     monkeypatch.setattr(route_takeover, "_domain", lambda rt: "example.com")

@@ -9,13 +9,13 @@ import { Wizard } from '../Wizard'
 import { STEPS } from '../steps'
 
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
   stubEventSource()
 })
 afterEach(() => vi.unstubAllGlobals())
 
 const edge = (over = {}) => res({
-  values: { domain: null, domain_skipped: false, http_port: 8080, https_port: 443, panel_host: 'cs', ...over },
+  values: { domain: null, domain_skipped: false, http_port: 8080, https_port: 443, panel_host: 'hull', ...over },
   read_only: [],
 })
 const certsCfg = (over = {}) => res({
@@ -96,7 +96,7 @@ test('the token is a write-only password field, cleared after save, and never st
   const put = sent(f, 'PUT /api/certs/cloudflare-token')
   expect(JSON.parse(put?.body as string)).toEqual({ token: 'fake-token-123' })
   expect(put?.headers['X-CSRF-Token']).toBe('tok')
-  expect(JSON.parse(sent(f, 'PUT /api/settings/edge')?.body as string)).toEqual({ domain: 'example.com', panel_host: 'cs' })
+  expect(JSON.parse(sent(f, 'PUT /api/settings/edge')?.body as string)).toEqual({ domain: 'example.com', panel_host: 'hull' })
   expect(sent(f, 'PUT /api/settings/certs')?.headers['X-CSRF-Token']).toBe('tok')
   expect(sent(f, 'POST /api/certs/issue')?.headers['X-CSRF-Token']).toBe('tok')
   expect(setItem).not.toHaveBeenCalled()
@@ -135,7 +135,7 @@ test('a finished issue job moves on and the summary names the certificate', asyn
   await emitOn(es, 0, { type: 'status', status: 'succeeded' })
   await waitFor(() => expect(p.onDone).toHaveBeenCalled())
   render(<DomainCertsSummary shared={p.shared} />)
-  expect(screen.getByText(/Domain: example.com; panel https:\/\/cs.example.com; HTTP-01, staging; certificate issued/)).toBeInTheDocument()
+  expect(screen.getByText(/Domain: example.com; panel https:\/\/hull.example.com; HTTP-01, staging; certificate issued/)).toBeInTheDocument()
 })
 
 test('a failed issue job offers Retry and Continue without a certificate', async () => {

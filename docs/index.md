@@ -7,7 +7,7 @@ app from a store of 49 bundled apps across ten app stacks (Arr automation, media
 downloads, mail, files, network, remote access, security, management and Observe), and StackHull
 renders it, starts it, health-checks it, wires it to the apps it works with, publishes it behind
 one login, gives it a certificate, backs it up and keeps it updated. You run it from a web panel
-or from the `cs` command line. Most operations are available from both; some, notably first-run
+or from the `hull` command line. Most operations are available from both; some, notably first-run
 setup, sign-in enrolment (the second factor), app stacks, the service log view and the activity
 feed, are panel-only (see [the command line reference](cli.md)).
 
@@ -65,11 +65,11 @@ feed, are panel-only (see [the command line reference](cli.md)).
 - **Backups of everything, encrypted at rest by default,** with a restore that does not depend on
   the app still working.
 - **Notifications** to ntfy, Discord, Telegram or SMTP — none of them carrying a secret value.
-- **A doctor that tells you the truth.** `cs doctor` checks the host, the apps and the manager
+- **A doctor that tells you the truth.** `hull doctor` checks the host, the apps and the manager
   itself and prints one line per check, with a fix.
-- **Adoption, not reinstalling.** A host running CognitiveSystems 1.9.1 or newer moves over in
-  place with `cs adopt`: same data, same containers, same port, with a snapshot and a byte-for-byte
-  rollback. See [Adopting from CognitiveSystems 1.x](adopting-from-cognitivesystems.md).
+- **Adoption, not reinstalling.** A host running an earlier install of StackHull 1.9.1 or newer
+  moves over in place with `hull adopt`: same data, same containers, same port, with a snapshot and
+  a byte-for-byte rollback. See the [command line](cli.md#adopting-from-an-earlier-install-of-stackhull-1x).
 
 ## Requirements
 

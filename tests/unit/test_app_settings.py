@@ -30,8 +30,30 @@ def with_settings(*items, **extra):
 
 def test_a_valid_settings_block_parses_and_defaults_apply():
     m = parse_manifest(yaml.safe_dump(with_settings(SETTING)), "demo/app.yml")
-    assert m.settings[0].container == "main" and m.settings[0].max_length == 256 and not m.settings_extra_env.enabled
+    assert m.settings[0].container == "main" and m.settings[0].max_length == 256 and m.settings_extra_env.enabled
     assert m.settings[0].render(True) == "true" and m.settings[0].render(7) == "7"
+
+
+def test_every_bundled_app_takes_extra_env_unless_it_opts_out():
+    from stackhull.apps.registry import Registry
+    from stackhull.lifecycle.app_env import check_extra
+
+    reg = Registry.load()
+    for app_id in ("qbittorrent", "immich", "sonarr", "grafana"):
+        m = reg.get(app_id)
+        assert m.settings_extra_env.enabled, app_id
+        reported: list[str] = []
+        check_extra(None, m, [], lambda path, msg, out=reported: out.append(path))
+        assert reported == [], app_id
+
+
+def test_a_variable_the_manifest_sets_stays_out_of_reach():
+    from stackhull.apps.registry import Registry
+    from stackhull.lifecycle.app_env import name_problem
+
+    m = Registry.load().get("qbittorrent")
+    assert name_problem(m, "TORRENTING_PORT") == "TORRENTING_PORT is already set by the manifest"  # a knob needs a manifest setting
+    assert name_problem(m, "LOG_LEVEL") is None  # undeclared: the operator is free to set it
 
 
 @pytest.mark.parametrize(("over", "msg"), [
@@ -124,7 +146,7 @@ def test_extra_env_rules(tuned):
     def put(*entries):
         return errors(c.put("/api/apps/tuned/options", json={"extra_env": list(entries)}))
 
-    for name in ("PATH", "HOME", "PUID", "PGID", "UMASK", "TZ", "LD_PRELOAD", "DOCKER_HOST", "CS_X", "COMPOSE_FILE",
+    for name in ("PATH", "HOME", "PUID", "PGID", "UMASK", "TZ", "LD_PRELOAD", "DOCKER_HOST", "HULL_X", "COMPOSE_FILE",
                  "NODE_OPTIONS", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "BASH_ENV", "ENV", "PERL5OPT", "RUBYOPT", "GCONV_PATH",
                  "HOSTALIASES", "NVIDIA_VISIBLE_DEVICES", "NVIDIA_DRIVER_CAPABILITIES", "PYTHONPATH", "PYTHONSTARTUP",
                  "SSL_CERT_FILE", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "FTP_PROXY"):

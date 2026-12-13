@@ -226,10 +226,10 @@ def _outcome(rt: Any, m: Any, app_id: str, name: str, new: str, source: str, rot
         names = [text for key, text in _WHERE if key in missing]
         where = " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
         held = f"the old value is back except in {where}, which may still hold the new one"
-    current = f"`cs credentials set {app_id} {name} --current`"
+    current = f"`hull credentials set {app_id} {name} --current`"
     # the commands lead: a job's error is cut to 500 characters, and the list of places in ``held`` can be long
     if _keep_unconfirmed(rt, m, name, new, source):
-        return (f"the new value is kept, unconfirmed: reveal it with `cs credentials reveal {app_id} {name}`, or reset "
+        return (f"the new value is kept, unconfirmed: reveal it with `hull credentials reveal {app_id} {name}`, or reset "
                 f"the password inside the app and run {current}; {held}")
     return f"the new value could not be kept: reset the password inside the app and run {current}; {held}"
 
@@ -338,7 +338,7 @@ def rotate_secret(ctx: JobContext, app_id: str, name: str, token: str | None = N
     if hook and spec.harvest == "none" and old is None:  # #31: nothing to put back if the hook fails
         raise LifecycleError(
             f"{full} has no stored value to rotate: the app's own copy holds it, so its rotate hook has no current "
-            f"value to restore; record the app's value first (cs credentials set {app_id} {name} --current)"
+            f"value to restore; record the app's value first (hull credentials set {app_id} {name} --current)"
         )
     ctx.check_cancel()  # the last point where cancelling leaves the app untouched
     rec = records.get_app(rt.db, app_id)

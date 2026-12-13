@@ -91,7 +91,7 @@ def install(rt, *ids):
 
 
 def nets(rt, app_id):
-    return set(rt.docker.inspect_container(f"cs-{app_id}")["NetworkSettings"]["Networks"])
+    return set(rt.docker.inspect_container(f"hull-{app_id}")["NetworkSettings"]["Networks"])
 
 
 def status(rt, app_id):
@@ -136,11 +136,11 @@ def test_happy_path_moves_every_app_and_finishes_done(srt):
     assert stack_net.phase(srt.db) == "done"
     assert {a: status(srt, a) for a in ("sonarr", "radarr", "plex", "loki")} == dict.fromkeys(
         ("sonarr", "radarr", "plex", "loki"), "segmented")
-    assert nets(srt, "sonarr") == {"cs-arr"} and nets(srt, "radarr") == {"cs-arr"}
-    assert nets(srt, "plex") == {"cs-media"} and nets(srt, "loki") == {"cs-observe"}  # no temporary core bridge left
+    assert nets(srt, "sonarr") == {"hull-arr"} and nets(srt, "radarr") == {"hull-arr"}
+    assert nets(srt, "plex") == {"hull-media"} and nets(srt, "loki") == {"hull-observe"}  # no temporary core bridge left
     row = stack_net.get(srt.db, "observe")
-    assert not stack_net.differs(srt.docker.network_inspect("cs-observe"), row)  # recreated from its row
-    assert srt.docker.inspect_container("cs-loki")["State"]["Running"] is True
+    assert not stack_net.differs(srt.docker.network_inspect("hull-observe"), row)  # recreated from its row
+    assert srt.docker.inspect_container("hull-loki")["State"]["Running"] is True
     assert segment.snapshots(srt.db).keys() >= {"sonarr", "radarr", "plex", "loki"}
     rows = activity.list_recent(srt.db, action=segment.DONE_ACTION)
     assert len(rows) == 1 and rows[0].detail["segmented"] == 4
@@ -160,8 +160,8 @@ def test_a_failing_health_gate_rolls_that_app_back_and_leaves_the_phase_partial(
     assert status(srt, "radarr") == "rolled_back" and status(srt, "sonarr") == "segmented"
     assert status(srt, "plex") == "segmented"
     assert nets(srt, "radarr") == {CORE}  # put back from its snapshot, still on core
-    assert nets(srt, "sonarr") == {"cs-arr", CORE}  # a partial run keeps the temporary core bridge
-    assert srt.docker.inspect_container("cs-radarr")["State"]["Running"] is True
+    assert nets(srt, "sonarr") == {"hull-arr", CORE}  # a partial run keeps the temporary core bridge
+    assert srt.docker.inspect_container("hull-radarr")["State"]["Running"] is True
     assert stack_net.phase(srt.db) == "partial"
     rows = activity.list_recent(srt.db, action=segment.PARTIAL_ACTION)
     assert len(rows) == 1 and rows[0].detail["rolled_back"] == ["radarr"]
@@ -174,21 +174,21 @@ def test_a_stopped_observe_member_is_force_recreated_onto_the_new_network(life, 
     install(rt, "loki")
     records.set_desired_state(rt.db, "loki", "stopped")
     run_job(Ctx(rt), {})
-    creates = [c for c in rt.docker.calls if c.method == "compose_create" and c.args["project"] == "cs-loki"]
+    creates = [c for c in rt.docker.calls if c.method == "compose_create" and c.args["project"] == "hull-loki"]
     assert creates and creates[-1].args["force_recreate"] is True
-    assert nets(rt, "loki") == {"cs-observe"} and status(rt, "loki") == "segmented"
+    assert nets(rt, "loki") == {"hull-observe"} and status(rt, "loki") == "segmented"
 
 
 def test_a_segmented_observe_member_is_moved_again_when_force_recreating(life, tmp_path, monkeypatch, bad):
     """A retry after a crash can find a member recorded ``segmented`` but still on the old network."""
     rt = build(life, tmp_path, monkeypatch, only=("loki",))
     install(rt, "loki")
-    stack_net.set_app_state(rt.db, "loki", "observe", "cs-observe", "segmented", attempt=True)
+    stack_net.set_app_state(rt.db, "loki", "observe", "hull-observe", "segmented", attempt=True)
     ctx = Ctx(rt)
     run_job(ctx, {"retry": True})
     assert "loki is already on" not in ctx.text  # the early return was skipped for the observe member
     assert status(rt, "loki") == "segmented" and stack_net.app_state(rt.db, "loki")["attempts"] == 2
-    assert nets(rt, "loki") == {"cs-observe"}
+    assert nets(rt, "loki") == {"hull-observe"}
 
 
 def test_a_retry_moves_the_app_that_rolled_back(srt, bad):
@@ -206,7 +206,7 @@ def test_a_failed_restore_is_failed_and_the_job_still_finishes_the_rest(life, tm
     real = rt.docker.compose_up
 
     def up(project, stack_dir, **kw):  # sonarr's move fails and so does its restore from the snapshot
-        if str(project) == "cs-sonarr":
+        if str(project) == "hull-sonarr":
             return ComposeResult(False, 1, ("boom",), 0.0)
         return real(project, stack_dir, **kw)
 
@@ -229,12 +229,12 @@ def test_the_job_resumes_where_an_interrupted_run_stopped(srt):
     first, second = ("sonarr", "radarr") if status(srt, "sonarr") == "segmented" else ("radarr", "sonarr")
     assert status(srt, first) == "segmented" and status(srt, second) is None
     assert stack_net.phase(srt.db) == "partial"
-    ups = [c for c in srt.docker.calls if c.method == "compose_up" and c.args["project"] == f"cs-{first}"]
+    ups = [c for c in srt.docker.calls if c.method == "compose_up" and c.args["project"] == f"hull-{first}"]
     ctx = Ctx(srt)
     run_job(ctx, {})
     assert status(srt, second) == "segmented" and stack_net.phase(srt.db) == "done"
     assert f"move {first}" not in ctx.steps and f"move {second}" in ctx.steps
-    assert [c for c in srt.docker.calls if c.method == "compose_up" and c.args["project"] == f"cs-{first}"] == ups
+    assert [c for c in srt.docker.calls if c.method == "compose_up" and c.args["project"] == f"hull-{first}"] == ups
 
 
 def test_refusal_engine_older_than_28_touches_nothing(srt):
@@ -269,7 +269,7 @@ def test_an_observe_create_failure_restores_it_and_aborts_before_any_app_moves(s
     state = {"failed": False}
 
     def create(name, **kw):
-        if name == "cs-observe" and not state["failed"] and not srt.docker.network_inspect(name):
+        if name == "hull-observe" and not state["failed"] and not srt.docker.network_inspect(name):
             state["failed"] = True
             raise RuntimeError("no address space")
         return real(name, **kw)
@@ -277,9 +277,9 @@ def test_an_observe_create_failure_restores_it_and_aborts_before_any_app_moves(s
     monkeypatch.setattr(srt.docker, "network_create", create)
     with pytest.raises(LifecycleError, match="restored as it was"):
         run_job(Ctx(srt), {})
-    assert state["failed"] and srt.docker.network_inspect("cs-observe") is not None
+    assert state["failed"] and srt.docker.network_inspect("hull-observe") is not None
     assert stack_net.app_states(srt.db) == []  # no app moved
-    assert srt.docker.inspect_container("cs-loki")["State"]["Running"] is True
+    assert srt.docker.inspect_container("hull-loki")["State"]["Running"] is True
     assert nets(srt, "sonarr") == {CORE}
 
 
@@ -288,17 +288,17 @@ def test_an_observe_remove_failure_brings_the_stopped_members_back(srt, monkeypa
     real = srt.docker.network_remove
 
     def remove(name):
-        if name == "cs-observe":
+        if name == "hull-observe":
             raise RuntimeError("network has active endpoints")
         return real(name)
 
     monkeypatch.setattr(srt.docker, "network_remove", remove)
     with pytest.raises(LifecycleError, match="could not be removed"):
         run_job(Ctx(srt), {})
-    assert srt.docker.network_inspect("cs-observe") is not None  # nothing was created
+    assert srt.docker.network_inspect("hull-observe") is not None  # nothing was created
     assert stack_net.app_states(srt.db) == []  # no app moved
-    assert srt.docker.inspect_container("cs-loki")["State"]["Running"] is True
-    assert nets(srt, "loki") == {"cs-observe"}  # brought back onto the network that still exists
+    assert srt.docker.inspect_container("hull-loki")["State"]["Running"] is True
+    assert nets(srt, "loki") == {"hull-observe"}  # brought back onto the network that still exists
 
 
 def test_stopped_apps_are_recorded_segmented_without_a_redeploy(life, tmp_path, monkeypatch, bad):
@@ -306,9 +306,9 @@ def test_stopped_apps_are_recorded_segmented_without_a_redeploy(life, tmp_path, 
     install(rt, "sonarr", "plex")
     records.set_desired_state(rt.db, "plex", "stopped")
     run_job(Ctx(rt), {})
-    assert status(rt, "plex") == "segmented" and nets(rt, "sonarr") == {"cs-arr"}
-    assert nets(rt, "plex") == {"cs-media"}  # created on its stack net now, not left on core for its next start
-    assert [c for c in rt.docker.calls if c.method == "compose_create" and c.args["project"] == "cs-plex"]
+    assert status(rt, "plex") == "segmented" and nets(rt, "sonarr") == {"hull-arr"}
+    assert nets(rt, "plex") == {"hull-media"}  # created on its stack net now, not left on core for its next start
+    assert [c for c in rt.docker.calls if c.method == "compose_create" and c.args["project"] == "hull-plex"]
     assert stack_net.phase(rt.db) == "done"
 
 
@@ -436,7 +436,7 @@ def test_a_fresh_host_gets_its_networks_and_is_done(life, tmp_path, monkeypatch)
     rt = build(life, tmp_path, monkeypatch, only=())
     segment.fresh_install(rt)
     assert stack_net.phase(rt.db) == "done" and stack_net.rows(rt.db.connection())
-    assert rt.docker.network_inspect("cs-arr") is not None
+    assert rt.docker.network_inspect("hull-arr") is not None
 
 
 def test_fresh_install_leaves_a_host_with_apps_alone(srt):
@@ -445,7 +445,7 @@ def test_fresh_install_leaves_a_host_with_apps_alone(srt):
 
 
 def test_the_pre_swap_check_reads_the_current_link(tmp_path, monkeypatch):
-    monkeypatch.setenv("CS_INSTALL_ROOT", str(tmp_path))
+    monkeypatch.setenv("HULL_INSTALL_ROOT", str(tmp_path))
     assert segment.pre_swap_venv() is False  # no install: nothing to compare
 
 
@@ -489,10 +489,10 @@ def hook_subnets(ctx):
 def test_override_is_visible_to_app_network_and_cleared_after(srt):
     m = srt.registry.get("sonarr")
     assert stack_net.app_network(srt.db, m) is None
-    with stack_net.moving("sonarr", "cs-arr"):
+    with stack_net.moving("sonarr", "hull-arr"):
         assert stack_net.app_network(srt.db, m) is None  # no stack row yet: core, never invented
         stack_net.allocate_all(srt)
-        assert stack_net.app_network(srt.db, m) == "cs-arr"
+        assert stack_net.app_network(srt.db, m) == "hull-arr"
         assert stack_net.app_network(srt.db, srt.registry.get("plex")) is None  # only the moving app
     assert stack_net.app_network(srt.db, m) is None
     assert stack_net.app_state(srt.db, "sonarr") is None  # the override never wrote the ledger
@@ -566,12 +566,12 @@ def test_probe_once_never_runs_the_manifest_extra_check(life, tmp_path, monkeypa
     """The shared gate (install/update/restart/notify/links) must never run ``health.extra``; only run_extra does."""
     rt = build(life, tmp_path, monkeypatch, only=("demo",), extra=True, docker_probe=True)
     install(rt, "demo")
-    rt.docker.set_health("cs-demo", "healthy")
+    rt.docker.set_health("hull-demo", "healthy")
     seen: list[str] = []
 
     def check(rt_, app, spec):
         seen.append(app.id)
-        return health.ProbeResult(True, "ok", "cs-demo")
+        return health.ProbeResult(True, "ok", "hull-demo")
 
     monkeypatch.setattr(health, "EXTRA_CHECKS", {"proxy_roundtrip": check})
     m = rt.registry.get("demo")
@@ -592,7 +592,7 @@ def test_the_extra_check_runs_after_the_configure_hook_during_the_move(life, tmp
 
     def check(rt_, app, spec):
         events.append("extra")
-        return health.ProbeResult(True, "ok", "cs-demo")
+        return health.ProbeResult(True, "ok", "hull-demo")
 
     monkeypatch.setattr(redeploy, "run_phase", phase)
     monkeypatch.setattr(health, "EXTRA_CHECKS", {"proxy_roundtrip": check})
@@ -619,8 +619,8 @@ def test_a_stopped_app_is_created_before_its_row_says_segmented(life, tmp_path, 
     monkeypatch.setattr(segment, "_set", spy_set)
     monkeypatch.setattr(rt.docker, "compose_create", spy_create)
     run_job(Ctx(rt), {})
-    assert events.index("create:cs-plex") < events.index("set:segmented")
-    assert nets(rt, "plex") == {"cs-media"}
+    assert events.index("create:hull-plex") < events.index("set:segmented")
+    assert nets(rt, "plex") == {"hull-media"}
 
 
 def test_a_failure_after_the_redeploy_returns_restores_rows_and_the_deployment(srt, monkeypatch):
@@ -649,7 +649,7 @@ def test_the_shared_tunnel_is_rendered_with_a_moved_members_stack_net(srt, monke
     monkeypatch.setattr(shared_vpn, "reconcile", reconcile)
     monkeypatch.setattr(shared_vpn, "deployed", lambda rt: [])
     run_job(Ctx(srt), {})
-    assert [c for c in calls if c[0] is None] == [(None, ("cs-arr",), "segmented")]  # the tunnel's final render
+    assert [c for c in calls if c[0] is None] == [(None, ("hull-arr",), "segmented")]  # the tunnel's final render
 
 
 def test_a_vpn_member_unhealthy_after_the_tunnel_render_makes_it_partial(srt, monkeypatch):
@@ -671,7 +671,7 @@ def test_a_vpn_member_unhealthy_after_the_tunnel_render_makes_it_partial(srt, mo
 
 
 def test_docker_errors_are_masked_before_a_log_row_or_the_cli(srt):
-    """NIT: a Docker error naming subnets never reaches a log line, a row or ``cs net segment`` output verbatim."""
+    """NIT: a Docker error naming subnets never reaches a log line, a row or ``hull net segment`` output verbatim."""
     assert segment._mask("network 10.89.1.0/24 overlaps 10.89.2.0/24") == "network <addr> overlaps <addr>"
     assert segment._mask("fd00:1::/80 is taken") == "<addr> is taken"
     assert segment._mask("2001:db8::1 and 1:2:3:4") == "<addr> and <addr>"
@@ -704,7 +704,7 @@ def test_the_edge_step_restores_its_snapshot_when_the_redeploy_fails(life, tmp_p
     """NIT: the edge's failure path puts its snapshot back and brings it up again before the job ends partial."""
     rt = build(life, tmp_path, monkeypatch, only=("traefik",))
     install(rt, "traefik")
-    before = len([c for c in rt.docker.calls if c.method == "compose_up" and c.args["project"] == "cs-traefik"])
+    before = len([c for c in rt.docker.calls if c.method == "compose_up" and c.args["project"] == "hull-traefik"])
 
     def boom(*a, **kw):
         raise RuntimeError("the edge would not start")
@@ -713,18 +713,18 @@ def test_the_edge_step_restores_its_snapshot_when_the_redeploy_fails(life, tmp_p
     ctx = Ctx(rt)
     with pytest.raises(RuntimeError):
         segment._edge_step(ctx)
-    ups = [c for c in rt.docker.calls if c.method == "compose_up" and c.args["project"] == "cs-traefik"]
+    ups = [c for c in rt.docker.calls if c.method == "compose_up" and c.args["project"] == "hull-traefik"]
     assert len(ups) == before + 1 and "putting it back" in ctx.text
-    assert rt.docker.inspect_container("cs-traefik")["State"]["Running"] is True
+    assert rt.docker.inspect_container("hull-traefik")["State"]["Running"] is True
 
 
 def test_cleanup_leftovers_removes_attempt_copies_and_half_swapped_stacks(srt):
-    """NIT: a crash can leave the per-attempt dir and a ``.cs-netseg-*`` stack dir; the next run clears both."""
+    """NIT: a crash can leave the per-attempt dir and a ``.hull-netseg-*`` stack dir; the next run clears both."""
     (srt.paths.root / segment.SNAP_ATTEMPT / "sonarr").mkdir(parents=True)
-    (srt.paths.stacks / ".cs-netseg-sonarr-1").mkdir()
+    (srt.paths.stacks / ".hull-netseg-sonarr-1").mkdir()
     segment._cleanup_leftovers(srt)
     assert not (srt.paths.root / segment.SNAP_ATTEMPT).exists()
-    assert not (srt.paths.stacks / ".cs-netseg-sonarr-1").exists()
+    assert not (srt.paths.stacks / ".hull-netseg-sonarr-1").exists()
     assert (srt.paths.stacks / "sonarr").is_dir()  # a real stack dir is never touched
 
 
@@ -811,15 +811,15 @@ def test_drop_core_keeps_a_compose_declared_core_join(life, tmp_path, monkeypatc
     ])
     stack_net.allocate_all(rt)
     stack_net.ensure_all(rt)
-    stack_net.set_app_state(rt.db, "web", "media", "cs-media", "segmented")  # web is on its stack net; traefik on core
+    stack_net.set_app_state(rt.db, "web", "media", "hull-media", "segmented")  # web is on its stack net; traefik on core
     assert stack_net.extra_nets_by_container(rt, rt.registry.get("web")) == {"main": (CORE,)}
-    rt.docker.add_container("cs-web", networks=[CORE, "cs-media"])
-    rt.docker.add_container("cs-plain", networks=[CORE, "cs-media"])
+    rt.docker.add_container("hull-web", networks=[CORE, "hull-media"])
+    rt.docker.add_container("hull-plain", networks=[CORE, "hull-media"])
     ctx = Ctx(rt)
     assert segment._drop_core(ctx, "web") == []
-    assert nets(rt, "web") == {CORE, "cs-media"}  # the declared join is not a leftover
+    assert nets(rt, "web") == {CORE, "hull-media"}  # the declared join is not a leftover
     assert segment._drop_core(ctx, "plain") == []
-    assert nets(rt, "plain") == {"cs-media"}  # a genuine temporary bridge is still dropped
+    assert nets(rt, "plain") == {"hull-media"}  # a genuine temporary bridge is still dropped
 
 
 # -- the core bridge is live only; the stack file always describes the final layout ------------------------
@@ -844,7 +844,7 @@ def core_connects(rt, container):
 
 
 def aliases_on(rt, app_id, network):
-    return rt.docker.inspect_container(f"cs-{app_id}")["NetworkSettings"]["Networks"][network]["Aliases"]
+    return rt.docker.inspect_container(f"hull-{app_id}")["NetworkSettings"]["Networks"][network]["Aliases"]
 
 
 def start_migration(rt):
@@ -867,21 +867,21 @@ def test_during_the_move_the_bridge_is_live_and_the_file_never_names_core(srt, m
 
     monkeypatch.setattr(segment, "_finish", spy)
     run_job(Ctx(srt), {})
-    assert seen["sonarr"] == seen["radarr"] == {"cs-arr", CORE} and seen["plex"] == {"cs-media", CORE}
-    assert seen["loki"] == {"cs-observe"}  # off the core network by design: no bridge
+    assert seen["sonarr"] == seen["radarr"] == {"hull-arr", CORE} and seen["plex"] == {"hull-media", CORE}
+    assert seen["loki"] == {"hull-observe"}  # off the core network by design: no bridge
     assert seen["files"] == dict.fromkeys(("sonarr", "radarr", "plex", "loki"), False)
     assert seen["pending"] is None  # the move's deployment already is the plain render
     for app_id in ("sonarr", "radarr", "plex"):
-        (call,) = core_connects(srt, f"cs-{app_id}")
+        (call,) = core_connects(srt, f"hull-{app_id}")
         assert call["gw_priority"] == stack_net.JOIN_GW_PRIORITY  # core never takes the default route
         assert call["aliases"] == [app_id]  # the aliases it has on its home stack net
-    assert not core_connects(srt, "cs-loki")
+    assert not core_connects(srt, "hull-loki")
 
 
 def test_the_bridge_reuses_the_home_aliases_service_name_first_without_the_short_id():
     info = {"Id": "0123456789abcdef"}
-    endpoint = {"Aliases": ["cs-sonarr", "sonarr", "0123456789ab", "sonarr-v1"]}
-    assert segment._home_aliases(info, endpoint, "sonarr") == ["sonarr", "cs-sonarr", "sonarr-v1"]
+    endpoint = {"Aliases": ["hull-sonarr", "sonarr", "0123456789ab", "sonarr-v1"]}
+    assert segment._home_aliases(info, endpoint, "sonarr") == ["sonarr", "hull-sonarr", "sonarr-v1"]
     assert segment._home_aliases(info, {}, "sonarr-exporter") == ["sonarr-exporter"]
 
 
@@ -889,15 +889,15 @@ def test_a_moved_app_keeps_its_live_bridge_aliases_on_core(srt):
     start_migration(srt)
     with hold(srt, "network", "app:sonarr"):
         assert segment._move(Ctx(srt), "sonarr") == "segmented"
-    assert nets(srt, "sonarr") == {"cs-arr", CORE}
-    assert aliases_on(srt, "sonarr", CORE) == aliases_on(srt, "sonarr", "cs-arr")
+    assert nets(srt, "sonarr") == {"hull-arr", CORE}
+    assert aliases_on(srt, "sonarr", CORE) == aliases_on(srt, "sonarr", "hull-arr")
     assert not names_core(srt, "sonarr")
 
 
 def test_a_done_run_leaves_no_core_in_any_file_or_live_and_nothing_pending_or_drifted(srt):
     run_job(Ctx(srt), {})
     assert stack_net.phase(srt.db) == "done"
-    for app_id, net in (("sonarr", "cs-arr"), ("radarr", "cs-arr"), ("plex", "cs-media"), ("loki", "cs-observe")):
+    for app_id, net in (("sonarr", "hull-arr"), ("radarr", "hull-arr"), ("plex", "hull-media"), ("loki", "hull-observe")):
         assert not names_core(srt, app_id) and net in compose_nets(srt, app_id)[1]
         assert nets(srt, app_id) == {net}  # the live bridge is gone too
     assert drift.check_apps_pending_redeploy(srt) is None  # doctor apps.pending_redeploy
@@ -910,7 +910,7 @@ def test_a_partial_run_keeps_the_live_bridge_through_a_reconcile_and_the_files_s
     run_job(Ctx(srt), {})
     assert stack_net.phase(srt.db) == "partial" and status(srt, "radarr") == "rolled_back"
     stack_net._job(Ctx(srt), {})  # the scheduled net.stack_reconcile during the partial phase
-    assert nets(srt, "sonarr") == {"cs-arr", CORE} and nets(srt, "plex") == {"cs-media", CORE}
+    assert nets(srt, "sonarr") == {"hull-arr", CORE} and nets(srt, "plex") == {"hull-media", CORE}
     assert not names_core(srt, "sonarr") and not names_core(srt, "plex")
     assert names_core(srt, "radarr")  # put back on its pre-migration file, on core
     assert drift.check_apps_pending_redeploy(srt) is None
@@ -921,7 +921,7 @@ def test_a_core_bridge_failure_rolls_the_move_back(srt, monkeypatch, how):
     real = srt.docker.network_connect
 
     def connect(network, container, **kw):
-        if network == CORE and container == "cs-sonarr":
+        if network == CORE and container == "hull-sonarr":
             if how == "raises":
                 raise RuntimeError("endpoint create failed")
             return None  # Docker answered and nothing joined: the check after the connect catches it
@@ -932,7 +932,7 @@ def test_a_core_bridge_failure_rolls_the_move_back(srt, monkeypatch, how):
     ctx = Ctx(srt)
     run_job(ctx, {})
     assert status(srt, "sonarr") == "rolled_back" and stack_net.phase(srt.db) == "partial"
-    assert "cs-sonarr could not be joined to the core network" in ctx.text
+    assert "hull-sonarr could not be joined to the core network" in ctx.text
     assert nets(srt, "sonarr") == {CORE} and names_core(srt, "sonarr")  # back on its snapshot
     assert records.active_deployment(srt.db, "sonarr").id == before.id  # the move's deployment was undone
     assert status(srt, "radarr") == "segmented"  # the job went on with the next app
@@ -953,9 +953,9 @@ def test_an_operator_declared_core_join_stays_in_the_file_and_live_after_the_fin
     install(rt, "web")
     run_job(Ctx(rt), {})
     assert stack_net.phase(rt.db) == "done" and status(rt, "web") == "segmented"
-    assert CORE in compose_nets(rt, "web")[1] and "cs-media" in compose_nets(rt, "web")[1]
-    assert nets(rt, "web") == {CORE, "cs-media"}
-    assert not core_connects(rt, "cs-web")  # compose joined it; no live bridge was ever added
+    assert CORE in compose_nets(rt, "web")[1] and "hull-media" in compose_nets(rt, "web")[1]
+    assert nets(rt, "web") == {CORE, "hull-media"}
+    assert not core_connects(rt, "hull-web")  # compose joined it; no live bridge was ever added
     assert drift.check_apps_pending_redeploy(rt) is None
 
 
@@ -963,13 +963,13 @@ def test_a_stopped_app_gets_the_live_bridge_on_its_created_container(life, tmp_p
     rt = build(life, tmp_path, monkeypatch, only=("sonarr", "plex"))
     install(rt, "sonarr", "plex")
     records.set_desired_state(rt.db, "plex", "stopped")
-    rt.docker.containers["cs-plex"].status = "exited"  # what ``cs stop`` leaves: a created, not running, container
+    rt.docker.containers["hull-plex"].status = "exited"  # what ``hull stop`` leaves: a created, not running, container
     start_migration(rt)
     with hold(rt, "network", "app:plex"):  # the segment job holds both around a move
         assert segment._move(Ctx(rt), "plex") == segment.STOPPED
-    c = rt.docker.inspect_container("cs-plex")
-    assert c["State"]["Running"] is False and nets(rt, "plex") == {"cs-media", CORE}
-    (call,) = core_connects(rt, "cs-plex")
+    c = rt.docker.inspect_container("hull-plex")
+    assert c["State"]["Running"] is False and nets(rt, "plex") == {"hull-media", CORE}
+    (call,) = core_connects(rt, "hull-plex")
     assert call["gw_priority"] == stack_net.JOIN_GW_PRIORITY and call["aliases"] == ["plex"]
     assert not names_core(rt, "plex")
 
@@ -985,7 +985,7 @@ def recreate(rt, app_id):
 
 def drop_bridge(rt, app_id):
     """What a cancel between the up and the bridge, or a plain recreate outside StackHull, leaves: the app off core."""
-    rt.docker.network_disconnect(CORE, f"cs-{app_id}", force=True)
+    rt.docker.network_disconnect(CORE, f"hull-{app_id}", force=True)
     assert CORE not in nets(rt, app_id)
 
 
@@ -1000,28 +1000,28 @@ def test_a_recreate_of_a_moved_app_before_done_puts_the_core_bridge_back(srt, ba
     run_job(Ctx(srt), {})
     assert stack_net.phase(srt.db) == "partial" and status(srt, "sonarr") == "segmented"
     stack_net.set_phase(srt.db, phase)  # "running": a recreate while the job itself is mid-walk
-    before = len(core_connects(srt, "cs-sonarr"))
+    before = len(core_connects(srt, "hull-sonarr"))
     recreate(srt, "sonarr")
-    assert nets(srt, "sonarr") == {"cs-arr", CORE}  # the recreate dropped the live join; the post-up reapply re-adds it
-    assert len(core_connects(srt, "cs-sonarr")) == before + 1
-    call = core_connects(srt, "cs-sonarr")[-1]
+    assert nets(srt, "sonarr") == {"hull-arr", CORE}  # the recreate dropped the live join; the post-up reapply re-adds it
+    assert len(core_connects(srt, "hull-sonarr")) == before + 1
+    call = core_connects(srt, "hull-sonarr")[-1]
     assert call["gw_priority"] == stack_net.JOIN_GW_PRIORITY and call["aliases"] == ["sonarr"]
-    assert aliases_on(srt, "sonarr", CORE) == aliases_on(srt, "sonarr", "cs-arr")
+    assert aliases_on(srt, "sonarr", CORE) == aliases_on(srt, "sonarr", "hull-arr")
     assert not names_core(srt, "sonarr") and drift.check_apps_pending_redeploy(srt) is None  # still live only
-    before = len(core_connects(srt, "cs-radarr"))
+    before = len(core_connects(srt, "hull-radarr"))
     bad.clear()
     recreate(srt, "radarr")  # rolled back: on its legacy file, core is its home; nothing is bridged
-    assert nets(srt, "radarr") == {CORE} and len(core_connects(srt, "cs-radarr")) == before
+    assert nets(srt, "radarr") == {CORE} and len(core_connects(srt, "hull-radarr")) == before
 
 
 def test_once_done_a_recreate_or_a_reconcile_never_adds_core_back(srt):
     run_job(Ctx(srt), {})
     assert stack_net.phase(srt.db) == "done"
-    before = len(core_connects(srt, "cs-sonarr"))
+    before = len(core_connects(srt, "hull-sonarr"))
     recreate(srt, "sonarr")
     stack_net._job(Ctx(srt), {})
     assert stack_net.rebridge(srt, srt.registry.get("sonarr")) == []
-    assert nets(srt, "sonarr") == {"cs-arr"} and len(core_connects(srt, "cs-sonarr")) == before
+    assert nets(srt, "sonarr") == {"hull-arr"} and len(core_connects(srt, "hull-sonarr")) == before
 
 
 def test_the_reconcile_re_bridges_a_moved_app_that_lost_its_bridge(srt, bad):
@@ -1029,22 +1029,22 @@ def test_the_reconcile_re_bridges_a_moved_app_that_lost_its_bridge(srt, bad):
     run_job(Ctx(srt), {})
     drop_bridge(srt, "sonarr")
     stack_net._job(Ctx(srt), {})  # startup and the 15-minute schedule submit this job
-    assert nets(srt, "sonarr") == {"cs-arr", CORE}
-    assert aliases_on(srt, "sonarr", CORE) == aliases_on(srt, "sonarr", "cs-arr")
+    assert nets(srt, "sonarr") == {"hull-arr", CORE}
+    assert aliases_on(srt, "sonarr", CORE) == aliases_on(srt, "sonarr", "hull-arr")
     assert nets(srt, "radarr") == {CORE}  # rolled back: never bridged a second time
 
 
 def test_a_cancel_between_the_up_and_the_bridge_is_bridged_by_the_reconcile_and_the_resume(srt, monkeypatch):
     """The app is up on its stack net with its row still ``pending``: both repair paths bridge it before the walk."""
     start_migration(srt)
-    stack_net.set_app_state(srt.db, "sonarr", "arr", "cs-arr", "pending", attempt=True)
+    stack_net.set_app_state(srt.db, "sonarr", "arr", "hull-arr", "pending", attempt=True)
     stack_net.set_phase(srt.db, "pending")  # the up without the bridge, as a cancel right after it leaves it
     with hold(srt, "network", "app:sonarr"):
-        redeploy_app(StubCtx(srt), "sonarr", network_override="cs-arr")
+        redeploy_app(StubCtx(srt), "sonarr", network_override="hull-arr")
     stack_net.set_phase(srt.db, "partial")  # what ``_partial`` records for the cancelled run
-    assert nets(srt, "sonarr") == {"cs-arr"}
+    assert nets(srt, "sonarr") == {"hull-arr"}
     stack_net._job(Ctx(srt), {})
-    assert nets(srt, "sonarr") == {"cs-arr", CORE}
+    assert nets(srt, "sonarr") == {"hull-arr", CORE}
     drop_bridge(srt, "sonarr")
     seen = {}
     real = segment._walk
@@ -1056,9 +1056,9 @@ def test_a_cancel_between_the_up_and_the_bridge_is_bridged_by_the_reconcile_and_
     monkeypatch.setattr(segment, "_walk", spy)
     ctx = Ctx(srt)
     run_job(ctx, {})  # the resume
-    assert seen["sonarr"] == {"cs-arr", CORE}  # bridged again before any app moved
+    assert seen["sonarr"] == {"hull-arr", CORE}  # bridged again before any app moved
     assert f"bridged to {CORE} again" in ctx.text
-    assert stack_net.phase(srt.db) == "done" and nets(srt, "sonarr") == {"cs-arr"}
+    assert stack_net.phase(srt.db) == "done" and nets(srt, "sonarr") == {"hull-arr"}
 
 
 def test_the_resume_re_bridges_every_segmented_app_before_the_walk(srt, bad, monkeypatch):
@@ -1075,8 +1075,8 @@ def test_the_resume_re_bridges_every_segmented_app_before_the_walk(srt, bad, mon
 
     gate_on(monkeypatch, gate)
     run_job(Ctx(srt), {})
-    assert seen == {"sonarr": {"cs-arr", CORE}, "plex": {"cs-media", CORE}}
-    assert stack_net.phase(srt.db) == "partial" and nets(srt, "sonarr") == {"cs-arr", CORE}
+    assert seen == {"sonarr": {"hull-arr", CORE}, "plex": {"hull-media", CORE}}
+    assert stack_net.phase(srt.db) == "partial" and nets(srt, "sonarr") == {"hull-arr", CORE}
 
 
 def test_the_bridge_is_live_before_the_health_gate(srt, monkeypatch):
@@ -1089,12 +1089,12 @@ def test_the_bridge_is_live_before_the_health_gate(srt, monkeypatch):
 
     gate_on(monkeypatch, gate)
     run_job(Ctx(srt), {})
-    assert at_gate["sonarr"] == at_gate["radarr"] == {"cs-arr", CORE} and at_gate["plex"] == {"cs-media", CORE}
-    assert at_gate["loki"] == {"cs-observe"}  # off core by design: no bridge
+    assert at_gate["sonarr"] == at_gate["radarr"] == {"hull-arr", CORE} and at_gate["plex"] == {"hull-media", CORE}
+    assert at_gate["loki"] == {"hull-observe"}  # off core by design: no bridge
     for app_id in ("sonarr", "radarr", "plex"):
-        (call,) = core_connects(srt, f"cs-{app_id}")  # one join: the verified step found it already bridged
+        (call,) = core_connects(srt, f"hull-{app_id}")  # one join: the verified step found it already bridged
         assert call["aliases"] == [app_id] and call["gw_priority"] == stack_net.JOIN_GW_PRIORITY
-    assert stack_net.phase(srt.db) == "done" and nets(srt, "sonarr") == {"cs-arr"}
+    assert stack_net.phase(srt.db) == "done" and nets(srt, "sonarr") == {"hull-arr"}
 
 
 def test_a_gate_failure_after_the_early_bridge_rolls_back_to_exactly_the_legacy_layout(srt, monkeypatch):
@@ -1108,7 +1108,7 @@ def test_a_gate_failure_after_the_early_bridge_rolls_back_to_exactly_the_legacy_
 
     gate_on(monkeypatch, gate)
     run_job(Ctx(srt), {})
-    assert at_gate["radarr"] == {"cs-arr", CORE}  # bridged before its gate ...
+    assert at_gate["radarr"] == {"hull-arr", CORE}  # bridged before its gate ...
     assert status(srt, "radarr") == "rolled_back" and stack_net.phase(srt.db) == "partial"
     assert nets(srt, "radarr") == {CORE} and names_core(srt, "radarr")  # ... and put back on exactly the legacy layout
     assert records.active_deployment(srt.db, "radarr").id == before.id
@@ -1123,15 +1123,15 @@ def test_bridge_home_only_while_running_or_partial_and_only_for_an_app_the_job_t
     assert stack_net.rebridge(srt, sonarr) == []
     stack_net.set_app_state(srt.db, "sonarr", "arr", "", "failed", error="no row")
     assert stack_net.bridge_home(srt.db, sonarr) is None  # a failure that never left core
-    stack_net.set_app_state(srt.db, "sonarr", "arr", "cs-arr", "segmented")
-    assert stack_net.bridge_home(srt.db, sonarr) == "cs-arr"
-    assert stack_net.rebridge(srt, sonarr) == []  # its container is still on core only: not on cs-arr, not touched
+    stack_net.set_app_state(srt.db, "sonarr", "arr", "hull-arr", "segmented")
+    assert stack_net.bridge_home(srt.db, sonarr) == "hull-arr"
+    assert stack_net.rebridge(srt, sonarr) == []  # its container is still on core only: not on hull-arr, not touched
     for phase in ("pending", "done", "reverting", "reverted"):
         stack_net.set_phase(srt.db, phase)
         assert stack_net.bridge_home(srt.db, sonarr) is None
     stack_net.set_phase(srt.db, "partial")
-    with stack_net.moving("plex", "cs-media"):
-        assert stack_net.bridge_home(srt.db, srt.registry.get("plex")) == "cs-media"
+    with stack_net.moving("plex", "hull-media"):
+        assert stack_net.bridge_home(srt.db, srt.registry.get("plex")) == "hull-media"
     assert stack_net.bridge_home(srt.db, srt.registry.get("plex")) is None
 
 
@@ -1152,7 +1152,7 @@ def test_a_bridge_racing_the_finish_is_dropped_by_the_second_sweep(srt, monkeypa
     monkeypatch.setattr(stack_net, "set_phase", flip)
     run_job(Ctx(srt), {})
     assert raced and stack_net.phase(srt.db) == "done"
-    assert nets(srt, "sonarr") == {"cs-arr"}
+    assert nets(srt, "sonarr") == {"hull-arr"}
 
 
 def test_a_bridge_that_lands_after_the_done_flip_undoes_itself(srt, bad, monkeypatch):
@@ -1168,7 +1168,7 @@ def test_a_bridge_that_lands_after_the_done_flip_undoes_itself(srt, bad, monkeyp
 
     monkeypatch.setattr(stack_net, "bridge_core", flipped_meanwhile)
     assert stack_net.rebridge(srt, srt.registry.get("sonarr")) == []
-    assert nets(srt, "sonarr") == {"cs-arr"}
+    assert nets(srt, "sonarr") == {"hull-arr"}
 
 
 def test_a_retry_of_a_done_host_bridges_nothing(srt):
@@ -1179,30 +1179,30 @@ def test_a_retry_of_a_done_host_bridges_nothing(srt):
     run_job(ctx, {"retry": True})
     assert sum(c.method == "network_connect" for c in srt.docker.calls) == before
     assert f"bridged to {CORE} again" not in ctx.text
-    assert stack_net.phase(srt.db) == "done" and nets(srt, "sonarr") == {"cs-arr"}
+    assert stack_net.phase(srt.db) == "done" and nets(srt, "sonarr") == {"hull-arr"}
 
 
 def test_a_failed_row_whose_app_runs_on_its_stack_net_is_bridged(srt):
     """A move that failed after the up and could not be undone leaves the app on its stack net: legacy peers need core."""
     start_migration(srt)
-    stack_net.set_app_state(srt.db, "sonarr", "arr", "cs-arr", "failed", error="undo failed")
-    stack_net.set_phase(srt.db, "pending")  # bring it up on cs-arr only, no bridge
+    stack_net.set_app_state(srt.db, "sonarr", "arr", "hull-arr", "failed", error="undo failed")
+    stack_net.set_phase(srt.db, "pending")  # bring it up on hull-arr only, no bridge
     with hold(srt, "network", "app:sonarr"):
-        redeploy_app(StubCtx(srt), "sonarr", network_override="cs-arr")
-    assert nets(srt, "sonarr") == {"cs-arr"}
+        redeploy_app(StubCtx(srt), "sonarr", network_override="hull-arr")
+    assert nets(srt, "sonarr") == {"hull-arr"}
     stack_net.set_phase(srt.db, "partial")
-    assert stack_net.rebridge(srt, srt.registry.get("sonarr")) == ["cs-sonarr"]
-    assert nets(srt, "sonarr") == {"cs-arr", CORE}
-    assert aliases_on(srt, "sonarr", CORE) == aliases_on(srt, "sonarr", "cs-arr")
+    assert stack_net.rebridge(srt, srt.registry.get("sonarr")) == ["hull-sonarr"]
+    assert nets(srt, "sonarr") == {"hull-arr", CORE}
+    assert aliases_on(srt, "sonarr", CORE) == aliases_on(srt, "sonarr", "hull-arr")
 
 
 def test_a_failed_row_whose_app_is_still_on_core_is_left_alone(srt):
     start_migration(srt)
-    stack_net.set_app_state(srt.db, "sonarr", "arr", "cs-arr", "failed", error="up failed")
+    stack_net.set_app_state(srt.db, "sonarr", "arr", "hull-arr", "failed", error="up failed")
     stack_net.set_phase(srt.db, "partial")
-    before = len(core_connects(srt, "cs-sonarr"))
+    before = len(core_connects(srt, "hull-sonarr"))
     assert stack_net.rebridge(srt, srt.registry.get("sonarr")) == []
-    assert nets(srt, "sonarr") == {CORE} and len(core_connects(srt, "cs-sonarr")) == before
+    assert nets(srt, "sonarr") == {CORE} and len(core_connects(srt, "hull-sonarr")) == before
 
 
 def test_an_edge_reconcile_follows_the_observe_recreate(srt, monkeypatch):

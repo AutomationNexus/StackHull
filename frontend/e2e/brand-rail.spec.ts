@@ -10,7 +10,7 @@ import { expect, test } from './fixtures'
 test.use({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
 
 test('at 390 px the rail shows the mark, keeps the toggle, and the nav is named StackHull', async ({ page }) => {
-  await page.addInitScript(() => window.localStorage.removeItem('cs.nav')) // no saved choice: the viewport decides
+  await page.addInitScript(() => window.localStorage.removeItem('hull.nav')) // no saved choice: the viewport decides
   await page.goto('/')
   const rail = page.locator('.app[data-nav="rail"]')
   await expect(rail).toBeVisible()
@@ -37,7 +37,7 @@ test('at 390 px the rail shows the mark, keeps the toggle, and the nav is named 
 })
 
 test('expanding the sidebar at 390 px overlays the page without scrolling it sideways', async ({ page }) => {
-  await page.addInitScript(() => window.localStorage.removeItem('cs.nav'))
+  await page.addInitScript(() => window.localStorage.removeItem('hull.nav'))
   await page.goto('/')
   const app = page.locator('.app')
   await expect(app).toHaveAttribute('data-nav', 'rail')
@@ -60,7 +60,7 @@ test('expanding the sidebar at 390 px overlays the page without scrolling it sid
 })
 
 test('a saved expanded sidebar starts as the rail at 390 px and still applies on a wide window', async ({ page }) => {
-  await page.addInitScript(() => window.localStorage.setItem('cs.nav', 'full')) // the saved desktop choice
+  await page.addInitScript(() => window.localStorage.setItem('hull.nav', 'full')) // the saved desktop choice
   await page.goto('/')
   const app = page.locator('.app')
   await expect(app).toHaveAttribute('data-nav', 'rail')
@@ -69,14 +69,14 @@ test('a saved expanded sidebar starts as the rail at 390 px and still applies on
   await page.getByRole('button', { name: 'Expand sidebar' }).click()
   await expect(app).toHaveAttribute('data-nav', 'full')
   await page.getByRole('button', { name: 'Collapse sidebar' }).click()
-  expect(await page.evaluate(() => localStorage.getItem('cs.nav'))).toBe('full')
+  expect(await page.evaluate(() => localStorage.getItem('hull.nav'))).toBe('full')
 
   await page.setViewportSize({ width: 1440, height: 900 })
   await expect(app).toHaveAttribute('data-nav', 'full')
 })
 
 test('the 390 px drawer closes on Escape, on a click outside and on navigation', async ({ page }) => {
-  await page.addInitScript(() => window.localStorage.removeItem('cs.nav'))
+  await page.addInitScript(() => window.localStorage.removeItem('hull.nav'))
   await page.goto('/')
   const app = page.locator('.app')
   const open = async () => {

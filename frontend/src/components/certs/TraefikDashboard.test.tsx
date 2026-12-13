@@ -6,7 +6,7 @@ import { res, sent, stubFetch } from '../../test/helpers'
 import { TraefikDashboard } from './TraefikDashboard'
 
 const edge = (over: Record<string, unknown> = {}) => ({
-  domain: 'example.com', panel_host: 'cs', http_port: 80, traefik_dashboard: false, ...over,
+  domain: 'example.com', panel_host: 'hull', http_port: 80, traefik_dashboard: false, ...over,
 })
 const at = (ui: React.ReactElement) => render(<MemoryRouter>{ui}</MemoryRouter>)
 

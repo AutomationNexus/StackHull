@@ -1,4 +1,4 @@
-"""``cs dns``: DNS management through the local API: status, plan, review, manual rows, import, restore.
+"""``hull dns``: DNS management through the local API: status, plan, review, manual rows, import, restore.
 
 The human output masks nothing (the operator's own terminal) and never prints the token (no answer carries it).
 ``old-zone`` and ``restamp`` are the exceptions: they mask the zone name in what they print, like the other DNS
@@ -160,7 +160,7 @@ def _long_call(client: LocalClient, path: str, body: dict[str, Any], timeout: fl
 
 
 def _restamp(client: LocalClient, a: Any) -> int:
-    """``cs dns restamp [--apply] [--yes]``: the queued adopts that only swap a previous owner's note for ours.
+    """``hull dns restamp [--apply] [--yes]``: the queued adopts that only swap a previous owner's note for ours.
 
     Without ``--apply`` it only lists them (count, per-type totals, masked names). ``--apply`` approves exactly
     the listed items by their item key through ``/pending/restamp`` (never by queue id: a row dropped while the
@@ -211,7 +211,7 @@ def _restamp(client: LocalClient, a: Any) -> int:
 
 
 def dns(client: LocalClient, a: Any) -> int:
-    """``cs dns <action>``; every read takes ``--json``."""
+    """``hull dns <action>``; every read takes ``--json``."""
     act = a.action
     if act == "manual":
         return _manual(client, a)
@@ -281,7 +281,7 @@ def dns(client: LocalClient, a: Any) -> int:
 
 
 def dns_old_zone(rt: Any, a: Any) -> int:
-    """``cs dns old-zone`` (in-process; writes nothing to Cloudflare): the records the previous zone still holds with our note.
+    """``hull dns old-zone`` (in-process; writes nothing to Cloudflare): the records the previous zone still holds with our note.
 
     ``--export FILE`` writes them as JSON (mode 0600, no token); ``--forget`` clears the remembered zone.
     Nothing here writes to Cloudflare.
@@ -337,7 +337,7 @@ def _row_opts(p: argparse.ArgumentParser, *, create: bool) -> None:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    """Add the ``cs dns`` parser and its actions."""
+    """Add the ``hull dns`` parser and its actions."""
     s = sub.add_parser("dns", help="DNS records: status, plan, review, manual rows, import, restore")
     act = s.add_subparsers(dest="action", required=True)
 
@@ -352,7 +352,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     read("pending", "the review queue")
     ap = act.add_parser("apply", help="approve review items (writes the zone)",
                         epilog=_EXIT3)
-    ap.add_argument("ids", nargs="*", type=int, metavar="id", help="queue ids, as `cs dns pending` shows them")
+    ap.add_argument("ids", nargs="*", type=int, metavar="id", help="queue ids, as `hull dns pending` shows them")
     ap.add_argument("--all", action="store_true", help="approve everything pending")
     rj = act.add_parser("reject", help="reject review items (not queued again unless they change)")
     rj.add_argument("ids", nargs="+", type=int, metavar="id")

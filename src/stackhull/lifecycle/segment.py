@@ -27,7 +27,7 @@ from typing import Any
 from stackhull import __version__
 from stackhull.apps import linknet, stacknet, vpn
 from stackhull.apps.registry import RegistryError
-from stackhull.core import activity
+from stackhull.core import activity, naming
 from stackhull.core.jobs import JobCancelled, register_kind
 from stackhull.core.redaction import redact
 from stackhull.docker.controller import DockerUnavailable
@@ -160,10 +160,13 @@ def _drop_attempt(rt: Any, app_id: str) -> None:
 
 
 def _cleanup_leftovers(rt: Any) -> None:
-    """Remove what a crashed run left: per-attempt copies and half-swapped ``.cs-netseg-*`` stack dirs."""
+    """Remove what a crashed run left: per-attempt copies and half-swapped ``.<tag>-netseg-*`` stack dirs."""
     shutil.rmtree(rt.paths.root / SNAP_ATTEMPT, ignore_errors=True)
-    for d in rt.paths.stacks.glob(".cs-netseg-*") if rt.paths.stacks.is_dir() else ():
-        shutil.rmtree(d, ignore_errors=True)
+    if not rt.paths.stacks.is_dir():
+        return
+    for tag in (naming.TAG, naming.OLD_TAG):
+        for d in rt.paths.stacks.glob(f".{tag}-netseg-*"):
+            shutil.rmtree(d, ignore_errors=True)
 
 
 _ADDR = re.compile(
@@ -204,7 +207,7 @@ def restore(ctx: Any, app_id: str, snap: Path, *, up: bool = True, force_recreat
     """
     rt = ctx.runtime
     stack = rt.paths.stacks / app_id
-    tmp = stack.with_name(f".cs-netseg-{app_id}-{ctx.job_id}")
+    tmp = stack.with_name(f".{naming.TAG}-netseg-{app_id}-{ctx.job_id}")
     from stackhull.updates.apply import _copy_tree
 
     shutil.rmtree(tmp, ignore_errors=True)
@@ -776,7 +779,7 @@ def revert(rt: Any, ctx: Any) -> None:
 def _reset_ledger(rt: Any, counts: dict[str, Any], ts: str) -> None:
     """Make the ledger the pre-migration one again, in one transaction with the marker.
 
-    Every ``net_segmentation`` row goes (a later ``cs net segment`` re-walks every app instead of skipping a
+    Every ``net_segmentation`` row goes (a later ``hull net segment`` re-walks every app instead of skipping a
     ``segmented`` one that is on core now, and ``app_network`` resolves core); every ``stack_networks`` row but
     the observe one goes (their networks were removed; the observe row's name is the link network again and
     the next migration rebuilds it from that row); the snapshot and observe-member keys go, so a later
@@ -978,7 +981,7 @@ def _job(ctx: Any, params: dict[str, Any]) -> None:
             return
     # ``retry_tick`` submits without ``retry`` and ``_due`` skips a ``done`` host: those need the operator
     if params.get("retry") or stack_net.phase(rt.db) == "done":
-        again = "run it again with `cs net segment --retry`"
+        again = "run it again with `hull net segment --retry`"
     else:
         again = "the next scheduled retry runs it"
     ctx.log(f"deferred: the installed set kept changing for {LOCK_ATTEMPTS} attempts; nothing was started and the "

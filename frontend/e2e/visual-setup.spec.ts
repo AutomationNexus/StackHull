@@ -19,7 +19,7 @@ test('@fake-only visual: login', async ({ browser, baseURL }, info) => {
 
 test('@fake-only visual: the setup wizard, every step', async ({ browser }, info) => {
   test.setTimeout(480_000) // ten steps, six axe scans each at all three widths
-  const token = readFileSync(join(process.env.CS_E2E_STATE_DIR ?? '', 'visual', 'e2e-setup-token'), 'utf8').trim()
+  const token = readFileSync(join(process.env.HULL_E2E_STATE_DIR ?? '', 'visual', 'e2e-setup-token'), 'utf8').trim()
   const password = `Vz-${Date.now()}-${Math.random().toString(36).slice(2)}-pw`
   const context = await browser.newContext({ baseURL: VISUAL_URL, storageState: { cookies: [], origins: [] }, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
   const page = await context.newPage()

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from stackhull.core import naming
 from stackhull.core import unit as unit_mod
 from stackhull.core.systemd import Systemd, SystemdError
 from stackhull.core.unit import EXEC_PATH, install_unit, render_unit
@@ -75,10 +76,10 @@ def test_systemd_wrapper_uses_absolute_argv_lists():
     sd.start("a.service")
     sd.stop("a.service")
     sd.restart("a.service")
-    sd.run_transient("cs-update", ["/opt/stackhull/current/bin/cs", "_selfupdate-finish", "1"])
+    sd.run_transient("hull-update", ["/opt/stackhull/current/bin/cs", "_selfupdate-finish", "1"])
     assert rec.calls[0] == ["/usr/bin/systemctl", "daemon-reload"]
     assert rec.calls[1] == ["/usr/bin/systemctl", "enable", "--now", "a.service"]
-    assert rec.calls[-1][:4] == ["/usr/bin/systemd-run", "--unit", "cs-update", "--collect"]
+    assert rec.calls[-1][:4] == ["/usr/bin/systemd-run", "--unit", "hull-update", "--collect"]
     assert all(isinstance(c, list) and c[0].startswith("/usr/bin/") for c in rec.calls)
 
 
@@ -104,10 +105,24 @@ def test_install_unit_writes_files_state_tree_and_token(tmp_path):
     assert str(unit) in changed
     if os.name == "posix":
         assert stat.S_IMODE(state.stat().st_mode) == 0o700
-    assert (state / ".cs-root").is_file() and (toml.parent / ".cs-root").is_file()
+    assert (state / ".hull-root").is_file() and (toml.parent / ".hull-root").is_file()
     assert "port = 9123" in toml.read_text()
     assert "[dev]" not in toml.read_text()
     assert rec.calls == [["/usr/bin/systemctl", "daemon-reload"]]
+
+
+def test_install_unit_renames_a_pre_rename_root_marker(tmp_path):
+    rec = Recorder()
+    unit, toml = tmp_path / "cs.service", tmp_path / "etc/cs.toml"
+    state = tmp_path / "st"
+    toml.parent.mkdir()
+    toml.write_text(f'state_dir = "{state.as_posix()}"\n')
+    state.mkdir()
+    (state / naming.OLD_ROOT_MARKER).write_text("stackhull\n")
+    (toml.parent / naming.OLD_ROOT_MARKER).write_text("stackhull\n")
+    install_unit(None, unit_path=unit, config_path=toml, systemd=Systemd(run=rec))
+    assert (state / naming.ROOT_MARKER).is_file() and not (state / naming.OLD_ROOT_MARKER).exists()
+    assert (toml.parent / naming.ROOT_MARKER).is_file() and not (toml.parent / naming.OLD_ROOT_MARKER).exists()
 
 
 def test_install_unit_is_idempotent_and_keeps_config(tmp_path):

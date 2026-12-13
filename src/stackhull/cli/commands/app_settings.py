@@ -1,4 +1,4 @@
-"""``cs app settings <app>``: list and change an app's manifest settings and extra environment.
+"""``hull app settings <app>``: list and change an app's manifest settings and extra environment.
 
 Changes go through ``PUT /api/apps/<app>/options``; when the app then needs a redeploy the command queues it and
 follows the job like the other app verbs. A secret extra value is read from one stdin line with ``NAME=-``; a value
@@ -22,7 +22,7 @@ _BOOLS = {"true": True, "yes": True, "on": True, "1": True, "false": False, "no"
 
 
 def add_flags(p: argparse.ArgumentParser) -> None:
-    """Add the flags of ``cs app settings``."""
+    """Add the flags of ``hull app settings``."""
     p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", dest="set_", help="set a setting")
     p.add_argument("--reset", action="append", default=[], metavar="KEY", help="put a setting back to its default")
     p.add_argument("--env", action="append", default=[], metavar="NAME=VALUE",
@@ -71,8 +71,11 @@ def _show(data: dict[str, Any]) -> None:
         for e in data["options"].get("extra_env") or []:
             say(f"extra {e['name']:<30} " + ("(secret, set)" if e["secret"] and e["value"]["set"] else
                                               "(secret, not set)" if e["secret"] else e["value"]))
-    if not data["settings_schema"] and not data["extra_env_enabled"]:
-        say("this app declares no settings")
+    if not data["settings_schema"]:
+        if data["extra_env_enabled"]:
+            say("this app declares no settings; extra environment variables are available with --env NAME=VALUE")
+        else:
+            say("this app declares no settings")
 
 
 def _body(data: dict[str, Any], a: Any) -> dict[str, Any]:
@@ -150,7 +153,7 @@ def _move(client: LocalClient, a: Any) -> int:
 
 
 def app_settings(client: LocalClient, a: Any) -> int:
-    """``cs app settings <app> [--set K=V] [--reset K] [--env N=V [--secret]] [--unset-env N] [--exposure E]``."""
+    """``hull app settings <app> [--set K=V] [--reset K] [--env N=V [--secret]] [--unset-env N] [--exposure E]``."""
     if a.exposure is not None and not (a.set_ or a.reset or a.env or a.unset_env):
         return _move(client, a)
     data = client.get(f"/api/apps/{a.app}/options")

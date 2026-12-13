@@ -31,7 +31,7 @@ class Docker:
         return {"State": {"Running": self.running}}
 
     def list_containers(self, labels, all=True):
-        return [ContainerSummary("cs-alpha", "", "", "running" if self.running else "exited", "")]
+        return [ContainerSummary("hull-alpha", "", "", "running" if self.running else "exited", "")]
 
     def compose_stop(self, project, stack_dir, **kw):
         self.calls.append("stop")
@@ -446,7 +446,7 @@ def test_a_crash_between_the_restore_stop_and_start_keeps_the_app_reported_as_do
     with pytest.raises(Died):
         restore_job(world, d.name)
     assert calls == ["stop"] and records.wants_running(world.rt.db, "alpha") is True
-    stopped = SimpleNamespace(name="cs-alpha-main-1", state="exited", health=None, started_at=None, labels={})
+    stopped = SimpleNamespace(name="hull-alpha-main-1", state="exited", health=None, started_at=None, labels={})
     ctx = attention.Ctx(world.rt, datetime.now(UTC), memo={"containers": {"alpha": [stopped]}})
     assert "app.exited:alpha" in [i.id for i in attention._app_exited(ctx)]
 
@@ -517,7 +517,7 @@ def test_a_swap_that_cannot_undo_itself_says_so_and_starts_nothing(world, calls,
     rec = restore_job(world, d.name)
     assert rec.status == "failed" and "could not be put back" in rec.error
     assert "was put back" not in rec.error and "start" not in calls
-    (pre,) = [n for n in leftovers(world) if n.startswith(".cs-pre-restore-Alpha-")]
+    (pre,) = [n for n in leftovers(world) if n.startswith(".hull-pre-restore-Alpha-")]
     assert pre in rec.error and (world.cfg / pre / "config.txt").read_text(encoding="utf-8") == "changed\n"
 
 
@@ -544,7 +544,7 @@ def test_a_mount_point_undo_that_fails_partly_names_the_mixed_live_dir(world, ca
     rec = restore_job(world, d.name)
     assert rec.status == "failed"
     assert "mix old and new" in rec.error and "start" not in calls
-    (pre,) = [p for p in live(world).iterdir() if p.name.startswith(".cs-pre-restore-Alpha-")]
+    (pre,) = [p for p in live(world).iterdir() if p.name.startswith(".hull-pre-restore-Alpha-")]
     assert pre.name in rec.error
     # the second undo rename still ran: config.txt is old again; extra.txt stayed in the kept pre dir
     assert (live(world) / "config.txt").read_text(encoding="utf-8") == "changed\n"

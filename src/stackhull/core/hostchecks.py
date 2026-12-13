@@ -257,8 +257,8 @@ def check_db_integrity(ctx: CheckContext) -> CheckResult:
     A missing database is ``ok`` (nothing to check yet); a file SQLite cannot read as a database fails.
     The summary never carries a path or a row value, only whether the check passed.
     """
-    hint = ("the manager database is damaged: stop the manager, keep a copy of cs.db, and restore the "
-            "manager from the newest backup set whose index shows manager/cs.db as online")  # fmt: skip
+    hint = ("the manager database is damaged: stop the manager, keep a copy of hull.db, and restore the "
+            "manager from the newest backup set whose index shows manager/hull.db as online")  # fmt: skip
     try:
         first = _quick_check(ctx)
     except FileNotFoundError:

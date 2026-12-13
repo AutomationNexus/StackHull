@@ -225,7 +225,7 @@ def test_the_rollup_counts_each_link_once_per_stack_by_tone(bundled, monkeypatch
     ("ok", None, "ok"),
     ("error", "boom", "fail"),
     ("conflict", None, "fail"),
-    ("pending", None, None),  # not attempted yet: the doctor and cs links sync call it intended
+    ("pending", None, None),  # not attempted yet: the doctor and hull links sync call it intended
     ("pending", "the provider did not answer", "warn"),
     ("pending", LINK_DEFERRED, None),
     ("pending", JOIN_DEFERRED, "warn"),  # only a redeploy ends it

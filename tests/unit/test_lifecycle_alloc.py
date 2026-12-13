@@ -299,7 +299,7 @@ def test_a_literal_static_is_written_on_the_stack_network(life, server, tmp_path
     addr = _upper(row)
     plan = alloc.allocate_app(rt, _web(rt), {"network": {"static_v4": addr}}, "lan")
     assert plan.addresses == {"main": {"v4": addr}}
-    assert [(r["network"], r["address"]) for r in rows(rt, "addresses")] == [("cs-manage", addr)]
+    assert [(r["network"], r["address"]) for r in rows(rt, "addresses")] == [("hull-manage", addr)]
     assert alloc.rendered_plan(rt, _web(rt), {"network": {"static_v4": "auto"}}, "lan").addresses == {"main": {"v4": addr}}
 
 
@@ -327,7 +327,7 @@ def test_an_address_outside_the_stack_subnet_is_refused(life, server, tmp_path):
 def test_a_v6_static_errors_when_the_stack_network_has_no_v6(life, server, tmp_path):
     rt = make(life, server, tmp_path)
     rt.db.connection().execute(
-        "INSERT INTO stack_networks VALUES ('manage','cs-manage','10.89.5.0/24','10.89.5.1',NULL,NULL,'x')")
+        "INSERT INTO stack_networks VALUES ('manage','hull-manage','10.89.5.0/24','10.89.5.1',NULL,NULL,'x')")
     stack_net.set_phase(rt.db, "done")
     with pytest.raises(alloc.AllocationError, match="no v6 subnet"):
         alloc.allocate_app(rt, _web(rt), {"network": {"static_v6": "auto"}}, "lan")
@@ -349,14 +349,14 @@ def test_app_network_follows_the_migration_not_the_mere_existence_of_a_row(life,
     core = rt.settings.network.name
     assert stack_net.app_network(rt.db, m) is None  # rows exist, phase pending, no app row
     assert alloc._static_net(rt, m)[0] == core
-    for status, want in (("segmented", "cs-manage"), ("rolled_back", None), ("failed", None), ("pending", None)):
-        stack_net.set_app_state(rt.db, "web", "manage", "cs-manage", status)
+    for status, want in (("segmented", "hull-manage"), ("rolled_back", None), ("failed", None), ("pending", None)):
+        stack_net.set_app_state(rt.db, "web", "manage", "hull-manage", status)
         assert stack_net.app_network(rt.db, m) == want, status
         assert alloc._static_net(rt, m)[0] == (want or core)
     rt.db.connection().execute("DELETE FROM net_segmentation")
     stack_net.set_phase(rt.db, "done")
-    assert stack_net.app_network(rt.db, m) == "cs-manage"
-    stack_net.set_app_state(rt.db, "web", "manage", "cs-manage", "failed")
+    assert stack_net.app_network(rt.db, m) == "hull-manage"
+    stack_net.set_app_state(rt.db, "web", "manage", "hull-manage", "failed")
     assert stack_net.app_network(rt.db, m) is None  # a failed move stays on core even when the phase is done
     assert stack_net.app_network(rt.db, SimpleNamespace(id="traefik", group="builtin")) is None
     assert stack_net.app_network(rt.db, SimpleNamespace(id="x", group="nosuchstack")) is None

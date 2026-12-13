@@ -13,7 +13,7 @@ from stackhull.core.db import Database
 from stackhull.lifecycle import records, stackfiles
 
 COMPOSE = b"services: {web: {}}\n"
-ENV = b"CS_SECRET__PW='hunter2'\n"
+ENV = b"HULL_SECRET__PW='hunter2'\n"
 
 
 @pytest.fixture

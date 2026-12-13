@@ -76,7 +76,7 @@ def test_custom_golden(case):
 def test_the_goldens_carry_no_secret_value_and_the_guarded_flags_render():
     text = (HERE / "custom-basic" / "compose.yml").read_text()
     assert SECRET not in text and SECRET not in (HERE / "custom-basic" / "env.vars").read_text()
-    assert "API_KEY: ${CS_SECRET__API_KEY:?missing}" in text and "io.stackhull.custom: 'true'" in text
+    assert "API_KEY: ${HULL_SECRET__API_KEY:?missing}" in text and "io.stackhull.custom: 'true'" in text
     guarded = (HERE / "custom-guardrails" / "compose.yml").read_text()
     assert "privileged: true" in guarded and "- NET_ADMIN" in guarded and "- SYS_TIME" in guarded
     assert "source: /srv/other" in guarded and "read_only: false" in guarded
@@ -90,6 +90,6 @@ def test_a_secret_value_reaches_only_the_env_file(state_dir):
     store.set("custom-basic.api_key", SECRET, kind="password", owner_app="custom-basic")
     write_stack(result, m, store, state_dir, files_gid=0)
     root = state_dir.stacks / "custom-basic"
-    assert f"CS_SECRET__API_KEY='{SECRET}'" in (root / ".env").read_text()
+    assert f"HULL_SECRET__API_KEY='{SECRET}'" in (root / ".env").read_text()
     assert SECRET not in (root / "compose.yml").read_text()
     db.close()

@@ -38,9 +38,9 @@ def test_docker_parity_scenario(kind, busybox, tmp_path):
     assert validate_pinned_ref(busybox)
     docker = FakeDocker() if kind == "fake" else Docker()
     tag = secrets.token_hex(3)
-    project = ProjectName(f"cs-paritytest{tag}")
-    network = f"cs-paritytest{tag}"
-    container = f"cs-paritytest{tag}-app"
+    project = ProjectName(f"hull-paritytest{tag}")
+    network = f"hull-paritytest{tag}"
+    container = f"hull-paritytest{tag}-app"
     n = secrets.randbelow(256)
     v4 = f"172.30.{n}.0/24"
     v6 = f"2001:db8:{n:x}:{n:x}:{n:x}::/80"
@@ -106,9 +106,9 @@ def test_real_exec_deadline_holds_for_a_silent_command(busybox, tmp_path):
     """A command that prints nothing and never exits is cut at the deadline; needs a daemon."""
     docker = Docker()
     tag = secrets.token_hex(3)
-    project = ProjectName(f"cs-execdeadline{tag}")
-    network = f"cs-execdeadline{tag}"
-    container = f"cs-execdeadline{tag}-app"
+    project = ProjectName(f"hull-execdeadline{tag}")
+    network = f"hull-execdeadline{tag}"
+    container = f"hull-execdeadline{tag}-app"
     stack = tmp_path / "stack"
     stack.mkdir()
     (stack / "compose.yml").write_text(_compose_file(busybox, container, network))

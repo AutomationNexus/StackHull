@@ -1,14 +1,14 @@
-name: cs-sabnzbd
+name: hull-sabnzbd
 networks:
-  cs-observe:
+  hull-observe:
     external: true
-    name: cs-observe
+    name: hull-observe
   stackhull:
     external: true
     name: stackhull
 services:
   sabnzbd:
-    container_name: cs-sabnzbd
+    container_name: hull-sabnzbd
     depends_on:
       sabnzbd-exporter:
         condition: service_started
@@ -21,7 +21,7 @@ services:
       io.stackhull.app: sabnzbd
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:2966460e3b132e91a2a24069ac85ee25e564e3d2c185ff558d3d0afda1b6b42e
+      io.stackhull.render-hash: sha256:7cb4aeead5ed59c13c1bafc37de40c50d6be36844b7810756d309593ffec7c76
       io.stackhull.rev: '1'
       io.stackhull.service: sabnzbd
       io.stackhull.tag: 5.1.3-ls284
@@ -71,9 +71,9 @@ services:
     - ALL
     command:
     - sabnzbd
-    container_name: cs-sabnzbd-exporter
+    container_name: hull-sabnzbd-exporter
     environment:
-      APIKEY: ${CS_SECRET__API_KEY:?missing}
+      APIKEY: ${HULL_SECRET__API_KEY:?missing}
       PORT: '9707'
       URL: http://sabnzbd:8080
     image: ghcr.io/onedr0p/exportarr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -81,7 +81,7 @@ services:
       io.stackhull.app: sabnzbd
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:2966460e3b132e91a2a24069ac85ee25e564e3d2c185ff558d3d0afda1b6b42e
+      io.stackhull.render-hash: sha256:7cb4aeead5ed59c13c1bafc37de40c50d6be36844b7810756d309593ffec7c76
       io.stackhull.rev: '1'
       io.stackhull.service: sabnzbd-exporter
       io.stackhull.tag: v2.3.0
@@ -91,7 +91,7 @@ services:
         max-file: '3'
         max-size: 10m
     networks:
-      cs-observe:
+      hull-observe:
         aliases:
         - sabnzbd-exporter
       stackhull:

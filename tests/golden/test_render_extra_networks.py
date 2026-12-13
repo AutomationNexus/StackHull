@@ -98,9 +98,9 @@ def test_an_operator_gw_priority_wins_over_the_segmented_minus_one(tmp_path):
     path = tmp_path / "app.yml"
     path.write_text(APP, encoding="utf-8")
     m = load_manifest(path)
-    out = render(m, (Attachment("lan", "main", 5, None, None),), stack_net="cs-media",
-                 extra_nets={"main": ("cs-arr",)})  # fmt: skip
+    out = render(m, (Attachment("lan", "main", 5, None, None),), stack_net="hull-media",
+                 extra_nets={"main": ("hull-arr",)})  # fmt: skip
     nets = yaml.safe_load(out)["services"]["seedbox"]["networks"]
-    assert nets["cs-media"] == {"aliases": ["seedbox"]}  # home keeps Docker's default 0
-    assert nets["cs-arr"]["gw_priority"] == -1  # a StackHull-managed join sits below home
+    assert nets["hull-media"] == {"aliases": ["seedbox"]}  # home keeps Docker's default 0
+    assert nets["hull-arr"]["gw_priority"] == -1  # a StackHull-managed join sits below home
     assert nets["lan"]["gw_priority"] == 5  # the operator's value is untouched and is the highest

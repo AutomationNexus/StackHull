@@ -1,4 +1,4 @@
-"""``cs vpn verify`` (net/vpn_verify.py), the lan_subnets guard and the Portainer warning."""
+"""``hull vpn verify`` (net/vpn_verify.py), the lan_subnets guard and the Portainer warning."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from stackhull.lifecycle import options, records
 from stackhull.net import preflight, vpn_verify
 
 srt = _srt
-TUNNEL = {"HostConfig": {"NetworkMode": "container:cs-vpn-gluetun"}}
+TUNNEL = {"HostConfig": {"NetworkMode": "container:hull-vpn-gluetun"}}
 PLAIN = {"HostConfig": {"NetworkMode": "stackhull"}}
 RUNNING = {"State": {"Running": True, "Pid": 100}}
 MANAGED = {"io.stackhull.managed": "true"}
@@ -55,11 +55,11 @@ class Host:
 @pytest.fixture
 def world(srt):
     member(srt, "a")
-    srt.docker.add_container("cs-a", project="cs-a", service="a", labels=MANAGED, inspect_extra={**RUNNING, **TUNNEL})
-    row = records.get_app(srt.db, vpn.SHARED_ID)  # a is on the shared tunnel (the last cs-vpn render)
+    srt.docker.add_container("hull-a", project="hull-a", service="a", labels=MANAGED, inspect_extra={**RUNNING, **TUNNEL})
+    row = records.get_app(srt.db, vpn.SHARED_ID)  # a is on the shared tunnel (the last hull-vpn render)
     records.upsert_app(srt.db, vpn.SHARED_ID, options={**row.options, "members": ["a"]}, exposure="internal",
                        auth_mode="none")
-    srt.docker.add_container("cs-vpn-gluetun", project="cs-vpn", service="vpn-gluetun", labels=MANAGED,
+    srt.docker.add_container("hull-vpn-gluetun", project="hull-vpn", service="vpn-gluetun", labels=MANAGED,
                              env=["HEALTH_TARGET_ADDRESS=probe.example.com:443", "WIREGUARD_PRIVATE_KEY=secret"],
                              inspect_extra=RUNNING)  # fmt: skip
     public(srt, "203.0.113.7")
@@ -68,7 +68,7 @@ def world(srt):
 
 def public(rt, ip):
     rt.docker._execs.clear()
-    rt.docker.script_exec("cs-vpn-gluetun", ("wget",), ExecResult(0, json.dumps({"public_ip": ip}), ""))
+    rt.docker.script_exec("hull-vpn-gluetun", ("wget",), ExecResult(0, json.dumps({"public_ip": ip}), ""))
 
 
 def run(w, **kw):
@@ -108,7 +108,7 @@ def test_a_bypass_probe_that_cannot_bind_is_not_a_pass(world):
 
 
 def test_without_a_target_the_bypass_is_skipped(world):
-    world.rt.docker.containers["cs-vpn-gluetun"].env = []
+    world.rt.docker.containers["hull-vpn-gluetun"].env = []
     assert status(run(world), "bypass") == "skip"
     assert status(run(world, target="probe.example.com:443"), "bypass") == "ok"
 
@@ -126,15 +126,15 @@ def test_a_missing_public_ip_fails(world):
 
 
 def test_a_plain_network_fails_applied(world):
-    world.rt.docker.containers["cs-a"].inspect_extra = {**RUNNING, **PLAIN}
+    world.rt.docker.containers["hull-a"].inspect_extra = {**RUNNING, **PLAIN}
     assert status(run(world), "applied") == "fail"
 
 
 def sidecar(world, monkeypatch, default=""):
-    world.rt.docker.add_container("cs-a-redis", project="cs-a", service="a-redis", labels=MANAGED,
+    world.rt.docker.add_container("hull-a-redis", project="hull-a", service="a-redis", labels=MANAGED,
                                   inspect_extra={"State": {"Running": True, "Pid": 101}})  # fmt: skip
     world.host.default[101] = default
-    # redis has no link network, so it is a sidecar that moves onto cs-a-vpn (exporters stay out of this set)
+    # redis has no link network, so it is a sidecar that moves onto hull-a-vpn (exporters stay out of this set)
     monkeypatch.setattr(world.rt.registry, "get",
                         lambda a: SimpleNamespace(sidecars={"redis": object()}, vpn_sidecars={"redis": object()}))  # fmt: skip
 
@@ -181,7 +181,7 @@ def test_the_cheap_subset_checks_sidecar_routes_without_a_connect(world, monkeyp
     rows = run(world, checks=vpn_verify.CHEAP)
     assert [r.check for r in rows] == ["applied", "route", "dns", "sidecar:redis"]
     assert status(rows, "sidecar:redis") == "ok"
-    assert status(run(world), "sidecar:redis") == "fail"  # cs vpn verify still probes the connect
+    assert status(run(world), "sidecar:redis") == "fail"  # hull vpn verify still probes the connect
 
 
 def test_doctor_egress_fails_a_sidecar_with_a_default_route(world, monkeypatch):
@@ -189,7 +189,7 @@ def test_doctor_egress_fails_a_sidecar_with_a_default_route(world, monkeypatch):
     sidecar(world, monkeypatch, "default via 172.20.0.1 dev eth0\n")
     r = preflight.check_vpn_egress(world.rt)
     assert r.status == "fail" and r.data == {"apps": ["a"]} and "sidecar:redis" in r.summary
-    assert "cs redeploy a" in r.hint and not IP_RE.search(r.summary)
+    assert "hull redeploy a" in r.hint and not IP_RE.search(r.summary)
 
 
 def test_the_cheap_sidecar_row_reads_no_env_and_resolves_nothing(world, monkeypatch):
@@ -201,16 +201,16 @@ def test_the_cheap_sidecar_row_reads_no_env_and_resolves_nothing(world, monkeypa
     assert [r.status for r in v.sidecars("a", connect=False)] == ["ok"]
     assert resolved == [] and envs == []  # doctor's path: no env read, no getaddrinfo
     v.sidecars("a")
-    assert resolved == ["probe.example.com"] and envs  # cs vpn verify's connect still needs its target
+    assert resolved == ["probe.example.com"] and envs  # hull vpn verify's connect still needs its target
 
 
 def old_tunnel(world):
     """``b``: a pending joiner (stored on, not on the recorded members) whose main runs in its live old gluetun."""
     rt, old_id = world.rt, "ab" * 32
     member(rt, "b")
-    rt.docker.add_container("cs-b-gluetun", project="cs-b", service="b-gluetun", labels=MANAGED,
+    rt.docker.add_container("hull-b-gluetun", project="hull-b", service="b-gluetun", labels=MANAGED,
                             inspect_extra={**RUNNING, "Id": old_id})  # fmt: skip
-    rt.docker.add_container("cs-b", project="cs-b", service="b", labels=MANAGED,
+    rt.docker.add_container("hull-b", project="hull-b", service="b", labels=MANAGED,
                             inspect_extra={"State": {"Running": True, "Pid": 102},
                                            "HostConfig": {"NetworkMode": f"container:{old_id}"}})  # fmt: skip
 
@@ -312,8 +312,8 @@ def _tunnel_env(w, addresses, saved):
     env = ["HEALTH_TARGET_ADDRESS=probe.example.com:443"]
     if addresses is not None:
         env.append("WIREGUARD_ADDRESSES=" + addresses)
-    w.rt.docker.remove_container("cs-vpn-gluetun")
-    w.rt.docker.add_container("cs-vpn-gluetun", project="cs-vpn", service="vpn-gluetun", labels=MANAGED, env=env,
+    w.rt.docker.remove_container("hull-vpn-gluetun")
+    w.rt.docker.add_container("hull-vpn-gluetun", project="hull-vpn", service="vpn-gluetun", labels=MANAGED, env=env,
                               inspect_extra=RUNNING)  # fmt: skip
     public(w.rt, "203.0.113.7")
     row = records.get_app(w.rt.db, vpn.SHARED_ID)

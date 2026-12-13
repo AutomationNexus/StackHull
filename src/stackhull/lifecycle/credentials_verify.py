@@ -12,7 +12,7 @@ append-only, so a daily skip would only add noise) and never touch the stored ro
 A refusal is never repeated automatically: while the newest check of the stored value (``last_checks``) is
 ``rejected``, an automatic run (post-deploy, daily) sends no request for the app at all, so a drifted value
 cannot pile up failed logins against an app's ban counter. A manual check (``manual``: the panel's Check,
-``cs credentials verify``) makes one fresh attempt; a new value (rotated or entered) clears the block.
+``hull credentials verify``) makes one fresh attempt; a new value (rotated or entered) clears the block.
 
 The job takes no locks and is never part of a deploy: it runs on demand, after every successful
 install/redeploy/start/restart/rotation of an app that has a verifier, and once a day. An automatic run that

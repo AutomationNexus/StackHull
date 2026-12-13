@@ -90,7 +90,7 @@ def test_the_table_keeps_listeners_on_any_address_and_family_and_drops_clients_a
 
 def test_sockets_are_mapped_to_containers_by_inode_and_cgroup(proc):
     docker = FakeDocker()
-    heim, snappy, glu = container(docker, "cs-heimdall", 100), container(docker, "cs-snappymail", 200), \
+    heim, snappy, glu = container(docker, "hull-heimdall", 100), container(docker, "hull-snappymail", 200), \
         container(docker, vpn.SHARED_CONTAINER, 300)
     shared = proc.ns("4026532001", tcp=row(V4_LOOP, 9000, 11) + row(V4_ANY, 8888, 12) + row(V4_LOOP, 8000, 13),
                      tcp6=row(V6_LOOP, 9000, 14))  # fmt: skip
@@ -99,7 +99,7 @@ def test_sockets_are_mapped_to_containers_by_inode_and_cgroup(proc):
     proc.process(201, shared, snappy, [14])  # a php-fpm worker of the same container
     proc.process(100, shared, heim, [11])
     proc.process(999, proc.ns("4026531999", tcp=row(V4_ANY, 22, 91)), "f" * 64, [91])  # the host's sshd: no owner
-    got = vpn_listeners.held(docker, {"heimdall": "cs-heimdall", "snappymail": "cs-snappymail",
+    got = vpn_listeners.held(docker, {"heimdall": "hull-heimdall", "snappymail": "hull-snappymail",
                                       "gluetun": vpn.SHARED_CONTAINER})  # fmt: skip
     assert got == {"heimdall": {("tcp", 9000)}, "snappymail": {("tcp", 8888), ("tcp", 9000)},
                    "gluetun": {("tcp", 8000)}}  # fmt: skip
@@ -109,10 +109,10 @@ def test_sockets_are_mapped_to_containers_by_inode_and_cgroup(proc):
 
 def test_nothing_readable_is_none_never_an_empty_ok(proc):
     docker = FakeDocker()
-    docker.add_container("cs-a")  # no Pid: the fake, or not running
-    assert vpn_listeners.held(docker, {"a": "cs-a", "b": "cs-missing"}) is None
-    container(docker, "cs-b", 7)  # a pid whose namespace link cannot be read (not root)
-    assert vpn_listeners.held(docker, {"b": "cs-b"}) is None
+    docker.add_container("hull-a")  # no Pid: the fake, or not running
+    assert vpn_listeners.held(docker, {"a": "hull-a", "b": "hull-missing"}) is None
+    container(docker, "hull-b", 7)  # a pid whose namespace link cannot be read (not root)
+    assert vpn_listeners.held(docker, {"b": "hull-b"}) is None
 
 
 # --- the clash rule --------------------------------------------------------------------------------
@@ -120,12 +120,12 @@ def test_nothing_readable_is_none_never_an_empty_ok(proc):
 
 def test_an_undeclared_loopback_listener_in_two_members_is_a_clash_naming_the_port_and_both_apps(proc):
     docker = FakeDocker()
-    heim, snappy = container(docker, "cs-heimdall", 100), container(docker, "cs-snappymail", 200)
+    heim, snappy = container(docker, "hull-heimdall", 100), container(docker, "hull-snappymail", 200)
     own = proc.ns("own", tcp=row(V4_LOOP, 9000, 11) + row(V4_ANY, 80, 12))  # heimdall on its own network
     shared = proc.ns("shared", tcp=row(V4_LOOP, 9000, 21) + row(V4_ANY, 8888, 22))
     proc.process(100, own, heim, [11, 12])
     proc.process(200, shared, snappy, [21, 22])
-    before = vpn_listeners.held(docker, {"heimdall": "cs-heimdall", "snappymail": "cs-snappymail"})
+    before = vpn_listeners.held(docker, {"heimdall": "hull-heimdall", "snappymail": "hull-snappymail"})
     assert before == {"heimdall": {("tcp", 80), ("tcp", 9000)}, "snappymail": {("tcp", 8888), ("tcp", 9000)}}
     after = {"heimdall": {("tcp", 80)}, "snappymail": {("tcp", 8888), ("tcp", 9000)}}  # heimdall lost the bind
     found = vpn_listeners.clashes(before, after, ["heimdall", "snappymail"])
@@ -225,7 +225,7 @@ def test_doctor_reports_a_live_clash_on_the_shared_namespace(srt, proc):  # noqa
     member(srt, "b")
     shared_vpn._record(srt, ["a", "b"])
     assert preflight.check_vpn_listeners(ctx) is None  # nothing readable: nothing to report
-    a, b = container(srt.docker, "cs-a", 100), container(srt.docker, "cs-b", 200)
+    a, b = container(srt.docker, "hull-a", 100), container(srt.docker, "hull-b", 200)
     glu = container(srt.docker, vpn.SHARED_CONTAINER, 300)
     ns = proc.ns("shared", tcp=row(V4_LOOP, 9000, 11) + row(V4_LOOP, 8000, 13), tcp6=row(V6_ANY, 9000, 12))
     proc.process(100, ns, a, [11])
@@ -245,7 +245,7 @@ def test_doctor_reports_an_undeclared_listener_on_a_members_declared_port(srt, p
     member(srt, "a")
     member(srt, "b")
     shared_vpn._record(srt, ["a", "b"])
-    a, b = container(srt.docker, "cs-a", 100), container(srt.docker, "cs-b", 200)
+    a, b = container(srt.docker, "hull-a", 100), container(srt.docker, "hull-b", 200)
     ns = proc.ns("shared", tcp=row(V4_ANY, 1, 11))  # a declares port 1 (its probe); b's undeclared listener has it
     proc.process(100, ns, a, [])
     proc.process(200, ns, b, [11])

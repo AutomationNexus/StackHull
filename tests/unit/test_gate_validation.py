@@ -3,7 +3,7 @@
 Nothing here contacts a host. The script is checked statically, and the ``linux``-marked tests run it end
 to end against a stub transport that serves the synthetic captures in ``tests/gate/fixtures/v1_inventory``.
 The only network use is one TLS server on 127.0.0.1 that a test starts itself.
-The ``tests/gate/cli_smoke.sh`` cert section is covered too: its parsers read the real ``cs cert`` output.
+The ``tests/gate/cli_smoke.sh`` cert section is covered too: its parsers read the real ``hull cert`` output.
 """
 
 from __future__ import annotations
@@ -234,8 +234,8 @@ def test_labels_are_filtered_before_the_capture_reaches_disk() -> None:
     )
 
 
-def test_parity_help_documents_the_cs_json_inputs() -> None:
-    for text in ("cs list --json", "cs status <app> --json", "cs links list --json", "cs cert status --json",
+def test_parity_help_documents_the_hull_json_inputs() -> None:
+    for text in ("hull list --json", "hull status <app> --json", "hull links list --json", "hull cert status --json",
                  "n/a (input missing)", "--mask-domain", "--wheel-order", "--ps-compare"):  # fmt: skip
         assert text in pr.__doc__
     assert "--transport <exe>" in TEXT and "--mask-file <file>" in TEXT
@@ -484,12 +484,12 @@ def test_classify_splits_e_from_the_rest(captured: SimpleNamespace, tmp_path: Pa
 
 
 def _report_args(captured: SimpleNamespace, **override: Any) -> list[str]:
-    files = {"--v1": captured.inventory, "--v2": V2 / "inventory.json", "--cs-list": V2 / "cs-list.json",
-             "--cs-links": V2 / "cs-links.json", "--cs-cert": V2 / "cs-cert.json",
+    files = {"--v1": captured.inventory, "--v2": V2 / "inventory.json", "--hull-list": V2 / "hull-list.json",
+             "--hull-links": V2 / "hull-links.json", "--hull-cert": V2 / "hull-cert.json",
              "--ownership": V2 / "ownership.json"} | override  # fmt: skip
     args = [x for k, v in files.items() if v is not None for x in (k, str(v))]
     for app in ("sonarr", "qbittorrent", "paperless"):
-        args += ["--cs-status", str(V2 / f"cs-status-{app}.json")]
+        args += ["--hull-status", str(V2 / f"hull-status-{app}.json")]
     return args + ["--mask-domain", DOMAIN, "--mask-host", HOSTNAME]
 
 
@@ -527,7 +527,7 @@ def test_report_on_the_fixtures(captured: SimpleNamespace, tmp_path: Path) -> No
     assert doc["v2_extras"] == [{"app": "prowlarr", "source": "bundled"}, {"app": "whoami", "source": "custom"}]
     probes = {r["target"]: r["status"] for r in doc["certs"]["probes"]}
     assert probes == {"paperless.example.com:443": "gap", "sonarr.example.com:443": "ok"}
-    assert [(r["name"], r["status"]) for r in doc["certs"]["cs"]] == [("default", "ok")]
+    assert [(r["name"], r["status"]) for r in doc["certs"]["hull"]] == [("default", "ok")]
     assert "| App | Installed | Image | Ports | Vpn | Links | Probe | Project | Ownership | Verdict |" in md
     assert "n/a (input missing)" in md and "by design (911:911 media user): 0:0 -> 911:911" in md
     for text in (md, js_path.read_text(encoding="utf-8")):
@@ -535,7 +535,7 @@ def test_report_on_the_fixtures(captured: SimpleNamespace, tmp_path: Path) -> No
 
 
 def test_report_marks_missing_inputs(captured: SimpleNamespace) -> None:
-    rc, out = _run(["--v1", str(captured.inventory), "--cs-list", str(V2 / "cs-list.json")])
+    rc, out = _run(["--v1", str(captured.inventory), "--hull-list", str(V2 / "hull-list.json")])
     assert rc == 0
     cells = re.search(r"^\| sonarr \|(.*)\|$", out, re.M).group(1).split(" | ")
     assert [c.strip() for c in cells] == ["ok", *["n/a (input missing)"] * 4, "ok: running, health ok",
@@ -547,19 +547,19 @@ def test_report_marks_missing_inputs(captured: SimpleNamespace) -> None:
                                               ("203\\u002e0.113.9", "public IPv4 address")])  # fmt: skip
 def test_report_writes_nothing_when_a_value_would_leak(captured: SimpleNamespace, tmp_path: Path, needle: str,
                                                        kind: str) -> None:  # fmt: skip
-    cert = json.loads((V2 / "cs-cert.json").read_text(encoding="utf-8"))
+    cert = json.loads((V2 / "hull-cert.json").read_text(encoding="utf-8"))
     cert[0] |= {"needs_issue": True, "reason": "dns-01 failed for NEEDLE"}
-    bad = tmp_path / "cs-cert.json"  # a JSON escape hides the value from the text mask; the output scan finds it
+    bad = tmp_path / "hull-cert.json"  # a JSON escape hides the value from the text mask; the output scan finds it
     bad.write_text(json.dumps(cert).replace("NEEDLE", needle), encoding="utf-8")
     md = tmp_path / "parity.md"
-    rc, out = _run(_report_args(captured, **{"--cs-cert": bad}) + ["--out-md", str(md)])
+    rc, out = _run(_report_args(captured, **{"--hull-cert": bad}) + ["--out-md", str(md)])
     assert (rc, out) == (1, f"FAIL report.clean: {kind} in the report; nothing was written\n")
     assert not md.exists()
 
 
 def test_report_rejects_bad_input(captured: SimpleNamespace, tmp_path: Path) -> None:
     (tmp_path / "bad.json").write_text("{not json", encoding="utf-8")
-    assert _run(["--v1", str(tmp_path / "bad.json"), "--cs-list", str(V2 / "cs-list.json")])[0] == 2
+    assert _run(["--v1", str(tmp_path / "bad.json"), "--hull-list", str(V2 / "hull-list.json")])[0] == 2
     with pytest.raises(SystemExit) as e, contextlib.redirect_stderr(io.StringIO()):
         pr.main(["--v1", str(captured.inventory)])
     assert e.value.code == 2
@@ -581,7 +581,7 @@ def _scenario(**kw: Any) -> dict[str, Any]:
     """One E app (sonarr) whose v2 side starts out matching v1 exactly; ``kw`` changes one thing."""
     v1 = [_c("Sonarr", "lscr.io/linuxserver/sonarr:4.0.9", mode=kw.get("v1_mode", "cognitivesystems_default")),
           *kw.get("v1_extra", [])]  # fmt: skip
-    v2 = [] if kw.get("absent") else [_c("cs-sonarr", kw.get("image", "linuxserver/sonarr:4.0.9"),
+    v2 = [] if kw.get("absent") else [_c("hull-sonarr", kw.get("image", "linuxserver/sonarr:4.0.9"),
                                          kw.get("project", V1_PROJECT), health=kw.get("health"),
                                          ports=kw.get("ports", [8989]))]  # fmt: skip
     return pr.Report({"containers": v1, "tls": []}, {"containers": v2, "tls": []}, None, {}, kw.get("links", []),
@@ -597,7 +597,7 @@ def _link(status: str) -> dict[str, Any]:
     ("kw", "column", "key", "adr"),
     [
         ({"image": "lscr.io/linuxserver/sonarr@sha256:" + "b" * 64}, "image", "digest-pin", "pinned by digest"),
-        ({"project": "cs-sonarr"}, "project", "compose-project", "one compose project per app"),
+        ({"project": "hull-sonarr"}, "project", "compose-project", "one compose project per app"),
         ({"links": [_link("exists-unmanaged")]}, "links", "managed-links", "links are automatic"),
         ({"ownership": {"sonarr": {"v1": "0:0", "v2": "911:911"}}}, "ownership", "puid-pgid", "911:911 media user"),
     ],
@@ -646,7 +646,7 @@ def test_a_real_difference_is_a_gap(kw: dict[str, Any], column: str, detail: str
 
 
 def test_a_gap_outweighs_by_design_cells() -> None:
-    row = _scenario(project="cs-sonarr", health="unhealthy")["apps"][0]
+    row = _scenario(project="hull-sonarr", health="unhealthy")["apps"][0]
     assert (row["verdict"], row["adrs"]) == ("gap", ["one compose project per app"])
 
 
@@ -941,9 +941,9 @@ def test_end_to_end_rejects_bad_arguments(tmp_path: Path, args: list[str]) -> No
     assert res.returncode == 2 and res.stdout == "" and not (tmp_path / "raw").exists()
 
 
-# --- the CLI smoke's cert section reads what `cs cert` really prints ------------------------
+# --- the CLI smoke's cert section reads what `hull cert` really prints ------------------------
 #
-# The JSON comes from the real chain: the ``cli`` fixture runs ``cs`` (``cli.main``) over the real API,
+# The JSON comes from the real chain: the ``cli`` fixture runs ``hull`` (``cli.main``) over the real API,
 # in-process. Nothing here is a hand-copied literal of the output shape.
 
 SMOKE = ROOT / "tests" / "gate" / "cli_smoke.sh"
@@ -990,7 +990,7 @@ sys.exit(97)
 
 
 def _smoke_parser(func: str) -> str:
-    """The Python a cli_smoke.sh helper pipes ``cs ... --json`` into, exactly as the script holds it."""
+    """The Python a cli_smoke.sh helper pipes ``hull ... --json`` into, exactly as the script holds it."""
     m = re.search(rf"^ *{func}\(\) \{{[^\n]*\n[^\n]*\| \"\$PY3\" -I -c '\n(.*?)\n' \"\$1\"$", SMOKE_TEXT, re.M | re.S)
     assert m, func
     return m.group(1)
@@ -1004,8 +1004,8 @@ def _smoke_parse(func: str, stdout: str, arg: str) -> str:
 
 
 @pytest.fixture
-def cert_cs(cli: Any, capsys: pytest.CaptureFixture[str]) -> Any:
-    """``cert_cs(*argv)`` runs the real ``cs`` over the real API and returns ``(exit code, stdout)``."""
+def cert_cli(cli: Any, capsys: pytest.CaptureFixture[str]) -> Any:
+    """``cert_cli(*argv)`` runs the real ``hull`` over the real API and returns ``(exit code, stdout)``."""
     rt = cli.build(apps={SMOKE_APP: {}})
     configure(rt)
     add_app(rt, SMOKE_APP)
@@ -1018,26 +1018,26 @@ def cert_cs(cli: Any, capsys: pytest.CaptureFixture[str]) -> Any:
     return run
 
 
-def _cert_outputs(cert_cs: Any) -> dict[str, str]:
-    """What section_cert's ``cs`` calls print, from the real CLI: before and after ``cert rm --yes``."""
+def _cert_outputs(cert_cli: Any) -> dict[str, str]:
+    """What section_cert's ``hull`` calls print, from the real CLI: before and after ``cert rm --yes``."""
     out = {}
-    rc, out["app_status.json"] = cert_cs("status", SMOKE_APP, "--json")
+    rc, out["app_status.json"] = cert_cli("status", SMOKE_APP, "--json")
     assert rc == 0
-    assert cert_cs("cert", "add", SMOKE_CERT, "--domain", "smoke.example.com", "--challenge", "http01")[0] == 0
-    rc, out["status_with.json"] = cert_cs("cert", "status", "--json")
+    assert cert_cli("cert", "add", SMOKE_CERT, "--domain", "smoke.example.com", "--challenge", "http01")[0] == 0
+    rc, out["status_with.json"] = cert_cli("cert", "status", "--json")
     assert rc == 0
-    rc, out["assignments.json"] = cert_cs("cert", "assignments", "--json")
+    rc, out["assignments.json"] = cert_cli("cert", "assignments", "--json")
     assert rc == 0
-    assert cert_cs("cert", "rm", SMOKE_CERT)[0] == 2  # off a terminal without --yes: refused
-    assert cert_cs("cert", "status", "--json")[1] == out["status_with.json"]  # and nothing was removed
-    assert cert_cs("cert", "rm", SMOKE_CERT, "--yes")[0] == 0
-    rc, out["status_without.json"] = cert_cs("cert", "status", "--json")
+    assert cert_cli("cert", "rm", SMOKE_CERT)[0] == 2  # off a terminal without --yes: refused
+    assert cert_cli("cert", "status", "--json")[1] == out["status_with.json"]  # and nothing was removed
+    assert cert_cli("cert", "rm", SMOKE_CERT, "--yes")[0] == 0
+    rc, out["status_without.json"] = cert_cli("cert", "status", "--json")
     assert rc == 0
     return out
 
 
-def test_cert_parsers_read_what_cs_cert_prints(cert_cs: Any) -> None:
-    out = _cert_outputs(cert_cs)
+def test_cert_parsers_read_what_hull_cert_prints(cert_cli: Any) -> None:
+    out = _cert_outputs(cert_cli)
     assert isinstance(json.loads(out["status_with.json"]), list)  # the contract: a bare list of rows
     assert isinstance(json.loads(out["assignments.json"]), list)
     assert _smoke_parse("_cert_status", out["status_with.json"], SMOKE_CERT) == "pending"
@@ -1045,18 +1045,18 @@ def test_cert_parsers_read_what_cs_cert_prints(cert_cs: Any) -> None:
     assert _smoke_parse("_cert_status", out["status_without.json"], SMOKE_CERT) == ""
     assert _smoke_parse("_cert_lists", out["assignments.json"], SMOKE_APP) == "yes"
     assert _smoke_parse("_cert_lists", out["assignments.json"], "ghost") == ""
-    for func in ("_cert_status", "_cert_lists"):  # no output (cs failed) or a non-JSON one reads as nothing
+    for func in ("_cert_status", "_cert_lists"):  # no output (hull failed) or a non-JSON one reads as nothing
         assert _smoke_parse(func, "", SMOKE_CERT) == "" and _smoke_parse(func, "not json\n", SMOKE_CERT) == ""
 
 
 @pytest.mark.linux
 @pytest.mark.parametrize("refused_rm_deletes", [False, True])
-def test_the_cert_section_end_to_end_with_a_stub_cs(tmp_path: Path, cert_cs: Any, refused_rm_deletes: bool) -> None:
-    stub = tmp_path / "cs-stub"
+def test_the_cert_section_end_to_end_with_a_stub_hull(tmp_path: Path, cert_cli: Any, refused_rm_deletes: bool) -> None:
+    stub = tmp_path / "hull-stub"
     stub.mkdir()
-    for name, text in _cert_outputs(cert_cs).items():
+    for name, text in _cert_outputs(cert_cli).items():
         (stub / name).write_text(text, encoding="utf-8")
-    exe = stub / "cs"
+    exe = stub / "hull"
     exe.write_text("#!" + sys.executable + "\n" + SMOKE_STUB, encoding="utf-8")
     exe.chmod(0o755)
     bindir = tmp_path / "smoke-bin"  # the script insists on root; `id -u` says so without being root
@@ -1065,12 +1065,12 @@ def test_the_cert_section_end_to_end_with_a_stub_cs(tmp_path: Path, cert_cs: Any
     (bindir / "id").chmod(0o755)
     state = tmp_path / "smoke-state"  # the cli fixture already holds tmp_path / "state"
     state.mkdir()
-    with contextlib.closing(sqlite3.connect(state / "cs.db")) as con:
+    with contextlib.closing(sqlite3.connect(state / "hull.db")) as con:
         con.execute("CREATE TABLE jobs (id INTEGER PRIMARY KEY, status TEXT)")
         con.commit()
-    env = {"PATH": f"{bindir}:/usr/bin:/bin", "LC_ALL": "C", "CS_GATE_PY3": sys.executable,
+    env = {"PATH": f"{bindir}:/usr/bin:/bin", "LC_ALL": "C", "HULL_GATE_PY3": sys.executable,
            **({"STUB_REFUSED_RM_DELETES": "1"} if refused_rm_deletes else {})}  # fmt: skip
-    res = subprocess.run(["bash", str(SMOKE), "--app", SMOKE_APP, "--only", "cert", "--cs", str(exe),
+    res = subprocess.run(["bash", str(SMOKE), "--app", SMOKE_APP, "--only", "cert", "--hull", str(exe),
                           "--state-dir", str(state)], env=env, stdin=subprocess.DEVNULL,
                          capture_output=True, text=True, timeout=120, check=False)  # fmt: skip
     rows = {ln.split()[1]: ln.split()[0] for ln in res.stdout.splitlines() if ln.startswith(("PASS ", "FAIL "))}
@@ -1088,12 +1088,12 @@ def test_the_cert_section_end_to_end_with_a_stub_cs(tmp_path: Path, cert_cs: Any
 # --- m4_gate.sh check 3 knows the installed custom apps --------------------------------------
 #
 # Check 3 is run on its own: the harness holds the script's own text of check_3, the helpers it calls and
-# CUSTOM_PY, with `docker` and `cs` stubbed on PATH. The `cs custom list --json` the stub replays comes from
-# the real chain (the ``cli`` fixture runs ``cs`` over the real API), never a hand-copied literal.
+# CUSTOM_PY, with `docker` and `hull` stubbed on PATH. The `hull custom list --json` the stub replays comes from
+# the real chain (the ``cli`` fixture runs ``hull`` over the real API), never a hand-copied literal.
 
 M4 = ROOT / "tests" / "gate" / "m4_gate.sh"
 M4_TEXT = M4.read_text(encoding="utf-8")
-M4_FUNCS = ("ok", "bad", "info", "blocked", "verdict", "pyrun", "hullx", "dinspect", "last_code", "cs_api", "check_3")
+M4_FUNCS = ("ok", "bad", "info", "blocked", "verdict", "pyrun", "hullx", "dinspect", "last_code", "hull_api", "check_3")
 PINNED = "@sha256:" + "c" * 64
 CUSTOM_DEF = "slug: {slug}\nimage: example/{slug}\ntag: '1.0'\nweb_port: 8080\n"
 
@@ -1115,7 +1115,7 @@ M4_CS = """#!/bin/sh
 [ "$*" = "custom list --json" ] || exit 97
 cat "$(dirname "$0")/custom.json"
 """
-# curl as cs_api calls it: the body goes to -o, the status to stdout; only GET /api/vpn is answered (vpn.json)
+# curl as hull_api calls it: the body goes to -o, the status to stdout; only GET /api/vpn is answered (vpn.json)
 M4_CURL = """#!/bin/sh
 d="$(dirname "$0")" out="" url=""
 while [ $# -gt 0 ]; do
@@ -1146,7 +1146,7 @@ def _m4_helper(name: str) -> str:
 
 @pytest.fixture
 def custom_list(cli: Any, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> str:
-    """What `cs custom list --json` prints with custom-whoami installed and custom-ghost only defined."""
+    """What `hull custom list --json` prints with custom-whoami installed and custom-ghost only defined."""
     rt = cli.build()
     for slug in ("whoami", "ghost"):
         path = tmp_path / f"{slug}.yml"
@@ -1168,7 +1168,7 @@ def _custom_ids(stdout: str) -> str:
     return res.stdout.strip() if res.returncode == 0 else f"exit {res.returncode}"
 
 
-def test_custom_parser_reads_what_cs_custom_list_prints(custom_list: str) -> None:
+def test_custom_parser_reads_what_hull_custom_list_prints(custom_list: str) -> None:
     assert _custom_ids(custom_list) == "custom-whoami"  # defined but not installed is not an installed app
     assert _custom_ids("[]") == ""
     assert _custom_ids('[{"id": "custom-x y", "installed": true}]') == ""  # never word-split into the list
@@ -1178,7 +1178,7 @@ def test_custom_parser_reads_what_cs_custom_list_prints(custom_list: str) -> Non
 def test_custom_apps_stay_out_of_the_catalog_ids() -> None:
     body = _m4_func("check_3")
     users = [ln for ln in M4_TEXT.splitlines() if "CUSTOM_IDS" in ln and ln not in body.splitlines()]
-    assert users == ["CUSTOM_IDS=()  # installed custom apps (cs custom list --json); check 3 only, never in IDS"]
+    assert users == ["CUSTOM_IDS=()  # installed custom apps (hull custom list --json); check 3 only, never in IDS"]
     assert not re.search(r"IDS\+?=\([^)]*CUSTOM", M4_TEXT)
     assert body.count('info "installed custom apps: ') == 1
 
@@ -1192,13 +1192,13 @@ def _check_3(tmp_path: Path, custom_list: str, containers: dict[str, tuple[str, 
     catalog = sorted(m.id for m in Registry.load().all())[0]
     stub = tmp_path / "m4-bin"
     stub.mkdir()
-    for name, body in (("docker", M4_DOCKER), ("cs", M4_CS), ("curl", M4_CURL)):
+    for name, body in (("docker", M4_DOCKER), ("hull", M4_CS), ("curl", M4_CURL)):
         (stub / name).write_text(body, encoding="utf-8")
         (stub / name).chmod(0o755)
     (stub / "custom.json").write_text(custom_list, encoding="utf-8")
     if vpn_view is not None:
         (stub / "vpn.json").write_text(vpn_view, encoding="utf-8")
-    containers = {f"cs-{catalog}": (f"lscr.io/linuxserver/{catalog}:1{PINNED}", catalog), **containers}
+    containers = {f"hull-{catalog}": (f"lscr.io/linuxserver/{catalog}:1{PINNED}", catalog), **containers}
     (stub / "ps.out").write_text("".join(f"{c}\n" for c in containers), encoding="utf-8")
     for c, (img, app) in containers.items():
         (stub / f"{c}.image").write_text(img + "\n", encoding="utf-8")
@@ -1207,7 +1207,7 @@ def _check_3(tmp_path: Path, custom_list: str, containers: dict[str, tuple[str, 
     work.mkdir()
     harness = "\n".join([
         "set -uo pipefail", "declare -A RES=([2]=ok)", "TOTAL=0 PASSED=0 RC=0", f"IDS=({catalog})", "CUSTOM_IDS=()",
-        f"PY3='{sys.executable}'", "CS=cs", f"TMP='{work}'", "PORT=8800", f"TOKH='{work}/token.h'", 'API_CODE=""',
+        f"PY3='{sys.executable}'", "HULL=hull", f"TMP='{work}'", "PORT=8800", f"TOKH='{work}/token.h'", 'API_CODE=""',
         _m4_helper("CUSTOM_PY"),
         *(_m4_func(f) for f in M4_FUNCS), "check_3", 'printf "IDS=%s\\n" "${IDS[*]}"', "",
     ])  # fmt: skip
@@ -1222,38 +1222,38 @@ def _check_3(tmp_path: Path, custom_list: str, containers: dict[str, tuple[str, 
 
 @pytest.mark.linux
 def test_check_3_passes_a_catalog_app_and_an_installed_custom_app(tmp_path: Path, custom_list: str) -> None:
-    out, err = _check_3(tmp_path, custom_list, {"cs-custom-whoami": (f"example/whoami:1.0{PINNED}", "custom-whoami")})
+    out, err = _check_3(tmp_path, custom_list, {"hull-custom-whoami": (f"example/whoami:1.0{PINNED}", "custom-whoami")})
     assert out.splitlines()[0] == "PASS 3 apps.digest_labels", out + err
     assert "installed custom apps: custom-whoami" in err
 
 
 @pytest.mark.linux
 def test_check_3_fails_a_custom_label_the_product_does_not_record_installed(tmp_path: Path, custom_list: str) -> None:
-    out, err = _check_3(tmp_path, custom_list, {"cs-custom-ghost": (f"example/ghost:1.0{PINNED}", "custom-ghost")})
+    out, err = _check_3(tmp_path, custom_list, {"hull-custom-ghost": (f"example/ghost:1.0{PINNED}", "custom-ghost")})
     assert out.splitlines()[0] == (
-        "FAIL 3 apps.digest_labels: cs-custom-ghost label names 'custom-ghost', not an installed app; "
+        "FAIL 3 apps.digest_labels: hull-custom-ghost label names 'custom-ghost', not an installed app; "
     ), out + err
 
 
 @pytest.mark.linux
 def test_check_3_fails_an_installed_custom_app_that_is_not_digest_pinned(tmp_path: Path, custom_list: str) -> None:
-    out, err = _check_3(tmp_path, custom_list, {"cs-custom-whoami": ("example/whoami:1.0", "custom-whoami")})
-    assert out.splitlines()[0] == "FAIL 3 apps.digest_labels: cs-custom-whoami image is not digest-pinned; ", out + err
+    out, err = _check_3(tmp_path, custom_list, {"hull-custom-whoami": ("example/whoami:1.0", "custom-whoami")})
+    assert out.splitlines()[0] == "FAIL 3 apps.digest_labels: hull-custom-whoami image is not digest-pinned; ", out + err
 
 
 @pytest.mark.linux
 def test_check_3_fails_when_the_custom_record_is_unreadable(tmp_path: Path) -> None:
     out, err = _check_3(tmp_path, "not json\n", {})
-    assert out.splitlines()[0] == "FAIL 3 apps.digest_labels: cs custom list --json printed no readable list; ", out
+    assert out.splitlines()[0] == "FAIL 3 apps.digest_labels: hull custom list --json printed no readable list; ", out
 
 
 # --- check 3 knows the shared tunnel only while the product records it deployed -------------------------
 
-TUNNEL_C = {"cs-vpn-gluetun": (f"qmcgaw/gluetun:v3{PINNED}", "vpn")}
+TUNNEL_C = {"hull-vpn-gluetun": (f"qmcgaw/gluetun:v3{PINNED}", "vpn")}
 
 
 def _vpn_view(cli: Any, deployed: list[str]) -> str:
-    """What GET /api/vpn answers (the real route) with ``deployed`` as the last cs-vpn render's members."""
+    """What GET /api/vpn answers (the real route) with ``deployed`` as the last hull-vpn render's members."""
     from stackhull.lifecycle import records
 
     records.upsert_app(cli.rt.db, "vpn", options={"members": deployed}, exposure="internal", auth_mode="none")
@@ -1274,7 +1274,7 @@ def test_check_3_passes_the_shared_tunnel_the_product_records_deployed(tmp_path:
 def test_check_3_fails_a_vpn_label_with_no_deployed_tunnel(tmp_path: Path, cli: Any, custom_list: str) -> None:
     out, err = _check_3(tmp_path, custom_list, TUNNEL_C, _vpn_view(cli, []))
     assert out.splitlines()[0] == (
-        "FAIL 3 apps.digest_labels: cs-vpn-gluetun label names 'vpn', not an installed app; "
+        "FAIL 3 apps.digest_labels: hull-vpn-gluetun label names 'vpn', not an installed app; "
     ), out + err
 
 
@@ -1282,11 +1282,11 @@ def test_check_3_fails_a_vpn_label_with_no_deployed_tunnel(tmp_path: Path, cli: 
 def test_check_3_fails_when_the_shared_tunnel_record_is_unreadable(tmp_path: Path, custom_list: str) -> None:
     out, err = _check_3(tmp_path, custom_list, TUNNEL_C, None)
     assert out.splitlines()[0] == (
-        "FAIL 3 apps.digest_labels: GET /api/vpn answered 503; cs-vpn-gluetun label names 'vpn', not an installed app; "
+        "FAIL 3 apps.digest_labels: GET /api/vpn answered 503; hull-vpn-gluetun label names 'vpn', not an installed app; "
     ), out + err
 
 
-# --- a shared-VPN member answers in cs-vpn-gluetun's namespace -----------------------------------
+# --- a shared-VPN member answers in hull-vpn-gluetun's namespace -----------------------------------
 #
 # brip/probe_host (checks 5/6 and the later bridge probes) run on their own with `docker` stubbed on PATH:
 # the stub answers existence, HostConfig.NetworkMode, Name and the bridge IP from files.
@@ -1328,7 +1328,7 @@ def _ns_probe(tmp_path: Path, containers: dict[str, dict[str, str]], calls: list
 
 
 def test_the_namespace_lookup_never_hardcodes_an_own_gluetun_elsewhere() -> None:
-    users = [ln.strip() for ln in M4_TEXT.splitlines() if '"cs-$1-gluetun"' in ln and not ln.lstrip().startswith("#")]
+    users = [ln.strip() for ln in M4_TEXT.splitlines() if '"hull-$1-gluetun"' in ln and not ln.lstrip().startswith("#")]
     assert users == []  # the own mode is removed: no per-app gluetun is looked up
 
 
@@ -1336,14 +1336,14 @@ def test_the_namespace_lookup_never_hardcodes_an_own_gluetun_elsewhere() -> None
 def test_brip_and_probe_host_follow_own_shared_and_plain_apps(tmp_path: Path) -> None:
     vpn_id = "f" * 64  # the daemon may hold container:<id> rather than the name compose wrote
     out = _ns_probe(tmp_path, {
-        "cs-vpn-gluetun": {"ip": "172.30.0.9", "id": vpn_id},
-        "cs-qbittorrent": {"ip": "", "nm": "container:cs-vpn-gluetun"},
-        "cs-prowlarr": {"ip": "", "nm": f"container:{vpn_id}"},
-        "cs-heimdall": {"ip": "172.30.0.5", "nm": "stackhull"},
+        "hull-vpn-gluetun": {"ip": "172.30.0.9", "id": vpn_id},
+        "hull-qbittorrent": {"ip": "", "nm": "container:hull-vpn-gluetun"},
+        "hull-prowlarr": {"ip": "", "nm": f"container:{vpn_id}"},
+        "hull-heimdall": {"ip": "172.30.0.5", "nm": "stackhull"},
     }, [f'echo "$(brip {a}) $(probe_host {a} {a})"' for a in ("qbittorrent", "prowlarr", "heimdall", "ghost")])
     assert out == [
-        "172.30.0.9 cs-vpn-gluetun",  # a shared member answers at the tunnel's bridge address
-        "172.30.0.9 cs-vpn-gluetun",  # also when the daemon reports the tunnel by id
+        "172.30.0.9 hull-vpn-gluetun",  # a shared member answers at the tunnel's bridge address
+        "172.30.0.9 hull-vpn-gluetun",  # also when the daemon reports the tunnel by id
         "172.30.0.5 heimdall",  # a plain app is probed at its alias
         " ghost",  # a missing app has no address and keeps its alias
     ]
@@ -1393,7 +1393,7 @@ db_mode() { echo sso; }
 wait_idle() { return 0; }
 wait_healthy() { return 0; }
 wait_health() { [ ! -f "$FAKE/health.down" ]; }
-cs_api() {
+hull_api() {
     case "$1 $2" in
         "GET /api/activity"*) printf 200 >"$TMP/api.code"
             printf '{"items": [{"actor": "system", "detail": {"reason": "login_off"}}]}' ;;
@@ -1585,7 +1585,7 @@ def _vpn_probes(tmp_path: Path, mode: str, deployed: list[str], apps: tuple[str,
     harness = "\n".join([
         "set -uo pipefail", f"VPN_MODE={mode}", "IDS=() CERTP=() EXPECTED=0 REG_PY=", decl.group(0),
         f"PY3='{sys.executable}'", f"TMP='{tmp_path}'", f"HULLPY='{tmp_path}/cspy'", *(_m4_func(f) for f in M4_88_FUNCS),
-        'cs_api() { [ "$*" = "GET /api/vpn" ] || return 1; cat "$TMP/vpn.json"; }',
+        'hull_api() { [ "$*" = "GET /api/vpn" ] || return 1; cat "$TMP/vpn.json"; }',
         'probe_host() { echo "$2"; }', 'probe_once() { printf " %s:%s" "$2" "$3" >>"$TMP/asked"; }',
         "load_registry || exit 3", "load_vpn_members",
         *(f'printf {a} >>"$TMP/asked"; probe_app {a}; echo >>"$TMP/asked"' for a in apps), *extra, "",

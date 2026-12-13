@@ -1,8 +1,8 @@
-name: cs-alloy
+name: hull-alloy
 networks:
-  cs-observe:
+  hull-observe:
     external: true
-    name: cs-observe
+    name: hull-observe
 services:
   alloy:
     command:
@@ -11,18 +11,18 @@ services:
     - --server.http.listen-addr=0.0.0.0:12345
     - --storage.path=/data
     - --disable-reporting
-    container_name: cs-alloy
+    container_name: hull-alloy
     depends_on:
       alloy-dockerapi:
         condition: service_started
     environment:
-      DOCKER_HOST: unix:///run/cs-dockerapi/docker.sock
+      DOCKER_HOST: unix:///run/hull-dockerapi/docker.sock
     image: docker.io/grafana/alloy@sha256:9e4c1a7d3b0f6285e1d4a7c0b3f6e9a2d5c8b1e4f7a0d3c6b9e2a5d8c1f4b7e0
     labels:
       io.stackhull.app: alloy
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:75aad34a6809d8a3d177d0d118a00d749e26b94a64601838a117006f5d813748
+      io.stackhull.render-hash: sha256:f19a14362c14efe615c99afe704bb275297e0c2a35ba9688ffecdc69cc4e9208
       io.stackhull.rev: '1'
       io.stackhull.service: alloy
       io.stackhull.tag: v1.22.0
@@ -32,7 +32,7 @@ services:
         max-file: '3'
         max-size: 10m
     networks:
-      cs-observe:
+      hull-observe:
         aliases:
         - alloy
     pids_limit: 1024
@@ -61,24 +61,24 @@ services:
       type: bind
     - read_only: true
       source: dockerapi
-      target: /run/cs-dockerapi
+      target: /run/hull-dockerapi
       type: volume
   alloy-dockerapi:
     cap_drop:
     - ALL
     command:
     - -allowGET=^(?:/v[0-9]+\.[0-9]+)?(?:/_ping|/containers/json|/networks|/containers/[0-9a-f]{64}/(?:json|logs))(\?[A-Za-z0-9%=&._~:+,-]*)?$$
-    - -proxysocketendpoint=/run/cs-dockerapi/docker.sock
+    - -proxysocketendpoint=/run/hull-dockerapi/docker.sock
     - -proxysocketendpointfilemode=438
     - -watchdoginterval=30
     - -stoponwatchdog
-    container_name: cs-alloy-dockerapi
+    container_name: hull-alloy-dockerapi
     image: docker.io/wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
     labels:
       io.stackhull.app: alloy
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:75aad34a6809d8a3d177d0d118a00d749e26b94a64601838a117006f5d813748
+      io.stackhull.render-hash: sha256:f19a14362c14efe615c99afe704bb275297e0c2a35ba9688ffecdc69cc4e9208
       io.stackhull.rev: '1'
       io.stackhull.service: alloy-dockerapi
       io.stackhull.tag: 1.14.0
@@ -103,8 +103,8 @@ services:
       target: /var/run/docker.sock
       type: bind
     - source: dockerapi
-      target: /run/cs-dockerapi
+      target: /run/hull-dockerapi
       type: volume
 volumes:
   dockerapi:
-    name: cs-alloy-dockerapi
+    name: hull-alloy-dockerapi

@@ -7,7 +7,7 @@ import { held, res, sent, sentCount, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { Auth, PASSWORD_ONLY_NOTE } from './Auth'
 
-beforeEach(() => { document.cookie = 'cs_csrf=tok' })
+beforeEach(() => { document.cookie = 'hull_csrf=tok' })
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 const group = (values: object, reasons = {}) => res({ values, read_only: Object.keys(reasons), read_only_reasons: reasons })

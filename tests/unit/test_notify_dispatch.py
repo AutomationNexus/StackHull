@@ -169,12 +169,12 @@ def test_dedup_per_event_keys(w):
 
 def test_health_failed_repeats_only_after_an_hour(w):
     w.channel("d1", ["health_failed"])
-    w.emit("health_failed", app="sonarr", container="cs-sonarr")
+    w.emit("health_failed", app="sonarr", container="hull-sonarr")
     w.advance(1800)
-    w.emit("health_failed", app="sonarr", container="cs-sonarr")
+    w.emit("health_failed", app="sonarr", container="hull-sonarr")
     assert len(w.sent) == 1
     w.advance(1801)
-    w.emit("health_failed", app="sonarr", container="cs-sonarr")
+    w.emit("health_failed", app="sonarr", container="hull-sonarr")
     assert len(w.sent) == 2
 
 

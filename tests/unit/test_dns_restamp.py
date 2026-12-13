@@ -1,4 +1,4 @@
-"""``cs dns restamp`` end to end: the CLI over the real API against the in-memory zone (never a live zone)."""
+"""``hull dns restamp`` end to end: the CLI over the real API against the in-memory zone (never a live zone)."""
 
 from __future__ import annotations
 

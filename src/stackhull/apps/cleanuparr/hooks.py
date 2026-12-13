@@ -184,7 +184,7 @@ def _unlink(ctx, resource, kind):
 
 
 def link_torrent_client(ctx, provider):
-    """Ensure ``Qbittorrent (CS)`` with the WebUI login."""
+    """Ensure ``Qbittorrent (HULL)`` with the WebUI login."""
     password = provider.secret("webui_password").reveal()
     ctx.remember(password)
     user = provider.secret("webui_username").reveal()
@@ -199,7 +199,7 @@ def unlink_torrent_client(ctx, provider):
 
 
 def link_usenet_client(ctx, provider):
-    """Ensure ``SABnzbd (CS)`` with SABnzbd's API key (its only credential here)."""
+    """Ensure ``SABnzbd (HULL)`` with SABnzbd's API key (its only credential here)."""
     key = provider.secret("api_key").reveal()
     ctx.remember(key)
     return _link_client(ctx, provider, "Sabnzbd", lambda cur: {}, {"apiKey": key})
@@ -211,7 +211,7 @@ def unlink_usenet_client(ctx, provider):
 
 
 def link_arr_tv(ctx, provider):
-    """Ensure ``Sonarr (CS)``."""
+    """Ensure ``Sonarr (HULL)``."""
     return _link_arr(ctx, provider, "SONARR")
 
 
@@ -221,7 +221,7 @@ def unlink_arr_tv(ctx, provider):
 
 
 def link_arr_movies(ctx, provider):
-    """Ensure ``Radarr (CS)``."""
+    """Ensure ``Radarr (HULL)``."""
     return _link_arr(ctx, provider, "RADARR")
 
 
@@ -231,7 +231,7 @@ def unlink_arr_movies(ctx, provider):
 
 
 def link_arr_music(ctx, provider):
-    """Ensure ``Lidarr (CS)``."""
+    """Ensure ``Lidarr (HULL)``."""
     return _link_arr(ctx, provider, "LIDARR")
 
 
@@ -241,7 +241,7 @@ def unlink_arr_music(ctx, provider):
 
 
 def link_arr_adult(ctx, provider):
-    """Ensure ``Whisparr (CS)``."""
+    """Ensure ``Whisparr (HULL)``."""
     return _link_arr(ctx, provider, "WHISPARR")
 
 

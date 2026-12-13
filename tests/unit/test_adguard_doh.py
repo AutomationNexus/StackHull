@@ -83,12 +83,12 @@ def test_fresh_wizard_stops_writes_starts_and_waits_in_that_order():
     ctx = make_ctx()
     hooks.post_install(ctx)
     assert names(ctx) == ["stop", "write", "start"]
-    assert ctx.events.index(("POST", "/control/install/configure")) < ctx.events.index(("stop", "cs-adguard"))
+    assert ctx.events.index(("POST", "/control/install/configure")) < ctx.events.index(("stop", "hull-adguard"))
     assert ctx.events[-1] == ("GET", "/")  # _wait_up after the start
-    assert ctx.events.index(("start", "cs-adguard")) < ctx.events.index(("GET", "/"), len(ctx.events) - 2)
+    assert ctx.events.index(("start", "hull-adguard")) < ctx.events.index(("GET", "/"), len(ctx.events) - 2)
     # the fresh-install marker follows the wizard's answer, before the DoH edit
     mark = ctx.events.index(("log", hooks.FRESH, {"wizard": True}))
-    assert ctx.events.index(("POST", "/control/install/configure")) < mark < ctx.events.index(("stop", "cs-adguard"))
+    assert ctx.events.index(("POST", "/control/install/configure")) < mark < ctx.events.index(("stop", "hull-adguard"))
 
 
 def test_the_login_path_writes_no_fresh_marker():

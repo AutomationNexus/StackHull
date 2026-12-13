@@ -39,7 +39,7 @@ def edge_client(api, cookie=None, peer=PROXY, **headers):
 
 def sso_value(api):
     b = Browser(api, base=BRIDGE, peer=PROXY, headers=PANEL)
-    return cookies_of(b.post("/api/auth/login", {"username": USER, "password": PASSWORD}))["cs_sso"].value
+    return cookies_of(b.post("/api/auth/login", {"username": USER, "password": PASSWORD}))["hull_sso"].value
 
 
 def verify(b, path="/api/auth/verify"):
@@ -48,10 +48,10 @@ def verify(b, path="/api/auth/verify"):
 
 def test_valid_sso_gives_200_and_a_filtered_cookie(api):
     sso = sso_value(api)
-    r = verify(edge_client(api, f"theme=dark; cs_sso={sso}; cs_admin=x; sid=1"))
+    r = verify(edge_client(api, f"theme=dark; hull_sso={sso}; hull_admin=x; sid=1"))
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
     assert r.headers["cookie"] == "theme=dark; sid=1"
-    assert "cookie" not in verify(edge_client(api, f"cs_sso={sso}")).headers  # nothing left: omitted
+    assert "cookie" not in verify(edge_client(api, f"hull_sso={sso}")).headers  # nothing left: omitted
 
 
 def test_no_session_redirects_get_and_head_to_the_panel_login(api):
@@ -59,34 +59,34 @@ def test_no_session_redirects_get_and_head_to_the_panel_login(api):
         r = verify(edge_client(api, **{"x-forwarded-method": method}))
         assert r.status_code == 302 and r.headers["cache-control"] == "no-store"
         loc = urlsplit(r.headers["location"])
-        assert (loc.scheme, loc.netloc, loc.path) == ("https", "cs.example.com", "/login")
+        assert (loc.scheme, loc.netloc, loc.path) == ("https", "stackhull.example.com", "/login")
         assert parse_qs(loc.query)["rd"] == ["https://app.example.com/a/b?c=1"]
     api.rt.store.update("edge", {"https_port": 8443}, actor="operator")
     r = verify(edge_client(api, **{"x-forwarded-host": "app.example.com:8443"}))
-    assert urlsplit(r.headers["location"]).netloc == "cs.example.com:8443"
+    assert urlsplit(r.headers["location"]).netloc == "stackhull.example.com:8443"
 
 
 def test_other_methods_get_401_and_a_bad_cookie_is_no_session(api):
     assert verify(edge_client(api, **{"x-forwarded-method": "POST"})).status_code == 401
-    assert verify(edge_client(api, "cs_sso=not-a-session")).status_code == 302
+    assert verify(edge_client(api, "hull_sso=not-a-session")).status_code == 302
 
 
 def test_untrusted_peer_gets_401_and_no_forwarded_header_is_read(api):
     r = verify(edge_client(api, peer=OUTSIDER))
     assert r.status_code == 401 and "location" not in r.headers
-    r = verify(edge_client(api, f"cs_sso={sso_value(api)}; a=1", peer=OUTSIDER))
+    r = verify(edge_client(api, f"hull_sso={sso_value(api)}; a=1", peer=OUTSIDER))
     assert r.status_code == 200 and "cookie" not in r.headers
 
 
 def test_rd_outside_domain_rejected(api):
     r = verify(edge_client(api, **{"x-forwarded-host": "evil.example.net"}))
-    assert r.status_code == 302 and r.headers["location"] == "https://cs.example.com/login"
+    assert r.status_code == 302 and r.headers["location"] == "https://stackhull.example.com/login"
     r = verify(edge_client(api, **{"x-forwarded-proto": "http"}))
-    assert r.headers["location"] == "https://cs.example.com/login"
+    assert r.headers["location"] == "https://stackhull.example.com/login"
 
 
 def test_strip_mode_filters_for_any_peer_without_reading_a_session(api):
-    b = edge_client(api, "a=1; cs_sso=bad; CS_admin=x; b=2", peer=OUTSIDER)
+    b = edge_client(api, "a=1; hull_sso=bad; hull_admin=x; b=2", peer=OUTSIDER)
     r = verify(b, "/api/auth/verify?mode=strip")
     assert r.status_code == 200 and r.headers["cookie"] == "a=1; b=2" and r.headers["cache-control"] == "no-store"
 
@@ -138,9 +138,9 @@ def test_login_returns_a_validated_rd_only_with_an_sso_login(api):
 
 def test_login_through_the_edge_passes_check_origin_only_from_the_trusted_peer(api):
     body = {"username": USER, "password": PASSWORD}
-    headers = {**PANEL, "origin": "https://cs.example.com"}
+    headers = {**PANEL, "origin": "https://stackhull.example.com"}
     ok = Browser(api, base=BRIDGE, peer=PROXY, headers=headers).post("/api/auth/login", body)
-    assert ok.status_code == 200 and "cs_sso" in cookies_of(ok)
+    assert ok.status_code == 200 and "hull_sso" in cookies_of(ok)
     bad = Browser(api, base=BRIDGE, peer=OUTSIDER, headers=headers).post("/api/auth/login", body)
     assert bad.status_code == 403
 

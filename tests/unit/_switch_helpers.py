@@ -10,6 +10,7 @@ import yaml
 
 from stackhull.apps import switch as groups
 from stackhull.apps.registry import Registry
+from stackhull.core import naming
 from stackhull.core.db import now_iso
 from stackhull.lifecycle import records, switch_paths
 
@@ -36,7 +37,7 @@ def switch_catalog(rt, tmp_path, monkeypatch):
     with_config_root(rt, tmp_path / "config", monkeypatch)  # the real resolver, never a patched _roots
     box = SimpleNamespace(containers={})
     monkeypatch.setattr(rt.docker, "list_containers", lambda labels=None, **k: list(
-        box.containers.get(str((labels or {}).get("com.docker.compose.project", ""))[3:], [])))
+        box.containers.get(str((labels or {}).get("com.docker.compose.project", ""))[len(naming.PREFIX):], [])))
     return box
 
 
@@ -59,7 +60,7 @@ def with_config_root(rt, cfg, monkeypatch):
 
 def running(box, app_id, status="Up 2 hours (healthy)", state="running"):
     """Report one container of ``app_id`` in ``state``/``status`` (the fields the preview reads)."""
-    box.containers[app_id] = [SimpleNamespace(name=f"cs-{app_id}", state=state, status=status)]
+    box.containers[app_id] = [SimpleNamespace(name=f"hull-{app_id}", state=state, status=status)]
 
 
 def install_desk(rt, *, ports=DESK_PORTS, options=None):

@@ -1,23 +1,23 @@
 http:
   middlewares:
-    cs-hsts:
+    hull-hsts:
       headers:
         stsSeconds: 31536000
-    cs-https-redirect:
+    hull-https-redirect:
       redirectScheme:
         scheme: https
-    cs-ping-allow:
+    hull-ping-allow:
       ipAllowList:
         sourceRange:
         - 127.0.0.1/32
         - ::1/128
-    cs-sso:
+    hull-sso:
       forwardAuth:
         address: http://172.30.0.1:8800/api/auth/verify
         authResponseHeaders:
         - Cookie
         trustForwardHeader: false
-    cs-strip:
+    hull-strip:
       forwardAuth:
         address: http://172.30.0.1:8800/api/auth/verify?mode=strip
         authResponseHeaders:

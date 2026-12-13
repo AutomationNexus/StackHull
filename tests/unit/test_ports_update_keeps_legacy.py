@@ -40,7 +40,7 @@ def update(upd):
     upd.reg.answers["example.com/web:1"] = NEW
     rec = upd.run()
     assert rec.status == "succeeded", rec.error
-    info = upd.rt.docker.inspect_container("cs-web")
+    info = upd.rt.docker.inspect_container("hull-web")
     assert info["Config"]["Image"].endswith(NEW)  # it really was updated
 
 

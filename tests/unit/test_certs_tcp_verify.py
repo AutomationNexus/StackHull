@@ -30,7 +30,7 @@ def with_route(rt, tmp_path, proxy: int, entry_port: int) -> None:
 @pytest.fixture
 def rt(life, tmp_path, monkeypatch):
     rt = build(life, tmp_path, monkeypatch)
-    rt.docker.add_container("cs-traefik", labels={MANAGED_LABEL: "true"}, networks=[rt.settings.network.name])
+    rt.docker.add_container("hull-traefik", labels={MANAGED_LABEL: "true"}, networks=[rt.settings.network.name])
     rt.entry = TlsStub(tmp_path)
     rt.all_stubs.append(rt.entry)
     yield rt
@@ -81,7 +81,7 @@ def test_the_safety_net_names_the_cert_in_its_problems(rt):
     first_version(rt)
     rt.stubs["stalwartlike"].serve(*renewal(rt))
     real = rt.docker.restart_container
-    rt.docker.restart_container = lambda name, timeout=30: None if name == "cs-stalwartlike" else real(name, timeout)
+    rt.docker.restart_container = lambda name, timeout=30: None if name == "hull-stalwartlike" else real(name, timeout)
     ctx = Ctx(rt)
     with pytest.raises(swap.SwapError, match=r"default: .*stalwartlike"):
         swap.safety_net(ctx)
@@ -91,10 +91,10 @@ def test_the_safety_net_names_the_cert_in_its_problems(rt):
 def test_an_operator_stopped_traefik_is_left_stopped(rt):
     cs = first_version(rt)
     rt.edge.serve(*renewal(rt))  # the edge would otherwise cost a Traefik restart
-    rt.docker.stop_container("cs-traefik")
+    rt.docker.stop_container("hull-traefik")
     rt.restarts.clear()
     ctx = Ctx(rt)
     swap.safety_net(ctx)
-    assert "cs-traefik" not in rt.restarts and rt.docker.containers["cs-traefik"].status != "running"
+    assert "hull-traefik" not in rt.restarts and rt.docker.containers["hull-traefik"].status != "running"
     assert any("Traefik is stopped" in line for line in ctx.lines)
     assert CertStore(rt).row("default")["version"] == cs.row("default")["version"]

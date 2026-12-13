@@ -1,6 +1,6 @@
 """Stack networks: one private bridge per app stack, joined by a consumer while it is linked (Phase NetSeg).
 
-Pure: no Docker, no disk. Every app stack (``apps/stacks.py``) gets ``cs-<stack>``; custom apps share ``cs-custom``;
+Pure: no Docker, no disk. Every app stack (``apps/stacks.py``) gets ``hull-<stack>``; custom apps share ``hull-custom``;
 the core ``stackhull`` bridge stays for Traefik, gluetun and the manager. An app is on its own stack network;
 a consumer also joins a provider's stack network while it has a link to an app there that it did not turn off
 (``memberships``). A link network (``apps/linknet``) is a second, declared attachment beside it. The
@@ -23,8 +23,8 @@ from stackhull.net.network import GATEWAY_MODE_OPTION, _gateway_mode, _lower_hal
 CORE = ""  # the core network in the sets below; its real name is ``settings.network.name`` (never built here)
 CUSTOM = "custom"  # every operator-defined app shares this one network
 BUILTIN = "builtin"  # the Traefik app's group: it lives on the core network and joins every stack network
-PREFIX = linknet.PREFIX  # ``cs-``
-# ``cs-observe`` was a link network before it became the observe stack network: one network, not two.
+PREFIX = linknet.PREFIX  # ``hull-``
+# ``hull-observe`` was a link network before it became the observe stack network: one network, not two.
 # Until ``lifecycle/stack_net`` replaces ``link_net`` and the migration recreates it with the stack label,
 # an existing network may still carry the link label, so ``is_ours`` accepts either for that stack.
 LEGACY_NETWORK_LABELS: dict[str, str] = {"observe": "link:observe"}
@@ -38,14 +38,14 @@ def stack_of(manifest: Any) -> str:
     """Return the stack an app belongs to: its manifest ``group``, ``CORE`` for the built-in app, else ``custom``.
 
     Never raises: an app without a group (a loose or partial manifest) is custom, and the built-in app (Traefik,
-    group ``builtin``) is on the core network — there is no ``cs-builtin`` to create or join.
+    group ``builtin``) is on the core network — there is no ``hull-builtin`` to create or join.
     """
     group = getattr(manifest, "group", None)
     return CORE if group == BUILTIN else group or CUSTOM
 
 
 def name(stack: str, prefix: str = PREFIX) -> str:
-    """Return the Docker network name of stack ``stack``: ``cs-<stack>``.
+    """Return the Docker network name of stack ``stack``: ``hull-<stack>``.
 
     ``CORE`` is returned unchanged: it is the StackHull network, whose real name is the operator's setting, so a caller
     passes that name where it needs the core network (the same prefix seam as ``linknet.docker_name``).

@@ -1,4 +1,4 @@
-name: cs-crossseed
+name: hull-crossseed
 networks:
   stackhull:
     external: true
@@ -7,13 +7,13 @@ services:
   crossseed:
     command:
     - daemon
-    container_name: cs-crossseed
+    container_name: hull-crossseed
     image: ghcr.io/cross-seed/cross-seed@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: crossseed
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:bc88f12e874ae3598ae207933c3041f8f75764fca990b046d74dd0e03d2236f5
+      io.stackhull.render-hash: sha256:34f59eacef3a8d30a7f16718626eba0f6e9f0ec825f8c81b922f9bd39dd82a5f
       io.stackhull.rev: '1'
       io.stackhull.service: crossseed
       io.stackhull.tag: 6.13.9

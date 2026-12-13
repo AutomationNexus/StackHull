@@ -1,7 +1,7 @@
 """The read-only Docker API an allowlisted bundled app may use.
 
 An app whose main container sets ``docker_api: read`` never sees ``/var/run/docker.sock``. StackHull renders a
-GET-only socket proxy beside it (``cs-<app>-dockerapi``): no network, the host socket mounted read-only, and
+GET-only socket proxy beside it (``hull-<app>-dockerapi``): no network, the host socket mounted read-only, and
 a unix-socket listener on a volume only the app's main mounts. This module holds the names and the allow
 regex both the renderer and the lifecycle checks share; the proxy is part of the app's project, not a
 manifest sidecar, so it has no ``containers`` entry, no image digest in the deployment and no manifest key.
@@ -41,9 +41,9 @@ __all__ = [
 ]
 
 HELPER = "docker-api-proxy"  # the HELPER_IMAGES entry
-KEY = naming.DOCKERAPI_KEY  # the service suffix: ``<app>-dockerapi``, container ``cs-<app>-dockerapi``; no sidecar may use it
+KEY = naming.DOCKERAPI_KEY  # the service suffix: ``<app>-dockerapi``, container ``hull-<app>-dockerapi``; no sidecar may use it
 VOLUME_KEY = naming.DOCKERAPI_KEY  # the top-level compose volume key; its real name is ``volume_name(app)``
-SOCKET_DIR = "/run/cs-dockerapi"  # where both containers see the private volume
+SOCKET_DIR = naming.DOCKERAPI_MOUNT  # where both containers see the private volume
 SOCKET = f"{SOCKET_DIR}/docker.sock"
 DOCKER_HOST = f"unix://{SOCKET}"  # what the app's main sees as ``DOCKER_HOST``
 MEM_LIMIT = "64m"  # the proxy idles at about 3 MiB

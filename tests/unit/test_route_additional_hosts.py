@@ -55,7 +55,7 @@ def test_an_extra_label_equal_to_another_apps_host_is_a_problem():
 
 
 def test_the_panel_host_is_reserved():
-    assert problems(manifest("alpha", "alpha", "[cs]")) == ["alpha: host 'cs' is already used by the panel"]
+    assert problems(manifest("alpha", "alpha", "[stackhull]")) == ["alpha: host 'stackhull' is already used by the panel"]
 
 
 def test_with_fixtures_rejects_a_clash_with_a_bundled_app():

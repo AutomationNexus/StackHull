@@ -20,7 +20,7 @@ from stackhull.migrate import cutover, plex_prefs, rollback
 from stackhull.migrate.snapshot import config_archive
 
 V1_KEY = "FAKE-v1-pass-do-not-use"
-CS_KEY = "FAKE-cs-pfx-passphrase-do-not-use-0123456789"
+CS_KEY = "FAKE-hull-pfx-passphrase-do-not-use-0123456789"
 DECL = '<?xml version="1.0" encoding="utf-8"?>\n'
 
 
@@ -103,9 +103,9 @@ def test_cs_plex_is_brought_down_before_the_edit(x):
     stack = x.rt.paths.stacks / "plex"
     stack.mkdir(parents=True)
     (stack / "compose.yml").write_text("services: {}\n", encoding="utf-8")
-    x.docker.add_container("cs-plex", project="cs-plex", service="main")
+    x.docker.add_container("hull-plex", project="hull-plex", service="main")
     assert plex_prefs.restore(x.env, x.app) is True
-    assert x.docker.inspect_container("cs-plex") is None and attrs(x.path)["customCertificateKey"] == V1_KEY
+    assert x.docker.inspect_container("hull-plex") is None and attrs(x.path)["customCertificateKey"] == V1_KEY
 
 
 def test_a_plex_that_still_runs_is_never_edited(x):

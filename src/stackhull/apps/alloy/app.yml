@@ -15,13 +15,13 @@ containers:
       notes:
         repo: grafana/alloy
     runs_as: uid
-    # on the private cs-observe network; off the CS network unless exposed by domain
+    # on the private hull-observe network; off the StackHull network unless exposed by domain
     link_networks: [observe]
     on_default_network: false
     web_port: 12345
     # one of two bundled apps that read the Docker API (Homepage is the other, stats only): through the
-    # GET-only socket proxy CS renders beside it, never the host socket. It lists the CS containers and follows
-    # their logs; DOCKER_HOST is set by CS
+    # GET-only socket proxy StackHull renders beside it, never the host socket. It lists the StackHull containers and follows
+    # their logs; DOCKER_HOST is set by StackHull
     docker_api: read
     command:
       - run
@@ -31,7 +31,7 @@ containers:
       - --disable-reporting
     mounts:
       # where Alloy keeps how far it has read each log (positions). Not under /var/lib/alloy: the image makes that
-      # directory 0770 for its own uid, so the CS uid cannot even reach a mount below it
+      # directory 0770 for its own uid, so the StackHull uid cannot even reach a mount below it
       - { kind: config, subpath: data, target: /data }
       # config.alloy (a template; the log-store link hook rewrites it), read-only
       - { kind: files, target: /etc/alloy }

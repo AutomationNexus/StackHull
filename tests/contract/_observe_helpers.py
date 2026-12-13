@@ -176,7 +176,7 @@ EXTRA = {"lokiprov": LOKIPROV, "authloki": AUTHLOKI, "pathloki": PATHLOKI, "auth
          "pathsink": PATHSINK, "basicmetrics": BASICMETRICS, "bearermetrics": BEARERMETRICS, "keymetrics": KEYMETRICS,
          "reservedmetrics": RESERVEDMETRICS, "exportarrmetrics": EXPORTARRMETRICS}
 def _on_observe(text: str) -> str:
-    """Put a synthetic provider's main container on ``cs-observe`` beside the StackHull network."""
+    """Put a synthetic provider's main container on ``hull-observe`` beside the StackHull network."""
     assert text.count("runs_as: image, ") == 1, text
     return text.replace("runs_as: image, ", "runs_as: image, link_networks: [observe], ")
 
@@ -191,10 +191,10 @@ def observe_env(state_dir, tmp_path, monkeypatch, *apps):
     in ``UNSAVED`` is not there after the install (the operator saves it, as Uptime Kuma's API key is).
     """
     root = tmp_path / "obsapps"
-    # a provider an observe consumer reaches shares cs-observe with it (the registry's reach
+    # a provider an observe consumer reaches shares hull-observe with it (the registry's reach
     # check); these synthetic providers stand in for the allowlisted bundled ones, so they join it too
     monkeypatch.setattr(registry, "LINK_NETWORK_ALLOWED", registry.LINK_NETWORK_ALLOWED | set(EXTRA))
-    # the exportarr-shaped synthetic provider's sidecar joins cs-observe (the six real exporters' allowlist)
+    # the exportarr-shaped synthetic provider's sidecar joins hull-observe (the six real exporters' allowlist)
     monkeypatch.setattr(registry, "SIDECAR_LINK_NETWORK_ALLOWED",
                         registry.SIDECAR_LINK_NETWORK_ALLOWED | {("exportarrmetrics", "exporter")})
     for app in apps:
@@ -212,9 +212,9 @@ def observe_env(state_dir, tmp_path, monkeypatch, *apps):
         if app == "ntfy":  # its hook checks the shapes: a bcrypt hash and tk_ plus 29 characters
             rt.secrets.set("ntfy.admin_password_hash", NTFY_HASH, kind="derived", owner_app="ntfy")
             rt.secrets.set("ntfy.token", NTFY_TOKEN, kind="token", owner_app="ntfy")
-        rt.docker.add_container(f"cs-{app}", project=f"cs-{app}", service="main", labels={MANAGED_LABEL: "true"})
+        rt.docker.add_container(f"hull-{app}", project=f"hull-{app}", service="main", labels={MANAGED_LABEL: "true"})
         for key in rt.registry.get(app).sidecars:  # deployed as today's definition: every sidecar runs too
-            rt.docker.add_container(f"cs-{app}-{key}", project=f"cs-{app}", service=key, labels={MANAGED_LABEL: "true"})
+            rt.docker.add_container(f"hull-{app}-{key}", project=f"hull-{app}", service=key, labels={MANAGED_LABEL: "true"})
     healthy(monkeypatch, reconcile)
     env = SimpleNamespace(rt=rt, restarts=[], ctx=lambda: LinkCtx(rt))
     monkeypatch.setattr(reconcile, "_restart", lambda st, consumer: env.restarts.append(consumer))

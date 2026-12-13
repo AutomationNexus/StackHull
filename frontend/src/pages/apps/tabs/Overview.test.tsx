@@ -6,7 +6,7 @@ import { res, sent, stubFetch } from '../../../test/helpers'
 import { Overview } from './Overview'
 
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -53,8 +53,8 @@ test('shows no checklist section when there are no steps', async () => {
 const running = {
   ...app,
   containers: [
-    { name: 'cs-plex', state: 'running', health: 'healthy', started_at: null },
-    { name: 'cs-plex-sidecar', state: 'running', health: null, started_at: null },
+    { name: 'hull-plex', state: 'running', health: 'healthy', started_at: null },
+    { name: 'hull-plex-sidecar', state: 'running', health: null, started_at: null },
   ],
 } as Schemas['AppDetail']
 const row = (name: string, cpu: number | null) => ({
@@ -65,16 +65,16 @@ const row = (name: string, cpu: number | null) => ({
 test('a CPU and a memory meter per container from the stats route', async () => {
   stubFetch({
     'GET /api/apps/plex/checklist': res({ app: 'plex', items: [] }),
-    'GET /api/apps/plex/stats': res({ age_seconds: 3, containers: [row('cs-plex', 12.5), row('cs-plex-sidecar', 1)] }),
+    'GET /api/apps/plex/stats': res({ age_seconds: 3, containers: [row('hull-plex', 12.5), row('hull-plex-sidecar', 1)] }),
   })
   render(<Overview app={running} />)
-  const cpu = await screen.findByRole('meter', { name: 'CPU of cs-plex' })
+  const cpu = await screen.findByRole('meter', { name: 'CPU of hull-plex' })
   expect(cpu).toHaveAttribute('aria-valuenow', '12.5')
-  expect(screen.getByRole('meter', { name: 'Memory of cs-plex' })).toBeInTheDocument()
-  expect(screen.getByRole('meter', { name: 'CPU of cs-plex-sidecar' })).toBeInTheDocument()
-  expect(screen.getByRole('meter', { name: 'Memory of cs-plex-sidecar' })).toBeInTheDocument()
+  expect(screen.getByRole('meter', { name: 'Memory of hull-plex' })).toBeInTheDocument()
+  expect(screen.getByRole('meter', { name: 'CPU of hull-plex-sidecar' })).toBeInTheDocument()
+  expect(screen.getByRole('meter', { name: 'Memory of hull-plex-sidecar' })).toBeInTheDocument()
   expect(screen.getByText('sampled 3 s ago')).toBeInTheDocument()
-  expect(screen.getByRole('list', { name: 'Containers' })).toHaveTextContent('cs-plex: running (healthy)')
+  expect(screen.getByRole('list', { name: 'Containers' })).toHaveTextContent('hull-plex: running (healthy)')
 })
 
 test('not sampled yet (age_seconds null) shows a skeleton, not zeros', async () => {

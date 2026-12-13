@@ -63,7 +63,7 @@ def test_files_dir_modes_and_group(state_dir, store):
 def test_env_content_and_templates_get_real_values(state_dir, store):
     go(state_dir, store)
     env = (stack_dir(state_dir) / ".env").read_text()
-    assert "CS_SECRET__API_KEY='value-api_key-0123456789'\n" in env
+    assert "HULL_SECRET__API_KEY='value-api_key-0123456789'\n" in env
     assert env.splitlines()[0].startswith("#")
     conf = (stack_dir(state_dir) / "files" / "conf" / "app.conf").read_text()
     assert "db_pass = value-db_pass-0123456789" in conf

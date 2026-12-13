@@ -1,6 +1,6 @@
 """The internal sidecar network of a shared-VPN member, as it runs.
 
-A member's sidecars live on ``cs-<app>-vpn``, which ``cs-vpn-gluetun`` joins; an app off the VPN keeps them on
+A member's sidecars live on ``hull-<app>-vpn``, which ``hull-vpn-gluetun`` joins; an app off the VPN keeps them on
 the default StackHull network. These reads say whether the running containers and the network match that, by name only.
 They never change anything: ``shared_vpn`` creates and removes the network, a redeploy moves the sidecars.
 """
@@ -21,11 +21,11 @@ def attached(net: dict[str, Any] | None) -> list[str]:
 
 
 def users(rt: Any, app_id: str, net: dict[str, Any] | None) -> list[str]:
-    """Return every container configured on ``cs-<app>-vpn`` in any state (sorted), not only the running ones.
+    """Return every container configured on ``hull-<app>-vpn`` in any state (sorted), not only the running ones.
 
     A network inspect lists running endpoints only, but the daemon refuses to remove a network a stopped or
     created container is still configured on, and removing it under a stopped one breaks its next start. So the
-    app's own containers (its Compose project, main and sidecars) and ``cs-vpn-gluetun`` are inspected too.
+    app's own containers (its Compose project, main and sidecars) and ``hull-vpn-gluetun`` are inspected too.
     """
     name, found = vpn.sidecar_network(app_id), set(attached(net))
     names = {container_name(app_id, "main"), vpn.SHARED_CONTAINER}
@@ -78,7 +78,7 @@ def wanted_subnets(rt: Any, app_id: str) -> list[str]:
 
 
 def drift(rt: Any, app_id: str, net: dict[str, Any]) -> list[str]:
-    """Return how an existing ``cs-<app>-vpn`` differs from what ``ensure_sidecar_networks`` creates; [] when not.
+    """Return how an existing ``hull-<app>-vpn`` differs from what ``ensure_sidecar_networks`` creates; [] when not.
 
     Internal flag, IPv6 and (when the app has stored ones) its subnets of the wanted families. IPv6 and a v6 subnet
     on a network that does not want them are ignored (a daemon default may add them; the network is internal, so
@@ -102,8 +102,8 @@ def drift(rt: Any, app_id: str, net: dict[str, Any]) -> list[str]:
 def problems(rt: Any, m: Any) -> list[tuple[str, str]]:
     """Return ``(sidecar key, why)`` for each existing sidecar whose networks do not match the app's VPN state.
 
-    The recorded member list decides (``health.on_shared``), as for main: a member's sidecar is on ``cs-<app>-vpn``
-    and not on the default network; any other app's sidecar is on the default network and not on ``cs-<app>-vpn``.
+    The recorded member list decides (``health.on_shared``), as for main: a member's sidecar is on ``hull-<app>-vpn``
+    and not on the default network; any other app's sidecar is on the default network and not on ``hull-<app>-vpn``.
     A sidecar that does not exist yet, or runs in another container's or the host's network, is not judged.
     """
     if not m.vpn_sidecars:
