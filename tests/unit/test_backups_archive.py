@@ -43,6 +43,21 @@ def make_db(path: Path, rows: int = 50) -> None:
     c.close()
 
 
+def make_uncheckable_db(path: Path) -> None:
+    """A database whose FTS5 schema names a tokenizer this interpreter lacks (Plex's own build adds one)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(path)
+    c.execute("PRAGMA journal_mode=WAL")
+    c.execute("CREATE VIRTUAL TABLE fts USING fts5(body, tokenize='porter')")
+    c.execute("INSERT INTO fts(body) VALUES ('hello')")
+    c.commit()
+    c.execute("PRAGMA writable_schema=ON")
+    with contextlib.suppress(sqlite3.Error):
+        c.execute("UPDATE sqlite_master SET sql = replace(sql, 'porter', 'collating') WHERE name = 'fts'")
+    c.commit()
+    c.close()
+
+
 class Stopper:
     """A ``stop`` callable recording the order of events."""
 
@@ -235,6 +250,20 @@ def test_declared_database_with_stop_flag_or_remote_fs_is_stopped(tmp_path):
     local = f"36 1 0:30 / {src.parent.as_posix()} rw - ext4 /dev/sda1 rw\n"
     assert not archive.on_remote_fs(src, local)
     assert archive.on_remote_fs(src, f"1 1 0:1 / {src.parent.as_posix()} rw - fuse.sshfs x rw\n")
+
+
+def test_copy_the_host_cannot_check_stays_online(tmp_path):
+    src = tmp_path / "src"
+    make_uncheckable_db(src / "blobs.db")
+    verdict = archive.online_copy(str(src / "blobs.db"), str(tmp_path / "copy.db"))
+    if verdict != "unavailable":  # a build that carries the tokenizer can simply check the copy
+        assert verdict == "ok"
+        return
+    stopper, lines = Stopper(), []
+    res = archive_dir(src, tmp_path / "a.tar.gz", sqlite_globs=["blobs.db"], stop=stopper, label="plex", log=lines.append)
+    assert stopper.events == [] and not res.stopped
+    assert res.methods == {"blobs.db": "online"} and res.quick_checks == {"blobs.db": "unavailable"}
+    assert "sqlite plex blobs.db: method=online quick_check=unavailable" in lines
 
 
 def test_online_failure_falls_back_to_the_stop_path(tmp_path, monkeypatch):
