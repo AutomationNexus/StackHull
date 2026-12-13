@@ -1,14 +1,14 @@
-name: cs-qbittorrent
+name: hull-qbittorrent
 networks:
-  cs-observe:
+  hull-observe:
     external: true
-    name: cs-observe
+    name: hull-observe
   stackhull:
     external: true
     name: stackhull
 services:
   qbittorrent:
-    container_name: cs-qbittorrent
+    container_name: hull-qbittorrent
     depends_on:
       qbittorrent-exporter:
         condition: service_started
@@ -23,7 +23,7 @@ services:
       io.stackhull.app: qbittorrent
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:4b989640f35edbd9c89de296a9fe8c5187ea4910a2e04740da6e30d4532ed583
+      io.stackhull.render-hash: sha256:09e0631bc54eb03cafa5f0a301a421ad6991c767077310e9d2ed1b86130d994d
       io.stackhull.rev: '1'
       io.stackhull.service: qbittorrent
       io.stackhull.tag: 5.3.1-libtorrentv1
@@ -93,19 +93,19 @@ services:
   qbittorrent-exporter:
     cap_drop:
     - ALL
-    container_name: cs-qbittorrent-exporter
+    container_name: hull-qbittorrent-exporter
     environment:
       EXPORTER_PORT: '8090'
       QBITTORRENT_BASE_URL: http://qbittorrent:8080
       QBITTORRENT_COOKIE_NAME: QBT_SID_8080
-      QBITTORRENT_PASSWORD: ${CS_SECRET__WEBUI_PASSWORD:?missing}
-      QBITTORRENT_USERNAME: ${CS_SECRET__WEBUI_USERNAME:?missing}
+      QBITTORRENT_PASSWORD: ${HULL_SECRET__WEBUI_PASSWORD:?missing}
+      QBITTORRENT_USERNAME: ${HULL_SECRET__WEBUI_USERNAME:?missing}
     image: ghcr.io/martabal/qbittorrent-exporter@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: qbittorrent
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:4b989640f35edbd9c89de296a9fe8c5187ea4910a2e04740da6e30d4532ed583
+      io.stackhull.render-hash: sha256:09e0631bc54eb03cafa5f0a301a421ad6991c767077310e9d2ed1b86130d994d
       io.stackhull.rev: '1'
       io.stackhull.service: qbittorrent-exporter
       io.stackhull.tag: v2.0.4
@@ -115,7 +115,7 @@ services:
         max-file: '3'
         max-size: 10m
     networks:
-      cs-observe:
+      hull-observe:
         aliases:
         - qbittorrent-exporter
       stackhull:

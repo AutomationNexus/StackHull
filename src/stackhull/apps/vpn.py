@@ -574,10 +574,10 @@ def unacknowledged_lan_subnets(group: Mapping[str, Any], stored: Mapping[str, An
     broad entry that was already stored never re-asks, so an unrelated save is never blocked; an unparseable
     stored entry is ignored. The caller decides whether the group is on (app options: only when it is).
     """
-    cs: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    nets: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
     for c in cs_cidrs:
         try:
-            cs.append(ipaddress.ip_network(c, strict=False))
+            nets.append(ipaddress.ip_network(c, strict=False))
         except ValueError:
             continue
     known = set()
@@ -594,7 +594,7 @@ def unacknowledged_lan_subnets(group: Mapping[str, Any], stored: Mapping[str, An
             continue
         if str(net) in known:
             continue
-        if any(c.version == net.version and c.subnet_of(net) for c in cs):  # type: ignore[arg-type]
+        if any(c.version == net.version and c.subnet_of(net) for c in nets):  # type: ignore[arg-type]
             out.append(f"vpn.lan_subnets[{i}]")
     return out
 
@@ -615,10 +615,10 @@ def warnings(m: Any, group: Mapping[str, Any], gateway: str | None = None,
             gateways.append(ipaddress.ip_address(raw) if raw else None)
         except ValueError:
             gateways.append(None)
-    cs = []
+    nets = []
     for c in cs_cidrs:
         try:
-            cs.append(ipaddress.ip_network(c, strict=False))
+            nets.append(ipaddress.ip_network(c, strict=False))
         except ValueError:
             continue
     for i, raw in enumerate(group.get("lan_subnets") or []):
@@ -628,7 +628,7 @@ def warnings(m: Any, group: Mapping[str, Any], gateway: str | None = None,
             continue
         if any(gw is not None and gw.version == net.version and gw in net for gw in gateways):
             out.append(f"vpn.lan_subnets[{i}] contains the host's default gateway: traffic to it skips the VPN")
-        if any(c.version == net.version and c.subnet_of(net) for c in cs):  # type: ignore[arg-type]
+        if any(c.version == net.version and c.subnet_of(net) for c in nets):  # type: ignore[arg-type]
             out.append(f"vpn.lan_subnets[{i}] contains the StackHull network: its apps skip the VPN")
     return out
 
