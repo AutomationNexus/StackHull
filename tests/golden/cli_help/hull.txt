@@ -1,9 +1,9 @@
-usage: hull [-h] [--version] {setup,serve,doctor,forwards,auth,install,remove,restart,start,stop,redeploy,list,status,logs,app,custom,pack,credentials,cert,network,net,routes,dns,vpn,update,updates,backup,links,notify,schedule,settings,migrate,adopt,stalwart,switch,uninstall,self-update,selftest} ...
+usage: hull [-h] [--version] {setup,serve,doctor,forwards,auth,install,remove,restart,start,stop,redeploy,list,status,logs,app,custom,pack,credentials,cert,network,net,routes,dns,vpn,update,updates,backup,links,notify,schedule,settings,migrate,migrate-host,adopt,stalwart,switch,uninstall,self-update,selftest} ...
 
 StackHull
 
 positional arguments:
-  {setup,serve,doctor,forwards,auth,install,remove,restart,start,stop,redeploy,list,status,logs,app,custom,pack,credentials,cert,network,net,routes,dns,vpn,update,updates,backup,links,notify,schedule,settings,migrate,adopt,stalwart,switch,uninstall,self-update,selftest}
+  {setup,serve,doctor,forwards,auth,install,remove,restart,start,stop,redeploy,list,status,logs,app,custom,pack,credentials,cert,network,net,routes,dns,vpn,update,updates,backup,links,notify,schedule,settings,migrate,migrate-host,adopt,stalwart,switch,uninstall,self-update,selftest}
     setup               choose paths and network, create the layout and network
     serve               run the API and web panel (loopback, plus the bridge gateway once it exists)
     doctor              run the host and network checks
@@ -36,12 +36,13 @@ positional arguments:
     schedule            scheduled automations: list them, run one now
     settings            show settings
     migrate             plan, apply, roll back or finalize the move from a v1 install
+    migrate-host        report what a pre-rename host needs; changes nothing
     adopt               take over a cognitivesystems 1.x install in place (state, config and unit)
     stalwart            the Stalwart mail server: upgrade 0.15.5 to 1.2.x (alias of `app upgrade`); Exchange on/off
     switch              switch an app for another of its group; list, roll back or finalize switches
     uninstall           remove the program; keep state, config and apps unless purged
     self-update         install a newer stackhull into a new venv and swap to it, rolling back on failure
-    selftest            check the install: imports, manifests, migrations on a copy of cs.db, settings
+    selftest            check the install: imports, manifests, migrations on a copy of hull.db, settings
     _selfupdate-finish  ==SUPPRESS==
     _install-unit       ==SUPPRESS==
 

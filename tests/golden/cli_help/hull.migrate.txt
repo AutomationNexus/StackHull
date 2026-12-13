@@ -13,5 +13,5 @@ options:
   --yes                 refused: the phrase is always typed
   --report-id REPORT_ID
                         apply this stored dry-run report (default: the newest)
-  --move-panel-port     finalize: write port = 8800 to cs.toml
+  --move-panel-port     finalize: write port = 8800 to hull.toml
   --mounts FILE         dry-run: the confirmed mount declarations and foreign guards (YAML)

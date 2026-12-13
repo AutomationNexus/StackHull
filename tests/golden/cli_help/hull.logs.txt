@@ -7,4 +7,4 @@ options:
   -h, --help        show this help message and exit
   --tail TAIL
   -f, --follow
-  --container NAME  a sidecar by its key or its cs- name, as cs status <app> lists them (default: main)
+  --container NAME  a sidecar by its key or its hull- name, as hull status <app> lists them (default: main)

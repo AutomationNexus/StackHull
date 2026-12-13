@@ -1,7 +1,7 @@
 usage: hull schedule run [-h] [--wait] [--json] name
 
 positional arguments:
-  name        the schedule name, as `cs schedule list` shows it
+  name        the schedule name, as `hull schedule list` shows it
 
 options:
   -h, --help  show this help message and exit

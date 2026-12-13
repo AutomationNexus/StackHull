@@ -1,0 +1,5 @@
+usage: hull migrate-host [-h] [--dry-run]
+
+options:
+  -h, --help  show this help message and exit
+  --dry-run   report only (the default; kept for scripts)

@@ -1,7 +1,7 @@
 usage: hull dns apply [-h] [--all] [id ...]
 
 positional arguments:
-  id          queue ids, as `cs dns pending` shows them
+  id          queue ids, as `hull dns pending` shows them
 
 options:
   -h, --help  show this help message and exit

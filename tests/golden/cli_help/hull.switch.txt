@@ -1,4 +1,4 @@
-usage: cs switch <from> <to> [--preview] [--keep-days N] [--yes] | ls | show <id> | rollback <id> | finalize <id> | alias rm <group> <label>
+usage: hull switch <from> <to> [--preview] [--keep-days N] [--yes] | ls | show <id> | rollback <id> | finalize <id> | alias rm <group> <label>
 
 positional arguments:
   ARG               <from> <to>, or ls, show <id>, rollback <id>, finalize <id>, alias rm <group> <label>
