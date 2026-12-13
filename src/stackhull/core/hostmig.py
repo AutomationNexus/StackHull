@@ -745,7 +745,7 @@ def _table_counts(db: Any) -> dict[str, int]:
     out: dict[str, int] = {}
     for table in tables:
         try:
-            row = db.connection().execute(f"SELECT COUNT(*) FROM {table}").fetchone()  # noqa: S608
+            row = db.connection().execute(f"SELECT COUNT(*) FROM {table}").fetchone()  # nosec B608 - names come from the fixed tuple above
         except sqlite3.Error:
             continue
         out[table] = int(row[0]) if row else 0
@@ -775,7 +775,7 @@ def _rename_values(value: Any) -> Any:
 
 def _rewrite_json(db: Any, table: str, column: str, row_id: str) -> None:
     row = db.connection().execute(
-        f"SELECT {column} FROM {table} WHERE id = ?", (row_id,)  # noqa: S608
+        f"SELECT {column} FROM {table} WHERE id = ?", (row_id,)  # nosec B608 - table/column from fixed callers
     ).fetchone()
     if row is None:
         return
