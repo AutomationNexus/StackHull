@@ -23,14 +23,14 @@ test('a new ntfy channel defaults to the default-on events and sends only what w
   render(<ChannelForm channel={null} events={events} onSaved={onSaved} onCancel={vi.fn()} />)
   fireEvent.change(screen.getByLabelText('Channel ID'), { target: { value: ' alerts ' } })
   fireEvent.change(screen.getByLabelText('Server URL'), { target: { value: ' https://ntfy.example.com ' } })
-  fireEvent.change(screen.getByLabelText('Topic'), { target: { value: 'cs' } })
+  fireEvent.change(screen.getByLabelText('Topic'), { target: { value: 'hull' } })
   expect(screen.getByRole('checkbox', { name: 'app.install' })).toBeChecked()
   expect(screen.getByRole('checkbox', { name: 'job.failed' })).not.toBeChecked()
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
   expect(JSON.parse(String(sent(f, 'POST /api/notifications/channels')?.body))).toEqual({
     id: 'alerts', kind: 'ntfy', config: { server: 'https://ntfy.example.com' }, events: ['app.install'],
-    enabled: true, secrets: { topic: 'cs' },
+    enabled: true, secrets: { topic: 'hull' },
   })
 })
 

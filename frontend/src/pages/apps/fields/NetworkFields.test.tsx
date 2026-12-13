@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { res, sent, stubFetch } from '../../../test/helpers'
 import { NetworkFields } from './NetworkFields'
 
-beforeEach(() => { document.cookie = 'cs_csrf=tok' })
+beforeEach(() => { document.cookie = 'hull_csrf=tok' })
 afterEach(() => vi.unstubAllGlobals())
 
 const stored = { static_v4: '172.20.0.9', binds: [{ container: 'main', container_port: 80, proto: 'tcp', host_port: 8080, family: 'both' }], attach: [] }

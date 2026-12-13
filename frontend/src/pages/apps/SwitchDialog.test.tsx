@@ -5,7 +5,7 @@ import { configureClient } from '../../api/client'
 import { res, sent, stubFetch } from '../../test/helpers'
 import { SwitchDialog } from './SwitchDialog'
 
-beforeEach(() => { document.cookie = 'cs_csrf=tok' })
+beforeEach(() => { document.cookie = 'hull_csrf=tok' })
 afterEach(() => {
   vi.unstubAllGlobals()
   configureClient({ onUnauthorized: () => {}, requestReauth: async () => false })

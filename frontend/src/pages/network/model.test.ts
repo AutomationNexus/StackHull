@@ -29,7 +29,7 @@ test('retryState: pending, running, reverting, reverted and an unknown phase are
     expect(r.enabled).toBe(false)
     expect(r.reason).not.toBe('')
   }
-  expect(retryState(seg('pending')).reason).toContain('cs net segment')
+  expect(retryState(seg('pending')).reason).toContain('hull net segment')
   expect(retryState(seg('reverted')).reason).toContain('docs/networking.md')
   expect(retryState(seg('zzz')).reason).toContain('zzz')
 })

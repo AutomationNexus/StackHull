@@ -1,6 +1,6 @@
 import { expect, openApp, test } from './fixtures'
 
-const vmMode = !!process.env.CS_E2E_BASE_URL // a real qBittorrent logs no heartbeat and may stay quiet
+const vmMode = !!process.env.HULL_E2E_BASE_URL // a real qBittorrent logs no heartbeat and may stay quiet
 
 test('qbittorrent logs stream; leaving the tab stops the stream', async ({ page }) => {
   let streams = 0

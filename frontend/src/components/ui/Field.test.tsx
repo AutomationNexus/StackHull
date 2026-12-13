@@ -15,7 +15,7 @@ test('ties the label, the help and the error to the control', () => {
 })
 
 test('a valid field carries no invalid state', () => {
-  render(<Field label="Config root" id="root" help="Where app data lives."><Input defaultValue="/srv/cs" /></Field>)
+  render(<Field label="Config root" id="root" help="Where app data lives."><Input defaultValue="/srv/hull" /></Field>)
   const input = screen.getByLabelText('Config root')
   expect(input).not.toHaveAttribute('aria-invalid')
   expect(input).toHaveAttribute('aria-describedby', 'root-help')

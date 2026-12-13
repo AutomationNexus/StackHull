@@ -3,15 +3,15 @@
 ``python tests/e2e/server.py`` is the launcher: it starts five child processes (the app reads the
 state dir process-wide, so one process per state dir) and stops them all on SIGINT, SIGTERM or exit.
 
-* ``fresh``  on ``CS_E2E_PORT`` (default 8801): no admin; the setup token is in ``<state>/e2e-setup-token``.
-* ``seeded`` on ``CS_E2E_PORT + 1``: setup done through the service functions, qbittorrent and
+* ``fresh``  on ``HULL_E2E_PORT`` (default 8801): no admin; the setup token is in ``<state>/e2e-setup-token``.
+* ``seeded`` on ``HULL_E2E_PORT + 1``: setup done through the service functions, qbittorrent and
   sonarr installed through the normal install job; the admin password is in
   ``<state>/e2e-admin-password`` (generated at start, 0600, never printed).
-* ``totp``   on ``CS_E2E_PORT + 2``: an admin and the session policy only, no apps. It has
+* ``totp``   on ``HULL_E2E_PORT + 2``: an admin and the session policy only, no apps. It has
   its own state dir because confirming an enrolment revokes every other session, which would break
   the shared seeded admin; the password is in its own ``<state>/e2e-admin-password``.
-* ``visual`` on ``CS_E2E_PORT + 3``: a second fresh instance for the visual spec's wizard steps.
-* ``visual-seeded`` on ``CS_E2E_PORT + 4``: seeded exactly like ``seeded``, but only the visual spec uses
+* ``visual`` on ``HULL_E2E_PORT + 3``: a second fresh instance for the visual spec's wizard steps.
+* ``visual-seeded`` on ``HULL_E2E_PORT + 4``: seeded exactly like ``seeded``, but only the visual spec uses
   it, so that spec can run beside the ``chromium`` project without either seeing the other's changes;
   its password is in its own ``<state>/e2e-admin-password``.
 
@@ -47,7 +47,7 @@ for extra in (REPO / "tests" / "contract", REPO / "src", REPO):  # the worktree'
     if str(extra) not in sys.path:
         sys.path.insert(0, str(extra))
 
-PORT = int(os.environ.get("CS_E2E_PORT", "8801"))
+PORT = int(os.environ.get("HULL_E2E_PORT", "8801"))
 ADMIN_USER = "e2e-admin"
 TOKEN_FILE = "e2e-setup-token"
 PASSWORD_FILE = "e2e-admin-password"  # noqa: S105 - a file name, not a secret
@@ -381,7 +381,7 @@ def seed_ops_rows(rt) -> None:
     from stackhull.dns import store as dns_store
 
     record = {"type": "A", "name": "example.com", "content": "203.0.113.10", "ttl": 300, "priority": None,
-              "data": None, "owner": "cs", "source": "edge"}  # fmt: skip
+              "data": None, "owner": "hull", "source": "edge"}  # fmt: skip
     item = {"id": "example-a", "class": "auto", "action": "create", "record": record,
             "live_id": None, "reason": "new record"}  # fmt: skip
     counts = {"class": {"auto": 1, "review": 0, "listed": 0}, "type": {"A": {"auto": 1}}, "kept": 0}
@@ -492,7 +492,7 @@ def feed_logs(rt) -> None:
             if n % 3 == 1:
                 lines.append(QBIT_LINE.format(pw=pw))
             try:
-                rt.docker.add_log_lines("cs-qbittorrent", lines)
+                rt.docker.add_log_lines("hull-qbittorrent", lines)
             except Exception:  # the container may not exist yet
                 pass
             time.sleep(1)
@@ -517,8 +517,8 @@ def script_stats(rt) -> None:
             }
         return doc
 
-    rt.docker.script_stats("cs-sonarr", counter(20_000_000, 300 * 1024**2))
-    rt.docker.script_stats("cs-qbittorrent", counter(60_000_000, 500 * 1024**2))
+    rt.docker.script_stats("hull-sonarr", counter(20_000_000, 300 * 1024**2))
+    rt.docker.script_stats("hull-qbittorrent", counter(60_000_000, 500 * 1024**2))
 
 
 def exit_with_parent() -> None:
@@ -594,7 +594,7 @@ def stop(procs: list[subprocess.Popen]) -> None:
 
 
 def launch() -> None:
-    base = Path(os.environ.get("CS_E2E_STATE_DIR") or tempfile.mkdtemp(prefix="cs-e2e-"))
+    base = Path(os.environ.get("HULL_E2E_STATE_DIR") or tempfile.mkdtemp(prefix="hull-e2e-"))
     dist = REPO / "frontend" / "dist"
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
     procs: list[subprocess.Popen] = []

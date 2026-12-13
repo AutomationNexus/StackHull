@@ -5,7 +5,7 @@ import { held, res, sent, sentCount, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { ExternalRoutes } from './ExternalRoutes'
 
-beforeEach(() => { document.cookie = 'cs_csrf=tok' })
+beforeEach(() => { document.cookie = 'hull_csrf=tok' })
 afterEach(() => vi.unstubAllGlobals())
 
 const row = (o: object) => ({ host: 'nas', fqdn: 'nas.example.com', backend_url: 'https://192.168.1.20:8443', tls_verify: false,

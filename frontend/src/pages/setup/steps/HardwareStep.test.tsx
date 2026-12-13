@@ -6,7 +6,7 @@ import { renderAt } from '../../../test/render'
 import { stepProps } from '../../../test/stepProps'
 import { HardwareStep } from './HardwareStep'
 
-beforeEach(() => { document.cookie = 'cs_csrf=tok' })
+beforeEach(() => { document.cookie = 'hull_csrf=tok' })
 afterEach(() => vi.unstubAllGlobals())
 
 const GIB = 1024 ** 3

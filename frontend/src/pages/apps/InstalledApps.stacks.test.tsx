@@ -9,7 +9,7 @@ import { emptyPlan, member, planRow, stack } from '../../test/stacks'
 import { InstalledApps } from './InstalledApps'
 
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
   stubEventSource()
 })
 afterEach(() => {

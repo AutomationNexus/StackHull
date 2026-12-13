@@ -5,7 +5,7 @@ import { res, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { AppPacks } from './AppPacks'
 
-beforeEach(() => { document.cookie = 'cs_csrf=tok' })
+beforeEach(() => { document.cookie = 'hull_csrf=tok' })
 afterEach(() => vi.unstubAllGlobals())
 
 const open = () => renderAt(<AppPacks />, '/settings/app-packs')
@@ -45,7 +45,7 @@ test('the shell commands for adding a pack are always shown', async () => {
   stubFetch({ 'GET /api/packs': res(quiet) })
   open()
   expect(await screen.findByText('No app packs loaded.')).toBeInTheDocument()
-  expect(screen.getByLabelText('Pack commands')).toHaveTextContent('cs pack add ./mypack')
+  expect(screen.getByLabelText('Pack commands')).toHaveTextContent('hull pack add ./mypack')
   expect(document.body).toHaveTextContent('systemctl restart stackhull')
 })
 

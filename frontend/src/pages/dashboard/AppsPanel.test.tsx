@@ -8,7 +8,7 @@ import type { HostStatsState } from '../../hooks/useHostStats'
 import { AppsPanel } from './AppsPanel'
 
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
   localStorage.clear()
 })
 afterEach(() => vi.unstubAllGlobals())

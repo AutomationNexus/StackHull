@@ -7,7 +7,7 @@ import { res, sent, stubEventSource, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { Updates } from './Updates'
 
-beforeEach(() => { document.cookie = 'cs_csrf=tok'; stubEventSource() })
+beforeEach(() => { document.cookie = 'hull_csrf=tok'; stubEventSource() })
 afterEach(() => { vi.unstubAllGlobals(); configureClient({ onUnauthorized: () => {}, requestReauth: async () => false }) })
 
 const row = (over = {}) => ({

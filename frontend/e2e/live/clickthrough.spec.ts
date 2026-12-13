@@ -5,12 +5,12 @@ import { expect, test, type BrowserContext, type Page, type Request } from '@pla
  * install, read-only. It targets the post-redesign shell and the UI.md selector contract (the sidebar's
  * Main navigation, the topbar's Recent events, the page's own level-1 heading inside the main landmark). Never collected by CI (the default playwright.config.ts ignores e2e/live/):
  *
- *   CS_LIVE_URL=https://cs.example.com CS_LIVE_USER=<user> CS_LIVE_PASSWORD=<password> \
+ *   HULL_LIVE_URL=https://hull.example.com HULL_LIVE_USER=<user> HULL_LIVE_PASSWORD=<password> \
  *     npx playwright test --config playwright.live.config.ts
  *
- * Optional: CS_LIVE_VPN_APP (a VPN-routed app, default qbittorrent), CS_LIVE_AUTH_APP (an `auth: app` app,
- * default seerr), CS_LIVE_CUSTOM_APP (default: the first installed custom app), CS_LIVE_IGNORE_TLS=1, and
- * CS_LIVE_REQUIRE_SHELL=1 to require the 7th tab (Shell exists only while the shell is enabled in Settings > Auth).
+ * Optional: HULL_LIVE_VPN_APP (a VPN-routed app, default qbittorrent), HULL_LIVE_AUTH_APP (an `auth: app` app,
+ * default seerr), HULL_LIVE_CUSTOM_APP (default: the first installed custom app), HULL_LIVE_IGNORE_TLS=1, and
+ * HULL_LIVE_REQUIRE_SHELL=1 to require the 7th tab (Shell exists only while the shell is enabled in Settings > Auth).
  *
  * It opens pages and tabs only. It never clicks a button that acts (Connect, Reveal, Copy, Rotate, Re-harvest,
  * Restart, Save, Sync, Test, Update, Remove, ...), and the session stays in memory: nothing is stored on disk.
@@ -18,10 +18,10 @@ import { expect, test, type BrowserContext, type Page, type Request } from '@pla
  * 4xx/5xx response. Selectors are roles and accessible names only.
  */
 
-const USER = process.env.CS_LIVE_USER ?? ''
-const PASSWORD = process.env.CS_LIVE_PASSWORD ?? ''
+const USER = process.env.HULL_LIVE_USER ?? ''
+const PASSWORD = process.env.HULL_LIVE_PASSWORD ?? ''
 const TABS = ['Overview', 'Settings', 'Connections', 'Credentials', 'Logs', 'Actions'] // plus Shell when enabled
-const REQUIRE_SHELL = process.env.CS_LIVE_REQUIRE_SHELL === '1'
+const REQUIRE_SHELL = process.env.HULL_LIVE_REQUIRE_SHELL === '1'
 const SETTLE_MS = 1000 // late effects and renders after the last request finished
 // The 4xx answers the panel expects and renders as a state (each is a documented "nothing yet" answer).
 const EXPECTED_4XX = new Set([
@@ -91,7 +91,7 @@ function clean(step: string) {
 
 test.beforeAll(async ({ browser }, info) => {
   const { baseURL, ignoreHTTPSErrors } = info.project.use
-  if (!baseURL || !USER || !PASSWORD) throw new Error('set CS_LIVE_URL, CS_LIVE_USER and CS_LIVE_PASSWORD')
+  if (!baseURL || !USER || !PASSWORD) throw new Error('set HULL_LIVE_URL, HULL_LIVE_USER and HULL_LIVE_PASSWORD')
   context = await browser.newContext({ baseURL, ignoreHTTPSErrors })
   await context.exposeFunction('__wp44CspViolation', (directive: string, blocked: string) => {
     problems.push(`CSP violation on ${where}: ${directive} blocked ${blocked || '(inline)'}`)
@@ -218,9 +218,9 @@ async function installedApps(): Promise<AppRow[]> {
 }
 
 const REPRESENTATIVE: { kind: string; env: string; fallback: (apps: AppRow[]) => string | undefined }[] = [
-  { kind: 'VPN-routed', env: 'CS_LIVE_VPN_APP', fallback: () => 'qbittorrent' },
-  { kind: 'auth-app', env: 'CS_LIVE_AUTH_APP', fallback: () => 'seerr' },
-  { kind: 'custom', env: 'CS_LIVE_CUSTOM_APP', fallback: (apps) => apps.find((a) => a.source === 'custom')?.id },
+  { kind: 'VPN-routed', env: 'HULL_LIVE_VPN_APP', fallback: () => 'qbittorrent' },
+  { kind: 'auth-app', env: 'HULL_LIVE_AUTH_APP', fallback: () => 'seerr' },
+  { kind: 'custom', env: 'HULL_LIVE_CUSTOM_APP', fallback: (apps) => apps.find((a) => a.source === 'custom')?.id },
 ]
 
 for (const rep of REPRESENTATIVE) {

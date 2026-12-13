@@ -15,7 +15,7 @@ export const WIDTHS = [1440, 1024, 390] as const
 export const THEMES = ['dark', 'light'] as const
 export type Theme = (typeof THEMES)[number]
 export const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
-export const VISUAL_URL = `http://127.0.0.1:${Number(process.env.CS_E2E_PORT ?? '8801') + 3}` // server.py's visual instance
+export const VISUAL_URL = `http://127.0.0.1:${Number(process.env.HULL_E2E_PORT ?? '8801') + 3}` // server.py's visual instance
 
 /** Wait until the route has rendered its heading and every loading state has resolved. */
 export async function settle(page: Page) {

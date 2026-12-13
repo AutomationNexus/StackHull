@@ -7,7 +7,7 @@ import { res, stubFetch } from '../test/helpers'
 import { AuthProvider } from './AuthContext'
 
 beforeEach(() => {
-  document.cookie = 'cs_csrf=tok'
+  document.cookie = 'hull_csrf=tok'
 })
 afterEach(() => vi.unstubAllGlobals())
 

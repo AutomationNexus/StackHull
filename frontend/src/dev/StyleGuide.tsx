@@ -92,7 +92,7 @@ function Gallery({ theme }: { theme: 'dark' | 'light' }) {
           <Alert tone="fail">The backup job failed before the archive was written.</Alert>
         </Panel>
         <Panel title="Forms">
-          <Field label="Config root" id={id('root')} help="Where app data lives."><Input defaultValue="/srv/cs" /></Field>
+          <Field label="Config root" id={id('root')} help="Where app data lives."><Input defaultValue="/srv/hull" /></Field>
           <Field label="Subnet" id={id('subnet')} error="10.89.0.0/33 is not a valid prefix."><Input defaultValue="10.89.0.0/33" /></Field>
           <Field label="IPv6 mode" id={id('v6')} help="How containers get an IPv6 address."><Select options={MODES} defaultValue="routed" /></Field>
           <Toggle label="Auto-update" defaultChecked />

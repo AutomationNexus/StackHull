@@ -4,11 +4,11 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { res, sent, stubFetch } from '../../test/helpers'
 import { NetGrants } from './NetGrants'
 
-beforeEach(() => { document.cookie = 'cs_csrf=tok' })
+beforeEach(() => { document.cookie = 'hull_csrf=tok' })
 afterEach(() => vi.unstubAllGlobals())
 
 const inTen = () => new Date(Date.now() + 10 * 60_000).toISOString()
-const GRANT = { id: 3, tool: 'firefox', app: 'plex', network: 'cs-media', expires_at: inTen(), seconds_left: 600, reachable_apps: ['plex', 'tautulli'] }
+const GRANT = { id: 3, tool: 'firefox', app: 'plex', network: 'hull-media', expires_at: inTen(), seconds_left: 600, reachable_apps: ['plex', 'tautulli'] }
 const APPS = { apps: [{ id: 'firefox', installed: true }, { id: 'plex', installed: true }, { id: 'sonarr', installed: true }] }
 
 test('lists a grant with its countdown and the whole network it opens, and revokes it', async () => {
@@ -19,9 +19,9 @@ test('lists a grant with its countdown and the whole network it opens, and revok
   })
   render(<NetGrants />)
   expect(await screen.findByText('firefox → plex')).toBeInTheDocument()
-  expect(screen.getByLabelText('Temporary access grants')).toHaveTextContent('every app on cs-media')
+  expect(screen.getByLabelText('Temporary access grants')).toHaveTextContent('every app on hull-media')
   expect(screen.getByLabelText('Temporary access grants')).toHaveTextContent(/10 min left/)
-  await userEvent.click(screen.getByRole('button', { name: 'Revoke firefox on cs-media' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Revoke firefox on hull-media' }))
   await waitFor(() => expect(sent(f, 'DELETE /api/network/grants/3')).toBeDefined())
 })
 
@@ -52,7 +52,7 @@ test('granting posts the duration and says what it opened until', async () => {
   await userEvent.selectOptions(screen.getByRole('combobox', { name: 'App' }), 'plex')
   await userEvent.selectOptions(screen.getByRole('combobox', { name: 'For' }), '60')
   await userEvent.click(screen.getByRole('button', { name: 'Grant access' }))
-  expect(await screen.findByText(/firefox can now reach every app on cs-media \(plex, tautulli\) until /))
+  expect(await screen.findByText(/firefox can now reach every app on hull-media \(plex, tautulli\) until /))
     .toBeInTheDocument()
   expect(JSON.parse(String(sent(f, 'POST /api/network/grants')?.body))).toEqual({ tool: 'firefox', app: 'plex', minutes: 60 })
 })

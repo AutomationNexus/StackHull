@@ -23,7 +23,7 @@ afterEach(() => {
 
 /** A dist/ with an entry chunk, an optional preloaded chunk and a Shell chunk; `files` maps name to contents. */
 function fixture(files: Record<string, string>, html: string) {
-  const dist = mkdtempSync(join(tmpdir(), 'cs-chunks-'))
+  const dist = mkdtempSync(join(tmpdir(), 'hull-chunks-'))
   made.push(dist)
   mkdirSync(join(dist, 'assets'))
   writeFileSync(join(dist, 'index.html'), html)
@@ -100,7 +100,7 @@ describe('check:chunks on a fixture dist', () => {
   })
 
   test('fails, and says to build, when there is no dist', () => {
-    const r = run('--dist', join(tmpdir(), 'cs-chunks-no-such-dir'))
+    const r = run('--dist', join(tmpdir(), 'hull-chunks-no-such-dir'))
     expect(r.code).toBe(1)
     expect(r.out).toContain('run `npm run build` first')
   })

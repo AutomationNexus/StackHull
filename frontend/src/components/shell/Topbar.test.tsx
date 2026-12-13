@@ -19,7 +19,7 @@ afterEach(() => {
 
 const info = (running: number, interrupted: number) => res({
   apps_installed: 3, jobs_interrupted: interrupted, jobs_running: running,
-  listeners: {}, network: {}, state_dir: '/var/lib/cs', version: '1.0.0',
+  listeners: {}, network: {}, state_dir: '/var/lib/hull', version: '1.0.0',
 })
 
 const item = (id: number) => ({

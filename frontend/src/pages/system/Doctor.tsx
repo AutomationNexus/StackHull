@@ -1,6 +1,6 @@
 /* System → Doctor: `POST /api/system/doctor` shown as it is. The checks are grouped by
    id prefix, one Table per group; every key renders through the same row, nothing is special-cased per key
-   except the drift check's structured app list. A hint that is a `cs …` command is text to copy, never a button. */
+   except the drift check's structured app list. A hint that is a `hull …` command is text to copy, never a button. */
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { post, safeNext, type Schemas } from '../../api/client'
@@ -14,8 +14,8 @@ type Check = Schemas['CheckOut']
 
 const TONE: Record<Check['status'], Tone> = { ok: 'ok', warn: 'warn', fail: 'fail' }
 
-/** A hint that is a `cs ...` command is shown as text to copy, never as a button. */
-const isCommand = (hint: string) => /^cs [a-z]/.test(hint)
+/** A hint that is a `hull ...` command is shown as text to copy, never as a button. */
+const isCommand = (hint: string) => /^hull [a-z]/.test(hint)
 
 /** A server-supplied "fix it" target passes the same gate as any other address: a plain in-app path, or none. */
 const fixTo = (c: Check) => (typeof c.link === 'string' && safeNext(c.link) === c.link ? c.link : null)

@@ -6,7 +6,7 @@ import { res, stubFetch } from '../../test/helpers'
 import { RecordsTable } from './RecordsTable'
 
 const record = (over: Record<string, unknown> = {}) => ({
-  name: 'www', type: 'A', content: '203.0.113.5', owner: 'cs', source: 'stack', ...over,
+  name: 'www', type: 'A', content: '203.0.113.5', owner: 'hull', source: 'stack', ...over,
 })
 const item = (over: Record<string, unknown> = {}) => ({
   id: 'i1', action: 'create', class: 'review', reason: 'new', live_id: null, record: record(), ...over,

@@ -15,7 +15,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 const app = {
   id: 'sonarr', name: 'Sonarr',
-  containers: [{ name: 'cs-sonarr', state: 'running' }, { name: 'cs-sonarr-db', state: 'running' }],
+  containers: [{ name: 'hull-sonarr', state: 'running' }, { name: 'hull-sonarr-db', state: 'running' }],
 } as Schemas['AppDetail']
 const log = (line: string, stream = 'stdout', truncated = false) => ({ type: 'log', stream, line, truncated })
 const last = () => ES.instances[ES.instances.length - 1]

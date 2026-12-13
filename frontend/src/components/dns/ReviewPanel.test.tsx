@@ -7,7 +7,7 @@ import { res, sent, stubFetch } from '../../test/helpers'
 import { ReviewPanel } from './ReviewPanel'
 
 const pending = (over: Record<string, unknown> = {}) => ({
-  id: 3, action: 'create', reason: 'a new record', record: { type: 'A', name: 'www', content: '203.0.113.5', owner: 'cs' },
+  id: 3, action: 'create', reason: 'a new record', record: { type: 'A', name: 'www', content: '203.0.113.5', owner: 'hull' },
   live: null, ...over,
 } as unknown as Schemas['DnsPendingOut'])
 

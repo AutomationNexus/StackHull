@@ -1,7 +1,7 @@
 import { expect, reauthIfAsked, test } from './fixtures'
 
 // @fake-only: it stores a shared tunnel and a fake key, which must never touch a real host's tunnel.
-// No app joins: a join recreates cs-vpn and restarts members, which the other specs' seeded apps must not see.
+// No app joins: a join recreates hull-vpn and restarts members, which the other specs' seeded apps must not see.
 test('@fake-only the shared VPN: not set up, then a WireGuard tunnel saved with a write-only key', async ({ page }) => {
   await page.goto('/settings/vpn')
   await expect(page.getByRole('heading', { name: 'Shared VPN' })).toBeVisible()

@@ -9,7 +9,7 @@ type Option = Schemas['ExposureOptionOut']
 type View = Schemas['ExposureOut']
 
 const option = (over: Partial<Option> & { exposure: string }): Option => ({
-  current: false, auth_mode: 'sso', signin: 'cs', risks: [], messages: {}, url: null, lan_port: null,
+  current: false, auth_mode: 'sso', signin: 'hull', risks: [], messages: {}, url: null, lan_port: null,
   refusal: null, refusal_code: null, ...over,
 })
 const view = (over: Partial<View> = {}): View => ({
@@ -17,7 +17,7 @@ const view = (over: Partial<View> = {}): View => ({
   options: [
     option({ exposure: 'internal', signin: 'none' }),
     option({ exposure: 'lan', signin: 'own', auth_mode: 'app', lan_port: 8989 }),
-    option({ exposure: 'domain', current: true, signin: 'cs', url: 'https://sonarr.example.com' }),
+    option({ exposure: 'domain', current: true, signin: 'hull', url: 'https://sonarr.example.com' }),
   ],
   ...over,
 })
@@ -42,6 +42,12 @@ test('a native radio group of the allowed exposures, each with its meaning and a
   expect(screen.getByText(/https:\/\/sonarr\.example\.com/)).toBeInTheDocument()
   expect(screen.getByRole('status')).toHaveTextContent('On your domain behind StackHull sign-in.')
   expect(screen.getByRole('button', { name: 'Move' })).toBeDisabled() // no move chosen
+})
+
+test('a row the tag rename has not rewritten (signin cs) still reads as the product sign-in', () => {
+  const v = view({ options: [option({ exposure: 'domain', current: true, signin: 'cs' as Option['signin'], url: 'https://sonarr.example.com' })] })
+  show(v)
+  expect(screen.getByRole('status')).toHaveTextContent('On your domain behind StackHull sign-in.')
 })
 
 test('the sign-in result follows the chosen exposure, as the server planned it', async () => {
@@ -89,7 +95,7 @@ test('a LAN port for an app with no login of its own is disabled with the senten
       option({ exposure: 'internal', signin: 'none' }),
       option({ exposure: 'lan', refusal: 'Heimdall has no login of its own, and a LAN port skips the StackHull sign-in',
         refusal_code: 'lan_no_login' }),  // fmt: skip
-      option({ exposure: 'domain', current: true, signin: 'cs', url: 'https://heimdall.example.com' }),
+      option({ exposure: 'domain', current: true, signin: 'hull', url: 'https://heimdall.example.com' }),
     ],
   })
   show(v)
@@ -140,7 +146,7 @@ test('each option lists what it publishes and what moving there stops publishing
     options: [
       option({ exposure: 'internal', signin: 'none', would_close: [port({ container_port: 42069, proto: 'udp', host_port: 42069 })] }),
       option({ exposure: 'lan', current: true, signin: 'own', lan_port: 8989, published: [port({ container_port: 8989, host_port: 8989 })] }),
-      option({ exposure: 'domain', signin: 'cs', url: 'https://sonarr.example.com' }),
+      option({ exposure: 'domain', signin: 'hull', url: 'https://sonarr.example.com' }),
     ],
   })
   show(v)
@@ -211,7 +217,7 @@ test('a radio is described by its meaning, its port lists and its forward note',
     options: [
       option({ exposure: 'internal', signin: 'none', would_close: [port({ container_port: 42069, proto: 'udp', host_port: 42069, forward: 'required' })] }),
       option({ exposure: 'lan', current: true, signin: 'own', lan_port: 8989, published: [port({ container_port: 8989, host_port: 8989 })] }),
-      option({ exposure: 'domain', signin: 'cs', url: 'https://sonarr.example.com' }),
+      option({ exposure: 'domain', signin: 'hull', url: 'https://sonarr.example.com' }),
     ],
   })
   show(v)

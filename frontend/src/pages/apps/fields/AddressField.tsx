@@ -20,9 +20,12 @@ const MEANING: Record<string, string> = {
   domain: 'Reachable from the internet through the StackHull edge.',
 }
 
+/** The product sign-in as the API spells it; `cs` is what a row the tag rename has not rewritten still carries. */
+const BEHIND_PRODUCT_SIGNIN: ReadonlySet<string> = new Set([SIGNIN_PRODUCT, 'cs'])
+
 /** The one-line result of a move, as the server planned it (never guessed here). */
 function signinNote(option: Schemas['ExposureOptionOut']): string {
-  if (option.signin === SIGNIN_PRODUCT) return 'On your domain behind StackHull sign-in.'
+  if (BEHIND_PRODUCT_SIGNIN.has(option.signin)) return 'On your domain behind StackHull sign-in.'
   if (option.exposure === 'domain') {
     return 'On your domain with its own login (StackHull sign-in can be turned on with the Login switch).'
   }

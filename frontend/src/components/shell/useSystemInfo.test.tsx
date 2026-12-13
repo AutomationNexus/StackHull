@@ -17,7 +17,7 @@ import type { ThemeControl } from './useTheme'
 
 const info = (version: string) => ({
   apps_installed: 1, jobs_interrupted: 0, jobs_running: 0,
-  listeners: {}, network: {}, state_dir: '/var/lib/cs', version,
+  listeners: {}, network: {}, state_dir: '/var/lib/hull', version,
 })
 
 const theme: ThemeControl = { theme: 'dark', setTheme: vi.fn(), toggle: vi.fn() }
