@@ -9,7 +9,7 @@
 #                (the former check 5, own-mode kill switch, was retired with own mode; later checks were renumbered)
 #                (check 10: the port filter is live -- an allowed member port connects from the core net,
 #                then a non-member port is refused there; bash /dev/tcp, never nc)
-#   arm-boot     installs the systemd unit cs-gate-vpnleak-counter.service (nft counters that count tunnel
+#   arm-boot     installs the systemd unit hull-gate-vpnleak-counter.service (nft counters that count tunnel
 #                bypass packets while the host boots); the orchestrator then does `qm shutdown` / `qm start`
 #   check-boot   after that reboot: both counters are 0, the vpn.boot_check entry is newer than the boot,
 #                every member is running in its tunnel, verify passes; with --disarm it removes the unit,
@@ -97,10 +97,10 @@ NFT_TABLE="hull_gate_vpnleak"           # check 6's endpoint drop
 NFT_BOOT_TABLE="hull_gate_vpnleak_boot" # the boot counters
 NFT_FM_TABLE="hull_gate_fm"              # check 9's tunnel break
 FM_BREAK_S=40                          # check 9: how long the endpoint stays dropped before it probes
-UNIT="cs-gate-vpnleak-counter.service"
+UNIT="hull-gate-vpnleak-counter.service"
 UNIT_PATH="/etc/systemd/system/${UNIT}"
-BOOT_DIR="/etc/cs-gate-vpnleak"
-PDF_PREFIX="csgate-vpnleak"
+BOOT_DIR="/etc/hull-gate-vpnleak"
+PDF_PREFIX="hullgate-vpnleak"
 
 # the shared members: --shared-apps (+ paperless)
 IFS=',' read -r -a MEMBERS <<<"$SHARED_APPS"

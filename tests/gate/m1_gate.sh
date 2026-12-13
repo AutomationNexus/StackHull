@@ -2,15 +2,15 @@
 # M1 gate: 14 checks on a real Linux + Docker host (the test VM), run as root.
 #
 # Run AFTER `install.sh` and
-#   hull setup --yes --config-root /srv/cs-gate/config --data-root /srv/cs-gate/data --v6-mode nat66
+#   hull setup --yes --config-root /srv/hull-gate/config --data-root /srv/hull-gate/data --v6-mode nat66
 # Prints one `PASS <n> <check>` or `FAIL <n> <check>: <reason>` line per check and a
 # `<passed>/14 passed` summary; exits non-zero when any check fails. A failing check never
 # aborts the rest. All output is masked: public IPv4/IPv6 addresses are replaced; 2001:db8::/32,
 # RFC 1918, loopback, link-local and ULA stay. No secret value is ever read or printed.
 set -uo pipefail
 
-CONFIG_ROOT="${HULL_GATE_CONFIG_ROOT:-/srv/cs-gate/config}"
-DATA_ROOT="${HULL_GATE_DATA_ROOT:-/srv/cs-gate/data}"
+CONFIG_ROOT="${HULL_GATE_CONFIG_ROOT:-/srv/hull-gate/config}"
+DATA_ROOT="${HULL_GATE_DATA_ROOT:-/srv/hull-gate/data}"
 STATE_DIR="${HULL_STATE_DIR:-/var/lib/stackhull}"
 NET="stackhull"
 APP="heimdall"

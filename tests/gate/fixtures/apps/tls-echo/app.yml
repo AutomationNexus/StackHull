@@ -4,7 +4,7 @@ group: manage
 manifest_version: 1
 containers:
   main:
-    image: 127.0.0.1:5000/cs-gate/tls-echo
+    image: 127.0.0.1:5000/hull-gate/tls-echo
     tag: gate
     runs_as: uid
     mounts:

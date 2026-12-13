@@ -65,7 +65,7 @@ _known=0
 for _p in "${PHASES[@]}"; do [ "$PHASE" = "$_p" ] && _known=1; done
 [ "$_known" = 1 ] || { echo "--phase must be one of: ${PHASES[*]}" >&2; exit 2; }
 
-HULL="/usr/local/bin/cs"
+HULL="/usr/local/bin/hull"
 OPT="/opt/stackhull"
 ETC="/etc/stackhull"
 STATE="/var/lib/stackhull"
@@ -657,7 +657,7 @@ def rows(p):
 
 
 # The plan's takeover kinds are s08's names; the arr-names lists use the *arr API resource names. A copy of
-# src/stackhull/migrate/steps/s08_links.py RESOURCES (this helper runs under the host python3, not the cs
+# src/stackhull/migrate/steps/s08_links.py RESOURCES (this helper runs under the host python3, not the hull
 # venv, so it cannot import it; tests/unit/test_gate_m5.py keeps the two equal).
 RESOURCES = {"download_clients": "downloadclient", "notifications": "notification", "applications": "applications", "indexer_proxies": "indexerProxy"}
 base, new = rows(sys.argv[1]), rows(sys.argv[2])
@@ -2236,8 +2236,8 @@ print(sum(1 for r in json.load(sys.stdin) if r.get("pinned")))' 2>/dev/null)"
 
     # 112 fin.cli_link
     why=""
-    [ "$(readlink -f "$(command -v stackhull)" 2>/dev/null)" = "$(readlink -f "$HULL")" ] || why="stackhull does not resolve to cs; "
-    for u in stackhull cs; do "$u" --version </dev/null 2>&1 | grep -qF "$V" || why="${why}${u} --version does not report ${V}; "; done
+    [ "$(readlink -f "$(command -v stackhull)" 2>/dev/null)" = "$(readlink -f "$HULL")" ] || why="stackhull does not resolve to hull; "
+    for u in stackhull hull; do "$u" --version </dev/null 2>&1 | grep -qF "$V" || why="${why}${u} --version does not report ${V}; "; done
     grep -q 8800 "$TMP/finalize.out" || why="${why}the output did not offer the move to 8800; "
     [ "$(cfg_port)" = "$(state_get PORT)" ] || why="${why}the panel port changed; "
     verdict fin.cli_link "$why"

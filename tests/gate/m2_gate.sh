@@ -19,7 +19,7 @@ DOMAIN="${HULL_GATE_DOMAIN:-}"
 ADMIN="${HULL_GATE_ADMIN:-}"
 STATE_DIR="${HULL_STATE_DIR:-/var/lib/stackhull}"
 NET="stackhull"
-ECHO_NAME="cs-gate-echo"
+ECHO_NAME="hull-gate-echo"
 ECHO_IMAGE="docker.io/traefik/whoami:v1.12.0@sha256:c4717a8d1f0134a7444e24f881160e033991f23027c6c5a9a3f8fd22e70d1d44"
 ECHO_FILE="${STATE_DIR}/traefik/dynamic/zz-gate-echo.yml"
 PY3="python3"
@@ -473,7 +473,7 @@ http:
     gate-echo:
       loadBalancer:
         servers:
-          - url: "http://cs-gate-echo:8000"
+          - url: "http://hull-gate-echo:8000"
 YMLEOF
 
 mask() { GATE_MASK_DOMAIN="$DOMAIN" "$PY3" -I -c "$MASK_PY"; }
@@ -838,7 +838,7 @@ check_20() {
     rm -f -- "${dir}/${tok}"
     { [ "$code" = 200 ] && [ "$(cat "$TMP/b")" = "$body" ]; } || reason="token fetch: ${code} or wrong content; "
     code="$(curl -s --max-time 20 --path-as-is --resolve "${PANEL}:${HTTP}:127.0.0.1" -o /dev/null -w '%{http_code}' \
-        "http://${PANEL}:${HTTP}/.well-known/acme-challenge/..%2f..%2fcs.db")"
+        "http://${PANEL}:${HTTP}/.well-known/acme-challenge/..%2f..%2fhull.db")"
     [ "$code" = 404 ] || reason="${reason}traversal returned ${code}, want 404; "
     verdict 20 "$n" "$reason"
 }

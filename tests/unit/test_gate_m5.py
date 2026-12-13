@@ -150,7 +150,7 @@ def test_script_never_touches_the_v1_project() -> None:
 
 
 def test_no_literal_secret_assignment() -> None:
-    pat = re.compile(r"(CS_GATE_QBIT_PASSWORD|CS_E2E_ADMIN_PASSWORD|token|password)=[^\"$<]")
+    pat = re.compile(r"(HULL_GATE_QBIT_PASSWORD|HULL_E2E_ADMIN_PASSWORD|token|password)=[^\"$<]")
     assert [ln for ln in TEXT.splitlines() if pat.search(ln)] == []
 
 
@@ -320,7 +320,7 @@ def test_part_c_phases_call_the_interlock_and_append_timings() -> None:
 
 
 def test_part_c_only_uses_the_documented_v1_changing_commands() -> None:
-    migrate = set(re.findall(r'"\$CS" migrate "?--([a-z-]+)', CODE))
+    migrate = set(re.findall(r'"\$HULL" migrate "?--([a-z-]+)', CODE))
     assert migrate <= {"apply", "rollback", "finalize", "dry-run", "status"}
     assert 'migrate "--$2"' in _function_body("mig_do")
     fns = [f"phase_{ph}" for ph in PART_C_PHASES] + re.findall(r"^(v_\w+)\(\)", TEXT, re.M)
@@ -399,16 +399,16 @@ def test_state_perms_helper(tmp_path: Path) -> None:
 
     root = tmp_path / "state"
     root.mkdir(mode=0o700)
-    (root / "cs.db").write_text("x", encoding="utf-8")
-    (root / "cs.db").chmod(0o600)
+    (root / "hull.db").write_text("x", encoding="utf-8")
+    (root / "hull.db").chmod(0o600)
     root.chmod(0o700)
     gid = os.getgid()
     out = _run("PERMS_PY", str(root), str(gid))
     assert "CHECKED 2" in out
     if os.geteuid() == 0:
         assert "BAD" not in out
-    (root / "cs.db").chmod(0o644)
-    assert "BAD cs.db is 0644" in _run("PERMS_PY", str(root), str(gid))
+    (root / "hull.db").chmod(0o644)
+    assert "BAD hull.db is 0644" in _run("PERMS_PY", str(root), str(gid))
 
 
 def test_dry_run_report_tables_for_part_c(tmp_path: Path) -> None:
@@ -754,7 +754,7 @@ def test_v4_reads_the_sync_json_whatever_the_exit() -> None:
         script = "\n".join([
             "set -uo pipefail", f'PY3="{_posix_py()}"', 'TMP="$(mktemp -d)"', _heredoc("LNK_PY"),
             _bash_fn("pyrun"), _bash_fn("links_sync"), _bash_fn("v_links_resync_zero_write"),
-            "CS=hull_stub; hull_stub() {", "cat <<'JSON'", doc, "JSON", f"return {rc}; }}", "starts() { echo same; }",
+            "HULL=hull_stub; hull_stub() {", "cat <<'JSON'", doc, "JSON", f"return {rc}; }}", "starts() { echo same; }",
             'W=""; v_links_resync_zero_write >/dev/null; rm -rf -- "$TMP"; printf "%s" "$W"',
         ])  # fmt: skip
         return _bash(script + "\n")
@@ -774,7 +774,7 @@ def test_v7_skips_the_data_top_and_the_apps_not_running_as_911() -> None:
     assert 'grep -qx "RUNAS ${l}" "$TMP/mani.txt"' in body and "manifest_facts ||" in body
 
 
-def test_v7_reports_the_cs_managed_secret_files_without_counting_them() -> None:
+def test_v7_reports_the_hull_managed_secret_files_without_counting_them() -> None:
     # a hook-written secret (hookctx Files.render secret=True) is root:<pgid> 0640 by design
     from stackhull.lifecycle import hookctx
 
@@ -784,7 +784,7 @@ def test_v7_reports_the_cs_managed_secret_files_without_counting_them() -> None:
     assert 'sec=(-type f -user 0 -group "$OWN" -perm 0640)' in body  # a regular file, root:911, exactly 0640
     finds = re.findall(r'n="\$\(find "\$r" -mindepth "\$depth" (.*?) 2>/dev/null \|', body)
     assert finds == ['"${sec[@]}"', '! \\( "${sec[@]}" \\) \\( ! -user "$OWN" -o ! -group "$OWN" \\)']  # listed; counted
-    assert 'info "${l}: ${n} CS-managed secret files are root:${OWN} 0640"' in body
+    assert 'info "${l}: ${n} HULL-managed secret files are root:${OWN} 0640"' in body
 
 
 def test_manifest_facts_helper_reads_runs_as_and_sso_from_the_manifests() -> None:
@@ -806,7 +806,7 @@ edge_diff() { diff <(awk "$1" "$WORK/base.edge") <(awk "$1" "$WORK/$2.edge") | d
 info() { :; }
 manifest_facts() { printf 'SSO bazarr bazarr\n' >"$TMP/mani.txt"; }
 WORK="$(mktemp -d)"; TMP="$WORK"; ETC="$WORK"; DOMAIN="example.com"; SE_WHY=""
-printf '[edge]\npanel_host = "panel"\n' >"$ETC/cs.toml"
+printf '[edge]\npanel_host = "panel"\n' >"$ETC/hull.toml"
 """
 
 
@@ -1122,8 +1122,8 @@ def test_prowlarr_indexer_proxies_are_in_the_arr_names_list(tmp_path: Path) -> N
     assert re.search(r'^\s*\[ "\$app" = prowlarr \] && kinds="\$kinds applications indexerProxy"', TEXT, re.M)
     base, new, tk = tmp_path / "b.tsv", tmp_path / "n.tsv", tmp_path / "t.tsv"
     base.write_text("prowlarr\tindexerProxy\tFlareSolverr\n", encoding="utf-8")
-    tk.write_text("prowlarr\tindexer_proxies\tFlareSolverr\tFlareSolverr (CS)\n", encoding="utf-8")
-    new.write_text("prowlarr\tindexerProxy\tFlareSolverr (CS)\n", encoding="utf-8")
+    tk.write_text("prowlarr\tindexer_proxies\tFlareSolverr\tFlareSolverr (HULL)\n", encoding="utf-8")
+    new.write_text("prowlarr\tindexerProxy\tFlareSolverr (HULL)\n", encoding="utf-8")
     assert _run("LNAMES_PY", str(base), str(new), str(tk)) == ""  # renamed as listed
     new.write_text("prowlarr\tindexerProxy\tFlareSolverr\n", encoding="utf-8")
     assert "1 expected names are missing" in _run("LNAMES_PY", str(base), str(new), str(tk))
@@ -1134,7 +1134,7 @@ def test_prowlarr_indexer_proxies_are_in_the_arr_names_list(tmp_path: Path) -> N
 
 def test_qb_login_waits_out_a_webui_flood_but_not_a_refusal() -> None:
     body = _function_body("qb_login")
-    assert "CS_GATE_QBIT_SETTLE:-240" in body and "while :; do" in body and "sleep 10" in body
+    assert "HULL_GATE_QBIT_SETTLE:-240" in body and "while :; do" in body and "sleep 10" in body
     # a real refusal or a ban ends at once (retrying a wrong password would earn a ban)
     assert '[ "$out" = 200 ] || [ "$out" = 403 ]' in body
     # the credential files are shredded on both the success and the refusal path

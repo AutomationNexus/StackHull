@@ -18,7 +18,7 @@
 #   HULL_GATE_DOMAIN         the gate zone, e.g. example.com (mail/autodiscover hosts derive from it)
 #   HULL_GATE_USER           the ordinary test account (an email, or a local part taken as local@zone)
 #   HULL_GATE_USER_PWFILE    0600 file of that account's password
-#   HULL_GATE_ADMIN_PWFILE   0600 file of cs-admin's password (stalwart_g1.py)
+#   HULL_GATE_ADMIN_PWFILE   0600 file of hull-admin's password (stalwart_g1.py)
 #   HULL_GATE_BIN / HULL_STATE_DIR / HULL_GATE_HULL_TOML   as in m4_gate.sh
 #   HULL_GATE_NET            the Docker network to read container addresses on (default `stackhull`;
 #                          when a container is not on it, as on a post-NETSEG install, its first joined
@@ -83,7 +83,7 @@ g1x() { # OP [ARGS]: 1.x management over JMAP as the HULL admin account
     local ip
     ip="$(bridge_ip stalwart)"
     [ -n "$ip" ] || return 1
-    "$PY3" -I "$SCRIPT_DIR/stalwart_g1.py" --url "http://${ip}:8080" --user "cs-admin@${DOMAIN}" \
+    "$PY3" -I "$SCRIPT_DIR/stalwart_g1.py" --url "http://${ip}:8080" --user "hull-admin@${DOMAIN}" \
         --pwfile "$ADMIN_PWFILE" "$@" </dev/null
 }
 auth_args() { printf '%s\n' --email "$USER_EMAIL" --pwfile "$USER_PWFILE"; }

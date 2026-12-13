@@ -89,7 +89,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [ -n "$E2E_DIR" ] || E2E_DIR="${SCRIPT_DIR}/../../frontend"
 PROBE_NAME="m4gate-probe"
 GATE_MAILBOX="m4gate"
-GATE_TORRENT_DIR="cs-gate"
+GATE_TORRENT_DIR="hull-gate"
 LISTEN_PORT=42071
 
 # Pinned helper images (digest-pinned; the script refuses to start without @sha256:). busybox is the M3
@@ -128,7 +128,7 @@ CURL_K=()
 
 CONFIG_ROOT="/srv/stackhull/config"
 HTTPS_PORT=443
-PANEL_HOST="cs"
+PANEL_HOST="stackhull"
 ANS="" WHO=""
 QB_URL=""
 EDGE_DOMAIN=""
@@ -1286,7 +1286,7 @@ check_1() {
     v="$("$HULL" --version 2>&1 | head -n 1)"
     want="$("$HULLPY" -I -c 'from importlib.metadata import version; print(version("stackhull"))' 2>/dev/null)"
     case "$v" in *"$want"*) ;; *) reason="${reason}hull --version '${v}' lacks the installed package version '${want}'; " ;; esac
-    info "cs: ${v}; docker $(docker version --format '{{.Server.Version}}' 2>/dev/null); compose $(docker compose version --short 2>/dev/null)"
+    info "hull: ${v}; docker $(docker version --format '{{.Server.Version}}' 2>/dev/null); compose $(docker compose version --short 2>/dev/null)"
     info "helper images: busybox ${BUSYBOX_IMAGE##*@}; playwright ${PLAYWRIGHT_IMAGE##*@}"
     systemctl is-active --quiet "$UNIT" || reason="${reason}${UNIT} is not active; "
     init_api || reason="${reason}the local token is unreadable; "
@@ -1664,7 +1664,7 @@ for n in json.load(sys.stdin):
 }
 
 check_11() {
-    local n="qbit.webhooks" reason="" save host_dir ts t0 i hull_n up_n prog hash probe="cs-gate-probe"
+    local n="qbit.webhooks" reason="" save host_dir ts t0 i hull_n up_n prog hash probe="hull-gate-probe"
     blocked 11 "$n" 8 && return
     qb_login || { bad 11 "$n" "cannot log in to qBittorrent with the harvested credentials"; return; }
     start_listener || { bad 11 "$n" "cannot start the tracker listener on the bridge gateway: $(tail -n 1 "$TMP/listener.err")"; return; }
@@ -2425,7 +2425,7 @@ st_g1() { # OP [ARGS]: the generation-1 management reads over JMAP as the HULL a
     local ip
     ip="$(brip stalwart)"
     [ -n "$ip" ] || return 1
-    "$PY3" -I "$SCRIPT_DIR/stalwart_g1.py" --url "http://${ip}:8080" --user "cs-admin@${DOMAIN}"         --pwfile "$(secret_file stalwart admin_password)" "$@" 2>/dev/null </dev/null
+    "$PY3" -I "$SCRIPT_DIR/stalwart_g1.py" --url "http://${ip}:8080" --user "hull-admin@${DOMAIN}"         --pwfile "$(secret_file stalwart admin_password)" "$@" 2>/dev/null </dev/null
 }
 
 check_27() {
@@ -2478,7 +2478,7 @@ for m in json.load(sys.stdin)[0].get("Mounts") or []:
         cfg="$(host_path hull-stalwart /opt/stalwart/etc/config.toml)"
         keys=(authentication.fallback-admin.user authentication.fallback-admin.secret server.http.use-x-forwarded
             server.listener.smtp.proxy.trusted-networks server.listener.submissions.proxy.trusted-networks
-            server.listener.imaptls.proxy.trusted-networks certificate.cs.cert certificate.cs.private-key certificate.cs.default)
+            server.listener.imaptls.proxy.trusted-networks certificate.hull.cert certificate.hull.private-key certificate.hull.default)
         if [ -n "$cfg" ] && [ -r "$cfg" ]; then
             pyrun "$SECVALS_PY" "$STATE_DIR/secrets" "$TMP/secret-values" >/dev/null 2>&1
             [ "$(grep -c -F -f "$TMP/secret-values" "$cfg" 2>/dev/null)" = 0 ] || fails="${fails}stalwart(secret-in-config) "

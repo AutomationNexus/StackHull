@@ -285,9 +285,9 @@ def test_check_7_targets_the_shared_vpn_record_and_restores_it() -> None:
     assert 'chmod 600 "$GATE_HOME/wgaddr.saved"' in body
 
 
-def test_check_6_recovers_with_cs_start_and_asserts_membership() -> None:
+def test_check_6_recovers_with_hull_start_and_asserts_membership() -> None:
     body = _function("check_6")
-    assert '"$CS" start "$JOIN_APP"' in body
+    assert '"$HULL" start "$JOIN_APP"' in body
     assert "container:${gid}" in body
     assert "healthy" in body
     assert "mode" not in body.replace("network mode", "")
@@ -329,7 +329,7 @@ def test_arm_boot_reloads_a_unit_that_is_already_active() -> None:
 
 def test_every_mode_needs_the_sandbox_opt_in() -> None:
     # root alone is not enough; the guard sits before any tool lookup or state change
-    guard = TEXT.index('if [ "${CS_GATE_SANDBOX:-}" != 1 ]; then')
+    guard = TEXT.index('if [ "${HULL_GATE_SANDBOX:-}" != 1 ]; then')
     assert TEXT.index('if [ "$(id -u)" != 0 ]; then') < guard < TEXT.index('TMP="$(mktemp -d')
 
 

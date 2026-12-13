@@ -4,7 +4,7 @@
 The generation-1 equivalent of the 0.15 ``/api/principal`` and ``config.toml`` reads in ``m4_gate.sh``. The admin
 password is read from a 0600 file (never argv, never printed); every answer is a short line without a secret.
 
-    stalwart_g1.py --url http://BRIDGE_ADDRESS:8080 --user cs-admin@example.com --pwfile FILE OP [ARGS]
+    stalwart_g1.py --url http://BRIDGE_ADDRESS:8080 --user hull-admin@example.com --pwfile FILE OP [ARGS]
 
 OP: ``session`` (prints OK or NO), ``listeners`` (the names, one per line), ``dkim DOMAIN`` (the selectors of the
 domain's zone file), ``accounts`` (the account names, local part only), ``account-create NAME DOMAIN PWFILE``,

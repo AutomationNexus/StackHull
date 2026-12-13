@@ -109,7 +109,7 @@ def request(method: str, url: str, *, body: bytes | None = None, headers: dict |
             auth: str | None = None, timeout: float = 10, hold: float | None = None) -> Resp:
     """Send one request (no redirects); ``hold`` reads the body as a stream for at most that many seconds."""
     u = _check(url, auth)
-    hdrs = {"User-Agent": "cs-gate-probe", "Accept": "*/*", **(headers or {})}
+    hdrs = {"User-Agent": "hull-gate-probe", "Accept": "*/*", **(headers or {})}
     if auth:
         hdrs["Authorization"] = auth
     conn = _connect(u.scheme, u.hostname, u.port or (443 if u.scheme == "https" else 80), timeout)
@@ -715,7 +715,7 @@ def _eas_post(a: argparse.Namespace, auth: str, cmd: str, device: str, ver: str,
 
 
 def _device() -> str:
-    return "CSGATE" + secrets.token_hex(4).upper()
+    return "HULLGATE" + secrets.token_hex(4).upper()
 
 
 def op_eas_options(a: argparse.Namespace) -> int:
@@ -828,7 +828,7 @@ def op_upload(a: argparse.Namespace) -> int:
     auth = _auth(a)
     u = _check(_base(a) + "/EWS/Exchange.asmx", auth)
     head = _soap('<m:CreateItem MessageDisposition="SaveOnly"><m:SavedItemFolderId><t:DistinguishedFolderId Id="drafts"/>'
-                 '</m:SavedItemFolderId><m:Items><t:Message><t:Subject>cs-gate upload</t:Subject><t:Attachments>'
+                 '</m:SavedItemFolderId><m:Items><t:Message><t:Subject>hull-gate upload</t:Subject><t:Attachments>'
                  '<t:FileAttachment><t:Name>blob.bin</t:Name><t:Content>').split(b"</soap:Body>")[0]
     tail = b"</t:Content></t:FileAttachment></t:Attachments></t:Message></m:Items></m:CreateItem></soap:Body></soap:Envelope>"
     raw = int(a.mib * 1048576)
@@ -839,7 +839,7 @@ def op_upload(a: argparse.Namespace) -> int:
     try:
         conn.putrequest("POST", u.path)
         for k, v in {"Content-Type": "text/xml; charset=utf-8", "Content-Length": str(total),
-                     "Authorization": auth, "User-Agent": "cs-gate-probe"}.items():
+                     "Authorization": auth, "User-Agent": "hull-gate-probe"}.items():
             conn.putheader(k, v)
         conn.endheaders()
         try:

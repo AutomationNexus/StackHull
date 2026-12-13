@@ -868,7 +868,7 @@ for tool in "$HULL" docker python3 timeout sha256sum; do
     command -v "$tool" >/dev/null 2>&1 || { echo "FAIL 1 prerequisites: $tool not found" >&2; exit 2; }
 done
 find_python
-TMP="$(mktemp -d /tmp/csautomations.XXXXXX)"
+TMP="$(mktemp -d /tmp/hullautomations.XXXXXX)"
 chmod 700 "$TMP"
 trap cleanup EXIT
 trap 'exit 130' INT TERM

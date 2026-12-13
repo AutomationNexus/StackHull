@@ -28,16 +28,16 @@ STATE_DIR="${HULL_STATE_DIR:-/var/lib/stackhull}"
 HULL_TOML="${HULL_GATE_HULL_TOML:-/etc/stackhull/hull.toml}"
 UNIT="stackhull.service"
 NET="stackhull"
-GATE_HOME="/root/cs-gate"
+GATE_HOME="/root/hull-gate"
 FIX_APPS="${GATE_HOME}/fixtures/apps"
 TOML_ORIG="${GATE_HOME}/hull.toml.orig"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FIXTURES="${SCRIPT_DIR}/fixtures"
-REG_NAME="cs-gate-registry"
+REG_NAME="hull-gate-registry"
 REG_ADDR="127.0.0.1:5000"
-IMG="${REG_ADDR}/cs-gate/tls-echo"
-LAN_NET="cs-gate-lan"
-SENTINEL_NAME="cs-gate-sentinel.bin"
+IMG="${REG_ADDR}/hull-gate/tls-echo"
+LAN_NET="hull-gate-lan"
+SENTINEL_NAME="hull-gate-sentinel.bin"
 SENTINEL_BYTES=52428800
 LISTEN_PORT=42070
 
@@ -470,7 +470,7 @@ if mode == "set":
         except (tarfile.TarError, OSError) as exc:
             bad.append("%s cannot be listed (%s)" % (rel, type(exc).__name__))
             continue
-        if any("cs-gate-sentinel" in n for n in ns):
+        if any("hull-gate-sentinel" in n for n in ns):
             bad.append("%s lists the sentinel" % rel)
         if rel.endswith("tls-echo.tar.gz") and any(re.search(r"(^|/)cache(/|$)", n) for n in ns):
             bad.append("%s has a cache/ entry" % rel)
@@ -803,7 +803,7 @@ serial_at() { # <host> <port> <sni>
 file_serial() { openssl x509 -in "$1" -noout -serial 2>/dev/null; }
 
 reg_digest() { # the registry's own digest of the `gate` tag
-    curl -sSI --max-time 15 -H "Accept: ${MANIFEST_ACCEPT}" "http://${REG_ADDR}/v2/cs-gate/tls-echo/manifests/gate" 2>/dev/null |
+    curl -sSI --max-time 15 -H "Accept: ${MANIFEST_ACCEPT}" "http://${REG_ADDR}/v2/hull-gate/tls-echo/manifests/gate" 2>/dev/null |
         tr -d '\r' | sed -n 's/^[Dd]ocker-[Cc]ontent-[Dd]igest: *//p' | head -n 1
 }
 
@@ -875,7 +875,7 @@ check_1() {
         want="$("$HULLPY" -I -c 'from importlib.metadata import version; print(version("stackhull"))' 2>/dev/null)"
         case "$v" in *"$want"*) ;; *) reason="${reason}hull --version '${v}' lacks the installed package version '${want}'; " ;; esac
     fi
-    info "cs: ${v}; docker $(docker version --format '{{.Server.Version}}' 2>/dev/null); compose $(docker compose version --short 2>/dev/null)"
+    info "hull: ${v}; docker $(docker version --format '{{.Server.Version}}' 2>/dev/null); compose $(docker compose version --short 2>/dev/null)"
     systemctl is-active --quiet "$UNIT" || reason="${reason}${UNIT} is not active; "
     init_api || reason="${reason}the local token is unreadable; "
     wait_health || reason="${reason}/api/health does not answer; "
@@ -1511,7 +1511,7 @@ check_31() {
     local n="app restore (sonarr)" reason="" cfg marker st0 chk bad_own
     blocked 31 "$n" 28 3 && return
     cfg="$CONFIG_ROOT/Sonarr"
-    marker="$cfg/cs-gate-marker"
+    marker="$cfg/hull-gate-marker"
     printf 'post-backup\n' >"$marker" || { bad 31 "$n" "cannot write the marker"; return; }
     st0="$(started sonarr)"
     hullx backup restore "$SET_ID" --app sonarr --dry-run
