@@ -4,6 +4,14 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 1.4.2
+
+- Fixed: `hull migrate-host` works on hosts whose Compose plugin reports projects through `docker compose ls`.
+- Fixed: the rename preserves the sink environment file's mode and owner.
+- Fixed: apps behind a custom WireGuard provider accept inbound peers - the tunnel opens each VPN-routed
+  app's p2p listen ports on its own interface, derived from the app's settings; changing the listen port
+  requires redeploying the member first.
+
 ## 1.4.1
 
 - Fixed: the one-time host rename runs as a background job after the panel is up, so updating a host that
