@@ -6,10 +6,55 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-13
+
+The rename release: the command is now `hull` and the old two-letter tag is gone from every name
+StackHull writes — the command links, the Docker containers and networks, the stack networks, the
+environment prefix (`HULL_…`) and the stored state files. A host that ran an earlier release is
+moved to the new names in one journalled pass the service performs itself on its first start.
+Every app also accepts operator environment variables now. No new database migration; app data is
+untouched.
+
+### Upgrade notes
+
+- The primary command is `hull` (`/usr/local/bin/hull`, linked to `/opt/stackhull/current/bin/stackhull`),
+  with `stackhull` kept as the long form. The old command links, the Docker objects created under the
+  old prefix, the stack networks, the recorded values that carry the old prefix and every managed file
+  inside the apps that names it are moved once, on the first start after the update. The pass is
+  journalled and resumes from where it stopped if the host restarts midway. Docker has no rename
+  operation, so the affected containers and networks are recreated.
+- `hull migrate-host` previews that pass: it opens the database read-only and prints every action,
+  with anything that needs a decision marked blocked — while an action is blocked the first start
+  changes nothing, and `hull doctor` reports the same state.
+- Panel sessions end with the update (the session cookie follows the tag), and any `HULL_*`/old-prefix
+  variables a service file set outside StackHull's own configuration are expected to be re-set. The
+  state directory is the exception: the old `CS_STATE_DIR`, and a custom `state_dir` written in the
+  old config file, both still resolve.
+- `hull self-update --rollback` to a release from before the rename is refused by name: that version
+  would open the old state path and come up empty. Restore the pre-update database backup by hand
+  instead. A failed self-update that rolls back onto this same release is unaffected.
+
+### Added
+
+- Every app accepts extra environment variables, from the panel (Settings → Extra environment
+  variables) and the CLI (`hull app settings <app> --env NAME=VALUE`; `--secret` keeps the value in
+  the secret store and never shows it again). A name StackHull sets itself is refused with the
+  reason, because the app's wiring, probes and routes read that same value.
+- `hull migrate-host` prints the one-time host-rename plan without changing anything.
+
 ### Changed
 
 - The authenticator issuer stays `Stackhull`; an authenticator enrolled before a display rename of the
   product keeps its label, with no re-enrolment needed.
+
+### Fixed
+
+- `hull doctor` names the stale command links it finds and the target they point at, instead of only
+  reporting that some exist.
+- `hull app settings <app>` on an app with no declared settings lists that fact and names the extra
+  environment mechanism instead of printing nothing.
+- The host migration never re-points a command link at an entry point the release does not ship, and a
+  broken install keeps a working old link.
 
 ## [1.1.2] - 2026-12-12
 
@@ -494,7 +539,8 @@ Polish found by the 1.0.0 fresh-install smoke test. No migrations, no pin change
   wheel or version): it no longer waits out the full result-poll timeout for a result
   file that a pre-swap refusal never writes.
 
-[Unreleased]: https://github.com/AutomationNexus/StackHull/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/AutomationNexus/StackHull/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/AutomationNexus/StackHull/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/AutomationNexus/StackHull/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/AutomationNexus/StackHull/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/AutomationNexus/StackHull/compare/v1.0.2...v1.1.0
