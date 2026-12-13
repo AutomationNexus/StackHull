@@ -8,6 +8,7 @@ run. One `## X.Y.Z` heading per release, newest first. The full notes are in the
 
 - Fixed: the one-time host rename runs as a background job after the panel is up, so updating a host that
   still carries pre-rename names no longer rolls back while waiting for a slow pass to finish during startup.
+  The remaining startup work and the scheduled network, edge and link jobs wait until the pass is finished.
 - Fixed: the rename's edge step takes the locks a Traefik recreate needs instead of failing part-way; a host
   whose pass stopped there finishes it on the next start.
 
