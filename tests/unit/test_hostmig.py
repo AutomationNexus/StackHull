@@ -52,12 +52,10 @@ class ConvergingOps(RecordingOps):
 
     def run(self, action: hostmig.Action) -> None:
         super().run(action)
-        if action.kind in (hostmig.KIND_APP, hostmig.KIND_VPN):
-            self._drop_project(f"{naming.OLD_TAG}-{action.key}")
-        elif action.kind == hostmig.KIND_CLEANUP and action.key.startswith("project:"):
+        if action.kind == hostmig.KIND_REMOVE:
             self._drop_project(action.key.split(":", 1)[1])
-        elif action.kind == hostmig.KIND_CLEANUP and action.key.startswith("net:"):
-            self.docker.network_remove(action.key.split(":", 1)[1])
+        elif action.kind == hostmig.KIND_NETREMOVE:
+            self.docker.network_remove(action.key)
 
     def _drop_project(self, project: str) -> None:
         for container in self.docker.list_containers(
@@ -157,10 +155,46 @@ def test_a_mixed_host_plans_the_ordered_work(paths: StatePaths, db: Any) -> None
     assert hostmig.KIND_EDGE in kinds and hostmig.KIND_LINKS in kinds and hostmig.KIND_DNS in kinds
     setting_keys = {a.key for a in plan.actions if a.kind == hostmig.KIND_SETTING}
     assert {"network.name", "stack_networks"} <= setting_keys
-    cleanup = {a.key for a in plan.actions if a.kind == hostmig.KIND_CLEANUP}
-    assert f"net:{hostmig.OLD_PACKAGE}" in cleanup
-    assert f"net:{naming.OLD_TAG}-sonarr" in cleanup
+    removed_nets = {a.key for a in plan.actions if a.kind == hostmig.KIND_NETREMOVE}
+    assert hostmig.OLD_PACKAGE in removed_nets
+    assert f"{naming.OLD_TAG}-sonarr" in removed_nets
     assert plan.blocked == ()
+
+
+def _last(kinds: list[str], kind: str) -> int:
+    return max(i for i, k in enumerate(kinds) if k == kind)
+
+
+def _first(kinds: list[str], kind: str) -> int:
+    return min(i for i, k in enumerate(kinds) if k == kind)
+
+
+def test_every_old_object_goes_before_the_same_subnet_is_reused(paths: StatePaths, db: Any) -> None:
+    # Old and new names carry the same subnets, so a container still attached to an old network
+    # blocks that network's removal, and a network not yet removed clashes with the new one.
+    docker = _old_host(paths, db)
+    plan = hostmig.plan_host(docker, paths, _old_settings(), db, bin_dir=paths.root / "bin")
+    kinds = [a.kind for a in plan.actions]
+    assert _last(kinds, hostmig.KIND_REMOVE) < _first(kinds, hostmig.KIND_NETREMOVE)
+    assert _last(kinds, hostmig.KIND_NETREMOVE) < _first(kinds, hostmig.KIND_NETWORK)
+    assert _last(kinds, hostmig.KIND_NETWORK) < _first(kinds, hostmig.KIND_APP)
+    assert {a.key for a in plan.actions if a.kind == hostmig.KIND_REMOVE} == {
+        "project:cs-sonarr"
+    }
+
+
+def test_a_half_migrated_host_creates_the_network_before_its_apps(paths: StatePaths, db: Any) -> None:
+    # An interrupted run may already have rewritten the stored names while the old objects live.
+    docker = _old_host(paths, db)
+    settings = Settings(network=NetworkSettings(name=naming.PACKAGE))
+    plan = hostmig.plan_host(docker, paths, settings, db, bin_dir=paths.root / "bin")
+    network = [a for a in plan.actions if a.kind == hostmig.KIND_NETWORK]
+    assert [a.key for a in network] == [naming.PACKAGE]
+    removed = {a.key for a in plan.actions if a.kind == hostmig.KIND_NETREMOVE}
+    assert hostmig.OLD_PACKAGE in removed  # the stored name is no longer a reliable hint
+    kinds = [a.kind for a in plan.actions]
+    assert _last(kinds, hostmig.KIND_NETREMOVE) < _first(kinds, hostmig.KIND_NETWORK)
+    assert _last(kinds, hostmig.KIND_NETWORK) < _first(kinds, hostmig.KIND_APP)
 
 
 def test_the_shared_vpn_is_recreated_before_its_members(paths: StatePaths, db: Any) -> None:
@@ -244,6 +278,39 @@ def test_a_crash_between_steps_resumes_at_the_next_action(paths: StatePaths, db:
     again = RecordingOps()
     hostmig.execute(rt, plan=plan, ops=again)
     assert again.ran == ["setting:b"]
+    assert not hostmig.journal_path(paths).exists()
+
+
+def test_merging_a_plan_drops_steps_it_no_longer_holds(paths: StatePaths) -> None:
+    journal = hostmig.Journal(
+        hostmig.journal_path(paths), {"schema": hostmig.JOURNAL_SCHEMA, "steps": {}}
+    )
+    journal.set("cleanup:net:cs-old", "pending", "from an older release")
+    journal.set("verify", "done", "verified")
+    journal.merge(hostmig.Plan((hostmig.Action(hostmig.KIND_NETREMOVE, "cs-old", "remove"),)))
+    assert "cleanup:net:cs-old" not in journal.data["steps"]
+    assert "verify" in journal.data["steps"]
+    assert journal.data["steps"]["netremove:cs-old"]["state"] == "pending"
+
+
+def test_a_blocked_step_is_retried_when_its_reason_is_gone(paths: StatePaths, db: Any) -> None:
+    journal = hostmig.Journal(
+        hostmig.journal_path(paths), {"schema": hostmig.JOURNAL_SCHEMA, "steps": {}}
+    )
+    journal.set("network:stackhull", "blocked", "create", "Address already in use")
+    plan = hostmig.Plan((hostmig.Action(hostmig.KIND_NETWORK, naming.PACKAGE, "create"),))
+    ops = RecordingOps()
+    hostmig.execute(RT(FakeDocker(), paths, db), plan=plan, ops=ops)
+    assert ops.ran == ["network:stackhull"]
+    assert not hostmig.journal_path(paths).exists()
+
+
+def test_a_stale_journal_is_removed_once_the_host_is_clean(paths: StatePaths, db: Any) -> None:
+    journal = hostmig.Journal(
+        hostmig.journal_path(paths), {"schema": hostmig.JOURNAL_SCHEMA, "steps": {}}
+    )
+    journal.set("cleanup:net:cs-old", "pending", "from an older release")
+    hostmig.execute(RT(FakeDocker(), paths, db), ops=RecordingOps())
     assert not hostmig.journal_path(paths).exists()
 
 

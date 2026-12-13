@@ -54,13 +54,17 @@ _OLD_TOKEN = re.compile(rf"(^|[-._]){re.escape(naming.OLD_TAG)}([-._]|$)")
 _SCAN_LIMIT = 64 * 1024
 _SCAN_FILES = 500
 
-# Action kinds. The order below is the execution order.
+# Action kinds. The order below is the execution order, and it matters: the old container and
+# network names carry the same subnets as the new ones, so every old container is stopped before
+# any old network is removed, and every old network is gone before the new networks are created
+# and the apps are deployed onto them.
 KIND_SETTING = "setting"
+KIND_REMOVE = "remove"
+KIND_NETREMOVE = "netremove"
 KIND_NETWORK = "network"
 KIND_VPN = "vpn"
 KIND_APP = "app"
 KIND_DOCKERAPI = "dockerapi"
-KIND_CLEANUP = "cleanup"
 KIND_FILE = "file"
 KIND_EDGE = "edge"
 KIND_LINKS = "links"
@@ -74,12 +78,13 @@ KIND_STATE = "state"
 KINDS = (
     KIND_STATE,
     KIND_SETTING,
-    KIND_NETWORK,
     KIND_QBIT,
+    KIND_REMOVE,
+    KIND_NETREMOVE,
+    KIND_NETWORK,
     KIND_VPN,
     KIND_APP,
     KIND_DOCKERAPI,
-    KIND_CLEANUP,
     KIND_FILE,
     KIND_EDGE,
     KIND_LINKS,
@@ -255,7 +260,11 @@ class Journal:
         self.save()
 
     def merge(self, plan: Plan) -> None:
-        """Add new plan actions and keep finished steps; a blocked plan is recorded without running."""
+        """Add new plan actions, keep finished steps, and drop steps the plan no longer holds."""
+        wanted = {action.id for action in plan.actions}
+        for stale in [step_id for step_id in self.data["steps"]
+                      if step_id != "verify" and step_id not in wanted]:  # fmt: skip
+            del self.data["steps"][stale]
         for action in plan.actions:
             current = self.data["steps"].get(action.id)
             if current is None:
@@ -285,6 +294,17 @@ class Journal:
 def journal_path(paths: StatePaths) -> Path:
     """Return the host-migration journal path (distinct from the file-migration journal)."""
     return paths.root / "migration" / JOURNAL_NAME
+
+
+def migration_pending(paths: StatePaths) -> bool:
+    """Return True while the journal records unfinished work; network owners stay out of the way."""
+    try:
+        journal = Journal.load(journal_path(paths))
+    except HostMigrationError:
+        return True
+    if journal is None:
+        return False
+    return any(step.get("state") != "done" for step in journal.data["steps"].values())
 
 
 def _state_journal_pending(paths: StatePaths) -> bool:
@@ -374,26 +394,26 @@ def _installed(db: Database | Any | None) -> set[str] | None:
 def _app_actions(projects: Mapping[str, str], installed: set[str] | None) -> list[Action]:
     out: list[Action] = []
     for app, project in sorted(projects.items()):
+        # Every old container stops before any old network is removed; only the installed apps
+        # are deployed again afterwards.
+        out.append(Action(KIND_REMOVE, f"project:{project}", f"stop and remove the {project} containers"))
         if installed is None:
-            out.append(Action(KIND_APP, app, f"remove {project} and deploy {naming.project(app)}",
+            out.append(Action(KIND_APP, app, f"deploy {naming.project(app)}",
                               "the app list could not be read"))
             continue
-        if app in installed:
-            kind = KIND_VPN if app == "vpn" else KIND_APP
-        else:
-            kind = KIND_CLEANUP
-        if kind in (KIND_APP, KIND_VPN):
-            out.append(Action(kind, app, f"remove {project}, deploy {naming.project(app)}, wait healthy"))
-        else:
-            out.append(Action(KIND_CLEANUP, f"project:{project}", f"remove the unmanaged {project} containers"))
-        if kind in (KIND_APP, KIND_VPN):
-            out.append(Action(KIND_DOCKERAPI, app, f"remove the old {OLD_PREFIX}{app}-{naming.DOCKERAPI_KEY} volume"))
+        if app not in installed:
+            continue
+        kind = KIND_VPN if app == "vpn" else KIND_APP
+        out.append(Action(kind, app, f"deploy {naming.project(app)} onto the new networks, wait healthy"))
+        out.append(Action(KIND_DOCKERAPI, app, f"remove the old {OLD_PREFIX}{app}-{naming.DOCKERAPI_KEY} volume"))
     return out
 
 
 def _network_actions(docker: Any, settings: Settings,
                      db: Database | Any | None, projects: Mapping[str, str]) -> list[Action]:  # fmt: skip
-    names: set[str] = set()
+    # The old default network is always a candidate: an interrupted run may have rewritten the
+    # stored name already, while the network itself still holds the subnet the new one needs.
+    names: set[str] = {OLD_PACKAGE}
     stored = settings.network.name
     if stored == OLD_PACKAGE or (stored.startswith(OLD_PREFIX) and _has_old_token(stored)):
         names.add(stored)
@@ -413,12 +433,16 @@ def _network_actions(docker: Any, settings: Settings,
         if project != f"{OLD_PREFIX}{app}":
             names.add(project)
     out: list[Action] = []
-    if stored == OLD_PACKAGE:
-        out.append(Action(KIND_NETWORK, naming.PACKAGE, f"create the {naming.PACKAGE} network"))
+    existing: list[str] = []
     for name in sorted(names):
         if docker.network_inspect(name) is None:
             continue
-        out.append(Action(KIND_CLEANUP, f"net:{name}", f"remove the old network {name}"))
+        existing.append(name)
+        out.append(Action(KIND_NETREMOVE, name, f"remove the old network {name}"))
+    # The new network carries the same subnets, so it is only created once every old one is gone.
+    target = naming.PACKAGE if stored == OLD_PACKAGE else stored
+    if (existing or projects) and docker.network_inspect(target) is None:
+        out.append(Action(KIND_NETWORK, target, f"create the {target} network"))
     return out
 
 
@@ -619,10 +643,8 @@ class LiveOps:
         if old:
             problems.append("old containers remain: " + ", ".join(old))
         for action in plan.actions:
-            if action.kind == KIND_CLEANUP and action.key.startswith("net:"):
-                name = action.key.split(":", 1)[1]
-                if rt.docker.network_inspect(name) is not None:
-                    problems.append(f"old network {name} remains")
+            if action.kind == KIND_NETREMOVE and rt.docker.network_inspect(action.key) is not None:
+                problems.append(f"old network {action.key} remains")
         from stackhull.lifecycle import records
 
         for app in records.installed_apps(rt.db):
@@ -650,7 +672,25 @@ class LiveOps:
     def _do_network(self, action: Action) -> None:
         from stackhull.net import network
 
-        network.ensure_network(self.rt.settings, self.rt.docker, paths=self.rt.paths)
+        try:
+            network.ensure_network(self.rt.settings, self.rt.docker, paths=self.rt.paths)
+        except DockerError as exc:
+            raise HostMigrationError(
+                f"the {action.key} network could not be created ({exc}); "
+                "an old network with the same subnet is probably still present"
+            ) from None
+
+    def _do_remove(self, action: Action) -> None:
+        project = action.key.partition(":")[2]
+        self._remove_project_name(project)
+
+    def _do_netremove(self, action: Action) -> None:
+        name = action.key
+        try:
+            self.rt.docker.network_remove(name)
+        except DockerError as exc:
+            if self.rt.docker.network_inspect(name) is not None:
+                raise HostMigrationError(f"old network {name} could not be removed ({exc})") from None
 
     def _do_vpn(self, action: Action) -> None:
         self._remove_project(action.key)
@@ -671,16 +711,6 @@ class LiveOps:
         except DockerError as exc:
             # The volume name embeds the socket-proxy suffix; log the app instead.
             log.info("old socket-proxy volume for %s was not removed (%s)", action.key, exc)
-
-    def _do_cleanup(self, action: Action) -> None:
-        kind, _, name = action.key.partition(":")
-        if kind == "project":
-            self._remove_project_name(name)
-        elif kind == "net":
-            try:
-                self.rt.docker.network_remove(name)
-            except DockerError as exc:
-                log.info("old network %s was not removed (%s)", name, exc)
 
     def _do_file(self, action: Action) -> None:
         app, _, rel = action.key.partition(":")
@@ -854,7 +884,8 @@ def execute(rt: Any, *, plan: Plan | None = None, ops: Any | None = None, ctx: A
     path = journal_path(paths)
     journal = Journal.load(path)
     if not plan.actions:
-        if journal is not None and _all_done(journal):
+        # Nothing on the host needs renaming; a journal left by an earlier release is stale.
+        if journal is not None:
             journal.remove()
         return plan
     baseline = _table_counts(rt.db)
@@ -889,10 +920,6 @@ def execute(rt: Any, *, plan: Plan | None = None, ops: Any | None = None, ctx: A
     return plan
 
 
-def _all_done(journal: Journal) -> bool:
-    return all(step.get("state") == "done" for step in journal.data["steps"].values())
-
-
 # ---------------------------------------------------------------- wiring
 
 
@@ -905,7 +932,7 @@ def start_host_migration(rt: Any) -> None:
     path = journal_path(rt.paths)
     if not plan.actions:
         journal = Journal.load(path)
-        if journal is not None and _all_done(journal):
+        if journal is not None:  # nothing left to rename: an older journal is stale
             journal.remove()
         return
     if plan.blocked:
