@@ -119,9 +119,9 @@ def test_perms_flags_a_world_readable_db_and_a_wide_state_dir(tree):
     res = hostchecks.check_perms(tree.ctx)
     bad = bad_paths(res)
     assert res.status == "fail"
-    assert bad["cs.db"]["mode"] == "0644" and bad["cs.db"]["expected"] == "0600"
+    assert bad["hull.db"]["mode"] == "0644" and bad["hull.db"]["expected"] == "0600"
     assert bad["."]["mode"] == "0755" and bad["."]["expected"] == "0700"
-    assert "cs.db is 0644, expected 0600" in res.summary
+    assert "hull.db is 0644, expected 0600" in res.summary
 
 
 @linux

@@ -271,7 +271,7 @@ def test_a_database_from_before_the_flag_lists_nothing(shell, tmp_path, monkeypa
     """A pre-2140 database has no column to read; that is still a read, so it is not an error."""
     old = tmp_path / "old-state"
     old.mkdir()
-    conn = sqlite3.connect(old / "cs.db")
+    conn = sqlite3.connect(old / "hull.db")
     conn.executescript(
         "CREATE TABLE apps (id TEXT, installed INTEGER, exposure TEXT);"
         "CREATE TABLE ports (app_id TEXT, container TEXT, container_port INTEGER, proto TEXT,"
@@ -286,7 +286,7 @@ def test_a_database_it_cannot_read_is_not_an_all_clear(shell, tmp_path, monkeypa
     """Only "read it, none found" is an all-clear; a database it could not read says so and exits non-zero."""
     broken = tmp_path / "broken-state"
     broken.mkdir()
-    (broken / "cs.db").write_bytes(b"this is not a SQLite database")
+    (broken / "hull.db").write_bytes(b"this is not a SQLite database")
     monkeypatch.setattr("stackhull.core.paths.state_dir", lambda *a, **k: broken)
     assert shell.run("app", "legacy-ports") == 1
     err = capsys.readouterr().err

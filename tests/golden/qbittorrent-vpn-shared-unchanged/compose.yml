@@ -1,14 +1,14 @@
-name: cs-qbittorrent
+name: hull-qbittorrent
 networks:
-  cs-observe:
+  hull-observe:
     external: true
-    name: cs-observe
+    name: hull-observe
   stackhull:
     external: true
     name: stackhull
 services:
   qbittorrent:
-    container_name: cs-qbittorrent
+    container_name: hull-qbittorrent
     depends_on:
       qbittorrent-exporter:
         condition: service_started
@@ -23,7 +23,7 @@ services:
       io.stackhull.app: qbittorrent
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:167924fb8bf5960fd27e6822775c114ea1606435ebf145945e010c45b0e6a873
+      io.stackhull.render-hash: sha256:1b39e8a6ec74726e0099161b0c7b2d5565da3e9265071f035bf12e21a6f30e19
       io.stackhull.rev: '1'
       io.stackhull.service: qbittorrent
       io.stackhull.tag: 5.3.1-libtorrentv1
@@ -32,7 +32,7 @@ services:
       options:
         max-file: '3'
         max-size: 10m
-    network_mode: container:cs-vpn-gluetun
+    network_mode: container:hull-vpn-gluetun
     pids_limit: 1024
     restart: unless-stopped
     security_opt:
@@ -65,19 +65,19 @@ services:
   qbittorrent-exporter:
     cap_drop:
     - ALL
-    container_name: cs-qbittorrent-exporter
+    container_name: hull-qbittorrent-exporter
     environment:
       EXPORTER_PORT: '8090'
       QBITTORRENT_BASE_URL: http://qbittorrent:8080
       QBITTORRENT_COOKIE_NAME: QBT_SID_8080
-      QBITTORRENT_PASSWORD: ${CS_SECRET__WEBUI_PASSWORD:?missing}
-      QBITTORRENT_USERNAME: ${CS_SECRET__WEBUI_USERNAME:?missing}
+      QBITTORRENT_PASSWORD: ${HULL_SECRET__WEBUI_PASSWORD:?missing}
+      QBITTORRENT_USERNAME: ${HULL_SECRET__WEBUI_USERNAME:?missing}
     image: ghcr.io/martabal/qbittorrent-exporter@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: qbittorrent
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:167924fb8bf5960fd27e6822775c114ea1606435ebf145945e010c45b0e6a873
+      io.stackhull.render-hash: sha256:1b39e8a6ec74726e0099161b0c7b2d5565da3e9265071f035bf12e21a6f30e19
       io.stackhull.rev: '1'
       io.stackhull.service: qbittorrent-exporter
       io.stackhull.tag: v2.0.4
@@ -87,7 +87,7 @@ services:
         max-file: '3'
         max-size: 10m
     networks:
-      cs-observe:
+      hull-observe:
         aliases:
         - qbittorrent-exporter
       stackhull:

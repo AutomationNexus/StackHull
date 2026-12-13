@@ -217,7 +217,7 @@ already served on its own host name behind the StackHull sign-in.
   never overwrites it). StackHull provisions the datasources from links: a `metrics-store` (Prometheus) becomes the
   default datasource, a `log-store` (Loki) another one. They are read-only in the UI. Removing a link
   deletes the datasource again. An `alert-sink` (ntfy) becomes a contact point named `ntfy` (see the ntfy entry
-  below). StackHull also provisions one dashboard, **StackHull overview**, in the folder StackHull: scrape target status,
+  below). StackHull also provisions one dashboard, **Stackhull overview**, in the folder Stackhull: scrape target status,
   Traefik traffic, log lines and errors per app, the Observe stack itself, and an Arr and downloads row (missing
   media, cutoff unmet, app health warnings, SABnzbd speed and queue, qBittorrent speed, Arr and Prowlarr history). It is read-only (copy it to change it,
   edits and deletes are refused), and a panel shows "No data" until the app behind it is installed and linked. The
@@ -372,7 +372,7 @@ applies (see [capabilities.md](capabilities.md#3-app-to-app-wiring)).
   `/Users/AuthenticateByName`, so the StackHull sign-in punches through the few discovery and login paths a client needs
   until the policy flips. It can run behind the shared VPN and take a GPU. **If the wizard was already completed with
   another admin, the hook refuses rather than retry against Jellyfin's lockout:** make an API key named
-  `StackHull` under Dashboard > Advanced > API Keys and enter it as the `api_key` credential (the step the
+  `Stackhull` under Dashboard > Advanced > API Keys and enter it as the `api_key` credential (the step the
   app's own checklist names). If you turn the StackHull sign-in on for Jellyfin, `/System/Info/Public` and `/Users` still
   skip it (client discovery and login).
 - **Audiobookshelf** ([project](https://github.com/advplyr/audiobookshelf)) runs the bundled image (pinned, on port 80).

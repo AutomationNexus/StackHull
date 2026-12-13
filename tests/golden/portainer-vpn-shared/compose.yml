@@ -1,4 +1,4 @@
-name: cs-portainer
+name: hull-portainer
 networks:
   stackhull:
     external: true
@@ -10,13 +10,13 @@ services:
     - /credentials/portainer.pass
     - --bind
     - :9010
-    container_name: cs-portainer
+    container_name: hull-portainer
     image: docker.io/portainer/portainer-ce@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: portainer
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:6ce2fcaa0885d1fc0ef848ba36b550ec0438349f8a2b61bec56ca7ef926f6de9
+      io.stackhull.render-hash: sha256:4e79682d41d64c30edf469c4eda0529fa83ddcee13818b16bd170244b53df3d1
       io.stackhull.rev: '1'
       io.stackhull.service: portainer
       io.stackhull.tag: 2.45.4-alpine
@@ -25,7 +25,7 @@ services:
       options:
         max-file: '3'
         max-size: 10m
-    network_mode: container:cs-vpn-gluetun
+    network_mode: container:hull-vpn-gluetun
     pids_limit: 1024
     restart: unless-stopped
     security_opt:

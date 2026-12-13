@@ -316,6 +316,11 @@ main() {
         || [ "$(readlink -- "$other" || true)" = "$OLD_TARGET" ]; then
         swap_link "$TARGET" "$BIN_DIR/stackhull"
     fi
+    # A short-command link an earlier install made is ours: point it at the long command, never create one.
+    local legacy="$BIN_DIR/${OLD_TARGET##*/}"
+    if [ -L "$legacy" ] && [ "$(readlink -- "$legacy" || true)" = "$OLD_TARGET" ]; then
+        swap_link "$TARGET" "$legacy"
+    fi
 
     # --- step 11: start and wait for health -------------------------------------------------------
     if [ "$NO_START" = 1 ]; then

@@ -1,11 +1,11 @@
-name: cs-plex
+name: hull-plex
 networks:
   stackhull:
     external: true
     name: stackhull
 services:
   plex:
-    container_name: cs-plex
+    container_name: hull-plex
     deploy:
       resources:
         reservations:
@@ -18,7 +18,7 @@ services:
       NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
       NVIDIA_VISIBLE_DEVICES: all
       PGID: '911'
-      PLEX_CLAIM: ${CS_SECRET__CLAIM:-}
+      PLEX_CLAIM: ${HULL_SECRET__CLAIM:-}
       PUID: '911'
       UMASK: '002'
       VERSION: docker
@@ -27,7 +27,7 @@ services:
       io.stackhull.app: plex
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:cba57823f61f6254146d36d84ba4733b799d75be15497813f17a1482527b6f1c
+      io.stackhull.render-hash: sha256:16fc44134f83b5809142a2a207459e12732bef3e3be79b918c0119799ad82599
       io.stackhull.rev: '1'
       io.stackhull.service: plex
       io.stackhull.tag: 1.43.6.11212-fa660d0cd-ls336

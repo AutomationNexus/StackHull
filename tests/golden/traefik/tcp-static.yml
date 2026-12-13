@@ -5,7 +5,7 @@ entryPoints:
     address: :8082
     http:
       middlewares:
-      - cs-ping-allow@file
+      - hull-ping-allow@file
   sftp:
     address: :2022
   submission:

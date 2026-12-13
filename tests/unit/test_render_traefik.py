@@ -366,7 +366,7 @@ def test_acme_outranks_every_router_on_web_and_panel_has_no_forward_auth():
     assert max(web, key=lambda n: web[n]["priority"]) == "hull-acme"
     assert all(r["priority"] < rs["hull-acme"]["priority"] for n, r in web.items() if n != "hull-acme")
     assert "middlewares" not in rs["hull-acme"] and rs["hull-acme"]["service"] == "hull-manager@file"
-    assert rs["hull-panel"]["rule"] == "Host(`cs.example.com`)"
+    assert rs["hull-panel"]["rule"] == "Host(`stackhull.example.com`)"
     assert rs["hull-panel"]["middlewares"] == ["hull-hsts@file"] and rs["hull-panel"]["tls"] == {}
     assert rs["hull-redirect"]["priority"] == 1 and rs["hull-redirect"]["service"] == "noop@internal"
 

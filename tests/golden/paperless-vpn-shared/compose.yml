@@ -1,19 +1,19 @@
-name: cs-paperless
+name: hull-paperless
 networks:
-  cs-paperless-vpn:
+  hull-paperless-vpn:
     enable_ipv6: true
     internal: true
     ipam:
       config:
       - subnet: 10.98.7.0/24
       - subnet: fd00:1:2:3::/80
-    name: cs-paperless-vpn
+    name: hull-paperless-vpn
   stackhull:
     external: true
     name: stackhull
 services:
   paperless:
-    container_name: cs-paperless
+    container_name: hull-paperless
     depends_on:
       paperless-gotenberg:
         condition: service_started
@@ -22,13 +22,13 @@ services:
       paperless-tika:
         condition: service_started
     environment:
-      PAPERLESS_ADMIN_PASSWORD: ${CS_SECRET__ADMIN_PASSWORD:?missing}
+      PAPERLESS_ADMIN_PASSWORD: ${HULL_SECRET__ADMIN_PASSWORD:?missing}
       PAPERLESS_ADMIN_USER: admin
       PAPERLESS_ALLAUTH_TRUSTED_PROXY_COUNT: '1'
       PAPERLESS_EMAIL_TASK_CRON: '*/1 * * * *'
       PAPERLESS_PORT: '8010'
       PAPERLESS_REDIS: redis://paperless-redis:6379
-      PAPERLESS_SECRET_KEY: ${CS_SECRET__SECRET_KEY:?missing}
+      PAPERLESS_SECRET_KEY: ${HULL_SECRET__SECRET_KEY:?missing}
       PAPERLESS_TIKA_ENABLED: '1'
       PAPERLESS_TIKA_ENDPOINT: http://paperless-tika:9998
       PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://paperless-gotenberg:3000
@@ -40,7 +40,7 @@ services:
       io.stackhull.app: paperless
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:ffed140a55009cfdf09db14888b783525cbb5a7e672d932ecb131274cde009ca
+      io.stackhull.render-hash: sha256:92fffe09447bcc5e52db3dcc4cd47dd7cb0e0832fbd88baf8b52c189b95ea4fb
       io.stackhull.rev: '1'
       io.stackhull.service: paperless
       io.stackhull.tag: 3.5.1
@@ -49,7 +49,7 @@ services:
       options:
         max-file: '3'
         max-size: 10m
-    network_mode: container:cs-vpn-gluetun
+    network_mode: container:hull-vpn-gluetun
     pids_limit: 1024
     restart: unless-stopped
     security_opt:
@@ -93,13 +93,13 @@ services:
     - gotenberg
     - --chromium-disable-javascript=true
     - --chromium-allow-list=file:///tmp/.*
-    container_name: cs-paperless-gotenberg
+    container_name: hull-paperless-gotenberg
     image: docker.io/gotenberg/gotenberg@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: paperless
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:ffed140a55009cfdf09db14888b783525cbb5a7e672d932ecb131274cde009ca
+      io.stackhull.render-hash: sha256:92fffe09447bcc5e52db3dcc4cd47dd7cb0e0832fbd88baf8b52c189b95ea4fb
       io.stackhull.rev: '1'
       io.stackhull.service: paperless-gotenberg
       io.stackhull.tag: 8.7.0
@@ -109,7 +109,7 @@ services:
         max-file: '3'
         max-size: 10m
     networks:
-      cs-paperless-vpn:
+      hull-paperless-vpn:
         aliases:
         - paperless-gotenberg
     pids_limit: 1024
@@ -133,13 +133,13 @@ services:
     - ''
     - --appendonly
     - 'no'
-    container_name: cs-paperless-redis
+    container_name: hull-paperless-redis
     image: docker.io/library/redis@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: paperless
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:ffed140a55009cfdf09db14888b783525cbb5a7e672d932ecb131274cde009ca
+      io.stackhull.render-hash: sha256:92fffe09447bcc5e52db3dcc4cd47dd7cb0e0832fbd88baf8b52c189b95ea4fb
       io.stackhull.rev: '1'
       io.stackhull.service: paperless-redis
       io.stackhull.tag: 7.4.12
@@ -149,7 +149,7 @@ services:
         max-file: '3'
         max-size: 10m
     networks:
-      cs-paperless-vpn:
+      hull-paperless-vpn:
         aliases:
         - paperless-redis
     pids_limit: 1024
@@ -167,13 +167,13 @@ services:
   paperless-tika:
     cap_drop:
     - ALL
-    container_name: cs-paperless-tika
+    container_name: hull-paperless-tika
     image: docker.io/apache/tika@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: paperless
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:ffed140a55009cfdf09db14888b783525cbb5a7e672d932ecb131274cde009ca
+      io.stackhull.render-hash: sha256:92fffe09447bcc5e52db3dcc4cd47dd7cb0e0832fbd88baf8b52c189b95ea4fb
       io.stackhull.rev: '1'
       io.stackhull.service: paperless-tika
       io.stackhull.tag: 3.3.1.0
@@ -183,7 +183,7 @@ services:
         max-file: '3'
         max-size: 10m
     networks:
-      cs-paperless-vpn:
+      hull-paperless-vpn:
         aliases:
         - paperless-tika
     pids_limit: 1024

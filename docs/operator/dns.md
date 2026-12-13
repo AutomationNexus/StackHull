@@ -7,7 +7,7 @@ documentation prefix `2001:db8::/32` and RFC 1918 addresses such as `192.168.1.1
 ## What StackHull manages, and what it never touches
 
 StackHull manages only records it **owns**. Ownership is a tag in the record's Cloudflare comment
-(`managed by StackHull [<source>]`). A record without that tag is **foreign**:
+(`managed by Stackhull [<source>]`). A record without that tag is **foreign**:
 
 - StackHull never edits, re-tags or deletes a foreign record on its own. A foreign record that blocks a wanted one
   (for example a different A at the same name) is listed, and *adopting* it is a review item you approve.
@@ -20,7 +20,7 @@ StackHull manages only records it **owns**. Ownership is a tag in the record's C
 
 Records are matched by `(type, name, source)`; a changed TTL or comment is an update in place.
 
-The tag is read with the product name spelled either `Stackhull` or `StackHull` (`managed by StackHull [<source>]`), so a record carrying either spelling is owned and is not rewritten just to change the spelling. Backups written with either owner value restore the same way. An update rewrites the note in the current spelling; new writes use it too.
+The tag is read with the product name spelled either `Stackhull` or `StackHull` (`managed by Stackhull [<source>]`), so a record carrying either spelling is owned and is not rewritten just to change the spelling. Backups written with either owner value restore the same way. An update rewrites the note in the current spelling; new writes use it too.
 
 ## Families: IPv6 and IPv4
 
@@ -205,7 +205,7 @@ has one, its ULA IPv6 network, separated by `|`. A remote client keeps the publi
 needed: a `$dnsrewrite` for `A` alone makes AdGuard answer `AAAA` empty for the name. If the host's LAN subnet is
 unknown StackHull writes nothing (doctor `dns.lan_rewrites` warns).
 
-StackHull keeps its rules between the comment lines `! StackHull-BEGIN lan-rewrites ...` and `! StackHull-END lan-rewrites`. It reads
+StackHull keeps its rules between the comment lines `! Stackhull-BEGIN lan-rewrites ...` and `! Stackhull-END lan-rewrites`. It reads
 your user rules, swaps only that block and writes the rest back unchanged; do not edit inside the markers and keep
 both lines (a missing marker makes StackHull refuse to write). A plain rewrite of your own at the same name is a
 conflict (AdGuard applies plain rewrites first) and is not changed. The wildcard `*.example.com` is never

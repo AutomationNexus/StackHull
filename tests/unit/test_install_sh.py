@@ -48,7 +48,7 @@ def _host_path() -> str:
 
 
 CS_STUB = """#!/bin/sh
-echo "cs $*" >> "$STUB_LOG"
+echo "hull $*" >> "$STUB_LOG"
 case "$1" in
   doctor) [ -e "$STUB_STATE/v1" ] && echo '{"checks": [{"id": "v1.detected", "status": "warn"}]}' || echo '{"checks": []}';;
   _install-unit) echo "changed: ${STUB_CHANGED:-nothing}";;
@@ -79,7 +79,7 @@ case "$1" in
       ln -s /bin/sh "$last/bin/sh"
       {{ printf '#!%s/bin/sh\\n' "$last"; tail -n +2 "$STUB_CS"; }} > "$last/bin/stackhull"
       chmod 0755 "$last/bin/python" "$last/bin/stackhull"
-      [ -n "${{STUB_NO_SHORT:-}}" ] || {{ cp "$last/bin/stackhull" "$last/bin/cs"; chmod 0755 "$last/bin/cs"; }}
+      [ -n "${{STUB_NO_SHORT:-}}" ] || {{ cp "$last/bin/stackhull" "$last/bin/hull"; chmod 0755 "$last/bin/hull"; }}
     fi;;
 esac
 exit 0
@@ -236,7 +236,7 @@ def test_happy_path(box):
     assert not (box.opt / f"venv-{VERSION}.tmp").exists()
     shebang = (box.opt / f"venv-{VERSION}/bin/stackhull").read_text().splitlines()[0]
     assert shebang == f"#!{box.opt}/venv-{VERSION}/bin/sh"  # repointed at the final venv, not the .tmp build dir
-    assert os.readlink(box.root / "usr/local/bin/cs") == "/opt/stackhull/current/bin/stackhull"
+    assert os.readlink(box.root / "usr/local/bin/hull") == "/opt/stackhull/current/bin/stackhull"
     assert os.readlink(box.root / "usr/local/bin/stackhull") == "/opt/stackhull/current/bin/stackhull"
     assert f"Installed StackHull {VERSION}" in res.stdout
     assert "AAAA-FAKE" in res.stdout
@@ -316,7 +316,7 @@ def test_v1_host_gets_the_stackhull_link_too(box):
     (box.state / "v1").touch()
     res = box.run()
     assert res.returncode == 0, res.stderr
-    assert (box.root / "usr/local/bin/cs").is_symlink()
+    assert (box.root / "usr/local/bin/hull").is_symlink()
     assert (box.root / "usr/local/bin/stackhull").is_symlink()
 
 
@@ -339,7 +339,7 @@ def test_a_dangling_foreign_stackhull_link_is_left(box):
     res = box.run()
     assert res.returncode == 0, res.stderr
     assert os.readlink(box.root / "usr/local/bin/stackhull") == "/nonexistent/elsewhere"
-    assert (box.root / "usr/local/bin/cs").is_symlink()
+    assert (box.root / "usr/local/bin/hull").is_symlink()
 
 
 def test_our_own_stackhull_link_is_kept(box):
@@ -364,10 +364,10 @@ def test_a_venv_without_the_short_entry_point_installs(box):
     box.stub_uv()
     res = box.run(STUB_NO_SHORT="1")
     assert res.returncode == 0, res.stderr
-    assert not (box.opt / f"venv-{VERSION}/bin/cs").exists()
-    assert os.readlink(box.root / "usr/local/bin/cs") == "/opt/stackhull/current/bin/stackhull"
+    assert not (box.opt / f"venv-{VERSION}/bin/hull").exists()
+    assert os.readlink(box.root / "usr/local/bin/hull") == "/opt/stackhull/current/bin/stackhull"
     calls = box.calls()
-    assert "cs _install-unit" in calls
+    assert "hull _install-unit" in calls
     assert any(c.startswith("hull setup --issue-token") for c in calls)
 
 
@@ -406,7 +406,7 @@ def test_a_directory_at_the_link_path_is_left_without_aborting(box):
     res = box.run()
     assert res.returncode == 0, res.stderr
     assert (box.root / "usr/local/bin/stackhull").is_dir()
-    assert (box.root / "usr/local/bin/cs").is_symlink()
+    assert (box.root / "usr/local/bin/hull").is_symlink()
 
 
 def test_second_run_changes_nothing_and_does_not_restart(box):
