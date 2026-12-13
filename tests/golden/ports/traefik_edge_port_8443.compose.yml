@@ -11,12 +11,14 @@ services:
     command:
     - --configFile=/etc/traefik/static.yml
     container_name: hull-traefik
+    environment:
+      TZ: Etc/UTC
     image: docker.io/library/traefik@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: traefik
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:18e3a58b1d53b6e4a90e171b280f60590062d8bdeb59e598a928d57a9f7f0dda
+      io.stackhull.render-hash: sha256:133663114901278f3046bea78f7c173a43ed4d258063357ec90cb3115ff9871c
       io.stackhull.rev: '1'
       io.stackhull.service: traefik
       io.stackhull.tag: v3.7.19

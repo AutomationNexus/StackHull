@@ -11,12 +11,14 @@ services:
         condition: service_started
       restartpolicy-worker:
         condition: service_started
+    environment:
+      TZ: Etc/UTC
     image: example.com/restartpolicy@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: restartpolicy
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:951948a8d88ec562fdb776fed0c9b4b715181d0cd85a5a35a3e5b9ef001d4c94
+      io.stackhull.render-hash: sha256:37fb3326bbd56be72662b4779c243354b497e5251635c53642457b63a00c9ed1
       io.stackhull.rev: '1'
       io.stackhull.service: restartpolicy
       io.stackhull.tag: '1'
@@ -56,12 +58,14 @@ services:
     cap_drop:
     - ALL
     container_name: hull-restartpolicy-plain
+    environment:
+      TZ: Etc/UTC
     image: example.com/restartpolicy-plain@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: restartpolicy
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:951948a8d88ec562fdb776fed0c9b4b715181d0cd85a5a35a3e5b9ef001d4c94
+      io.stackhull.render-hash: sha256:37fb3326bbd56be72662b4779c243354b497e5251635c53642457b63a00c9ed1
       io.stackhull.rev: '1'
       io.stackhull.service: restartpolicy-plain
       io.stackhull.tag: '1'
@@ -89,12 +93,14 @@ services:
     cap_drop:
     - ALL
     container_name: hull-restartpolicy-worker
+    environment:
+      TZ: Etc/UTC
     image: example.com/restartpolicy-worker@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: restartpolicy
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:951948a8d88ec562fdb776fed0c9b4b715181d0cd85a5a35a3e5b9ef001d4c94
+      io.stackhull.render-hash: sha256:37fb3326bbd56be72662b4779c243354b497e5251635c53642457b63a00c9ed1
       io.stackhull.rev: '1'
       io.stackhull.service: restartpolicy-worker
       io.stackhull.tag: '1'

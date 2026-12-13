@@ -6,12 +6,14 @@ networks:
 services:
   threadfin:
     container_name: hull-threadfin
+    environment:
+      TZ: Etc/UTC
     image: fyb3roptik/threadfin@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: threadfin
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:37da481c8d24aaf3cbcbb1c9bcf51b369035196ad4615ac418fcd5ab966a9ced
+      io.stackhull.render-hash: sha256:bcca880afc1ea9fa0a0b23fd13bd2787d980af15fb5dfb5caaa767c02b89546f
       io.stackhull.rev: '1'
       io.stackhull.service: threadfin
       io.stackhull.tag: 1.2.37

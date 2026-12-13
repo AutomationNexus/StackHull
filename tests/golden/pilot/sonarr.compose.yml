@@ -15,14 +15,22 @@ services:
     environment:
       PGID: '911'
       PUID: '911'
+      SONARR__APP__INSTANCENAME: Sonarr
       SONARR__AUTH__APIKEY: ${HULL_SECRET__API_KEY:?missing}
+      SONARR__LOG__ANALYTICSENABLED: 'true'
+      SONARR__LOG__DBENABLED: 'false'
+      SONARR__LOG__LEVEL: info
+      SONARR__LOG__ROTATE: '7'
+      SONARR__LOG__SIZELIMIT: '1'
+      SONARR__UPDATE__AUTOMATICALLY: 'true'
+      TZ: Etc/UTC
       UMASK: '002'
     image: lscr.io/linuxserver/sonarr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: sonarr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:b0be0f5b551b4cf039a0d8cefc498519bd919e2720c2ea5d12a29b111e7c42bf
+      io.stackhull.render-hash: sha256:a7b88855941de638f5e0d40221e501b9e214600a91fdc473cfe102aff53e5e74
       io.stackhull.rev: '1'
       io.stackhull.service: sonarr
       io.stackhull.tag: 4.0.20.3014-ls8
@@ -76,13 +84,14 @@ services:
     environment:
       APIKEY: ${HULL_SECRET__API_KEY:?missing}
       PORT: '9707'
+      TZ: Etc/UTC
       URL: http://sonarr:8989
     image: ghcr.io/onedr0p/exportarr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: sonarr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:b0be0f5b551b4cf039a0d8cefc498519bd919e2720c2ea5d12a29b111e7c42bf
+      io.stackhull.render-hash: sha256:a7b88855941de638f5e0d40221e501b9e214600a91fdc473cfe102aff53e5e74
       io.stackhull.rev: '1'
       io.stackhull.service: sonarr-exporter
       io.stackhull.tag: v2.3.0

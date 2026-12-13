@@ -12,13 +12,23 @@ services:
     - serve
     container_name: hull-ntfy
     environment:
+      NTFY_ATTACHMENT_EXPIRY_DURATION: 3h
+      NTFY_ATTACHMENT_FILE_SIZE_LIMIT: 15M
+      NTFY_ATTACHMENT_TOTAL_SIZE_LIMIT: 5G
       NTFY_BASE_URL: https://ntfy.example.com
+      NTFY_CACHE_DURATION: 12h
+      NTFY_KEEPALIVE_INTERVAL: 45s
+      NTFY_LOG_FORMAT: text
+      NTFY_LOG_LEVEL: info
+      NTFY_VISITOR_REQUEST_LIMIT_BURST: '60'
+      NTFY_VISITOR_SUBSCRIPTION_LIMIT: '30'
+      TZ: Etc/UTC
     image: docker.io/binwiederhier/ntfy@sha256:9e4c1a7d3b0f6285e1d4a7c0b3f6e9a2d5c8b1e4f7a0d3c6b9e2a5d8c1f4b7e0
     labels:
       io.stackhull.app: ntfy
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:cf2ad41eb685a9ddb456eeb53d7bdc995eaa57fc6734970c119c3c3f9f561222
+      io.stackhull.render-hash: sha256:fe609a06e6bf1eca5bab918efbd03f2cf93b483301df57dfc0b992d62a7bce02
       io.stackhull.rev: '1'
       io.stackhull.service: ntfy
       io.stackhull.tag: v2.38.3

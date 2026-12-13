@@ -17,12 +17,13 @@ services:
       HOMEPAGE_ALLOWED_HOSTS: homepage.example.com,homepage.example.com:443,homepage:3000
       PGID: '911'
       PUID: '911'
+      TZ: Etc/UTC
     image: ghcr.io/gethomepage/homepage@sha256:5b1f8c2e9d4a7063b8e5c1a9d6f3b0e7c4a1d8f5b2e9c6a3d0f7b4e1c8a5d296
     labels:
       io.stackhull.app: homepage
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:50218e4e0526e8d6e0b25074971909cf84c6a0588d7c1739f0dc3046f47396e3
+      io.stackhull.render-hash: sha256:2197c515d4ae4fc96de15821015b1c786420dbe6bab778f0ebdeea6376d7b0e5
       io.stackhull.rev: '1'
       io.stackhull.service: homepage
       io.stackhull.tag: v2.9.1
@@ -75,7 +76,7 @@ services:
       io.stackhull.app: homepage
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:50218e4e0526e8d6e0b25074971909cf84c6a0588d7c1739f0dc3046f47396e3
+      io.stackhull.render-hash: sha256:2197c515d4ae4fc96de15821015b1c786420dbe6bab778f0ebdeea6376d7b0e5
       io.stackhull.rev: '1'
       io.stackhull.service: homepage-dockerapi
       io.stackhull.tag: 1.14.0

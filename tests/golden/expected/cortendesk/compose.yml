@@ -13,12 +13,13 @@ services:
       CORTENDESK_ID_SERVER: desk.example.com:21116
       CORTENDESK_RELAY_SERVER: desk.example.com:21117
       CORTENDESK_UPDATE_CHECK: 'false'
+      TZ: Etc/UTC
     image: ghcr.io/marcpope/cortendesk@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
     labels:
       io.stackhull.app: cortendesk
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:aae491deb75e23c22cc48202298c26fba5f88357a8408da5c7989ca8b59f997f
+      io.stackhull.render-hash: sha256:8cf71d853391aad8b3d86bffe107498b9118945489ac8b35a96da26cdf8bd4f3
       io.stackhull.rev: '1'
       io.stackhull.service: cortendesk
       io.stackhull.tag: 1.24.0

@@ -13,12 +13,13 @@ services:
       NOTE: a $$b
       RETRIES: '3'
       TUNED_API_KEY: ${HULL_SECRET__API_KEY:?missing}
+      TZ: Etc/UTC
     image: ghcr.io/example/tuned@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: tuned
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:7860d3844de20f1e1ab5843208ebc4cfe79e039bd3817fbdf64c3a5ee191b5f2
+      io.stackhull.render-hash: sha256:9d015396e3efc2798c41a6765c2944d54aa9cdc075515ec6b5968859460154a1
       io.stackhull.rev: '1'
       io.stackhull.service: tuned
       io.stackhull.tag: '1'
