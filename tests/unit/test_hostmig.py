@@ -268,6 +268,23 @@ def test_an_app_left_down_by_an_interrupted_pass_is_deployed_again(paths: StateP
     assert [a.key for a in plan.actions if a.kind == hostmig.KIND_APP] == ["sonarr"]
 
 
+def test_a_second_interruption_still_creates_the_default_network(
+    paths: StatePaths, db: Any,
+) -> None:  # fmt: skip
+    # A pass that removed every old network and then died before creating the new one leaves no old
+    # object for the planner to see; the unfinished journal alone must keep the creation in the plan,
+    # or every compose render would resume against a network that does not exist.
+    journal = hostmig.Journal(
+        hostmig.journal_path(paths), {"schema": hostmig.JOURNAL_SCHEMA, "steps": {}}
+    )
+    journal.set("netremove:cs-arr", "done", "removed")
+    journal.set("network:stackhull", "blocked", "create", "failed earlier")
+    _install(db, "sonarr")
+    plan = hostmig.plan_host(FakeDocker(), paths, Settings(), db, bin_dir=paths.root / "bin")
+    network = [a for a in plan.actions if a.kind == hostmig.KIND_NETWORK]
+    assert [a.key for a in network] == [naming.PACKAGE] and not network[0].blocked
+
+
 def test_a_renamed_host_missing_an_app_project_does_not_start_a_migration(
     paths: StatePaths, db: Any,
 ) -> None:  # fmt: skip

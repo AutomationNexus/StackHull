@@ -356,11 +356,12 @@ def plan_host(
             projects[app] = project
     installed = _installed(db)
     deployable = _deployable(db)
-    nets = _network_actions(docker, settings, db, projects, installed)
+    unfinished = migration_pending(paths)
+    nets = _network_actions(docker, settings, db, projects, installed, unfinished)
     # Deriving deploys from the stored app state is only right while a rename is actually under way;
     # on an already-renamed host a missing project is somebody else's problem (startup reconcile),
     # and planning it here would block the stack reconcile at every start.
-    resume = bool(projects) or migration_pending(paths) or any(a.kind == KIND_NETREMOVE for a in nets)
+    resume = bool(projects) or unfinished or any(a.kind == KIND_NETREMOVE for a in nets)
     actions.extend(_app_actions(projects, live, installed, deployable, resume))
     actions.extend(nets)
     actions.extend(_setting_actions(settings, db, resolve))
@@ -452,7 +453,8 @@ def _app_actions(projects: Mapping[str, str], live: set[str], installed: set[str
 
 
 def _network_actions(docker: Any, settings: Settings, db: Database | Any | None,
-                     projects: Mapping[str, str], installed: set[str] | None) -> list[Action]:  # fmt: skip
+                     projects: Mapping[str, str], installed: set[str] | None,
+                     unfinished: bool) -> list[Action]:  # fmt: skip
     # Candidate names come from the stored values and from what an earlier pass already rewrote:
     # the settings rewrite replaces ``cs-*`` rows with ``hull-*`` while the networks themselves keep
     # the old spelling until this action runs, so both spellings are inspected. Only names that
@@ -494,9 +496,12 @@ def _network_actions(docker: Any, settings: Settings, db: Database | Any | None,
             out.append(Action(KIND_REPORT, f"net:{name}",
                               f"{name} names the old tag but is not managed by this install; left unchanged"))
     # The new network carries the same subnets, so it is only created once every old one is gone.
+    # An unfinished journal keeps the creation in the plan even after the old networks are gone: a
+    # pass that died between the last removal and the creation would otherwise resume with no
+    # network for every compose render to attach to, and nothing else recreates it unattended.
     stored = settings.network.name
     target = naming.PACKAGE if stored == OLD_PACKAGE else stored
-    if (existing or projects) and docker.network_inspect(target) is None:
+    if (existing or projects or unfinished) and docker.network_inspect(target) is None:
         blocked = None
         if foreign:
             blocked = (f"the old network {', '.join(foreign)} is not managed by this install; "
