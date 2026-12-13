@@ -6,6 +6,22 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-13
+
+Fixes `hull migrate-host` on pre-rename hosts and opens a static WireGuard provider's forwarded ports on the
+shared tunnel. There is no database migration.
+
+### Fixed
+
+- `hull migrate-host` works on a host whose Compose plugin lists projects through `docker compose ls`
+  (the read-only Docker wrapper now allows that call).
+- The rename keeps the sink environment file's own mode and owner when it rewrites it, instead of
+  replacing a group-readable secret file with a root-only one.
+- An app on the shared tunnel behind a custom WireGuard provider now accepts inbound peers: the tunnel
+  opens each member's resolved `p2p` listen ports (qBittorrent: its Torrent listen port) on its own
+  interface, from the members' settings, never assuming a port number. A changed listen port counts as a
+  pending change, so an update cannot recreate the app on its new port while the tunnel keeps the old one.
+
 ## [1.4.1] - 2026-12-13
 
 Fixes the blockers a host still carrying pre-rename names hit in 1.4.0: the one-time rename now runs as a
