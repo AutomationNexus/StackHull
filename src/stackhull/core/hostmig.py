@@ -356,8 +356,13 @@ def plan_host(
             projects[app] = project
     installed = _installed(db)
     deployable = _deployable(db)
-    actions.extend(_app_actions(projects, live, installed, deployable))
-    actions.extend(_network_actions(docker, settings, db, projects, installed))
+    nets = _network_actions(docker, settings, db, projects, installed)
+    # Deriving deploys from the stored app state is only right while a rename is actually under way;
+    # on an already-renamed host a missing project is somebody else's problem (startup reconcile),
+    # and planning it here would block the stack reconcile at every start.
+    resume = bool(projects) or migration_pending(paths) or any(a.kind == KIND_NETREMOVE for a in nets)
+    actions.extend(_app_actions(projects, live, installed, deployable, resume))
+    actions.extend(nets)
     actions.extend(_setting_actions(settings, db, resolve))
     actions.extend(_file_actions(paths, projects))
     actions.extend(_path_actions(bin_dir))
@@ -420,11 +425,13 @@ def _deployable(db: Database | Any | None) -> set[str] | None:
 
 
 def _app_actions(projects: Mapping[str, str], live: set[str], installed: set[str] | None,
-                 deployable: set[str] | None) -> list[Action]:  # fmt: skip
+                 deployable: set[str] | None, resume: bool) -> list[Action]:  # fmt: skip
     out: list[Action] = []
     for project in sorted(projects.values()):
         # Every old container stops before any old network is removed.
         out.append(Action(KIND_REMOVE, f"project:{project}", f"stop and remove the {project} containers"))
+    if not resume:
+        return out
     if deployable is None or installed is None:
         # What has to run again is unknown; an earlier pass may already have removed the old
         # project whose app is now down, so every app it touched is retried or reported.
@@ -458,7 +465,9 @@ def _network_actions(docker: Any, settings: Settings, db: Database | Any | None,
         except sqlite3.Error:
             rows = ()
     values = [settings.network.name, *(row[1] for row in rows), *projects.values()]
-    values.extend(f"{OLD_PREFIX}{app}" for app in (installed or ()))
+    apps = set(projects) | set(installed or ())
+    values.extend(f"{OLD_PREFIX}{app}" for app in apps)
+    values.extend(f"{OLD_PREFIX}{app}-vpn" for app in apps)  # per-app sidecar networks of an older layout
     for value in values:
         if _has_old_token(value):
             names.add(value)
@@ -759,16 +768,20 @@ class LiveOps:
                 raise HostMigrationError(f"old network {name} could not be removed ({exc})") from None
 
     def _do_vpn(self, action: Action) -> None:
-        self._remove_project(action.key)
-        from stackhull.lifecycle import redeploy
-
-        redeploy.redeploy_app(self.ctx, action.key, force_recreate=True)
+        self._redeploy(action.key)
 
     def _do_app(self, action: Action) -> None:
-        self._remove_project(action.key)
+        self._redeploy(action.key)
+
+    def _redeploy(self, app: str) -> None:
         from stackhull.lifecycle import redeploy
 
-        redeploy.redeploy_app(self.ctx, action.key, force_recreate=True)
+        # The job registers no locks, so the body takes what a recreate needs: ``reapply`` asserts
+        # ``app:<id>`` and a shared-VPN member needs the tunnel's set. Taken before the old project
+        # is removed so no other job can start the app underneath.
+        with self.ctx.locked(*_redeploy_locks(app, self.rt)):
+            self._remove_project(app)
+            redeploy.redeploy_app(self.ctx, app, force_recreate=True)
 
     def _do_dockerapi(self, action: Action) -> None:
         old = f"{OLD_PREFIX}{action.key}-{naming.DOCKERAPI_KEY}"
@@ -837,12 +850,27 @@ class LiveOps:
         for container in containers:
             try:
                 self.rt.docker.stop_container(container.name)
+            except UnmanagedRefused:
+                raise HostMigrationError(
+                    f"the {project} containers are not managed by this install; remove the project by hand"
+                ) from None
             except DockerError as exc:
                 log.info("old container %s did not stop (%s)", container.name, exc)
             try:
                 self.rt.docker.remove_container(container.name, force=True)
+            except UnmanagedRefused:
+                raise HostMigrationError(
+                    f"the {project} containers are not managed by this install; remove the project by hand"
+                ) from None
             except DockerError as exc:
                 log.info("old container %s was not removed (%s)", container.name, exc)
+
+
+def _redeploy_locks(app: str, rt: Any) -> list[str]:
+    """Return the locks one app's recreate needs: ``network`` before the app, plus any VPN peers."""
+    from stackhull.lifecycle import shared_vpn
+
+    return ["network", f"app:{app}", *shared_vpn.lock_names(rt, [app])]
 
 
 def _table_counts(db: Any) -> dict[str, int]:

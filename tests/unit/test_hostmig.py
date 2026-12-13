@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,21 @@ class RT:
         self.db = db
         self.settings = settings or Settings()
         self.runner = Runner()
+
+
+class LockedCtx:
+    """A job context that records the scopes the body takes."""
+
+    def __init__(self) -> None:
+        self.scopes: list[list[str]] = []
+
+    def log(self, message: str) -> None:
+        pass
+
+    @contextlib.contextmanager
+    def locked(self, *names: str):
+        self.scopes.append(list(names))
+        yield
 
 
 class RecordingOps:
@@ -241,10 +257,38 @@ def test_a_resumed_host_finds_old_networks_its_rewritten_rows_no_longer_name(
 
 def test_an_app_left_down_by_an_interrupted_pass_is_deployed_again(paths: StatePaths, db: Any) -> None:
     # The pass may have removed the old project before deploying the new one; the old project
-    # list is then empty while the app is still recorded as running.
+    # list is then empty while the journal and the stored app state still record the work.
+    journal = hostmig.Journal(
+        hostmig.journal_path(paths), {"schema": hostmig.JOURNAL_SCHEMA, "steps": {}}
+    )
+    journal.set("remove:project:cs-sonarr", "done", "removed")
+    journal.set("network:stackhull", "blocked", "create", "failed earlier")
     _install(db, "sonarr")
     plan = hostmig.plan_host(FakeDocker(), paths, Settings(), db, bin_dir=paths.root / "bin")
     assert [a.key for a in plan.actions if a.kind == hostmig.KIND_APP] == ["sonarr"]
+
+
+def test_a_renamed_host_missing_an_app_project_does_not_start_a_migration(
+    paths: StatePaths, db: Any,
+) -> None:  # fmt: skip
+    # Deriving deploys from stored state is only right while a rename is under way; on have-not
+    # hosts a missing project must not pin the journal (and the stack reconcile) open forever.
+    _install(db, "sonarr")
+    plan = hostmig.plan_host(FakeDocker(), paths, Settings(), db, bin_dir=paths.root / "bin")
+    assert plan.actions == ()
+
+
+def test_every_app_recreate_takes_its_locks(paths: StatePaths, db: Any, monkeypatch) -> None:
+    from stackhull.lifecycle import redeploy
+
+    seen: dict[str, str] = {}
+    monkeypatch.setattr(redeploy, "redeploy_app", lambda ctx, app, **kw: seen.setdefault("app", app))
+    ctx = LockedCtx()
+    ops = hostmig.LiveOps(RT(FakeDocker(), paths, db), ctx)
+    ops._do_app(hostmig.Action(hostmig.KIND_APP, "sonarr", "deploy"))
+    assert seen == {"app": "sonarr"}
+    assert ctx.scopes == [hostmig._redeploy_locks("sonarr", ops.rt)]
+    assert {"network", "app:sonarr"} <= set(ctx.scopes[0])
 
 
 def test_an_app_already_deployed_onto_the_new_networks_is_not_deployed_twice(
@@ -255,6 +299,18 @@ def test_an_app_already_deployed_onto_the_new_networks_is_not_deployed_twice(
     _install(db, "sonarr")
     plan = hostmig.plan_host(docker, paths, Settings(), db, bin_dir=paths.root / "bin")
     assert [a for a in plan.actions if a.kind == hostmig.KIND_APP] == []
+
+
+def test_an_old_vpn_sidecar_network_is_removed_before_its_subnet_is_reused(
+    paths: StatePaths, db: Any,
+) -> None:  # fmt: skip
+    docker = FakeDocker()
+    docker.add_network(f"{naming.OLD_TAG}-sonarr-vpn", labels={LEGACY_MANAGED_LABEL: "true"})
+    _install(db, "sonarr")
+    plan = hostmig.plan_host(docker, paths, Settings(), db, bin_dir=paths.root / "bin")
+    assert {a.key for a in plan.actions if a.kind == hostmig.KIND_NETREMOVE} == {
+        f"{naming.OLD_TAG}-sonarr-vpn"
+    }
 
 
 def test_the_adopted_v1_network_is_removed_with_its_own_guard(paths: StatePaths, db: Any) -> None:
