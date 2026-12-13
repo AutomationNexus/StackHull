@@ -7,13 +7,13 @@ services:
   stalwart:
     container_name: hull-stalwart
     environment:
-      CS_FALLBACK_ADMIN_HASH: ${HULL_SECRET__ADMIN_PASSWORD_HASH:?missing}
+      HULL_FALLBACK_ADMIN_HASH: ${HULL_SECRET__ADMIN_PASSWORD_HASH:?missing}
     image: stalwartlabs/stalwart@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: stalwart
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:52f3fa6ce4848aeb697240c81bf12107453864d572985764f91d52a5891c957c
+      io.stackhull.render-hash: sha256:8c8fa7b30ac0998501bd5f3dc62652775ab4622b58bd9446d9b8e7df6061c6a9
       io.stackhull.rev: '1'
       io.stackhull.service: stalwart
       io.stackhull.tag: v0.15.5

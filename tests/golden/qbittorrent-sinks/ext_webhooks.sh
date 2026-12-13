@@ -33,7 +33,7 @@ if [ -n "$2" ]; then
     "http://sinkbox:2470/api/webhook" >/dev/null
   delivered "sinkbox" "$?"
 else
-  echo "cs-webhook: sinkbox skipped (missing required field)" >&2
+  echo "hull-webhook: sinkbox skipped (missing required field)" >&2
 fi
 
 exit 0
