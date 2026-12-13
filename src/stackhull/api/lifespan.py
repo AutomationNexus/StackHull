@@ -46,7 +46,7 @@ log = logging.getLogger(__name__)
 # recover_interrupted); SCHEDULES are register_schedule(scheduler) callables, called once at startup
 # to add their schedules.
 STARTUP_HOOKS: list[Callable[[Runtime], None]] = [
-    hostmig.start_host_migration,  # first: a pre-rename host is moved before any app is started
+    hostmig.start_host_migration,  # first: when it queues a pass, every later hook waits for the pass to end
     helper_sweep.sweep_helpers,  # a crashed first-start helper is removed and its app started again
     alloc.backfill_startup, edge.start_triggers, fixtures.record_loaded,
     cert_swap.start_safety_net,
@@ -98,11 +98,25 @@ def _start(app: FastAPI) -> Scheduler:
     bind_runtime(app, rt)
     ensure_local_token(rt.paths)
     rt.runner.start()
-    for hook in STARTUP_HOOKS:
+    for index, hook in enumerate(STARTUP_HOOKS):
+        held = STARTUP_HOOKS[index + 1 :]
+        migrate = hook is hostmig.start_host_migration
+        if migrate:  # before the hook queues: the pass may finish and drain the list at once
+            hostmig.defer_startup(held)
         try:
-            hook(rt)
+            queued = hook(rt)
         except Exception:
+            if migrate:
+                hostmig.undefer_startup(held)
             log.exception("startup hook %s failed", getattr(hook, "__name__", hook))
+            continue
+        if migrate and queued:
+            # The pass recreates every network; a hook that started more work would race it. The
+            # job runs the held-back hooks when it ends, keeping the order startup always had.
+            log.info("the host rename is queued; %d startup hooks run after it", len(held))
+            break
+        if migrate:
+            hostmig.undefer_startup(held)  # nothing queued: this boot runs the hooks in order
     scheduler = Scheduler(rt)
     scheduler.register("jobs.prune", Daily("04:15", jitter=600), _prune)
     for register in SCHEDULES:

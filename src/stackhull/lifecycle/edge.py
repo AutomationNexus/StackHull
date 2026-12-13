@@ -1128,6 +1128,11 @@ def _apply_job(ctx: JobContext, p: dict[str, Any]) -> EdgeResult:
     The pending request read before the apply is cleared once everything succeeded; a failure leaves it for the
     next start, and a request recorded during the apply survives (it is newer than the one read here).
     """
+    from stackhull.core import hostmig
+
+    if hostmig.migration_pending(ctx.runtime.paths):  # the rename renders and recreates the edge itself
+        ctx.log("the edge is not applied while the host rename is unfinished")
+        return EdgeResult()
     seen = _read_pending(ctx.runtime)
     result = apply_edge(ctx)
     if p.get("links"):
@@ -1150,6 +1155,11 @@ def _apply_job(ctx: JobContext, p: dict[str, Any]) -> EdgeResult:
 
 def _reconcile_job(ctx: JobContext, p: dict[str, Any]) -> EdgeResult:
     """``edge.reconcile``: a full apply too, so it settles a pending request that needs no links sync."""
+    from stackhull.core import hostmig
+
+    if hostmig.migration_pending(ctx.runtime.paths):  # the rename renders and recreates the edge itself
+        ctx.log("the edge is not reconciled while the host rename is unfinished")
+        return EdgeResult()
     seen = _read_pending(ctx.runtime)
     result = reconcile_edge(ctx)
     _settle_pending(ctx.runtime, seen, links=False)

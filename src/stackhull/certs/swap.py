@@ -388,7 +388,10 @@ def locked(ctx: Any, extra: tuple[str, ...] = ()) -> Iterator[None]:
 def run(ctx: Any, name: str, fullchain: bytes, key: bytes, names: tuple[str, ...] = ()) -> int:
     """Write a version, point the edge at it and finish the swap; return the version."""
     from stackhull.certs import tlsa_keys
+    from stackhull.core import hostmig
 
+    if hostmig.migration_pending(ctx.runtime.paths):  # the pass re-renders and recreates the edge itself
+        raise SwapError("the certificate swap waits for the host rename to finish; the next run retries")
     store = CertStore(ctx.runtime)
     try:  # never a key that no published TLSA pins into Stalwart
         tlsa_keys.check_swap(ctx.runtime, name, key)
