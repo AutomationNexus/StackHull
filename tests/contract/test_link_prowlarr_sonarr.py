@@ -1,4 +1,4 @@
-"""Prowlarr <- sonarr (the ``Sonarr (CS)`` application) against the in-process fakes."""
+"""Prowlarr <- sonarr (the ``Sonarr (HULL)`` application) against the in-process fakes."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ def run(env, **kw):
 def test_first_sync_creates_sonarr_cs_with_the_links_values_and_matches_the_golden(pilot):
     env = pilot("prowlarr", "sonarr")
     assert [r.status for r in run(env).results] == ["ok"]
-    assert env.prowlarr.names() == ["Sonarr (CS)"]
+    assert env.prowlarr.names() == ["Sonarr (HULL)"]
     (entry,) = env.prowlarr.items.values()
     fields = {f["name"]: f["value"] for f in entry["fields"]}
     assert fields["prowlarrUrl"] == "http://prowlarr:9696" and fields["baseUrl"] == "http://sonarr:8989"
@@ -46,4 +46,4 @@ def test_a_foreign_sonarr_application_blocks_and_takeover_adopts_it(pilot):
     env.prowlarr.add("Sonarr", "Sonarr", baseUrl="http://192.168.1.9:8989")
     assert run(env).results[0].status == "exists-unmanaged" and env.prowlarr.writes == 0
     assert run(env, takeover=True).results[0].status == "ok"
-    assert env.prowlarr.names() == ["Sonarr (CS)"] and env.prowlarr.value(1, "baseUrl") == "http://sonarr:8989"
+    assert env.prowlarr.names() == ["Sonarr (HULL)"] and env.prowlarr.value(1, "baseUrl") == "http://sonarr:8989"

@@ -107,13 +107,13 @@ def test_the_links_make_one_cs_entry_per_provider_with_literal_credentials(cu_en
         (res,) = run(env, provider)
         assert res.status == "ok", (provider, res.error)
     (qb,) = env.cu.clients.values()
-    assert qb["name"].endswith(" (CS)") and qb["typeName"] == "qBittorrent" and qb["enabled"]
+    assert qb["name"].endswith(" (HULL)") and qb["typeName"] == "qBittorrent" and qb["enabled"]
     assert qb["host"] == "http://qbittorrent:8080"
     assert (qb["username"], qb["password"]) == (env.key("qbittorrent", "webui_username"), env.key("qbittorrent", "webui_password"))
     assert_literal_secret(qb["password"])
     for app, version in (("sonarr", 4), ("radarr", 6), ("whisparr", 2)):
         inst = only(env, app)
-        assert inst["name"].endswith(" (CS)") and inst["enabled"] and inst["version"] == version
+        assert inst["name"].endswith(" (HULL)") and inst["enabled"] and inst["version"] == version
         assert inst["url"].startswith(f"http://{app}:")
         assert inst["apiKey"] == env.key(app, "api_key") != MASK
         assert_literal_secret(inst["apiKey"])
@@ -182,8 +182,8 @@ def test_an_operator_entry_for_the_same_address_is_not_taken_over_unless_asked(c
     assert [i["name"] for i in env.cu.instances["sonarr"].values()] == ["My Sonarr"]
     for provider in ("qbittorrent", "sonarr"):
         assert run(env, provider, takeover=True)[0].status == "ok"
-    assert [c["name"].endswith(" (CS)") for c in env.cu.clients.values()] == [True]
-    assert [i["name"].endswith(" (CS)") for i in env.cu.instances["sonarr"].values()] == [True]
+    assert [c["name"].endswith(" (HULL)") for c in env.cu.clients.values()] == [True]
+    assert [i["name"].endswith(" (HULL)") for i in env.cu.instances["sonarr"].values()] == [True]
 
 
 def test_unlink_deletes_only_the_managed_entry(cu_env):
@@ -263,12 +263,12 @@ def test_the_lidarr_and_sabnzbd_links_make_one_cs_entry_each_with_literal_creden
         (res,) = run(env, provider)
         assert res.status == "ok", (provider, res.error)
     (sab,) = env.cu.clients.values()
-    assert sab["name"] == "SABnzbd (CS)" and sab["typeName"] == "Sabnzbd" and sab["type"] == "Usenet" and sab["enabled"]
+    assert sab["name"] == "SABnzbd (HULL)" and sab["typeName"] == "Sabnzbd" and sab["type"] == "Usenet" and sab["enabled"]
     assert sab["host"] == "http://sabnzbd:8080" and sab["apiKey"] == env.key("sabnzbd", "api_key")
     assert "username" not in sab and "password" not in sab  # SABnzbd's one credential here is the API key
     assert_literal_secret(sab["apiKey"])
     inst = only(env, "lidarr")
-    assert inst["name"] == "Lidarr (CS)" and inst["enabled"] and inst["version"] == 3
+    assert inst["name"] == "Lidarr (HULL)" and inst["enabled"] and inst["version"] == 3
     assert inst["url"].startswith("http://lidarr:8686") and inst["apiKey"] == env.key("lidarr", "api_key") != MASK
     assert_literal_secret(inst["apiKey"])
 
@@ -315,7 +315,7 @@ def test_an_operators_sabnzbd_client_on_the_same_address_is_not_taken_over_unles
     env.cu.add_client("My SAB", "http://sabnzbd:8080", typeName="Sabnzbd", type="Usenet")
     assert run(env, "sabnzbd")[0].status != "ok" and [c["name"] for c in env.cu.clients.values()] == ["My SAB"]
     assert run(env, "sabnzbd", takeover=True)[0].status == "ok"
-    assert [c["name"] for c in env.cu.clients.values()] == ["SABnzbd (CS)"]
+    assert [c["name"] for c in env.cu.clients.values()] == ["SABnzbd (HULL)"]
 
 
 def test_a_qbittorrent_client_on_the_sabnzbd_address_is_not_mistaken_for_it(cu_env):

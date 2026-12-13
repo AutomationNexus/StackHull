@@ -83,14 +83,14 @@ def test_first_sync_signs_in_and_posts_both_arr_forms_and_matches_the_golden(pil
     claimed(env)
     assert sorted(r.status for r in run(env).results) == ["ok", "ok"]
     arr = {e["name"]: e for e in env.profilarr.arr}
-    assert sorted(arr) == ["Radarr (CS)", "Sonarr (CS)"]
-    assert (arr["Radarr (CS)"]["type"], arr["Radarr (CS)"]["url"]) == ("radarr", "http://radarr:7878")
-    assert (arr["Sonarr (CS)"]["type"], arr["Sonarr (CS)"]["url"]) == ("sonarr", "http://sonarr:8989")
-    assert_literal_secret(arr["Radarr (CS)"]["api_key"])
-    assert arr["Radarr (CS)"]["api_key"] == env.key("radarr", "api_key")
+    assert sorted(arr) == ["Radarr (HULL)", "Sonarr (HULL)"]
+    assert (arr["Radarr (HULL)"]["type"], arr["Radarr (HULL)"]["url"]) == ("radarr", "http://radarr:7878")
+    assert (arr["Sonarr (HULL)"]["type"], arr["Sonarr (HULL)"]["url"]) == ("sonarr", "http://sonarr:8989")
+    assert_literal_secret(arr["Radarr (HULL)"]["api_key"])
+    assert arr["Radarr (HULL)"]["api_key"] == env.key("radarr", "api_key")
     assert [p for p, _ in posts(env)].count("/auth/login") >= 1
     # the golden is the form body /arr/new was sent; the id the server assigned is not part of it
-    made = {k: v for k, v in arr["Radarr (CS)"].items() if k != "id"}
+    made = {k: v for k, v in arr["Radarr (HULL)"].items() if k != "id"}
     golden("profilarr_arr_new_form", {**made, "api_key": "<apiKey>"})
 
 
@@ -121,7 +121,7 @@ def test_the_apikey_is_sent_as_x_api_key_and_a_wrong_one_is_a_401(pilot):
 def test_an_existing_entry_at_another_address_is_a_link_failure_not_a_duplicate(pilot):
     env = pilot("profilarr", "sonarr")
     claimed(env)
-    env.profilarr.arr.append({"name": "Sonarr (CS)", "type": "sonarr", "url": "http://elsewhere:8989"})
+    env.profilarr.arr.append({"name": "Sonarr (HULL)", "type": "sonarr", "url": "http://elsewhere:8989"})
     assert run(env).results[0].status == "error" and len(env.profilarr.arr) == 1
 
 
@@ -213,7 +213,7 @@ def test_unlink_deletes_the_managed_entries_with_the_pinned_form_action(pilot):
     claimed(env)
     assert sorted(r.status for r in run(env).results) == ["ok", "ok"]
     ids = {e["name"]: str(e["id"]) for e in env.profilarr.arr}
-    assert set(ids) == {"Radarr (CS)", "Sonarr (CS)"}
+    assert set(ids) == {"Radarr (HULL)", "Sonarr (HULL)"}
     by_cap = {r["capability"]: r for r in rows(env.rt) if r["consumer"] == "profilarr"}
     before = len(env.profilarr.forms)
     assert unlink(LinkCtx(env.rt), by_cap["arr:tv"]) is None
@@ -222,7 +222,7 @@ def test_unlink_deletes_the_managed_entries_with_the_pinned_form_action(pilot):
     assert [p for _m, p in env.profilarr.requests].count("/arr?/delete") == 2
 
     deleted = [form for path, form in env.profilarr.forms[before:] if path == "/arr"]
-    assert deleted == [{"id": ids["Sonarr (CS)"]}, {"id": ids["Radarr (CS)"]}]
+    assert deleted == [{"id": ids["Sonarr (HULL)"]}, {"id": ids["Radarr (HULL)"]}]
     for path, headers in env.profilarr.form_headers[before:]:
         if path == "/arr":
             assert headers["Origin"] == "http://profilarr:6868" and headers["Host"] == "profilarr:6868"

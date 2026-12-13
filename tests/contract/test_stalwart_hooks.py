@@ -117,7 +117,7 @@ def test_configure_writes_the_managed_keys_with_one_stop(pilot):
     for lid in ("imap", "submission"):  # 143 and 587 take no PROXY header
         assert toml_get(out, f"server.listener.{lid}.proxy.trusted-networks") is None
     assert toml_get(out, "authentication.fallback-admin.user") == "admin"
-    assert toml_get(out, "authentication.fallback-admin.secret") == "%{env:CS_FALLBACK_ADMIN_HASH}%"
+    assert toml_get(out, "authentication.fallback-admin.secret") == "%{env:HULL_FALLBACK_ADMIN_HASH}%"
     assert toml_get(out, "certificate.cs.cert") == "%{file:/opt/certs/current/fullchain.pem}%"
     assert toml_get(out, "certificate.cs.private-key") == "%{file:/opt/certs/current/privkey.pem}%"
     assert toml_get(out, "certificate.cs.default") is True
@@ -178,7 +178,7 @@ def test_configure_edits_the_v015_first_boot_file_with_table_headers(pilot):
     for lid in ("smtp", "submissions", "imaptls"):  # new keys land inside their own [server.listener.<id>] table
         assert toml_get(out, f"server.listener.{lid}.proxy.trusted-networks") == [*V4_OPEN, *V6_OPEN]
     assert toml_get(out, "authentication.fallback-admin.user") == "admin"
-    assert toml_get(out, "authentication.fallback-admin.secret") == "%{env:CS_FALLBACK_ADMIN_HASH}%"
+    assert toml_get(out, "authentication.fallback-admin.secret") == "%{env:HULL_FALLBACK_ADMIN_HASH}%"
     assert out.count("[authentication.fallback-admin]") == 1 and "fallback-admin.secret" not in out
     assert toml_get(out, "certificate.cs.default") is True and toml_get(out, "storage.data") == "rocksdb"
     assert out.index("server.http.use-x-forwarded") < out.index("[server.listener.smtp]")  # a root key stays in the root
@@ -202,7 +202,7 @@ def test_adopt_is_read_only_and_returns_four_notes(pilot):
 # the MTA-STS policy keys and the read-only DKIM read
 
 ZONE = "example.com"
-MANAGED_ADMIN = 'authentication.fallback-admin.user = "admin"\nauthentication.fallback-admin.secret = "%{env:CS_FALLBACK_ADMIN_HASH}%"\n'
+MANAGED_ADMIN = 'authentication.fallback-admin.user = "admin"\nauthentication.fallback-admin.secret = "%{env:HULL_FALLBACK_ADMIN_HASH}%"\n'
 
 
 def with_zone(env, zone=ZONE, dns_mode="review"):
@@ -369,13 +369,13 @@ from stackhull.links.stalwart_jmap import LISTENERS, StalwartJmap  # noqa: E402
 
 
 def g1(env, monkeypatch, *, zone=ZONE, dns_mode="review", certs=True, password=None):
-    """A generation-1 host: the row is written, the fake answers on the bridge, ``hull-admin@<zone>`` can log in."""
+    """A generation-1 host: the row is written, the fake answers on the bridge, ``cs-admin@<zone>`` can log in."""
     with_zone(env, zone, dns_mode)
     set_generation(env.rt.db, "stalwart", 1)
     if certs:
         with_certs(env)
     pw = password or env.key("stalwart", "admin_password")
-    fake = FakeStalwartJmap(f"hull-admin@{zone}", pw)
+    fake = FakeStalwartJmap(f"cs-admin@{zone}", pw)
     fake.add("Domain", name=zone)
     seed_marker(env, "1.2.4\n")  # the role step is done on this host for the newest release that adds permissions
     monkeypatch.setattr(hookctx, "_transport", fake.transport)
@@ -384,7 +384,7 @@ def g1(env, monkeypatch, *, zone=ZONE, dns_mode="review", certs=True, password=N
 
 def seed_marker(env, text):
     """Write the role-permission marker where the hook's ``config`` root is (the g1 ``etc`` mount)."""
-    path = env.dir("stalwart") / "g1" / "etc" / "hull-role-permissions"
+    path = env.dir("stalwart") / "g1" / "etc" / "cs-role-permissions"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
 
@@ -567,8 +567,8 @@ def test_a_fresh_g1_install_bootstraps_once_and_leaves_no_helper(pilot, monkeypa
     assert docker.containers["hull-stalwart"].status == "running"  # the normal container is back
     assert fake.helper_requests and fake.main_requests  # the helper did the setup, the app answered after
     pw = env.key("stalwart", "admin_password")
-    assert fake.logins == {f"hull-admin@{ZONE}": pw}
-    acct = fake.named("Account", "hull-admin")
+    assert fake.logins == {f"cs-admin@{ZONE}": pw}
+    acct = fake.named("Account", "cs-admin")
     assert acct["roles"] == {"@type": "Admin"} and fake.named("Domain", ZONE)
     for name, (port, *_rest) in LISTENERS.items():
         assert listener(fake, name)["bind"] == {f"[::]:{port}": True}

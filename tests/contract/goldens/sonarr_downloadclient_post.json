@@ -50,7 +50,7 @@
     "id": 1,
     "implementation": "QBittorrent",
     "implementationName": "qBittorrent",
-    "name": "Qbittorrent (CS)",
+    "name": "Qbittorrent (HULL)",
     "priority": 1,
     "protocol": "torrent"
   }

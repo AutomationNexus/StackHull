@@ -95,7 +95,7 @@ def test_the_links_create_one_cs_client_per_provider_with_literal_credentials(pi
         assert res.status == "ok", (provider, res.error)
     by_type = {c["type"]: c for c in env.ab.clients.values()}
     assert set(by_type) == {"QBITTORRENT", "SONARR", "RADARR", "WHISPARR"}
-    assert all(c["name"].endswith(" (CS)") and c["enabled"] for c in by_type.values())
+    assert all(c["name"].endswith(" (HULL)") and c["enabled"] for c in by_type.values())
     qb = by_type["QBITTORRENT"]
     assert qb["host"].startswith("http://qbittorrent")
     assert (qb["username"], qb["password"]) == (env.key("qbittorrent", "webui_username"), env.key("qbittorrent", "webui_password"))
@@ -122,7 +122,7 @@ def test_a_client_named_with_the_adopted_suffix_is_still_ours(pilot):
     harvest(env)
     run(env, "sonarr")
     (cid,) = env.ab.clients
-    env.ab.clients[cid]["name"] = env.ab.clients[cid]["name"].replace(" (CS)", " (StackHull)")
+    env.ab.clients[cid]["name"] = env.ab.clients[cid]["name"].replace(" (HULL)", " (StackHull)")
     (res,) = run(env, "sonarr")
     assert res.status == "ok", res.error
     assert len(env.ab.clients) == 1  # reused in place, not duplicated

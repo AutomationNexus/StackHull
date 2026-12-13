@@ -1,7 +1,7 @@
 """A fresh Stalwart 1.x for the bootstrap tests: only the recovery admin exists, while the helper runs.
 
 While a ``*-bootstrap`` container exists in the fake Docker only the recovery login is accepted; afterwards only
-accounts created through JMAP can log in (``hull-admin@<zone>`` with the password it was created with).
+accounts created through JMAP can log in (``cs-admin@<zone>`` with the password it was created with).
 """
 
 from __future__ import annotations

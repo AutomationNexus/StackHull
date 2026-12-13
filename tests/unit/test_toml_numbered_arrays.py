@@ -102,7 +102,7 @@ def test_managed_on_the_v1_config_parses_and_is_idempotent(certs):
         assert f"server.listener.{listener}.proxy.trusted-networks.0000 = \"{V4}\"" in out
         assert f"server.listener.{listener}.proxy.trusted-networks = " not in out
     assert "2001:db8:1:2::/80" not in out and "10.0.0.0/8" not in out
-    assert doc["authentication"]["fallback-admin"]["secret"] == "%{env:CS_FALLBACK_ADMIN_HASH}%"
+    assert doc["authentication"]["fallback-admin"]["secret"] == "%{env:HULL_FALLBACK_ADMIN_HASH}%"
     assert doc["config"]["local-keys"] == {"0000": "store.*", "0001": "server.*"}  # untouched
     assert hooks._managed(out, [V4, V6], certs) == out
     if certs:

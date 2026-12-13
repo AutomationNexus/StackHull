@@ -66,7 +66,7 @@ def test_first_sync_creates_the_qbit_client_with_the_movie_category_and_matches_
     assert [r.status for r in run(env).results] == ["ok"]
     (entry,) = env.radarr.items.values()
     fields = {f["name"]: f["value"] for f in entry["fields"]}
-    assert entry["name"] == "Qbittorrent (CS)"
+    assert entry["name"] == "Qbittorrent (HULL)"
     assert (fields["host"], fields["port"], fields["movieCategory"]) == ("qbittorrent", 8080, "radarr")
     assert fields["username"] == env.key("qbittorrent", "webui_username")
     assert_literal_secret(fields["password"])
@@ -108,7 +108,7 @@ def test_unlink_deletes_only_the_managed_client(pilot):
     run(env)
     mine = env.radarr.add("Other", "QBittorrent")["id"]
     link = rows(env.rt)[0]
-    assert ManagedRef(**json.loads(link["managed_refs_json"])[0]).name == "Qbittorrent (CS)"
+    assert ManagedRef(**json.loads(link["managed_refs_json"])[0]).name == "Qbittorrent (HULL)"
     assert unlink(LinkCtx(env.rt), link) is None
     assert list(env.radarr.items) == [mine]
 

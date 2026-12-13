@@ -19,7 +19,7 @@ from stackhull.net import forward
 
 TOKEN = "synthetic-token-0123456789"
 V4, Z = "192.0.2.50", "example.com"
-PANEL = f"cs.{Z}"
+PANEL = f"stackhull.{Z}"
 
 
 def readonly_content(type_, data):

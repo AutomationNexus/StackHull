@@ -39,7 +39,7 @@
     "id": 1,
     "implementation": "PlexServer",
     "implementationName": "Plex Media Server",
-    "name": "Plex (CS)",
+    "name": "Plex (HULL)",
     "onGrab": false,
     "onReleaseImport": true,
     "onRename": true,

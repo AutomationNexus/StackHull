@@ -13,7 +13,7 @@ from stackhull.core import auth as core
 PASSWORD = "fake-password-for-tests-1"
 USER = "admin"
 PROXY = ("172.30.0.5", 40000)
-PANEL = {"host": "cs.example.com", "x-forwarded-proto": "https"}
+PANEL = {"host": "stackhull.example.com", "x-forwarded-proto": "https"}
 
 
 class Clock:

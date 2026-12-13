@@ -65,7 +65,7 @@
     "id": 1,
     "implementation": "Sabnzbd",
     "implementationName": "SABnzbd",
-    "name": "SABnzbd (CS)",
+    "name": "SABnzbd (HULL)",
     "priority": 1,
     "protocol": "usenet"
   }

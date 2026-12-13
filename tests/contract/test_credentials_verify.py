@@ -242,7 +242,7 @@ def _adguard_files(d, s, users=("admin",)):
     (d / "AdGuardHome.yaml").write_text("users:\n" + body if users else "users: []\n", encoding="utf-8")
 
 
-def _stalwart_files(d, s, user="admin", secret="%{env:CS_FALLBACK_ADMIN_HASH}%"):
+def _stalwart_files(d, s, user="admin", secret="%{env:HULL_FALLBACK_ADMIN_HASH}%"):
     (d / "etc").mkdir(parents=True, exist_ok=True)
     (d / "etc" / "config.toml").write_text(
         f'authentication.fallback-admin.user = "{user}"\nauthentication.fallback-admin.secret = "{secret}"\n',

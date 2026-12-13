@@ -77,7 +77,7 @@ FIXED = {
     "INTERNAL_EXEC": "stackhull",
     "INSTALL_TARGET": "/opt/stackhull/current/bin/stackhull",
     "LABEL_PREFIX": "io.stackhull.",
-    "PANEL_HOST_DEFAULT": "cs",
+    "PANEL_HOST_DEFAULT": "stackhull",
     "DOCKERAPI_KEY": "dockerapi",
 }
 SOURCE = Path(naming.__file__)
@@ -112,7 +112,7 @@ def test_names_are_built_from_one_tag():
     }
     assert literals & set(DERIVED) == set()
     assert literals & set(LEGACY) == {"OLD_TAG"}
-    assert literals >= {"TAG", "OLD_TAG", "PACKAGE", "LABEL_PREFIX", "PANEL_HOST_DEFAULT"}  # INTERNAL_EXEC is PACKAGE
+    assert literals >= {"TAG", "OLD_TAG", "PACKAGE", "LABEL_PREFIX"}  # INTERNAL_EXEC and PANEL_HOST_DEFAULT are PACKAGE
     # Every module constant is pinned either as derived, as legacy or as fixed; TAG, the id cap, the pattern,
     # the archive magics and DB_SIDE are asserted on their own.
     assert _assigned_names() == (set(DERIVED) | set(LEGACY) | set(FIXED)

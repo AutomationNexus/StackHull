@@ -17,7 +17,7 @@ from stackhull.lifecycle import hookctx
 
 from fakes.stalwart_bootstrap import FreshStalwart
 
-MARK = "hull-role-permissions"
+MARK = "cs-role-permissions"
 TAG_LABEL = "io.stackhull.tag"
 ROLE_ENV = "STALWART_UPDATE_ROLE_PERMISSIONS"
 PREV = {"main": "v1.1.1"}
@@ -28,7 +28,7 @@ MANUAL = ("Stalwart's default role permissions could not be migrated automatical
 
 
 def existing(env, monkeypatch, *, tag="v1.2.3", roles=False, marker=None):
-    """An installed generation-1 host: hull-admin works, main runs ``tag``, the default roles are (not) current."""
+    """An installed generation-1 host: cs-admin works, main runs ``tag``, the default roles are (not) current."""
     with_zone(env)
     set_generation(env.rt.db, "stalwart", 1)
     docker, net = env.rt.docker, env.rt.settings.network.name
@@ -39,7 +39,7 @@ def existing(env, monkeypatch, *, tag="v1.2.3", roles=False, marker=None):
                          labels=labels, networks=[net], inspect_extra=MOUNTS)
     fake = FreshStalwart(docker)
     fake.add("Domain", name=ZONE)
-    fake.logins[f"hull-admin@{ZONE}"] = env.key("stalwart", "admin_password")
+    fake.logins[f"cs-admin@{ZONE}"] = env.key("stalwart", "admin_password")
     fake.roles_current = roles
     monkeypatch.setattr(hookctx, "_transport", fake.transport)
     if marker is not None:

@@ -84,7 +84,7 @@ def test_a_recent_failure_warns_even_with_a_marker(pilot, monkeypatch):
     env = pilot("stalwart")
     existing(env, monkeypatch, tag="v1.2.3", marker="1.2")
     seed_marker(env, "1.2")
-    path = env.dir("stalwart") / "g1" / "etc" / "hull-role-permissions-failed"
+    path = env.dir("stalwart") / "g1" / "etc" / "cs-role-permissions-failed"
     path.write_text(f"{int(time.time())} 3\n", encoding="utf-8")
     res = chk.check_stalwart_exchange(ctx(env))
     assert res.status == "warn" and res.data == {"attempts": "3"}

@@ -146,7 +146,7 @@ def test_the_plex_notification_uses_onReleaseImport_and_matches_the_golden(plex_
     assert [r.status for r in run(plex_env).results] == ["ok"]
     (entry,) = plex_env.notif.items.values()
     fields = {f["name"]: f["value"] for f in entry["fields"]}
-    assert entry["name"] == "Plex (CS)" and (fields["host"], fields["port"]) == ("plex", 32400)
+    assert entry["name"] == "Plex (HULL)" and (fields["host"], fields["port"]) == ("plex", 32400)
     assert fields["updateLibrary"] is True and fields["authToken"] == plex_env.key("plex", "token")
     assert entry["onReleaseImport"] and entry["onUpgrade"] and entry["onRename"]
     assert "onDownload" not in entry  # Lidarr's schema has no such flag; sending it would tell Plex nothing

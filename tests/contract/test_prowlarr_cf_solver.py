@@ -1,4 +1,4 @@
-"""Prowlarr <- flaresolverr / byparr (the ``FlareSolverr (CS)`` indexer proxy tagged ``hull-cf``)."""
+"""Prowlarr <- flaresolverr / byparr (the ``FlareSolverr (HULL)`` indexer proxy tagged ``hull-cf``)."""
 
 from __future__ import annotations
 
@@ -33,12 +33,12 @@ def test_the_proxy_is_named_tagged_and_points_at_the_solver(pilot):
     env = pilot("prowlarr", "flaresolverr")
     assert [r.status for r in run(env).results] == ["ok"]
     proxy = only_proxy(env)
-    assert proxy["name"] == "FlareSolverr (CS)" and proxy["implementation"] == "FlareSolverr"
+    assert proxy["name"] == "FlareSolverr (HULL)" and proxy["implementation"] == "FlareSolverr"
     assert host(proxy) == "http://flaresolverr:8191/"
     assert env.prowlarr.proxy.value(proxy["id"], "requestTimeout") == 60
     assert env.prowlarr.tags == {1: "hull-cf"} and proxy["tags"] == [1]
     refs = json.loads(solver_link(env)["managed_refs_json"])
-    assert [(r["kind"], r["name"]) for r in refs] == [("tag", "hull-cf"), ("indexerproxy", "FlareSolverr (CS)")]
+    assert [(r["kind"], r["name"]) for r in refs] == [("tag", "hull-cf"), ("indexerproxy", "FlareSolverr (HULL)")]
     golden("prowlarr_indexer_proxy_post", proxy)
 
 
@@ -55,7 +55,7 @@ def test_a_proxy_with_the_other_suffix_is_recognised_not_duplicated(pilot):
     env.prowlarr.proxy.add("FlareSolverr (StackHull)", "FlareSolverr", host="http://flaresolverr:8191/")
     run(env)
     assert len(env.prowlarr.proxy.items) == 1  # re-labelled in place, never a duplicate
-    assert env.prowlarr.proxy.names() == ["FlareSolverr (CS)"]
+    assert env.prowlarr.proxy.names() == ["FlareSolverr (HULL)"]
 
 
 def test_the_prefer_order_picks_flaresolverr_over_byparr(pilot):
@@ -100,14 +100,14 @@ def test_a_v1_flaresolverr_proxy_is_exists_unmanaged_and_takeover_adopts_it(pilo
     env.prowlarr.proxy.add("FlareSolverr", "FlareSolverr", host="http://FlareSolverr:8191")
     assert run(env).results[0].status == "exists-unmanaged" and env.prowlarr.proxy.writes == 0
     assert run(env, takeover=True).results[0].status == "ok"
-    assert env.prowlarr.proxy.names() == ["FlareSolverr (CS)"] and host(only_proxy(env)) == "http://flaresolverr:8191/"
+    assert env.prowlarr.proxy.names() == ["FlareSolverr (HULL)"] and host(only_proxy(env)) == "http://flaresolverr:8191/"
 
 
 def test_an_operator_proxy_on_another_host_is_left_alone(pilot):
     env = pilot("prowlarr", "flaresolverr")
     env.prowlarr.proxy.add("My solver", "FlareSolverr", host="http://192.168.1.9:8191/")
     assert run(env).results[0].status == "ok"
-    assert env.prowlarr.proxy.names() == ["FlareSolverr (CS)", "My solver"]
+    assert env.prowlarr.proxy.names() == ["FlareSolverr (HULL)", "My solver"]
 
 
 def test_unlink_removes_only_the_managed_proxy_and_its_tag(pilot):
@@ -173,7 +173,7 @@ def test_a_400_on_save_waits_and_retries_exactly_once(pilot):
     env = pilot("prowlarr", "flaresolverr")
     env.prowlarr.proxy.validate = failing(1)  # Prowlarr's on-save test refuses the first save only
     assert [r.status for r in run(env).results] == ["ok"]
-    assert env.prowlarr.proxy.writes == 2 and only_proxy(env)["name"] == "FlareSolverr (CS)" and no_force_save(env)
+    assert env.prowlarr.proxy.writes == 2 and only_proxy(env)["name"] == "FlareSolverr (HULL)" and no_force_save(env)
 
 
 def test_a_second_400_fails_closed_without_force_save(pilot):
@@ -202,7 +202,7 @@ def test_the_takeover_renames_the_lowest_and_retargets_every_other_v1_solver_pro
     other = env.prowlarr.proxy.add("My solver", "FlareSolverr", host="http://192.168.1.9:8191/")
     assert run(env, takeover=True).results[0].status == "ok"
     items = env.prowlarr.proxy.items
-    assert items[a["id"]]["name"] == "FlareSolverr (CS)" and host(items[a["id"]]) == "http://byparr:8191/"
+    assert items[a["id"]]["name"] == "FlareSolverr (HULL)" and host(items[a["id"]]) == "http://byparr:8191/"
     assert items[b["id"]]["name"] == "FS slow" and items[b["id"]]["tags"] == [keep]  # name and tags kept
     assert host(items[b["id"]]) == "http://byparr:8191/" and env.prowlarr.proxy.value(b["id"], "requestTimeout") == 120
     assert host(items[other["id"]]) == "http://192.168.1.9:8191/"  # not a solver alias: untouched

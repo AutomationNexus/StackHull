@@ -180,7 +180,7 @@ def test_the_view_refuses_a_lan_port_for_an_app_with_no_login_and_the_domain_wit
     m = place(world, "heimdall", "domain")
     v = exposure_move.view(world, m, records.get_app(world.db, "heimdall"))
     assert [o["exposure"] for o in v["options"]] == ["internal", "domain"]
-    assert option(v, "domain")["signin"] == "cs" and option(v, "domain")["refusal"] is None
+    assert option(v, "domain")["signin"] == "hull" and option(v, "domain")["refusal"] is None
     world.settings = world.settings.model_copy(update={"edge": world.settings.edge.model_copy(update={"domain": None})})
     p = place(world, "prometheus", "internal")
     v = exposure_move.view(world, p, records.get_app(world.db, "prometheus"))

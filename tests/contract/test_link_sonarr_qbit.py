@@ -25,7 +25,7 @@ def test_first_sync_creates_exactly_the_managed_client_and_matches_the_golden(pi
     env = pilot("sonarr", "qbittorrent")
     report = run(env)
     assert [r.status for r in report.results] == ["ok"]
-    assert env.sonarr.names() == ["Qbittorrent (CS)"]
+    assert env.sonarr.names() == ["Qbittorrent (HULL)"]
     (entry,) = env.sonarr.items.values()
     fields = {f["name"]: f["value"] for f in entry["fields"]}
     assert (fields["host"], fields["port"], fields["tvCategory"]) == ("qbittorrent", 8080, "tv-sonarr")
@@ -53,7 +53,7 @@ def test_an_operator_entry_is_exists_unmanaged_and_takeover_renames_it(pilot):
     assert env.sonarr.names() == ["My qBit"] and env.sonarr.writes == 0
     taken = run(env, takeover=True)
     assert taken.results[0].status == "ok"
-    assert env.sonarr.names() == ["Qbittorrent (CS)"] and env.sonarr.value(1, "host") == "qbittorrent"
+    assert env.sonarr.names() == ["Qbittorrent (HULL)"] and env.sonarr.value(1, "host") == "qbittorrent"
 
 
 def test_a_changed_field_is_exactly_one_put_and_a_deleted_entry_is_recreated(pilot):
@@ -65,23 +65,23 @@ def test_a_changed_field_is_exactly_one_put_and_a_deleted_entry_is_recreated(pil
     assert env.sonarr.writes == base + 1 and env.sonarr.value(1, "host") == "qbittorrent"
     del env.sonarr.items[1]
     run(env)
-    assert env.sonarr.names() == ["Qbittorrent (CS)"] and len(posts(env)) == 2
+    assert env.sonarr.names() == ["Qbittorrent (HULL)"] and len(posts(env)) == 2
     actions = [r[0] for r in env.rt.db.connection().execute("SELECT action FROM activity")]
     assert "hook.link.recreated" in actions
 
 
 def test_an_orphaned_cs_entry_is_adopted_without_a_duplicate(pilot):
     env = pilot("sonarr", "qbittorrent")
-    env.sonarr.add("Qbittorrent (CS)", "QBittorrent", host="qbittorrent")
+    env.sonarr.add("Qbittorrent (HULL)", "QBittorrent", host="qbittorrent")
     run(env)
-    assert env.sonarr.names() == ["Qbittorrent (CS)"] and not posts(env)
+    assert env.sonarr.names() == ["Qbittorrent (HULL)"] and not posts(env)
 
 
 def test_an_orphan_with_the_current_suffix_is_updated_in_place(pilot):
     env = pilot("sonarr", "qbittorrent")
-    env.sonarr.add("Qbittorrent (CS)", "QBittorrent", host="elsewhere")
+    env.sonarr.add("Qbittorrent (HULL)", "QBittorrent", host="elsewhere")
     run(env)
-    assert env.sonarr.names() == ["Qbittorrent (CS)"] and not posts(env)
+    assert env.sonarr.names() == ["Qbittorrent (HULL)"] and not posts(env)
     assert list(env.sonarr.items) == [1] and env.sonarr.value(1, "host") == "qbittorrent"
 
 
@@ -90,7 +90,7 @@ def test_an_orphan_with_the_other_suffix_is_recognised_not_duplicated(pilot):
     env.sonarr.add("Qbittorrent (StackHull)", "QBittorrent", host="qbittorrent")
     run(env)
     assert len(env.sonarr.items) == 1 and not posts(env)
-    assert env.sonarr.names() == ["Qbittorrent (CS)"]  # re-labelled in place to the written spelling
+    assert env.sonarr.names() == ["Qbittorrent (HULL)"]  # re-labelled in place to the written spelling
 
 
 def test_a_foreign_entry_without_our_suffix_stays_exists_unmanaged(pilot):
@@ -110,7 +110,7 @@ def test_unlink_deletes_only_the_managed_refs(pilot):
     from stackhull.links.reconcile import unlink
 
     assert unlink(LinkCtx(env.rt), link) is None
-    assert list(env.sonarr.items) == [mine] and refs[0].name == "Qbittorrent (CS)"
+    assert list(env.sonarr.items) == [mine] and refs[0].name == "Qbittorrent (HULL)"
 
 
 def test_a_wrong_api_key_is_an_error_naming_401_and_three_failures_are_one_event(pilot, monkeypatch):

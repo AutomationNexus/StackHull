@@ -74,8 +74,8 @@ def test_the_golden_set_and_the_verb_order_match_the_parser():
     listing = "".join(f"{n}\n" for n in names).encode()
     if _updating():
         (GOLDENS / ORDER).write_bytes(listing)
-        for stale in {p.name for p in GOLDENS.glob("cs*.txt")} - set(names):
+        for stale in {p.name for p in GOLDENS.glob("hull*.txt")} - set(names):
             (GOLDENS / stale).unlink()
         return
-    assert sorted(p.name for p in GOLDENS.glob("cs*.txt")) == sorted(names), "golden file set differs"
+    assert sorted(p.name for p in GOLDENS.glob("hull*.txt")) == sorted(names), "golden file set differs"
     assert (GOLDENS / ORDER).read_bytes() == listing, "verb order differs"

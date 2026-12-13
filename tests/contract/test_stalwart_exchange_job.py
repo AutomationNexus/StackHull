@@ -14,7 +14,7 @@ from stackhull.apps.stalwart_upgrade import job
 from stackhull.core import jobs, redaction
 from stackhull.updates import selfrollback
 
-FAIL = "hull-role-permissions-failed"
+FAIL = "cs-role-permissions-failed"
 
 
 def put_failure(env, age, attempts=1):
@@ -279,7 +279,7 @@ def test_exchange_status_says_the_roles_are_not_current_when_the_marker_predates
     env = pilot("stalwart")
     existing(env, monkeypatch, tag="v1.2.4", roles=True, marker="1.2")
     assert phase(env, "exchange_status", mode="check").value["roles_current"] is False
-    (env.dir("stalwart") / "g1" / "etc" / "hull-role-permissions").write_text("1.2.4\n", encoding="utf-8")
+    (env.dir("stalwart") / "g1" / "etc" / "cs-role-permissions").write_text("1.2.4\n", encoding="utf-8")
     assert phase(env, "exchange_status", mode="check").value["roles_current"] is True
 
 
