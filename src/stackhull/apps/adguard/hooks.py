@@ -364,7 +364,7 @@ def _owner(tls):
 
     ``foreign``: a certificate or key of its own, enabled or not (a path outside ``/opt/certs/``, a pasted PEM, or
     a saved key). ``none``: switched on with no certificate and no key at all, a setup that never served anything,
-    which StackHull takes over (a v1 shape: on, a server name, 443/853/853, every certificate field empty). ``cs``: off
+    which StackHull takes over (a v1 shape: on, a server name, 443/853/853, every certificate field empty). ``ours``: off
     with nothing of its own, or on with StackHull's files.
     """
     cert, key = tls.get("certificate_path"), tls.get("private_key_path")

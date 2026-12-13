@@ -173,7 +173,7 @@ def test_the_provides_path_prefix_is_kept_in_the_push_url(state_dir, tmp_path, m
 def test_the_pipeline_reads_only_cs_containers_through_the_proxy(env):
     link(env)
     text = env.text()
-    discovery = re.search(r'discovery\.docker "cs" \{\n(.*?)\n\}\n', text, re.S).group(1)
+    discovery = re.search(r'discovery\.docker "hull" \{\n(.*?)\n\}\n', text, re.S).group(1)
     assert re.search(r'name\s+=\s+"label"', discovery) is None  # one label filter cannot accept two namespaces
     assert shipped(text, target("sonarr", "sonarr")) is not None
     unlabelled = {k: v for k, v in target("sonarr", "sonarr").items() if "managed" not in k}

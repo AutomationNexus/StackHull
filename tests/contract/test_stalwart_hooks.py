@@ -102,7 +102,7 @@ def test_manifest_shape():
     assert all(r.host_sni == "*" for r in m.routes.tcp) and 443 not in {r.port for r in m.routes.tcp}
     assert m.certs.verify_ports == (465, 993) and m.snapshot.stop is True and m.auto_update.default is False
     assert [s.name for s in m.secrets] == ["admin_password", "admin_password_hash"]
-    assert m.secrets[1].env == "CS_FALLBACK_ADMIN_HASH" and m.secrets[1].algo == "argon2id"
+    assert m.secrets[1].env == "HULL_FALLBACK_ADMIN_HASH" and m.secrets[1].algo == "argon2id"
     assert m.login_check.expect == (401,) and [p.capability for p in m.provides] == ["mail-server"]
 
 
@@ -118,9 +118,9 @@ def test_configure_writes_the_managed_keys_with_one_stop(pilot):
         assert toml_get(out, f"server.listener.{lid}.proxy.trusted-networks") is None
     assert toml_get(out, "authentication.fallback-admin.user") == "admin"
     assert toml_get(out, "authentication.fallback-admin.secret") == "%{env:HULL_FALLBACK_ADMIN_HASH}%"
-    assert toml_get(out, "certificate.cs.cert") == "%{file:/opt/certs/current/fullchain.pem}%"
-    assert toml_get(out, "certificate.cs.private-key") == "%{file:/opt/certs/current/privkey.pem}%"
-    assert toml_get(out, "certificate.cs.default") is True
+    assert toml_get(out, "certificate.hull.cert") == "%{file:/opt/certs/current/fullchain.pem}%"
+    assert toml_get(out, "certificate.hull.private-key") == "%{file:/opt/certs/current/privkey.pem}%"
+    assert toml_get(out, "certificate.hull.default") is True
     assert toml_get(out, "server.http.use-x-forwarded") is True and toml_get(out, "storage.data") == "rocksdb"
 
 
@@ -140,8 +140,8 @@ def test_no_certs_mount_removes_the_certificate_keys(pilot):
     assert phase(env, "configure", mode="reconcile").ok
     env.rt.docker.add_container("hull-stalwart", project="hull-stalwart", service="main", labels={MANAGED_LABEL: "true"})
     assert phase(env, "configure", mode="reconcile").ok
-    assert toml_get(text(env), "certificate.cs.cert") is None
-    assert toml_get(text(env), "certificate.cs.default") is None
+    assert toml_get(text(env), "certificate.hull.cert") is None
+    assert toml_get(text(env), "certificate.hull.default") is None
     assert toml_get(text(env), "authentication.fallback-admin.user") == "admin"
 
 
@@ -180,7 +180,7 @@ def test_configure_edits_the_v015_first_boot_file_with_table_headers(pilot):
     assert toml_get(out, "authentication.fallback-admin.user") == "admin"
     assert toml_get(out, "authentication.fallback-admin.secret") == "%{env:HULL_FALLBACK_ADMIN_HASH}%"
     assert out.count("[authentication.fallback-admin]") == 1 and "fallback-admin.secret" not in out
-    assert toml_get(out, "certificate.cs.default") is True and toml_get(out, "storage.data") == "rocksdb"
+    assert toml_get(out, "certificate.hull.default") is True and toml_get(out, "storage.data") == "rocksdb"
     assert out.index("server.http.use-x-forwarded") < out.index("[server.listener.smtp]")  # a root key stays in the root
     again = phase(env, "configure", mode="reconcile")
     assert again.ok and stops(env) == 1 and not again.files_changed

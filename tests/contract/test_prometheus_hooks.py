@@ -113,7 +113,7 @@ def test_a_basic_login_sends_the_credential_file_as_the_password(auth):
     assert link(env).status == "ok"
     assert env.job() == {
         "job_name": "basicmetrics", "metrics_path": "/metrics", "static_configs": target("basicmetrics"),
-        "basic_auth": {"username": "cs", "password_file": f"{PROM}/basicmetrics.cred"}}  # fmt: skip
+        "basic_auth": {"username": "hull", "password_file": f"{PROM}/basicmetrics.cred"}}  # fmt: skip
     assert env.cred().read_text(encoding="utf-8") == env.value()  # the bytes as stored: a newline would be sent too
     assert not fnmatch.fnmatch(env.cred().name, "*.yml")  # ``scrape_config_files`` never loads it as a config
 
@@ -268,7 +268,7 @@ def test_saving_the_key_queues_the_providers_sync_and_that_sync_links_kuma(kuma)
     assert (res.consumer, res.status) == ("prometheus", "ok")
     assert yaml.safe_load(kuma.scrape().read_text(encoding="utf-8"))["scrape_configs"][0] == {
         "job_name": "uptime-kuma", "metrics_path": "/metrics",
-        "basic_auth": {"username": "cs", "password_file": f"{PROM}/uptime-kuma.cred"},
+        "basic_auth": {"username": "hull", "password_file": f"{PROM}/uptime-kuma.cred"},
         "static_configs": [{"targets": ["uptime-kuma:3001"], "labels": {"hull_app": "uptime-kuma"}}]}  # fmt: skip
     assert kuma.cred().read_text(encoding="utf-8") == KEY and kuma.restarts == ["prometheus"]
     assert KEY not in kuma.scrape().read_text(encoding="utf-8")

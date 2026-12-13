@@ -104,7 +104,7 @@ def _certs_mounted(ctx):
 
 
 def _other_defaults(text):
-    """Return the ids of every ``certificate.<id>`` other than ``cs`` that sets ``default = true`` (a v1 block)."""
+    """Return the ids of every ``certificate.<id>`` other than ``hull`` that sets ``default = true`` (a v1 block)."""
     certs = toml_get(text, "certificate")
     return sorted(i for i, c in certs.items() if i != naming.STALWART_CERT_ID and isinstance(c, dict) and c.get("default") is True) if isinstance(certs, dict) else []
 
@@ -133,7 +133,7 @@ def _managed(text, nets, certs, zone="", mode=None):
     With a domain (``zone`` is empty while ``dns.mode`` is ``off``), the MTA-STS policy names the real MX host (``mail.<zone>``, 7 days); its mode is
     ``settings.dns.mta_sts_mode`` (``testing`` by default).
 
-    With the certificates mounted, ``certificate.cs`` is the one default: any other block's
+    With the certificates mounted, ``certificate.hull`` is the one default: any other block's
     ``default = true`` (v1's ``certificate.traefik``) loses that flag but keeps its block.
     """
     for listener in PROXY_LISTENERS:

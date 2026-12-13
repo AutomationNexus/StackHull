@@ -36,7 +36,7 @@ sidecars:
     # the tag cannot be parsed as a version, so it is pinned by tag: a digest check only, never an automatic move
     image: ghcr.io/immich-app/postgres
     tag: 14-vectorchord0.4.3-pgvectors0.2.0
-    # the image entrypoint starts as root, takes the data dir and drops to postgres; the CS-owned dir is 911:911
+    # the image entrypoint starts as root, takes the data dir and drops to postgres; the StackHull-owned dir is 911:911
     runs_as: image
     auto_update: false
     # its root entrypoint chowns the data dir and drops to postgres with setuid, so it keeps the
@@ -87,7 +87,7 @@ own_login: true
 # moves to its own login once login_check confirms it (lifecycle/login_policy.py)
 login_policy: true
 # 401 without a session proves Immich enforces its own login, but it answers 401 whether or not an admin exists, so
-# only a hook can tell "off" (no admin yet) from "on" (CS's own admin signs in) — it never claims the login without
+# only a hook can tell "off" (no admin yet) from "on" (StackHull's own admin signs in) — it never claims the login without
 # proving StackHull holds the admin
 login_check: hook
 health: { http: { container: main, port: 2283, path: /api/server/ping, expect: [200] }, timeout: 300 }

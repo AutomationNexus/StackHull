@@ -183,4 +183,4 @@ def test_a_v1_user_use_client_torrents_cannot_clash_with_the_managed_block(env):
     text = env.text()
     assert "useClientTorrents: true" in text  # the operator's line is kept in ``user``
     assert env.block()["useClientTorrents"] is False and env.block()["torrentDir"] == "/torrents"
-    assert text.index("...user, ...cs") > text.index("useClientTorrents: true")
+    assert text.index("...user, ...hull") > text.index("useClientTorrents: true")

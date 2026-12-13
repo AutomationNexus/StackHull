@@ -135,7 +135,7 @@ def _unlink(ctx, kind):
 
 
 def link_arr_tv(ctx, provider):
-    """Ensure the managed ``Sonarr (CS)`` server; an operator's own servers are never edited."""
+    """Ensure the managed ``Sonarr (HULL)`` server; an operator's own servers are never edited."""
     return _link(ctx, provider, "sonarr", "Sonarr")
 
 
@@ -145,7 +145,7 @@ def unlink_arr_tv(ctx, provider):
 
 
 def link_arr_movies(ctx, provider):
-    """Ensure the managed ``Radarr (CS)`` server."""
+    """Ensure the managed ``Radarr (HULL)`` server."""
     return _link(ctx, provider, "radarr", "Radarr")
 
 

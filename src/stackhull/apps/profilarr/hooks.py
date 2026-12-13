@@ -115,17 +115,17 @@ def _link(ctx, provider, kind):
 
 
 def link_arr_tv(ctx, provider):
-    """Ensure the managed ``Sonarr (CS)`` entry."""
+    """Ensure the managed ``Sonarr (HULL)`` entry."""
     return _link(ctx, provider, "Sonarr")
 
 
 def link_arr_movies(ctx, provider):
-    """Ensure the managed ``Radarr (CS)`` entry."""
+    """Ensure the managed ``Radarr (HULL)`` entry."""
     return _link(ctx, provider, "Radarr")
 
 
 def _unlink(ctx, provider, kind):
-    """Delete the managed ``<kind> (CS)`` entry; one that is already gone counts as done.
+    """Delete the managed ``<kind> (HULL)`` entry; one that is already gone counts as done.
 
     The DELETE is the ``/arr`` page's delete form action (``POST /arr?/delete``, the instance id in ``id``), sent on
     the same admin session ``/arr/new`` uses (the contract test pins it). It needs the same Origin/Host
@@ -172,12 +172,12 @@ def _unlink(ctx, provider, kind):
 
 
 def unlink_arr_tv(ctx, provider):
-    """Delete the managed ``Sonarr (CS)`` entry."""
+    """Delete the managed ``Sonarr (HULL)`` entry."""
     _unlink(ctx, provider, "Sonarr")
 
 
 def unlink_arr_movies(ctx, provider):
-    """Delete the managed ``Radarr (CS)`` entry."""
+    """Delete the managed ``Radarr (HULL)`` entry."""
     _unlink(ctx, provider, "Radarr")
 
 
