@@ -823,7 +823,12 @@ def creates_network(rt: Any, app_id: str) -> bool:
 
 
 def _job(ctx: Any, params: dict[str, Any]) -> None:
+    from stackhull.core import hostmig
+
     rt = ctx.runtime
+    if hostmig.migration_pending(rt.paths):  # the rename recreates every network; this would race it
+        ctx.log("the stack networks are not reconciled while the host rename is unfinished")
+        return
     if phase(rt.db) in NO_PHASE:  # a rollback owns the networks; rejoining would fight it
         ctx.log(f"the stack networks are not reconciled while the host is {phase(rt.db)}")
         return

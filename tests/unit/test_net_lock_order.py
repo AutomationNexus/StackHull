@@ -190,6 +190,7 @@ _ROWS = [
     ("edge.reconcile", {}, "edge", {"network", "edge", "app:traefik"}),
     ("edge.set_app", {"app": "alpha"}, "edge_set", {"network", "edge", "app:alpha", "app:traefik"}),
     ("net.segment", {}, "segment", {"network", "app:plex", "app:traefik"}),  # body-locked: every installed app
+    ("migration.host_rename", {"app": "alpha"}, "hostmig", {"network", "app:alpha"}),  # body-locked per redeploy
     ("vpn.redeploy", {}, "vpn", {"app:vpn"}),  # shared_vpn.ID's own app lock; no `network` (it joins no stack net)
     ("vpn.boot_check", {}, "vpn", {"app:vpn"}),
     ("network.extra_delete", {"network": "x", "apps": ["alpha"]}, None, {"network", "app:alpha"}),
@@ -220,6 +221,11 @@ def test_kind_declarations_take_the_app_lock_where_the_kind_declares_one(grt, ki
 
         assert jobs._KINDS[kind].locks(params, grt) == []
         scopes = set({"edge": edge_mod._edge_locks, "edge_set": edge_mod._set_locks, "vpn": vpn_mod._locks}[provider](params, grt))
+    elif provider == "hostmig":  # the kind registers none; each app recreate opens its own scope
+        from stackhull.core import hostmig
+
+        assert jobs._KINDS[kind].locks(params, grt) == []
+        scopes = set(hostmig._redeploy_locks(params["app"], grt))
     elif provider == "segment":  # the kind registers none; ``_job`` takes ``_lock_names`` and verifies them
         from stackhull.lifecycle import segment as segment_mod
 
@@ -245,3 +251,6 @@ def test_the_body_locking_kinds_actually_call_their_scope_helper():
     assert "ctx.locked(*_locks(p, rt))" in inspect.getsource(switch_mod._switch)
     assert "ctx.locked(*_update_locks(app_id))" in inspect.getsource(updates_apply._job)
     assert "ctx.locked(*_restore_locks(app_id, deps))" in inspect.getsource(backups.restore._restore_app)
+    from stackhull.core import hostmig
+
+    assert "ctx.locked(*_redeploy_locks(app, self.rt))" in inspect.getsource(hostmig.LiveOps._redeploy)

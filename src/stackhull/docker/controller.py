@@ -342,6 +342,9 @@ class DockerController(Protocol):
     def network_remove(self, name: str) -> None:
         """Remove a managed network."""
 
+    def v1_network_remove(self, name: str) -> None:
+        """Remove one network of the v1 Compose project by name; others raise ``UnmanagedRefused``."""
+
     def network_connect(
         self,
         network: str,
@@ -1105,6 +1108,23 @@ class Docker:
                 return
             if not _is_managed((net.attrs or {}).get("Labels")):
                 raise UnmanagedRefused(f"network {name!r} is not a managed container")
+            net.remove()
+
+    def v1_network_remove(self, name: str) -> None:
+        """Remove one network of the v1 Compose project by name.
+
+        The v1 project never labelled its networks; its Compose ``project`` label is what still
+        proves ownership. Nothing else is removable here.
+        """
+        import docker.errors
+
+        with self._errors():
+            try:
+                net = self._sdk().networks.get(name)
+            except docker.errors.NotFound:
+                return
+            if ((net.attrs or {}).get("Labels") or {}).get(_PROJECT_LABEL) != _V1_PROJECT:
+                raise UnmanagedRefused(f"network {name!r} is not in the v1 project")
             net.remove()
 
     def network_connect(
