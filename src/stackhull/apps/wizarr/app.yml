@@ -24,6 +24,23 @@ containers:
       TRUST_PROXY_HEADERS: "{{ 'true' if ports.exposure == 'domain' else 'false' }}"
     mounts:
       - { kind: config, subpath: database, target: /data/database }
+settings:
+  - { key: ratelimit_enabled, env: RATELIMIT_ENABLED, type: bool, default: true, label: Enable rate limiting,
+      help: The app's per-IP request limits. Turning it off weakens flood and brute-force protection; leave it on. }
+  - { key: session_lifetime, env: PERMANENT_SESSION_LIFETIME, type: int, default: 604800, min: 0,
+      label: Session lifetime (seconds), help: Seconds of inactivity before a sign-in session ends. 604800 is 7 days. }
+  - { key: session_file_threshold, env: SESSION_FILE_THRESHOLD, type: int, default: 10000, min: 0,
+      label: Session files kept, help: Session files on disk before expired ones are pruned; 0 disables the limit. }
+  - { key: remember_duration, env: REMEMBER_COOKIE_DURATION, type: int, default: 2592000, min: 0,
+      label: Remember-me duration (seconds), help: Seconds a Remember me sign-in stays valid. 2592000 is 30 days. }
+  - { key: session_cookie_samesite, env: SESSION_COOKIE_SAMESITE, type: enum, default: Lax,
+      choices: [Lax, Strict, None], label: Session cookie SameSite,
+      help: SameSite policy of the session cookie. None needs HTTPS and a Secure cookie. }
+  - { key: session_cookie_secure, env: SESSION_COOKIE_SECURE, type: enum, default: null,
+      choices: ['true', 'false'], label: Secure session cookie,
+      help: "Set to true to send the session cookie over HTTPS only. Unset keeps the image's own default." }
+  - { key: gunicorn_workers, env: GUNICORN_WORKERS, type: int, default: 1, min: 1, label: Web workers,
+      help: Worker processes serving the panel. Above 1 the in-memory rate-limit counters are per worker. }
 capabilities: [vpn]
 exposure: { default: domain, allowed: [internal, lan, domain] }
 auth: { default: app, allowed: [app] }

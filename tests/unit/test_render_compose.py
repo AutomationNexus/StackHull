@@ -52,7 +52,7 @@ def test_runs_as_variants():
     assert s["goldenfix"]["environment"]["PUID"] == "911" and "user" not in s["goldenfix"]
     assert s["goldenfix-worker"]["user"] == "911:911"
     assert "PUID" not in s["goldenfix-worker"]["environment"]
-    assert "user" not in s["goldenfix-redis"] and "environment" not in s["goldenfix-redis"]
+    assert "user" not in s["goldenfix-redis"] and set(s["goldenfix-redis"]["environment"]) == {"TZ"}
 
 
 def test_sidecars_drop_every_capability_and_refuse_privilege_gain():

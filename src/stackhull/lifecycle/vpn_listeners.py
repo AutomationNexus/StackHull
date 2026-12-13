@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from stackhull.apps import vpn
+from stackhull.lifecycle import records
 from stackhull.lifecycle.health import container_name, on_shared
 
 Key = tuple[str, int]  # (proto, port): the address never separates two listeners in one namespace
@@ -189,7 +190,8 @@ def doctor(rt: Any, ids: list[str]) -> list[str] | None:
     out = clashes({}, after, ())
     for a in ids:
         try:
-            ports = vpn.main_ports(rt.registry.get(a), shared=True)
+            rec = records.get_app(rt.db, a)
+            ports = vpn.main_ports(rt.registry.get(a), shared=True, options=rec.options if rec else None)
         except Exception:  # an app without a manifest declares nothing
             continue
         for p in sorted(ports):

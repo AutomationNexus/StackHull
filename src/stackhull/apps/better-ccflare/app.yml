@@ -78,6 +78,22 @@ settings:
   - { key: night_tz, env: NIGHT_TZ, type: string, label: Night time zone, help: An IANA zone such as Europe/Berlin. }
   - { key: health_detail, env: HEALTH_DETAIL_ENABLED, type: bool, label: Account detail on /health,
       help: "Per-account status on /health?detail=1. /health is open to clients, so leave it off unless you need it." }
+  - { key: models_refresh_hours, env: BETTER_CCFLARE_MODELS_REFRESH_HOURS, type: int, default: 168, min: 0,
+      label: Model catalog refresh (hours), help: Hours between scheduled model-catalog refreshes; 0 disables the schedule. }
+  - { key: cf_pricing_refresh_hours, env: CF_PRICING_REFRESH_HOURS, type: int, default: 24, min: 1,
+      label: Pricing refresh (hours), help: Hours between Cloudflare pricing updates. Lower values refresh more often. }
+  - { key: cf_pricing_offline, env: CF_PRICING_OFFLINE, type: bool, default: false, label: Offline pricing,
+      help: Uses bundled pricing and skips online updates. Fewer outbound calls; prices may be stale. }
+  - { key: auto_vacuum, env: BETTER_CCFLARE_AUTO_VACUUM, type: bool, default: true, label: Automatic database vacuum,
+      help: Runs the unattended vacuum ticks. Disable only while compacting or backing the database up by hand. }
+  - { key: usage_poll_interval_ms, env: USAGE_POLL_INTERVAL_MS, type: int, default: 90000, min: 10000, max: 3600000,
+      label: Usage poll interval (ms), help: How often each account's quota endpoints are polled (10 s to 60 min). }
+  - { key: stream_read_timeout_ms, env: CCFLARE_STREAM_READ_TIMEOUT_MS, type: int, default: 300000, min: 0,
+      label: Stream read timeout (ms), help: Idle wait for the next streaming chunk before usage extraction is skipped. }
+  - { key: pool_exhausted_status, env: CCFLARE_POOL_EXHAUSTED_STATUS, type: int, default: 503, min: 400, max: 599,
+      label: Pool-exhausted status, help: Status returned when every account is exhausted; 429 lets clients retry. }
+  - { key: alert_daily_spend_usd, env: ALERT_DAILY_SPEND_USD, type: int, default: 0, min: 0, max: 1000000,
+      label: Daily spend alert (USD), help: Warns when the day's spend reaches this amount; 0 disables the alert. }
 settings_extra_env: { enabled: true, container: main }
 snapshot: { sqlite: [better-ccflare.db], exclude: [logs] }
 auto_update: { default: true }

@@ -25,6 +25,9 @@ containers:
     mem_limit: 2048m
     mounts:
       - { kind: config, subpath: config, target: /config }
+settings:
+  - { key: chrome_cli, env: CHROME_CLI, type: string, label: Extra Chrome flags,
+      help: Command-line flags passed to Chrome in full. Leave it empty to start normally; advanced use only. }
 # the image serves a self-signed certificate on 3001, so the edge skips verification
 routes: { http: { port: 3001, backend_scheme: https, tls_verify: false } }
 # no login of its own: SSO is the only gate, and lan would publish an unauthenticated browser

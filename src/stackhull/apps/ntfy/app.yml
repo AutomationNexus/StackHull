@@ -30,6 +30,25 @@ containers:
       - { kind: config, subpath: cache, target: /var/cache/ntfy }
       # server.yml (a template the hook renders in full once the token exists), read-only
       - { kind: files, target: /etc/ntfy }
+settings:
+  - { key: log_level, env: NTFY_LOG_LEVEL, type: enum, default: info, label: Log level,
+      choices: [trace, debug, info, warn, error] }
+  - { key: log_format, env: NTFY_LOG_FORMAT, type: enum, default: text, choices: [text, json], label: Log format }
+  - { key: cache_duration, env: NTFY_CACHE_DURATION, type: string, default: 12h, max_length: 16,
+      label: Message cache duration, help: "How long messages stay buffered for poll and since requests; 0 keeps none.
+        A duration such as 12h or 30m." }
+  - { key: keepalive_interval, env: NTFY_KEEPALIVE_INTERVAL, type: string, default: 45s, max_length: 16,
+      label: Keepalive interval, help: A duration such as 45s. Keep it under 77s; the Android app drops after that. }
+  - { key: attachment_file_size_limit, env: NTFY_ATTACHMENT_FILE_SIZE_LIMIT, type: string, default: 15M, max_length: 16,
+      label: Largest attachment, help: A size such as 15M or 300k; larger uploads are refused. }
+  - { key: attachment_total_size_limit, env: NTFY_ATTACHMENT_TOTAL_SIZE_LIMIT, type: string, default: 5G, max_length: 16,
+      label: Attachment cache size, help: On-disk cap for the attachment cache; uploads are refused once it is reached. }
+  - { key: attachment_expiry_duration, env: NTFY_ATTACHMENT_EXPIRY_DURATION, type: string, default: 3h, max_length: 16,
+      label: Attachment retention, help: How long an uploaded attachment lives. The message cache duration caps it. }
+  - { key: visitor_request_limit_burst, env: NTFY_VISITOR_REQUEST_LIMIT_BURST, type: int, default: 60, min: 1,
+      label: Requests per visitor burst, help: Requests a visitor may make per second before the limiter holds it back. }
+  - { key: visitor_subscription_limit, env: NTFY_VISITOR_SUBSCRIPTION_LIMIT, type: int, default: 30, min: 1,
+      label: Subscriptions per visitor, help: Concurrent subscriptions one visitor address may hold. }
 # phones subscribe over the domain; the default says so, and the managed ntfy-local channel needs it
 exposure: { default: domain, allowed: [internal, lan, domain] }
 # ntfy has its own users (deny-all by default, a login on every request); the apps and phones cannot use SSO

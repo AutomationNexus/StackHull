@@ -635,10 +635,26 @@ hull app settings <app> --set strategy=session --set retries=3
 hull app settings <app> --reset retries       # back to the default
 ```
 
+Which variables each app exposes, and which ones StackHull owns, is recorded in the generated
+[settings catalog](settings-catalog.md): every variable a manifest declares is either a validated
+setting or a recorded constant — an address, port, managed path, proxy-trust list or credential
+that the health probe, edge route, VPN and DNS read from the same manifest, so overriding it
+would desynchronize the app from the host. Anything else the image supports can be set as an
+extra variable (below). The catalog also records the image tag whose upstream environment
+reference was last reviewed, so an image bump forces a fresh review.
+
+A peer-to-peer port can follow an `int` setting instead of a fixed number: a manifest port row
+names `setting: <key>` (with `p2p: true` and no `container`/`default_host`), and the stored value sets
+the container port, the advertised port and, when the app is not on the shared VPN, the host port —
+they move together on the next redeploy. The setting must live on the port's own container and be
+bounded to ports only (`min: 1024`, `max: 65535`).
+
 Every app also accepts **extra environment variables** (a manifest whose image cannot be customised safely
 opts out with `settings_extra_env: { enabled: false }`): any name and value except the ones StackHull or
 the manifest already sets (PATH, HOME, TZ, PUID, PGID, UMASK, NODE_OPTIONS, JAVA_TOOL_OPTIONS, _JAVA_OPTIONS, BASH_ENV, ENV, PERL5OPT, RUBYOPT, GCONV_PATH, HOSTALIASES, NVIDIA_VISIBLE_DEVICES, NVIDIA_DRIVER_CAPABILITIES, `*_PROXY`, `LD_*`, `DOCKER_*`, `COMPOSE_*`, `HULL_*`, `PYTHON*`, `SSL_CERT_*`),
-at most 50, each value printable and at most 4096 characters.
+at most 50, each value printable and at most 4096 characters. `TZ` is one of the names StackHull
+owns: every app container runs in the system time zone from Settings → General (default: the
+host's own zone), so apps and their logs agree with the host's clock.
 
 ```
 hull app settings <app> --env LOG_LEVEL=debug

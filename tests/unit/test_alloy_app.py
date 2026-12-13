@@ -65,7 +65,8 @@ def test_it_runs_the_one_file_with_reporting_and_every_other_default_off(manifes
     assert manifest.containers.main.command == (
         "run", "/etc/alloy/config.alloy", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/data",
         "--disable-reporting")  # fmt: skip
-    assert not manifest.settings and not manifest.containers.main.env and not manifest.secrets
+    assert [s.env for s in manifest.settings] == ["GOGC"]  # the collector's memory hint, not the image's flags
+    assert not manifest.containers.main.env and not manifest.secrets
 
 
 def test_positions_are_app_data_outside_the_image_directory_and_the_config_is_the_stack_files(manifest):
@@ -99,7 +100,7 @@ def test_it_provides_metrics_and_needs_exactly_one_log_store(manifest):
 def test_the_compose_has_the_proxy_the_private_socket_and_no_host_socket(compose):
     assert set(compose) == {"alloy", "alloy-dockerapi"}
     main, proxy = compose["alloy"], compose["alloy-dockerapi"]
-    assert main["environment"] == {"DOCKER_HOST": dockerapi.DOCKER_HOST}
+    assert main["environment"] == {"DOCKER_HOST": dockerapi.DOCKER_HOST, "GOGC": "100", "TZ": "Etc/UTC"}
     assert main["depends_on"] == {"alloy-dockerapi": {"condition": "service_started"}}
     assert main["user"] == "911:911" and "ports" not in main
     assert proxy["image"] == helper_image("docker-api-proxy") and proxy["network_mode"] == "none"

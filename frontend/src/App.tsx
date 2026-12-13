@@ -23,6 +23,7 @@ const Auth = lazyPage(() => import('./pages/settings/Auth'), 'Auth')
 const DomainCerts = lazyPage(() => import('./pages/settings/DomainCerts'), 'DomainCerts')
 const Dns = lazyPage(() => import('./pages/settings/Dns'), 'Dns')
 const ExternalRoutes = lazyPage(() => import('./pages/settings/ExternalRoutes'), 'ExternalRoutes')
+const General = lazyPage(() => import('./pages/settings/General'), 'General')
 const Network = lazyPage(() => import('./pages/settings/Network'), 'Network')
 const NetworkMap = lazyPage(() => import('./pages/network/NetworkMap'), 'NetworkMap')
 const Notifications = lazyPage(() => import('./pages/settings/Notifications'), 'Notifications')
@@ -81,6 +82,7 @@ export function App() {
           <Route path="attention" element={<Attention />} />
           <Route path="store" element={<Store />} />
           <Route path="store/custom/:id" element={<CustomAppForm />} />
+          <Route path="settings/general" element={<General />} />
           <Route path="settings/storage" element={<Storage />} />
           <Route path="settings/network" element={<Network />} />
           <Route path="network/map" element={<NetworkMap />} />

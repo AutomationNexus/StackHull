@@ -13,6 +13,7 @@ const ROUTES: [string, string][] = [
   ['store', '/store'],
   ['apps', '/apps'],
   ['custom-app-form', '/store/custom/new'],
+  ['settings-general', '/settings/general'],
   ['settings-storage', '/settings/storage'],
   ['settings-network', '/settings/network'],
   ['network-map', '/network/map'], // the seeded map (finished phase, stack networks, one moved app, one failed)

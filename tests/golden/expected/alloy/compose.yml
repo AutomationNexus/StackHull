@@ -17,12 +17,14 @@ services:
         condition: service_started
     environment:
       DOCKER_HOST: unix:///run/hull-dockerapi/docker.sock
+      GOGC: '100'
+      TZ: Etc/UTC
     image: docker.io/grafana/alloy@sha256:9e4c1a7d3b0f6285e1d4a7c0b3f6e9a2d5c8b1e4f7a0d3c6b9e2a5d8c1f4b7e0
     labels:
       io.stackhull.app: alloy
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:f19a14362c14efe615c99afe704bb275297e0c2a35ba9688ffecdc69cc4e9208
+      io.stackhull.render-hash: sha256:e73cc51f8de27ba803bf51a9c189958c16594ca8a196b4c2d79d71cf8dc92882
       io.stackhull.rev: '1'
       io.stackhull.service: alloy
       io.stackhull.tag: v1.22.0
@@ -78,7 +80,7 @@ services:
       io.stackhull.app: alloy
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:f19a14362c14efe615c99afe704bb275297e0c2a35ba9688ffecdc69cc4e9208
+      io.stackhull.render-hash: sha256:e73cc51f8de27ba803bf51a9c189958c16594ca8a196b4c2d79d71cf8dc92882
       io.stackhull.rev: '1'
       io.stackhull.service: alloy-dockerapi
       io.stackhull.tag: 1.14.0

@@ -53,7 +53,8 @@ def app_links(rt: Any, m: Any, exposure: str, options: Any = None) -> dict[str, 
         if bound := alloc.lan_web_port(rt.settings, m, options):
             return {"url": None, "lan_port": bound}
         main = m.all_containers["main"]
-        declared = {p.container: p.default_host for p in main.ports if p.proto == "tcp"}
+        declared = {p.container: p.default_host for p in main.ports
+                    if p.proto == "tcp" and p.container is not None}  # fmt: skip
         return {"url": None, "lan_port": declared.get(m.http_port) or m.http_port}
     return {"url": None, "lan_port": None}
 

@@ -15,14 +15,22 @@ services:
     environment:
       PGID: '911'
       PUID: '911'
+      RADARR__APP__INSTANCENAME: Radarr
       RADARR__AUTH__APIKEY: ${HULL_SECRET__API_KEY:?missing}
+      RADARR__LOG__ANALYTICSENABLED: 'true'
+      RADARR__LOG__DBENABLED: 'false'
+      RADARR__LOG__LEVEL: info
+      RADARR__LOG__ROTATE: '7'
+      RADARR__LOG__SIZELIMIT: '1'
+      RADARR__UPDATE__AUTOMATICALLY: 'true'
+      TZ: Etc/UTC
       UMASK: '002'
     image: lscr.io/linuxserver/radarr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: radarr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:1de5dd72ed6c7d192781797df5dee0901299b62a4517f485930323763ab5dd22
+      io.stackhull.render-hash: sha256:e962e9a22cf59979f50dee93c6cae79bd43a95821640100ef890f4cbeffa0c76
       io.stackhull.rev: '1'
       io.stackhull.service: radarr
       io.stackhull.tag: 7.0.3.10918-ls330
@@ -76,13 +84,14 @@ services:
     environment:
       APIKEY: ${HULL_SECRET__API_KEY:?missing}
       PORT: '9707'
+      TZ: Etc/UTC
       URL: http://radarr:7878
     image: ghcr.io/onedr0p/exportarr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: radarr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:1de5dd72ed6c7d192781797df5dee0901299b62a4517f485930323763ab5dd22
+      io.stackhull.render-hash: sha256:e962e9a22cf59979f50dee93c6cae79bd43a95821640100ef890f4cbeffa0c76
       io.stackhull.rev: '1'
       io.stackhull.service: radarr-exporter
       io.stackhull.tag: v2.3.0

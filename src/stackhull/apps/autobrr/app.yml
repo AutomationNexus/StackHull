@@ -21,6 +21,19 @@ containers:
       AUTOBRR__TRUSTED_PROXIES: "{{ network.trusted_cidrs }}"
     mounts:
       - { kind: config, subpath: config, target: /config }
+settings:
+  - { key: log_level, env: AUTOBRR__LOG_LEVEL, type: enum, default: INFO, choices: [ERROR, WARN, INFO, DEBUG, TRACE],
+      label: Log level }
+  - { key: log_max_size, env: AUTOBRR__LOG_MAX_SIZE, type: int, default: 10, min: 1, label: Log file size limit (MB) }
+  - { key: log_max_backups, env: AUTOBRR__LOG_MAX_BACKUPS, type: int, default: 5, min: 0, label: Log files kept }
+  - { key: database_max_backups, env: AUTOBRR__DATABASE_MAX_BACKUPS, type: int, default: 5, min: 0,
+      label: Database backups kept }
+  - { key: check_for_updates, env: AUTOBRR__CHECK_FOR_UPDATES, type: bool, default: true, label: Check for app updates,
+      help: "The app's own update notice. StackHull pins and updates the image itself, so this only adds banner noise." }
+  - { key: profiling_enabled, env: AUTOBRR__PROFILING_ENABLED, type: bool, default: false, label: Profiling endpoint,
+      help: Serves Go pprof profiles on the loopback profiling port for diagnosis. }
+  - { key: metrics_enabled, env: AUTOBRR__METRICS_ENABLED, type: bool, default: false, label: Prometheus metrics,
+      help: Serves metrics on 127.0.0.1:9074 inside the container; StackHull does not scrape it. }
 exposure: { default: domain, allowed: [internal, lan, domain] }
 auth: { default: app }
 own_login: true

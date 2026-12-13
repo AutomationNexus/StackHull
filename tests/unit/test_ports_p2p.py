@@ -30,7 +30,9 @@ def binds(m=QBT, exposure="lan", options=None, **kw):
 
 
 def test_the_manifest_marks_qbittorrents_peer_port_p2p():
-    assert {(p.container, p.proto) for p in QBT.containers.main.ports if p.p2p} == {(42069, "tcp"), (42069, "udp")}
+    assert {(p.setting, p.proto) for p in QBT.containers.main.ports if p.p2p} == {
+        ("torrent_port", "tcp"), ("torrent_port", "udp")}
+    assert alloc.p2p_ports(QBT) == {("main", 42069, "tcp"), ("main", 42069, "udp")}  # the setting's default
 
 
 def test_p2p_cannot_be_forwarded_and_needs_the_vpn_capability():

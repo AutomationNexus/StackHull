@@ -24,7 +24,6 @@ containers:
       PAPERLESS_TIKA_ENDPOINT: http://paperless-tika:9998
       PAPERLESS_URL: "{{ app.url }}"
       PAPERLESS_ADMIN_USER: admin
-      PAPERLESS_EMAIL_TASK_CRON: "*/1 * * * *"
       # allauth skips this many proxy hops from the right of X-Forwarded-For and never checks the peer. On `domain`
       # only the edge reaches the app, so one hop is the edge's entry. On `lan` a client connects to the host port
       # itself and would name its own address, so the count is 0 there (the app's default when unset: it uses the
@@ -75,6 +74,10 @@ sidecars:
     command: [redis-server, --save, "", --appendonly, "no"]  # the task queue only, never persisted
     health: { tcp: { container: redis, port: 6379 } }
 capabilities: [vpn]
+settings:
+  - { key: email_task_cron, env: PAPERLESS_EMAIL_TASK_CRON, type: string, max_length: 64, default: "*/1 * * * *",
+      label: Mail fetch schedule,
+      help: "A cron expression for checking mail accounts. The default polls every minute; 15-minute steps are kinder to mail servers." }
 exposure: { default: domain, allowed: [internal, lan, domain] }
 auth: { default: app }
 own_login: true

@@ -19,6 +19,13 @@ containers:
     listens: [9000]
     mounts:
       - { kind: config, target: /var/lib/snappymail }
+settings:
+  - { key: upload_max_size, env: UPLOAD_MAX_SIZE, type: string, default: 25M, max_length: 8, label: Max upload size,
+      help: PHP size format such as 25M or 1G; the largest attachment the web UI accepts. Applies on restart. }
+  - { key: memory_limit, env: MEMORY_LIMIT, type: string, default: 128M, max_length: 8, label: PHP memory limit,
+      help: PHP size format; memory one PHP worker may use. Raise it for very large mailboxes or heavy searches. }
+  - { key: entrypoint_debug, env: DEBUG, type: bool, default: false, label: Trace container start,
+      help: "Runs the image entrypoint with shell tracing, printing every setup step to the log." }
 capabilities: [vpn]
 # the image sets its session cookie secure-only (SECURE_COOKIES defaults to true), which a browser never sends back over
 # a LAN port's plain http: with no domain it does not fall back to lan, and choosing lan shows the plain-http warning

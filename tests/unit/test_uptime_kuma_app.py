@@ -102,7 +102,7 @@ def test_the_database_is_one_sqlite_file_the_snapshot_copies_online(manifest):
 
 def test_the_compose_runs_as_the_cs_uid_with_the_data_directory_bound_and_no_published_port(compose):
     assert compose["user"] == "911:911" and "ports" not in compose
-    assert compose["environment"] == {"UPTIME_KUMA_DB_TYPE": "sqlite"}
+    assert compose["environment"] == {"UPTIME_KUMA_DB_TYPE": "sqlite", "TZ": "Etc/UTC"}
     targets = {v["target"]: v for v in compose["volumes"]}
     assert targets["/app/data"]["source"].endswith("/config/UptimeKuma") and not targets["/app/data"]["read_only"]
     assert compose["image"].endswith("@sha256:" + "b" * 64)

@@ -297,15 +297,26 @@ def check_forward(forward: str | None, probe: str | None, proto: str) -> None:
 class PortSpec(_Model):
     """A host port the operator may publish; ``forward`` says it needs a router forward."""
 
-    container: Port
+    # exactly one of these: a fixed container port, or the key of an int setting the value follows
+    container: Port | None = None
+    setting: str | None = None
     proto: Literal["tcp", "udp"] = "tcp"
-    default_host: Port | None
+    default_host: Port | None = None
     forward: Forward | None = None
     probe: ForwardProbe | None = None  # unset: tcp for tcp, none for udp
     p2p: bool = False  # a peer-to-peer port: never published on the host while the app is on the shared VPN
 
     @model_validator(mode="after")
     def _forward(self) -> PortSpec:
+        if (self.container is None) == (self.setting is None):
+            raise ValueError("a ports row needs exactly one of container / setting")
+        if self.setting is not None:
+            if not self.p2p:
+                raise ValueError("setting: a setting-linked port must be p2p")
+            if self.default_host is not None:
+                raise ValueError("setting: the setting value is the default host port; drop default_host")
+            if self.forward is not None or self.probe is not None:
+                raise ValueError("setting: a setting-linked p2p port is never forwarded; drop forward / probe")
         check_forward(self.forward, self.probe, self.proto)
         if self.p2p and self.forward is not None:
             raise ValueError("a p2p port is not forwarded by the router: drop forward")
@@ -586,9 +597,9 @@ class ContainerSpec(_Model):
         dup = sorted({t for t in targets if targets.count(t) > 1})
         if dup:
             raise ValueError(f"duplicate mount target(s): {', '.join(dup)}")
-        keys = [(p.container, p.proto) for p in self.ports]
+        keys = [(p.container if p.container is not None else p.setting, p.proto) for p in self.ports]
         if len(set(keys)) != len(keys):
-            raise ValueError("duplicate (container, proto) in ports")
+            raise ValueError("duplicate (container or setting, proto) in ports")
         if self.docker_api is not None and self.docker_socket:
             raise ValueError("docker_api and docker_socket are mutually exclusive")
         if self.update is not None and re.fullmatch(self.update.series, self.tag) is None:
@@ -1673,6 +1684,7 @@ class AppManifest(_Model):
         if "vpn" in self.capabilities and (main.link_networks or not main.on_default_network):
             yield "containers.main.link_networks: an app with capability vpn cannot join a link network"
         yield from self._setting_problems(refs)
+        yield from self._port_setting_problems()
         if self.raw_tcp:
             yield from self._raw_tcp_problems()
         if self.certs is not None:
@@ -1718,6 +1730,40 @@ class AppManifest(_Model):
             if self.login_policy:
                 yield "install_auth: cannot go with login_policy"
 
+    def _port_setting_problems(self) -> Iterator[str]:
+        """Validate every setting-linked port: a declared int setting of its own container with a usable range."""
+        settings = {x.key: x for x in self.settings}
+        seen: set[tuple[str, str]] = set()
+        for key, c in self.all_containers.items():
+            static = {p.proto: p.container for p in c.ports if p.setting is None and p.container}
+            for p in c.ports:
+                if p.setting is None:
+                    continue
+                if (p.setting, p.proto) in seen:
+                    yield f"ports: setting {p.setting!r} drives more than one {p.proto} port"
+                seen.add((p.setting, p.proto))
+                s = settings.get(p.setting)
+                if s is None:
+                    yield f"ports: {p.setting!r} is not a declared setting"
+                    continue
+                if s.type != "int":
+                    yield f"ports: setting {p.setting!r} must be an int setting (type: int)"
+                if s.container != key:
+                    yield f"ports: setting {p.setting!r} lives on container {s.container!r}, not {key!r}"
+                if s.min is None or s.min < 1024:
+                    yield f"ports: setting {p.setting!r} needs min: 1024 or higher"
+                if s.max is None or s.max > 65535:
+                    yield f"ports: setting {p.setting!r} needs max: 65535 or lower"
+                if not isinstance(s.default, int) or isinstance(s.default, bool):
+                    yield f"ports: setting {p.setting!r} needs an int default"
+                elif c.web_port and s.default == c.web_port:
+                    yield (f"ports: setting {p.setting!r} defaults to the web port {c.web_port} "
+                           f"of {key!r}")  # fmt: skip
+                fixed = static.get(p.proto)
+                if fixed and isinstance(s.min, int) and isinstance(s.max, int) and s.min <= fixed <= s.max:
+                    yield (f"ports: setting {p.setting!r} can resolve onto the fixed {fixed}/{p.proto} "
+                           f"port on {key!r}")  # fmt: skip
+
     def _setting_problems(self, refs: set[str]) -> Iterator[str]:
         keys = [x.key for x in self.settings]
         if len(set(keys)) != len(keys):
@@ -1757,10 +1803,10 @@ class AppManifest(_Model):
         if len(set(names)) != len(names):
             yield "raw_tcp: duplicate name"
         main = self.containers.main  # the renderer always addresses ``<app>:<port>``, so only main's tcp ports
-        tcp = {p.container for p in main.ports if p.proto == "tcp"}
+        tcp = {p.container for p in main.ports if p.proto == "tcp" and p.container is not None}
         if main.web_port:
             tcp.add(main.web_port)
-        udp = {p.container for p in main.ports if p.proto == "udp"} - tcp
+        udp = {p.container for p in main.ports if p.proto == "udp" and p.container is not None} - tcp
         for r in self.raw_tcp:
             who, ep = f"raw_tcp.{r.name}", f"{self.id}-{r.name}"
             if ep in RESERVED_ENTRYPOINTS:  # the render would overwrite the edge's own entrypoint
@@ -1784,7 +1830,7 @@ class AppManifest(_Model):
         if len(set(ports)) != len(ports):
             yield "certs.verify_ports: duplicate port"
         mounted = {p for c in self.all_containers.values() if any(m.kind == "certs" for m in c.mounts)
-                   for p in ([c.web_port] if c.web_port else []) + [x.container for x in c.ports]}  # fmt: skip
+                   for p in ([c.web_port] if c.web_port else []) + [x.container for x in c.ports if x.container is not None]}  # fmt: skip
         if mounted:  # a ``routes.tcp`` port is the cert container's port too (stalwart's 465/993)
             mounted |= {t.port for t in self.routes.tcp}
         for port in ports:
@@ -1802,6 +1848,29 @@ class AppManifest(_Model):
         if problems:
             raise ValueError("; ".join(problems))
         return self
+
+
+def resolved_port(m: AppManifest, key: str, p: PortSpec, options: Any = None) -> int | None:
+    """Return the port number ``p`` uses: a static ``container``, or a setting's stored/default value.
+
+    A setting-linked port (``p.setting``) follows ``options["settings"][key]`` when that value is valid for
+    the setting, else the setting's default — a port row is always resolved, so a value the validator would
+    refuse never reaches the host binds. The rendered environment omits an invalid stored value the same
+    way (``render.compose.settings_env``), leaving the image on its own default, which can differ from
+    ours: the binds then follow the setting's default and the app can listen elsewhere until the setting
+    is reset. ``key`` is the container that owns the port. No database, no I/O.
+    """
+    if p.setting is None:
+        return p.container
+    spec = next((s for s in m.settings if s.key == p.setting and s.container == key), None)
+    if spec is None:
+        return p.container  # the manifest check refuses this; a loaded manifest always has the setting
+    stored = options.get("settings") if isinstance(options, Mapping) else None
+    stored = stored if isinstance(stored, Mapping) else {}
+    value = stored.get(spec.key, spec.default)
+    if spec.problem(value) is not None:  # a stale stored value is skipped, never used
+        value = spec.default
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 def _loc(parts: tuple[int | str, ...]) -> str:

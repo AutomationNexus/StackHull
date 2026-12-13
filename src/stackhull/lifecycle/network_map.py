@@ -120,9 +120,9 @@ def _read(call: Any, source: str, errors: list[dict[str, str]], *, default: Any)
 # -- the 323b / 323c seam -----------------------------------------------------------------------
 
 
-def _p2p(m: Any) -> set[tuple[Any, ...]]:
+def _p2p(m: Any, options: Any = None) -> set[tuple[Any, ...]]:
     """Return the app's declared peer-to-peer ports (``alloc.p2p_ports``), computed once per app."""
-    return set(alloc.p2p_ports(m))
+    return set(alloc.p2p_ports(m, options))
 
 
 def _text(value: Any) -> str | None:
@@ -200,7 +200,7 @@ def _app(rt: Any, app_id: str, core: str, ports: list[dict[str, Any]],
     home = stack_net.home(rt.db, m, core)
     state = stack_net.app_state(rt.db, app_id)
     member = shared_vpn.is_member(rt, app_id)
-    declared = _p2p(m) if ports else set()
+    declared = _p2p(m, rec.options) if ports else set()
     rows = sorted((_port(r, declared) for r in ports),
                   key=lambda p: (p["host_port"], p["proto"], p["family"]))  # fmt: skip
     return {

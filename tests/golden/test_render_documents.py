@@ -18,6 +18,7 @@ BUNDLED = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
 STATE = StatePaths(PurePosixPath("/var/lib/stackhull"))  # type: ignore[arg-type]
 DIGEST = "sha256:" + "a" * 64
 SETTINGS = Settings.model_validate({
+    "general": {"timezone": "Etc/UTC"},  # pinned: the host default would make goldens machine-dependent
     "network": {
         "v4_subnet": "172.30.0.0/24", "v4_gateway": "172.30.0.1",
         "v6_subnet": "2001:db8:30::/64", "v6_gateway": "2001:db8:30::1",
@@ -67,7 +68,7 @@ def test_paperless_has_three_sidecars_with_their_aliases():
 
 def test_paperless_has_no_shared_redis_leftovers():
     text = compose("paperless").decode()
-    for gone in ("PAPERLESS_REDIS_PREFIX", "TZ:", "redis:6379/1", "paperless_gotenberg", "paperless_tika"):
+    for gone in ("PAPERLESS_REDIS_PREFIX", "redis:6379/1", "paperless_gotenberg", "paperless_tika"):
         assert gone not in text
     assert "PAPERLESS_REDIS: redis://paperless-redis:6379" in text
     assert "PAPERLESS_URL: https://paperless.example.com" in text

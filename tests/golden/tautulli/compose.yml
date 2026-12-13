@@ -9,13 +9,14 @@ services:
     environment:
       PGID: '911'
       PUID: '911'
+      TZ: Etc/UTC
       UMASK: '002'
     image: lscr.io/linuxserver/tautulli@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: tautulli
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:fb6973c25d75c00fb6919ca265e63b498b71a9b4844b6d448293f937dab242ea
+      io.stackhull.render-hash: sha256:bb668be25c8e0bcd0cedd5b7db64440cba02a8118d58b3e89bcd7294ef12689b
       io.stackhull.rev: '1'
       io.stackhull.service: tautulli
       io.stackhull.tag: v2.19.1-ls254
