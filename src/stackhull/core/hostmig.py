@@ -513,33 +513,41 @@ def _bin_dir(bin_dir: Path | None) -> Path:
 
 
 def _path_actions(bin_dir: Path | None) -> list[Action]:
-    """Plan PATH-link work only when a link this install owns is present."""
+    """Plan PATH-link work only for links this install owns, exactly as the repair touches them.
+
+    A foreign file or link at one of the names is left alone by the executor, so it never plans
+    an action; otherwise a host with such a command would report a plan forever and the
+    migration job would run again at every start with nothing to do.
+    """
     base = _bin_dir(bin_dir)
-    old = [base / name for name in (naming.OLD_TAG, OLD_PACKAGE)]
-    old_present = [link for link in old if _is_link(link)]
-    current = [base / name for name in (naming.CLI, naming.LONG_CLI)]
+    root = os.environ.get(naming.env("INSTALL_ROOT"), "")
+    target = root + naming.INSTALL_TARGET
+    from stackhull.core import cli_link
+
+    ours = {root + t for t in cli_link.TARGETS}
+    old_present = [base / name for name in (naming.OLD_TAG, OLD_PACKAGE) if _link_target(base / name) in ours]
     stale = []
-    for link in current:
-        try:
-            target = os.readlink(link) if link.is_symlink() else None
-        except OSError:
-            target = None
-        if target is not None and not target.endswith(f"bin/{naming.INTERNAL_EXEC}"):
+    missing = []
+    for name in (naming.CLI, naming.LONG_CLI):
+        link = base / name
+        held = _link_target(link)
+        if held in ours and held != target:
             stale.append(link)
-    if not old_present and not stale:
-        return []
+        elif held is None and not link.exists():
+            missing.append(link)
     out = [Action(KIND_PATH, link.name, f"remove the old command link {link}") for link in old_present]
-    for link in current:
-        if not _is_link(link) or link in stale:
-            out.append(Action(KIND_PATH, link.name, f"point {link} at {naming.INSTALL_TARGET}"))
+    if Path(target).is_file():  # the repair only creates links when the entry point it names exists
+        out += [Action(KIND_PATH, link.name, f"point {link} at {naming.INSTALL_TARGET}") for link in stale + missing]
     return out
 
 
-def _is_link(path: Path) -> bool:
+def _link_target(path: Path) -> str | None:
+    """Return what ``path`` is a symlink to, or ``None`` when it is not one (or cannot be read)."""
     try:
-        return path.is_symlink()
+        return os.readlink(path) if path.is_symlink() else None
     except OSError:
-        return False
+        return None
+
 
 
 def _operator_actions(paths: StatePaths) -> list[Action]:
@@ -815,17 +823,20 @@ def _repair_links() -> None:
         link = base / name
         # A link this install made to one of its own entry points; a foreign command of the same
         # name stays, like everywhere else links are touched.
-        if link.is_symlink() and os.readlink(link) in ours:
+        if _link_target(link) in ours:
             link.unlink()
     for name in (naming.CLI, naming.LONG_CLI):
         link = base / name
-        if link.is_symlink() and os.readlink(link) == target:
+        held = _link_target(link)
+        if held == target:
             continue
-        if link.exists() or link.is_symlink():
-            if link.is_symlink() and os.readlink(link) in ours:
+        if held is not None:
+            if held in ours:
                 link.unlink()  # ours, at an earlier entry point: replaced below
             else:
-                continue  # a foreign file or link keeps the name; doctor's install.cli_link reports it
+                continue  # a foreign link keeps the name; doctor's install.cli_link reports it
+        elif link.exists():
+            continue  # a foreign file keeps the name; doctor's install.cli_link reports it
         if Path(target).is_file():
             os.symlink(target, link)
     cli_link.repoint_links()

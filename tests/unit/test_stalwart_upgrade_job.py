@@ -904,3 +904,14 @@ def test_the_rollback_redeploy_wants_0155_running_even_when_its_render_is_unchan
     _ctx, exc = go(env)
     assert exc is not None and su.latest(env.rt.db)["state"] == "rolled_back"
     assert seen[-1] is True  # the rollback's redeploy brings the container back
+
+
+def test_the_old_releases_work_dir_is_discarded(env):
+    root = Path(env.rt.settings.paths.config_root)
+    stale = root / steps.OLD_WORK_NAME
+    stale.mkdir()
+    (stale / "dump").write_text("secrets lived here")
+
+    steps.Dirs.at(env.live, root)
+
+    assert not stale.exists()

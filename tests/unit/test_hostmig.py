@@ -356,3 +356,21 @@ def test_the_link_repair_keeps_a_foreign_command_of_the_same_name(tmp_path, monk
     assert not ours.is_symlink() and not ours.exists()  # ours at an old entry point: removed
     assert foreign.is_symlink() and os.readlink(foreign) == "/usr/bin/elsewhere"
     assert hijack.is_file() and not hijack.is_symlink()
+
+
+def test_a_foreign_command_at_every_link_name_plans_no_link_work(tmp_path, monkeypatch):
+    base = tmp_path / "bin"
+    base.mkdir()
+    probe = base / "probe"
+    try:
+        probe.symlink_to("/usr/bin/elsewhere")
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    probe.unlink()
+    monkeypatch.setenv(naming.env("INSTALL_ROOT"), "")
+    for name in (naming.OLD_TAG, naming.LONG_CLI):  # ours by name, foreign by target / by kind
+        (base / name).symlink_to("/usr/bin/elsewhere")
+    (base / hostmig.OLD_PACKAGE).write_text("#!/bin/sh" + chr(10))
+    (base / naming.CLI).symlink_to("/usr/bin/elsewhere")
+
+    assert [a for a in hostmig._path_actions(base) if a.kind == hostmig.KIND_PATH] == []

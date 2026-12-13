@@ -760,7 +760,7 @@ def archive_dir(
     methods: dict[str, str] = {}
     checks: dict[str, str] = {}
     copies: dict[str, str] = {}  # rel -> online copy
-    stage = Path(tempfile.mkdtemp(prefix=".cs-stage-", dir=staging or dest.parent))
+    stage = Path(tempfile.mkdtemp(prefix=f".{naming.TAG}-stage-", dir=staging or dest.parent))
     os.chmod(stage, 0o700)
     stopped = False
     dirs: _Dirs | None = None

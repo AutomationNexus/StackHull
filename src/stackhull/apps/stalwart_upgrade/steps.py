@@ -23,6 +23,7 @@ import contextlib
 import http.client
 import io
 import json
+import logging
 import os
 import re
 import secrets
@@ -50,6 +51,9 @@ RECOVERY = f"{naming.TAG}-{su.APP}-upgrade"  # the one-shot 0.16.27 recovery con
 HELPER_LABELS = {"io.stackhull.helper": APP}
 RECOVERY_USER = "recovery"
 WORK_NAME = f".{naming.TAG}-{su.APP}-upgrade"
+OLD_WORK_NAME = f".{naming.OLD_TAG}-{su.APP}-upgrade"  # a pre-rename release's failed upgrade may have left it
+
+log = logging.getLogger(__name__)
 RECOVERY_ENV = "STALWART_RECOVERY_ADMIN"
 ADMIN_USER = "cs-admin"
 UID = "2000:2000"  # the 0.16, 1.x, migrate and CLI images run as 2000
@@ -107,8 +111,22 @@ class Dirs:
         work = base / WORK_NAME
         if work.is_symlink() or work.resolve().parent != base:
             raise UpgradeError(f"the upgrade work dir {WORK_NAME} is not a plain directory under the config root")
+        _discard_old_work(base)
         return cls(live, live / "g1", work, work / su.MIGRATE_V016_NAME, work / "dump", work / "opt",
                    work / "v016" / "etc", work / "v016" / "lib", work / "cli", work / "migrate-state")  # fmt: skip
+
+
+def _discard_old_work(base: Path) -> None:
+    """Remove the work dir an earlier release's failed upgrade left under its own name.
+
+    It holds dumps and config copies, so it must not linger; only a plain directory is removed,
+    and nothing here reads its contents.
+    """
+    stale = base / OLD_WORK_NAME
+    if stale.name == WORK_NAME or stale.is_symlink() or not stale.is_dir():
+        return
+    shutil.rmtree(stale, ignore_errors=True)
+    log.info("removed the old upgrade work dir %s", stale.name)
 
 
 def _chown_tree(path: Path, owner: str = UID) -> None:
