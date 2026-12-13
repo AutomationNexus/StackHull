@@ -71,12 +71,19 @@ def _mounts_patch_is_safe(rt: Any, patch: dict[str, Any]) -> bool:
     time for an app that is not installed; changing one whose app is installed would re-point a
     live container's bind behind its back, so it stays locked until the app is removed.
     """
-    from stackhull.core.mountinfo import split_app_key
+    from stackhull.core.mountinfo import MountRequirement, split_app_key
 
     now = getattr(rt.settings.paths, "mounts", None) or {}
     new = patch.get("mounts") or {}
+
+    def normalized(value: Any) -> Any:
+        try:  # both sides are validated requirements; compare them as plain values
+            return MountRequirement.model_validate(value).model_dump()
+        except ValidationError:
+            return value  # unvalidatable: never equal to a valid declaration, so it counts as changed
+
     installed = set(records.installed_apps(rt.db))
-    changed = {k for k in set(now) | set(new) if now.get(k) != new.get(k)}
+    changed = {k for k in set(now) | set(new) if normalized(now.get(k)) != normalized(new.get(k))}
     for key in changed:
         parts = split_app_key(key)
         if parts is None or parts[0] in installed:

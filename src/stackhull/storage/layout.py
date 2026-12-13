@@ -79,8 +79,9 @@ def app_declared_paths(paths: Any) -> tuple[DeclaredMount, ...]:
     """Return the app binds that name their own source: ``app:<id>:<container>:<target>`` keys with a path.
 
     These are data mounts an operator pointed at a volume or share instead of ``data_root``; the
-    deploy gates resolve them per app (``redeploy.app_declared_mounts``), and doctor lists them
-    here so a missing volume is visible before an app refuses to start.
+    deploy gates resolve them per app (``redeploy.app_declared_mounts``), and the doctor's
+    ``storage.app_mountpoint`` check lists them, so a missing volume is visible before an app
+    refuses to start. Doctor only: one app's absent volume never blocks another app's install.
     """
     from stackhull.core.mountinfo import split_app_key
 

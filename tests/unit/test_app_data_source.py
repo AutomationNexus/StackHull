@@ -81,9 +81,37 @@ def test_another_app_keeps_the_data_root_and_its_restart_policy():
     assert all(s["restart"] == "unless-stopped" for s in compose["services"].values())
 
 
+def test_an_optional_app_key_keeps_dockers_restart_policy():
+    """Optional means may be absent: the manager does not own that container's startup."""
+    _m, compose = render(mounts={IMMICH_DATA: requirement(policy="optional_external", path=LOCAL_VOLUME)})
+    assert data_bind(compose, "immich")["source"] == LOCAL_VOLUME
+    assert all(s["restart"] == "unless-stopped" for s in compose["services"].values())
+
+
+def test_a_redirected_mount_is_never_counted_as_a_data_root_consumer():
+    """A required data_root must not force ``restart: "no"`` on a container bound elsewhere."""
+    _m, compose = render(mounts={
+        "data_root": requirement(),
+        IMMICH_DATA: requirement(policy="optional_external", path=LOCAL_VOLUME),
+    })  # fmt: skip
+    assert data_bind(compose, "immich")["source"] == LOCAL_VOLUME
+    assert compose["services"]["immich"]["restart"] == "unless-stopped"
+    # and the required app key still turns it off when the bind is required
+    _m, compose = render(mounts={"data_root": requirement(), IMMICH_DATA: requirement(path=LOCAL_VOLUME)})
+    assert compose["services"]["immich"]["restart"] == "no"
+
+
 def test_an_app_key_without_a_path_is_refused_at_render():
     with pytest.raises(RenderError):
         render(mounts={IMMICH_DATA: requirement()})
+
+
+def test_an_app_key_that_names_no_data_mount_is_refused():
+    """An inert key must fail loudly: it would otherwise fall back to ``data_root`` silently."""
+    with pytest.raises(RenderError, match="names no data mount"):
+        render(mounts={"app:immich:main:/nope": requirement(path=LOCAL_VOLUME)})
+    with pytest.raises(RenderError, match="names no data mount"):
+        render(mounts={"app:immich:nosuch:/homeserver/data": requirement(path=LOCAL_VOLUME)})
 
 
 def test_a_path_on_a_config_bind_is_refused_at_render():
@@ -145,11 +173,15 @@ def test_a_root_declaration_takes_no_path():
 
 def test_the_mounts_patch_lock_allows_only_not_installed_apps(monkeypatch):
     from stackhull.api.routers import settings as S
+    from stackhull.core.mountinfo import MountRequirement
 
     monkeypatch.setattr(S.records, "installed_apps", lambda _db: ["immich"])
-    rt = SimpleNamespace(settings=SimpleNamespace(paths=SimpleNamespace(mounts={
-        "app:qbittorrent:main:/config": {"policy": "optional_external"}})), db=object())  # fmt: skip
-    assert S._mounts_patch_is_safe(rt, {"mounts": {IMMICH_DATA: requirement(path=LOCAL_VOLUME)}}) is False
-    assert S._mounts_patch_is_safe(rt, {"mounts": {"app:qbittorrent:main:/config": {
-        "policy": "optional_external"}}}) is True  # fmt: skip
+    now = {IMMICH_DATA: MountRequirement.model_validate(requirement(path=LOCAL_VOLUME))}
+    rt = SimpleNamespace(settings=SimpleNamespace(paths=SimpleNamespace(mounts=now)), db=object())
+    fresh = {"app:qbittorrent:main:/data/cross-seeds": requirement(path=LOCAL_VOLUME)}
+    # writing an installed app's declaration back unchanged is not a change
+    assert S._mounts_patch_is_safe(rt, {"mounts": {IMMICH_DATA: requirement(path=LOCAL_VOLUME), **fresh}}) is True
+    # re-pointing an installed app's live bind is one
+    assert S._mounts_patch_is_safe(rt, {"mounts": {IMMICH_DATA: requirement(path="/mnt/other")}}) is False
+    # adding a root declaration is never an app-bind change
     assert S._mounts_patch_is_safe(rt, {"mounts": {"data_root": requirement(path=LOCAL_VOLUME)}}) is False

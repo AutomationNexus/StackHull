@@ -294,6 +294,34 @@ def test_an_absent_mount_holds_one_app_and_never_the_unrelated_one(life, server)
     assert set(holds(rt)) == {"hull-web"}
 
 
+def test_an_optional_app_data_source_is_never_a_reason_to_hold(box):
+    """Optional means may be absent: the gate passes and the manager does not own startup."""
+    key = "app:web:main:/data"
+    object.__setattr__(box.rt.settings.paths, "mounts", {
+        key: MountRequirement(policy="optional_external", path="/mnt/web-data")})
+    box.absent()  # the declared source is not in the table
+    require_app_mounts(StubCtx(box.rt), "web")  # absent but optional: no refusal, no hold
+    assert holds(box.rt) == {}
+    box.rt.docker.stop_container("hull-web")
+    box.rt.docker.calls.clear()
+    assert reconcile(Ctx(box.rt)) == []  # only an optional bind: Docker owns startup
+    assert status(box.rt, "hull-web") == "exited"
+
+
+def test_a_redirected_data_mount_is_not_a_data_root_consumer_for_startup(life, server):
+    """With data_root required, web bound elsewhere only: an absent data_root never stops or owns it."""
+    rt = life.build(web={"port": server.port, "mounts": DATA_MOUNT})
+    object.__setattr__(rt.settings.paths, "mounts", {
+        "data_root": nfs(),
+        "app:web:main:/data": MountRequirement(policy="optional_external", path="/mnt/web-data"),
+    })
+    rt.host = Host(ROOT)  # data_root is gone; web's own bind is optional
+    install_app(StubCtx(rt), "web")  # neither the gate nor the install refuses on data_root
+    rt.docker.stop_container("hull-web")
+    assert reconcile(Ctx(rt)) == []
+    assert status(rt, "hull-web") == "exited"  # Docker, not the manager, owns web's startup
+
+
 def test_an_interrupted_update_is_not_started_under_the_reconcile(life, server):
     """The ``pending`` row is the update transaction's; the journal settles it first."""
     rt = life.build(web={"port": server.port, "mounts": DATA_MOUNT})

@@ -155,7 +155,8 @@ See [networking.md](networking.md).
 | `storage.root_squash` | A network export squashes root, so StackHull cannot set ownership | Allow root for this host on the export, or pre-own the directories as `911:911`. |
 | `storage.layout` | The folder layout under `data_root` is incomplete | Run `hull setup`, or the layout fix in Settings, Storage. |
 | `storage.ownership` | Folders are not owned by the media user (`911:911` by default) | Run the ownership fix in Settings, Storage. |
-| `storage.mountpoint` | A declared external mount is not mounted (fail); apps on it are not started | Mount the filesystem, or change the declaration. StackHull never mounts it. |
+| `storage.mountpoint` | A declared external root is not mounted (fail); apps on it are not started | Mount the filesystem, or change the declaration. StackHull never mounts it. |
+| `storage.app_mountpoint` | An app's declared data source is not mounted (fail); that app's deploy and start refuse | Mount the filesystem, or change the declaration. StackHull never mounts it. |
 | `storage.transcode_capacity` | The Plex transcode scratch is nearly full | Check it with `df -h`; give it more space or clear it. |
 
 See [storage.md](storage.md).

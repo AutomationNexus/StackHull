@@ -29,7 +29,7 @@ declarations and the hold bookkeeping stay with the existing mount modules.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from stackhull.apps.manifest import AppManifest
@@ -47,7 +47,7 @@ from stackhull.lifecycle.redeploy import (
     reconcile_mounts,
     start_app,
 )
-from stackhull.render.compose import required_mount_keys
+from stackhull.render.compose import declared_app_keys, required_mount_keys
 
 log = logging.getLogger(__name__)
 
@@ -61,9 +61,15 @@ def required_roots(rt: Any) -> frozenset[str]:
     return required_mount_keys(rt.settings.paths)
 
 
-def owns_startup(m: AppManifest, required: frozenset[str], options: Mapping[str, Any] | None) -> bool:
-    """Return whether ``m`` binds one of ``required`` — the same map that decides ``restart: "no"``."""
-    return any(root in mount_consumers(m, options, required) for root in required)
+def owns_startup(m: AppManifest, required: frozenset[str], options: Mapping[str, Any] | None,
+                 declared: Iterable[str] = ()) -> bool:  # fmt: skip
+    """Return whether ``m`` binds one of ``required`` — the same map that decides ``restart: "no"``.
+
+    ``declared`` is every app bind in the settings, required or not: the consumer map must see a
+    data mount redirected to an optional app bind as not bound to ``data_root``, exactly as
+    ``render/compose.py`` computes the restart policy.
+    """
+    return any(root in mount_consumers(m, options, declared) for root in required)
 
 
 def _not_running(rt: Any, app_id: str, skip: frozenset[str] = frozenset()) -> list[str] | None:
@@ -107,6 +113,7 @@ def reconcile(ctx: JobContext) -> list[str]:
     required = required_roots(rt)
     if not required:
         return []
+    declared = declared_app_keys(rt.settings.paths)
     holds_before = load_holds(rt)
     refusals = reconcile_mounts(ctx)
     for refusal in refusals:
@@ -122,7 +129,7 @@ def reconcile(ctx: JobContext) -> list[str]:
         except RegistryError:  # a removed custom app: nothing to start
             continue
         app = records.get_app(rt.db, app_id)
-        if app is None or not owns_startup(m, required, app.options):
+        if app is None or not owns_startup(m, required, app.options, declared):
             continue  # its startup is not the manager's business
         if app_id in refused or any(entry.get("app") == app_id for entry in held.values()):
             continue  # reconcile_mounts just refused or held it: a declared mount is gone

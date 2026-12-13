@@ -71,10 +71,14 @@ a volume or share of its own (a dedicated disk, a second NAS share) without leav
   mount's identity (`fstype`, `source`, `root`) or a `sentinel` directory the same way a root's
   declaration does.
 - Rendering binds that path into that container instead of `data_root`; every other app keeps
-  `data_root`. A declared key without a `path` is refused, so a typo can never fall back silently.
-- A `required_external` app data source is gated like a root: `storage.mountpoint` fails while it
-  is absent, the app's containers are held (`restart: "no"`, startup owned by the manager), and
-  nothing is created beneath the absent path.
+  `data_root`. A declared key without a `path` is refused, and so is a key that names no data
+  mount of that app, so a typo can never fall back silently.
+- A `required_external` app data source is gated like a root: the doctor's
+  `storage.app_mountpoint` check fails while it is absent, the app's own deploy and start refuse,
+  the app's containers are held (`restart: "no"`, startup owned by the manager), and nothing is
+  created beneath the absent path. The check runs in the doctor phase only: one app's absent
+  volume never blocks installing another app. An `optional_external` app bind never blocks or
+  holds anything — the operator declared the path may be absent.
 - `path` is for data mounts only. A config mount's source is fixed to `<config_root>/<Name>`;
   a path on a config bind is refused at render time.
 - An app bind may be added or edited in the API while the roots stay locked, but once that app is

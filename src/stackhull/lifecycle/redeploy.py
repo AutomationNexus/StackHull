@@ -230,10 +230,14 @@ def app_mount_states(
     """Return the ``required_external`` roots ``consumers`` names, with the table's answer for each.
 
     The requirement set comes from :func:`declared_mounts` and the answer from
-    :func:`observe`, so a passing doctor and a passing gate cannot disagree. The declared path is
-    never stat-ed, realpath-ed or read: a dead or hung export cannot stall a start.
+    :func:`observe`, so a passing doctor and a passing gate cannot disagree. Only
+    ``required_external`` declarations gate: an ``optional_external`` one the operator declared
+    may be absent, so it never blocks or holds a container, matching ``render/compose.py``'s
+    restart policy and the doctor's warn. The declared path is never stat-ed, realpath-ed or
+    read: a dead or hung export cannot stall a start.
     """
-    wanted = [d for d in (*declared_mounts(rt.settings.paths), *extra) if d.key in consumers]
+    wanted = [d for d in (*declared_mounts(rt.settings.paths), *extra)
+              if d.key in consumers and d.requirement.policy == "required_external"]  # fmt: skip
     if not wanted:
         return ()
     table = _mount_table(rt) if table is None else table

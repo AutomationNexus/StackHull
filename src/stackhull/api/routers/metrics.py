@@ -7,6 +7,7 @@ other; app ids, error text and secrets never enter the body.
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 from datetime import UTC, datetime, timedelta
@@ -18,11 +19,13 @@ from fastapi.responses import PlainTextResponse
 from stackhull import __version__
 from stackhull.api.deps import get_runtime
 from stackhull.core import naming
+from stackhull.core.logsetup import warn_limited
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
 CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 FD_DIR = "/proc/self/fd"
+log = logging.getLogger(__name__)
 
 Sample = tuple[dict[str, str], float]
 
@@ -77,13 +80,16 @@ def _unhealthy(rt: Any) -> int | None:
     """Apps not fully running, from the panel's cached attention document; ``None`` when it failed.
 
     Stopped, partial and healthcheck-failing apps each carry ``app.exited`` or ``app.unhealthy``;
-    the document is at most 15 s old and shares its Docker calls with the panel's badge.
+    the document is at most 15 s old and shares its Docker calls with the panel's badge, so a
+    scrape costs no more than a panel refresh. A failure is logged (limited) and the family is
+    omitted, so the alert rules never read a broken build as "every app healthy".
     """
     try:
         from stackhull.lifecycle import attention
 
         doc = attention.attention(rt)
-    except Exception:  # a broken attention build must not take the scrape down; the family is omitted
+    except Exception as exc:  # a broken attention build must not take the scrape down
+        warn_limited(log, "metrics:attention", "the attention document failed: %s", exc)
         return None
     return len({i["app_id"] for i in doc["items"]
                 if i["kind"] in ("app.exited", "app.unhealthy") and i.get("app_id")})  # fmt: skip
