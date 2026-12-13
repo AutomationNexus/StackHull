@@ -147,7 +147,7 @@ def test_an_app_key_without_a_path_fails_the_gate_with_the_app_named():
 # ------------------------------------------------------------------ the model
 
 
-@pytest.mark.parametrize("bad", ["relative/path", "/a/../b", "/a//b", "/", "x" * 1025])
+@pytest.mark.parametrize("bad", ["relative/path", "/a/../b", "/a//b", "/", "x" * 1025, "/mnt/a\nb", "/mnt/\x00a"])
 def test_a_bad_source_path_is_refused(bad):
     with pytest.raises(ValidationError):
         settings({IMMICH_DATA: requirement(path=bad)})

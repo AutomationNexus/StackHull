@@ -201,6 +201,12 @@ def _offer(api, app_id, *, available_digest, held_digest=None, available_tag=Non
         )
 
 
+def _remove(api, app_id):
+    """What ``records.mark_removed`` leaves behind: the row kept, ``installed`` cleared."""
+    with api.rt.db.transaction() as conn:
+        conn.execute("UPDATE apps SET installed = 0 WHERE id = ?", (app_id,))
+
+
 def test_site_identity_labels(api):
     s = _samples(_get(api).text)
     assert s["hull_site_configured"] == 0
@@ -220,6 +226,15 @@ def test_fleet_counts(api):
     s = _samples(_get(api).text)
     assert s["hull_apps_total"] == 2  # a settled check is not an offer
     assert s["hull_updates_available"] == 1
+
+
+def test_a_removed_apps_lingering_offer_is_not_an_update(api):
+    _install(api, "immich")
+    _offer(api, "immich", available_digest="sha256:new", held_digest="sha256:old")
+    _remove(api, "immich")  # the row and its offer stay; only ``installed`` clears
+    s = _samples(_get(api).text)
+    assert s["hull_apps_total"] == 0
+    assert s["hull_updates_available"] == 0
 
 
 def test_unhealthy_count_from_the_attention_document(api, monkeypatch):

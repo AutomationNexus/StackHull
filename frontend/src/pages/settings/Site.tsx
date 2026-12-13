@@ -33,6 +33,7 @@ function Form({ site, onSaved }: { site: Site; onSaved: () => void }) {
   const [id, setId] = useState(site.values.id ?? '')
   const [name, setName] = useState(site.values.name ?? '')
   const [saved, setSaved] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
   const { error, failure, pending, run } = useAction()
 
   // Only what changed; a cleared field is sent as null so the declaration is dropped, never "".
@@ -48,6 +49,14 @@ function Form({ site, onSaved }: { site: Site; onSaved: () => void }) {
   const save = () =>
     run(async () => {
       const p = patch()
+      // the server refuses a name without an id; catch it here so the message lands on the field
+      const nextId = 'id' in p ? p.id : (site.values.id ?? null)
+      const nextName = 'name' in p ? p.name : (site.values.name ?? null)
+      if (nextName && !nextId) {
+        setRefused('A display name needs a site id.')
+        return
+      }
+      setRefused(null)
       if (Object.keys(p).length) await api('/api/settings/site', { method: 'PUT', body: p })
       setSaved(true)
       onSaved()
@@ -56,12 +65,12 @@ function Form({ site, onSaved }: { site: Site; onSaved: () => void }) {
   return (
     <form className="stack" onSubmit={(e) => { e.preventDefault(); void save() }}>
       <Panel title="Identity">
-        <Setting label="Site id" value={id} placeholder="node-b" error={fieldMessage(failure, 'id')}
+        <Setting label="Site id" value={id} placeholder="node-b" error={refused ?? fieldMessage(failure, 'id')}
           help="1-32 lowercase letters, digits or interior hyphens; the site label on the fleet metrics."
-          onChange={(v) => { setSaved(false); setId(v) }} />
+          onChange={(v) => { setSaved(false); setRefused(null); setId(v) }} />
         <Setting label="Display name" value={name} placeholder="Node B" error={fieldMessage(failure, 'name')}
           help="What people read for this site. Unset on a standalone single-host install."
-          onChange={(v) => { setSaved(false); setName(v) }} />
+          onChange={(v) => { setSaved(false); setRefused(null); setName(v) }} />
         <p className="muted">
           A site is an independent install, never part of a cluster. The identity is local to this
           install; it is set when this site is wired into a central view.

@@ -67,11 +67,15 @@ def _installed(db: Any) -> int:
 
 
 def _updates_available(db: Any) -> int:
-    """Apps with a pending offer the held value differs from (an errored check keeps its offer)."""
+    """Installed apps with a pending offer the held value differs from (an errored check keeps it).
+
+    A removed app keeps its row (``installed = 0``) and its ``updates`` rows, so the installed
+    filter keeps a lingering offer from counting as an update nobody can apply.
+    """
     row = db.connection().execute(
-        "SELECT COUNT(DISTINCT app_id) FROM updates WHERE"
-        " (available_digest IS NOT NULL AND available_digest IS NOT held_digest)"
-        " OR (available_tag IS NOT NULL AND available_tag IS NOT held_tag)"
+        "SELECT COUNT(DISTINCT app_id) FROM updates WHERE app_id IN (SELECT id FROM apps WHERE installed = 1)"
+        " AND ((available_digest IS NOT NULL AND available_digest IS NOT held_digest)"
+        " OR (available_tag IS NOT NULL AND available_tag IS NOT held_tag))"
     ).fetchone()
     return int(row[0])
 

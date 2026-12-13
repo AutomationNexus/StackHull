@@ -49,3 +49,13 @@ test('clearing a field sends null, and a field that did not change is left out',
   await screen.findByRole('status')
   expect(body(f, 'PUT /api/settings/site')).toEqual({ name: null })
 })
+
+test('a display name without a site id is refused on the field, before the request', async () => {
+  const f = stubFetch({ 'GET /api/settings/site': res(group({ id: null, name: null })) })
+  renderAt(<Site />, '/settings/site')
+  await userEvent.type(await screen.findByLabelText('Display name'), 'Node B')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('A display name needs a site id.')).toBeInTheDocument()
+  expect(sent(f, 'PUT /api/settings/site')).toBeUndefined()
+  expect(screen.getByLabelText('Site id')).toHaveAttribute('aria-invalid', 'true')
+})

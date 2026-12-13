@@ -35,6 +35,7 @@ _SENSITIVE: dict[str, Any] = {"dependencies": [Depends(require_recent_reauth)], 
 STORAGE_CHECKS = (
     "storage.roots", "storage.free_space", "storage.fs_type", "storage.same_device",
     "storage.hardlink", "storage.root_squash", "storage.layout", "storage.ownership",
+    "storage.app_mountpoint",
 )  # fmt: skip
 _chown: Chown | None = None  # tests inject one; the daemon runs as root and uses os.chown
 NETWORK_FIXED = ("name", "v4_subnet", "v6_mode", "v6_subnet")  # fixed once the network exists

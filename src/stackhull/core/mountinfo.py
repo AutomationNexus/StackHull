@@ -289,6 +289,8 @@ class MountRequirement(_Declaration):
             raise ValueError("must be an absolute POSIX path")
         if len(value) > 1024:
             raise ValueError("must be at most 1024 characters")
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+            raise ValueError("must not contain control characters")
         value = value.rstrip("/")
         if not value:
             raise ValueError("must name a directory below /")
