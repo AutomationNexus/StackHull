@@ -241,7 +241,7 @@ def test_the_manager_part_holds_exactly_the_explicit_list(world):
 
 
 def test_a_manager_db_that_fails_the_checked_copy_makes_the_set_partial(world, monkeypatch, events):
-    monkeypatch.setattr(archive, "online_copy", lambda source, dest: False)
+    monkeypatch.setattr(archive, "online_copy", lambda source, dest: "")
     monkeypatch.setattr(archive, "_pinned_copy", lambda dirs, entry, tmp, say: False)
     rec = go(world.rt)
     text = log_text(world.rt, rec)

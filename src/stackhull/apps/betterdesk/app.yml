@@ -133,7 +133,7 @@ checklist:
 # copied with the online backup API while the app runs. The server/ directory also holds the first-start admin
 # login in a plain file the image's bootstrap script reads back, so a backup archive carries that login: keep
 # the archives where only the operator can read them
-snapshot: { sqlite: [console/auth.db, console/db_v2.sqlite3, server/db_v2.sqlite3, config/cross-seed.db] }
+snapshot: { sqlite: [console/auth.db, console/db_v2.sqlite3, server/db_v2.sqlite3] }
 auto_update: { default: true }
 v1:
   container_names: [BetterDesk_console]

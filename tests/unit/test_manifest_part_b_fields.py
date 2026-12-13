@@ -188,7 +188,7 @@ def test_betterdesk_both_containers_get_the_admin_credentials():
 def test_betterdesk_snapshots_its_databases_and_has_its_own_login():
     m = load_manifest(BUNDLED / "betterdesk" / "app.yml")
     assert m.snapshot.stop is False and m.snapshot.sqlite == (
-        "console/auth.db", "console/db_v2.sqlite3", "server/db_v2.sqlite3", "config/cross-seed.db")
+        "console/auth.db", "console/db_v2.sqlite3", "server/db_v2.sqlite3")
     assert m.own_login and m.auth.default == "app" and m.login_check is not None
 
 

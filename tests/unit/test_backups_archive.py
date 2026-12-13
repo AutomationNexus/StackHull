@@ -255,6 +255,8 @@ def test_declared_database_with_stop_flag_or_remote_fs_is_stopped(tmp_path):
 def test_copy_the_host_cannot_check_stays_online(tmp_path):
     src = tmp_path / "src"
     make_uncheckable_db(src / "blobs.db")
+    with sqlite3.connect(src / "blobs.db") as c:  # the craft landed: the schema names the foreign tokenizer
+        assert "collating" in c.execute("SELECT sql FROM sqlite_master WHERE name = 'fts'").fetchone()[0]
     verdict = archive.online_copy(str(src / "blobs.db"), str(tmp_path / "copy.db"))
     if verdict != "unavailable":  # a build that carries the tokenizer can simply check the copy
         assert verdict == "ok"
@@ -266,10 +268,15 @@ def test_copy_the_host_cannot_check_stays_online(tmp_path):
     assert "sqlite plex blobs.db: method=online quick_check=unavailable" in lines
 
 
+def test_an_unreadable_copy_is_a_failure_not_a_pass(tmp_path):
+    dest = tmp_path / "gone.db"
+    assert archive._copy_readable(str(dest)) is False
+
+
 def test_online_failure_falls_back_to_the_stop_path(tmp_path, monkeypatch):
     src = tmp_path / "src"
     make_db(src / "app.db")
-    monkeypatch.setattr(archive, "online_copy", lambda s, d: False)
+    monkeypatch.setattr(archive, "online_copy", lambda s, d: "")
     monkeypatch.setattr(archive, "_spawn_copy", lambda *a: {"result": "failed"})  # the Linux child
     stopper, lines = Stopper(), []
     res = archive_dir(src, tmp_path / "a.tar.gz", sqlite_globs=["app.db"], stop=stopper, label="x", log=lines.append)

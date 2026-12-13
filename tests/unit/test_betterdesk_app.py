@@ -81,8 +81,6 @@ def test_the_checklist_and_the_group_note_name_the_client_api_port():
 
 
 def test_the_backup_snapshots_both_containers_databases_without_a_stop():
-    # one database per container, the console's sign-in database and the cross-seed integration's; declaring
-    # them keeps the app running
-    assert M.snapshot.sqlite == (
-        "console/auth.db", "console/db_v2.sqlite3", "server/db_v2.sqlite3", "config/cross-seed.db")
+    # one database per container plus the console's sign-in database; declaring them keeps the app running
+    assert M.snapshot.sqlite == ("console/auth.db", "console/db_v2.sqlite3", "server/db_v2.sqlite3")
     assert M.snapshot.stop is False

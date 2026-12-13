@@ -445,6 +445,26 @@ def _is_sqlite(path: str, size: int) -> bool:
         return False
 
 
+def _copy_readable(dest: str) -> bool:
+    """Return True when the copy reads end to end and its schema page parses.
+
+    A check that could not run is only accepted when the file itself is sound: an I/O fault on the
+    staging disk must still stop the app rather than archive an unreadable copy.
+    """
+    try:
+        with open(dest, "rb") as f:
+            while f.read(1 << 20):
+                pass
+        c = sqlite3.connect(dest)
+        try:
+            c.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        finally:
+            c.close()
+    except (OSError, sqlite3.Error):
+        return False
+    return True
+
+
 def online_copy(source: str, dest: str) -> str:
     """Copy a database with the online backup API and run ``quick_check`` on the copy.
 
@@ -463,8 +483,8 @@ def online_copy(source: str, dest: str) -> str:
                 src.backup(dst, pages=-1)
                 try:
                     ok = dst.execute("PRAGMA quick_check").fetchone()[0]
-                except sqlite3.OperationalError:  # the check could not run, the copy itself did
-                    return "unavailable"
+                except sqlite3.OperationalError:  # the check could not run
+                    return "unavailable" if _copy_readable(dest) else ""
                 return "ok" if ok == "ok" else ""
             finally:
                 dst.close()
@@ -543,6 +563,21 @@ def same(first):
     return now.get(NAME) == WANT and WANT in ids and all(i in ours for i in ids)
 
 
+def readable():
+    try:
+        with open(DEST, "rb") as f:
+            while f.read(1 << 20):
+                pass
+        c = sqlite3.connect(DEST)
+        try:
+            c.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        finally:
+            c.close()
+    except (OSError, sqlite3.Error):
+        return False
+    return True
+
+
 def main():
     first = pinned()
     if first.get(NAME) != WANT:
@@ -558,7 +593,9 @@ def main():
                     return {"result": "swapped"}
                 try:
                     check = dst.execute("PRAGMA quick_check").fetchone()[0]
-                except sqlite3.OperationalError:  # the check could not run, the copy itself did
+                except sqlite3.OperationalError:  # the check could not run
+                    if not readable():
+                        return {"result": "failed"}
                     check = "unavailable"
                 return {"result": "ok", "quick_check": check}
             finally:
@@ -609,7 +646,7 @@ def _pinned_copy(dirs: _Dirs, e: _Entry, dest: str, say: Callable[[str], None]) 
     try:
         pfd = dirs.fd(parent)
     except FileNotFoundError:
-        return False
+        return ""
     except OSError as err:
         if err.errno not in _SWAPPED:
             raise
@@ -624,7 +661,7 @@ def _pinned_copy(dirs: _Dirs, e: _Entry, dest: str, say: Callable[[str], None]) 
 
     first = ident()
     if first is None:
-        return False
+        return ""
     if first != want:
         raise _Swapped(e.rel)
     try:
