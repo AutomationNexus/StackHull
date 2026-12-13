@@ -10,6 +10,7 @@ import pytest
 from _dns_helpers import PANEL, TOKEN, V4, Z, Zone, client, contents, go, proven, setup, tag
 from _forward_helpers import A6, Host, widen
 
+from stackhull.core import naming
 from stackhull.core.jobs import JobEvent
 from stackhull.core.scheduler import Interval
 from stackhull.dns import reconcile, store
@@ -307,7 +308,7 @@ def test_nothing_secret_reaches_logs_activity_or_state(rt, monkeypatch, caplog):
     assert len(rows) == 3 and lines
     for secret in (TOKEN, Z, V4, A6, "198.51.100.9", "2001:db8"):
         assert secret not in text, secret
-    assert "cs.<zone>" in text or "old.<zone>" in text
+    assert f"{naming.PANEL_HOST_DEFAULT}.<zone>" in text or "old.<zone>" in text
 
 
 # -- job, schedule, triggers ---------------------------------------------------------------------------------

@@ -15,6 +15,7 @@ from _dns_helpers import PANEL, Z, Zone, go, setup
 from _forward_helpers import A6, widen
 from _panel_helpers import install
 
+from stackhull.core import naming
 from stackhull.dns import lan, reconcile, store
 from stackhull.dns.desired import DesiredSet
 from stackhull.dns.facts import Facts
@@ -353,9 +354,10 @@ def test_a_failed_legacy_delete_keeps_that_pair_in_the_ledger(rt, monkeypatch):
 def test_a_foreign_plain_rewrite_at_the_same_domain_is_a_conflict_and_no_rule_is_written(rt, agh):
     agh.live = [(PANEL, "10.0.0.200")]
     res = lan.sync_rewrites(rt, survey=survey(want(PANEL)))
-    assert res.conflicts == ["cs.<zone>"] and res.added == 0 and agh.writes() == []
+    masked = f"{naming.PANEL_HOST_DEFAULT}.<zone>"
+    assert res.conflicts == [masked] and res.added == 0 and agh.writes() == []
     assert agh.live == [(PANEL, "10.0.0.200")] and agh.rules == []
-    assert last(rt)["conflicts"] == ["cs.<zone>"] and Z not in json.dumps(last(rt))
+    assert last(rt)["conflicts"] == [masked] and Z not in json.dumps(last(rt))
 
 
 def test_review_mode_writes_nothing(rt, agh):

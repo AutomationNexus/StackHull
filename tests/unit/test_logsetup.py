@@ -18,7 +18,7 @@ NAMES = ("", "uvicorn", "uvicorn.error", "uvicorn.access")
 def _restore_logging(monkeypatch):
     saved = {n: (list(lg.handlers), lg.level, lg.propagate) for n in NAMES for lg in [logging.getLogger(n)]}
     last_resort = logging.lastResort
-    monkeypatch.delenv("CS_LOG_LEVEL", raising=False)
+    monkeypatch.delenv(logsetup.LOG_LEVEL_ENV, raising=False)
     monkeypatch.delenv("JOURNAL_STREAM", raising=False)
     redaction.register_secret_value(SECRET)
     logsetup.reset_limits()
@@ -97,14 +97,14 @@ def test_secret_registered_later_is_masked(capsys):
 
 
 def test_level_override(monkeypatch, capsys):
-    monkeypatch.setenv("CS_LOG_LEVEL", "DEBUG")
+    monkeypatch.setenv(logsetup.LOG_LEVEL_ENV, "DEBUG")
     configure_logging(level="WARNING")
     assert logging.getLogger().level == logging.DEBUG
-    monkeypatch.setenv("CS_LOG_LEVEL", "bogus")
+    monkeypatch.setenv(logsetup.LOG_LEVEL_ENV, "bogus")
     configure_logging(journald=False)
     assert logging.getLogger().level == logging.INFO
-    assert "invalid CS_LOG_LEVEL" in capsys.readouterr().err
-    monkeypatch.delenv("CS_LOG_LEVEL")
+    assert f"invalid {logsetup.LOG_LEVEL_ENV}" in capsys.readouterr().err
+    monkeypatch.delenv(logsetup.LOG_LEVEL_ENV)
     configure_logging(level="WARNING")
     assert logging.getLogger().level == logging.WARNING
 
@@ -164,11 +164,11 @@ def test_a_bad_format_string_does_not_print_raw_args(capsys):
 
 def test_invalid_level_uses_the_callers_level_and_warns_once(monkeypatch, capsys):
     monkeypatch.setattr(logsetup, "_warned_level", False)
-    monkeypatch.setenv("CS_LOG_LEVEL", "bogus")
+    monkeypatch.setenv(logsetup.LOG_LEVEL_ENV, "bogus")
     configure_logging(level="WARNING", journald=False)
     assert logging.getLogger().level == logging.WARNING
     configure_logging(level="WARNING", journald=False)
-    assert capsys.readouterr().err.count("invalid CS_LOG_LEVEL") == 1
+    assert capsys.readouterr().err.count(f"invalid {logsetup.LOG_LEVEL_ENV}") == 1
 
 
 def test_handler_follows_the_current_stderr(capsys):
@@ -306,7 +306,7 @@ def test_warn_limited_names_the_caller(caplog):
 
 
 def test_debug_level_keeps_websocket_frame_loggers_at_info(monkeypatch):
-    monkeypatch.setenv("CS_LOG_LEVEL", "DEBUG")
+    monkeypatch.setenv(logsetup.LOG_LEVEL_ENV, "DEBUG")
     configure_logging()
     assert logging.getLogger().isEnabledFor(logging.DEBUG)
     assert logging.getLogger("stackhull.x").isEnabledFor(logging.DEBUG)
@@ -316,7 +316,7 @@ def test_debug_level_keeps_websocket_frame_loggers_at_info(monkeypatch):
 
 
 def test_a_level_above_info_still_wins_for_the_frame_loggers(monkeypatch):
-    monkeypatch.setenv("CS_LOG_LEVEL", "ERROR")
+    monkeypatch.setenv(logsetup.LOG_LEVEL_ENV, "ERROR")
     configure_logging()
     assert not logging.getLogger("uvicorn.error").isEnabledFor(logging.WARNING)
 

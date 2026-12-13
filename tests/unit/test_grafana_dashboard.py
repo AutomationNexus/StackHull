@@ -15,8 +15,8 @@ from stackhull.apps.registry import Registry
 from stackhull.core import naming
 from stackhull.render.files import load_templates, render_files
 
-PROVIDER = "dashboards/cs.yml"
-DASHBOARD = "dashboards/cs/hull-overview.json"
+PROVIDER = f"dashboards/{naming.GRAFANA_PROVIDER_FILE}"
+DASHBOARD = f"{naming.GRAFANA_DIR}/hull-overview.json"
 VARIABLES = {"ds_prom": ("prometheus", "${ds_prom}"), "ds_loki": ("loki", "${ds_loki}")}
 # Grafana's named colours, and the one neutral grey of the "Scrape targets" base step (an empty panel must not look red)
 COLOURS = {"green", "red", "yellow", "blue", "orange", "#6E7681"}

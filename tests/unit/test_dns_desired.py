@@ -8,6 +8,7 @@ import pytest
 from _forward_helpers import A6, Host, bind, widen, with_domain
 from _panel_helpers import install
 
+from stackhull.core import naming
 from stackhull.dns import desired, store
 from stackhull.dns import facts as F
 from stackhull.dns.families import families_for
@@ -15,7 +16,7 @@ from stackhull.lifecycle import external_routes, switch_state
 from stackhull.net import forward
 
 V4, Z = "192.0.2.50", "example.com"
-PANEL = f"cs.{Z}"
+PANEL = f"{naming.PANEL_HOST_DEFAULT}.{Z}"
 OK, NO, UNK = {(443, "tcp"): "ok"}, {(443, "tcp"): "no"}, {(443, "tcp"): "unknown"}
 
 

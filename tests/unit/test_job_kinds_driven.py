@@ -26,7 +26,7 @@ from stackhull.apps import stalwart_exchange as sx
 from stackhull.apps.generation_upgrade import Provider, Report, state
 from stackhull.certs import jobs as cert_jobs
 from stackhull.certs import preflight as cert_preflight
-from stackhull.core import jobs
+from stackhull.core import jobs, naming
 from stackhull.lifecycle import install, records, redeploy
 from stackhull.migrate import jobs as migrate_jobs
 from stackhull.net import forward
@@ -327,7 +327,8 @@ def test_a_forward_check_resolves_each_target_and_counts_it_inconclusive_without
     log = d.ok("net.forward_check", actor="scheduler")
     assert "could not run" not in log  # the job swallows errors: prove the check itself completed
     assert "forward check: 2 target(s), 2 open, 0 newly verified, 0 broken, 2 inconclusive" in log
-    assert asked == ["cs.example.com", "cs.example.com", "example.com"]  # both edge ports, then the apex
+    panel = f"{naming.PANEL_HOST_DEFAULT}.example.com"
+    assert asked == [panel, panel, "example.com"]  # both edge ports, then the apex
     assert touched == []  # with no address there is nothing to connect to
 
 
@@ -373,7 +374,7 @@ def test_a_self_update_job_refuses_a_version_that_is_not_higher(world):
 def test_a_backup_job_writes_a_set_that_the_verify_job_reads_back(world):
     d = world()
     log = d.ok("backup.run")
-    assert "sqlite manager cs.db: method=online quick_check=ok" in log
+    assert f"sqlite manager {naming.DB_FILE}: method=online quick_check=ok" in log
     set_id = d.rt.db.connection().execute("SELECT id FROM backups").fetchone()["id"]
     assert "all 1 archive(s) verified" in d.ok("backup.verify", {"set": set_id})
 
@@ -407,8 +408,9 @@ def test_a_cert_issue_job_prepares_the_edge_and_stops_at_the_dns_preflight(world
         cert_preflight.dns_preflight, resolver=lambda name: asked.append(name) or []))
     d = world(shipped=("traefik",))
     log = d.refused("cert.issue", {}, "DNS preflight failed")
-    assert "-- install traefik" in log and "cs.example.com has no A or AAAA record" in log
-    assert asked == ["cs.example.com"]
+    panel = f"{naming.PANEL_HOST_DEFAULT}.example.com"
+    assert "-- install traefik" in log and f"{panel} has no A or AAAA record" in log
+    assert asked == [panel]
 
 
 @drives("app.remove")
