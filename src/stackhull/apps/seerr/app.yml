@@ -18,6 +18,10 @@ containers:
     web_port: 5055
     mounts:
       - { kind: config, subpath: config, target: /app/config }
+settings:
+  - { key: log_level, env: LOG_LEVEL, type: enum, default: debug,
+      choices: [error, warn, info, http, verbose, debug, silly], label: Log level,
+      help: "The app's own default is debug, the most verbose level before silly; info keeps the log useful." }
 capabilities: [vpn]
 exposure: { default: domain, allowed: [internal, lan, domain] }
 auth: { default: app, allowed: [app] }

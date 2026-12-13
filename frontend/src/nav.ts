@@ -6,8 +6,8 @@
 import type { ComponentType, SVGProps } from 'react'
 import {
   Activity, Bell, BellRing, Blocks, Box, CircleCheck, ClipboardList, Database, Download, FileText, Globe, HardDrive, Import, Info, Key,
-  LayoutDashboard, LayoutGrid, Link, Network, Package, RefreshCw, Route, ScrollText, ShieldCheck, Signpost,
-  Trash2, Waypoints,
+  LayoutDashboard, LayoutGrid, Link, Network, Package, RefreshCw, Route, ScrollText, Settings, ShieldCheck,
+  Signpost, Trash2, Waypoints,
 } from './components/ui/icons'
 
 /** A vendored Lucide icon: 16 px by default, decorative unless the caller labels it. */
@@ -38,6 +38,7 @@ const ENTRIES: readonly (readonly [string, string, string, NavIcon])[] = [
   ['/settings/domain', 'Domain & certs', 'Networking', Globe],
   ['/settings/dns', 'DNS', 'Networking', Signpost],
   ['/settings/external-routes', 'External routes', 'Networking', Route],
+  ['/settings/general', 'General', 'Settings', Settings],
   ['/settings/storage', 'Storage', 'Settings', HardDrive],
   ['/settings/backups', 'Backups', 'Settings', Database],
   ['/settings/updates', 'Updates', 'Settings', Download],

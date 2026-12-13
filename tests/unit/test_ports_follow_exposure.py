@@ -20,6 +20,7 @@ from _ports_helpers import BIND_OPTIONS, BOUND, DECLARED, HPORT, OPERATOR, bind_
 from _render_helpers import SETTINGS, ctx, digest
 
 import stackhull
+from stackhull.apps.manifest import resolved_port
 from stackhull.apps.registry import Registry
 from stackhull.core.settings import Settings
 from stackhull.lifecycle import exposure_default as ed
@@ -36,9 +37,20 @@ SHARED_VPN = {"enabled": True}
 
 
 def declared(m):
-    """Return the manifest's ``default_host`` ports: the list every exposure published earlier."""
-    return {(key, p.container, p.proto, p.default_host) for key, spec in m.all_containers.items()
-            for p in spec.ports if p.default_host is not None}  # fmt: skip
+    """Return the manifest's published ports: the list every exposure published earlier.
+
+    A setting-linked p2p port seeds its host bind at the setting's default number (the value with no stored option).
+    """
+    out = set()
+    for key, spec in m.all_containers.items():
+        for p in spec.ports:
+            cport = resolved_port(m, key, p)
+            if cport is None:
+                continue
+            host = cport if p.setting is not None else p.default_host
+            if host is not None:
+                out.add((key, cport, p.proto, host))
+    return out
 
 
 def web(m):

@@ -1754,7 +1754,7 @@ def check_wildcard_published(ctx: CheckContext) -> CheckResult | None:
         if m is not None and mine:
             group = opts.get("vpn")
             if vpn.is_shared(group if isinstance(group, dict) else None):
-                held = alloc.p2p_ports(m)
+                held = alloc.p2p_ports(m, opts)
                 p2p += [r for r in mine if mkey(r) in held]
         main = m.all_containers.get("main") if m is not None and m.group == "custom" else None
         if main is not None and main.network_mode == "host":

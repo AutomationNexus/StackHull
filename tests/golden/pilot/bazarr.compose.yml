@@ -9,13 +9,14 @@ services:
     environment:
       PGID: '911'
       PUID: '911'
+      TZ: Etc/UTC
       UMASK: '002'
     image: lscr.io/linuxserver/bazarr@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: bazarr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:e5998c3408ce0b22c49fb0328a1ffa7144defb626263eb264db03d9a7dcb8794
+      io.stackhull.render-hash: sha256:10044ea788d3e677217426463d46855017f3683407235c0c326b779115bfd5f7
       io.stackhull.rev: '1'
       io.stackhull.service: bazarr
       io.stackhull.tag: v1.6.2-ls375

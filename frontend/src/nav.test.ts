@@ -23,6 +23,7 @@ test('the nav is 27 entries in six sections, in table order', () => {
     { path: '/settings/domain', label: 'Domain & certs', section: 'Networking' },
     { path: '/settings/dns', label: 'DNS', section: 'Networking' },
     { path: '/settings/external-routes', label: 'External routes', section: 'Networking' },
+    { path: '/settings/general', label: 'General', section: 'Settings' },
     { path: '/settings/storage', label: 'Storage', section: 'Settings' },
     { path: '/settings/backups', label: 'Backups', section: 'Settings' },
     { path: '/settings/updates', label: 'Updates', section: 'Settings' },

@@ -26,7 +26,7 @@ from stackhull.core.jobs import JobConflict, JobContext, register_kind
 from stackhull.core.redaction import redact
 from stackhull.core.scheduler import Interval
 from stackhull.lifecycle import alloc, records, sidecar_net, stack_net, vpn_listeners
-from stackhull.apps.manifest import DockerProbe
+from stackhull.apps.manifest import DockerProbe, resolved_port
 from stackhull.lifecycle.health import (POLL_S, _started_key, HealthGateFailed, _fail, _one, container_name, gluetun_name,
                                                health_gate, in_tunnel, namespace_gone, namespace_stale, old_gluetun,
                                                on_old_gluetun, on_shared, running, tunnel_ok)  # fmt: skip
@@ -121,8 +121,13 @@ def member_problems(rt: Any, m: Any, options: dict[str, Any]) -> list[tuple[str,
     out: list[tuple[str, str]] = []
     if bad := vpn.shared_problems(group(rt), set_fields(rt.secrets).__contains__):
         out.append(("vpn.mode", f"the shared VPN is not set up yet ({bad[0][0]} {bad[0][1]}); set it up first under Settings → Shared VPN"))
-    others = {a: vpn.main_ports(rt.registry.get(a), shared=True) for a in sorted(set(members(rt)) | set(deployed(rt))) if a != m.id}
-    return out + vpn.clashes(m, others) + address_problems(options)
+    others = {}
+    for a in sorted(set(members(rt)) | set(deployed(rt))):
+        if a == m.id:
+            continue
+        rec = records.get_app(rt.db, a)
+        others[a] = vpn.main_ports(rt.registry.get(a), shared=True, options=rec.options if rec else None)
+    return out + vpn.clashes(m, others, options) + address_problems(options)
 
 
 def address_problems(options: dict[str, Any]) -> list[tuple[str, str]]:
@@ -195,7 +200,7 @@ def member_pending(rt: Any, app_id: str) -> bool:
     rows = rt.db.connection().execute("SELECT * FROM ports WHERE app_id = ? AND container = 'main'", (app_id,))
     have = [HostBind(r["proto"], r["host_port"], r["family"], r["host_ip"], "main", r["container_port"]) for r in rows]
 
-    p2p = alloc.p2p_ports(rt.registry.get(app_id))  # never published on the tunnel; a stale row is not a pending change
+    p2p = alloc.p2p_ports(rt.registry.get(app_id), app.options)  # never published on the tunnel; a stale row is not a pending change
 
     def keys(binds: Any) -> set[tuple[Any, ...]]:
         return {(b.proto, b.host_port, b.family, b.ip(), b.container_port) for b in binds
@@ -661,7 +666,9 @@ def _seen(rt: Any, app_id: str) -> tuple[Any, ...] | None:
         m = running(rt, rt.registry.get(app_id))
     except Exception:  # an app without a manifest has no route or link to follow
         return None
-    return (m.http_port, tuple(sorted(p.container for p in m.containers.main.ports)),
+    rec = records.get_app(rt.db, app_id)
+    ports = (resolved_port(m, "main", p, rec.options if rec else None) for p in m.containers.main.ports)
+    return (m.http_port, tuple(sorted(port for port in ports if port is not None)),
             tuple(sorted({p.port for p in m.provides if p.port})))  # fmt: skip
 
 

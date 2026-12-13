@@ -109,7 +109,13 @@ def test_the_message_cache_is_not_backed_up_and_the_user_database_is_a_sqlite_sn
 
 def test_the_compose_has_the_serve_command_the_public_url_and_the_three_mounts(compose):
     assert compose["command"] == ["serve"] and compose["user"] == "911:911" and "ports" not in compose
-    assert compose["environment"] == {"NTFY_BASE_URL": "https://ntfy.example.com"}
+    assert compose["environment"] == {
+        "NTFY_BASE_URL": "https://ntfy.example.com",
+        "NTFY_ATTACHMENT_EXPIRY_DURATION": "3h", "NTFY_ATTACHMENT_FILE_SIZE_LIMIT": "15M",
+        "NTFY_ATTACHMENT_TOTAL_SIZE_LIMIT": "5G", "NTFY_CACHE_DURATION": "12h",
+        "NTFY_KEEPALIVE_INTERVAL": "45s", "NTFY_LOG_FORMAT": "text", "NTFY_LOG_LEVEL": "info",
+        "NTFY_VISITOR_REQUEST_LIMIT_BURST": "60", "NTFY_VISITOR_SUBSCRIPTION_LIMIT": "30",
+        "TZ": "Etc/UTC"}  # fmt: skip
     targets = {v["target"]: v for v in compose["volumes"]}
     assert targets["/var/lib/ntfy"]["source"].endswith("/config/ntfy/lib") and not targets["/var/lib/ntfy"]["read_only"]
     assert targets["/var/cache/ntfy"]["source"].endswith("/config/ntfy/cache")

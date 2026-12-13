@@ -60,8 +60,8 @@ def test_cursor_pages_through_everything_once(api):
         cursor = body["next_cursor"]
         if cursor is None:
             break
-    assert seen == sorted(seen, reverse=True) and len(seen) == len(set(seen)) == 9
-    assert ask(api, limit=9).json()["next_cursor"] is None
+    assert seen == sorted(seen, reverse=True) and len(seen) == len(set(seen)) == 10
+    assert ask(api, limit=10).json()["next_cursor"] is None
     assert ask(api, cursor="!!!").status_code == 422
 
 
@@ -69,7 +69,7 @@ def test_limit_default_and_cap(api):
     assert ask(api, limit=200).status_code == 200
     assert ask(api, limit=201).status_code == 422
     assert ask(api, limit=0).status_code == 422
-    assert len(ask(api).json()["items"]) == 9
+    assert len(ask(api).json()["items"]) == 10
 
 
 def test_out_of_range_cursor_and_times_are_422_not_500(api):

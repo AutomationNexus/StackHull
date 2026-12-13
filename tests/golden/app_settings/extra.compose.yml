@@ -12,13 +12,14 @@ services:
       FIXED: 'yes'
       LB_STRATEGY: session
       TUNED_API_KEY: ${HULL_SECRET__API_KEY:?missing}
+      TZ: Etc/UTC
       ZED: '1'
     image: ghcr.io/example/tuned@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: tuned
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:9248e7e1669f6c07814641e343d52f2e7b1a9c879572fe4f0d336938fb3b8f0c
+      io.stackhull.render-hash: sha256:6fa66ed2fcda81775c2868ed60154d7778b8d0f5db2691c2b255d435d4d31251
       io.stackhull.rev: '1'
       io.stackhull.service: tuned
       io.stackhull.tag: '1'

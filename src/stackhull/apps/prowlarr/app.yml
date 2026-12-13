@@ -42,6 +42,19 @@ sidecars:
     env:
       URL: "http://prowlarr:9696"
       PORT: "9707"
+settings:
+  - { key: log_level, env: PROWLARR__LOG__LEVEL, type: enum, choices: [trace, debug, info, warn, error, fatal], default: info,
+      label: Log level }
+  - { key: log_analytics, env: PROWLARR__LOG__ANALYTICSENABLED, type: bool, default: true, label: Send usage analytics,
+      help: The app's anonymous usage statistics; off keeps them on this host. }
+  - { key: log_rotate, env: PROWLARR__LOG__ROTATE, type: int, min: 1, max: 366, default: 7, label: Log files kept (days) }
+  - { key: log_size_limit, env: PROWLARR__LOG__SIZELIMIT, type: int, min: 0, max: 100, default: 1,
+      label: Log size limit (MB), help: 0 switches the size limit off and rotation keeps only the day count. }
+  - { key: log_db, env: PROWLARR__LOG__DBENABLED, type: bool, default: false, label: Log database queries }
+  - { key: update_automatically, env: PROWLARR__UPDATE__AUTOMATICALLY, type: bool, default: true, label: Update itself,
+      help: "StackHull pins the image and updates it, so this only lets the app's own updater act inside the container." }
+  - { key: instance_name, env: PROWLARR__APP__INSTANCENAME, type: string, max_length: 50, default: "Prowlarr",
+      label: Instance name, help: The name the app shows in its UI and browser title. }
 exposure: { default: domain, allowed: [internal, lan, domain] }
 auth: { default: app, bypass_paths: [/api, /ping] }
 own_login: true

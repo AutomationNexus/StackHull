@@ -4,6 +4,39 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 1.3.0
+
+- New: a Settings tab for every app with the tuneables the catalog documents — log levels and rotations,
+  update checks, defender limits, browser and scrape controls, attachment and session limits, and more;
+  `docs/settings-catalog.md` lists every app. Defaults are today's values, so nothing changes until you edit
+  one, and a change reaches the container on that app's next redeploy.
+- New: qBittorrent's torrent listen port is a setting; change it and the published port moves with it on the
+  next redeploy. It is never published while the app is on the shared VPN.
+- New: Settings → General → time zone, defaulting to the host's own zone and rendered into every app container
+  as `TZ`. Several apps show a pending redeploy because their rendered output changed; run `hull redeploy <app>`
+  when convenient (app data is untouched).
+- New: the generated settings catalog records, per app, which variables are settings, which StackHull owns, and
+  the image tag last reviewed against the upstream reference.
+
+## 1.2.0
+
+- Rename: the command is `hull` now, and the old two-letter tag is gone from every name StackHull writes. On
+  the first start after the update the service moves the Docker objects, stack networks, command links and
+  recorded values that still carry it, in one journalled pass that resumes after a restart midway. Docker has
+  no rename, so affected containers and networks are recreated. `hull migrate-host` previews the plan without
+  changing anything; `hull doctor` reports what it finds afterwards.
+- You will be signed out of the panel once (the session cookie follows the tag). The old `CS_STATE_DIR` and a
+  custom old `state_dir` still resolve; re-set any old-prefix variables a service file set outside StackHull.
+- Rolling back with `hull self-update --rollback` to a release from before the rename is refused by name —
+  restore the pre-update database backup by hand instead. A failed update that rolls back onto this release
+  is unaffected.
+- New: every app accepts extra environment variables, from the panel (Settings → Extra environment variables)
+  and from `hull app settings <app> --env NAME=VALUE` (`--secret` keeps the value out of view). Names StackHull
+  sets itself are refused with the reason.
+- Fixed: `hull doctor` names the stale command links it finds, `hull app settings` explains an app with no
+  declared settings instead of printing nothing, and the rename never points a command link at an entry point
+  the release does not ship.
+
 ## 1.1.2
 
 - Fixed: a BetterDesk backup no longer stops the app. Its three SQLite databases are declared, so the

@@ -22,6 +22,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator
 
 from stackhull.core import naming
+from stackhull.apps.manifest import resolved_port
 
 log = logging.getLogger(__name__)
 
@@ -471,9 +472,17 @@ def moves(m: Any, options: Mapping[str, Any] | None) -> dict[int, int]:
 def effective(m: Any, options: Mapping[str, Any] | None) -> Any:
     """Return the manifest as the app runs with ``options``: on the shared VPN, its fixed alternate ports.
 
+    A setting-linked main port is resolved first (its stored setting value, else the default); the shared
+    VPN's ``vpn_shared.ports`` moves then apply to the static main ports only (a p2p setting port is never moved).
     Everything that uses a main port reads this one: the render, the probes, the route, links and the
     login check. Without a move it is ``m`` itself, so nothing else changes.
     """
+    main = m.containers.main
+    if any(p.setting is not None for p in main.ports):  # freeze the setting value into the port number
+        ports = tuple(p if p.setting is None else p.model_copy(
+            update={"container": resolved_port(m, "main", p, options)}) for p in main.ports)  # fmt: skip
+        m = m.model_copy(update={"containers": m.containers.model_copy(
+            update={"main": main.model_copy(update={"ports": ports})})})  # fmt: skip
     mv = moves(m, options)
     if not mv:
         return m
@@ -488,7 +497,8 @@ def effective(m: Any, options: Mapping[str, Any] | None) -> Any:
         "web_port": port(main.web_port), "env": {**main.env, **m.vpn_shared.env},
         **({"command": (*(main.command or ()), *args)} if args else {}),
         "listens": tuple(port(p) for p in main.listens),
-        "ports": tuple(p.model_copy(update={"container": port(p.container)}) for p in main.ports),
+        "ports": tuple(p if p.setting is not None else p.model_copy(update={"container": port(p.container)})
+                       for p in main.ports),
         **({"image_healthcheck": check} if check else {})})  # fmt: skip
     moved: dict[str, Any] = {}
     for kind in ("http", "tcp"):  # a manifest may carry both: the tunnel moves the port of each main probe
@@ -505,14 +515,19 @@ def effective(m: Any, options: Mapping[str, Any] | None) -> Any:
         "vpn_shared": None})  # fmt: skip
 
 
-def main_ports(m: Any, shared: bool = False) -> set[int]:
-    """Return the ports the app's main container listens on (its namespace's ports); ``shared``: on the shared VPN."""
-    mv = moves(m, {"vpn": {"enabled": True}}) if shared else {}
-    if mv:
-        m = effective(m, {"vpn": {"enabled": True}})
+def main_ports(m: Any, shared: bool = False, options: Mapping[str, Any] | None = None) -> set[int]:
+    """Return the ports the app's main container listens on (its namespace's ports); ``shared``: on the shared VPN.
+
+    A setting-linked p2p port is resolved from ``options`` (stored value, else its default).
+    """
+    opts = {**(options or {}), "vpn": {"enabled": True}} if shared else None
+    mv = moves(m, opts) if shared else {}
+    if shared:
+        m = effective(m, opts)
     main = m.containers.main
     # a provide served by a sidecar (the exporter) is in the sidecar's own namespace, never main's
-    ports = {p.container for p in main.ports} | set(main.listens) | {p.port for p in m.provides if p.port and not p.container}
+    ports = {port for p in main.ports if (port := resolved_port(m, "main", p, options)) is not None}
+    ports |= set(main.listens) | {p.port for p in m.provides if p.port and not p.container}
     ports |= {p for p in (main.web_port, m.http_port) if p}
     probe_ports = {p.port for p in m.health.probes()
                    if getattr(p, "container", None) == "main" and getattr(p, "port", None)}  # fmt: skip
@@ -531,9 +546,10 @@ def unsupported(m: Any) -> str | None:
     return m.vpn_unsupported or f"{m.id} does not support a VPN"
 
 
-def clashes(m: Any, others: Mapping[str, set[int]]) -> list[tuple[str, str]]:
+def clashes(m: Any, others: Mapping[str, set[int]], options: Mapping[str, Any] | None = None
+            ) -> list[tuple[str, str]]:  # fmt: skip
     """Return the ports ``m`` would share with another member of the one shared namespace."""
-    mine = main_ports(m, shared=True)
+    mine = main_ports(m, shared=True, options=options)
     return [("vpn.mode", f"port {p} is also used by {other}, which is on the shared VPN; {m.id} cannot join it: "
                          "use the app's alternate port (vpn_shared.ports) or turn this app's VPN off")
             for other, ports in sorted(others.items()) for p in sorted(mine & ports)]  # fmt: skip
@@ -543,7 +559,8 @@ def _errors(exc: ValidationError) -> list[tuple[str, str]]:
     return [(".".join(["vpn", *map(str, e["loc"])]), e["msg"]) for e in exc.errors()]  # e["input"] is never echoed
 
 
-def problems(m: Any, group: Mapping[str, Any], attached: bool) -> list[tuple[str, str]]:
+def problems(m: Any, group: Mapping[str, Any], attached: bool,
+             options: Mapping[str, Any] | None = None) -> list[tuple[str, str]]:  # fmt: skip
     """Return ``(path, message)`` for everything wrong with this app's merged ``vpn`` group.
 
     The tunnel is the shared one, checked by ``shared_problems``; only the namespace rules (no extra
@@ -561,7 +578,7 @@ def problems(m: Any, group: Mapping[str, Any], attached: bool) -> list[tuple[str
     if attached:
         out.append(("vpn", "a VPN-routed app cannot join extra networks; remove its network.attach entries"))
     # a reserved port moves gluetun's listeners instead; 53 and the moved ones stay gluetun's
-    for port in sorted(main_ports(m, True) & (MOVED_PORTS | {DNS_PORT})):
+    for port in sorted(main_ports(m, True, options) & (MOVED_PORTS | {DNS_PORT})):
         out.append(("vpn", f"port {port} is used by the gluetun sidecar; {m.id} cannot be routed through it"))
     return out
 

@@ -18,6 +18,10 @@ containers:
     env: { AUTH: "on" }
     mounts:
       - { kind: config, subpath: config, target: /config }
+settings:
+  - { key: bulletin_url, env: PROFILARR_BULLETIN_URL, type: string, label: Bulletin feed URL,
+      default: https://raw.githubusercontent.com/Dictionarry-Hub/bulletin/main,
+      help: Base URL of the announcements feed and release manifest. Leave the default unless the bulletin is self-hosted. }
 capabilities: [vpn]
 exposure: { default: domain, allowed: [internal, lan, domain] }
 auth: { default: app }

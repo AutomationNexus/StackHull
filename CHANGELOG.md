@@ -6,10 +6,107 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-13
+
+The settings release: the tuneables the catalog had fixed in code are typed settings with their
+upstream defaults, a generated catalog documents every variable a manifest declares, qBittorrent's
+listen port can finally change (and moves the published port with it), and every app container runs
+in the system time zone. There is no database migration. Several apps show a pending redeploy after
+the update because their rendered output now carries `TZ` and the new settings defaults; app data is
+untouched, and each app picks the new rendering up on its next redeploy.
+
+### Upgrade notes
+
+- Nothing that ran before the update changes behaviour on its own: every setting defaults to the
+  value the release pinned in code, so an app's environment is the same except for `TZ`, which now
+  carries the host's own zone instead of the container image's UTC default. Change a setting in the
+  panel's Settings tab or with `hull app settings <app>`; it reaches the container on that app's
+  next redeploy, and it never changes the app's stored data.
+
+### Added
+
+- A per-app settings catalog (`docs/settings-catalog.md`, generated from the manifests): every
+  variable a manifest declares is either a typed setting or a recorded constant, and each app
+  records the image tag whose upstream environment reference was reviewed — an image bump fails
+  the unit tier until the new tag is reviewed.
+- Settings (panel Settings tab; `hull app settings <app>`):
+  - the four Servarr apps (radarr, sonarr, lidarr, prowlarr): log level, analytics, automatic
+    updates, instance theme and name;
+  - autobrr: log level/size/backups, update check, profiling, metrics;
+  - immich: log level/format, the setup wizard toggle (turn it off once the admin exists), ML model
+    TTL/workers/timeout/arena;
+  - ntfy: log level/format, cache and keepalive, attachment limits, visitor limits;
+  - trawl: intercepting proxy, browser pool, scrape deadline, named sessions, first-tier transport;
+  - flaresolverr: log level, HTML logging, captcha solver, headless, media, wait timeout,
+    Prometheus, browser language;
+  - betterdesk: enrollment mode, relay, P2P first, signal rate limit, peer timeout, session idle;
+  - better-ccflare: model and pricing refresh, offline pricing, auto-vacuum, usage polling, stream
+    timeout, pool-exhausted status, daily spend alert, on top of the existing fourteen;
+  - vaultwarden: sign-ups, invitations, sends, verification, push, WebSocket, trash retention;
+  - sftpgo: the brute-force defender's five knobs, idle timeout, connections per address;
+  - grafana: sign-ups, analytics (three), versions kept, default theme;
+  - wizarr: rate limit, session lifetime/threshold/cookie, gunicorn workers;
+  - heimdall (internal requests, locale), alloy (GOGC), portainer (database compaction),
+    profilarr (bulletin URL), seerr (log level), snappymail (upload/memory limits, start tracing),
+    stash (external host), maintainerr (Sportarr-only), firefox and chrome (command-line
+    arguments), byparr (log level), cortendesk (update check), paperless (mail fetch schedule),
+    qbittorrent (torrent listen port), wg-easy (initial setup).
+- A global time zone (Settings → General), defaulting to the host's own, rendered as `TZ` into
+  every app container so app logs and schedules agree with the host clock.
+- Manifest port rows may follow an integer setting (`setting: <key>`): the value drives the
+  container port and the advertised port and, off the shared VPN, the published host port;
+  collision checks see the resolved number, and a value that would collide is refused when it is
+  saved or the app redeployed.
+
+## [1.2.0] - 2026-12-13
+
+The rename release: the command is now `hull` and the old two-letter tag is gone from every name
+StackHull writes — the command links, the Docker containers and networks, the stack networks, the
+environment prefix (`HULL_…`) and the stored state files. A host that ran an earlier release is
+moved to the new names in one journalled pass the service performs itself on its first start.
+Every app also accepts operator environment variables now. No new database migration; app data is
+untouched.
+
+### Upgrade notes
+
+- The primary command is `hull` (`/usr/local/bin/hull`, linked to `/opt/stackhull/current/bin/stackhull`),
+  with `stackhull` kept as the long form. The old command links, the Docker objects created under the
+  old prefix, the stack networks, the recorded values that carry the old prefix and every managed file
+  inside the apps that names it are moved once, on the first start after the update. The pass is
+  journalled and resumes from where it stopped if the host restarts midway. Docker has no rename
+  operation, so the affected containers and networks are recreated.
+- `hull migrate-host` previews that pass: it opens the database read-only and prints every action,
+  with anything that needs a decision marked blocked — while an action is blocked the first start
+  changes nothing, and `hull doctor` reports the same state.
+- Panel sessions end with the update (the session cookie follows the tag), and any `HULL_*`/old-prefix
+  variables a service file set outside StackHull's own configuration are expected to be re-set. The
+  state directory is the exception: the old `CS_STATE_DIR`, and a custom `state_dir` written in the
+  old config file, both still resolve.
+- `hull self-update --rollback` to a release from before the rename is refused by name: that version
+  would open the old state path and come up empty. Restore the pre-update database backup by hand
+  instead. A failed self-update that rolls back onto this same release is unaffected.
+
+### Added
+
+- Every app accepts extra environment variables, from the panel (Settings → Extra environment
+  variables) and the CLI (`hull app settings <app> --env NAME=VALUE`; `--secret` keeps the value in
+  the secret store and never shows it again). A name StackHull sets itself is refused with the
+  reason, because the app's wiring, probes and routes read that same value.
+- `hull migrate-host` prints the one-time host-rename plan without changing anything.
+
 ### Changed
 
 - The authenticator issuer stays `Stackhull`; an authenticator enrolled before a display rename of the
   product keeps its label, with no re-enrolment needed.
+
+### Fixed
+
+- `hull doctor` names the stale command links it finds and the target they point at, instead of only
+  reporting that some exist.
+- `hull app settings <app>` on an app with no declared settings lists that fact and names the extra
+  environment mechanism instead of printing nothing.
+- The host migration never re-points a command link at an entry point the release does not ship, and a
+  broken install keeps a working old link.
 
 ## [1.1.2] - 2026-12-12
 
@@ -494,7 +591,8 @@ Polish found by the 1.0.0 fresh-install smoke test. No migrations, no pin change
   wheel or version): it no longer waits out the full result-poll timeout for a result
   file that a pre-swap refusal never writes.
 
-[Unreleased]: https://github.com/AutomationNexus/StackHull/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/AutomationNexus/StackHull/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/AutomationNexus/StackHull/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/AutomationNexus/StackHull/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/AutomationNexus/StackHull/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/AutomationNexus/StackHull/compare/v1.0.2...v1.1.0

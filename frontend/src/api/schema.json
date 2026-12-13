@@ -247,6 +247,9 @@
           "edge": {
             "$ref": "#/components/schemas/EdgeSettingsResponse"
           },
+          "general": {
+            "$ref": "#/components/schemas/GeneralSettingsResponse"
+          },
           "media": {
             "$ref": "#/components/schemas/MediaSettingsResponse"
           },
@@ -267,6 +270,7 @@
           }
         },
         "required": [
+          "general",
           "paths",
           "media",
           "network",
@@ -6627,6 +6631,64 @@
           "reason"
         ],
         "title": "GatedOffer",
+        "type": "object"
+      },
+      "GeneralSettings": {
+        "additionalProperties": false,
+        "description": "System-wide behaviour every app container inherits.",
+        "properties": {
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "title": "GeneralSettings",
+        "type": "object"
+      },
+      "GeneralSettingsPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          }
+        },
+        "title": "GeneralSettingsPatch",
+        "type": "object"
+      },
+      "GeneralSettingsResponse": {
+        "properties": {
+          "read_only": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Read Only",
+            "type": "array"
+          },
+          "read_only_reasons": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Read Only Reasons",
+            "type": "object"
+          },
+          "values": {
+            "$ref": "#/components/schemas/GeneralSettings"
+          }
+        },
+        "required": [
+          "values",
+          "read_only"
+        ],
+        "title": "GeneralSettingsResponse",
         "type": "object"
       },
       "GenerationPreflight": {
@@ -21617,6 +21679,62 @@
           }
         },
         "summary": "Put Edge Settings"
+      }
+    },
+    "/api/settings/general": {
+      "get": {
+        "description": "Return the general group.",
+        "operationId": "get_general_settings_api_settings_general_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeneralSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get General Settings"
+      },
+      "put": {
+        "description": "Patch the general group.",
+        "operationId": "put_general_settings_api_settings_general_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GeneralSettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeneralSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put General Settings"
       }
     },
     "/api/settings/media": {

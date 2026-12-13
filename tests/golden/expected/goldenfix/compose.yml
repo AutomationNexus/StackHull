@@ -21,6 +21,7 @@ services:
       PRICE: cost $$5 $${HOME}
       PUBLIC_URL: https://goldenfix.example.com
       PUID: '911'
+      TZ: Etc/UTC
       UMASK: '002'
     extra_hosts:
     - host.example=172.30.0.1
@@ -32,7 +33,7 @@ services:
       io.stackhull.app: goldenfix
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '2'
-      io.stackhull.render-hash: sha256:77cb1c4c94ea2d9bdd596ff7f8baa5099b9f1013b3e31b7b4709cb312006a689
+      io.stackhull.render-hash: sha256:a1c6ed34f69c6da1e7f16481eff6dba19f30dbe62a69820b806165d70e706d0c
       io.stackhull.rev: '3'
       io.stackhull.service: goldenfix
       io.stackhull.tag: '1.2'
@@ -90,12 +91,14 @@ services:
     cap_drop:
     - ALL
     container_name: hull-goldenfix-redis
+    environment:
+      TZ: Etc/UTC
     image: docker.io/library/redis@sha256:a581f4ca34a8edc7ede542b4242fa1ebf17d6e2efcae011701f16432ba42f118
     labels:
       io.stackhull.app: goldenfix
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '2'
-      io.stackhull.render-hash: sha256:77cb1c4c94ea2d9bdd596ff7f8baa5099b9f1013b3e31b7b4709cb312006a689
+      io.stackhull.render-hash: sha256:a1c6ed34f69c6da1e7f16481eff6dba19f30dbe62a69820b806165d70e706d0c
       io.stackhull.rev: '3'
       io.stackhull.service: goldenfix-redis
       io.stackhull.tag: '7'
@@ -125,12 +128,13 @@ services:
     container_name: hull-goldenfix-worker
     environment:
       GOLDEN_DB_PASS: ${HULL_SECRET__DB_PASS:?missing}
+      TZ: Etc/UTC
     image: ghcr.io/example/goldenfix-worker@sha256:f9f233da705c098c41e865fbe6fbab89d35b2ed47ec57e138bd7e69eb35ee6e3
     labels:
       io.stackhull.app: goldenfix
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '2'
-      io.stackhull.render-hash: sha256:77cb1c4c94ea2d9bdd596ff7f8baa5099b9f1013b3e31b7b4709cb312006a689
+      io.stackhull.render-hash: sha256:a1c6ed34f69c6da1e7f16481eff6dba19f30dbe62a69820b806165d70e706d0c
       io.stackhull.rev: '3'
       io.stackhull.service: goldenfix-worker
       io.stackhull.tag: latest

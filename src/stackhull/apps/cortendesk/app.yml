@@ -36,7 +36,9 @@ containers:
       CORTENDESK_ID_SERVER: "{{ app.group_fqdn ~ ':21116' if app.group_fqdn else '' }}"
       CORTENDESK_RELAY_SERVER: "{{ app.group_fqdn ~ ':21117' if app.group_fqdn else '' }}"
       CORTENDESK_ADMIN_USER: admin
-      CORTENDESK_UPDATE_CHECK: "false"
+settings:
+  - { key: update_check, env: CORTENDESK_UPDATE_CHECK, type: bool, default: false, label: Check for updates,
+      help: "StackHull pins and updates the image itself, so the app's own update check adds nothing." }
 exposure: { default: domain, allowed: [internal, lan, domain] }
 auth: { default: app }
 own_login: true

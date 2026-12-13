@@ -1,5 +1,6 @@
 """One scenario, run against the fake always and the real daemon when available."""
 
+import ipaddress
 import secrets
 import time
 
@@ -57,7 +58,11 @@ def test_docker_parity_scenario(kind, busybox, tmp_path):
             labels={MANAGED_LABEL: "true"},
         )
         assert net["EnableIPv6"] is True
-        assert {p["Subnet"] for p in net["IPAM"]["Config"]} == {v4, v6}
+        # Docker canonicalises IPv6 subnets (2001:db8:0:0:0:: -> 2001:db8::), so compare networks
+        assert {ipaddress.ip_network(p["Subnet"]) for p in net["IPAM"]["Config"]} == {
+            ipaddress.ip_network(v4),
+            ipaddress.ip_network(v6),
+        }
         assert net["Labels"][MANAGED_LABEL] == "true"
 
         # 2-3. up; labels and StartedAt

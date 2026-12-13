@@ -190,7 +190,7 @@ def _bridge_ip(rt: Any, m: AppManifest, port: int) -> tuple[str, int]:
     """
     for key in _mount_keys(m):
         c = m.all_containers[key]
-        if port == c.web_port or port in {p.container for p in c.ports}:
+        if port == c.web_port or port in {p.container for p in c.ports if p.container is not None}:
             break
     else:
         raise SwapError(f"{m.id}: port {port} is not on a container with the certs mount")
@@ -198,7 +198,8 @@ def _bridge_ip(rt: Any, m: AppManifest, port: int) -> tuple[str, int]:
     if not (ip := _address(rt, name, rt.docker.inspect_container(name))):
         raise SwapError(f"{m.id}: {name} has no address this host can reach (no bridge IPv4 on any of its networks)")
     now = running(rt, m).all_containers[key]
-    moved = dict(zip((c.web_port, *(p.container for p in c.ports)), (now.web_port, *(p.container for p in now.ports)),
+    moved = dict(zip((c.web_port, *(p.container for p in c.ports if p.container is not None)),
+                     (now.web_port, *(p.container for p in now.ports if p.container is not None)),
                      strict=True))  # fmt: skip
     return ip, moved.get(port, port)
 

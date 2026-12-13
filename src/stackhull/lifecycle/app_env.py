@@ -19,7 +19,7 @@ MAX_ENTRIES = 50
 MAX_VALUE = 4096
 _NAME_RE = re.compile(r"[A-Z_][A-Z0-9_]{0,127}")
 _OWNED = frozenset({
-    "PATH", "HOME", "TZ", *GENERATED_ENV,  # StackHull sets these
+    "PATH", "HOME", "TZ", *GENERATED_ENV,  # StackHull sets these (TZ from the general settings)
     "NODE_OPTIONS", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "BASH_ENV", "ENV", "PERL5OPT", "RUBYOPT",  # code injection
     "GCONV_PATH", "HOSTALIASES", "NVIDIA_VISIBLE_DEVICES", "NVIDIA_DRIVER_CAPABILITIES",
     "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY"})  # fmt: skip
@@ -43,11 +43,16 @@ def check_settings(m: AppManifest, value: Any, bad: Bad) -> None:
     if not known:
         bad("settings", f"{m.id} declares no settings")
         return
+    driven = {p.setting for c in m.all_containers.values() for p in c.ports if p.setting}
     for key, v in value.items():
         if key not in known:
             bad(f"settings.{key}", "unknown setting")
         elif v is not None and (why := known[key].problem(v)):
             bad(f"settings.{key}", why)
+        elif v is not None and key in driven:
+            c = m.all_containers[known[key].container]
+            if c.web_port and v == c.web_port:
+                bad(f"settings.{key}", f"{v} is the web port of the same container")
 
 
 def name_problem(m: AppManifest, name: str) -> str | None:

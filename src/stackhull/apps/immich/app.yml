@@ -75,6 +75,22 @@ sidecars:
     auto_update: false
     mounts:
       - { kind: config, subpath: ml-cache, target: /cache }
+settings:
+  - { key: log_level, env: IMMICH_LOG_LEVEL, type: enum, default: log,
+      choices: [verbose, debug, log, warn, error, fatal], label: Log level,
+      help: "Immich's own levels; log is its normal level, debug adds detail." }
+  - { key: log_format, env: IMMICH_LOG_FORMAT, type: enum, default: console, choices: [console, json], label: Log format,
+      help: json suits a log collector; console reads best in the panel. }
+  - { key: allow_setup, env: IMMICH_ALLOW_SETUP, type: bool, default: true, label: Allow first-run admin sign-up,
+      help: Leaves the unauthenticated first-run screens reachable while on. Turn it off once the admin exists. }
+  - { key: model_ttl, env: MACHINE_LEARNING_MODEL_TTL, container: ml, type: int, default: 300, min: 0,
+      label: Model idle time (seconds), help: How long a model stays loaded while idle; 0 keeps it loaded for good. }
+  - { key: ml_workers, env: MACHINE_LEARNING_WORKERS, container: ml, type: int, default: 1, min: 1, max: 16,
+      label: Machine-learning workers, help: Each worker loads its own copy of the models into memory. }
+  - { key: ml_worker_timeout, env: MACHINE_LEARNING_WORKER_TIMEOUT, container: ml, type: int, default: 300, min: 1,
+      label: Worker timeout (seconds), help: How long a worker may sit unresponsive before it is killed and replaced. }
+  - { key: ml_model_arena, env: MACHINE_LEARNING_MODEL_ARENA, container: ml, type: bool, default: true,
+      label: Model memory arena, help: Pre-allocates CPU memory so loading models does not fragment it. }
 # Immich has no bypass path: its API holds the unauthenticated first-run claim (POST /api/auth/admin-sign-up), so the
 # install window is pure `sso` and nothing is reachable without the StackHull sign-in until the hook has claimed the admin and
 # login_check passes (the hook reaches Immich over the StackHull network, not through Traefik). Under `sso` the Immich mobile

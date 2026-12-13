@@ -18,7 +18,7 @@ from typing import Any
 import yaml
 
 from stackhull.apps import dockerapi, linknet, stacknet, vpn
-from stackhull.apps.manifest import V1_LABEL, AppManifest, ContainerSpec, SidecarSpec, on_v1_line
+from stackhull.apps.manifest import V1_LABEL, AppManifest, ContainerSpec, SidecarSpec, on_v1_line, resolved_port
 from stackhull.core import naming
 from stackhull.core.gpu import GPU_MODES
 from stackhull.core.mountinfo import split_app_key
@@ -489,6 +489,9 @@ def _environment(
         if spec.runs_as == "lsio" and name in _GENERATED_ENV:
             raise RenderError(f"app {manifest.id}: env {name} collides with a generated value")
         env[name] = render_env_value(value, tctx) if "{{" in value else value
+    if "TZ" in env:
+        raise RenderError(f"app {manifest.id}: env TZ collides with the system time zone")
+    env["TZ"] = ctx.settings.general.timezone
     if spec.runs_as == "lsio":
         media = ctx.settings.media
         env.update(PUID=str(media.puid), PGID=str(media.pgid), UMASK=media.umask)
@@ -871,7 +874,7 @@ def _apply_vpn(manifest: AppManifest, ctx: RenderContext, services: dict[str, An
     ``network_mode: container:``, so ``render_shared_vpn`` puts them on ``hull-vpn-gluetun``.
     """
     group = vpn.app_group(ctx.options["vpn"])
-    bad = vpn.problems(manifest, group, bool(ctx.attachments))
+    bad = vpn.problems(manifest, group, bool(ctx.attachments), ctx.options)
     if bad:
         raise RenderError(f"app {manifest.id}: " + "; ".join(f"{path}: {msg}" for path, msg in bad))
     main = services[manifest.id]
@@ -1031,12 +1034,13 @@ class SharedMember:
     def of(cls, manifest: AppManifest, ctx: RenderContext) -> SharedMember:
         """Build it from the member's stored group, its ``ports`` rows (``ctx.binds``) and the settings."""
         group = vpn.app_group(ctx.options.get("vpn"))
-        p2p = {(p.container, p.proto) for p in manifest.containers.main.ports if p.p2p}  # never published
+        p2p = {(port, p.proto) for p in manifest.containers.main.ports if p.p2p
+               and (port := resolved_port(manifest, "main", p, ctx.options)) is not None}  # never published
         return cls(manifest.id, tuple(b for b in ctx.binds if b.container == "main"
                                       and (b.container_port, b.proto) not in p2p),
                    tuple(_extra_hosts(manifest, manifest.containers.main, ctx)),
                    tuple(vpn.AppVpnOptions.model_validate(group).lan_subnets),
-                   frozenset(vpn.main_ports(manifest, shared=True)),
+                   frozenset(vpn.main_ports(manifest, shared=True, options=ctx.options)),
                    vpn.sidecar_network(manifest.id) if manifest.vpn_sidecars else None,
                    tuple(ctx.stack_nets))  # fmt: skip
 

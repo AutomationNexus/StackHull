@@ -11,12 +11,13 @@ services:
       STASH_GENERATED: /generated/
       STASH_METADATA: /metadata/
       STASH_STASH: /homeserver/data/media/
+      TZ: Etc/UTC
     image: stashapp/stash@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: stash
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:3f3b00fef98a7d729469e8bb93f93afd4e95828ea5e1484de8e7cf6276514460
+      io.stackhull.render-hash: sha256:3d260406d0336d3caedb1490bc4ed4aa09d2d6369dcb70dbbd9ea1d54b0c9083
       io.stackhull.rev: '1'
       io.stackhull.service: stash
       io.stackhull.tag: v0.32.0

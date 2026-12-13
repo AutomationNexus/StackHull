@@ -25,6 +25,9 @@ containers:
       # the directory, never the single file: an atomic rewrite replaces the inode
       - { kind: files, target: /credentials }
     docker_socket: true
+settings:
+  - { key: compact_db, env: COMPACT_DB, type: bool, default: false, label: Compact the database at start,
+      help: "Compacts Portainer's database every time it starts; startup is slower, so leave it off unless it has grown." }
 capabilities: [vpn]
 exposure: { default: domain, allowed: [internal, lan, domain] }
 auth: { default: app }

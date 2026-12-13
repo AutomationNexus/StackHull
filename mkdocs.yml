@@ -50,6 +50,7 @@ nav:
   - Running it:
       - The command line: cli.md
       - Apps: apps.md
+      - App settings catalog: settings-catalog.md
       - App packs: app-packs.md
       - Capabilities and links: capabilities.md
       - Updates and backups: updates-and-backups.md
