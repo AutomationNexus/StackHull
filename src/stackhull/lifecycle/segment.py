@@ -27,7 +27,7 @@ from typing import Any
 from stackhull import __version__
 from stackhull.apps import linknet, stacknet, vpn
 from stackhull.apps.registry import RegistryError
-from stackhull.core import activity
+from stackhull.core import activity, naming
 from stackhull.core.jobs import JobCancelled, register_kind
 from stackhull.core.redaction import redact
 from stackhull.docker.controller import DockerUnavailable
@@ -160,10 +160,13 @@ def _drop_attempt(rt: Any, app_id: str) -> None:
 
 
 def _cleanup_leftovers(rt: Any) -> None:
-    """Remove what a crashed run left: per-attempt copies and half-swapped ``.cs-netseg-*`` stack dirs."""
+    """Remove what a crashed run left: per-attempt copies and half-swapped ``.<tag>-netseg-*`` stack dirs."""
     shutil.rmtree(rt.paths.root / SNAP_ATTEMPT, ignore_errors=True)
-    for d in rt.paths.stacks.glob(".cs-netseg-*") if rt.paths.stacks.is_dir() else ():
-        shutil.rmtree(d, ignore_errors=True)
+    if not rt.paths.stacks.is_dir():
+        return
+    for tag in (naming.TAG, naming.OLD_TAG):
+        for d in rt.paths.stacks.glob(f".{tag}-netseg-*"):
+            shutil.rmtree(d, ignore_errors=True)
 
 
 _ADDR = re.compile(
@@ -204,7 +207,7 @@ def restore(ctx: Any, app_id: str, snap: Path, *, up: bool = True, force_recreat
     """
     rt = ctx.runtime
     stack = rt.paths.stacks / app_id
-    tmp = stack.with_name(f".cs-netseg-{app_id}-{ctx.job_id}")
+    tmp = stack.with_name(f".{naming.TAG}-netseg-{app_id}-{ctx.job_id}")
     from stackhull.updates.apply import _copy_tree
 
     shutil.rmtree(tmp, ignore_errors=True)
