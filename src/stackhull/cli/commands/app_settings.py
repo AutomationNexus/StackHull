@@ -71,8 +71,11 @@ def _show(data: dict[str, Any]) -> None:
         for e in data["options"].get("extra_env") or []:
             say(f"extra {e['name']:<30} " + ("(secret, set)" if e["secret"] and e["value"]["set"] else
                                               "(secret, not set)" if e["secret"] else e["value"]))
-    if not data["settings_schema"] and not data["extra_env_enabled"]:
-        say("this app declares no settings")
+    if not data["settings_schema"]:
+        if data["extra_env_enabled"]:
+            say("this app declares no settings; extra environment variables are available with --env NAME=VALUE")
+        else:
+            say("this app declares no settings")
 
 
 def _body(data: dict[str, Any], a: Any) -> dict[str, Any]:
