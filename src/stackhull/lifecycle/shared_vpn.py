@@ -14,7 +14,7 @@ import os
 import shutil
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -316,6 +316,23 @@ def port_filter(rt: Any, members: list[SharedMember]) -> tuple[port_filter_mod.F
     return got
 
 
+def input_ports(rt: Any, ids: Sequence[str]) -> list[int]:
+    """Return the tunnel-side ports a custom provider forwards: every member's resolved p2p ports.
+
+    A member's ``p2p`` entries are its listen ports (qBittorrent: TCP and UDP on its ``torrent_port``
+    setting), the same numbers the provider forwards. Derived at render time from the apps' manifests and
+    stored settings, never stored themselves: an app that leaves the tunnel, or moves its listen port,
+    drops the port from the next render and gluetun is recreated without it. A non-p2p port cannot enter
+    the set: only manifest entries marked ``p2p`` are considered.
+    """
+    ports: set[int] = set()
+    for app_id in ids:
+        app = records.get_app(rt.db, app_id)
+        ports.update(port for _, port, _ in alloc.p2p_ports(rt.registry.get(app_id),
+                                                            app.options if app else {}))
+    return sorted(ports)
+
+
 def _gw_priority_ok(rt: Any) -> bool:
     """Say whether the daemon's Compose takes ``gw_priority``; an unreachable daemon reads as no."""
     try:
@@ -330,7 +347,8 @@ def _render(rt: Any, want: list[str]) -> Any:
                              connected=_connected(rt, members), port_filter=port_filter(rt, members),
                              files_dir=f"{rt.paths.stacks.as_posix()}/{ID}/files",
                              supports_gw_priority=_gw_priority_ok(rt),
-                             forward_auth=all(rt.secrets.exists(s) for s in vpn.PF_SECRETS.values()))  # fmt: skip
+                             forward_auth=all(rt.secrets.exists(s) for s in vpn.PF_SECRETS.values()),
+                             vpn_input_ports=input_ports(rt, want))  # fmt: skip
 
 
 def nets_drift(rt: Any) -> bool:

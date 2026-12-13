@@ -129,6 +129,54 @@ def test_the_shared_tunnel_refuses_to_render_without_its_credentials():
         render_shared_vpn(TUNNEL, [shared_member("qbittorrent")], Settings.model_validate(SETTINGS), frozenset())
 
 
+CUSTOM = {"provider": "custom", "type": "wireguard", "endpoint_ip": "203.0.113.9", "endpoint_port": 51820,
+          "server_public_key": "A" * 43 + "=", "wireguard_addresses": ["10.64.0.2/32"]}
+
+
+def tunnel_env(group, ports=()):
+    doc = yaml.safe_load(render_shared_vpn(group, [shared_member("qbittorrent")],
+                                           Settings.model_validate(SETTINGS), KEY,
+                                           vpn_input_ports=ports).compose_yaml)  # fmt: skip
+    return doc["services"][vpn.SHARED_SERVICE]["environment"]
+
+
+def test_a_custom_tunnel_opens_the_members_p2p_ports_on_the_tunnel_only():
+    env = tunnel_env(CUSTOM, [42024, 19000, 42024])
+    assert env["FIREWALL_VPN_INPUT_PORTS"] == "19000,42024"  # sorted, deduplicated
+    assert "FIREWALL_INPUT_PORTS" not in env  # never on every interface
+    assert "FIREWALL_VPN_INPUT_PORTS" not in tunnel_env(CUSTOM)  # nothing to open, nothing rendered
+
+
+def test_a_forwarding_provider_gets_no_static_input_list():
+    # gluetun asks the provider for a forwarded port and opens the dynamic one itself
+    assert "FIREWALL_VPN_INPUT_PORTS" not in tunnel_env(TUNNEL, [42024])
+
+
+def test_input_ports_are_derived_from_the_members_p2p_ports(life):
+    rt = life.build(
+        qb={"port": 8080, "capabilities": ["vpn"], "ports": [
+            {"container": 42024, "proto": "tcp", "p2p": True},
+            {"container": 42024, "proto": "udp", "p2p": True}]},  # fmt: skip
+        web={"port": 8081},
+    )  # fmt: skip
+    records.upsert_app(rt.db, "qb", options={"vpn": dict(SHARED)}, exposure="lan", auth_mode="none")
+    records.upsert_app(rt.db, "web", options={"vpn": dict(SHARED)}, exposure="lan", auth_mode="none")
+    assert shared_vpn.input_ports(rt, ["qb"]) == [42024]  # tcp and udp make one port
+    assert shared_vpn.input_ports(rt, ["web"]) == []  # a non-p2p app can never open a hole
+    assert shared_vpn.input_ports(rt, ["qb", "web"]) == [42024]
+    assert shared_vpn.input_ports(rt, []) == []
+
+
+def test_the_custom_tunnel_render_carries_the_derived_ports(life):
+    rt = life.build(qb={"port": 8080, "capabilities": ["vpn"],
+                        "ports": [{"container": 42024, "proto": "tcp", "p2p": True}]})  # fmt: skip
+    records.upsert_app(rt.db, "vpn", options={"vpn": CUSTOM}, exposure="internal", auth_mode="none")
+    rt.secrets.set("vpn.wireguard_private_key", "synthetic-wg-key", kind="password", owner_app="vpn")
+    records.upsert_app(rt.db, "qb", options={"vpn": dict(SHARED)}, exposure="lan", auth_mode="none")
+    doc = yaml.safe_load(shared_vpn._render(rt, ["qb"]).compose_yaml)
+    assert doc["services"][vpn.SHARED_SERVICE]["environment"]["FIREWALL_VPN_INPUT_PORTS"] == "42024"
+
+
 # --- membership, reconcile and the cascade (fake docker) --------------------------------------
 
 
