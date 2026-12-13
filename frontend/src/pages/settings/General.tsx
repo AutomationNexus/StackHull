@@ -20,7 +20,7 @@ export function General() {
       {settings.error && <p role="alert">{settings.error}</p>}
       {settings.data ? (
         <Form settings={settings.data} onSaved={settings.reload} />
-      ) : !settings.error && <Panel title="Time zone" loading>{null}</Panel>}
+      ) : !settings.error && <Panel title="Defaults" loading>{null}</Panel>}
     </div>
   )
 }
@@ -40,7 +40,7 @@ function Form({ settings, onSaved }: { settings: Settings; onSaved: () => void }
 
   return (
     <form className="nu-form" aria-label="General settings" onSubmit={(e) => { e.preventDefault(); void save() }}>
-      <Panel title="Time zone">
+      <Panel title="Defaults">
         <Setting label="Time zone" value={zone} placeholder="Europe/Berlin"
           reason={settings.read_only_reasons.timezone}
           help="Every app container runs in this zone; leave the host's own zone unless you have a reason."
