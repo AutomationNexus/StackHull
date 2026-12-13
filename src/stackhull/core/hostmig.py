@@ -825,20 +825,23 @@ def _repair_links() -> None:
         # name stays, like everywhere else links are touched.
         if _link_target(link) in ours:
             link.unlink()
+    ready = Path(target).is_file()
     for name in (naming.CLI, naming.LONG_CLI):
         link = base / name
         held = _link_target(link)
         if held == target:
+            continue  # already the current entry point
+        if held is None and link.exists():
+            continue  # a foreign file keeps the name; doctor's install.cli_link reports it
+        if held is not None and held not in ours:
+            continue  # a foreign link keeps the name; doctor's install.cli_link reports it
+        # Ours at an earlier entry point, or nothing here: replace or create only when ready.
+        # A broken install keeps a working old link rather than trading it for nothing.
+        if not ready:
             continue
         if held is not None:
-            if held in ours:
-                link.unlink()  # ours, at an earlier entry point: replaced below
-            else:
-                continue  # a foreign link keeps the name; doctor's install.cli_link reports it
-        elif link.exists():
-            continue  # a foreign file keeps the name; doctor's install.cli_link reports it
-        if Path(target).is_file():
-            os.symlink(target, link)
+            link.unlink()
+        os.symlink(target, link)
     cli_link.repoint_links()
 
 

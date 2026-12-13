@@ -374,3 +374,23 @@ def test_a_foreign_command_at_every_link_name_plans_no_link_work(tmp_path, monke
     (base / naming.CLI).symlink_to("/usr/bin/elsewhere")
 
     assert [a for a in hostmig._path_actions(base) if a.kind == hostmig.KIND_PATH] == []
+
+
+def test_a_broken_install_keeps_a_working_old_link(tmp_path, monkeypatch):
+    import os
+
+    base = tmp_path / "usr/local/bin"
+    base.mkdir(parents=True)
+    probe = base / "probe"
+    try:
+        probe.symlink_to("/usr/bin/elsewhere")
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    probe.unlink()
+    monkeypatch.setenv(naming.env("INSTALL_ROOT"), str(tmp_path))
+    stale = base / naming.CLI
+    stale.symlink_to(str(tmp_path / "opt/stackhull/current/bin" / naming.OLD_TAG))
+
+    hostmig._repair_links()  # the entry point it would point at does not exist
+
+    assert stale.is_symlink() and os.readlink(stale).endswith(naming.OLD_TAG)
