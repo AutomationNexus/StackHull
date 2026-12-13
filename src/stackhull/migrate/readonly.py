@@ -22,7 +22,7 @@ from typing import Any
 
 READ_METHODS = frozenset({
     "version", "info", "ping", "list_containers", "inspect_container", "network_inspect",
-    "inspect_image",
+    "inspect_image", "compose_ls",
 })  # fmt: skip
 MAX_BYTES = 5 * 1024 * 1024
 # ``env_values`` hands out only host/address/port-shaped variables (an allowlist of name

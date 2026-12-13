@@ -936,12 +936,22 @@ def _rewrite_json(db: Any, table: str, column: str, row_id: str) -> None:
 
 
 def _rewrite_sink_env(path: Path) -> None:
-    """Rename ``CS_SINK_<id>_KEY`` to ``HULL_SINK_<id>_KEY`` and keep every value verbatim."""
+    """Rename ``CS_SINK_<id>_KEY`` to ``HULL_SINK_<id>_KEY`` and keep every value verbatim.
+
+    The file's mode and ownership are kept: the app reads it as its own group, and a rewrite
+    that narrowed it to the root default would break that read.
+    """
     text = path.read_text(encoding="utf-8")
     old = f"{naming.OLD_ENV_PREFIX}SINK_"
     new = f"{naming.ENV_PREFIX}SINK_"
     lines = [new + line[len(old):] if line.startswith(old) else line for line in text.splitlines()]
-    atomic_write(path, ("\n".join(lines) + ("\n" if text.endswith("\n") else "")).encode("utf-8"), 0o600)
+    st = path.stat()
+    atomic_write(
+        path,
+        ("\n".join(lines) + ("\n" if text.endswith("\n") else "")).encode("utf-8"),
+        st.st_mode & 0o7777,
+        owner=(st.st_uid, st.st_gid),
+    )
 
 
 def _repair_links() -> None:

@@ -175,6 +175,16 @@ def test_a_clean_host_plans_nothing(paths: StatePaths, tmp_path: Path) -> None:
     assert plan.summary() == "no pre-rename objects found"
 
 
+def test_the_cli_report_plans_through_the_read_only_wrapper(paths: StatePaths, db: Any) -> None:
+    from stackhull.migrate.readonly import ReadOnlyDocker
+
+    docker = _old_host(paths, db)
+    plan = hostmig.plan_host(
+        ReadOnlyDocker(docker), paths, _old_settings(), db, bin_dir=paths.root / "bin"
+    )
+    assert plan.actions  # the wrapper exposes every read the report needs (compose_ls included)
+
+
 def test_a_mixed_host_plans_the_ordered_work(paths: StatePaths, db: Any) -> None:
     docker = _old_host(paths, db)
     qbit = paths.stacks / "qbittorrent" / "files" / "webhooks.env"
@@ -684,6 +694,15 @@ def test_the_sink_env_renames_the_variable_and_keeps_its_value(tmp_path: Path) -
     assert path.read_text(encoding="utf-8") == (
         f"{naming.ENV_PREFIX}SINK_ALPHA_KEY='s3cret'\nsomething='else'\n"
     )
+
+
+def test_the_sink_env_rewrite_keeps_the_files_mode(tmp_path: Path) -> None:
+    path = tmp_path / "webhooks.env"
+    path.write_text(f"{naming.OLD_ENV_PREFIX}SINK_ALPHA_KEY='s3cret'\n", encoding="utf-8")
+    path.chmod(0o640)
+    before = path.stat().st_mode & 0o7777
+    hostmig._rewrite_sink_env(path)
+    assert path.stat().st_mode & 0o7777 == before
 
 
 def test_stored_names_are_rewritten_in_place(db: Any) -> None:
