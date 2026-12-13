@@ -119,7 +119,7 @@ class ApplyBody(ConfirmBody):
 
 
 class FinalizeBody(ConfirmBody):
-    """``move_panel_port`` writes ``port = 8800`` to ``cs.toml`` (a manager restart is still needed)."""
+    """``move_panel_port`` writes ``port = 8800`` to ``hull.toml`` (a manager restart is still needed)."""
 
     move_panel_port: bool = False
 

@@ -1,0 +1,319 @@
+"""The one-time host rename: planning, the journal, its ordering and its resume."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from stackhull.core import hostmig, naming
+from stackhull.core.db import Database
+from stackhull.core.paths import StatePaths
+from stackhull.core.settings import EdgeSettings, NetworkSettings, Settings
+from stackhull.docker.controller import MANAGED_LABEL
+from stackhull.docker.fake import FakeDocker
+
+
+class RT:
+    """The minimal runtime the executor reads."""
+
+    def __init__(self, docker: Any, paths: StatePaths, db: Any, settings: Settings | None = None) -> None:
+        self.docker = docker
+        self.paths = paths
+        self.db = db
+        self.settings = settings or Settings()
+
+
+class RecordingOps:
+    """Record actions; optionally fail one to simulate a crash between steps."""
+
+    def __init__(self, fail_on: str | None = None, problems: list[str] | None = None) -> None:
+        self.ran: list[str] = []
+        self.fail_on = fail_on
+        self.problems = problems or []
+
+    def run(self, action: hostmig.Action) -> None:
+        if action.id == self.fail_on:
+            raise RuntimeError("simulated crash")
+        self.ran.append(action.id)
+
+    def verify(self, plan: hostmig.Plan, baseline: dict[str, int]) -> list[str]:
+        return self.problems
+
+
+class ConvergingOps(RecordingOps):
+    """Remove the old Docker objects so a second plan is empty."""
+
+    def __init__(self, docker: FakeDocker) -> None:
+        super().__init__()
+        self.docker = docker
+
+    def run(self, action: hostmig.Action) -> None:
+        super().run(action)
+        if action.kind in (hostmig.KIND_APP, hostmig.KIND_VPN):
+            self._drop_project(f"{naming.OLD_TAG}-{action.key}")
+        elif action.kind == hostmig.KIND_CLEANUP and action.key.startswith("project:"):
+            self._drop_project(action.key.split(":", 1)[1])
+        elif action.kind == hostmig.KIND_CLEANUP and action.key.startswith("net:"):
+            self.docker.network_remove(action.key.split(":", 1)[1])
+
+    def _drop_project(self, project: str) -> None:
+        for container in self.docker.list_containers(
+            {hostmig.PROJECT_LABEL: project}, all=True
+        ):
+            self.docker.remove_container(container.name, force=True)
+
+
+@pytest.fixture
+def paths(tmp_path: Path) -> StatePaths:
+    root = tmp_path / "state"
+    root.mkdir()
+    return StatePaths(root)
+
+
+@pytest.fixture
+def db(paths: StatePaths) -> Any:
+    database = Database(paths.root / naming.DB_FILE)
+    database.migrate()
+    yield database
+    database.close()
+
+
+def _install(database: Any, *apps: str) -> None:
+    for app in apps:
+        database.connection().execute(
+            "INSERT OR IGNORE INTO apps(id, installed, created_at, updated_at) VALUES (?,1,'x','x')",
+            (app,),
+        )
+
+
+def _stack_network(database: Any, stack: str, network: str) -> None:
+    database.connection().execute(
+        "INSERT INTO stack_networks(stack, network, v4_subnet, v4_gateway, created_at) "
+        "VALUES (?,?,'10.0.0.0/24','10.0.0.1','x')",
+        (stack, network),
+    )
+
+
+def _old_host(paths: StatePaths, db: Any, *, apps: tuple[str, ...] = ("sonarr",)) -> FakeDocker:
+    docker = FakeDocker()
+    docker.add_container("cognitivesystems", project="cognitivesystems")
+    for app in apps:
+        docker.add_container(
+            f"{naming.OLD_TAG}-{app}", project=f"{naming.OLD_TAG}-{app}",
+            labels={MANAGED_LABEL: "true"},
+        )  # fmt: skip
+    docker.add_network(hostmig.OLD_PACKAGE, labels={MANAGED_LABEL: "true"})
+    for app in apps:
+        docker.add_network(f"{naming.OLD_TAG}-{app}", labels={MANAGED_LABEL: "true"})
+    _install(db, *apps)
+    for app in apps:
+        _stack_network(db, app, f"{naming.OLD_TAG}-{app}")
+    return docker
+
+
+def _old_settings() -> Settings:
+    return Settings(
+        network=NetworkSettings(name=hostmig.OLD_PACKAGE),
+        edge=EdgeSettings(panel_host=hostmig.OLD_PACKAGE),
+    )
+
+
+def test_retired_path_keeps_the_directory() -> None:
+    from stackhull.links import observe
+
+    assert observe.retired_path("scrape/hull-daemon.yml") == "scrape/cs-daemon.yml"
+    assert observe.retired_path("datasources/hull-prometheus.yml") == "datasources/cs-prometheus.yml"
+
+
+def test_a_clean_host_plans_nothing(paths: StatePaths, tmp_path: Path) -> None:
+    plan = hostmig.plan_host(FakeDocker(), paths, Settings(), None, bin_dir=tmp_path / "bin")
+    assert plan.actions == ()
+    assert plan.summary() == "no pre-rename objects found"
+
+
+def test_a_mixed_host_plans_the_ordered_work(paths: StatePaths, db: Any) -> None:
+    docker = _old_host(paths, db)
+    qbit = paths.stacks / "qbittorrent" / "files" / "webhooks.env"
+    qbit.parent.mkdir(parents=True)
+    qbit.write_text(f"{naming.OLD_ENV_PREFIX}SINK_ALPHA_KEY='value'\n", encoding="utf-8")
+    grafana = paths.stacks / "grafana" / "files"
+    (grafana / "dashboards" / "cs").mkdir(parents=True)
+    (grafana / "dashboards" / "cs.yml").write_text("apiVersion: 1\n", encoding="utf-8")
+    (grafana / "dashboards" / "cs" / "cs-overview.json").write_text("{}\n", encoding="utf-8")
+    prom = paths.stacks / "prometheus" / "files" / "scrape"
+    prom.mkdir(parents=True)
+    (prom / "cs-daemon.yml").write_text("scrape_configs: []\n", encoding="utf-8")
+    plan = hostmig.plan_host(docker, paths, _old_settings(), db, bin_dir=paths.root / "bin")
+    kinds = [a.kind for a in plan.actions]
+    assert hostmig.KIND_NETWORK in kinds
+    assert hostmig.KIND_APP in kinds
+    assert hostmig.KIND_DOCKERAPI in kinds
+    assert hostmig.KIND_QBIT in kinds
+    assert kinds.count(hostmig.KIND_FILE) == 3
+    assert kinds.index(hostmig.KIND_QBIT) < kinds.index(hostmig.KIND_APP)  # before the hook rewrites the file
+    assert hostmig.KIND_EDGE in kinds and hostmig.KIND_LINKS in kinds and hostmig.KIND_DNS in kinds
+    setting_keys = {a.key for a in plan.actions if a.kind == hostmig.KIND_SETTING}
+    assert {"network.name", "stack_networks"} <= setting_keys
+    cleanup = {a.key for a in plan.actions if a.kind == hostmig.KIND_CLEANUP}
+    assert f"net:{hostmig.OLD_PACKAGE}" in cleanup
+    assert f"net:{naming.OLD_TAG}-sonarr" in cleanup
+    assert plan.blocked == ()
+
+
+def test_the_shared_vpn_is_recreated_before_its_members(paths: StatePaths, db: Any) -> None:
+    docker = _old_host(paths, db, apps=("vpn", "sonarr"))
+    plan = hostmig.plan_host(docker, paths, _old_settings(), db, bin_dir=paths.root / "bin")
+    kinds = [a.kind for a in plan.actions]
+    assert kinds.index(hostmig.KIND_VPN) < kinds.index(hostmig.KIND_APP)
+    assert kinds.index(hostmig.KIND_VPN) < kinds.index(hostmig.KIND_DOCKERAPI)
+
+
+def test_two_databases_block_the_start(paths: StatePaths, db: Any) -> None:
+    (paths.root / naming.OLD_DB_FILE).write_bytes(b"")
+    plan = hostmig.plan_host(FakeDocker(), paths, Settings(), db, bin_dir=paths.root / "bin")
+    assert any(a.blocked and a.kind == hostmig.KIND_STATE for a in plan.actions)
+
+
+def test_an_unknown_database_blocks_the_start(paths: StatePaths, db: Any) -> None:
+    (paths.root / "other.db").write_bytes(b"")
+    plan = hostmig.plan_host(FakeDocker(), paths, Settings(), db, bin_dir=paths.root / "bin")
+    state = [a for a in plan.actions if a.kind == hostmig.KIND_STATE]
+    assert state and "other.db" in state[0].detail
+
+
+def test_a_custom_network_name_blocks_the_start(paths: StatePaths, db: Any) -> None:
+    settings = Settings(network=NetworkSettings(name=f"{naming.OLD_TAG}-private"))
+    plan = hostmig.plan_host(FakeDocker(), paths, settings, db, bin_dir=paths.root / "bin")
+    assert any(a.blocked and a.key == "network.name" for a in plan.actions)
+
+
+def test_an_unresolvable_panel_host_is_reported_not_changed(paths: StatePaths, db: Any) -> None:
+    plan = hostmig.plan_host(
+        FakeDocker(), paths, _old_settings(), db, bin_dir=paths.root / "bin",
+        resolve=lambda host: False,
+    )  # fmt: skip
+    assert plan.blocked == ()
+    assert any(a.kind == hostmig.KIND_REPORT and a.key == "panel_host" for a in plan.actions)
+
+
+def test_a_custom_panel_host_with_the_old_tag_blocks_the_start(paths: StatePaths, db: Any) -> None:
+    settings = Settings(edge=EdgeSettings(panel_host=f"{naming.OLD_TAG}-panel.example.com"))
+    plan = hostmig.plan_host(FakeDocker(), paths, settings, db, bin_dir=paths.root / "bin")
+    assert any(a.blocked and a.kind == hostmig.KIND_PANEL for a in plan.actions)
+
+
+def test_the_journal_refuses_an_unknown_schema_and_a_newer_release(tmp_path: Path) -> None:
+    path = tmp_path / "host-rename.json"
+    path.write_text(json.dumps({"schema": 99, "steps": {}}), encoding="utf-8")
+    with pytest.raises(hostmig.HostMigrationError, match="another release"):
+        hostmig.Journal.load(path)
+    path.write_text(
+        json.dumps({"schema": 1, "release": "99.0", "steps": {}}), encoding="utf-8"
+    )
+    with pytest.raises(hostmig.HostMigrationError, match="newer"):
+        hostmig.Journal.load(path)
+
+
+def test_a_crash_between_steps_resumes_at_the_next_action(paths: StatePaths, db: Any) -> None:
+    plan = hostmig.Plan(
+        (
+            hostmig.Action(hostmig.KIND_SETTING, "a", "first"),
+            hostmig.Action(hostmig.KIND_SETTING, "b", "second"),
+        )
+    )
+    rt = RT(FakeDocker(), paths, db)
+    with pytest.raises(RuntimeError, match="simulated crash"):
+        hostmig.execute(rt, plan=plan, ops=RecordingOps(fail_on="setting:b"))
+    journal = hostmig.Journal.load(hostmig.journal_path(paths))
+    assert journal is not None
+    assert journal.data["steps"]["setting:a"]["state"] == "done"
+    assert journal.data["steps"]["setting:b"]["state"] == "blocked"
+    again = RecordingOps()
+    hostmig.execute(rt, plan=plan, ops=again)
+    assert again.ran == ["setting:b"]
+    assert not hostmig.journal_path(paths).exists()
+
+
+def test_a_second_start_performs_no_actions(paths: StatePaths, db: Any) -> None:
+    docker = FakeDocker()
+    docker.add_container("cs-sonarr", project="cs-sonarr", labels={MANAGED_LABEL: "true"})
+    docker.add_network("cs-sonarr", labels={MANAGED_LABEL: "true"})
+    _install(db, "sonarr")
+    rt = RT(docker, paths, db)
+    plan = hostmig.execute(rt, ops=ConvergingOps(docker))
+    assert hostmig.KIND_APP in [a.kind for a in plan.actions]
+    assert not hostmig.journal_path(paths).exists()
+    second = RecordingOps()
+    empty = hostmig.execute(rt, ops=second)
+    assert empty.actions == ()
+    assert second.ran == []
+    assert not hostmig.journal_path(paths).exists()
+
+
+def test_planning_changes_nothing(paths: StatePaths, db: Any) -> None:
+    docker = _old_host(paths, db)
+    (paths.root / "keep.txt").write_text("unchanged", encoding="utf-8")
+
+    def snapshot() -> dict[Path, bytes]:
+        return {
+            p: p.read_bytes()
+            for p in paths.root.rglob("*")
+            if p.is_file() and not p.name.startswith(naming.DB_FILE)
+        }
+
+    before = snapshot()
+    first = hostmig.plan_host(docker, paths, _old_settings(), db, bin_dir=paths.root / "bin")
+    second = hostmig.plan_host(docker, paths, _old_settings(), db, bin_dir=paths.root / "bin")
+    after = snapshot()
+    assert first == second
+    assert before == after
+    assert not (paths.root / "migration").exists()
+    assert not [c for c in docker.calls if c.method in ("network_create", "network_remove", "stop_container")]
+
+
+def test_a_failed_verification_keeps_the_journal(paths: StatePaths, db: Any) -> None:
+    plan = hostmig.Plan((hostmig.Action(hostmig.KIND_SETTING, "a", "only"),))
+    rt = RT(FakeDocker(), paths, db)
+    with pytest.raises(hostmig.HostMigrationError, match="verification failed"):
+        hostmig.execute(rt, plan=plan, ops=RecordingOps(problems=["not done"]))
+    journal = hostmig.Journal.load(hostmig.journal_path(paths))
+    assert journal is not None
+    assert journal.data["steps"]["verify"]["state"] == "blocked"
+
+
+def test_the_sink_env_renames_the_variable_and_keeps_its_value(tmp_path: Path) -> None:
+    path = tmp_path / "webhooks.env"
+    path.write_text(
+        f"{naming.OLD_ENV_PREFIX}SINK_ALPHA_KEY='s3cret'\nsomething='else'\n", encoding="utf-8"
+    )
+    hostmig._rewrite_sink_env(path)
+    assert path.read_text(encoding="utf-8") == (
+        f"{naming.ENV_PREFIX}SINK_ALPHA_KEY='s3cret'\nsomething='else'\n"
+    )
+
+
+def test_stored_names_are_rewritten_in_place(db: Any) -> None:
+    _stack_network(db, "sonarr", f"{naming.OLD_TAG}-sonarr")
+    db.connection().execute(
+        "INSERT INTO links(consumer, provider, capability, managed_refs_json) VALUES ('a','b','c',?)",
+        (json.dumps([{"kind": "datasource", "ref": f"{naming.OLD_TAG}-prometheus"}]),),
+    )
+    db.connection().execute(
+        "INSERT INTO notify_channels(id, kind, config_json) VALUES ('n','ntfy',?)",
+        (json.dumps({"topic": f"{naming.OLD_TAG}-alerts", "keep": "x"}),),
+    )
+    hostmig._rewrite_stack_networks(db)
+    hostmig._rewrite_json(db, "links", "managed_refs_json", "1")
+    hostmig._rewrite_json(db, "notify_channels", "config_json", "n")
+    assert db.connection().execute(
+        "SELECT network FROM stack_networks WHERE stack='sonarr'"
+    ).fetchone()[0] == f"{naming.TAG}-sonarr"
+    refs = db.connection().execute("SELECT managed_refs_json FROM links WHERE id=1").fetchone()[0]
+    assert f"{naming.TAG}-prometheus" in refs
+    config = db.connection().execute(
+        "SELECT config_json FROM notify_channels WHERE id='n'"
+    ).fetchone()[0]
+    assert json.loads(config) == {"topic": f"{naming.TAG}-alerts", "keep": "x"}

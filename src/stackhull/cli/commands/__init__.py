@@ -27,6 +27,7 @@ from stackhull.cli.commands import (
     doctor,
     forwards,
     links,
+    migrate_host,
     migration,
     net,
     network,
@@ -50,6 +51,7 @@ from stackhull.cli.commands.backup import restore_manager
 from stackhull.cli.commands.dns import dns_old_zone
 from stackhull.cli.commands.doctor import doctor_preflight
 from stackhull.cli.commands.migration import migrate
+from stackhull.cli.commands.migrate_host import run as migrate_host_cmd
 from stackhull.cli.commands.program import install_unit, selftest, selfupdate_finish, uninstall
 
 __all__ = [
@@ -63,6 +65,7 @@ __all__ = [
     "doctor_preflight",
     "install_unit",
     "migrate",
+    "migrate_host_cmd",
     "register",
     "restore_manager",
     "run_job",
@@ -96,6 +99,7 @@ MODULES = (  # the --help order
     schedule,
     settings,
     migration,
+    migrate_host,
     adoption,
     stalwart,
     switch,

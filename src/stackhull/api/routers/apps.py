@@ -156,7 +156,7 @@ class AppAddress(BaseModel):
 
 
 class AppDetail(BaseModel):
-    """``cs status <app>`` plus the manifest facts."""
+    """``hull status <app>`` plus the manifest facts."""
 
     id: str
     name: str

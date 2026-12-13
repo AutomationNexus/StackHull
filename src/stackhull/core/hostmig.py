@@ -1,0 +1,998 @@
+"""The one-time host rename: plan, journal and apply what a tag change leaves behind.
+
+Notes
+-----
+``stackhull.core.state_migration`` renames the stored files before the database opens. This module
+runs afterwards, once the manager owns a database, and moves everything else: Compose projects,
+networks and volumes, stored JSON values, PATH links and the managed files inside apps. Docker has no
+rename operation, so the planner compares the live host with the names this release derives and the
+executor recreates or removes whatever still carries the old tag.
+
+The plan is a tuple of typed actions; an action that cannot be decided safely is ``blocked`` and the
+unattended start then changes nothing. The journal is a small JSON document beside the file-migration
+journal, written atomically after every step, so a crash resumes at the next pending action. It is
+deleted only after verification. A host with no old objects writes no journal at all.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import socket
+import sqlite3
+import base64
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from stackhull import __version__
+from stackhull.core import naming
+from stackhull.core.atomic import atomic_write
+from stackhull.core.checks import CheckResult, register_check
+from stackhull.core.db import Database
+from stackhull.core.paths import StatePaths, ensure_dir
+from stackhull.core.settings import Settings
+from stackhull.docker.controller import MANAGED_LABEL, DockerError
+
+log = logging.getLogger(__name__)
+
+# The default network and panel host label of the release before the rename. They are read-only
+# detection values: nothing this release writes uses them.
+OLD_PACKAGE = "cognitivesystems"
+OLD_PREFIX = f"{naming.OLD_TAG}-"
+PROJECT_LABEL = "com.docker.compose.project"
+_STATE_JOURNAL = "rename.json"  # owned by state_migration; never written or removed here
+JOURNAL_NAME = "host-rename.json"
+JOURNAL_SCHEMA = 1
+_RELEASE = __version__
+_STATES = ("pending", "done", "blocked")
+_APP_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
+_OLD_TOKEN = re.compile(rf"(^|[-._]){re.escape(naming.OLD_TAG)}([-._]|$)")
+_SCAN_LIMIT = 64 * 1024
+_SCAN_FILES = 500
+
+# Action kinds. The order below is the execution order.
+KIND_SETTING = "setting"
+KIND_NETWORK = "network"
+KIND_VPN = "vpn"
+KIND_APP = "app"
+KIND_DOCKERAPI = "dockerapi"
+KIND_CLEANUP = "cleanup"
+KIND_FILE = "file"
+KIND_EDGE = "edge"
+KIND_LINKS = "links"
+KIND_GRAFANA = "grafana"
+KIND_PATH = "path"
+KIND_DNS = "dns"
+KIND_PANEL = "panel"
+KIND_QBIT = "qbittorrent"
+KIND_REPORT = "report"
+KIND_STATE = "state"
+KINDS = (
+    KIND_STATE,
+    KIND_SETTING,
+    KIND_NETWORK,
+    KIND_QBIT,
+    KIND_VPN,
+    KIND_APP,
+    KIND_DOCKERAPI,
+    KIND_CLEANUP,
+    KIND_FILE,
+    KIND_EDGE,
+    KIND_LINKS,
+    KIND_GRAFANA,
+    KIND_PATH,
+    KIND_DNS,
+    KIND_PANEL,
+    KIND_REPORT,
+)
+_ORDER = {kind: index for index, kind in enumerate(KINDS)}
+
+
+class HostMigrationError(RuntimeError):
+    """The host migration cannot continue safely; the message says why and nothing was guessed."""
+
+
+class HostMigrationBlocked(HostMigrationError):
+    """At least one action needs a decision; the unattended start changed nothing."""
+
+
+@dataclass(frozen=True)
+class Action:
+    """One typed thing to do; ``blocked`` explains why it cannot be done unattended."""
+
+    kind: str
+    key: str
+    detail: str
+    blocked: str | None = None
+
+    @property
+    def id(self) -> str:
+        """Return the stable step id used by the journal."""
+        return f"{self.kind}:{self.key}"
+
+
+@dataclass(frozen=True)
+class Plan:
+    """The typed actions for one host, already in execution order."""
+
+    actions: tuple[Action, ...]
+
+    @property
+    def blocked(self) -> tuple[Action, ...]:
+        """Return the actions that need an operator decision."""
+        return tuple(a for a in self.actions if a.blocked)
+
+    @property
+    def pending(self) -> tuple[Action, ...]:
+        """Return the actions the unattended start may run."""
+        return tuple(a for a in self.actions if not a.blocked)
+
+    @property
+    def known(self) -> bool:
+        """Return True when every action is one this release knows how to run."""
+        return all(a.kind in _ORDER for a in self.actions)
+
+    def summary(self) -> str:
+        """Return a one-line description for logs and the dry run."""
+        work = len(self.pending)
+        blocked = len(self.blocked)
+        if not self.actions:
+            return "no pre-rename objects found"
+        return f"{work} action(s)" + (f", {blocked} blocked" if blocked else "")
+
+
+def _now() -> str:
+    from datetime import UTC, datetime
+
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _version_tuple(text: str) -> tuple[int, ...]:
+    """Return the leading numeric components of a release string (``1.2.3rc1`` -> ``(1, 2, 3)``)."""
+    parts = re.findall(r"\d+", text.split("+", 1)[0].split("rc", 1)[0])
+    return tuple(int(p) for p in parts)
+
+
+def _has_old_token(value: str) -> bool:
+    lowered = value.lower()
+    return OLD_PACKAGE in lowered or _OLD_TOKEN.search(lowered) is not None
+
+
+def new_name(value: str) -> str:
+    """Return the post-rename spelling of a stored object name."""
+    if value == OLD_PACKAGE:
+        return naming.PACKAGE
+    if value.startswith(OLD_PREFIX):
+        return naming.PREFIX + value[len(OLD_PREFIX):]
+    if value.startswith(f"{OLD_PACKAGE}-"):
+        return naming.PACKAGE + value[len(OLD_PACKAGE):]
+    return value
+
+
+def _old_app(project: str) -> str | None:
+    """Return the app id of an old Compose project, or ``None`` when it is not one."""
+    if not project.startswith(OLD_PREFIX):
+        return None
+    app = project[len(OLD_PREFIX):]
+    return app if _APP_RE.fullmatch(app) else None
+
+
+def _resolves(host: str) -> bool:
+    """Return True when the host name resolves here; the panel rewrite requires it."""
+    try:
+        socket.getaddrinfo(host, None)
+    except OSError:
+        return False
+    return True
+
+
+# ---------------------------------------------------------------- journal
+
+
+@dataclass
+class Journal:
+    """The durable per-step state of one host migration."""
+
+    path: Path
+    data: dict[str, Any]
+
+    @classmethod
+    def load(cls, path: Path) -> Journal | None:
+        """Read and validate the journal; refuse an unknown schema or a release from the future."""
+        try:
+            raw = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            raise HostMigrationError(f"cannot read {path} ({type(exc).__name__})") from None
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            raise HostMigrationError(f"{path} is not valid JSON") from None
+        if not isinstance(data, dict) or data.get("schema") != JOURNAL_SCHEMA:
+            raise HostMigrationError(
+                f"{path} was written by another release (schema "
+                f"{data.get('schema') if isinstance(data, dict) else '?'}); inspect it before starting"
+            )
+        recorded = str(data.get("release") or "")
+        if recorded and _version_tuple(recorded) > _version_tuple(_RELEASE):
+            raise HostMigrationError(
+                f"{path} was written by {recorded}, newer than {_RELEASE}; upgrade this host instead"
+            )
+        steps = data.get("steps")
+        if not isinstance(steps, dict):
+            raise HostMigrationError(f"{path} has no steps")
+        for step in steps.values():
+            if not isinstance(step, dict) or step.get("state") not in _STATES:
+                raise HostMigrationError(f"{path} has an unknown step state")
+        return cls(path, data)
+
+    def save(self) -> None:
+        """Write the journal atomically."""
+        self.data["updated"] = _now()
+        ensure_dir(self.path.parent)
+        atomic_write(self.path, json.dumps(self.data, indent=2, sort_keys=True).encode("utf-8"), 0o600)
+
+    def done(self, step_id: str) -> bool:
+        """Return True when the step already finished."""
+        step = self.data["steps"].get(step_id)
+        return isinstance(step, dict) and step.get("state") == "done"
+
+    def set(self, step_id: str, state: str, detail: str = "", error: str | None = None) -> None:
+        """Record one step state and write the journal."""
+        if state not in _STATES:
+            raise ValueError(f"unknown step state {state!r}")
+        self.data["steps"][step_id] = {
+            "state": state,
+            "detail": detail,
+            "error": error,
+            "at": _now(),
+        }
+        self.save()
+
+    def merge(self, plan: Plan) -> None:
+        """Add new plan actions and keep finished steps; a blocked plan is recorded without running."""
+        for action in plan.actions:
+            current = self.data["steps"].get(action.id)
+            if current is None:
+                self.data["steps"][action.id] = {
+                    "state": "blocked" if action.blocked else "pending",
+                    "detail": action.detail,
+                    "error": action.blocked,
+                    "at": _now(),
+                }
+            elif current.get("state") != "done":
+                current.update(
+                    state="blocked" if action.blocked else "pending",
+                    detail=action.detail,
+                    error=action.blocked,
+                    at=_now(),
+                )
+        self.save()
+
+    def remove(self) -> None:
+        """Delete the journal after verification."""
+        try:
+            self.path.unlink()
+        except FileNotFoundError:
+            return
+
+
+def journal_path(paths: StatePaths) -> Path:
+    """Return the host-migration journal path (distinct from the file-migration journal)."""
+    return paths.root / "migration" / JOURNAL_NAME
+
+
+def _state_journal_pending(paths: StatePaths) -> bool:
+    """Return True when the file rename left a pending journal (read-only, never written here)."""
+    path = paths.root / "migration" / _STATE_JOURNAL
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(doc, dict) and doc.get("state") == "pending"
+
+
+# ---------------------------------------------------------------- planner
+
+
+def plan_host(
+    docker: Any,
+    paths: StatePaths,
+    settings: Settings,
+    db: Database | Any | None = None,
+    *,
+    bin_dir: Path | None = None,
+    resolve: Callable[[str], bool] | None = None,
+) -> Plan:
+    """Inspect the host and return the ordered actions; nothing is written."""
+    resolve = _resolves if resolve is None else resolve
+    actions: list[Action] = []
+    actions.extend(_state_actions(paths))
+    projects = _old_projects(docker)
+    installed = _installed(db)
+    apps = _app_actions(projects, installed)
+    actions.extend(apps)
+    actions.extend(_network_actions(docker, settings, db, projects))
+    actions.extend(_setting_actions(settings, db, resolve))
+    actions.extend(_file_actions(paths, projects))
+    actions.extend(_path_actions(bin_dir))
+    actions.extend(_operator_actions(paths))
+    if actions:
+        actions.append(Action(KIND_EDGE, "edge", "re-render Traefik and apply it"))
+        actions.append(Action(KIND_LINKS, "links", "re-sync every link"))
+        actions.append(Action(KIND_DNS, "dns", "rewrite DNS owner comments through the reconcile job"))
+    actions.sort(key=lambda a: (_ORDER[a.kind], a.key))
+    return Plan(tuple(actions))
+
+
+def _state_actions(paths: StatePaths) -> list[Action]:
+    root = paths.root
+    try:
+        names = [p.name for p in root.glob("*.db") if not p.name.endswith(".pre-hull.db")]
+    except OSError:
+        names = []
+    new, old = naming.DB_FILE in names, naming.OLD_DB_FILE in names
+    out: list[Action] = []
+    if new and old:
+        out.append(Action(KIND_STATE, "databases", f"both {naming.DB_FILE} and {naming.OLD_DB_FILE} exist",
+                          "two databases: refusing to pick one"))
+    unknown = sorted(n for n in names if n not in (naming.DB_FILE, naming.OLD_DB_FILE))
+    if unknown:
+        out.append(Action(KIND_STATE, "unknown", ", ".join(unknown),
+                          "unrecognised database files beside the manager database"))
+    if _state_journal_pending(paths):
+        out.append(Action(KIND_STATE, "file-journal", "the stored-file rename is still pending",
+                          "the stored-file rename did not finish; start the manager once to complete it"))
+    return out
+
+
+def _old_projects(docker: Any) -> dict[str, str]:
+    """Return ``app -> project`` for every old Compose project on the daemon."""
+    out: dict[str, str] = {}
+    for info in docker.compose_ls():
+        app = _old_app(info.name)
+        if app is not None:
+            out[app] = info.name
+    return out
+
+
+def _installed(db: Database | Any | None) -> set[str] | None:
+    if db is None:
+        return None
+    try:
+        rows = db.connection().execute("SELECT id FROM apps WHERE installed = 1").fetchall()
+    except sqlite3.Error:
+        return None
+    return {row[0] for row in rows}
+
+
+def _app_actions(projects: Mapping[str, str], installed: set[str] | None) -> list[Action]:
+    out: list[Action] = []
+    for app, project in sorted(projects.items()):
+        if installed is None:
+            out.append(Action(KIND_APP, app, f"remove {project} and deploy {naming.project(app)}",
+                              "the app list could not be read"))
+            continue
+        if app in installed:
+            kind = KIND_VPN if app == "vpn" else KIND_APP
+        else:
+            kind = KIND_CLEANUP
+        if kind in (KIND_APP, KIND_VPN):
+            out.append(Action(kind, app, f"remove {project}, deploy {naming.project(app)}, wait healthy"))
+        else:
+            out.append(Action(KIND_CLEANUP, f"project:{project}", f"remove the unmanaged {project} containers"))
+        if kind in (KIND_APP, KIND_VPN):
+            out.append(Action(KIND_DOCKERAPI, app, f"remove the old {OLD_PREFIX}{app}-{naming.DOCKERAPI_KEY} volume"))
+    return out
+
+
+def _network_actions(docker: Any, settings: Settings,
+                     db: Database | Any | None, projects: Mapping[str, str]) -> list[Action]:  # fmt: skip
+    names: set[str] = set()
+    stored = settings.network.name
+    if stored == OLD_PACKAGE or (stored.startswith(OLD_PREFIX) and _has_old_token(stored)):
+        names.add(stored)
+    rows: Iterable[Any] = ()
+    if db is not None:
+        try:
+            rows = db.connection().execute("SELECT stack, network FROM stack_networks").fetchall()
+        except sqlite3.Error:
+            rows = ()
+    for row in rows:
+        name = row[1]
+        if name == OLD_PACKAGE or name.startswith(OLD_PREFIX):
+            names.add(name)
+    for app, project in projects.items():
+        names.add(f"{OLD_PREFIX}{app}")
+        names.add(f"{OLD_PREFIX}{app}-vpn")
+        if project != f"{OLD_PREFIX}{app}":
+            names.add(project)
+    out: list[Action] = []
+    if stored == OLD_PACKAGE:
+        out.append(Action(KIND_NETWORK, naming.PACKAGE, f"create the {naming.PACKAGE} network"))
+    for name in sorted(names):
+        if docker.network_inspect(name) is None:
+            continue
+        out.append(Action(KIND_CLEANUP, f"net:{name}", f"remove the old network {name}"))
+    return out
+
+
+def _json_has_old(raw: str) -> bool:
+    try:
+        return _has_old_value(json.loads(raw))
+    except ValueError:
+        return False
+
+
+def _has_old_value(value: Any) -> bool:
+    if isinstance(value, str):
+        return _has_old_token(value)
+    if isinstance(value, Mapping):
+        return any(_has_old_value(k) or _has_old_value(v) for k, v in value.items())
+    if isinstance(value, (list, tuple)):
+        return any(_has_old_value(v) for v in value)
+    return False
+
+
+def _setting_actions(settings: Settings, db: Database | Any | None,
+                     resolve: Callable[[str], bool]) -> list[Action]:  # fmt: skip
+    out: list[Action] = []
+    name = settings.network.name
+    if name == OLD_PACKAGE:
+        out.append(Action(KIND_SETTING, "network.name", f"store {naming.PACKAGE} instead of {name}"))
+    elif _has_old_token(name):
+        out.append(Action(KIND_SETTING, "network.name", f"the stored network name is {name}",
+                          "a custom network name carries the old tag; choose the new name by hand"))
+    panel = settings.edge.panel_host
+    if panel == OLD_PACKAGE:
+        if resolve(naming.PANEL_HOST_DEFAULT):
+            out.append(Action(KIND_PANEL, "panel_host", f"store {naming.PANEL_HOST_DEFAULT} instead of {panel}"))
+        else:
+            out.append(Action(KIND_REPORT, "panel_host",
+                              f"the panel host stays {panel}: {naming.PANEL_HOST_DEFAULT} does not resolve yet"))
+    elif _has_old_token(panel):
+        out.append(Action(KIND_PANEL, "panel_host", f"the stored panel host is {panel}",
+                          "a custom panel host carries the old tag; choose the new name by hand"))
+    if db is None:
+        return out
+    try:
+        links = db.connection().execute("SELECT id, managed_refs_json FROM links").fetchall()
+        notify = db.connection().execute("SELECT id, config_json FROM notify_channels").fetchall()
+        stacks = db.connection().execute("SELECT stack, network FROM stack_networks").fetchall()
+    except sqlite3.Error:
+        return out
+    if any(row[1] == OLD_PACKAGE or row[1].startswith(OLD_PREFIX) for row in stacks):
+        out.append(Action(KIND_SETTING, "stack_networks", "rewrite the stored stack network names"))
+    for row in links:
+        if _json_has_old(row[1]):
+            out.append(Action(KIND_SETTING, f"links.{row[0]}", "rewrite the link's managed references"))
+    for row in notify:
+        if _json_has_old(row[1]):
+            out.append(Action(KIND_SETTING, f"notify.{row[0]}", "rewrite the channel's stored names"))
+    return out
+
+
+def _file_actions(paths: StatePaths, projects: Mapping[str, str]) -> list[Action]:
+    from stackhull.links import observe as obs
+
+    root = paths.stacks
+    out: list[Action] = []
+    qbit = root / "qbittorrent" / "files" / "webhooks.env"
+    try:
+        if qbit.is_file() and f"{naming.OLD_ENV_PREFIX}SINK_" in qbit.read_text(encoding="utf-8", errors="replace"):
+            out.append(Action(KIND_QBIT, "webhooks.env", f"rename the sink variables in {qbit}"))
+    except OSError:
+        pass
+    files = [
+        ("grafana", f"dashboards/{naming.OLD_TAG}.yml"),
+        ("grafana", f"dashboards/{naming.OLD_TAG}/{naming.OLD_TAG}-overview.json"),
+        ("prometheus", obs.retired_path(obs.scrape_file(naming.SCRAPE_JOB))),
+        ("prometheus", obs.retired_path(obs.cred_file(naming.SCRAPE_JOB))),
+    ]
+    for app, old in files:
+        path = root / app / "files" / old
+        if path.is_file() or path.is_symlink():
+            out.append(Action(KIND_FILE, f"{app}:{old}", f"remove the old file {path}"))
+    if "grafana" in projects:
+        out.append(Action(KIND_GRAFANA, f"dashboard:{naming.OLD_TAG}-overview",
+                          "delete the pre-rename overview dashboard through Grafana's API"))
+    return out
+
+
+def _bin_dir(bin_dir: Path | None) -> Path:
+    if bin_dir is not None:
+        return bin_dir
+    root = os.environ.get(naming.env("INSTALL_ROOT"), "")
+    return Path(root + "/usr/local/bin")
+
+
+def _path_actions(bin_dir: Path | None) -> list[Action]:
+    """Plan PATH-link work only when a link this install owns is present."""
+    base = _bin_dir(bin_dir)
+    old = [base / name for name in (naming.OLD_TAG, OLD_PACKAGE)]
+    old_present = [link for link in old if _is_link(link)]
+    current = [base / name for name in (naming.CLI, naming.LONG_CLI)]
+    stale = []
+    for link in current:
+        try:
+            target = os.readlink(link) if link.is_symlink() else None
+        except OSError:
+            target = None
+        if target is not None and not target.endswith(f"bin/{naming.INTERNAL_EXEC}"):
+            stale.append(link)
+    if not old_present and not stale:
+        return []
+    out = [Action(KIND_PATH, link.name, f"remove the old command link {link}") for link in old_present]
+    for link in current:
+        if not _is_link(link) or link in stale:
+            out.append(Action(KIND_PATH, link.name, f"point {link} at {naming.INSTALL_TARGET}"))
+    return out
+
+
+def _is_link(path: Path) -> bool:
+    try:
+        return path.is_symlink()
+    except OSError:
+        return False
+
+
+def _operator_actions(paths: StatePaths) -> list[Action]:
+    """Report operator-owned files that name the old tag; never edit them."""
+    out: list[Action] = []
+    roots = [paths.packs]
+    for base in roots:
+        if not base.is_dir():
+            continue
+        seen = 0
+        for path in sorted(base.rglob("*")):
+            if seen >= _SCAN_FILES:
+                break
+            if not path.is_file() or path.is_symlink():
+                continue
+            seen += 1
+            try:
+                text = path.read_text(encoding="utf-8", errors="ignore")[:_SCAN_LIMIT]
+            except OSError:
+                continue
+            if naming.OLD_ENV_PREFIX in text or OLD_PACKAGE in text:
+                out.append(Action(KIND_REPORT, str(path), f"{path} names the old tag; left unchanged"))
+    for base in (paths.stacks,):
+        if not base.is_dir():
+            continue
+        for path in sorted(base.glob("*/files/*override*")):
+            try:
+                text = path.read_text(encoding="utf-8", errors="ignore")[:_SCAN_LIMIT]
+            except OSError:
+                continue
+            if naming.OLD_ENV_PREFIX in text or OLD_PACKAGE in text:
+                out.append(Action(KIND_REPORT, str(path), f"{path} names the old tag; left unchanged"))
+    return out
+
+
+# ---------------------------------------------------------------- executor
+
+
+class LiveOps:
+    """The operations ``execute`` runs against a real runtime."""
+
+    def __init__(self, rt: Any, ctx: Any) -> None:
+        self.rt = rt
+        self.ctx = ctx
+
+    def run(self, action: Action) -> None:
+        """Run one action."""
+        handler = getattr(self, f"_do_{action.kind}", None)
+        if handler is None:
+            raise HostMigrationError(f"no handler for {action.id}")
+        handler(action)
+
+    def verify(self, plan: Plan, baseline: Mapping[str, int]) -> list[str]:
+        """Return every verification failure; an empty list means the migration is complete."""
+        rt = self.rt
+        problems: list[str] = []
+        root = rt.paths.root
+        try:
+            dbs = sorted(p.name for p in root.glob("*.db") if not p.name.endswith(".pre-hull.db"))
+        except OSError:
+            dbs = []
+        if dbs != [naming.DB_FILE]:
+            problems.append(f"databases are {dbs or 'missing'}, expected only {naming.DB_FILE}")
+        if _table_counts(rt.db) != baseline:
+            problems.append("the migration changed a table's row count")
+        containers = rt.docker.list_containers({MANAGED_LABEL: "true"}, all=True)
+        old = sorted(c.name for c in containers
+                     if (c.labels.get(PROJECT_LABEL) or "").startswith(OLD_PREFIX))  # fmt: skip
+        if old:
+            problems.append("old containers remain: " + ", ".join(old))
+        for action in plan.actions:
+            if action.kind == KIND_CLEANUP and action.key.startswith("net:"):
+                name = action.key.split(":", 1)[1]
+                if rt.docker.network_inspect(name) is not None:
+                    problems.append(f"old network {name} remains")
+        from stackhull.lifecycle import records
+
+        for app in records.installed_apps(rt.db):
+            if not records.wants_running(rt.db, app):
+                continue
+            project = naming.project(app)
+            if not any(c.labels.get(PROJECT_LABEL) == project for c in containers):
+                problems.append(f"{app} has no running container under {project}")
+        return problems
+
+    def _do_state(self, action: Action) -> None:
+        raise HostMigrationBlocked(action.blocked or action.detail)
+
+    def _do_setting(self, action: Action) -> None:
+        key = action.key
+        if key == "network.name":
+            self.rt.store.update("network", {"name": naming.PACKAGE}, actor="system")
+        elif key == "stack_networks":
+            _rewrite_stack_networks(self.rt.db)
+        elif key.startswith("links."):
+            _rewrite_json(self.rt.db, "links", "managed_refs_json", key.split(".", 1)[1])
+        elif key.startswith("notify."):
+            _rewrite_json(self.rt.db, "notify_channels", "config_json", key.split(".", 1)[1])
+
+    def _do_network(self, action: Action) -> None:
+        from stackhull.net import network
+
+        network.ensure_network(self.rt.settings, self.rt.docker, paths=self.rt.paths)
+
+    def _do_vpn(self, action: Action) -> None:
+        self._remove_project(action.key)
+        from stackhull.lifecycle import redeploy
+
+        redeploy.redeploy_app(self.ctx, action.key, force_recreate=True)
+
+    def _do_app(self, action: Action) -> None:
+        self._remove_project(action.key)
+        from stackhull.lifecycle import redeploy
+
+        redeploy.redeploy_app(self.ctx, action.key, force_recreate=True)
+
+    def _do_dockerapi(self, action: Action) -> None:
+        old = f"{OLD_PREFIX}{action.key}-{naming.DOCKERAPI_KEY}"
+        try:
+            self.rt.docker.volume_remove(old)
+        except DockerError as exc:
+            log.info("old volume %s was not removed (%s)", old, exc)
+
+    def _do_cleanup(self, action: Action) -> None:
+        kind, _, name = action.key.partition(":")
+        if kind == "project":
+            self._remove_project_name(name)
+        elif kind == "net":
+            try:
+                self.rt.docker.network_remove(name)
+            except DockerError as exc:
+                log.info("old network %s was not removed (%s)", name, exc)
+
+    def _do_file(self, action: Action) -> None:
+        app, _, rel = action.key.partition(":")
+        path = self.rt.paths.stacks / app / "files" / rel
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+
+    def _do_edge(self, action: Action) -> None:
+        from stackhull.lifecycle import edge
+
+        edge.apply_edge(self.ctx)
+
+    def _do_links(self, action: Action) -> None:
+        from stackhull.links import reconcile
+
+        reconcile.sync(self.ctx, {})
+
+    def _do_grafana(self, action: Action) -> None:
+        """Delete the pre-rename overview dashboard; removing its file never deletes it from Grafana."""
+        from stackhull.lifecycle import hookctx
+
+        uid = action.key.split(":", 1)[1]
+        try:
+            hook = hookctx.build_context(self.ctx, "grafana", mode="migrate")
+            password = hook.secrets.get("admin_password").reveal()
+        except Exception as exc:
+            raise HostMigrationError(f"grafana was not reachable: {type(exc).__name__}") from None
+        token = base64.b64encode(f"admin:{password}".encode()).decode()
+        response = hook.http.request(
+            "DELETE", f"/api/dashboards/uid/{uid}",
+            headers={"Authorization": f"Basic {token}"},
+        )  # fmt: skip
+        if response.status not in (200, 404):
+            raise HostMigrationError(f"grafana dashboard {uid}: HTTP {response.status}")
+
+    def _do_path(self, action: Action) -> None:
+        _repair_links()
+
+    def _do_dns(self, action: Action) -> None:
+        self.rt.runner.submit("dns.reconcile", {"source": "migration"}, actor="system")
+
+    def _do_panel(self, action: Action) -> None:
+        self.rt.store.update("edge", {"panel_host": naming.PANEL_HOST_DEFAULT}, actor="system")
+
+    def _do_qbittorrent(self, action: Action) -> None:
+        _rewrite_sink_env(self.rt.paths.stacks / "qbittorrent" / "files" / "webhooks.env")
+
+    def _do_report(self, action: Action) -> None:
+        self.ctx.log(action.detail)
+
+    def _remove_project(self, app: str) -> None:
+        self._remove_project_name(f"{OLD_PREFIX}{app}")
+
+    def _remove_project_name(self, project: str) -> None:
+        containers = self.rt.docker.list_containers({PROJECT_LABEL: project}, all=True)
+        for container in containers:
+            try:
+                self.rt.docker.stop_container(container.name)
+            except DockerError as exc:
+                log.info("old container %s did not stop (%s)", container.name, exc)
+            try:
+                self.rt.docker.remove_container(container.name, force=True)
+            except DockerError as exc:
+                log.info("old container %s was not removed (%s)", container.name, exc)
+
+
+def _table_counts(db: Any) -> dict[str, int]:
+    """Return row counts of the tables the migration must not change in size."""
+    tables = ("apps", "deployments", "links", "stack_networks", "notify_channels")
+    out: dict[str, int] = {}
+    for table in tables:
+        try:
+            row = db.connection().execute(f"SELECT COUNT(*) FROM {table}").fetchone()  # noqa: S608
+        except sqlite3.Error:
+            continue
+        out[table] = int(row[0]) if row else 0
+    return out
+
+
+def _rewrite_stack_networks(db: Any) -> None:
+    rows = db.connection().execute("SELECT stack, network FROM stack_networks").fetchall()
+    with db.transaction() as conn:
+        for row in rows:
+            old, new = row[1], new_name(row[1])
+            if new == old:
+                continue
+            conn.execute("UPDATE stack_networks SET network = ? WHERE stack = ?", (new, row[0]))
+            conn.execute("UPDATE net_segmentation SET network = ? WHERE network = ?", (new, old))
+
+
+def _rename_values(value: Any) -> Any:
+    if isinstance(value, str):
+        return new_name(value)
+    if isinstance(value, list):
+        return [_rename_values(v) for v in value]
+    if isinstance(value, dict):
+        return {(_rename_values(k) if isinstance(k, str) else k): _rename_values(v) for k, v in value.items()}
+    return value
+
+
+def _rewrite_json(db: Any, table: str, column: str, row_id: str) -> None:
+    row = db.connection().execute(
+        f"SELECT {column} FROM {table} WHERE id = ?", (row_id,)  # noqa: S608
+    ).fetchone()
+    if row is None:
+        return
+    try:
+        data = json.loads(row[0])
+    except ValueError:
+        return
+    changed = _rename_values(data)
+    if changed == data:
+        return
+    with db.transaction() as conn:
+        if table == "links":
+            conn.execute("UPDATE links SET managed_refs_json = ? WHERE id = ?", (json.dumps(changed), row_id))
+        else:
+            conn.execute("UPDATE notify_channels SET config_json = ? WHERE id = ?", (json.dumps(changed), row_id))
+
+
+def _rewrite_sink_env(path: Path) -> None:
+    """Rename ``CS_SINK_<id>_KEY`` to ``HULL_SINK_<id>_KEY`` and keep every value verbatim."""
+    text = path.read_text(encoding="utf-8")
+    old = f"{naming.OLD_ENV_PREFIX}SINK_"
+    new = f"{naming.ENV_PREFIX}SINK_"
+    lines = [new + line[len(old):] if line.startswith(old) else line for line in text.splitlines()]
+    atomic_write(path, ("\n".join(lines) + ("\n" if text.endswith("\n") else "")).encode("utf-8"), 0o600)
+
+
+def _repair_links() -> None:
+    from stackhull.core import cli_link
+
+    root = os.environ.get(naming.env("INSTALL_ROOT"), "")
+    base = Path(root + "/usr/local/bin")
+    target = root + naming.INSTALL_TARGET
+    for name in (naming.OLD_TAG, OLD_PACKAGE):
+        link = base / name
+        if link.is_symlink():
+            link.unlink()
+    for name in (naming.CLI, naming.LONG_CLI):
+        link = base / name
+        if link.is_symlink() and os.readlink(link) == target:
+            continue
+        if link.exists() or link.is_symlink():
+            if link.is_symlink():
+                link.unlink()
+            else:
+                continue
+        if Path(target).is_file():
+            os.symlink(target, link)
+    cli_link.repoint_links()
+
+
+def execute(rt: Any, *, plan: Plan | None = None, ops: Any | None = None, ctx: Any | None = None,
+            paths: StatePaths | None = None) -> Plan:  # fmt: skip
+    """Plan (unless given) and run the migration under its journal; returns the plan that ran."""
+    paths = rt.paths if paths is None else paths
+    plan = plan_host(rt.docker, paths, rt.settings, rt.db) if plan is None else plan
+    path = journal_path(paths)
+    journal = Journal.load(path)
+    if not plan.actions:
+        if journal is not None and _all_done(journal):
+            journal.remove()
+        return plan
+    baseline = _table_counts(rt.db)
+    if journal is None:
+        journal = Journal(path, {
+            "schema": JOURNAL_SCHEMA, "release": _RELEASE, "created": _now(),
+            "steps": {}, "row_counts": baseline,
+        })  # fmt: skip
+    journal.merge(plan)
+    if plan.blocked:
+        reasons = "; ".join(f"{a.id}: {a.blocked}" for a in plan.blocked)
+        raise HostMigrationBlocked(reasons)
+    if not plan.known:
+        raise HostMigrationError("the plan contains an action this release does not know")
+    ops = LiveOps(rt, ctx) if ops is None else ops
+    for action in plan.pending:
+        if journal.done(action.id):
+            continue
+        try:
+            ops.run(action)
+        except Exception as exc:
+            journal.set(action.id, "blocked", action.detail, str(exc))
+            raise
+        journal.set(action.id, "done", action.detail)
+    recorded = journal.data.get("row_counts") or baseline
+    problems = ops.verify(plan, recorded)
+    if problems:
+        journal.set("verify", "blocked", "verification", "; ".join(problems))
+        raise HostMigrationError("verification failed: " + "; ".join(problems))
+    journal.set("verify", "done", "verified")
+    journal.remove()
+    return plan
+
+
+def _all_done(journal: Journal) -> bool:
+    return all(step.get("state") == "done" for step in journal.data["steps"].values())
+
+
+# ---------------------------------------------------------------- wiring
+
+
+KIND = "migration.host_rename"
+
+
+def start_host_migration(rt: Any) -> None:
+    """Run the migration at startup when old objects exist; the cheap path writes nothing."""
+    plan = plan_host(rt.docker, rt.paths, rt.settings, rt.db)
+    path = journal_path(rt.paths)
+    if not plan.actions:
+        journal = Journal.load(path)
+        if journal is not None and _all_done(journal):
+            journal.remove()
+        return
+    if plan.blocked:
+        journal = Journal.load(path) or Journal(path, {
+            "schema": JOURNAL_SCHEMA, "release": _RELEASE, "created": _now(),
+            "steps": {}, "row_counts": _table_counts(rt.db),
+        })  # fmt: skip
+        journal.merge(plan)
+        reasons = "; ".join(f"{a.id}: {a.blocked}" for a in plan.blocked)
+        log.warning("host rename needs a decision: %s", reasons)
+        return
+    rt.runner.run_inline(KIND, {"source": "startup"}, actor="system")
+
+
+def _job(ctx: Any, params: dict[str, Any]) -> None:
+    execute(ctx.runtime, ctx=ctx)
+    ctx.log("host rename complete")
+
+
+def register_kind() -> None:
+    """Register the startup job."""
+    from stackhull.core.jobs import register_kind as _register
+
+    _register(KIND, _job, locks=lambda params, rt: [], single_flight=True)
+
+
+def read_stored_settings(root: Path) -> Settings:
+    """Load settings read-only from either database name; missing rows mean defaults (dry run)."""
+    from stackhull.core import state_migration
+    from stackhull.core.settings import GROUPS
+
+    values = {name: model() for name, model in GROUPS.items()}
+    path = state_migration.existing_db(root)
+    if path.is_file():
+        try:
+            conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        except sqlite3.Error:
+            conn = None
+        if conn is not None:
+            try:
+                for name, model in GROUPS.items():
+                    row = conn.execute("SELECT value_json FROM settings WHERE key = ?", (name,)).fetchone()
+                    if row is not None:
+                        values[name] = model.model_validate_json(row[0])
+            except (sqlite3.Error, ValueError):
+                pass
+            finally:
+                conn.close()
+    return Settings(**values)
+
+
+def read_stored_db(root: Path) -> Any | None:
+    """Open either database read-only for the planner; ``None`` when it cannot be read."""
+    from stackhull.core import state_migration
+
+    path = state_migration.existing_db(root)
+    if not path.is_file():
+        return None
+    try:
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return None
+    return _ReadOnly(conn)
+
+
+class _ReadOnly:
+    """A connection wrapper exposing only ``connection()`` so the planner stays read-only."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def connection(self) -> sqlite3.Connection:
+        """Return the read-only connection."""
+        return self._conn
+
+    def close(self) -> None:
+        """Close the connection."""
+        self._conn.close()
+
+
+CHECK = "migration.host_rename"
+
+
+def check_host_migration(ctx: Any) -> CheckResult | None:
+    """Warn while the host rename has unfinished or blocked steps; ``None`` once it is done."""
+    path = journal_path(ctx.paths)
+    if not path.exists():
+        return None
+    try:
+        journal = Journal.load(path)
+    except HostMigrationError as exc:
+        return CheckResult(CHECK, "warn", str(exc), naming.cmd("migrate-host"))
+    if journal is None:
+        return None
+    open_steps = [
+        step_id for step_id, step in journal.data["steps"].items() if step.get("state") != "done"
+    ]
+    if not open_steps:
+        return None
+    blocked = [
+        step_id for step_id, step in journal.data["steps"].items() if step.get("state") == "blocked"
+    ]
+    summary = f"{len(open_steps)} host rename step(s) unfinished"
+    if blocked:
+        summary += f", {len(blocked)} blocked"
+    return CheckResult(CHECK, "warn", summary, naming.cmd("migrate-host"))
+
+
+register_check(CHECK, check_host_migration, order=4, phases=["doctor"])
+register_kind()

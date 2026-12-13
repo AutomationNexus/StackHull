@@ -90,8 +90,8 @@ DRIVEN = {
 SIGNATURE_ONLY_BACKLOG = {
     "app.pcd_check", "app.switch", "app.switch.finalize", "app.switch.rollback", "auth.login_check", "auth.login_guard",
     "auth.login_policy", "auth.setup_check", "backup.restore", "cert.safety_net", "edge.recover_move", "edge.set_app",
-    "mounts.reconcile", "network.extra_create", "network.extra_delete", "network.extra_update", "storage.layout",
-    "storage.ownership", "system.setup",
+    "mounts.reconcile", "migration.host_rename", "network.extra_create", "network.extra_delete",
+    "network.extra_update", "storage.layout", "storage.ownership", "system.setup",  # fmt: skip
 }
 
 
