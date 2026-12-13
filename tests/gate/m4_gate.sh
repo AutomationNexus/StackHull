@@ -11,14 +11,14 @@
 #                         test mailbox, helper containers, temp files; and puts sonarr's host config and
 #                         every app's login mode back from the copies saved at the start of checks 25-27.
 # Flags:
-#   --domain <domain>      the gate domain (default: $CS_GATE_DOMAIN)
+#   --domain <domain>      the gate domain (default: $HULL_GATE_DOMAIN)
 #   --sink-app <id>|none   the private app whose torrent-client link (check 8) and webhook delivery (check 11)
 #                          are cross-checked against its own release channel, and whose digest pin check 19 reads
 #                          (default: $M4_SINK_APP, else none). Checks 8 and 11 run without it, minus the sink's
 #                          own assertions; check 19 prints SKIP. The id is deliberately not written in this file.
 #   --vpn-app <id>|none    the VPN-routed app (default: prowlarr); `none` when the operator runs no VPN:
 #                          checks 13-16 then print SKIP and count as not run, never as passed
-#                          The app is routed through the shared tunnel cs-vpn-gluetun (the per-app
+#                          The app is routed through the shared tunnel hull-vpn-gluetun (the per-app
 #                          sidecar mode was removed); checks 13-16 test that tunnel and
 #                          check 15 brings it back through POST /api/vpn/redeploy
 #   --gpu dri|nvidia|none  the host GPU, none on the test VM (default: none)
@@ -32,7 +32,7 @@
 #   --answer-file <path>   delegated answers for the two human prompts, written by an external poller that
 #                          does the real check first; one line per prompt: `<tag> <y|n> <who>`, tags
 #                          `notify.delivery` and `login.notify`. The script only reads it.
-# Environment: CS_E2E_ADMIN_USER and CS_E2E_ADMIN_PASSWORD (check 24, passed to docker by name only).
+# Environment: HULL_E2E_ADMIN_USER and HULL_E2E_ADMIN_PASSWORD (check 24, passed to docker by name only).
 # Prints one `PASS <n> <check>`, `FAIL <n> <check>: <reason>` or `SKIP <n> <check>: <reason>` line per check,
 # then `<passed>/<total> passed[, <k> skipped]`; exits non-zero when any check fails. A failing check never aborts the rest: a check that needs
 # the state of a failed one prints `FAIL <n> <check>: blocked by <m>`, and independent checks still run.
@@ -44,7 +44,7 @@ set -uo pipefail
 umask 077
 
 MODE=run
-DOMAIN="${CS_GATE_DOMAIN:-}"
+DOMAIN="${HULL_GATE_DOMAIN:-}"
 SINK_APP="${M4_SINK_APP:-none}"
 VPN_APP="prowlarr"
 GPU="none"
@@ -78,11 +78,11 @@ while [ $# -gt 0 ]; do
 done
 case "$GPU" in dri | nvidia | none) ;; *) echo "--gpu must be dri, nvidia or none" >&2; exit 2 ;; esac
 # The gluetun whose namespace the VPN-routed app shares: the shared tunnel.
-GLUETUN_C="cs-vpn-gluetun"
+GLUETUN_C="hull-vpn-gluetun"
 
-CS="${CS_GATE_CS:-cs}"
-STATE_DIR="${CS_STATE_DIR:-/var/lib/stackhull}"
-CS_TOML="${CS_GATE_CS_TOML:-/etc/stackhull/cs.toml}"
+HULL="${HULL_GATE_BIN:-hull}"
+STATE_DIR="${HULL_STATE_DIR:-/var/lib/stackhull}"
+HULL_TOML="${HULL_GATE_HULL_TOML:-/etc/stackhull/hull.toml}"
 NET="stackhull"
 GATE_HOME="/root/m4-gate"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -118,11 +118,11 @@ RC=0
 GATE_START_ISO=""
 LISTENER_PID=""
 declare -A RES=()
-declare -A STATE=()   # app id -> running|partial|stopped|absent (cs list --json)
+declare -A STATE=()   # app id -> running|partial|stopped|absent (hull list --json)
 declare -A PROBE_OK=()
-declare -A A_AUTH=()  # app id -> auth_mode (cs.db)
+declare -A A_AUTH=()  # app id -> auth_mode (hull.db)
 IDS=()
-CUSTOM_IDS=()  # installed custom apps (cs custom list --json); check 3 only, never in IDS
+CUSTOM_IDS=()  # installed custom apps (hull custom list --json); check 3 only, never in IDS
 CURL_K=()
 [ "$STAGING" = 1 ] && CURL_K=(-k)
 
@@ -220,7 +220,7 @@ with os.fdopen(fd, "w", encoding="utf-8") as fh:
 print("loaded %d" % len(vals))
 PYEOF
 
-# stdout: one line per app (APP/ICON/PROBE/SIDE/VPNPORT/CERTMNT/CERT) from the bundled registry; run with the cs venv
+# stdout: one line per app (APP/ICON/PROBE/SIDE/VPNPORT/CERTMNT/CERT) from the bundled registry; run with the hull venv
 # python.
 # VPNPORT <app> <from> <to>: one per vpn_shared.ports move; only a live shared member uses it (vpn_port).
 read -r -d '' REG_PY <<'PYEOF' || true
@@ -278,7 +278,7 @@ PYEOF
 
 # --- embedded python helpers (run with `python3 -I -c`, so they never import from the cwd) -----------------
 
-# argv: state dir, query; prints rows from a read-only open of cs.db.
+# argv: state dir, query; prints rows from a read-only open of hull.db.
 #   modes   `<id> <exposure> <auth_mode>` per installed app
 read -r -d '' DB_PY <<'PYEOF' || true
 import json
@@ -286,7 +286,7 @@ import sqlite3
 import sys
 
 state, q = sys.argv[1], sys.argv[2]
-db = sqlite3.connect("file:%s/cs.db?mode=ro" % state, uri=True, timeout=10)
+db = sqlite3.connect("file:%s/hull.db?mode=ro" % state, uri=True, timeout=10)
 db.execute("PRAGMA query_only = ON")
 if q == "modes":
     for i, e, a in db.execute("SELECT id, exposure, auth_mode FROM apps WHERE installed = 1 ORDER BY id"):
@@ -295,7 +295,7 @@ else:
     sys.exit(2)
 PYEOF
 
-# stdin: `cs doctor --json`. argv: check1 <gpu> | row <id> <fail|warn|absent> [app-substring]
+# stdin: `hull doctor --json`. argv: check1 <gpu> | row <id> <fail|warn|absent> [app-substring]
 # Prints `BAD <reason>` lines (and `INFO` lines).
 read -r -d '' DOC_PY <<'PYEOF' || true
 import json
@@ -351,7 +351,7 @@ else:
         print("BAD %s is %s%s, want %s" % (rid, st, "" if named else " (does not name %s)" % app, want))
 PYEOF
 
-# stdin: `cs links list --json` (a bare list) or `cs links sync --json`. argv: list | sync, and the sink app id
+# stdin: `hull links list --json` (a bare list) or `hull links sync --json`. argv: list | sync, and the sink app id
 # (empty for none). Prints `BAD` lines, `INFO` lines, `WRITES <n>` (sync) and `UPL <status>` for the sink app's
 # torrent-client link when one is named.
 read -r -d '' LINKS_PY <<'PYEOF' || true
@@ -386,7 +386,7 @@ if sys.argv[1] == "sync":
     print("WRITES %s" % doc.get("writes_total"))
 PYEOF
 
-# argv: path of crossseed's config.js; stdin unused. Prints the text hash outside the CS managed block and
+# argv: path of crossseed's config.js; stdin unused. Prints the text hash outside the HULL managed block and
 # counts and key classes of the block. Never a URL, key or password (the entries embed them).
 read -r -d '' CROSS_PY <<'PYEOF' || true
 import hashlib
@@ -395,9 +395,9 @@ import re
 import sys
 
 text = open(sys.argv[1], encoding="utf-8").read()
-m = re.search(r"/\* BEGIN CS MANAGED \*/(.*?)/\* END CS MANAGED \*/", text, re.S)
+m = re.search(r"/\* BEGIN HULL MANAGED \*/(.*?)/\* END HULL MANAGED \*/", text, re.S)
 if not m:
-    print("BAD no CS managed block in config.js")
+    print("BAD no HULL managed block in config.js")
     sys.exit(0)
 outside = text[:m.start()] + text[m.end():]
 print("OUT %s" % hashlib.sha256(outside.encode()).hexdigest())
@@ -462,7 +462,7 @@ with os.fdopen(fd, "wb") as fh:
 os.chmod(os.path.join(out, "m4gate.bin"), 0o666)
 info = {"length": len(data), "name": "m4gate.bin", "piece length": 16384,
         "pieces": hashlib.sha1(data).digest(), "private": 1}
-meta = {"announce": announce, "info": info, "created by": "cs m4 gate"}
+meta = {"announce": announce, "info": info, "created by": "hull m4 gate"}
 tfd = os.open(sys.argv[3], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
 with os.fdopen(tfd, "wb") as fh:
     fh.write(benc(meta))
@@ -603,8 +603,8 @@ for app, name in sorted(holders):
     print("SOCK %s %s" % (app, name))
     if app != "portainer":
         print("BAD %s mounts the docker socket" % name)
-if ("portainer", "cs-portainer") not in holders:
-    print("BAD cs-portainer does not mount the docker socket (its docker_socket field)")
+if ("portainer", "hull-portainer") not in holders:
+    print("BAD hull-portainer does not mount the docker socket (its docker_socket field)")
 PYEOF
 
 # stdin: flattened `docker exec cat etc/config.toml`. argv: <file> and the expected keys. Prints `BAD` lines.
@@ -628,7 +628,7 @@ for want in sys.argv[2:]:
     if want not in cfg:
         print("BAD config.toml has no %s" % want)
 sec = cfg.get("authentication.fallback-admin.secret")
-if sec is not None and sec != "%{env:CS_FALLBACK_ADMIN_HASH}%":
+if sec is not None and sec != "%{env:HULL_FALLBACK_ADMIN_HASH}%":
     print("BAD the fallback admin secret is not the %{env:}% reference")
 print("INFO config.toml keys: %d, fallback-admin user=%s" % (len(cfg), cfg.get("authentication.fallback-admin.user")))
 PYEOF
@@ -765,7 +765,7 @@ elif sys.argv[1] == "tails":
     print(" ".join(sorted({"/".join((r.get("save_path") or "").rstrip("/").split("/")[-2:]) for r in rows})))
 PYEOF
 
-# stdin: cs custom list --json (the product's own custom-app record). Prints the installed ids, space-separated.
+# stdin: hull custom list --json (the product's own custom-app record). Prints the installed ids, space-separated.
 read -r -d '' CUSTOM_PY <<'PYEOF' || true
 import json
 import re
@@ -865,11 +865,11 @@ cleanup() {
 }
 
 find_python() {
-    local cs_bin
+    local hull_bin
     PY3="$(command -v python3 2>/dev/null || true)"
-    cs_bin="$(readlink -f "$(command -v "$CS" 2>/dev/null)" 2>/dev/null || true)"
-    if [ -n "$cs_bin" ] && [ -x "$(dirname "$cs_bin")/python" ]; then
-        HULLPY="$(dirname "$cs_bin")/python"
+    hull_bin="$(readlink -f "$(command -v "$HULL" 2>/dev/null)" 2>/dev/null || true)"
+    if [ -n "$hull_bin" ] && [ -x "$(dirname "$hull_bin")/python" ]; then
+        HULLPY="$(dirname "$hull_bin")/python"
     fi
     if [ -z "$PY3" ]; then
         echo "FAIL 1 prerequisites: python3 not found" >&2
@@ -877,26 +877,26 @@ find_python() {
     fi
 }
 
-# cs with a timeout: stdout -> $TMP/out, stderr -> $TMP/err, exit status in RC.
+# hull with a timeout: stdout -> $TMP/out, stderr -> $TMP/err, exit status in RC.
 hullx() {
-    timeout "${HULLX_TIMEOUT:-1800}" "$CS" "$@" >"$TMP/out" 2>"$TMP/err" </dev/null
+    timeout "${HULLX_TIMEOUT:-1800}" "$HULL" "$@" >"$TMP/out" 2>"$TMP/err" </dev/null
     RC=$?
 }
 
 init_api() {
     local p
-    p="$(sed -n 's/^port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$CS_TOML" 2>/dev/null | head -n 1)"
+    p="$(sed -n 's/^port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$HULL_TOML" 2>/dev/null | head -n 1)"
     PORT="${p:-8800}"
     TOKH="$TMP/token.h"
     [ -r "$STATE_DIR/local-token" ] || return 1
     printf 'Authorization: Bearer %s\n' "$(tr -d '\r\n' <"$STATE_DIR/local-token")" >"$TOKH"
 }
 
-# cs_api METHOD PATH [JSON]: prints the body; returns 0 for a 2xx answer; the status is left in API_CODE and in
+# hull_api METHOD PATH [JSON]: prints the body; returns 0 for a 2xx answer; the status is left in API_CODE and in
 # $TMP/api.code. Read it with last_code: a call inside $(...) runs in a subshell, so API_CODE never reaches the caller.
 API_CODE=""
 last_code() { cat "$TMP/api.code" 2>/dev/null || printf '%s' "$API_CODE"; }
-cs_api() {
+hull_api() {
     local m="$1" p="$2" args
     args=(-sS --max-time 90 -X "$m" -H "@${TOKH}" -H 'Accept: application/json' -o "$TMP/api.body" -w '%{http_code}')
     if [ $# -ge 3 ]; then args+=(-H 'Content-Type: application/json' --data-binary "$3"); fi
@@ -906,8 +906,8 @@ cs_api() {
     case "$API_CODE" in 2??) return 0 ;; *) return 1 ;; esac
 }
 
-# cs_api_f METHOD PATH FILE: the body comes from a 0600 file (a request that carries a password).
-cs_api_f() {
+# hull_api_f METHOD PATH FILE: the body comes from a 0600 file (a request that carries a password).
+hull_api_f() {
     local m="$1" p="$2"
     API_CODE="$(curl -sS --max-time 90 -X "$m" -H "@${TOKH}" -H 'Content-Type: application/json' --data-binary "@$3" \
         -o "$TMP/api.body" -w '%{http_code}' "http://127.0.0.1:${PORT}${p}" 2>"$TMP/api.err")"
@@ -926,7 +926,7 @@ wait_health() { # up to 90 s
 wait_job() { # <id>: prints the terminal status (up to 10 minutes)
     local st
     for _ in $(seq 1 200); do
-        st="$(cs_api GET "/api/jobs/$1" | jget status)"
+        st="$(hull_api GET "/api/jobs/$1" | jget status)"
         case "$st" in succeeded | failed | cancelled | interrupted) echo "$st"; return 0 ;; esac
         sleep 3
     done
@@ -936,7 +936,7 @@ wait_job() { # <id>: prints the terminal status (up to 10 minutes)
 
 wait_idle() { # up to 15 minutes: no job queued or running
     for _ in $(seq 1 300); do
-        cs_api GET '/api/jobs?limit=100' | pyrun 'import json,sys
+        hull_api GET '/api/jobs?limit=100' | pyrun 'import json,sys
 sys.exit(1 if any(j["status"] in ("queued","running") for j in json.load(sys.stdin)["jobs"]) else 0)' && return 0
         sleep 3
     done
@@ -954,20 +954,20 @@ gluetun_ctl() {
 }
 
 # The container whose network namespace an app answers in: the container its main container's
-# `network_mode: container:<ref>` names (a shared-VPN member: cs-vpn-gluetun), else cs-<app>.
+# `network_mode: container:<ref>` names (a shared-VPN member: hull-vpn-gluetun), else hull-<app>.
 ns_of() { # <app>
     local nm ref
-    nm="$(dinspect "cs-$1" '{{.HostConfig.NetworkMode}}')"
+    nm="$(dinspect "hull-$1" '{{.HostConfig.NetworkMode}}')"
     case "$nm" in
         container:?*)
             ref="$(dinspect "${nm#container:}" '{{.Name}}')"  # the daemon may store an ID; the name is /<name>
             [ -n "$ref" ] && { echo "${ref#/}"; return; }
             ;;
     esac
-    echo "cs-$1"
+    echo "hull-$1"
 }
 
-# The app's home network: the stack network cs-<group> when the answering container is attached there,
+# The app's home network: the stack network hull-<group> when the answering container is attached there,
 # else the core bridge (stack_net.home(); NETSEG, v1.7.1). A VPN-routed app answers in its gluetun's
 # namespace, so the networks read are that container's (the group still picks the member's own net).
 home_net() { # <app>
@@ -976,12 +976,12 @@ home_net() { # <app>
     g="${R_GROUP[$1]:-}"
     nets="$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' "$c" 2>/dev/null)"
     [ -n "$nets" ] || { echo "$NET"; return; }
-    if [ -n "$g" ] && printf '%s\n' "$nets" | grep -qx "cs-${g}"; then echo "cs-${g}"; return; fi
+    if [ -n "$g" ] && printf '%s\n' "$nets" | grep -qx "hull-${g}"; then echo "hull-${g}"; return; fi
     if printf '%s\n' "$nets" | grep -qx "$NET"; then echo "$NET"; return; fi
     for n in $nets; do
         case "$n" in
-            cs-observe | cs-vpn-gluetun | cs-edge | cs-vpn-*) ;;
-            cs-*) echo "$n"; return ;;
+            hull-observe | hull-vpn-gluetun | hull-edge | hull-vpn-*) ;;
+            hull-*) echo "$n"; return ;;
         esac
     done
     printf '%s\n' "$nets" | head -n 1
@@ -1078,7 +1078,7 @@ load_registry() {
 
 load_settings() {
     local s d
-    s="$(cs_api GET /api/settings)" || return 0
+    s="$(hull_api GET /api/settings)" || return 0
     d="$(printf '%s' "$s" | jget paths.values.config_root)"; [ -n "$d" ] && [ "$d" != null ] && CONFIG_ROOT="$d"
     d="$(printf '%s' "$s" | jget media.values.pgid)"
     case "$d" in '' | *[!0-9]*) ;; *) MEDIA_PGID="$d" ;; esac
@@ -1093,12 +1093,12 @@ load_settings() {
 probe_host() { # <app> <alias>: the gluetun container when the app is VPN-routed (shared tunnel), else the alias
     local c
     c="$(ns_of "$1")"
-    if [ "$c" != "cs-$1" ]; then echo "$c"; else echo "$2"; fi
+    if [ "$c" != "hull-$1" ]; then echo "$c"; else echo "$2"; fi
 }
 
 load_vpn_members() { # VPN_MEMBERS from GET /api/vpn `deployed`
     VPN_MEMBERS=""
-    VPN_MEMBERS="$(cs_api GET /api/vpn | pyrun 'import json, sys
+    VPN_MEMBERS="$(hull_api GET /api/vpn | pyrun 'import json, sys
 print(" ".join(json.load(sys.stdin).get("deployed") or []))' 2>/dev/null)"
     info "shared VPN members (GET /api/vpn deployed): ${VPN_MEMBERS:-none}"
 }
@@ -1147,14 +1147,14 @@ probe_once() { # <kind> <host> <port> <path> <expect>
 }
 
 # The network a sidecar answers on: the default network when it is attached there, else its own network.
-# A VPN-routed app keeps its sidecars on the private cs-<app>-vpn network that only gluetun also joins,
+# A VPN-routed app keeps its sidecars on the private hull-<app>-vpn network that only gluetun also joins,
 # so a probe from the default network can never reach them (seen on 1.1.6rc1 with paperless and trawl).
 side_net() { # <alias>
     local nets n
-    nets="$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' "cs-$1" 2>/dev/null)"
+    nets="$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' "hull-$1" 2>/dev/null)"
     if [ -z "$nets" ] || printf '%s\n' "$nets" | grep -qx "$NET"; then echo "$NET"; return; fi
     for n in $nets; do
-        case "$n" in cs-observe | cs-vpn-gluetun | cs-edge) ;; cs-*) echo "$n"; return ;; esac
+        case "$n" in hull-observe | hull-vpn-gluetun | hull-edge) ;; hull-*) echo "$n"; return ;; esac
     done
     printf '%s\n' "$nets" | head -n 1
 }
@@ -1186,7 +1186,7 @@ probe_app() { # <app>
 }
 
 app_healthy() { # <id>
-    [ "$(cs_api GET "/api/apps/$1" | jx 'bool(d["containers"]) and all(c["state"] == "running" and c["health"] in (None, "", "none", "healthy") for c in d["containers"])' 2>/dev/null)" = True ]
+    [ "$(hull_api GET "/api/apps/$1" | jx 'bool(d["containers"]) and all(c["state"] == "running" and c["health"] in (None, "", "none", "healthy") for c in d["containers"])' 2>/dev/null)" = True ]
 }
 
 wait_healthy() { # <id> [seconds]
@@ -1200,7 +1200,7 @@ wait_healthy() { # <id> [seconds]
 
 app_verb() { # <verb> <id>: queues the job through the API and waits; 0 when it succeeded
     local jid st
-    jid="$(cs_api POST "/api/apps/$2/$1" | jget job_id)"
+    jid="$(hull_api POST "/api/apps/$2/$1" | jget job_id)"
     case "$jid" in '' | null | *[!0-9]*) return 1 ;; esac
     st="$(wait_job "$jid")"
     [ "$st" = succeeded ]
@@ -1245,7 +1245,7 @@ servarr_key() { # <app>: the 0600 header file from the secrets file
     printf 'X-Api-Key: %s\n' "$(tr -d '\r\n' <"$f")" >"$TMP/key.$1"
 }
 
-doctor_json() { "$CS" doctor --json >"$TMP/doctor.json" 2>"$TMP/doctor.err" </dev/null; [ -s "$TMP/doctor.json" ]; }
+doctor_json() { "$HULL" doctor --json >"$TMP/doctor.json" 2>"$TMP/doctor.err" </dev/null; [ -s "$TMP/doctor.json" ]; }
 
 # --- qbittorrent -----------------------------------------------------------------------------------
 
@@ -1272,20 +1272,20 @@ qb_get() { curl -sS --max-time 30 -b "$QB_COOKIE" -H "Referer: ${QB_URL}" "${QB_
 
 check_1() {
     local n="doctor" reason="" t missing="" ref v want
-    for t in curl openssl ss nsenter ip sha256sum docker "$CS" python3 find stat systemctl journalctl timeout grep; do
+    for t in curl openssl ss nsenter ip sha256sum docker "$HULL" python3 find stat systemctl journalctl timeout grep; do
         command -v "$t" >/dev/null 2>&1 || missing="${missing}${t} "
     done
     [ -z "$missing" ] || reason="${reason}missing tools: ${missing}; "
     for ref in "$BUSYBOX_IMAGE" "$PLAYWRIGHT_IMAGE"; do
         case "$ref" in *@sha256:????????????????????????????????????????????????????????????????) ;; *) reason="${reason}an image constant lacks @sha256; " ;; esac
     done
-    [ -n "$DOMAIN" ] || reason="${reason}--domain (or CS_GATE_DOMAIN) is not set; "
-    [ -n "$HULLPY" ] || reason="${reason}the cs entry point's python was not found; "
+    [ -n "$DOMAIN" ] || reason="${reason}--domain (or HULL_GATE_DOMAIN) is not set; "
+    [ -n "$HULLPY" ] || reason="${reason}the hull entry point's python was not found; "
     [ -n "$EGRESS_URL" ] || reason="${reason}--egress-url is not set; "
     if [ -n "$reason" ]; then bad 1 "$n" "$reason"; return; fi
-    v="$("$CS" --version 2>&1 | head -n 1)"
+    v="$("$HULL" --version 2>&1 | head -n 1)"
     want="$("$HULLPY" -I -c 'from importlib.metadata import version; print(version("stackhull"))' 2>/dev/null)"
-    case "$v" in *"$want"*) ;; *) reason="${reason}cs --version '${v}' lacks the installed package version '${want}'; " ;; esac
+    case "$v" in *"$want"*) ;; *) reason="${reason}hull --version '${v}' lacks the installed package version '${want}'; " ;; esac
     info "cs: ${v}; docker $(docker version --format '{{.Server.Version}}' 2>/dev/null); compose $(docker compose version --short 2>/dev/null)"
     info "helper images: busybox ${BUSYBOX_IMAGE##*@}; playwright ${PLAYWRIGHT_IMAGE##*@}"
     systemctl is-active --quiet "$UNIT" || reason="${reason}${UNIT} is not active; "
@@ -1299,7 +1299,7 @@ check_1() {
     fi
     load_registry || { bad 1 "$n" "cannot read the bundled registry: $(tail -n 1 "$TMP/reg.err")"; return; }
     wait_idle || { bad 1 "$n" "jobs were still queued or running after 15 minutes"; return; }
-    doctor_json || { bad 1 "$n" "cs doctor --json printed nothing"; return; }
+    doctor_json || { bad 1 "$n" "hull doctor --json printed nothing"; return; }
     reason="$(reason_of "$(pyrun "$DOC_PY" check1 "$GPU" "$VPN_APP" <"$TMP/doctor.json" 2>&1)")"
     verdict 1 "$n" "$reason"
 }
@@ -1309,7 +1309,7 @@ check_1() {
 check_2() {
     local n="apps.installed" reason="" apps id want have unhealthy="" code hdr have_media=0
     blocked 2 "$n" 1 && return
-    apps="$(cs_api GET /api/apps)" || { bad 2 "$n" "GET /api/apps failed ($(last_code))"; return; }
+    apps="$(hull_api GET /api/apps)" || { bad 2 "$n" "GET /api/apps failed ($(last_code))"; return; }
     want="$(printf '%s\n' "${IDS[@]}" | sort | tr '\n' ' ')"
     have="$(printf '%s' "$apps" | jx '" ".join(sorted(a["id"] for a in d["apps"] if a["installed"] and a.get("source", "bundled") == "bundled")) + " "')"
     have="$(printf '%s' "$have" | tr ' ' '\n' | sed '/^$/d' | tr '\n' ' ')"
@@ -1336,9 +1336,9 @@ check_2() {
     for id in "${IDS[@]}"; do app_healthy "$id" || unhealthy="${unhealthy}${id} "; done
     [ -z "$unhealthy" ] || reason="${reason}containers not healthy: ${unhealthy}; "
     hullx list --json
-    [ "$RC" = 0 ] || reason="${reason}cs list --json exited ${RC}; "
+    [ "$RC" = 0 ] || reason="${reason}hull list --json exited ${RC}; "
     hullx status --json
-    [ "$RC" = 0 ] || reason="${reason}cs status --json exited ${RC}; "
+    [ "$RC" = 0 ] || reason="${reason}hull status --json exited ${RC}; "
     # icons: has_icon matches the file, and the icon is served with nosniff and a CSP
     for id in "${IDS[@]}"; do
         have="$(printf '%s' "$apps" | jx "next((a.get('has_icon') for a in d['apps'] if a['id'] == '${id}'), None)")"
@@ -1368,16 +1368,16 @@ check_3() {
     CUSTOM_IDS=()
     hullx custom list --json
     if [ "$RC" != 0 ]; then
-        reason="${reason}cs custom list --json exited ${RC}; "
+        reason="${reason}hull custom list --json exited ${RC}; "
     elif custom="$(pyrun "$CUSTOM_PY" <"$TMP/out" 2>/dev/null)"; then
         read -r -a CUSTOM_IDS <<<"$custom"
     else
-        reason="${reason}cs custom list --json printed no readable list; "
+        reason="${reason}hull custom list --json printed no readable list; "
     fi
     info "installed custom apps: ${CUSTOM_IDS[*]:-none}"
     # the shared tunnel's container (label vpn; never an installed app) passes the label half only while
     # the product records the tunnel deployed (GET /api/vpn: "deployed" non-empty), never on its label alone
-    if body="$(cs_api GET /api/vpn)"; then
+    if body="$(hull_api GET /api/vpn)"; then
         if printf '%s' "$body" | pyrun 'import json, sys
 sys.exit(0 if json.load(sys.stdin).get("deployed") else 1)' 2>/dev/null; then shared=vpn; fi
     else
@@ -1405,7 +1405,7 @@ check_4() {
     ls="$(docker compose ls -a --format json 2>/dev/null | pyrun 'import json,sys
 print(" ".join(sorted(p["Name"] for p in json.load(sys.stdin))))')"
     for id in "${IDS[@]}"; do
-        case " $ls " in *" cs-${id} "*) ;; *) reason="${reason}no compose project cs-${id}; " ;; esac
+        case " $ls " in *" hull-${id} "*) ;; *) reason="${reason}no compose project hull-${id}; " ;; esac
     done
     case " $ls " in *" stackhull "*) reason="${reason}a compose project named stackhull exists; " ;; esac
     info "compose projects: ${ls}"
@@ -1522,7 +1522,7 @@ check_8() {
     local n="links.matrix" reason="" out cdb f pw_f api_f res
     blocked 8 "$n" 2 && return
     hullx links list --json
-    [ "$RC" = 0 ] || { bad 8 "$n" "cs links list --json exited ${RC}"; return; }
+    [ "$RC" = 0 ] || { bad 8 "$n" "hull links list --json exited ${RC}"; return; }
     out="$(pyrun "$LINKS_PY" list "$([ "$SINK_APP" = none ] && echo "" || echo "$SINK_APP")" <"$TMP/out" 2>&1)"
     res="$(printf '%s\n' "$out" | sed -n 's/^UPL //p' | head -n 1)"
     reason="$(reason_of "$(printf '%s\n' "$out" | grep -v '^UPL ')")"
@@ -1565,7 +1565,7 @@ check_9() {
     local n="links.resync_zero_write" reason="" out w crossf
     blocked 9 "$n" 8 && return
     wait_idle || { bad 9 "$n" "jobs still running before the sync"; return; }
-    crossf="$(host_path cs-crossseed /config/config.js 2>/dev/null)"
+    crossf="$(host_path hull-crossseed /config/config.js 2>/dev/null)"
     [ -n "$crossf" ] && [ -r "$crossf" ] && CROSS_OUT_BEFORE="$("$PY3" -I -c "$CROSS_PY" "$crossf" 2>/dev/null | sed -n 's/^OUT //p')"
     snap_state "$TMP/snap.before"
     hullx links sync --json
@@ -1577,8 +1577,8 @@ check_9() {
     case "$RC" in
         0) ;;
         1) grep -q "^WRITES " <<<"$out" && ! grep -q "^BAD" <<<"$out" ||
-            { bad 9 "$n" "cs links sync --json exited 1: $(printf '%s\n' "$out" | sed -n 's/^BAD //p' | tr '\n' ';')"; return; } ;;
-        *) bad 9 "$n" "cs links sync --json exited ${RC}"; return ;;
+            { bad 9 "$n" "hull links sync --json exited 1: $(printf '%s\n' "$out" | sed -n 's/^BAD //p' | tr '\n' ';')"; return; } ;;
+        *) bad 9 "$n" "hull links sync --json exited ${RC}"; return ;;
     esac
     w="$(printf '%s\n' "$out" | sed -n 's/^WRITES //p')"
     [ "$w" = 0 ] || reason="${reason}the sync reported ${w:-?} writes, want 0; "
@@ -1592,7 +1592,7 @@ check_9() {
 check_10() {
     local n="crossseed.links" reason="" cf out indexers mnt rw ld
     blocked 10 "$n" 8 && return
-    cf="$(host_path cs-crossseed /config/config.js 2>/dev/null)"
+    cf="$(host_path hull-crossseed /config/config.js 2>/dev/null)"
     [ -n "$cf" ] && [ -r "$cf" ] || { bad 10 "$n" "crossseed's config.js was not found"; return; }
     out="$("$PY3" -I -c "$CROSS_PY" "$cf" 2>&1)"
     printf '%s\n' "$out" | grep '^BAD' | sed 's/^BAD /     /' >&2
@@ -1622,7 +1622,7 @@ check_10() {
     case "$(printf '%s\n' "$out" | sed -n 's/^ACTION //p')" in
         inject) [ "$ld" != null ] && [ -n "$ld" ] || reason="${reason}action is inject but linkDirs is not set; " ;;
     esac
-    mnt="$(docker inspect cs-crossseed 2>/dev/null | pyrun 'import json,sys
+    mnt="$(docker inspect hull-crossseed 2>/dev/null | pyrun 'import json,sys
 for m in json.load(sys.stdin)[0].get("Mounts") or []:
     if "BT_backup" in m["Destination"]:
         print(m["Destination"], m["RW"])')"
@@ -1638,9 +1638,9 @@ for m in json.load(sys.stdin)[0].get("Mounts") or []:
     info "config.js outside the managed block, sha256 before the sync ${CROSS_OUT_BEFORE:-unknown}, now ${now}"
     [ -z "$CROSS_OUT_BEFORE" ] || [ "$CROSS_OUT_BEFORE" = "$now" ] || reason="${reason}the user part of config.js changed during the resync; "
     hullx links list crossseed --json
-    [ "$RC" = 0 ] || reason="${reason}cs links list crossseed --json exited ${RC}; "
+    [ "$RC" = 0 ] || reason="${reason}hull links list crossseed --json exited ${RC}; "
     reason="${reason}$(reason_of "$(pyrun "$LINKS_PY" list <"$TMP/out" 2>&1 | grep -v '^UPL ')")"
-    info "crossseed log lines matching error since the gate started: $(docker logs --since "$GATE_START_ISO" cs-crossseed 2>&1 | grep -c -i -E 'error|exception')"
+    info "crossseed log lines matching error since the gate started: $(docker logs --since "$GATE_START_ISO" hull-crossseed 2>&1 | grep -c -i -E 'error|exception')"
     verdict 10 "$n" "$reason"
 }
 
@@ -1664,14 +1664,14 @@ for n in json.load(sys.stdin):
 }
 
 check_11() {
-    local n="qbit.webhooks" reason="" save host_dir ts t0 i cs_n up_n prog hash probe="cs-gate-probe"
+    local n="qbit.webhooks" reason="" save host_dir ts t0 i hull_n up_n prog hash probe="cs-gate-probe"
     blocked 11 "$n" 8 && return
     qb_login || { bad 11 "$n" "cannot log in to qBittorrent with the harvested credentials"; return; }
     start_listener || { bad 11 "$n" "cannot start the tracker listener on the bridge gateway: $(tail -n 1 "$TMP/listener.err")"; return; }
     save="$(qb_get /api/v2/app/preferences | jget save_path)"
     [ -n "$save" ] && [ "$save" != null ] || { bad 11 "$n" "qBittorrent's save_path is unknown"; return; }
     save="${save%/}/${GATE_TORRENT_DIR}"
-    host_dir="$(host_path cs-qbittorrent "$save")"
+    host_dir="$(host_path hull-qbittorrent "$save")"
     [ -n "$host_dir" ] || { bad 11 "$n" "qBittorrent's save path has no host mount"; return; }
     mkdir -p "$host_dir" && chmod 777 "$host_dir"
     printf '%s\n' "$host_dir" >"$GATE_HOME/gate.dir"
@@ -1680,7 +1680,7 @@ check_11() {
     GATE_HASH="$hash"; printf '%s\n' "$hash" >"$GATE_HOME/gate.hash"
     info "gate torrent hash ${GATE_HASH}"
     ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    cs_n=0 up_n=0
+    hull_n=0 up_n=0
     # A category, so that the real autorun reaches every sink app (ext_webhooks.sh skips one for an empty category).
     # qBittorrent creates the category on add; autoTMM=false keeps the explicit savepath although the
     # qbittorrent hooks turn automatic torrent management on.
@@ -1708,24 +1708,24 @@ for k in ("category","content_path","name","tracker","total_size"): print(r.get(
     # now skips the sink for that, so the torrent carries the probe category, which is not one of the sink's
     # enabled categories: the sink checks the key first (a bad key is 401), then answers 400 "Category not
     # accepted" -- delivered and authenticated, and it never starts an upload.
-    local ups="" sink_c="cs-${SINK_APP}"
+    local ups="" sink_c="hull-${SINK_APP}"
     [ "$SINK_APP" = none ] && sink_c=""
     for i in $(seq 1 40); do
-        cs_n="$(docker logs --since "$ts" cs-crossseed 2>&1 | grep -c -i "${GATE_HASH:0:8}")"
+        hull_n="$(docker logs --since "$ts" hull-crossseed 2>&1 | grep -c -i "${GATE_HASH:0:8}")"
         if [ -n "$sink_c" ]; then
             ups="$(docker logs --since "$ts" "$sink_c" 2>&1 | sed -n 's/.*"POST \/api\/webhook HTTP[^"]*" \([0-9]*\).*/\1/p' | tr '\n' ' ')"
             up_n="$(printf '%s\n' $ups | grep -c -E '^(200|202|400)$')"
-            [ "$cs_n" -ge 1 ] && [ -n "$ups" ] && break
+            [ "$hull_n" -ge 1 ] && [ -n "$ups" ] && break
         else
-            [ "$cs_n" -ge 1 ] && break
+            [ "$hull_n" -ge 1 ] && break
         fi
         sleep 3
     done
-    info "category ${probe} (autorun): crossseed log lines naming the gate hash: ${cs_n}; sink POST /api/webhook statuses: ${ups:-none}"
-    [ "$cs_n" -ge 1 ] || reason="${reason}crossseed's log shows no webhook for the gate torrent; "
+    info "category ${probe} (autorun): crossseed log lines naming the gate hash: ${hull_n}; sink POST /api/webhook statuses: ${ups:-none}"
+    [ "$hull_n" -ge 1 ] || reason="${reason}crossseed's log shows no webhook for the gate torrent; "
     [ "$SINK_APP" = none ] || [ "${up_n:-0}" -ge 1 ] || reason="${reason}the sink got no authenticated webhook (statuses: ${ups:-none}); "
     local failed
-    failed="$(docker logs --since "$ts" cs-qbittorrent 2>&1 | sed -n 's/.*cs-webhook: \([a-z0-9-]*\) failed.*/\1/p' | sort -u)"
+    failed="$(docker logs --since "$ts" hull-qbittorrent 2>&1 | sed -n 's/.*hull-webhook: \([a-z0-9-]*\) failed.*/\1/p' | sort -u)"
     # the sink's expected 400 for the probe category makes ext_webhooks.sh report it as failed
     [ "$SINK_APP" != none ] && [ "${up_n:-0}" -ge 1 ] && failed="$(printf '%s\n' "$failed" | grep -vx "$SINK_APP")"
     [ -z "$failed" ] || reason="${reason}ext_webhooks.sh reported a failed sink: $(printf '%s\n' "$failed" | tr '\n' ' '); "
@@ -1733,18 +1733,18 @@ for k in ("category","content_path","name","tracker","total_size"): print(r.get(
     # torrent's values and an empty <L>. Only its skip/failed lines and the sinks' logs are read, never a key.
     local ts2 rc skip_n fails up2 cs2=0
     ts2="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
-    docker exec cs-qbittorrent /scripts/ext_webhooks.sh "${meta[1]:-}" "" "${meta[2]:-}" "${meta[3]:-}" "$GATE_HASH" \
+    docker exec hull-qbittorrent /scripts/ext_webhooks.sh "${meta[1]:-}" "" "${meta[2]:-}" "${meta[3]:-}" "$GATE_HASH" \
         "${meta[4]:-}" >/dev/null 2>"$TMP/nocat.err"
     rc=$?
-    skip_n="$(grep -c -F -x "cs-webhook: ${SINK_APP} skipped (no category)" "$TMP/nocat.err" 2>/dev/null)"
-    fails="$(sed -n 's/^cs-webhook: \([a-z0-9-]*\) failed$/\1/p' "$TMP/nocat.err" 2>/dev/null | tr '\n' ' ')"
+    skip_n="$(grep -c -F -x "hull-webhook: ${SINK_APP} skipped (no category)" "$TMP/nocat.err" 2>/dev/null)"
+    fails="$(sed -n 's/^hull-webhook: \([a-z0-9-]*\) failed$/\1/p' "$TMP/nocat.err" 2>/dev/null | tr '\n' ' ')"
     for i in $(seq 1 20); do # crossseed answers an already-known hash again and logs it again
-        cs2="$(docker logs --since "$ts2" cs-crossseed 2>&1 | grep -c -i "${GATE_HASH:0:8}")"
+        cs2="$(docker logs --since "$ts2" hull-crossseed 2>&1 | grep -c -i "${GATE_HASH:0:8}")"
         [ "$cs2" -ge 1 ] && break
         sleep 3
     done
     up2=0
-    [ "$SINK_APP" = none ] || up2="$(docker logs --since "$ts2" "cs-${SINK_APP}" 2>&1 | grep -c 'POST /api/webhook')"
+    [ "$SINK_APP" = none ] || up2="$(docker logs --since "$ts2" "hull-${SINK_APP}" 2>&1 | grep -c 'POST /api/webhook')"
     info "no category (docker exec, empty <L>): exit ${rc}; sink skip lines: ${skip_n:-0}; failed sinks: ${fails:-none}; new sink POST /api/webhook: ${up2:-?}; crossseed log lines naming the gate hash: ${cs2}"
     [ "$rc" = 0 ] || reason="${reason}the no-category run of ext_webhooks.sh exited ${rc}; "
     [ "$SINK_APP" = none ] || [ "${skip_n:-0}" -ge 1 ] || reason="${reason}ext_webhooks.sh did not skip the sink for an empty category; "
@@ -1793,7 +1793,7 @@ print(u.hostname or "", u.port or (443 if u.scheme == "https" else 80))' "$EGRES
 # The egress answer of the app's own network namespace (it shares gluetun's); empty when nothing came back.
 vpn_get() { # <4|6>
     local pid ip
-    pid="$(dinspect "cs-${VPN_APP}" '{{.State.Pid}}')"
+    pid="$(dinspect "hull-${VPN_APP}" '{{.State.Pid}}')"
     case "$pid" in '' | 0 | *[!0-9]*) return 1 ;; esac
     if [ "$1" = 4 ]; then ip="$EG_IP4"; else ip="$EG_IP6"; fi
     [ -n "$ip" ] || return 1
@@ -1819,18 +1819,18 @@ family_state() { # <4|6>
 }
 
 dns_fails() { # the external lookup from the app's namespace must fail
-    ! docker run --rm --network "container:cs-${VPN_APP}" "$BUSYBOX_IMAGE" nslookup -timeout=5 example.org >/dev/null 2>&1
+    ! docker run --rm --network "container:hull-${VPN_APP}" "$BUSYBOX_IMAGE" nslookup -timeout=5 example.org >/dev/null 2>&1
 }
 
-have_vpn_app() { # the shared gluetun exists and cs-vpn was last rendered with the app
+have_vpn_app() { # the shared gluetun exists and hull-vpn was last rendered with the app
     docker inspect "$GLUETUN_C" >/dev/null 2>&1 || return 1
-    cs_api GET /api/vpn | pyrun 'import json, sys
+    hull_api GET /api/vpn | pyrun 'import json, sys
 sys.exit(0 if sys.argv[1] in (json.load(sys.stdin).get("deployed") or []) else 1)' "$VPN_APP"
 }
 
 # The stored group is an IPv4-only tunnel (an OpenVPN tunnel counts as one): the rule for it.
 vpn_ipv4_only() { # the shared tunnel's settings (GET /api/vpn)
-    cs_api GET /api/vpn | pyrun 'import json, sys
+    hull_api GET /api/vpn | pyrun 'import json, sys
 g = json.load(sys.stdin).get("options") or {}
 if g.get("type") == "wireguard" and any(":" in a for a in g.get("wireguard_addresses") or []):
     sys.exit(1)'
@@ -1860,7 +1860,7 @@ check_13() {
     # a configured VPN (--vpn-app names one) whose member was not rendered means the join failed: a
     # product defect, not a host precondition (a host without a VPN skips above via no_vpn)
     have_vpn_app || { bad 13 "$n" "${GLUETUN_C} does not exist or was not rendered with ${VPN_APP} (did it join the shared VPN?)"; return; }
-    docker inspect "cs-${VPN_APP}-gluetun" >/dev/null 2>&1 && reason="${reason}cs-${VPN_APP}-gluetun still exists after the join; "
+    docker inspect "hull-${VPN_APP}-gluetun" >/dev/null 2>&1 && reason="${reason}hull-${VPN_APP}-gluetun still exists after the join; "
     resolve_egress || { bad 13 "$n" "cannot read --egress-url"; return; }
     s4="$(family_state 4)"
     s6="$(family_state 6)"
@@ -1919,7 +1919,7 @@ check_14() {
 
 vpn_redeploy() { # queues vpn.redeploy and waits; 0 when it succeeded
     local jid
-    jid="$(cs_api POST /api/vpn/redeploy | jget job_id)"
+    jid="$(hull_api POST /api/vpn/redeploy | jget job_id)"
     case "$jid" in '' | null | *[!0-9]*) return 1 ;; esac
     [ "$(wait_job "$jid")" = succeeded ]
 }
@@ -1938,7 +1938,7 @@ check_15() {
     info "with gluetun stopped: v4 ${s4}, v6 ${s6}"
     [ "$s4" = blocked ] || reason="${reason}v4 egress is ${s4} with gluetun down; "
     case "$s6" in blocked | n/a) ;; *) reason="${reason}v6 egress is ${s6} with gluetun down; " ;; esac
-    # the tunnel's own job: it brings cs-vpn up and restarts every member
+    # the tunnel's own job: it brings hull-vpn up and restarts every member
     if vpn_redeploy; then flag_clear gluetun.down; else reason="${reason}the vpn.redeploy job did not succeed; "; fi
     wait_healthy "$VPN_APP" 300 || reason="${reason}${VPN_APP} is not healthy 5 minutes after the restart; "
     doctor_json && reason="${reason}$(reason_of "$(pyrun "$DOC_PY" row vpn.namespace_stale absent <"$TMP/doctor.json" 2>&1)")"
@@ -1955,9 +1955,9 @@ check_16() {
     wait_idle || true
     app_healthy "$VPN_APP" || reason="${reason}${VPN_APP} is not healthy; "
     hullx status "$VPN_APP" --json
-    [ "$RC" = 0 ] || reason="${reason}cs status ${VPN_APP} exited ${RC}; "
+    [ "$RC" = 0 ] || reason="${reason}hull status ${VPN_APP} exited ${RC}; "
     hullx links list "$VPN_APP" --json
-    [ "$RC" = 0 ] || reason="${reason}cs links list ${VPN_APP} exited ${RC}; "
+    [ "$RC" = 0 ] || reason="${reason}hull links list ${VPN_APP} exited ${RC}; "
     reason="${reason}$(reason_of "$(pyrun "$LINKS_PY" list <"$TMP/out" 2>&1 | grep -v '^UPL ')")"
     if [ "${R_EXPO[$VPN_APP]:-}" = domain ]; then
         mode="${A_AUTH[$VPN_APP]:-sso}"
@@ -1980,11 +1980,11 @@ check_17() {
     case "$GPU" in
         none) ok 17 "gpu: N/A (no GPU on host)"; return ;;
         dri)
-            for c in cs-plex cs-stash; do
+            for c in hull-plex hull-stash; do
                 docker exec "$c" ls /dev/dri >/dev/null 2>&1 || reason="${reason}/dev/dri is not visible in ${c}; "
             done
             ;;
-        nvidia) docker exec cs-plex nvidia-smi -L >/dev/null 2>&1 || reason="${reason}nvidia-smi -L fails in cs-plex; " ;;
+        nvidia) docker exec hull-plex nvidia-smi -L >/dev/null 2>&1 || reason="${reason}nvidia-smi -L fails in hull-plex; " ;;
     esac
     verdict 17 "$n" "$reason"
 }
@@ -1994,10 +1994,10 @@ check_17() {
 check_18() {
     local n="notify.delivery" reason="" chs cid res code okv ec
     blocked 18 "$n" 1 && return
-    chs="$(cs_api GET /api/notifications/channels)" || { bad 18 "$n" "listing the channels failed ($(last_code))"; return; }
+    chs="$(hull_api GET /api/notifications/channels)" || { bad 18 "$n" "listing the channels failed ($(last_code))"; return; }
     cid="$(printf '%s' "$chs" | jx "d[0]['id'] if d else ''")"
     [ -n "$cid" ] || { skip 18 "$n" "no notification channel is configured on this host"; return; }
-    res="$(cs_api POST "/api/notifications/channels/${cid}/test")"
+    res="$(hull_api POST "/api/notifications/channels/${cid}/test")"
     code="$(last_code)"
     okv="$(printf '%s' "$res" | jx "d.get('ok')" 2>/dev/null)"
     ec="$(printf '%s' "$res" | jx "d.get('error_class')" 2>/dev/null)"
@@ -2022,16 +2022,16 @@ check_19() {
         return
     fi
     case " ${IDS[*]} " in *" ${SINK_APP} "*) ;; *) bad 19 "$n" "${SINK_APP} is not installed"; return ;; esac
-    jid="$(cs_api POST /api/updates/check "{\"app\":\"${SINK_APP}\"}" | jget job_id)"
+    jid="$(hull_api POST /api/updates/check "{\"app\":\"${SINK_APP}\"}" | jget job_id)"
     case "$jid" in '' | null | *[!0-9]*) bad 19 "$n" "the digest check was not queued ($(last_code))"; return ;; esac
     st="$(wait_job "$jid")"
     [ "$st" = succeeded ] || reason="${reason}the digest check job ended ${st}; "
-    rows="$(cs_api GET /api/updates | jx "[(r['container'], r['last_result'], (r['current_digest'] or '-'), (r['available_digest'] or '-')) for r in d if r['app'] == '${SINK_APP}']")"
+    rows="$(hull_api GET /api/updates | jx "[(r['container'], r['last_result'], (r['current_digest'] or '-'), (r['available_digest'] or '-')) for r in d if r['app'] == '${SINK_APP}']")"
     info "${SINK_APP} update rows (container, result, current digest, available digest): ${rows}"
     [ -n "$rows" ] && [ "$rows" != "[]" ] || reason="${reason}no update row for ${SINK_APP}; "
     grep -q -i -E "error|auth" <<<"$rows" && reason="${reason}the digest check reports an error or an auth failure; "
-    img="$(dinspect "cs-${SINK_APP}" '{{.Config.Image}}')"
-    running="$(dinspect "cs-${SINK_APP}" '{{.Image}}')"
+    img="$(dinspect "hull-${SINK_APP}" '{{.Config.Image}}')"
+    running="$(dinspect "hull-${SINK_APP}" '{{.Image}}')"
     info "running image ${img##*@} (image id ${running})"
     case "$img" in *@sha256:????????????????????????????????????????????????????????????????) ;; *) reason="${reason}the running image is not pinned by digest; " ;; esac
     verdict 19 "$n" "$reason"
@@ -2058,19 +2058,19 @@ PYEOF
 # certs.consumers is opt-in, so check 20 and stalwart's managed cert keys (check 27) need plex, stalwart and sftpgo in it
 certs_optin() {
     local cur body
-    cur="$(cs_api GET /api/settings | pyrun "$CONSUMERS_PY" show)" || { info "cert consumers: cannot read the settings"; return 1; }
-    body="$(cs_api GET /api/settings | pyrun "$CONSUMERS_PY" plex stalwart sftpgo)"
+    cur="$(hull_api GET /api/settings | pyrun "$CONSUMERS_PY" show)" || { info "cert consumers: cannot read the settings"; return 1; }
+    body="$(hull_api GET /api/settings | pyrun "$CONSUMERS_PY" plex stalwart sftpgo)"
     [ "$body" = "{\"consumers\": ${cur}}" ] && { info "cert consumers already ${cur}"; return 0; }
     [ -f "$GATE_HOME/consumers.saved" ] || printf '%s\n' "$cur" >"$GATE_HOME/consumers.saved"
-    cs_api PUT /api/settings/certs "$body" >/dev/null || { info "cert consumers: PUT answered $(last_code)"; return 1; }
+    hull_api PUT /api/settings/certs "$body" >/dev/null || { info "cert consumers: PUT answered $(last_code)"; return 1; }
     wait_idle || info "cert consumers: jobs still running after 15 minutes"
     info "cert consumers: ${cur} -> plex, stalwart, sftpgo added"
 }
 
 r_consumers() {
     local body
-    body="$(cs_api GET /api/settings | pyrun "$CONSUMERS_PY" set "$(cat "$GATE_HOME/consumers.saved")")" || return 1
-    cs_api PUT /api/settings/certs "$body" >/dev/null || return 1
+    body="$(hull_api GET /api/settings | pyrun "$CONSUMERS_PY" set "$(cat "$GATE_HOME/consumers.saved")")" || return 1
+    hull_api PUT /api/settings/certs "$body" >/dev/null || return 1
     wait_idle || true
     rm -f -- "$GATE_HOME/consumers.saved"
 }
@@ -2097,7 +2097,7 @@ check_20() {
         # verify_ports are container ports: probe the app's published host port (plex: 32400 -> 64209),
         # else a host listener on the same port (stalwart 465/993 come through traefik's TCP passthrough and a
         # direct bridge connection is reset), else the bridge IP
-        hp="$(docker port "cs-${app}" "${port}/tcp" 2>/dev/null | sed -n '1s/.*://p')"
+        hp="$(docker port "hull-${app}" "${port}/tcp" 2>/dev/null | sed -n '1s/.*://p')"
         if [ -n "$hp" ]; then
             at="127.0.0.1 ${hp}"
         elif [ -n "$(ss -Hltn "sport = :${port}" 2>/dev/null)" ]; then
@@ -2112,11 +2112,11 @@ check_20() {
     done
     mnt="${CERTMNT[sftpgo]:-}"
     if [ -n "$mnt" ]; then
-        docker exec cs-sftpgo test -r "${mnt%/}/current/privkey.pem" >/dev/null 2>&1 || reason="${reason}sftpgo cannot read ${mnt%/}/current/privkey.pem; "
+        docker exec hull-sftpgo test -r "${mnt%/}/current/privkey.pem" >/dev/null 2>&1 || reason="${reason}sftpgo cannot read ${mnt%/}/current/privkey.pem; "
     else
         reason="${reason}sftpgo has no certs mount in the registry; "
     fi
-    vf="$(cs_api GET /api/certs/default/verify | jx "' '.join(sorted({e['state'] for e in d}))" 2>/dev/null)"
+    vf="$(hull_api GET /api/certs/default/verify | jx "' '.join(sorted({e['state'] for e in d}))" 2>/dev/null)"
     info "panel verify states: ${vf}"
     [ "$vf" = ok ] || reason="${reason}the panel's certificate verify reports: ${vf:-nothing}; "
     verdict 20 "$n" "$reason"
@@ -2152,7 +2152,7 @@ check_23() {
     loaded="$(pyrun "$SECVALS_PY" "$STATE_DIR/secrets" "$vals" 2>&1 | sed -n 's/^loaded //p')"
     case "$loaded" in '' | *[!0-9]*) bad 23 "$n" "the value collector failed"; return ;; esac
     journalctl -u "$UNIT" --no-pager >"$TMP/journal.txt" 2>/dev/null
-    cs_api GET '/api/activity?limit=200' >"$TMP/activity.txt" 2>/dev/null
+    hull_api GET '/api/activity?limit=200' >"$TMP/activity.txt" 2>/dev/null
     for f in "$STATE_DIR"/jobs/*.log "$STATE_DIR"/stacks/*/compose.yml "$TMP/journal.txt" "$TMP/activity.txt" "$TMP/run.log"; do
         [ -f "$f" ] || continue
         c="$(grep -c -F -f "$vals" "$f" 2>/dev/null)"
@@ -2172,10 +2172,10 @@ check_24() {
     local n="e2e" reason="" ver dir rc line args
     blocked 24 "$n" 1 && return
     [ -f "$E2E_DIR/package-lock.json" ] || { skip 24 "$n" "no Playwright checkout: ${E2E_DIR}/package-lock.json not found (--e2e-dir)"; return; }
-    grep -q 'CS_E2E_BASE_URL' "$E2E_DIR/playwright.config.ts" 2>/dev/null ||
-        { skip 24 "$n" "no Playwright VM mode: frontend/playwright.config.ts has no CS_E2E_BASE_URL"; return; }
-    [ -n "${CS_E2E_ADMIN_USER:-}" ] && [ -n "${CS_E2E_ADMIN_PASSWORD:-}" ] ||
-        { skip 24 "$n" "no e2e credentials: CS_E2E_ADMIN_USER and CS_E2E_ADMIN_PASSWORD are not both set"; return; }
+    grep -q 'HULL_E2E_BASE_URL' "$E2E_DIR/playwright.config.ts" 2>/dev/null ||
+        { skip 24 "$n" "no Playwright VM mode: frontend/playwright.config.ts has no HULL_E2E_BASE_URL"; return; }
+    [ -n "${HULL_E2E_ADMIN_USER:-}" ] && [ -n "${HULL_E2E_ADMIN_PASSWORD:-}" ] ||
+        { skip 24 "$n" "no e2e credentials: HULL_E2E_ADMIN_USER and HULL_E2E_ADMIN_PASSWORD are not both set"; return; }
     ver="$(pyrun 'import json,sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 print(d["packages"]["node_modules/@playwright/test"]["version"])' "$E2E_DIR/package-lock.json" 2>/dev/null)"
@@ -2186,8 +2186,8 @@ print(d["packages"]["node_modules/@playwright/test"]["version"])' "$E2E_DIR/pack
     tar -C "$E2E_DIR" --exclude=./node_modules --exclude=./dist --exclude=./test-results --exclude=./playwright-report \
         --exclude=./e2e/.auth -cf - . | tar -C "$dir" -xf -
     args=(run --rm --network host --ipc host -v "${dir}:/work" -w /work
-        -e "CS_E2E_BASE_URL=http://127.0.0.1:${PORT}" -e CS_E2E_ADMIN_USER -e CS_E2E_ADMIN_PASSWORD)
-    [ "$STAGING" = 1 ] && args+=(-e CS_E2E_IGNORE_TLS=1)
+        -e "HULL_E2E_BASE_URL=http://127.0.0.1:${PORT}" -e HULL_E2E_ADMIN_USER -e HULL_E2E_ADMIN_PASSWORD)
+    [ "$STAGING" = 1 ] && args+=(-e HULL_E2E_IGNORE_TLS=1)
     timeout 3600 docker "${args[@]}" "$PLAYWRIGHT_IMAGE" bash -c 'npm ci --no-audit --no-fund >/dev/null 2>&1 && npx playwright test --reporter=line' \
         >"$TMP/e2e.log" 2>&1 </dev/null
     rc=$?
@@ -2213,19 +2213,19 @@ load_modes() { # fills A_AUTH and, once, the snapshot the restore reads
 
 db_mode() { "$PY3" -I -c "$DB_PY" "$STATE_DIR" modes 2>/dev/null | awk -v a="$1" '$1==a{print $3}'; }
 
-set_mode() { cs_api PUT "/api/apps/$1/auth-mode" "{\"mode\":\"$2\"}" >/dev/null; } # status: last_code
+set_mode() { hull_api PUT "/api/apps/$1/auth-mode" "{\"mode\":\"$2\"}" >/dev/null; } # status: last_code
 
 doc_row() { # <id> <fail|warn|absent> [app]: a reason on stdout
-    doctor_json || { echo "cs doctor --json printed nothing"; return; }
+    doctor_json || { echo "hull doctor --json printed nothing"; return; }
     reason_of "$(pyrun "$DOC_PY" row "$@" <"$TMP/doctor.json" 2>&1)"
 }
 
 # doc_row_api: the same, from the daemon's doctor (POST /api/system/doctor). edge.app_login_off reads the login
-# guard's in-memory answers, so `cs doctor` from another process never sees them.
+# guard's in-memory answers, so `hull doctor` from another process never sees them.
 doc_row_api() {
     local i
     for i in $(seq 1 10); do
-        cs_api POST /api/system/doctor >"$TMP/doctor.json" && break
+        hull_api POST /api/system/doctor >"$TMP/doctor.json" && break
         [ "$(last_code)" = 409 ] || break # 409: a doctor run is already in progress
         sleep 3
     done
@@ -2233,7 +2233,7 @@ doc_row_api() {
     reason_of "$(pyrun "$DOC_PY" row "$@" <"$TMP/doctor.json" 2>&1)"
 }
 
-act_n() { cs_api GET '/api/activity?action=app.auth_mode&target=sonarr&limit=200' | pyrun "$ACT_PY" app.auth_mode sonarr 2>/dev/null; }
+act_n() { hull_api GET '/api/activity?action=app.auth_mode&target=sonarr&limit=200' | pyrun "$ACT_PY" app.auth_mode sonarr 2>/dev/null; }
 
 # A fresh daemon process for check 25's guard step. The daemon keeps app_login_off's per-app dedup in
 # memory for one hour (notify/events.py, window=HOUR) and offers no way to read or clear it, so a run that
@@ -2328,7 +2328,7 @@ check_25() {
         info "guard: sonarr's mode after ${i} polls is '${cur}'"
         [ "$cur" = "$def" ] || R25="${R25}the login guard did not move sonarr back to ${def} within 16 minutes; "
         R25="${R25}$(doc_row_api edge.app_login_off fail sonarr)"
-        body="$(cs_api GET '/api/activity?action=app.auth_mode&target=sonarr&limit=200')"
+        body="$(hull_api GET '/api/activity?action=app.auth_mode&target=sonarr&limit=200')"
         [ "$(printf '%s' "$body" | jx "sum(1 for i in d['items'] if i['actor'] == 'system' and 'login_off' in str(i['detail']))")" -ge 1 ] 2>/dev/null ||
             R25="${R25}no app.auth_mode activity row with actor system and reason login_off; "
         if ask login.notify "Did the app_login_off notification arrive?"; then
@@ -2337,7 +2337,7 @@ check_25() {
         else
             R25="${R25}no answer to the app_login_off prompt; "
         fi
-        body="$(cs_api PUT /api/apps/sonarr/auth-mode '{"mode":"app"}')"
+        body="$(hull_api PUT /api/apps/sonarr/auth-mode '{"mode":"app"}')"
         { [ "$(last_code)" = 409 ] && grep -q 'app_login_off' <<<"$body"; } || R25="${R25}the last PUT auth-mode answered $(last_code), want 409 app_login_off; "
         [ "$(db_mode sonarr)" = "$def" ] || R25="${R25}the refused PUT changed sonarr's mode; "
     else
@@ -2414,14 +2414,14 @@ st_api() { # METHOD PATH [DATAFILE]: stalwart's admin API as the fallback admin;
 }
 
 # Stalwart has two generations (0.15.x with config.toml and /api/principal, 1.x with JMAP and no config.toml).
-# The generation comes from the active deployment's main image tag in `cs status stalwart --json`.
+# The generation comes from the active deployment's main image tag in `hull status stalwart --json`.
 st_gen() { # prints 0 (tag 0.15.x), 1 (tag 1.x) or unknown
     local t
-    t="$("$CS" status stalwart --json 2>/dev/null </dev/null | jx "((d.get('deployment') or {}).get('images') or {}).get('main', {}).get('tag', '')")"
+    t="$("$HULL" status stalwart --json 2>/dev/null </dev/null | jx "((d.get('deployment') or {}).get('images') or {}).get('main', {}).get('tag', '')")"
     case "$t" in v0.15.* | 0.15.*) echo 0 ;; v1.* | 1.*) echo 1 ;; *) echo unknown ;; esac
 }
 
-st_g1() { # OP [ARGS]: the generation-1 management reads over JMAP as the CS admin account (the password stays in its file)
+st_g1() { # OP [ARGS]: the generation-1 management reads over JMAP as the HULL admin account (the password stays in its file)
     local ip
     ip="$(brip stalwart)"
     [ -n "$ip" ] || return 1
@@ -2432,14 +2432,14 @@ check_27() {
     local n="pack.extras" fails="" rw lan ip cfg body keys out
     blocked 27 "$n" 2 && return
     # stash: the data mount is read-only
-    rw="$(docker inspect cs-stash 2>/dev/null | pyrun 'import json,sys
+    rw="$(docker inspect hull-stash 2>/dev/null | pyrun 'import json,sys
 for m in json.load(sys.stdin)[0].get("Mounts") or []:
     if m["Destination"] == "/homeserver/data":
         print(m["RW"])')"
     info "stash data mount RW: ${rw:-none}"
     [ "$rw" = False ] || fails="${fails}stash "
     # wizarr: every process runs as 911:911
-    docker top cs-wizarr -o pid,uid,gid 2>/dev/null | tail -n +2 | awk '{ if ($2 != 911 || $3 != 911) bad = 1 } END { exit (bad || NR == 0) }' || fails="${fails}wizarr "
+    docker top hull-wizarr -o pid,uid,gid 2>/dev/null | tail -n +2 | awk '{ if ($2 != 911 || $3 != 911) bad = 1 } END { exit (bad || NR == 0) }' || fails="${fails}wizarr "
     # adguard: the 53/udp bind on the host answers
     lan="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n 1)"
     if [ -n "$lan" ]; then
@@ -2475,7 +2475,7 @@ for m in json.load(sys.stdin)[0].get("Mounts") or []:
         st_g1 dkim "$DOMAIN" >/dev/null || fails="${fails}stalwart(dkim-read) "
     else
         # stalwart: the managed keys are in config.toml, no secret value is, and the admin API answers 200
-        cfg="$(host_path cs-stalwart /opt/stalwart/etc/config.toml)"
+        cfg="$(host_path hull-stalwart /opt/stalwart/etc/config.toml)"
         keys=(authentication.fallback-admin.user authentication.fallback-admin.secret server.http.use-x-forwarded
             server.listener.smtp.proxy.trusted-networks server.listener.submissions.proxy.trusted-networks
             server.listener.imaptls.proxy.trusted-networks certificate.cs.cert certificate.cs.private-key certificate.cs.default)
@@ -2599,7 +2599,7 @@ r_modes() {
     [ "$fail" = 0 ] && rm -f -- "$GATE_HOME/auth.snap"
 }
 
-r_adguard() { "$CS" network bind adguard 53/udp --remove --yes >/dev/null 2>&1 </dev/null && rm -f -- "$GATE_HOME/adguard.bind"; }
+r_adguard() { "$HULL" network bind adguard 53/udp --remove --yes >/dev/null 2>&1 </dev/null && rm -f -- "$GATE_HOME/adguard.bind"; }
 
 r_torrent() {
     local h d

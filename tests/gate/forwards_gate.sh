@@ -10,7 +10,7 @@
 #                                    can run before that schedule lands.
 #   --adguard fresh|adopted          how adguard was installed (default fresh: the wizard path writes the
 #                                    activity row `hook.adguard.fresh`; an adopted install has no marker)
-# Env: CS_GATE_NET picks the Docker network adguard is read on (default `stackhull`; when adguard
+# Env: HULL_GATE_NET picks the Docker network adguard is read on (default `stackhull`; when adguard
 #      is not on it, as on a post-NETSEG install, its first joined network by name is used).
 # Checks:
 #   F1 forwards.notices       a notice exists for every public-bound forward-required port, and none for an
@@ -48,12 +48,12 @@ done
 case "$SECTION" in forwards | adguard | all) ;; *) echo "--section must be forwards, adguard or all" >&2; exit 2 ;; esac
 case "$AG_KIND" in fresh | adopted) ;; *) echo "--adguard must be fresh or adopted" >&2; exit 2 ;; esac
 
-CS="${CS_GATE_CS:-cs}"
-STATE_DIR="${CS_STATE_DIR:-/var/lib/stackhull}"
-CS_TOML="${CS_GATE_CS_TOML:-/etc/stackhull/cs.toml}"
-NET="${CS_GATE_NET:-stackhull}"  # pre-NETSEG default; ag_prepare falls back to any network adguard joined
+HULL="${HULL_GATE_BIN:-hull}"
+STATE_DIR="${HULL_STATE_DIR:-/var/lib/stackhull}"
+HULL_TOML="${HULL_GATE_HULL_TOML:-/etc/stackhull/hull.toml}"
+NET="${HULL_GATE_NET:-stackhull}"  # pre-NETSEG default; ag_prepare falls back to any network adguard joined
 GATE_HOME="/root/forwards-gate"
-DOMAIN="${CS_GATE_DOMAIN:-}"
+DOMAIN="${HULL_GATE_DOMAIN:-}"
 PY3="python3"
 TMP=""
 TOKH=""
@@ -119,7 +119,7 @@ import sys
 state, ports_file = sys.argv[1], sys.argv[2]
 fwd = json.load(sys.stdin)["forwards"]
 ports = json.load(open(ports_file, encoding="utf-8"))["ports"]
-db = sqlite3.connect("file:%s/cs.db?mode=ro" % state, uri=True, timeout=10)
+db = sqlite3.connect("file:%s/hull.db?mode=ro" % state, uri=True, timeout=10)
 expo = {i: e for i, e in db.execute("SELECT id, exposure FROM apps WHERE installed = 1")}
 for f in fwd:
     app = f["app"]
@@ -177,7 +177,7 @@ read -r -d '' BOUNDROWS_PY <<'PYEOF' || true
 import sqlite3
 import sys
 
-db = sqlite3.connect("file:%s/cs.db?mode=ro" % sys.argv[1], uri=True, timeout=10)
+db = sqlite3.connect("file:%s/hull.db?mode=ro" % sys.argv[1], uri=True, timeout=10)
 since = db.execute("SELECT COALESCE(MAX(id), 0) FROM activity WHERE action = 'app.removed' AND target = 'adguard'").fetchone()[0]
 print(db.execute("SELECT COUNT(*) FROM activity WHERE action = 'adguard.dot.bound' AND target = 'adguard' AND id > ?",
                  (since,)).fetchone()[0])
@@ -253,15 +253,15 @@ cleanup() { [ -n "$TMP" ] && rm -rf -- "$TMP"; }
 
 init_api() {
     local p
-    p="$(sed -n 's/^port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$CS_TOML" 2>/dev/null | head -n 1)"
+    p="$(sed -n 's/^port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$HULL_TOML" 2>/dev/null | head -n 1)"
     PORT="${p:-8800}"
     TOKH="$TMP/token.h"
     [ -r "$STATE_DIR/local-token" ] || return 1
     printf 'Authorization: Bearer %s\n' "$(tr -d '\r\n' <"$STATE_DIR/local-token")" >"$TOKH"
 }
 
-# cs_api METHOD PATH [JSON]: prints the body; 0 for a 2xx answer, the status in API_CODE.
-cs_api() {
+# hull_api METHOD PATH [JSON]: prints the body; 0 for a 2xx answer, the status in API_CODE.
+hull_api() {
     local m="$1" p="$2" args
     args=(-sS --max-time 90 -X "$m" -H "@${TOKH}" -H 'Accept: application/json' -o "$TMP/api.body" -w '%{http_code}')
     if [ $# -ge 3 ]; then args+=(-H 'Content-Type: application/json' --data-binary "$3"); fi
@@ -273,15 +273,15 @@ cs_api() {
 urlq() { pyrun 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$1"; }
 
 act_count() { # <action> <target>: matching activity rows (newest 200)
-    cs_api GET "/api/activity?limit=200&action=$(urlq "$1")&target=$(urlq "$2")" | pyrun "$ACT_PY" "$1" "$2"
+    hull_api GET "/api/activity?limit=200&action=$(urlq "$1")&target=$(urlq "$2")" | pyrun "$ACT_PY" "$1" "$2"
 }
 
 # --- forward notices -----------------------------------------------------------------------------------------
 
 check_f1() {
     local n="forwards.notices" out reason
-    cs_api GET /api/network/ports >"$TMP/ports.json" || { bad F1 "$n" "GET /api/network/ports answered ${API_CODE}"; return; }
-    cs_api GET /api/system/forwards >"$TMP/fwd.json" || { bad F1 "$n" "GET /api/system/forwards answered ${API_CODE}"; return; }
+    hull_api GET /api/network/ports >"$TMP/ports.json" || { bad F1 "$n" "GET /api/network/ports answered ${API_CODE}"; return; }
+    hull_api GET /api/system/forwards >"$TMP/fwd.json" || { bad F1 "$n" "GET /api/system/forwards answered ${API_CODE}"; return; }
     out="$(pyrun "$NOTICES_PY" "$STATE_DIR" "$TMP/ports.json" <"$TMP/fwd.json" 2>&1)" || { bad F1 "$n" "cannot read the notices: ${out}"; return; }
     info "notices: $(printf '%s\n' "$out" | sed -n 's/^COUNT //p') total, $(printf '%s\n' "$out" | sed -n 's/^REQ //p') required, $(printf '%s\n' "$out" | sed -n 's/^INTERNAL //p') internal-exposure apps installed"
     reason="$(printf '%s\n' "$out" | sed -n 's/^BAD //p' | tr '\n' ';')"
@@ -294,19 +294,19 @@ check_f1() {
 
 check_f2() {
     local n="forwards.hand-tick" id q done0 reason="" st
-    id="$(cs_api GET /api/system/forwards | pyrun "$FPICK_PY")"
+    id="$(hull_api GET /api/system/forwards | pyrun "$FPICK_PY")"
     [ -n "$id" ] || { skip F2 "$n" "no open notice to tick"; return; }
     q="${id%%:*}"
     rest="${id#*:}"
     done0="$(act_count forward.done "$id")"
-    cs_api PUT "/api/system/forwards/${q}/${rest}" '{"done":true}' >/dev/null || reason="${reason}tick answered ${API_CODE}; "
-    st="$(cs_api GET /api/system/forwards | pyrun "$FSTATE_PY" "$id")"
+    hull_api PUT "/api/system/forwards/${q}/${rest}" '{"done":true}' >/dev/null || reason="${reason}tick answered ${API_CODE}; "
+    st="$(hull_api GET /api/system/forwards | pyrun "$FSTATE_PY" "$id")"
     [ "$st" = done ] || reason="${reason}after the tick the notice is ${st}, want done; "
     [ "$(act_count forward.done "$id")" -gt "$done0" ] 2>/dev/null || reason="${reason}no new forward.done row; "
     local undone0
     undone0="$(act_count forward.undone "$id")"
-    cs_api PUT "/api/system/forwards/${q}/${rest}" '{"done":false}' >/dev/null || reason="${reason}untick answered ${API_CODE}; "
-    st="$(cs_api GET /api/system/forwards | pyrun "$FSTATE_PY" "$id")"
+    hull_api PUT "/api/system/forwards/${q}/${rest}" '{"done":false}' >/dev/null || reason="${reason}untick answered ${API_CODE}; "
+    st="$(hull_api GET /api/system/forwards | pyrun "$FSTATE_PY" "$id")"
     [ "$st" = open ] || reason="${reason}after the untick the notice is ${st}, want open; "
     [ "$(act_count forward.undone "$id")" -gt "$undone0" ] 2>/dev/null || reason="${reason}no new forward.undone row; "
     verdict F2 "$n" "$reason"
@@ -317,11 +317,11 @@ check_f2() {
 AG_URL=""
 ag_prepare() { # 0 when adguard's web UI answers a login; the cookie jar is $TMP/ag.jar
     local ip code
-    ip="$(docker inspect -f "{{(index .NetworkSettings.Networks \"${NET}\").IPAddress}}" cs-adguard 2>/dev/null)"
-    [ -n "$ip" ] || ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' cs-adguard 2>/dev/null | awk '{print $1; exit}')"
+    ip="$(docker inspect -f "{{(index .NetworkSettings.Networks \"${NET}\").IPAddress}}" hull-adguard 2>/dev/null)"
+    [ -n "$ip" ] || ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' hull-adguard 2>/dev/null | awk '{print $1; exit}')"
     [ -n "$ip" ] || return 1
     AG_URL="http://${ip}:3000"
-    "$CS" credentials reveal adguard admin_password </dev/null 2>/dev/null | pyrun "$AGLOGIN_PY" "$TMP/ag.login" || return 1
+    "$HULL" credentials reveal adguard admin_password </dev/null 2>/dev/null | pyrun "$AGLOGIN_PY" "$TMP/ag.login" || return 1
     [ -s "$TMP/ag.login" ] || return 1
     code="$(curl -sS --max-time 30 -c "$TMP/ag.jar" -H 'Content-Type: application/json' --data-binary "@$TMP/ag.login" \
         -o /dev/null -w '%{http_code}' "${AG_URL}/control/login" 2>/dev/null)"
@@ -336,7 +336,7 @@ ag_set_access() { # <file>: the body file; prints the status
 }
 
 ag_binds() { # <proto>: how many adguard rows bind container port 853
-    cs_api GET /api/network/ports | pyrun "$BINDS_PY" 853 "$1"
+    hull_api GET /api/network/ports | pyrun "$BINDS_PY" 853 "$1"
 }
 host_853() { # sockets listening on :853 on the host (counts only)
     ss -H -lntu 2>/dev/null | awk '{n=split($5,a,":"); if (a[n]=="853") c++} END {print c+0}'
@@ -345,10 +345,10 @@ host_853() { # sockets listening on :853 on the host (counts only)
 AG_READY=""
 ag_guard() { # <n> <check>: 0 when the adguard section can run; prints SKIP and returns 1 otherwise
     if [ -z "$AG_READY" ]; then
-        if ! cs_api GET /api/apps?installed=true | pyrun 'import json, sys
+        if ! hull_api GET /api/apps?installed=true | pyrun 'import json, sys
 sys.exit(0 if any(a["id"] == "adguard" and a["state"] == "running" for a in json.load(sys.stdin)["apps"]) else 1)'; then
             AG_READY="adguard is not installed and running"
-        elif ! cs_api GET /api/system/schedules | pyrun 'import json, sys
+        elif ! hull_api GET /api/system/schedules | pyrun 'import json, sys
 sys.exit(0 if any(s["name"] == "adguard.dot_reconcile" for s in json.load(sys.stdin)) else 1)'; then
             AG_READY="the adguard.dot_reconcile schedule is absent (this build lacks it)"
         elif ! ag_prepare; then
@@ -365,7 +365,7 @@ sys.exit(0 if any(s["name"] == "adguard.dot_reconcile" for s in json.load(sys.st
 check_f3() {
     local n="adguard.dot.marker" c
     ag_guard F3 "$n" || return
-    c="$(cs_api GET "/api/activity?limit=200&action=hook.adguard.fresh" | pyrun "$ACT_PY" hook.adguard.fresh)"
+    c="$(hull_api GET "/api/activity?limit=200&action=hook.adguard.fresh" | pyrun "$ACT_PY" hook.adguard.fresh)"
     info "hook.adguard.fresh rows: ${c} (install kind ${AG_KIND})"
     if [ "$AG_KIND" = fresh ]; then
         [ "${c:-0}" -ge 1 ] 2>/dev/null && ok F3 "$n" || bad F3 "$n" "a fresh install wrote no hook.adguard.fresh row" || true
@@ -377,7 +377,7 @@ check_f3() {
 check_f4() {
     local n="adguard.dot.empty" reason="" cnt tcp udp
     ag_guard F4 "$n" || return
-    [ "$AG_KIND" = fresh ] || { skip F4 "$n" "adopted install: CS never binds 853 on its own"; return; }
+    [ "$AG_KIND" = fresh ] || { skip F4 "$n" "adopted install: HULL never binds 853 on its own"; return; }
     [ "$(ag_get_access "$TMP/ag.access")" = 200 ] || { bad F4 "$n" "cannot read the access list"; return; }
     cnt="$(pyrun "$AGCOUNT_PY" <"$TMP/ag.access")"
     if [ "$cnt" != 0 ]; then
@@ -395,7 +395,7 @@ check_f4() {
 check_f5() {
     local n="adguard.dot.bind" reason="" cnt job i tcp=0 udp=0 state=""
     ag_guard F5 "$n" || return
-    [ "$AG_KIND" = fresh ] || { skip F5 "$n" "adopted install: CS never binds 853 on its own"; return; }
+    [ "$AG_KIND" = fresh ] || { skip F5 "$n" "adopted install: HULL never binds 853 on its own"; return; }
     # the reconcile binds once per fresh install; a later unbind (this gate's own cleanup included) is the
     # operator's choice and is never fought, so a second run on the same install cannot bind again
     cnt="$(pyrun "$BOUNDROWS_PY" "$STATE_DIR" 2>/dev/null)"
@@ -406,7 +406,7 @@ check_f5() {
     # only a TLS-ready pipeline can bind: dns01_cloudflare with the wildcard issued and adguard attached.
     # Under http-01 (or a pipeline still issuing/attaching) the reconcile never binds, so a bind here is
     # impossible by design, not a defect (docs: certs/adguard_dot.py, the doctor's apps.adguard_dot state).
-    state="$(cs_api POST /api/system/doctor | pyrun "$DOTSTATE_PY" 2>/dev/null || true)"
+    state="$(hull_api POST /api/system/doctor | pyrun "$DOTSTATE_PY" 2>/dev/null || true)"
     case "$state" in
         http01) skip F5 "$n" "the certificate challenge is http01, not dns01_cloudflare: the reconcile never binds 853 under an HTTP challenge"; return ;;
         issuing | issue_backoff | tls_pending | count_unknown) skip F5 "$n" "the DoT pipeline is not ready to bind yet (doctor state: ${state})"; return ;;
@@ -423,7 +423,7 @@ check_f5() {
     : >"$AG_BOUND_MARK"
     [ "$(ag_set_access "$TMP/ag.add")" = 200 ] || reason="${reason}adguard refused the client; "
     rm -f -- "$TMP/ag.add"
-    job="$(cs_api POST /api/system/schedules/adguard.dot_reconcile/run | pyrun 'import json, sys
+    job="$(hull_api POST /api/system/schedules/adguard.dot_reconcile/run | pyrun 'import json, sys
 print(json.load(sys.stdin).get("job") or "")' 2>/dev/null)"
     info "dot_reconcile run: job ${job:-none}"
     for i in $(seq 1 60); do # up to 5 minutes: the reconcile binds and redeploys
@@ -447,8 +447,8 @@ ag_restore() {
         if ag_prepare && [ "$(ag_set_access "$AG_ACCESS_SAVED")" = 200 ]; then rm -f -- "$AG_ACCESS_SAVED"; else rc=1; fi
     fi
     if [ -f "$AG_BOUND_MARK" ]; then
-        "$CS" network bind adguard 853/tcp --remove --yes >/dev/null 2>&1 </dev/null || true
-        "$CS" network bind adguard 853/udp --remove --yes >/dev/null 2>&1 </dev/null || true
+        "$HULL" network bind adguard 853/tcp --remove --yes >/dev/null 2>&1 </dev/null || true
+        "$HULL" network bind adguard 853/udp --remove --yes >/dev/null 2>&1 </dev/null || true
         if [ "$(ag_binds tcp)" = 0 ] && [ "$(ag_binds udp)" = 0 ]; then rm -f -- "$AG_BOUND_MARK"; else rc=1; fi
     fi
     return "$rc"

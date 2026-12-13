@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Automations gate, run as root on the test VM after a fresh install (see
 # the schedules record). It runs every scheduled automation once, now, through
-# `cs schedule run <name> --json` (the schedule's own action, guards included) and checks the
-# outcome in cs.db:
-#   check 1        `cs schedule list --json` names exactly the 16 registered schedules
+# `hull schedule run <name> --json` (the schedule's own action, guards included) and checks the
+# outcome in hull.db:
+#   check 1        `hull schedule list --json` names exactly the 16 registered schedules
 #   checks 2-17    one line per schedule, in name order: the job reaches a finished state within the
 #                  schedule's timeout and succeeds, the runner's job.<kind>.end row and the operator's
 #                  schedule.run row match it, plus the row the action is documented to write
@@ -24,15 +24,15 @@
 #                  traefik whose main container is running)
 #   --timeout <s>  the wait for each job (default: 900 s; 1200 s for certs.check; 1800 s for backups.run,
 #                  updates.auto_apply and updates.check)
-# Environment: CS_GATE_CS (the cs binary, default cs).
+# Environment: HULL_GATE_BIN (the hull binary, default hull).
 # Prints one `PASS <n> <check>`, `PASS <n> <check> (no job: <reason>)`, `SKIP <n> <check> (disabled)` or
 # `FAIL <n> <check>: <reason>` line per check, then `<passed>/<total> passed[, <k> skipped]`; exits non-zero
 # when any check fails. A schedule that is switched off (409 `schedule <name> is disabled`, e.g. backups.run
 # with no time set) is a SKIP, never a PASS; a run whose guard queues nothing is a PASS only when that is the
 # expected outcome for the host's state, and a FAIL otherwise.
-# cs.db is opened read-only. Assertions read status columns, ids and counts only. The one file read is a
+# hull.db is opened read-only. Assertions read status columns, ids and counts only. The one file read is a
 # health.sweep job's own log, for the "N new failure(s)" count in its summary line (health_failed is
-# emitted to the notify sinks and has no cs.db row); no env or secret file, job error text, app log or
+# emitted to the notify sinks and has no hull.db row); no env or secret file, job error text, app log or
 # container log is read or printed. `set -x` is never used.
 set -euo pipefail
 umask 077
@@ -71,7 +71,7 @@ if [ -n "$TIMEOUT" ] && ! [[ "$TIMEOUT" =~ ^[1-9][0-9]*$ ]]; then
     exit 2
 fi
 
-CS="${CS_GATE_CS:-cs}"
+HULL="${HULL_GATE_BIN:-hull}"
 PY3=""
 HULLPY=""
 TMP=""
@@ -109,18 +109,18 @@ declare -A KIND_OF=(
 
 # --- embedded python (stdlib only) ---
 
-# The state dir as core/paths.py resolves it, for a host where the cs venv python is not found:
-# CS_STATE_DIR, then `state_dir` in /etc/stackhull/cs.toml, then /var/lib/stackhull.
+# The state dir as core/paths.py resolves it, for a host where the hull venv python is not found:
+# HULL_STATE_DIR, then `state_dir` in /etc/stackhull/hull.toml, then /var/lib/stackhull.
 read -r -d '' STATE_PY <<'PYEOF' || true
 import os
 import re
 
-env = os.environ.get("CS_STATE_DIR")
+env = os.environ.get("HULL_STATE_DIR")
 if env:
     print(env)
 else:
     try:
-        with open("/etc/stackhull/cs.toml", encoding="utf-8") as f:
+        with open("/etc/stackhull/hull.toml", encoding="utf-8") as f:
             text = f.read()
     except FileNotFoundError:
         text = ""
@@ -134,7 +134,7 @@ else:
     print(data.get("state_dir") or "/var/lib/stackhull")
 PYEOF
 
-# Read-only queries on cs.db: `<db> <mode> [args]`; one line out, `none` when there is nothing to report.
+# Read-only queries on hull.db: `<db> <mode> [args]`; one line out, `none` when there is nothing to report.
 read -r -d '' DB_PY <<'PYEOF' || true
 import json
 import re
@@ -245,7 +245,7 @@ elif mode == "sweep":  # <id>: N from the sweep job's own "health sweep done, N 
 print(out)
 PYEOF
 
-# `cs settings show updates --json` on stdin: whether host-local now is inside the update window, and the window.
+# `hull settings show updates --json` on stdin: whether host-local now is inside the update window, and the window.
 read -r -d '' WINDOW_PY <<'PYEOF' || true
 import json
 import re
@@ -259,7 +259,7 @@ inside = start <= t < end if start < end else (t >= start or t < end)
 print("yes" if inside else "no", "%s-%s" % (start.strftime("%H:%M"), end.strftime("%H:%M")))
 PYEOF
 
-# `cs cert status --json` on stdin: the default certificate's needs_issue, empty when it has no row yet.
+# `hull cert status --json` on stdin: the default certificate's needs_issue, empty when it has no row yet.
 read -r -d '' CERT_PY <<'PYEOF' || true
 import json
 import sys
@@ -268,7 +268,7 @@ found = [r for r in json.load(sys.stdin) if r.get("name") == "default"]
 print(("yes" if found[0].get("needs_issue") else "no") if found else "")
 PYEOF
 
-# Run with the cs venv python: queue a redeploy through the local API (no CLI verb recreates a removed
+# Run with the hull venv python: queue a redeploy through the local API (no CLI verb recreates a removed
 # container); prints the job id only. The local token stays inside the installed client.
 read -r -d '' REDEPLOY_PY <<'PYEOF' || true
 import sys
@@ -310,9 +310,9 @@ pyrun() { "$PY3" -I -c "$@"; }
 
 dbq() { pyrun "$DB_PY" "$DB" "$@" || echo error; }
 
-hullx() { # <cs args>: stdout to $TMP/out, stderr to $TMP/err, the exit code in RC
+hullx() { # <hull args>: stdout to $TMP/out, stderr to $TMP/err, the exit code in RC
     RC=0
-    timeout "${HULLX_TIMEOUT:-120}" "$CS" "$@" >"$TMP/out" 2>"$TMP/err" </dev/null || RC=$?
+    timeout "${HULLX_TIMEOUT:-120}" "$HULL" "$@" >"$TMP/out" 2>"$TMP/err" </dev/null || RC=$?
 }
 
 errtext() { tr '\n' ' ' <"$TMP/err" | cut -c1-300; }
@@ -406,16 +406,16 @@ run_wait() { # <schedule>: run it now and wait; sets F_JOB and F_STATUS (a finis
 }
 
 find_python() {
-    local cs_bin
+    local hull_bin
     PY3="$(command -v python3 2>/dev/null || true)"
-    cs_bin="$(readlink -f "$(command -v "$CS" 2>/dev/null)" 2>/dev/null || true)"
-    if [ -n "$cs_bin" ] && [ -x "$(dirname "$cs_bin")/python" ]; then
-        HULLPY="$(dirname "$cs_bin")/python"
+    hull_bin="$(readlink -f "$(command -v "$HULL" 2>/dev/null)" 2>/dev/null || true)"
+    if [ -n "$hull_bin" ] && [ -x "$(dirname "$hull_bin")/python" ]; then
+        HULLPY="$(dirname "$hull_bin")/python"
     fi
     return 0
 }
 
-resolve_state() { # the state dir from the installed code's own path layout; cs.db lives in it
+resolve_state() { # the state dir from the installed code's own path layout; hull.db lives in it
     local s=""
     if [ -n "$HULLPY" ]; then
         s="$("$HULLPY" -I -c 'from stackhull.core.runtime import load_bootstrap_config
@@ -423,7 +423,7 @@ print(load_bootstrap_config().state_dir)' 2>/dev/null || true)"
     fi
     [ -n "$s" ] || s="$(pyrun "$STATE_PY" 2>/dev/null || true)"
     STATE="$s"
-    DB="$STATE/cs.db"
+    DB="$STATE/hull.db"
 }
 
 pick_target() { # the app for the drift and health cases, unless --app named one
@@ -431,7 +431,7 @@ pick_target() { # the app for the drift and health cases, unless --app named one
     [ -z "$TARGET" ] || return 0
     for id in $(dbq apps); do
         case "$id" in none | error | traefik) continue ;; esac
-        if [ "$(container_state "cs-$id")" = running ]; then
+        if [ "$(container_state "hull-$id")" = running ]; then
             TARGET="$id"
             return 0
         fi
@@ -457,7 +457,7 @@ check_list() {
     local n=1 check=schedule.list got want off
     hullx schedule list --json
     if [ "$RC" != 0 ]; then
-        bad "$n" "$check" "cs schedule list --json exited $RC: $(errtext)"
+        bad "$n" "$check" "hull schedule list --json exited $RC: $(errtext)"
         return 0
     fi
     got="$(pyrun 'import json,sys; print(" ".join(r["name"] for r in json.load(sys.stdin)))' <"$TMP/out" 2>/dev/null \
@@ -475,7 +475,7 @@ check_list() {
 
 # --- checks 2-17: one schedule each ---
 
-cert_due() { # yes|no|unknown: whether the default certificate is due for issue (cs cert status)
+cert_due() { # yes|no|unknown: whether the default certificate is due for issue (hull cert status)
     local d
     hullx cert status --json
     if [ "$RC" != 0 ]; then
@@ -618,7 +618,7 @@ check_schedule() { # <n> <schedule>
     if [ "$T_RC" != 0 ]; then
         case "$T_ERR" in
             *"is disabled"*) skip "$n" "$name" disabled ;;
-            *) bad "$n" "$name" "cs schedule run exited $T_RC: $T_ERR" ;;
+            *) bad "$n" "$name" "hull schedule run exited $T_RC: $T_ERR" ;;
         esac
         return 0
     fi
@@ -715,14 +715,14 @@ fault_edge() { # <n>
 drift_restore() { # redeploy the removed app; sets RESTORE_ERR when that did not work
     local job
     [ -n "$DRIFT_APP" ] || return 0
-    if docker inspect "cs-$DRIFT_APP" >/dev/null 2>&1; then
+    if docker inspect "hull-$DRIFT_APP" >/dev/null 2>&1; then
         DRIFT_APP=""
         return 0
     fi
     job="$("$HULLPY" -I -c "$REDEPLOY_PY" "$DRIFT_APP" 2>/dev/null || true)"
     if ! [[ "$job" =~ ^[0-9]+$ ]]; then
         RESTORE_ERR="the redeploy of $DRIFT_APP was not queued"
-        info "cs-$DRIFT_APP is still removed: redeploy $DRIFT_APP from the panel"
+        info "hull-$DRIFT_APP is still removed: redeploy $DRIFT_APP from the panel"
         return 0
     fi
     info "redeploying $DRIFT_APP (job $job)"
@@ -730,8 +730,8 @@ drift_restore() { # redeploy the removed app; sets RESTORE_ERR when that did not
     if [ "$W_STATUS" != succeeded ]; then
         RESTORE_ERR="redeploy job $job: $W_STATUS"
         info "the redeploy of $DRIFT_APP did not succeed: check it from the panel"
-    elif [ "$(container_state "cs-$DRIFT_APP")" != running ]; then
-        RESTORE_ERR="cs-$DRIFT_APP is not running after the redeploy"
+    elif [ "$(container_state "hull-$DRIFT_APP")" != running ]; then
+        RESTORE_ERR="hull-$DRIFT_APP is not running after the redeploy"
     fi
     DRIFT_APP=""
     return 0
@@ -744,22 +744,22 @@ fault_drift() { # <n>
         return 0
     fi
     if [ -z "$HULLPY" ]; then
-        bad "$n" "$check" "the cs venv python was not found, so the removed container could not be redeployed"
+        bad "$n" "$check" "the hull venv python was not found, so the removed container could not be redeployed"
         return 0
     fi
-    if [ "$(container_state "cs-$app")" != running ]; then
-        bad "$n" "$check" "cs-$app is not running"
+    if [ "$(container_state "hull-$app")" != running ]; then
+        bad "$n" "$check" "hull-$app is not running"
         return 0
     fi
     read -r _ base_act <<<"$(dbq max)" || true
     DRIFT_APP="$app"
     PENDING=drift_restore
-    docker stop -t 30 "cs-$app" >/dev/null 2>&1 || true
-    docker rm "cs-$app" >/dev/null 2>&1 || true
-    if docker inspect "cs-$app" >/dev/null 2>&1; then
-        reason="cs-$app could not be removed"
+    docker stop -t 30 "hull-$app" >/dev/null 2>&1 || true
+    docker rm "hull-$app" >/dev/null 2>&1 || true
+    if docker inspect "hull-$app" >/dev/null 2>&1; then
+        reason="hull-$app could not be removed"
     else
-        info "stopped and removed cs-$app"
+        info "stopped and removed hull-$app"
         run_wait system.drift_check
         if [ "$F_STATUS" != succeeded ]; then
             reason="system.drift_check job ${F_JOB:-none}: $F_STATUS"
@@ -771,8 +771,8 @@ fault_drift() { # <n>
                 reason="apps.drift lists $app with '$kinds' (want missing)"
             fi
             # Drift is only reported: the check never recreates the container.
-            if docker inspect "cs-$app" >/dev/null 2>&1; then
-                reason="${reason:+$reason; }cs-$app exists again after the drift check"
+            if docker inspect "hull-$app" >/dev/null 2>&1; then
+                reason="${reason:+$reason; }hull-$app exists again after the drift check"
             fi
         fi
     fi
@@ -813,13 +813,13 @@ fault_health() { # <n>
         bad "$n" "$check" "no app to pause: no installed app has a running main container (pass --app <id>)"
         return 0
     fi
-    mapfile -t HEALTH_IDS < <(docker ps -q --filter "label=com.docker.compose.project=cs-$app" \
+    mapfile -t HEALTH_IDS < <(docker ps -q --filter "label=com.docker.compose.project=hull-$app" \
         --filter status=running 2>/dev/null || true)
     if [ "${#HEALTH_IDS[@]}" -eq 0 ]; then
         bad "$n" "$check" "no running container of $app to pause"
         return 0
     fi
-    # Two baseline sweeps with the app running. health_failed lives in the daemon's notify sinks (no cs.db row),
+    # Two baseline sweeps with the app running. health_failed lives in the daemon's notify sinks (no hull.db row),
     # so the count comes from each sweep job's own summary line. After the second baseline sweep nothing else is
     # due to alert (an app already failing alerted by then), so each later count is this app's. A natural hourly
     # sweep landing inside the case would shift the counts.
@@ -861,10 +861,10 @@ has_fault() { # <case>
 # --- main ---
 
 if [ "$(id -u)" != 0 ]; then
-    echo "run as root: cs.db and the local token are root-only" >&2
+    echo "run as root: hull.db and the local token are root-only" >&2
     exit 2
 fi
-for tool in "$CS" docker python3 timeout sha256sum; do
+for tool in "$HULL" docker python3 timeout sha256sum; do
     command -v "$tool" >/dev/null 2>&1 || { echo "FAIL 1 prerequisites: $tool not found" >&2; exit 2; }
 done
 find_python
@@ -874,7 +874,7 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 resolve_state
 if [ ! -f "$DB" ]; then
-    echo "FAIL 1 prerequisites: no cs.db in the state dir ${STATE:-?}" >&2
+    echo "FAIL 1 prerequisites: no hull.db in the state dir ${STATE:-?}" >&2
     exit 2
 fi
 info "state dir: $STATE"

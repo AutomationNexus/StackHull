@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Stalwart 0.15.5 -> 1.1.1 upgrade gate, run as root on the DISPOSABLE test VM only (never production).
-# It drives `cs stalwart upgrade` and checks, in order:
+# It drives `hull stalwart upgrade` and checks, in order:
 #   1 refusal-free preflight (the upgrade is always offered to a 0.15.5 host, no setting)
 #   2 seed mail on 0.15.5 (two accounts, a message each, the IMAP UIDVALIDITY/UID recorded)
 #   3 drill A: cancel in P3 -> exact rollback, 0.15.5 back, UID unchanged
@@ -9,21 +9,21 @@
 #   7 round trip 587 -> 143 and 25 -> 993   8 the seeded UID is unchanged (the same UIDVALIDITY and UID)
 #   9 SnappyMail answers and the seeded account logs in over IMAP
 # Environment (no defaults for a host or a secret; nothing secret is passed on argv):
-#   CS_GATE_SANDBOX=1       required: confirms this is the test VM
-#   CS_GATE_DOMAIN          the mail domain, e.g. example.com
-#   CS_GATE_MAIL_HOST       the address Traefik answers the mail ports on (25/465/993), e.g. 127.0.0.1 on the host
+#   HULL_GATE_SANDBOX=1       required: confirms this is the test VM
+#   HULL_GATE_DOMAIN          the mail domain, e.g. example.com
+#   HULL_GATE_MAIL_HOST       the address Traefik answers the mail ports on (25/465/993), e.g. 127.0.0.1 on the host
 #                           itself; 587/143 go to the stalwart bridge address
-#   CS_GATE_CS / CS_STATE_DIR / CS_GATE_CS_TOML   as in m4_gate.sh
+#   HULL_GATE_CS / HULL_STATE_DIR / HULL_GATE_HULL_TOML   as in m4_gate.sh
 # Prints `PASS <n> <check>` / `FAIL <n> <check>: <reason>` and `<passed>/<total> passed`; exits non-zero on a FAIL.
 # The two drills depend on timing (a cancel must land in a phase): a drill that cannot land prints SKIP, not PASS.
 set -uo pipefail
 umask 077
 
-CS="${CS_GATE_CS:-cs}"
-STATE_DIR="${CS_STATE_DIR:-/var/lib/stackhull}"
-CS_TOML="${CS_GATE_CS_TOML:-/etc/stackhull/cs.toml}"
-DOMAIN="${CS_GATE_DOMAIN:-}"
-MAIL_HOST="${CS_GATE_MAIL_HOST:-}"
+HULL="${HULL_GATE_BIN:-hull}"
+STATE_DIR="${HULL_STATE_DIR:-/var/lib/stackhull}"
+HULL_TOML="${HULL_GATE_HULL_TOML:-/etc/stackhull/hull.toml}"
+DOMAIN="${HULL_GATE_DOMAIN:-}"
+MAIL_HOST="${HULL_GATE_MAIL_HOST:-}"
 NET="stackhull"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PY3="$(command -v python3 || true)"
@@ -32,12 +32,12 @@ ACCT_A="gatea"
 ACCT_B="gateb"
 PASSED=0 TOTAL=0 FAILED=0
 
-if [ "${CS_GATE_SANDBOX:-}" != 1 ]; then
-    echo "refusing: set CS_GATE_SANDBOX=1 to confirm this is the disposable sandbox VM" >&2
+if [ "${HULL_GATE_SANDBOX:-}" != 1 ]; then
+    echo "refusing: set HULL_GATE_SANDBOX=1 to confirm this is the disposable sandbox VM" >&2
     exit 2
 fi
 if [ -z "$DOMAIN" ] || [ -z "$MAIL_HOST" ] || [ -z "$PY3" ]; then
-    echo "set CS_GATE_DOMAIN and CS_GATE_MAIL_HOST (placeholders: example.com, mail.example.com); python3 is required" >&2
+    echo "set HULL_GATE_DOMAIN and HULL_GATE_MAIL_HOST (placeholders: example.com, mail.example.com); python3 is required" >&2
     exit 2
 fi
 
@@ -50,13 +50,13 @@ skip() { echo "SKIP $1 $2: $3"; }
 verdict() { if [ -z "${3:-}" ]; then pass "$1" "$2"; else fail "$1" "$2" "$3"; fi; } # <n> <check> <reason or empty>
 
 secret_file() { printf '%s/secrets/%s.%s' "$STATE_DIR" "$1" "$2"; } # <app> <name>
-bridge_ip() { docker inspect -f "{{(index .NetworkSettings.Networks \"${NET}\").IPAddress}}" "cs-$1" 2>/dev/null; }
+bridge_ip() { docker inspect -f "{{(index .NetworkSettings.Networks \"${NET}\").IPAddress}}" "hull-$1" 2>/dev/null; }
 mailx() { # OP PORT ...: 25/465/993 go through Traefik (MAIL_HOST; the listeners trust PROXY from the bridge), 587/143 to the bridge
     local h="$MAIL_HOST"
     case "${2:-}" in 587 | 143) h="$(bridge_ip stalwart)" ;; esac
     "$PY3" -I "$SCRIPT_DIR/stalwart_mail.py" "$h" "$@" 2>/dev/null </dev/null
 }
-g1x() { # OP [ARGS]: 1.x management over JMAP as the CS admin account
+g1x() { # OP [ARGS]: 1.x management over JMAP as the HULL admin account
     local ip
     ip="$(bridge_ip stalwart)"
     [ -n "$ip" ] || return 1
@@ -64,7 +64,7 @@ g1x() { # OP [ARGS]: 1.x management over JMAP as the CS admin account
         --pwfile "$(secret_file stalwart admin_password)" "$@" 2>/dev/null </dev/null
 }
 
-PORT="$(sed -n 's/^port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$CS_TOML" 2>/dev/null | head -n 1)"
+PORT="$(sed -n 's/^port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$HULL_TOML" 2>/dev/null | head -n 1)"
 PORT="${PORT:-8800}"
 TOKH="$TMP/token.h"
 printf 'Authorization: Bearer %s\n' "$(tr -d '\r\n' <"$STATE_DIR/local-token")" >"$TOKH"
@@ -111,7 +111,7 @@ os.write(os.open(body, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), json.dumps
 CANCEL_PHASE=""
 cancel_in_phase() {
     local pid ph="" jid i want="$*"
-    "$CS" stalwart upgrade --confirm "$UPGRADE_PHRASE" >"$TMP/up.out" 2>&1 </dev/null &
+    "$HULL" stalwart upgrade --confirm "$UPGRADE_PHRASE" >"$TMP/up.out" 2>&1 </dev/null &
     pid=$!
     for i in $(seq 1 600); do
         ph="$(last_row "(d.get('last') or {}).get('phase', '')")"
@@ -133,7 +133,7 @@ first_msg() { mailx uids 143 "${ACCT_A}@${DOMAIN}" "$TMP/${ACCT_A}.pw" | head -n
 back_to_015() { [ "$(last_row "(d.get('last') or {}).get('state', '')")" = rolled_back ] && [ "$(generation)" = 0 ] && [ "$(first_msg)" = "$MSG_BEFORE" ]; }
 
 # --- 1: the preflight -----------------------------------------------------------------------------------------------
-"$CS" stalwart upgrade --dry-run >"$TMP/dry.out" 2>&1 </dev/null
+"$HULL" stalwart upgrade --dry-run >"$TMP/dry.out" 2>&1 </dev/null
 rc=$?
 verdict 1 "preflight passes (no setting gates the upgrade)" "$([ "$rc" = 0 ] || sed -n 's/^  \([a-z_]*\):.*/\1/p' "$TMP/dry.out" | tr '\n' ' ')"
 if [ "$(generation)" != 0 ]; then
@@ -177,7 +177,7 @@ else
 fi
 
 # --- 6: the real upgrade (re-run to success) ------------------------------------------------------------------------
-"$CS" stalwart upgrade --confirm "$UPGRADE_PHRASE" >"$TMP/up.out" 2>&1 </dev/null
+"$HULL" stalwart upgrade --confirm "$UPGRADE_PHRASE" >"$TMP/up.out" 2>&1 </dev/null
 rc=$?
 if [ "$rc" = 0 ] && [ "$(last_row "(d.get('last') or {}).get('state', '')")" = done ]; then
     pass 5 "the upgrade succeeds after the drills"

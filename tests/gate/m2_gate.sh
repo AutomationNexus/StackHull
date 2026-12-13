@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # M2 gate, run as root on the remote test VM. Two modes:
 #   m2_gate.sh edge     checks 1-21; the human starts it after the wizard and types the admin
-#                       password when asked. Needs CS_GATE_DOMAIN and CS_GATE_ADMIN.
-#   m2_gate.sh dryrun   checks 22-30 on the v1 sandbox. Needs CS_GATE_CS (path of the side-venv `cs`);
-#                       CS_GATE_DOMAIN is optional and only used for masking.
+#                       password when asked. Needs HULL_GATE_DOMAIN and HULL_GATE_ADMIN.
+#   m2_gate.sh dryrun   checks 22-30 on the v1 sandbox. Needs HULL_GATE_BIN (path of the side-venv `hull`);
+#                       HULL_GATE_DOMAIN is optional and only used for masking.
 # Prints one `PASS <n> <check>` or `FAIL <n> <check>: <reason>` line per check, then `<passed>/<total>
 # passed`; exits non-zero when any check fails. A failing check never aborts the rest (except 22, which
 # stops the dryrun mode). All output, stderr included, goes through the mask: public IPv4/IPv6 addresses
@@ -14,10 +14,10 @@
 set -uo pipefail
 
 MODE="${1:-}"
-CS="${CS_GATE_CS:-cs}"
-DOMAIN="${CS_GATE_DOMAIN:-}"
-ADMIN="${CS_GATE_ADMIN:-}"
-STATE_DIR="${CS_STATE_DIR:-/var/lib/stackhull}"
+HULL="${HULL_GATE_BIN:-hull}"
+DOMAIN="${HULL_GATE_DOMAIN:-}"
+ADMIN="${HULL_GATE_ADMIN:-}"
+STATE_DIR="${HULL_STATE_DIR:-/var/lib/stackhull}"
 NET="stackhull"
 ECHO_NAME="cs-gate-echo"
 ECHO_IMAGE="docker.io/traefik/whoami:v1.12.0@sha256:c4717a8d1f0134a7444e24f881160e033991f23027c6c5a9a3f8fd22e70d1d44"
@@ -128,7 +128,7 @@ for line in sys.stdin:
         attrs[k.lower()] = v
     seen[name] = attrs
 bad = []
-for name in ("cs_admin", "cs_csrf", "cs_sso"):
+for name in ("hull_admin", "hull_csrf", "hull_sso"):
     a = seen.get(name)
     if a is None:
         bad.append(name + " not set")
@@ -136,13 +136,13 @@ for name in ("cs_admin", "cs_csrf", "cs_sso"):
     print("INFO " + name + ": " + " ".join(sorted(a)))
     if "secure" not in a:
         bad.append(name + " lacks Secure")
-    if name != "cs_csrf" and "httponly" not in a:
+    if name != "hull_csrf" and "httponly" not in a:
         bad.append(name + " lacks HttpOnly")
-    if name == "cs_sso":
+    if name == "hull_sso":
         if "domain" not in a:
-            bad.append("cs_sso carries no Domain")
+            bad.append("hull_sso carries no Domain")
         elif a["domain"].lstrip(".").lower() != dom:
-            bad.append("cs_sso Domain is not the gate domain")
+            bad.append("hull_sso Domain is not the gate domain")
     elif "domain" in a:
         bad.append(name + " carries a Domain (must be host-only)")
 for b in bad:
@@ -169,8 +169,8 @@ else:
         bad.append("expected one Cookie line, got %d" % len(cookies))
     elif cookies[0] != want:
         bad.append("the Cookie line is not exactly the expected one; names: " + ",".join(names))
-if nohull and any("cs_" in ln for ln in lines):
-    bad.append("an echoed line contains cs_")
+if nohull and any("hull_" in ln for ln in lines):
+    bad.append("an echoed line contains hull_")
 for b in bad:
     print("BAD " + b)
 PYEOF
@@ -451,21 +451,21 @@ http:
     gate-echo-sso:
       entryPoints: [websecure]
       rule: "Host(`echo-sso.@DOMAIN@`)"
-      middlewares: [cs-sso@file]
+      middlewares: [hull-sso@file]
       service: gate-echo
       priority: 100
       tls: {}
     gate-echo-bypass:
       entryPoints: [websecure]
       rule: "Host(`echo-sso.@DOMAIN@`) && (Path(`/public`) || PathPrefix(`/public/`))"
-      middlewares: [cs-strip@file]
+      middlewares: [hull-strip@file]
       service: gate-echo
       priority: 200
       tls: {}
     gate-echo-app:
       entryPoints: [websecure]
       rule: "Host(`echo-app.@DOMAIN@`)"
-      middlewares: [cs-strip@file]
+      middlewares: [hull-strip@file]
       service: gate-echo
       priority: 100
       tls: {}
@@ -521,11 +521,11 @@ cleanup() {
 }
 
 find_python() {
-    local cs_bin
+    local hull_bin
     PY3="$(command -v python3 2>/dev/null || true)"
-    cs_bin="$(readlink -f "$(command -v "$CS" 2>/dev/null)" 2>/dev/null || true)"
-    if [ -n "$cs_bin" ] && [ -x "$(dirname "$cs_bin")/python" ]; then
-        HULLPY="$(dirname "$cs_bin")/python"
+    hull_bin="$(readlink -f "$(command -v "$HULL" 2>/dev/null)" 2>/dev/null || true)"
+    if [ -n "$hull_bin" ] && [ -x "$(dirname "$hull_bin")/python" ]; then
+        HULLPY="$(dirname "$hull_bin")/python"
     fi
     if [ -z "$PY3" ]; then
         echo "FAIL 0 prerequisites: python3 not found" >&2
@@ -597,7 +597,7 @@ check_1() {
     local n="manager unit and listeners" unit reason
     unit="$(systemctl is-active stackhull.service 2>&1)"
     [ "$unit" = active ] || { bad 1 "$n" "stackhull.service is ${unit}"; return; }
-    "$CS" status --json >"$TMP/status.json" 2>/dev/null || { bad 1 "$n" "cs status --json failed"; return; }
+    "$HULL" status --json >"$TMP/status.json" 2>/dev/null || { bad 1 "$n" "hull status --json failed"; return; }
     ss -Htlnp >"$TMP/ss.txt" 2>&1
     reason="$(reason_of "$(pyrun "$LISTEN_PY" "$TMP/ss.txt" "$TMP/status.json" 2>&1)")"
     verdict 1 "$n" "$reason"
@@ -607,15 +607,15 @@ check_2() {
     local n="wizard completed setup" dom skipped state hs reason=""
     dom="$(printf '%s' "$EDGE_JSON" | jget edge.domain)"
     skipped="$(printf '%s' "$EDGE_JSON" | jget edge.domain_skipped)"
-    [ "$dom" = "$DOMAIN" ] || reason="edge.domain is not CS_GATE_DOMAIN; "
+    [ "$dom" = "$DOMAIN" ] || reason="edge.domain is not HULL_GATE_DOMAIN; "
     [ "$skipped" = false ] || reason="${reason}domain_skipped is ${skipped}; "
-    state="$("$CS" list --json 2>/dev/null | pyrun 'import json,sys
+    state="$("$HULL" list --json 2>/dev/null | pyrun 'import json,sys
 for a in json.load(sys.stdin)["apps"]:
     if a["id"] == "heimdall":
         print(a["installed"], a["state"])')"
     [ "$state" = "True running" ] || reason="${reason}heimdall installed/state is '${state}'; "
-    hs="$(docker inspect cs-heimdall --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' 2>&1)"
-    case "$hs" in "running healthy" | "running none") ;; *) reason="${reason}cs-heimdall is '${hs}'; " ;; esac
+    hs="$(docker inspect hull-heimdall --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' 2>&1)"
+    case "$hs" in "running healthy" | "running none") ;; *) reason="${reason}hull-heimdall is '${hs}'; " ;; esac
     verdict 2 "$n" "$reason"
 }
 
@@ -639,7 +639,7 @@ check_3() {
 
 check_4() {
     local n="cert store agrees" reason
-    reason="$("$CS" cert status --json 2>&1 | pyrun 'import json,sys
+    reason="$("$HULL" cert status --json 2>&1 | pyrun 'import json,sys
 rows = json.load(sys.stdin)
 bad = []
 if not rows:
@@ -706,7 +706,7 @@ check_9() {
 
 check_10() {
     local n="SSO pass-through" code
-    cookies c_sso "$TMP/jar" cs_sso >/dev/null || { bad 10 "$n" "no cs_sso in the jar"; return; }
+    cookies c_sso "$TMP/jar" hull_sso >/dev/null || { bad 10 "$n" "no hull_sso in the jar"; return; }
     code="$(hreq "$TMP/c_sso" GET "heimdall.${DOMAIN}" /)"
     verdict 10 "$n" "$([ "$code" = 200 ] || echo "status ${code}, want 200")"
 }
@@ -717,7 +717,7 @@ echo_get() { # <host> <path> <cookie file or -> -> code; body in $TMP/b
 
 check_11() {
     local n="cookies stripped, sso mode" code reason
-    cookies c_all "$TMP/jar" cs_sso cs_admin cs_csrf gate_keep=1 >/dev/null || { bad 11 "$n" "cookie files could not be built"; return; }
+    cookies c_all "$TMP/jar" hull_sso hull_admin hull_csrf gate_keep=1 >/dev/null || { bad 11 "$n" "cookie files could not be built"; return; }
     code="$(echo_get "$ECHO_SSO" / "$TMP/c_all")"
     [ "$code" = 200 ] || { bad 11 "$n" "status ${code}, want 200"; return; }
     reason="$(reason_of "$(pyrun "$ECHO_PY" exact 'gate_keep=1' nohull <"$TMP/b" 2>&1)")"
@@ -732,10 +732,10 @@ check_12() {
 }
 
 check_13() {
-    local n="only cs_* cookies" code reason="" h
-    cookies c_cs "$TMP/jar" cs_sso cs_admin cs_csrf >/dev/null || { bad 13 "$n" "cookie files could not be built"; return; }
+    local n="only hull_* cookies" code reason="" h
+    cookies c_hull "$TMP/jar" hull_sso hull_admin hull_csrf >/dev/null || { bad 13 "$n" "cookie files could not be built"; return; }
     for h in "$ECHO_SSO" "$ECHO_APP"; do
-        code="$(echo_get "$h" / "$TMP/c_cs")"
+        code="$(echo_get "$h" / "$TMP/c_hull")"
         [ "$code" = 200 ] || { reason="${reason}${h}: status ${code}; "; continue; }
         reason="${reason}$(reason_of "$(pyrun "$ECHO_PY" none <"$TMP/b" 2>&1)")"
     done
@@ -746,7 +746,7 @@ check_14() {
     local n="bypass path" code reason="" p
     code="$(echo_get "$ECHO_SSO" /public -)"
     [ "$code" = 200 ] || reason="/public status ${code}; "
-    cookies c_keep "$TMP/jar" cs_sso gate_keep=1 >/dev/null
+    cookies c_keep "$TMP/jar" hull_sso gate_keep=1 >/dev/null
     code="$(echo_get "$ECHO_SSO" /public/x "$TMP/c_keep")"
     if [ "$code" = 200 ]; then
         reason="${reason}$(reason_of "$(pyrun "$ECHO_PY" exact 'gate_keep=1' <"$TMP/b" 2>&1)")"
@@ -764,11 +764,11 @@ check_14() {
 check_15() {
     local n="cookie scopes and CSRF" reason="" code
     code="$(hreq "$TMP/c_sso" GET "$PANEL" /api/apps)"
-    [ "$code" = 401 ] || reason="cs_sso on the panel API: ${code}, want 401; "
-    cookies c_admin "$TMP/jar" cs_admin >/dev/null
+    [ "$code" = 401 ] || reason="hull_sso on the panel API: ${code}, want 401; "
+    cookies c_admin "$TMP/jar" hull_admin >/dev/null
     code="$(hreq "$TMP/c_admin" GET "heimdall.${DOMAIN}" /)"
     { [ "$code" = 302 ] && case "$(hdr location)" in *"/login"*) true ;; *) false ;; esac; } ||
-        reason="${reason}cs_admin on heimdall: ${code}, want a login redirect; "
+        reason="${reason}hull_admin on heimdall: ${code}, want a login redirect; "
     code="$(hreq "$TMP/c_admin" POST "$PANEL" /api/auth/logout -d '')"
     { [ "$code" = 403 ] && [ "$(jget code <"$TMP/b")" = csrf_failed ]; } ||
         reason="${reason}logout without X-CSRF-Token: ${code}, want 403 csrf_failed; "
@@ -781,27 +781,27 @@ check_16() {
     code="$(hreq - POST "$PANEL" /api/auth/setup -H 'Content-Type: application/json' \
         -d '{"token":"gate-probe","username":"gate-probe","password":"gate-probe-not-a-secret"}')"
     { [ "$code" = 409 ] && [ "$(jget code <"$TMP/b")" = already_set_up ]; } || reason="setup returned ${code}, want 409 already_set_up; "
-    out="$("$CS" setup --issue-token 2>/dev/null)"
+    out="$("$HULL" setup --issue-token 2>/dev/null)"
     rc=$?
-    [ "$rc" -ne 0 ] || reason="${reason}cs setup --issue-token exited 0; "
-    [ -z "$out" ] || reason="${reason}cs setup --issue-token printed to stdout; "
+    [ "$rc" -ne 0 ] || reason="${reason}hull setup --issue-token exited 0; "
+    [ -z "$out" ] || reason="${reason}hull setup --issue-token printed to stdout; "
     verdict 16 "$n" "$reason"
 }
 
 check_17() {
     local n="no published app ports" out
-    out="$(docker port cs-heimdall 2>&1)"
-    verdict 17 "$n" "$([ -z "$out" ] || echo "cs-heimdall publishes: $(tail_of "$out")")"
+    out="$(docker port hull-heimdall 2>&1)"
+    verdict 17 "$n" "$([ -z "$out" ] || echo "hull-heimdall publishes: $(tail_of "$out")")"
 }
 
 check_18() {
     local n="Traefik hardening" reason="" img ports p listen
-    img="$(docker inspect cs-traefik --format '{{.Config.Image}}' 2>&1)"
+    img="$(docker inspect hull-traefik --format '{{.Config.Image}}' 2>&1)"
     case "$img" in *@sha256:*) ;; *) reason="the image is not digest-pinned; " ;; esac
-    docker inspect cs-traefik --format '{{range .Mounts}}{{.Source}}{{println}}{{end}}' 2>&1 | grep -q 'docker\.sock' &&
+    docker inspect hull-traefik --format '{{range .Mounts}}{{.Source}}{{println}}{{end}}' 2>&1 | grep -q 'docker\.sock' &&
         reason="${reason}docker.sock is mounted; "
     grep -nE '^[[:space:]]*api:' "${STATE_DIR}/traefik/static.yml" >/dev/null 2>&1 && reason="${reason}static.yml has an api key; "
-    ports="$(docker port cs-traefik 2>&1 | sed 's/ ->.*//' | sort -u | tr '\n' ' ')"
+    ports="$(docker port hull-traefik 2>&1 | sed 's/ ->.*//' | sort -u | tr '\n' ' ')"
     for p in $ports; do
         case "$p" in 80/tcp | 443/tcp) ;; *) reason="${reason}unexpected published port ${p}; " ;; esac
     done
@@ -845,9 +845,9 @@ check_20() {
 
 check_21() {
     local n="state perms" reason="" got gid pk found=0 loose
-    gid="$("$CS" settings show media --json 2>/dev/null | jget media.pgid)"
+    gid="$("$HULL" settings show media --json 2>/dev/null | jget media.pgid)"
     got="$(stat -c '%U:%G %a' "$STATE_DIR" 2>&1)"; [ "$got" = "root:root 700" ] || reason="state dir is ${got}; "
-    got="$(stat -c '%a' "${STATE_DIR}/cs.db" 2>&1)"; [ "$got" = 600 ] || reason="${reason}cs.db is ${got}; "
+    got="$(stat -c '%a' "${STATE_DIR}/hull.db" 2>&1)"; [ "$got" = 600 ] || reason="${reason}hull.db is ${got}; "
     got="$(stat -c '%a' "${STATE_DIR}/traefik" 2>&1)"; [ "$got" = 700 ] || reason="${reason}traefik/ is ${got}; "
     got="$(stat -c '%U %g %a' "${STATE_DIR}/certs" 2>&1)"; [ "$got" = "root ${gid} 750" ] || reason="${reason}certs/ is ${got}, want root ${gid} 750; "
     for pk in "${STATE_DIR}"/certs/*/v*/privkey.pem; do
@@ -866,11 +866,11 @@ check_21() {
 main_edge() {
     local r
     TOTAL=21
-    EDGE_JSON="$("$CS" settings show edge --json 2>/dev/null)"
+    EDGE_JSON="$("$HULL" settings show edge --json 2>/dev/null)"
     HTTPS="$(printf '%s' "$EDGE_JSON" | jget edge.https_port)"
     HTTP="$(printf '%s' "$EDGE_JSON" | jget edge.http_port)"
     PANEL="$(printf '%s' "$EDGE_JSON" | jget edge.panel_host).${DOMAIN}"
-    case "${HTTPS}${HTTP}" in '' | *[!0-9]*) echo "FAIL 0 prerequisites: cs settings show edge --json gave no ports" >&2; return 1 ;; esac
+    case "${HTTPS}${HTTP}" in '' | *[!0-9]*) echo "FAIL 0 prerequisites: hull settings show edge --json gave no ports" >&2; return 1 ;; esac
     PORT_SFX=""; [ "$HTTPS" = 443 ] || PORT_SFX=":${HTTPS}"
     HEIMDALL="https://heimdall.${DOMAIN}${PORT_SFX}/"
     ECHO_SSO="echo-sso.${DOMAIN}"; ECHO_APP="echo-app.${DOMAIN}"
@@ -890,7 +890,7 @@ REPORT_TXT="${PWD}/report.txt"
 
 check_22() {
     local n="v1 sandbox preconditions" reason="" next secs p
-    "$CS" --version >/dev/null 2>&1 || reason="${CS} does not run; "
+    "$HULL" --version >/dev/null 2>&1 || reason="${HULL} does not run; "
     systemctl cat cognitivesystems-update.service >/dev/null 2>&1 || reason="${reason}no cognitivesystems-update.service; "
     systemctl cat cognitivesystems-update.timer >/dev/null 2>&1 || reason="${reason}no cognitivesystems-update.timer; "
     systemctl cat stackhull.service >/dev/null 2>&1 && reason="${reason}a stackhull.service exists; "
@@ -940,8 +940,8 @@ snap() { # <dir>: one file per thing that must not change
 
 check_23() {
     local n="dry-run runs without the manager" rc1 rc2 reason=""
-    "$CS" migrate --dry-run --json >"$REPORT_JSON" 2>"$TMP/err.json"; rc1=$?
-    "$CS" migrate --dry-run >"$REPORT_TXT" 2>"$TMP/err.txt"; rc2=$?
+    "$HULL" migrate --dry-run --json >"$REPORT_JSON" 2>"$TMP/err.json"; rc1=$?
+    "$HULL" migrate --dry-run >"$REPORT_TXT" 2>"$TMP/err.txt"; rc2=$?
     case "$rc1" in 0 | 2) ;; *) reason="--json exited ${rc1}; " ;; esac
     case "$rc2" in 0 | 2) ;; *) reason="${reason}text run exited ${rc2}; " ;; esac
     reason="${reason}$(reason_of "$("$HULLPY" -I -c "$REPORT_PY" basic "$REPORT_JSON" 2>&1)")"
@@ -984,7 +984,7 @@ check_29() {
     for p in /var/lib/stackhull /etc/stackhull; do
         [ ! -e "$p" ] || reason="${reason}${p} exists; "
     done
-    compgen -G '/tmp/cs-dryrun-*' >/dev/null && reason="${reason}a /tmp/cs-dryrun-* directory is left; "
+    compgen -G '/tmp/hull-dryrun-*' >/dev/null && reason="${reason}a /tmp/hull-dryrun-* directory is left; "
     verdict 29 "$n" "$reason"
 }
 
@@ -1005,7 +1005,7 @@ print(json.load(open(sys.argv[1]))["plan"]["v1_state_path"])' "$REPORT_JSON" 2>/
 
 main_dryrun() {
     TOTAL=9
-    [ -n "$HULLPY" ] || { echo "FAIL 0 prerequisites: no python next to ${CS} (set CS_GATE_CS to the side venv's cs)" >&2; return 1; }
+    [ -n "$HULLPY" ] || { echo "FAIL 0 prerequisites: no python next to ${HULL} (set HULL_GATE_BIN to the side venv's hull)" >&2; return 1; }
     TOTAL=9
     if ! check_22; then printf '%s/%s passed (stopped at check 22)\n' "$PASSED" "$TOTAL"; return 1; fi
     V1_STATE="$("$HULLPY" -I -c 'from stackhull.migrate.v1_reader import discover_state
@@ -1022,7 +1022,7 @@ print(p or "")' 2>/dev/null)"
 # --- entry ------------------------------------------------------------------------------------------
 
 usage() {
-    echo "usage: m2_gate.sh edge|dryrun   (edge needs CS_GATE_DOMAIN and CS_GATE_ADMIN)" >&2
+    echo "usage: m2_gate.sh edge|dryrun   (edge needs HULL_GATE_DOMAIN and HULL_GATE_ADMIN)" >&2
     exit 2
 }
 

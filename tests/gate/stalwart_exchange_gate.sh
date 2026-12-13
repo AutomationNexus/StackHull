@@ -8,47 +8,47 @@
 #   G4  EWS GetFolder inbox succeeds   G5 ActiveSync OPTIONS and FolderSync succeed
 #   G6a an ActiveSync Ping is held past its heartbeat, one client and two; EWS streaming is RECORD only
 #   G6b a throttled large upload and G7 a MAPI Connect request are RECORD only
-#   G8  only on a host seeded on 1.1.x and only when asked: `cs update stalwart`, then the job is judged from
-#       cs.db read-only (never a log grep for status), the role step ran once, Exchange off, enable, G2/G4/G5,
-#       the CS hooks and a mail round trip still pass; the rollback drill is printed as MANUAL steps
+#   G8  only on a host seeded on 1.1.x and only when asked: `hull update stalwart`, then the job is judged from
+#       hull.db read-only (never a log grep for status), the role step ran once, Exchange off, enable, G2/G4/G5,
+#       the HULL hooks and a mail round trip still pass; the rollback drill is printed as MANUAL steps
 #   G10 only when asked: delegate to stalwart_upgrade_gate.sh, then the tag is 1.2.3 and Exchange is off
 #   G8g, G9, G11, G12, G-W, G-H are printed as MANUAL steps with what to record (see the 348 spec)
 # Environment (no defaults for a host or a secret; nothing secret is passed on argv):
-#   CS_GATE_SANDBOX=1      required: confirms this is the test VM
-#   CS_GATE_DOMAIN         the gate zone, e.g. example.com (mail/autodiscover hosts derive from it)
-#   CS_GATE_USER           the ordinary test account (an email, or a local part taken as local@zone)
-#   CS_GATE_USER_PWFILE    0600 file of that account's password
-#   CS_GATE_ADMIN_PWFILE   0600 file of cs-admin's password (stalwart_g1.py)
-#   CS_GATE_CS / CS_STATE_DIR / CS_GATE_CS_TOML   as in m4_gate.sh
-#   CS_GATE_NET            the Docker network to read container addresses on (default `stackhull`;
+#   HULL_GATE_SANDBOX=1      required: confirms this is the test VM
+#   HULL_GATE_DOMAIN         the gate zone, e.g. example.com (mail/autodiscover hosts derive from it)
+#   HULL_GATE_USER           the ordinary test account (an email, or a local part taken as local@zone)
+#   HULL_GATE_USER_PWFILE    0600 file of that account's password
+#   HULL_GATE_ADMIN_PWFILE   0600 file of cs-admin's password (stalwart_g1.py)
+#   HULL_GATE_CS / HULL_STATE_DIR / HULL_GATE_HULL_TOML   as in m4_gate.sh
+#   HULL_GATE_NET            the Docker network to read container addresses on (default `stackhull`;
 #                          when a container is not on it, as on a post-NETSEG install, its first joined
 #                          network by name is used)
-#   CS_GATE_STEPS          comma list, default G1,G2,G2b,G3,G4,G5,G6a; G6b, G7, G8 and G10 run only when listed
+#   HULL_GATE_STEPS          comma list, default G1,G2,G2b,G3,G4,G5,G6a; G6b, G7, G8 and G10 run only when listed
 # Prints `PASS <n> <check>` / `FAIL <n> <check>: <reason>`, `SKIP`, `RECORD` and `MANUAL` lines plus
 # `<passed>/<total> passed`; exits non-zero on a FAIL. A probe-tool usage error (exit 2) is a driver failure.
-if [ "${CS_GATE_SANDBOX:-}" != 1 ]; then
-    echo "refusing: set CS_GATE_SANDBOX=1 to confirm this is the disposable sandbox VM" >&2
+if [ "${HULL_GATE_SANDBOX:-}" != 1 ]; then
+    echo "refusing: set HULL_GATE_SANDBOX=1 to confirm this is the disposable sandbox VM" >&2
     exit 2
 fi
 set -uo pipefail
 umask 077
 
-CS="${CS_GATE_CS:-cs}"
-STATE_DIR="${CS_STATE_DIR:-/var/lib/stackhull}"
-CS_TOML="${CS_GATE_CS_TOML:-/etc/stackhull/cs.toml}"
-DOMAIN="${CS_GATE_DOMAIN:-}"
-USER_EMAIL="${CS_GATE_USER:-}"
-USER_PWFILE="${CS_GATE_USER_PWFILE:-}"
-ADMIN_PWFILE="${CS_GATE_ADMIN_PWFILE:-}"
-STEPS="${CS_GATE_STEPS:-G1,G2,G2b,G3,G4,G5,G6a}"
+HULL="${HULL_GATE_BIN:-hull}"
+STATE_DIR="${HULL_STATE_DIR:-/var/lib/stackhull}"
+HULL_TOML="${HULL_GATE_HULL_TOML:-/etc/stackhull/hull.toml}"
+DOMAIN="${HULL_GATE_DOMAIN:-}"
+USER_EMAIL="${HULL_GATE_USER:-}"
+USER_PWFILE="${HULL_GATE_USER_PWFILE:-}"
+ADMIN_PWFILE="${HULL_GATE_ADMIN_PWFILE:-}"
+STEPS="${HULL_GATE_STEPS:-G1,G2,G2b,G3,G4,G5,G6a}"
 WANT_TAG="1.2.3"
-NET="${CS_GATE_NET:-stackhull}"
+NET="${HULL_GATE_NET:-stackhull}"
 PASSED=0 TOTAL=0 FAILED=0
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PY3="$(command -v python3 || true)"
 if [ -z "$DOMAIN" ] || [ -z "$USER_EMAIL" ] || [ -z "$USER_PWFILE" ] || [ -z "$ADMIN_PWFILE" ] || [ -z "$PY3" ]; then
-    echo "set CS_GATE_DOMAIN, CS_GATE_USER, CS_GATE_USER_PWFILE and CS_GATE_ADMIN_PWFILE" >&2
+    echo "set HULL_GATE_DOMAIN, HULL_GATE_USER, HULL_GATE_USER_PWFILE and HULL_GATE_ADMIN_PWFILE" >&2
     echo "(placeholders: example.com, gate@example.com, 0600 files); python3 is required" >&2
     exit 2
 fi
@@ -56,10 +56,10 @@ case "$USER_EMAIL" in
     *@*) ;;
     *) USER_EMAIL="${USER_EMAIL}@${DOMAIN}" ;;
 esac
-MAIL_HOST="${CS_GATE_MAIL_HOST:-mail.${DOMAIN}}"
+MAIL_HOST="${HULL_GATE_MAIL_HOST:-mail.${DOMAIN}}"
 AUTO_HOST="autodiscover.${DOMAIN}"
 
-STALWART_TAG="$(docker inspect -f '{{index .Config.Labels "io.stackhull.tag"}}' cs-stalwart 2>/dev/null)"
+STALWART_TAG="$(docker inspect -f '{{index .Config.Labels "io.stackhull.tag"}}' hull-stalwart 2>/dev/null)"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf -- "$TMP"' EXIT
@@ -74,12 +74,12 @@ wanted() { case ",${STEPS}," in *",$1,"*) return 0 ;; esac; return 1; }
 
 bridge_ip() { # the container's address on $NET, else its first joined network by name
     local ip
-    ip="$(docker inspect -f "{{(index .NetworkSettings.Networks \"${NET}\").IPAddress}}" "cs-$1" 2>/dev/null)"
-    [ -n "$ip" ] || ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "cs-$1" 2>/dev/null | awk '{print $1; exit}')"
+    ip="$(docker inspect -f "{{(index .NetworkSettings.Networks \"${NET}\").IPAddress}}" "hull-$1" 2>/dev/null)"
+    [ -n "$ip" ] || ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "hull-$1" 2>/dev/null | awk '{print $1; exit}')"
     printf '%s\n' "$ip"
 }
 tool() { "$PY3" -I "$SCRIPT_DIR/stalwart_exchange.py" "$@" </dev/null; }
-g1x() { # OP [ARGS]: 1.x management over JMAP as the CS admin account
+g1x() { # OP [ARGS]: 1.x management over JMAP as the HULL admin account
     local ip
     ip="$(bridge_ip stalwart)"
     [ -n "$ip" ] || return 1
@@ -118,13 +118,13 @@ op_step() {
     fi
 }
 
-# cs_db <mode> [args]: a read-only look at cs.db (the m4_gate.sh pattern); never a log grep for a status.
+# hull_db <mode> [args]: a read-only look at hull.db (the m4_gate.sh pattern); never a log grep for a status.
 read -r -d '' DB_PY <<'PYEOF' || true
 import sqlite3
 import sys
 
 state, mode = sys.argv[1], sys.argv[2]
-db = sqlite3.connect("file:%s/cs.db?mode=ro" % state, uri=True, timeout=10)
+db = sqlite3.connect("file:%s/hull.db?mode=ro" % state, uri=True, timeout=10)
 db.execute("PRAGMA query_only = ON")
 
 
@@ -156,12 +156,12 @@ elif mode == "hook":
 else:
     sys.exit(2)
 PYEOF
-cs_db() { "$PY3" -I -c "$DB_PY" "$STATE_DIR" "$@"; }
+hull_db() { "$PY3" -I -c "$DB_PY" "$STATE_DIR" "$@"; }
 
 wait_job() { # <min job id> [polls]: print "<id> <status> <created_at>" once the job is terminal, or "timeout"
     local i row status
     for i in $(seq 1 "${2:-360}"); do
-        row="$(cs_db job "$1")"
+        row="$(hull_db job "$1")"
         status="$(printf '%s' "$row" | cut -f 2)"
         case "$status" in
             succeeded | failed | cancelled | interrupted) printf '%s\n' "$row"; return 0 ;;
@@ -173,13 +173,13 @@ wait_job() { # <min job id> [polls]: print "<id> <status> <created_at>" once the
 
 # --- G1: Exchange on after a fresh install ------------------------------------------------------------------------
 if wanted G1; then
-    st="$("$CS" stalwart exchange status 2>&1)"
-    verdict G1 "cs stalwart exchange status says on" "$(printf '%s' "$st" | grep -q 'exchange: on' || echo "${st:-no output}")"
+    st="$("$HULL" stalwart exchange status 2>&1)"
+    verdict G1 "hull stalwart exchange status says on" "$(printf '%s' "$st" | grep -q 'exchange: on' || echo "${st:-no output}")"
     g1="$(g1x exchange)"
     verdict G1b "the JMAP toggle reads enable true" "$([ "$g1" = "enable true" ] || echo "${g1:-no output}")"
-    r0="$(docker inspect -f '{{.RestartCount}}' cs-stalwart 2>/dev/null)"
+    r0="$(docker inspect -f '{{.RestartCount}}' hull-stalwart 2>/dev/null)"
     sleep 120
-    r1="$(docker inspect -f '{{.RestartCount}}' cs-stalwart 2>/dev/null)"
+    r1="$(docker inspect -f '{{.RestartCount}}' hull-stalwart 2>/dev/null)"
     verdict G1c "the container restart count stays 0 after 2 minutes" \
         "$([ "${r0:-x}" = 0 ] && [ "${r1:-x}" = 0 ] || echo "before ${r0:-unknown}, after ${r1:-unknown}")"
 fi
@@ -229,17 +229,17 @@ if wanted G7; then
         mapi-connect --url "https://${MAIL_HOST}" $(auth_args)
 fi
 
-# --- G8: update from 1.1.x through the CS update path ------------------------------------------------------------
+# --- G8: update from 1.1.x through the HULL update path ------------------------------------------------------------
 if wanted G8; then
     if case "${STALWART_TAG:-}" in v1.1.* | 1.1.*) true ;; *) false ;; esac; then
         # the version move needs an offer in the updates table: a host whose last scheduled check ran
-        # before the manifest moved has none, and `cs update` correctly reports "up to date" without one
-        if ! "$CS" update --check stalwart >"$TMP/check.out" 2>&1 </dev/null; then
+        # before the manifest moved has none, and `hull update` correctly reports "up to date" without one
+        if ! "$HULL" update --check stalwart >"$TMP/check.out" 2>&1 </dev/null; then
             echo "update --check stalwart failed: $(tail -n 2 "$TMP/check.out" | tr '\n' ' ')" >&2
         fi
-        before="$(cs_db last)"
+        before="$(hull_db last)"
         before="${before:-0}"
-        if "$CS" update stalwart --yes >"$TMP/update.out" 2>&1 </dev/null; then
+        if "$HULL" update stalwart --yes >"$TMP/update.out" 2>&1 </dev/null; then
             up_rc=0
         else
             up_rc=$?
@@ -252,7 +252,7 @@ if wanted G8; then
         jstatus="$(printf '%s' "$job" | cut -f 2)"
         if [ "$up_rc" != 0 ]; then
             fail G8a "the update job succeeds" \
-                "cs update stalwart exited ${up_rc}: $(tail -n 3 "$TMP/update.out" | tr '\n' ' ')"
+                "hull update stalwart exited ${up_rc}: $(tail -n 3 "$TMP/update.out" | tr '\n' ' ')"
         elif [ "$jid" = timeout ] || [ "$jstatus" = missing ]; then
             fail G8a "the update job succeeds" "no update.apply job for stalwart appeared (${job})"
         else
@@ -261,16 +261,16 @@ if wanted G8; then
             why=""
             [ -f "$log" ] || why="${why}no job log "
             [ -f "$log" ] && { grep -q -F 'stalwart post_update hook: ok' "$log" || why="${why}post_update-ok "; }
-            hook="$(cs_db hook "$jid")"
+            hook="$(hull_db hook "$jid")"
             role="$(printf '%s' "$hook" | cut -f 1)"
             failed_rows="$(printf '%s' "$hook" | cut -f 2)"
             [ "${role:-0}" = 1 ] || why="${why}role-rows:${role:-?} "
             [ "${failed_rows:-0}" = 0 ] || why="${why}post_update_failed:${failed_rows} "
             verdict G8b "post_update ran once with no failure row" "$why"
         fi
-        st="$("$CS" stalwart exchange status 2>&1)"
+        st="$("$HULL" stalwart exchange status 2>&1)"
         verdict G8c "Exchange is off after the update" "$(printf '%s' "$st" | grep -q 'exchange: off' || echo "${st:-no output}")"
-        if "$CS" stalwart exchange enable >"$TMP/enable.out" 2>&1 </dev/null; then
+        if "$HULL" stalwart exchange enable >"$TMP/enable.out" 2>&1 </dev/null; then
             op_step G8d "Autodiscover still answers with Exchange enabled" pass plain \
                 autodiscover --url "https://${AUTO_HOST}" $(auth_args) --timeout 10
             op_step G8d-ews "EWS still answers with Exchange enabled" pass plain \
@@ -283,7 +283,7 @@ if wanted G8; then
                 eas-foldersync --url "https://${MAIL_HOST}" $(auth_args)
         else
             fail G8d "Exchange can be enabled and G2/G4/G5 still pass" \
-                "cs stalwart exchange enable exited $?: $(tail -n 3 "$TMP/enable.out" | tr '\n' ' ')"
+                "hull stalwart exchange enable exited $?: $(tail -n 3 "$TMP/enable.out" | tr '\n' ' ')"
         fi
         why=""
         g1x session | grep -q '^OK$' || why="${why}session "
@@ -302,8 +302,8 @@ if wanted G8; then
                 >/dev/null 2>&1 </dev/null
         }
         mailx_rt || why="${why}mail-round-trip "
-        verdict G8e "the CS hooks and a mail round trip still pass" "$why"
-        manual G8f "rollback drill: deliver one message, snapshot the VM, then cs update stalwart --rollback; record that 1.1.x starts on the restored store, the pre-update mail and hook state are present, the post-update message is absent, the role set is back, and a second cs update re-runs the migration once (plus the forced health-gate failure path)"
+        verdict G8e "the HULL hooks and a mail round trip still pass" "$why"
+        manual G8f "rollback drill: deliver one message, snapshot the VM, then hull update stalwart --rollback; record that 1.1.x starts on the restored store, the pre-update mail and hook state are present, the post-update message is absent, the role set is back, and a second hull update re-runs the migration once (plus the forced health-gate failure path)"
     else
         skip G8 "the update path" "the driver accepts a 1.1.* seed; tag: ${STALWART_TAG:-unknown}"
     fi
@@ -311,16 +311,16 @@ fi
 
 # --- G10: the 0.15.5 -> 1.2.3 hop, delegated to the upgrade gate --------------------------------------------------
 if wanted G10; then
-    if CS_GATE_SANDBOX=1 CS_GATE_DOMAIN="$DOMAIN" CS_GATE_MAIL_HOST="$MAIL_HOST" CS_GATE_CS="$CS" \
-        CS_STATE_DIR="$STATE_DIR" CS_GATE_CS_TOML="$CS_TOML" \
+    if HULL_GATE_SANDBOX=1 HULL_GATE_DOMAIN="$DOMAIN" HULL_GATE_MAIL_HOST="$MAIL_HOST" HULL_GATE_CS="$HULL" \
+        HULL_STATE_DIR="$STATE_DIR" HULL_GATE_HULL_TOML="$HULL_TOML" \
         bash "$SCRIPT_DIR/stalwart_upgrade_gate.sh" >"$TMP/upgrade.out" 2>&1; then
         up_rc=0
     else
         up_rc=$?
         tail -n 5 "$TMP/upgrade.out"
     fi
-    tag="$(docker inspect -f '{{index .Config.Labels "io.stackhull.tag"}}' cs-stalwart 2>/dev/null)"
-    st="$("$CS" stalwart exchange status 2>&1)"
+    tag="$(docker inspect -f '{{index .Config.Labels "io.stackhull.tag"}}' hull-stalwart 2>/dev/null)"
+    st="$("$HULL" stalwart exchange status 2>&1)"
     why=""
     [ "$up_rc" = 0 ] || why="${why}upgrade-gate:${up_rc} "
     case "$tag" in "v${WANT_TAG}" | "$WANT_TAG") ;; *) why="${why}tag:${tag:-unknown} " ;; esac
@@ -329,11 +329,11 @@ if wanted G10; then
 fi
 
 # --- MANUAL steps: what to do and what to record (never automated) ------------------------------------------------
-manual G8g "failure injection: kill the role-migration helper while it starts; record that the update still ends applied, the log warns, an update.post_update_failed row exists, cs doctor warns, and the next exchange enable completes the migration"
+manual G8g "failure injection: kill the role-migration helper while it starts; record that the update still ends applied, the log warns, an update.post_update_failed row exists, hull doctor warns, and the next exchange enable completes the migration"
 manual G9 "optional reload shape: x:Action/set create {\"@type\": \"ReloadSettings\"}; record the wire shape (unused here)"
 manual G11 "spam rules: record upstream's mechanism (a SpamFilterMaintenance updateRules action versus an automatic step) and whether it touches trained data; this gate does not run it"
 manual G12 "app password: an account with TOTP, plain Basic fails and an app password passes G4; record the exact UI path"
-manual G-W "WebUI: the admin UI's About/version shows WebUI 2.1.1 or newer; if not, record upstream's update mechanism (CS never downloads it)"
+manual G-W "WebUI: the admin UI's About/version shows WebUI 2.1.1 or newer; if not, record upstream's update mechanism (HULL never downloads it)"
 manual G-H "g0 -> g1 hop onto ${WANT_TAG}: the role marker is absent after the hop and the first reconcile runs the role step once"
 
 echo "${PASSED}/${TOTAL} passed"
