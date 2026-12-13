@@ -351,6 +351,22 @@ def test_planning_changes_nothing(paths: StatePaths, db: Any) -> None:
     assert not [c for c in docker.calls if c.method in ("network_create", "network_remove", "stop_container")]
 
 
+def test_verification_allows_rows_to_grow_but_not_to_shrink(paths: StatePaths, db: Any) -> None:
+    # Every redeploy the migration performs records a deployment; growth is expected, loss is not.
+    baseline = hostmig._table_counts(db)
+    ops = hostmig.LiveOps(RT(FakeDocker(), paths, db), None)
+    db.connection().execute(
+        "INSERT INTO apps(id, installed, created_at, updated_at) VALUES ('sonarr', 0, 'x', 'x')"
+    )
+    db.connection().execute(
+        "INSERT INTO deployments(app_id, rev, image_refs_json, render_hash, status, created_at) "
+        "VALUES ('sonarr',1,'{}','h','pending','x')"
+    )
+    assert ops.verify(hostmig.Plan(()), baseline) == []
+    shrunk = dict(baseline, links=baseline.get("links", 0) + 1)
+    assert any("lost rows in links" in p for p in ops.verify(hostmig.Plan(()), shrunk))
+
+
 def test_a_failed_verification_keeps_the_journal(paths: StatePaths, db: Any) -> None:
     plan = hostmig.Plan((hostmig.Action(hostmig.KIND_SETTING, "a", "only"),))
     rt = RT(FakeDocker(), paths, db)

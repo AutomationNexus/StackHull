@@ -635,8 +635,12 @@ class LiveOps:
             dbs = []
         if dbs != [naming.DB_FILE]:
             problems.append(f"databases are {dbs or 'missing'}, expected only {naming.DB_FILE}")
-        if _table_counts(rt.db) != baseline:
-            problems.append("the migration changed a table's row count")
+        # Rows may legitimately be added (a redeploy records a deployment, a sync may add a link);
+        # losing rows is what the rename must never do.
+        counts = _table_counts(rt.db)
+        for table, before in baseline.items():
+            if counts.get(table, 0) < before:
+                problems.append(f"the migration lost rows in {table} ({before} -> {counts.get(table, 0)})")
         containers = rt.docker.list_containers({MANAGED_LABEL: "true"}, all=True)
         old = sorted(c.name for c in containers
                      if (c.labels.get(PROJECT_LABEL) or "").startswith(OLD_PREFIX))  # fmt: skip
@@ -780,7 +784,7 @@ class LiveOps:
 
 
 def _table_counts(db: Any) -> dict[str, int]:
-    """Return row counts of the tables the migration must not change in size."""
+    """Return row counts of the tables the rename reads and rewrites; none may shrink."""
     tables = ("apps", "deployments", "links", "stack_networks", "notify_channels")
     out: dict[str, int] = {}
     for table in tables:
