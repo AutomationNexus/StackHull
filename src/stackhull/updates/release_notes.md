@@ -4,6 +4,24 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 1.4.0
+
+- New: Settings, Storage — an app's data mount can bind to a volume or share of its own instead of `data_root`
+  (`app:<app>:<container>:<target>` with a `path`), so any bundled media app can keep its data on a dedicated disk
+  or NAS share without editing its bundle. A declared source that is missing at start holds its app
+  (`restart: "no"`) instead of letting it write into an empty local directory beneath the mountpoint; a
+  `required_external` source is also reported by `hull doctor` (`storage.app_mountpoint`, doctor-only and it
+  never blocks installing another app).
+- New: Settings, Site — an optional id and name marking this host as one of several sites; leave both unset for
+  a standalone install (a name needs an id).
+- New: fleet metrics `hull_site_info{site,version}`, `hull_site_configured`, `hull_apps_total`,
+  `hull_updates_available` (installed apps only) and `hull_apps_unhealthy`.
+- Fixed: a host whose one-time rename stopped part-way after updating from 1.1.x (the new default network's
+  addresses collided with the old one) now finishes it on the first start of this release: old containers and
+  networks are removed before the new network is created, the failed step is retried, every app the pass left
+  down is redeployed, and a second interruption still resumes onto a created network. Affected containers are
+  recreated once; app data is untouched.
+
 ## 1.3.0
 
 - New: a Settings tab for every app with the tuneables the catalog documents — log levels and rotations,
