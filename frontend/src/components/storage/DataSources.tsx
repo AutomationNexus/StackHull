@@ -115,7 +115,7 @@ export function DataSources({ paths, onSaved }: { paths: Paths; onSaved: () => v
       {binds.length === 0 && <p className="muted">No app data sources yet.</p>}
       {error && <p role="alert">{error}</p>}
       <p className="muted">These binds are read-only once their app is installed; remove the app first.</p>
-      <p className="muted">A bind without a source path is refused.</p>
+      <p className="muted">A new data source needs a source path; a bind without one is a config bind and takes none.</p>
       {editing !== null && (
         <DataSourceForm key={editing === 'new' ? 'new' : editing.key} entry={editing === 'new' ? null : editing}
           mounts={mounts}
@@ -146,6 +146,8 @@ function DataSourceForm({ entry, mounts, onSaved, onCancel }: {
   const policyId = useId()
   const { error, failure, pending, run } = useAction()
   const mountsError = fieldMessage(failure, 'mounts')
+  // a new bind is a data source; an existing bind without a path is a config bind, which takes none
+  const pathRequired = entry === null || Boolean(entry.requirement.path)
 
   const save = () =>
     run(async () => {
@@ -169,8 +171,11 @@ function DataSourceForm({ entry, mounts, onSaved, onCancel }: {
       <Setting label="Container" value={container} placeholder="main" required onChange={setContainer} />
       <Setting label="Target directory" value={target} placeholder="/homeserver/data" required
         help="The path inside the container, e.g. /homeserver/data." onChange={setTarget} />
-      <Setting label="Source path on this host" value={path} placeholder="/mnt/immich" required
-        help="An absolute directory on this host; it is bound at the target instead of the data root." onChange={setPath} />
+      <Setting label="Source path on this host" value={path} placeholder="/mnt/immich" required={pathRequired}
+        help={pathRequired
+          ? 'An absolute directory on this host; it is bound at the target instead of the data root.'
+          : 'A bind without a source path is a config bind; leave it empty unless the target is a data mount.'}
+        onChange={setPath} />
       <Field label="Policy" id={policyId} help="An app bind is required_external or optional_external.">
         <Select id={policyId} options={policyOptions} value={policy}
           onChange={(e) => setPolicy(e.target.value as Policy)} />

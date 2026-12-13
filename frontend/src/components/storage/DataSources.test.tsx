@@ -89,6 +89,21 @@ test('editing a bind replaces its key in the same PUT', async () => {
   })
 })
 
+test('editing a config bind does not force a source path', async () => {
+  const f = stubFetch({ 'PUT /api/settings/paths': res({}) })
+  const onSaved = open({ 'app:plex:main:/transcode': { policy: 'optional_external', sentinel: 'Plex Media Server' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Edit plex /transcode' }))
+  expect(screen.getByLabelText('Source path on this host')).not.toBeRequired()
+  const sentinel = screen.getByLabelText('Sentinel')
+  await userEvent.clear(sentinel)
+  await userEvent.type(sentinel, 'cache')
+  await userEvent.click(screen.getByRole('button', { name: 'Save data source' }))
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
+  expect(body(f)).toEqual({
+    mounts: { 'app:plex:main:/transcode': { policy: 'optional_external', sentinel: 'cache' } },
+  })
+})
+
 test('remove asks first, then sends the map without the key', async () => {
   const f = stubFetch({ 'PUT /api/settings/paths': res({}) })
   const onSaved = open({
