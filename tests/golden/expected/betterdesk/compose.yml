@@ -35,6 +35,7 @@ services:
       RELAY_SERVICE_PORT: '21117'
       RUSTDESK_PATH: /opt/rustdesk
       SERVER_BACKEND: betterdesk
+      SESSION_IDLE_TIMEOUT: '1800000'
       TCP_UDP_SERVICE_PORT: '21116'
       TZ: Etc/UTC
       WEB_CONSOLE_PORT: '5000'
@@ -49,7 +50,7 @@ services:
       io.stackhull.app: betterdesk
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:3bbf04a5b886972b683c9b730bab8071f434ef60862ade5ccbc06a81c1773da2
+      io.stackhull.render-hash: sha256:b014642c4317c5edce72f6e83fadbd026c449ccad4c413b9445ea782cc91d37d
       io.stackhull.rev: '1'
       io.stackhull.service: betterdesk
       io.stackhull.tag: 3.6.20
@@ -99,11 +100,13 @@ services:
     environment:
       ADMIN_PASSWORD: ${HULL_SECRET__ADMIN_PASSWORD:?missing}
       ADMIN_USERNAME: admin
+      ALWAYS_USE_RELAY: 'false'
       BETTERDESK_API_PORT: '21114'
       CDAP_PORT: '21122'
       CLIENT_API_PORT: '21121'
       DOCKER: 'true'
       ENCRYPTED_ONLY: '1'
+      ENROLLMENT_MODE: open
       MAP_CDAP_PORT: '21122'
       MAP_CLIENT_API_PORT: '21121'
       MAP_RELAY_SERVICE_PORT: '21117'
@@ -113,9 +116,12 @@ services:
       MAP_WS_SIGNAL_PORT: '21118'
       NAT_SERVICE_PORT: '21115'
       NODE_ENV: production
+      P2P_FIRST: 'true'
+      PEER_TIMEOUT_SECS: '15'
       RELAY_SERVERS: betterdesk.example.com
       RELAY_SERVICE_PORT: '21117'
       SERVER_BACKEND: betterdesk
+      SIGNAL_RATE_LIMIT_PER_IP: '20'
       TCP_UDP_SERVICE_PORT: '21116'
       TZ: Etc/UTC
       WEB_CONSOLE_PORT: '5000'
@@ -128,7 +134,7 @@ services:
       io.stackhull.app: betterdesk
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:3bbf04a5b886972b683c9b730bab8071f434ef60862ade5ccbc06a81c1773da2
+      io.stackhull.render-hash: sha256:b014642c4317c5edce72f6e83fadbd026c449ccad4c413b9445ea782cc91d37d
       io.stackhull.rev: '1'
       io.stackhull.service: betterdesk-server
       io.stackhull.tag: 3.6.20

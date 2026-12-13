@@ -7,6 +7,8 @@ services:
   heimdall:
     container_name: hull-heimdall
     environment:
+      ALLOW_INTERNAL_REQUESTS: 'false'
+      APP_LOCALE: en
       PGID: '911'
       PUID: '911'
       TZ: Etc/UTC
@@ -16,7 +18,7 @@ services:
       io.stackhull.app: heimdall
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:0315cd10c830be502064d738b86e9ec394105301cfc8ba25619eac5a8489e483
+      io.stackhull.render-hash: sha256:c6c57838692878885b77f3903d6e95748b134f48dd6582c840671b6d990d8a6a
       io.stackhull.rev: '1'
       io.stackhull.service: heimdall
       io.stackhull.tag: v2.8.5-ls376

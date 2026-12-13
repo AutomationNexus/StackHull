@@ -27,7 +27,9 @@ No tunable settings.
 
 Reviewed image: `v1.22.0`.
 
-No tunable settings.
+| Setting | Variable | Type | Default | Notes |
+|---|---|---|---|---|
+| Garbage-collection target (GOGC) | `GOGC` | int | `100` | Lower values collect more often and hold less memory; higher values trade memory for less collector CPU. |
 
 ## Audiobookshelf (`audiobookshelf`)
 
@@ -39,7 +41,15 @@ No tunable settings.
 
 Reviewed image: `v1.92.0`.
 
-No tunable settings.
+| Setting | Variable | Type | Default | Notes |
+|---|---|---|---|---|
+| Log level | `AUTOBRR__LOG_LEVEL` | one of `ERROR`, `WARN`, `INFO`, `DEBUG`, `TRACE` | `INFO` |  |
+| Log file size limit (MB) | `AUTOBRR__LOG_MAX_SIZE` | int | `10` |  |
+| Log files kept | `AUTOBRR__LOG_MAX_BACKUPS` | int | `5` |  |
+| Database backups kept | `AUTOBRR__DATABASE_MAX_BACKUPS` | int | `5` |  |
+| Check for app updates | `AUTOBRR__CHECK_FOR_UPDATES` | bool | true | The app's own update notice. StackHull pins and updates the image itself, so this only adds banner noise. |
+| Profiling endpoint | `AUTOBRR__PROFILING_ENABLED` | bool | false | Serves Go pprof profiles on the loopback profiling port for diagnosis. |
+| Prometheus metrics | `AUTOBRR__METRICS_ENABLED` | bool | false | Serves metrics on 127.0.0.1:9074 inside the container; StackHull does not scrape it. |
 
 Set by StackHull, not tunable:
 
@@ -71,6 +81,14 @@ Reviewed image: `3.6.23`.
 | Night window | `NIGHT_WINDOW` | string | the app's own default | HH:MM-HH:MM. |
 | Night time zone | `NIGHT_TZ` | string | the app's own default | An IANA zone such as Europe/Berlin. |
 | Account detail on /health | `HEALTH_DETAIL_ENABLED` | bool | the app's own default | Per-account status on /health?detail=1. /health is open to clients, so leave it off unless you need it. |
+| Model catalog refresh (hours) | `BETTER_CCFLARE_MODELS_REFRESH_HOURS` | int | `168` | Hours between scheduled model-catalog refreshes; 0 disables the schedule. |
+| Pricing refresh (hours) | `CF_PRICING_REFRESH_HOURS` | int | `24` | Hours between Cloudflare pricing updates. Lower values refresh more often. |
+| Offline pricing | `CF_PRICING_OFFLINE` | bool | false | Uses bundled pricing and skips online updates. Fewer outbound calls; prices may be stale. |
+| Automatic database vacuum | `BETTER_CCFLARE_AUTO_VACUUM` | bool | true | Runs the unattended vacuum ticks. Disable only while compacting or backing the database up by hand. |
+| Usage poll interval (ms) | `USAGE_POLL_INTERVAL_MS` | int | `90000` | How often each account's quota endpoints are polled (10 s to 60 min). |
+| Stream read timeout (ms) | `CCFLARE_STREAM_READ_TIMEOUT_MS` | int | `300000` | Idle wait for the next streaming chunk before usage extraction is skipped. |
+| Pool-exhausted status | `CCFLARE_POOL_EXHAUSTED_STATUS` | int | `503` | Status returned when every account is exhausted; 429 lets clients retry. |
+| Daily spend alert (USD) | `ALERT_DAILY_SPEND_USD` | int | `0` | Warns when the day's spend reaches this amount; 0 disables the alert. |
 
 Set by StackHull, not tunable:
 
@@ -83,7 +101,14 @@ Set by StackHull, not tunable:
 
 Reviewed image: `3.6.20`.
 
-No tunable settings.
+| Setting | Variable | Type | Default | Notes |
+|---|---|---|---|---|
+| Device enrollment mode | `ENROLLMENT_MODE` | one of `open`, `managed`, `locked` | `open` | open lets any client register; managed queues new devices for approval; locked refuses them. |
+| Relay every connection | `ALWAYS_USE_RELAY` | bool | false | Skips direct peer-to-peer connections and relays every session through this host. |
+| Try peer-to-peer first | `P2P_FIRST` | bool | true | Waits for a direct connection before answering through the relay. Turn off to prefer the relay immediately. |
+| Signal registrations per IP/minute | `SIGNAL_RATE_LIMIT_PER_IP` | int | `20` | Limits signal registrations per client each minute; 0 disables the limit. |
+| Peer offline timeout (seconds) | `PEER_TIMEOUT_SECS` | int | `15` | Seconds before a peer is marked offline. Raise it for slow networks. |
+| Console idle timeout (ms) | `SESSION_IDLE_TIMEOUT` | int | `1800000` | Milliseconds a console session may sit idle. 1800000 is 30 minutes. |
 
 Set by StackHull, not tunable:
 
@@ -133,7 +158,9 @@ Reviewed image: `3.1.1`.
 
 Reviewed image: `158.0.8127.107-1-ls143`.
 
-No tunable settings.
+| Setting | Variable | Type | Default | Notes |
+|---|---|---|---|---|
+| Extra Chrome flags | `CHROME_CLI` | string | the app's own default | Command-line flags passed to Chrome in full. Leave it empty to start normally; advanced use only. |
 
 ## Cleanuparr (`cleanuparr`)
 
@@ -176,7 +203,9 @@ No tunable settings.
 
 Reviewed image: `1161.0.1`.
 
-No tunable settings.
+| Setting | Variable | Type | Default | Notes |
+|---|---|---|---|---|
+| Extra Firefox flags | `FIREFOX_CLI` | string | the app's own default | Command-line flags passed to Firefox in full. Leave it empty to start normally; advanced use only. |
 
 ## FlareSolverr (`flaresolverr`)
 
@@ -187,6 +216,11 @@ Reviewed image: `v3.5.2`.
 | Log level | `LOG_LEVEL` | one of `info`, `debug`, `warning`, `error` | `info` |  |
 | Log HTML | `LOG_HTML` | bool | false | Writes every fetched page to the log; useful while debugging one site. |
 | CAPTCHA solver | `CAPTCHA_SOLVER` | one of `none`, `hcaptcha-solver` | `none` | hcaptcha-solver needs the solver's service and key configured in the app. |
+| Headless browser | `HEADLESS` | bool | true | Runs the browser without a visible window. Only turn it off for debugging on a desktop session. |
+| Skip images and CSS | `DISABLE_MEDIA` | bool | false | Blocks images, stylesheets and other media so challenge pages load faster and use less bandwidth. |
+| Browser wait (seconds) | `BROWSER_WAIT_TIMEOUT` | int | `1` | Seconds to wait for a page to reach the expected state on each attempt. |
+| Prometheus metrics | `PROMETHEUS_ENABLED` | bool | false | Serves metrics on port 8192 inside the container; StackHull does not scrape that port. |
+| Browser language | `LANG` | string | the app's own default | An Accept-Language value such as en_GB; unset keeps the image default. |
 
 ## Grafana (`grafana`)
 
@@ -211,7 +245,10 @@ Set by StackHull, not tunable:
 
 Reviewed image: `v2.8.5-ls376`.
 
-No tunable settings.
+| Setting | Variable | Type | Default | Notes |
+|---|---|---|---|---|
+| Allow lookups to private addresses | `ALLOW_INTERNAL_REQUESTS` | bool | false | Heimdall blocks icon and metadata lookups to private or reserved addresses. Enable only when it must reach LAN services; it widens what the app may fetch. |
+| Application locale | `APP_LOCALE` | string | `en` | The app's language. Keep en unless the language code is known to ship with this release. |
 
 ## Homepage (`homepage`)
 
@@ -229,7 +266,15 @@ Set by StackHull, not tunable:
 
 Reviewed image: `v3.4.2`.
 
-No tunable settings.
+| Setting | Variable | Type | Default | Notes |
+|---|---|---|---|---|
+| Log level | `IMMICH_LOG_LEVEL` | one of `verbose`, `debug`, `log`, `warn`, `error`, `fatal` | `log` | Immich's own levels; log is its normal level, debug adds detail. |
+| Log format | `IMMICH_LOG_FORMAT` | one of `console`, `json` | `console` | json suits a log collector; console reads best in the panel. |
+| Allow first-run admin sign-up | `IMMICH_ALLOW_SETUP` | bool | true | Leaves the unauthenticated first-run screens reachable while on. Turn it off once the admin exists. |
+| Model idle time (seconds) | `MACHINE_LEARNING_MODEL_TTL` | int | `300` | How long a model stays loaded while idle; 0 keeps it loaded for good. |
+| Machine-learning workers | `MACHINE_LEARNING_WORKERS` | int | `1` | Each worker loads its own copy of the models into memory. |
+| Worker timeout (seconds) | `MACHINE_LEARNING_WORKER_TIMEOUT` | int | `300` | How long a worker may sit unresponsive before it is killed and replaced. |
+| Model memory arena | `MACHINE_LEARNING_MODEL_ARENA` | bool | true | Pre-allocates CPU memory so loading models does not fragment it. |
 
 Set by StackHull, not tunable:
 
@@ -285,13 +330,25 @@ No tunable settings.
 
 Reviewed image: `3.33.0`.
 
-No tunable settings.
+| Setting | Variable | Type | Default | Notes |
+|---|---|---|---|---|
+| Sportarr metadata | `SPORTARR_NET` | one of `on` | the app's own default | Fetches artwork and descriptions for leagues no Sportarr connection tracks. Only the exact value on enables it; unset turns the feature off. |
 
 ## ntfy (`ntfy`)
 
 Reviewed image: `v2.38.3`.
 
-No tunable settings.
+| Setting | Variable | Type | Default | Notes |
+|---|---|---|---|---|
+| Log level | `NTFY_LOG_LEVEL` | one of `trace`, `debug`, `info`, `warn`, `error` | `info` |  |
+| Log format | `NTFY_LOG_FORMAT` | one of `text`, `json` | `text` |  |
+| Message cache duration | `NTFY_CACHE_DURATION` | string | `12h` | How long messages stay buffered for poll and since requests; 0 keeps none. A duration such as 12h or 30m. |
+| Keepalive interval | `NTFY_KEEPALIVE_INTERVAL` | string | `45s` | A duration such as 45s. Keep it under 77s; the Android app drops after that. |
+| Largest attachment | `NTFY_ATTACHMENT_FILE_SIZE_LIMIT` | string | `15M` | A size such as 15M or 300k; larger uploads are refused. |
+| Attachment cache size | `NTFY_ATTACHMENT_TOTAL_SIZE_LIMIT` | string | `5G` | On-disk cap for the attachment cache; uploads are refused once it is reached. |
+| Attachment retention | `NTFY_ATTACHMENT_EXPIRY_DURATION` | string | `3h` | How long an uploaded attachment lives. The message cache duration caps it. |
+| Requests per visitor burst | `NTFY_VISITOR_REQUEST_LIMIT_BURST` | int | `60` | Requests a visitor may make per second before the limiter holds it back. |
+| Subscriptions per visitor | `NTFY_VISITOR_SUBSCRIPTION_LIMIT` | int | `30` | Concurrent subscriptions one visitor address may hold. |
 
 Set by StackHull, not tunable:
 
@@ -329,13 +386,17 @@ Set by StackHull, not tunable:
 
 Reviewed image: `2.45.4-alpine`.
 
-No tunable settings.
+| Setting | Variable | Type | Default | Notes |
+|---|---|---|---|---|
+| Compact the database at start | `COMPACT_DB` | bool | false | Compacts Portainer's database every time it starts; startup is slower, so leave it off unless it has grown. |
 
 ## Profilarr (`profilarr`)
 
 Reviewed image: `2.3.1`.
 
-No tunable settings.
+| Setting | Variable | Type | Default | Notes |
+|---|---|---|---|---|
+| Bulletin feed URL | `PROFILARR_BULLETIN_URL` | string | `https://raw.githubusercontent.com/Dictionarry-Hub/bulletin/main` | Base URL of the announcements feed and release manifest. Leave the default unless the bulletin is self-hosted. |
 
 Set by StackHull, not tunable:
 
@@ -425,7 +486,9 @@ Set by StackHull, not tunable:
 
 Reviewed image: `v3.5.2`.
 
-No tunable settings.
+| Setting | Variable | Type | Default | Notes |
+|---|---|---|---|---|
+| Log level | `LOG_LEVEL` | one of `error`, `warn`, `info`, `http`, `verbose`, `debug`, `silly` | `debug` | The app's own default is debug, the most verbose level before silly; info keeps the log useful. |
 
 ## SFTPGo (`sftpgo`)
 
@@ -453,7 +516,11 @@ Set by StackHull, not tunable:
 
 Reviewed image: `v3.2.1`.
 
-No tunable settings.
+| Setting | Variable | Type | Default | Notes |
+|---|---|---|---|---|
+| Max upload size | `UPLOAD_MAX_SIZE` | string | `25M` | PHP size format such as 25M or 1G; the largest attachment the web UI accepts. Applies on restart. |
+| PHP memory limit | `MEMORY_LIMIT` | string | `128M` | PHP size format; memory one PHP worker may use. Raise it for very large mailboxes or heavy searches. |
+| Trace container start | `DEBUG` | bool | false | Runs the image entrypoint with shell tracing, printing every setup step to the log. |
 
 ## Sonarr (`sonarr`)
 
@@ -484,7 +551,9 @@ No tunable settings.
 
 Reviewed image: `v0.32.0`.
 
-No tunable settings.
+| Setting | Variable | Type | Default | Notes |
+|---|---|---|---|---|
+| External host | `STASH_EXTERNAL_HOST` | string | the app's own default | The host Stash writes into the links it generates. Leave it unset behind the StackHull proxy. |
 
 Set by StackHull, not tunable:
 
@@ -582,7 +651,15 @@ No tunable settings.
 
 Reviewed image: `v2026.12.0`.
 
-No tunable settings.
+| Setting | Variable | Type | Default | Notes |
+|---|---|---|---|---|
+| Enable rate limiting | `RATELIMIT_ENABLED` | bool | true | The app's per-IP request limits. Turning it off weakens flood and brute-force protection; leave it on. |
+| Session lifetime (seconds) | `PERMANENT_SESSION_LIFETIME` | int | `604800` | Seconds of inactivity before a sign-in session ends. 604800 is 7 days. |
+| Session files kept | `SESSION_FILE_THRESHOLD` | int | `10000` | Session files on disk before expired ones are pruned; 0 disables the limit. |
+| Remember-me duration (seconds) | `REMEMBER_COOKIE_DURATION` | int | `2592000` | Seconds a Remember me sign-in stays valid. 2592000 is 30 days. |
+| Session cookie SameSite | `SESSION_COOKIE_SAMESITE` | one of `Lax`, `Strict`, `None` | `Lax` | SameSite policy of the session cookie. None needs HTTPS and a Secure cookie. |
+| Secure session cookie | `SESSION_COOKIE_SECURE` | one of `auto`, `true`, `false` | `auto` | Sends the session cookie over HTTPS only. auto follows the request scheme, which needs the proxy trust. |
+| Web workers | `GUNICORN_WORKERS` | int | `1` | Worker processes serving the panel. Above 1 the in-memory rate-limit counters are per worker. |
 
 Set by StackHull, not tunable:
 

@@ -17,6 +17,10 @@ containers:
     web_port: 6246
     mounts:
       - { kind: config, subpath: config, target: /opt/data }
+settings:
+  - { key: sportarr_net, env: SPORTARR_NET, type: enum, choices: ['on'], label: Sportarr metadata,
+      help: Fetches artwork and descriptions for leagues no Sportarr connection tracks. Only the exact value on
+        enables it; unset turns the feature off. }
 capabilities: [vpn]
 # no login of its own: a LAN port would skip the StackHull sign-in, so it is internal-only or on the domain
 exposure: { default: domain, allowed: [internal, domain] }

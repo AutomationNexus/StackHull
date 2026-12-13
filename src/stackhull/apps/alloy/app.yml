@@ -35,6 +35,9 @@ containers:
       - { kind: config, subpath: data, target: /data }
       # config.alloy (a template; the log-store link hook rewrites it), read-only
       - { kind: files, target: /etc/alloy }
+settings:
+  - { key: gogc, env: GOGC, type: int, default: 100, min: 0, label: Garbage-collection target (GOGC),
+      help: Lower values collect more often and hold less memory; higher values trade memory for less collector CPU. }
 # its status page lists every discovered target and the config, and it has no login of its own: it defaults to the
 # domain behind the StackHull sign-in, or internal on request; never a LAN port
 exposure: { default: domain, allowed: [internal, domain] }
