@@ -53,7 +53,7 @@ def test_warns_when_an_opt_install_has_no_command(host):
     res = cli_link.check_cli_link(ctx())
     assert res.id == "install.cli_link" and res.status == "warn"
     assert res.hint == "hull doctor --fix install.cli_link"  # copyable: no backticks, no sudo
-    assert re.match(r"^cs [a-z]", res.hint)
+    assert re.match(r"^hull [a-z]", res.hint)
 
 
 def test_nothing_to_report_on_a_dev_or_pip_install(host, monkeypatch):
@@ -111,7 +111,7 @@ def test_the_fix_refuses_without_root(host):
     assert not link_path(host).is_symlink()
 
 
-def test_cs_doctor_fix_wires_through_the_cli(cli, host, capsys):
+def test_hull_doctor_fix_wires_through_the_cli(cli, host, capsys):
     cli.build()
     assert cli.run("doctor", "--fix", "install.cli_link", "--yes") == 0
     assert os.readlink(link_path(host)) == TARGET
@@ -123,7 +123,7 @@ def test_cs_doctor_fix_wires_through_the_cli(cli, host, capsys):
     assert checks["install.cli_link"]["status"] == "ok"
 
 
-def test_cs_doctor_fix_as_non_root_is_refused_cleanly(cli, host, capsys):
+def test_hull_doctor_fix_as_non_root_is_refused_cleanly(cli, host, capsys):
     cli.build(host=CliHost(uid=1000))
     assert cli.run("doctor", "--fix", "install.cli_link", "--yes") == 1
     assert "run as root" in capsys.readouterr().err

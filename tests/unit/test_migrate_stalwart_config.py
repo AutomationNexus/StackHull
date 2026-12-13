@@ -90,8 +90,8 @@ def no_secret(x):
 
 def test_configure_really_changes_the_cert_keys_in_v1s_file():
     cs = doc(cs_of(V1))
-    assert cs["certificate"]["cs"]["default"] is True and "default" not in cs["certificate"]["traefik"]
-    assert cs["authentication"]["fallback-admin"]["secret"] == "%{env:CS_FALLBACK_ADMIN_HASH}%"
+    assert cs["certificate"]["hull"]["default"] is True and "default" not in cs["certificate"]["traefik"]
+    assert cs["authentication"]["fallback-admin"]["secret"] == "%{env:HULL_FALLBACK_ADMIN_HASH}%"
 
 
 def test_every_managed_key_goes_back_to_v1s_value_and_the_rest_stays(x):
@@ -101,9 +101,9 @@ def test_every_managed_key_goes_back_to_v1s_value_and_the_rest_stays(x):
     assert stalwart_config.restore(x.env, x.app) is True
     want = doc(V1)
     want["server"]["hostname"] = "mx.example.com"
-    assert doc(x.path.read_bytes()) == want  # certificate.cs gone, traefik the default again, v1's admin back
+    assert doc(x.path.read_bytes()) == want  # certificate.hull gone, traefik the default again, v1's admin back
     line = next(ln for ln in x.ctx.lines if ln.startswith("stalwart: v1's config.toml keys restored"))
-    assert "certificate.traefik.default" in line and "certificate.cs.cert" in line
+    assert "certificate.traefik.default" in line and "certificate.hull.cert" in line
     assert "authentication.fallback-admin.secret" in line and not x.led.data["checklist"]
     no_secret(x)
 
@@ -113,7 +113,7 @@ def test_the_certificate_table_is_byte_for_byte_v1s_after_the_restore(x):
     archive(x)
     assert stalwart_config.restore(x.env, x.app) is True
     got = x.path.read_text("utf-8")
-    assert "certificate.cs" not in got and "/opt/certs/" not in got and "CS_FALLBACK_ADMIN_HASH" not in got
+    assert "certificate.hull" not in got and "/opt/certs/" not in got and "HULL_FALLBACK_ADMIN_HASH" not in got
     assert doc(x.path.read_bytes())["certificate"] == doc(V1)["certificate"]
 
 
@@ -145,7 +145,7 @@ def test_v1s_values_already_there_write_nothing(x):
     assert not x.led.data["checklist"]
 
 
-def test_cs_stalwart_is_brought_down_before_the_edit(x):
+def test_hull_stalwart_is_brought_down_before_the_edit(x):
     x.path.write_bytes(cs_of(V1))
     archive(x)
     stack = x.rt.paths.stacks / "stalwart"
@@ -254,4 +254,4 @@ def test_other_apps_never_touch_stalwarts_config(x, monkeypatch):
 
 def test_the_restored_keys_match_the_hooks_constants():
     assert stalwart_config.CFG == stalwart_hooks.CFG and stalwart_config.LISTENERS == stalwart_hooks.PROXY_LISTENERS
-    assert set(stalwart_hooks.CERT_KEYS) | {"certificate.cs.default"} <= set(stalwart_config.FIXED)
+    assert set(stalwart_hooks.CERT_KEYS) | {"certificate.hull.default"} <= set(stalwart_config.FIXED)
