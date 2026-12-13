@@ -76,7 +76,7 @@ def _reapply(rt: Any, *app_ids: str) -> None:
     """Make each app's live stack-network joins match its links; a failure never fails the hook."""
     for app_id in dict.fromkeys(app_ids):
         _reapply_one(rt, app_id)
-    stack_net.request_vpn_redeploy(rt, app_ids)  # a VPN member's nets change in the cs-vpn render only
+    stack_net.request_vpn_redeploy(rt, app_ids)  # a VPN member's nets change in the hull-vpn render only
 
 
 class LinkError(Exception):

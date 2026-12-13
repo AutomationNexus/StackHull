@@ -8,7 +8,7 @@ the Stalwart v0.15 docs "Configuration" / "Listeners" / "Proxy protocol" and the
 ``config.local-keys`` (so the web UI never overrides them); listener ids ``smtp`` / ``submissions`` /
 ``imaptls``; the ``%{env:NAME}%`` and ``%{file:PATH}%`` macros; an argon2id hash accepted as
 ``authentication.fallback-admin.secret``; ``server.http.use-x-forwarded``; and 911:911 binding the low ports.
-No secret value is ever written: the hash arrives through ``CS_FALLBACK_ADMIN_HASH``.
+No secret value is ever written: the hash arrives through ``HULL_FALLBACK_ADMIN_HASH``.
 
 Verified against the v0.15.5 source: the MTA-STS policy is ``session.mta-sts.mode`` / ``.mx`` /
 ``.max-age`` (``crates/common/src/config/smtp/resolver.rs`` ``Policy::try_parse``). ``session.*`` is not in

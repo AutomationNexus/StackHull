@@ -38,7 +38,7 @@ delivered "{{ s.id }}" "$?"
 {%- endfilter %}
 {%- if require %}
 else
-  echo "cs-webhook: {{ s.id }} skipped (missing required field)" >&2
+  echo "hull-webhook: {{ s.id }} skipped (missing required field)" >&2
 fi
 {%- endif %}
 {% endfor %}

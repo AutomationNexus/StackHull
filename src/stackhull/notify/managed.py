@@ -3,7 +3,7 @@
 Notes
 -----
 When the ``ntfy`` app is installed, exposed on the domain and has a host, StackHull keeps one ``notify_channels`` row for it
-(``ntfy-local``: the app's https URL, the topic ``cs-alerts``, the publish-only token of its ``cs-bot`` user), so the
+(``ntfy-local``: the app's https URL, the topic ``hull-alerts``, the publish-only token of its ``hull-bot`` user), so the
 manager's own events reach the operator's phone without a hand-made channel. The manager is a host daemon and reaches
 the app the way a phone does, through its domain (the edge needs hairpin or split DNS for that); the channel's
 "Send test" and ``last_result`` show whether it works.
@@ -32,7 +32,7 @@ log = logging.getLogger(__name__)
 
 APP = "ntfy"
 CHANNEL = "ntfy-local"
-TOPIC = naming.NTFY_ALERTS  # the cs-bot user may publish to cs-* topics only (apps/ntfy/files/server.yml.j2)
+TOPIC = naming.NTFY_ALERTS  # the hull-bot user may publish to hull-* topics only (apps/ntfy/files/server.yml.j2)
 ACTION = "notify.managed"
 NOT_INSTALLED = "ntfy is not installed"
 

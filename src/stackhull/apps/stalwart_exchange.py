@@ -29,7 +29,7 @@ def _check_present(rt: Any) -> None:
     main = container_name(APP, "main")
     if APP not in records.installed_apps(rt.db):
         raise RuntimeError(f"Stalwart is not installed: install it first (`hull install {APP}`)")
-    names = {c.name for c in rt.docker.list_containers({PROJECT_LABEL: f"cs-{APP}"})}
+    names = {c.name for c in rt.docker.list_containers({PROJECT_LABEL: f"hull-{APP}"})}
     if main not in names:
         raise RuntimeError(f"Stalwart's main container {main} is missing: run `hull redeploy {APP}`")
 

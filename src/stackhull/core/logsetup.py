@@ -110,7 +110,7 @@ _warned_level = False
 
 
 def _resolve_level(level: int | str) -> tuple[int, str | None]:
-    """Return the effective level (a valid ``CS_LOG_LEVEL`` wins) and a warning for an invalid override."""
+    """Return the effective level (a valid ``HULL_LOG_LEVEL`` wins) and a warning for an invalid override."""
     base = level if isinstance(level, int) else logging.getLevelName(str(level).upper())
     if not isinstance(base, int):
         base = logging.INFO

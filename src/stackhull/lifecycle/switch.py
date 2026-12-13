@@ -823,7 +823,7 @@ def _pin_note(rt: Any, app_id: str, images: dict[str, Any]) -> list[str]:
     return out
 
 
-KEPT_SUFFIX = ".cs-rollback-kept-"
+KEPT_SUFFIX = ".hull-rollback-kept-"
 
 
 def kept_path(sw: switch_state.Switch) -> Path | None:

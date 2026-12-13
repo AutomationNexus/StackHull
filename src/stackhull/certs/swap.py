@@ -186,7 +186,7 @@ def _bridge_ip(rt: Any, m: AppManifest, port: int) -> tuple[str, int]:
     """Return the bridge address and port that serve ``port`` as the app runs now.
 
     A VPN member has no bridge address: it listens on its gluetun's, as the health probe finds it,
-    and on ``cs-vpn`` a main port may have moved.
+    and on ``hull-vpn`` a main port may have moved.
     """
     for key in _mount_keys(m):
         c = m.all_containers[key]

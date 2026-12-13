@@ -6,7 +6,7 @@ the ``ports`` table on a wildcard or global host IP, of an installed app whose e
 (no table of its own, the ``apps/checklist.py`` pattern): none or ``forward.undone`` = open,
 ``forward.verified``, ``forward.broken`` (open again) or ``forward.done`` (hand-ticked).
 
-Evidence comes from two vantages. **tunnel**: the shared VPN namespace (``cs-vpn-gluetun``), entered with
+Evidence comes from two vantages. **tunnel**: the shared VPN namespace (``hull-vpn-gluetun``), entered with
 ``nsenter -n`` as ``vpn_verify`` does, only while it is running and healthy and its exit address is neither a
 host nor a domain address. **inside** (fallback): an IPv4 hairpin from the host to the name's A record with an
 identity proof (our TLS leaf, a webroot token, or for plain TCP a local listener on the port), never to an address on a host interface. Only the tunnel

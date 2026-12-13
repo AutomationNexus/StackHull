@@ -15,7 +15,7 @@ containers:
       notes:
         repo: traefik/traefik
     runs_as: image
-    # on the private cs-observe network (Prometheus scrapes its metrics port 8082 there)
+    # on the private hull-observe network (Prometheus scrapes its metrics port 8082 there)
     link_networks: [observe]
     command: ["--configFile=/etc/traefik/static.yml"]
     mounts:

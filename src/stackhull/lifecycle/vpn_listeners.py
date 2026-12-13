@@ -158,7 +158,7 @@ def snapshot(rt: Any, app_id: str | None) -> dict[str, set[Key]] | None:
 
 
 def live(rt: Any) -> dict[str, set[Key]] | None:
-    """Return what each shared member and ``cs-vpn-gluetun`` listen on now (``None``: unreadable)."""
+    """Return what each shared member and ``hull-vpn-gluetun`` listen on now (``None``: unreadable)."""
     owners = {a: container_name(a, "main") for a in _members(rt)}
     return held(rt.docker, {**owners, vpn.SHARED_CONTAINER: vpn.SHARED_CONTAINER}) if owners else None
 

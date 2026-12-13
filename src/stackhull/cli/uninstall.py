@@ -85,11 +85,11 @@ def _purge_apps(docker: Any, ids: list[str], state: Path, settings: Settings | N
     for app in ids:
         stack = state / "stacks" / app
         if not (stack / "compose.yml").is_file():
-            out.append(f"cs-{app} has no compose file; its containers were left")
+            out.append(f"hull-{app} has no compose file; its containers were left")
         elif docker.compose_down(ProjectName.for_app(app), stack, volumes=True).ok:
-            out.append(f"cs-{app} down, its named volumes removed")
+            out.append(f"hull-{app} down, its named volumes removed")
         else:
-            raise Stop(f"compose down failed for cs-{app}")
+            raise Stop(f"compose down failed for hull-{app}")
     net = settings.network if settings else None
     if net is not None and not net.adopted and docker.network_inspect(net.name) is not None:
         docker.network_remove(net.name)

@@ -1,4 +1,4 @@
-"""The link networks as they were judged: ``cs-<name>`` read-only helpers.
+"""The link networks as they were judged: ``hull-<name>`` read-only helpers.
 
 ``apps/linknet`` says who is on which network. Now the networks themselves are created by
 ``lifecycle/stack_net`` (``ensure_app`` / ``ensure_all``; a stack network is never dropped with an app), so this
@@ -95,7 +95,7 @@ def users(rt: Any, n: str, net: dict[str, Any] | None, *, name_prefix: str = lin
 
     A network inspect lists running endpoints only, and the daemon refuses to remove a network a stopped
     container is configured on (or that container's next start fails). So every member's Compose project is
-    inspected too (``sidecar_net.users`` does the same for ``cs-<app>-vpn``).
+    inspected too (``sidecar_net.users`` does the same for ``hull-<app>-vpn``).
     """
     name = linknet.docker_name(n, name_prefix)
     found = {str(c.get("Name") or cid) for cid, c in ((net or {}).get("Containers") or {}).items()}

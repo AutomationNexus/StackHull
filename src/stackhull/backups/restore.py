@@ -238,8 +238,8 @@ def _uncompressed(path: Path, key: bytes | None = None) -> int:
 def carried_paths(live: Path, excludes: list[str]) -> list[str]:
     """Return the top-most paths of the live dir that match an exclude glob (the archive never held them).
 
-    A mount-point restore stages inside the live dir; its own ``.cs-restore-*`` and
-    ``.cs-pre-restore-*`` dirs are never carried (a ``.*`` glob would copy the stage into itself).
+    A mount-point restore stages inside the live dir; its own ``.hull-restore-*`` and
+    ``.hull-pre-restore-*`` dirs are never carried (a ``.*`` glob would copy the stage into itself).
     """
     rx = [archive.glob_re(g) for g in excludes]
     found: list[str] = []

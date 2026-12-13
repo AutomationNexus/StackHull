@@ -27,16 +27,16 @@ containers:
       - { kind: config, subpath: cache, target: /cache }
       - { kind: data, target: /homeserver/data }
 exposure: { default: domain, allowed: [internal, lan, domain] }
-# Clients (apps, TVs) log in at /Users/AuthenticateByName themselves, so the CS sign-in must not stand in front of
-# them for good: the default is its own login, as Plex has. The CS sign-in stays allowed for a window
+# Clients (apps, TVs) log in at /Users/AuthenticateByName themselves, so the StackHull sign-in must not stand in front of
+# them for good: the default is its own login, as Plex has. The StackHull sign-in stays allowed for a window
 # at install; bypassed in it are only what a client needs to find and log in to the server (its discovery, and the
-# login/session calls). The content APIs stay behind the CS sign-in until the policy flips to `app`, which is the
+# login/session calls). The content APIs stay behind the StackHull sign-in until the policy flips to `app`, which is the
 # window's point; /Startup and /web (the admin UI) always stay behind it. The login_check probes the container
 # directly, never through the edge
 auth: { default: app, allowed: [app, sso+bypass], bypass_paths: [/System/Info/Public, /Users] }
 own_login: true
-# CS sets the login up itself (the hook claims the first-run wizard with CS's admin password), so it starts
-# behind the CS sign-in and moves to its own login once login_check confirms it works (lifecycle/login_policy.py).
+# StackHull sets the login up itself (the hook claims the first-run wizard with StackHull's admin password), so it starts
+# behind the StackHull sign-in and moves to its own login once login_check confirms it works (lifecycle/login_policy.py).
 # There is no first_visitor_admin: the wizard is closed by the hook, nobody else gets to make the admin
 login_policy: true
 # 401 without a token, once the wizard is closed

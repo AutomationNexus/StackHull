@@ -16,7 +16,7 @@ containers:
     runs_as: image
     web_port: 9000
     # Portainer CE also serves HTTPS on 9443 and its Edge-agent tunnel on 8000 (gluetun's control
-    # server port: on a VPN gluetun's listeners move). CS publishes and routes neither.
+    # server port: on a VPN gluetun's listeners move). StackHull publishes and routes neither.
     # On the shared VPN its web port moves off 9000 (vpn_shared below), which heimdall and snappymail hold.
     listens: [8000, 9443]
     command: [--admin-password-file, /credentials/portainer.pass]

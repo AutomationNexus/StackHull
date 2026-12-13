@@ -7,11 +7,11 @@ The verdict is ACCEPT, not RETURN: these rules sit in the built-in INPUT chain, 
 and RETURN from INPUT applies that policy -- every allowed port would be dropped.
 
 The networks are those gluetun is attached to: the core network, every stack network a member joins, and every
-member's own internal sidecar network (``cs-<app>-vpn``). A sidecar net carries its member's ports only:
+member's own internal sidecar network (``hull-<app>-vpn``). A sidecar net carries its member's ports only:
 its helpers legitimately connect to that member, and nothing else may reach the namespace through it::
 
-    compute([(("cs-arr", "cs-a-vpn"), {8080})], {"core": (...), "cs-arr": (...), "cs-a-vpn": (...)}, "core")
-    # -> core: 8000,8080 | cs-arr: 8080 | cs-a-vpn: 8080
+    compute([(("hull-arr", "hull-a-vpn"), {8080})], {"core": (...), "hull-arr": (...), "hull-a-vpn": (...)}, "core")
+    # -> core: 8000,8080 | hull-arr: 8080 | hull-a-vpn: 8080
 
 gluetun v3.41.3 runs the lines of ``/iptables/post-rules.txt`` once, at process start, after it builds its own
 chains and before it connects (source facts in :func:`render`); the mounted file is the whole mechanism. Pure

@@ -420,7 +420,7 @@ def _verify_ok(request: Request, extra: dict[str, str]) -> Response:
 
 
 def _login_redirect(request: Request, rt: Any) -> Response:
-    """Send a browser without ``cs_sso`` to the panel login, carrying where it was going."""
+    """Send a browser without ``hull_sso`` to the panel login, carrying where it was going."""
     edge, h = rt.settings.edge, request.headers
     if h.get("x-forwarded-method", "").upper() not in ("GET", "HEAD"):
         raise ApiError(ErrorCode.UNAUTHORIZED, "authentication required", headers=_NO_STORE)

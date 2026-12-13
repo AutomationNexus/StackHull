@@ -127,7 +127,7 @@ def _add(rt: Any, a: Any) -> int:
     with contextlib.ExitStack() as stack:
         base = src
         if not src.is_dir():  # a wheel/zip extracts under a throwaway temp dir, never next to the file
-            tmp = stack.enter_context(tempfile.TemporaryDirectory(prefix="cs-pack-"))
+            tmp = stack.enter_context(tempfile.TemporaryDirectory(prefix="hull-pack-"))
             try:
                 base = packs.unpack(src, Path(tmp))
             except packs.PackError as exc:

@@ -48,7 +48,7 @@ class ProbeResult:
 
 
 def container_name(app_id: str, key: str) -> str:
-    """Return ``cs-<id>`` for ``main`` and ``cs-<id>-<key>`` for a sidecar."""
+    """Return ``hull-<id>`` for ``main`` and ``hull-<id>-<key>`` for a sidecar."""
     return naming.container(app_id, key)
 
 
@@ -77,15 +77,15 @@ def _cutover_health(rt: Any, m: Any) -> Any:
 
 
 def gluetun_name(app_id: str) -> str:
-    """Return ``cs-<id>-gluetun``, the removed own mode's sidecar: only to find and remove a stale one."""
+    """Return ``hull-<id>-gluetun``, the removed own mode's sidecar: only to find and remove a stale one."""
     return f"{container_name(app_id, 'main')}-{vpn.GLUETUN}"
 
 
 def old_gluetun(rt: Any, app_id: str) -> dict[str, Any] | None:
-    """Return the inspect of the app's ``cs-<app>-gluetun`` from the removed own mode, if its project made it.
+    """Return the inspect of the app's ``hull-<app>-gluetun`` from the removed own mode, if its project made it.
 
     ``None`` without one, for a container of that name in another compose project, and for the ``vpn`` record:
-    ``cs-vpn-gluetun`` is the shared tunnel, never an old own one.
+    ``hull-vpn-gluetun`` is the shared tunnel, never an old own one.
     """
     if app_id == vpn.SHARED_ID:
         return None
@@ -99,7 +99,7 @@ def old_gluetun(rt: Any, app_id: str) -> dict[str, Any] | None:
 def on_old_gluetun(rt: Any, app_id: str) -> bool:
     """Say whether an upgraded own app still runs on its own tunnel: not a member yet, main live in it.
 
-    True only when the app is not on the recorded shared members, its old ``cs-<app>-gluetun`` is running, and
+    True only when the app is not on the recorded shared members, its old ``hull-<app>-gluetun`` is running, and
     its main is running with ``NetworkMode: container:<that gluetun's id or name>``: it has a live tunnel
     namespace, so nothing has to stop it before its join. Any other main is not protected by this (fail closed).
     """
@@ -125,7 +125,7 @@ def vpn_group(rt: Any, app_id: str) -> dict[str, Any]:
 
 
 def on_shared(rt: Any, app_id: str) -> bool:
-    """Say whether the last ``cs-vpn`` render carried the app, so it runs in ``cs-vpn-gluetun``'s namespace.
+    """Say whether the last ``hull-vpn`` render carried the app, so it runs in ``hull-vpn-gluetun``'s namespace.
 
     The recorded member list decides, not the stored group: a pending or rolled-back joiner is not on it yet
     (:func:`pending_join`), and a member whose VPN was turned off stays on the tunnel until its own job runs.
@@ -136,7 +136,7 @@ def on_shared(rt: Any, app_id: str) -> bool:
 
 
 def pending_join(rt: Any, app_id: str) -> bool:
-    """Say whether the stored group chooses the shared tunnel but the last ``cs-vpn`` render did not carry the app.
+    """Say whether the stored group chooses the shared tunnel but the last ``hull-vpn`` render did not carry the app.
 
     Such an app has no tunnel to start in: only a join (its redeploy) creates the namespace it must run in.
     Never true for the ``vpn`` record itself.
@@ -183,7 +183,7 @@ def vpn_routed(rt: Any, app_id: str) -> bool:
 
 
 def running(rt: Any, m: Any) -> Any:
-    """Return ``m`` as its containers run now: on ``cs-vpn``, with its fixed alternate ports.
+    """Return ``m`` as its containers run now: on ``hull-vpn``, with its fixed alternate ports.
 
     The recorded member list decides, as for :func:`on_shared`, so a joiner whose redeploy has not run yet is
     still probed, routed and linked on the ports its running container listens on.
@@ -194,10 +194,10 @@ def running(rt: Any, m: Any) -> Any:
 
 
 def gluetun_of(rt: Any, app_id: str) -> str:
-    """Return the gluetun whose namespace the app joins: always the shared ``cs-vpn-gluetun``.
+    """Return the gluetun whose namespace the app joins: always the shared ``hull-vpn-gluetun``.
 
     A joiner that is not a member yet (:func:`pending_join`) names it too: the namespace it is to join, never
-    a ``cs-<app>-gluetun`` that does not exist.
+    a ``hull-<app>-gluetun`` that does not exist.
     """
     return vpn.SHARED_CONTAINER
 
@@ -220,7 +220,7 @@ def _started_key(info: dict | None) -> tuple[int, int] | None:
 def namespace_stale(rt: Any, app_id: str) -> bool:
     """Say whether the app started before its gluetun did, so it still holds the old network namespace.
 
-    Only a shared member has one: a pending joiner never joined ``cs-vpn-gluetun``.
+    Only a shared member has one: a pending joiner never joined ``hull-vpn-gluetun``.
     """
     if not on_shared(rt, app_id):
         return False
@@ -230,7 +230,7 @@ def namespace_stale(rt: Any, app_id: str) -> bool:
 
 
 def namespace_gone(rt: Any, app_id: str) -> bool:
-    """Say whether a shared member was created on a ``cs-vpn-gluetun`` that is gone, running or not.
+    """Say whether a shared member was created on a ``hull-vpn-gluetun`` that is gone, running or not.
 
     Docker pins ``container:<name>`` to the id at create time: such a member can neither
     restart nor start again; only a recreate moves it onto the current tunnel.
@@ -260,12 +260,12 @@ def _address(rt: Any, name: str, info: dict | None) -> str | None:
     """Return ``name``'s bridge IPv4; a VPN-routed app has none, so use its gluetun sidecar's.
 
     A custom app in ``network_mode: host`` has no bridge address: its ports are on this host's loopback too.
-    A sidecar of a VPN app sits only on its app's internal ``cs-<app>-vpn`` network; this host
+    A sidecar of a VPN app sits only on its app's internal ``hull-<app>-vpn`` network; this host
     still reaches it there (the bridge carries a host address), so that IPv4 is used instead.
-    The order is the app's own home network (its ``cs-<stack>`` net, else the core one), then every other
-    ``cs-*`` bridge by sorted name (a provider's stack net via a live link join, or an observe-only app such as
+    The order is the app's own home network (its ``hull-<stack>`` net, else the core one), then every other
+    ``hull-*`` bridge by sorted name (a provider's stack net via a live link join, or an observe-only app such as
     Loki), then the core net when the container is on it but it is not home (a segmented app's join to a
-    legacy provider), then ``cs-<app>-vpn``. This host routes every bridge, so any works; the order keeps answers stable.
+    legacy provider), then ``hull-<app>-vpn``. This host routes every bridge, so any works; the order keeps answers stable.
     """
     if ((info or {}).get("HostConfig") or {}).get("NetworkMode") == "host":
         return "127.0.0.1"

@@ -27,7 +27,7 @@ containers:
       - { kind: data, target: /homeserver/data }
 exposure: { default: domain, allowed: [internal, lan, domain] }
 # Audiobookshelf has its own login, so that is the default (the hook makes the root account at install) and the
-# mobile apps sign in to it directly. The CS login stays allowed as the opt-in (the login-policy precedent,
+# mobile apps sign in to it directly. The StackHull login stays allowed as the opt-in (the login-policy precedent,
 # `login_policy` below), with the paths the mobile apps use bypassing it (each one is answered by
 # Audiobookshelf's own login or token)
 auth:
@@ -45,13 +45,13 @@ auth:
     - /public/session  # the direct-play track of a play session, by session id
 own_login: true
 # The hook claims the first (root) account right after the start (post_install), so this is not first_visitor_admin: the
-# window between the first start and the claim is covered by the transitional CS login (SSO) on a domain, and the
+# window between the first start and the claim is covered by the transitional StackHull login (SSO) on a domain, and the
 # claim comes straight after the health gate.
-# CS sets the login up itself; it starts behind the CS sign-in and moves to its own
+# StackHull sets the login up itself; it starts behind the StackHull sign-in and moves to its own
 # login once login_check confirms it works (lifecycle/login_policy.py)
 login_policy: true
 # GET /api/libraries answers 401 both before and after the first account exists, so no declared path tells the
-# two apart. Only /status does (`isInit`), so the hook reads that and signs in with CS's password
+# two apart. Only /status does (`isInit`), so the hook reads that and signs in with StackHull's password
 login_check: hook
 health: { http: { container: main, port: 80, path: /healthcheck, expect: [200] }, timeout: 120 }
 secrets:
@@ -61,7 +61,7 @@ secrets:
   # shown once by POST /api/api-keys, so it cannot be read back: the hook makes it and stores it at once. A lost key is
   # replaced by a new one (the stale StackHull key is deleted)
   - { name: api_key, kind: api_key, harvest: none }
-# shown while CS holds no admin password for an app that already has its root account (the normal install stores one):
+# shown while StackHull holds no admin password for an app that already has its root account (the normal install stores one):
 # the operator signs in themselves or puts the password back under Credentials
 checklist:
   - id: admin-password

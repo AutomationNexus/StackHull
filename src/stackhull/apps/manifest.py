@@ -920,7 +920,7 @@ class SecretSpec(_Model):
     # to be rotatable, and only while the app ships a ``rotate`` hook (#31); explicit false: rotate and reset answer
     # 409 not_rotatable, ``current`` stays allowed.
     rotatable: bool | None = None
-    one_shot: bool = False  # an install input, rendered ${CS_SECRET__<NAME>:-} and deleted after readback
+    one_shot: bool = False  # an install input, rendered ${HULL_SECRET__<NAME>:-} and deleted after readback
     unless_secret: Annotated[str, Field(pattern=_SECRET_RE.pattern)] | None = None  # one_shot: not asked once it exists
     from_: Annotated[str, Field(pattern=_SECRET_RE.pattern)] | None = Field(default=None, alias="from")
     algo: Literal["bcrypt", "argon2id"] | None = None  # derived only: the hash of ``from``
@@ -1174,7 +1174,7 @@ class MediaNeeds(_Model):
 class VpnSharedSpec(_Model):
     """The fixed in-namespace port moves of the main container on the shared VPN.
 
-    ``ports`` maps a port the image listens on to the one it uses in ``cs-vpn-gluetun``'s namespace;
+    ``ports`` maps a port the image listens on to the one it uses in ``hull-vpn-gluetun``'s namespace;
     ``env`` is the image's own setting that makes it listen there, and ``args`` the command flags appended to
     main's command for an image that reads its port from a flag only. Applied only in shared mode, always.
     ``image_healthcheck`` replaces main's there: ``disable`` for an image whose HEALTHCHECK hard-codes the old port.
@@ -1430,7 +1430,7 @@ class AppManifest(_Model):
 
     @property
     def vpn_sidecars(self) -> dict[str, SidecarSpec]:
-        """The sidecars that move onto ``cs-<app>-vpn`` when the app is VPN-routed.
+        """The sidecars that move onto ``hull-<app>-vpn`` when the app is VPN-routed.
 
         A sidecar on a link network (a metrics exporter) is not one: it stays on the StackHull network and its link
         network in both VPN states, and reaches main by its alias through gluetun.

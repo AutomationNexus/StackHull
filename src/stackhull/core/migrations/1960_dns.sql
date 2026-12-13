@@ -2,7 +2,7 @@
 --
 -- dns_manual: operator-declared records, relative to the zone (`name` is a label or `@`); `v6_suffix` is an
 -- IPv6 interface id joined to the host's current prefix. dns_backups: pre-apply snapshots (newest 20 kept
--- by dns.store). dns_state: small facts. dns_pending: the review queue for records CS does not own.
+-- by dns.store). dns_state: small facts. dns_pending: the review queue for records StackHull does not own.
 CREATE TABLE dns_manual (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,

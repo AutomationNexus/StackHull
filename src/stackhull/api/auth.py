@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 ADMIN_COOKIE, CSRF_COOKIE, SSO_COOKIE = naming.COOKIE_ADMIN, naming.COOKIE_CSRF, naming.COOKIE_SSO
 CSRF_HEADER = "x-csrf-token"
 # The password step's proof that a login is in progress: scoped to the auth
-# routes, so it reaches no other route and is stripped from every upstream request like any cs_*.
+# routes, so it reaches no other route and is stripped from every upstream request like any hull_*.
 CHALLENGE_COOKIE, CHALLENGE_PATH, CHALLENGE_MAX_AGE = naming.COOKIE_CHALLENGE, "/api/auth", 300
 
 
@@ -44,7 +44,7 @@ _peer_lock = threading.Lock()
 
 
 def set_peer_source(source: Callable[[], frozenset[str]] | None) -> None:
-    """Bind where the trusted peers come from (the ``cs-traefik`` addresses); clears the cache."""
+    """Bind where the trusted peers come from (the ``hull-traefik`` addresses); clears the cache."""
     global _peers, _peer_source, _peer_stamp, _force_stamp
     with _peer_lock:
         _peers, _peer_source, _peer_stamp = frozenset(), source, float("-inf")
@@ -138,20 +138,20 @@ def store(rt: Any) -> auth.SessionStore:
 
 
 def admin_session(request: HTTPConnection, rt: Any) -> auth.Session | None:
-    """Return the live session behind ``cs_admin``; ``cs_sso`` is never looked at."""
+    """Return the live session behind ``hull_admin``; ``hull_sso`` is never looked at."""
     policy = rt.settings.auth
     return store(rt).validate(request.cookies.get(ADMIN_COOKIE), "admin", policy.session_idle, policy.session_ttl)
 
 
 def csrf_ok(request: Request, rt: Any) -> bool:
-    """Check the double-submit: header, ``cs_csrf`` cookie and the HMAC of the session agree."""
+    """Check the double-submit: header, ``hull_csrf`` cookie and the HMAC of the session agree."""
     expected = auth.csrf_token_for(auth.csrf_key(rt.secrets), request.cookies.get(ADMIN_COOKIE, ""))
     header, cookie = request.headers.get(CSRF_HEADER, ""), request.cookies.get(CSRF_COOKIE, "")
     return all(hmac.compare_digest(v.encode(), expected.encode()) for v in (header, cookie))
 
 
 def start_session(request: Request, response: Response, rt: Any) -> bool:
-    """Create a login's sessions and set its cookies; return whether ``cs_sso`` was issued (HTTPS panel host only)."""
+    """Create a login's sessions and set its cookies; return whether ``hull_sso`` was issued (HTTPS panel host only)."""
     settings = rt.settings
     domain = sso_cookie_domain(settings)
     host = split_host(request.headers.get("host", ""))[0]
@@ -170,7 +170,7 @@ def start_session(request: Request, response: Response, rt: Any) -> bool:
 
 
 def clear_cookies(response: Response, rt: Any) -> None:
-    """Expire the three session cookies (``cs_sso`` with its own domain) and the challenge."""
+    """Expire the three session cookies (``hull_sso`` with its own domain) and the challenge."""
     flags = {"path": "/", "secure": True}
     response.delete_cookie(ADMIN_COOKIE, httponly=True, samesite="strict", **flags)
     response.delete_cookie(CSRF_COOKIE, httponly=False, samesite="strict", **flags)
@@ -244,6 +244,6 @@ def safe_rd(url: str | None, settings: Any) -> str | None:
 
 
 def filter_cookie_header(values: list[str]) -> str:
-    """Join the ``Cookie`` headers and drop every ``cs_*`` pair; the rest passes byte for byte."""
+    """Join the ``Cookie`` headers and drop every ``hull_*`` pair; the rest passes byte for byte."""
     pairs = [p.strip() for v in values for p in v.split(";")]
     return "; ".join(p for p in pairs if p and not p.lower().startswith(naming.COOKIE_PREFIX))

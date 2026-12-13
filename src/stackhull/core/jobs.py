@@ -551,9 +551,9 @@ class JobRunner:
         with self._cond:
             self._closing = False
         for n in range(self._workers):
-            self._start_thread(f"cs-job-{n}", reserved=False)
+            self._start_thread(f"hull-job-{n}", reserved=False)
         for n in range(self._reserved):
-            self._start_thread(f"cs-job-r{n}", reserved=True)
+            self._start_thread(f"hull-job-r{n}", reserved=True)
         return swept
 
     def _requeue(self) -> list[int]:

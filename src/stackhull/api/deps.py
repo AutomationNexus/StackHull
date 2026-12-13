@@ -19,7 +19,7 @@ from stackhull.core.redaction import redact, register_secret_value
 log = logging.getLogger(__name__)
 
 # (method, path template) pairs that skip auth. The ACME webroot is public too. The SPA mount is
-# not a router route, so it never reaches these dependencies. ``verify`` reads only ``cs_sso``.
+# not a router route, so it never reaches these dependencies. ``verify`` reads only ``hull_sso``.
 PUBLIC_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/api/health"), ("GET", "/api/health/ready"), ("GET", "/api/auth/setup"), ("POST", "/api/auth/setup"),
     ("POST", "/api/auth/login"), ("POST", "/api/auth/login/totp"),  # needs the challenge cookie
@@ -86,7 +86,7 @@ def _scrape_ok(request: Request) -> bool:
 
 
 def _edge_peers(runtime: Any) -> frozenset[str]:
-    """Return the ``cs-traefik`` addresses (imported late: lifecycle imports the API-free core)."""
+    """Return the ``hull-traefik`` addresses (imported late: lifecycle imports the API-free core)."""
     from stackhull.lifecycle.edge import traefik_addresses
 
     return traefik_addresses(runtime)
@@ -159,7 +159,7 @@ def health_detail_allowed(request: Request) -> bool:
 
 
 def require_admin(request: Request) -> None:
-    """Accept the local token (loopback only) or a live ``cs_admin`` session; never ``cs_sso``."""
+    """Accept the local token (loopback only) or a live ``hull_admin`` session; never ``hull_sso``."""
     route = request.scope.get("route")  # its path is the full path: see app.ROUTERS
     if (request.method, getattr(route, "path", None)) in PUBLIC_ROUTES:
         return

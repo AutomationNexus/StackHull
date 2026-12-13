@@ -332,7 +332,7 @@ def render_static(settings: Settings, tcp: Mapping[str, int] | None = None) -> b
         {
             **api,
             "entryPoints": {
-                # /ping and /metrics answer loopback, the core gateways and ``cs-observe`` only
+                # /ping and /metrics answer loopback, the core gateways and ``hull-observe`` only
                 "ping": {"address": f":{PING_PORT}", "http": {"middlewares": [PING_ALLOW]}},
                 "web": entry(":80"),
                 "websecure": entry(":443"),
@@ -402,7 +402,7 @@ def _edge(settings: Settings, manager: tuple[str, int]) -> DynamicFile:
 
 
 def _dashboard(settings: Settings) -> DynamicFile:
-    """Return the one router to ``api@internal``: ``traefik.<domain>`` on HTTPS behind ``cs-sso`` alone."""
+    """Return the one router to ``api@internal``: ``traefik.<domain>`` on HTTPS behind ``hull-sso`` alone."""
     return DynamicFile(
         http=Http(
             routers={
@@ -605,8 +605,8 @@ class ExternalEdge:
 def render_external(settings: Settings, routes: Sequence[ExternalEdge]) -> bytes | None:
     """Render ``dynamic/_external.yml`` for ``routes``, or ``None`` without a domain or a route.
 
-    One router ``ext-<host>`` per route on ``<host>.<edge.domain>``, behind ``cs-sso``, or with
-    login ``none`` behind ``cs-strip`` (the ``cs_*`` cookies never reach the backend),
+    One router ``ext-<host>`` per route on ``<host>.<edge.domain>``, behind ``hull-sso``, or with
+    login ``none`` behind ``hull-strip`` (the ``hull_*`` cookies never reach the backend),
     and one single-server service; ``https`` without verification gets
     its own ``insecureSkipVerify`` transport. The caller has validated and de-conflicted the routes.
     """
@@ -634,7 +634,7 @@ def render_edge(
     ``manager`` is the bridge gateway address and port of the manager. Without
     ``edge.domain`` only ``static.yml`` and ``_middlewares.yml`` are rendered, and every app
     whose exposure is ``domain`` is reported as pending. ``ping_sources`` are the CIDRs beyond loopback that may read
-    ``/ping`` and ``/metrics``: the core gateways and the ``cs-observe`` subnets.
+    ``/ping`` and ``/metrics``: the core gateways and the ``hull-observe`` subnets.
     """
     try:
         domain = _domain(settings) if settings.edge.domain else ""

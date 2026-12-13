@@ -39,7 +39,7 @@ routes:
     - { entrypoint: imaps, port: 993, tls: passthrough, proxy_protocol: 2, host_sni: "*", forward: required, probe: tcp }
 secrets:
   - { name: admin_password, kind: password, harvest: preseed, rotatable: true }
-  - { name: admin_password_hash, kind: derived, from: admin_password, algo: argon2id, env: CS_FALLBACK_ADMIN_HASH }
+  - { name: admin_password_hash, kind: derived, from: admin_password, algo: argon2id, env: HULL_FALLBACK_ADMIN_HASH }
 checklist:
   - id: dns-records
     title: >-

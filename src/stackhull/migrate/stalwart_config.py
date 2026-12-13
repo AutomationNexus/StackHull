@@ -3,7 +3,7 @@
 The migration adopts v1's Stalwart config dir in place, so step 5's ``configure`` (and every later
 reconcile of it) edits v1's own ``etc/config.toml``: it adds ``certificate.cs`` as the one default and drops
 ``default`` from v1's own block (``certificate.traefik``), points ``authentication.fallback-admin.secret`` at
-``CS_FALLBACK_ADMIN_HASH`` (an env var v1's container does not have), sets ``server.http.use-x-forwarded`` and
+``HULL_FALLBACK_ADMIN_HASH`` (an env var v1's container does not have), sets ``server.http.use-x-forwarded`` and
 the PROXY ``trusted-networks`` of three listeners. Before v1's Stalwart is started again, rollback sets exactly
 those keys back as step 0's archive of that config dir holds them (``<run>/v1/configs/stalwart-<mount>.tar.gz``);
 a key v1 did not have is removed. Stalwart writes its own local keys into this file at runtime (the web UI), so

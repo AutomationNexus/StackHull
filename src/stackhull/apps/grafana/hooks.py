@@ -56,7 +56,7 @@ def unlink_log_store(ctx, provider):
 
 
 def link_alert_sink(ctx, provider):
-    """Provision a webhook contact point that posts to the sink's ``cs-grafana`` topic with its credential."""
+    """Provision a webhook contact point that posts to the sink's ``hull-grafana`` topic with its credential."""
     entry = provider.provides
     port = (entry.port if entry is not None else None) or provider.port
     if not port:

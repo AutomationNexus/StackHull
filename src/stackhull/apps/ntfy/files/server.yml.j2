@@ -1,9 +1,9 @@
 # Managed by Stackhull: rewritten at every install and redeploy, so a hand edit is lost.
 {#- Two renders share this file. The install's first render has no ``token`` (the pre_install hook makes it, after
-    that render) and reads the admin hash through secret(): deny-all with the admin login alone, no ``cs-bot``, no
+    that render) and reads the admin hash through secret(): deny-all with the admin login alone, no ``hull-bot``, no
     access rule and no token, which is safe to start. The hook renders it again with ``admin_hash``, ``bot_hash`` and
     ``token`` (all checked there: bcrypt-shaped values and a ``tk_`` token hold nothing a YAML string would need
-    escaped), and from then on the hook owns the file. ``cs-bot`` never holds the admin hash: ``bot_hash`` matches no
+    escaped), and from then on the hook owns the file. ``hull-bot`` never holds the admin hash: ``bot_hash`` matches no
     password, so that account is reachable only through its token.
 
     ``behind-proxy`` trusts the ``X-Forwarded-For`` header, which only Traefik may set: it is written for a ``domain``

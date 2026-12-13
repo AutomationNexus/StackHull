@@ -220,7 +220,7 @@ def check_ip6tables(ctx: CheckContext) -> CheckResult:
 
 
 def _stack_masquerade_gaps(ctx: CheckContext) -> list[str]:
-    """Return the stack networks (``cs-<stack>``) with a v6 subnet and no masquerade rule; none when unverifiable."""
+    """Return the stack networks (``hull-<stack>``) with a v6 subnet and no masquerade rule; none when unverifiable."""
     db = getattr(ctx, "db", None)
     if db is None or ctx.settings.network.v6_mode in ("off", "routed"):
         return []
@@ -546,7 +546,7 @@ def check_vpn_tun(ctx: CheckContext) -> CheckResult | None:
 def check_vpn_namespace(ctx: CheckContext) -> CheckResult | None:
     """``vpn.namespace_stale``: a VPN app started before its gluetun holds a dead network namespace.
 
-    A shared member created on a replaced ``cs-vpn-gluetun`` counts too, running or exited (``namespace_gone``):
+    A shared member created on a replaced ``hull-vpn-gluetun`` counts too, running or exited (``namespace_gone``):
     only a redeploy (a recreate) moves it, a restart cannot.
     """
     apps = _vpn_apps(ctx)
@@ -563,7 +563,7 @@ def check_vpn_namespace(ctx: CheckContext) -> CheckResult | None:
 
 
 def check_vpn_shared(ctx: CheckContext) -> CheckResult | None:
-    """``vpn.shared``: while apps are on the shared VPN, ``cs-vpn-gluetun`` runs and is healthy."""
+    """``vpn.shared``: while apps are on the shared VPN, ``hull-vpn-gluetun`` runs and is healthy."""
     ids = [a for a in _vpn_apps(ctx) if on_shared(ctx, a)]
     if not ids:
         return None
@@ -679,7 +679,7 @@ def _live_subnets(ctx: CheckContext, name: str) -> tuple[str | None, str | None]
 
 
 def check_vpn_port_filter(ctx: CheckContext) -> CheckResult | None:
-    """``vpn.port_filter``: the running ``cs-vpn-gluetun`` enforces its port filter (report-only).
+    """``vpn.port_filter``: the running ``hull-vpn-gluetun`` enforces its port filter (report-only).
 
     The file is mounted read-only at ``/iptables/post-rules.txt`` and its lines are live in the container's
     ``iptables``/``ip6tables`` INPUT chain (no custom chain, so the rules are checked where they
@@ -885,7 +885,7 @@ def check_vpn_pending_join(ctx: CheckContext) -> CheckResult | None:
 
 
 def _legacy_link_networks(ctx: CheckContext) -> CheckResult | None:
-    """Check ``cs-observe`` as the 1.6.1 link network, the branch of ``net.stack_networks`` before any stack row exists.
+    """Check ``hull-observe`` as the 1.6.1 link network, the branch of ``net.stack_networks`` before any stack row exists.
 
     Used while the host has no ``stack_networks`` row; its messages are the 1.6.1 ones, under the new id.
 
@@ -977,7 +977,7 @@ def _manifest_map(ctx: CheckContext, ids: Sequence[str]) -> dict[str, Any]:
 
 
 def _owner(who: str, ids: Sequence[str]) -> str | None:
-    """Return the installed app a container name (``cs-<id>`` / ``cs-<id>-<key>``) belongs to, longest id first."""
+    """Return the installed app a container name (``hull-<id>`` / ``hull-<id>-<key>``) belongs to, longest id first."""
     hits = [a for a in ids if who == naming.project(a) or who.startswith(naming.project(a) + "-")]
     return max(hits, key=len) if hits else None
 
@@ -1008,13 +1008,13 @@ def _ipam_warnings(ctx: CheckContext) -> list[tuple[str, str]]:
 
 
 def check_stack_networks(ctx: CheckContext) -> CheckResult | None:
-    """``net.stack_networks``: every ``cs-<stack>`` network exists, is StackHull's, matches its row and holds only its own.
+    """``net.stack_networks``: every ``hull-<stack>`` network exists, is StackHull's, matches its row and holds only its own.
 
     With no ``stack_networks`` row (a host before the migration) this is the 1.6.1 link-network check for
-    ``cs-observe``, unchanged. With rows, each network is checked for: existence (a warn, "not redeployed since the
+    ``hull-observe``, unchanged. With rows, each network is checked for: existence (a warn, "not redeployed since the
     update", while every app that needs it is pending), StackHull's labels, the stored subnet/IPv6 (never recreated
     while apps are attached: the fix says so), its members' presence (a shared-VPN member by its alias on
-    ``cs-vpn-gluetun``'s endpoint), and isolation drift: a container that is neither a member, a linked consumer's
+    ``hull-vpn-gluetun``'s endpoint), and isolation drift: a container that is neither a member, a linked consumer's
     main (a link joins main only), Traefik nor gluetun is a fail; a linked consumer's sidecar there (a
     1.7.1 join the next ``net.stack_reconcile`` removes) is a warn. After the migration (phase ``done``) an app still
     on the core network is a fail, and a stored static address that is not the live one is a warn. Read-only. It names
@@ -1077,7 +1077,7 @@ def check_stack_networks(ctx: CheckContext) -> CheckResult | None:
                 on_home, joins = homes[a] == name, name in desired[a]
                 if name in linked[a] and not on_home:  # reapply disconnects these; not an isolation breach
                     stray.update({container_name(a, k): a for k in m.all_containers if k != stack_net.LINK_CONTAINER})
-                for n in linknet.declared(m):  # a link-network member: cs-observe's exporters, VPN or not
+                for n in linknet.declared(m):  # a link-network member: hull-observe's exporters, VPN or not
                     if linknet.docker_name(n) == name:
                         link = {container_name(a, k) for k, s in m.all_containers.items()
                                 if n in s.link_networks and not s.network_mode}  # fmt: skip
@@ -1258,8 +1258,8 @@ def check_segmentation(ctx: CheckContext) -> CheckResult | None:
 def check_vpn_sidecars(ctx: CheckContext) -> CheckResult | None:
     """``vpn.sidecars``: every installed app's sidecars sit on the network of its VPN state.
 
-    A shared-VPN member's sidecars are on ``cs-<app>-vpn`` and not on the default network; any other app's are on
-    the default network. Fails for a sidecar on the wrong one. Warns for a ``cs-<app>-vpn`` whose app is not on the
+    A shared-VPN member's sidecars are on ``hull-<app>-vpn`` and not on the default network; any other app's are on
+    the default network. Fails for a sidecar on the wrong one. Warns for a ``hull-<app>-vpn`` whose app is not on the
     shared VPN (a leftover of a leave, or of a join that was rolled back while its VPN option stays on) and for a
     member's one whose settings differ from what StackHull creates. Names only, never an address. Nothing repairs this on
     its own: the boot check recreates main containers only.

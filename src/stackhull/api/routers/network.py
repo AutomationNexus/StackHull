@@ -460,7 +460,7 @@ def _describe(e: ExtraNetwork) -> str:
 
 
 def _known(rt: Any, name: str) -> ExtraNetwork:
-    if name == rt.settings.network.name:  # only core is special; a cs-<stack> name is just not an extra network
+    if name == rt.settings.network.name:  # only core is special; a hull-<stack> name is just not an extra network
         raise ApiError(ErrorCode.CONFLICT, "the default network cannot be changed or deleted here")
     found = next((e for e in rt.settings.network.extra_networks if e.name == name), None)
     if found is None:

@@ -202,7 +202,7 @@ def check_hardlink(ctx: CheckContext) -> CheckResult:
     cid = "storage.hardlink"
     if (tree := _tree(ctx)) is None:
         return _skipped(cid)
-    name = f".cs-linktest-{secrets.token_hex(8)}"
+    name = f".hull-linktest-{secrets.token_hex(8)}"
     src = os.path.join(tree["torrents"], name)
     links = [os.path.join(tree["media"], name), os.path.join(tree["cross-seeds"], name)]
     try:
@@ -241,7 +241,7 @@ def check_root_squash(ctx: CheckContext) -> CheckResult:
         root = _real(_roots(ctx)[label])
         if not os.path.isdir(root):
             continue
-        probe = os.path.join(root, f".cs-chowntest-{secrets.token_hex(8)}")
+        probe = os.path.join(root, f".hull-chowntest-{secrets.token_hex(8)}")
         try:
             os.close(os.open(probe, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
             try:

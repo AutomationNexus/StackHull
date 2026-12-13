@@ -51,7 +51,7 @@ class Dispatcher:
         self._stop = False
         self._thread: threading.Thread | None = None
         if threaded:
-            self._thread = threading.Thread(target=self._run, name="cs-notify", daemon=True)
+            self._thread = threading.Thread(target=self._run, name="hull-notify", daemon=True)
             self._thread.start()
 
     # -- entry points ------------------------------------------------------------------------

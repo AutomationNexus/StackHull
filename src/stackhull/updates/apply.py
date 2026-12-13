@@ -567,7 +567,7 @@ class _Update:
 
     def _put_stack(self) -> None:
         """Replace ``stacks/<app>/`` with the snapshot copy."""
-        tmp = self.stack.with_name(f".cs-roll-{self.id}-{self.ctx.job_id}")
+        tmp = self.stack.with_name(f".hull-roll-{self.id}-{self.ctx.job_id}")
         shutil.rmtree(tmp, ignore_errors=True)
         _copy_tree(self.snap / "stack", tmp)
         shutil.rmtree(self.stack, ignore_errors=True)
@@ -603,7 +603,7 @@ class _Update:
         self.started = True
         kw = {"pull_never": True} if pull_never else {}
         if namespace_gone(rt, self.id):  # an unchanged stopped member only "starts", which Docker refuses
-            ctx.log(f"{self.id} was created on a cs-vpn-gluetun that is gone; recreating it onto the current one")
+            ctx.log(f"{self.id} was created on a hull-vpn-gluetun that is gone; recreating it onto the current one")
             res = rt.docker.compose_recreate(ProjectName.for_app(self.id), self.stack, [self.id], on_line=ctx.log)
             if not res.ok:
                 raise _Step("recreate", "compose recreate failed: " + redact(" ".join(res.output_tail[-2:])))
@@ -689,8 +689,8 @@ class _Update:
         live, name = run._app_base(self.rt, self.id)[0], self.m.name
         mount = live.is_dir() and os.path.ismount(live)
         where = live if mount else live.parent
-        stage = where / f".cs-restore-{name}-{self.ctx.job_id}"
-        pre = where / f".cs-pre-restore-{name}-{self.ctx.job_id}"
+        stage = where / f".hull-restore-{name}-{self.ctx.job_id}"
+        pre = where / f".hull-pre-restore-{name}-{self.ctx.job_id}"
         lchown = restore.lchown_fn()
         shutil.rmtree(stage, ignore_errors=True)
         try:

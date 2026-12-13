@@ -42,7 +42,7 @@ RESERVED_PORTS = frozenset({8000, 9999})
 MOVED_LISTENERS = {"HTTP_CONTROL_SERVER_ADDRESS": "127.0.0.1:18000", "HEALTH_SERVER_ADDRESS": "127.0.0.1:19999"}
 MOVED_PORTS = frozenset(int(a.rpartition(":")[2]) for a in MOVED_LISTENERS.values())
 DNS_PORT = 53
-# the one shared tunnel: a system app with no manifest, project cs-vpn; its credentials are vpn.<field>
+# the one shared tunnel: a system app with no manifest, project hull-vpn; its credentials are vpn.<field>
 SHARED_ID = "vpn"
 SHARED_SERVICE = f"{SHARED_ID}-{GLUETUN}"
 SHARED_CONTAINER = naming.container(SHARED_ID, GLUETUN)
@@ -132,7 +132,7 @@ SIDECAR_NET_CONTAINER = "vpn-net"  # the ``addresses`` rows that hold its subnet
 
 
 def sidecar_network(app_id: str) -> str:
-    """Return the name of the app's internal sidecar network (named, so cs-vpn can join it as external)."""
+    """Return the name of the app's internal sidecar network (named, so hull-vpn can join it as external)."""
     return naming.vpn_network(app_id)
 
 # write-only credentials of the shared tunnel, kept in the SecretStore as vpn.<field> (shared_vpn.secret_name).
@@ -213,7 +213,7 @@ def resolve_endpoint(host: str, family: Family = "auto") -> str | None:
         except (OSError, UnicodeError):
             box.append([])
 
-    thread = threading.Thread(target=work, name="cs-vpn-endpoint", daemon=True)
+    thread = threading.Thread(target=work, name="hull-vpn-endpoint", daemon=True)
     thread.start()
     thread.join(ENDPOINT_TIMEOUT_S)
     if thread.is_alive() or not box:

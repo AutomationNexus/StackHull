@@ -20,9 +20,9 @@ containers:
     mounts:
       - { kind: config, subpath: config, target: /config }
       - { kind: data, target: /homeserver/data }
-# a metrics exporter beside the app. It is a sidecar on the CS network (how it reaches sonarr:8989, through the
-# gluetun alias when Sonarr is VPN-routed) and on cs-observe (how Prometheus reaches it), in BOTH VPN states: it is
-# never in the VPN namespace and never on cs-sonarr-vpn. It has no web route and no host port
+# a metrics exporter beside the app. It is a sidecar on the StackHull network (how it reaches sonarr:8989, through the
+# gluetun alias when Sonarr is VPN-routed) and on hull-observe (how Prometheus reaches it), in BOTH VPN states: it is
+# never in the VPN namespace and never on hull-sonarr-vpn. It has no web route and no host port
 sidecars:
   exporter:
     image: ghcr.io/onedr0p/exportarr
@@ -49,7 +49,7 @@ capabilities: [vpn]
 exposure: { default: domain, allowed: [internal, lan, domain] }
 auth: { default: app, bypass_paths: [/api, /ping] }
 own_login: true
-# CS sets the login up itself; it starts behind the CS sign-in and moves to its own
+# StackHull sets the login up itself; it starts behind the StackHull sign-in and moves to its own
 # login once login_check confirms it works (lifecycle/login_policy.py)
 login_policy: true
 login_check: { path: /, expect: ["3xx"], location: /login }

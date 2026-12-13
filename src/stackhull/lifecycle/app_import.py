@@ -50,7 +50,7 @@ class Summary:
 
 
 def max_bytes() -> int:
-    """Return the size cap: ``CS_IMPORT_MAX_BYTES`` when it is a positive integer, else 20 GiB."""
+    """Return the size cap: ``HULL_IMPORT_MAX_BYTES`` when it is a positive integer, else 20 GiB."""
     try:
         v = int(os.environ.get(MAX_ENV, ""))
     except ValueError:

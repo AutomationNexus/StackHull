@@ -329,7 +329,7 @@ def _host_ips(text: str | None) -> list[IPAddr]:
 
 
 def _vpn_backed(conn: Any) -> frozenset[tuple[str, int]]:
-    """Return ``(proto, host_port)`` of the ports rows of the members the last ``cs-vpn`` render carried."""
+    """Return ``(proto, host_port)`` of the ports rows of the members the last ``hull-vpn`` render carried."""
     row = conn.execute("SELECT options_json FROM apps WHERE id = 'vpn'").fetchone()
     members = set((json.loads(row[0] or "{}") or {}).get("members") or []) if row else set()
     if not members:

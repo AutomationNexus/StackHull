@@ -1,4 +1,4 @@
-"""Remove one app: ``compose down`` for ``cs-<id>`` only; config, data, secrets and network stay.
+"""Remove one app: ``compose down`` for ``hull-<id>`` only; config, data, secrets and network stay.
 
 An app that reads the Docker API (``docker_api: read``) also loses its socket-proxy volume, the one named volume
 StackHull makes: ``compose down`` keeps it and it holds a unix socket, never data.
@@ -39,7 +39,7 @@ def remove_preview(rt: Any, app_id: str) -> list[str]:
 
 
 def _drop_proxy_volume(ctx: JobContext, app_id: str) -> None:
-    """Remove ``cs-<app>-dockerapi`` after the down; best effort, by its exact name (never a prune, never ``--volumes``).
+    """Remove ``hull-<app>-dockerapi`` after the down; best effort, by its exact name (never a prune, never ``--volumes``).
 
     ``compose down`` without ``--volumes`` keeps it, and ``--volumes`` would also take an image's anonymous volumes,
     which this removal promises to keep. A failure is logged, never raised: an orphan socket volume is harmless.
@@ -54,7 +54,7 @@ def _drop_proxy_volume(ctx: JobContext, app_id: str) -> None:
 
 
 def remove_app(ctx: JobContext, app_id: str) -> None:
-    """Take ``cs-<app_id>`` down and forget the install; a second call is a no-op."""
+    """Take ``hull-<app_id>`` down and forget the install; a second call is a no-op."""
     rt = ctx.runtime
     if rt.registry.get(app_id).group == "builtin":  # the API refuses first; this is the backstop
         raise LifecycleError(f"{app_id} is built in and cannot be removed")
@@ -70,7 +70,7 @@ def remove_app(ctx: JobContext, app_id: str) -> None:
     if has_containers and not compose_file.is_file():
         # compose down needs the file; never record the app removed while its containers run
         raise LifecycleError(
-            f"containers of cs-{app_id} exist but {compose_file} is gone; "
+            f"containers of hull-{app_id} exist but {compose_file} is gone; "
             f"install or redeploy {app_id} again, then remove it"
         )
     ctx.step("unlink")
@@ -86,8 +86,8 @@ def remove_app(ctx: JobContext, app_id: str) -> None:
     ctx.log(f"released {alloc.release_app(rt.db, app_id)} port and address rows")  # only after down
     if change := shared_vpn.reconcile(ctx, app_id, leaving=True):  # its ports and alias leave the shared tunnel
         shared_vpn.cascade(ctx, change)
-    shared_vpn.drop_sidecar_network(ctx, app_id)  # cs-vpn held it during the compose down above
-    # a stack network (cs-observe included) is a stack's, never dropped with an app
+    shared_vpn.drop_sidecar_network(ctx, app_id)  # hull-vpn held it during the compose down above
+    # a stack network (hull-observe included) is a stack's, never dropped with an app
     ctx.step("remove stack")
     shutil.rmtree(stack, ignore_errors=True)
     if app:  # a half-installed app may have no row

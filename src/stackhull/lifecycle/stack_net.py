@@ -3,7 +3,7 @@
 Each stack (``apps/stacks.py`` plus ``custom``) gets one fixed v4 ``/24`` and, when the host's v6 mode has IPv6, one
 ``/80``, stored in ``stack_networks`` so render, network creation, the doctor and the migration all read the same
 numbers. This module is both halves: the ledger (picks and stores, reads, keeps the job's phase and per-app state)
-and the runtime: it creates every ``cs-<stack>`` network from its stored row (``ensure``), keeps an
+and the runtime: it creates every ``hull-<stack>`` network from its stored row (``ensure``), keeps an
 app's live joins equal to its links (``reapply``, outside compose so a link change never moves ``render_hash``) and
 repairs both on a schedule (``net.stack_reconcile``). A stack network is never dropped with an app.
 """
@@ -131,7 +131,7 @@ def get(db: Any, stack: str) -> dict[str, Any] | None:
 
 
 def get_by_name(db: Any, name: str) -> dict[str, Any] | None:
-    """Return the row of the network named ``name`` (``cs-<stack>``), or ``None``."""
+    """Return the row of the network named ``name`` (``hull-<stack>``), or ``None``."""
     row = db.connection().execute("SELECT * FROM stack_networks WHERE network = ?", (name,)).fetchone()
     return dict(row) if row else None
 
@@ -327,13 +327,13 @@ def _ensure(rt: Any, stack: str, say: Any = None) -> tuple[str | None, bool]:
 
 
 def ensure(rt: Any, stack: str) -> str | None:
-    """Create ``cs-<stack>`` from its stored row when it does not exist; return its name, or ``None`` (no row)."""
+    """Create ``hull-<stack>`` from its stored row when it does not exist; return its name, or ``None`` (no row)."""
     with _network_lock(rt):
         return _ensure(rt, stack)[0]
 
 
 def _legacy_observe(rt: Any, say: Any, prefix: str = linknet.PREFIX) -> tuple[str, bool]:
-    """Create ``cs-observe`` exactly as 1.6.1 did (an IPv4-only link network); the host has no observe row yet."""
+    """Create ``hull-observe`` exactly as 1.6.1 did (an IPv4-only link network); the host has no observe row yet."""
     name = linknet.docker_name("observe", prefix)
     net = rt.docker.network_inspect(name)
     if net is not None:
@@ -355,7 +355,7 @@ def _legacy_observe(rt: Any, say: Any, prefix: str = linknet.PREFIX) -> tuple[st
 
 
 def ensure_all(rt: Any, say: Any = None, *, name_prefix: str = linknet.PREFIX) -> dict[str, str]:
-    """Ensure every stored stack network (sorted) plus the legacy ``cs-observe``; return ``{stack: name}``."""
+    """Ensure every stored stack network (sorted) plus the legacy ``hull-observe``; return ``{stack: name}``."""
     say = say or log.info
     out: dict[str, str] = {}
     have = {r["stack"] for r in rows(rt.db.connection())}
@@ -373,7 +373,7 @@ def ensure_app(ctx: Any, m: Any, *, name_prefix: str = linknet.PREFIX) -> list[s
     """Create what app ``m`` needs before its allocation and render; return the names created.
 
     Its own stack network (once the migration put it there), the stack networks the edge joins, the home networks
-    its ``extra_hosts`` app targets declare, and ``cs-observe`` when ``m`` declares it: from the observe
+    its ``extra_hosts`` app targets declare, and ``hull-observe`` when ``m`` declares it: from the observe
     row if there is one, else the 1.6.1 link network (legacy host).
     """
     rt, made = ctx.runtime, []
@@ -451,7 +451,7 @@ def providers(rt: Any, m: Any) -> list[Any]:
 def vpn_nets(rt: Any, m: Any) -> tuple[str, ...]:
     """Return the networks the shared tunnel joins for VPN member ``m``: its home plus its providers' homes.
 
-    A member's main has no network of its own (``network_mode: container:cs-vpn-gluetun``): everything it has is the
+    A member's main has no network of its own (``network_mode: container:hull-vpn-gluetun``): everything it has is the
     tunnel's. Legacy and rolled-back apps map to core, which ``render_shared_vpn`` drops from the stack set.
     """
     return tuple(sorted({_home(rt, m)} | {_home(rt, p) for p in providers(rt, m)}))
@@ -466,7 +466,7 @@ def extra_nets_by_container(rt: Any, m: Any) -> dict[str, tuple[str, ...]]:
     """Return ``{container key: sorted nets}`` ``m``'s ``extra_hosts`` app targets need it to join in compose.
 
     An ``extra_hosts`` entry that names another app is a declared, static dependency: the container that carries it
-    joins the target's home network the way ``cs-observe``'s exporters do, so the rendered address is reachable
+    joins the target's home network the way ``hull-observe``'s exporters do, so the rendered address is reachable
     whatever the links are. A target in ``m``'s own home needs nothing. A target on core is joined only by a
     segmented renderer (core is a legacy renderer's own home). A key with nothing to join is left out; an unknown
     target is skipped (the render then raises its usual "needs a static address"). Reads only; never raises.
@@ -533,7 +533,7 @@ def peer_addresses(rt: Any, m: Any, targets: Any) -> dict[str, Any]:
 
 
 def request_vpn_redeploy(rt: Any, app_ids: Any, say: Any = None) -> bool:
-    """Submit ``vpn.redeploy`` when a shared-VPN member in ``app_ids`` changed the rendered ``cs-vpn``.
+    """Submit ``vpn.redeploy`` when a shared-VPN member in ``app_ids`` changed the rendered ``hull-vpn``.
 
     Gluetun is re-rendered, never live-connected (its firewall is built at start), and never from inside a hook
     (lock order): the job does it. Returns True when a job was submitted. Never raises.
@@ -751,7 +751,7 @@ def reapply(rt: Any, m: Any) -> list[str]:
             for n in sorted(desired - nets):
                 if connect(rt, n, who, () if n in granted else alias):
                     changed.add(n)
-            # compose-owned, per container: a sidecar's link network (cs-observe) is not main's (an unlink drops main)
+            # compose-owned, per container: a sidecar's link network (hull-observe) is not main's (an unlink drops main)
             own = {linknet.docker_name(n) for n in spec.link_networks} | set(extra.get(key, ()))
             for n in sorted(((nets & stack_nets) - {mine, core, moved_to} - own) - desired):
                 if disconnect(rt, n, who):

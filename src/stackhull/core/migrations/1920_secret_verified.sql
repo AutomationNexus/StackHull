@@ -1,4 +1,4 @@
--- WP-192: when CS last checked a stored secret against the running app.
+-- WP-192: when StackHull last checked a stored secret against the running app.
 --
 -- One additive, nullable column on secrets_index:
 --   verified_at  the time a `credentials.verify` login with the stored value was accepted or

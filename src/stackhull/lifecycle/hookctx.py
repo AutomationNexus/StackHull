@@ -365,7 +365,7 @@ class Secrets:
 
 
 class Docker:
-    """The app's own containers only (project ``cs-<id>``)."""
+    """The app's own containers only (project ``hull-<id>``)."""
 
     def __init__(self, ctx: HookContext, docker: Any) -> None:
         self._c, self._d = ctx, docker
@@ -414,7 +414,7 @@ class Docker:
 
         The main container must be stopped first (the store is single-writer). ``env`` goes to the daemon only:
         it is in no rendered file, deployment row or job parameter, and every value is added to the scrub list.
-        The helper is named ``cs-<id>-bootstrap`` and labelled ``io.stackhull.helper=<id>`` so a
+        The helper is named ``hull-<id>-bootstrap`` and labelled ``io.stackhull.helper=<id>`` so a
         leftover of a crashed run can be found; one is removed before a new one starts.
 
         ``pause`` names an own container stopped for the helper's lifetime. It is started again and the helper is

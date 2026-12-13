@@ -49,9 +49,9 @@ LOGIN_DEFAULT_EXCEPTIONS = {
 }
 LAN_LOGIN_EXCEPTIONS: dict[str, str] = {}  # every bundled app with a web port and no login is internal/domain-only
 CONFIG_ROOT_ALLOWED = frozenset({("code-server", "main")})  # the option-gated config_root mount
-# the bundled apps that may join a link network (cs-observe) or leave the StackHull network. Any other
+# the bundled apps that may join a link network (hull-observe) or leave the StackHull network. Any other
 # app that declares link_networks or on_default_network is a load error, so a custom or lsio app never joins.
-# homepage: its metrics widget reads Prometheus, which is on cs-observe only
+# homepage: its metrics widget reads Prometheus, which is on hull-observe only
 LINK_NETWORK_ALLOWED = frozenset({
     "traefik", "loki", "alloy", "prometheus", "grafana", "ntfy", "uptime-kuma", "homepage",
 })  # fmt: skip
@@ -61,7 +61,7 @@ LINK_NETWORK_ALLOWED = frozenset({
 APP_WATCH_ALLOWED = frozenset({"homepage"})
 # the bundled sidecars that may join a link network beside the StackHull network, keyed
 # ``(app, sidecar)`` like DOCKER_API_ALLOWED. They are the metrics exporters of the VPN-capable apps, whose main cannot
-# join one: the exporter is on the StackHull network (it reaches its app by ``<app>:<web port>``) and on cs-observe
+# join one: the exporter is on the StackHull network (it reaches its app by ``<app>:<web port>``) and on hull-observe
 # (Prometheus reaches it), and never in the VPN namespace. Any other sidecar's networks never change.
 SIDECAR_LINK_NETWORK_ALLOWED: frozenset[tuple[str, str]] = frozenset(
     (app, "exporter") for app in ("sonarr", "radarr", "lidarr", "prowlarr", "sabnzbd", "qbittorrent"))
@@ -95,11 +95,11 @@ def _reach_problems(apps: Mapping[str, AppManifest]) -> Iterable[str]:
     """Every consumer of a capability shares a network with every provider of it.
 
     A consumer is on its own stack network, and while linked it joins each provider's stack network, so
-    a cross-stack pair shares ``cs-<provider stack>`` without declaring a link network. Judged at exposure
+    a cross-stack pair shares ``hull-<provider stack>`` without declaring a link network. Judged at exposure
     ``internal``, the narrowest attachment: a link hook reaches its provider by the app-id alias, and Docker
     resolves an alias only across a shared network. A capability served from a sidecar is judged by that
     container's networks: a sidecar joins its declared link networks beside the StackHull network, not its app's
-    stack network, so the consumer must share one of those (the exporter/``cs-observe`` case). A custom provider
+    stack network, so the consumer must share one of those (the exporter/``hull-observe`` case). A custom provider
     contributes no join, and the built-in app (``CORE``, Traefik) is reachable from every consumer: it lives on the
     core network and joins every stack network.
     """

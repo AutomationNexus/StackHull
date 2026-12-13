@@ -394,7 +394,7 @@ def run_steps(ctx: Context, *, only_pending: bool = False) -> None:
                 f"adoption stopped at {step}: {type(exc).__name__} — see `hull adopt --dry-run` and "
                 "the ledger in " + str(ctx.run_dir)
             ) from exc
-        if os.environ.get("CS_ADOPT_FAULT") == step:  # the VM gate: die exactly between two steps
+        if os.environ.get("HULL_ADOPT_FAULT") == step:  # the VM gate: die exactly between two steps
             os.kill(os.getpid(), signal.SIGKILL)
         ctx.ledger.set_step(step, "done")
 

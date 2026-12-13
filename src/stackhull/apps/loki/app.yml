@@ -15,7 +15,7 @@ containers:
       notes:
         repo: grafana/loki
     runs_as: uid
-    # on the private cs-observe network only, never on the CS network
+    # on the private hull-observe network only, never on the StackHull network
     link_networks: [observe]
     on_default_network: false
     web_port: 3100

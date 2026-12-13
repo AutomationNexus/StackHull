@@ -85,7 +85,7 @@ def migration_running(root: Path | None = None) -> bool:
 
 
 def install_root() -> Path:
-    """``/opt/stackhull`` (prefixed by ``CS_INSTALL_ROOT`` in tests, as in ``install.sh``)."""
+    """``/opt/stackhull`` (prefixed by ``HULL_INSTALL_ROOT`` in tests, as in ``install.sh``)."""
     return Path(os.environ.get(naming.env("INSTALL_ROOT"), "") + "/opt/stackhull")
 
 

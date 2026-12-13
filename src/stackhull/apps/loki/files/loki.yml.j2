@@ -23,7 +23,7 @@ schema_config:
         period: 24h
 limits_config:
   retention_period: 336h
-  # no log-delete API: Loki has no login, so any container on the CS network could erase logs with it; the retention
+  # no log-delete API: Loki has no login, so any container on the StackHull network could erase logs with it; the retention
   # below does not use it (WP-261b)
   deletion_mode: disabled
   discover_service_name: []

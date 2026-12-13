@@ -119,7 +119,7 @@ def _left(seconds: int) -> str:
 
 
 def _grant_line(r: dict[str, Any]) -> str:
-    """``firefox can now reach every app on cs-media (plex, tautulli) until 14:05`` (the whole network, not one app)."""
+    """``firefox can now reach every app on hull-media (plex, tautulli) until 14:05`` (the whole network, not one app)."""
     apps = ", ".join(r["reachable_apps"]) or "no installed app"
     return f"{r['tool']} can now reach every app on {r['network']} ({apps}) until {_until(r['expires_at'])}"
 
