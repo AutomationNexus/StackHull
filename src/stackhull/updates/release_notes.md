@@ -4,6 +4,14 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 1.4.1
+
+- Fixed: the one-time host rename runs as a background job after the panel is up, so updating a host that
+  still carries pre-rename names no longer rolls back while waiting for a slow pass to finish during startup.
+  The remaining startup work and the scheduled network, edge and link jobs wait until the pass is finished.
+- Fixed: the rename's edge step takes the locks a Traefik recreate needs instead of failing part-way; a host
+  whose pass stopped there finishes it on the next start.
+
 ## 1.4.0
 
 - New: Settings, Storage — an app's data mount can bind to a volume or share of its own instead of `data_root`

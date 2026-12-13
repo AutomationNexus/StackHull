@@ -6,6 +6,24 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-13
+
+Fixes the blockers a host still carrying pre-rename names hit in 1.4.0: the one-time rename now runs as a
+background job instead of holding application startup, the startup work and scheduled jobs that write the
+networks, the edge or the link references wait for it, and its edge step takes the locks a Traefik recreate
+asserts instead of failing the pass. There is no database migration.
+
+### Fixed
+
+- The one-time host rename runs as a background job after the panel is up instead of blocking application
+  startup. Run inline, the pass held startup for its whole duration, so a self-update off a pre-rename
+  release never saw the new version become healthy within its two-minute window and rolled itself back.
+  The startup work that would run after it, and the jobs that reconcile the stack networks, the edge, link
+  references, the shared VPN and segmentation, now wait until the pass is finished instead of racing it.
+- The rename's edge step takes the same locks a normal edge apply does (the network, the edge and
+  Traefik's own app lock) before re-rendering and reloading the edge; without them the step failed with a
+  lock error and left the pass unfinished. A host whose pass stopped there finishes it on the next start.
+
 ## [1.4.0] - 2026-12-13
 
 The sites release: a host can declare who it is for the metrics a hub collects, any app's data mount
