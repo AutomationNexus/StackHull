@@ -5,7 +5,7 @@
    its icon. */
 import type { ComponentType, SVGProps } from 'react'
 import {
-  Activity, Bell, BellRing, Blocks, Box, CircleCheck, ClipboardList, Database, Download, FileText, Globe, HardDrive, Import, Key,
+  Activity, Bell, BellRing, Blocks, Box, CircleCheck, ClipboardList, Database, Download, FileText, Globe, HardDrive, Import, Info, Key,
   LayoutDashboard, LayoutGrid, Link, Network, Package, RefreshCw, Route, ScrollText, ShieldCheck, Signpost,
   Trash2, Waypoints,
 } from './components/ui/icons'
@@ -45,6 +45,7 @@ const ENTRIES: readonly (readonly [string, string, string, NavIcon])[] = [
   ['/settings/app-packs', 'App packs', 'Settings', Blocks],
   ['/settings/notifications', 'Notifications', 'Settings', Bell],
   ['/settings/auth', 'Auth', 'Settings', Key],
+  ['/settings/site', 'Site', 'Settings', Info],
   ['/system/self-update', 'Self-update', 'System', RefreshCw],
   ['/system/v1-import', 'v1 import', 'System', Import],
 ]

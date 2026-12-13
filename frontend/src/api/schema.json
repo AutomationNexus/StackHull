@@ -12829,7 +12829,7 @@
       },
       "SiteSettings": {
         "additionalProperties": false,
-        "description": "This install's identity among independent sites; unset means a standalone single-host install.",
+        "description": "Site identity among independent sites; unset means a standalone single-host install.",
         "properties": {
           "id": {
             "anyOf": [

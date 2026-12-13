@@ -32,10 +32,11 @@ const policyOptions = [
   { value: 'optional_external', label: 'optional_external - may be absent' },
 ]
 
-/** `fstype ext4, source /dev/sdX, root /` — only the identity fields that are set. */
+/** `fstype ext4, major:minor 8:1, source /dev/sdX, root /` — only the identity fields that are set. */
 function identityText(requirement: Requirement): string | null {
   const found = [
     requirement.identity?.fstype && `fstype ${requirement.identity.fstype}`,
+    requirement.identity?.major_minor && `major:minor ${requirement.identity.major_minor}`,
     requirement.identity?.source && `source ${requirement.identity.source}`,
     requirement.identity?.root && `root ${requirement.identity.root}`,
   ].filter(Boolean)
@@ -139,6 +140,7 @@ function DataSourceForm({ entry, mounts, onSaved, onCancel }: {
   const [policy, setPolicy] = useState<Policy>(initialPolicy)
   const [sentinel, setSentinel] = useState(entry?.requirement.sentinel ?? '')
   const [fstype, setFstype] = useState(identity?.fstype ?? '')
+  const [majorMinor, setMajorMinor] = useState(identity?.major_minor ?? '')
   const [source, setSource] = useState(identity?.source ?? '')
   const [root, setRoot] = useState(identity?.root ?? '')
   const policyId = useId()
@@ -150,7 +152,7 @@ function DataSourceForm({ entry, mounts, onSaved, onCancel }: {
       const requirement: Requirement = { policy }
       if (!blank(path)) requirement.path = path.trim()
       if (!blank(sentinel)) requirement.sentinel = sentinel.trim()
-      const id = present({ fstype, source, root })
+      const id = present({ fstype, major_minor: majorMinor, source, root })
       if (Object.keys(id).length > 0) requirement.identity = id
       const key = `app:${app.trim().toLowerCase()}:${container.trim().toLowerCase()}:${target.trim()}`
       const next = { ...mounts }
@@ -178,6 +180,8 @@ function DataSourceForm({ entry, mounts, onSaved, onCancel }: {
       <fieldset>
         <legend>Mount identity (optional)</legend>
         <Setting label="fstype" value={fstype} placeholder="nfs4" onChange={setFstype} />
+        <Setting label="major:minor" value={majorMinor} placeholder="8:1"
+          help="The device numbers of the mounted source, from `findmnt -no MAJ:MIN <path>`." onChange={setMajorMinor} />
         <Setting label="source" value={source} placeholder="nas.example.com:/export" onChange={setSource} />
         <Setting label="root" value={root} placeholder="/" onChange={setRoot} />
         <p className="muted">required_external needs at least one identity field.</p>

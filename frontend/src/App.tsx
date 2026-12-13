@@ -20,6 +20,7 @@ const Wizard = lazyPage(() => import('./pages/setup/Wizard'), 'Wizard')
 const InstalledApps = lazyPage(() => import('./pages/apps/InstalledApps'), 'InstalledApps')
 const AppDetail = lazyPage(() => import('./pages/apps/AppDetail'), 'AppDetail')
 const Auth = lazyPage(() => import('./pages/settings/Auth'), 'Auth')
+const Site = lazyPage(() => import('./pages/settings/Site'), 'Site')
 const DomainCerts = lazyPage(() => import('./pages/settings/DomainCerts'), 'DomainCerts')
 const Dns = lazyPage(() => import('./pages/settings/Dns'), 'Dns')
 const ExternalRoutes = lazyPage(() => import('./pages/settings/ExternalRoutes'), 'ExternalRoutes')
@@ -90,6 +91,7 @@ export function App() {
           <Route path="settings/external-routes" element={<ExternalRoutes />} />
           <Route path="settings/notifications" element={<Notifications />} />
           <Route path="settings/auth" element={<Auth />} />
+          <Route path="settings/site" element={<Site />} />
           <Route path="settings/updates" element={<Updates />} />
           <Route path="settings/backups" element={<Backups />} />
           <Route path="settings/registries" element={<Registries />} />

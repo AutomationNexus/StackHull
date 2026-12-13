@@ -9239,7 +9239,7 @@ export interface components {
         };
         /**
          * SiteSettings
-         * @description This install's identity among independent sites; unset means a standalone single-host install.
+         * @description Site identity among independent sites; unset means a standalone single-host install.
          */
         SiteSettings: {
             /** Id */
