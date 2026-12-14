@@ -11,8 +11,10 @@ const CHECK: Record<Endpoint['state'], string> = { ok: 'ok', mismatch: 'warn', u
 
 /**
  * One certificate in the `Certificates` list: names, status, expiry, the last error, the daily
- * check's verdict, and Renew / Verify / Remove. Remove is never hidden, not even for `default`:
- * the server's refusal (a CONFLICT) is what the operator reads, shown here as `error`.
+ * check's verdict, and Renew / Verify / Remove. Remove is never hidden for a named certificate,
+ * not even for `default`: the server's refusal (a CONFLICT) is what the operator reads, shown here
+ * as `error`. A per-host certificate (`kind === 'host'`) has no Remove button: it is managed
+ * automatically from the edge's hosts.
  */
 export function CertRow({ cert, check, busy, error, onRenew, onRemove }: {
   cert: Cert
@@ -60,7 +62,9 @@ export function CertRow({ cert, check, busy, error, onRenew, onRemove }: {
       <div className="actions row">
         <Button size="sm" disabled={busy} onClick={() => onRenew(cert.name)}>{`Renew ${cert.name}`}</Button>
         <Button size="sm" busy={verifying} onClick={() => void verify()}>{`Verify ${cert.name}`}</Button>
-        <Button size="sm" variant="danger" disabled={busy} onClick={() => onRemove(cert.name)}>{`Remove ${cert.name}`}</Button>
+        {cert.kind !== 'host' && (
+          <Button size="sm" variant="danger" disabled={busy} onClick={() => onRemove(cert.name)}>{`Remove ${cert.name}`}</Button>
+        )}
       </div>
       {error && <p className="cert-error" role="alert">{error}</p>}
       {verifyError && <p className="cert-error" role="alert">{verifyError}</p>}

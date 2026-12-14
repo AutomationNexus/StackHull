@@ -91,7 +91,7 @@ def dns_preflight(
         fail("certs.domain", "edge.domain is not set.", "Choose a domain first.")
     if s.certs.challenge is None:
         fail("certs.challenge", "No ACME challenge is chosen.", "Choose HTTP-01 or Cloudflare DNS-01.")
-    if s.certs.wildcard and http01:
+    if http01 and any(n.startswith("*.") for n in names):
         fail("certs.challenge", "A wildcard needs the DNS-01 challenge.")
     if http01 and s.edge.http_port != 80:
         fail("certs.http_port", f"The edge HTTP port is {s.edge.http_port}; the CA only calls port 80.",

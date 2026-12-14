@@ -139,28 +139,28 @@ def test_manual_other_kinds_apex_and_disabled(rt):
     assert by(res, f"off.{Z}") == []
 
 
-def test_wildcard_only_with_adguard_853(rt):
+def test_no_zone_wildcard_and_the_nested_record_only_with_adguard_853(rt):
     assert by(desired.desired_records(rt, facts()), f"*.{Z}") == []
     install(rt, "adguard", exposure="domain")
     assert by(desired.desired_records(rt, facts()), f"*.{Z}") == []  # installed, 853 not bound
+    assert by(desired.desired_records(rt, facts()), f"*.adguard.{Z}") == []
     bind(rt, "adguard", "main", 853)
     res = desired.desired_records(rt, facts(nat4={(443, "tcp"): "ok", (853, "tcp"): "ok"}))
-    assert by(res, f"*.{Z}") == [("A", V4), ("AAAA", A6)]
-    assert {r.source for r in res.records if r.name == f"*.{Z}"} == {"wildcard"}
+    assert by(res, f"*.{Z}") == []  # no zone-wide wildcard record: every host is explicit
     # the nested wildcard the DoT/DoQ client names need, under the same proof
     assert by(res, f"*.adguard.{Z}") == [("A", V4), ("AAAA", A6)]
     assert {r.source for r in res.records if r.name == f"*.adguard.{Z}"} == {"wildcard"}
     res = desired.desired_records(rt, facts(nat4={(443, "tcp"): "ok"}))
-    assert f"*.{Z}" in res.unknown_a and by(res, f"*.{Z}") == [("AAAA", A6)]
+    assert f"*.{Z}" not in res.unknown_a and by(res, f"*.{Z}") == []
     assert f"*.adguard.{Z}" in res.unknown_a and by(res, f"*.adguard.{Z}") == [("AAAA", A6)]
 
 
 def test_the_nested_client_record_only_for_domain_exposure(rt):
-    # the nested wildcard mirrors the certificate's domain-only gate; the flat one is older and blind to it
+    # the nested wildcard mirrors the certificate's domain-only gate
     install(rt, "adguard", exposure="lan")
     bind(rt, "adguard", "main", 853)
     res = desired.desired_records(rt, facts(nat4={(443, "tcp"): "ok", (853, "tcp"): "ok"}))
-    assert by(res, f"*.{Z}") == [("A", V4), ("AAAA", A6)]
+    assert by(res, f"*.{Z}") == []
     assert by(res, f"*.adguard.{Z}") == []
 
 

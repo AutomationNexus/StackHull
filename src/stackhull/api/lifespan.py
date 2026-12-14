@@ -51,6 +51,7 @@ STARTUP_HOOKS: list[Callable[[Runtime], None]] = [
     alloc.backfill_startup, edge.start_triggers, fixtures.record_loaded,
     cert_swap.start_safety_net,
     cert_jobs.start_staged_issues,  # after the safety net: an issued certificate no swap stored is swapped, not reordered
+    cert_jobs.start_host_migration,  # per-host certificate rows follow installed apps; default stays as fallback
     update_apply.recover_interrupted, segment.start_triggers,  # an interrupted network segmentation resumes
     notify_dispatch.start, login_guard.start_triggers, login_policy.start_triggers,  # enrolls, then judges
     credentials_verify.start_triggers, selfupdate.start_collector,

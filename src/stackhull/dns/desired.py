@@ -83,12 +83,13 @@ def _names(rt: Any, zone: str, notes: list[str]) -> list[tuple[str, str, str]]:
     for r in list_routes(rt.db):
         if r.enabled:
             out.append((f"{r.host}.{zone}", f"route:{r.host}", "http"))
-    if any(t.app == "adguard" and t.probe == "tls" for t in forward.targets(rt)):
-        out.append((f"*.{zone}", "wildcard", "wildcard"))
-        # DoT/DoQ clients connect as <clientid>.<adguard host>; the nested wildcard shares the
-        # flat record's proof, and the flat record stays (an existing client name keeps resolving).
-        if client_host and _in_zone(client_host, zone) and client_host.count(".") == zone.count(".") + 1:
-            out.append((f"*.{client_host}", "wildcard", "wildcard"))
+    # No zone-wide `*.<zone>` record: every host has an explicit A+AAAA record and its own certificate.
+    # DoT/DoQ clients connect as <clientid>.<adguard host>, so only the nested wildcard under the
+    # AdGuard host remains (a legacy flat record is removed as undesired).
+    if any(t.app == "adguard" and t.probe == "tls" for t in forward.targets(rt)) and (
+        client_host and _in_zone(client_host, zone) and client_host.count(".") == zone.count(".") + 1
+    ):
+        out.append((f"*.{client_host}", "wildcard", "wildcard"))
     return out
 
 

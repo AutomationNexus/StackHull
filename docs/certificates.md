@@ -11,7 +11,7 @@ setup wizard or Settings, Domain & certs).
 |---|---|---|
 | `certs.challenge` | `http01`, `dns01_cloudflare` | How Let's Encrypt checks that you own the names |
 | `certs.staging` | `true` (default), `false` | Staging or production Let's Encrypt |
-| `certs.wildcard` | `true`, `false` | Issue `<domain>` and `*.<domain>`; needs `dns01_cloudflare` |
+| `certs.wildcard` | `true`, `false` | Legacy only: `<domain>` and `*.<domain>` for the old `default` certificate; needs `dns01_cloudflare` (hosts with a domain use per-host certificates) |
 | `certs.email` | an address | The ACME account contact |
 | `certs.consumers` | a list of apps | Apps that read the certificate files themselves (opt-in) |
 
@@ -43,9 +43,32 @@ with the DNS edit permission for the zone. The CLI reads it from **stdin only**:
 hull cert cloudflare-token < token.txt
 ```
 
-No command prints the token again. Set `certs.challenge` to `dns01_cloudflare` and, if you want one,
-`certs.wildcard` to `true`. A wildcard covers every app under `<domain>`, so adding an app needs no
-new issue.
+No command prints the token again. Set `certs.challenge` to `dns01_cloudflare`.
+
+## Per-host certificates
+
+With a domain set, StackHull keeps **one certificate per host** instead of one shared wildcard.
+The rows follow what the edge publishes right now, and are created and removed automatically
+(`kind = host` in `hull cert status`):
+
+- the panel host (`<panel_host>.<domain>`), also the edge's default certificate;
+- every installed app on the `domain` exposure: one certificate named after each of its host names
+  (group hosts included). A certificate **consumer** (stalwart, sftpgo, plex, adguard) gets a single
+  certificate covering all its names, named after its primary host; AdGuard's also carries
+  `*.<adguard host>.<domain>` for its DoT/DoQ ClientIDs;
+- every enabled external route's host (`<host>.<domain>`);
+- the Traefik dashboard host when it is enabled.
+
+Each certificate is ordered, renewed, swapped, edge-checked and verified on its own: a failure or a
+reissue for one app never touches another app's certificate or restarts it. Apps assigned to a
+named certificate (below) stay on that certificate. Host certificates follow `edge.domain` and
+`certs.challenge`; `certs.wildcard` does not apply to them. The DNS reconciler publishes an explicit
+A/AAAA record for every host; only the nested `*.<adguard host>.<domain>` wildcard record remains.
+
+**Upgrading from a shared certificate:** the first start after the upgrade creates the host rows,
+keeps the old `default` certificate as Traefik's fallback, and queues the host certificates. Once
+every host certificate serves, `default` is retired and its directory is pruned. `hull cert issue`
+(no `--name`) queues every host certificate that still needs one.
 
 ## Multiple named certificates
 
@@ -64,13 +87,15 @@ hull cert issue --name media --wait
 - An app assigned to a named certificate is published on that certificate's base domain.
 - A named certificate needs names before it is issued: `<base>` and `*.<base>` for a wildcard,
   otherwise the hosts of the `domain`-exposed apps assigned to it. `hull cert status` says why one is
-  not issued.
+  not issued. Host certificates are created and removed automatically and cannot be assigned,
+  edited, given a token or removed individually.
 - Two certificates may not cover the same name. An add, a domain change or an assignment that would
   overlap another certificate is refused, because the served certificate would be ambiguous.
 - A named certificate may have its own Cloudflare token (`--name`); without one it uses the shared
   token.
-- Certificate consumers (plex, stalwart, sftpgo, adguard) stay on `default`; assigning one elsewhere is
-  refused.
+- Certificate consumers (plex, stalwart, sftpgo, adguard) are never assigned to a named certificate;
+  each reads its own host certificate (standalone, or the legacy `default` before the per-host
+  migration has finished).
 - `hull cert rm <name>` removes a named certificate that no app is assigned to.
 
 ## Renewal
@@ -138,9 +163,10 @@ ClientID:
 - **DoQ:** `quic://<clientid>.adguard.<domain>`.
 
 The ClientID is the first label of the name a DoT/DoQ client connects to: AdGuard's server name is
-`adguard.<domain>`, so the default certificate carries the nested `*.adguard.<domain>` SAN on top of the flat
-`*.<domain>` wildcard, and the zone publishes a matching `*.adguard.<domain>` A/AAAA record next to the flat
-wildcard record. The `.adguard` label is what keeps client names out of the app namespace.
+`adguard.<domain>`, so AdGuard's host certificate (`adguard.<domain>`) carries the nested
+`*.adguard.<domain>` SAN, and the zone publishes a matching `*.adguard.<domain>` A/AAAA record. The
+`.adguard` label is what keeps client names out of the app namespace; there is no flat `*.<domain>`
+record.
 
 **Upgrading from a release that used `<clientid>.<domain>`:** the certificate reissues with the nested SAN,
 AdGuard's server name moves to `adguard.<domain>`, and `<clientid>.<domain>` stops identifying a client.
@@ -148,15 +174,16 @@ Re-point each device to `<clientid>.adguard.<domain>`; DoH clients need no chang
 AdGuard has one server name, so the two schemes cannot coexist. Until the reissued certificate is mounted,
 AdGuard keeps the old `<clientid>.<domain>` server name, so existing clients keep working across the upgrade;
 the renewal hook switches to the nested name once the certificate carries it. The nested DNS record is created
-by the normal DNS reconcile (same proof as the flat wildcard) — on a host where 853 is already bound, the pass
-that keeps the flat record writes it too. A certificate issue that runs before the record exists fails the DNS
+by the normal DNS reconcile — on a host where 853 is already bound, the pass that keeps the AdGuard hosts
+writes it too. A certificate issue that runs before the record exists fails the DNS
 preflight, and the daily check retries it.
 
 **Automatic on a fresh install**. When AdGuard was set up through its first-run
 wizard by StackHull (not adopted or migrated from v1) and the certificate challenge is DNS-01
 (`dns01_cloudflare`), the `adguard.dot_reconcile` job (about every 15 minutes, and after an adguard install or
-redeploy, a certificate issue or a certificate settings change) does steps 1 and 2 for you: it turns on the
-wildcard certificate, issues it, adds `adguard` to `certs.consumers`, waits until AdGuard reports a valid
+redeploy, a certificate issue or a certificate settings change) does steps 1 and 2 for you: it queues the
+AdGuard host certificate (on a legacy host without host rows it turns `certs.wildcard` on and queues
+`default` instead), adds `adguard` to `certs.consumers`, waits until AdGuard reports a valid
 certificate pair covering `*.adguard.<domain>`, and binds 853/tcp and 853/udp with one redeploy, **only once
 AdGuard's allowed clients hold at least one ClientID** (Settings, DNS settings, Access settings in AdGuard).
 While that list is empty it never binds 853, so your resolver is never opened to anyone. It reads the list only to
@@ -172,7 +199,7 @@ keep the list empty while 853 is unbound); `hull doctor` reports the state as `a
 the list holds ClientIDs but no subnet entry, before and after the bind. An unbind is recorded as
 `adguard.dot.unbound`; the job stays in its terminal `done` state and the doctor goes quiet.
 
-1. Turn on the wildcard certificate (DNS-01), and add `adguard` to `certs.consumers`.
+1. Use DNS-01 and add `adguard` to `certs.consumers` (its host certificate carries `*.adguard.<domain>`).
 2. Bind 853/tcp and 853/udp for adguard (`hull network bind` or Settings).
 3. On the router, forward 853 tcp and udp to the host (IPv4 dst-nat) and accept 853 tcp and udp for the
    host in the IPv6 firewall.

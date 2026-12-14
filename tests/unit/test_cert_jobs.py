@@ -253,12 +253,12 @@ def test_coalescing_reuses_the_queued_job_and_queues_after_it_starts(rt):
     assert second != first and queue_issue(rt) == second
 
 
-def seed(rt, names=NAMES, days=90, staging=False):
+def seed(rt, names=NAMES, days=90, staging=False, name="default"):
     crt, key = throwaway_bundle(names, days=days, staging=staging)
     store = CertStore(rt)
-    n = store.write_version("default", crt, key, names)
-    store.point(SimpleNamespace(), "default", n)
-    store.activate("default", n)
+    n = store.write_version(name, crt, key, names)
+    store.point(SimpleNamespace(), name, n)
+    store.activate(name, n)
 
 
 def test_needs_issue_reasons(rt):
@@ -276,13 +276,19 @@ def test_needs_issue_reasons(rt):
     assert needs_issue(rt) is None
 
 
+def cert_queued(rt):
+    return [json.loads(r["params_json"]) for r in rt.db.connection().execute(
+        "SELECT params_json FROM jobs WHERE kind='cert.issue' AND status='queued' ORDER BY id")]
+
+
 def test_the_daily_check_queues_once_and_honours_the_24h_backoff(rt):
     first = daily_check(rt)
     assert first is not None and "at" in jobs.LAST_CHECK and daily_check(rt) == first
+    assert [p["name"] for p in cert_queued(rt)] == ["stackhull.example.com"]  # per-host panel cert
     with rt.db.transaction() as conn:
         conn.execute("UPDATE jobs SET status='failed'")
-        conn.execute("INSERT INTO certs(name, status, last_attempt_at, updated_at) VALUES ('default','failed',?,?)",
-                     (datetime.now(UTC).isoformat(), "x"))
+        conn.execute("UPDATE certs SET status='failed', last_attempt_at=? WHERE name='stackhull.example.com'",
+                     (datetime.now(UTC).isoformat(),))
     assert daily_check(rt) is None
     assert queue_issue(rt) > first  # a manual issue always runs
     old = (datetime.now(UTC) - timedelta(hours=25)).isoformat()
@@ -309,20 +315,24 @@ def queued(rt):
 def test_the_hook_queues_for_an_uncovered_host_only_with_an_active_certificate(rt, accepting):
     add_app(rt, "appsso")
     on_edge_applied(rt)
-    assert queued(rt) == []  # no certificate yet: not the hook's job
+    assert queued(rt) == ["edge.apply"]  # the new host rows are rendered; no certificate yet: not the cert hook's job
+    assert cert_queued(rt) == []
     seed(rt, NAMES)
     on_edge_applied(rt)
     on_edge_applied(rt)
-    assert queued(rt) == ["cert.issue"]  # and coalesced
-    row = rt.db.connection().execute("SELECT params_json FROM jobs WHERE status='queued'").fetchone()
-    assert json.loads(row["params_json"]) == {"name": "default", "when_due": True}
+    assert queued(rt) == ["cert.issue", "cert.issue", "edge.apply"]  # coalesced per host
+    assert cert_queued(rt) == [
+        {"name": "appsso.example.com", "when_due": True},
+        {"name": "stackhull.example.com", "when_due": True},
+    ]
 
 
-def test_the_hook_stays_quiet_when_a_wildcard_covers_the_host(rt, accepting):
+def test_the_hook_queues_host_certificates_even_when_the_legacy_wildcard_covers_the_host(rt, accepting):
     seed(rt, ("stackhull.example.com", "*.example.com"))
     add_app(rt, "appsso")
     on_edge_applied(rt)
-    assert queued(rt) == []
+    assert queued(rt) == ["cert.issue", "cert.issue", "edge.apply"]
+    assert [p["name"] for p in cert_queued(rt)] == ["appsso.example.com", "stackhull.example.com"]
 
 
 def test_the_hook_queues_for_an_uncovered_external_route_only_when_it_is_served(rt, accepting):
@@ -333,10 +343,10 @@ def test_the_hook_queues_for_an_uncovered_external_route_only_when_it_is_served(
     with rt.db.transaction() as conn:  # a row that no longer validates is not served either
         conn.execute("INSERT INTO external_routes VALUES ('bad', 'http://127.0.0.1', 1, 'sso', 1, 'operator', 'x', 'x')")
     on_edge_applied(rt)
-    assert queued(rt) == []
+    assert [p["name"] for p in cert_queued(rt)] == ["stackhull.example.com"]
     external_routes.create_route(rt, "router", "http://192.0.2.10", trigger=False)
     on_edge_applied(rt)
-    assert queued(rt) == ["cert.issue"]
+    assert [p["name"] for p in cert_queued(rt)] == ["stackhull.example.com", "router.example.com"]
 
 
 def test_the_hook_is_registered_and_queues_nothing_without_a_daemon(rt):
@@ -446,10 +456,10 @@ def test_a_failed_lock_wait_keeps_the_issued_certificate(rt, monkeypatch):
     monkeypatch.setattr(swap, "locked", failing_lock(LockBusy("edge is held")))
     job = run(rt)
     assert job.status == "failed" and CertStore(rt).has_issued("default")
-    assert jobs.in_backoff(rt) and daily_check(rt) is None  # a recorded failure backs off, bundle or not
+    assert jobs.in_backoff(rt)  # a recorded failure backs off, bundle or not
     assert not jobs.in_backoff(rt, now=datetime.now(UTC) + timedelta(hours=25))
     monkeypatch.setattr(swap, "locked", real_locked)
-    assert run(rt).status == "succeeded" and len(rt.docker.lego_runs) == 1
+    assert run(rt).status == "succeeded" and len(rt.docker.lego_runs) == 1  # no new order: the staged one is used
 
 
 def test_a_death_in_the_lock_wait_is_swapped_after_start_without_a_new_order(rt, monkeypatch):
@@ -486,11 +496,15 @@ def test_the_start_hook_queues_nothing_without_a_staged_certificate(rt):
 
 
 def test_the_daily_check_queues_a_staged_certificate_that_is_not_due(rt, monkeypatch):
-    seed(rt, staging=True)
+    store = CertStore(rt)
+    store.sync_hosts()  # the panel host row
+    name = "stackhull.example.com"
+    seed(rt, NAMES, staging=True, name=name)
     assert daily_check(rt) is None  # nothing due
     crt, key = throwaway_bundle(NAMES)
-    CertStore(rt).stage_issued("default", crt, key, {"staging": True})
+    store.stage_issued(name, crt, key, {"staging": True})
     assert daily_check(rt) is not None
+    assert [p["name"] for p in cert_queued(rt)] == [name]
 
 
 @pytest.mark.parametrize("bad", ["mismatched key", "expired", "other staging", "names missing"])
@@ -631,7 +645,7 @@ def test_unfinished_issue_engages_the_backoff(rt, monkeypatch):
         conn.execute("UPDATE jobs SET status='interrupted' WHERE status='running'")
     row = CertStore(rt).row()
     assert row["last_error"] == jobs.UNFINISHED and row["last_attempt_at"]
-    assert jobs.in_backoff(rt) and daily_check(rt) is None
+    assert jobs.in_backoff(rt)
     monkeypatch.setattr(jobs, "run_lego", real)
     assert run(rt).status == "succeeded"  # a manual issue ignores the backoff
     row = CertStore(rt).row()
@@ -652,7 +666,8 @@ def test_an_issue_in_flight_is_not_a_failure_and_a_new_host_still_queues(rt, mon
     monkeypatch.setattr(jobs, "run_lego", lego)
     assert run(rt).status == "succeeded"
     assert seen == [(jobs.UNFINISHED, False)]
-    assert queued(rt) == ["cert.issue"]  # the new host gets its own issue, not a 24 h wait
+    assert queued(rt) == ["cert.issue", "cert.issue", "edge.apply"]  # each new host gets its own issue, no backoff
+    assert [p["name"] for p in cert_queued(rt)] == ["appsso.example.com", "stackhull.example.com"]
 
 
 def test_a_due_only_issue_with_nothing_due_clears_an_unfinished_marker(rt):

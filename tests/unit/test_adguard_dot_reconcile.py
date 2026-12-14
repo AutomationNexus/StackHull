@@ -162,11 +162,12 @@ def test_no_domain_or_another_exposure_waits(rt):
 # -- the sequence --------------------------------------------------------------------------------------------
 
 
-def test_the_sequence_wildcard_issue_consumer_then_waits_for_tls(rt):
+def test_the_sequence_host_cert_issue_consumer_then_waits_for_tls(rt):
     fresh(rt)
     assert dot.reconcile(rt) == "issuing"
-    assert rt.settings.certs.wildcard and rt.settings.certs.challenge == "dns01_cloudflare"
-    assert rt.box["issued"] == [("default", "system", True)]
+    # per-host mode: the AdGuard host certificate carries the nested wildcard; certs.wildcard is untouched
+    assert not rt.settings.certs.wildcard and rt.settings.certs.challenge == "dns01_cloudflare"
+    assert rt.box["issued"] == [("adguard.example.com", "system", True)]
     assert [r.action for r in rows(rt)] == [dot.WILDCARD]
     rt.box["due"] = None  # the certificate was issued
     assert dot.reconcile(rt) == "attaching"
@@ -283,20 +284,39 @@ def test_a_hand_rebind_is_warned_about_the_same_way(rt):
     assert res is not None and res.status == "warn" and res.data == {"state": "allowlist"}
 
 
-@pytest.mark.parametrize("undo", ["wildcard", "consumer"])
-def test_an_operator_undoing_an_earlier_step_stops_the_sequence(rt, undo):
+def test_an_operator_undoing_the_consumer_step_stops_the_sequence(rt):
     fresh(rt)
     dot.reconcile(rt)
     rt.box["due"] = None
     assert dot.reconcile(rt) == "attaching"
-    if undo == "wildcard":
-        rt.store.update("certs", {"wildcard": False}, actor="operator")
-    else:
-        rt.store.update("certs", {"consumers": []}, actor="operator")
+    rt.store.update("certs", {"consumers": []}, actor="operator")
     assert dot.reconcile(rt) == "stopped" and dot.reconcile(rt) == "stopped"
     stopped = [r for r in rows(rt) if r.action == dot.STOPPED]
-    assert len(stopped) == 1 and stopped[0].detail == {"reason": f"{undo}_{'off' if undo == 'wildcard' else 'removed'}"}
+    assert len(stopped) == 1 and stopped[0].detail == {"reason": "consumer_removed"}
     assert rt.run.jobs == [] and doctor(rt) is None
+
+
+def test_wildcard_off_does_not_stop_the_sequence_in_host_mode(rt):
+    fresh(rt)
+    dot.reconcile(rt)
+    rt.box["due"] = None
+    assert dot.reconcile(rt) == "attaching"
+    rt.store.update("certs", {"wildcard": False}, actor="operator")
+    assert dot.reconcile(rt) == "tls_pending"  # the host certificate does not follow certs.wildcard
+    assert [r for r in rows(rt) if r.action == dot.STOPPED] == []
+
+
+def test_the_legacy_default_branch_still_flips_the_wildcard_and_stops_when_undone(rt, monkeypatch):
+    fresh(rt)
+    monkeypatch.setattr(dot, "_host_cert", lambda rt_, store, dom: dot.DEFAULT)  # no AdGuard host row
+    assert dot.reconcile(rt) == "issuing"
+    assert rt.settings.certs.wildcard and rt.box["issued"] == [("default", "system", True)]
+    rt.box["due"] = None
+    assert dot.reconcile(rt) == "attaching"
+    rt.store.update("certs", {"wildcard": False}, actor="operator")
+    assert dot.reconcile(rt) == "stopped"
+    stopped = [r for r in rows(rt) if r.action == dot.STOPPED]
+    assert len(stopped) == 1 and stopped[0].detail == {"reason": "wildcard_off"}
 
 
 def test_a_port_clash_blocks_with_field_names_only_and_is_recorded_once(rt):
@@ -521,11 +541,11 @@ def test_issue_backoff_waits_and_the_doctor_warns(rt):
     fresh(rt)
     rt.box["backoff"] = True
     assert dot.reconcile(rt) == "issue_backoff" and rt.box["issued"] == []
-    assert rt.settings.certs.wildcard  # the wildcard step itself ran
+    assert not rt.settings.certs.wildcard  # host mode: no wildcard flip
     res = doctor(rt)
     assert res.status == "warn" and res.data == {"state": "issue_backoff"}
     rt.box["backoff"] = False
-    assert dot.reconcile(rt) == "issuing" and rt.box["issued"] == [("default", "system", True)]
+    assert dot.reconcile(rt) == "issuing" and rt.box["issued"] == [("adguard.example.com", "system", True)]
 
 
 def test_a_missing_yaml_is_no_count_and_no_bind(rt):

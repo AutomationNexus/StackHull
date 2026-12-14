@@ -59,6 +59,15 @@ def test_http01_with_another_http_port_fails(rt):
     assert "certs.http_port" in [r.id for r in by(run(rt, {NAMES[0]: ["93.184.216.34"]}), "fail")]
 
 
+def test_a_stale_wildcard_setting_does_not_block_http01_for_a_host_certificate(rt):
+    certs = rt.settings.certs.model_copy(update={"wildcard": True})
+    rt.settings = rt.settings.model_copy(update={"certs": certs})
+    res = run(rt, {NAMES[0]: ["93.184.216.34"]}, names=("media.example.com",))
+    assert "certs.challenge" not in [r.id for r in by(res, "fail")]
+    res = run(rt, {"*.example.com": ["93.184.216.34"]}, names=("*.example.com",))
+    assert "A wildcard needs the DNS-01 challenge." in [r.summary for r in by(res, "fail")]
+
+
 def test_the_self_probe_leaves_the_challenge_path_owned_by_lego(rt, monkeypatch):
     # A root-owned .well-known/acme-challenge makes real lego fail: "permission denied" (orch review #260).
     owners = []

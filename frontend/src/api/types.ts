@@ -5128,6 +5128,12 @@ export interface components {
             days_left: number | null;
             /** Issuer */
             issuer: string | null;
+            /**
+             * Kind
+             * @default named
+             * @enum {string}
+             */
+            kind: "named" | "host";
             /** Last Error */
             last_error: string | null;
             /** Name */

@@ -1752,6 +1752,15 @@
             ],
             "title": "Issuer"
           },
+          "kind": {
+            "default": "named",
+            "enum": [
+              "named",
+              "host"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "last_error": {
             "anyOf": [
               {

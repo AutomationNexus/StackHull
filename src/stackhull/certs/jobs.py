@@ -63,13 +63,18 @@ def required_names(rt: Any, name: str = DEFAULT) -> tuple[str, ...]:
 def needs_issue(rt: Any, name: str = DEFAULT, now: datetime | None = None) -> str | None:
     """Return why certificate ``name`` must be (re)issued, or None when it is fine."""
     s = rt.settings
-    spec = CertStore(rt).spec(name)
-    if name == DEFAULT and not s.edge.domain:
-        return None  # it follows edge.domain; without one there is nothing to ask for
-    if not spec.base_domain:
-        return f"{name} has no base domain"
     store = CertStore(rt)
     row = store.row(name)
+    if name == DEFAULT:
+        if not s.edge.domain:
+            return None  # it follows edge.domain; without one there is nothing to ask for
+        if store.uses_host_certs():
+            return None  # per-host mode: the legacy default fallback is no longer desired
+    if row is not None and row["kind"] == "host" and not s.edge.domain:
+        return None  # a host certificate follows edge.domain
+    spec = store.spec(name)
+    if not spec.base_domain:
+        return f"{name} has no base domain"
     if store.active(name) is None or row is None:
         return "no certificate is referenced"
     left = datetime.fromisoformat(row["not_after"].replace("Z", "+00:00")) - (now or datetime.now(UTC))
@@ -151,6 +156,8 @@ def daily_check(rt: Any) -> int | None:
         log.info("certificate %s serves a valid version; status restored to active", name)
     queued = None
     store = CertStore(rt)
+    if store.sync_hosts():  # per-host rows follow the installed apps, panel and routes
+        edge.trigger_apply(rt)
     for name in all_names(rt):
         if not required_names(rt, name):
             continue
@@ -182,12 +189,33 @@ def on_edge_applied(rt: Any) -> None:
     if runner is None or not runner.accepting or not rt.settings.certs.challenge:
         return
     store = CertStore(rt)
+    if store.sync_hosts():
+        edge.trigger_apply(rt)
+    active = store.active_all()
+    if not active:
+        return  # the first certificate is the operator's choice (wizard, settings, daily check)
     for name in sorted(r["name"] for r in store.rows()):  # deterministic: a deadlock is not a style issue
         row = store.row(name)
-        if in_backoff(rt, name) or not row or row["version"] <= 0:
-            continue  # the first certificate is the operator's choice (wizard, settings, daily check)
+        if in_backoff(rt, name) or not row:
+            continue
+        if row["kind"] == "named" and row["version"] <= 0:
+            continue  # operator-created named certs: no auto issue
         if any(not covers(json.loads(row["domains_json"]), n) for n in required_names(rt, name)):
             queue_issue(rt, name, "system", when_due=True)
+
+
+def start_host_migration(rt: Any) -> None:
+    """Startup hook: create the per-host rows and queue the edge apply that renders them.
+
+    The apply's ``on_edge_applied`` hook then queues the certificates the host needs; the legacy
+    ``default`` row stays as fallback until every host certificate serves.
+    """
+    try:
+        store = CertStore(rt)
+        if store.sync_hosts():
+            edge.trigger_apply(rt)
+    except Exception:
+        log.exception("queueing the per-host certificate migration failed")
 
 
 class _Uncancellable:

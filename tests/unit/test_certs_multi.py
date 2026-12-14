@@ -81,12 +81,13 @@ def test_migration_0620_is_additive_on_a_database_at_0350(tmp_path):
             "3,'active',0,'2026-10-01T00:00:00Z')",
             (json.dumps(["stackhull.example.com"]),),
         )
-    assert db.migrate() == [490, 530, 540, 620, 670, 1590, 1870, 1890, 1900, 1920, 1960, 1980, 2000, 2010, 2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170, 2180, 2190]
+    assert db.migrate() == [490, 530, 540, 620, 670, 1590, 1870, 1890, 1900, 1920, 1960, 1980, 2000, 2010, 2020, 2030, 2040, 2050, 2051, 2060, 2061, 2062, 2063, 2070, 2080, 2090, 2100, 2110, 2120, 2130, 2140, 2150, 2160, 2170, 2180, 2190, 2200]
     conn = db.connection()
     row = dict(conn.execute("SELECT * FROM certs WHERE name='default'").fetchone())  # no row rewritten
     assert (row["domains_json"], row["challenge"], row["version"]) == (
         json.dumps(["stackhull.example.com"]), "http01", 3)
     assert (row["base_domain"], row["wildcard"], row["provider_ref"]) == (None, None, None)
+    assert row["kind"] == "named"  # migration 2200: existing rows stay named certificates
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert "cert_assignments" in tables
     db.close()
@@ -139,7 +140,8 @@ def test_the_daily_check_queues_each_due_cert_in_sorted_name_order(rt):
     certstore.assign("appsso", "web")
     certstore.assign("appown", "blog")
     assert daily_check(rt) is not None
-    assert [p["name"] for p in queued(rt)] == ["blog", "default", "web"]  # deterministic, alphabetical
+    # deterministic, alphabetical; the panel host certificate joins the named certificates
+    assert [p["name"] for p in queued(rt)] == ["blog", "stackhull.example.com", "web"]
     assert all(p["when_due"] for p in queued(rt))
     locks = core_jobs._KINDS["cert.issue"].locks  # each job declares only its own cert:<name>
     assert locks({"name": "web"}, rt) == ["cert:web"]
@@ -151,8 +153,9 @@ def test_a_named_certificate_with_no_names_is_never_queued(rt):
     CertStore(rt).add("empty", "empty.example.com")
     seed(rt, "empty", ["empty.example.com"])  # active, but no installed app is assigned to it
     assert jobs.needs_issue(rt, "empty") == "empty has no names to issue"
-    assert daily_check(rt) is not None  # default is still due
-    assert [p["name"] for p in queued(rt)] == [DEFAULT]
+    assert daily_check(rt) is not None  # the panel host certificate is due
+    assert jobs.needs_issue(rt, DEFAULT) is None  # per-host mode: default is no longer desired
+    assert [p["name"] for p in queued(rt)] == ["stackhull.example.com"]
 
 
 def test_the_hook_queues_each_uncovered_cert_once(rt, accepting):
@@ -166,7 +169,8 @@ def test_the_hook_queues_each_uncovered_cert_once(rt, accepting):
     certstore.assign("appown", "web")  # installs a name the active version does not carry
     on_edge_applied(rt)
     on_edge_applied(rt)  # the queued job already does the work: no second row
-    assert [p["name"] for p in queued(rt)] == ["web"]  # default has no row: not the hook's job
+    # the panel host certificate also queues; default has no row: not the hook's job
+    assert [p["name"] for p in queued(rt)] == ["stackhull.example.com", "web"]
 
 
 def test_an_assignment_that_leaves_a_cert_short_of_a_name_marks_it_due(rt):

@@ -14,7 +14,8 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 const cert = (over = {}) => ({
-  name: 'default', names: ['hull.example.com'], challenge: 'http01', issuer: 'Staging CA', staging: true,
+  name: 'default', names: ['hull.example.com'], challenge: 'http01', issuer: 'Staging CA', kind: 'named',
+  staging: true,
   serial: '01', not_after: '2027-01-10T00:00:00Z', days_left: 87, version: 2, status: 'active', last_error: null, ...over,
 })
 const routes = (certs = [cert()], backoff = false) => ({

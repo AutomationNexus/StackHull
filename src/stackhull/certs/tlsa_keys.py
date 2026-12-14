@@ -210,12 +210,20 @@ def served_key(rt: Any, name: str) -> Any | None:
     """
     store = CertStore(rt)
     n = store.active(name)
+    fallback = False
     if n is None:
-        return None
+        row = store.row(name)
+        if row is not None and row["kind"] == "host" and store.uses_host_certs():
+            # migration: the host cert is not issued yet, Stalwart still serves the legacy default key
+            n = store.active("default")
+            fallback = n is not None
+        if n is None:
+            return None
     try:
-        return _load((store.version_dir(name, n) / "privkey.pem").read_bytes())
+        return _load((store.version_dir(name if not fallback else "default", n) / "privkey.pem").read_bytes())
     except (OSError, ValueError, TypeError):
-        raise TlsaKeyError(f"the served key of certificate {name} (v{n}) is not readable") from None
+        which = "default" if fallback else name
+        raise TlsaKeyError(f"the served key of certificate {which} (v{n}) is not readable") from None
 
 
 def current_key(rt: Any, name: str) -> Any | None:

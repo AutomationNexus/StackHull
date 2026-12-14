@@ -5,7 +5,7 @@ import type { Schemas } from '../../api/client'
 import { certLevel, soonest } from './cert'
 
 const cert = (over: Partial<Schemas['CertOut']> = {}): Schemas['CertOut'] => ({
-  base_domain: null, challenge: null, days_left: 60, issuer: null, last_error: null, name: 'default',
+  base_domain: null, challenge: null, days_left: 60, issuer: null, kind: 'named', last_error: null, name: 'default',
   names: ['a.example.com'], not_after: null, serial: null, staging: false, status: 'active', version: 1,
   wildcard: false, ...over,
 })
