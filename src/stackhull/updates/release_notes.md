@@ -4,6 +4,15 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 1.6.0
+
+- New: `hull federation` commands to inspect or set the role and site, mint and store spoke tokens, manage the hub's sites and run a log pull - tokens are read from stdin or with echo off, never from the command line.
+- New: `hull setup --role standalone|hub|spoke --site-id <slug>` sets the federation identity during headless setup.
+- New: setup wizard Role step - pick Standalone, Hub or Spoke; add a first site on the hub, or mint and copy a token on a spoke.
+- New: notification titles are prefixed with the site name or id (`[Name]`) so mail from several installs is easy to tell apart.
+- New: Settings, Federation shows a Get started checklist, and Fleet empty states link to it.
+- Changed: doctor federation checks name the next command to run.
+
 ## 1.5.0
 
 - New: Settings, Federation - set the host role (off, hub or spoke), the hub's site roster and each site's bearer token; a spoke serves its metrics and recent logs to that token only while federation is on.
