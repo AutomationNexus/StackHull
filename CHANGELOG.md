@@ -6,6 +6,35 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-14
+
+The federation onboarding release: a hub and a spoke can be set up from the wizard or from the CLI
+without opening Settings, and notification titles carry the site identity so mail from several
+installs is easy to tell apart.
+
+### Added
+
+- `hull federation` command group: `status` (role, site, roster and live fleet state), `role off|hub|spoke`,
+  `token mint [--json]`, `site list|add|set|token|rm` and `logs run`. Tokens are read from stdin or asked
+  for with echo off, validated before any write and registered for redaction; they are never taken from
+  the command line or printed back by the CLI.
+- `hull setup --role standalone|hub|spoke --site-id <slug> [--site-name <name>]` sets the federation role
+  and the site identity during headless setup and asks the running daemon to queue a links sync.
+- Notification titles (daemon events and test sends) are prefixed with the site identity - `[Name]` or
+  `[id]` - when the install has a site name or id.
+- Setup wizard: a Role step between Domain and certs and Updates, with Standalone, Hub and Spoke cards.
+  A hub can add its first site and token; a spoke can mint a token, copy it and is told to paste it on
+  the hub.
+- Settings, Federation: a Get started checklist that shows which setup steps remain and refreshes after
+  a token is saved or removed; the site-settings error is shown next to it.
+- Fleet and Settings, Federation empty states link to the next step.
+
+### Changed
+
+- Doctor federation checks now name the exact next command.
+- Settings, Federation fetches the fleet once and shares it between the checklist and the site form.
+- Docs: federation quickstart "Connect two sites in 5 minutes" and the `hull federation` reference.
+
 ## [1.5.0] - 2026-12-14
 
 The central observe release: sites stay independent StackHull installs, and a host given the hub role adds a read-only view of the sites it lists - a Fleet page fed by each spoke's metrics and recent logs. There is no database migration for existing hosts beyond the new federation cursor table.
