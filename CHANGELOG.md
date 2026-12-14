@@ -6,6 +6,10 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-14
+
+The central observe release: sites stay independent StackHull installs, and a host given the hub role adds a read-only view of the sites it lists - a Fleet page fed by each spoke's metrics and recent logs. There is no database migration for existing hosts beyond the new federation cursor table.
+
 ### Added
 
 - Federation (Central Observe): sites remain independent StackHull installs, and a host given the hub
