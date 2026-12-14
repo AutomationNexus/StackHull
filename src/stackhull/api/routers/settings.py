@@ -4,6 +4,7 @@ No ``from __future__ import annotations`` here: the per-group routes are built i
 FastAPI must see their model classes as real annotations, not strings.
 """
 
+import logging
 from typing import Annotated, Any, Optional
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -29,6 +30,7 @@ from stackhull.storage.ownership import Budget, Chown
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
+log = logging.getLogger(__name__)
 # the route walk in tests/unit/test_reauth.py checks the tag against the dependency, so they travel together
 _SENSITIVE: dict[str, Any] = {"dependencies": [Depends(require_recent_reauth)], "openapi_extra": {"x-sensitive": True}}
 
@@ -175,6 +177,20 @@ def _media_apply(rt: Any, old: Any) -> dict[str, list[str]]:
         raise ApiError(ErrorCode.CONFLICT, str(exc)) from None
 
 
+def _request_federation_sync(rt: Any) -> None:
+    """Queue a links sync after a federation change; a failure here never fails the settings write.
+
+    The sync is what writes (or removes) a hub's Prometheus scrape files, so a role or site change is
+    applied at once instead of at the nightly sync.
+    """
+    try:
+        from stackhull.links import reconcile  # inside: links imports lifecycle
+
+        reconcile.request_sync(rt, actor="operator")
+    except Exception as exc:  # a queued sync is a convenience; the settings write already succeeded
+        log.warning("federation change not synced now: %s", type(exc).__name__)
+
+
 RESPONSES = {name: _response_model(name, m) for name, m in GROUPS.items()}
 PUT_RESPONSES = {name: _response_model(name, m, put=True) for name, m in GROUPS.items()}
 PATCHES = {name: _patch_model(m) for name, m in GROUPS.items()}
@@ -246,6 +262,8 @@ def _routes(group: str) -> None:
         extra = _media_apply(rt, current) if group == "media" and (
             list(current.categories), list(current.libraries)) != (
             list(rt.settings.media.categories), list(rt.settings.media.libraries)) else {}  # fmt: skip
+        if group == "federation" and rt.store.get(group).model_dump() != now:
+            _request_federation_sync(rt)  # a hub's scrape files follow the new role or site list
         return {**_group_out(rt, group), **extra}
 
     read.__doc__, write.__doc__ = f"Return the {group} group.", f"Patch the {group} group."

@@ -16,11 +16,13 @@ import { NotFound } from './pages/NotFound'
 // in the entry chunk: it is where an anonymous visitor lands, so it needs no extra round trip for code.
 const Dashboard = lazyPage(() => import('./pages/Dashboard'), 'Dashboard')
 const Attention = lazyPage(() => import('./pages/Attention'), 'Attention')
+const Fleet = lazyPage(() => import('./pages/Fleet'), 'Fleet')
 const Wizard = lazyPage(() => import('./pages/setup/Wizard'), 'Wizard')
 const InstalledApps = lazyPage(() => import('./pages/apps/InstalledApps'), 'InstalledApps')
 const AppDetail = lazyPage(() => import('./pages/apps/AppDetail'), 'AppDetail')
 const Auth = lazyPage(() => import('./pages/settings/Auth'), 'Auth')
 const Site = lazyPage(() => import('./pages/settings/Site'), 'Site')
+const Federation = lazyPage(() => import('./pages/settings/Federation'), 'Federation')
 const DomainCerts = lazyPage(() => import('./pages/settings/DomainCerts'), 'DomainCerts')
 const Dns = lazyPage(() => import('./pages/settings/Dns'), 'Dns')
 const ExternalRoutes = lazyPage(() => import('./pages/settings/ExternalRoutes'), 'ExternalRoutes')
@@ -81,6 +83,7 @@ export function App() {
         <Route element={<PageBoundary />}>
           <Route index element={<Dashboard />} />
           <Route path="attention" element={<Attention />} />
+          <Route path="fleet" element={<Fleet />} />
           <Route path="store" element={<Store />} />
           <Route path="store/custom/:id" element={<CustomAppForm />} />
           <Route path="settings/general" element={<General />} />
@@ -94,6 +97,7 @@ export function App() {
           <Route path="settings/notifications" element={<Notifications />} />
           <Route path="settings/auth" element={<Auth />} />
           <Route path="settings/site" element={<Site />} />
+          <Route path="settings/federation" element={<Federation />} />
           <Route path="settings/updates" element={<Updates />} />
           <Route path="settings/backups" element={<Backups />} />
           <Route path="settings/registries" element={<Registries />} />

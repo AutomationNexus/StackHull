@@ -25,6 +25,8 @@ PUBLIC_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("POST", "/api/auth/login"), ("POST", "/api/auth/login/totp"),  # needs the challenge cookie
     ("GET", "/api/auth/verify"),
     ("GET", "/.well-known/acme-challenge/{token}"),
+    ("GET", "/api/federation/metrics"),  # authenticates itself with the federation bearer, like /api/metrics
+    ("GET", "/api/federation/logs"),  # the same bearer and role gate as the metrics route
 })
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
@@ -53,6 +55,7 @@ class TokenCache:
 
 SCRAPE_SECRET = "metrics_scrape_token"  # the SecretStore name (links/daemon_scrape.py); valid for one route only
 SCRAPE_ROUTE = ("GET", "/api/metrics")
+FEDERATION_SECRET = "federation-token"  # this site's bearer for /api/federation/metrics
 
 
 class ScrapeTokenCache(TokenCache):
@@ -69,6 +72,18 @@ class ScrapeTokenCache(TokenCache):
         if value and value != before:
             register_secret_value(value.decode("utf-8", "replace"))
         return value
+
+
+class FederationTokenCache(ScrapeTokenCache):
+    """Cache this site's federation bearer from ``secrets/federation-token``, like a scrape token.
+
+    The route that accepts it does its own constant-time compare; this cache only keeps the file's
+    value current (and registers it with the redactor) without a read per request.
+    """
+
+    def __init__(self, paths: Any) -> None:
+        super().__init__(paths)
+        self._path = paths.secrets / FEDERATION_SECRET
 
 
 def _scrape_ok(request: Request) -> bool:
@@ -97,6 +112,7 @@ def bind_runtime(app: FastAPI, runtime: Any) -> None:
     app.state.runtime = runtime
     app.state.token_cache = TokenCache(runtime.paths)
     app.state.scrape_cache = ScrapeTokenCache(runtime.paths)
+    app.state.federation_cache = FederationTokenCache(runtime.paths)
     app.state.limiter.bind(runtime.db)  # the lockout survives a restart (login_limit, migration 2063)
     set_peer_source(lambda: _edge_peers(runtime))
     policy = app.state.host_policy

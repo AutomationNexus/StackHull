@@ -11,6 +11,7 @@ from collections.abc import Callable
 from datetime import time
 from pathlib import Path, PurePosixPath
 from typing import Annotated, Any, Literal, Self
+from urllib.parse import urlsplit
 
 from pydantic import (
     AfterValidator,
@@ -456,6 +457,80 @@ class SiteSettings(_Group):
         return self
 
 
+FEDERATION_SITES_MAX = 50  # a hub's fleet list stays bounded: one fetch each per view
+
+
+def _federation_target(value: str) -> str:
+    """Validate a spoke's base URL: http(s), a host, an optional port, and nothing else.
+
+    The fleet fetch appends ``/api/federation/metrics`` itself, so a path, query, fragment or
+    embedded credentials would either be lost or send the bearer somewhere else; refuse them here.
+    """
+    text = value.strip()
+    try:
+        parts = urlsplit(text)
+        _ = parts.port  # accessing it validates the port (ValueError on a bad or out-of-range one)
+    except ValueError:
+        raise ValueError("must be a valid http:// or https:// URL") from None
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("must be an http:// or https:// URL with a host")
+    if parts.username is not None or parts.password is not None:
+        raise ValueError("must not carry a username or password")
+    if parts.path not in ("", "/") or parts.query or parts.fragment:
+        raise ValueError("must be a host URL with no path, query or fragment")
+    return text.rstrip("/")  # a base URL, so appending the metrics path never doubles a slash
+
+
+class FederationSite(_Group):
+    """One site a hub polls; its token lives in ``secrets/federation-<id>``, never in settings."""
+
+    id: str  # the slug the spoke reports in ``site_info``, and the token name's suffix
+    name: str  # what an operator reads in the fleet view; plain text, never a URL
+    target: str  # the spoke's base URL, reached through its own edge
+    enabled: bool = True
+
+    @field_validator("id")
+    @classmethod
+    def _id(cls, v: str) -> str:
+        v = v.strip().lower()
+        if not _SITE_ID.fullmatch(v):
+            raise ValueError("must be 1-32 lowercase letters, digits or interior hyphens")
+        return v
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        v = v.strip()
+        if not v or len(v) > 64:
+            raise ValueError("must be 1-64 characters")
+        if any(ch < " " or ch == "\x7f" for ch in v):
+            raise ValueError("must not contain control characters")
+        return v
+
+    @field_validator("target")
+    @classmethod
+    def _target(cls, v: str) -> str:
+        return _federation_target(v)
+
+
+class FederationSettings(_Group):
+    """Independent-site federation: off by default, a hub lists the spokes it polls, a spoke serves one token."""
+
+    role: Literal["off", "hub", "spoke"] = "off"
+    sites: list[FederationSite] = Field(default_factory=list)  # only a hub has sites
+    scrape_interval_s: int = Field(60, ge=15, le=3600)  # a stale reading is 3x this old
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.role != "hub" and self.sites:
+            raise ValueError("only a hub lists federation sites")
+        if len(self.sites) > FEDERATION_SITES_MAX:
+            raise ValueError(f"at most {FEDERATION_SITES_MAX} federation sites")
+        ids = [site.id for site in self.sites]
+        if len(set(ids)) != len(ids):
+            raise ValueError("federation sites: ids must be unique")
+        return self
+
 
 GROUPS: dict[str, type[_Group]] = {
     "general": GeneralSettings,
@@ -470,6 +545,7 @@ GROUPS: dict[str, type[_Group]] = {
     "registries": RegistriesSettings,
     "dns": DnsSettings,
     "site": SiteSettings,
+    "federation": FederationSettings,
 }
 
 
@@ -488,6 +564,7 @@ class Settings(_Group):
     registries: RegistriesSettings = RegistriesSettings()
     dns: DnsSettings = DnsSettings()
     site: SiteSettings = SiteSettings()
+    federation: FederationSettings = FederationSettings()
 
 
 CAPS: dict[str, dict[str, int]] = {"auth": AUTH_CAPS}

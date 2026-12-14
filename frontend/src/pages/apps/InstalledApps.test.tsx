@@ -14,9 +14,9 @@ const app = (id: string, name: string, state: string, extra: Record<string, unkn
 })
 const LIST = { apps: [app('plex', 'Plex', 'running', { url: 'https://plex.example.com' }), app('radarr', 'Radarr', 'stopped')] }
 
-test('Apps comes right after Dashboard and Needs attention in the nav', () => {
-  expect(NAV.slice(0, 3).map((n) => [n.path, n.label])).toEqual([
-    ['/', 'Dashboard'], ['/attention', 'Needs attention'], ['/apps', 'Installed'],
+test('Apps is the first Apps-section entry, right after the Overview destinations', () => {
+  expect(NAV.slice(0, 4).map((n) => [n.path, n.label])).toEqual([
+    ['/', 'Dashboard'], ['/attention', 'Needs attention'], ['/fleet', 'Fleet'], ['/apps', 'Installed'],
   ])
 })
 

@@ -121,6 +121,8 @@ def _classify() -> None:
         Entry("external_route_takeovers", "owned", "closed rows older than the 7-day undo window",
               owner="lifecycle/route_takeover.py"),
         Entry("external_routes", "permanent", "one row per external route"),
+        Entry("federation_cursors", "permanent",
+              "one row per site; the hub's log cursor; a removed site's row is dropped"),
         Entry("forward_cells", "bounded", "replaced per target on every forward check"),
         Entry("jobs", "owned",
               "finished rows older than 30 days, never the newest 200; a quiet kind's succeeded "

@@ -247,6 +247,9 @@
           "edge": {
             "$ref": "#/components/schemas/EdgeSettingsResponse"
           },
+          "federation": {
+            "$ref": "#/components/schemas/FederationSettingsResponse"
+          },
           "general": {
             "$ref": "#/components/schemas/GeneralSettingsResponse"
           },
@@ -281,7 +284,8 @@
           "backups",
           "registries",
           "dns",
-          "site"
+          "site",
+          "federation"
         ],
         "title": "AllSettings",
         "type": "object"
@@ -6335,6 +6339,221 @@
         "title": "ExtraPreview",
         "type": "object"
       },
+      "FederationLogsQueued": {
+        "description": "The answer to an operator's kick of the log pull; ``job_id`` is absent when one is already live.",
+        "properties": {
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "queued": {
+            "title": "Queued",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "queued"
+        ],
+        "title": "FederationLogsQueued",
+        "type": "object"
+      },
+      "FederationSettings": {
+        "additionalProperties": false,
+        "description": "Independent-site federation: off by default, a hub lists the spokes it polls, a spoke serves one token.",
+        "properties": {
+          "role": {
+            "default": "off",
+            "enum": [
+              "off",
+              "hub",
+              "spoke"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "scrape_interval_s": {
+            "default": 60,
+            "maximum": 3600.0,
+            "minimum": 15.0,
+            "title": "Scrape Interval S",
+            "type": "integer"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/FederationSite"
+            },
+            "title": "Sites",
+            "type": "array"
+          }
+        },
+        "title": "FederationSettings",
+        "type": "object"
+      },
+      "FederationSettingsPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "hub",
+                  "spoke"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "scrape_interval_s": {
+            "anyOf": [
+              {
+                "maximum": 3600.0,
+                "minimum": 15.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scrape Interval S"
+          },
+          "sites": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FederationSite"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sites"
+          }
+        },
+        "title": "FederationSettingsPatch",
+        "type": "object"
+      },
+      "FederationSettingsResponse": {
+        "properties": {
+          "read_only": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Read Only",
+            "type": "array"
+          },
+          "read_only_reasons": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Read Only Reasons",
+            "type": "object"
+          },
+          "values": {
+            "$ref": "#/components/schemas/FederationSettings"
+          }
+        },
+        "required": [
+          "values",
+          "read_only"
+        ],
+        "title": "FederationSettingsResponse",
+        "type": "object"
+      },
+      "FederationSite": {
+        "additionalProperties": false,
+        "description": "One site a hub polls; its token lives in ``secrets/federation-<id>``, never in settings.",
+        "properties": {
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "target"
+        ],
+        "title": "FederationSite",
+        "type": "object"
+      },
+      "FederationSyncQueued": {
+        "description": "The answer to a requested federation scrape sync; a queued sync makes a second one redundant.",
+        "properties": {
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "queued": {
+            "title": "Queued",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "queued"
+        ],
+        "title": "FederationSyncQueued",
+        "type": "object"
+      },
+      "FederationTokenStatus": {
+        "description": "Whether a token exists; the value itself is never returned by a read.",
+        "properties": {
+          "present": {
+            "title": "Present",
+            "type": "boolean"
+          },
+          "rotated_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rotated Hint"
+          }
+        },
+        "required": [
+          "present"
+        ],
+        "title": "FederationTokenStatus",
+        "type": "object"
+      },
       "FinalizeBody": {
         "additionalProperties": false,
         "description": "``move_panel_port`` writes ``port = 8800`` to ``hull.toml`` (a manager restart is still needed).",
@@ -6413,6 +6632,124 @@
           "message"
         ],
         "title": "FindingOut",
+        "type": "object"
+      },
+      "FleetRow": {
+        "description": "One site in a hub's fleet view.",
+        "properties": {
+          "apps_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apps Total"
+          },
+          "apps_unhealthy": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apps Unhealthy"
+          },
+          "checked_at": {
+            "title": "Checked At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reported_site_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported Site Id"
+          },
+          "site": {
+            "title": "Site",
+            "type": "string"
+          },
+          "stale": {
+            "default": false,
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "stale",
+              "never",
+              "error",
+              "no-token",
+              "disabled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "token_present": {
+            "default": false,
+            "title": "Token Present",
+            "type": "boolean"
+          },
+          "updates_available": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updates Available"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "site",
+          "name",
+          "target",
+          "status",
+          "checked_at"
+        ],
+        "title": "FleetRow",
         "type": "object"
       },
       "ForwardIn": {
@@ -8229,6 +8566,65 @@
           "fifteen"
         ],
         "title": "LoadOut",
+        "type": "object"
+      },
+      "LogItem": {
+        "description": "One log line a spoke exports: its Loki timestamp in nanoseconds, stream labels and capped text.",
+        "properties": {
+          "line": {
+            "title": "Line",
+            "type": "string"
+          },
+          "site": {
+            "default": "",
+            "title": "Site",
+            "type": "string"
+          },
+          "stream": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Stream",
+            "type": "object"
+          },
+          "ts": {
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "line"
+        ],
+        "title": "LogItem",
+        "type": "object"
+      },
+      "LogPage": {
+        "description": "A spoke's bounded answer: at most ``limit`` items and ``LOGS_BODY_MAX`` bytes of text.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LogItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_since": {
+            "title": "Next Since",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "next_since",
+          "truncated"
+        ],
+        "title": "LogPage",
         "type": "object"
       },
       "LoginBody": {
@@ -12974,6 +13370,63 @@
           "read_only"
         ],
         "title": "SiteSettingsResponse",
+        "type": "object"
+      },
+      "SiteTokenDeleted": {
+        "description": "The answer to deleting one site's token; ``removed`` says whether anything existed.",
+        "properties": {
+          "present": {
+            "default": false,
+            "title": "Present",
+            "type": "boolean"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "boolean"
+          },
+          "site": {
+            "title": "Site",
+            "type": "string"
+          }
+        },
+        "required": [
+          "site",
+          "removed"
+        ],
+        "title": "SiteTokenDeleted",
+        "type": "object"
+      },
+      "SiteTokenIn": {
+        "description": "One spoke's bearer as a hub stores it; the value is written to the secret store, never returned.",
+        "properties": {
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "SiteTokenIn",
+        "type": "object"
+      },
+      "SiteTokenStored": {
+        "description": "The answer to storing one site's token; the value itself is never returned.",
+        "properties": {
+          "present": {
+            "default": true,
+            "title": "Present",
+            "type": "boolean"
+          },
+          "site": {
+            "title": "Site",
+            "type": "string"
+          }
+        },
+        "required": [
+          "site"
+        ],
+        "title": "SiteTokenStored",
         "type": "object"
       },
       "StackInstall": {
@@ -19684,6 +20137,293 @@
         "summary": "Update External Route"
       }
     },
+    "/api/federation/fleet": {
+      "get": {
+        "description": "Read every configured site concurrently; enabled sites first, disabled ones marked.\n\nA hub-only view: anything but a hub is a conflict, and the value read from another site is\nnever written back anywhere.",
+        "operationId": "federation_fleet_api_federation_fleet_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FleetRow"
+                  },
+                  "title": "Response Federation Fleet Api Federation Fleet Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Federation Fleet"
+      }
+    },
+    "/api/federation/logs": {
+      "get": {
+        "description": "Export one bounded page of this site's own Loki logs for a hub.\n\nSame bearer, role gate and failure answer as ``/api/federation/metrics``; nothing here writes\nanywhere. A site without Loki installed or running answers ``409 no log store``. Every line is\ncapped and the page stops at ``LOGS_BODY_MAX`` bytes, so a caller can never ask for unbounded\ndata; container environment variables are never part of a label or a line.",
+        "operationId": "federation_logs_api_federation_logs_get",
+        "parameters": [
+          {
+            "description": "ISO-8601 window start; the hub's stored cursor",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO-8601 window start; the hub's stored cursor",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "ISO-8601 window end; defaults to now",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO-8601 window end; defaults to now",
+              "title": "Until"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "maximum": 5000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Federation Logs"
+      }
+    },
+    "/api/federation/logs/run": {
+      "post": {
+        "description": "Queue one hub pull of the fleet's logs; a pull already live makes this one redundant.",
+        "operationId": "federation_logs_run_api_federation_logs_run_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FederationLogsQueued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Federation Logs Run"
+      }
+    },
+    "/api/federation/metrics": {
+      "get": {
+        "description": "Return this site's metrics for a hub: its own bearer, accepted only while federation is on.\n\nUnlike the scrape bearer this is not tied to the loopback listener or a non-edge peer: a hub\nreaches a spoke through the spoke's own edge, so forwarded headers are expected here. The\nanswer never says why a request was refused, and the token is never logged.",
+        "operationId": "federation_metrics_api_federation_metrics_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Federation Metrics"
+      }
+    },
+    "/api/federation/sites/{site_id}/token": {
+      "delete": {
+        "description": "Remove one spoke's stored bearer from this hub; the value is never returned.\n\nDeleting an absent token is not an error: ``removed`` is false and the next fleet read reports\nthat site as ``no-token``.",
+        "operationId": "federation_site_token_delete_api_federation_sites__site_id__token_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "title": "Site Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteTokenDeleted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Federation Site Token Delete"
+      },
+      "put": {
+        "description": "Store one spoke's bearer on this hub; the value is never returned.\n\nThe token is written to the secret store as ``federation-<site id>`` (kind ``api_key``,\nsource ``operator``), so the fleet read and the doctor check find it; a second call rotates it.",
+        "operationId": "federation_site_token_set_api_federation_sites__site_id__token_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "title": "Site Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteTokenIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteTokenStored"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Federation Site Token Set"
+      }
+    },
+    "/api/federation/sync": {
+      "post": {
+        "description": "Queue one links sync so this hub's Prometheus scrapes the fleet now.\n\nOnly a hub with Prometheus installed has scrape files to write; anything else is a conflict. A\nsync already queued makes this one redundant, which is a 200 with ``queued`` false, not an error.",
+        "operationId": "federation_sync_api_federation_sync_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FederationSyncQueued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Federation Sync"
+      }
+    },
+    "/api/federation/token": {
+      "get": {
+        "description": "Report whether this site holds a federation token; never return the token itself.",
+        "operationId": "federation_token_status_api_federation_token_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FederationTokenStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Federation Token Status"
+      },
+      "post": {
+        "description": "Mint this site's federation token and return it once.\n\nThe value is shown only in this answer; afterwards only the secret file holds it and\n``GET /api/federation/token`` reports its presence, never its value.",
+        "operationId": "federation_token_mint_api_federation_token_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Federation Token Mint Api Federation Token Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Federation Token Mint"
+      }
+    },
     "/api/health": {
       "get": {
         "description": "Report liveness; the installed version only to a loopback, token or signed-in caller.",
@@ -21679,6 +22419,62 @@
           }
         },
         "summary": "Put Edge Settings"
+      }
+    },
+    "/api/settings/federation": {
+      "get": {
+        "description": "Return the federation group.",
+        "operationId": "get_federation_settings_api_settings_federation_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FederationSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Federation Settings"
+      },
+      "put": {
+        "description": "Patch the federation group.",
+        "operationId": "put_federation_settings_api_settings_federation_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FederationSettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FederationSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Federation Settings"
       }
     },
     "/api/settings/general": {

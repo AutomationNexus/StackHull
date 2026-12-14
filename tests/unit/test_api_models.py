@@ -37,14 +37,17 @@ NO_MODEL: set[tuple[str, str]] = {
     ("GET", "/api/apps/{app_id}/icon"),  # image bytes
     ("GET", "/api/backups/{set_id}/export"),  # one .tar stream, not JSON
     ("GET", "/api/metrics"),  # Prometheus text exposition, not JSON
+    ("GET", "/api/federation/metrics"),  # Prometheus text exposition, not JSON
+    ("POST", "/api/federation/token"),  # the one-time token value, deliberately not a model
 }
-NEEDS_SESSION = {"/api/auth/session", "/api/auth/verify"}  # no 200 for the local token
+# no 200 for the local token: these answer only to a session or a federation bearer.
+NEEDS_SESSION = {"/api/auth/session", "/api/auth/verify", "/api/federation/metrics", "/api/federation/logs"}
 # Routes that read a scheduler the app creates only in its lifespan, which make_api() does not run: they
 # answer 503 without one. Their body is still scanned for secrets below (no route may ever return one).
 NEEDS_SCHEDULER = {"/api/system/schedules", "/api/health/ready"}  # readiness reads the runtime
-# a route that reads Cloudflare answers 409 dns_off while DNS is off (the default); its body is still scanned.
-DNS_OFF = {"/api/dns/token/verify"}
-FLAGS = {"password_set"}  # a bool that says a password exists, never the value
+# routes that answer 409 until a mode is on: DNS reads while dns.mode is off, the fleet off a hub.
+EXPECTED_CONFLICT = {"/api/dns/token/verify", "/api/federation/fleet"}
+FLAGS = {"password_set", "token_present"}  # a bool that says a value exists, never the value
 SECRET = "S3cr3t-Value-That-Must-Never-Leak-9f2c"
 
 
@@ -129,7 +132,8 @@ def test_the_secret_value_never_appears_in_any_get_route(leaky):
         # "latest" is a 404 until a dry-run report has been stored; a scheduler route is a 503
         # on an app built without its lifespan.
         assert r.status_code == (404 if route.path.endswith("/dry-run/latest")
-                                 else 503 if route.path in NEEDS_SCHEDULER else 409 if route.path in DNS_OFF else 200), route.path  # fmt: skip
+                                 else 503 if route.path in NEEDS_SCHEDULER
+                                 else 409 if route.path in EXPECTED_CONFLICT else 200), route.path  # fmt: skip
         assert SECRET not in r.text, route.path
     rows = client.get("/api/activity").json()["items"]
     assert any(row["action"] == "sweep.test" for row in rows)  # the sweep saw the leak row
