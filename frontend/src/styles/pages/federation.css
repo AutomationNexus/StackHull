@@ -27,3 +27,19 @@
   font-size: var(--fs-sm);
 }
 .fleet-token-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+
+/* A router link that reads as a primary button in the Fleet empty states. */
+.fleet-page .empty a.btn {
+  display: inline-flex; align-items: center; justify-content: center; min-height: var(--h-ctl);
+  padding: 0 var(--sp-3); margin-top: var(--sp-2); font-size: var(--fs-base); font-weight: var(--fw-medium);
+  line-height: 1; white-space: nowrap; color: var(--accent-on); background: var(--accent-fill);
+  border: 1px solid transparent; border-radius: var(--r-sm); text-decoration: none;
+  transition: background var(--motion), border-color var(--motion);
+}
+.fleet-page .empty a.btn:hover { text-decoration: none; background: color-mix(in srgb, var(--accent-fill) 86%, #000); }
+
+/* Settings → Federation: the get-started checklist, one row per step with its state. */
+.federation-checklist { list-style: none; display: grid; gap: var(--sp-2); margin: 0; padding: 0; }
+.federation-checklist li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.federation-checklist-state { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 5.5em; }
+.federation-checklist-state svg { flex: none; color: var(--status-ok-text); }

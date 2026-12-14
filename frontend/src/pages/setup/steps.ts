@@ -7,6 +7,7 @@ import { HardwareStep } from './steps/HardwareStep'
 import { InstallStep } from './steps/InstallStep'
 import { NetworkStep, NetworkSummary } from './steps/NetworkStep'
 import { ReviewStep } from './steps/ReviewStep'
+import { RoleStep, RoleSummary } from './steps/RoleStep'
 import { StorageStep, StorageSummary } from './steps/StorageStep'
 import { TokenStep } from './steps/TokenStep'
 import { UpdatesStep, UpdatesSummary } from './steps/UpdatesStep'
@@ -29,6 +30,8 @@ export interface Shared {
   certs?: { domain: string; panelHost: string; challenge: string; staging: boolean; status: string }
   /** The default for new apps: `safe` turns auto-update on, the other two are notify-only on the server. */
   updates?: 'safe' | 'notify' | 'manual'
+  /** The federation choice, for its summary. */
+  federation?: { role: 'off' | 'hub' | 'spoke'; siteId?: string }
 }
 
 export interface StepProps {
@@ -70,7 +73,8 @@ export const STEPS: WizardStep[] = [
   { id: 'storage', title: 'Storage', description: 'Where the apps keep their config and their data.', Component: StorageStep, isComplete: (s) => s.storage, Summary: StorageSummary },
   { id: 'network', title: 'Network', description: 'The IPv6 mode of the app network; Continue creates it.', Component: NetworkStep, isComplete: (s) => s.network, Summary: NetworkSummary },
   { id: 'domain-certs', title: 'Domain & certs', description: 'An optional domain, and how its certificates are issued.', Component: DomainCertsStep, isComplete: (s) => s.domain, Summary: DomainCertsSummary },
-  // A preference, not a host fact: the setup status has no flag to read, so it never blocks a resume.
+  // Preferences, not host facts: the setup status has no flag to read, so they never block a resume.
+  { id: 'role', title: 'Federation', description: 'Whether this install stands alone or joins other sites in a read-only fleet view.', Component: RoleStep, isComplete: () => true, Summary: RoleSummary },
   { id: 'updates', title: 'Updates', description: 'How apps keep themselves current.', Component: UpdatesStep, isComplete: () => true, Summary: UpdatesSummary },
   { id: 'apps', title: 'Apps', description: 'What to install now; the store has the rest.', Component: AppsStep, isComplete: () => false },
   { id: 'review', title: 'Review', description: 'Check the choices before anything is installed.', Component: ReviewStep, isComplete: () => false },

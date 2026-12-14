@@ -36,6 +36,7 @@
 .setup-options { display: grid; gap: var(--sp-2); margin: var(--sp-3) 0; }
 .setup-choice label { margin: var(--sp-2) 0; }
 .setup-choice details { margin-top: var(--sp-2); }
+.role-diagram { margin: 2px 0 var(--sp-2); padding-left: 22px; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--fg-muted); }
 .setup-step .actions:not(.row) {
   position: sticky; bottom: 0; z-index: 1; margin: var(--sp-4) calc(-1 * var(--sp-4)) 0; padding: var(--sp-3) var(--sp-4);
   border-top: 1px solid var(--edge); border-radius: 0 0 var(--r-lg) var(--r-lg);

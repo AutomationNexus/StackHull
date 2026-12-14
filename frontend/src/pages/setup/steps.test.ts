@@ -10,7 +10,7 @@ const status = (over: Partial<Record<string, boolean>> = {}) =>
   ({ admin: false, storage: false, network: false, domain: false, ...over } as unknown as Schemas['SetupStatus'])
 
 test('the wizard steps keep their order and ids', () => {
-  expect(STEPS.map((s) => s.id)).toEqual(['token', 'admin', 'hardware', 'storage', 'network', 'domain-certs', 'updates', 'apps', 'review', 'install'])
+  expect(STEPS.map((s) => s.id)).toEqual(['token', 'admin', 'hardware', 'storage', 'network', 'domain-certs', 'role', 'updates', 'apps', 'review', 'install'])
   expect(STEPS[0].isComplete(status({ admin: true }))).toBe(true)
   expect(STEPS[1].isComplete(status())).toBe(false)
 })
@@ -21,6 +21,7 @@ test('isComplete follows the status flags, and the last three steps are never co
   expect(STEPS.find((s) => s.id === 'domain-certs')?.isComplete(status({ domain: true }))).toBe(true)
   // Preferences and the read-only hardware check have no setup-status flag: they never block a resume.
   expect(STEPS.find((s) => s.id === 'hardware')?.isComplete(status())).toBe(true)
+  expect(STEPS.find((s) => s.id === 'role')?.isComplete(status())).toBe(true)
   expect(STEPS.find((s) => s.id === 'updates')?.isComplete(status())).toBe(true)
   for (const id of ['apps', 'review', 'install']) expect(STEPS.find((s) => s.id === id)?.isComplete(status({ admin: true }) as never)).toBe(false)
 })

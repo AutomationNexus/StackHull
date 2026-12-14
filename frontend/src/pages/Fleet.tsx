@@ -113,9 +113,9 @@ export function Fleet() {
       <div className="stack fleet-page">
         <PageHeader title="Fleet" summary="A read-only view of the independent sites this hub polls." actions={refresh} />
         <Panel title="Fleet">
-          <EmptyState title="This site is not a federation hub">
-            Set the role to hub in{' '}
-            <Link to="/settings/federation">Settings → Federation</Link>, then add the sites it should read.
+          <EmptyState title="This site is not a federation hub"
+            action={<Link className="btn btn-primary" to="/settings/federation">Open Federation settings</Link>}>
+            Set the role to hub in Settings → Federation, then add the sites it should read.
           </EmptyState>
         </Panel>
       </div>
@@ -131,9 +131,9 @@ export function Fleet() {
           <Table columns={columns} rows={fleet.data} rowKey={(r) => r.site} label="Fleet sites" />
         )}
         {fleet.data?.length === 0 && (
-          <EmptyState title="No sites yet">
-            Add the sites this hub should read in{' '}
-            <Link to="/settings/federation">Settings → Federation</Link>.
+          <EmptyState title="No sites yet"
+            action={<Link className="btn btn-primary" to="/settings/federation">Add a site in Federation settings</Link>}>
+            Add the sites this hub should read in Settings → Federation.
           </EmptyState>
         )}
       </Panel>

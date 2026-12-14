@@ -39,6 +39,17 @@ test('@fake-only the first-run wizard, token to dashboard', async ({ page }) => 
   await page.getByLabel('No domain for now (LAN only)').check()
   await page.getByRole('button', { name: 'Continue' }).click()
 
+  // the federation choice: standalone is the shipped default; pick hub with a first site and token so the
+  // real backend checks the role+site write ordering and the trimmed token store
+  await expect(page.getByRole('heading', { level: 2, name: 'Federation' })).toBeVisible()
+  await expect(page.getByRole('radio', { name: /Standalone/ })).toBeChecked()
+  await page.getByRole('radio', { name: 'Hub' }).check()
+  await page.getByLabel('Site id').fill('node-b')
+  await page.getByLabel('Name').fill('Node B')
+  await page.getByLabel('Target').fill('https://node-b.example.com')
+  await page.getByLabel('Token').fill('hull_e2e_site_token ')
+  await page.getByRole('button', { name: 'Continue' }).click()
+
   // the update default: Safe auto is the shipped choice, which is what this run keeps
   await expect(page.getByRole('heading', { level: 2, name: 'Updates' })).toBeVisible()
   await expect(page.getByRole('radio', { name: /Safe auto/ })).toBeChecked()
@@ -59,9 +70,13 @@ test('@fake-only the first-run wizard, token to dashboard', async ({ page }) => 
   await expect(page.getByText('Securing… then switches to its own login').first()).toBeVisible() // sonarr: login policy
   await expect(page.locator('.app-where').filter({ hasText: /^Domain$/ })).toHaveCount(0) // no app will live on a domain that is not there
 
-  // the link goes back to the Domain step; Continue walks forward through Updates (the choice kept) to the same Apps step
+  // the link goes back to the Domain step; Continue walks forward through Federation and Updates (the choices
+  // kept) to the same Apps step
   await page.getByRole('button', { name: 'Set a domain for Stalwart' }).click()
   await page.getByLabel('No domain for now (LAN only)').check()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByRole('heading', { level: 2, name: 'Federation' })).toBeVisible()
+  await expect(page.getByRole('radio', { name: 'Hub' })).toBeChecked()
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByRole('radio', { name: /Safe auto/ })).toBeChecked()
   await page.getByRole('button', { name: 'Continue' }).click()
@@ -75,6 +90,7 @@ test('@fake-only the first-run wizard, token to dashboard', async ({ page }) => 
   await page.getByRole('button', { name: 'Continue' }).click()
 
   await expect(page.getByRole('region', { name: 'Review' })).toBeVisible()
+  await expect(page.getByText('Federation: Hub.')).toBeVisible()
   await page.getByRole('button', { name: 'Install' }).click()
 
   await expect(page.getByRole('status').filter({ hasText: 'Setup is complete.' })).toBeVisible({ timeout: 60_000 })
