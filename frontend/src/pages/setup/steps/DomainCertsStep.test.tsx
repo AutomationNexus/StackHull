@@ -36,8 +36,9 @@ const base = (extra = {}) => ({
 test('the registry has the step after network and before updates/apps, complete once a domain choice exists', () => {
   const ids = STEPS.map((s) => s.id)
   expect(ids.indexOf('domain-certs')).toBe(ids.indexOf('network') + 1)
-  expect(ids.indexOf('domain-certs')).toBe(ids.indexOf('updates') - 1)
-  expect(ids.indexOf('updates')).toBe(ids.indexOf('apps') - 1)
+  expect(ids.indexOf('role')).toBe(ids.indexOf('domain-certs') + 1)
+  expect(ids.indexOf('updates')).toBe(ids.indexOf('role') + 1)
+  expect(ids.indexOf('apps')).toBe(ids.indexOf('updates') + 1)
   const s = STEPS[ids.indexOf('domain-certs')]
   const done = { admin: true, storage: true, network: true, install_live: false }
   expect(s.isComplete({ ...done, domain: false })).toBe(false)

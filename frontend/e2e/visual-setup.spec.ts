@@ -18,7 +18,7 @@ test('@fake-only visual: login', async ({ browser, baseURL }, info) => {
 })
 
 test('@fake-only visual: the setup wizard, every step', async ({ browser }, info) => {
-  test.setTimeout(480_000) // ten steps, six axe scans each at all three widths
+  test.setTimeout(540_000) // eleven steps, six axe scans each at all three widths
   const token = readFileSync(join(process.env.HULL_E2E_STATE_DIR ?? '', 'visual', 'e2e-setup-token'), 'utf8').trim()
   const password = `Vz-${Date.now()}-${Math.random().toString(36).slice(2)}-pw`
   const context = await browser.newContext({ baseURL: VISUAL_URL, storageState: { cookies: [], origins: [] }, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
@@ -73,23 +73,27 @@ test('@fake-only visual: the setup wizard, every step', async ({ browser }, info
   await page.getByLabel('No domain for now (LAN only)').check()
   await page.getByRole('button', { name: 'Continue' }).click()
 
+  await expect(page.getByRole('heading', { level: 2, name: 'Federation' })).toBeVisible()
+  await shoot('7-federation')
+  await page.getByRole('button', { name: 'Continue' }).click()
+
   await expect(page.getByRole('heading', { level: 2, name: 'Updates' })).toBeVisible()
-  await shoot('7-updates')
+  await shoot('8-updates')
   await page.getByRole('button', { name: 'Continue' }).click()
 
   await expect(page.getByRole('heading', { level: 2, name: 'Apps' })).toBeVisible()
-  await shoot('8-apps')
+  await shoot('9-apps')
   // the core apps start ticked (shot above); install none of them, the fake Docker has no live services for their hooks
   const ticked = page.getByRole('checkbox', { checked: true })
   while ((await ticked.count()) > 0) await ticked.first().uncheck()
   await page.getByRole('button', { name: 'Continue' }).click()
 
   await expect(page.getByRole('region', { name: 'Review' })).toBeVisible()
-  await shoot('9-review')
+  await shoot('10-review')
   await page.getByRole('button', { name: 'Install' }).click()
 
   await expect(page.getByRole('button', { name: 'Go to dashboard' })).toBeVisible({ timeout: 60_000 })
-  await shoot('10-install')
+  await shoot('11-install')
   await context.close()
   expectNoFailures(failures)
 })

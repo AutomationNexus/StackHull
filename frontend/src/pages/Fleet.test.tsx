@@ -103,14 +103,16 @@ test('a non-hub 409 renders the role guidance, not an error toast', async () => 
   stubFetch({ 'GET /api/federation/fleet': res({ code: 'conflict', message: 'only a hub reads the fleet' }, 409) })
   renderAt(<Fleet />, '/fleet')
   expect(await screen.findByText('This site is not a federation hub')).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Settings → Federation' })).toHaveAttribute('href', '/settings/federation')
+  expect(screen.getByText(/Set the role to hub in Settings → Federation/)).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Open Federation settings' })).toHaveAttribute('href', '/settings/federation')
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
 test('no sites yet points at the settings page', async () => {
   open([])
   expect(await screen.findByText('No sites yet')).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Settings → Federation' })).toHaveAttribute('href', '/settings/federation')
+  expect(screen.getByText(/Add the sites this hub should read in Settings → Federation/)).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Add a site in Federation settings' })).toHaveAttribute('href', '/settings/federation')
 })
 
 test('Refresh asks the API again', async () => {

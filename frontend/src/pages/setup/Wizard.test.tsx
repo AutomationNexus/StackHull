@@ -32,7 +32,7 @@ test('the frame renders the registry in order, including a step inserted between
 })
 
 test('the shipped registry keeps the planned order', () => {
-  expect(STEPS.map((s) => s.id)).toEqual(['token', 'admin', 'hardware', 'storage', 'network', 'domain-certs', 'updates', 'apps', 'review', 'install'])
+  expect(STEPS.map((s) => s.id)).toEqual(['token', 'admin', 'hardware', 'storage', 'network', 'domain-certs', 'role', 'updates', 'apps', 'review', 'install'])
 })
 
 test('a signed-out setup starts at the first step and each Done moves on', async () => {
@@ -179,14 +179,14 @@ test('a step can jump to another step by id, and an unknown id stays put', async
   expect(screen.getByRole('button', { name: 'Done domain-certs' })).toBeInTheDocument()
 })
 
-test('the collapsed rail (390 px) reads "Step n of 10" and the title, and still holds all ten items', async () => {
+test('the collapsed rail (390 px) reads "Step n of 11" and the title, and still holds all eleven items', async () => {
   stubFetch({ 'GET /api/migrate/v1': res({ detected: false, units: [], install_layout: {} }) })
   renderAt(<Wizard steps={STEPS.map((s) => ({ ...fake(s.id), title: s.title }))} />, '/setup', '/setup', { status: 'setup' })
   await userEvent.click(screen.getByRole('button', { name: 'Done token' }))
   await userEvent.click(screen.getByRole('button', { name: 'Done admin' }))
   await userEvent.click(screen.getByRole('button', { name: 'Done hardware' }))
   await screen.findByRole('button', { name: 'Done storage' })
-  expect(document.querySelector('.setup-now')).toHaveTextContent(/^Step 4 of 10\s*Storage$/)
-  expect(rail()).toHaveLength(10)
+  expect(document.querySelector('.setup-now')).toHaveTextContent(/^Step 4 of 11\s*Storage$/)
+  expect(rail()).toHaveLength(11)
   expect(titles()).toEqual(STEPS.map((s) => s.title))
 })

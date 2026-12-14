@@ -146,3 +146,14 @@ test('a row lists the events the channel gets', async () => {
   renderAt(<Notifications />, '/settings/notifications')
   expect(await screen.findByRole('list', { name: 'Channels' })).toHaveTextContent('Events: update_failed, update_available')
 })
+
+test('the note explains the site prefix and points at Settings → Site', async () => {
+  stubFetch(routes([]))
+  renderAt(<Notifications />, '/settings/notifications')
+  await screen.findByRole('heading', { name: 'Notifications' })
+  expect(screen.getByText('[HomeServer] Certificate failed: default')).toBeInTheDocument()
+  expect(screen.getByText('[node-b]')).toBeInTheDocument()
+  expect(document.body.textContent).toMatch(/When this site has a name or id set, notification titles are prefixed/)
+  expect(document.body.textContent).toMatch(/never\s+synced between sites/)
+  expect(screen.getByRole('link', { name: 'Settings → Site' })).toHaveAttribute('href', '/settings/site')
+})

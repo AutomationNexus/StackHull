@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { api, post, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
@@ -56,6 +57,13 @@ export function Notifications() {
           <Button variant="primary" onClick={() => setEditing('new')}>Add channel</Button>
         )}
       />
+      <p className="muted">
+        When this site has a name or id set, notification titles are prefixed with it (for example{' '}
+        <code>[HomeServer] Certificate failed: default</code>, or <code>[node-b]</code> when only the id is set)
+        so you know which site sent them. Set the name and id in{' '}
+        <Link to="/settings/site">Settings → Site</Link>. Each site has its own channels; they are never
+        synced between sites.
+      </p>
       {loadError && <p role="alert">{loadError}</p>}
       {error && <p role="alert">{error}</p>}
       <Panel title="Channels" loading={!list.data && !list.error}>

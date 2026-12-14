@@ -1,13 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, describeError, fieldMessage, post, type ApiError, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
 import { Alert } from '../../components/ui/Alert'
+import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Field, Input, Select, Toggle } from '../../components/ui/Field'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Panel } from '../../components/ui/Panel'
+import { CircleCheck } from '../../components/ui/icons'
 import { when } from '../dashboard/format'
+import { SITE_ID, siteNameError, targetError } from '../../lib/federation'
 
 type Group = Schemas['FederationSettingsResponse']
 type Role = Schemas['FederationSettings']['role']
@@ -35,31 +38,13 @@ interface TokenRow {
 const EMPTY_TOKEN: TokenRow = { value: '', state: 'unknown', error: null, busy: false }
 const TOKEN_LABEL: Record<TokenState, string> = { unknown: 'unknown', stored: 'token stored', none: 'no token' }
 
-const SITE_ID = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/
-
 const ROLE_HELP: Record<Role, string> = {
   off: 'Off: this site neither serves a federation view nor reads one.',
   hub: 'Hub: reads the sites below. It never writes to them and holds no copy of their data.',
   spoke: 'Spoke: serves this site’s metrics to a hub that holds this site’s token.',
 }
 
-/** The same target rule the server enforces: http(s), a host, an optional port, nothing else. */
-function targetError(value: string): string | undefined {
-  const text = value.trim()
-  if (!text) return 'A site needs a base URL.'
-  let url: URL
-  try {
-    url = new URL(text)
-  } catch {
-    return 'Enter an http:// or https:// URL with a host.'
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return 'Use http:// or https://.'
-  if (url.username || url.password) return 'Remove the embedded username or password.'
-  if (url.pathname !== '/' || url.search || url.hash || text.includes('?') || text.includes('#')) {
-    return 'Use the host only, with no path, query or fragment.'
-  }
-  return undefined
-}
+const NO_SITES: Site[] = []
 
 const sameSite = (a: Site, b: Draft) => {
   const target = (t: string) => t.trim().replace(/\/+$/, '')
@@ -79,12 +64,41 @@ function siteFieldError(failure: unknown, index: number, field: string): string 
   return typeof hit?.msg === 'string' ? hit.msg : undefined
 }
 
+/** A hub's fleet rows, fetched once and shared by the checklist and the form's token state. */
+function useFleet(hub: boolean, sites: Site[]) {
+  const [rows, setRows] = useState<Schemas['FleetRow'][] | null>(null)
+  const [nonce, setNonce] = useState(0)
+  const reload = useCallback(() => setNonce((n) => n + 1), [])
+
+  useEffect(() => {
+    if (!hub || sites.length === 0) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const result = await api<Schemas['FleetRow'][]>('/api/federation/fleet')
+        if (!cancelled) setRows(result)
+      } catch {
+        // A 409 means this site is not (or no longer) a hub; a failed read leaves the step to do.
+        if (!cancelled) setRows(null)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [hub, sites, nonce])
+
+  return { rows, reload }
+}
+
 /**
  * Settings → Federation: this site’s role, a hub’s read-only site list, and the bearer the site
  * serves to a hub. Independent sites only; nothing here writes to another site.
  */
 export function Federation() {
   const settings = useApi<Group>('/api/settings/federation')
+  const site = useApi<Schemas['SiteSettingsResponse']>('/api/settings/site')
+  const token = useApi<Schemas['FederationTokenStatus']>('/api/federation/token')
+  const role = settings.data?.values.role
+  const sites = settings.data?.values.sites ?? NO_SITES
+  const fleet = useFleet(role === 'hub', sites)
   return (
     <div className="stack nu-page">
       <PageHeader title="Federation"
@@ -92,15 +106,84 @@ export function Federation() {
       {settings.error && <p role="alert">{settings.error}</p>}
       {settings.data ? (
         <>
-          <Form settings={settings.data} onSaved={settings.reload} />
-          <TokenPanel role={settings.data.values.role} />
+          <SetupChecklist settings={settings.data} site={site.data} siteError={site.error}
+            tokenPresent={token.data?.present} fleetRows={fleet.rows} />
+          <Form settings={settings.data} fleetRows={fleet.rows} onSaved={settings.reload}
+            onTokenChanged={fleet.reload} />
+          <TokenPanel role={settings.data.values.role} token={token} />
         </>
       ) : !settings.error && <Panel title="Federation" loading>{null}</Panel>}
     </div>
   )
 }
 
-function Form({ settings, onSaved }: { settings: Group; onSaved: () => void }) {
+const STATE_LABEL = { done: 'done', todo: 'to do', na: 'n/a' } as const
+type ChecklistState = keyof typeof STATE_LABEL
+interface ChecklistItem { label: string; state: ChecklistState; note?: string }
+
+/** The short path from a fresh install to a working link, with each step's state read from what is saved. */
+function SetupChecklist({ settings, site, siteError, tokenPresent, fleetRows }: {
+  settings: Group
+  site?: Schemas['SiteSettingsResponse']
+  siteError?: string
+  tokenPresent?: boolean
+  fleetRows: Schemas['FleetRow'][] | null
+}) {
+  const role = settings.values.role
+  const sites = settings.values.sites ?? NO_SITES
+  const siteId = site?.values.id ?? null
+  const enabled = sites.filter((s) => s.enabled ?? true)
+  const rows = fleetRows ?? []
+  const hubSitesReady = enabled.length > 0
+    && enabled.every((s) => rows.find((r) => r.site === s.id)?.token_present === true)
+
+  const items: ChecklistItem[] = [
+    { label: 'Choose a role', state: role !== 'off' ? 'done' : 'todo' },
+    role === 'spoke'
+      ? { label: "Set this site’s id", state: siteId ? 'done' : 'todo' }
+      : {
+          label: "Set this site’s id", state: 'na',
+          note: role === 'hub' ? 'not needed to read other sites' : 'not needed when standalone',
+        },
+    role === 'hub'
+      ? { label: 'Mint this site’s token and store it on the hub', state: 'na', note: 'not needed on a hub' }
+      : role === 'spoke'
+        ? { label: 'Mint this site’s token and store it on the hub', state: tokenPresent ? 'done' : 'todo' }
+        : { label: 'Mint this site’s token and store it on the hub', state: 'na', note: 'only a spoke needs one' },
+    role === 'hub'
+      ? { label: 'Add the site on the hub and paste its token', state: hubSitesReady ? 'done' : 'todo' }
+      : role === 'spoke'
+        ? { label: 'Add the site on the hub and paste its token', state: 'na', note: 'done on the hub' }
+        : { label: 'Add the site on the hub and paste its token', state: 'na', note: 'only a hub lists sites' },
+  ]
+
+  return (
+    <Panel title="Get started">
+      <ol className="federation-checklist" aria-label="Federation setup checklist">
+        {items.map((item) => (
+          <li key={item.label} data-state={item.state}>
+            <span className="federation-checklist-state">
+              {item.state === 'done' && <CircleCheck />}
+              <Badge tone={item.state === 'done' ? 'ok' : undefined}>{STATE_LABEL[item.state]}</Badge>
+            </span>
+            <span>
+              {item.label}
+              {item.note && <span className="muted">{` (${item.note})`}</span>}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {siteError && <p role="alert">{siteError}</p>}
+    </Panel>
+  )
+}
+
+function Form({ settings, fleetRows, onSaved, onTokenChanged }: {
+  settings: Group
+  fleetRows: Schemas['FleetRow'][] | null
+  onSaved: () => void
+  onTokenChanged: () => void
+}) {
   const values = settings.values
   const [role, setRole] = useState<Role>(values.role)
   const [interval, setInterval] = useState(String(values.scrape_interval_s))
@@ -116,36 +199,18 @@ function Form({ settings, onSaved }: { settings: Group; onSaved: () => void }) {
   const sitesLocked = settings.read_only.includes('sites')
   const intervalLocked = settings.read_only.includes('scrape_interval_s')
 
-  const tokenRow = (key: number) => tokens[key] ?? EMPTY_TOKEN
+  // A token cannot be read back, so a saved site whose fleet row reports one offers Remove instead of
+  // looking absent. Local edits win; the rows come from the page's single shared fleet fetch.
+  const [initialSites] = useState(values.sites ?? [])
+  const fleetBySite = new Map((fleetRows ?? []).map((row) => [row.site, row]))
+  const derivedTokenRow = (key: number) => {
+    const saved = initialSites[key]
+    const row = saved ? fleetBySite.get(saved.id) : undefined
+    return row ? { ...EMPTY_TOKEN, state: row.token_present ? 'stored' : 'none' } : EMPTY_TOKEN
+  }
+  const tokenRow = (key: number) => tokens[key] ?? derivedTokenRow(key)
   const patchToken = (key: number, patch: Partial<TokenRow>) =>
-    setTokens((rows) => ({ ...rows, [key]: { ...(rows[key] ?? EMPTY_TOKEN), ...patch } }))
-
-  // A token cannot be read back, so a hub learns on mount which saved sites already hold one: a token
-  // stored in an earlier session (or another browser) then offers Remove instead of looking absent.
-  const initial = useRef({ role: values.role, sites: values.sites ?? [] })
-  useEffect(() => {
-    const { role: mountedRole, sites } = initial.current
-    if (mountedRole !== 'hub' || sites.length === 0) return
-    let cancelled = false
-    void (async () => {
-      try {
-        const rows = await api<Schemas['FleetRow'][]>('/api/federation/fleet')
-        if (cancelled) return
-        const bySite = new Map(rows.map((row) => [row.site, row]))
-        setTokens((current) => {
-          const next = { ...current }
-          sites.forEach((site, key) => {
-            const row = bySite.get(site.id)
-            if (row) next[key] = { ...(next[key] ?? EMPTY_TOKEN), state: row.token_present ? 'stored' : 'none' }
-          })
-          return next
-        })
-      } catch {
-        // A 409 means this site is not (or no longer) a hub; the hint is optional and never blocks the form.
-      }
-    })()
-    return () => { cancelled = true }
-  }, [])
+    setTokens((rows) => ({ ...rows, [key]: { ...(rows[key] ?? derivedTokenRow(key)), ...patch } }))
 
   // Only a site the server already lists can receive a token: the route names it by its saved id.
   const savedIds = new Set((values.sites ?? []).map((s) => s.id))
@@ -199,8 +264,8 @@ function Form({ settings, onSaved }: { settings: Group; onSaved: () => void }) {
       if (!SITE_ID.test(id)) out[`${d.key}.id`] = 'Use 1-32 lowercase letters, digits or interior hyphens.'
       else if (seen.has(id)) out[`${d.key}.id`] = 'Site ids must be unique.'
       if (SITE_ID.test(id)) seen.add(id)
-      if (!d.name.trim()) out[`${d.key}.name`] = 'A site needs a name.'
-      else if (d.name.trim().length > 64) out[`${d.key}.name`] = 'At most 64 characters.'
+      const nameError = siteNameError(d.name)
+      if (nameError) out[`${d.key}.name`] = nameError
       const urls = targetError(d.target)
       if (urls) out[`${d.key}.target`] = urls
     }
@@ -225,6 +290,7 @@ function Form({ settings, onSaved }: { settings: Group; onSaved: () => void }) {
     try {
       await api(tokenPath(d), { method: 'PUT', body: { token: value } })
       patchToken(d.key, { value: '', state: 'stored', error: null, busy: false })
+      onTokenChanged()
     } catch (e) {
       patchToken(d.key, { error: describeError(e), busy: false })
     }
@@ -234,6 +300,7 @@ function Form({ settings, onSaved }: { settings: Group; onSaved: () => void }) {
     try {
       await api(tokenPath(d), { method: 'DELETE' })
       patchToken(d.key, { value: '', state: 'none', error: null, busy: false })
+      onTokenChanged()
     } catch (e) {
       patchToken(d.key, { error: describeError(e), busy: false })
     }
@@ -349,9 +416,14 @@ function Form({ settings, onSaved }: { settings: Group; onSaved: () => void }) {
   )
 }
 
+interface TokenStatus {
+  data?: Schemas['FederationTokenStatus']
+  error?: string
+  reload: () => void
+}
+
 /** This site’s bearer, shown once on mint; a read only ever says whether one is present. */
-function TokenPanel({ role }: { role: Role }) {
-  const token = useApi<Schemas['FederationTokenStatus']>('/api/federation/token')
+function TokenPanel({ role, token }: { role: Role; token: TokenStatus }) {
   const [minted, setMinted] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const { error, pending, run } = useAction()
