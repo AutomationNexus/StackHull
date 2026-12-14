@@ -20162,7 +20162,7 @@
     },
     "/api/federation/logs": {
       "get": {
-        "description": "Export one bounded page of this site's own Loki logs for a hub.\n\nSame bearer, role gate and failure answer as ``/api/federation/metrics``; nothing here writes\nanywhere. A site without Loki installed or running answers ``409 no log store``. Every line is\ncapped and the page stops at ``LOGS_BODY_MAX`` bytes, so a caller can never ask for unbounded\ndata; container environment variables are never part of a label or a line.",
+        "description": "Export one bounded page of this site's own Loki logs for a hub.\n\nSame bearer, role gate and failure answer as ``/api/federation/metrics``; nothing here writes\nanywhere. A site without Loki installed or running answers ``409 no log store``. Every line is\ncapped and the page stops at ``LOGS_BODY_MAX`` bytes, so a caller can never ask for unbounded\ndata; container environment variables are never part of a label or a line.\n\n``next_since`` is the newest line actually returned (plus its own step), never the window's end\nwhile lines exist: a hub whose clock runs ahead of this spoke, or a line Loki indexed late, then\nstays inside the next window instead of being skipped. A page that filled up is flagged\n``truncated`` and its boundary entries replay on the next page rather than being cut.",
         "operationId": "federation_logs_api_federation_logs_get",
         "parameters": [
           {
@@ -20202,15 +20202,21 @@
             }
           },
           {
+            "description": "entries per page, 1-5000",
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
-              "default": 1000,
-              "maximum": 5000,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "entries per page, 1-5000",
+              "title": "Limit"
             }
           }
         ],

@@ -187,7 +187,7 @@ def test_storing_a_site_token_writes_the_secret_and_never_echoes_it(cli):
     assert meta is not None and meta.kind == "api_key" and meta.source == "operator"
 
 
-@pytest.mark.parametrize("bad", ["a b", "a\nb", "a\tb", "", "x" * 513])
+@pytest.mark.parametrize("bad", ["a b", "a\nb", "a\tb", "", "x" * 513, "t\u00f6ken", "tok\x7f"])
 def test_a_token_with_whitespace_control_or_too_long_is_a_422(cli, bad):
     api = make_api(cli)
     _hub(api, [SITE])
@@ -209,6 +209,48 @@ def test_deleting_a_site_token_removes_it_and_is_idempotent(cli):
     second = api.client().delete("/api/federation/sites/alpha/token")
     assert second.status_code == 200
     assert second.json() == {"site": "alpha", "present": False, "removed": False}
+
+
+def test_storing_and_removing_a_site_token_requests_a_sync(cli, monkeypatch):
+    from stackhull.links import reconcile
+
+    calls = []
+    monkeypatch.setattr(reconcile, "request_sync", lambda rt, actor="operator": calls.append(actor) or 1)
+    api = make_api(cli)
+    _hub(api, [SITE])
+    calls.clear()  # the settings save above already queued one
+    assert api.client().put("/api/federation/sites/alpha/token", json={"token": "hull_t"}).status_code == 200
+    assert calls == ["operator"]
+    assert api.client().delete("/api/federation/sites/alpha/token").status_code == 200
+    assert calls == ["operator", "operator"]
+    assert api.client().delete("/api/federation/sites/alpha/token").status_code == 200  # nothing removed
+    assert calls == ["operator", "operator"]
+
+
+def test_a_site_removed_or_re_pointed_loses_its_stored_token(cli):
+    api = make_api(cli)
+    alpha = {"id": "alpha", "name": "Alpha", "target": "https://alpha.example.com"}
+    beta = {"id": "beta", "name": "Beta", "target": "https://beta.example.com"}
+    gamma = {"id": "gamma", "name": "Gamma", "target": "https://gamma.example.com"}
+    _hub(api, [alpha, beta, gamma])
+    for site_id in ("alpha", "beta", "gamma"):
+        assert api.client().put(f"/api/federation/sites/{site_id}/token",
+                                json={"token": f"hull_{site_id}"}).status_code == 200  # fmt: skip
+    moved = {**gamma, "target": "https://elsewhere.example.com"}
+    r = api.client().put("/api/settings/federation", json={"sites": [beta, moved]})  # alpha removed
+    assert r.status_code == 200, r.text
+    assert not api.rt.secrets.exists("federation-alpha")  # the site left the roster
+    assert not api.rt.secrets.exists("federation-gamma")  # the target changed: the bearer belonged to the old host
+    assert api.rt.secrets.get("federation-beta").reveal() == "hull_beta"  # unchanged: kept
+
+
+def test_leaving_the_hub_role_drops_every_site_token(cli):
+    api = make_api(cli)
+    _hub(api, [SITE])
+    assert api.client().put("/api/federation/sites/alpha/token", json={"token": "hull_a"}).status_code == 200
+    r = api.client().put("/api/settings/federation", json={"role": "off", "sites": []})  # off lists no sites
+    assert r.status_code == 200, r.text
+    assert not api.rt.secrets.exists("federation-alpha")
 
 
 # -- a hub's scrape sync -------------------------------------------------------
@@ -418,10 +460,56 @@ def test_logs_maps_the_store_answer_and_caps_a_line(cli, monkeypatch):
     assert body["items"][0]["stream"] == {"container": "web", "app": "web"}
     assert body["items"][0]["line"].endswith(fed_router.LOGS_TRUNCATED)
     assert len(body["items"][0]["line"]) == fed_router.LOGS_LINE_MAX + len(fed_router.LOGS_TRUNCATED)
-    assert body["truncated"] is False  # two entries fit the requested limit
-    assert body["next_since"].startswith("2023-11-14T22:15:00")
+    assert body["truncated"] is False  # two entries fit the requested limit; the look-ahead found no third
+    # The cursor steps one microsecond past the newest line returned, not to the window end.
+    assert body["next_since"] == "2023-11-14T22:13:21.123457Z"
     assert seen["since_ns"] == 1700000000 * 1_000_000_000
-    assert seen["limit"] == 2
+    assert seen["limit"] == 3  # the requested limit plus one look-ahead entry
+
+
+def test_logs_validates_limit_only_after_the_bearer(cli, monkeypatch):
+    api = make_api(cli)
+    _role(api, "spoke")
+    token = _token(api)
+    _loki(api)
+    seen = _query(monkeypatch, _loki_answer(["1700000000123456789", "a"]))
+    for bad in ("0", "5001", "abc"):
+        r = api.client(token=False).get("/api/federation/logs",
+                                        params={"since": "2023-11-14T22:13:20Z", "limit": bad})  # fmt: skip
+        assert r.status_code == 401, (bad, r.status_code)
+        r = api.client(token=token).get("/api/federation/logs",
+                                        params={"since": "2023-11-14T22:13:20Z", "limit": bad})  # fmt: skip
+        assert r.status_code == 422 and r.json()["code"] == "validation_error", (bad, r.status_code)
+    assert "since_ns" not in seen  # no page was read for a refused limit
+
+
+def test_logs_a_page_of_exactly_limit_entries_is_complete_and_steps_past_the_last(cli, monkeypatch):
+    api = make_api(cli)
+    _role(api, "spoke")
+    token = _token(api)
+    _loki(api)
+    seen = _query(monkeypatch, _loki_answer(["1700000000123456789", "a"], ["1700000000123456999", "b"]))
+    body = api.client(token=token).get(
+        "/api/federation/logs",
+        params={"since": "2023-11-14T22:13:20Z", "until": "2023-11-14T22:15:00Z", "limit": 2},
+    ).json()  # fmt: skip
+    assert [i["line"] for i in body["items"]] == ["a", "b"]
+    assert body["truncated"] is False  # the look-ahead asked for a third entry; none came back
+    assert seen["limit"] == 3
+    assert body["next_since"] == "2023-11-14T22:13:20.123457Z"  # one microsecond after the newest line
+
+
+def test_logs_a_malformed_stream_is_never_taken_as_the_end(cli, monkeypatch):
+    api = make_api(cli)
+    _role(api, "spoke")
+    token = _token(api)
+    _loki(api)
+    _query(monkeypatch, {"status": "success", "data": {"resultType": "streams", "result": [
+        {"stream": ["not", "a", "mapping"], "values": [["1700000000123456789", "never"]]}]}})  # fmt: skip
+    r = api.client(token=token).get("/api/federation/logs", params={"since": "2023-11-14T22:13:20Z"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["items"] == [] and body["truncated"] is True
 
 
 def test_logs_truncates_at_the_limit_and_cursors_on_the_last_item(cli, monkeypatch):

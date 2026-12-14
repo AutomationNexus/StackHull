@@ -53,6 +53,7 @@ def test_a_name_is_trimmed():
     "ftp://example.com", "example.com", "https://", "https://example.com/path",
     "https://example.com/?q=1", "https://example.com#frag", "https://user:pw@example.com",
     "https://example.com:abc", "https://example.com:70000",
+    "https://example.com?", "https://example.com#", "https://example.com?#",
 ])  # fmt: skip
 def test_invalid_targets(target):
     with pytest.raises(ValidationError):

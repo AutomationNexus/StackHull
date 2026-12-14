@@ -57,7 +57,9 @@ def check_sites(ctx: CheckContext) -> CheckResult | None:
     if getattr(fed, "role", "off") != "hub" or ctx.secrets is None:
         return None
     sites = list(getattr(fed, "sites", ()))
-    missing = [site.id for site in sites if not ctx.secrets.exists(_site_secret(site.id))]
+    # A disabled site is deliberately not polled, so a missing token for it is not a warning.
+    missing = [site.id for site in sites
+               if site.enabled and not ctx.secrets.exists(_site_secret(site.id))]  # fmt: skip
     if missing:
         return CheckResult(
             SITES_CHECK, "warn",

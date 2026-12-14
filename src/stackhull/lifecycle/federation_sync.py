@@ -18,7 +18,6 @@ import logging
 import re
 from contextlib import ExitStack
 from typing import Any
-from urllib.parse import urlsplit
 
 import stackhull.links.observe as obs
 from stackhull.core import locks
@@ -29,7 +28,6 @@ log = logging.getLogger(__name__)
 APP = "prometheus"
 PATH = "/api/federation/metrics"
 PREFIX = "federation-"  # the secret name and file stem of a site: ``federation-<site id>``
-DEFAULT_PORTS = {"https": 443, "http": 80}  # a target without a port uses its scheme's
 LOCK_WAIT_S = 5.0  # how long the sync waits for ``app:prometheus``; busy or out of order skips (the next sync repairs)
 _FILE = re.compile(r"federation-([a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?)\.(?:yml|cred)")
 
@@ -61,25 +59,32 @@ def _remove_all(rt: Any, ctx: Any) -> bool:
 
 
 def _remove_files(rt: Any) -> bool:
-    """Remove the same two files without a context (Prometheus is gone); a plain unlink, never a symlink."""
+    """Remove the same two files without a context (Prometheus is gone); a plain unlink, never a symlink.
+
+    The names are also dropped from the stack's ``.hook-files`` list, the bookkeeping ``ctx.files.remove``
+    would have updated, so a later render does not remember files that no longer exist.
+    """
     scrape = rt.paths.stacks / APP / "files" / "scrape"
     gone = False
+    names = []
     for pattern in ("federation-*.yml", "federation-*.cred"):
         for target in scrape.glob(pattern):
             if target.is_file() and not target.is_symlink():
                 target.unlink()
                 gone = True
+                names.append(f"scrape/{target.name}")
+    if gone:
+        from stackhull.core.atomic import atomic_write
+
+        side = rt.paths.stacks / APP / ".hook-files"
+        try:
+            have = set(side.read_text(encoding="utf-8").splitlines())
+        except FileNotFoundError:
+            have = set()
+        left = have - set(names)
+        if left != have:
+            atomic_write(side, ("\n".join(sorted(left)) + "\n" if left else "").encode(), 0o600)
     return gone
-
-
-def _target(url: str) -> str:
-    """Return the ``host:port`` Prometheus scrapes for a site's base URL; an IPv6 host keeps its brackets."""
-    parts = urlsplit(url)
-    host = parts.hostname
-    if not host:
-        raise ValueError("federation target has no host")
-    port = parts.port or DEFAULT_PORTS[parts.scheme]
-    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
 
 
 def sync_federation(rt: Any, ctx: Any) -> bool:
@@ -99,13 +104,12 @@ def sync_federation(rt: Any, ctx: Any) -> bool:
         try:
             value = rt.secrets.get(f"{PREFIX}{site.id}").reveal()
             obs.credential(value)
-            text = obs.federation_scrape(site.id, _target(site.target), PATH, fed.scrape_interval_s)
-        except (OSError, ValueError, KeyError) as exc:  # the message never carries the value
+            text = obs.federation_scrape(site.id, site.target, PATH, fed.scrape_interval_s)
+            changed = ctx.files.write("stack", obs.federation_cred_file(site.id), value, secret=True) or changed
+            changed = ctx.files.write("stack", obs.federation_scrape_file(site.id), text) or changed
+        except (OSError, ValueError, KeyError) as exc:  # the message never carries the value; one site never stops the rest
             log.warning("federation scrape not written for %s: %s", site.id, type(exc).__name__)
             changed = _remove_site(ctx, site.id) or changed
-            continue
-        changed = ctx.files.write("stack", obs.federation_cred_file(site.id), value, secret=True) or changed
-        changed = ctx.files.write("stack", obs.federation_scrape_file(site.id), text) or changed
     for site_id in _site_ids(rt) - keep:  # a site taken off the hub's list
         changed = _remove_site(ctx, site_id) or changed
     if changed:

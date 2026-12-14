@@ -55,7 +55,9 @@ function targetError(value: string): string | undefined {
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return 'Use http:// or https://.'
   if (url.username || url.password) return 'Remove the embedded username or password.'
-  if (url.pathname !== '/' || url.search || url.hash) return 'Use the host only, with no path, query or fragment.'
+  if (url.pathname !== '/' || url.search || url.hash || text.includes('?') || text.includes('#')) {
+    return 'Use the host only, with no path, query or fragment.'
+  }
   return undefined
 }
 

@@ -49,6 +49,15 @@ def test_the_sites_check_names_the_missing_tokens(cli):
     assert checks.check_sites(rt.check_context).status == "ok"
 
 
+def test_a_disabled_site_without_a_token_is_not_a_warning(cli):
+    rt = cli.build()
+    on = {**_site("a"), "enabled": True}
+    off = {**_site("b"), "enabled": False}
+    rt.store.update("federation", {"role": "hub", "sites": [on, off]}, actor="operator")
+    rt.secrets.generate("federation-a", kind="api_key")
+    assert checks.check_sites(rt.check_context).status == "ok"
+
+
 def test_the_sites_check_is_silent_off_a_hub(cli):
     rt = cli.build()
     assert checks.check_sites(rt.check_context) is None

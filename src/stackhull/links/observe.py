@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import re
 from typing import Any
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -279,19 +280,35 @@ def federation_cred_file(site_id: str) -> str:
     return f"scrape/federation-{_federation_id(site_id)}.cred"
 
 
-def federation_scrape(site_id: str, target: str, path: str, interval: int | None) -> str:
+def federation_scrape(site_id: str, url: str, path: str, interval: int | None) -> str:
     """Return a hub's scrape file for one site: job ``federation-<site id>``, label ``site``, credential file.
 
-    The file names the credential by its path in the Prometheus container and never holds the value. ``interval``
-    (seconds) is the settings' ``scrape_interval_s``; ``None`` keeps the global 30 s. The site id is the same slug
+    ``url`` is the site's own http(s) base URL (a host, an optional port, nothing else): the job scrapes
+    ``host:port`` with the URL's scheme, so an https target is never scraped over plain HTTP. The file names
+    the credential by its path in the Prometheus container and never holds the value. ``interval`` (seconds)
+    is the settings' ``scrape_interval_s``; ``None`` keeps the global 30 s. The site id is the same slug
     settings validates, so it cannot shape a path or a YAML scalar.
     """
     site_id = _federation_id(site_id)
-    if not isinstance(target, str) or not target or any(ch.isspace() for ch in target):
+    if not isinstance(url, str) or not url or any(ch.isspace() for ch in url):
         raise ValueError("not a federation target")
+    try:
+        parts = urlsplit(url)
+        port = parts.port  # accessing it validates the port (ValueError on a bad or out-of-range one)
+    except ValueError:
+        raise ValueError("not a federation target") from None
+    if (parts.scheme not in ("http", "https") or not parts.hostname or parts.username is not None
+            or parts.password is not None or parts.path not in ("", "/") or parts.query or parts.fragment
+            or "?" in url or "#" in url):
+        raise ValueError("not a federation target")
+    host = parts.hostname
+    port = port or (443 if parts.scheme == "https" else 80)
+    target = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
     if not isinstance(path, str) or _BASE_PATH.fullmatch(path) is None:
         raise ValueError(f"not a metrics path: {path!r}")
     job: dict[str, Any] = {"job_name": f"federation-{site_id}", "metrics_path": path}
+    if parts.scheme == "https":
+        job["scheme"] = "https"
     if interval is not None:
         if not isinstance(interval, int) or isinstance(interval, bool) or interval <= 0:
             raise ValueError(f"not a scrape interval: {interval!r}")

@@ -63,11 +63,12 @@ def scrape(rt, site_id):
 
 
 def test_federation_scrape_renders_the_documented_job():
-    text = obs.federation_scrape("node-b", "node-b.example.com:443", "/api/federation/metrics", 45)
+    text = obs.federation_scrape("node-b", "https://node-b.example.com", "/api/federation/metrics", 45)
     assert text.startswith(obs.HEADER)
     assert yaml.safe_load(text) == {"scrape_configs": [{
         "job_name": "federation-node-b",
         "metrics_path": "/api/federation/metrics",
+        "scheme": "https",
         "scrape_interval": "45s",
         "authorization": {"type": "Bearer",
                           "credentials_file": "/etc/prometheus/scrape/federation-node-b.cred"},
@@ -75,15 +76,26 @@ def test_federation_scrape_renders_the_documented_job():
     }]}
 
 
-def test_federation_scrape_omits_the_interval_when_none():
-    job = yaml.safe_load(obs.federation_scrape("node-b", "h:1", "/api/federation/metrics", None))["scrape_configs"][0]
+def test_federation_scrape_keeps_a_plain_http_target_on_http():
+    job = yaml.safe_load(
+        obs.federation_scrape("node-b", "http://10.0.0.5:8080/", "/api/federation/metrics", None)
+    )["scrape_configs"][0]  # fmt: skip
+    assert "scheme" not in job  # http is Prometheus's default
+    assert job["static_configs"][0]["targets"] == ["10.0.0.5:8080"]
     assert "scrape_interval" not in job
+
+
+@pytest.mark.parametrize("bad", ["node-b.example.com", "https://x.example.com?", "https://x.example.com#",
+                                 "https://x.example.com/path", "https://u:p@x.example.com", "ftp://x.example.com"])
+def test_federation_scrape_refuses_a_target_that_is_not_a_base_url(bad):
+    with pytest.raises(ValueError):
+        obs.federation_scrape("node-b", bad, "/api/federation/metrics", 60)
 
 
 @pytest.mark.parametrize("bad", ["../x", "Node-B", "a b", "", "x" * 33, "a/b"])
 def test_federation_scrape_refuses_a_crafted_site_id(bad):
     with pytest.raises(ValueError):
-        obs.federation_scrape(bad, "h:1", "/api/federation/metrics", 60)
+        obs.federation_scrape(bad, "http://h:1", "/api/federation/metrics", 60)
     with pytest.raises(ValueError):
         obs.federation_scrape_file(bad)
 
@@ -100,6 +112,7 @@ def test_a_hub_writes_both_files_only_for_a_site_with_a_token(rt):
     assert not (files_dir(rt) / "federation-beta.cred").exists()
     job = scrape(rt, "alpha")
     assert job["job_name"] == "federation-alpha" and job["scrape_interval"] == "60s"
+    assert job["scheme"] == "https"
     assert job["static_configs"][0] == {"targets": ["alpha.example.com:443"], "labels": {"site": "alpha"}}
     assert "hull_TEST_alpha_token" not in (files_dir(rt) / "federation-alpha.yml").read_text(encoding="utf-8")
     assert restarts(rt) == 1

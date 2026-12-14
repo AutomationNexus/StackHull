@@ -16,6 +16,7 @@ never-seen site is never reported as healthy: its counters stay null, not zero.
 from __future__ import annotations
 
 import hmac
+import http.client
 import json
 import logging
 import math
@@ -27,7 +28,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import PlainTextResponse
@@ -55,8 +56,13 @@ LOKI_SELECTOR = '{container=~".+"}'  # every container Alloy shipped; Loki refus
 LOGS_DEFAULT_LIMIT = 1000  # one page's entry limit, and its ceiling below
 LOGS_MAX_LIMIT = 5000
 LOGS_LINE_MAX = 8 * 1024  # bytes of one line's text; the rest is replaced by a marker
-LOGS_BODY_MAX = 8 * 1024 * 1024  # bytes of line text in one page; past it the page is truncated
-LOGS_RESPONSE_MAX = 16 * 1024 * 1024  # bytes read from a spoke's answer, before JSON parsing
+# Both byte caps are sized against the JSON encoding of a page: one text byte can become six in JSON
+# (a control character as \u00XX), so a 4 MiB page is at most about 24 MiB on the wire. The read caps
+# below leave room for that and the envelope, which is what stops a large answer being cut mid-string
+# (cut JSON fails to parse, and a page that always fails to parse would pin a site's cursor forever).
+LOGS_BODY_MAX = 4 * 1024 * 1024  # bytes of line text in one page; past it the page is truncated
+LOGS_RESPONSE_MAX = 32 * 1024 * 1024  # bytes read from a spoke's answer, before JSON parsing
+LOKI_READ_MAX = 32 * 1024 * 1024  # bytes read from this site's own Loki for one page
 LOGS_TRUNCATED = " …[truncated]"
 
 # {site_id: {"last_ok_at": iso, "facts": {...facts...}}}; in-process only, like the other caches.
@@ -83,11 +89,15 @@ class SiteTokenIn(BaseModel):
     @field_validator("token")
     @classmethod
     def _token(cls, value: str) -> str:
-        """Refuse an empty, over-long or whitespace/control-bearing value (the message never names it)."""
+        """Refuse anything the scrape credential cannot hold.
+
+        Printable ASCII without spaces, 1-512 characters: the same rule as ``links.observe.credential``,
+        so a token stored here is one the sync can write.
+        """
         if not value or len(value) > 512:
             raise ValueError("must be 1-512 characters")
-        if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value):
-            raise ValueError("must not contain whitespace or control characters")
+        if any(not 33 <= ord(ch) <= 126 for ch in value):
+            raise ValueError("must be printable ASCII without spaces")
         return value
 
 
@@ -189,7 +199,7 @@ def _require_federation_bearer(request: Request, rt: Any) -> None:
 
     The same gate guards the metrics and the logs routes: a constant-time compare against the cached
     ``secrets/federation-token`` file, a role other than ``off``, and a bearer scheme. A refusal is
-    rate-limited by client and the token never enters a log line.
+    logged at a bounded rate per client; the token never enters a log line.
     """
     cache = getattr(request.app.state, "federation_cache", None)
     expected = cache.value() if cache is not None else b""
@@ -239,16 +249,34 @@ class _RouteJobContext:
         log.debug("federation logs: %s", message)
 
 
+def _loki_transport(method: str, url: str, headers: dict[str, str], body: bytes | None,
+                    timeout: float) -> tuple[int, list[tuple[str, str]], bytes]:  # fmt: skip
+    """Send the hook transport's plain-HTTP, no-redirect request and read up to ``LOKI_READ_MAX``.
+
+    The shared hook transport stops at 8 MiB, which is smaller than one bounded log page may be; a
+    response cut there is not valid JSON, so the page would fail every time.
+    """
+    u = urlsplit(url)
+    conn = http.client.HTTPConnection(u.hostname, u.port, timeout=timeout)
+    try:
+        conn.request(method, u.path + (f"?{u.query}" if u.query else ""), body=body, headers=headers)
+        resp = conn.getresponse()
+        return resp.status, resp.getheaders(), resp.read(LOKI_READ_MAX)
+    finally:
+        conn.close()
+
+
 def query_loki(rt: Any, since_ns: int, until_ns: int, limit: int) -> dict[str, Any]:
     """Read one bounded page from this site's own Loki through the app bridge, never a new socket layer.
 
     ``build_context`` is how a hook reaches a container (``ctx.http``), so the spoke route builds the
-    same context for ``loki`` and GETs ``query_range``. Any failure (Loki not running, no bridge
-    address, a non-2xx answer) raises; the route turns it into the same ``no log store`` conflict.
+    same context for ``loki`` and GETs ``query_range`` (with the larger page transport above). Any
+    failure (Loki not running, no bridge address, a non-2xx answer) raises; the route turns it into
+    the same ``no log store`` conflict.
     """
     from stackhull.lifecycle.hookctx import build_context  # hookctx imports the lifecycle tree
 
-    ctx = build_context(_RouteJobContext(rt), "loki", mode="reconcile")
+    ctx = build_context(_RouteJobContext(rt), "loki", mode="reconcile", transport=_loki_transport)
     ctx.arm(FLEET_TIMEOUT_S)
     ctx.http.cap = FLEET_TIMEOUT_S
     try:
@@ -419,7 +447,7 @@ def federation_logs(
         str | None, Query(description="ISO-8601 window start; the hub's stored cursor")
     ] = None,
     until: Annotated[str | None, Query(description="ISO-8601 window end; defaults to now")] = None,
-    limit: Annotated[int, Query(ge=1, le=LOGS_MAX_LIMIT)] = LOGS_DEFAULT_LIMIT,
+    limit: Annotated[str | None, Query(description=f"entries per page, 1-{LOGS_MAX_LIMIT}")] = None,
 ) -> LogPage:
     """Export one bounded page of this site's own Loki logs for a hub.
 
@@ -427,12 +455,26 @@ def federation_logs(
     anywhere. A site without Loki installed or running answers ``409 no log store``. Every line is
     capped and the page stops at ``LOGS_BODY_MAX`` bytes, so a caller can never ask for unbounded
     data; container environment variables are never part of a label or a line.
+
+    ``next_since`` is the newest line actually returned (plus its own step), never the window's end
+    while lines exist: a hub whose clock runs ahead of this spoke, or a line Loki indexed late, then
+    stays inside the next window instead of being skipped. A page that filled up is flagged
+    ``truncated`` and its boundary entries replay on the next page rather than being cut.
     """
     _require_federation_bearer(request, rt)
-    # ``since`` is validated here, after the bearer, so a caller without the token can never tell a
-    # well-formed request from a malformed one (FastAPI would otherwise answer 422 before auth).
+    # ``since`` and ``limit`` are validated here, after the bearer, so a caller without the token can
+    # never tell a well-formed request from a malformed one (FastAPI would answer 422 before auth).
     if not since:
         raise ApiError(ErrorCode.VALIDATION_ERROR, "since is required")
+    if limit is None:
+        count = LOGS_DEFAULT_LIMIT
+    else:
+        try:
+            count = int(limit)
+        except ValueError:
+            raise ApiError(ErrorCode.VALIDATION_ERROR, "limit must be an integer") from None
+    if not 1 <= count <= LOGS_MAX_LIMIT:
+        raise ApiError(ErrorCode.VALIDATION_ERROR, f"limit must be between 1 and {LOGS_MAX_LIMIT}")
     if "loki" not in records.installed_apps(rt.db):
         raise ApiError(ErrorCode.CONFLICT, "no log store")
     start = _parse_iso(since)
@@ -440,7 +482,9 @@ def federation_logs(
     if end < start:
         raise ApiError(ErrorCode.VALIDATION_ERROR, "until must not precede since")
     try:
-        answer = query_loki(rt, _ns(start), _ns(end), min(limit, LOGS_MAX_LIMIT))
+        # One extra entry is the look-ahead that tells a full page from a complete one: Loki returns
+        # entries stream by stream, so a page of exactly ``limit`` entries may still hide more.
+        answer = query_loki(rt, _ns(start), _ns(end), count + 1)
     except Exception:  # no bridge address, a refused connection, a non-2xx: all mean no usable store
         raise ApiError(ErrorCode.CONFLICT, "no log store") from None
     data = answer.get("data") if isinstance(answer, dict) else None
@@ -449,25 +493,38 @@ def federation_logs(
         raise ApiError(ErrorCode.CONFLICT, "no log store")
     site_id = getattr(rt.settings.site, "id", None) or ""
     items: list[LogItem] = []
-    body, truncated = 0, False
+    body, truncated, last_ts = 0, False, None
     for stream in result:
-        if truncated or not isinstance(stream, dict):
+        if truncated:
             break
-        labels = {str(k): str(v) for k, v in (stream.get("stream") or {}).items()}
+        raw_labels = stream.get("stream") if isinstance(stream, dict) else None
+        if not isinstance(raw_labels, dict):
+            truncated = True  # a malformed answer is never taken to mean "nothing more"
+            break
+        labels = {str(k): str(v) for k, v in raw_labels.items()}
         for value in stream.get("values") or []:
             if not isinstance(value, (list, tuple)) or len(value) < 2:
                 continue
             stamp, line = str(value[0]).strip(), str(value[1])
             if not stamp.isdigit():
                 continue
+            if len(items) >= count:
+                truncated = True
+                break
             if len(line) > LOGS_LINE_MAX:
                 line = line[:LOGS_LINE_MAX] + LOGS_TRUNCATED
             body += len(line.encode("utf-8", "replace"))
-            if len(items) >= limit or body > LOGS_BODY_MAX:
+            if body > LOGS_BODY_MAX:
                 truncated = True
                 break
             items.append(LogItem(ts=stamp, site=site_id, stream=labels, line=line))
-    next_since = _ns_iso(int(items[-1].ts)) if truncated and items else _iso_micro(end)
+            last_ts = int(stamp) if last_ts is None else max(last_ts, int(stamp))
+    if last_ts is None:
+        next_since = _iso_micro(end)  # nothing to resume from: the window's end
+    elif truncated:
+        next_since = _ns_iso(last_ts)  # inclusive: boundary entries replay, none is skipped
+    else:
+        next_since = _ns_iso((last_ts // 1000 + 1) * 1000)  # the first microsecond after the newest line
     return LogPage(items=items, next_since=next_since, truncated=truncated)
 
 
@@ -518,6 +575,19 @@ def _site_for_token_write(rt: Any, site_id: str) -> None:
         raise ApiError(ErrorCode.NOT_FOUND, "unknown site")
 
 
+def _sync_after_token_change(rt: Any) -> None:
+    """Queue a links sync so a stored, rotated or removed token reaches the scrape files at once.
+
+    A failure here never fails the token write itself; the nightly sync would still pick it up.
+    """
+    try:
+        from stackhull.api.routers.settings import _request_federation_sync
+
+        _request_federation_sync(rt)
+    except Exception as exc:  # a queued sync is a convenience; the write already succeeded
+        log.warning("federation token change not synced now: %s", type(exc).__name__)
+
+
 @router.put("/federation/sites/{site_id}/token", response_model=SiteTokenStored)
 def federation_site_token_set(site_id: str, body: SiteTokenIn, rt: Runtime) -> SiteTokenStored:
     """Store one spoke's bearer on this hub; the value is never returned.
@@ -527,6 +597,7 @@ def federation_site_token_set(site_id: str, body: SiteTokenIn, rt: Runtime) -> S
     """
     _site_for_token_write(rt, site_id)
     rt.secrets.set(f"federation-{site_id}", body.token, kind="api_key", source="operator")
+    _sync_after_token_change(rt)
     return SiteTokenStored(site=site_id)
 
 
@@ -539,6 +610,8 @@ def federation_site_token_delete(site_id: str, rt: Runtime) -> SiteTokenDeleted:
     """
     _site_for_token_write(rt, site_id)
     removed = rt.secrets.delete(f"federation-{site_id}")
+    if removed:
+        _sync_after_token_change(rt)
     return SiteTokenDeleted(site=site_id, removed=removed)
 
 

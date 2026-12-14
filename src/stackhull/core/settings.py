@@ -476,7 +476,9 @@ def _federation_target(value: str) -> str:
         raise ValueError("must be an http:// or https:// URL with a host")
     if parts.username is not None or parts.password is not None:
         raise ValueError("must not carry a username or password")
-    if parts.path not in ("", "/") or parts.query or parts.fragment:
+    # A bare trailing ``?`` or ``#`` leaves ``query``/``fragment`` empty yet still breaks the URL when
+    # a path is appended (``https://x?/api/...`` reads as path ``/`` with a query), so refuse the marks.
+    if parts.path not in ("", "/") or parts.query or parts.fragment or "?" in text or "#" in text:
         raise ValueError("must be a host URL with no path, query or fragment")
     return text.rstrip("/")  # a base URL, so appending the metrics path never doubles a slash
 

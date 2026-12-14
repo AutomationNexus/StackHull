@@ -2013,6 +2013,11 @@ export interface paths {
          *     anywhere. A site without Loki installed or running answers ``409 no log store``. Every line is
          *     capped and the page stops at ``LOGS_BODY_MAX`` bytes, so a caller can never ask for unbounded
          *     data; container environment variables are never part of a label or a line.
+         *
+         *     ``next_since`` is the newest line actually returned (plus its own step), never the window's end
+         *     while lines exist: a hub whose clock runs ahead of this spoke, or a line Loki indexed late, then
+         *     stays inside the next window instead of being skipped. A page that filled up is flagged
+         *     ``truncated`` and its boundary entries replay on the next page rather than being cut.
          */
         get: operations["federation_logs_api_federation_logs_get"];
         put?: never;
@@ -13880,7 +13885,8 @@ export interface operations {
                 since?: string | null;
                 /** @description ISO-8601 window end; defaults to now */
                 until?: string | null;
-                limit?: number;
+                /** @description entries per page, 1-5000 */
+                limit?: string | null;
             };
             header?: never;
             path?: never;
