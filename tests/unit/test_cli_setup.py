@@ -208,3 +208,77 @@ def test_a_second_setup_job_waits_for_the_first(cli, roots, space, state_dir):
         assert "waiting for lock setup" in rt.runner.log_path(1).read_text()
     t.join(10)
     assert box["rec"].status == "succeeded"
+
+
+def test_role_spoke_without_a_site_id_is_a_usage_error(cli, capsys):
+    cli.build()
+    assert cli.run("setup", "--yes", "--role", "spoke", "--config-root", (cap := "/tmp/none")) == 2
+    assert "--site-id" in capsys.readouterr().err
+    assert cli.rt.runner.list() == []
+    del cap
+
+
+def test_site_name_alone_and_role_with_issue_token_are_usage_errors(cli, capsys):
+    cli.build()
+    assert cli.run("setup", "--yes", "--site-name", "Lab") == 2
+    assert "--site-name needs --site-id" in capsys.readouterr().err
+    assert cli.run("setup", "--issue-token", "--role", "hub") == 2
+    assert "--issue-token" in capsys.readouterr().err
+
+
+def test_invalid_site_id_is_a_usage_error_without_echoing_it(cli, capsys):
+    cli.build()
+    assert cli.run("setup", "--yes", "--site-id", "Bad_Id!") == 2
+    err = capsys.readouterr().err
+    assert "site identity:" in err and "Bad_Id!" not in err
+
+
+def test_identity_plan_and_apply_persist_role_and_site(cli, monkeypatch):
+    from types import SimpleNamespace
+
+    from stackhull.cli.commands import setup as setup_mod
+
+    rt = cli.build()
+    queued = []
+    monkeypatch.setattr(setup_mod, "_request_links_sync", lambda: queued.append(True))
+    a = SimpleNamespace(role="spoke", site_id=" Node-B ", site_name="HomeServer")
+    identity, problem = setup_mod._identity_plan(rt, a)
+    assert problem is None
+    assert identity == {"role": "spoke", "site": {"id": "node-b", "name": "HomeServer"}}
+    setup_mod._apply_identity(rt, identity)
+    assert rt.settings.federation.role == "spoke"
+    assert (rt.settings.site.id, rt.settings.site.name) == ("node-b", "HomeServer")
+    assert queued == [True]
+
+
+def test_identity_plan_refuses_to_drop_a_hub_with_sites(cli):
+    from types import SimpleNamespace
+
+    from stackhull.cli.commands import setup as setup_mod
+
+    rt = cli.build()
+    rt.store.update("federation", {"role": "hub", "sites": [{"id": "prod", "name": "NexusServer",
+                                                             "target": "https://stackhull.example.com"}]},
+                    actor="operator")  # fmt: skip
+    identity, problem = setup_mod._identity_plan(rt, SimpleNamespace(role="spoke", site_id="x", site_name=None))
+    assert identity is None and "still lists site(s) prod" in problem
+    identity, problem = setup_mod._identity_plan(rt, SimpleNamespace(role="hub", site_id="x", site_name=None))
+    assert problem is None and identity == {"role": "hub", "site": {"id": "x"}}
+
+
+def test_identity_plan_is_none_without_flags_and_keeps_existing_site(cli):
+    from types import SimpleNamespace
+
+    from stackhull.cli.commands import setup as setup_mod
+
+    rt = cli.build()
+    assert setup_mod._identity_plan(rt, SimpleNamespace(role=None, site_id=None, site_name=None)) == (None, None)
+    identity, problem = setup_mod._identity_plan(rt, SimpleNamespace(role="hub", site_id=None, site_name="NewName"))
+    assert identity is None and "--site-name needs --site-id" in problem
+    rt.store.update("site", {"id": "hub", "name": "Observers"}, actor="operator")
+    identity, problem = setup_mod._identity_plan(rt, SimpleNamespace(role="hub", site_id=None, site_name="NewName"))
+    assert problem is None and identity == {"role": "hub", "site": {"name": "NewName"}}
+    identity, problem = setup_mod._identity_plan(rt, SimpleNamespace(role="hub", site_id="hub", site_name="Observers"))
+    assert problem is None and identity == {"role": "hub", "site": {}}
+    identity, problem = setup_mod._identity_plan(rt, SimpleNamespace(role="hub", site_id="hub", site_name="NewName"))
+    assert problem is None and identity == {"role": "hub", "site": {"name": "NewName"}}

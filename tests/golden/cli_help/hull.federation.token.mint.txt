@@ -1,0 +1,5 @@
+usage: hull federation token mint [-h] [--json]
+
+options:
+  -h, --help  show this help message and exit
+  --json

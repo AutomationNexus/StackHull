@@ -1,0 +1,12 @@
+usage: hull federation site [-h] {list,add,set,token,rm} ...
+
+positional arguments:
+  {list,add,set,token,rm}
+    list                list the hub's sites and their fleet state
+    add                 add a site to this hub
+    set                 change a site's name, target or enabled state
+    token               store or rotate a site's token on this hub
+    rm                  remove a site from this hub and forget its token
+
+options:
+  -h, --help            show this help message and exit

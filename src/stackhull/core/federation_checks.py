@@ -46,7 +46,7 @@ def check_token(ctx: CheckContext) -> CheckResult | None:
         return CheckResult(TOKEN_CHECK, "ok", "a federation token is present", data={"present": True})
     return CheckResult(
         TOKEN_CHECK, "warn", "no federation token: the hub cannot read this site",
-        "mint one with POST /api/federation/token from an admin session",
+        "mint one with `hull federation token mint` (or POST /api/federation/token from an admin session)",
         {"present": False},
     )  # fmt: skip
 
@@ -64,7 +64,7 @@ def check_sites(ctx: CheckContext) -> CheckResult | None:
         return CheckResult(
             SITES_CHECK, "warn",
             f"{len(missing)} federation site token(s) missing: {', '.join(missing)}",
-            "add each site's token with POST /api/federation/token on that site",
+            "store each site's token with `hull federation site token <site id> --stdin` (mint it on the site with `hull federation token mint`)",
             {"missing": missing},
         )  # fmt: skip
     return CheckResult(SITES_CHECK, "ok", f"every federation site has a token ({len(sites)})",

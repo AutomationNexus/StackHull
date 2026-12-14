@@ -23,6 +23,7 @@ from typing import Any
 from stackhull import notify
 from stackhull.core import activity
 from stackhull.core.db import now_iso
+from stackhull.core.redaction import redact
 from stackhull.notify import channels, discord, events, ntfy, smtp, telegram
 from stackhull.notify.transport import Message, SendResult
 
@@ -98,7 +99,9 @@ class Dispatcher:
         if not self._allow(ch.id):
             result = SendResult(False, "rate_limited")
         else:
-            msg = Message("StackHull test notification", "This is a test message.", "info", self._panel_url())
+            msg = self._labelled(
+                Message("StackHull test notification", "This is a test message.", "info", self._panel_url())
+            )
             result = self._send(ch, msg)
             channels.record_result(self.rt.db, ch.id, now_iso(), result.ok, result.error_class, result.status)
         out = {"ok": result.ok, "error_class": result.error_class, "status": result.status}
@@ -128,6 +131,14 @@ class Dispatcher:
         edge = self.rt.settings.edge
         return f"https://{edge.panel_host}.{edge.domain}/" if edge.domain else None
 
+    def _labelled(self, msg: Message) -> Message:
+        """Prefix the title with this install's site identity (name, else id), so an operator knows which site sent it."""
+        site = getattr(self.rt.settings, "site", None)
+        label = (getattr(site, "name", None) or getattr(site, "id", None) or "").strip()
+        if not label:
+            return msg
+        return replace(msg, title=f"[{redact(label)}] {msg.title}")
+
     def _fresh(self, event: str, fields: dict[str, str]) -> bool:
         spec, now = events.EVENTS[event], self.clock()
         key = f"{event}|{events.dedup_key(event, fields)}"
@@ -142,7 +153,7 @@ class Dispatcher:
     def _route(self, event: str, data: dict[str, Any]) -> None:
         if event not in events.EVENTS or not self._fresh(event, events.payload(event, data)):
             return
-        msg = events.build(event, data, self._panel_url())
+        msg = self._labelled(events.build(event, data, self._panel_url()))
         for ch in channels.all_channels(self.rt.db):
             if ch.enabled and event in ch.events:
                 self._attempt(ch.id, event, msg, 0)

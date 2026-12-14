@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 from typing import Any
 
+from pydantic import ValidationError
+
+from stackhull.cli.client import LocalClient
 from stackhull.cli.output import ask, say, warn
 from stackhull.cli.commands import _common
 from stackhull.cli.commands._common import run_job
@@ -12,6 +16,7 @@ from stackhull.core import activity
 from stackhull.core import auth as core_auth
 from stackhull.core.redaction import register_secret_value
 from stackhull.core.setup import SetupError, SetupUsageError, SetupValues, plan_setup
+from stackhull.core.settings import SiteSettings
 
 
 def _issue_token(rt: Any, via: str) -> int:
@@ -44,12 +49,82 @@ def _reset_admin(rt: Any, a: Any) -> int:
     return _issue_token(rt, "cli")
 
 
+ROLES = {"standalone": "off", "hub": "hub", "spoke": "spoke"}
+
+
+def _identity_plan(rt: Any, a: Any) -> tuple[dict[str, Any] | None, str | None]:
+    """Validate ``--role``/``--site-id``/``--site-name``; return the identity to apply or the problem."""
+    if not (a.role or a.site_id or a.site_name):
+        return None, None
+    cur_site, cur_fed = rt.settings.site, rt.settings.federation
+    if a.site_name and not a.site_id and not cur_site.id:
+        return None, "--site-name needs --site-id <slug> (this install has no site id yet)"
+    try:
+        site = SiteSettings(
+            id=a.site_id if a.site_id is not None else cur_site.id,
+            name=a.site_name if a.site_name is not None else cur_site.name,
+        )
+    except ValidationError as exc:
+        msg = str(exc.errors()[0].get("msg", "invalid value")).removeprefix("Value error, ")
+        return None, f"site identity: {msg}"
+    role = ROLES[a.role] if a.role else cur_fed.role
+    if role == "spoke" and not site.id:
+        return None, "--role spoke needs a site id: add --site-id <slug> (e.g. node-b)"
+    if cur_fed.role == "hub" and role != "hub" and cur_fed.sites:
+        ids = ", ".join(s.id for s in cur_fed.sites)
+        return None, f"this hub still lists site(s) {ids}; remove them first with `hull federation site rm <id>`"
+    patch: dict[str, Any] = {}
+    if a.site_id is not None and site.id != cur_site.id:
+        patch["id"] = site.id
+    if a.site_name is not None and site.name != cur_site.name:
+        patch["name"] = site.name
+    return {"role": role if a.role else None, "site": patch}, None
+
+
+def _request_links_sync() -> None:
+    """Ask the running daemon to queue a links sync (it writes the hub's scrape files).
+
+    A CLI process has no job workers of its own, so a job queued in-process would never run. When
+    the daemon is not up yet (first setup) there is nothing to ask: its scheduled sync covers it.
+    """
+    with contextlib.suppress(Exception):  # best effort; setup itself already succeeded
+        LocalClient.from_state().post("/api/links/sync-all", {})
+
+
+def _apply_identity(rt: Any, identity: dict[str, Any]) -> None:
+    """Persist the role and site identity chosen at setup, then refresh DNS/edge links."""
+    role, site_patch = identity.get("role"), identity.get("site") or {}
+    changed = False
+    if role is not None and rt.settings.federation.role != role:
+        rt.store.update("federation", {"role": role}, actor="operator")
+        changed = True
+        if role == "spoke":
+            say("federation role: spoke; mint this site's token with `hull federation token mint`,")
+            say("then store it on the hub with `hull federation site token <site id> --stdin`")
+        elif role == "hub":
+            say("federation role: hub; add a site with `hull federation site add <id> <name> <url> --token-stdin`")
+    if site_patch:
+        rt.store.update("site", site_patch, actor="operator")
+        changed = True
+        site = rt.settings.site
+        say(f"site identity: {site.id}" + (f" ({site.name})" if site.name else ""))
+    if changed:
+        _request_links_sync()
+
+
 def setup(rt: Any, a: Any) -> int:
     """``hull setup``."""
+    if (a.issue_token or a.reset_admin) and (a.role or a.site_id or a.site_name):
+        warn("setup: --role/--site-id/--site-name belong to the layout setup, not to --issue-token/--reset-admin")
+        return 2
     if a.reset_admin:
         return _reset_admin(rt, a)
     if a.issue_token:
         return _issue_token(rt, "cli")
+    identity, problem = _identity_plan(rt, a)
+    if problem:
+        warn(f"setup: {problem}")
+        return 2
     values = SetupValues(
         config_root=a.config_root, data_root=a.data_root, v6_mode=a.v6_mode,
         v4_subnet=a.v4_subnet, v6_subnet=a.v6_subnet,
@@ -72,6 +147,8 @@ def setup(rt: Any, a: Any) -> int:
             say("aborted; nothing was changed")
             return _common.DECLINED
     code = run_job(rt, "system.setup", values.model_dump(exclude_none=True))
+    if code == 0 and identity:
+        _apply_identity(rt, identity)
     if code == 0 and core_auth.admin_row(rt.db) is None:
         return _issue_token(rt, "setup")
     return code
@@ -88,6 +165,10 @@ def register(sub: argparse._SubParsersAction) -> None:
     s.add_argument("--v6-subnet")
     s.add_argument("--issue-token", action="store_true", help="print a one-time token for the first-admin screen")
     s.add_argument("--reset-admin", action="store_true", help="delete the admin and sessions, print a new token")
+    s.add_argument("--role", choices=["standalone", "hub", "spoke"],
+                   help="federation role (default: leave unchanged); spoke also needs --site-id")  # fmt: skip
+    s.add_argument("--site-id", help="this site's short slug (e.g. node-b) shown on a hub's fleet view")
+    s.add_argument("--site-name", help="this site's display name, used in notification subjects (default: the site id)")
 
 
 HANDLERS = {"setup": setup}
