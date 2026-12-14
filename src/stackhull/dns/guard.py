@@ -47,6 +47,7 @@ def apply(plan: Plan, *, settings: Any, facts: Facts) -> Plan:
     """Return the plan after the rails: stale facts, family wipe, the write cap, then the mode.
 
     ``settings`` is the ``dns`` group (``mode``, ``write_cap``). ``off`` and ``review`` hold every auto item.
+    A fact-explained address move (see ``explained``) is exempt from the family wipe and the write cap.
     """
     items = list(plan.items)
 
@@ -66,9 +67,13 @@ def apply(plan: Plan, *, settings: Any, facts: Facts) -> Plan:
         if moving and len(moving) * 2 > plan.cs_counts.get(fam, 0):
             odd = {i.id for i in moving if not explained(i, facts)}
             each(lambda i, odd=odd: i.id in odd, f"it changes more than half of the {fam} records")
-    # write cap: an unusually large run goes to review as a whole
-    if sum(i.cls == AUTO for i in items) > settings.write_cap:
-        each(lambda i: True, "over write cap")
+    # write cap: an unusually large run goes to review as a whole, except the updates a fact explains.
+    # A fresh public IPv4 or a moved IPv6 prefix (its suffix kept, or the host's own new address) moves
+    # every record of that family at once: that is one host or node move, not a stray bulk edit, so it
+    # passes the cap while every create and unexplained update in the same plan still counts.
+    moves = {i.id for i in items if i.cls == AUTO and _changes(i) and explained(i, facts)}
+    if sum(1 for i in items if i.cls == AUTO and i.id not in moves) > settings.write_cap:
+        each(lambda i: i.id not in moves, "over write cap")
     if settings.mode != "auto":
         each(lambda i: True, f"{settings.mode} mode")
     return replace(plan, items=items)
