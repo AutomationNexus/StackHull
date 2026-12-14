@@ -4,6 +4,13 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 1.5.0
+
+- New: Settings, Federation - set the host role (off, hub or spoke), the hub's site roster and each site's bearer token; a spoke serves its metrics and recent logs to that token only while federation is on.
+- New: the hub scrapes each listed site's metrics into its own Prometheus with a site label and pulls each site's recent logs into its own Loki every five minutes.
+- New: the Fleet page shows each site's reachability, app count, unhealthy apps and pending updates; a stale or never-seen site is shown as such, never green.
+- New: doctor checks for the federation role, token, site list and log store.
+
 ## 1.4.2
 
 - Fixed: `hull migrate-host` works on hosts whose Compose plugin reports projects through `docker compose ls`.
