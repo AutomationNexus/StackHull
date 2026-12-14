@@ -1,0 +1,4 @@
+usage: hull federation logs run [-h]
+
+options:
+  -h, --help  show this help message and exit

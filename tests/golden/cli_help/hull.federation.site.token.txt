@@ -1,0 +1,8 @@
+usage: hull federation site token [-h] [--stdin] id
+
+positional arguments:
+  id
+
+options:
+  -h, --help  show this help message and exit
+  --stdin     read the token from one stdin line

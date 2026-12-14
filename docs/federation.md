@@ -4,6 +4,60 @@ Federation lets one StackHull install show a read-only view of several independe
 keeps its own database, settings and apps; nothing is merged and nothing is moved. The examples use
 `example.com` and RFC 1918 addresses such as `192.168.1.10`.
 
+## Connect two sites in 5 minutes
+
+```
+      hub  (role: hub)                                    spoke  (role: spoke, site id: node-b)
++------------------------------+   GET <target>/api/federation/metrics   +---------------------------+
+| hull federation role hub     | --------------------------------------> | StackHull panel :8800     |
+| hull federation site add ... |  Authorization: Bearer <token>          | (or its edge, or a proxy  |
++------------------------------+                                         |  that forwards /api/federation only) |
+                                                                         +---------------------------+
+```
+
+The hub only reads from a spoke (one `GET` per site for metrics and one for logs). Nothing on a
+spoke connects to the hub.
+
+1. On the **spoke** (say `192.168.1.20`, or `node-b.example.com` behind its edge):
+
+   ```sh
+   hull setup --role spoke --site-id node-b --site-name "HomeServer"
+   hull federation token mint       # prints the token once; copy it now
+   ```
+
+   `hull federation token mint` prints on its own line; the CLI never stores or shows it again.
+
+2. On the **hub**:
+
+   ```sh
+   hull federation role hub
+   hull federation site add node-b "HomeServer" http://192.168.1.20:8800 --token-stdin
+   # paste the token when asked (echo is off), or pipe it in from a file or variable
+   hull federation status
+   ```
+
+3. `hull federation status` and `hull federation site list` read the fleet live, so the site's
+   state (`ok`, `stale`, `never`, `error`, `no-token`, `disabled`) shows as soon as the hub can
+   reach the target.
+
+The target is the spoke's base URL **as the hub reaches it**, with no path, query or credentials:
+
+- over a LAN or VPN: `http://192.168.1.20:8800` (the spoke's panel port);
+- through the spoke's own edge: `https://node-b.example.com`;
+- through a reverse proxy: `http://10.0.0.5:9443`, if it forwards only `/api/federation/metrics` and
+  `/api/federation/logs` to the panel.
+
+Changing a site's target removes its stored token (`hull federation site set node-b --target ...`),
+so store it again with `hull federation site token node-b --stdin` (piped or asked with echo off).
+Removing a site (`hull federation site rm node-b`) forgets its token too.
+
+**Traefik is a site edge, not part of the hub role.** The site that owns the public IP runs the
+built-in edge and its certificates; a hub normally has no edge and no public exposure. If a hub has
+apps of its own, route them through an edge site like any other app. Each install keeps its own
+notification channels: nothing is synced. A site with an identity (`site.name`, else `site.id`)
+prefixes every notification title with it — `[HomeServer] Certificate failed: default` — so the
+operator sees which install sent the message.
+
 ## What a site is
 
 A site is one StackHull install with a short identity, `site.id` (for example `node-b`). That slug is
@@ -22,6 +76,10 @@ Only a hub may list sites. A spoke or an `off` site with a site list is rejected
 on a site that does not read other sites would be a token and target nobody uses.
 
 ## The token flow
+
+The CLI wraps the same steps (`hull federation role`, `token mint`, `site add`, `site token`,
+`site list`, `site set`, `site rm`, `status`, `logs run` — see [cli.md](cli.md#federation)).
+Over the API:
 
 1. On each spoke, set `federation.role` to `spoke`.
 2. Mint the spoke's token with `POST /api/federation/token` from an admin session. The value is
