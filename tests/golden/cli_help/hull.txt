@@ -1,9 +1,9 @@
-usage: hull [-h] [--version] {setup,serve,doctor,forwards,auth,install,remove,restart,start,stop,redeploy,list,status,logs,app,custom,pack,credentials,cert,network,net,routes,dns,vpn,update,updates,backup,links,notify,schedule,settings,migrate,migrate-host,adopt,stalwart,switch,uninstall,self-update,selftest} ...
+usage: hull [-h] [--version] {setup,serve,doctor,forwards,auth,install,remove,restart,start,stop,redeploy,list,status,logs,app,custom,pack,credentials,cert,network,net,routes,dns,vpn,update,updates,backup,links,notify,federation,schedule,settings,migrate,migrate-host,adopt,stalwart,switch,uninstall,self-update,selftest} ...
 
 StackHull
 
 positional arguments:
-  {setup,serve,doctor,forwards,auth,install,remove,restart,start,stop,redeploy,list,status,logs,app,custom,pack,credentials,cert,network,net,routes,dns,vpn,update,updates,backup,links,notify,schedule,settings,migrate,migrate-host,adopt,stalwart,switch,uninstall,self-update,selftest}
+  {setup,serve,doctor,forwards,auth,install,remove,restart,start,stop,redeploy,list,status,logs,app,custom,pack,credentials,cert,network,net,routes,dns,vpn,update,updates,backup,links,notify,federation,schedule,settings,migrate,migrate-host,adopt,stalwart,switch,uninstall,self-update,selftest}
     setup               choose paths and network, create the layout and network
     serve               run the API and web panel (loopback, plus the bridge gateway once it exists)
     doctor              run the host and network checks
@@ -33,6 +33,7 @@ positional arguments:
     backup              back up the manager and the apps' config
     links               how the installed apps are wired together
     notify              notification channels and events
+    federation          multi-site federation: role, site identity, tokens and sites
     schedule            scheduled automations: list them, run one now
     settings            show settings
     migrate             plan, apply, roll back or finalize the move from a v1 install

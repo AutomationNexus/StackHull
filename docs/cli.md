@@ -28,7 +28,7 @@ A secret is never taken as a command-line value. Where a verb takes `--secret NA
 
 | Command | What it does |
 |---|---|
-| `hull setup [--config-root DIR] [--data-root DIR] [--v6-mode nat66\|ula\|routed\|off] [--v4-subnet CIDR] [--v6-subnet CIDR] [--yes]` | Choose the paths and the network, create the layout and the Docker network (the CLI form of the wizard's first steps) |
+| `hull setup [--config-root DIR] [--data-root DIR] [--v6-mode nat66\|ula\|routed\|off] [--v4-subnet CIDR] [--v6-subnet CIDR] [--role standalone\|hub\|spoke] [--site-id SLUG] [--site-name NAME] [--yes]` | Choose the paths and the network, create the layout and the Docker network (the CLI form of the wizard's first steps); `--role` and `--site-id` also set the federation role and this site's identity (`spoke` needs a site id) |
 | `hull setup --issue-token` | Print a new single-use setup token (valid 24 hours) for the setup wizard |
 | `hull setup --reset-admin` | Delete the admin account and every session, so the wizard can create it again |
 | `hull serve [--port PORT]` | Run the API and the panel (the systemd unit runs this) |
@@ -218,6 +218,23 @@ See [updates-and-backups.md](updates-and-backups.md).
 | `hull settings show [group] [--json]` | Show the settings, or one group (`edge`, `certs`, `updates`, `backups`, ...) |
 
 Settings are changed in the panel (Settings).
+
+## Federation
+
+| Command | What it does |
+|---|---|
+| `hull federation status [--json]` | This install's role, site identity, token state, listed sites and their fleet state, and the next step |
+| `hull federation role off\|hub\|spoke` | Set the federation role of this install (`off` is standalone; a hub with sites cannot drop to `spoke`/`off` until the sites are removed) |
+| `hull federation token mint [--json]` | Mint (or re-mint) this site's token and print it once; it is never shown again |
+| `hull federation site list [--json]` | List the hub's sites with their fleet state and token presence |
+| `hull federation site add <id> <name> <URL> [--token-stdin]` | Add a site to the hub; `--token-stdin` reads its token from one stdin line |
+| `hull federation site set <id> [--name NAME] [--target URL] [--enable\|--disable]` | Change a site; a new target removes its stored token (store it again) |
+| `hull federation site token <id> [--stdin]` | Store or rotate a site's token on the hub (from stdin, or asked with echo off on a terminal) |
+| `hull federation site rm <id>` | Remove a site from the hub and forget its token |
+| `hull federation logs run` | Queue one pull of every enabled site's logs into the hub's Loki now |
+
+Tokens are never taken as an argument or printed after they are stored; the quickstart is in
+[federation.md](federation.md#connect-two-sites-in-5-minutes).
 
 ## Migration from v1
 

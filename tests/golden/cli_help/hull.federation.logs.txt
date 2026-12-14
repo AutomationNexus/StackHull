@@ -1,0 +1,8 @@
+usage: hull federation logs [-h] {run} ...
+
+positional arguments:
+  {run}
+    run       queue one pull of every enabled site's logs now
+
+options:
+  -h, --help  show this help message and exit

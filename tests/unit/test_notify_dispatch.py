@@ -298,3 +298,27 @@ def test_start_registers_the_sink_and_the_listener_and_stop_removes_them(state_d
     thread.join(5)
     assert not thread.is_alive()
     world.db.close()
+
+
+def test_title_carries_the_site_name(w):
+    w.rt.settings = SimpleNamespace(edge=w.edge, site=SimpleNamespace(id="node-b", name="HomeServer"))
+    w.channel()
+    w.emit("cert_failed", name="default", job_id=1)
+    assert w.sent[-1][1].title == "[HomeServer] Certificate failed: default"
+
+
+def test_title_falls_back_to_the_site_id_and_is_plain_when_unset(w):
+    w.channel("both", events=("cert_failed", "backup_failed"))
+    w.rt.settings = SimpleNamespace(edge=w.edge, site=SimpleNamespace(id="node-b", name=None))
+    w.emit("cert_failed", name="default", job_id=1)
+    assert w.sent[-1][1].title == "[node-b] Certificate failed: default"
+    w.rt.settings = SimpleNamespace(edge=w.edge, site=SimpleNamespace(id=None, name=None))
+    w.emit("backup_failed", app="web", error="x", job_id=2)
+    assert w.sent[-1][1].title == "Backup failed"
+
+
+def test_test_notification_title_carries_the_site_name(w):
+    w.rt.settings = SimpleNamespace(edge=w.edge, site=SimpleNamespace(id="hub", name="Observers"))
+    w.channel("mail", events=())
+    out = w.d.send_test("mail")
+    assert out["ok"] and w.sent[-1][1].title == "[Observers] StackHull test notification"
