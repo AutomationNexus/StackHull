@@ -17,7 +17,7 @@ from stackhull.updates import apply as update_apply
 # Hardcoded on purpose: a new schedule must change this list.
 NAMES = [
     "adguard.dot_reconcile", "app.pcd_check", "auth.login_guard", "auth.login_policy", "backups.run", "certs.check", "certs.safety_net",
-    "credentials.verify", "dns.reconcile", "docker.watch", "edge.reconcile", "health.sweep", "jobs.prune", "links.restart_watch", "links.sync", "mounts.reconcile", "net.forward_check", "net.grant_expire", "net.segment.retry", "net.stack_reconcile", "switch.expiry",
+    "credentials.verify", "dns.reconcile", "docker.watch", "edge.reconcile", "federation.logs", "health.sweep", "jobs.prune", "links.restart_watch", "links.sync", "mounts.reconcile", "net.forward_check", "net.grant_expire", "net.segment.retry", "net.stack_reconcile", "switch.expiry",
     "system.drift_check", "system.stats_sample", "updates.auto_apply", "updates.check",
     "updates.digest", "updates.self_auto_apply", "vpn.ipv6_watch", "vpn.self_heal",
 ]  # fmt: skip
@@ -64,7 +64,11 @@ def test_the_list_has_all_registered_schedules_with_trigger_and_next_run(live):
     rows = r.json()
     assert [x["name"] for x in rows] == NAMES
     by = {x["name"]: x for x in rows}
+    # federation.logs is hub-only: off a hub its trigger is None, so the row is listed but disabled.
+    assert by["federation.logs"]["enabled"] is False
     for x in rows:
+        if x["name"] == "federation.logs":
+            continue
         assert x["enabled"] is True and x["last_job"] is None and x["live"] is False, x
         assert x["trigger"]["kind"] in ("interval", "daily"), x
         assert datetime.fromisoformat(x["next_run"]).utcoffset() is not None, x

@@ -14,6 +14,8 @@ never reaches a config scalar unchecked this way.
   file ``scrape/<provider>.cred`` by its path in the Prometheus container (``password_file``, ``credentials_file`` or
   ``http_headers`` ``files``) and the hook writes that file with the secret flag. A header Prometheus reserves would
   make the whole config fail to load, so the mapping refuses those before a file is written.
+* A hub's Prometheus also scrapes each enabled federated site: one ``scrape/federation-<site id>.yml`` per site
+  (label ``site``) naming its ``scrape/federation-<site id>.cred``, written by the federation sync, not a hook.
 * Grafana provisions ``datasources/*.yml`` at start. A removed file does NOT delete the datasource it created, so an
   unlink writes a file with only ``deleteDatasources``; it is a no-op once the datasource is gone, so it can stay.
 * Grafana provisions ``alerting/*.yml`` at start too: ``contactPoints`` (a webhook receiver; the credential sits in
@@ -29,6 +31,7 @@ from __future__ import annotations
 
 import re
 from typing import Any
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -43,6 +46,7 @@ CONTACT_TOPIC = naming.NTFY_GRAFANA  # the ntfy topic Grafana's alerts go to; th
 CONTACT_QUERY = "template=grafana"  # ntfy's built-in template for Grafana's webhook JSON
 _CREDENTIAL = re.compile(r"[!-~]{1,512}")  # what a header value can hold: visible ASCII, no space, no CR or LF
 _CONTACT_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9 ._-]{0,58}[A-Za-z0-9])?")
+_SITE_ID = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?")  # the settings' own federation site slug
 
 PROM_DIR = "/etc/prometheus"  # where the Prometheus container mounts ``stacks/prometheus/files`` (its app.yml)
 SCRAPE_USER = naming.SCRAPE_USER  # basic_auth wants a user name: the apps that take a key as the password (Kuma) ignore it
@@ -256,6 +260,62 @@ def scrape(provider: str, target: str, path: str, *, auth: tuple[str, str | None
     if auth is not None:
         job.update(scrape_auth(provider, *auth))
     job["static_configs"] = [{"targets": [target], "labels": {APP_LABEL: provider}}]
+    return _dump({"scrape_configs": [job]})
+
+
+def _federation_id(site_id: Any) -> str:
+    """Return the site id when it is the settings' slug; a crafted one never shapes a path or YAML."""
+    if not isinstance(site_id, str) or _SITE_ID.fullmatch(site_id) is None:
+        raise ValueError(f"not a federation site id: {site_id!r}")
+    return site_id
+
+
+def federation_scrape_file(site_id: str) -> str:
+    """Return the stack-relative path of a federated site's scrape file."""
+    return f"scrape/federation-{_federation_id(site_id)}.yml"
+
+
+def federation_cred_file(site_id: str) -> str:
+    """Return the stack-relative path of a federated site's credential file."""
+    return f"scrape/federation-{_federation_id(site_id)}.cred"
+
+
+def federation_scrape(site_id: str, url: str, path: str, interval: int | None) -> str:
+    """Return a hub's scrape file for one site: job ``federation-<site id>``, label ``site``, credential file.
+
+    ``url`` is the site's own http(s) base URL (a host, an optional port, nothing else): the job scrapes
+    ``host:port`` with the URL's scheme, so an https target is never scraped over plain HTTP. The file names
+    the credential by its path in the Prometheus container and never holds the value. ``interval`` (seconds)
+    is the settings' ``scrape_interval_s``; ``None`` keeps the global 30 s. The site id is the same slug
+    settings validates, so it cannot shape a path or a YAML scalar.
+    """
+    site_id = _federation_id(site_id)
+    if not isinstance(url, str) or not url or any(ch.isspace() for ch in url):
+        raise ValueError("not a federation target")
+    try:
+        parts = urlsplit(url)
+        port = parts.port  # accessing it validates the port (ValueError on a bad or out-of-range one)
+    except ValueError:
+        raise ValueError("not a federation target") from None
+    if (parts.scheme not in ("http", "https") or not parts.hostname or parts.username is not None
+            or parts.password is not None or parts.path not in ("", "/") or parts.query or parts.fragment
+            or "?" in url or "#" in url):
+        raise ValueError("not a federation target")
+    host = parts.hostname
+    port = port or (443 if parts.scheme == "https" else 80)
+    target = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+    if not isinstance(path, str) or _BASE_PATH.fullmatch(path) is None:
+        raise ValueError(f"not a metrics path: {path!r}")
+    job: dict[str, Any] = {"job_name": f"federation-{site_id}", "metrics_path": path}
+    if parts.scheme == "https":
+        job["scheme"] = "https"
+    if interval is not None:
+        if not isinstance(interval, int) or isinstance(interval, bool) or interval <= 0:
+            raise ValueError(f"not a scrape interval: {interval!r}")
+        job["scrape_interval"] = f"{interval}s"
+    job["authorization"] = {"type": "Bearer",
+                            "credentials_file": f"{PROM_DIR}/{federation_cred_file(site_id)}"}  # fmt: skip
+    job["static_configs"] = [{"targets": [target], "labels": {"site": site_id}}]
     return _dump({"scrape_configs": [job]})
 
 

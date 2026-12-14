@@ -8,7 +8,7 @@
    `opts.focusRefresh` is opt-in: after the window regains focus, or the tab becomes visible again, one
    reload after a debounce (`true` = 1000 ms). A hidden tab never schedules one. */
 import { useCallback, useEffect, useState } from 'react'
-import { api, describeError, errorIdOf, isAbortError } from './client'
+import { ApiError, api, describeError, errorIdOf, isAbortError } from './client'
 
 export interface UseApiOptions {
   /** Refetch after the window regains focus / the tab becomes visible. `true` = 1000 ms debounce. */
@@ -26,6 +26,10 @@ interface Failure {
   path: string
   error: string
   errorId: string | null
+  /** HTTP status of an `ApiError`, for a page that must tell a refusal (409) from a real failure. */
+  status: number | null
+  /** The server's error code, so a page branches on it rather than on the message. */
+  code: string | null
 }
 
 interface Inflight {
@@ -90,7 +94,11 @@ export function useApi<T>(path: string, opts: UseApiOptions = {}) {
       .catch((e: unknown) => {
         if (!live || isAbortError(e)) return
         // The previous answer is a snapshot of the same resource, so it stays beside the error.
-        setFail({ path, error: describeError(e), errorId: errorIdOf(e) })
+        setFail({
+          path, error: describeError(e), errorId: errorIdOf(e),
+          status: e instanceof ApiError ? e.status : null,
+          code: e instanceof ApiError ? e.code : null,
+        })
       })
       .finally(() => {
         if (live) setPending(false)
@@ -136,6 +144,10 @@ export function useApi<T>(path: string, opts: UseApiOptions = {}) {
     data,
     error: bad?.error,
     errorId: bad?.errorId ?? null,
+    /** HTTP status of the last failure, or null when it never reached the server. */
+    status: bad?.status ?? null,
+    /** The API's error code for the last failure, or null. */
+    code: bad?.code ?? null,
     /** Nothing to show yet and nothing to report yet. */
     loading: data === undefined && !bad,
     /** A request is in flight while an answer is already on screen. */

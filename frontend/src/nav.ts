@@ -6,7 +6,7 @@
 import type { ComponentType, SVGProps } from 'react'
 import {
   Activity, Bell, BellRing, Blocks, Box, CircleCheck, ClipboardList, Database, Download, FileText, Globe, HardDrive, Import, Info, Key,
-  LayoutDashboard, LayoutGrid, Link, Network, Package, RefreshCw, Route, ScrollText, Settings, ShieldCheck,
+  LayoutDashboard, LayoutGrid, Link, Network, Package, RefreshCw, Route, ScrollText, Server, Settings, Share2, ShieldCheck,
   Signpost, Trash2, Waypoints,
 } from './components/ui/icons'
 
@@ -23,6 +23,7 @@ export interface NavItem {
 const ENTRIES: readonly (readonly [string, string, string, NavIcon])[] = [
   ['/', 'Dashboard', 'Overview', LayoutDashboard],
   ['/attention', 'Needs attention', 'Overview', BellRing],
+  ['/fleet', 'Fleet', 'Overview', Server],
   ['/apps', 'Installed', 'Apps', LayoutGrid],
   ['/store', 'Store', 'Apps', Box],
   ['/links', 'App links', 'Apps', Link],
@@ -47,6 +48,7 @@ const ENTRIES: readonly (readonly [string, string, string, NavIcon])[] = [
   ['/settings/notifications', 'Notifications', 'Settings', Bell],
   ['/settings/auth', 'Auth', 'Settings', Key],
   ['/settings/site', 'Site', 'Settings', Info],
+  ['/settings/federation', 'Federation', 'Settings', Share2],
   ['/system/self-update', 'Self-update', 'System', RefreshCw],
   ['/system/v1-import', 'v1 import', 'System', Import],
 ]

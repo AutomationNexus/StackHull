@@ -185,6 +185,15 @@ Each install is independent. Give it an identity with Settings, Site (`site.id`,
 labels from each site; nothing is sent anywhere until you configure it, and a site keeps working
 without one.
 
+### A central hub
+
+A hub is an ordinary install too: if it runs Observe, that is its own Prometheus, Loki, Grafana,
+ntfy and Kuma, scraping and alerting on the hub alone. The Fleet page does not read that
+Prometheus. It reads each spoke's `/api/federation/metrics` directly, over the network, with the
+token stored for that site, so a hub with no Observe apps still shows its fleet. Nothing central is
+required: a site keeps serving and running with the hub off, and the hub never writes to a spoke
+(see [Federation](federation.md)).
+
 - **Prometheus** ([Apache-2.0](https://github.com/prometheus/prometheus)) runs the upstream image
   `docker.io/prom/prometheus` (pinned, semver `v3.x`) on port 9090. It has no login of its own, so it is never opened
   on the LAN: it defaults to `domain` behind the StackHull login, and `internal` is available on request. Every app that provides `metrics` becomes a

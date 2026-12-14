@@ -2,12 +2,13 @@ import { expect, test } from 'vitest'
 import { NAV, NAV_ICONS } from './nav'
 
 // The table is grouped into six sections; the exact sequence is the sidebar's reading order. It has the
-// Needs attention entry straight after Dashboard; Network map right after Networks & ports; and
-// Logs right after Jobs.
-test('the nav is 28 entries in six sections, in table order', () => {
+// Needs attention entry straight after Dashboard; Fleet right after it; Network map right after Networks
+// & ports; and Logs right after Jobs.
+test('the nav is 30 entries in six sections, in table order', () => {
   expect(NAV).toEqual([
     { path: '/', label: 'Dashboard', section: 'Overview' },
     { path: '/attention', label: 'Needs attention', section: 'Overview' },
+    { path: '/fleet', label: 'Fleet', section: 'Overview' },
     { path: '/apps', label: 'Installed', section: 'Apps' },
     { path: '/store', label: 'Store', section: 'Apps' },
     { path: '/links', label: 'App links', section: 'Apps' },
@@ -32,6 +33,7 @@ test('the nav is 28 entries in six sections, in table order', () => {
     { path: '/settings/notifications', label: 'Notifications', section: 'Settings' },
     { path: '/settings/auth', label: 'Auth', section: 'Settings' },
     { path: '/settings/site', label: 'Site', section: 'Settings' },
+    { path: '/settings/federation', label: 'Federation', section: 'Settings' },
     { path: '/system/self-update', label: 'Self-update', section: 'System' },
     { path: '/system/v1-import', label: 'v1 import', section: 'System' },
   ])

@@ -1975,6 +1975,183 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/federation/fleet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Federation Fleet
+         * @description Read every configured site concurrently; enabled sites first, disabled ones marked.
+         *
+         *     A hub-only view: anything but a hub is a conflict, and the value read from another site is
+         *     never written back anywhere.
+         */
+        get: operations["federation_fleet_api_federation_fleet_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/federation/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Federation Logs
+         * @description Export one bounded page of this site's own Loki logs for a hub.
+         *
+         *     Same bearer, role gate and failure answer as ``/api/federation/metrics``; nothing here writes
+         *     anywhere. A site without Loki installed or running answers ``409 no log store``. Every line is
+         *     capped and the page stops at ``LOGS_BODY_MAX`` bytes, so a caller can never ask for unbounded
+         *     data; container environment variables are never part of a label or a line.
+         *
+         *     ``next_since`` is the newest line actually returned (plus its own step), never the window's end
+         *     while lines exist: a hub whose clock runs ahead of this spoke, or a line Loki indexed late, then
+         *     stays inside the next window instead of being skipped. A page that filled up is flagged
+         *     ``truncated`` and its boundary entries replay on the next page rather than being cut.
+         */
+        get: operations["federation_logs_api_federation_logs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/federation/logs/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Federation Logs Run
+         * @description Queue one hub pull of the fleet's logs; a pull already live makes this one redundant.
+         */
+        post: operations["federation_logs_run_api_federation_logs_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/federation/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Federation Metrics
+         * @description Return this site's metrics for a hub: its own bearer, accepted only while federation is on.
+         *
+         *     Unlike the scrape bearer this is not tied to the loopback listener or a non-edge peer: a hub
+         *     reaches a spoke through the spoke's own edge, so forwarded headers are expected here. The
+         *     answer never says why a request was refused, and the token is never logged.
+         */
+        get: operations["federation_metrics_api_federation_metrics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/federation/sites/{site_id}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Federation Site Token Set
+         * @description Store one spoke's bearer on this hub; the value is never returned.
+         *
+         *     The token is written to the secret store as ``federation-<site id>`` (kind ``api_key``,
+         *     source ``operator``), so the fleet read and the doctor check find it; a second call rotates it.
+         */
+        put: operations["federation_site_token_set_api_federation_sites__site_id__token_put"];
+        post?: never;
+        /**
+         * Federation Site Token Delete
+         * @description Remove one spoke's stored bearer from this hub; the value is never returned.
+         *
+         *     Deleting an absent token is not an error: ``removed`` is false and the next fleet read reports
+         *     that site as ``no-token``.
+         */
+        delete: operations["federation_site_token_delete_api_federation_sites__site_id__token_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/federation/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Federation Sync
+         * @description Queue one links sync so this hub's Prometheus scrapes the fleet now.
+         *
+         *     Only a hub with Prometheus installed has scrape files to write; anything else is a conflict. A
+         *     sync already queued makes this one redundant, which is a 200 with ``queued`` false, not an error.
+         */
+        post: operations["federation_sync_api_federation_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/federation/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Federation Token Status
+         * @description Report whether this site holds a federation token; never return the token itself.
+         */
+        get: operations["federation_token_status_api_federation_token_get"];
+        put?: never;
+        /**
+         * Federation Token Mint
+         * @description Mint this site's federation token and return it once.
+         *
+         *     The value is shown only in this answer; afterwards only the secret file holds it and
+         *     ``GET /api/federation/token`` reports its presence, never its value.
+         */
+        post: operations["federation_token_mint_api_federation_token_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -2930,6 +3107,30 @@ export interface paths {
          * @description Patch the edge group.
          */
         put: operations["put_edge_settings_api_settings_edge_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/federation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Federation Settings
+         * @description Return the federation group.
+         */
+        get: operations["get_federation_settings_api_settings_federation_get"];
+        /**
+         * Put Federation Settings
+         * @description Patch the federation group.
+         */
+        put: operations["put_federation_settings_api_settings_federation_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4333,6 +4534,7 @@ export interface components {
             certs: components["schemas"]["CertsSettingsResponse"];
             dns: components["schemas"]["DnsSettingsResponse"];
             edge: components["schemas"]["EdgeSettingsResponse"];
+            federation: components["schemas"]["FederationSettingsResponse"];
             general: components["schemas"]["GeneralSettingsResponse"];
             media: components["schemas"]["MediaSettingsResponse"];
             network: components["schemas"]["NetworkSettingsResponse"];
@@ -6702,6 +6904,94 @@ export interface components {
             name: string;
         };
         /**
+         * FederationLogsQueued
+         * @description The answer to an operator's kick of the log pull; ``job_id`` is absent when one is already live.
+         */
+        FederationLogsQueued: {
+            /** Job Id */
+            job_id?: number | null;
+            /** Queued */
+            queued: boolean;
+        };
+        /**
+         * FederationSettings
+         * @description Independent-site federation: off by default, a hub lists the spokes it polls, a spoke serves one token.
+         */
+        FederationSettings: {
+            /**
+             * Role
+             * @default off
+             * @enum {string}
+             */
+            role: "off" | "hub" | "spoke";
+            /**
+             * Scrape Interval S
+             * @default 60
+             */
+            scrape_interval_s: number;
+            /** Sites */
+            sites?: components["schemas"]["FederationSite"][];
+        };
+        /** FederationSettingsPatch */
+        FederationSettingsPatch: {
+            /** Role */
+            role?: ("off" | "hub" | "spoke") | null;
+            /** Scrape Interval S */
+            scrape_interval_s?: number | null;
+            /** Sites */
+            sites?: components["schemas"]["FederationSite"][] | null;
+        };
+        /** FederationSettingsResponse */
+        FederationSettingsResponse: {
+            /** Read Only */
+            read_only: string[];
+            /**
+             * Read Only Reasons
+             * @default {}
+             */
+            read_only_reasons: {
+                [key: string]: string;
+            };
+            values: components["schemas"]["FederationSettings"];
+        };
+        /**
+         * FederationSite
+         * @description One site a hub polls; its token lives in ``secrets/federation-<id>``, never in settings.
+         */
+        FederationSite: {
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Target */
+            target: string;
+        };
+        /**
+         * FederationSyncQueued
+         * @description The answer to a requested federation scrape sync; a queued sync makes a second one redundant.
+         */
+        FederationSyncQueued: {
+            /** Job Id */
+            job_id?: number | null;
+            /** Queued */
+            queued: boolean;
+        };
+        /**
+         * FederationTokenStatus
+         * @description Whether a token exists; the value itself is never returned by a read.
+         */
+        FederationTokenStatus: {
+            /** Present */
+            present: boolean;
+            /** Rotated Hint */
+            rotated_hint?: string | null;
+        };
+        /**
          * FinalizeBody
          * @description ``move_panel_port`` writes ``port = 8800`` to ``hull.toml`` (a manager restart is still needed).
          */
@@ -6743,6 +7033,47 @@ export interface components {
              * @enum {string}
              */
             status: "fail" | "warn";
+        };
+        /**
+         * FleetRow
+         * @description One site in a hub's fleet view.
+         */
+        FleetRow: {
+            /** Apps Total */
+            apps_total?: number | null;
+            /** Apps Unhealthy */
+            apps_unhealthy?: number | null;
+            /** Checked At */
+            checked_at: string;
+            /** Error */
+            error?: string | null;
+            /** Name */
+            name: string;
+            /** Reported Site Id */
+            reported_site_id?: string | null;
+            /** Site */
+            site: string;
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "stale" | "never" | "error" | "no-token" | "disabled";
+            /** Target */
+            target: string;
+            /**
+             * Token Present
+             * @default false
+             */
+            token_present: boolean;
+            /** Updates Available */
+            updates_available?: number | null;
+            /** Version */
+            version?: string | null;
         };
         /**
          * ForwardIn
@@ -7492,6 +7823,40 @@ export interface components {
             five: number;
             /** One */
             one: number;
+        };
+        /**
+         * LogItem
+         * @description One log line a spoke exports: its Loki timestamp in nanoseconds, stream labels and capped text.
+         */
+        LogItem: {
+            /** Line */
+            line: string;
+            /**
+             * Site
+             * @default
+             */
+            site: string;
+            /**
+             * Stream
+             * @default {}
+             */
+            stream: {
+                [key: string]: string;
+            };
+            /** Ts */
+            ts: string;
+        };
+        /**
+         * LogPage
+         * @description A spoke's bounded answer: at most ``limit`` items and ``LOGS_BODY_MAX`` bytes of text.
+         */
+        LogPage: {
+            /** Items */
+            items: components["schemas"]["LogItem"][];
+            /** Next Since */
+            next_since: string;
+            /** Truncated */
+            truncated: boolean;
         };
         /**
          * LoginBody
@@ -9317,6 +9682,42 @@ export interface components {
                 [key: string]: string;
             };
             values: components["schemas"]["SiteSettings"];
+        };
+        /**
+         * SiteTokenDeleted
+         * @description The answer to deleting one site's token; ``removed`` says whether anything existed.
+         */
+        SiteTokenDeleted: {
+            /**
+             * Present
+             * @default false
+             */
+            present: boolean;
+            /** Removed */
+            removed: boolean;
+            /** Site */
+            site: string;
+        };
+        /**
+         * SiteTokenIn
+         * @description One spoke's bearer as a hub stores it; the value is written to the secret store, never returned.
+         */
+        SiteTokenIn: {
+            /** Token */
+            token: string;
+        };
+        /**
+         * SiteTokenStored
+         * @description The answer to storing one site's token; the value itself is never returned.
+         */
+        SiteTokenStored: {
+            /**
+             * Present
+             * @default true
+             */
+            present: boolean;
+            /** Site */
+            site: string;
         };
         /**
          * StackInstall
@@ -13457,6 +13858,230 @@ export interface operations {
             };
         };
     };
+    federation_fleet_api_federation_fleet_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FleetRow"][];
+                };
+            };
+        };
+    };
+    federation_logs_api_federation_logs_get: {
+        parameters: {
+            query?: {
+                /** @description ISO-8601 window start; the hub's stored cursor */
+                since?: string | null;
+                /** @description ISO-8601 window end; defaults to now */
+                until?: string | null;
+                /** @description entries per page, 1-5000 */
+                limit?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    federation_logs_run_api_federation_logs_run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FederationLogsQueued"];
+                };
+            };
+        };
+    };
+    federation_metrics_api_federation_metrics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+        };
+    };
+    federation_site_token_set_api_federation_sites__site_id__token_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteTokenIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteTokenStored"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    federation_site_token_delete_api_federation_sites__site_id__token_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteTokenDeleted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    federation_sync_api_federation_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FederationSyncQueued"];
+                };
+            };
+        };
+    };
+    federation_token_status_api_federation_token_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FederationTokenStatus"];
+                };
+            };
+        };
+    };
+    federation_token_mint_api_federation_token_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+    };
     health_api_health_get: {
         parameters: {
             query?: never;
@@ -15046,6 +15671,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EdgeSettingsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_federation_settings_api_settings_federation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FederationSettingsResponse"];
+                };
+            };
+        };
+    };
+    put_federation_settings_api_settings_federation_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FederationSettingsPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FederationSettingsResponse"];
                 };
             };
             /** @description Validation Error */

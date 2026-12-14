@@ -6,6 +6,17 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Federation (Central Observe): sites remain independent StackHull installs, and a host given the hub
+  role adds a read-only view of the sites it lists. Settings, Federation sets the role, the site roster
+  and each site's bearer token; the token is stored in the hub's own secret store and is never returned.
+  A spoke serves `GET /api/federation/metrics` and a bounded `GET /api/federation/logs` to the bearer
+  only while federation is on. The hub scrapes each site's metrics into its own Prometheus with a
+  `site` label and pulls each site's recent logs into its own Loki every five minutes. The new Fleet
+  page lists each site's reachability, app count, unhealthy apps and updates, and shows a stale or
+  never-seen site as such rather than green. The doctor reports the role, token, sites and log store.
+
 ## [1.4.2] - 2026-12-13
 
 Fixes `hull migrate-host` on pre-rename hosts and opens a static WireGuard provider's forwarded ports on the
@@ -21,7 +32,6 @@ shared tunnel. There is no database migration.
   opens each member's resolved `p2p` listen ports (qBittorrent: its Torrent listen port) on its own
   interface, from the members' settings, never assuming a port number. A changed listen port counts as a
   pending change, so an update cannot recreate the app on its new port while the tunnel keeps the old one.
-
 ## [1.4.1] - 2026-12-13
 
 Fixes the blockers a host still carrying pre-rename names hit in 1.4.0: the one-time rename now runs as a

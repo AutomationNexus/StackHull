@@ -52,6 +52,15 @@ moves, so check its current documentation before deciding.*
   pulled from their own registries by digest; the manager updates itself from PyPI, signed and
   verified.
 
+## Federation is not clustering
+
+StackHull can show several installs in one read-only Fleet view (see [Federation](federation.md)),
+but that is a convenience over independent sites, not a cluster. Each site is a complete install
+with its own database, settings, apps and updates. The central view is opt-in and read-only: the
+hub calls each site's metrics endpoint with that site's token and shows what came back. Losing the
+hub leaves every site working exactly as before, and a hub never updates, configures or otherwise
+controls a spoke.
+
 ## What it looks like
 
 The installed apps, by stack, with their health and any pending update:
