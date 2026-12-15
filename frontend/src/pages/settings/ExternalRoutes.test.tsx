@@ -1,12 +1,19 @@
-import { screen } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { configureClient } from '../../api/client'
 import { held, res, sent, sentCount, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { ExternalRoutes } from './ExternalRoutes'
 
 beforeEach(() => { document.cookie = 'hull_csrf=tok' })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  Reflect.deleteProperty(URL, 'createObjectURL')
+  Reflect.deleteProperty(URL, 'revokeObjectURL')
+  configureClient({ onUnauthorized: () => {}, requestReauth: async () => false })
+})
 
 const row = (o: object) => ({ host: 'nas', fqdn: 'nas.example.com', backend_url: 'https://192.168.1.20:8443', tls_verify: false,
   auth: 'sso', enabled: true, source: 'operator', pending: false, conflict: null, ...o })
@@ -87,4 +94,184 @@ test('Save is busy while the request is out, so a double click saves once', asyn
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   await post.answer()
   expect(await screen.findByRole('button', { name: 'Add route' })).toBeInTheDocument()
+})
+
+const IMPORT = 'POST /api/edge/external-routes/import'
+const EXPORT = 'GET /api/edge/external-routes/export'
+const previewRow = (o: object) => ({ host: 'nas', backend_url: 'http://192.168.1.20:8080', tls_verify: true,
+  auth: 'sso', enabled: true, status: 'create', reason: null, owner: null, no_login: false, ...o })
+const openImport = async () => {
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Import' }))
+}
+
+test('dropping a routes file loads its content for preview', async () => {
+  const f = stubFetch({ [LIST]: res([]), [IMPORT]: res({ rows: [previewRow({})] }) })
+  await openImport()
+  const text = 'version: 1\nroutes:\n  - host: nas\n'
+  const file = new File([text], 'routes.yml', { type: 'application/yaml' })
+  const input = screen.getByLabelText(/Drop a routes file here/)
+  const zone = input.closest('.import-drop') as HTMLElement
+  fireEvent.dragOver(zone, { dataTransfer: { files: [file] } })
+  fireEvent.drop(zone, { dataTransfer: { files: [file] } })
+  await waitFor(() => expect(screen.getByLabelText('Or paste routes YAML')).toHaveValue(text))
+  expect(screen.getByText('Loaded routes.yml')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  await screen.findByRole('region', { name: 'Import preview' })
+  expect(body(f, IMPORT)).toEqual({ content: text, on_existing: 'skip', apply: false })
+})
+
+test('pasting YAML previews it and the update toggle sends on_existing', async () => {
+  const f = stubFetch({ [LIST]: res([]), [IMPORT]: res({ rows: [previewRow({ status: 'update' })] }) })
+  await openImport()
+  const area = screen.getByLabelText('Or paste routes YAML')
+  await userEvent.click(area)
+  await userEvent.paste('version: 1\nroutes: []\n')
+  expect(area).toHaveValue('version: 1\nroutes: []\n')
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Update existing routes' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  await screen.findByRole('region', { name: 'Import preview' })
+  expect(body(f, IMPORT)).toEqual({ content: 'version: 1\nroutes: []\n', on_existing: 'update', apply: false })
+})
+
+test('a file over 256 KiB is refused on the client', async () => {
+  const f = stubFetch({ [LIST]: res([]) })
+  await openImport()
+  const big = new File([new Uint8Array(256 * 1024 + 1)], 'big.yml')
+  const zone = screen.getByLabelText(/Drop a routes file here/).closest('.import-drop') as HTMLElement
+  fireEvent.drop(zone, { dataTransfer: { files: [big] } })
+  expect(await screen.findByText('The file is larger than 256 KiB.')).toBeInTheDocument()
+  expect(screen.getByLabelText('Or paste routes YAML')).toHaveValue('')
+  expect(screen.getByRole('button', { name: 'Preview' })).toBeDisabled()
+  expect(sentCount(f, IMPORT)).toBe(0)
+})
+
+test('the preview table renders every status, reason, owner and the no-login badge', async () => {
+  stubFetch({ [LIST]: res([]), [IMPORT]: res({ rows: [
+    previewRow({ host: 'nas', status: 'create' }),
+    previewRow({ host: 'web', status: 'update', no_login: true }),
+    previewRow({ host: 'old', status: 'unchanged' }),
+    previewRow({ host: 'bad', status: 'skip', reason: 'backend is loopback' }),
+    previewRow({ host: 'clash', status: 'conflict', owner: 'app plex' }),
+  ] }) })
+  await openImport()
+  fireEvent.change(screen.getByLabelText('Or paste routes YAML'), { target: { value: 'version: 1' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  const region = await screen.findByRole('region', { name: 'Import preview' })
+  expect(region).toBeInTheDocument()
+  expect(screen.getByText('create')).toHaveAttribute('data-tone', 'ok')
+  expect(screen.getByText('update')).toHaveAttribute('data-tone', 'info')
+  expect(screen.getByText('unchanged')).not.toHaveAttribute('data-tone')
+  expect(screen.getByText('skip')).toHaveAttribute('data-tone', 'warn')
+  expect(screen.getByText('conflict')).toHaveAttribute('data-tone', 'fail')
+  expect(screen.getByText('backend is loopback')).toBeInTheDocument()
+  expect(screen.getByText('owner: app plex')).toBeInTheDocument()
+  expect(screen.getByText('no StackHull login')).toBeInTheDocument()
+  expect(screen.getByLabelText('Import nas')).toBeChecked()
+  expect(screen.getByLabelText('Import web')).toBeChecked()
+  expect(screen.queryByLabelText('Import old')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Import bad')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Import clash')).not.toBeInTheDocument()
+})
+
+test('checking rows controls which hosts apply sends, then the result and reload show', async () => {
+  const f = stubFetch({
+    [LIST]: res([]),
+    [IMPORT]: (init) => {
+      const b = JSON.parse(String(init.body)) as { apply: boolean }
+      if (!b.apply) return res({ rows: [previewRow({ host: 'nas' }), previewRow({ host: 'web', status: 'update' })] })
+      return res({
+        rows: [previewRow({ host: 'nas' }), previewRow({ host: 'web', status: 'skip', reason: 'not imported: conflict' })],
+        applied: ['nas'], failed: ['web'], counts: { applied: 1, failed: 1 },
+      })
+    },
+  })
+  await openImport()
+  fireEvent.change(screen.getByLabelText('Or paste routes YAML'), { target: { value: 'version: 1' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  await screen.findByRole('region', { name: 'Import preview' })
+  expect(screen.getByRole('button', { name: 'Import 2 routes' })).toBeEnabled()
+  await userEvent.click(screen.getByLabelText('Import web'))
+  expect(screen.getByLabelText('Import nas')).toBeChecked()
+  expect(screen.getByLabelText('Import web')).not.toBeChecked()
+  expect(screen.getByRole('button', { name: 'Import 1 route' })).toBeEnabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Import 1 route' }))
+  expect(await screen.findByText('Imported 1 route: nas.')).toBeInTheDocument()
+  expect(screen.getByText('Failed 1 route:')).toBeInTheDocument()
+  expect(screen.getByText('web: not imported: conflict')).toBeInTheDocument()
+  const posts = f.mock.calls
+    .filter((c) => c[0] === '/api/edge/external-routes/import')
+    .map((c) => JSON.parse(String(c[1]!.body)))
+  expect(posts).toEqual([
+    { content: 'version: 1', on_existing: 'skip', apply: false },
+    { content: 'version: 1', on_existing: 'skip', apply: true, hosts: ['nas'] },
+  ])
+  await waitFor(() => expect(sentCount(f, LIST)).toBe(2))
+})
+
+test('a 422 from preview shows the server message in an alert', async () => {
+  stubFetch({
+    [LIST]: res([]),
+    [IMPORT]: res({ code: 'validation_error', message: 'invalid routes file',
+      detail: { errors: [{ loc: ['body', 'content'], msg: 'routes must be a list', type: 'value_error' }] } }, 422),
+  })
+  await openImport()
+  fireEvent.change(screen.getByLabelText('Or paste routes YAML'), { target: { value: 'routes: nope' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('routes must be a list')
+})
+
+test('Export downloads external-routes.yml through a blob URL and revokes it', async () => {
+  const create = vi.fn<(blob: Blob) => string>(() => 'blob:test')
+  const revoke = vi.fn()
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: create })
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revoke })
+  let name: string | null = null
+  let href: string | null = null
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {
+    const anchor = document.querySelector('a[download]')
+    name = anchor?.getAttribute('download') ?? null
+    href = anchor?.getAttribute('href') ?? null
+  })
+  const yaml = 'version: 1\nroutes: []\n'
+  stubFetch({ [LIST]: res([]), [EXPORT]: res(yaml) })
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Export' }))
+  await waitFor(() => expect(create).toHaveBeenCalledOnce())
+  const blob = create.mock.calls[0][0] as Blob
+  expect(blob.type).toBe('application/yaml;charset=utf-8')
+  const saved = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsText(blob)
+  })
+  expect(saved).toBe(yaml)
+  expect({ name, href }).toEqual({ name: 'external-routes.yml', href: 'blob:test' })
+  await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:test'))
+})
+
+test('apply asks for re-auth through the client and retries once', async () => {
+  const requestReauth = vi.fn(async () => true)
+  configureClient({ onUnauthorized: vi.fn(), requestReauth })
+  let applies = 0
+  const f = stubFetch({
+    [LIST]: res([]),
+    [IMPORT]: (init) => {
+      const b = JSON.parse(String(init.body)) as { apply: boolean }
+      if (!b.apply) return res({ rows: [previewRow({})] })
+      applies += 1
+      if (applies === 1) return res({ code: 'reauth_required', message: 'confirm your password' }, 403)
+      return res({ rows: [previewRow({})], applied: ['nas'], failed: [], counts: { applied: 1, failed: 0 } })
+    },
+  })
+  await openImport()
+  fireEvent.change(screen.getByLabelText('Or paste routes YAML'), { target: { value: 'version: 1' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  await screen.findByRole('region', { name: 'Import preview' })
+  await userEvent.click(screen.getByRole('button', { name: 'Import 1 route' }))
+  expect(await screen.findByText('Imported 1 route: nas.')).toBeInTheDocument()
+  expect(requestReauth).toHaveBeenCalledTimes(1)
+  expect(applies).toBe(2)
+  expect(sentCount(f, IMPORT)).toBe(3)
 })
