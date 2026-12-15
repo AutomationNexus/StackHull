@@ -183,6 +183,13 @@ def test_import_bad_yaml_is_422_without_echoing_it(api):
     assert c.post(IMPORT, json={"content": FILE, "on_existing": "bogus"}).status_code == 422
 
 
+def test_import_hosts_are_capped_and_not_echoed(api):
+    long_host = "a" * 200 + "secret-token-xyz"
+    r = api.client().post(IMPORT, json={"content": FILE, "apply": True, "hosts": [long_host]})
+    assert r.status_code == 422 and "secret" not in r.text
+    assert external_routes.list_routes(api.rt.db) == []
+
+
 def test_export_headers_and_round_trip(api):
     c = api.client()
     assert c.post(IMPORT, json={"content": FILE, "apply": True}).status_code == 200

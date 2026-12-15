@@ -21,6 +21,7 @@ from stackhull.lifecycle import external_routes_file as rfile
 router = APIRouter(prefix="/api/edge/external-routes")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
 Auth = Literal["sso", "none"]
+HostLabel = Annotated[str, Field(max_length=63)]  # one DNS label
 
 
 class ExternalRouteOut(BaseModel):
@@ -68,7 +69,7 @@ class ExternalRoutesImport(BaseModel):
     content: str = Field(max_length=256 * 1024)
     on_existing: Literal["skip", "update"] = "skip"
     apply: bool = False
-    hosts: list[str] | None = Field(default=None, max_length=500)  # None: every importable row
+    hosts: list[HostLabel] | None = Field(default=None, max_length=500)  # None: every importable row
 
 
 class ImportRowOut(BaseModel):
