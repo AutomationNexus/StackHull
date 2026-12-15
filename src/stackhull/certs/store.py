@@ -628,6 +628,15 @@ class CertStore:
             "SELECT name, version FROM certs WHERE version>0 ORDER BY name").fetchall()
         return {r["name"]: r["version"] for r in rows}
 
+    def ever_issued(self) -> bool:
+        """Return whether any certificate has ever been activated by a swap.
+
+        The append-only activity log never prunes ``cert.issued`` rows, so this survives the removal
+        of every certificate row (a cleared edge domain) and tells a first install from a re-set one.
+        """
+        return self.rt.db.connection().execute(
+            "SELECT 1 FROM activity WHERE action='cert.issued' LIMIT 1").fetchone() is not None  # fmt: skip
+
     def _dir(self, path: Path) -> None:
         path.mkdir(mode=0o750, exist_ok=True)
         os.chmod(path, 0o750)  # nosec B103 - group-readable by media.pgid on purpose

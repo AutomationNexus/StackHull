@@ -198,8 +198,10 @@ def on_edge_applied(rt: Any) -> None:
     if not rt.settings.certs.challenge:
         return
     active = store.active_all()
-    if not active and not before:
-        return  # the first certificate is the operator's choice (wizard, settings, daily check)
+    if not active and not before and not store.ever_issued():
+        # the very first certificate of a fresh install is the operator's choice (wizard, settings,
+        # daily check); once one was ever issued, new rows (a re-set or re-changed domain) are queued
+        return
     for name in sorted(r["name"] for r in store.rows()):  # deterministic: a deadlock is not a style issue
         row = store.row(name)
         if in_backoff(rt, name) or not row:

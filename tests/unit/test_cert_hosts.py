@@ -1029,3 +1029,40 @@ def test_clearing_the_domain_queues_a_follow_up_apply_after_removing_the_host_ro
     assert all_queued(rt) == ["edge.apply"]
     on_edge_applied(rt)  # the follow-up apply finds nothing to change: no further apply
     assert all_queued(rt) == ["edge.apply"]
+
+
+def test_setting_the_domain_again_after_clearing_it_queues_the_host_certificates(rt, accepting):
+    add_app(rt, "appsso")
+    certstore = CertStore(rt)
+    seed(rt, PANEL, staging=False)
+    seed(rt, "appsso.example.com", staging=False)
+    for name in (PANEL, "appsso.example.com"):  # a completed swap records cert.issued once per certificate
+        activity.record(rt.db, actor="system", action="cert.issued", target=name, detail={"version": 1})
+    assert certstore.default_retired() and certstore.sync_hosts() == []
+    rt.settings = rt.settings.model_copy(update={"edge": rt.settings.edge.model_copy(update={"domain": None})})
+    on_edge_applied(rt)
+    assert certstore.host_rows() == [] and certstore.active_all() == {}
+    rt.settings = rt.settings.model_copy(update={"edge": rt.settings.edge.model_copy(update={"domain": "example.com"})})
+    on_edge_applied(rt)  # no certificate is active before the new rows exist: they still queue
+    assert [r["name"] for r in certstore.host_rows()] == ["appsso.example.com", PANEL]
+    assert sorted(p["name"] for p in cert_queued(rt)) == ["appsso.example.com", PANEL]
+
+
+def test_a_second_domain_change_before_the_new_host_certificates_issue_queues_them_again(rt, accepting):
+    add_app(rt, "appsso")
+    certstore = CertStore(rt)
+    seed(rt, PANEL, staging=False)
+    seed(rt, "appsso.example.com", staging=False)
+    activity.record(rt.db, actor="system", action="cert.issued", target=PANEL, detail={"version": 1})
+    rt.settings = rt.settings.model_copy(update={"edge": rt.settings.edge.model_copy(update={"domain": None})})
+    on_edge_applied(rt)
+    rt.settings = rt.settings.model_copy(update={"edge": rt.settings.edge.model_copy(update={"domain": "first.example"})})
+    on_edge_applied(rt)
+    assert [r["name"] for r in certstore.host_rows()] == ["appsso.first.example", "stackhull.first.example"]
+    assert certstore.active_all() == {}  # nothing issued yet: both rows are still at version 0
+    rt.settings = rt.settings.model_copy(update={"edge": rt.settings.edge.model_copy(update={"domain": "second.example"})})
+    on_edge_applied(rt)
+    assert [r["name"] for r in certstore.host_rows()] == ["appsso.second.example", "stackhull.second.example"]
+    assert sorted(p["name"] for p in cert_queued(rt)) == [
+        "appsso.first.example", "appsso.second.example", "stackhull.first.example", "stackhull.second.example",
+    ]  # fmt: skip
