@@ -17,7 +17,8 @@ reaches Traefik raw.
 
 ``plan`` tags each candidate ``create``, ``update``, ``unchanged``, ``skip`` or ``conflict``;
 ``apply`` re-plans (a preview is never trusted), writes the selected rows one by one, queues one
-edge apply and records one summary activity entry. A backend URL never goes into activity or logs.
+edge apply and records one summary activity entry when anything was applied or failed. A backend
+URL never goes into activity or logs.
 
 The Traefik router mapping (``_router`` and its helpers) is shared with the v1 migration
 (``migrate.v1_file_routes``), which keeps its own host rule, its static-config checks and
@@ -90,7 +91,12 @@ def _ref(name: Any) -> tuple[str | None, str | None]:
     if not isinstance(name, str) or not name:
         return None, "missing"
     base, at, prov = name.partition("@")
-    return (base, None) if not at or prov == "file" else (None, f"from the {prov} provider")
+    return (base, None) if not at or prov == "file" else (None, f"from the {_shown(prov)} provider")
+
+
+def _clipped(value: Any) -> str:
+    """Return a name from the file, shortened with ``_shown``'s limit, for a reason."""
+    return _shown(value if isinstance(value, str) else str(value))
 
 
 def _transport_insecure(name: Any, transports: dict[str, Any], bad: set[str]) -> tuple[bool, str | None]:
@@ -98,14 +104,14 @@ def _transport_insecure(name: Any, transports: dict[str, Any], bad: set[str]) ->
         return False, None
     t, why = _ref(name)
     if t is None:
-        return False, f"serversTransport {name} is {why}"
+        return False, f"serversTransport {_clipped(name)} is {why}"
     if t in bad:
-        return False, f"serversTransport {t} is defined differently in two files"
+        return False, f"serversTransport {_shown(t)} is defined differently in two files"
     spec = transports.get(t)
     if spec is None:
-        return False, f"serversTransport {t} is not defined"
+        return False, f"serversTransport {_shown(t)} is not defined"
     if not isinstance(spec, dict) or set(spec) - {"insecureSkipVerify"} or not isinstance(spec.get("insecureSkipVerify", False), bool):
-        return False, f"serversTransport {t} has settings StackHull does not carry"
+        return False, f"serversTransport {_shown(t)} has settings StackHull does not carry"
     return bool(spec.get("insecureSkipVerify")), None
 
 
@@ -159,10 +165,10 @@ def _router(r: Any, domain: str | None, services: dict[str, Any], bad_services: 
     if sname is None:
         return host, None, None, f"service is {why}"
     if sname in bad_services:
-        return host, None, None, f"service {sname} is defined differently in two files"
+        return host, None, None, f"service {_shown(sname)} is defined differently in two files"
     svc = services.get(sname)
     if svc is None:
-        return host, None, None, f"service {sname} is not defined"
+        return host, None, None, f"service {_shown(sname)} is not defined"
     lb = svc.get("loadBalancer") if isinstance(svc, dict) else None
     if not isinstance(lb, dict):
         return host, None, None, "weighted, mirroring or failover service"
@@ -282,9 +288,14 @@ def _load(text: str) -> Any:
     """``yaml.safe_load`` behind an event pass that refuses aliases and deep nesting before anything is built."""
     try:
         depth = 0
+        documents = 0
         for ev in yaml.parse(text, Loader=yaml.SafeLoader):
             if isinstance(ev, yaml.AliasEvent):
                 raise RoutesFileError("YAML aliases (*name) are not accepted; write the values out")
+            if isinstance(ev, yaml.DocumentStartEvent):
+                documents += 1
+                if documents > 1:
+                    raise RoutesFileError("the file must be one YAML document")
             if isinstance(ev, (yaml.MappingStartEvent, yaml.SequenceStartEvent)):
                 depth += 1
                 if depth > MAX_DEPTH:
@@ -321,9 +332,10 @@ _ROUTE_KEYS = ("host", "backend_url", "tls_verify", "auth", "enabled")
 
 
 def _from_stackhull(doc: dict[str, Any], domain: str | None) -> list[Candidate]:
-    extra = sorted(str(k) for k in doc if k not in ("version", "routes"))
+    extra = [k for k in doc if k not in ("version", "routes")]
     if extra:
-        raise RoutesFileError(f"unknown top-level keys in the routes file: {', '.join(k[:40] for k in extra[:5])}")
+        raise RoutesFileError(
+            f"unknown top-level keys in the routes file: {len(extra)} found; only version and routes are allowed")
     version = doc.get("version")
     if type(version) is not int or version != FORMAT_VERSION:
         raise RoutesFileError(f"the routes file needs version: {FORMAT_VERSION}")
@@ -391,9 +403,10 @@ def parse(content: str, domain: str | None) -> list[Candidate]:
     """Read a StackHull routes file or a Traefik dynamic YAML file into candidates, in file order.
 
     Raises ``RoutesFileError`` when the file as a whole is refused: not text, larger than
-    ``MAX_BYTES``, TOML, invalid YAML, a YAML alias, nesting deeper than ``MAX_DEPTH``, more than
-    ``MAX_ROUTES`` routes, or neither format. A single route that cannot be imported is a candidate
-    with a ``reason``; a host that appears twice is imported once (the first).
+    ``MAX_BYTES``, TOML, invalid YAML, more than one YAML document, a YAML alias, nesting deeper
+    than ``MAX_DEPTH``, more than ``MAX_ROUTES`` routes, or neither format. A single route that
+    cannot be imported is a candidate with a ``reason``; a host that appears twice is imported once
+    (the first).
     """
     if not isinstance(content, str):
         raise RoutesFileError("the file must be text")
@@ -508,9 +521,9 @@ def apply(rt: Any, content: str, hosts: Iterable[str] | None = None, on_existing
     ``hosts`` selects rows (``None`` means every actionable one); a selected host that is no
     longer actionable is left alone. Each row is its own write (``trigger=False``): one that fails
     is reported as ``skip`` and the rest go on. Then one edge apply is queued (when anything was
-    written) and one ``edge.external_route.imported`` activity entry records the counts and the
-    hosts, never a backend URL. Raises ``RoutesFileError`` for a refused file and ``ValueError`` for a
-    bad ``on_existing`` or ``actor``; nothing is written then.
+    written) and, when anything was applied or failed, one ``edge.external_route.imported`` activity
+    entry records the counts and the hosts, never a backend URL. Raises ``RoutesFileError`` for a
+    refused file and ``ValueError`` for a bad ``on_existing`` or ``actor``; nothing is written then.
     """
     if actor not in ACTORS:  # checked first: a bad actor fails each row's activity write after its insert
         raise ValueError("actor must be operator, scheduler or system")
@@ -550,8 +563,9 @@ def apply(rt: Any, content: str, hosts: Iterable[str] | None = None, on_existing
         from stackhull.lifecycle.edge import trigger_apply  # edge imports external_routes
 
         trigger_apply(rt)
-    activity.record(rt.db, actor=actor, action=IMPORTED, target=None,
-                    detail={"counts": result.counts, "hosts": applied, "failed": failed})  # fmt: skip
+    if applied or failed:
+        activity.record(rt.db, actor=actor, action=IMPORTED, target=None,
+                        detail={"counts": result.counts, "hosts": applied, "failed": failed})  # fmt: skip
     log.info("external routes import: %d written, %d failed", len(applied), len(failed))
     return result
 

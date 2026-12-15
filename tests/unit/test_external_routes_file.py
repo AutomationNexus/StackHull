@@ -191,7 +191,7 @@ def test_a_bare_label_is_accepted_and_an_fqdn_needs_the_domain():
     ({"version": True, "routes": []}, "version: 1"),
     ({"routes": []}, "version: 1"),
     ({"version": 1, "routes": {"nas": {}}}, "routes must be a list"),
-    ({"version": 1, "routes": [], "extra": 1}, "unknown top-level keys"),
+    ({"version": 1, "routes": [], "extra": 1}, "unknown top-level keys in the routes file: 1 found"),
     ({"something": "else"}, "neither a StackHull routes file"),
 ])  # fmt: skip
 def test_a_bad_routes_file_is_refused_as_a_whole(doc, msg):
@@ -199,15 +199,32 @@ def test_a_bad_routes_file_is_refused_as_a_whole(doc, msg):
         parse(yaml.safe_dump(doc), DOMAIN)
 
 
+def test_unknown_top_level_keys_are_not_echoed():
+    text = yaml.safe_dump({"version": 1, "routes": [], "secret-key-xyz": 1, "other": 2})
+    with pytest.raises(RoutesFileError) as exc:
+        parse(text, DOMAIN)
+    msg = str(exc.value)
+    assert "unknown top-level keys in the routes file: 2 found" in msg
+    assert "secret-key-xyz" not in msg and "other" not in msg
+    assert "only version and routes" in msg
+
+
 @pytest.mark.parametrize(("text", "msg"), [
     ("", "empty"), ("- a\n- b\n", "not a YAML mapping"), ("http: [unclosed\n", "not valid YAML"),
     ("[http.routers.nas]\nrule = \"Host(`nas.example.com`)\"\n", "TOML is not accepted"),
     ("# a comment\nversion = 1\n", "TOML is not accepted"),
     ("version: 1\nroutes: !!python/object:os.system {}\n", "not valid YAML"),
-    ("version: 1\n---\nversion: 1\n", "not valid YAML"),
+    ("version: 1\n---\nversion: 1\n", "one YAML document"),
 ])  # fmt: skip
 def test_unreadable_files_are_refused(text, msg):
     with pytest.raises(RoutesFileError, match=msg):
+        parse(text, DOMAIN)
+
+
+def test_a_multi_document_traefik_file_must_be_one_document():
+    text = ("http:\n  routers:\n    a: {rule: 'Host(`a`)', service: s}\n---\n"
+            "http:\n  routers:\n    b: {rule: 'Host(`b`)', service: s}\n")  # fmt: skip
+    with pytest.raises(RoutesFileError, match="the file must be one YAML document"):
         parse(text, DOMAIN)
 
 
@@ -308,6 +325,23 @@ def test_a_traefik_bad_backend_is_skipped_without_echoing_it():
     assert c.reason == "backend: a link-local address is not allowed as a backend" and c.backend_url is None
 
 
+def test_a_huge_service_or_provider_name_is_shortened_in_the_reason():
+    huge = "x" * 20000
+    text = ("http:\n  routers:\n"
+            f"    missing: {{rule: 'Host(`a`)', service: {huge}}}\n"
+            f"    provider: {{rule: 'Host(`b`)', service: s@{huge}}}\n"
+            "    transport: {rule: 'Host(`c`)', service: t}\n"
+            "  services:\n    s: {loadBalancer: {servers: [{url: 'http://192.0.2.5'}]}}\n"
+            f"    t: {{loadBalancer: {{servers: [{{url: 'http://192.0.2.5'}}], "
+            f"serversTransport: '{huge}'}}}}\n")  # fmt: skip
+    got = by_ref(parse(text, DOMAIN))
+    assert got["router missing"].reason.startswith("service x") and got["router missing"].reason.endswith("is not defined")
+    assert got["router provider"].reason.startswith("service is from the x")
+    assert got["router transport"].reason.startswith("serversTransport x")
+    for ref in ("router missing", "router provider", "router transport"):
+        assert got[ref].reason is not None and len(got[ref].reason) < 320, ref
+
+
 # -- plan -------------------------------------------------------------------------------------------
 
 
@@ -384,7 +418,19 @@ def test_apply_replans_and_never_trusts_the_preview(env):
     res = erf.apply(env, ROUTES_FILE, ["nas"])
     assert res.applied == [] and get_route(env.db, "nas").backend_url == "http://192.0.2.77"
     assert env.triggers == []  # nothing written, no edge apply
-    assert len(activity_rows(env, erf.IMPORTED)) == 1
+    assert activity_rows(env, erf.IMPORTED) == []  # nothing applied or failed: no summary row
+
+
+def test_apply_with_nothing_to_do_records_no_activity(env):
+    res = erf.apply(env, ROUTES_FILE, hosts=[])  # nothing selected
+    assert res.applied == [] and res.failed == [] and env.triggers == []
+    assert activity_rows(env, erf.IMPORTED) == []
+    create_route(env, "nas", "http://192.0.2.5:5000", trigger=False)
+    create_route(env, "router", "https://192.0.2.1:8443", tls_verify=False, auth="none", trigger=False)
+    create_route(env, "lab", "http://[2001:db8::5]:8080", enabled=False, trigger=False)
+    res = erf.apply(env, ROUTES_FILE)  # every row unchanged
+    assert res.applied == [] and res.failed == [] and env.triggers == []
+    assert activity_rows(env, erf.IMPORTED) == []
 
 
 def test_one_failed_row_never_aborts_the_batch(env, monkeypatch):
