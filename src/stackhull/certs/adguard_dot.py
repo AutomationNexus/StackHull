@@ -304,7 +304,7 @@ def reconcile(rt: Any, log_line: Callable[[str], None] = log.info) -> str:
             return stop("consumer_removed")
         after = [*consumers, APP]
         try:
-            swap.validate_consumers(rt, after)
+            swap.validate_consumers(rt, after, before=consumers)
         except ValueError as exc:
             log_line(f"adguard: cannot become a certificate consumer yet: {exc}")
             return "consumer_blocked"

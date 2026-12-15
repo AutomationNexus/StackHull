@@ -494,7 +494,7 @@ def _order(ctx: JobContext, name: str, names: tuple[str, ...]) -> tuple[bytes, b
     s = rt.settings
     spec = store.spec(name)
     ctx.step("check DNS")
-    results = dns_preflight(rt, names)
+    results = dns_preflight(rt, names, challenge=spec.challenge)
     for r in results:
         ctx.log(f"{r.status}: {r.summary}")
     if failed := [r.summary for r in results if r.status == "fail"]:

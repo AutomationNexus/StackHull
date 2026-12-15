@@ -279,3 +279,13 @@ def test_a_name_moving_from_app_to_group_source_is_an_update_never_delete_and_cr
     assert live
     items = [i for i in build_plan(want, live, zone=Z).items if i.record.name == name]
     assert items and {i.action for i in items} == {"update"}
+
+
+def test_a_fresh_dns01_adguard_install_gets_the_nested_record_before_853_is_bound(rt):
+    # the nested SAN is in desired_hosts as soon as DNS-01 is on: its record must exist before the
+    # certificate can be issued (binding 853 comes only after the certificate serves).
+    rt.store.update("certs", {"challenge": "dns01_cloudflare"}, actor="operator")
+    install(rt, "adguard", exposure="domain")
+    res = desired.desired_records(rt, facts())
+    assert by(res, f"*.adguard.{Z}") == [("AAAA", A6)]  # no 853 proof yet: the A record waits, the name is wanted
+    assert by(res, f"*.{Z}") == []

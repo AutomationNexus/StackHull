@@ -55,7 +55,7 @@ def rt(bundled, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(dot.cert_jobs, "in_backoff", lambda r, name="default": box["backoff"])
     monkeypatch.setattr(dot.cert_jobs, "queue_issue", lambda r, name, actor, when_due=False: box["issued"].append(
         (name, actor, when_due)) or 7)  # fmt: skip
-    monkeypatch.setattr(dot.swap, "validate_consumers", lambda r, ids: box["valid"].append(list(ids)))
+    monkeypatch.setattr(dot.swap, "validate_consumers", lambda r, ids, **k: box["valid"].append(list(ids)))
     monkeypatch.setattr(dot.swap, "queue_membership", lambda r, b, a, actor="operator": box["membership"].append(
         (list(b), list(a), actor)) or [9])  # fmt: skip
     monkeypatch.setattr(dot.options, "validate", lambda r, m, body: box["validated"].append(body) or box.get("errors") or {})

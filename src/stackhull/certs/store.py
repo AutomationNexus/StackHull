@@ -51,6 +51,10 @@ class CertError(ValueError):
     """A bundle that must not be stored (mismatched key, missing name, unreadable PEM)."""
 
 
+class CertWithdrawn(CertError):
+    """A per-host certificate whose host stopped being wanted while the issue ran (its row is gone)."""
+
+
 @dataclass(frozen=True)
 class BundleInfo:
     """What a certificate bundle says about itself (``CertInfo``)."""
@@ -267,7 +271,12 @@ class CertStore:
             "SELECT * FROM certs WHERE kind='host' ORDER BY name")]  # fmt: skip
 
     def uses_host_certs(self) -> bool:
-        """Return whether any per-host certificate row exists (the legacy ``default`` is retired then)."""
+        """Return whether per-host certificates are in use: an ``edge.domain`` and at least one host row.
+
+        Clearing ``edge.domain`` ends host mode at once, even before ``sync_hosts`` has removed rows.
+        """
+        if not self.rt.settings.edge.domain:
+            return False
         return self.rt.db.connection().execute(
             "SELECT 1 FROM certs WHERE kind='host' LIMIT 1").fetchone() is not None  # fmt: skip
 
@@ -562,13 +571,12 @@ class CertStore:
     def sync_hosts(self) -> list[str]:
         """Create/remove per-host rows for the current edge, retire the legacy default, prune orphan dirs.
 
-        Returns the changed certificate names (created, removed, or the retired ``default``). A host
-        directory still referenced by ``_tls.yml`` is kept until a later edge apply drops it.
+        Returns the changed certificate names (created, removed, or the retired ``default``). Without an
+        ``edge.domain`` no host is desired: every host row is removed (host mode ends with the domain) and
+        nothing is created or retired. A host directory still referenced by ``_tls.yml`` is kept until a
+        later edge apply drops it.
         """
-        dom = self.rt.settings.edge.domain
-        if not dom:
-            return []
-        desired = self.desired_hosts()
+        desired = self.desired_hosts()  # empty without edge.domain: the host rows are removed below
         rows = {r["name"]: r for r in self.rows() if r.get("kind") == "host"}
         changed: list[str] = []
         for name in sorted(set(rows) - set(desired)):
@@ -759,7 +767,7 @@ class CertStore:
         kind = "host" if (before and before.get("kind") == "host") or (before is None and "." in name) else "named"
         if kind == "host" and before is None and name not in self.desired_hosts():
             # an edge sync removed this host's row while the issue ran: never put a withdrawn host back
-            raise CertError(f"certificate {name} is no longer wanted")
+            raise CertWithdrawn(f"certificate {name} is no longer wanted")
         # a named certificate keeps the challenge it was created with; a host row follows the settings
         challenge = None if kind == "host" else self.spec(name).challenge
         with self.rt.db.transaction() as conn:
@@ -838,5 +846,6 @@ def tls_provider(rt: Any) -> dict[str, bytes]:
 
 
 register_edge_provider("tls", tls_provider)
-__all__ = ["BundleInfo", "CertError", "CertSpec", "CertStore", "StagedBundle", "all_names", "base_domain",
-           "covers", "parse_bundle", "render_tls", "render_tls_all", "repair_status", "serving"]  # fmt: skip
+__all__ = ["BundleInfo", "CertError", "CertSpec", "CertStore", "CertWithdrawn", "StagedBundle", "all_names",
+           "base_domain", "covers", "parse_bundle", "render_tls", "render_tls_all", "repair_status",
+           "serving"]  # fmt: skip

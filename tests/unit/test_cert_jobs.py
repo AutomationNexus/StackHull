@@ -56,7 +56,7 @@ def rt(life, tmp_path, monkeypatch):
     if os.name == "nt":  # symlinks need a privilege here; a file holding the target is enough
         monkeypatch.setattr(store.os, "symlink", lambda src, dst: Path(dst).write_text(src))
         monkeypatch.setattr(swap.os, "readlink", lambda p: Path(p).read_text())  # and reads it back
-    monkeypatch.setattr(jobs, "dns_preflight", lambda rt_, names: [CheckResult("certs.dns", "ok", "fine")])
+    monkeypatch.setattr(jobs, "dns_preflight", lambda rt_, names, **kw: [CheckResult("certs.dns", "ok", "fine")])
     monkeypatch.setattr(edge, "apply_edge", lambda ctx, **kw: rt.applies.append((kw, edge_held(rt))))
     monkeypatch.setattr(store, "apply_edge", lambda ctx, **kw: rt.applies.append(({"point": True, **kw}, edge_held(rt))))
     rt.docker.script_lego()
@@ -147,7 +147,7 @@ def test_cert_failed_goes_into_emitted_so_no_extra_job_failed_is_sent(rt):
 
 def test_a_preflight_fail_ends_the_job_before_lego_runs(rt, monkeypatch):
     bad = [CheckResult("certs.dns", "fail", "stackhull.example.com has no record")]
-    monkeypatch.setattr(jobs, "dns_preflight", lambda *a: bad)
+    monkeypatch.setattr(jobs, "dns_preflight", lambda *a, **k: bad)
     job = run(rt)
     assert job.status == "failed" and "no record" in job.error
     assert not rt.docker.lego_runs

@@ -85,21 +85,24 @@ def _names(rt: Any, zone: str, notes: list[str]) -> list[tuple[str, str, str]]:
             out.append((f"{r.host}.{zone}", f"route:{r.host}", "http"))
     # Per-host certificates: every host has an explicit A+AAAA record and its own certificate, so no
     # zone-wide `*.<zone>` record. DoT/DoQ clients connect as <clientid>.<adguard host>: the nested
-    # wildcard under the AdGuard host (exactly one label under the zone) is published only while an
-    # AdGuard DoT target is active and the challenge is the Cloudflare DNS-01 one (HTTP-01 cannot
-    # validate a wildcard). While the legacy shared wildcard certificate still has a row (and
-    # certs.wildcard is on, the same two gates holding), its flat `*.<zone>` record is kept so
-    # existing <clientid>.<zone> clients keep resolving across the upgrade; it is removed as
-    # undesired once that certificate is retired.
+    # wildcard under the AdGuard host (exactly one label under the zone) is published whenever the
+    # Cloudflare DNS-01 challenge is in use and the desired host certificates ask for that SAN — the
+    # record must exist before the AdGuard certificate can be issued, not only after it is serving.
+    # While the legacy shared wildcard certificate still has a row (and certs.wildcard is on, plus
+    # an AdGuard DoT target and DNS-01), its flat `*.<zone>` record is kept so existing
+    # <clientid>.<zone> clients keep resolving across the upgrade; it is removed as undesired once
+    # that certificate is retired.
     tls_target = any(t.app == "adguard" and t.probe == "tls" for t in forward.targets(rt))
     dns01 = rt.settings.certs.challenge == "dns01_cloudflare"
-    if tls_target and dns01:
-        nested = client_host and _in_zone(client_host, zone) and client_host.count(".") == zone.count(".") + 1
-        if nested:
-            out.append((f"*.{client_host}", "wildcard", "wildcard"))
+    if dns01:
         from stackhull.certs.store import DEFAULT, CertStore
 
-        if rt.settings.certs.wildcard and CertStore(rt).row(DEFAULT) is not None:
+        store = CertStore(rt)
+        wanted = {san for sans in store.desired_hosts().values() for san in sans}
+        nested = client_host and _in_zone(client_host, zone) and f"*.{client_host}" in wanted
+        if nested:
+            out.append((f"*.{client_host}", "wildcard", "wildcard"))
+        if tls_target and rt.settings.certs.wildcard and store.row(DEFAULT) is not None:
             out.append((f"*.{zone}", "wildcard", "wildcard"))
     return out
 

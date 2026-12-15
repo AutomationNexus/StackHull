@@ -99,7 +99,7 @@ def test_certs_lists_rows_with_days_left(api):
 def test_preflight_runs_on_the_saved_settings(api, monkeypatch):
     set_domain(api)
     monkeypatch.setattr("stackhull.api.routers.certs.dns_preflight",
-                        lambda rt, names: [CheckResult("certs.dns", "warn", "careful", "hint")])
+                        lambda rt, names, **kw: [CheckResult("certs.dns", "warn", "careful", "hint")])
     body = api.client().post("/api/certs/preflight").json()
     assert body == [{"id": "certs.dns", "status": "warn", "summary": "careful", "hint": "hint",
                      "data": {}, "link": None}]  # fmt: skip

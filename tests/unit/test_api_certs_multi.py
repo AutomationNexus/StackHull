@@ -219,7 +219,7 @@ def test_an_existing_name_works_on_issue_renew_preflight_and_verify(api, monkeyp
     assert c.get("/api/certs/apps/verify").json() == []
     names = []
     monkeypatch.setattr("stackhull.api.routers.certs.dns_preflight",
-                        lambda rt, got: names.append(got) or [CheckResult("certs.dns", "ok", "fine")])
+                        lambda rt, got, **kw: names.append(got) or [CheckResult("certs.dns", "ok", "fine")])
     assert c.post("/api/certs/preflight?name=apps").status_code == 200
     assert names == [()]
 

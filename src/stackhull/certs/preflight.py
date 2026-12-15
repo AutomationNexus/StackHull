@@ -76,12 +76,18 @@ def _probe(root: Path, name: str, addresses: list[str], fetch: Fetch) -> list[Ch
 
 
 def dns_preflight(
-    rt: Any, names: tuple[str, ...], *, resolver: Resolver = system_resolver,
-    interfaces: Callable[[], set[str]] | None = None, fetch: Fetch = fetch_challenge,
+    rt: Any, names: tuple[str, ...], *, challenge: str | None = None,
+    resolver: Resolver = system_resolver, interfaces: Callable[[], set[str]] | None = None,
+    fetch: Fetch = fetch_challenge,
 ) -> list[CheckResult]:  # fmt: skip
-    """Check the saved settings and each name's DNS answer."""
+    """Check the saved settings and each name's DNS answer.
+
+    ``challenge`` is the certificate's own effective challenge (``CertStore.spec(name).challenge``): a
+    named certificate keeps the challenge it was created with. None means the saved ``certs.challenge``.
+    """
     s = rt.settings
-    http01 = s.certs.challenge == "http01"
+    ch = s.certs.challenge if challenge is None else challenge
+    http01 = ch == "http01"
     out: list[CheckResult] = []
 
     def fail(cid: str, summary: str, hint: str | None = None) -> None:
@@ -89,14 +95,14 @@ def dns_preflight(
 
     if not names:
         fail("certs.domain", "edge.domain is not set.", "Choose a domain first.")
-    if s.certs.challenge is None:
+    if ch is None:
         fail("certs.challenge", "No ACME challenge is chosen.", "Choose HTTP-01 or Cloudflare DNS-01.")
     if http01 and any(n.startswith("*.") for n in names):
         fail("certs.challenge", "A wildcard needs the DNS-01 challenge.")
     if http01 and s.edge.http_port != 80:
         fail("certs.http_port", f"The edge HTTP port is {s.edge.http_port}; the CA only calls port 80.",
              "Set the HTTP port to 80, or use DNS-01.")  # fmt: skip
-    if s.certs.challenge == "dns01_cloudflare" and not rt.secrets.exists(TOKEN_SECRET):
+    if ch == "dns01_cloudflare" and not rt.secrets.exists(TOKEN_SECRET):
         fail("certs.token", "No Cloudflare API token is stored.", "Store a token with Zone:Read and DNS:Edit on the zone.")
     if not s.certs.email:
         fail("certs.email", "No account email is set.", "Set certs.email.")

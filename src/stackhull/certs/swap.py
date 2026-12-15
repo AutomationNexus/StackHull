@@ -15,7 +15,7 @@ import os
 import re
 import shutil
 import ssl
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
@@ -25,7 +25,15 @@ from cryptography.hazmat.primitives import serialization
 
 from stackhull.apps.manifest import AppManifest
 from stackhull.apps.registry import RegistryError
-from stackhull.certs.store import DEFAULT, PFX_SECRET, CertStore, covers, parse_bundle, serving
+from stackhull.certs.store import (
+    DEFAULT,
+    PFX_SECRET,
+    CertStore,
+    CertWithdrawn,
+    covers,
+    parse_bundle,
+    serving,
+)
 from stackhull.certs.verify import Leaf, fetch_leaf, leaf_of, wait_for_leaf
 from stackhull.core import naming
 from stackhull.core import activity, locks as lock_state
@@ -53,6 +61,10 @@ class SwapError(RuntimeError):
 
 class SwapDiscarded(SwapError):
     """The certificate stopped being wanted while the swap ran: nothing was activated and no row written."""
+
+
+class _RowGone(SwapError):
+    """The certificate's row was removed while the edge check ran (an edge sync dropped it)."""
 
 
 # ------------------------------------------------------------------ the consumer set
@@ -106,11 +118,16 @@ def consumers_of(rt: Any, name: str = DEFAULT) -> list[str]:
     return out
 
 
-def validate_consumers(rt: Any, ids: Any) -> None:
-    """Raise ``ValueError`` unless ``ids`` is a unique list of registry apps with the certs capability."""
+def validate_consumers(rt: Any, ids: Any, *, before: Iterable[str] = ()) -> None:
+    """Raise ``ValueError`` unless ``ids`` is a unique list of registry apps with the certs capability.
+
+    ``before`` is the consumer set already stored: an app that was a consumer before this change is not
+    refused for an internal exposure (it is only refused when newly added).
+    """
     if not isinstance(ids, list) or len(set(ids)) != len(ids):
         raise ValueError("consumers must be a list of unique app ids")
     store = CertStore(rt)
+    previous = set(before)
     for app_id in ids:
         try:
             m = rt.registry.get(app_id)
@@ -118,7 +135,7 @@ def validate_consumers(rt: Any, ids: Any) -> None:
             raise ValueError(f"{app_id}: unknown app") from None
         if "certs" not in m.capabilities:
             raise ValueError(f"{app_id} does not use certificates")
-        if store.uses_host_certs():
+        if store.uses_host_certs() and app_id not in previous:
             rec = records.get_app(rt.db, app_id)
             exposure = rec.exposure if rec is not None else exposure_default.install_exposure(m, rt.settings)
             if exposure == "internal":
@@ -305,7 +322,7 @@ def _check_edge(ctx: Any, name: str, expected: Leaf, wait: float) -> str | None:
     rt = ctx.runtime
     row = CertStore(rt).row(name)
     if row is None:  # removed by an edge sync while the swap ran
-        raise SwapError(f"certificate {name} has no row any more")
+        raise _RowGone(f"certificate {name} has no row any more")
     sans = json.loads(row["domains_json"])
     plain = [s for s in sans if not s.startswith("*.")]
     sni = plain[0] if plain else f"{naming.VERIFY_LABEL}.{rt.settings.edge.domain}"
@@ -478,16 +495,26 @@ def run(ctx: Any, name: str, fullchain: bytes, key: bytes, names: tuple[str, ...
         raise SwapError(str(hold)) from None
     prev = store.active(name)
     n = store.write_version(name, fullchain, key, names)
-    store.point(ctx, name, n)
+    try:
+        store.point(ctx, name, n)
+    except CertWithdrawn:
+        # never leave a key on disk with no row pointing at it
+        shutil.rmtree(store.version_dir(name, n), ignore_errors=True)
+        raise SwapDiscarded(f"{name} is no longer wanted: the issued certificate was discarded") from None
     complete(ctx, name, n, prev)
     return n
 
 
 def _revert(ctx: Any, name: str, n: int, prev: int | None) -> None:
     store = CertStore(ctx.runtime)
+    reverted = False
     if prev is not None and store.row(name) is not None:  # never re-insert a row an edge sync removed
-        store.point(ctx, name, prev, hooks=False)  # the edge check failed: do not run post-apply hooks
-    else:
+        try:
+            store.point(ctx, name, prev, hooks=False)  # the edge check failed: do not run post-apply hooks
+            reverted = True
+        except CertWithdrawn:  # the row vanished between the check above and this write
+            pass
+    if not reverted:
         with ctx.runtime.db.transaction() as conn:
             conn.execute("DELETE FROM certs WHERE name=?", (name,))
         edge.apply_edge(ctx, hooks=False)  # the edge check failed: do not run post-apply hooks
@@ -504,7 +531,12 @@ def complete(ctx: Any, name: str, n: int, prev: int | None) -> None:
         # undo without re-inserting anything and stop quietly
         _revert(ctx, name, n, prev)
         raise SwapDiscarded(f"{name} is no longer wanted: the issued certificate was discarded")
-    if failure := _check_edge(ctx, name, expected, EDGE_WAIT):
+    try:
+        failure = _check_edge(ctx, name, expected, EDGE_WAIT)
+    except _RowGone as gone:
+        _revert(ctx, name, n, prev)
+        raise SwapDiscarded(f"{gone}: the issued certificate was discarded") from None
+    if failure:
         _revert(ctx, name, n, prev)
         raise SwapError(f"the edge does not serve the new certificate: {failure}")
     store.activate(name, n)  # before the consumers: they read current/ when they restart
@@ -576,6 +608,9 @@ def resume_interrupted(ctx: Any) -> list[str]:
             ctx.log(f"resuming the interrupted swap of {row['name']} v{row['version']}")
             try:
                 complete(ctx, row["name"], row["version"], cur)
+            except SwapDiscarded as gone:
+                ctx.log(str(gone))
+                continue
             except SwapError as exc:
                 from stackhull.certs.jobs import _record_failure
 
@@ -616,7 +651,10 @@ def _repair_edge(ctx: Any, name: str, expected: Leaf) -> str | None:
         raise
     except Exception as exc:
         ctx.log(f"traefik restart failed: {type(exc).__name__}: {exc}")
-    return _check_edge(ctx, name, expected, EDGE_WAIT)
+    try:
+        return _check_edge(ctx, name, expected, EDGE_WAIT)
+    except _RowGone:
+        return None  # nothing to repair any more: the row was removed while the restart ran
 
 
 def _check_edge_quiet(ctx: Any, name: str, expected: Leaf) -> bool:
@@ -625,6 +663,8 @@ def _check_edge_quiet(ctx: Any, name: str, expected: Leaf) -> bool:
     real_log, ctx.log = ctx.log, msgs.append
     try:
         ok = _check_edge(ctx, name, expected, PROBE_WAIT) is None
+    except _RowGone:
+        ok = True  # nothing to repair: the row was removed
     finally:
         ctx.log = real_log
     ctx.emitted.intersection_update(emitted)

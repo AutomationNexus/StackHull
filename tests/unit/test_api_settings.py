@@ -290,7 +290,7 @@ def test_certs_consumers_need_an_active_certificate(api):
 
 def test_a_consumers_change_queues_the_membership_redeploys(api, monkeypatch):
     seen = []
-    monkeypatch.setattr(settings_router.swap, "validate_consumers", lambda rt, ids: None)
+    monkeypatch.setattr(settings_router.swap, "validate_consumers", lambda rt, ids, **k: None)
     monkeypatch.setattr(settings_router.swap, "queue_membership", lambda rt, before, after: seen.append((before, after)))
     r = api.client().put("/api/settings/certs", json={"consumers": ["base"]})
     assert r.status_code == 200 and seen == [([], ["base"])]

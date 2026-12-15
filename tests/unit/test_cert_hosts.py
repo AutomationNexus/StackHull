@@ -45,7 +45,7 @@ def rt(life, tmp_path, monkeypatch):
     if os.name == "nt":
         monkeypatch.setattr(store.os, "symlink", lambda src, dst: Path(dst).write_text(src))
         monkeypatch.setattr(swap.os, "readlink", lambda p: Path(p).read_text())
-    monkeypatch.setattr(jobs, "dns_preflight", lambda rt_, names: [CheckResult("certs.dns", "ok", "fine")])
+    monkeypatch.setattr(jobs, "dns_preflight", lambda rt_, names, **kw: [CheckResult("certs.dns", "ok", "fine")])
     monkeypatch.setattr(edge, "apply_edge", lambda ctx, **kw: rt.applies.append(kw))
     monkeypatch.setattr(store, "apply_edge", lambda ctx: rt.applies.append({"point": True}))
     monkeypatch.setattr(swap, "wait_for_leaf", lambda *a, **kw: VerifyResult(True, "x", "x"))
@@ -667,7 +667,7 @@ def test_api_preflight_on_default_in_host_mode_checks_every_desired_host_name(ho
     assert CertStore(api.rt).sync_hosts()
     seen = []
     monkeypatch.setattr("stackhull.api.routers.certs.dns_preflight",
-                        lambda rt_, names: seen.append(tuple(names)) or [CheckResult("certs.dns", "ok", "fine")])
+                        lambda rt_, names, **kw: seen.append(tuple(names)) or [CheckResult("certs.dns", "ok", "fine")])
     r = api.client().post("/api/certs/preflight")
     assert r.status_code == 200 and seen == [("appsso.example.com", PANEL)]
     assert r.json() == [{"id": "certs.dns", "status": "ok", "summary": "fine", "hint": None, "data": {}, "link": None}]
@@ -910,3 +910,96 @@ def test_issue_job_for_a_retired_default_returns_without_writing_a_row(rt, monke
     jobs.issue(ctx, {"name": DEFAULT})
     assert CertStore(rt).row(DEFAULT) is None
     assert emitted == [] and "cert_failed" not in ctx.emitted
+
+
+def test_a_row_removed_during_the_edge_check_discards_the_swap(rt, monkeypatch):
+    seed(rt, PANEL, staging=False)
+    certstore = CertStore(rt)
+    crt, key = throwaway_bundle((PANEL,))
+    n = certstore.write_version(PANEL, crt, key, (PANEL,))
+    certstore.point(StubCtx(rt), PANEL, n)
+    real = swap._check_edge
+
+    def remove_then_check(ctx, name, expected, wait):
+        with rt.db.transaction() as conn:
+            conn.execute("DELETE FROM certs WHERE name=?", (name,))
+        return real(ctx, name, expected, wait)
+
+    monkeypatch.setattr(swap, "_check_edge", remove_then_check)
+    ctx = StubCtx(rt)
+    ctx.emitted, ctx.job_id = set(), 1
+    with pytest.raises(swap.SwapDiscarded, match="issued certificate was discarded"):
+        swap.complete(ctx, PANEL, n, 1)
+    assert certstore.row(PANEL) is None
+    assert not certstore.version_dir(PANEL, n).exists() and certstore.versions(PANEL) == [1]
+
+
+def test_resume_interrupted_skips_a_row_removed_during_the_edge_check(rt, monkeypatch):
+    seed(rt, PANEL, staging=False)
+    certstore = CertStore(rt)
+    crt, key = throwaway_bundle((PANEL,))
+    n = certstore.write_version(PANEL, crt, key, (PANEL,))
+    certstore.point(StubCtx(rt), PANEL, n)  # row version newer than current: an interrupted swap
+    real = swap._check_edge
+
+    def remove_then_check(ctx, name, expected, wait):
+        with rt.db.transaction() as conn:
+            conn.execute("DELETE FROM certs WHERE name=?", (name,))
+        return real(ctx, name, expected, wait)
+
+    monkeypatch.setattr(swap, "_check_edge", remove_then_check)
+    recorded = []
+    monkeypatch.setattr(jobs, "_record_failure", lambda *a, **k: recorded.append(a))
+    ctx = StubCtx(rt)
+    ctx.emitted, ctx.job_id = set(), 1
+    assert swap.resume_interrupted(ctx) == []
+    assert certstore.row(PANEL) is None and recorded == []
+    assert any("issued certificate was discarded" in line for line in ctx.lines)
+
+
+def test_a_row_that_vanishes_after_the_version_is_written_leaves_no_key(rt, monkeypatch):
+    add_app(rt, "appsso")
+    certstore = CertStore(rt)
+    certstore.sync_hosts()
+    real = CertStore.write_version
+
+    def write_then_remove(self, name, *a, **k):
+        n = real(self, name, *a, **k)
+        records.mark_removed(rt.db, "appsso")
+        return n
+
+    monkeypatch.setattr(CertStore, "write_version", write_then_remove)
+    ctx = StubCtx(rt)
+    ctx.emitted, ctx.job_id = set(), 1
+    crt, key = throwaway_bundle(("appsso.example.com",))
+    with pytest.raises(swap.SwapDiscarded, match="no longer wanted: the issued certificate was discarded"):
+        swap.run(ctx, "appsso.example.com", crt, key, ("appsso.example.com",))
+    assert certstore.row("appsso.example.com") is None
+    assert certstore.versions("appsso.example.com") == []
+    assert not certstore.version_dir("appsso.example.com", 1).exists()
+
+
+def test_validate_consumers_allows_an_already_stored_internal_consumer_when_a_new_one_is_added(bundled):
+    with_domain(bundled)
+    install(bundled, "sftpgo", exposure="internal")
+    bundled.store.update("certs", {"consumers": ["sftpgo"]}, actor="operator")
+    _active_row(bundled, PANEL, [PANEL])
+    _active_row(bundled, "adguard.example.com", ["adguard.example.com"])
+    with pytest.raises(ValueError, match="sftpgo is internal"):
+        swap.validate_consumers(bundled, ["sftpgo", "adguard"])
+    swap.validate_consumers(bundled, ["sftpgo", "adguard"], before=["sftpgo"])
+
+
+def test_clearing_the_edge_domain_ends_host_mode_and_removes_the_host_rows(rt):
+    add_app(rt, "appsso")
+    certstore = CertStore(rt)
+    seed(rt, PANEL, staging=False)
+    assert certstore.sync_hosts() == ["appsso.example.com"]  # the seeded panel row already exists
+    assert {r["name"] for r in certstore.host_rows()} == {PANEL, "appsso.example.com"}
+    assert certstore.uses_host_certs()
+    rt.settings = rt.settings.model_copy(update={"edge": rt.settings.edge.model_copy(update={"domain": None})})
+    assert not certstore.uses_host_certs()
+    assert not certstore.default_retired() and certstore.wanted(DEFAULT)
+    assert not certstore.wanted(PANEL) and not certstore.wanted("appsso.example.com")
+    assert certstore.sync_hosts() == sorted([PANEL, "appsso.example.com"])
+    assert certstore.host_rows() == [] and not certstore.uses_host_certs()

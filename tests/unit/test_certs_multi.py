@@ -38,7 +38,7 @@ def rt(life, tmp_path, monkeypatch):
     monkeypatch.setattr(store, "chown", lambda *a: None)
     if os.name == "nt":  # symlinks need a privilege here; a file holding the target is enough
         monkeypatch.setattr(store.os, "symlink", lambda src, dst: Path(dst).write_text(src))
-    monkeypatch.setattr(jobs, "dns_preflight", lambda rt_, names: [CheckResult("certs.dns", "ok", "fine")])
+    monkeypatch.setattr(jobs, "dns_preflight", lambda rt_, names, **kw: [CheckResult("certs.dns", "ok", "fine")])
     monkeypatch.setattr(edge, "apply_edge", lambda ctx, **kw: rt.applies.append(kw))
     monkeypatch.setattr(store, "apply_edge", lambda ctx: rt.applies.append({"point": True}))
     rt.docker.script_lego()
