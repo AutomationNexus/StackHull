@@ -80,6 +80,43 @@ def test_a_loopback_tcp_peer_on_the_bridge_listener_is_left_to_the_auth_layer(cl
     assert api.client(base=BRIDGE, token=False).get("/api/system/info").status_code == 401
 
 
+def test_a_configured_panel_proxy_is_a_trusted_peer_like_the_edge(cli, monkeypatch):
+    from stackhull.api import deps
+    from stackhull.lifecycle import edge as edge_mod
+
+    api = make_api(cli)
+    monkeypatch.setattr(edge_mod, "traefik_addresses", lambda rt: frozenset({TRAEFIK[0]}))
+    api.rt.store.update("edge", {"panel_hosts": ["panel.example.net"],
+                                 "panel_proxies": ["172.30.0.9", "172.30.0.10"]}, actor="operator")
+    assert deps._edge_peers(api.rt) == frozenset({TRAEFIK[0], "172.30.0.9", "172.30.0.10"})
+    proxy = api.client(base=BRIDGE, peer=("172.30.0.9", 40000), token=False)
+    host = {"Host": "panel.example.net", "X-Forwarded-Proto": "https"}
+    assert proxy.get("/api/health", headers=host).status_code == 200
+    r = proxy.get("/api/system/info", headers=host)
+    assert r.status_code == 401  # the full panel path reached the auth layer, not a 403 bridge refusal or 400 bad_host
+    assert "strict-transport-security" in r.headers  # X-Forwarded-Proto is believed from the configured proxy
+    other = proxy.get("/api/system/info", headers={**host, "Host": "other.example.net"})
+    assert (other.status_code, other.json()["code"]) == (400, "bad_host")  # only the configured names are answered
+    req = SimpleNamespace(client=SimpleNamespace(host="172.30.0.9"), headers={"x-forwarded-for": "203.0.113.50"})
+    assert api_auth.client_ip(req) == "203.0.113.50"  # the edge's client address is kept for limiting and audit
+
+
+def test_removing_a_panel_proxy_revokes_its_trust_on_the_settings_change(cli, monkeypatch):
+    from stackhull.api import deps
+    from stackhull.lifecycle import edge as edge_mod
+
+    api = make_api(cli)
+    monkeypatch.setattr(edge_mod, "traefik_addresses", lambda rt: frozenset())
+    api.rt.store.update("edge", {"panel_hosts": ["panel.example.net"],
+                                 "panel_proxies": ["172.30.0.9"]}, actor="operator")
+    host = {"Host": "panel.example.net", "X-Forwarded-Proto": "https"}
+    proxy = api.client(base=BRIDGE, peer=("172.30.0.9", 40000), token=False)
+    assert proxy.get("/api/system/info", headers=host).status_code == 401  # trusted: reaches the auth layer
+    assert deps._edge_peers(api.rt) == frozenset({"172.30.0.9"})
+    api.rt.store.update("edge", {"panel_proxies": []}, actor="operator")  # the real settings path, no manual reset
+    assert proxy.get("/api/system/info", headers=host).status_code == 403  # no longer a trusted peer
+
+
 def test_the_refusal_is_logged_without_query_or_cookie(cli, caplog):
     logsetup._seen.clear()  # warn_limited remembers earlier tests' keys
     client = bridge(cli)

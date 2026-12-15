@@ -9,7 +9,9 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 
-from stackhull.api.auth import ADMIN_COOKIE, admin_session, csrf_ok, set_peer_source, trusted_peer
+from stackhull.api.auth import (
+    ADMIN_COOKIE, admin_session, csrf_ok, invalidate_peer_cache, set_peer_source, trusted_peer,
+)
 from stackhull.api.errors import ApiError, ErrorCode
 from stackhull.api.hosts import LOOPBACK_ADDR
 from stackhull.core.localtoken import TOKEN_FILE
@@ -101,10 +103,14 @@ def _scrape_ok(request: Request) -> bool:
 
 
 def _edge_peers(runtime: Any) -> frozenset[str]:
-    """Return the ``hull-traefik`` addresses (imported late: lifecycle imports the API-free core)."""
+    """Return the ``hull-traefik`` addresses plus the configured panel proxies (``edge.panel_proxies``).
+
+    The import is late: lifecycle imports the API-free core.
+    """
     from stackhull.lifecycle.edge import traefik_addresses
 
-    return traefik_addresses(runtime)
+    configured = {str(addr) for addr in getattr(runtime.settings.edge, "panel_proxies", None) or ()}
+    return traefik_addresses(runtime) | configured
 
 
 def bind_runtime(app: FastAPI, runtime: Any) -> None:
@@ -117,9 +123,12 @@ def bind_runtime(app: FastAPI, runtime: Any) -> None:
     set_peer_source(lambda: _edge_peers(runtime))
     policy = app.state.host_policy
     policy.refresh(runtime.settings)
-    runtime.store.add_listener(
-        lambda group, changed, actor: policy.refresh(runtime.settings) if group == "edge" else None
-    )
+    def _on_edge_settings(group: str, changed: list[str], actor: str) -> None:
+        if group == "edge":
+            policy.refresh(runtime.settings)
+            invalidate_peer_cache()  # edge.panel_proxies may have changed: re-read the peers on the next request
+
+    runtime.store.add_listener(_on_edge_settings)
 
 
 def get_runtime(request: Request) -> Any:

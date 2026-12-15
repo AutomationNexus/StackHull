@@ -419,3 +419,42 @@ def test_edge_put_checks_the_installed_apps_without_a_stub(api):
     assert c.put("/api/settings/edge", json={"domain": "example.com", "raw_tcp": True}).status_code == 200
     r = c.put("/api/settings/edge", json={"tcp_entrypoints": {"testport": 32400}})
     assert r.status_code == 422 and "32400 is the testport entrypoint" in r.json()["message"]
+
+
+def test_edge_put_validates_panel_hosts_and_panel_proxies(api):
+    c = api.client()
+    many_hosts = [f"h{i}.example.net" for i in range(17)]
+    many_proxies = [f"10.20.30.{i}" for i in range(17)]
+    for body in (
+        {"panel_hosts": ["not_a_host"]},
+        {"panel_hosts": ["singlelabel"]},
+        {"panel_hosts": ["panel.example.net", "panel.example.net"]},
+        {"panel_hosts": many_hosts},
+        {"panel_proxies": ["127.0.0.1"]},
+        {"panel_proxies": ["0.0.0.1"]},
+        {"panel_proxies": ["0.0.0.0"]},
+        {"panel_proxies": ["224.0.0.1"]},
+        {"panel_proxies": ["240.0.0.1"]},
+        {"panel_proxies": ["255.255.255.255"]},
+        {"panel_proxies": ["fd00::40"]},  # the bridge listener is IPv4-only
+        {"panel_proxies": ["10.20.30.40", "10.20.30.40"]},
+        {"panel_proxies": many_proxies},
+    ):
+        r = c.put("/api/settings/edge", json=body)
+        assert (r.status_code, r.json()["code"]) == (422, "validation_error"), body
+    assert c.get("/api/settings/edge").json()["values"]["panel_hosts"] == []
+    assert c.get("/api/settings/edge").json()["values"]["panel_proxies"] == []
+    ok = c.put("/api/settings/edge", json={"panel_hosts": ["Panel.Example.NET"], "panel_proxies": ["10.20.30.40", "10.20.30.41"]})
+    assert ok.status_code == 200, ok.text
+    values = ok.json()["values"]
+    assert values["panel_hosts"] == ["panel.example.net"] and values["panel_proxies"] == ["10.20.30.40", "10.20.30.41"]
+    stored = c.get("/api/settings/edge").json()["values"]
+    assert stored["panel_hosts"] == ["panel.example.net"] and stored["panel_proxies"] == ["10.20.30.40", "10.20.30.41"]
+
+
+def test_edge_put_panel_hosts_refuses_the_edge_panel_host_itself(api):
+    c = api.client()
+    assert c.put("/api/settings/edge", json={"domain": "example.com"}).status_code == 200
+    r = c.put("/api/settings/edge", json={"panel_hosts": ["stackhull.example.com"]})
+    assert r.status_code == 422 and "already names the panel host" in r.text
+    assert c.get("/api/settings/edge").json()["values"]["panel_hosts"] == []

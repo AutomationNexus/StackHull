@@ -129,7 +129,11 @@ class Dispatcher:
 
     def _panel_url(self) -> str | None:
         edge = self.rt.settings.edge
-        return f"https://{edge.panel_host}.{edge.domain}/" if edge.domain else None
+        if edge.domain:
+            return f"https://{edge.panel_host}.{edge.domain}/"
+        # No domain of its own (a site behind another site's edge): the first configured public panel host is the URL.
+        hosts = getattr(edge, "panel_hosts", None) or ()
+        return f"https://{hosts[0]}/" if hosts else None
 
     def _labelled(self, msg: Message) -> Message:
         """Prefix the title with this install's site identity (name, else id), so an operator knows which site sent it."""

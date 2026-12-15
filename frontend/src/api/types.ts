@@ -6480,6 +6480,10 @@ export interface components {
              * @default stackhull
              */
             panel_host: string;
+            /** Panel Hosts */
+            panel_hosts?: string[];
+            /** Panel Proxies */
+            panel_proxies?: string[];
             /**
              * Raw Tcp
              * @default false
@@ -6517,6 +6521,10 @@ export interface components {
             lan_domain?: string | null;
             /** Panel Host */
             panel_host?: string | null;
+            /** Panel Hosts */
+            panel_hosts?: string[] | null;
+            /** Panel Proxies */
+            panel_proxies?: string[] | null;
             /** Raw Tcp */
             raw_tcp?: boolean | null;
             /** Tcp Entrypoints */

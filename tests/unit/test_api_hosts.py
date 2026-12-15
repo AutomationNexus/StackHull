@@ -39,6 +39,17 @@ def test_panel_name_needs_a_domain_and_follows_settings(cli):
     assert get(api, f"stackhull.{DOMAIN}", BRIDGE).status_code == 400
 
 
+def test_configured_panel_hosts_are_accepted_on_the_bridge_listener_only(cli):
+    api = make_api(cli)
+    api.rt.store.update("edge", {"panel_hosts": ["panel.example.net"]}, actor="operator")  # the hook refreshes
+    for host in ("panel.example.net", "PANEL.example.net:8443"):
+        assert get(api, host, BRIDGE).status_code == 200, host
+    assert get(api, "panel.example.net", LOOPBACK).status_code == 400  # the loopback listener stays loopback-only
+    assert get(api, "other.example.net", BRIDGE).status_code == 400
+    api.rt.store.update("edge", {"panel_hosts": []}, actor="operator")
+    assert get(api, "panel.example.net", BRIDGE).status_code == 400
+
+
 def test_acme_path_accepts_names_under_the_domain(cli):
     api = make_api(cli)
     acme = "/.well-known/acme-challenge/token"

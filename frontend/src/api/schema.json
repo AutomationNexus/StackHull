@@ -5198,6 +5198,23 @@
             "title": "Panel Host",
             "type": "string"
           },
+          "panel_hosts": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Panel Hosts",
+            "type": "array"
+          },
+          "panel_proxies": {
+            "items": {
+              "format": "ipv4",
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Panel Proxies",
+            "type": "array"
+          },
           "raw_tcp": {
             "default": false,
             "title": "Raw Tcp",
@@ -5299,6 +5316,37 @@
               }
             ],
             "title": "Panel Host"
+          },
+          "panel_hosts": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Panel Hosts"
+          },
+          "panel_proxies": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "ipv4",
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Panel Proxies"
           },
           "raw_tcp": {
             "anyOf": [
