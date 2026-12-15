@@ -104,9 +104,43 @@ def _storage(rt: Any, m: Any) -> dict[str, Any]:
     return {"config_path": f"{p.config_root}/{m.name}", "data_root": p.data_root, "hardlink": badge}
 
 
-def install_sections(rt: Any, m: Any) -> dict[str, Any]:
+def edge_section(rt: Any, ms: Any, exposure: str | None = None) -> dict[str, Any]:
+    """Return the ``edge`` block of an install of the apps ``ms``: ``{needed, state, action, reason}``.
+
+    Each app lands where the install would put it (``exposure_default.placement``: the stored row, else the
+    manifest default or the LAN fallback); ``exposure`` is the operator's pick for every one of them (the dialog's
+    Advanced choice). Only a new install counts: an installed app keeps what it has. ``action`` is what the install
+    does first: ``install`` or ``start`` Traefik, ``repair`` (it stops with the reason), or ``none``.
+    """
+    from stackhull.lifecycle import edge  # edge imports the install module, which the hooks import
+
+    installed = set(records.installed_apps(rt.db))
+    choices = {"exposure": exposure} if exposure else None
+    needed = False
+    for m in ms:
+        if m.id in installed:
+            continue
+        found, _, _ = exposure_default.placement(m, rt.settings, records.get_app(rt.db, m.id), choices)
+        needed = needed or edge.edge_needed(rt, m, found)
+    return edge.edge_block(rt, needed)
+
+
+def _app_edge(rt: Any, m: Any, exposure: str | None) -> dict[str, Any]:
+    """Return one app's ``edge`` block, judged as its install job judges it (the app and its missing ``requires``)."""
+    from stackhull.lifecycle import edge, install  # edge imports install; both import modules the hooks import
+
+    try:
+        needed = install.edge_plan_needed(rt, m.id, {"exposure": exposure} if exposure else None)
+    except RegistryError:
+        needed = False
+    return edge.edge_block(rt, needed)
+
+
+def install_sections(rt: Any, m: Any, *, edge_exposure: str | None = None) -> dict[str, Any]:
     """Return the Requires, Will connect to, Storage, Exposure and Auth sections.
 
+    ``edge`` says whether the install puts the app behind the edge (Traefik) and what it does about the edge first
+    (``edge_section``; ``edge_exposure`` is the operator's exposure pick, else where the app would land).
     ``exposure`` also says whether the app needs a domain, whether its mode is a LAN port with no login, and whether
     it has a login of its own: the dialog warns when LAN is picked for one that has none. ``lan_risks`` are
     the risks of ``mode`` (with the auth mode shown below) and ``risk_messages`` the sentence of each of those, so the
@@ -145,6 +179,7 @@ def install_sections(rt: Any, m: Any) -> dict[str, Any]:
         "install_note": m.install_note,  # the manifest's advisory line, never a gate
         # the host ports this install would clash over, and what the install does about each
         "port_conflicts": port_conflicts(rt, m, app.options if app else {}, exposure),
+        "edge": _app_edge(rt, m, edge_exposure),
     }
 
 

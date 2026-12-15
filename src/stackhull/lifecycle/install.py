@@ -398,6 +398,72 @@ def _options_check(ctx: JobContext, p: dict[str, Any]) -> tuple[str | None, Path
     return host, path
 
 
+def edge_plan_needed(rt: Any, app_id: str, choices: dict[str, Any] | None, *, with_requires: bool = True) -> bool:
+    """Say whether a NEW install of ``app_id`` (and its missing ``requires``) puts an app on the domain edge.
+
+    Each app's exposure is the one the install will store (``exposure_default.placement``); an installed app, a
+    system install and an app that needs a domain on a host with none are left out (the install decides those).
+    A plan with missing ``requires`` and no ``with_requires`` is refused by the install itself: nothing is needed.
+    """
+    from stackhull.lifecycle import edge  # edge imports this module
+
+    installed = records.installed_apps(rt.db)
+    if app_id in installed or app_id in SYSTEM_INSTALLS:
+        return False
+    plan = install_plan(rt.registry, app_id, installed)
+    if len(plan) > 1 and not with_requires:
+        return False
+    for new in plan:
+        m = rt.registry.get(new)
+        exposure, _, _ = exposure_default.placement(m, rt.settings, records.get_app(rt.db, new),
+                                                    choices if new == app_id else None)  # fmt: skip
+        if new not in SYSTEM_INSTALLS and edge.edge_needed(rt, m, exposure):
+            return True
+    return False
+
+
+def _edge_first(ctx: JobContext, p: dict[str, Any]) -> None:
+    """Bring the edge (Traefik) up before a new app that is routed on the domain, or refuse before any write.
+
+    Runs before the app's own locks, as its own step under the ``edge.apply`` lock set (``network``, ``edge``,
+    ``app:traefik``), taken and released here: the app's ``app:*`` locks are taken after it, never around it, so
+    ``edge`` is never taken under ``app:*``. A Traefik that runs and answers ``/ping`` needs nothing. One that is
+    absent or stopped is installed or started (``ensure_traefik``); edge ports held by something else, a Traefik that
+    does not answer, or a bring-up that fails stop the job with the reason, before the app's row or files exist.
+    """
+    from stackhull.core import hostmig
+    from stackhull.lifecycle import edge  # edge imports this module
+
+    rt = ctx.runtime
+    app_id = p["app"]
+    try:
+        if not edge_plan_needed(rt, app_id, p.get("choices"), with_requires=bool(p.get("with_requires"))):
+            return
+    except RegistryError:
+        return  # an unknown app or requirement: install_app reports it
+    if hostmig.migration_pending(rt.paths):  # the rename renders and recreates the edge itself
+        ctx.log("the edge is not checked while the host rename is unfinished")
+        return
+    found = edge.edge_state(rt)
+    if found.action == "none":
+        return
+    if found.action == "repair":
+        raise LifecycleError(edge.blocked_message(app_id, found))
+    ctx.step("install edge (Traefik)")
+    ctx.log(f"{app_id} is served through the edge: {found.reason.lower() if found.reason else found.state}; "
+            f"{'installing' if found.action == 'install' else 'starting'} it first")  # fmt: skip
+    try:
+        ok, _ = ctx.run_locked(lambda: edge._edge_locks({}, rt), lambda: edge.ensure_traefik(ctx), label="edge")
+    except JobCancelled:
+        raise
+    except Exception as exc:
+        raise LifecycleError(edge.blocked_message(app_id, edge.EdgeState("absent", f"{exc}"))) from exc
+    if not ok:
+        raise LifecycleError(f"{app_id}: the edge lock set kept changing; nothing was installed, try again")
+    if (after := edge.edge_state(rt)).state != "running":
+        raise LifecycleError(edge.blocked_message(app_id, after))
+
+
 def _install_job(ctx: JobContext, p: dict[str, Any]) -> None:
     from stackhull.lifecycle.edge import trigger_apply  # edge imports this module
 
@@ -406,6 +472,7 @@ def _install_job(ctx: JobContext, p: dict[str, Any]) -> None:
     rt = ctx.runtime
     before = set(records.installed_apps(rt.db))
     host, tar = _options_check(ctx, p)
+    _edge_first(ctx, p)  # under its own edge locks, released before the app's: never `edge` under app:*
     try:
         def locked_install() -> None:  # released before step 10, which locks each link itself
             taken = route_takeover.begin(ctx, p["app"], host) if host else None
