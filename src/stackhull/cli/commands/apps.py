@@ -44,7 +44,7 @@ def _known(rt: Any, app: str) -> bool:
 
 
 def edge_line(preview: dict[str, Any]) -> str | None:
-    """The one-line state of the edge proxy an install needs, or ``None`` when the install does not need it."""
+    """Return the one-line state of the edge proxy an install needs, or ``None`` when the install does not need it."""
     edge = preview.get("edge") or {}
     if not edge.get("needed"):
         return None
