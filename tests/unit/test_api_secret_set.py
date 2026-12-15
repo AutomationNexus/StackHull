@@ -191,6 +191,23 @@ def test_the_qbittorrent_password_is_checked_offline_against_the_conf(bundled, t
     assert good.status_code == 200 and rt.secrets.get("qbittorrent.webui_password").reveal() == "right-one"
 
 
+def test_the_qbittorrent_password_check_reads_the_sectioned_conf(bundled, tmp_path, monkeypatch):
+    rt = bundled
+    install(rt, "qbittorrent")
+    conf = tmp_path / "qBittorrent"
+    conf.mkdir()
+    (conf / "qBittorrent.conf").write_text(
+        f"[WebUI]\nUsername=admin\nPassword_PBKDF2=\"{qbit_pbkdf2('right-one')}\"\n", encoding="utf-8")
+    monkeypatch.setattr(credentials, "config_dir", lambda *a, **k: str(tmp_path))
+    monkeypatch.setattr(reconcile, "on_secret_rotated", lambda *a: None)
+    api = Api(rt)
+    path = "/api/apps/qbittorrent/secrets/webui_password"
+    bad = api.client().put(path, json={"value": "wrong-one", "action": "current"})
+    assert bad.status_code == 422 and "wrong-one" not in bad.text and "right-one" not in bad.text
+    good = api.client().put(path, json={"value": "right-one", "action": "current"})
+    assert good.status_code == 200 and rt.secrets.get("qbittorrent.webui_password").reveal() == "right-one"
+
+
 def test_put_without_csrf_is_403(app):
     setup_admin(app)
     b = Browser(app)

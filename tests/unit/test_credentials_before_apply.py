@@ -50,6 +50,26 @@ def v1_qbit(tmp_path, user=None):
     return {"app_id": "qbittorrent", "config_mounts": {"/config": str(v1)}}
 
 
+def v1_qbit_sectioned(tmp_path, user=None):
+    """qBittorrent 5.3+'s own layout: the WebUI keys live in a ``[WebUI]`` section, with plain names."""
+    v1 = tmp_path / "v1-qbit"
+    (v1 / "qBittorrent").mkdir(parents=True)
+    lines = ["[Preferences]", "General\\Locale=en", "", "[WebUI]", f'Password_PBKDF2="{qbit_pbkdf2(RIGHT)}"']
+    if user is not None:
+        lines.append(f"Username={user}")
+    (v1 / "qBittorrent" / "qBittorrent.conf").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return {"app_id": "qbittorrent", "config_mounts": {"/config": str(v1)}}
+
+
+@pytest.fixture
+def early_sectioned(bundled, tmp_path, monkeypatch):
+    """Like ``early``, but v1's qBittorrent wrote its conf in the sectioned layout."""
+    store_report(bundled.db, report_doc("rep-1", [v1_qbit_sectioned(tmp_path, user="qbadmin"),
+                                                  {"app_id": "sonarr", "config_mounts": {}}]), "cli")  # fmt: skip
+    monkeypatch.setattr(reconcile, "on_secret_rotated", lambda *a: None)
+    return bundled
+
+
 @pytest.fixture
 def early(bundled, tmp_path, monkeypatch):
     """No migration run; the newest stored dry-run report lists a not-installed qbittorrent (user ``qbadmin``)."""
@@ -136,6 +156,20 @@ def test_the_username_must_equal_v1s_webui_username(early):
     assert not early.secrets.exists("qbittorrent.webui_username")
     assert put(early, "qbadmin", name="webui_username").status_code == 200
     assert early.secrets.get("qbittorrent.webui_username").reveal() == "qbadmin"
+
+
+def test_a_sectioned_v1_conf_password_is_checked_offline(early_sectioned):
+    assert put(early_sectioned, "wrong-one").status_code == 422
+    ok = put(early_sectioned, RIGHT)
+    assert ok.status_code == 200 and early_sectioned.secrets.get("qbittorrent.webui_password").reveal() == RIGHT
+
+
+def test_a_sectioned_v1_conf_username_is_checked_offline(early_sectioned):
+    bad = put(early_sectioned, "admin", name="webui_username")
+    assert bad.status_code == 422 and "username" in bad.text and "qbadmin" not in bad.text
+    assert not early_sectioned.secrets.exists("qbittorrent.webui_username")
+    ok = put(early_sectioned, "qbadmin", name="webui_username")
+    assert ok.status_code == 200 and early_sectioned.secrets.get("qbittorrent.webui_username").reveal() == "qbadmin"
 
 
 def test_a_conf_without_a_username_means_qbittorrents_default(bundled, tmp_path, monkeypatch):

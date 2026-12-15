@@ -57,6 +57,21 @@ def test_qbittorrent_adopt_stores_a_verified_pick_and_the_conf_user(pilot):
     assert res.value.secrets_adopted == ["webui_username", "webui_password"]
 
 
+def test_qbittorrent_adopt_reads_the_sectioned_conf(pilot):
+    env = pilot("qbittorrent")
+    path = env.dir("qbittorrent") / CONF
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        f"[Preferences]\nGeneral\\Locale=en\n\n[WebUI]\nUsername=vuser\n"
+        f'Password_PBKDF2="{qbit_pbkdf2("right")}"\nPort=8080\n',
+        encoding="utf-8",
+    )
+    res = adopt(env, "qbittorrent", picked_password="right")
+    assert res.ok, res.message
+    assert (env.key("qbittorrent", "webui_username"), env.key("qbittorrent", "webui_password")) == ("vuser", "right")
+    assert res.value.secrets_adopted == ["webui_username", "webui_password"]
+
+
 @pytest.mark.parametrize("picked", [None, "wrong"])
 def test_qbittorrent_adopt_without_a_verifying_password_returns_the_checklist_note(pilot, picked):
     env = pilot("qbittorrent")

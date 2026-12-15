@@ -21,7 +21,7 @@ from stackhull.apps.manifest import secret_label
 from stackhull.core import activity, naming
 from stackhull.lifecycle import credentials_verify, options, records, rotate
 from stackhull.links import reconcile
-from stackhull.links.harvest import ConfEditor, qbit_verify
+from stackhull.links.harvest import qbit_get, qbit_verify
 from stackhull.migrate import v1_probes
 from stackhull.migrate.ledger import UNFINALIZED, Ledger, migration_root
 from stackhull.migrate.reports import get_report, latest_report
@@ -32,7 +32,7 @@ router = APIRouter(prefix="/api")  # the full path lives on the router; see app.
 Runtime = Annotated[Any, Depends(get_runtime)]
 SENSITIVE = {"x-sensitive": True}
 QBIT_CONF = "qBittorrent/qBittorrent.conf"
-QBIT_USER, QBIT_DEFAULT_USER = r"WebUI\Username", "admin"  # qBittorrent's own default when the conf has none
+QBIT_USER, QBIT_DEFAULT_USER = "Username", "admin"  # qBittorrent's own default when the conf has none
 # The secrets ``_verify_current`` checks against v1's own config: the only ones ``current`` takes before the first
 # apply. Any other secret of a not-installed app still needs an unfinalized run.
 OFFLINE_CHECKED = {("qbittorrent", "webui_password"), ("qbittorrent", "webui_username")}
@@ -302,10 +302,9 @@ def _verify_current(rt: Any, m: Any, name: str, value: str, v1: dict[str, Any] |
             text = None
     if text is None:
         return f"qBittorrent's config is not readable, so the {what} cannot be checked"
-    conf = ConfEditor(text)
     if name == "webui_username":  # the message never names the expected value
-        return None if value == (conf.get(QBIT_USER) or QBIT_DEFAULT_USER) else "that is not qBittorrent's current WebUI username"
-    stored = conf.get(r"WebUI\Password_PBKDF2")
+        return None if value == (qbit_get(text, QBIT_USER) or QBIT_DEFAULT_USER) else "that is not qBittorrent's current WebUI username"
+    stored = qbit_get(text, "Password_PBKDF2")
     if stored is None:
         return "qBittorrent has no WebUI password to check against"
     return None if qbit_verify(value, stored) else "that is not qBittorrent's current WebUI password"
