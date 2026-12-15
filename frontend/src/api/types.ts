@@ -377,7 +377,7 @@ export interface paths {
         put?: never;
         /**
          * Install Preview
-         * @description Show what an install would add; ``exposure`` (else where the app would land) decides the ``edge`` block.
+         * @description Show what an install would add; ``exposure`` (else where the app would land) decides the ``edge`` block and, for a new install, the ``exposure`` block.
          */
         post: operations["install_preview_api_apps__app_id__install_preview_post"];
         delete?: never;
