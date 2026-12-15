@@ -69,6 +69,9 @@ def install(client: LocalClient, a: Any) -> int:
     missing = preview["missing_requires"]
     if (line := edge_line(preview)) is not None:
         say(line)
+    edge = preview.get("edge") or {}
+    if edge.get("needed") and edge.get("action") not in ("none", "install", "start"):
+        return 2  # the install job would fail on the edge: stop before storing options or secrets
     if missing and not a.yes and _common.interactive():
         if not ask(f"{a.app} requires: {', '.join(missing)}. Install them too? [y/N] "):
             warn(f"cancelled: {a.app} cannot be installed without {', '.join(missing)}")
