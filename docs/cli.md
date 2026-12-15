@@ -117,6 +117,8 @@ Only `auto` links count: a `manual` or `off` link never changes the exit code.
 | `hull routes add <host> <backend-url> [--no-tls-verify] [--auth sso\|none]` | Publish a backend on `<host>.<domain>` (SSO by default) |
 | `hull routes set <host> [--enable\|--disable] [--auth sso\|none] [--backend URL] [--tls-verify\|--no-tls-verify]` | Change an external route |
 | `hull routes remove <host>` | Remove an external route |
+| `hull edge status [--json]` | Where the edge (Traefik) stands, what is routed through it and what a repair would do; exits 1 when something is routed and the edge is not running |
+| `hull edge repair [--no-wait]` | Render the edge files again, then install, start or redeploy Traefik (an `edge.apply` job; needs `edge.domain`) |
 
 See [networking.md](networking.md).
 
