@@ -15,6 +15,9 @@ ROUTES = [("GET", "/api/edge/status"), ("POST", "/api/edge/repair")]
 
 @pytest.fixture
 def api(cli, cheap_hash, monkeypatch):
+    from stackhull.core.jobs import JobRunner
+
+    monkeypatch.setattr(JobRunner, "accepting", property(lambda self: True))
     monkeypatch.setattr(edge, "_ports_held", lambda rt: None)
     monkeypatch.setattr(health, "http_get", lambda rt, name, port, path, host=None:
                         (200, {}) if rt.docker.inspect_container(name) else None)  # fmt: skip
@@ -72,6 +75,44 @@ def test_repair_without_a_domain_is_a_409(api, monkeypatch):
     monkeypatch.setattr(api.rt.runner, "submit", lambda *a, **kw: pytest.fail("nothing to repair"))
     r = api.client().post("/api/edge/repair")
     assert r.status_code == 409 and "edge.domain" in r.json()["message"]
+
+
+def test_repair_without_job_workers_is_a_503_and_records_nothing(api, monkeypatch):
+    from stackhull.core import runtime_state
+    from stackhull.core.jobs import JobRunner
+
+    monkeypatch.setattr(JobRunner, "accepting", property(lambda self: False))
+    monkeypatch.setattr(api.rt.runner, "submit", lambda *a, **kw: pytest.fail("nothing queued"))
+    r = api.client().post("/api/edge/repair")
+    assert r.status_code == 503 and "workers are not accepting" in r.json()["message"]
+    assert runtime_state.get(api.rt.db, edge.PENDING_KEY) is None
+
+
+def test_queue_repair_refuses_without_job_workers_and_records_nothing(api, monkeypatch):
+    from stackhull.core import runtime_state
+    from stackhull.core.jobs import JobRunner
+    from stackhull.lifecycle.redeploy import LifecycleError
+
+    monkeypatch.setattr(JobRunner, "accepting", property(lambda self: False))
+    monkeypatch.setattr(api.rt.runner, "submit", lambda *a, **kw: pytest.fail("nothing queued"))
+    with pytest.raises(LifecycleError, match="workers are not accepting"):
+        edge.queue_repair(api.rt)
+    assert runtime_state.get(api.rt.db, edge.PENDING_KEY) is None
+
+
+def test_a_failed_repair_submit_rolls_back_the_pending_request(api, monkeypatch):
+    from stackhull.core import runtime_state
+
+    monkeypatch.setattr(api.rt.runner, "submit",
+                        lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("db locked")))
+    with pytest.raises(RuntimeError, match="db locked"):
+        edge.queue_repair(api.rt)
+    assert runtime_state.get(api.rt.db, edge.PENDING_KEY) is None
+    earlier = {"since": "2026-01-01T00:00:00Z", "id": "old", "links": True}
+    runtime_state.put(api.rt.db, edge.PENDING_KEY, earlier)
+    with pytest.raises(RuntimeError, match="db locked"):
+        edge.queue_repair(api.rt)
+    assert runtime_state.get(api.rt.db, edge.PENDING_KEY) == earlier
 
 
 def test_cli_status_exits_1_when_a_routed_edge_is_down(api, cli, capsys):

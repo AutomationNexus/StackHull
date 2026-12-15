@@ -1163,22 +1163,26 @@ def recover_interrupted_moves(rt: Any) -> None:
 PENDING_KEY = "edge.apply_pending"  # runtime_state: {"since": iso, "id": hex, "links": bool} while an apply is due
 
 
-def _mark_pending(rt: Any, links: bool) -> None:
+def _mark_pending(rt: Any, links: bool) -> dict[str, Any] | None:
     """Record durably that an edge apply is due, so a manager that dies before it finishes still owes it.
 
     ``links`` is OR-ed with an earlier request; every write gets a fresh ``id``, so an apply that read an older
     request never settles this one. Best effort: a failed write is logged and the apply is still queued.
+    Returns the stored request, or ``None`` when the write failed.
     """
     try:
         with rt.db.transaction():
             seen = runtime_state.get(rt.db, PENDING_KEY)
             links = links or (isinstance(seen, dict) and bool(seen.get("links")))
-            runtime_state.put(rt.db, PENDING_KEY, {
+            stored = {
                 "since": datetime.now(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z"),
                 "id": uuid.uuid4().hex, "links": bool(links),
-            })  # fmt: skip
+            }  # fmt: skip
+            runtime_state.put(rt.db, PENDING_KEY, stored)
+        return stored
     except Exception:  # the in-process apply below still runs; the nightly reconcile catches up
         log.exception("could not record the pending edge apply")
+        return None
 
 
 def _settle_pending(rt: Any, seen: Any, *, links: bool) -> None:
@@ -1222,11 +1226,24 @@ def queue_repair(rt: Any) -> int:
     """Queue an operator's ``edge.apply`` (``hull edge repair``) and return its job id.
 
     The apply renders every file, then installs, starts or redeploys Traefik. The request is stored first, as
-    ``trigger_apply`` does, so a manager that stops before it finishes queues it again. Needs ``edge.domain`` and
-    the job workers (the caller checks both).
+    ``trigger_apply`` does, so a manager that stops before it finishes queues it again. Needs ``edge.domain`` (the
+    caller checks it) and accepting job workers; a failed submit puts the stored request back as it was.
     """
-    _mark_pending(rt, False)
-    return int(rt.runner.submit("edge.apply", {}, actor="operator"))
+    runner = getattr(rt, "runner", None)
+    if runner is None or not runner.accepting:
+        raise LifecycleError("the job workers are not accepting jobs; try again when the service is up")
+    previous = _read_pending(rt)
+    stored = _mark_pending(rt, False)
+    try:
+        return int(runner.submit("edge.apply", {}, actor="operator"))
+    except Exception:
+        if stored is not None:
+            try:
+                if runtime_state.compare_delete(rt.db, PENDING_KEY, stored) and previous is not None:
+                    runtime_state.put(rt.db, PENDING_KEY, previous)
+            except Exception:
+                log.exception("could not roll back the pending edge apply")
+        raise
 
 
 def _links_param(params_json: str | None) -> bool:

@@ -15,6 +15,7 @@ from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode
 from stackhull.api.routers.apps import EdgeAction, EdgeStateName, JobAccepted, _not_migrating, accepted
 from stackhull.lifecycle import edge
+from stackhull.lifecycle.redeploy import LifecycleError
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
@@ -62,4 +63,8 @@ def edge_repair(rt: Runtime, response: Response) -> dict[str, int]:
     _not_migrating(rt)
     if not rt.settings.edge.domain:
         raise ApiError(ErrorCode.CONFLICT, "edge.domain is not set, so there is no edge to repair; set a domain first")
-    return accepted(response, edge.queue_repair(rt))
+    try:
+        job_id = edge.queue_repair(rt)
+    except LifecycleError as exc:
+        raise ApiError(ErrorCode.UNAVAILABLE, str(exc)) from None
+    return accepted(response, job_id)
