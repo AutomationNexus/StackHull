@@ -724,8 +724,9 @@ many routes at once. It shows a preview first (`create`, `update`, `unchanged`, 
 `conflict` with the owner of the host) and writes nothing until you confirm; the write needs a recent re-auth
 and queues one edge apply. Every route goes through the same checks as `hull routes add`. Existing routes are
 skipped unless you pass `--update-existing`. The file is at most 256 KiB and 500 routes. `hull routes export`
-writes the current routes in the first format below, and importing that file back reports every route as
-`unchanged`.
+writes the current routes in the first format below, and importing that file back reports every stored route
+as `unchanged`; a stored route whose host now conflicts with the panel, an app or a group shows `conflict`,
+and stored data that is no longer valid shows `skip` with the reason.
 
 ```yaml
 # StackHull routes file (version: 1)

@@ -119,7 +119,7 @@ Only `auto` links count: a `manual` or `off` link never changes the exit code.
 | `hull routes remove <host>` | Remove an external route |
 | `hull edge status [--json]` | Where the edge (Traefik) stands, what is routed through it and what a repair would do; exits 1 when something is routed and the edge is not running |
 | `hull edge repair [--no-wait]` | Render the edge files again, then install, start or redeploy Traefik (an `edge.apply` job; needs `edge.domain`) |
-| `hull routes import FILE [--update-existing] [--dry-run] [--yes]` | Add routes from a StackHull routes file or Traefik dynamic YAML: shows a preview, asks (unless `--yes`), then writes. Exit 0 done, 1 a row failed, 2 nothing to import or declined |
+| `hull routes import FILE [--update-existing] [--dry-run] [--yes]` | Add routes from a StackHull routes file or Traefik dynamic YAML: shows a preview, asks (unless `--yes`), then writes. Exit 0 done, 1 the file could not be read or a row failed, 2 nothing to import, an invalid routes file or declined |
 | `hull routes export [FILE]` | Write every route as a StackHull routes file, to stdout or to FILE (mode 0600) |
 
 See [networking.md](networking.md).
