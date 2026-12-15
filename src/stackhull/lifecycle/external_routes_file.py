@@ -66,8 +66,8 @@ IMPORTED = "edge.external_route.imported"
 
 _LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 _ENV_TMPL = re.compile(r"\{\{-?\s*env\s+\"([A-Za-z_][A-Za-z0-9_]*)\"\s*-?\}\}")
-_UNKNOWN = "__cs_unknown_env_{}__"
-_UNKNOWN_RE = re.compile(r"__cs_unknown_env_([A-Za-z0-9_]+)__")
+_UNKNOWN = "__hull_unknown_env_{}__"
+_UNKNOWN_RE = re.compile(r"__hull_unknown_env_([A-Za-z0-9_]+)__")
 _HOST_RULE = re.compile(r"\s*Host\(\s*`([^`]+)`\s*\)\s*")
 _LB_KEYS = {"servers", "serversTransport"}
 
