@@ -108,3 +108,24 @@ def test_exposure_lan_bypasses_a_repair_and_proceeds(capsys, monkeypatch):
     assert apps.install(c, ns) == 0
     assert [path for path, _ in c.calls] == ["/api/apps/web/install/preview?exposure=lan", "/api/apps/web/install"]
     assert c.calls[1][1]["exposure"] == "lan"
+
+
+def test_the_edge_line_does_not_suggest_lan_when_the_app_forbids_it(capsys, monkeypatch):
+    monkeypatch.setattr(apps, "_show_job", lambda *a, **k: 0)
+    c = Recording()
+    c.preview["exposure"] = {"allowed": ["domain"]}
+    c.preview["edge"] = {"needed": True, "state": "unhealthy", "action": "repair", "reason": "port 80 is taken"}
+    ns = argparse.Namespace(app="web", secret=[], yes=False, yes_risk=False, no_wait=False, exposure=None)
+    assert apps.install(c, ns) == 2
+    out = capsys.readouterr().out
+    assert "`hull edge repair`" in out and "--exposure lan" not in out
+
+
+def test_a_disallowed_exposure_is_refused_before_the_install_request(capsys, monkeypatch):
+    monkeypatch.setattr(apps, "_show_job", lambda *a, **k: 0)
+    c = Recording()
+    c.preview["exposure"] = {"allowed": ["domain"]}
+    ns = argparse.Namespace(app="web", secret=[], yes=False, yes_risk=False, no_wait=False, exposure="lan")
+    assert apps.install(c, ns) == 2
+    assert [path for path, _ in c.calls] == ["/api/apps/web/install/preview?exposure=lan"]
+    assert "cannot be installed as lan" in capsys.readouterr().err

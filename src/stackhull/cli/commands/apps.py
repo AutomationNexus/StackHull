@@ -52,8 +52,11 @@ def edge_line(preview: dict[str, Any]) -> str | None:
         return "edge (Traefik): running"
     if edge.get("action") in ("install", "start"):
         return "edge (Traefik): will be installed and started first"
-    return (f"edge (Traefik): not running: {edge.get('reason') or edge.get('state')}; "
-            "run `hull edge repair` or install with --exposure lan")
+    line = f"edge (Traefik): not running: {edge.get('reason') or edge.get('state')}; run `hull edge repair`"
+    allowed = (preview.get("exposure") or {}).get("allowed")
+    if allowed is None or "lan" in allowed:  # never suggest a placement the app does not allow
+        line += " or install with --exposure lan"
+    return line
 
 
 def install(client: LocalClient, a: Any) -> int:
@@ -66,6 +69,10 @@ def install(client: LocalClient, a: Any) -> int:
     with_requires = a.yes
     exposure = getattr(a, "exposure", None)
     preview = client.post(f"/api/apps/{a.app}/install/preview" + (f"?exposure={exposure}" if exposure else ""))
+    allowed = (preview.get("exposure") or {}).get("allowed")
+    if exposure and allowed is not None and exposure not in allowed:
+        warn(f"{a.app} cannot be installed as {exposure}: choose from {', '.join(allowed)}")
+        return 2
     missing = preview["missing_requires"]
     if (line := edge_line(preview)) is not None:
         say(line)
