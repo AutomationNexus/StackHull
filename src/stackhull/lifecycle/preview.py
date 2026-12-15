@@ -109,17 +109,19 @@ def edge_section(rt: Any, ms: Any, exposure: str | None = None) -> dict[str, Any
 
     Each app lands where the install would put it (``exposure_default.placement``: the stored row, else the
     manifest default or the LAN fallback); ``exposure`` is the operator's pick for every one of them (the dialog's
-    Advanced choice). Only a new install counts: an installed app keeps what it has. ``action`` is what the install
-    does first: ``install`` or ``start`` Traefik, ``repair`` (it stops with the reason), or ``none``.
+    Advanced choice), ignored for an app whose manifest does not allow it (the install would refuse it). Only a new
+    install counts: an installed app keeps what it has. ``action`` is what the install does first: ``install`` or
+    ``start`` Traefik, ``repair`` (it stops with the reason), or ``none``.
     """
     from stackhull.lifecycle import edge  # edge imports the install module, which the hooks import
 
     installed = set(records.installed_apps(rt.db))
-    choices = {"exposure": exposure} if exposure else None
     needed = False
     for m in ms:
         if m.id in installed:
             continue
+        pick = exposure if exposure in m.exposure.allowed else None
+        choices = {"exposure": pick} if pick else None
         found, _, _ = exposure_default.placement(m, rt.settings, records.get_app(rt.db, m.id), choices)
         needed = needed or edge.edge_needed(rt, m, found)
     return edge.edge_block(rt, needed)
@@ -141,7 +143,8 @@ def install_sections(rt: Any, m: Any, *, edge_exposure: str | None = None) -> di
 
     ``edge`` says whether the install puts the app behind the edge (Traefik) and what it does about the edge first
     (``edge_section``; ``edge_exposure`` is the operator's exposure pick, else where the app would land; a new
-    install's Exposure section, risks and ports follow the same pick).
+    install's Exposure section, risks and ports follow the same pick). An exposure the manifest does not allow is
+    ignored, as the install would refuse it, so the preview never shows an accepted placement the install refuses.
     ``exposure`` also says whether the app needs a domain, whether its mode is a LAN port with no login, and whether
     it has a login of its own: the dialog warns when LAN is picked for one that has none. ``lan_risks`` are
     the risks of ``mode`` (with the auth mode shown below) and ``risk_messages`` the sentence of each of those, so the
@@ -155,6 +158,8 @@ def install_sections(rt: Any, m: Any, *, edge_exposure: str | None = None) -> di
     installed = set(records.installed_apps(rt.db))
     app = records.get_app(rt.db, m.id)
     landing = app.exposure if app else alloc.exposure_of(rt, m)  # the LAN fallback with no domain
+    if edge_exposure not in m.exposure.allowed:
+        edge_exposure = None  # a placement the manifest does not allow is never shown as accepted
     # an installed app keeps what it has; a new install's chosen exposure is where the preview shows it landing
     exposure = landing if m.id in installed else (edge_exposure or landing)
     # the binds an internal landing would stop publishing; what makes ``internal_ports_closed`` a risk

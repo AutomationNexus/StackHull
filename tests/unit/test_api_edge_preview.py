@@ -31,9 +31,16 @@ def test_a_domain_default_app_says_the_edge_is_installed_first(client):
 
 
 def test_the_exposure_query_decides_the_block(client):
-    assert preview(client, "heimdall", exposure="lan") == {"needed": False, "state": "not_needed",
-                                                           "action": "none", "reason": None}  # fmt: skip
+    assert preview(client, "plex", exposure="lan") == {"needed": False, "state": "not_needed",
+                                                       "action": "none", "reason": None}  # fmt: skip
     assert preview(client, "heimdall", exposure="domain")["action"] == "install"
+
+
+def test_an_exposure_the_manifest_does_not_allow_is_ignored(client):
+    body = client.post("/api/apps/heimdall/install/preview", params={"exposure": "lan"}).json()
+    assert body["exposure"]["mode"] == "domain"  # heimdall only allows internal and domain
+    assert body["edge"] == {"needed": True, "state": "absent", "action": "install",
+                            "reason": "Traefik is not installed"}  # fmt: skip
 
 
 def test_an_unknown_exposure_is_a_422(client):
