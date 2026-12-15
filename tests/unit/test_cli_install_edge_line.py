@@ -14,7 +14,7 @@ class Client:
         self.preview = {"missing_requires": [], "installed": False, "edge": edge}
 
     def post(self, path, body=None, **kw):
-        return self.preview if path.endswith("/preview") else {"id": 1}
+        return self.preview if path.split("?")[0].endswith("/preview") else {"id": 1}
 
 
 def run(edge, capsys, monkeypatch):
@@ -40,3 +40,37 @@ def test_the_edge_line_follows_the_preview(edge, expected, capsys, monkeypatch):
 def test_nothing_is_printed_when_the_edge_is_not_needed(capsys, monkeypatch):
     out = run({"needed": False, "state": "not_needed", "action": "none", "reason": None}, capsys, monkeypatch)
     assert "edge (Traefik)" not in out
+
+
+class Recording(Client):
+    def __init__(self):
+        super().__init__({"needed": False, "state": "not_needed", "action": "none", "reason": None})
+        self.calls = []
+
+    def post(self, path, body=None, **kw):
+        self.calls.append((path, body))
+        return super().post(path, body)
+
+
+def test_exposure_goes_to_the_preview_query_and_the_install_body(monkeypatch):
+    monkeypatch.setattr(apps, "_show_job", lambda *a, **k: 0)
+    c = Recording()
+    ns = argparse.Namespace(app="web", secret=[], yes=False, yes_risk=False, no_wait=False, exposure="lan")
+    assert apps.install(c, ns) == 0
+    assert c.calls[0][0] == "/api/apps/web/install/preview?exposure=lan"
+    assert c.calls[1][1]["exposure"] == "lan"
+
+
+def test_without_the_flag_nothing_is_sent(monkeypatch):
+    monkeypatch.setattr(apps, "_show_job", lambda *a, **k: 0)
+    c = Recording()
+    ns = argparse.Namespace(app="web", secret=[], yes=False, yes_risk=False, no_wait=False, exposure=None)
+    assert apps.install(c, ns) == 0
+    assert c.calls[0][0] == "/api/apps/web/install/preview" and "exposure" not in c.calls[1][1]
+
+
+def test_the_parser_takes_the_flag_and_refuses_other_values():
+    from stackhull.cli.parser import build_parser
+    assert build_parser().parse_args(["install", "web", "--exposure", "domain"]).exposure == "domain"
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["install", "web", "--exposure", "public"])

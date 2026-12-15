@@ -336,7 +336,7 @@ def get_app(app_id: str, rt: Runtime) -> dict[str, Any]:
 def install_preview(app_id: str, rt: Runtime,
                     exposure: Annotated[Exposure | None, Query(description="judge the edge block on this exposure")] = None,
                     ) -> dict[str, Any]:  # fmt: skip
-    """Show what an install would add; ``exposure`` (else where the app would land) decides the ``edge`` block."""
+    """Show what an install would add; ``exposure`` (else where the app would land) decides the ``edge`` block and, for a new install, the ``exposure`` block."""
     m = _manifest(rt, app_id)
     missing, plan = _missing(rt, app_id)
     inputs = one_shot_inputs(rt, m)

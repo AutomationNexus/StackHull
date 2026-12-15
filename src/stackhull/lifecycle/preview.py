@@ -140,7 +140,8 @@ def install_sections(rt: Any, m: Any, *, edge_exposure: str | None = None) -> di
     """Return the Requires, Will connect to, Storage, Exposure and Auth sections.
 
     ``edge`` says whether the install puts the app behind the edge (Traefik) and what it does about the edge first
-    (``edge_section``; ``edge_exposure`` is the operator's exposure pick, else where the app would land).
+    (``edge_section``; ``edge_exposure`` is the operator's exposure pick, else where the app would land; a new
+    install's Exposure section, risks and ports follow the same pick).
     ``exposure`` also says whether the app needs a domain, whether its mode is a LAN port with no login, and whether
     it has a login of its own: the dialog warns when LAN is picked for one that has none. ``lan_risks`` are
     the risks of ``mode`` (with the auth mode shown below) and ``risk_messages`` the sentence of each of those, so the
@@ -153,7 +154,9 @@ def install_sections(rt: Any, m: Any, *, edge_exposure: str | None = None) -> di
     """
     installed = set(records.installed_apps(rt.db))
     app = records.get_app(rt.db, m.id)
-    exposure = app.exposure if app else alloc.exposure_of(rt, m)  # the LAN fallback with no domain
+    landing = app.exposure if app else alloc.exposure_of(rt, m)  # the LAN fallback with no domain
+    # an installed app keeps what it has; a new install's chosen exposure is where the preview shows it landing
+    exposure = landing if m.id in installed else (edge_exposure or landing)
     # the binds an internal landing would stop publishing; what makes ``internal_ports_closed`` a risk
     publishes = exposure_default.internal_ports(m, app.options if app else {}, rt.settings, exposure)
     # a login-policy app's new install renders SSO first: the dialog says where it really lands

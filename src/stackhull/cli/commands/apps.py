@@ -64,7 +64,8 @@ def install(client: LocalClient, a: Any) -> int:
         warn(str(exc))
         return 2
     with_requires = a.yes
-    preview = client.post(f"/api/apps/{a.app}/install/preview")
+    exposure = getattr(a, "exposure", None)
+    preview = client.post(f"/api/apps/{a.app}/install/preview" + (f"?exposure={exposure}" if exposure else ""))
     missing = preview["missing_requires"]
     if (line := edge_line(preview)) is not None:
         say(line)
@@ -83,6 +84,8 @@ def install(client: LocalClient, a: Any) -> int:
         warn(str(exc))
         return 2
     body: dict[str, Any] = {"with_requires": with_requires, "secrets": given}
+    if exposure:
+        body["exposure"] = exposure
     if (acknowledged := _lan_risk_ack(a, preview)) is None:
         return 2
     ack = [a.app] if acknowledged else []
@@ -395,6 +398,8 @@ def register(sub: argparse._SubParsersAction) -> None:
                         "a risk: on a LAN port (no login, the first visitor makes the admin, or it needs https) or on "
                         "a domain with no StackHull sign-in in front of it (the first visitor makes the admin); "
                         "required when not on a terminal. --yes-lan-risk is the old name")  # fmt: skip
+    s.add_argument("--exposure", choices=app_settings.EXPOSURES, default=None,
+                   help="install the app internal, on a LAN port or on its domain (default: where the app lands by default)")
     s.add_argument("--no-wait", action="store_true", help="print the job id and return")
     for verb, text in (("remove", "remove an app"), ("restart", "restart an app"),
                        ("start", "start an app"), ("stop", "stop an app"),
