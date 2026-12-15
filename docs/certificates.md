@@ -68,9 +68,12 @@ reissue for one app never touches another app's certificate or restarts it. Apps
 named certificate (below) stay on that certificate. Host certificates follow `edge.domain` and
 `certs.challenge`; `certs.wildcard` does not apply to them. The DNS reconciler publishes an explicit
 A/AAAA record for every host. The only wildcard record is the nested `*.<adguard host>.<domain>`,
-published only while AdGuard's DoT target is active and the challenge is `dns01_cloudflare`
-(HTTP-01 cannot validate a wildcard; the wildcard covers one label under the zone, so a nested host
-deeper than that gets no record); the flat `*.<domain>` record below never comes back on its own.
+published whenever the challenge is `dns01_cloudflare` and AdGuard is installed on `domain`
+exposure — the AdGuard certificate carrying that name has to be issued before port 853 is bound, so
+the record cannot wait for the DoT target (HTTP-01 cannot validate a wildcard; the wildcard covers
+one label under the zone, so a nested host deeper than that gets no record). Its A record follows
+the same HTTPS reachability proof as the AdGuard host itself. The flat `*.<domain>` record below
+never comes back on its own.
 
 **Upgrading from a shared certificate:** the first start after the upgrade creates the host rows,
 keeps the old `default` certificate as Traefik's fallback, and queues the host certificates. Once
@@ -187,9 +190,9 @@ Re-point each device to `<clientid>.adguard.<domain>`; DoH clients need no chang
 AdGuard has one server name, so the two schemes cannot coexist. Until the reissued certificate is mounted,
 AdGuard keeps the old `<clientid>.<domain>` server name, so existing clients keep working across the upgrade;
 the renewal hook switches to the nested name once the certificate carries it. The nested DNS record is created
-by the normal DNS reconcile — on a host where 853 is already bound, the pass that keeps the AdGuard hosts
-writes it too. A certificate issue that runs before the record exists fails the DNS
-preflight, and the daily check retries it.
+by the normal DNS reconcile as soon as the challenge is `dns01_cloudflare` and the desired AdGuard host
+certificate asks for that name — before 853 is bound, since the certificate issue needs it. A certificate
+issue that runs before the record exists fails the DNS preflight, and the daily check retries it.
 
 **Automatic on a fresh install**. When AdGuard was set up through its first-run
 wizard by StackHull (not adopted or migrated from v1) and the certificate challenge is DNS-01

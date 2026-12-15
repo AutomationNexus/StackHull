@@ -88,6 +88,9 @@ def _names(rt: Any, zone: str, notes: list[str]) -> list[tuple[str, str, str]]:
     # wildcard under the AdGuard host (exactly one label under the zone) is published whenever the
     # Cloudflare DNS-01 challenge is in use and the desired host certificates ask for that SAN — the
     # record must exist before the AdGuard certificate can be issued, not only after it is serving.
+    # It resolves to the same address as the AdGuard host itself, so its A follows the ordinary HTTPS
+    # target (kind "http"): the DoT port 853 is bound only after the certificate serves, so a proof
+    # needing 853 would deadlock the first issue on an IPv4-only host.
     # While the legacy shared wildcard certificate still has a row (and certs.wildcard is on, plus
     # an AdGuard DoT target and DNS-01), its flat `*.<zone>` record is kept so existing
     # <clientid>.<zone> clients keep resolving across the upgrade; it is removed as undesired once
@@ -101,7 +104,7 @@ def _names(rt: Any, zone: str, notes: list[str]) -> list[tuple[str, str, str]]:
         wanted = {san for sans in store.desired_hosts().values() for san in sans}
         nested = client_host and _in_zone(client_host, zone) and f"*.{client_host}" in wanted
         if nested:
-            out.append((f"*.{client_host}", "wildcard", "wildcard"))
+            out.append((f"*.{client_host}", "wildcard", "http"))
         if tls_target and rt.settings.certs.wildcard and store.row(DEFAULT) is not None:
             out.append((f"*.{zone}", "wildcard", "wildcard"))
     return out

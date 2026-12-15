@@ -191,11 +191,14 @@ def on_edge_applied(rt: Any) -> None:
     store = CertStore(rt)
     before = store.active_all()  # only issued certificates change _tls.yml, so only they re-queue an apply
     if store.sync_hosts() and store.active_all() != before:  # rows follow the edge even without a challenge
-        edge.trigger_apply(rt)
+        if rt.settings.edge.domain:
+            edge.trigger_apply(rt)  # re-render so _tls.yml lists the new host certificates
+        else:  # the domain was cleared: re-render so _tls.yml drops the removed host certificates
+            runner.submit("edge.apply", {}, actor="system")
     if not rt.settings.certs.challenge:
         return
     active = store.active_all()
-    if not active:
+    if not active and not before:
         return  # the first certificate is the operator's choice (wizard, settings, daily check)
     for name in sorted(r["name"] for r in store.rows()):  # deterministic: a deadlock is not a style issue
         row = store.row(name)
@@ -494,7 +497,7 @@ def _order(ctx: JobContext, name: str, names: tuple[str, ...]) -> tuple[bytes, b
     s = rt.settings
     spec = store.spec(name)
     ctx.step("check DNS")
-    results = dns_preflight(rt, names, challenge=spec.challenge)
+    results = dns_preflight(rt, names, challenge=spec.challenge, provider_ref=spec.provider_ref)
     for r in results:
         ctx.log(f"{r.status}: {r.summary}")
     if failed := [r.summary for r in results if r.status == "fail"]:

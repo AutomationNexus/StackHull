@@ -76,14 +76,15 @@ def _probe(root: Path, name: str, addresses: list[str], fetch: Fetch) -> list[Ch
 
 
 def dns_preflight(
-    rt: Any, names: tuple[str, ...], *, challenge: str | None = None,
+    rt: Any, names: tuple[str, ...], *, challenge: str | None = None, provider_ref: str | None = None,
     resolver: Resolver = system_resolver, interfaces: Callable[[], set[str]] | None = None,
     fetch: Fetch = fetch_challenge,
 ) -> list[CheckResult]:  # fmt: skip
     """Check the saved settings and each name's DNS answer.
 
-    ``challenge`` is the certificate's own effective challenge (``CertStore.spec(name).challenge``): a
-    named certificate keeps the challenge it was created with. None means the saved ``certs.challenge``.
+    ``challenge`` and ``provider_ref`` are the certificate's own effective values
+    (``CertStore.spec(name)``): a named certificate keeps the challenge and token name it was created
+    with. None means the saved ``certs.challenge`` and the shared token secret.
     """
     s = rt.settings
     ch = s.certs.challenge if challenge is None else challenge
@@ -102,7 +103,7 @@ def dns_preflight(
     if http01 and s.edge.http_port != 80:
         fail("certs.http_port", f"The edge HTTP port is {s.edge.http_port}; the CA only calls port 80.",
              "Set the HTTP port to 80, or use DNS-01.")  # fmt: skip
-    if ch == "dns01_cloudflare" and not rt.secrets.exists(TOKEN_SECRET):
+    if ch == "dns01_cloudflare" and not rt.secrets.exists(provider_ref or TOKEN_SECRET):
         fail("certs.token", "No Cloudflare API token is stored.", "Store a token with Zone:Read and DNS:Edit on the zone.")
     if not s.certs.email:
         fail("certs.email", "No account email is set.", "Set certs.email.")

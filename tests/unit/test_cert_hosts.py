@@ -1003,3 +1003,29 @@ def test_clearing_the_edge_domain_ends_host_mode_and_removes_the_host_rows(rt):
     assert not certstore.wanted(PANEL) and not certstore.wanted("appsso.example.com")
     assert certstore.sync_hosts() == sorted([PANEL, "appsso.example.com"])
     assert certstore.host_rows() == [] and not certstore.uses_host_certs()
+
+
+def test_a_domain_change_after_the_default_is_retired_queues_the_new_host_certificates(rt, accepting):
+    add_app(rt, "appsso")
+    certstore = CertStore(rt)
+    seed(rt, PANEL, staging=False)
+    seed(rt, "appsso.example.com", staging=False)
+    assert certstore.sync_hosts() == [] and certstore.row(DEFAULT) is None
+    rt.settings = rt.settings.model_copy(update={"edge": rt.settings.edge.model_copy(update={"domain": "new.example"})})
+    on_edge_applied(rt)
+    assert [r["name"] for r in certstore.host_rows()] == ["appsso.new.example", "stackhull.new.example"]
+    assert sorted(p["name"] for p in cert_queued(rt)) == ["appsso.new.example", "stackhull.new.example"]
+    assert "edge.apply" in all_queued(rt)  # the edge re-renders for the new host rows
+
+
+def test_clearing_the_domain_queues_a_follow_up_apply_after_removing_the_host_rows(rt, accepting):
+    add_app(rt, "appsso")
+    certstore = CertStore(rt)
+    seed(rt, PANEL, staging=False)
+    certstore.sync_hosts()
+    rt.settings = rt.settings.model_copy(update={"edge": rt.settings.edge.model_copy(update={"domain": None})})
+    on_edge_applied(rt)
+    assert certstore.host_rows() == []
+    assert all_queued(rt) == ["edge.apply"]
+    on_edge_applied(rt)  # the follow-up apply finds nothing to change: no further apply
+    assert all_queued(rt) == ["edge.apply"]

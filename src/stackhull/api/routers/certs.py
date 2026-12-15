@@ -165,7 +165,8 @@ def preflight(rt: Runtime, name: str = DEFAULT) -> list[dict[str, Any]]:
         names = tuple(sorted({n for sans in store.desired_hosts().values() for n in sans}))
     else:
         names = jobs.required_names(rt, name)
-    results = dns_preflight(rt, names, challenge=store.spec(name).challenge)
+    spec = store.spec(name)
+    results = dns_preflight(rt, names, challenge=spec.challenge, provider_ref=spec.provider_ref)
     return [{"id": r.id, "status": r.status, "summary": r.summary, "hint": r.hint, "data": r.data}
             for r in results]  # fmt: skip
 

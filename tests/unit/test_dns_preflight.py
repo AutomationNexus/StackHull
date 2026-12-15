@@ -126,3 +126,13 @@ def test_the_certificates_own_challenge_keys_the_checks(rt):
     res = dns_preflight(rt, ("*.example.com",), challenge="http01",
                         resolver=lambda n: ["93.184.216.34"], interfaces=lambda: set())
     assert "A wildcard needs the DNS-01 challenge." in [r.summary for r in by(res, "fail")]
+
+
+def test_a_named_certificates_own_token_satisfies_the_dns01_check(rt):
+    rt.secrets.set("cloudflare.dns_token.extra", "cf-test-token-0123456789-abcdef", kind="token")
+    answers = {NAMES[0]: ["93.184.216.34"]}
+    kw = {"resolver": lambda n: answers.get(n, []), "interfaces": lambda: set(), "fetch": lambda a, n, t: None}
+    res = dns_preflight(rt, NAMES, challenge="dns01_cloudflare", provider_ref="cloudflare.dns_token.extra", **kw)
+    assert "certs.token" not in [r.id for r in by(res, "fail")]
+    res = dns_preflight(rt, NAMES, challenge="dns01_cloudflare", **kw)
+    assert "certs.token" in [r.id for r in by(res, "fail")]

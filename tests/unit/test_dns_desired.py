@@ -139,7 +139,7 @@ def test_manual_other_kinds_apex_and_disabled(rt):
     assert by(res, f"off.{Z}") == []
 
 
-def test_no_zone_wildcard_and_the_nested_record_only_with_adguard_853(rt):
+def test_no_zone_wildcard_and_the_nested_record_needs_adguard_domain_and_dns01(rt):
     assert by(desired.desired_records(rt, facts()), f"*.{Z}") == []
     install(rt, "adguard", exposure="domain")
     assert by(desired.desired_records(rt, facts()), f"*.{Z}") == []  # installed, 853 not bound
@@ -157,7 +157,9 @@ def test_no_zone_wildcard_and_the_nested_record_only_with_adguard_853(rt):
     assert {r.source for r in res.records if r.name == f"*.adguard.{Z}"} == {"wildcard"}
     res = desired.desired_records(rt, facts(nat4={(443, "tcp"): "ok"}))
     assert f"*.{Z}" not in res.unknown_a and by(res, f"*.{Z}") == []
-    assert f"*.adguard.{Z}" in res.unknown_a and by(res, f"*.adguard.{Z}") == [("AAAA", A6)]
+    # the nested name resolves like the AdGuard host: its A follows the HTTPS proof, not 853
+    assert by(res, f"*.adguard.{Z}") == [("A", V4), ("AAAA", A6)]
+    assert by(desired.desired_records(rt, facts(v6=None, nat4={(443, "tcp"): "ok"})), f"*.adguard.{Z}") == [("A", V4)]
 
 
 def test_the_legacy_flat_wildcard_is_kept_while_the_shared_certificate_row_exists(rt):
@@ -287,5 +289,7 @@ def test_a_fresh_dns01_adguard_install_gets_the_nested_record_before_853_is_boun
     rt.store.update("certs", {"challenge": "dns01_cloudflare"}, actor="operator")
     install(rt, "adguard", exposure="domain")
     res = desired.desired_records(rt, facts())
-    assert by(res, f"*.adguard.{Z}") == [("AAAA", A6)]  # no 853 proof yet: the A record waits, the name is wanted
+    assert by(res, f"*.adguard.{Z}") == [("A", V4), ("AAAA", A6)]
     assert by(res, f"*.{Z}") == []
+    # an IPv4-only host still gets the A record before 853 is bound (the first-issue deadlock)
+    assert by(desired.desired_records(rt, facts(v6=None)), f"*.adguard.{Z}") == [("A", V4)]
