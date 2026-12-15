@@ -124,3 +124,71 @@ def test_cli_errors(api, cli, capsys):
     assert cli.run("routes", "add", "stackhull", "http://192.0.2.1") == 1
     assert cli.run("routes", "remove", "nope") == 1
     assert "no such external route" in capsys.readouterr().err
+
+
+# -- import and export ------------------------------------------------------------------------------
+
+IMPORT = f"{BASE}/import"
+FILE = """version: 1
+routes:
+  - {host: nas, backend_url: "http://192.0.2.5:5000", auth: none}
+  - {host: router, backend_url: "https://192.0.2.1:8443", tls_verify: false}
+"""
+
+
+def test_import_preview_writes_nothing(api, monkeypatch):
+    from stackhull.lifecycle import edge
+
+    calls = []
+    monkeypatch.setattr(edge, "trigger_apply", lambda *a, **k: calls.append(1))
+    r = api.client().post(IMPORT, json={"content": FILE})
+    assert r.status_code == 200
+    rows = {x["host"]: x for x in r.json()["rows"]}
+    assert (rows["nas"]["status"], rows["nas"]["no_login"], rows["router"]["status"]) == ("create", True, "create")
+    assert "applied" not in r.json() or r.json()["applied"] is None
+    assert external_routes.list_routes(api.rt.db) == [] and calls == []
+
+
+def test_import_apply_needs_a_recent_reauth(api, monkeypatch):
+    b = aged(api, monkeypatch)
+    r = b.post(IMPORT, {"content": FILE, "apply": True})
+    assert (r.status_code, r.json()["code"]) == (403, "reauth_required")
+    assert external_routes.list_routes(api.rt.db) == []
+    assert b.post(IMPORT, {"content": FILE}).status_code == 200  # a preview needs none
+
+
+def test_import_apply_creates_and_updates_with_one_trigger(api, monkeypatch):
+    from stackhull.lifecycle import edge
+
+    calls = []
+    monkeypatch.setattr(edge, "trigger_apply", lambda *a, **k: calls.append(1))
+    external_routes.create_route(api.rt, "router", "http://192.0.2.7:80", tls_verify=True, auth="sso", enabled=True,
+                                trigger=False)  # fmt: skip
+    c = api.client()
+    r = c.post(IMPORT, json={"content": FILE, "apply": True})
+    assert r.status_code == 200 and r.json()["applied"] == ["nas"] and calls == [1]
+    assert external_routes.get_route(api.rt.db, "router").backend_url == "http://192.0.2.7:80"
+    r = c.post(IMPORT, json={"content": FILE, "apply": True, "on_existing": "update"})
+    assert r.json()["applied"] == ["router"] and r.json()["counts"]["unchanged"] == 1 and calls == [1, 1]
+    assert external_routes.get_route(api.rt.db, "router").backend_url == "https://192.0.2.1:8443"
+
+
+def test_import_bad_yaml_is_422_without_echoing_it(api):
+    c = api.client()
+    for text in ("version: 1\nroutes: [secret-token-xyz", "just-a-secret-string-abc"):
+        for apply in (False, True):
+            r = c.post(IMPORT, json={"content": text, "apply": apply})
+            assert r.status_code == 422 and "secret" not in r.text, text
+    assert c.post(IMPORT, json={"content": "x" * (256 * 1024 + 1)}).status_code == 422
+    assert c.post(IMPORT, json={"content": FILE, "on_existing": "bogus"}).status_code == 422
+
+
+def test_export_headers_and_round_trip(api):
+    c = api.client()
+    assert c.post(IMPORT, json={"content": FILE, "apply": True}).status_code == 200
+    r = c.get(f"{BASE}/export")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/yaml")
+    assert r.headers["content-disposition"] == "attachment; filename=external-routes.yml"
+    assert r.headers["cache-control"] == "no-store"
+    again = c.post(IMPORT, json={"content": r.text, "on_existing": "update"}).json()
+    assert {x["status"] for x in again["rows"]} == {"unchanged"}
