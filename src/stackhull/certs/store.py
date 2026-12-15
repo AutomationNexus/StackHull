@@ -51,6 +51,10 @@ class CertError(ValueError):
     """A bundle that must not be stored (mismatched key, missing name, unreadable PEM)."""
 
 
+class CertWithdrawn(CertError):
+    """A per-host certificate whose host stopped being wanted while the issue ran (its row is gone)."""
+
+
 @dataclass(frozen=True)
 class BundleInfo:
     """What a certificate bundle says about itself (``CertInfo``)."""
@@ -147,6 +151,17 @@ def covers(sans: tuple[str, ...] | list[str], host: str) -> bool:
     return host in sans or f"*.{host.partition('.')[2]}" in sans
 
 
+def _serves_names(row: Mapping[str, Any] | None, sans: tuple[str, ...]) -> bool:
+    """Whether ``row`` serves a production version whose stored SANs cover every name in ``sans``."""
+    if not serving(row):
+        return False
+    try:
+        have = json.loads(row.get("domains_json") or "[]")
+    except ValueError:
+        return False
+    return isinstance(have, list) and all(covers(have, san) for san in sans)
+
+
 def parse_bundle(fullchain: bytes, key: bytes, names: tuple[str, ...] = ()) -> BundleInfo:
     """Check the key matches the leaf and every name in ``names`` is covered; describe the leaf."""
     try:
@@ -188,20 +203,27 @@ def render_tls(name: str, version: int) -> bytes:
     return render_tls_all({name: version})
 
 
-def render_tls_all(certs: Mapping[str, int]) -> bytes:
-    """Render ``_tls.yml`` for every active certificate, ``default`` alone as the default.
+def render_tls_all(certs: Mapping[str, int], preferred: str | None = None) -> bytes:
+    """Render ``_tls.yml`` for every active certificate.
 
     ``tls.certificates`` lists each pair (sorted by name, so the file is deterministic); Traefik
-    picks by SNI. ``stores.default.defaultCertificate`` names ``default`` and nothing else, and
-    is omitted when ``default`` has no version (Traefik then keeps its own certificate).
+    picks by SNI. ``stores.default.defaultCertificate`` names ``default`` while it is present.
+    Without it, ``preferred`` (the panel's host certificate) is the default while it is present;
+    otherwise no ``stores`` block is rendered: a client without SNI gets no certificate rather
+    than another host's one.
     """
     pairs = [_pair(n, v) for n, v in sorted(certs.items())]
     doc: dict[str, Any] = {"tls": {
         "certificates": pairs,
         "options": {"default": {"minVersion": "VersionTLS12"}},
     }}  # fmt: skip
+    chosen: tuple[str, int] | None = None
     if (version := certs.get(DEFAULT)) is not None:
-        doc["tls"]["stores"] = {"default": {"defaultCertificate": _pair(DEFAULT, version)}}  # a copy
+        chosen = (DEFAULT, version)
+    elif preferred is not None and preferred in certs:
+        chosen = (preferred, certs[preferred])
+    if chosen is not None:
+        doc["tls"]["stores"] = {"default": {"defaultCertificate": _pair(*chosen)}}
     return yaml.safe_dump(doc, sort_keys=True, default_flow_style=False, width=4096).encode()
 
 
@@ -243,12 +265,102 @@ class CertStore:
         """Return every ``certs`` row, sorted by name (the deterministic iteration order)."""
         return [dict(r) for r in self.rt.db.connection().execute("SELECT * FROM certs ORDER BY name")]
 
+    def host_rows(self) -> list[dict[str, Any]]:
+        """Return every per-host certificate row, sorted by name."""
+        return [dict(r) for r in self.rt.db.connection().execute(
+            "SELECT * FROM certs WHERE kind='host' ORDER BY name")]  # fmt: skip
+
+    def uses_host_certs(self) -> bool:
+        """Return whether per-host certificates are in use: an ``edge.domain`` and at least one host row.
+
+        Clearing ``edge.domain`` ends host mode at once, even before ``sync_hosts`` has removed rows.
+        """
+        if not self.rt.settings.edge.domain:
+            return False
+        return self.rt.db.connection().execute(
+            "SELECT 1 FROM certs WHERE kind='host' LIMIT 1").fetchone() is not None  # fmt: skip
+
+    def default_retired(self) -> bool:
+        """Whether the legacy shared ``default`` certificate is retired (host mode, no row left)."""
+        return self.uses_host_certs() and self.row(DEFAULT) is None
+
+    def wanted(self, name: str) -> bool:
+        """Whether ``name`` is still a wanted certificate.
+
+        A host certificate (named after its FQDN) is wanted only while host mode still desires it: an
+        app uninstalled or moved to internal can leave its row briefly present until the edge apply
+        syncs rows. ``default`` is wanted until host mode retires it (a row present means still
+        serving; no row means never issued or already retired). A named certificate is wanted while
+        its row exists.
+        """
+        if name == DEFAULT:
+            return not self.default_retired()
+        if "." in name:  # a host certificate is named after its FQDN; named names never contain a dot
+            return name in self.desired_hosts()
+        return self.row(name) is not None
+
+    def desired_hosts(self, skip: str | None = None) -> dict[str, tuple[str, ...]]:
+        """Return ``{primary FQDN: SANs}`` for every per-host certificate the edge needs now.
+
+        Stable order: panel, dashboard, apps sorted by certificate name, external routes sorted.
+        An app on a named certificate is left out. A certificate consumer gets ONE certificate
+        covering all its hosts, named after its primary host — on ``lan`` exposure too, since it
+        reads the certificate files directly and has no Traefik route. A client-name app (AdGuard)
+        on domain exposure also carries ``*.<primary>`` for its DoT/DoQ client names when the
+        Cloudflare DNS-01 challenge is configured (HTTP-01 needs an explicit record for every
+        nested name, which the client names cannot have).
+        """
+        s = self.rt.settings
+        dom = s.edge.domain
+        if not dom:
+            return {}
+        out: dict[str, tuple[str, ...]] = {}
+        panel = f"{s.edge.panel_host}.{dom}"
+        out[panel] = (panel,)
+        if getattr(s.edge, "traefik_dashboard", False):
+            dash = f"{TRAEFIK_DASHBOARD_HOST}.{dom}"
+            out.setdefault(dash, (dash,))
+        apps: dict[str, tuple[str, ...]] = {}
+        for app_id in records.installed_apps(self.rt.db):
+            if app_id == skip:
+                continue
+            rec = records.get_app(self.rt.db, app_id)
+            if rec is None or self.assigned(app_id) != DEFAULT:
+                continue
+            try:
+                m = self.rt.registry.get(app_id)
+            except (RegistryError, KeyError):
+                continue
+            consumer = "certs" in m.capabilities
+            if rec.exposure != "domain" and not (consumer and rec.exposure == "lan"):
+                continue
+            labels = sorted(set([*app_hosts(m), *group_hosts(self.rt, app_id)]))
+            fqdns = [f"{h}.{dom}" for h in labels]
+            if consumer:
+                primary = f"{m.http_host}.{dom}"
+                sans: tuple[str, ...] = (primary, *sorted(h for h in set(fqdns) if h != primary))
+                if (rec.exposure == "domain" and app_id in CLIENT_APPS
+                        and s.certs.challenge == "dns01_cloudflare"):
+                    sans = (*sans, f"*.{primary}")
+                apps[primary] = sans
+            else:
+                for fqdn in fqdns:
+                    apps[fqdn] = (fqdn,)
+        for name in sorted(apps):
+            out.setdefault(name, apps[name])
+        for host in sorted(set(external_routes.servable_hosts(self.rt))):
+            fqdn = f"{host}.{dom}"
+            out.setdefault(fqdn, (fqdn,))
+        return out
+
     def spec(self, name: str = DEFAULT) -> CertSpec:
         """Return the resolved spec: ``default`` follows ``edge.domain`` and ``certs.*``."""
         s = self.rt.settings
         if name == DEFAULT:  # reserved: every column is NULL and the settings are the truth
             return CertSpec(DEFAULT, s.edge.domain, s.certs.wildcard, s.certs.challenge, None)
         row = self.row(name) or {}
+        if row.get("kind") == "host":  # a host certificate follows edge.domain and the certs settings
+            return CertSpec(name, s.edge.domain, False, s.certs.challenge, None)
         wildcard = row.get("wildcard")
         return CertSpec(
             name, row.get("base_domain"), bool(wildcard) if wildcard is not None else False,
@@ -275,6 +387,11 @@ class CertStore:
         leaves one app out, so moving that app between certificates is judged on where it is
         going rather than on where it is.
         """
+        row = self.row(name)
+        if row is not None and row.get("kind") == "host":
+            return self.desired_hosts(skip).get(name, ())
+        if name == DEFAULT and self.uses_host_certs() and row is None:
+            return ()  # per-host mode and the legacy default row is gone (retired)
         spec = self.spec(name)
         if not spec.base_domain:
             return ()  # a named certificate with no base domain is never issued
@@ -375,6 +492,8 @@ class CertStore:
         row = self.row(name)
         if row is None:
             raise ValueError(f"certificate {name} does not exist")
+        if row.get("kind") == "host":
+            raise ValueError(f"certificate {name} is a host certificate and follows edge.domain")
         base = base_domain(domain)
         if row["wildcard"]:
             names = (base, f"*.{base}")
@@ -410,6 +529,8 @@ class CertStore:
             raise ValueError(f"{app_id}: unknown app") from None
         if name != DEFAULT and self.row(name) is None:
             raise ValueError(f"certificate {name} does not exist")
+        if name != DEFAULT and (r := self.row(name)) is not None and r.get("kind") == "host":
+            raise ValueError(f"certificate {name} is a host certificate and cannot be assigned")
         if name != DEFAULT and (app_id in self.rt.settings.certs.consumers
                                 or "certs" in m.capabilities):  # fmt: skip
             raise ValueError(f"{app_id} is a certificate consumer and stays on {DEFAULT} "
@@ -434,8 +555,11 @@ class CertStore:
         """Delete a named certificate and its versions; ``default`` and an assigned one are refused."""
         if name == DEFAULT:
             raise ValueError(f"{DEFAULT} is reserved and cannot be removed")
-        if self.row(name) is None:
+        row = self.row(name)
+        if row is None:
             raise ValueError(f"certificate {name} does not exist")
+        if row.get("kind") == "host":
+            raise ValueError(f"certificate {name} is a host certificate and is managed automatically")
         busy = self.rt.db.connection().execute(
             "SELECT 1 FROM cert_assignments WHERE cert_name=? LIMIT 1", (name,)).fetchone()
         if busy:
@@ -444,11 +568,74 @@ class CertStore:
             conn.execute("DELETE FROM certs WHERE name=?", (name,))
         shutil.rmtree(self.root / name, ignore_errors=True)
 
+    def sync_hosts(self) -> list[str]:
+        """Create/remove per-host rows for the current edge, retire the legacy default, prune orphan dirs.
+
+        Returns the changed certificate names (created, removed, or the retired ``default``). Without an
+        ``edge.domain`` no host is desired: every host row is removed (host mode ends with the domain) and
+        nothing is created or retired. A host directory still referenced by ``_tls.yml`` is kept until a
+        later edge apply drops it.
+        """
+        desired = self.desired_hosts()  # empty without edge.domain: the host rows are removed below
+        rows = {r["name"]: r for r in self.rows() if r.get("kind") == "host"}
+        changed: list[str] = []
+        for name in sorted(set(rows) - set(desired)):
+            with self.rt.db.transaction() as conn:
+                conn.execute("DELETE FROM certs WHERE name=?", (name,))
+            changed.append(name)
+        now = now_iso()
+        for name in sorted(set(desired) - set(rows)):
+            with self.rt.db.transaction() as conn:
+                # a dotted 'named' row at the same name (from an older failure path) is adopted, not duplicated
+                conn.execute(
+                    "INSERT INTO certs(name, kind, base_domain, wildcard, challenge, provider_ref, status,"
+                    " staging, version, updated_at) VALUES (?,'host',NULL,NULL,NULL,NULL,'pending',0,0,?)"
+                    " ON CONFLICT(name) DO UPDATE SET kind='host', base_domain=NULL, wildcard=NULL,"
+                    " challenge=NULL, provider_ref=NULL, updated_at=excluded.updated_at"
+                    " WHERE certs.kind <> 'host'",
+                    (name, now),
+                )  # fmt: skip
+            changed.append(name)
+        current = {r["name"]: r for r in self.rows()}
+        legacy = current.get(DEFAULT)
+        if legacy is not None and desired and all(_serves_names(current.get(n), sans) for n, sans in desired.items()):
+            with self.rt.db.transaction() as conn:
+                conn.execute("DELETE FROM certs WHERE name=?", (DEFAULT,))
+            changed.append(DEFAULT)
+            current.pop(DEFAULT, None)
+        self._prune_orphan_dirs(current)
+        return sorted(changed)
+
+    def _prune_orphan_dirs(self, current: Mapping[str, Any]) -> None:
+        """Remove cert directories no row names, skipping one ``_tls.yml`` still references."""
+        if not self.root.is_dir():
+            return
+        tls = self.rt.paths.root / "traefik" / "dynamic" / "_tls.yml"
+        try:
+            text = tls.read_text(encoding="utf-8") if tls.is_file() else ""
+        except OSError:
+            return  # cannot tell what the edge references: prune nothing
+        for p in sorted(self.root.iterdir()):
+            if p.name in current or not p.is_dir():
+                continue
+            if f"/certs/{p.name}/" in text:
+                continue
+            shutil.rmtree(p, ignore_errors=True)
+
     def active_all(self) -> dict[str, int]:
         """Return ``{name: version}`` for every certificate Traefik must serve, sorted."""
         rows = self.rt.db.connection().execute(
             "SELECT name, version FROM certs WHERE version>0 ORDER BY name").fetchall()
         return {r["name"]: r["version"] for r in rows}
+
+    def ever_issued(self) -> bool:
+        """Return whether any certificate has ever been activated by a swap.
+
+        The append-only activity log never prunes ``cert.issued`` rows, so this survives the removal
+        of every certificate row (a cleared edge domain) and tells a first install from a re-set one.
+        """
+        return self.rt.db.connection().execute(
+            "SELECT 1 FROM activity WHERE action='cert.issued' LIMIT 1").fetchone() is not None  # fmt: skip
 
     def _dir(self, path: Path) -> None:
         path.mkdir(mode=0o750, exist_ok=True)
@@ -585,24 +772,38 @@ class CertStore:
         d = self.version_dir(name, n)
         info = parse_bundle((d / "fullchain.pem").read_bytes(), (d / "privkey.pem").read_bytes())
         before = self.row(name)
-        challenge = self.spec(name).challenge  # a named certificate keeps the one it was created with
+        # a host certificate is named after its FQDN; named certificate names never contain a dot
+        kind = "host" if (before and before.get("kind") == "host") or (before is None and "." in name) else "named"
+        if kind == "host" and before is None and name not in self.desired_hosts():
+            # an edge sync removed this host's row while the issue ran: never put a withdrawn host back
+            raise CertWithdrawn(f"certificate {name} is no longer wanted")
+        # a named certificate keeps the challenge it was created with; a host row follows the settings
+        challenge = None if kind == "host" else self.spec(name).challenge
         with self.rt.db.transaction() as conn:
             conn.execute(
-                "INSERT INTO certs(name, domains_json, challenge, issuer, serial, not_after, version,"
-                " status, staging, updated_at) VALUES (?,?,?,?,?,?,?,'pending',?,?) ON CONFLICT(name)"
-                " DO UPDATE SET domains_json=excluded.domains_json, challenge=excluded.challenge,"
+                "INSERT INTO certs(name, kind, domains_json, challenge, issuer, serial, not_after, version,"
+                " status, staging, updated_at) VALUES (?,?,?,?,?,?,?,?,'pending',?,?) ON CONFLICT(name)"
+                " DO UPDATE SET kind=excluded.kind, domains_json=excluded.domains_json,"
+                " challenge=excluded.challenge,"
                 " issuer=excluded.issuer, serial=excluded.serial, not_after=excluded.not_after,"
                 " version=excluded.version, staging=excluded.staging, updated_at=excluded.updated_at",
-                (name, json.dumps(sorted(info.sans)), challenge, info.issuer, info.serial, info.not_after,
+                (name, kind, json.dumps(sorted(info.sans)), challenge, info.issuer, info.serial, info.not_after,
                  n, int(info.staging), now_iso()),
             )  # fmt: skip
         return before
 
-    def point(self, ctx: Any, name: str, n: int) -> None:
-        """Make the row reference version ``n``, then re-render the edge (restores the row on failure)."""
+    def point(self, ctx: Any, name: str, n: int, *, hooks: bool = True) -> None:
+        """Make the row reference version ``n``, then re-render the edge (restores the row on failure).
+
+        ``hooks=False`` renders the edge without running its post-apply hooks: a revert to the
+        previous version must not queue the certificate that just failed its edge check.
+        """
         before = self.set_row(name, n)
         try:
-            apply_edge(ctx)
+            if hooks:
+                apply_edge(ctx)
+            else:
+                apply_edge(ctx, hooks=False)
         except BaseException:
             if before is not None:
                 self._restore(before)
@@ -648,9 +849,12 @@ class CertStore:
 def tls_provider(rt: Any) -> dict[str, bytes]:
     """Render ``_tls.yml`` for every certificate that references a version, else nothing."""
     certs = CertStore(rt).active_all()
-    return {"dynamic/_tls.yml": render_tls_all(certs)} if certs else {}
+    s = rt.settings
+    preferred = f"{s.edge.panel_host}.{s.edge.domain}" if s.edge.domain else None
+    return {"dynamic/_tls.yml": render_tls_all(certs, preferred=preferred)} if certs else {}
 
 
 register_edge_provider("tls", tls_provider)
-__all__ = ["BundleInfo", "CertError", "CertSpec", "CertStore", "StagedBundle", "all_names", "base_domain",
-           "covers", "parse_bundle", "render_tls", "render_tls_all", "repair_status", "serving"]  # fmt: skip
+__all__ = ["BundleInfo", "CertError", "CertSpec", "CertStore", "CertWithdrawn", "StagedBundle", "all_names",
+           "base_domain", "covers", "parse_bundle", "render_tls", "render_tls_all", "repair_status",
+           "serving"]  # fmt: skip

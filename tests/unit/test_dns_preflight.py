@@ -59,6 +59,15 @@ def test_http01_with_another_http_port_fails(rt):
     assert "certs.http_port" in [r.id for r in by(run(rt, {NAMES[0]: ["93.184.216.34"]}), "fail")]
 
 
+def test_a_stale_wildcard_setting_does_not_block_http01_for_a_host_certificate(rt):
+    certs = rt.settings.certs.model_copy(update={"wildcard": True})
+    rt.settings = rt.settings.model_copy(update={"certs": certs})
+    res = run(rt, {NAMES[0]: ["93.184.216.34"]}, names=("media.example.com",))
+    assert "certs.challenge" not in [r.id for r in by(res, "fail")]
+    res = run(rt, {"*.example.com": ["93.184.216.34"]}, names=("*.example.com",))
+    assert "A wildcard needs the DNS-01 challenge." in [r.summary for r in by(res, "fail")]
+
+
 def test_the_self_probe_leaves_the_challenge_path_owned_by_lego(rt, monkeypatch):
     # A root-owned .well-known/acme-challenge makes real lego fail: "permission denied" (orch review #260).
     owners = []
@@ -101,3 +110,29 @@ def test_the_self_probe_writes_a_token_fetches_per_address_and_deletes_it(rt):
     probes = [r for r in res if r.id == "certs.self_probe"]
     assert [r.status for r in probes] == ["ok", "warn"] and len(fetched) == 2
     assert not list((rt.paths.root / "acme" / "webroot" / ".well-known" / "acme-challenge").iterdir())
+
+
+def test_the_certificates_own_challenge_keys_the_checks(rt):
+    # a certificate keeps the challenge it was created with: preflight must judge that challenge, not
+    # today's saved default (DNS-01 under an HTTP-01 default and the reverse).
+    rt.secrets.set(TOKEN_SECRET, "cf-test-token-0123456789-abcdef", kind="token")
+    certs = rt.settings.certs.model_copy(update={"challenge": "http01"})
+    rt.settings = rt.settings.model_copy(update={"certs": certs})
+    res = dns_preflight(rt, ("*.example.com",), challenge="dns01_cloudflare",
+                        resolver=lambda n: ["93.184.216.34"], interfaces=lambda: set())
+    assert "certs.challenge" not in [r.id for r in by(res, "fail")]
+    certs = rt.settings.certs.model_copy(update={"challenge": "dns01_cloudflare"})
+    rt.settings = rt.settings.model_copy(update={"certs": certs})
+    res = dns_preflight(rt, ("*.example.com",), challenge="http01",
+                        resolver=lambda n: ["93.184.216.34"], interfaces=lambda: set())
+    assert "A wildcard needs the DNS-01 challenge." in [r.summary for r in by(res, "fail")]
+
+
+def test_a_named_certificates_own_token_satisfies_the_dns01_check(rt):
+    rt.secrets.set("cloudflare.dns_token.extra", "cf-test-token-0123456789-abcdef", kind="token")
+    answers = {NAMES[0]: ["93.184.216.34"]}
+    kw = {"resolver": lambda n: answers.get(n, []), "interfaces": lambda: set(), "fetch": lambda a, n, t: None}
+    res = dns_preflight(rt, NAMES, challenge="dns01_cloudflare", provider_ref="cloudflare.dns_token.extra", **kw)
+    assert "certs.token" not in [r.id for r in by(res, "fail")]
+    res = dns_preflight(rt, NAMES, challenge="dns01_cloudflare", **kw)
+    assert "certs.token" in [r.id for r in by(res, "fail")]

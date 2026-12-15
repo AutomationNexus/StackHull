@@ -478,10 +478,20 @@ def _restore(ctx: JobContext, m: Any, before: Any, *, redeploy: bool, say: str |
     return out
 
 
+def _uses_host_certs(rt: Any) -> bool:
+    """Whether per-host certificates are in use (``certs.store`` imports this module: function-local import)."""
+    from stackhull.certs.store import CertStore  # imports this module
+
+    try:
+        return CertStore(rt).uses_host_certs()
+    except Exception:
+        return False
+
+
 def _planned(rt: Any, m: Any, rec: Any, exposure: str, acknowledge: Any) -> exposure_move.MovePlan:
     """Return the move to ``exposure``; the job is the enforcement point, so it refuses what the route would (a LifecycleError)."""
     try:
-        move = exposure_move.plan(m, rt.settings, rec, exposure)
+        move = exposure_move.plan(m, rt.settings, rec, exposure, host_certs=_uses_host_certs(rt))
         exposure_move.require_acknowledged(m, move, acknowledge, settings=rt.settings)
     except (exposure_move.MoveRefused, exposure_default.LanRiskUnacknowledged) as exc:
         raise LifecycleError(str(exc)) from None

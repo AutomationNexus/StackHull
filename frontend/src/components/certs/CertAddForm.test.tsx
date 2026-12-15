@@ -10,7 +10,8 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 const created = { name: 'media', names: [], base_domain: 'media.example.com', wildcard: true, challenge: 'dns01_cloudflare',
-  issuer: null, staging: true, serial: null, not_after: null, days_left: null, version: 0, status: 'pending', last_error: null }
+  issuer: null, kind: 'named', staging: true, serial: null, not_after: null, days_left: null, version: 0,
+  status: 'pending', last_error: null }
 
 test('adds a DNS-01 wildcard certificate and sends its token in the body, never the URL', async () => {
   const f = stubFetch({

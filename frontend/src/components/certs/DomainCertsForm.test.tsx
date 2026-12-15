@@ -49,11 +49,11 @@ test('DNS-01 reveals the token and wildcard, and a typed token is sent once then
   render(<DomainCertsForm submitLabel="Save" onSaved={onSaved} />)
   await screen.findByLabelText('Domain')
   expect(screen.queryByLabelText('Cloudflare API token')).toBeNull()
-  expect(screen.getByRole('checkbox', { name: 'Wildcard' })).toBeDisabled()
+  expect(screen.getByRole('checkbox', { name: 'Wildcard (legacy shared certificate)' })).toBeDisabled()
 
   fireEvent.click(screen.getByRole('radio', { name: 'Cloudflare DNS-01' }))
   const token = screen.getByLabelText('Cloudflare API token')
-  expect(screen.getByRole('checkbox', { name: 'Wildcard' })).toBeEnabled()
+  expect(screen.getByRole('checkbox', { name: 'Wildcard (legacy shared certificate)' })).toBeEnabled()
   fireEvent.change(token, { target: { value: '  tok-123  ' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ challenge: 'dns01_cloudflare' })))

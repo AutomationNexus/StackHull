@@ -83,12 +83,30 @@ def _names(rt: Any, zone: str, notes: list[str]) -> list[tuple[str, str, str]]:
     for r in list_routes(rt.db):
         if r.enabled:
             out.append((f"{r.host}.{zone}", f"route:{r.host}", "http"))
-    if any(t.app == "adguard" and t.probe == "tls" for t in forward.targets(rt)):
-        out.append((f"*.{zone}", "wildcard", "wildcard"))
-        # DoT/DoQ clients connect as <clientid>.<adguard host>; the nested wildcard shares the
-        # flat record's proof, and the flat record stays (an existing client name keeps resolving).
-        if client_host and _in_zone(client_host, zone) and client_host.count(".") == zone.count(".") + 1:
-            out.append((f"*.{client_host}", "wildcard", "wildcard"))
+    # Per-host certificates: every host has an explicit A+AAAA record and its own certificate, so no
+    # zone-wide `*.<zone>` record. DoT/DoQ clients connect as <clientid>.<adguard host>: the nested
+    # wildcard under the AdGuard host (exactly one label under the zone) is published whenever the
+    # Cloudflare DNS-01 challenge is in use and the desired host certificates ask for that SAN — the
+    # record must exist before the AdGuard certificate can be issued, not only after it is serving.
+    # It resolves to the same address as the AdGuard host itself, so its A follows the ordinary HTTPS
+    # target (kind "http"): the DoT port 853 is bound only after the certificate serves, so a proof
+    # needing 853 would deadlock the first issue on an IPv4-only host.
+    # While the legacy shared wildcard certificate still has a row (and certs.wildcard is on, plus
+    # an AdGuard DoT target and DNS-01), its flat `*.<zone>` record is kept so existing
+    # <clientid>.<zone> clients keep resolving across the upgrade; it is removed as undesired once
+    # that certificate is retired.
+    tls_target = any(t.app == "adguard" and t.probe == "tls" for t in forward.targets(rt))
+    dns01 = rt.settings.certs.challenge == "dns01_cloudflare"
+    if dns01:
+        from stackhull.certs.store import DEFAULT, CertStore
+
+        store = CertStore(rt)
+        wanted = {san for sans in store.desired_hosts().values() for san in sans}
+        nested = client_host and _in_zone(client_host, zone) and f"*.{client_host}" in wanted
+        if nested:
+            out.append((f"*.{client_host}", "wildcard", "http"))
+        if tls_target and rt.settings.certs.wildcard and store.row(DEFAULT) is not None:
+            out.append((f"*.{zone}", "wildcard", "wildcard"))
     return out
 
 

@@ -8,7 +8,8 @@ afterEach(() => vi.unstubAllGlobals())
 
 const cert = (over = {}) => ({
   name: 'media', names: ['*.media.example.com', 'media.example.com'], base_domain: 'media.example.com', wildcard: true,
-  challenge: 'dns01_cloudflare', issuer: null, staging: false, serial: null, not_after: null, days_left: null,
+  challenge: 'dns01_cloudflare', issuer: null, kind: 'named' as const, staging: false, serial: null, not_after: null,
+  days_left: null,
   version: 0, status: 'pending' as const, last_error: null, ...over,
 })
 const row = (over = {}, props = {}) => render(
@@ -41,6 +42,17 @@ test('Remove and Renew hand the name up; Remove is offered even for default', as
   await userEvent.click(screen.getByRole('button', { name: 'Renew default' }))
   expect(onRemove).toHaveBeenCalledWith('default')
   expect(onRenew).toHaveBeenCalledWith('default')
+})
+
+test('a per-host certificate hides Remove and shows no scope of its own', () => {
+  const { unmount } = row({ name: 'media.example.com', kind: 'host', base_domain: null, wildcard: false, names: ['media.example.com'] })
+  expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Renew media.example.com' })).toBeInTheDocument()
+  expect(screen.getByRole('list', { name: 'Certificates' })).not.toHaveTextContent(/for /)
+  unmount()
+  // even a host row that still carried a base domain is not shown with a scope
+  row({ name: 'media.example.com', kind: 'host', base_domain: 'example.com', wildcard: false, names: ['media.example.com'] })
+  expect(screen.getByRole('list', { name: 'Certificates' })).not.toHaveTextContent(/for example\.com/)
 })
 
 test('Verify lists what each endpoint serves', async () => {

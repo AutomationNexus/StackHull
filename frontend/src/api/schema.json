@@ -1752,6 +1752,15 @@
             ],
             "title": "Issuer"
           },
+          "kind": {
+            "default": "named",
+            "enum": [
+              "named",
+              "host"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "last_error": {
             "anyOf": [
               {
@@ -5728,7 +5737,8 @@
                 "enum": [
                   "not_allowed",
                   "needs_domain",
-                  "lan_no_login"
+                  "lan_no_login",
+                  "cert_consumer"
                 ],
                 "type": "string"
               },

@@ -14,7 +14,8 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 const cert = (over = {}) => ({
-  name: 'default', names: ['hull.example.com'], challenge: 'http01', issuer: 'Staging CA', staging: true,
+  name: 'default', names: ['hull.example.com'], challenge: 'http01', issuer: 'Staging CA', kind: 'named',
+  staging: true,
   serial: '01', not_after: '2027-01-10T00:00:00Z', days_left: 87, version: 2, status: 'active', last_error: null, ...over,
 })
 const routes = (certs = [cert()], backoff = false) => ({
@@ -112,7 +113,10 @@ test('the page shows the DNS records to create for the saved domain', async () =
   stubFetch(routes())
   renderAt(<DomainCerts />, '/settings/domain')
   const box = await screen.findByLabelText('DNS records to create')
-  expect(box).toHaveTextContent('*.example.com')
+  expect(box).toHaveTextContent('hull.example.com A your public IPv4')
+  expect(box).toHaveTextContent('hull.example.com AAAA your global IPv6')
+  expect(box).toHaveTextContent('no zone-wide wildcard')
+  expect(box).toHaveTextContent('DNS only')
 })
 
 // the multi-cert page. Fixtures are example.com only.

@@ -55,7 +55,7 @@ def rt(bundled, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(dot.cert_jobs, "in_backoff", lambda r, name="default": box["backoff"])
     monkeypatch.setattr(dot.cert_jobs, "queue_issue", lambda r, name, actor, when_due=False: box["issued"].append(
         (name, actor, when_due)) or 7)  # fmt: skip
-    monkeypatch.setattr(dot.swap, "validate_consumers", lambda r, ids: box["valid"].append(list(ids)))
+    monkeypatch.setattr(dot.swap, "validate_consumers", lambda r, ids, **k: box["valid"].append(list(ids)))
     monkeypatch.setattr(dot.swap, "queue_membership", lambda r, b, a, actor="operator": box["membership"].append(
         (list(b), list(a), actor)) or [9])  # fmt: skip
     monkeypatch.setattr(dot.options, "validate", lambda r, m, body: box["validated"].append(body) or box.get("errors") or {})
@@ -162,11 +162,12 @@ def test_no_domain_or_another_exposure_waits(rt):
 # -- the sequence --------------------------------------------------------------------------------------------
 
 
-def test_the_sequence_wildcard_issue_consumer_then_waits_for_tls(rt):
+def test_the_sequence_host_cert_issue_consumer_then_waits_for_tls(rt):
     fresh(rt)
     assert dot.reconcile(rt) == "issuing"
-    assert rt.settings.certs.wildcard and rt.settings.certs.challenge == "dns01_cloudflare"
-    assert rt.box["issued"] == [("default", "system", True)]
+    # per-host mode: the AdGuard host certificate carries the nested wildcard; certs.wildcard is untouched
+    assert not rt.settings.certs.wildcard and rt.settings.certs.challenge == "dns01_cloudflare"
+    assert rt.box["issued"] == [("adguard.example.com", "system", True)]
     assert [r.action for r in rows(rt)] == [dot.WILDCARD]
     rt.box["due"] = None  # the certificate was issued
     assert dot.reconcile(rt) == "attaching"
@@ -178,7 +179,7 @@ def test_the_sequence_wildcard_issue_consumer_then_waits_for_tls(rt):
     tls_ok(rt)
     conf(rt, [])
     assert dot.reconcile(rt) == "no_clients"
-    assert rt.run.jobs == [] and binds(rt) == []
+    assert rt.run.jobs == [("edge.apply", {})] and binds(rt) == []  # only the host-row sync rendered the edge
     assert sorted(r.action for r in rows(rt)) == [dot.CONSUMER, dot.WILDCARD]
 
 
@@ -186,7 +187,7 @@ def test_count_zero_never_binds_and_the_doctor_says_why(rt):
     ready(rt, allowed=())
     for _ in range(3):
         assert dot.reconcile(rt) == "no_clients"
-    assert rt.run.jobs == [] and binds(rt) == [] and rows(rt) == []
+    assert rt.run.jobs == [("edge.apply", {})] and binds(rt) == [] and rows(rt) == []
     res = doctor(rt)
     assert res.status == "ok" and res.data == {"state": "no_clients"}
 
@@ -222,14 +223,14 @@ def test_count_one_binds_853_tcp_and_udp_once_with_one_redeploy(rt, caplog):
     with caplog.at_level(logging.DEBUG):
         assert dot.reconcile(rt, log_line=lines.append) == "bound"
     assert [(b["container_port"], b["proto"], b["host_port"]) for b in binds(rt)] == [(853, "tcp", 853), (853, "udp", 853)]
-    assert rt.run.jobs == [("app.redeploy", {"app": "adguard"})]
+    assert rt.run.jobs == [("edge.apply", {}), ("app.redeploy", {"app": "adguard"})]
     (row,) = rows(rt)
     assert row.action == dot.BOUND and row.actor == "system"
-    assert row.detail == {"ports": ["853/tcp", "853/udp"], "allowed_clients": 2, "job": 101}
+    assert row.detail == {"ports": ["853/tcp", "853/udp"], "allowed_clients": 2, "job": 102}  # 101 is edge.apply
     # a second (and third) run is a no-op: no rebind, no redeploy
     assert dot.reconcile(rt, log_line=lines.append) == "done"
     assert dot.reconcile(rt, log_line=lines.append) == "done"
-    assert len(rt.run.jobs) == 1 and len(binds(rt)) == 2 and len(rows(rt)) == 1
+    assert len(rt.run.jobs) == 2 and len(binds(rt)) == 2 and len(rows(rt)) == 1
     assert doctor(rt) is None
     text = everything(rt, caplog, lines)
     assert CLIENTID not in text and OTHER_ID not in text and "192.168.1.0" not in text
@@ -252,7 +253,7 @@ def test_an_operator_bound_853_is_recorded_and_never_redeployed(rt):
     records.upsert_app(rt.db, "adguard", options={"network": {"binds": [mine]}}, exposure=rec.exposure,
                        auth_mode=rec.auth_mode)  # fmt: skip
     assert dot.reconcile(rt) == "done"
-    assert rt.run.jobs == [] and binds(rt) == [mine]
+    assert rt.run.jobs == [("edge.apply", {})] and binds(rt) == [mine]
     (row,) = rows(rt)
     assert row.action == dot.BOUND and row.detail["already"] is True and row.detail["ports"] == ["853/tcp"]
 
@@ -264,7 +265,7 @@ def test_an_operator_who_unbinds_later_is_recorded_once_and_not_fought(rt):
     records.upsert_app(rt.db, "adguard", options={"network": {"binds": []}}, exposure=rec.exposure,
                        auth_mode=rec.auth_mode)  # fmt: skip
     assert dot.reconcile(rt) == "done" and dot.reconcile(rt) == "done"
-    assert binds(rt) == [] and len(rt.run.jobs) == 1
+    assert binds(rt) == [] and len(rt.run.jobs) == 2  # the host-row sync's edge apply and the bind's redeploy
     assert [r.action for r in rows(rt)] == [dot.UNBOUND, dot.BOUND]
 
 
@@ -283,20 +284,39 @@ def test_a_hand_rebind_is_warned_about_the_same_way(rt):
     assert res is not None and res.status == "warn" and res.data == {"state": "allowlist"}
 
 
-@pytest.mark.parametrize("undo", ["wildcard", "consumer"])
-def test_an_operator_undoing_an_earlier_step_stops_the_sequence(rt, undo):
+def test_an_operator_undoing_the_consumer_step_stops_the_sequence(rt):
     fresh(rt)
     dot.reconcile(rt)
     rt.box["due"] = None
     assert dot.reconcile(rt) == "attaching"
-    if undo == "wildcard":
-        rt.store.update("certs", {"wildcard": False}, actor="operator")
-    else:
-        rt.store.update("certs", {"consumers": []}, actor="operator")
+    rt.store.update("certs", {"consumers": []}, actor="operator")
     assert dot.reconcile(rt) == "stopped" and dot.reconcile(rt) == "stopped"
     stopped = [r for r in rows(rt) if r.action == dot.STOPPED]
-    assert len(stopped) == 1 and stopped[0].detail == {"reason": f"{undo}_{'off' if undo == 'wildcard' else 'removed'}"}
-    assert rt.run.jobs == [] and doctor(rt) is None
+    assert len(stopped) == 1 and stopped[0].detail == {"reason": "consumer_removed"}
+    assert rt.run.jobs == [("edge.apply", {})] and doctor(rt) is None
+
+
+def test_wildcard_off_does_not_stop_the_sequence_in_host_mode(rt):
+    fresh(rt)
+    dot.reconcile(rt)
+    rt.box["due"] = None
+    assert dot.reconcile(rt) == "attaching"
+    rt.store.update("certs", {"wildcard": False}, actor="operator")
+    assert dot.reconcile(rt) == "tls_pending"  # the host certificate does not follow certs.wildcard
+    assert [r for r in rows(rt) if r.action == dot.STOPPED] == []
+
+
+def test_the_legacy_default_branch_still_flips_the_wildcard_and_stops_when_undone(rt, monkeypatch):
+    fresh(rt)
+    monkeypatch.setattr(dot, "_host_cert", lambda rt_, store, dom: dot.DEFAULT)  # no AdGuard host row
+    assert dot.reconcile(rt) == "issuing"
+    assert rt.settings.certs.wildcard and rt.box["issued"] == [("default", "system", True)]
+    rt.box["due"] = None
+    assert dot.reconcile(rt) == "attaching"
+    rt.store.update("certs", {"wildcard": False}, actor="operator")
+    assert dot.reconcile(rt) == "stopped"
+    stopped = [r for r in rows(rt) if r.action == dot.STOPPED]
+    assert len(stopped) == 1 and stopped[0].detail == {"reason": "wildcard_off"}
 
 
 def test_a_port_clash_blocks_with_field_names_only_and_is_recorded_once(rt):
@@ -306,7 +326,7 @@ def test_a_port_clash_blocks_with_field_names_only_and_is_recorded_once(rt):
     (row,) = rows(rt)
     assert row.action == dot.BLOCKED and row.detail["fields"] == ["network.binds[0].host_port"]
     assert "192.0.2.5" not in json.dumps(row.detail)
-    assert binds(rt) == [] and rt.run.jobs == []
+    assert binds(rt) == [] and rt.run.jobs == [("edge.apply", {})]
     assert doctor(rt).status == "warn"
 
 
@@ -422,7 +442,7 @@ def test_a_redeploy_that_cannot_be_queued_restores_the_options(rt):
 def test_a_queued_adguard_redeploy_defers_the_bind(rt):
     ready(rt)
     redeploy_job(rt, "queued")
-    assert dot.reconcile(rt) == "busy" and binds(rt) == [] and rt.run.jobs == [] and rows(rt) == []
+    assert dot.reconcile(rt) == "busy" and binds(rt) == [] and rt.run.jobs == [("edge.apply", {})] and rows(rt) == []
 
 
 def test_a_stored_853_without_its_redeploy_is_deployed_once(rt, monkeypatch):
@@ -436,12 +456,12 @@ def test_a_stored_853_without_its_redeploy_is_deployed_once(rt, monkeypatch):
     rt.db.connection().execute("UPDATE jobs SET status = 'succeeded'")
     rt.db.connection().commit()
     assert dot.reconcile(rt) == "bound"
-    assert rt.run.jobs == [("app.redeploy", {"app": "adguard"})]
+    assert rt.run.jobs == [("edge.apply", {}), ("app.redeploy", {"app": "adguard"})]
     (row,) = rows(rt)
     assert row.action == dot.BOUND and row.detail == {"ports": ["853/tcp"], "already": True, "allowed_clients": 1,
-                                                      "job": 101}  # fmt: skip
+                                                      "job": 102}  # fmt: skip
     pending["on"] = False
-    assert dot.reconcile(rt) == "done" and len(rt.run.jobs) == 1 and binds(rt) == [tcp]
+    assert dot.reconcile(rt) == "done" and len(rt.run.jobs) == 2 and binds(rt) == [tcp]
 
 
 def test_clients_emptied_after_the_bind_warn_and_853_stays_bound(rt, caplog):
@@ -450,7 +470,7 @@ def test_clients_emptied_after_the_bind_warn_and_853_stays_bound(rt, caplog):
     conf(rt, [])
     res = doctor(rt)
     assert res.status == "warn" and res.data == {"state": "bound_no_clients"} and "unbind 853" in res.hint
-    assert dot.reconcile(rt) == "done" and len(binds(rt)) == 2 and len(rt.run.jobs) == 1  # never auto-unbound
+    assert dot.reconcile(rt) == "done" and len(binds(rt)) == 2 and len(rt.run.jobs) == 2  # never auto-unbound
     conf(rt, ["192.168.1.10"])  # an IP entry is no ClientID: only that network can use 853, not any client
     res = doctor(rt)
     assert res.status == "warn" and res.data == {"state": "bound_networks_only"} and "only those networks" in res.summary
@@ -521,11 +541,11 @@ def test_issue_backoff_waits_and_the_doctor_warns(rt):
     fresh(rt)
     rt.box["backoff"] = True
     assert dot.reconcile(rt) == "issue_backoff" and rt.box["issued"] == []
-    assert rt.settings.certs.wildcard  # the wildcard step itself ran
+    assert not rt.settings.certs.wildcard  # host mode: no wildcard flip
     res = doctor(rt)
     assert res.status == "warn" and res.data == {"state": "issue_backoff"}
     rt.box["backoff"] = False
-    assert dot.reconcile(rt) == "issuing" and rt.box["issued"] == [("default", "system", True)]
+    assert dot.reconcile(rt) == "issuing" and rt.box["issued"] == [("adguard.example.com", "system", True)]
 
 
 def test_a_missing_yaml_is_no_count_and_no_bind(rt):
@@ -555,4 +575,4 @@ def test_a_permission_error_on_read_is_no_count_and_no_bind(rt, monkeypatch):
 
     monkeypatch.setattr(Path, "read_bytes", denied)
     assert dot.allowed_clientids(rt) is None and dot.reconcile(rt) == "count_unknown" and binds(rt) == []
-    assert rt.run.jobs == []
+    assert rt.run.jobs == [("edge.apply", {})]

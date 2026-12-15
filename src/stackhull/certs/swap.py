@@ -15,7 +15,7 @@ import os
 import re
 import shutil
 import ssl
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
@@ -25,13 +25,21 @@ from cryptography.hazmat.primitives import serialization
 
 from stackhull.apps.manifest import AppManifest
 from stackhull.apps.registry import RegistryError
-from stackhull.certs.store import DEFAULT, PFX_SECRET, CertStore, covers, parse_bundle, serving
+from stackhull.certs.store import (
+    DEFAULT,
+    PFX_SECRET,
+    CertStore,
+    CertWithdrawn,
+    covers,
+    parse_bundle,
+    serving,
+)
 from stackhull.certs.verify import Leaf, fetch_leaf, leaf_of, wait_for_leaf
 from stackhull.core import naming
 from stackhull.core import activity, locks as lock_state
 from stackhull.core.jobs import LOCK_ATTEMPTS, JobCancelled, JobConflict, register_kind
 from stackhull.docker.controller import RestartNotObserved
-from stackhull.lifecycle import alloc, edge, records
+from stackhull.lifecycle import alloc, edge, exposure_default, records
 from stackhull.lifecycle.health import _address, container_name, health_gate, running
 from stackhull.lifecycle.hookctx import run_phase
 from stackhull.lifecycle.hooks import CertInfo
@@ -51,6 +59,14 @@ class SwapError(RuntimeError):
     """A certificate did not reach an endpoint; the message is short and safe to store."""
 
 
+class SwapDiscarded(SwapError):
+    """The certificate stopped being wanted while the swap ran: nothing was activated and no row written."""
+
+
+class _RowGone(SwapError):
+    """The certificate's row was removed while the edge check ran (an edge sync dropped it)."""
+
+
 # ------------------------------------------------------------------ the consumer set
 
 
@@ -61,14 +77,22 @@ def cert_rows(rt: Any) -> list[dict[str, Any]]:
 
 def choose_cert(rt: Any, m: AppManifest) -> str:
     """Return the cert an app uses: its assignment, else the most specific cover, else the only cert."""
-    if (assigned := CertStore(rt).assigned(m.id)) != DEFAULT:
+    store = CertStore(rt)
+    if (assigned := store.assigned(m.id)) != DEFAULT:
         return assigned
+    host_mode = bool(rt.settings.edge.domain) and "certs" in m.capabilities and store.uses_host_certs()
+    if host_mode:  # checked before the cover: a legacy wildcard must not hide an internal consumer
+        rec = records.get_app(rt.db, m.id)
+        if rec is not None and rec.exposure == "internal":
+            raise RenderError(f"app {m.id}: a certificate consumer needs domain or lan exposure, not internal")
     rows = cert_rows(rt)
     host = f"{m.http_host}.{rt.settings.edge.domain}" if rt.settings.edge.domain else m.http_host
     sans = {r["name"]: json.loads(r["domains_json"]) for r in rows}
     cover = [n for n, s in sans.items() if covers(s, host)]
     if cover:
         return min(cover, key=lambda n: (host not in sans[n], len(sans[n]), n))
+    if host_mode:  # per-host mode: a consumer mounts its own <http_host>.<domain> certificate, even before it is issued
+        return host
     if len(rows) == 1:
         log.warning("no certificate covers %s; using %s", host, rows[0]["name"])
         return rows[0]["name"]
@@ -94,10 +118,16 @@ def consumers_of(rt: Any, name: str = DEFAULT) -> list[str]:
     return out
 
 
-def validate_consumers(rt: Any, ids: Any) -> None:
-    """Raise ``ValueError`` unless ``ids`` is a unique list of registry apps with the certs capability."""
+def validate_consumers(rt: Any, ids: Any, *, before: Iterable[str] = ()) -> None:
+    """Raise ``ValueError`` unless ``ids`` is a unique list of registry apps with the certs capability.
+
+    ``before`` is the consumer set already stored: an app that was a consumer before this change is not
+    refused for an internal exposure (it is only refused when newly added).
+    """
     if not isinstance(ids, list) or len(set(ids)) != len(ids):
         raise ValueError("consumers must be a list of unique app ids")
+    store = CertStore(rt)
+    previous = set(before)
     for app_id in ids:
         try:
             m = rt.registry.get(app_id)
@@ -105,6 +135,12 @@ def validate_consumers(rt: Any, ids: Any) -> None:
             raise ValueError(f"{app_id}: unknown app") from None
         if "certs" not in m.capabilities:
             raise ValueError(f"{app_id} does not use certificates")
+        if store.uses_host_certs() and app_id not in previous:
+            rec = records.get_app(rt.db, app_id)
+            exposure = rec.exposure if rec is not None else exposure_default.install_exposure(m, rt.settings)
+            if exposure == "internal":
+                what = "is internal" if rec is not None else "installs internal by default"
+                raise ValueError(f"{app_id} {what}: a certificate consumer needs domain or lan exposure")
     # a row a failed issue left 'failed' still serves its valid production version ('pending' never does)
     if ids and not any(r["status"] == "active" or (r["status"] == "failed" and serving(r)) for r in cert_rows(rt)):
         raise ValueError("issue a certificate first: no certificate is active")
@@ -182,6 +218,54 @@ def _running(rt: Any, m: AppManifest) -> bool:
     return not keys
 
 
+def mounted_cert(rt: Any, m: AppManifest) -> str | None:
+    """Return the certificate name the running container actually mounts, or None when unknown.
+
+    A consumer container mounts ``<state>/certs/<name>`` at the manifest's certs target. A redeploy
+    re-renders that name; a restart does not. Docker reports no ``Mounts`` in a bare inspect (and
+    the test fake only when a test scripts them), so None means "cannot tell" and is treated as ok.
+    ``""`` means Docker reported the mounts and none is a certificate mount: the container mounts no
+    certificate at all, which is not ok.
+    """
+    targets = {
+        mt.target.rstrip("/") for c in m.all_containers.values() for mt in c.mounts if mt.kind == "certs"
+    }
+    if not targets:
+        return None
+    seen = False
+    for key in _mount_keys(m):
+        info = rt.docker.inspect_container(container_name(m.id, key)) or {}
+        if "Mounts" not in info:
+            continue
+        seen = True
+        for mt in info.get("Mounts") or ():
+            dest = str(mt.get("Destination") or "").rstrip("/")
+            src = str(mt.get("Source") or "").rstrip("/")
+            if dest in targets and src:
+                return src.rsplit("/", 1)[-1]
+    return "" if seen else None
+
+
+def _mount_desc(mounted: str | None) -> str:
+    """Describe what a container mounts for messages: ``certificate <name>`` or ``no certificate``."""
+    return f"certificate {mounted}" if mounted else "no certificate"
+
+
+def _mount_ok(rt: Any, m: AppManifest, name: str) -> bool:
+    """Whether the consumer's container mounts certificate ``name`` (or it cannot be told)."""
+    mounted = mounted_cert(rt, m)
+    return mounted is None or mounted == name
+
+
+def _queue_redeploy(rt: Any, app_id: str, running: bool) -> None:
+    """Queue an ``app.redeploy`` that re-renders the consumer's certs mount (stopped: create only)."""
+    params = {"app": app_id, "attach_cert": True} if running else {"app": app_id, "create_only": True}
+    try:
+        rt.runner.submit("app.redeploy", params, app_id=app_id, actor="system")
+    except JobConflict:
+        pass
+
+
 def _bridge_ip(rt: Any, m: AppManifest, port: int) -> tuple[str, int]:
     """Return the bridge address and port that serve ``port`` as the app runs now.
 
@@ -236,7 +320,10 @@ def _emit(ctx: Any, event: str, **fields: Any) -> None:
 def _check_edge(ctx: Any, name: str, expected: Leaf, wait: float) -> str | None:
     """Handshake Traefik; return a failure message (after emitting) or None."""
     rt = ctx.runtime
-    sans = json.loads(CertStore(rt).row(name)["domains_json"])
+    row = CertStore(rt).row(name)
+    if row is None:  # removed by an edge sync while the swap ran
+        raise _RowGone(f"certificate {name} has no row any more")
+    sans = json.loads(row["domains_json"])
     plain = [s for s in sans if not s.startswith("*.")]
     sni = plain[0] if plain else f"{naming.VERIFY_LABEL}.{rt.settings.edge.domain}"
     port = rt.settings.edge.https_port
@@ -319,6 +406,11 @@ def _consumer(ctx: Any, name: str, app_id: str, n: int, mode: str = "renew",
         ctx.log(f"{app_id} is stopped: left stopped, it reads current/ when it next starts")
         return []
     expected = expected_leaf(CertStore(rt), name, n)
+    if not _mount_ok(rt, m, name):
+        msg = f"{app_id} mounts {_mount_desc(mounted_cert(rt, m))}, not {name}: it needs a redeploy"
+        ctx.log(msg)
+        _emit(ctx, "cert_verify_failed", name=name, endpoint=f"{app_id}:mount", expected=expected.serial)
+        return [msg]
     if failure := _renew_step(ctx, name, m, cert_info(rt, name, n, m), mode):
         ctx.log(failure)
         _emit(ctx, "cert_verify_failed", name=name, endpoint=f"{app_id}:restart", expected=expected.serial)
@@ -337,11 +429,13 @@ def _probe(address: str, port: int, sni: str, expected: Leaf) -> dict[str, Any]:
 
 def verify_all(rt: Any, name: str = DEFAULT) -> list[dict[str, Any]]:
     """Read-only: handshake the edge and every consumer port once against the ``current`` leaf."""
-    store, n = CertStore(rt), current_version(CertStore(rt), name)
+    store = CertStore(rt)
+    row = store.row(name)
+    n = current_version(store, name) if row is not None else None
     if n is None:
         return []
     expected = expected_leaf(store, name, n)
-    sans = json.loads(store.row(name)["domains_json"])
+    sans = json.loads(row["domains_json"])
     plain = [x for x in sans if not x.startswith("*.")]
     sni, port = (plain[0] if plain else f"{naming.VERIFY_LABEL}.{rt.settings.edge.domain}"), rt.settings.edge.https_port
     out = [{"endpoint": f"edge:{port}", **_probe(edge_addresses(rt)[0], port, sni, expected)}]
@@ -393,25 +487,37 @@ def run(ctx: Any, name: str, fullchain: bytes, key: bytes, names: tuple[str, ...
     if hostmig.migration_pending(ctx.runtime.paths):  # the pass re-renders and recreates the edge itself
         raise SwapError("the certificate swap waits for the host rename to finish; the next run retries")
     store = CertStore(ctx.runtime)
+    if not store.wanted(name):
+        raise SwapDiscarded(f"{name} is no longer wanted: the issued certificate is not swapped")
     try:  # never a key that no published TLSA pins into Stalwart
         tlsa_keys.check_swap(ctx.runtime, name, key)
     except tlsa_keys.TlsaHold as hold:
         raise SwapError(str(hold)) from None
     prev = store.active(name)
     n = store.write_version(name, fullchain, key, names)
-    store.point(ctx, name, n)
+    try:
+        store.point(ctx, name, n)
+    except CertWithdrawn:
+        # never leave a key on disk with no row pointing at it
+        shutil.rmtree(store.version_dir(name, n), ignore_errors=True)
+        raise SwapDiscarded(f"{name} is no longer wanted: the issued certificate was discarded") from None
     complete(ctx, name, n, prev)
     return n
 
 
 def _revert(ctx: Any, name: str, n: int, prev: int | None) -> None:
     store = CertStore(ctx.runtime)
-    if prev is not None:
-        store.point(ctx, name, prev)
-    else:
+    reverted = False
+    if prev is not None and store.row(name) is not None:  # never re-insert a row an edge sync removed
+        try:
+            store.point(ctx, name, prev, hooks=False)  # the edge check failed: do not run post-apply hooks
+            reverted = True
+        except CertWithdrawn:  # the row vanished between the check above and this write
+            pass
+    if not reverted:
         with ctx.runtime.db.transaction() as conn:
             conn.execute("DELETE FROM certs WHERE name=?", (name,))
-        edge.apply_edge(ctx)
+        edge.apply_edge(ctx, hooks=False)  # the edge check failed: do not run post-apply hooks
     shutil.rmtree(store.version_dir(name, n), ignore_errors=True)
 
 
@@ -420,7 +526,17 @@ def complete(ctx: Any, name: str, n: int, prev: int | None) -> None:
     rt, store = ctx.runtime, CertStore(ctx.runtime)
     expected = expected_leaf(store, name, n)
     ctx.log(f"swap {name} v{n}: serial {expected.serial}")
-    if failure := _check_edge(ctx, name, expected, EDGE_WAIT):
+    if store.row(name) is None or not store.wanted(name):
+        # the certificate stopped being wanted while the swap ran (an edge sync removed its row):
+        # undo without re-inserting anything and stop quietly
+        _revert(ctx, name, n, prev)
+        raise SwapDiscarded(f"{name} is no longer wanted: the issued certificate was discarded")
+    try:
+        failure = _check_edge(ctx, name, expected, EDGE_WAIT)
+    except _RowGone as gone:
+        _revert(ctx, name, n, prev)
+        raise SwapDiscarded(f"{gone}: the issued certificate was discarded") from None
+    if failure:
         _revert(ctx, name, n, prev)
         raise SwapError(f"the edge does not serve the new certificate: {failure}")
     store.activate(name, n)  # before the consumers: they read current/ when they restart
@@ -431,6 +547,18 @@ def complete(ctx: Any, name: str, n: int, prev: int | None) -> None:
         ctx.check_cancel()
         if _unlocked(ctx, app_id, True):  # an install attached it after the swap took its locks
             results[app_id] = "skipped"
+            continue
+        m = rt.registry.get(app_id)
+        if not _mount_ok(rt, m, name):
+            # a restart keeps the old bind mount: only a redeploy re-renders the cert name into it
+            running = _running(rt, m)
+            what = "a redeploy is queued" if running else "a recreate is queued (the app is stopped)"
+            msg = f"{app_id} mounts {_mount_desc(mounted_cert(rt, m))}, not {name}: {what}"
+            ctx.log(msg)
+            _queue_redeploy(rt, app_id, running)
+            _emit(ctx, "cert_verify_failed", name=name, endpoint=f"{app_id}:mount", expected=expected.serial)
+            results[app_id] = "redeploy queued" if running else "recreate queued"
+            failed.append(msg)
             continue
         errs = _consumer(ctx, name, app_id, n, skip_unlocked=True)
         results[app_id] = "ok" if not errs else "; ".join(errs)
@@ -480,6 +608,9 @@ def resume_interrupted(ctx: Any) -> list[str]:
             ctx.log(f"resuming the interrupted swap of {row['name']} v{row['version']}")
             try:
                 complete(ctx, row["name"], row["version"], cur)
+            except SwapDiscarded as gone:
+                ctx.log(str(gone))
+                continue
             except SwapError as exc:
                 from stackhull.certs.jobs import _record_failure
 
@@ -520,7 +651,10 @@ def _repair_edge(ctx: Any, name: str, expected: Leaf) -> str | None:
         raise
     except Exception as exc:
         ctx.log(f"traefik restart failed: {type(exc).__name__}: {exc}")
-    return _check_edge(ctx, name, expected, EDGE_WAIT)
+    try:
+        return _check_edge(ctx, name, expected, EDGE_WAIT)
+    except _RowGone:
+        return None  # nothing to repair any more: the row was removed while the restart ran
 
 
 def _check_edge_quiet(ctx: Any, name: str, expected: Leaf) -> bool:
@@ -529,6 +663,8 @@ def _check_edge_quiet(ctx: Any, name: str, expected: Leaf) -> bool:
     real_log, ctx.log = ctx.log, msgs.append
     try:
         ok = _check_edge(ctx, name, expected, PROBE_WAIT) is None
+    except _RowGone:
+        ok = True  # nothing to repair: the row was removed
     finally:
         ctx.log = real_log
     ctx.emitted.intersection_update(emitted)
@@ -540,7 +676,18 @@ def _check_consumer(ctx: Any, name: str, app_id: str, n: int, link: float) -> li
     rt = ctx.runtime
     m = rt.registry.get(app_id)
     if not _running(rt, m):
-        return []  # an operator-stopped consumer stays stopped; it reads current/ when it starts
+        if _mount_ok(rt, m, name):
+            return []  # an operator-stopped consumer stays stopped; it reads current/ when it starts
+        msg = f"{app_id} is stopped and mounts {_mount_desc(mounted_cert(rt, m))}, not {name}: a recreate is queued"
+        ctx.log(msg)
+        _queue_redeploy(rt, app_id, False)
+        _emit(ctx, "cert_verify_failed", name=name, endpoint=f"{app_id}:mount",
+              expected=expected_leaf(CertStore(rt), name, n).serial)  # fmt: skip
+        return [msg]
+    if not _mount_ok(rt, m, name):
+        ctx.log(f"{app_id} mounts {_mount_desc(mounted_cert(rt, m))}, not {name}: queuing a redeploy")
+        _queue_redeploy(rt, app_id, True)
+        return _consumer(ctx, name, app_id, n, skip_unlocked=True)
     expected = expected_leaf(CertStore(rt), name, n)
     if m.certs is not None and m.certs.verify_ports:
         bad = []

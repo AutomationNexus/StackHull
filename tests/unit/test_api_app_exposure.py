@@ -131,6 +131,28 @@ def test_a_move_the_policy_refuses_is_a_422_on_exposure_and_queues_nothing(api, 
     assert queued(api) == []
 
 
+def test_a_certificate_consumer_cannot_go_internal_in_host_mode(api):
+    from stackhull.certs.store import CertStore
+
+    install(api, "adguard", "domain")
+    install(api, "sonarr", "domain")
+    with api.rt.db.transaction() as conn:
+        conn.execute(
+            "INSERT INTO certs(name, kind, status, version, domains_json, staging, updated_at)"
+            " VALUES ('stackhull.example.com', 'host', 'active', 1, ? , 0, '2026-10-01T00:00:00Z')",
+            (json.dumps(["stackhull.example.com"]),),
+        )
+    assert CertStore(api.rt).uses_host_certs()
+    o = {x["exposure"]: x for x in api.client().get(path("adguard")).json()["options"]}["internal"]
+    assert o["refusal_code"] == "cert_consumer" and "needs domain or LAN exposure" in o["refusal"]
+    r = put(api, "adguard", {"exposure": "internal", "acknowledge": ["adguard"]})
+    assert r.status_code == 422 and r.json()["code"] == "validation_error"
+    assert "certificate consumer needs domain or LAN exposure" in errors(r)["exposure"]
+    assert queued(api) == []
+    r = put(api, "sonarr", {"exposure": "internal", "acknowledge": ["sonarr"]})
+    assert r.status_code == 202, r.text
+
+
 def test_the_domain_needs_a_domain(api):
     install(api, "prometheus", "internal")
     api.rt.store.update("edge", {"domain": None, "domain_skipped": True}, actor="operator")

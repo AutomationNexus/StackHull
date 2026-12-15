@@ -80,7 +80,7 @@ def test_cutover_restarts_the_consumers_while_network_and_edge_are_held(x, monke
     monkeypatch.setattr(edge.swap, "_verify_ports", lambda ctx, name, m, expected, wait: [])
     real_get = x.rt.registry.get
     monkeypatch.setattr(x.rt.registry, "get",
-                        lambda aid: SimpleNamespace(id=aid) if aid in {"plexlike", "stalwart"} else real_get(aid))  # fmt: skip
+                        lambda aid: SimpleNamespace(id=aid, all_containers={}) if aid in {"plexlike", "stalwart"} else real_get(aid))  # fmt: skip
     with x.ctx.locked("network", "edge"):  # what migrate.apply holds for every non-pre-lock step
         s06_edge.do(x.env)
     assert x.consumers == ["plexlike", "stalwart"]  # the REAL swap._consumer/_unlocked ran

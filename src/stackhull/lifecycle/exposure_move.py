@@ -28,7 +28,7 @@ from stackhull.core import naming
 EXPOSURES = ("internal", "lan", "domain")
 SIGNIN_CS, SIGNIN_OWN, SIGNIN_NONE = naming.SIGNIN_PRODUCT, "own", "none"  # behind StackHull sign-in / the app's own login / no sign-in to speak of
 
-NOT_ALLOWED, NEEDS_DOMAIN, LAN_NO_LOGIN = "not_allowed", "needs_domain", "lan_no_login"
+NOT_ALLOWED, NEEDS_DOMAIN, LAN_NO_LOGIN, CERT_CONSUMER = "not_allowed", "needs_domain", "lan_no_login", "cert_consumer"
 
 
 class MoveRefused(ValueError):
@@ -59,11 +59,13 @@ class MovePlan:
         return self.exposure_from != self.exposure_to
 
 
-def refusal(m: Any, settings: Any, exposure_to: str) -> MoveRefused | None:
+def refusal(m: Any, settings: Any, exposure_to: str, *, host_certs: bool = False) -> MoveRefused | None:
     """Return why ``m`` cannot go to ``exposure_to`` whatever is acknowledged, or ``None``.
 
     The LAN rule is this module's own: it reads ``own_login`` and the web port, never an app id or the manifest's
-    ``exposure.allowed``, so it holds for an app whose manifest still lists ``lan``.
+    ``exposure.allowed``, so it holds for an app whose manifest still lists ``lan``. With per-host certificates
+    (``host_certs``) a certificate consumer's certificate exists only while the app is on ``domain`` or ``lan``:
+    moving it to ``internal`` would withdraw the certificate it mounts (and the render would refuse it).
     """
     if exposure_to not in EXPOSURES or exposure_to not in m.exposure.allowed:
         return MoveRefused(NOT_ALLOWED, f"{m.name}: exposure {exposure_to!r} is not allowed "
@@ -73,6 +75,9 @@ def refusal(m: Any, settings: Any, exposure_to: str) -> MoveRefused | None:
     if exposure_to == "lan" and m.http_port and not m.own_login:
         return MoveRefused(LAN_NO_LOGIN, f"{m.name} has no login of its own, and a LAN port skips the StackHull "
                            "sign-in: put it on your domain, or keep it internal.")  # fmt: skip
+    if exposure_to == "internal" and host_certs and "certs" in m.capabilities:
+        return MoveRefused(CERT_CONSUMER, f"{m.name} uses a certificate of its own: a certificate consumer needs "
+                           "domain or LAN exposure, not internal.")  # fmt: skip
     return None
 
 
@@ -116,7 +121,7 @@ def _signin(m: Any, exposure_to: str, auth: str) -> str:
     return SIGNIN_OWN if exposure_to == "lan" and m.own_login else SIGNIN_NONE
 
 
-def plan(m: Any, settings: Any, rec: Any, exposure_to: str) -> MovePlan:
+def plan(m: Any, settings: Any, rec: Any, exposure_to: str, *, host_certs: bool = False) -> MovePlan:
     """Return the move of the installed app ``rec`` to ``exposure_to``; raises ``MoveRefused``.
 
     Moving to the exposure the app has is a no-op plan (nothing refused, no risk, the mode unchanged), so the row
@@ -125,7 +130,7 @@ def plan(m: Any, settings: Any, rec: Any, exposure_to: str) -> MovePlan:
     stored = m.effective_auth_mode(rec.auth_mode)
     if exposure_to == rec.exposure:
         return MovePlan(m.id, rec.exposure, rec.exposure, stored, stored, (), _signin(m, rec.exposure, stored))
-    if (why := refusal(m, settings, exposure_to)) is not None:
+    if (why := refusal(m, settings, exposure_to, host_certs=host_certs)) is not None:
         raise why
     auth = _legal_auth(m, _auth_to(m, rec.exposure, stored, exposure_to))
     ports = exposure_default.internal_ports(m, getattr(rec, "options", None), settings, exposure_to)
@@ -209,9 +214,11 @@ def view(rt: Any, m: Any, rec: Any) -> dict[str, Any]:
     says which ports it publishes and which of the current ones it would close, so a move to ``internal``
     shows the closed ports before the operator acknowledges them; the top level lists the grandfathered ports.
     """
+    from stackhull.certs.store import CertStore  # certs.store imports lifecycle modules: function-local
     from stackhull.lifecycle import alloc  # status (imported here) imports alloc
 
     stored = m.effective_auth_mode(rec.auth_mode)
+    host_certs = CertStore(rt).uses_host_certs()
     current = alloc.save_rows(rt.db, m.id)["ports"]
     legacy = bool(getattr(rec, "publish_legacy", False))
     shown = [e for e in EXPOSURES if e in m.exposure.allowed or e == rec.exposure]
@@ -222,7 +229,7 @@ def view(rt: Any, m: Any, rec: Any) -> dict[str, Any]:
                                "risks": [], "messages": {}, "url": None, "lan_port": None,
                                "published": [], "would_close": []}  # fmt: skip
         try:
-            move = plan(m, rt.settings, rec, exposure)
+            move = plan(m, rt.settings, rec, exposure, host_certs=host_certs)
         except MoveRefused as exc:
             out.update(refusal=str(exc), refusal_code=exc.code)
         else:

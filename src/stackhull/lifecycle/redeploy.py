@@ -955,7 +955,7 @@ def redeploy_app(
     ctx: JobContext, app_id: str, *, installing: bool = False, timeout: float | None = None,
     attach_cert: bool = False, pre_up: Callable[[JobContext], None] | None = None,
     images: Mapping[str, Mapping[str, Any]] | None = None, network_override: str | None = None,
-    force_recreate: bool = False,
+    force_recreate: bool = False, create_only: bool = False,
 ) -> None:
     """Re-render with the active digests, ``up -d``, gate, then record (install steps 6-8, 11).
 
@@ -967,11 +967,16 @@ def redeploy_app(
     one run resolve ``stack_net.app_network`` as its stack network while the ledger row is still ``pending``.
     ``force_recreate`` (after ``hull-observe`` was recreated under the same name) recreates every service even
     when the render is unchanged: a container still references the removed network's id, and Compose keeps it.
+    ``create_only`` re-renders and creates (never starts) the containers of a stopped app via
+    ``create_stopped``: a cert swap queued it so the stopped app mounts the right certificate when started.
 
     With ``installing`` the app need not be installed yet, always runs up and the gate, and is
     marked installed when the gate passes. A consumer's certificate is attached after the record
     (install, or ``attach_cert`` for an app just added to ``certs.consumers``).
     """
+    if create_only:
+        create_stopped(ctx, app_id, network_override=network_override)
+        return
     if network_override is not None:  # one override for the whole run: render, allocation, hooks, shared tunnel
         with stack_net.moving(app_id, network_override):
             redeploy_app(ctx, app_id, installing=installing, timeout=timeout, attach_cert=attach_cert,
@@ -1198,7 +1203,9 @@ def _alloc_lock(params: dict[str, Any], runtime: Any) -> list[str]:
 
 register_kind(
     "app.redeploy",
-    lambda ctx, p: redeploy_app(ctx, p["app"], attach_cert=bool(p.get("attach_cert"))),
+    lambda ctx, p: redeploy_app(
+        ctx, p["app"], attach_cert=bool(p.get("attach_cert")), create_only=bool(p.get("create_only"))
+    ),
     locks=_alloc_lock,
 )
 def _start_lock(params: dict[str, Any], runtime: Any) -> list[str]:

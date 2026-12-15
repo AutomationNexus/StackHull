@@ -5128,6 +5128,12 @@ export interface components {
             days_left: number | null;
             /** Issuer */
             issuer: string | null;
+            /**
+             * Kind
+             * @default named
+             * @enum {string}
+             */
+            kind: "named" | "host";
             /** Last Error */
             last_error: string | null;
             /** Name */
@@ -6691,7 +6697,7 @@ export interface components {
             /** Refusal */
             refusal?: string | null;
             /** Refusal Code */
-            refusal_code?: ("not_allowed" | "needs_domain" | "lan_no_login") | null;
+            refusal_code?: ("not_allowed" | "needs_domain" | "lan_no_login" | "cert_consumer") | null;
             /**
              * Risks
              * @default []

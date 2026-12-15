@@ -9,7 +9,9 @@ options, AdGuard's ``hook.adguard.tls`` row and its stored ``AdGuardHome.yaml``)
 
 1. the challenge must be ``dns01_cloudflare``; under http-01 (or none) nothing happens and the doctor says so
    (the challenge is never flipped);
-2. ``certs.wildcard`` is turned on and the default certificate is queued (``certs.jobs.queue_issue``);
+2. the AdGuard certificate is queued (``certs.jobs.queue_issue``): with per-host certificates that is
+   the AdGuard host certificate, which carries ``*.<adguard host>``; a legacy host without host rows
+   turns ``certs.wildcard`` on and queues the default certificate instead;
 3. adguard is added to ``certs.consumers`` (``swap.validate_consumers`` and ``swap.queue_membership``, the same
    steps as the settings route), which redeploys it with the certificate mounted;
 4. AdGuard's own ``valid_pair`` is awaited: the newest ``hook.adguard.tls`` row must be ok, enabled and cover
@@ -44,11 +46,11 @@ from typing import Any
 
 from stackhull.certs import jobs as cert_jobs
 from stackhull.certs import swap
-from stackhull.certs.store import DEFAULT
+from stackhull.certs.store import DEFAULT, CertStore
 from stackhull.core import activity
 from stackhull.core.checks import CheckContext, CheckResult, register_check
 from stackhull.core.jobs import JobConflict, JobContext, JobEvent, register_kind
-from stackhull.lifecycle import options, records
+from stackhull.lifecycle import edge, options, records
 from stackhull.links.formats import yaml_load
 from stackhull.render.compose import config_dir
 
@@ -232,6 +234,16 @@ def _waiting_since(rt: Any, done: dict[str, Any], step: str, mark: int) -> str |
 # -- the sequence ---------------------------------------------------------------------------------------------
 
 
+def _host_cert(rt: Any, store: CertStore, dom: str) -> str:
+    """Return the AdGuard host certificate's name when that row exists (host mode), else ``default``."""
+    try:
+        name = f"{rt.registry.get(APP).http_host}.{dom}"
+    except Exception:
+        return DEFAULT
+    row = store.row(name)
+    return name if row is not None and row.get("kind") == "host" else DEFAULT
+
+
 def reconcile(rt: Any, log_line: Callable[[str], None] = log.info) -> str:
     """Advance the sequence by what is possible now; return the state name (also the doctor's)."""
     rec = records.get_app(rt.db, APP)
@@ -261,17 +273,30 @@ def reconcile(rt: Any, log_line: Callable[[str], None] = log.info) -> str:
         log_line(f"adguard: automatic DoT/DoQ stopped ({reason}); StackHull leaves it to the operator")
         return "stopped"
 
-    if not s.certs.wildcard:
-        if WILDCARD in done:
-            return stop("wildcard_off")
-        rt.store.update("certs", {"wildcard": True}, actor=ACTOR)
-        _audit(rt, WILDCARD, {"wildcard": True})
-        log_line("adguard: wildcard certificate turned on for DoT/DoQ ClientIDs")
-    if cert_jobs.needs_issue(rt, DEFAULT) is not None:
-        if cert_jobs.in_backoff(rt, DEFAULT):
+    store = CertStore(rt)
+    if store.sync_hosts():  # per-host rows follow the installed apps; no-op without edge.domain
+        edge.trigger_apply(rt)
+    cert_name = _host_cert(rt, store, s.edge.domain)
+    if cert_name == DEFAULT:
+        if not s.certs.wildcard:
+            if WILDCARD in done:
+                return stop("wildcard_off")
+            rt.store.update("certs", {"wildcard": True}, actor=ACTOR)
+            _audit(rt, WILDCARD, {"wildcard": True})
+            log_line("adguard: wildcard certificate turned on for DoT/DoQ ClientIDs")
+        if cert_jobs.needs_issue(rt, DEFAULT) is not None:
+            if cert_jobs.in_backoff(rt, DEFAULT):
+                return "issue_backoff"
+            cert_jobs.queue_issue(rt, DEFAULT, ACTOR, when_due=True)
+            log_line("adguard: waiting for the wildcard certificate")
+            return "issuing"
+    elif cert_jobs.needs_issue(rt, cert_name) is not None:
+        if cert_jobs.in_backoff(rt, cert_name):
             return "issue_backoff"
-        cert_jobs.queue_issue(rt, DEFAULT, ACTOR, when_due=True)
-        log_line("adguard: waiting for the wildcard certificate")
+        if WILDCARD not in done:  # the wait starts once; the doctor ages this marker
+            _audit(rt, WILDCARD, {"cert": cert_name})
+        cert_jobs.queue_issue(rt, cert_name, ACTOR, when_due=True)
+        log_line(f"adguard: waiting for the certificate {cert_name}")
         return "issuing"
     consumers = list(rt.settings.certs.consumers)
     if APP not in consumers:
@@ -279,7 +304,7 @@ def reconcile(rt: Any, log_line: Callable[[str], None] = log.info) -> str:
             return stop("consumer_removed")
         after = [*consumers, APP]
         try:
-            swap.validate_consumers(rt, after)
+            swap.validate_consumers(rt, after, before=consumers)
         except ValueError as exc:
             log_line(f"adguard: cannot become a certificate consumer yet: {exc}")
             return "consumer_blocked"
@@ -397,9 +422,22 @@ NOTES = {
 }  # fmt: skip
 
 
+def _adguard_cert(ctx: Any) -> str:
+    """Return the AdGuard host certificate's name when that row exists, else ``default``."""
+    try:
+        dom = ctx.settings.edge.domain
+        if not dom:
+            return DEFAULT
+        name = f"{ctx.registry.get(APP).http_host}.{dom}"
+        row = ctx.db.connection().execute("SELECT kind FROM certs WHERE name=?", (name,)).fetchone()
+        return name if row is not None and row["kind"] == "host" else DEFAULT
+    except Exception:  # the doctor only reads; no db/registry means the legacy default
+        return DEFAULT
+
+
 def _needs_issue(ctx: Any) -> bool:
     try:
-        return cert_jobs.needs_issue(ctx, DEFAULT) is not None
+        return cert_jobs.needs_issue(ctx, _adguard_cert(ctx)) is not None
     except Exception:  # the doctor only reads
         return False
 
@@ -424,7 +462,7 @@ def check_adguard_dot(ctx: CheckContext) -> CheckResult | None:
         state = "http01"
     elif BLOCKED in done:
         state = "blocked"
-    elif s.certs.wildcard and cert_jobs.in_backoff(ctx, DEFAULT):
+    elif cert_jobs.in_backoff(ctx, _adguard_cert(ctx)):
         state = "issue_backoff"
     elif APP in s.certs.consumers:
         if _tls_ready(ctx, mark):
@@ -437,7 +475,7 @@ def check_adguard_dot(ctx: CheckContext) -> CheckResult | None:
                 state = "allowlist" if got[1] < 1 else ""
         else:
             state = "tls_pending" if _older(_waiting_since(ctx, done, CONSUMER, mark), STALE_S) else ""
-    elif s.certs.wildcard and _needs_issue(ctx) and _older(_waiting_since(ctx, done, WILDCARD, mark), STALE_S):
+    elif _needs_issue(ctx) and _older(_waiting_since(ctx, done, WILDCARD, mark), STALE_S):
         state = "issuing"
     else:
         state = ""

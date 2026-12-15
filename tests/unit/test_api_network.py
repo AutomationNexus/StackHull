@@ -278,6 +278,9 @@ def activity_rows(api):
 
 def test_the_daemon_start_backfills_installed_apps_once(api, monkeypatch):
     monkeypatch.setattr("stackhull.lifecycle.segment._submit", lambda rt, source: None)  # not the migration
+    # the per-host certificate migration would queue an edge.apply at the first start (cancelled at
+    # shutdown, then recovered); not under test here
+    monkeypatch.setattr("stackhull.lifecycle.edge.trigger_apply", lambda rt, **k: None)
     installed_with_container(api)
     with TestClient(create_app(api.rt), base_url="http://127.0.0.1:8800") as client:
         assert client.get("/api/health").status_code == 200

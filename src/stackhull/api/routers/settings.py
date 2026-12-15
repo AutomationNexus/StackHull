@@ -260,7 +260,7 @@ def _routes(group: str) -> None:
         before = list(rt.settings.certs.consumers)
         if group == "certs" and "consumers" in patch:  # needs the registry and the certs table
             try:
-                swap.validate_consumers(rt, patch["consumers"])
+                swap.validate_consumers(rt, patch["consumers"], before=before)
             except ValueError as exc:
                 raise ApiError(ErrorCode.VALIDATION_ERROR, f"invalid certs settings: {exc}") from None
         if group == "edge":

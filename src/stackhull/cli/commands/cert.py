@@ -88,8 +88,8 @@ def cert(client: LocalClient, a: Any) -> int:
         return 0
     for r in rows or [{"name": "default", "status": "none", "staging": None, "not_after": None,
                        "issuer": None, "needs_issue": True}]:  # fmt: skip
-        say(f"{r['name']:<10} {r['status']:<8} staging={r['staging']} not_after={r['not_after']} "
-            f"needs_issue={r['needs_issue']} issuer={r['issuer']}")
+        say(f"{r['name']:<10} {r['status']:<8} kind={r.get('kind') or 'named'} staging={r['staging']} "
+            f"not_after={r['not_after']} needs_issue={r['needs_issue']} issuer={r['issuer']}")
         if r.get("last_error"):  # an active certificate can carry the last failed attempt
             say(f"{'':<10} last_error: {r['last_error']}")
     return 0

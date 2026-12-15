@@ -139,28 +139,55 @@ def test_manual_other_kinds_apex_and_disabled(rt):
     assert by(res, f"off.{Z}") == []
 
 
-def test_wildcard_only_with_adguard_853(rt):
+def test_no_zone_wildcard_and_the_nested_record_needs_adguard_domain_and_dns01(rt):
     assert by(desired.desired_records(rt, facts()), f"*.{Z}") == []
     install(rt, "adguard", exposure="domain")
     assert by(desired.desired_records(rt, facts()), f"*.{Z}") == []  # installed, 853 not bound
+    assert by(desired.desired_records(rt, facts()), f"*.adguard.{Z}") == []
     bind(rt, "adguard", "main", 853)
     res = desired.desired_records(rt, facts(nat4={(443, "tcp"): "ok", (853, "tcp"): "ok"}))
-    assert by(res, f"*.{Z}") == [("A", V4), ("AAAA", A6)]
-    assert {r.source for r in res.records if r.name == f"*.{Z}"} == {"wildcard"}
+    # HTTP-01 cannot validate a wildcard: no nested record and no zone-wide wildcard
+    assert by(res, f"*.{Z}") == []
+    assert by(res, f"*.adguard.{Z}") == []
+    rt.store.update("certs", {"challenge": "dns01_cloudflare"}, actor="operator")
+    res = desired.desired_records(rt, facts(nat4={(443, "tcp"): "ok", (853, "tcp"): "ok"}))
+    assert by(res, f"*.{Z}") == []  # no zone-wide wildcard record: every host is explicit
     # the nested wildcard the DoT/DoQ client names need, under the same proof
     assert by(res, f"*.adguard.{Z}") == [("A", V4), ("AAAA", A6)]
     assert {r.source for r in res.records if r.name == f"*.adguard.{Z}"} == {"wildcard"}
     res = desired.desired_records(rt, facts(nat4={(443, "tcp"): "ok"}))
-    assert f"*.{Z}" in res.unknown_a and by(res, f"*.{Z}") == [("AAAA", A6)]
-    assert f"*.adguard.{Z}" in res.unknown_a and by(res, f"*.adguard.{Z}") == [("AAAA", A6)]
+    assert f"*.{Z}" not in res.unknown_a and by(res, f"*.{Z}") == []
+    # the nested name resolves like the AdGuard host: its A follows the HTTPS proof, not 853
+    assert by(res, f"*.adguard.{Z}") == [("A", V4), ("AAAA", A6)]
+    assert by(desired.desired_records(rt, facts(v6=None, nat4={(443, "tcp"): "ok"})), f"*.adguard.{Z}") == [("A", V4)]
+
+
+def test_the_legacy_flat_wildcard_is_kept_while_the_shared_certificate_row_exists(rt):
+    from datetime import UTC, datetime
+
+    install(rt, "adguard", exposure="domain")
+    bind(rt, "adguard", "main", 853)
+    rt.store.update("certs", {"challenge": "dns01_cloudflare", "wildcard": True}, actor="operator")
+    assert by(desired.desired_records(rt, facts()), f"*.{Z}") == []  # no shared certificate row yet
+    with rt.db.transaction() as conn:
+        conn.execute(
+            "INSERT INTO certs(name, kind, status, staging, updated_at) VALUES ('default', 'named', 'active', 0, ?)",
+            (datetime.now(UTC).isoformat(),),
+        )
+    res = desired.desired_records(rt, facts(nat4={(443, "tcp"): "ok", (853, "tcp"): "ok"}))
+    assert by(res, f"*.{Z}") == [("A", V4), ("AAAA", A6)]  # legacy clients keep resolving across the upgrade
+    assert by(res, f"*.adguard.{Z}") == [("A", V4), ("AAAA", A6)]
+    with rt.db.transaction() as conn:
+        conn.execute("DELETE FROM certs WHERE name='default'")
+    assert by(desired.desired_records(rt, facts()), f"*.{Z}") == []  # retired: removed as undesired
 
 
 def test_the_nested_client_record_only_for_domain_exposure(rt):
-    # the nested wildcard mirrors the certificate's domain-only gate; the flat one is older and blind to it
+    # the nested wildcard mirrors the certificate's domain-only gate
     install(rt, "adguard", exposure="lan")
     bind(rt, "adguard", "main", 853)
     res = desired.desired_records(rt, facts(nat4={(443, "tcp"): "ok", (853, "tcp"): "ok"}))
-    assert by(res, f"*.{Z}") == [("A", V4), ("AAAA", A6)]
+    assert by(res, f"*.{Z}") == []
     assert by(res, f"*.adguard.{Z}") == []
 
 
@@ -254,3 +281,15 @@ def test_a_name_moving_from_app_to_group_source_is_an_update_never_delete_and_cr
     assert live
     items = [i for i in build_plan(want, live, zone=Z).items if i.record.name == name]
     assert items and {i.action for i in items} == {"update"}
+
+
+def test_a_fresh_dns01_adguard_install_gets_the_nested_record_before_853_is_bound(rt):
+    # the nested SAN is in desired_hosts as soon as DNS-01 is on: its record must exist before the
+    # certificate can be issued (binding 853 comes only after the certificate serves).
+    rt.store.update("certs", {"challenge": "dns01_cloudflare"}, actor="operator")
+    install(rt, "adguard", exposure="domain")
+    res = desired.desired_records(rt, facts())
+    assert by(res, f"*.adguard.{Z}") == [("A", V4), ("AAAA", A6)]
+    assert by(res, f"*.{Z}") == []
+    # an IPv4-only host still gets the A record before 853 is bound (the first-issue deadlock)
+    assert by(desired.desired_records(rt, facts(v6=None)), f"*.adguard.{Z}") == [("A", V4)]

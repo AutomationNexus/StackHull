@@ -63,13 +63,18 @@ def required_names(rt: Any, name: str = DEFAULT) -> tuple[str, ...]:
 def needs_issue(rt: Any, name: str = DEFAULT, now: datetime | None = None) -> str | None:
     """Return why certificate ``name`` must be (re)issued, or None when it is fine."""
     s = rt.settings
-    spec = CertStore(rt).spec(name)
-    if name == DEFAULT and not s.edge.domain:
-        return None  # it follows edge.domain; without one there is nothing to ask for
-    if not spec.base_domain:
-        return f"{name} has no base domain"
     store = CertStore(rt)
     row = store.row(name)
+    if name == DEFAULT:
+        if not s.edge.domain:
+            return None  # it follows edge.domain; without one there is nothing to ask for
+        if store.uses_host_certs() and row is None:
+            return None  # per-host mode and the legacy default row is retired (deleted)
+    if row is not None and row["kind"] == "host" and not s.edge.domain:
+        return None  # a host certificate follows edge.domain
+    spec = store.spec(name)
+    if not spec.base_domain:
+        return f"{name} has no base domain"
     if store.active(name) is None or row is None:
         return "no certificate is referenced"
     left = datetime.fromisoformat(row["not_after"].replace("Z", "+00:00")) - (now or datetime.now(UTC))
@@ -151,6 +156,8 @@ def daily_check(rt: Any) -> int | None:
         log.info("certificate %s serves a valid version; status restored to active", name)
     queued = None
     store = CertStore(rt)
+    if store.sync_hosts():  # per-host rows follow the installed apps, panel and routes
+        edge.trigger_apply(rt)
     for name in all_names(rt):
         if not required_names(rt, name):
             continue
@@ -179,15 +186,44 @@ def start_staged_issues(rt: Any) -> None:
 def on_edge_applied(rt: Any) -> None:
     """Post-apply hook (daemon only): every certificate that misses an installed host queues an issue."""
     runner = getattr(rt, "runner", None)
-    if runner is None or not runner.accepting or not rt.settings.certs.challenge:
+    if runner is None or not runner.accepting:
         return
     store = CertStore(rt)
+    before = store.active_all()  # only issued certificates change _tls.yml, so only they re-queue an apply
+    if store.sync_hosts() and store.active_all() != before:  # rows follow the edge even without a challenge
+        if rt.settings.edge.domain:
+            edge.trigger_apply(rt)  # re-render so _tls.yml lists the new host certificates
+        else:  # the domain was cleared: re-render so _tls.yml drops the removed host certificates
+            runner.submit("edge.apply", {}, actor="system")
+    if not rt.settings.certs.challenge:
+        return
+    active = store.active_all()
+    if not active and not before and not store.ever_issued():
+        # the very first certificate of a fresh install is the operator's choice (wizard, settings,
+        # daily check); once one was ever issued, new rows (a re-set or re-changed domain) are queued
+        return
     for name in sorted(r["name"] for r in store.rows()):  # deterministic: a deadlock is not a style issue
         row = store.row(name)
-        if in_backoff(rt, name) or not row or row["version"] <= 0:
-            continue  # the first certificate is the operator's choice (wizard, settings, daily check)
+        if in_backoff(rt, name) or not row:
+            continue
+        if row["kind"] == "named" and row["version"] <= 0:
+            continue  # operator-created named certs: no auto issue
         if any(not covers(json.loads(row["domains_json"]), n) for n in required_names(rt, name)):
             queue_issue(rt, name, "system", when_due=True)
+
+
+def start_host_migration(rt: Any) -> None:
+    """Startup hook: create the per-host rows and queue the edge apply that renders them.
+
+    The apply's ``on_edge_applied`` hook then queues the certificates the host needs; the legacy
+    ``default`` row stays as fallback until every host certificate serves.
+    """
+    try:
+        store = CertStore(rt)
+        if store.sync_hosts():
+            edge.trigger_apply(rt)
+    except Exception:
+        log.exception("queueing the per-host certificate migration failed")
 
 
 class _Uncancellable:
@@ -212,6 +248,21 @@ def _locked(ctx: JobContext) -> Any:
                    paths=ctx.runtime.paths)  # fmt: skip
 
 
+def _row_kind(name: str) -> str:
+    """Return the row kind a fresh insert uses: a host certificate is named by its FQDN."""
+    return "host" if "." in name else "named"
+
+
+def _wanted(rt: Any, name: str) -> bool:
+    """Whether ``name`` is still a wanted certificate (``CertStore.wanted``).
+
+    A queued or running issue for a host whose app was uninstalled (or moved off the domain), even
+    while its removed row is still in the table until the edge apply syncs, or for the retired
+    legacy ``default``, must not re-insert a row or emit ``cert_failed`` for it.
+    """
+    return CertStore(rt).wanted(name)
+
+
 def _record_failure(ctx: JobContext, name: str, exc: Exception) -> None:
     """Record the failure and leave the notify seam; a row still serving a valid version stays active.
 
@@ -219,15 +270,19 @@ def _record_failure(ctx: JobContext, name: str, exc: Exception) -> None:
     ``last_error`` and ``last_attempt_at`` are written in both cases, so the status route, ``hull cert
     status`` and the backoff (``in_backoff``) see the failure.
     """
+    if not _wanted(ctx.runtime, name):
+        ctx.log(f"{name} is no longer wanted: the failure is not recorded and no row is written")
+        return
     error = redact(f"{type(exc).__name__}: {exc}")[:500]
     with ctx.runtime.db.transaction() as conn:
         row = conn.execute("SELECT * FROM certs WHERE name=?", (name,)).fetchone()
         status = "active" if serving(dict(row) if row else None) else "failed"
         conn.execute(
-            "INSERT INTO certs(name, status, last_error, last_attempt_at, updated_at) VALUES (?,?,?,?,?)"
-            " ON CONFLICT(name) DO UPDATE SET status=excluded.status, last_error=excluded.last_error,"
+            "INSERT INTO certs(name, kind, status, last_error, last_attempt_at, updated_at)"
+            " VALUES (?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET kind=excluded.kind,"
+            " status=excluded.status, last_error=excluded.last_error,"
             " last_attempt_at=excluded.last_attempt_at, updated_at=excluded.updated_at",
-            (name, status, error, now_iso(), now_iso()),
+            (name, _row_kind(name), status, error, now_iso(), now_iso()),
         )  # fmt: skip
     ctx.emitted.add("cert_failed")  # this event replaces the generic job_failed
     try:
@@ -238,12 +293,15 @@ def _record_failure(ctx: JobContext, name: str, exc: Exception) -> None:
 
 def _mark_attempt(rt: Any, name: str) -> None:
     """Record an unfinished attempt (``UNFINISHED``) before lego runs; the row's status is left as it is."""
+    if not _wanted(rt, name):
+        return
     with rt.db.transaction() as conn:
         conn.execute(
-            "INSERT INTO certs(name, status, last_error, last_attempt_at, updated_at) VALUES (?,'pending',?,?,?)"
-            " ON CONFLICT(name) DO UPDATE SET last_error=excluded.last_error,"
-            " last_attempt_at=excluded.last_attempt_at, updated_at=excluded.updated_at",
-            (name, UNFINISHED, now_iso(), now_iso()),
+            "INSERT INTO certs(name, kind, status, last_error, last_attempt_at, updated_at)"
+            " VALUES (?,?,'pending',?,?,?) ON CONFLICT(name) DO UPDATE SET kind=excluded.kind,"
+            " last_error=excluded.last_error, last_attempt_at=excluded.last_attempt_at,"
+            " updated_at=excluded.updated_at",
+            (name, _row_kind(name), UNFINISHED, now_iso(), now_iso()),
         )  # fmt: skip
 
 
@@ -356,6 +414,12 @@ def issue(ctx: JobContext, params: dict[str, Any]) -> None:
     lego, even by a ``when_due`` job: nothing is spent by finishing it.
     """
     name = params.get("name", DEFAULT)
+    if name == DEFAULT and CertStore(ctx.runtime).default_retired():
+        ctx.log("the legacy default certificate is retired: host certificates are renewed on their own")
+        return
+    if not _wanted(ctx.runtime, name):
+        ctx.log(f"{name} is no longer wanted: nothing to issue")
+        return
     try:
         staged = _staged(ctx, name)
     except Exception as exc:  # the staged-bundle check itself failed: recorded like any failed issue
@@ -409,6 +473,10 @@ def _issue(ctx: JobContext, name: str, staged: tuple[StagedBundle, BundleInfo] |
             return
         try:
             n = swap.run(_Uncancellable(ctx), name, fullchain, key_bytes, names)
+        except swap.SwapDiscarded as gone:
+            ctx.log(str(gone))
+            store.clear_issued(name)
+            return
         except CertError:
             store.clear_issued(name)  # the bundle itself is bad: the next issue orders afresh
             raise
@@ -431,7 +499,7 @@ def _order(ctx: JobContext, name: str, names: tuple[str, ...]) -> tuple[bytes, b
     s = rt.settings
     spec = store.spec(name)
     ctx.step("check DNS")
-    results = dns_preflight(rt, names)
+    results = dns_preflight(rt, names, challenge=spec.challenge, provider_ref=spec.provider_ref)
     for r in results:
         ctx.log(f"{r.status}: {r.summary}")
     if failed := [r.summary for r in results if r.status == "fail"]:

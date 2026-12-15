@@ -30,6 +30,7 @@ class CertOut(BaseModel):
     """One ``certs`` row, as the operator reads it."""
 
     name: str
+    kind: Literal["named", "host"] = "named"
     names: list[str]
     base_domain: str | None
     wildcard: bool
@@ -103,6 +104,7 @@ def _row(r: dict[str, Any]) -> dict[str, Any]:
         left = (datetime.fromisoformat(r["not_after"].replace("Z", "+00:00")) - datetime.now(UTC)).days
     return {**{k: r[k] for k in ("name", "base_domain", "challenge", "issuer", "serial", "not_after",
                                  "version", "status", "last_error")},  # fmt: skip
+            "kind": r.get("kind") or "named",
             "names": json.loads(r["domains_json"]), "wildcard": bool(r["wildcard"]),
             "staging": bool(r["staging"]), "days_left": left}
 
@@ -119,6 +121,8 @@ def _require_cert(store: CertStore, name: str) -> None:
 
 def _cert_out(store: CertStore, row: dict[str, Any]) -> dict[str, Any]:
     out = _row(row)
+    if out["kind"] == "host":
+        return out  # per-host rows carry no scope of their own: they follow edge.domain and certs.challenge
     spec = store.spec(row["name"])
     out["base_domain"], out["wildcard"] = spec.base_domain, spec.wildcard
     return out
@@ -155,8 +159,14 @@ def cert_status(request: Request, rt: Runtime) -> dict[str, Any]:
 @router.post("/certs/preflight", response_model=list[CheckOut])
 def preflight(rt: Runtime, name: str = DEFAULT) -> list[dict[str, Any]]:
     """Run the DNS preflight for an existing certificate."""
-    _require_cert(CertStore(rt), name)
-    results = dns_preflight(rt, jobs.required_names(rt, name))
+    store = CertStore(rt)
+    _require_cert(store, name)
+    if name == DEFAULT and store.uses_host_certs():  # per-host mode: default asks for every host name
+        names = tuple(sorted({n for sans in store.desired_hosts().values() for n in sans}))
+    else:
+        names = jobs.required_names(rt, name)
+    spec = store.spec(name)
+    results = dns_preflight(rt, names, challenge=spec.challenge, provider_ref=spec.provider_ref)
     return [{"id": r.id, "status": r.status, "summary": r.summary, "hint": r.hint, "data": r.data}
             for r in results]  # fmt: skip
 
@@ -165,9 +175,25 @@ def preflight(rt: Runtime, name: str = DEFAULT) -> list[dict[str, Any]]:
 def issue(response: Response, rt: Runtime, body: IssueBody | None = None) -> dict[str, int]:
     """Queue the issue job, or return the queued one's id."""
     name = (body or IssueBody()).name
-    _require_cert(CertStore(rt), name)
-    if name == DEFAULT and not rt.settings.edge.domain:
+    store = CertStore(rt)
+    if name != DEFAULT:
+        _require_cert(store, name)
+        return accepted(response, jobs.queue_issue(rt, name, "operator"))
+    if not rt.settings.edge.domain:
         raise ApiError(ErrorCode.CONFLICT, "edge.domain is not set")
+    if store.sync_hosts():
+        edge.trigger_apply(rt)
+    if store.uses_host_certs():
+        host_names = sorted(r["name"] for r in store.rows() if r.get("kind") == "host")
+        candidates = [n for n in host_names if jobs.needs_issue(rt, n) is not None]
+        if not candidates:
+            panel = f"{rt.settings.edge.panel_host}.{rt.settings.edge.domain}"
+            candidates = [panel if panel in host_names else host_names[0]]
+        if candidates:
+            first = jobs.queue_issue(rt, candidates[0], "operator")
+            for n in candidates[1:]:
+                jobs.queue_issue(rt, n, "operator")
+            return accepted(response, first)
     return accepted(response, jobs.queue_issue(rt, name, "operator"))
 
 
@@ -182,6 +208,9 @@ def put_token(body: TokenBody, rt: Runtime, name: str | None = None) -> None:
         _require_cert(store, name)
         if name == DEFAULT:
             raise ApiError(ErrorCode.VALIDATION_ERROR, "default uses the shared Cloudflare token")
+        if (row := store.row(name)) is not None and row.get("kind") == "host":
+            raise ApiError(ErrorCode.VALIDATION_ERROR,
+                           f"{name} is a host certificate and uses the shared Cloudflare token")  # fmt: skip
     secret_name = f"{TOKEN_SECRET}.{name}" if name else TOKEN_SECRET
     try:
         rt.secrets.set(secret_name, body.token, kind="token")
@@ -218,7 +247,7 @@ def delete_cert(name: str, rt: Runtime) -> None:
         CertStore(rt).remove(name)
     except (CertError, ValueError) as exc:
         message = str(exc)
-        conflict = name == DEFAULT or "still assigned" in message
+        conflict = name == DEFAULT or "still assigned" in message or "host certificate" in message
         if "does not exist" in message:
             raise ApiError(ErrorCode.NOT_FOUND, message) from exc
         raise _store_error(exc, conflict=conflict) from exc
@@ -291,11 +320,15 @@ def renew(name: str, response: Response, rt: Runtime, body: RenewBody | None = N
     """Queue an issue when one is due (or ``force``); otherwise say how long the certificate has left."""
     store = CertStore(rt)
     _require_cert(store, name)
+    if name == DEFAULT and store.default_retired():
+        return {"job_id": None, "message": "default is retired: host certificates are renewed on their own"}
     if name == DEFAULT and not rt.settings.edge.domain:
         raise ApiError(ErrorCode.CONFLICT, "edge.domain is not set")
     reason = jobs.needs_issue(rt, name)
     if reason is None and not (body and body.force):
         row = store.row(name)
+        if row is None:  # the legacy default is retired: host certificates are renewed on their own
+            return {"job_id": None, "message": f"{name} has no certificate row; nothing is due"}
         left = _row(dict(row))["days_left"]
         return {"job_id": None, "message": f"not due ({left} days left)"}
     response.status_code = 202

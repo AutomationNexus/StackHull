@@ -209,7 +209,7 @@ class ExposureOptionOut(BaseModel):
     exposure: str
     current: bool
     refusal: str | None = None  # why the app cannot go here, whatever is acknowledged (a sentence the panel shows as it is)
-    refusal_code: Literal["not_allowed", "needs_domain", "lan_no_login"] | None = None
+    refusal_code: Literal["not_allowed", "needs_domain", "lan_no_login", "cert_consumer"] | None = None
     auth_mode: str  # the mode the app has there
     signin: Literal[naming.SIGNIN_PRODUCT, "own", "none"]  # StackHull sign-in / the app's own login / none to speak of
     risks: list[exposure_default.LanRisk] = []  # to acknowledge before the move
@@ -266,8 +266,10 @@ def put_exposure(app_id: str, body: ExposureIn, rt: Runtime, response: Response)
     m = _manifest(rt, app_id)
     require_no_update(rt, app_id)
     rec = _installed(rt, app_id)
+    from stackhull.certs.store import CertStore  # certs.store imports lifecycle modules: function-local
+
     try:
-        move = exposure_move.plan(m, rt.settings, rec, body.exposure)
+        move = exposure_move.plan(m, rt.settings, rec, body.exposure, host_certs=CertStore(rt).uses_host_certs())
     except exposure_move.MoveRefused as exc:
         raise field_errors({"exposure": [str(exc)]}, "invalid exposure") from None
     if not move.changed:

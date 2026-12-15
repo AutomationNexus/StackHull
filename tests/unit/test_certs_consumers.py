@@ -156,3 +156,93 @@ def test_validate_refuses_a_pending_row_even_with_a_valid_version(rt):
         conn.execute("UPDATE certs SET status='pending'")
     with pytest.raises(ValueError, match="issue a certificate first"):
         swap.validate_consumers(rt, ["plexlike"])
+
+
+def _mounts(rt, container):
+    rt.docker.containers[container].inspect_extra = {
+        "Mounts": [{"Type": "bind", "Source": "/var/lib/stackhull/certs/legacy", "Destination": "/certs"}]}
+
+
+def test_mounted_cert_is_unknown_without_inspect_mounts_and_reads_the_certs_target(rt):
+    first_version(rt)
+    m = rt.registry.get("plexlike")
+    assert swap.mounted_cert(rt, m) is None and swap._mount_ok(rt, m, "default")  # nothing to tell: treated as ok
+    rt.docker.containers["hull-plexlike"].inspect_extra = {"Mounts": [
+        {"Type": "bind", "Source": "/state/certs/appsso.example.com", "Destination": "/data"},
+        {"Type": "bind", "Source": "/state/certs/default/", "Destination": "/certs/"}]}  # fmt: skip
+    assert swap.mounted_cert(rt, m) == "default" and swap._mount_ok(rt, m, "default")
+    assert not swap._mount_ok(rt, m, "appsso.example.com")
+
+
+def test_a_running_consumer_mounting_another_cert_gets_a_redeploy_not_a_restart(rt):
+    first_version(rt)
+    submitted = []
+    rt.runner = SimpleNamespace(submit=lambda kind, params, **kw: submitted.append((kind, params, kw)) or 1)
+    _mounts(rt, "hull-plexlike")
+    ctx = Ctx(rt)
+    with pytest.raises(swap.SwapError, match="plexlike mounts certificate legacy, not default: a redeploy is queued"):
+        swap.run(ctx, "default", *renewal(rt))
+    assert submitted == [("app.redeploy", {"app": "plexlike", "attach_cert": True},
+                          {"app_id": "plexlike", "actor": "system"})]  # fmt: skip
+    assert "hull-plexlike" not in rt.restarts  # a restart would keep the old bind mount
+    assert "hull-stalwartlike" in rt.restarts
+    assert "cert_verify_failed" in ctx.emitted  # the swap does not claim the consumer verified
+    assert "cert_renewed" not in ctx.emitted
+
+
+def test_a_stopped_consumer_mounting_another_cert_is_recreated_not_started(rt):
+    first_version(rt)
+    submitted = []
+    rt.runner = SimpleNamespace(submit=lambda kind, params, **kw: submitted.append((kind, params, kw)) or 1)
+    _mounts(rt, "hull-plexlike")
+    rt.docker.containers["hull-plexlike"].status = "exited"
+    ctx = Ctx(rt)
+    with pytest.raises(swap.SwapError, match="plexlike mounts certificate legacy, not default: a recreate is queued"):
+        swap.run(ctx, "default", *renewal(rt))
+    assert submitted == [("app.redeploy", {"app": "plexlike", "create_only": True},
+                          {"app_id": "plexlike", "actor": "system"})]  # fmt: skip
+    assert "hull-plexlike" not in rt.restarts
+    assert "cert_verify_failed" in ctx.emitted
+    assert "cert_renewed" not in ctx.emitted
+
+
+def test_the_safety_net_queues_a_redeploy_for_a_consumer_mounting_another_cert_and_reports_it(rt):
+    first_version(rt)
+    submitted = []
+    rt.runner = SimpleNamespace(submit=lambda kind, params, **kw: submitted.append((kind, params, kw)) or 1)
+    _mounts(rt, "hull-plexlike")
+    ctx = Ctx(rt)
+    with pytest.raises(swap.SwapError, match="plexlike mounts certificate legacy, not default: it needs a redeploy"):
+        swap.safety_net(ctx)
+    assert submitted == [("app.redeploy", {"app": "plexlike", "attach_cert": True},
+                          {"app_id": "plexlike", "actor": "system"})]  # fmt: skip
+    assert "cert_verify_failed" in ctx.emitted
+    assert "hull-plexlike" not in rt.restarts
+
+
+def test_verify_all_without_a_certificate_row_is_empty(rt):
+    assert swap.verify_all(rt, "default") == []
+
+
+def test_mounts_without_a_certificate_target_is_not_ok(rt):
+    first_version(rt)
+    m = rt.registry.get("plexlike")
+    rt.docker.containers["hull-plexlike"].inspect_extra = {"Mounts": []}
+    assert swap.mounted_cert(rt, m) == "" and not swap._mount_ok(rt, m, "default")
+    rt.docker.containers["hull-plexlike"].inspect_extra = {"Mounts": [
+        {"Type": "bind", "Source": "/state/certs/default", "Destination": "/data"}]}  # fmt: skip
+    assert swap.mounted_cert(rt, m) == "" and not swap._mount_ok(rt, m, "default")
+
+
+def test_the_safety_net_recreates_a_stopped_consumer_that_mounts_another_cert(rt):
+    first_version(rt)
+    submitted = []
+    rt.runner = SimpleNamespace(submit=lambda kind, params, **kw: submitted.append((kind, params, kw)) or 1)
+    _mounts(rt, "hull-plexlike")
+    rt.docker.containers["hull-plexlike"].status = "exited"
+    ctx = Ctx(rt)
+    with pytest.raises(swap.SwapError, match="plexlike is stopped and mounts certificate legacy, not default"):
+        swap.safety_net(ctx)
+    assert submitted == [("app.redeploy", {"app": "plexlike", "create_only": True},
+                          {"app_id": "plexlike", "actor": "system"})]  # fmt: skip
+    assert "cert_verify_failed" in ctx.emitted
