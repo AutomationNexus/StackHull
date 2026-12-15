@@ -195,13 +195,34 @@ def test_the_check_is_ok_when_traefik_answers(rt, monkeypatch):
     assert run_check(rt).status == "ok"
 
 
-def test_the_check_waits_out_an_edge_apply_in_flight(rt):
+@pytest.mark.parametrize("kind", ["edge.apply", "edge.reconcile", "edge.set_app", "edge.recover_move", "app.close_ports"])
+def test_the_check_waits_out_an_edge_job_in_flight(rt, kind):
     on_domain(rt)
     rt.db.connection().execute(
         "INSERT INTO jobs (kind, params_json, status, actor, created_at, log_path) "
-        "VALUES ('edge.apply', '{}', 'running', 'system', '2026-01-01T00:00:00Z', 'x.log')")  # fmt: skip
+        "VALUES (?, '{}', 'running', 'system', '2026-01-01T00:00:00Z', 'x.log')", (kind,))  # fmt: skip
     res = run_check(rt)
     assert res.status == "ok" and res.data["state"] == "busy"
+
+
+@pytest.mark.parametrize("status", ["queued", "running"])
+def test_the_check_waits_out_any_job_holding_traefik(rt, status):
+    on_domain(rt)
+    rt.db.connection().execute(
+        "INSERT INTO jobs (kind, app_id, params_json, status, actor, created_at, log_path) "
+        "VALUES ('app.redeploy', 'traefik', '{}', ?, 'operator', '2026-01-01T00:00:00Z', 'x.log')",
+        (status,))  # fmt: skip
+    res = run_check(rt)
+    assert res.status == "ok" and res.data["state"] == "busy"
+
+
+def test_the_check_is_not_busy_for_an_unrelated_job(rt):
+    on_domain(rt)
+    rt.db.connection().execute(
+        "INSERT INTO jobs (kind, app_id, params_json, status, actor, created_at, log_path) "
+        "VALUES ('app.redeploy', 'web', '{}', 'running', 'operator', '2026-01-01T00:00:00Z', 'x.log')")  # fmt: skip
+    res = run_check(rt)
+    assert res.status == "fail" and res.data["state"] == "absent"
 
 
 def test_the_check_is_registered_for_the_doctor_with_a_fix_link():

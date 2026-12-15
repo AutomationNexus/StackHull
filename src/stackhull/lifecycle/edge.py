@@ -1429,11 +1429,19 @@ def check_raw_tcp(ctx: CheckContext) -> CheckResult:
     return CheckResult("edge.raw_tcp", "ok", "every raw TCP route is rendered and published", data=data)
 
 
+_EDGE_KINDS = ("edge.apply", "edge.reconcile", "edge.set_app", "edge.recover_move", "app.close_ports")
+
+
 def _edge_busy(db: Any) -> bool:
-    """Say whether an edge apply or a Traefik job is queued or running (its state is in flux then)."""
+    """Say whether a job that can change the edge is queued or running (its state is in flux then).
+
+    Covers the apply/reconcile jobs, the exposure move and port close jobs that hold the ``edge`` and
+    ``app:traefik`` locks (and can redeploy or restart Traefik), and any other job for Traefik itself.
+    """
+    marks = ",".join("?" * len(_EDGE_KINDS))
     row = db.connection().execute(
-        "SELECT 1 FROM jobs WHERE status IN ('queued','running') AND (kind IN ('edge.apply','edge.reconcile') "
-        "OR app_id = ?) LIMIT 1", (TRAEFIK,)).fetchone()  # fmt: skip
+        f"SELECT 1 FROM jobs WHERE status IN ('queued','running') AND (kind IN ({marks}) "
+        "OR app_id = ?) LIMIT 1", (*_EDGE_KINDS, TRAEFIK)).fetchone()  # fmt: skip  # nosec B608 - fixed marks
     return row is not None
 
 
