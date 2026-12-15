@@ -6,6 +6,23 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-15
+
+### Changed
+
+- Doctor checks now have an `info` status for notes: counted separately in the summary (CLI text
+  and JSON, API document, panel) and never given a "Fix it" link. `storage.fs_type` reports its
+  notes (network share such as CIFS/SMB, tmpfs, an untested filesystem kind) as `info`; an
+  unreadable `/proc/mounts` stays a warning.
+
+### Fixed
+
+- The ownership scan, dry-run preview and ownership fix skip config subpaths owned by a sidecar
+  that runs as its own image user (`runs_as: image`) — for example Immich's Postgres `postgres/`
+  directory, which the image entrypoint chowns to its own user. Before, those paths were reported
+  as wrong-owner warnings and the ownership fix would have tried to chown them. The v1 migration
+  ownership passes and dry-run count honour the same excludes.
+
 ## [1.7.1] - 2026-12-15
 
 ### Fixed

@@ -4,6 +4,11 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 1.7.2
+
+- Changed: doctor informational checks have their own `info` status - counted separately in the summary and never shown with a "Fix it" link; `storage.fs_type` notes (network share, tmpfs, untested kind) are `info`, an unreadable `/proc/mounts` stays a warning.
+- Fixed: the ownership scan, dry-run preview and ownership fix skip config subpaths owned by a sidecar running as its own image user (`runs_as: image`), such as Immich's Postgres `postgres/`, which the image entrypoint chowns itself; the v1 migration ownership passes use the same excludes.
+
 ## 1.7.1
 
 - Fixed: qBittorrent credential handling reads and writes both config layouts - the sectioned `[WebUI]` layout qBittorrent 5.3+ saves and the legacy `WebUI\*` keys under `[Preferences]` - across verify, rotation, migration adopt, preseed and the v1 migration probes; a write to a sectioned config drops stale legacy copies of the keys it sets.
