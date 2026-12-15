@@ -20,7 +20,8 @@ by StackHull (the manifest `group`); you cannot move an app between stacks, and 
 stored on your host. A stack also names its **core** apps, the ones its own install takes first (Remote access has
 none: you pick one desk server). A stack is not a switchable group (see "Remote desktop" below) and not a compose project.
 
-Traefik is built in: it is the edge and is never installed or removed by hand. The app definitions
+Traefik is built in: it is the edge and is never installed or removed by hand (its work is described in
+[networking.md](networking.md#what-the-edge-traefik-does)). The app definitions
 ship inside the package, so a new or changed app arrives with a StackHull release.
 
 ## App generations and the one-way upgrade

@@ -1,5 +1,53 @@
 # Networking
 
+## What the edge (Traefik) does
+
+A site's public edge is one built-in container, `hull-traefik` (Traefik v3). It is a helper image that moves
+with the StackHull release: it is never installed, upgraded or removed by hand, and it joins every stack
+network, the core network and `hull-observe`, so it can reach any app on its own port. Its configuration is
+rendered by StackHull (static entrypoints plus one dynamic file per area) and hot-reloaded from files, so a
+deploy changes routing without a restart. Only the site that owns the public IP runs an edge; a hub or a
+site without domain exposure needs none.
+
+What it is responsible for:
+
+- **HTTP routing.** The panel (`<panel_host>.<domain>`), every app on `domain` exposure (`<app>.<domain>`
+  and its extra hosts, e.g. Stalwart's `mail`, `autodiscover`, `autoconfig` and `mta-sts`), and operator
+  [external routes](#external-routes). `lan` exposure never goes through the edge. Port 80 redirects to
+  HTTPS; the ACME HTTP-01 challenge path is passed to the manager, though certificates are normally issued
+  DNS-01 (see [certificates.md](certificates.md)).
+- **TLS.** Certificates are issued by StackHull's own ACME client (not Traefik's) and stored per host under
+  the state directory (`certs/<name>/v<n>/`). Traefik loads that versioned file, picks the certificate by
+  SNI, presents the panel certificate to clients without SNI, and enforces TLS 1.2 or newer. Issuing or
+  swapping one host's certificate re-renders only the TLS file; the other hosts and the running cache are
+  untouched.
+- **Sign-in.** The StackHull SSO login (and the `sso+bypass` paths an app declares) is a `forwardAuth`
+  middleware calling the manager's `/api/auth/verify`; only that middleware's `Cookie` response header is
+  copied back to the client. An app on `app` auth mode still passes through the same middleware with
+  `?mode=strip`, which removes StackHull's session cookies so the app's own login is the only gate. HSTS is
+  added on every TLS router.
+- **TCP listeners.** The mail app's `routes.tcp` entries (SMTP 25, SMTPS 465, IMAPS 993) are TCP routers by
+  SNI with TLS passthrough or termination and **PROXY protocol v2**, so the mail server sees real client
+  addresses. The Plex direct route (32400) is a raw TCP passthrough on its own entrypoint. Only entrypoints an
+  app actually uses are opened; they are mapped by `edge.tcp_entrypoints` (see [Mail listeners](#mail-listeners-stalwart)
+  and [Raw TCP routes](#raw-tcp-routes)).
+- **Client addresses.** `forwardedHeaders.trustedIPs` is the stack networks, so apps (and qBittorrent's login
+  ban) see the real client IP, not the proxy's. The manager in turn trusts forwarded headers only from the
+  local Traefik container.
+- **Health and metrics.** `/ping` and Prometheus `/metrics` are on an internal entrypoint (port 8082) that
+  only loopback, the core gateways and `hull-observe` may read; Prometheus scrapes it for the edge dashboard.
+  The optional Traefik dashboard is served on `<dashboard host>.<domain>` behind the StackHull SSO login.
+
+**Why Traefik, and not a lighter proxy.** Traefik's footprint is one Go container: about 73 MiB resident on
+a production host serving a panel, around 30 hosts and three mail listeners (image about 183 MiB unpacked).
+The lighter candidates each lose something StackHull relies on: Caddy has no built-in L4 TCP routing — SNI
+passthrough with PROXY protocol needs the third-party `caddy-l4` plugin and a custom image; nginx (including
+LinuxServer.io's SWAG, which is nginx plus its own certbot, fail2ban and cron) needs hand-written stream and
+auth-request configuration, has no file-watch reload and SWAG's own certificate management duplicates
+StackHull's certificate store; HAProxy has the best TCP layer but no native `forwardAuth`. Saving a few
+tens of MiB of RAM would mean rewriting the edge renderer and its tests and shipping custom images, so the
+edge stays Traefik.
+
 ## Networks at a glance
 
 Every network StackHull creates, and what is on it. The detailed sections below explain each one.
