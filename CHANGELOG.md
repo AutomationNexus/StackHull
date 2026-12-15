@@ -6,6 +6,22 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-15
+
+### Added
+
+- A site's panel can now be reached through the edge of the site that owns the public domain (or any
+  reverse proxy you run). Two `edge` settings, both empty by default: `panel_hosts` (up to 16 fully
+  qualified hostnames the bridge listener accepts in its `Host` header, besides
+  `<panel_host>.<domain>` and the listener's own address) and `panel_proxies` (up to 16 IPv4
+  addresses of reverse proxies whose `X-Forwarded-For` / `X-Forwarded-Proto` headers the panel
+  believes; loopback, unspecified, `0.0.0.0/8`, multicast and reserved addresses are refused, and
+  removing an entry revokes its trust at once). Changing the edge settings reloads the host policy
+  and the trusted-peer cache.
+- Notification emails (and the test notification) from a site with `edge.panel_hosts` set and no
+  `edge.domain` of its own now carry `https://<first panel host>/` as the panel link; a site with
+  its own edge domain keeps `https://<panel_host>.<domain>/`.
+
 ## [1.7.2] - 2026-12-15
 
 ### Changed
