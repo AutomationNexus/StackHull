@@ -213,12 +213,23 @@ def test_unknown_top_level_keys_are_not_echoed():
     ("", "empty"), ("- a\n- b\n", "not a YAML mapping"), ("http: [unclosed\n", "not valid YAML"),
     ("[http.routers.nas]\nrule = \"Host(`nas.example.com`)\"\n", "TOML is not accepted"),
     ("# a comment\nversion = 1\n", "TOML is not accepted"),
+    ("[[http.routers]]\n", "TOML is not accepted"),
     ("version: 1\nroutes: !!python/object:os.system {}\n", "not valid YAML"),
     ("version: 1\n---\nversion: 1\n", "one YAML document"),
 ])  # fmt: skip
 def test_unreadable_files_are_refused(text, msg):
     with pytest.raises(RoutesFileError, match=msg):
         parse(text, DOMAIN)
+
+
+def test_toml_detection_is_a_linear_scan():
+    from stackhull.lifecycle.external_routes_file import _refuse_toml
+
+    _refuse_toml('"' * 50_000)  # long runs of quotes are not TOML and must not backtrack
+    with pytest.raises(RoutesFileError, match="TOML is not accepted"):
+        _refuse_toml("[" + '"' * 50_000 + "]")
+    with pytest.raises(RoutesFileError, match="TOML is not accepted"):
+        _refuse_toml('"' * 25_000 + " = 1")
 
 
 def test_a_multi_document_traefik_file_must_be_one_document():

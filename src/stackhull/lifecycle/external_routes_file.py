@@ -278,9 +278,31 @@ def _shown(value: Any) -> str:
     return value.strip()[:253] if isinstance(value, str) else ""
 
 
+_TOML_HEADER_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.\"'- ")
+_TOML_KEY_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.\"-")
+
+
+def _toml_header(line: str) -> bool:
+    """Return whether the line is a bare ``[table]`` or ``[[array]]`` header (linear scan)."""
+    if line.startswith("[["):
+        inner = line[2:-2] if line.endswith("]]") else None
+    elif line.startswith("["):
+        inner = line[1:-1] if line.endswith("]") else None
+    else:
+        inner = None
+    return bool(inner) and all(c in _TOML_HEADER_CHARS for c in inner)
+
+
+def _toml_assignment(line: str) -> bool:
+    """Return whether the line starts a ``key =`` assignment (linear scan)."""
+    key, eq, _ = line.partition("=")
+    key = key.rstrip()
+    return bool(eq) and bool(key) and all(c in _TOML_KEY_CHARS for c in key)
+
+
 def _refuse_toml(text: str) -> None:
     first = next((ln.strip() for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")), "")
-    if re.fullmatch(r"\[\[?[A-Za-z0-9_.\"' -]+\]\]?", first) or re.match(r"[A-Za-z0-9_.\"-]+\s*=", first):
+    if _toml_header(first) or _toml_assignment(first):
         raise RoutesFileError("TOML is not accepted; convert the file to YAML")
 
 
