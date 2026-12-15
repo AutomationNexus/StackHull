@@ -232,6 +232,126 @@ def _state(rt: Any) -> str:
     return "running" if info["State"].get("Running") else "stopped"
 
 
+EDGE_STATES = ("not_needed", "absent", "stopped", "running", "unhealthy")
+EDGE_ACTIONS = ("none", "install", "start", "repair")
+DOCKER_UNREADABLE = "the Docker daemon cannot be read"
+
+
+@dataclass(frozen=True)
+class EdgeState:
+    """Where the edge (Traefik) stands: one of ``EDGE_STATES``, with why it is not serving.
+
+    ``ports_blocked``: Traefik is absent or stopped and something else holds the edge ports (80/443), so bringing
+    it up would fail; ``reason`` then names the holder.
+    """
+
+    state: str
+    reason: str | None = None
+    ports_blocked: bool = False
+
+    @property
+    def action(self) -> str:
+        """What an install that needs the edge does first: nothing, install it, start it, or ask for a repair."""
+        if self.state in ("not_needed", "running"):
+            return "none"
+        if self.state == "unhealthy" or self.ports_blocked:
+            return "repair"
+        return "install" if self.state == "absent" else "start"
+
+
+def edge_needed(rt: Any, m: Any, exposure: str | None) -> bool:
+    """Return whether an app of manifest ``m`` on ``exposure`` is served through the edge.
+
+    Only a ``domain`` exposure is (``render.traefik`` renders web, TCP and raw TCP routes for it alone), and only
+    once ``edge.domain`` is set; Traefik itself never needs the edge.
+    """
+    return exposure == "domain" and bool(rt.settings.edge.domain) and m.id != TRAEFIK
+
+
+def routed(rt: Any) -> tuple[list[str], int]:
+    """Return ``(apps, external)``: the installed apps on the domain and the count of enabled external routes.
+
+    Both are empty without ``edge.domain``: nothing is served then. ``rt`` may be a check context.
+    """
+    if not rt.settings.edge.domain or rt.db is None:
+        return [], 0
+    apps = []
+    for app_id in records.installed_apps(rt.db):
+        rec = records.get_app(rt.db, app_id)
+        if app_id != TRAEFIK and rec is not None and rec.exposure == "domain":
+            apps.append(app_id)
+    return apps, len(external_routes.enabled_hosts(rt.db))
+
+
+def edge_required(rt: Any) -> bool:
+    """Return whether something is routed now: a domain-exposed installed app or an enabled external route."""
+    apps, external = routed(rt)
+    return bool(apps or external)
+
+
+def _ports_held(rt: Any) -> str | None:
+    """Return who holds the edge ports (``net.privileged_ports``), or ``None`` when they are free or unreadable.
+
+    A failed probe never blocks: the install's own preflight runs the same check.
+    """
+    from stackhull.net.preflight import check_privileged_ports  # preflight imports the lifecycle
+
+    try:
+        found = check_privileged_ports(getattr(rt, "check_context", rt))  # a runtime makes one; a check context is one
+    except Exception:
+        log.warning("the edge port check could not run; the edge state does not judge the ports")
+        return None
+    return found.summary if found.status == "fail" else None
+
+
+def edge_state(rt: Any) -> EdgeState:
+    """Return where the edge stands, one of ``EDGE_STATES``.
+
+    ``not_needed`` (no ``edge.domain``), ``absent``, ``stopped``, ``running`` (``/ping`` answers 200) or
+    ``unhealthy`` (running, but ``/ping`` does not answer; or Docker is unreadable).
+
+    An absent or stopped Traefik also has the edge ports checked, so a held port is named before an install tries to
+    bring it up. Read-only; the cost is one inspect, plus one port snapshot or one ``/ping`` (5 s at most).
+    ``rt`` may be a runtime or a check context.
+    """
+    from stackhull.core.settings import PING_PORT
+    from stackhull.lifecycle.health import http_get
+
+    if not rt.settings.edge.domain:
+        return EdgeState("not_needed", "edge.domain is not set")
+    name = container_name(TRAEFIK, "main")
+    try:
+        info = rt.docker.inspect_container(name)
+        if info is None or not (info.get("State") or {}).get("Running"):
+            state = "absent" if info is None else "stopped"
+            if held := _ports_held(rt):
+                return EdgeState(state, f"the edge ports are taken: {held}", ports_blocked=True)
+            return EdgeState(state, "Traefik is not installed" if info is None else "Traefik is stopped")
+        got = http_get(rt, name, PING_PORT, "/ping")
+    except DockerUnavailable:
+        return EdgeState("unhealthy", DOCKER_UNREADABLE)
+    if got is None or got[0] != 200:
+        answer = "does not answer" if got is None else f"answers {got[0]}"
+        return EdgeState("unhealthy", f"Traefik is running but its health check (/ping) {answer}")
+    return EdgeState("running")
+
+
+def edge_block(rt: Any, needed: bool) -> dict[str, Any]:
+    """Return the install preview's ``edge`` block: ``{needed, state, action, reason}``.
+
+    An install that does not need the edge reads ``not_needed`` and never probes anything.
+    """
+    found = edge_state(rt) if needed else EdgeState("not_needed")
+    return {"needed": needed, "state": found.state, "action": found.action, "reason": found.reason}
+
+
+def blocked_message(app_id: str, found: EdgeState) -> str:
+    """Return the refusal of an install whose app is routed on the domain while the edge cannot come up."""
+    return (f"{app_id} is served through the edge, and the edge (Traefik) cannot come up: {found.reason}. "
+            "Nothing was installed. Repair the edge with `hull edge repair` (or Settings > Domain & certs), "
+            "or install the app on the LAN instead")  # fmt: skip
+
+
 def _started(rt: Any) -> str:
     return rt.docker.inspect_container(container_name(TRAEFIK, "main"))["State"]["StartedAt"]
 
@@ -1289,6 +1409,43 @@ def check_raw_tcp(ctx: CheckContext) -> CheckResult:
     return CheckResult("edge.raw_tcp", "ok", "every raw TCP route is rendered and published", data=data)
 
 
+def _edge_busy(db: Any) -> bool:
+    """Say whether an edge apply or a Traefik job is queued or running (its state is in flux then)."""
+    row = db.connection().execute(
+        "SELECT 1 FROM jobs WHERE status IN ('queued','running') AND (kind IN ('edge.apply','edge.reconcile') "
+        "OR app_id = ?) LIMIT 1", (TRAEFIK,)).fetchone()  # fmt: skip
+    return row is not None
+
+
+def check_edge_running(ctx: CheckContext) -> CheckResult | None:
+    """``edge.running``: fail when something is routed but Traefik is absent, stopped or not answering ``/ping``.
+
+    Routed is a domain-exposed installed app or an enabled external route, with ``edge.domain`` set. The attention
+    items cover an installed Traefik that exited; this also covers one that was never installed and one that runs
+    but does not answer. Skipped while an edge apply or a Traefik job is in flight.
+    """
+    cid = "edge.running"
+    if ctx.db is None:
+        return None
+    apps, external = routed(ctx)
+    data: dict[str, Any] = {"routed_apps": apps, "external_routes": external}
+    if not (apps or external):
+        why = "edge.domain is not set" if not ctx.settings.edge.domain else "nothing is routed through it"
+        return CheckResult(cid, "ok", f"the edge is not needed: {why}", data={**data, "state": "not_needed"})
+    if _edge_busy(ctx.db):
+        return CheckResult(cid, "ok", "the edge is being applied right now; checked again on the next run",
+                           data={**data, "state": "busy"})  # fmt: skip
+    found = edge_state(ctx)
+    data["state"] = found.state
+    if found.state == "running":
+        return CheckResult(cid, "ok", "Traefik is running and answers its health check", data=data)
+    if found.reason == DOCKER_UNREADABLE:
+        return CheckResult(cid, "warn", "skipped: docker.daemon failed", data={**data, "skipped": True})
+    what = f"{len(apps)} app(s) and {external} external route(s) are routed through the edge"
+    return CheckResult(cid, "fail", f"{what}, but it is not serving: {found.reason}",
+                       "Run `hull edge repair` (or apply the edge from Settings > Domain & certs).", data)  # fmt: skip
+
+
 def _edge_locks(params: dict[str, Any], rt: Any) -> list[str]:
     from stackhull.lifecycle import watchers  # watchers imports hookctx, which imports this
 
@@ -1346,3 +1503,4 @@ register_kind("edge.recover_move", _verified(lambda ctx, p: recover_move(ctx, p[
 attention.register("exposure.rolled_back", _rolled_back_items)
 register_check("edge.app_login_only", check_app_login_only, order=60, phases=["doctor"])
 register_check("edge.raw_tcp", check_raw_tcp, order=61, phases=["doctor"])
+register_check("edge.running", check_edge_running, order=62, phases=["doctor"])
