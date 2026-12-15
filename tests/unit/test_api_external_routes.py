@@ -192,3 +192,44 @@ def test_export_headers_and_round_trip(api):
     assert r.headers["cache-control"] == "no-store"
     again = c.post(IMPORT, json={"content": r.text, "on_existing": "update"}).json()
     assert {x["status"] for x in again["rows"]} == {"unchanged"}
+
+
+def test_cli_import_dry_run_yes_and_export(api, cli, capsys, tmp_path, monkeypatch):
+    f = tmp_path / "in.yml"
+    f.write_text(FILE, encoding="utf-8")
+    assert cli.run("routes", "import", str(f), "--dry-run") == 0
+    cap = capsys.readouterr()
+    assert "create    nas -> http://192.0.2.5:5000" in cap.out and "without the StackHull login" in cap.err
+    assert external_routes.list_routes(api.rt.db) == []
+    assert cli.run("routes", "import", str(f)) == 2  # not a terminal and no --yes: declined, nothing written
+    assert "pass --yes" in capsys.readouterr().err and external_routes.list_routes(api.rt.db) == []
+    assert cli.run("routes", "import", str(f), "--yes") == 0
+    assert "imported 2 route(s), 0 failed" in capsys.readouterr().out
+    assert cli.run("routes", "import", str(f), "--yes") == 2  # everything unchanged
+    assert "nothing to import" in capsys.readouterr().err
+    assert cli.run("routes", "export") == 0
+    assert "host: nas" in capsys.readouterr().out
+    out = tmp_path / "out.yml"
+    assert cli.run("routes", "export", str(out)) == 0
+    assert out.read_text(encoding="utf-8").startswith("# StackHull external routes")
+    if hasattr(__import__("os"), "geteuid"):
+        assert out.stat().st_mode & 0o777 == 0o600
+
+
+def test_cli_import_asks_on_a_terminal_and_refuses_bad_files(api, cli, capsys, tmp_path, monkeypatch):
+    from stackhull.cli import commands
+
+    f = tmp_path / "in.yml"
+    f.write_text(FILE, encoding="utf-8")
+    monkeypatch.setattr(commands._common, "interactive", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "n")
+    assert cli.run("routes", "import", str(f)) == 2 and external_routes.list_routes(api.rt.db) == []
+    monkeypatch.setattr("builtins.input", lambda prompt="": "y")
+    assert cli.run("routes", "import", str(f)) == 0 and len(external_routes.list_routes(api.rt.db)) == 2
+    big = tmp_path / "big.yml"
+    big.write_text("#" * (256 * 1024 + 1), encoding="utf-8")
+    assert cli.run("routes", "import", str(big), "--yes") == 1 and "larger than 256 KiB" in capsys.readouterr().err
+    assert cli.run("routes", "import", str(tmp_path / "none.yml"), "--yes") == 1
+    bad = tmp_path / "bad.yml"
+    bad.write_text("just-a-secret-string", encoding="utf-8")
+    assert cli.run("routes", "import", str(bad), "--yes") == 2 and "secret" not in capsys.readouterr().err
