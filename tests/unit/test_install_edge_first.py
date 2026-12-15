@@ -27,6 +27,19 @@ auth: {{ default: sso, allowed: [sso] }}
 health: {{ tcp: {{ container: main, port: 8080 }} }}
 requires: {requires}
 """
+LAN_APP = """
+id: {id}
+name: {id}
+group: manage
+manifest_version: 1
+containers:
+  main: {{ image: example.com/{id}, tag: "1", runs_as: image, web_port: 8080 }}
+exposure: {{ default: lan, allowed: [lan] }}
+own_login: true
+auth: {{ default: sso, allowed: [sso] }}
+health: {{ tcp: {{ container: main, port: 8080 }} }}
+requires: {requires}
+"""
 
 
 class RecCtx(StubCtx):
@@ -61,6 +74,8 @@ def rt(life, tmp_path, monkeypatch):
     for app_id, requires in (("site", []), ("blog", ["site"])):
         (root / app_id).mkdir()
         (root / app_id / "app.yml").write_text(DOMAIN_APP.format(id=app_id, requires=requires), encoding="utf-8")
+    (root / "zlan").mkdir()
+    (root / "zlan" / "app.yml").write_text(LAN_APP.format(id="zlan", requires=[]), encoding="utf-8")
     rt.registry = Registry.load(root)
     monkeypatch.setattr(edge, "_ports_held", lambda rt: None)
     monkeypatch.setattr(edge, "trigger_apply", lambda rt, **kw: None)
@@ -205,14 +220,65 @@ def test_traefik_itself_never_waits_for_the_edge(rt):
     assert install.edge_plan_needed(rt, "traefik", {"exposure": "domain"}) is False
 
 
-def test_stack_installs_go_through_the_same_job():
-    """A stack install submits one ordinary ``app.install`` job per member, so the edge step covers it."""
-    import inspect
+class StackRunner:
+    """A stub runner recording the ``app.install`` jobs a stack plan submits."""
 
+    accepting = True
+
+    def __init__(self):
+        self.submitted: list[tuple[str, dict]] = []
+
+    def submit(self, kind, params, *, app_id=None, actor):
+        self.submitted.append((kind, dict(params)))
+        return len(self.submitted)
+
+
+def test_a_stack_install_runs_the_edge_step_before_its_first_routed_member(rt, seen):
+    """A stack install is the same ``app.install`` jobs: the first routed member brings the edge up first."""
     from stackhull.lifecycle import setup_install
 
-    assert setup_install.KIND == "app.install"
-    assert "runner.submit(KIND" in inspect.getsource(setup_install)
+    runner = StackRunner()
+    rt.runner = runner
+    setup_install.start(rt, ["site", "zlan"], source=setup_install.stack_source("manage"))
+    assert [(kind, params["app"]) for kind, params in runner.submitted] == [("app.install", "site")]
+    ctx = RecCtx(rt)
+    install._install_job(ctx, runner.submitted[0][1])
+    assert seen == [("ensure_traefik",), ("install_app", "site")]
+    assert "install edge (Traefik)" in ctx.steps
+
+
+def test_a_stack_install_fails_the_routed_member_before_writing_and_continues_to_the_lan_member(rt, monkeypatch):
+    """With the edge unavailable the routed member stops before any write (the real bring-up renders the edge
+    files and leaves Traefik running) and the plan moves on to the LAN member."""
+    from types import SimpleNamespace
+
+    from stackhull.core.jobs import JobEvent
+    from stackhull.lifecycle import setup_install
+
+    runner = StackRunner()
+    rt.runner = runner
+    rt.bootstrap = SimpleNamespace(port=8800)
+    installed: list[str] = []
+    monkeypatch.setattr(install, "install_app", lambda ctx, app_id, **kw: installed.append(app_id))
+    rt.docker.add_container(TRAEFIK_MAIN, status="exited", labels={MANAGED_LABEL: "true"})
+    monkeypatch.setattr(edge, "start_app", lambda ctx, app_id: rt.docker.start_container(TRAEFIK_MAIN))
+    monkeypatch.setattr(health, "http_get", lambda *a, **kw: None)  # Traefik started but /ping never answers
+    setup_install.start(rt, ["site", "zlan"], source=setup_install.stack_source("manage"))
+    assert [(kind, params["app"]) for kind, params in runner.submitted] == [("app.install", "site")]
+    ctx = RecCtx(rt)
+    with pytest.raises(LifecycleError, match="cannot come up: Traefik is running but its health check") as exc:
+        install._install_job(ctx, runner.submitted[0][1])
+    assert "install edge (Traefik)" in ctx.steps and installed == []
+    assert records.get_app(rt.db, "site") is None and not (rt.paths.stacks / "site").exists()
+    root = rt.paths.root / "traefik"
+    assert (root / "static.yml").is_file() and (root / "dynamic").is_dir()
+    assert rt.docker.inspect_container(TRAEFIK_MAIN)["State"]["Running"] is True
+    error = f"LifecycleError: {exc.value}"
+    setup_install.on_event(rt, JobEvent(1, "status", {"status": "failed", "error": error}))
+    assert [(kind, params["app"]) for kind, params in runner.submitted] == [
+        ("app.install", "site"), ("app.install", "zlan")]
+    install._install_job(RecCtx(rt), runner.submitted[1][1])
+    assert installed == ["zlan"]
 
 
 def test_a_failure_after_the_edge_came_up_still_settles_the_edge(rt, monkeypatch):
