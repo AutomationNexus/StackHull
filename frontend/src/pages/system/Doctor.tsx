@@ -48,7 +48,7 @@ const COLUMNS: Column<Check>[] = [
   {
     key: 'hint',
     label: 'Hint',
-    render: (c) => c.hint && (
+    render: (c) => (c.status === 'warn' || c.status === 'fail') && c.hint && (
       <span className="doctor-hint">{isCommand(c.hint) ? <>Run: <code>{c.hint}</code></> : c.hint}</span>
     ),
   },

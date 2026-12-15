@@ -60,6 +60,19 @@ def test_the_job_applies_the_media_ids_and_logs_the_report(rt, seen):
     assert "ownership: 7 seen, 3 changed, 1 vanished, 2 mounts skipped" in log
 
 
+def test_the_job_excludes_image_owned_sidecar_config_sources(rt, seen, monkeypatch):
+    monkeypatch.setattr(ownership, "_app_excludes_provider", lambda: {"Immich": ["postgres"]})
+    runner = JobRunner(rt)
+    try:
+        rec = runner.run_inline("storage.ownership", {}, actor="operator")
+        assert rec.status == "succeeded", rec.error
+    finally:
+        runner.stop(timeout=5)
+    expect = ownership.excluded_paths(rt.settings, {"Immich": ["postgres"]})
+    assert len(expect) == 1
+    assert seen.args[3]["exclude"] == expect
+
+
 def test_cross_mounts_default_off(rt, seen):
     runner = JobRunner(rt)
     try:

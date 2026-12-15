@@ -108,7 +108,7 @@ test('an info note is its own category: shown, counted, and never a Fix it link'
   stubFetch({
     'POST /api/system/doctor': res(doc([
       check('storage.roots', 'ok', 'roots are writable'),
-      check('storage.fs_type', 'info', 'data_root is cifs: a network share'),
+      check('storage.fs_type', 'info', 'data_root is cifs: a network share', 'mount it locally to silence this'),
     ])),
   })
   show()
@@ -116,6 +116,7 @@ test('an info note is its own category: shown, counted, and never a Fix it link'
   const row = within(storage.getAllByRole('row')[2])
   expect(row.getByText('info')).toBeInTheDocument()
   expect(row.getByText(/a network share/)).toBeInTheDocument()
+  expect(row.queryByText(/mount it locally to silence this/)).toBeNull()
   expect(row.queryByRole('link', { name: 'Fix it' })).toBeNull()
   expect(await screen.findByText('2 checks: 1 ok, 1 info, 0 warn, 0 fail')).toBeInTheDocument()
 })

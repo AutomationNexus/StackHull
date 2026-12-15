@@ -257,6 +257,29 @@ def test_cancel_writes_checkpoint_and_resume(tmp_path, monkeypatch):
 
 
 @linux
+def test_resume_after_cancel_still_skips_an_excluded_subtree(tmp_path, monkeypatch):
+    monkeypatch.setattr(own, "CANCEL_EVERY", 5)
+    root = tmp_path / "root"
+    (root / "a-postgres").mkdir(parents=True)
+    for i in range(4):
+        (root / "a-postgres" / f"p{i}").write_text("x")
+    for i in range(12):
+        (root / f"f{i:02d}").write_text("x")
+    token = CancelToken()
+    first = Fake(on_call=lambda p: token.cancel() if p.endswith("f04") else None)
+    monkeypatch.setattr(own, "_wrong", first.wrong)
+    with pytest.raises(OwnershipCancelled):
+        run(root, first, tmp_path, cancel=token, exclude=[root / "a-postgres"])
+    assert list((tmp_path / "ckpt").glob("*.json"))
+    second = Fake()
+    monkeypatch.setattr(own, "_wrong", second.wrong)
+    run(root, second, tmp_path, exclude=[root / "a-postgres"])
+    assert not list((tmp_path / "ckpt").glob("*.json"))
+    names = [os.path.basename(c) for c in first.calls + second.calls]
+    assert names == [f"f{i:02d}" for i in range(12)]  # the excluded dir is never entered on either pass
+
+
+@linux
 def test_checkpoint_for_other_owner_is_ignored(tmp_path, monkeypatch):
     monkeypatch.setattr(own, "CANCEL_EVERY", 10)
     root = flat(tmp_path, 30)

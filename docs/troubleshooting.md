@@ -149,7 +149,7 @@ See [networking.md](networking.md).
 |---|---|---|
 | `storage.roots` | A root is not a writable directory, or one root is inside another | Fix the paths in Settings, Storage. A missing root is only noted when its nearest parent is writable; setup creates it. |
 | `storage.free_space` | A root is low on free space | Free up space. |
-| `storage.fs_type` | The filesystem type of each root, reported as `info` when it is a note (a network share, tmpfs, an untested kind, or unreadable `/proc/mounts` which stays a warn): a note is never counted as a warning or a failure | Nothing. |
+| `storage.fs_type` | The filesystem type of each root. A note (a network share, tmpfs or an untested kind) is reported as `info` and never counted as a warning or a failure | Nothing. An unreadable `/proc/mounts` stays a `warn`. |
 | `storage.same_device` | Parts of `data_root` are on different filesystems, so hardlinks between downloads and the library fail | Keep `data_root` on one filesystem, mounted once. |
 | `storage.hardlink` | A test hardlink inside `data_root` failed | As above. |
 | `storage.root_squash` | A network export squashes root, so StackHull cannot set ownership | Allow root for this host on the export, or pre-own the directories as `911:911`. |

@@ -139,13 +139,17 @@ def test_both_cutover_passes_and_7b_get_the_tops(tmp_path, monkeypatch):
     env = fake_env(tmp_path, settings, [cs, ag], Registry(adguard="image", crossseed="uid"),
                    {"crossseed": "configured", "adguard": "configured"})  # fmt: skip
     seen = []
-    monkeypatch.setattr(s7b, "run_pass", lambda e, label, roots, tops=(): seen.append((label, list(roots), list(tops))))
+    def fake_run_pass(e, label, roots, tops=(), exclude=()):
+        seen.append((label, list(roots), list(tops), list(exclude)))
+
+    monkeypatch.setattr(s7b, "run_pass", fake_run_pass)
     s7b.do(env)
     assert seen == [("7b", [settings["data_root"], str(cfg / "CrossSeed" / "config"), str(cfg / "AdGuard" / "conf")],
-                     [os.path.realpath(cfg / "CrossSeed")])]  # fmt: skip
+                     [os.path.realpath(cfg / "CrossSeed")], [])]  # fmt: skip
     src = Path(cutover.__file__).read_text("utf-8")
-    assert src.count("run_pass(env, f\"{aid}:7a\", *pass_roots_of(env, app))") == 1
-    assert src.count("run_pass(env, f\"{aid}:topup\", *pass_roots_of(env, app))") == 1
+    tail = ", *pass_roots_of(env, app), exclude=pass_excludes_of(env, app))"
+    assert src.count("run_pass(env, f\"{aid}:7a\"" + tail) == 1
+    assert src.count("run_pass(env, f\"{aid}:topup\"" + tail) == 1
 
 
 # ---------------------------------------------------------------- section 8
@@ -160,7 +164,7 @@ def scan_ctx(tmp_path, monkeypatch, settings, rows, manifests=None):
     manifests = manifests or {}
     ctx.manifest = lambda aid: manifests.get(aid)
     items = []
-    monkeypatch.setattr(dryrun, "owner_scan", lambda roots, probes: items.extend(roots) or [])
+    monkeypatch.setattr(dryrun, "owner_scan", lambda roots, probes, exclude=(): items.extend(roots) or [])
     return ctx, items
 
 

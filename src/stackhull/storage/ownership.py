@@ -319,6 +319,7 @@ def scan(
     as ``apply(include_root=True)`` chowns it; ``walk=False`` counts nothing below it.
     ``exclude`` paths (absolute, e.g. an image-owned sidecar dir) are neither counted nor entered.
     """
+    exclude = tuple(exclude)  # materialized once: every root reads it
     report = ScanReport()
     start, seen_links, total = clock(), set(), 0
     tick = _Throttle(clock)
@@ -439,6 +440,7 @@ def apply(
         ``chown`` returned EPERM (checkpoint kept so the pass can resume).
     """
     do_chown = chown if chown is not None else os.chown
+    exclude = tuple(exclude)  # materialized once: every root reads it
     report = ApplyReport()
     checkpoint_dir = Path(checkpoint_dir)
     checkpoint_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
