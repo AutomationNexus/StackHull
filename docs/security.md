@@ -253,9 +253,10 @@ The manager's bridge listener (`<gateway>:<port>`) answers a container with exac
 (`GET /api/auth/verify`) and the health probe (`GET /api/health`, `/api/health/...`). Health answers `{"status": "ok"}` to an unauthenticated caller (and `/api/health/ready` answers 401); the version and the readiness checks (`/api/health/ready`) are for the loopback listener, the local token and a signed-in panel session. Any other request from a
 container, including login, setup, the ACME webroot and the panel itself, is refused with 403 `forbidden`. Only
 Traefik (the edge proxy, found by its core-network address) reaches the whole app over that listener, because it
-proxies the panel and the certificate challenge through it. The same holds for the addresses listed in
-`edge.panel_proxies` (a reverse proxy on another host, for the names in `edge.panel_hosts`): that is an explicit
-operator trust decision, so a loopback address is never accepted there. The loopback listener is unchanged.
+proxies the panel and the certificate challenge through it. The same holds for the IPv4 addresses listed in
+`edge.panel_proxies` (operator-configured reverse proxies, for the names in `edge.panel_hosts`): that is an
+explicit operator trust decision, so a loopback, unspecified, multicast or reserved address is never accepted
+there, and removing an entry revokes its trust at once. The loopback listener is unchanged.
 
 **The VPN trust zone.** Every app with the VPN on runs inside the one shared tunnel namespace,
 `hull-vpn-gluetun`. Those members therefore share a namespace and can reach one another whatever stack

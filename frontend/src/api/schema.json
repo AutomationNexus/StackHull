@@ -5208,16 +5208,8 @@
           },
           "panel_proxies": {
             "items": {
-              "anyOf": [
-                {
-                  "format": "ipv4",
-                  "type": "string"
-                },
-                {
-                  "format": "ipv6",
-                  "type": "string"
-                }
-              ]
+              "format": "ipv4",
+              "type": "string"
             },
             "maxItems": 16,
             "title": "Panel Proxies",
@@ -5344,16 +5336,8 @@
             "anyOf": [
               {
                 "items": {
-                  "anyOf": [
-                    {
-                      "format": "ipv4",
-                      "type": "string"
-                    },
-                    {
-                      "format": "ipv6",
-                      "type": "string"
-                    }
-                  ]
+                  "format": "ipv4",
+                  "type": "string"
                 },
                 "maxItems": 16,
                 "type": "array"

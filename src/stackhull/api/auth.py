@@ -51,6 +51,13 @@ def set_peer_source(source: Callable[[], frozenset[str]] | None) -> None:
         _force_stamp = float("-inf")
 
 
+def invalidate_peer_cache() -> None:
+    """Forget the cached trusted peers; the next lookup re-reads the source (``edge.panel_proxies`` changed)."""
+    global _peers, _peer_stamp, _force_stamp
+    with _peer_lock:
+        _peers, _peer_stamp, _force_stamp = frozenset(), float("-inf"), float("-inf")
+
+
 def trusted_proxy_peers() -> frozenset[str]:
     """Return the cached TCP peers whose forwarded headers are believed; empty until Traefik is seen."""
     return _peers
@@ -88,8 +95,8 @@ def refresh_peers_forced() -> None:
 def trusted_peer(request: HTTPConnection) -> bool:
     """Return whether the TCP peer is a trusted proxy, whose forwarded headers may be believed.
 
-    The peers are the ``hull-traefik`` addresses and any address in ``edge.panel_proxies`` (a reverse proxy
-    on another host that forwards a configured panel host).
+    The peers are the ``hull-traefik`` addresses and any address in ``edge.panel_proxies`` (an operator-
+    configured reverse proxy that forwards a configured panel host).
     A loopback peer is never a trusted proxy: forwarded headers from it can never be believed, so
     the lookup (and the Docker inspect behind it) is skipped outright. This keeps the installer's
     frequent loopback health polls off the event loop when the daemon is slow or down.

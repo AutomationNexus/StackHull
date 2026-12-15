@@ -657,22 +657,30 @@ sudo hull routes remove nas
 - A migration from v1 imports v1 Traefik's file-provider routes it can map, with `--auth none` as in v1; see
   [migration-from-v1.md](migration-from-v1.md).
 
-### The panel behind another host's edge
+### The panel behind a reverse proxy
 
 A site without a domain of its own (or any second site) can reach its panel through the edge of the site that
-has one. Two `edge` settings, both empty by default (`PUT /api/settings/edge`), say what the panel accepts:
+has one, or through any reverse proxy you run. Two `edge` settings, both empty by default
+(`PUT /api/settings/edge`), say what the panel accepts:
 
 - `panel_hosts` — fully qualified hostnames (`panel.example.com`) the bridge listener accepts in its `Host`
-  header, besides `<panel_host>.<domain>` and the gateway address. The loopback listener stays loopback-only.
-- `panel_proxies` — unicast, non-loopback addresses of a reverse proxy on another host. Requests from them
-  reach the whole panel over the bridge listener as Traefik's do, and their `X-Forwarded-For` and
-  `X-Forwarded-Proto` headers are believed: `https` origins pass the same-origin check and HSTS is added.
-  Only list an address you control; the panel does not prove the peer is the proxy you meant.
+  header, besides `<panel_host>.<domain>` and the listener's own `<gateway>:<port>` address. The loopback
+  listener stays loopback-only.
+- `panel_proxies` — IPv4 addresses of the proxies whose requests reach the whole panel over the bridge
+  listener as Traefik's do, and whose `X-Forwarded-For` and `X-Forwarded-Proto` headers are believed: `https`
+  origins pass the same-origin check and HSTS is added. List the peer address **as this panel sees it**: for a
+  proxy running on the panel's own host that connects to the bridge listener it is the host's core-gateway
+  address (e.g. `10.89.0.1`), not the edge host's address. Loopback, unspecified, multicast and reserved
+  addresses are refused, and the bridge listener is IPv4-only. Only list an address you control; the panel
+  does not prove the peer is the proxy you meant, and removing an entry revokes its trust at once.
 
 The proxy runs on the site's own host and forwards to the bridge listener's core-gateway address
 (`http://<gateway>:<port>`), sending the public hostname as `Host` and `X-Forwarded-Proto: https`; it should
-accept connections from the edge's address only. On the edge site an external route (`--auth sso` keeps the
-StackHull login in front) points at it. The remote panel still asks for its own sign-in.
+accept connections from the edge's address only. It must forward the edge's `X-Forwarded-For` header
+unchanged (or set it to the real client address) and must not append its own peer address: the panel takes the
+last entry as the client for login limiting and the audit log, so a proxy that replaces or strips it makes
+every remote client share one address. On the edge site an external route (`--auth sso` keeps the StackHull
+login in front) points at the proxy. The remote panel still asks for its own sign-in.
 
 ## The network map
 

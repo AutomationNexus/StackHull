@@ -38,6 +38,7 @@ RESERVED_ENTRYPOINTS = frozenset({"ping", "web", "websecure"})  # never a raw ro
 PING_PORT = 8082  # render/traefik.py: Traefik's health entrypoint
 TRAEFIK_DASHBOARD_HOST = "traefik"  # the dashboard's host label (the Traefik app's own route host)
 PANEL_HOSTS_MAX, PANEL_PROXIES_MAX = 16, 16  # edge.panel_hosts / edge.panel_proxies upper bounds
+_ZERO_NET_V4 = ipaddress.IPv4Network("0.0.0.0/8")  # "this network": never a proxy peer
 
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
@@ -254,11 +255,11 @@ class EdgeSettings(_Group):
     traefik_dashboard: bool = False
     # A manifest's ``raw_tcp`` block rendered on its own Traefik entrypoint; off by default (dark until opted in)
     raw_tcp: bool = False
-    # Extra fully qualified hostnames the panel answers on, for a reverse proxy on another host (empty by default)
+    # Extra fully qualified hostnames the panel answers on, forwarded by a reverse proxy (empty by default)
     panel_hosts: list[Hostname] = Field(default_factory=list, max_length=PANEL_HOSTS_MAX)
-    # Proxy peer addresses whose forwarded headers the panel believes, for a reverse proxy on another host: the
-    # bridge listener is plain HTTP, so trust is by TCP peer, never by a header. Empty by default.
-    panel_proxies: list[V4Addr | V6Addr] = Field(default_factory=list, max_length=PANEL_PROXIES_MAX)
+    # IPv4 peer addresses of reverse proxies whose forwarded headers the panel believes (the bridge listener is
+    # plain HTTP and IPv4-only, so trust is by TCP peer, never by a header). Empty by default.
+    panel_proxies: list[V4Addr] = Field(default_factory=list, max_length=PANEL_PROXIES_MAX)
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -274,7 +275,8 @@ class EdgeSettings(_Group):
         if self.domain and f"{self.panel_host}.{self.domain}" in seen:
             raise ValueError("panel_hosts: an entry already names the panel host")
         for addr in self.panel_proxies:
-            if addr.is_loopback or addr.is_unspecified or addr.is_multicast:
+            if (addr.is_loopback or addr.is_unspecified or addr.is_multicast or addr.is_reserved
+                    or addr in _ZERO_NET_V4):
                 raise ValueError("panel_proxies: an entry is not a unicast, non-loopback address")
         if len(set(self.panel_proxies)) != len(self.panel_proxies):
             raise ValueError("panel_proxies: an address is listed twice")

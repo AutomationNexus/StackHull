@@ -44,7 +44,7 @@ class HostPolicy:
         self.panel_hosts: frozenset[str] = frozenset()
 
     def refresh(self, settings: Any) -> None:
-        """Re-read the edge domain, panel host and extra panel hostnames (a reverse proxy on another host)."""
+        """Re-read the edge domain, panel host and extra panel hostnames (forwarded by a reverse proxy)."""
         edge = settings.edge
         self.domain = edge.domain
         self.panel_host = getattr(edge, "panel_host", None) or naming.PANEL_HOST_DEFAULT
@@ -63,7 +63,7 @@ class HostPolicy:
             return True
         if domain and name == f"{self.panel_host}.{domain}":
             return True
-        if name in self.panel_hosts:  # a reverse proxy on another host forwards its own hostname
+        if name in self.panel_hosts:  # a reverse proxy forwards the hostname it is configured for
             return True
         return bool(
             domain and scope.get("path", "").startswith(ACME_PREFIX)
