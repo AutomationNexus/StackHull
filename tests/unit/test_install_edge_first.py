@@ -213,3 +213,23 @@ def test_stack_installs_go_through_the_same_job():
 
     assert setup_install.KIND == "app.install"
     assert "runner.submit(KIND" in inspect.getsource(setup_install)
+
+
+def test_a_failure_after_the_edge_came_up_still_settles_the_edge(rt, monkeypatch):
+    from types import SimpleNamespace
+
+    applied, refreshed = [], []
+    monkeypatch.setattr(edge, "trigger_apply", lambda rt, **kw: applied.append(rt))
+    monkeypatch.setattr(watchers, "after_change", lambda ctx, before=None: refreshed.append(before))
+    rt.bootstrap = SimpleNamespace(port=8800)
+    rt.docker.add_container(TRAEFIK_MAIN, status="exited", labels={MANAGED_LABEL: "true"})
+    monkeypatch.setattr(edge, "start_app", lambda ctx, app_id: ctx.runtime.docker.start_container(TRAEFIK_MAIN))
+    monkeypatch.setattr(health, "http_get", lambda *a, **kw: None)  # Traefik started but /ping does not answer
+    ctx = RecCtx(rt)
+    with pytest.raises(LifecycleError, match="cannot come up: Traefik is running but its health check"):
+        install._install_job(ctx, {"app": "site"})
+    assert applied and len(refreshed) == 1
+    root = rt.paths.root / "traefik"
+    assert (root / "static.yml").is_file() and (root / "dynamic").is_dir()
+    assert rt.docker.inspect_container(TRAEFIK_MAIN)["State"]["Running"] is True
+    nothing_written(rt)

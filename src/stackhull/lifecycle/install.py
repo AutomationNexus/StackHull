@@ -422,7 +422,24 @@ def edge_plan_needed(rt: Any, app_id: str, choices: dict[str, Any] | None, *, wi
     return False
 
 
-def _edge_first(ctx: JobContext, p: dict[str, Any]) -> None:
+def _settle_edge(ctx: JobContext) -> None:
+    """Queue the edge apply and refresh watchers after a failed install that engaged the edge.
+
+    A bring-up can write route files and start Traefik before it fails or is cancelled; the queued apply and the
+    watcher refresh then settle the edge. Both are best effort: the install's own failure stands.
+    """
+    from stackhull.lifecycle import watchers  # watchers imports hookctx, which imports edge
+    from stackhull.lifecycle.edge import trigger_apply
+
+    with ctx.shielded():
+        try:
+            trigger_apply(ctx.runtime)
+        except Exception as exc:
+            ctx.log(f"warning: could not queue the edge apply: {type(exc).__name__}: {exc}")
+        watchers.after_change(ctx)
+
+
+def _edge_first(ctx: JobContext, p: dict[str, Any]) -> bool:
     """Bring the edge (Traefik) up before a new app that is routed on the domain, or refuse before any write.
 
     Runs before the app's own locks, as its own step under the ``edge.apply`` lock set (``network``, ``edge``,
@@ -430,6 +447,8 @@ def _edge_first(ctx: JobContext, p: dict[str, Any]) -> None:
     ``edge`` is never taken under ``app:*``. A Traefik that runs and answers ``/ping`` needs nothing. One that is
     absent or stopped is installed or started (``ensure_traefik``); edge ports held by something else, a Traefik that
     does not answer, or a bring-up that fails stop the job with the reason, before the app's row or files exist.
+    Returns whether it engaged the edge (anything it changed or tried to bring up); a failure or cancel after that
+    still queues the edge apply and refreshes the watchers.
     """
     from stackhull.core import hostmig
     from stackhull.lifecycle import edge  # edge imports this module
@@ -438,30 +457,43 @@ def _edge_first(ctx: JobContext, p: dict[str, Any]) -> None:
     app_id = p["app"]
     try:
         if not edge_plan_needed(rt, app_id, p.get("choices"), with_requires=bool(p.get("with_requires"))):
-            return
+            return False
     except RegistryError:
-        return  # an unknown app or requirement: install_app reports it
+        return False  # an unknown app or requirement: install_app reports it
     if hostmig.migration_pending(rt.paths):  # the rename renders and recreates the edge itself
         ctx.log("the edge is not checked while the host rename is unfinished")
-        return
+        return False
     found = edge.edge_state(rt)
     if found.action == "none":
-        return
+        return False
     if found.action == "repair":
         raise LifecycleError(edge.blocked_message(app_id, found))
     ctx.step("install edge (Traefik)")
     ctx.log(f"{app_id} is served through the edge: {found.reason.lower() if found.reason else found.state}; "
             f"{'installing' if found.action == 'install' else 'starting'} it first")  # fmt: skip
+    engaged = False
+
+    def bring_up() -> Any:
+        nonlocal engaged
+        engaged = True
+        return edge.ensure_traefik(ctx)
+
     try:
-        ok, _ = ctx.run_locked(lambda: edge._edge_locks({}, rt), lambda: edge.ensure_traefik(ctx), label="edge")
-    except JobCancelled:
+        try:
+            ok, _ = ctx.run_locked(lambda: edge._edge_locks({}, rt), bring_up, label="edge")
+        except JobCancelled:
+            raise
+        except Exception as exc:
+            raise LifecycleError(edge.blocked_message(app_id, edge.EdgeState("absent", f"{exc}"))) from exc
+        if not ok:
+            raise LifecycleError(f"{app_id}: {edge.EDGE_LOCK_CHURN}; nothing was installed, try again")
+        if (after := edge.edge_state(rt)).state != "running":
+            raise LifecycleError(edge.blocked_message(app_id, after))
+    except BaseException:
+        if engaged:
+            _settle_edge(ctx)
         raise
-    except Exception as exc:
-        raise LifecycleError(edge.blocked_message(app_id, edge.EdgeState("absent", f"{exc}"))) from exc
-    if not ok:
-        raise LifecycleError(f"{app_id}: {edge.EDGE_LOCK_CHURN}; nothing was installed, try again")
-    if (after := edge.edge_state(rt)).state != "running":
-        raise LifecycleError(edge.blocked_message(app_id, after))
+    return True
 
 
 def _install_job(ctx: JobContext, p: dict[str, Any]) -> None:
@@ -472,7 +504,7 @@ def _install_job(ctx: JobContext, p: dict[str, Any]) -> None:
     rt = ctx.runtime
     before = set(records.installed_apps(rt.db))
     host, tar = _options_check(ctx, p)
-    _edge_first(ctx, p)  # under its own edge locks, released before the app's: never `edge` under app:*
+    brought = _edge_first(ctx, p)  # under its own edge locks, released before the app's: never `edge` under app:*
     try:
         def locked_install() -> None:  # released before step 10, which locks each link itself
             taken = route_takeover.begin(ctx, p["app"], host) if host else None
@@ -494,8 +526,11 @@ def _install_job(ctx: JobContext, p: dict[str, Any]) -> None:
         for app_id in sorted(set(records.installed_apps(rt.db)) - before | {p["app"]}):
             reconcile.on_app_installed(ctx, app_id)  # step 10: a link failure never fails the install
     except BaseException:
-        with ctx.shielded():  # a failed or cancelled install (and a takeover's rollback) may have changed the set
-            watchers.after_change(ctx, before)
+        if brought:  # the edge step changed files or Traefik: queue the apply and refresh watchers too
+            _settle_edge(ctx)
+        else:
+            with ctx.shielded():  # a failed or cancelled install (and a takeover's rollback) may have changed the set
+                watchers.after_change(ctx, before)
         raise
     watchers.after_change(ctx)  # a watcher's own tiles follow the installed set
 
