@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from urllib.parse import parse_qs, urlsplit
 
-from stackhull.links.harvest import ConfEditor, qbit_verify
+from stackhull.links.harvest import qbit_conf, qbit_verify
 
 
 class FakeQbit:
@@ -26,9 +26,9 @@ class FakeQbit:
         text = self.conf()
         if text is None:
             return False
-        conf = ConfEditor(text)
-        stored = conf.get(r"WebUI\Password_PBKDF2")
-        return conf.get(r"WebUI\Username") == user and stored is not None and qbit_verify(password, stored)
+        conf, pfx = qbit_conf(text)
+        stored = conf.get(pfx + "Password_PBKDF2")
+        return conf.get(pfx + "Username") == user and stored is not None and qbit_verify(password, stored)
 
     def handle(self, method, path, headers, body):
         route = urlsplit(path).path

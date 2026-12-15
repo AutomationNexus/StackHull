@@ -172,6 +172,19 @@ class ConfEditor:
         return "\n".join(self.lines) + "\n"
 
 
+def qbit_conf(text: str) -> tuple[ConfEditor, str]:
+    r"""Return the editor for qBittorrent's WebUI keys and their key prefix in ``text``.
+
+    qBittorrent 5.3+ rewrites its config into INI sections: WebUI settings live under ``[WebUI]``
+    with plain names (``Username``, ``Password_PBKDF2``). Older files — and the one the preseed
+    hook writes before the app's first start — keep them under ``[Preferences]`` as
+    ``WebUI\Username`` / ``WebUI\Password_PBKDF2``.
+    """
+    if any(line.strip() == "[WebUI]" for line in text.splitlines()):
+        return ConfEditor(text, section="WebUI"), ""
+    return ConfEditor(text), "WebUI\\"
+
+
 def servarr_config_key(xml_text: str) -> str | None:
     """Return the ``<ApiKey>`` of a Servarr ``config.xml``, or ``None`` when absent or empty."""
     m = _APIKEY.search(xml_text)

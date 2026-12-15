@@ -563,6 +563,16 @@ def test_qbit_sends_no_login_that_cannot_succeed(env, user_line, hash_line, reas
     assert e.rt.secrets.meta("qbittorrent.webui_username").in_use is None
 
 
+def test_qbit_sectioned_conf_is_accepted(env):
+    """qBittorrent 5.3+ writes a [WebUI] section with plain keys; verify reads that layout too."""
+    e = env("qbittorrent", "ok")
+    user, pw = e.s.secret("webui_username"), e.s.secret("webui_password")
+    (e.dir / "qBittorrent" / "qBittorrent.conf").write_text(
+        f"[WebUI]\nUsername={user}\nPassword_PBKDF2=\"{qbit_pbkdf2(pw)}\"\n", encoding="utf-8")
+    rows = {r["name"]: r for r in cv.run_verify(LinkCtx(e.rt), "qbittorrent")}
+    assert {r["verdict"] for r in rows.values()} == {"accepted"}
+
+
 def test_qbit_missing_conf_sends_nothing(env):
     e = env("qbittorrent", "ok")
     (e.dir / "qBittorrent" / "qBittorrent.conf").unlink()

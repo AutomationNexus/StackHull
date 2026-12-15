@@ -7,7 +7,7 @@ from fakes.qbittorrent import FakeQbit
 
 from stackhull.lifecycle import hookctx
 from stackhull.lifecycle.hooks import V1App
-from stackhull.links.harvest import ConfEditor, qbit_pbkdf2, qbit_verify
+from stackhull.links.harvest import ConfEditor, qbit_conf, qbit_pbkdf2, qbit_verify
 from stackhull.render.files import open_subnets
 
 CONF = "qBittorrent/qBittorrent.conf"
@@ -74,6 +74,34 @@ def test_qbittorrent_rotate_writes_the_new_hash_over_the_old_one(pilot):
     assert not qbit_verify("old-password", conf.get(r"WebUI\Password_PBKDF2"))
     assert conf.get(r"WebUI\Username") == env.key("qbittorrent", "webui_username")
     assert conf.get(r"WebUI\Port") == "9999"  # rotate touches only the credentials
+
+
+def test_qbittorrent_rotate_handles_the_sectioned_conf_written_in_the_new_layout(pilot):
+    """qBittorrent 5.3+ rewrites its config into INI sections: WebUI keys become plain names
+    under ``[WebUI]``. Rotate must write there (not to the ignored legacy keys under [Preferences])."""
+    env = pilot("qbittorrent")
+    conf_path = env.dir("qbittorrent") / CONF
+    conf_path.parent.mkdir(parents=True)
+    old_hash = '"' + qbit_pbkdf2("old-password") + '"'
+    conf_path.write_text(
+        "[BitTorrent]\nSession\\DefaultSavePath=/homeserver/data/torrents/\n\n"
+        "[Preferences]\nGeneral\\Locale=en\n\n"
+        f"[WebUI]\nAddress=*\nPassword_PBKDF2={old_hash}\nPort=8080\nUsername=admin\n",
+        encoding="utf-8",
+    )
+    res = phase(env, "qbittorrent", "harvest", stage="rotate", mode="install")
+    assert res.ok, res.message
+    text = conf_path.read_text(encoding="utf-8")
+    conf, pfx = qbit_conf(text)
+    assert pfx == ""
+    assert qbit_verify(env.key("qbittorrent", "webui_password"), conf.get("Password_PBKDF2"))
+    assert not qbit_verify("old-password", conf.get("Password_PBKDF2"))
+    assert conf.get("Username") == env.key("qbittorrent", "webui_username")
+    assert conf.get("Port") == "8080" and conf.get("Address") == "*"
+    assert "WebUI\\Password_PBKDF2" not in text and "WebUI\\Username" not in text  # no legacy copies
+    qb = FakeQbit(conf=lambda: text)
+    user, pw = env.key("qbittorrent", "webui_username"), env.key("qbittorrent", "webui_password")
+    assert qb.handle("POST", "/api/v2/auth/login", {}, f"username={user}&password={pw}".encode())[0] == 204
 
 
 def test_an_existing_hash_with_no_stored_password_fails_with_the_hint(pilot):
