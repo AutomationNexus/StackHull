@@ -249,17 +249,13 @@ def _row_kind(name: str) -> str:
 
 
 def _wanted(rt: Any, name: str) -> bool:
-    """Whether ``name`` is still a wanted certificate: it has a row, or host mode still desires it.
+    """Whether ``name`` is still a wanted certificate (``CertStore.wanted``).
 
-    A queued or running issue for a host whose app was uninstalled (or moved off the domain), or the
-    retired legacy ``default``, must not re-insert a row or emit ``cert_failed`` for it.
+    A queued or running issue for a host whose app was uninstalled (or moved off the domain), even
+    while its removed row is still in the table until the edge apply syncs, or for the retired
+    legacy ``default``, must not re-insert a row or emit ``cert_failed`` for it.
     """
-    store = CertStore(rt)
-    if store.row(name) is not None:
-        return True
-    if name == DEFAULT:
-        return not store.default_retired()  # the legacy shared certificate before its first row exists
-    return name in store.desired_hosts()  # a host certificate only while it is still desired
+    return CertStore(rt).wanted(name)
 
 
 def _record_failure(ctx: JobContext, name: str, exc: Exception) -> None:
@@ -472,6 +468,10 @@ def _issue(ctx: JobContext, name: str, staged: tuple[StagedBundle, BundleInfo] |
             return
         try:
             n = swap.run(_Uncancellable(ctx), name, fullchain, key_bytes, names)
+        except swap.SwapDiscarded as gone:
+            ctx.log(str(gone))
+            store.clear_issued(name)
+            return
         except CertError:
             store.clear_issued(name)  # the bundle itself is bad: the next issue orders afresh
             raise

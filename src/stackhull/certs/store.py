@@ -147,6 +147,17 @@ def covers(sans: tuple[str, ...] | list[str], host: str) -> bool:
     return host in sans or f"*.{host.partition('.')[2]}" in sans
 
 
+def _serves_names(row: Mapping[str, Any] | None, sans: tuple[str, ...]) -> bool:
+    """Whether ``row`` serves a production version whose stored SANs cover every name in ``sans``."""
+    if not serving(row):
+        return False
+    try:
+        have = json.loads(row.get("domains_json") or "[]")
+    except ValueError:
+        return False
+    return isinstance(have, list) and all(covers(have, san) for san in sans)
+
+
 def parse_bundle(fullchain: bytes, key: bytes, names: tuple[str, ...] = ()) -> BundleInfo:
     """Check the key matches the leaf and every name in ``names`` is covered; describe the leaf."""
     try:
@@ -263,6 +274,21 @@ class CertStore:
     def default_retired(self) -> bool:
         """Whether the legacy shared ``default`` certificate is retired (host mode, no row left)."""
         return self.uses_host_certs() and self.row(DEFAULT) is None
+
+    def wanted(self, name: str) -> bool:
+        """Whether ``name`` is still a wanted certificate.
+
+        A host certificate (named after its FQDN) is wanted only while host mode still desires it: an
+        app uninstalled or moved to internal can leave its row briefly present until the edge apply
+        syncs rows. ``default`` is wanted until host mode retires it (a row present means still
+        serving; no row means never issued or already retired). A named certificate is wanted while
+        its row exists.
+        """
+        if name == DEFAULT:
+            return not self.default_retired()
+        if "." in name:  # a host certificate is named after its FQDN; named names never contain a dot
+            return name in self.desired_hosts()
+        return self.row(name) is not None
 
     def desired_hosts(self, skip: str | None = None) -> dict[str, tuple[str, ...]]:
         """Return ``{primary FQDN: SANs}`` for every per-host certificate the edge needs now.
@@ -564,9 +590,7 @@ class CertStore:
             changed.append(name)
         current = {r["name"]: r for r in self.rows()}
         legacy = current.get(DEFAULT)
-        if legacy is not None and desired and all(
-            (row := current.get(n)) is not None and serving(row) for n in desired
-        ):
+        if legacy is not None and desired and all(_serves_names(current.get(n), sans) for n, sans in desired.items()):
             with self.rt.db.transaction() as conn:
                 conn.execute("DELETE FROM certs WHERE name=?", (DEFAULT,))
             changed.append(DEFAULT)
@@ -733,6 +757,9 @@ class CertStore:
         before = self.row(name)
         # a host certificate is named after its FQDN; named certificate names never contain a dot
         kind = "host" if (before and before.get("kind") == "host") or (before is None and "." in name) else "named"
+        if kind == "host" and before is None and name not in self.desired_hosts():
+            # an edge sync removed this host's row while the issue ran: never put a withdrawn host back
+            raise CertError(f"certificate {name} is no longer wanted")
         # a named certificate keeps the challenge it was created with; a host row follows the settings
         challenge = None if kind == "host" else self.spec(name).challenge
         with self.rt.db.transaction() as conn:

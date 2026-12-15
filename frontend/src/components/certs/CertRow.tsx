@@ -28,7 +28,8 @@ export function CertRow({ cert, check, busy, error, onRenew, onRemove }: {
   const [checks, setChecks] = useState<Endpoint[] | null>(null)
   const [verifyError, setVerifyError] = useState<string | null>(null)
   const [verifying, setVerifying] = useState(false)
-  const scope = cert.base_domain ? `${cert.wildcard ? '*.' : ''}${cert.base_domain}` : null
+  // a per-host certificate has no scope of its own: it follows the domain and challenge settings
+  const scope = cert.kind !== 'host' && cert.base_domain ? `${cert.wildcard ? '*.' : ''}${cert.base_domain}` : null
 
   async function verify() {
     setVerifying(true)

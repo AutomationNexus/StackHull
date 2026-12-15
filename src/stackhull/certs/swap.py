@@ -31,7 +31,7 @@ from stackhull.core import naming
 from stackhull.core import activity, locks as lock_state
 from stackhull.core.jobs import LOCK_ATTEMPTS, JobCancelled, JobConflict, register_kind
 from stackhull.docker.controller import RestartNotObserved
-from stackhull.lifecycle import alloc, edge, records
+from stackhull.lifecycle import alloc, edge, exposure_default, records
 from stackhull.lifecycle.health import _address, container_name, health_gate, running
 from stackhull.lifecycle.hookctx import run_phase
 from stackhull.lifecycle.hooks import CertInfo
@@ -51,6 +51,10 @@ class SwapError(RuntimeError):
     """A certificate did not reach an endpoint; the message is short and safe to store."""
 
 
+class SwapDiscarded(SwapError):
+    """The certificate stopped being wanted while the swap ran: nothing was activated and no row written."""
+
+
 # ------------------------------------------------------------------ the consumer set
 
 
@@ -61,20 +65,21 @@ def cert_rows(rt: Any) -> list[dict[str, Any]]:
 
 def choose_cert(rt: Any, m: AppManifest) -> str:
     """Return the cert an app uses: its assignment, else the most specific cover, else the only cert."""
-    if (assigned := CertStore(rt).assigned(m.id)) != DEFAULT:
+    store = CertStore(rt)
+    if (assigned := store.assigned(m.id)) != DEFAULT:
         return assigned
+    host_mode = bool(rt.settings.edge.domain) and "certs" in m.capabilities and store.uses_host_certs()
+    if host_mode:  # checked before the cover: a legacy wildcard must not hide an internal consumer
+        rec = records.get_app(rt.db, m.id)
+        if rec is not None and rec.exposure == "internal":
+            raise RenderError(f"app {m.id}: a certificate consumer needs domain or lan exposure, not internal")
     rows = cert_rows(rt)
     host = f"{m.http_host}.{rt.settings.edge.domain}" if rt.settings.edge.domain else m.http_host
     sans = {r["name"]: json.loads(r["domains_json"]) for r in rows}
     cover = [n for n, s in sans.items() if covers(s, host)]
     if cover:
         return min(cover, key=lambda n: (host not in sans[n], len(sans[n]), n))
-    if rt.settings.edge.domain and "certs" in m.capabilities and CertStore(rt).uses_host_certs():
-        # per-host mode: a consumer mounts its own <http_host>.<domain> certificate, even before it is
-        # issued; a legacy wildcard covering the host was already picked above while it still serves
-        rec = records.get_app(rt.db, m.id)
-        if rec is not None and rec.exposure == "internal":
-            raise RenderError(f"app {m.id}: a certificate consumer needs domain or lan exposure, not internal")
+    if host_mode:  # per-host mode: a consumer mounts its own <http_host>.<domain> certificate, even before it is issued
         return host
     if len(rows) == 1:
         log.warning("no certificate covers %s; using %s", host, rows[0]["name"])
@@ -115,8 +120,10 @@ def validate_consumers(rt: Any, ids: Any) -> None:
             raise ValueError(f"{app_id} does not use certificates")
         if store.uses_host_certs():
             rec = records.get_app(rt.db, app_id)
-            if rec is not None and rec.exposure == "internal":
-                raise ValueError(f"{app_id} is internal: a certificate consumer needs domain or lan exposure")
+            exposure = rec.exposure if rec is not None else exposure_default.install_exposure(m, rt.settings)
+            if exposure == "internal":
+                what = "is internal" if rec is not None else "installs internal by default"
+                raise ValueError(f"{app_id} {what}: a certificate consumer needs domain or lan exposure")
     # a row a failed issue left 'failed' still serves its valid production version ('pending' never does)
     if ids and not any(r["status"] == "active" or (r["status"] == "failed" and serving(r)) for r in cert_rows(rt)):
         raise ValueError("issue a certificate first: no certificate is active")
@@ -296,7 +303,10 @@ def _emit(ctx: Any, event: str, **fields: Any) -> None:
 def _check_edge(ctx: Any, name: str, expected: Leaf, wait: float) -> str | None:
     """Handshake Traefik; return a failure message (after emitting) or None."""
     rt = ctx.runtime
-    sans = json.loads(CertStore(rt).row(name)["domains_json"])
+    row = CertStore(rt).row(name)
+    if row is None:  # removed by an edge sync while the swap ran
+        raise SwapError(f"certificate {name} has no row any more")
+    sans = json.loads(row["domains_json"])
     plain = [s for s in sans if not s.startswith("*.")]
     sni = plain[0] if plain else f"{naming.VERIFY_LABEL}.{rt.settings.edge.domain}"
     port = rt.settings.edge.https_port
@@ -460,6 +470,8 @@ def run(ctx: Any, name: str, fullchain: bytes, key: bytes, names: tuple[str, ...
     if hostmig.migration_pending(ctx.runtime.paths):  # the pass re-renders and recreates the edge itself
         raise SwapError("the certificate swap waits for the host rename to finish; the next run retries")
     store = CertStore(ctx.runtime)
+    if not store.wanted(name):
+        raise SwapDiscarded(f"{name} is no longer wanted: the issued certificate is not swapped")
     try:  # never a key that no published TLSA pins into Stalwart
         tlsa_keys.check_swap(ctx.runtime, name, key)
     except tlsa_keys.TlsaHold as hold:
@@ -473,7 +485,7 @@ def run(ctx: Any, name: str, fullchain: bytes, key: bytes, names: tuple[str, ...
 
 def _revert(ctx: Any, name: str, n: int, prev: int | None) -> None:
     store = CertStore(ctx.runtime)
-    if prev is not None:
+    if prev is not None and store.row(name) is not None:  # never re-insert a row an edge sync removed
         store.point(ctx, name, prev, hooks=False)  # the edge check failed: do not run post-apply hooks
     else:
         with ctx.runtime.db.transaction() as conn:
@@ -487,6 +499,11 @@ def complete(ctx: Any, name: str, n: int, prev: int | None) -> None:
     rt, store = ctx.runtime, CertStore(ctx.runtime)
     expected = expected_leaf(store, name, n)
     ctx.log(f"swap {name} v{n}: serial {expected.serial}")
+    if store.row(name) is None or not store.wanted(name):
+        # the certificate stopped being wanted while the swap ran (an edge sync removed its row):
+        # undo without re-inserting anything and stop quietly
+        _revert(ctx, name, n, prev)
+        raise SwapDiscarded(f"{name} is no longer wanted: the issued certificate was discarded")
     if failure := _check_edge(ctx, name, expected, EDGE_WAIT):
         _revert(ctx, name, n, prev)
         raise SwapError(f"the edge does not serve the new certificate: {failure}")

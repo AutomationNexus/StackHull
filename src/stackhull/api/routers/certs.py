@@ -121,6 +121,8 @@ def _require_cert(store: CertStore, name: str) -> None:
 
 def _cert_out(store: CertStore, row: dict[str, Any]) -> dict[str, Any]:
     out = _row(row)
+    if out["kind"] == "host":
+        return out  # per-host rows carry no scope of their own: they follow edge.domain and certs.challenge
     spec = store.spec(row["name"])
     out["base_domain"], out["wildcard"] = spec.base_domain, spec.wildcard
     return out

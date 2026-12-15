@@ -44,10 +44,15 @@ test('Remove and Renew hand the name up; Remove is offered even for default', as
   expect(onRenew).toHaveBeenCalledWith('default')
 })
 
-test('a per-host certificate hides Remove', () => {
-  row({ name: 'media.example.com', kind: 'host', base_domain: 'example.com', wildcard: false, names: ['media.example.com'] })
+test('a per-host certificate hides Remove and shows no scope of its own', () => {
+  const { unmount } = row({ name: 'media.example.com', kind: 'host', base_domain: null, wildcard: false, names: ['media.example.com'] })
   expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull()
   expect(screen.getByRole('button', { name: 'Renew media.example.com' })).toBeInTheDocument()
+  expect(screen.getByRole('list', { name: 'Certificates' })).not.toHaveTextContent(/for /)
+  unmount()
+  // even a host row that still carried a base domain is not shown with a scope
+  row({ name: 'media.example.com', kind: 'host', base_domain: 'example.com', wildcard: false, names: ['media.example.com'] })
+  expect(screen.getByRole('list', { name: 'Certificates' })).not.toHaveTextContent(/for example\.com/)
 })
 
 test('Verify lists what each endpoint serves', async () => {

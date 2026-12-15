@@ -601,9 +601,9 @@ def test_api_cert_out_carries_kind_and_issue_fans_out_to_due_host_certs(hosts_ap
     rows = c.get("/api/certs").json()
     host_rows = [(r["name"], r["kind"], r["base_domain"], r["names"]) for r in rows if r["kind"] == "host"]
     assert host_rows == [
-        ("appsso.example.com", "host", "example.com", []),
-        (PANEL, "host", "example.com", []),
-    ]
+        ("appsso.example.com", "host", None, []),
+        (PANEL, "host", None, []),
+    ]  # per-host rows carry no scope of their own
     issued = [json.loads(r["params_json"]) for r in api.rt.db.connection().execute(
         "SELECT params_json FROM jobs WHERE kind='cert.issue' ORDER BY id")]
     assert issued == [{"name": "appsso.example.com"}, {"name": PANEL}]
@@ -743,6 +743,142 @@ def test_a_certificate_consumer_on_internal_exposure_is_refused_in_host_mode(bun
         swap.cert_for(bundled, bundled.registry.get("sftpgo"))
     with pytest.raises(ValueError, match="sftpgo is internal"):
         swap.validate_consumers(bundled, ["sftpgo"])
+
+
+def test_choose_cert_refuses_an_internal_consumer_even_when_the_legacy_certificate_covers_it(bundled):
+    with_domain(bundled)
+    install(bundled, "sftpgo", exposure="internal")
+    bundled.store.update("certs", {"consumers": ["sftpgo"]}, actor="operator")
+    _active_row(bundled, PANEL, [PANEL])
+    _active_row(bundled, DEFAULT, ["example.com", "*.example.com", "*.adguard.example.com"], kind="named")
+    with pytest.raises(RenderError, match="needs domain or lan exposure, not internal"):
+        swap.cert_for(bundled, bundled.registry.get("sftpgo"))
+
+
+def test_validate_consumers_refuses_an_uninstalled_consumer_that_installs_internal_by_default(bundled, monkeypatch):
+    with_domain(bundled)
+    _active_row(bundled, PANEL, [PANEL])
+    monkeypatch.setattr(swap.exposure_default, "install_exposure", lambda m, s: "internal")
+    with pytest.raises(ValueError, match="sftpgo installs internal by default: a certificate consumer needs"):
+        swap.validate_consumers(bundled, ["sftpgo"])
+
+
+def test_sync_hosts_keeps_the_default_until_every_host_row_covers_its_desired_names(bundled, monkeypatch):
+    rt = bundled
+    monkeypatch.setattr(store, "chown", lambda *a: None)
+    monkeypatch.setattr(store, "apply_edge", lambda ctx: None)
+    if os.name == "nt":
+        monkeypatch.setattr(store.os, "symlink", lambda src, dst: Path(dst).write_text(src))
+        monkeypatch.setattr(swap.os, "readlink", lambda p: Path(p).read_text())
+    with_domain(rt)
+    rt.store.update("certs", {"challenge": "dns01_cloudflare"}, actor="operator")
+    install(rt, "adguard", exposure="domain")
+    certstore = CertStore(rt)
+    desired = certstore.desired_hosts()
+    assert desired["adguard.example.com"] == ("adguard.example.com", "*.adguard.example.com")
+    seed(rt, DEFAULT, ("example.com", "*.example.com", "*.adguard.example.com"), staging=False)
+    for name, sans in desired.items():
+        seed(rt, name, ("adguard.example.com",) if name == "adguard.example.com" else sans, staging=False)
+    assert certstore.sync_hosts() == []  # the adguard row has no nested wildcard SAN yet: default stays
+    assert certstore.row(DEFAULT) is not None
+    seed(rt, "adguard.example.com", desired["adguard.example.com"], staging=False)
+    assert certstore.sync_hosts() == [DEFAULT]
+    assert certstore.row(DEFAULT) is None
+
+
+def test_set_row_refuses_a_host_row_that_is_no_longer_desired(rt):
+    crt, key = throwaway_bundle(("ghost.example.com",))
+    certstore = CertStore(rt)
+    n = certstore.write_version("ghost.example.com", crt, key, ("ghost.example.com",))
+    with pytest.raises(store.CertError, match="certificate ghost.example.com is no longer wanted"):
+        certstore.set_row("ghost.example.com", n)
+    assert certstore.row("ghost.example.com") is None
+
+
+def test_a_host_row_left_behind_by_a_move_is_not_wanted_and_its_failures_write_nothing(rt, monkeypatch):
+    from types import SimpleNamespace
+
+    add_app(rt, "appsso")
+    certstore = CertStore(rt)
+    certstore.sync_hosts()
+    seed(rt, "appsso.example.com", staging=False)
+    records.upsert_app(rt.db, "appsso", options={}, exposure="internal", auth_mode="sso")  # moved, not synced yet
+    assert certstore.row("appsso.example.com") is not None
+    assert not certstore.wanted("appsso.example.com") and not jobs._wanted(rt, "appsso.example.com")
+    emitted = []
+    monkeypatch.setattr(jobs, "emit", lambda *a, **k: emitted.append((a, k)))
+    ctx = SimpleNamespace(runtime=rt, emitted=set(), job_id=1, log=lambda _m: None)
+    jobs._record_failure(ctx, "appsso.example.com", RuntimeError("boom"))
+    jobs._mark_attempt(rt, "appsso.example.com")
+    assert emitted == [] and "cert_failed" not in ctx.emitted
+    row = certstore.row("appsso.example.com")
+    assert row["status"] == "active" and row["last_error"] is None and row["last_attempt_at"] is None
+    jobs.issue(ctx, {"name": "appsso.example.com"})
+    assert certstore.row("appsso.example.com")["status"] == "active"
+    assert rt.runner.list(status="queued") == []
+
+
+def test_swap_run_refuses_a_host_that_is_no_longer_desired(rt):
+    add_app(rt, "appsso")
+    certstore = CertStore(rt)
+    certstore.sync_hosts()
+    records.mark_removed(rt.db, "appsso")
+    crt, key = throwaway_bundle(("appsso.example.com",))
+    with pytest.raises(swap.SwapDiscarded, match="is no longer wanted: the issued certificate is not swapped"):
+        swap.run(StubCtx(rt), "appsso.example.com", crt, key, ("appsso.example.com",))
+    assert certstore.versions("appsso.example.com") == []
+
+
+def test_a_swap_whose_row_is_removed_mid_flight_is_discarded_without_a_renewed_event(rt, monkeypatch):
+    seed(rt, PANEL, staging=False)
+    certstore = CertStore(rt)
+
+    def remove_then_apply(ctx):
+        with rt.db.transaction() as conn:
+            conn.execute("DELETE FROM certs WHERE name=?", (PANEL,))
+
+    monkeypatch.setattr(store, "apply_edge", remove_then_apply)
+    emitted = []
+    monkeypatch.setattr(swap, "emit", lambda *a, **k: emitted.append((a, k)))
+    ctx = StubCtx(rt)
+    ctx.emitted, ctx.job_id = set(), 1
+    crt, key = throwaway_bundle((PANEL,))
+    with pytest.raises(swap.SwapDiscarded, match="no longer wanted: the issued certificate was discarded"):
+        swap.run(ctx, PANEL, crt, key, (PANEL,))
+    assert certstore.row(PANEL) is None
+    assert not certstore.version_dir(PANEL, 2).exists() and certstore.versions(PANEL) == [1]
+    assert emitted == [] and "cert_renewed" not in ctx.emitted
+
+
+def test_check_edge_reports_a_row_removed_while_the_swap_ran(rt):
+    seed(rt, PANEL, staging=False)
+    certstore = CertStore(rt)
+    expected = swap.expected_leaf(certstore, PANEL, 1)
+    with rt.db.transaction() as conn:
+        conn.execute("DELETE FROM certs WHERE name=?", (PANEL,))
+    with pytest.raises(swap.SwapError, match="has no row any more"):
+        swap._check_edge(StubCtx(rt), PANEL, expected, 0.1)
+
+
+def test_the_issue_job_discards_a_bundle_whose_certificate_stopped_being_wanted(rt, monkeypatch):
+    from types import SimpleNamespace
+
+    add_app(rt, "appsso")
+    certstore = CertStore(rt)
+    certstore.sync_hosts()
+
+    def gone(ctx, name, fullchain, key, names=()):
+        raise swap.SwapDiscarded(f"{name} is no longer wanted: the issued certificate was discarded")
+
+    monkeypatch.setattr(swap, "run", gone)
+    ctx = StubCtx(rt)
+    ctx.emitted, ctx.job_id = set(), 1
+    crt, key = throwaway_bundle(("appsso.example.com",))
+    staged = (store.StagedBundle(crt, key, {}), SimpleNamespace(serial="01"))
+    jobs._issue(ctx, "appsso.example.com", staged)
+    assert certstore.row("appsso.example.com")["version"] == 0
+    assert "cert_failed" not in ctx.emitted
+    assert any("no longer wanted" in line for line in ctx.lines)
 
 
 def test_a_failure_for_a_host_that_is_no_longer_desired_writes_no_row_and_emits_nothing(rt, monkeypatch):

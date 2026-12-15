@@ -55,9 +55,11 @@ The rows follow what the edge publishes right now, and are created and removed a
 - every installed app on the `domain` exposure: one certificate named after each of its host names
   (group hosts included). A certificate **consumer** (stalwart, sftpgo, plex, adguard) gets a single
   certificate covering all its names, named after its primary host — on the `lan` exposure too, since
-  it reads the certificate files directly and has no Traefik route (an `internal` consumer is
-  refused); AdGuard's also carries `*.<adguard host>.<domain>` for its DoT/DoQ ClientIDs when the
-  challenge is `dns01_cloudflare` (HTTP-01 cannot validate a name that has no explicit record);
+  it reads the certificate files directly and has no Traefik route (a consumer cannot be moved to
+  `internal` while per-host certificates are in use, and a render or a consumer choice that would
+  leave one there is refused); AdGuard's, on the `domain` exposure, also carries
+  `*.<adguard host>.<domain>` for its DoT/DoQ ClientIDs when the challenge is `dns01_cloudflare`
+  (HTTP-01 cannot validate a name that has no explicit record);
 - every enabled external route's host (`<host>.<domain>`);
 - the Traefik dashboard host when it is enabled.
 
@@ -66,15 +68,19 @@ reissue for one app never touches another app's certificate or restarts it. Apps
 named certificate (below) stay on that certificate. Host certificates follow `edge.domain` and
 `certs.challenge`; `certs.wildcard` does not apply to them. The DNS reconciler publishes an explicit
 A/AAAA record for every host. The only wildcard record is the nested `*.<adguard host>.<domain>`,
-published only when the challenge is `dns01_cloudflare` (HTTP-01 cannot validate a wildcard).
+published only while AdGuard's DoT target is active and the challenge is `dns01_cloudflare`
+(HTTP-01 cannot validate a wildcard; the wildcard covers one label under the zone, so a nested host
+deeper than that gets no record); the flat `*.<domain>` record below never comes back on its own.
 
 **Upgrading from a shared certificate:** the first start after the upgrade creates the host rows,
 keeps the old `default` certificate as Traefik's fallback, and queues the host certificates. Once
-every host certificate serves, `default` is retired and its directory is pruned. `hull cert issue`
-(no `--name`) queues every host certificate that still needs one. While the old shared wildcard
-certificate's row exists, the legacy flat `*.<domain>` DNS record is kept so existing
-`<clientid>.<domain>` DoT/DoQ clients keep resolving; it is removed as undesired when `default` is
-retired.
+every desired host row serves a production certificate whose names cover all of its names,
+`default` is retired and its directory is pruned. `hull cert issue` (no `--name`) queues every host
+certificate that still needs one. While the old shared wildcard certificate's row exists,
+`certs.wildcard` is on and AdGuard's DoT target is active, the legacy flat `*.<domain>` DNS record
+is kept so existing `<clientid>.<domain>` DoT/DoQ clients keep resolving; the reconciler removes it
+as undesired when `default` is retired (or `certs.wildcard` or the DoT target is turned off). The
+reconciler writes only with `dns.mode = auto`.
 
 ## Multiple named certificates
 

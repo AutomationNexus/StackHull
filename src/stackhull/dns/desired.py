@@ -85,10 +85,12 @@ def _names(rt: Any, zone: str, notes: list[str]) -> list[tuple[str, str, str]]:
             out.append((f"{r.host}.{zone}", f"route:{r.host}", "http"))
     # Per-host certificates: every host has an explicit A+AAAA record and its own certificate, so no
     # zone-wide `*.<zone>` record. DoT/DoQ clients connect as <clientid>.<adguard host>: the nested
-    # wildcard under the AdGuard host is published only with the Cloudflare DNS-01 challenge (HTTP-01
-    # cannot validate a wildcard). While the legacy shared wildcard certificate still has a row, its
-    # flat `*.<zone>` record is kept so existing <clientid>.<zone> clients keep resolving across the
-    # upgrade; it is removed as undesired once that certificate is retired.
+    # wildcard under the AdGuard host (exactly one label under the zone) is published only while an
+    # AdGuard DoT target is active and the challenge is the Cloudflare DNS-01 one (HTTP-01 cannot
+    # validate a wildcard). While the legacy shared wildcard certificate still has a row (and
+    # certs.wildcard is on, the same two gates holding), its flat `*.<zone>` record is kept so
+    # existing <clientid>.<zone> clients keep resolving across the upgrade; it is removed as
+    # undesired once that certificate is retired.
     tls_target = any(t.app == "adguard" and t.probe == "tls" for t in forward.targets(rt))
     dns01 = rt.settings.certs.challenge == "dns01_cloudflare"
     if tls_target and dns01:

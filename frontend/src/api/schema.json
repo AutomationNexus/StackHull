@@ -5737,7 +5737,8 @@
                 "enum": [
                   "not_allowed",
                   "needs_domain",
-                  "lan_no_login"
+                  "lan_no_login",
+                  "cert_consumer"
                 ],
                 "type": "string"
               },

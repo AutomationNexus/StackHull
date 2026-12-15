@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -40,8 +41,8 @@ def rec(exposure, auth="sso"):
     return SimpleNamespace(exposure=exposure, auth_mode=auth, options={}, publish_legacy=False)
 
 
-def plan(app_id, src, dst, auth="sso", settings=WITH_DOMAIN, registry=BUNDLED):
-    return exposure_move.plan(registry.get(app_id), settings, rec(src, auth), dst)
+def plan(app_id, src, dst, auth="sso", settings=WITH_DOMAIN, registry=BUNDLED, host_certs=False):
+    return exposure_move.plan(registry.get(app_id), settings, rec(src, auth), dst, host_certs=host_certs)
 
 
 # -- the policy ---------------------------------------------------------------------------------
@@ -150,6 +151,20 @@ def test_moving_to_the_exposure_an_app_has_is_a_no_op_even_when_the_manifest_dro
 def test_the_policy_never_names_an_app():
     text = Path(exposure_move.__file__).read_text(encoding="utf-8")
     assert [m.id for m in BUNDLED.all() if f'"{m.id}"' in text or f"'{m.id}'" in text] == []
+
+
+def test_a_certificate_consumer_cannot_go_internal_while_per_host_certificates_are_in_use():
+    adguard = BUNDLED.get("adguard")
+    assert exposure_move.refusal(adguard, WITH_DOMAIN, "internal") is None  # the legacy shared certificate has no such rule
+    refused = exposure_move.refusal(adguard, WITH_DOMAIN, "internal", host_certs=True)
+    assert refused is not None and refused.code == exposure_move.CERT_CONSUMER
+    assert "needs domain or LAN exposure, not internal" in str(refused)
+    with pytest.raises(exposure_move.MoveRefused) as caught:
+        plan("adguard", "domain", "internal", host_certs=True)
+    assert caught.value.code == exposure_move.CERT_CONSUMER
+    # an app that does not use certificates keeps its own rule
+    assert exposure_move.refusal(BUNDLED.get("sonarr"), WITH_DOMAIN, "internal", host_certs=True) is None
+    assert plan("sonarr", "domain", "internal", host_certs=True).exposure_to == "internal"
 
 
 # -- the view the Address control reads -----------------------------------------------------------
@@ -282,6 +297,34 @@ def test_the_job_refuses_lan_for_an_app_with_no_login_and_runs_nothing(world):
     with pytest.raises(LifecycleError, match="exposure 'lan' is not allowed \\(allowed: internal, domain\\)"):
         edge.set_app_edge(StubCtx(world), "heimdall", exposure="lan", acknowledge=["heimdall"])
     assert state(world, m) == before and world.acts == []
+
+
+def _host_cert_row(rt):
+    with rt.db.transaction() as conn:
+        conn.execute(
+            "INSERT INTO certs(name, kind, status, version, domains_json, staging, updated_at)"
+            " VALUES ('stackhull.example.com', 'host', 'active', 1, ?, 0, '2026-10-01T00:00:00Z')",
+            (json.dumps(["stackhull.example.com"]),),
+        )
+
+
+def test_the_view_reports_a_certificate_consumer_cannot_go_internal_in_host_mode(world):
+    m = place(world, "adguard", "domain")
+    assert option(exposure_move.view(world, m, records.get_app(world.db, "adguard")), "internal")["refusal"] is None
+    _host_cert_row(world)
+    o = option(exposure_move.view(world, m, records.get_app(world.db, "adguard")), "internal")
+    assert o["refusal_code"] == "cert_consumer" and "needs domain or LAN exposure" in o["refusal"]
+
+
+def test_the_job_refuses_internal_for_a_certificate_consumer_in_host_mode(world):
+    m = place(world, "adguard", "domain")
+    _host_cert_row(world)
+    before = state(world, m)
+    world.acts.clear()
+    with pytest.raises(LifecycleError, match="certificate consumer needs domain or LAN exposure, not internal"):
+        edge.set_app_edge(StubCtx(world), "adguard", exposure="internal", acknowledge=["adguard"])
+    assert state(world, m) == before and world.acts == []
+    assert records.get_app(world.db, "adguard").exposure == "domain"
 
 
 def test_the_domain_needs_a_domain_in_the_job_too(world):

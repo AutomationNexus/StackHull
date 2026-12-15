@@ -6697,7 +6697,7 @@ export interface components {
             /** Refusal */
             refusal?: string | null;
             /** Refusal Code */
-            refusal_code?: ("not_allowed" | "needs_domain" | "lan_no_login") | null;
+            refusal_code?: ("not_allowed" | "needs_domain" | "lan_no_login" | "cert_consumer") | null;
             /**
              * Risks
              * @default []
