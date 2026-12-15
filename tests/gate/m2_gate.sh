@@ -411,8 +411,13 @@ for a in plan.get("apps") or []:
     if a.get("app_id") == "qbittorrent":
         for c in cfgs:
             for p in files(c, "qBittorrent.conf"):
+                in_webui = False
                 for ln in open(p, encoding="utf-8", errors="replace"):
-                    if ln.startswith("WebUI\\Password_PBKDF2="):
+                    s = ln.strip()
+                    if s.startswith("["):
+                        in_webui = s == "[WebUI]"
+                        continue
+                    if ln.startswith("WebUI\\Password_PBKDF2=") or (in_webui and ln.startswith("Password_PBKDF2=")):
                         v = ln.split("=", 1)[1].strip().strip('"')
                         vals.add(v)
                         m = re.fullmatch(r"@ByteArray\((.*)\)", v)

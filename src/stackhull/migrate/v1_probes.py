@@ -30,6 +30,7 @@ import yaml
 from stackhull.apps.prowlarr import hooks as prowlarr_hooks
 from stackhull.core.auth import argon2id_verify
 from stackhull.core.secrets import Secret
+from stackhull.links.harvest import qbit_get
 from stackhull.links.markers import NAMES, is_ours_name, strip_suffix, with_suffix
 from stackhull.migrate.readonly import private_copy, read_file
 from stackhull.migrate.v1_names import V1_PROJECT
@@ -130,6 +131,11 @@ def _js_key(text: str) -> str | None:
     return parsed["values"].get("apiKey") if parsed else None
 
 
+def _qbit_pbkdf2(text: str) -> str | None:
+    r"""Return qBittorrent's stored hash value: the ``[WebUI]`` section or the legacy key."""
+    return qbit_get(text, "Password_PBKDF2")
+
+
 _FILE_KEYS: dict[str, tuple[tuple[str, ...], Callable[[str], Any]]] = {
     **{a: (("config.xml",), _rx(r"<ApiKey>([^<]*)</ApiKey>")) for a in ARR_API},
     "bazarr": (("config/config.yaml", "config.yaml"), lambda t: _dig(yaml.safe_load(t), "auth.apikey")),
@@ -138,7 +144,7 @@ _FILE_KEYS: dict[str, tuple[tuple[str, ...], Callable[[str], Any]]] = {
     "crossseed": (("config.js",), _js_key),
     "seerr": (("settings.json",), lambda t: _dig(json.loads(t), "main.apiKey")),
     "plex": (_PLEX_PREFS, _rx(r'PlexOnlineToken="([^"]*)"')),
-    "qbittorrent": (QBIT_CONF, _rx(r"^WebUI\\Password_PBKDF2=(.+)$".replace("^", "(?m)^", 1))),
+    "qbittorrent": (QBIT_CONF, _qbit_pbkdf2),
 }  # fmt: skip
 KEY_APPS = frozenset(_FILE_KEYS) | {"autobrr"}
 
@@ -511,7 +517,8 @@ def sftpgo_result(path: str, v1_data: str | None, new_data: str | None) -> str:
 
 
 def _qbit_hash(conf: str | None) -> tuple[bytes, bytes] | None:
-    m = re.search(r"(?m)^WebUI\\Password_PBKDF2=\"?@ByteArray\(([^:)]+):([^)]+)\)", conf or "")
+    raw = (qbit_get(conf or "", "Password_PBKDF2") or "").strip().strip('"')
+    m = re.fullmatch(r"@ByteArray\(([^:)]+):([^)]+)\)", raw)
     try:
         got = (base64.b64decode(m.group(1)), base64.b64decode(m.group(2))) if m else None
         return got if got and all(got) else None
@@ -548,7 +555,7 @@ def qbit_candidates(dirs: Mapping[str, Sequence[Path]], tmp: Path) -> dict[str, 
 
 
 def check_qbit_candidates(conf: str | None, candidates: Mapping[str, Sequence[Secret]]) -> dict[str, Any]:
-    r"""Verify candidates offline against ``WebUI\Password_PBKDF2``: no login, no ``POST``.
+    r"""Verify candidates offline against qBittorrent's stored ``Password_PBKDF2`` hash: no login, no ``POST``.
 
     ``verified`` names the matching source, ``no_match`` found none, and ``unverified`` means there
     was no usable hash. The one live login is the cutover's.

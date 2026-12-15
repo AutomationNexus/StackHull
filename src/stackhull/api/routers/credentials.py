@@ -21,7 +21,7 @@ from stackhull.apps.manifest import secret_label
 from stackhull.core import activity, naming
 from stackhull.lifecycle import credentials_verify, options, records, rotate
 from stackhull.links import reconcile
-from stackhull.links.harvest import qbit_conf, qbit_verify
+from stackhull.links.harvest import qbit_get, qbit_verify
 from stackhull.migrate import v1_probes
 from stackhull.migrate.ledger import UNFINALIZED, Ledger, migration_root
 from stackhull.migrate.reports import get_report, latest_report
@@ -302,10 +302,9 @@ def _verify_current(rt: Any, m: Any, name: str, value: str, v1: dict[str, Any] |
             text = None
     if text is None:
         return f"qBittorrent's config is not readable, so the {what} cannot be checked"
-    conf, pfx = qbit_conf(text)
     if name == "webui_username":  # the message never names the expected value
-        return None if value == (conf.get(pfx + QBIT_USER) or QBIT_DEFAULT_USER) else "that is not qBittorrent's current WebUI username"
-    stored = conf.get(pfx + "Password_PBKDF2")
+        return None if value == (qbit_get(text, QBIT_USER) or QBIT_DEFAULT_USER) else "that is not qBittorrent's current WebUI username"
+    stored = qbit_get(text, "Password_PBKDF2")
     if stored is None:
         return "qBittorrent has no WebUI password to check against"
     return None if qbit_verify(value, stored) else "that is not qBittorrent's current WebUI password"

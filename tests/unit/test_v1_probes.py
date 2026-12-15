@@ -50,6 +50,16 @@ def test_qbit_key_is_the_stored_hash_presence(fx):
     assert status == "present" and fx.pw not in secret.reveal()
 
 
+def test_qbit_key_is_present_in_a_sectioned_conf(fx, tmp_path):
+    d = tmp_path / "Qbit5"
+    d.mkdir()
+    value = next(ln.split("=", 1)[1] for ln in qbit_conf(fx.pw).splitlines()
+                 if ln.startswith("WebUI\\Password_PBKDF2="))
+    (d / "qBittorrent.conf").write_text(f"[WebUI]\nUsername=admin\nPassword_PBKDF2={value}\n", encoding="utf-8")
+    status, secret = v1_probes.read_key("qbittorrent", [d], fx.tmp)
+    assert status == "present" and fx.pw not in secret.reveal()
+
+
 def test_an_autobrr_key_under_the_predecessors_spelling_is_read(fx):
     db = fx.config_root / "Autobrr" / "autobrr.db"
     conn = sqlite3.connect(str(db))
@@ -275,6 +285,9 @@ def test_qbit_check_outcomes_make_no_request(fx, monkeypatch):
     conf = qbit_conf(fx.pw)
     good = {"crossseed": [Secret("a", fx.pw)]}
     assert v1_probes.check_qbit_candidates(conf, good) == {"result": "verified", "source": "crossseed", "deferred_to": "apply"}
+    value = next(ln.split("=", 1)[1] for ln in conf.splitlines() if ln.startswith("WebUI\\Password_PBKDF2="))
+    sectioned = f"[WebUI]\nUsername=admin\nPassword_PBKDF2={value}\n"
+    assert v1_probes.check_qbit_candidates(sectioned, good) == {"result": "verified", "source": "crossseed", "deferred_to": "apply"}
     bad = v1_probes.check_qbit_candidates(conf, {"crossseed": [Secret("a", "wrong")]})
     assert bad == {"result": "no_match", "candidates": 1, "deferred_to": "apply"}
     for none in (None, "[Preferences]\n", 'WebUI\\Password_PBKDF2="@ByteArray(!!:!!)"\n'):

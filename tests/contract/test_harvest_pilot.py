@@ -7,7 +7,7 @@ from fakes.qbittorrent import FakeQbit
 
 from stackhull.lifecycle import hookctx
 from stackhull.lifecycle.hooks import V1App
-from stackhull.links.harvest import ConfEditor, qbit_conf, qbit_pbkdf2, qbit_verify
+from stackhull.links.harvest import ConfEditor, qbit_conf, qbit_get, qbit_pbkdf2, qbit_verify
 from stackhull.render.files import open_subnets
 
 CONF = "qBittorrent/qBittorrent.conf"
@@ -102,6 +102,65 @@ def test_qbittorrent_rotate_handles_the_sectioned_conf_written_in_the_new_layout
     qb = FakeQbit(conf=lambda: text)
     user, pw = env.key("qbittorrent", "webui_username"), env.key("qbittorrent", "webui_password")
     assert qb.handle("POST", "/api/v2/auth/login", {}, f"username={user}&password={pw}".encode())[0] == 204
+
+
+def test_qbittorrent_preseed_fills_a_sectioned_conf_in_its_own_layout(pilot):
+    env = pilot("qbittorrent")
+    conf_path = env.dir("qbittorrent") / CONF
+    conf_path.parent.mkdir(parents=True)
+    conf_path.write_text(
+        "[Preferences]\nGeneral\\Locale=en\n\n"
+        "[BitTorrent]\nSession\\Port=42024\n\n"
+        "[WebUI]\nAddress=*\nPort=8080\n",
+        encoding="utf-8",
+    )
+    res = phase(env, "qbittorrent", "harvest", stage="preseed", mode="install")
+    assert res.ok, res.message
+    text = conf_path.read_text(encoding="utf-8")
+    conf, pfx = qbit_conf(text)
+    assert pfx == ""
+    user, pw = env.key("qbittorrent", "webui_username"), env.key("qbittorrent", "webui_password")
+    assert conf.get("Username") == user and qbit_verify(pw, conf.get("Password_PBKDF2"))
+    assert conf.get("Port") == "8080" and conf.get("HostHeaderValidation") == "false"
+    torrent = ConfEditor(text, section="BitTorrent")
+    assert torrent.get(r"Session\DefaultSavePath") == "/homeserver/data/torrents/"
+    assert torrent.get(r"Session\Port") == "42024"  # untouched
+    assert "WebUI\\Password_PBKDF2" not in text and "Downloads\\SavePath" not in text
+
+
+def test_qbittorrent_rotate_cleans_a_mixed_layout_conf(pilot):
+    env = pilot("qbittorrent")
+    conf_path = env.dir("qbittorrent") / CONF
+    conf_path.parent.mkdir(parents=True)
+    conf_path.write_text(
+        "[Preferences]\nGeneral\\Locale=en\n"
+        f'WebUI\\Password_PBKDF2="{qbit_pbkdf2("stale-password")}"\n'
+        "WebUI\\Username=old-user\n\n"
+        "[WebUI]\nUsername=admin\n"
+        f'Password_PBKDF2="{qbit_pbkdf2("old-password")}"\nPort=8080\n',
+        encoding="utf-8",
+    )
+    res = phase(env, "qbittorrent", "harvest", stage="rotate", mode="install")
+    assert res.ok, res.message
+    text = conf_path.read_text(encoding="utf-8")
+    assert "WebUI\\Password_PBKDF2" not in text and "WebUI\\Username" not in text
+    conf, pfx = qbit_conf(text)
+    assert pfx == ""
+    assert qbit_verify(env.key("qbittorrent", "webui_password"), conf.get("Password_PBKDF2"))
+    assert conf.get("Username") == env.key("qbittorrent", "webui_username")
+    assert conf.get("Port") == "8080"
+    assert ConfEditor(text).get("General\\Locale") == "en"  # unrelated prefs kept
+    qb = FakeQbit(conf=lambda: text)
+    user, pw = env.key("qbittorrent", "webui_username"), env.key("qbittorrent", "webui_password")
+    assert qb.handle("POST", "/api/v2/auth/login", {}, f"username={user}&password={pw}".encode())[0] == 204
+
+
+def test_qbit_get_prefers_the_section_and_falls_back_to_the_legacy_key():
+    mixed = "[Preferences]\nWebUI\\Username=legacy-user\n[WebUI]\nPort=8080\n"
+    assert qbit_get(mixed, "Username") == "legacy-user"
+    both = "[WebUI]\nUsername=section-user\n[Preferences]\nWebUI\\Username=legacy-user\n"
+    assert qbit_get(both, "Username") == "section-user"
+    assert qbit_get("[Preferences]\nWebUI\\Username=legacy-user\n", "Username") == "legacy-user"
 
 
 def test_an_existing_hash_with_no_stored_password_fails_with_the_hint(pilot):

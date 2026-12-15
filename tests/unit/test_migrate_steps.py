@@ -404,8 +404,30 @@ def test_qbit_login_follows_a_custom_webui_port(rt, fx, report, monkeypatch, ext
 
 
 @pytest.mark.parametrize(("raw", "want"), [("9090", 9090), ("", 8080), ("abc", 8080), ("0", 8080), ("70000", 8080)])
-def test_the_webui_port_falls_back_to_the_default_unless_numeric(raw, want):
-    assert S3.webui_port(S3.ConfEditor(f"[Preferences]\nWebUI\\Port={raw}\n")) == want
+@pytest.mark.parametrize("layout", [
+    lambda r: f"[Preferences]\nWebUI\\Port={r}\n",
+    lambda r: f"[WebUI]\nPort={r}\n",
+], ids=["legacy", "sectioned"])  # fmt: skip
+def test_the_webui_port_falls_back_to_the_default_unless_numeric(raw, want, layout):
+    assert S3.webui_port(layout(raw)) == want
+
+
+def test_a_sectioned_v1_qbittorrent_conf_is_adopted_and_logged_into(rt, fx, report):
+    app = next(a for a in report["plan"]["apps"] if a["app_id"] == "qbittorrent")
+    conf = next(p for d in S3._dirs(app) for p in d.rglob("qBittorrent.conf"))
+    value = next(ln.split("=", 1)[1] for ln in conf.read_text("utf-8").splitlines()
+                 if ln.startswith("WebUI\\Password_PBKDF2="))
+    conf.write_text(
+        f"[Preferences]\nGeneral\\Locale=en\n\n[WebUI]\nUsername=admin\nPassword_PBKDF2={value}\nPort=9090\n",
+        encoding="utf-8",
+    )
+    calls = []
+    env = make_env(rt, fx, report, qbit_login=lambda u, p: calls.append((u, p)) or True)
+    S3.do(env)
+    assert calls == [("admin", fx.pw)]
+    assert rt.secrets.get("qbittorrent.webui_password").reveal() == fx.pw
+    assert rt.secrets.get("qbittorrent.webui_username").reveal() == "admin"
+    assert env.ledger.data["facts"]["secrets"]["qbittorrent"] == "verified"
 
 
 def test_an_unreachable_qbit_names_no_secret(rt, fx, report, monkeypatch):

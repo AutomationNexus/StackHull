@@ -11,8 +11,10 @@ from stackhull.lifecycle.hooks import AdoptResult, LinkFailed, ManagedRef, Scope
 from stackhull.links.harvest import (
     ensure_secret,
     qbit_conf,
+    qbit_get,
     qbit_hash_valid,
     qbit_pbkdf2,
+    qbit_set,
     qbit_verify,
 )
 import stackhull.links.verify as cv
@@ -34,8 +36,8 @@ def harvest(ctx):
     user = ensure_secret(ctx, "webui_username", kind="password", existing="admin")
     password = ensure_secret(ctx, "webui_password", kind="password")
     raw = ctx.files.read("config", CONF)
-    conf, pfx = qbit_conf(raw.decode("utf-8", "replace") if raw else "")
-    stored = conf.get(pfx + HASH_KEY)
+    text = raw.decode("utf-8", "replace") if raw else ""
+    stored = qbit_get(text, HASH_KEY)
     if ctx.stage != "rotate":  # rotate writes unconditionally; the app is stopped
         if stored is not None and qbit_verify(password, stored):
             return  # the conf already carries our credentials (an adopted host, or the readback pass)
@@ -43,29 +45,28 @@ def harvest(ctx):
             raise RuntimeError(f"qBittorrent already has a different WebUI password: {HINT}")
         if ctx.stage != "preseed":
             raise RuntimeError("qBittorrent.conf has no WebUI password hash after the first start")
-    conf.set(pfx + USER_KEY, user)
-    conf.set(pfx + HASH_KEY, '"' + qbit_pbkdf2(password) + '"')
+    values = {USER_KEY: user, HASH_KEY: '"' + qbit_pbkdf2(password) + '"'}
+    extra: dict[str, dict[str, str]] = {}
     if ctx.stage == "preseed":
-        keys = [(pfx + "Port", "8080"), (pfx + "HostHeaderValidation", "false"),
-                (pfx + "ReverseProxySupportEnabled", "true")]
-        if pfx:  # legacy [Preferences] layout: the app migrates these keys on its first start
-            keys.append((r"Downloads\SavePath", SAVE_ROOT + "/"))
-        for key, value in keys:
-            conf.set(key, value)
+        values.update({"Port": "8080", "HostHeaderValidation": "false", "ReverseProxySupportEnabled": "true"})
         if ctx.settings.subnets:  # Traefik's bridge address, so the auth ban hits the real client
-            conf.set(pfx + "TrustedReverseProxiesList", ";".join(ctx.settings.subnets))
+            values["TrustedReverseProxiesList"] = ";".join(ctx.settings.subnets)
             _remember_trusted(ctx, ctx.settings.subnets)
-    ctx.files.write("config", CONF, conf.text())
+        if qbit_conf(text)[1]:  # legacy layout: the app migrates this key on its first start
+            extra = {"Preferences": {r"Downloads\SavePath": SAVE_ROOT + "/"}}
+        else:  # sectioned layout: the save path lives in [BitTorrent]
+            extra = {"BitTorrent": {r"Session\DefaultSavePath": SAVE_ROOT + "/"}}
+    ctx.files.write("config", CONF, qbit_set(text, values, extra))
 
 
 def adopt(ctx, v1):
     """Take over the v1 credentials: the conf's user plus a password already verified offline (read-only)."""
     raw = ctx.files.read("config", CONF)
-    conf, pfx = qbit_conf(raw.decode("utf-8", "replace") if raw else "")
-    stored, password = conf.get(pfx + HASH_KEY), v1.picked_password
+    text = raw.decode("utf-8", "replace") if raw else ""
+    stored, password = qbit_get(text, HASH_KEY), v1.picked_password
     if not (stored and password and qbit_verify(password, stored)):
         return AdoptResult(checklist=["qbittorrent: enter (current) or reset the qBittorrent password (Credentials)"])
-    ctx.secrets.adopt("webui_username", conf.get(pfx + USER_KEY) or "admin")
+    ctx.secrets.adopt("webui_username", qbit_get(text, USER_KEY) or "admin")
     ctx.secrets.adopt("webui_password", password)
     return AdoptResult(secrets_adopted=["webui_username", "webui_password"])
 
@@ -286,8 +287,8 @@ def verify_credentials(ctx):
         raw = ctx.files.read("config", CONF)
         if not raw:
             return dict.fromkeys(names, cv.unknown("config unreadable"))
-        conf, pfx = qbit_conf(raw.decode("utf-8", "replace"))
-        conf_user, stored = conf.get(pfx + USER_KEY), conf.get(pfx + HASH_KEY)
+        text = raw.decode("utf-8", "replace")
+        conf_user, stored = qbit_get(text, USER_KEY), qbit_get(text, HASH_KEY)
         # qBittorrent's built-in default username is ``admin``: a conf without the key (or with an empty value,
         # which it treats the same way) logs in as admin
         conf_user = conf_user or "admin"

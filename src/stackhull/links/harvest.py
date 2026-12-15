@@ -16,7 +16,7 @@ import json
 import re
 import secrets as _secrets
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -167,6 +167,22 @@ class ConfEditor:
         self.lines.insert(end, line)
         return True
 
+    def delete(self, key: str) -> bool:
+        """Remove ``key`` from the section; return True when a line was removed."""
+        span = self._span()
+        if span is None:
+            return False
+        first, end = span
+        keep, removed = [], False
+        for i, line in enumerate(self.lines):
+            k, sep, _ = line.partition("=")
+            if first <= i < end and sep and k == key:
+                removed = True
+                continue
+            keep.append(line)
+        self.lines = keep
+        return removed
+
     def text(self) -> str:
         """Return the file text, ending in a newline."""
         return "\n".join(self.lines) + "\n"
@@ -183,6 +199,44 @@ def qbit_conf(text: str) -> tuple[ConfEditor, str]:
     if any(line.strip() == "[WebUI]" for line in text.splitlines()):
         return ConfEditor(text, section="WebUI"), ""
     return ConfEditor(text), "WebUI\\"
+
+
+def qbit_get(text: str, name: str) -> str | None:
+    r"""Return a WebUI setting (``Username``, ``Password_PBKDF2``, ``Port``...) from either layout.
+
+    The ``[WebUI]`` section wins when both exist; the legacy ``WebUI\<name>`` key under
+    ``[Preferences]`` is the fallback (a mixed file can carry both).
+    """
+    conf, pfx = qbit_conf(text)
+    value = conf.get(pfx + name)
+    if value is None and not pfx:
+        value = ConfEditor(text).get("WebUI\\" + name)
+    return value
+
+
+def qbit_set(text: str, values: Mapping[str, str],
+             extra: Mapping[str, Mapping[str, str]] | None = None) -> str:
+    r"""Return ``text`` with WebUI settings written in its layout.
+
+    A sectioned file gets the plain keys under ``[WebUI]`` and loses any stale legacy
+    ``WebUI\<name>`` copies from ``[Preferences]``; a legacy file keeps ``WebUI\<name>`` under
+    ``[Preferences]``. ``extra`` maps further section names to keys set in them.
+    """
+    conf, pfx = qbit_conf(text)
+    for name, value in values.items():
+        conf.set(pfx + name, value)
+    out = conf.text()
+    if not pfx:
+        legacy = ConfEditor(out)
+        for name in values:
+            legacy.delete("WebUI\\" + name)
+        out = legacy.text()
+    for section, pairs in (extra or {}).items():
+        ed = ConfEditor(out, section=section)
+        for key, value in pairs.items():
+            ed.set(key, value)
+        out = ed.text()
+    return out
 
 
 def servarr_config_key(xml_text: str) -> str | None:

@@ -25,14 +25,14 @@ from urllib.parse import quote
 
 from stackhull.core.secrets import SecretNotFound
 from stackhull.docker.registry_client import RegistryError, write_docker_config
-from stackhull.links.harvest import Candidate, ConfEditor, qbit_pick, qbit_verify
+from stackhull.links.harvest import Candidate, qbit_get, qbit_pick, qbit_verify
 from stackhull.migrate import v1_probes
 from stackhull.migrate.apply import Env, Step, StepError
 from stackhull.migrate.readonly import read_file
 from stackhull.migrate.v1_reader import docker_registry_hosts
 
 ACTOR = "system"
-HASH_KEY, USER_KEY, PORT_KEY = r"WebUI\Password_PBKDF2", r"WebUI\Username", r"WebUI\Port"
+HASH_KEY, USER_KEY, PORT_KEY = "Password_PBKDF2", "Username", "Port"
 QBIT_PORT = 8080
 RELOGIN = "re-enter the registry credentials in Settings → Registries"
 NO_KEY = frozenset({"qbittorrent"})  # its config holds a PBKDF2 hash, not a key
@@ -112,9 +112,9 @@ def _unspecified(ip: str) -> bool:
         return True
 
 
-def webui_port(conf: ConfEditor) -> int:
-    r"""Return v1's ``WebUI\Port`` when it is a valid port number, else the qBittorrent default."""
-    raw = (conf.get(PORT_KEY) or "").strip()
+def webui_port(text: str) -> int:
+    r"""Return v1's WebUI port when it is a valid port number, else the qBittorrent default."""
+    raw = (qbit_get(text, PORT_KEY) or "").strip()
     return int(raw) if raw.isdigit() and 0 < int(raw) < 65536 else QBIT_PORT
 
 
@@ -194,11 +194,11 @@ def adopt_qbit(env: Env) -> str:
         env.ctx.log("qbittorrent: stopped in v1, not migrated; credentials not checked")
         return "stopped"
     dirs = {a["app_id"]: _dirs(a) for a in apps if a["app_id"] in ("crossseed", "sonarr", "radarr")}
-    conf = ConfEditor(v1_probes.read_text(_dirs(app), v1_probes.QBIT_CONF) or "")
-    stored = conf.get(HASH_KEY)
+    text = v1_probes.read_text(_dirs(app), v1_probes.QBIT_CONF) or ""
+    stored = qbit_get(text, HASH_KEY)
     sec = env.rt.secrets
     if stored and sec.exists("qbittorrent.webui_password") and qbit_verify(sec.get("qbittorrent.webui_password").reveal(), stored):
-        _put(env, "qbittorrent.webui_username", conf.get(USER_KEY) or "admin", "password")
+        _put(env, "qbittorrent.webui_username", qbit_get(text, USER_KEY) or "admin", "password")
         sec.mark("qbittorrent.webui_password", True)  # it verifies against v1's own hash
         return "stored"
     with tempfile.TemporaryDirectory(prefix="cs-qbit-") as tmp:
@@ -208,8 +208,8 @@ def adopt_qbit(env: Env) -> str:
     if pick is None:
         env.ledger.add_checklist(QBIT_CHECKLIST)
         return "no_match"
-    user = conf.get(USER_KEY) or "admin"
-    login = env.seams.qbit_login or (lambda u, p: _login(env, u, p, webui_port(conf)))
+    user = qbit_get(text, USER_KEY) or "admin"
+    login = env.seams.qbit_login or (lambda u, p: _login(env, u, p, webui_port(text)))
     if not login(user, pick.password):  # one try, never a loop over the candidates
         raise StepError("qbit_login")
     _put(env, "qbittorrent.webui_username", user, "password")

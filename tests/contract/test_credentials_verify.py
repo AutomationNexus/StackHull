@@ -573,6 +573,25 @@ def test_qbit_sectioned_conf_is_accepted(env):
     assert {r["verdict"] for r in rows.values()} == {"accepted"}
 
 
+def test_qbit_sectioned_conf_without_a_username_logs_in_as_admin(env):
+    e = env("qbittorrent", "ok")
+    e.rt.secrets.set("qbittorrent.webui_username", "admin", kind="password", owner_app="qbittorrent")
+    pw = e.s.secret("webui_password")
+    (e.dir / "qBittorrent" / "qBittorrent.conf").write_text(
+        f"[WebUI]\nPort=8080\nPassword_PBKDF2=\"{qbit_pbkdf2(pw)}\"\n", encoding="utf-8")
+    assert _row(e, "qbittorrent", "webui_password")["verdict"] == "accepted" and e.s.logins == 1
+
+
+def test_qbit_sectioned_conf_username_mismatch_is_unknown(env):
+    e = env("qbittorrent", "ok")
+    pw = e.s.secret("webui_password")
+    (e.dir / "qBittorrent" / "qBittorrent.conf").write_text(
+        f"[WebUI]\nUsername=someone-else\nPassword_PBKDF2=\"{qbit_pbkdf2(pw)}\"\n", encoding="utf-8")
+    row = _row(e, "qbittorrent", "webui_password")
+    assert (row["verdict"], row["reason"]) == ("unknown", "username differs")
+    assert e.s.logins == 0 and e.s.calls == []
+
+
 def test_qbit_missing_conf_sends_nothing(env):
     e = env("qbittorrent", "ok")
     (e.dir / "qBittorrent" / "qBittorrent.conf").unlink()
