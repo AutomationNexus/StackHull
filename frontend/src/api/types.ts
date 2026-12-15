@@ -5341,7 +5341,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "ok" | "warn" | "fail";
+            status: "ok" | "info" | "warn" | "fail";
             /** Summary */
             summary: string;
         };
@@ -6406,6 +6406,8 @@ export interface components {
         DoctorCounts: {
             /** Fail */
             fail: number;
+            /** Info */
+            info: number;
             /** Ok */
             ok: number;
             /** Warn */

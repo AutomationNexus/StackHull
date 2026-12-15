@@ -2247,6 +2247,7 @@
           "status": {
             "enum": [
               "ok",
+              "info",
               "warn",
               "fail"
             ],
@@ -5036,6 +5037,10 @@
             "title": "Fail",
             "type": "integer"
           },
+          "info": {
+            "title": "Info",
+            "type": "integer"
+          },
           "ok": {
             "title": "Ok",
             "type": "integer"
@@ -5047,6 +5052,7 @@
         },
         "required": [
           "ok",
+          "info",
           "warn",
           "fail"
         ],

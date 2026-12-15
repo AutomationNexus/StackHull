@@ -39,15 +39,20 @@ class _Token:
         return False
 
 
-def run_pass(env: Env, label: str, roots: Iterable[Path | str], tops: Iterable[Path | str] = ()) -> None:
+def run_pass(
+    env: Env, label: str, roots: Iterable[Path | str], tops: Iterable[Path | str] = (),
+    exclude: Iterable[Path | str] = (),
+) -> None:  # fmt: skip
     """Chown the existing ``roots`` to 911:911, append the change list and record counts under ``label``.
 
     A per-app root (a config dir or ``mount_sources`` path) is chowned itself too, with its old
     owner listed as path ``"."``; ``data_root`` and ``config_root`` keep their top dir.
     Each of ``tops`` (an app's config top dir, ``dryrun.pass_roots``) is chowned itself only, listed
-    the same way.
+    the same way. ``exclude`` (``dryrun.pass_excludes``: an image-owned sidecar's config sources) is
+    never entered or chowned.
     """
     uid, gid = TARGET_OWNER
+    exclude = tuple(exclude)
     found = [(Path(r), True) for r in dict.fromkeys(map(str, roots)) if Path(r).is_dir()]
     found += [(Path(t), False) for t in dict.fromkeys(map(str, tops)) if Path(t).is_dir()]
     keep = operator_tops(env.plan.get("settings") or {})
@@ -63,7 +68,7 @@ def run_pass(env: Env, label: str, roots: Iterable[Path | str], tops: Iterable[P
             try:
                 rep = ownership.apply(
                     [root], uid, gid, cancel=_Token(env.ctx), checkpoint_dir=env.ledger.run_dir / "ownership",
-                    on_change=note, include_root=os.path.normpath(str(root)) not in keep, walk=walk,
+                    on_change=note, include_root=os.path.normpath(str(root)) not in keep, walk=walk, exclude=exclude,
                 )  # fmt: skip
             except ownership.OwnershipCancelled:
                 env.ctx.check_cancel()

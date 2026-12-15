@@ -36,7 +36,7 @@ Apps run as the media user, **`911:911`** by default (`media.puid`, `media.pgid`
 The **ownership fix** (Settings, Storage) makes the installed apps' config directories and
 `data_root` owned by the media user. It shows a dry run first (counts and sample paths), never
 follows a symlink, never leaves the roots and skips other mounts. `hull doctor` reports wrong
-ownership (`storage.ownership`).
+ownership (`storage.ownership`). A config subpath that a sidecar runs with its own image user (Immich's Postgres `postgres/`, owned by the image's `postgres` user) is left alone by the scan and the fix.
 
 ## NFS and other network mounts
 

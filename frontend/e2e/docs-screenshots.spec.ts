@@ -124,7 +124,7 @@ const CHECKS = [
 const WARNING = CHECKS.find((c) => c.status === 'warn')!
 const DOCTOR = {
   version: 1, checks: CHECKS,
-  summary: { ok: CHECKS.filter((c) => c.status === 'ok').length, warn: CHECKS.filter((c) => c.status === 'warn').length, fail: 0 },
+  summary: { ok: CHECKS.filter((c) => c.status === 'ok').length, info: 0, warn: CHECKS.filter((c) => c.status === 'warn').length, fail: 0 },
 }
 
 // The shell around every shot: an operator called "admin" (not the fake backend's e2e account) and one attention

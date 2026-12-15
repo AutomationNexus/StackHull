@@ -32,7 +32,7 @@ from stackhull.lifecycle.install import _seed_secrets
 from stackhull.lifecycle.redeploy import LifecycleError, _compose, _prepare
 from stackhull.migrate import mount_policy, v1_health
 from stackhull.migrate.apply import Env, StepError
-from stackhull.migrate.dryrun import pass_roots
+from stackhull.migrate.dryrun import pass_excludes, pass_roots
 from stackhull.migrate.snapshot import defines, run_copy
 from stackhull.migrate.steps.s07a_ownership import run_pass
 from stackhull.render.compose import config_mount_source, mount_source_problems, paths_inside_config_root
@@ -274,6 +274,15 @@ def pass_roots_of(env: Env, app: dict[str, Any]) -> tuple[list[str], list[str]]:
     return pass_roots(_entries(app), env.plan.get("settings") or {}, owned)
 
 
+def pass_excludes_of(env: Env, app: dict[str, Any]) -> tuple[str, ...]:
+    """Return the app's config sources an ownership pass must never touch (``runs_as: image`` sidecars)."""
+    try:
+        manifest = env.rt.registry.get(app["app_id"])
+    except ValueError:  # RegistryError: a manifest this build no longer ships
+        return ()
+    return pass_excludes(manifest, _entries(app))
+
+
 def _start_mark(info: dict[str, Any]) -> tuple[Any, Any]:
     return info.get("RestartCount"), (info.get("State") or {}).get("StartedAt")
 
@@ -459,7 +468,7 @@ def cutover(env: Env, app: dict[str, Any]) -> None:
         for item in getattr(res.value, "checklist", None) or []:
             led.add_checklist(item)
         led.set_app(aid, "hooks")
-        run_pass(env, f"{aid}:7a", *pass_roots_of(env, app))
+        run_pass(env, f"{aid}:7a", *pass_roots_of(env, app), exclude=pass_excludes_of(env, app))
     except BaseException as exc:
         records.drop_option(rt.db, aid, "workspace_configs")  # the row is kept, not installed: no stale mount choice
         led.set_app(aid, "failed", exc.code if isinstance(exc, StepError) else type(exc).__name__)
@@ -470,7 +479,7 @@ def cutover(env: Env, app: dict[str, Any]) -> None:
         for n in names:
             rt.docker.v1_stop(n)
         led.set_app(aid, "v1_stopped")
-        run_pass(env, f"{aid}:topup", *pass_roots_of(env, app))
+        run_pass(env, f"{aid}:topup", *pass_roots_of(env, app), exclude=pass_excludes_of(env, app))
         for n in names:
             rt.docker.v1_remove(n)
         led.set_app(aid, "v1_removed")
