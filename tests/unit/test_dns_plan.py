@@ -302,6 +302,33 @@ def test_guard_a_node_move_with_both_families_applies_in_one_run():
     assert [i.cls for i in out.items] == ["auto"] * 30
 
 
+def test_guard_an_aaaa_move_onto_the_hosts_own_new_address_is_exempt():
+    lives = [live(f"r{n}", "AAAA", f"h{n}.{Z}", f"2001:db8:1::{n + 1}", f"app:h{n}") for n in range(25)]
+    moved = [want("AAAA", f"h{n}.{Z}", "2001:db8:2::10", f"app:h{n}") for n in range(25)]
+    out = guard.apply(plan(moved, lives), settings=dns(cap=20), facts=facts(v6="2001:db8:2::10"))
+    assert [i.cls for i in out.items] == ["auto"] * 25
+
+
+def test_guard_a_aaaa_change_inside_the_same_prefix_is_not_a_move():
+    lives = [live(f"r{n}", "AAAA", f"h{n}.{Z}", f"2001:db8:2::{n + 1}", f"app:h{n}") for n in range(4)]
+    changed = [want("AAAA", f"h{n}.{Z}", f"2001:db8:2::{n + 101}", f"app:h{n}") for n in range(4)]
+    out = guard.apply(plan(changed, lives), settings=dns(cap=20), facts=facts(v6="2001:db8:2::10"))
+    assert {i.cls for i in out.items} == {"review"}
+    assert all("more than half" in i.reason for i in out.items)
+
+
+def test_guard_a_ttl_only_update_beside_a_move_still_counts_toward_the_cap():
+    lives = [live("a0", "A", f"a0.{Z}", V4B, "app:a0"), live("a1", "A", f"a1.{Z}", V4, "app:a1", ttl=600),
+             live("a2", "A", f"a2.{Z}", V4, "app:a2", ttl=600)]
+    p = plan([want("A", f"a0.{Z}", V4, "app:a0"), want("A", f"a1.{Z}", V4, "app:a1"),
+              want("A", f"a2.{Z}", V4, "app:a2")], lives)
+    out = guard.apply(p, settings=dns(cap=1), facts=facts())
+    by = {i.record.name: i for i in out.items}
+    assert by[f"a0.{Z}"].cls == "auto"  # the explained v4 move passes the cap
+    for n in (1, 2):  # two metadata-only updates count as two writes against the cap of one
+        assert by[f"a{n}.{Z}"].cls == "review" and "over write cap" in by[f"a{n}.{Z}"].reason
+
+
 def test_guard_review_mode_holds_everything():
     p = plan([want("A", PANEL, V4)], [])
     assert [i.cls for i in guard.apply(p, settings=dns("review"), facts=facts()).items] == ["review"]

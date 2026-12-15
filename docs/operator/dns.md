@@ -46,12 +46,14 @@ queued review items takes a backup first, checks each item against the live reco
 changed since review; nothing in the queue applies without an explicit approval.
 
 **Host and node moves are automatic.** When the facts explain an address change, it is one systematic move and not
-a stray bulk edit: an A update whose new address is the fresh public IPv4, or an AAAA update that lands in the
-host's new `/64` with its suffix kept (or on the host's own new address). Those updates pass the family-wipe
-guard on their own and do not count toward `dns.write_cap`, so moving a host to a new provider or a new IPv6
-prefix can update every record in one `auto` run. Creates, deletes and unexplained updates in the same plan are
-still counted and held when they exceed the cap. In `review` mode nothing is written: switch to `auto` before an
-expected move (the stale-facts guard still holds any address StackHull cannot vouch for on that run).
+a stray bulk edit: an A update whose new address is the fresh public IPv4, or an AAAA update whose old address is
+outside the host's new `/64` and that lands in that `/64` with its suffix kept or on the host's own new address (a
+re-addressing inside the same `/64` is not a move). Those updates pass the family-wipe guard on their own and do not
+count toward `dns.write_cap`, so moving a host to a new provider or a new IPv6 prefix can update every record in
+one `auto` run. Creates, unexplained updates and metadata-only updates (TTL or comment drift) in the same plan are
+still counted and held when they exceed the cap, and deletes always wait for review. In `review` mode nothing is
+written: switch to `auto` before an expected move (the stale-facts guard still holds any address StackHull cannot
+vouch for on that run).
 
 Storing a Cloudflare token does not change the mode. `off` is the default and makes no Cloudflare call at all,
 even with the token and domain set; pick **Review** or **Auto** under Settings, DNS (or `hull dns status` to see
