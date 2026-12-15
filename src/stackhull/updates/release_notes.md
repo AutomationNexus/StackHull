@@ -4,6 +4,11 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 1.8.0
+
+- New: a site's panel can be served through another site's edge - `edge.panel_hosts` lists the public hostnames the bridge listener accepts and `edge.panel_proxies` the IPv4 addresses of the reverse proxies whose forwarded headers the panel believes (loopback, unspecified, multicast and reserved addresses refused; removing an entry revokes trust at once). Both empty by default.
+- New: notification emails from a site with `edge.panel_hosts` set and no `edge.domain` now include `https://<first panel host>/` as the panel link; a site with its own edge domain keeps its own URL.
+
 ## 1.7.2
 
 - Changed: doctor informational checks have their own `info` status - counted separately in the summary and never shown with a "Fix it" link; `storage.fs_type` notes (network share, tmpfs, untested kind) are `info`, an unreadable `/proc/mounts` stays a warning.
