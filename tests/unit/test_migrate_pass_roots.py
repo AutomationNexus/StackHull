@@ -111,7 +111,7 @@ def test_run_pass_never_chowns_an_image_sidecar_source(world, tmp_path):
     s7a.run_pass(world.env, "immich:7a", [top / "config", top / "postgres"], [top], exclude=[top / "postgres"])
     rows = lines(world.led.run_dir)
     assert all("postgres" not in r["root"] and "postgres" not in r["path"] for r in rows)
-    assert {"config.json", "immich.json"} >= {r["path"] for r in rows if r["root"] == str(top / "config")}
+    assert {r["path"] for r in rows if r["root"] == str(top / "config")} == {".", "immich.json"}
     assert all("postgres" not in str(p) for p, _, _ in world.chowned)
 
 
@@ -126,7 +126,7 @@ def test_owner_scan_skips_an_excluded_source(tmp_path):
     plain = dryrun.owner_scan([("immich", top, parts)], probes)[0]
     assert counted["entries"] == plain["entries"] - 1  # the postgres dir itself is not counted
     tree = dryrun.owner_scan([("immich", top, [(top, False, True)])], probes, exclude=excl)[0]
-    assert tree["entries"] == 2  # config/ and itself; postgres/ and its children are invisible
+    assert tree["entries"] == 1  # config/ only (the root is not counted); postgres/ is invisible
     assert all("postgres" not in sp for sp in tree["samples"])
 
 

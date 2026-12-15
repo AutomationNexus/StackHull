@@ -179,6 +179,7 @@ def owner_scan(
     (itself only) and the trees below it that the apply walks. One time budget per row.
     ``exclude`` paths are what the passes never chown (``pass_excludes``).
     """
+    exclude = tuple(exclude)  # materialized once: every part's scan() reads it
     if not hasattr(os, "O_DIRECTORY"):
         return []
     out = []
