@@ -252,6 +252,20 @@ def test_panel_link_only_with_a_domain(w):
     assert w.sent[0][1].url is None and w.sent[1][1].url == "https://cs.example.com/"
 
 
+def test_panel_link_falls_back_to_the_first_configured_panel_host(w):
+    w.channel()
+    w.edge.panel_hosts = []
+    w.emit("cert_failed", name="a", job_id=1)
+    w.edge.panel_hosts = ["observers.example.net", "other.example.net"]
+    w.emit("cert_failed", name="b", job_id=2)
+    w.edge.domain = "example.com"
+    w.edge.panel_host = "panel"
+    w.emit("cert_failed", name="c", job_id=3)
+    assert w.sent[0][1].url is None
+    assert w.sent[1][1].url == "https://observers.example.net/"
+    assert w.sent[2][1].url == "https://panel.example.com/"  # the site's own edge domain wins
+
+
 def test_emit_returns_at_once_and_a_blocked_sender_never_blocks_the_caller(state_dir, monkeypatch):
     world = World(state_dir, monkeypatch)
     release, entered = threading.Event(), threading.Event()
