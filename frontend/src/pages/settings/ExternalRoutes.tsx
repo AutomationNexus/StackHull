@@ -1,4 +1,4 @@
-import { useState, type DragEvent } from 'react'
+import { useRef, useState, type DragEvent } from 'react'
 import { api, apiText, ApiError, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
@@ -65,9 +65,9 @@ export function ExternalRoutes() {
         summary="Serve a host under your domain from a backend that is not a StackHull app. A route without the StackHull login is open to the internet."
         actions={editing === null && (
           <>
-            <Button onClick={() => setImporting(true)}>Import</Button>
+            <Button onClick={() => setImporting(true)} disabled={importing}>Import</Button>
             <Button onClick={() => void exportRoutes()} busy={exporter.pending}>Export</Button>
-            <Button variant="primary" onClick={() => setEditing('new')}>Add route</Button>
+            <Button variant="primary" onClick={() => setEditing('new')} disabled={importing}>Add route</Button>
           </>
         )} />
       {pageError && <p role="alert">{pageError}</p>}
@@ -141,8 +141,12 @@ function ImportPanel({ onClose, onImported }: { onClose: () => void; onImported:
   const applyAct = useAction()
   const previewError = fieldErrors(previewAct.failure).content ?? previewAct.error
   const applyError = fieldErrors(applyAct.failure).content ?? applyAct.error
+  // Bumped whenever the content, the update mode or a request version changes; a response whose
+  // captured version no longer matches is from older input and must not touch the table.
+  const version = useRef(0)
 
   function resetPreview() {
+    version.current += 1
     setPreview(null)
     setResult(null)
     setSelected(new Set())
@@ -160,6 +164,7 @@ function ImportPanel({ onClose, onImported }: { onClose: () => void; onImported:
     setFileName(null)
     setFileError(null)
     resetPreview()
+    const v = version.current
     const name = file.name.toLowerCase()
     if (!name.endsWith('.yml') && !name.endsWith('.yaml')) {
       setFileError('Only .yml and .yaml files are accepted.')
@@ -171,9 +176,11 @@ function ImportPanel({ onClose, onImported }: { onClose: () => void; onImported:
     }
     try {
       const text = await readFileText(file)
+      if (v !== version.current) return
       setContent(text)
       setFileName(file.name)
     } catch {
+      if (v !== version.current) return
       setFileError('The file could not be read.')
     }
   }
@@ -199,25 +206,42 @@ function ImportPanel({ onClose, onImported }: { onClose: () => void; onImported:
   const doPreview = () =>
     previewAct.run(async () => {
       resetPreview()
-      const out = await api<ImportOut>(IMPORT, {
-        method: 'POST',
-        body: { content, on_existing: onExisting, apply: false },
-      })
-      setPreview(out)
-      setSelected(new Set(out.rows.filter(isImportable).map((r) => r.host)))
+      const v = ++version.current
+      try {
+        const out = await api<ImportOut>(IMPORT, {
+          method: 'POST',
+          body: { content, on_existing: onExisting, apply: false },
+        })
+        if (v !== version.current) return
+        setPreview(out)
+        setSelected(new Set(out.rows.filter(isImportable).map((r) => r.host)))
+      } catch (e) {
+        if (v !== version.current) return
+        throw e
+      }
     })
 
   const doApply = () =>
     applyAct.run(async () => {
       setResult(null)
-      const out = await api<ImportOut>(IMPORT, {
-        method: 'POST',
-        body: { content, on_existing: onExisting, apply: true, hosts: chosen },
-      })
-      setPreview(out)
-      setSelected(new Set())
-      setResult(out)
-      onImported()
+      const v = ++version.current
+      try {
+        const out = await api<ImportOut>(IMPORT, {
+          method: 'POST',
+          body: { content, on_existing: onExisting, apply: true, hosts: chosen },
+        })
+        if (v !== version.current) {
+          onImported()
+          return
+        }
+        setPreview(null)
+        setSelected(new Set())
+        setResult(out)
+        onImported()
+      } catch (e) {
+        if (v !== version.current) return
+        throw e
+      }
     })
 
   const applied = result?.applied ?? []

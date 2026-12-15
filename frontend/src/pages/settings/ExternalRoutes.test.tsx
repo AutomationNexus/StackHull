@@ -199,6 +199,8 @@ test('checking rows controls which hosts apply sends, then the result and reload
   expect(await screen.findByText('Imported 1 route: nas.')).toBeInTheDocument()
   expect(screen.getByText('Failed 1 route:')).toBeInTheDocument()
   expect(screen.getByText('web: not imported: conflict')).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Import preview' })).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Import nas')).not.toBeInTheDocument()
   const posts = f.mock.calls
     .filter((c) => c[0] === '/api/edge/external-routes/import')
     .map((c) => JSON.parse(String(c[1]!.body)))
@@ -207,6 +209,52 @@ test('checking rows controls which hosts apply sends, then the result and reload
     { content: 'version: 1', on_existing: 'skip', apply: true, hosts: ['nas'] },
   ])
   await waitFor(() => expect(sentCount(f, LIST)).toBe(2))
+})
+
+test('a late preview for older content is discarded once the content changes', async () => {
+  const pending = held(res({ rows: [previewRow({ host: 'stale' })] }))
+  const f = stubFetch({ [LIST]: res([]), [IMPORT]: pending.route })
+  await openImport()
+  const area = screen.getByLabelText('Or paste routes YAML')
+  fireEvent.change(area, { target: { value: 'version: 1\nroutes:\n  - host: stale\n' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  fireEvent.change(area, { target: { value: 'version: 1\nroutes:\n  - host: fresh\n' } })
+  await pending.answer()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Preview' })).not.toHaveAttribute('aria-busy'))
+  expect(screen.queryByRole('region', { name: 'Import preview' })).not.toBeInTheDocument()
+  expect(screen.queryByText('stale')).not.toBeInTheDocument()
+  expect(sentCount(f, IMPORT)).toBe(1)
+})
+
+test('a late apply result is ignored when the content changed while it was in flight', async () => {
+  const applyHeld = held(res({
+    rows: [previewRow({})], applied: ['nas'], failed: [], counts: { applied: 1, failed: 0 },
+  }))
+  stubFetch({
+    [LIST]: res([]),
+    [IMPORT]: (init) => {
+      const b = JSON.parse(String(init.body)) as { apply: boolean }
+      return b.apply ? (applyHeld.route as unknown as ReturnType<typeof res>) : res({ rows: [previewRow({})] })
+    },
+  })
+  await openImport()
+  const area = screen.getByLabelText('Or paste routes YAML')
+  fireEvent.change(area, { target: { value: 'version: 1\nroutes:\n  - host: nas\n' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  await screen.findByRole('region', { name: 'Import preview' })
+  await userEvent.click(screen.getByRole('button', { name: 'Import 1 route' }))
+  fireEvent.change(area, { target: { value: 'version: 1\nroutes:\n  - host: other\n' } })
+  await applyHeld.answer()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Import 0 routes' })).not.toHaveAttribute('aria-busy'))
+  expect(screen.queryByText('Imported 1 route: nas.')).not.toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Import preview' })).not.toBeInTheDocument()
+})
+
+test('header actions that would open another panel are disabled while importing', async () => {
+  stubFetch({ [LIST]: res([]) })
+  await openImport()
+  expect(screen.getByRole('button', { name: 'Import' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Add route' })).toBeDisabled()
 })
 
 test('a 422 from preview shows the server message in an alert', async () => {
