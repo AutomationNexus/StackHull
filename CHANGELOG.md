@@ -6,6 +6,18 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-15
+
+### Fixed
+
+- qBittorrent: credential handling now understands both qBittorrent config layouts — the sectioned
+  `[WebUI]` layout qBittorrent 5.3+ saves (plain `Username`, `Password_PBKDF2` and `Port` keys under
+  `[WebUI]`, save path under `[BitTorrent]`) and the legacy `WebUI\*` keys under `[Preferences]`.
+  Credential verify, rotation, migration adopt, the preseed and the v1 migration probes all read a
+  sectioned config, and a write to it drops stale legacy copies of the keys it sets. Before, verify
+  against a sectioned config reported the username as different and a rotation wrote keys the app
+  ignored.
+
 ## [1.7.0] - 2026-12-15
 
 The per-host certificates release: with a domain set, every host gets its own certificate and its own

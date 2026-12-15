@@ -4,6 +4,10 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 1.7.1
+
+- Fixed: qBittorrent credential handling reads and writes both config layouts - the sectioned `[WebUI]` layout qBittorrent 5.3+ saves and the legacy `WebUI\*` keys under `[Preferences]` - across verify, rotation, migration adopt, preseed and the v1 migration probes; a write to a sectioned config drops stale legacy copies of the keys it sets.
+
 ## 1.7.0
 
 - New: one certificate per host - the panel, each domain-exposed app, each external route and the Traefik dashboard get their own certificate, issued, renewed and edge-checked on their own; reissuing one app's certificate touches nothing else.
