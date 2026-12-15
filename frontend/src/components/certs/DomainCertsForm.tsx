@@ -157,8 +157,11 @@ function Fields({ edge, certs, stored, submitLabel, onSaved, actions, busy }: Pr
       <p className="muted">Use staging until the setup works; production has rate limits.</p>
       <label>
         <input type="checkbox" checked={wildcard} disabled={!dns} onChange={(e) => setWildcard(e.target.checked)} />
-        Wildcard
+        Wildcard (legacy shared certificate)
       </label>
+      <p className="muted">
+        Legacy only: with a domain set, StackHull issues one certificate per host; the wildcard applies only to the old shared certificate (DNS-01).
+      </p>
       {dns && (
         <label>
           Cloudflare API token

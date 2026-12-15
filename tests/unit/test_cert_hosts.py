@@ -28,6 +28,7 @@ from stackhull.core.db import Database, load_migrations
 from stackhull.core.jobs import JobRunner
 from stackhull.docker.fake import FakeDocker
 from stackhull.lifecycle import edge, external_routes, records
+from stackhull.render.files import RenderError
 from stackhull.certs.verify import VerifyResult
 
 TOKEN = "cf-test-token-0123456789-abcdef"  # obviously fake  # noqa: S105
@@ -637,14 +638,14 @@ def test_on_edge_applied_syncs_host_rows_even_without_a_challenge(rt, accepting)
 def test_a_failure_or_attempt_before_sync_creates_a_host_kind_row_not_a_named_one(rt):
     from types import SimpleNamespace
 
-    ctx = SimpleNamespace(runtime=rt, emitted=set(), job_id=1)
+    add_app(rt, "appsso")  # an installed app: its host is desired before sync_hosts() has run
+    ctx = SimpleNamespace(runtime=rt, emitted=set(), job_id=1, log=lambda _m: None)
     jobs._record_failure(ctx, "appsso.example.com", RuntimeError("boom"))
     jobs._mark_attempt(rt, "stackhull.example.com")
     certstore = CertStore(rt)
     assert certstore.row("appsso.example.com")["kind"] == "host"
     assert certstore.row(PANEL)["kind"] == "host"
     # the rows already are the desired host rows: sync_hosts() sees them and writes nothing (no conflict)
-    add_app(rt, "appsso")
     assert certstore.sync_hosts() == []
     assert sorted(r["name"] for r in certstore.host_rows()) == ["appsso.example.com", PANEL]
 
@@ -678,5 +679,98 @@ def test_api_renew_on_a_retired_default_reports_nothing_is_due(hosts_api):
     assert CertStore(api.rt).row(DEFAULT) is None
     r = api.client().post(f"/api/certs/{DEFAULT}/renew", json={})
     assert r.status_code == 200
-    assert r.json() == {"job_id": None, "message": "default has no certificate row; nothing is due"}
+    assert r.json() == {"job_id": None, "message": "default is retired: host certificates are renewed on their own"}
     assert cert_queued(api.rt) == []
+    forced = api.client().post(f"/api/certs/{DEFAULT}/renew", json={"force": True})
+    assert forced.status_code == 200 and forced.json()["job_id"] is None  # force cannot un-retire default
+    assert cert_queued(api.rt) == []
+
+
+# --------------------------------------------------------------- host-mode consumers and unwanted rows
+
+
+def _active_row(rt, name, sans, kind="host"):
+    with rt.db.transaction() as conn:
+        conn.execute(
+            "INSERT INTO certs(name, kind, status, version, domains_json, staging, updated_at)"
+            " VALUES (?,?, 'active', 1, ?, 0, ?)",
+            (name, kind, json.dumps(list(sans)), datetime.now(UTC).isoformat()),
+        )
+
+
+def test_desired_hosts_covers_a_lan_exposed_certificate_consumer(bundled):
+    with_domain(bundled)
+    install(bundled, "sftpgo", exposure="lan")
+    install(bundled, "adguard", exposure="domain")
+    bundled.store.update("certs", {"challenge": "dns01_cloudflare"}, actor="operator")
+    desired = CertStore(bundled).desired_hosts()
+    assert desired["sftpgo.example.com"] == ("sftpgo.example.com",)
+    assert desired["adguard.example.com"] == ("adguard.example.com", "*.adguard.example.com")
+
+
+def test_choose_cert_in_host_mode_picks_the_consumers_own_pending_certificate(bundled):
+    with_domain(bundled)
+    install(bundled, "stalwart", exposure="domain")
+    bundled.store.update("certs", {"consumers": ["stalwart"]}, actor="operator")
+    _active_row(bundled, PANEL, [PANEL])
+    _active_row(bundled, "adguard.example.com", ["adguard.example.com"])
+    m = bundled.registry.get("stalwart")
+    # its own host certificate is not issued yet: its own name, never the panel certificate
+    assert swap.cert_for(bundled, m) == "stalwart.example.com"
+    _active_row(bundled, "stalwart.example.com", ["stalwart.example.com", "mail.example.com"])
+    assert swap.cert_for(bundled, m) == "stalwart.example.com"
+
+
+def test_choose_cert_in_host_mode_keeps_the_legacy_shared_certificate_while_it_serves(bundled):
+    with_domain(bundled)
+    install(bundled, "stalwart", exposure="lan")
+    bundled.store.update("certs", {"consumers": ["stalwart"], "challenge": "dns01_cloudflare"}, actor="operator")
+    _active_row(bundled, PANEL, [PANEL])
+    _active_row(bundled, DEFAULT, ["example.com", "*.example.com", "*.adguard.example.com"], kind="named")
+    assert swap.cert_for(bundled, bundled.registry.get("stalwart")) == DEFAULT  # legacy fallback covers it
+    with bundled.db.transaction() as conn:
+        conn.execute("DELETE FROM certs WHERE name=?", (DEFAULT,))
+    assert swap.cert_for(bundled, bundled.registry.get("stalwart")) == "stalwart.example.com"  # lan is desired
+
+
+def test_a_certificate_consumer_on_internal_exposure_is_refused_in_host_mode(bundled):
+    with_domain(bundled)
+    install(bundled, "sftpgo", exposure="internal")
+    bundled.store.update("certs", {"consumers": ["sftpgo"]}, actor="operator")
+    _active_row(bundled, PANEL, [PANEL])
+    _active_row(bundled, "adguard.example.com", ["adguard.example.com"])
+    with pytest.raises(RenderError, match="needs domain or lan exposure"):
+        swap.cert_for(bundled, bundled.registry.get("sftpgo"))
+    with pytest.raises(ValueError, match="sftpgo is internal"):
+        swap.validate_consumers(bundled, ["sftpgo"])
+
+
+def test_a_failure_for_a_host_that_is_no_longer_desired_writes_no_row_and_emits_nothing(rt, monkeypatch):
+    from types import SimpleNamespace
+
+    add_app(rt, "appsso")
+    certstore = CertStore(rt)
+    assert set(certstore.sync_hosts()) == {PANEL, "appsso.example.com"}
+    records.mark_removed(rt.db, "appsso")
+    assert certstore.sync_hosts() == ["appsso.example.com"]
+    assert certstore.row("appsso.example.com") is None
+    emitted = []
+    monkeypatch.setattr(jobs, "emit", lambda *a, **k: emitted.append((a, k)))
+    ctx = SimpleNamespace(runtime=rt, emitted=set(), job_id=1, log=lambda _m: None)
+    jobs._record_failure(ctx, "appsso.example.com", RuntimeError("boom"))
+    jobs._mark_attempt(rt, "appsso.example.com")
+    assert certstore.row("appsso.example.com") is None
+    assert emitted == [] and "cert_failed" not in ctx.emitted
+
+
+def test_issue_job_for_a_retired_default_returns_without_writing_a_row(rt, monkeypatch):
+    from types import SimpleNamespace
+
+    add_app(rt, "appsso")
+    CertStore(rt).sync_hosts()
+    emitted = []
+    monkeypatch.setattr(jobs, "emit", lambda *a, **k: emitted.append((a, k)))
+    ctx = SimpleNamespace(runtime=rt, emitted=set(), job_id=1, log=lambda _m: None)
+    jobs.issue(ctx, {"name": DEFAULT})
+    assert CertStore(rt).row(DEFAULT) is None
+    assert emitted == [] and "cert_failed" not in ctx.emitted

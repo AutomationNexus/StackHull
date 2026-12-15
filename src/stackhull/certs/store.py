@@ -260,15 +260,20 @@ class CertStore:
         return self.rt.db.connection().execute(
             "SELECT 1 FROM certs WHERE kind='host' LIMIT 1").fetchone() is not None  # fmt: skip
 
+    def default_retired(self) -> bool:
+        """Whether the legacy shared ``default`` certificate is retired (host mode, no row left)."""
+        return self.uses_host_certs() and self.row(DEFAULT) is None
+
     def desired_hosts(self, skip: str | None = None) -> dict[str, tuple[str, ...]]:
         """Return ``{primary FQDN: SANs}`` for every per-host certificate the edge needs now.
 
         Stable order: panel, dashboard, apps sorted by certificate name, external routes sorted.
         An app on a named certificate is left out. A certificate consumer gets ONE certificate
-        covering all its hosts, named after its primary host; a client-name app (AdGuard) also
-        carries ``*.<primary>`` for its DoT/DoQ client names when the Cloudflare DNS-01 challenge
-        is configured (HTTP-01 needs an explicit record for every nested name, which the client
-        names cannot have).
+        covering all its hosts, named after its primary host — on ``lan`` exposure too, since it
+        reads the certificate files directly and has no Traefik route. A client-name app (AdGuard)
+        on domain exposure also carries ``*.<primary>`` for its DoT/DoQ client names when the
+        Cloudflare DNS-01 challenge is configured (HTTP-01 needs an explicit record for every
+        nested name, which the client names cannot have).
         """
         s = self.rt.settings
         dom = s.edge.domain
@@ -285,18 +290,22 @@ class CertStore:
             if app_id == skip:
                 continue
             rec = records.get_app(self.rt.db, app_id)
-            if rec is None or rec.exposure != "domain" or self.assigned(app_id) != DEFAULT:
+            if rec is None or self.assigned(app_id) != DEFAULT:
                 continue
             try:
                 m = self.rt.registry.get(app_id)
             except (RegistryError, KeyError):
                 continue
+            consumer = "certs" in m.capabilities
+            if rec.exposure != "domain" and not (consumer and rec.exposure == "lan"):
+                continue
             labels = sorted(set([*app_hosts(m), *group_hosts(self.rt, app_id)]))
             fqdns = [f"{h}.{dom}" for h in labels]
-            if "certs" in m.capabilities:
+            if consumer:
                 primary = f"{m.http_host}.{dom}"
                 sans: tuple[str, ...] = (primary, *sorted(h for h in set(fqdns) if h != primary))
-                if app_id in CLIENT_APPS and s.certs.challenge == "dns01_cloudflare":
+                if (rec.exposure == "domain" and app_id in CLIENT_APPS
+                        and s.certs.challenge == "dns01_cloudflare"):
                     sans = (*sans, f"*.{primary}")
                 apps[primary] = sans
             else:

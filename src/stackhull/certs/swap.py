@@ -69,6 +69,13 @@ def choose_cert(rt: Any, m: AppManifest) -> str:
     cover = [n for n, s in sans.items() if covers(s, host)]
     if cover:
         return min(cover, key=lambda n: (host not in sans[n], len(sans[n]), n))
+    if rt.settings.edge.domain and "certs" in m.capabilities and CertStore(rt).uses_host_certs():
+        # per-host mode: a consumer mounts its own <http_host>.<domain> certificate, even before it is
+        # issued; a legacy wildcard covering the host was already picked above while it still serves
+        rec = records.get_app(rt.db, m.id)
+        if rec is not None and rec.exposure == "internal":
+            raise RenderError(f"app {m.id}: a certificate consumer needs domain or lan exposure, not internal")
+        return host
     if len(rows) == 1:
         log.warning("no certificate covers %s; using %s", host, rows[0]["name"])
         return rows[0]["name"]
@@ -98,6 +105,7 @@ def validate_consumers(rt: Any, ids: Any) -> None:
     """Raise ``ValueError`` unless ``ids`` is a unique list of registry apps with the certs capability."""
     if not isinstance(ids, list) or len(set(ids)) != len(ids):
         raise ValueError("consumers must be a list of unique app ids")
+    store = CertStore(rt)
     for app_id in ids:
         try:
             m = rt.registry.get(app_id)
@@ -105,6 +113,10 @@ def validate_consumers(rt: Any, ids: Any) -> None:
             raise ValueError(f"{app_id}: unknown app") from None
         if "certs" not in m.capabilities:
             raise ValueError(f"{app_id} does not use certificates")
+        if store.uses_host_certs():
+            rec = records.get_app(rt.db, app_id)
+            if rec is not None and rec.exposure == "internal":
+                raise ValueError(f"{app_id} is internal: a certificate consumer needs domain or lan exposure")
     # a row a failed issue left 'failed' still serves its valid production version ('pending' never does)
     if ids and not any(r["status"] == "active" or (r["status"] == "failed" and serving(r)) for r in cert_rows(rt)):
         raise ValueError("issue a certificate first: no certificate is active")
@@ -188,20 +200,31 @@ def mounted_cert(rt: Any, m: AppManifest) -> str | None:
     A consumer container mounts ``<state>/certs/<name>`` at the manifest's certs target. A redeploy
     re-renders that name; a restart does not. Docker reports no ``Mounts`` in a bare inspect (and
     the test fake only when a test scripts them), so None means "cannot tell" and is treated as ok.
+    ``""`` means Docker reported the mounts and none is a certificate mount: the container mounts no
+    certificate at all, which is not ok.
     """
     targets = {
         mt.target.rstrip("/") for c in m.all_containers.values() for mt in c.mounts if mt.kind == "certs"
     }
     if not targets:
         return None
+    seen = False
     for key in _mount_keys(m):
         info = rt.docker.inspect_container(container_name(m.id, key)) or {}
+        if "Mounts" not in info:
+            continue
+        seen = True
         for mt in info.get("Mounts") or ():
             dest = str(mt.get("Destination") or "").rstrip("/")
             src = str(mt.get("Source") or "").rstrip("/")
             if dest in targets and src:
                 return src.rsplit("/", 1)[-1]
-    return None
+    return "" if seen else None
+
+
+def _mount_desc(mounted: str | None) -> str:
+    """Describe what a container mounts for messages: ``certificate <name>`` or ``no certificate``."""
+    return f"certificate {mounted}" if mounted else "no certificate"
 
 
 def _mount_ok(rt: Any, m: AppManifest, name: str) -> bool:
@@ -357,7 +380,7 @@ def _consumer(ctx: Any, name: str, app_id: str, n: int, mode: str = "renew",
         return []
     expected = expected_leaf(CertStore(rt), name, n)
     if not _mount_ok(rt, m, name):
-        msg = f"{app_id} mounts certificate {mounted_cert(rt, m)}, not {name}: it needs a redeploy"
+        msg = f"{app_id} mounts {_mount_desc(mounted_cert(rt, m))}, not {name}: it needs a redeploy"
         ctx.log(msg)
         _emit(ctx, "cert_verify_failed", name=name, endpoint=f"{app_id}:mount", expected=expected.serial)
         return [msg]
@@ -479,9 +502,14 @@ def complete(ctx: Any, name: str, n: int, prev: int | None) -> None:
         m = rt.registry.get(app_id)
         if not _mount_ok(rt, m, name):
             # a restart keeps the old bind mount: only a redeploy re-renders the cert name into it
-            ctx.log(f"{app_id} mounts certificate {mounted_cert(rt, m)}, not {name}: a redeploy is queued")
-            _queue_redeploy(rt, app_id, _running(rt, m))
-            results[app_id] = "redeploy queued"
+            running = _running(rt, m)
+            what = "a redeploy is queued" if running else "a recreate is queued (the app is stopped)"
+            msg = f"{app_id} mounts {_mount_desc(mounted_cert(rt, m))}, not {name}: {what}"
+            ctx.log(msg)
+            _queue_redeploy(rt, app_id, running)
+            _emit(ctx, "cert_verify_failed", name=name, endpoint=f"{app_id}:mount", expected=expected.serial)
+            results[app_id] = "redeploy queued" if running else "recreate queued"
+            failed.append(msg)
             continue
         errs = _consumer(ctx, name, app_id, n, skip_unlocked=True)
         results[app_id] = "ok" if not errs else "; ".join(errs)
@@ -591,9 +619,16 @@ def _check_consumer(ctx: Any, name: str, app_id: str, n: int, link: float) -> li
     rt = ctx.runtime
     m = rt.registry.get(app_id)
     if not _running(rt, m):
-        return []  # an operator-stopped consumer stays stopped; it reads current/ when it starts
+        if _mount_ok(rt, m, name):
+            return []  # an operator-stopped consumer stays stopped; it reads current/ when it starts
+        msg = f"{app_id} is stopped and mounts {_mount_desc(mounted_cert(rt, m))}, not {name}: a recreate is queued"
+        ctx.log(msg)
+        _queue_redeploy(rt, app_id, False)
+        _emit(ctx, "cert_verify_failed", name=name, endpoint=f"{app_id}:mount",
+              expected=expected_leaf(CertStore(rt), name, n).serial)  # fmt: skip
+        return [msg]
     if not _mount_ok(rt, m, name):
-        ctx.log(f"{app_id} mounts certificate {mounted_cert(rt, m)}, not {name}: queuing a redeploy")
+        ctx.log(f"{app_id} mounts {_mount_desc(mounted_cert(rt, m))}, not {name}: queuing a redeploy")
         _queue_redeploy(rt, app_id, True)
         return _consumer(ctx, name, app_id, n, skip_unlocked=True)
     expected = expected_leaf(CertStore(rt), name, n)

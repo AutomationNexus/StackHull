@@ -248,6 +248,20 @@ def _row_kind(name: str) -> str:
     return "host" if "." in name else "named"
 
 
+def _wanted(rt: Any, name: str) -> bool:
+    """Whether ``name`` is still a wanted certificate: it has a row, or host mode still desires it.
+
+    A queued or running issue for a host whose app was uninstalled (or moved off the domain), or the
+    retired legacy ``default``, must not re-insert a row or emit ``cert_failed`` for it.
+    """
+    store = CertStore(rt)
+    if store.row(name) is not None:
+        return True
+    if name == DEFAULT:
+        return not store.default_retired()  # the legacy shared certificate before its first row exists
+    return name in store.desired_hosts()  # a host certificate only while it is still desired
+
+
 def _record_failure(ctx: JobContext, name: str, exc: Exception) -> None:
     """Record the failure and leave the notify seam; a row still serving a valid version stays active.
 
@@ -255,6 +269,9 @@ def _record_failure(ctx: JobContext, name: str, exc: Exception) -> None:
     ``last_error`` and ``last_attempt_at`` are written in both cases, so the status route, ``hull cert
     status`` and the backoff (``in_backoff``) see the failure.
     """
+    if not _wanted(ctx.runtime, name):
+        ctx.log(f"{name} is no longer wanted: the failure is not recorded and no row is written")
+        return
     error = redact(f"{type(exc).__name__}: {exc}")[:500]
     with ctx.runtime.db.transaction() as conn:
         row = conn.execute("SELECT * FROM certs WHERE name=?", (name,)).fetchone()
@@ -275,6 +292,8 @@ def _record_failure(ctx: JobContext, name: str, exc: Exception) -> None:
 
 def _mark_attempt(rt: Any, name: str) -> None:
     """Record an unfinished attempt (``UNFINISHED``) before lego runs; the row's status is left as it is."""
+    if not _wanted(rt, name):
+        return
     with rt.db.transaction() as conn:
         conn.execute(
             "INSERT INTO certs(name, kind, status, last_error, last_attempt_at, updated_at)"
@@ -394,6 +413,12 @@ def issue(ctx: JobContext, params: dict[str, Any]) -> None:
     lego, even by a ``when_due`` job: nothing is spent by finishing it.
     """
     name = params.get("name", DEFAULT)
+    if name == DEFAULT and CertStore(ctx.runtime).default_retired():
+        ctx.log("the legacy default certificate is retired: host certificates are renewed on their own")
+        return
+    if not _wanted(ctx.runtime, name):
+        ctx.log(f"{name} is no longer wanted: nothing to issue")
+        return
     try:
         staged = _staged(ctx, name)
     except Exception as exc:  # the staged-bundle check itself failed: recorded like any failed issue

@@ -72,10 +72,10 @@ test('staging is on, wildcard waits for DNS-01, and HTTP-01 shows the configured
   expect(await screen.findByRole('checkbox', { name: 'Staging' })).toBeChecked()
   expect(screen.getByText(/Use staging until the setup works; production has rate limits/)).toBeInTheDocument()
   expect(screen.getByText(/port 80 must reach this host's port 8080/)).toBeInTheDocument()
-  expect(screen.getByRole('checkbox', { name: 'Wildcard' })).toBeDisabled()
+  expect(screen.getByRole('checkbox', { name: 'Wildcard (legacy shared certificate)' })).toBeDisabled()
   expect(screen.queryByLabelText('Cloudflare API token')).toBeNull()
   await userEvent.click(screen.getByRole('radio', { name: 'Cloudflare DNS-01' }))
-  expect(screen.getByRole('checkbox', { name: 'Wildcard' })).toBeEnabled()
+  expect(screen.getByRole('checkbox', { name: 'Wildcard (legacy shared certificate)' })).toBeEnabled()
   expect(screen.queryByText(/port 80 must reach/)).toBeNull()
 })
 

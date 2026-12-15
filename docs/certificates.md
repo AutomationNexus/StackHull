@@ -54,9 +54,10 @@ The rows follow what the edge publishes right now, and are created and removed a
 - the panel host (`<panel_host>.<domain>`), also the edge's default certificate;
 - every installed app on the `domain` exposure: one certificate named after each of its host names
   (group hosts included). A certificate **consumer** (stalwart, sftpgo, plex, adguard) gets a single
-  certificate covering all its names, named after its primary host; AdGuard's also carries
-  `*.<adguard host>.<domain>` for its DoT/DoQ ClientIDs when the challenge is
-  `dns01_cloudflare` (HTTP-01 cannot validate a name that has no explicit record);
+  certificate covering all its names, named after its primary host — on the `lan` exposure too, since
+  it reads the certificate files directly and has no Traefik route (an `internal` consumer is
+  refused); AdGuard's also carries `*.<adguard host>.<domain>` for its DoT/DoQ ClientIDs when the
+  challenge is `dns01_cloudflare` (HTTP-01 cannot validate a name that has no explicit record);
 - every enabled external route's host (`<host>.<domain>`);
 - the Traefik dashboard host when it is enabled.
 
@@ -64,13 +65,16 @@ Each certificate is ordered, renewed, swapped, edge-checked and verified on its 
 reissue for one app never touches another app's certificate or restarts it. Apps assigned to a
 named certificate (below) stay on that certificate. Host certificates follow `edge.domain` and
 `certs.challenge`; `certs.wildcard` does not apply to them. The DNS reconciler publishes an explicit
-A/AAAA record for every host; the only wildcard record left is the nested
-`*.<adguard host>.<domain>` under `dns01_cloudflare`.
+A/AAAA record for every host. The only wildcard record is the nested `*.<adguard host>.<domain>`,
+published only when the challenge is `dns01_cloudflare` (HTTP-01 cannot validate a wildcard).
 
 **Upgrading from a shared certificate:** the first start after the upgrade creates the host rows,
 keeps the old `default` certificate as Traefik's fallback, and queues the host certificates. Once
 every host certificate serves, `default` is retired and its directory is pruned. `hull cert issue`
-(no `--name`) queues every host certificate that still needs one.
+(no `--name`) queues every host certificate that still needs one. While the old shared wildcard
+certificate's row exists, the legacy flat `*.<domain>` DNS record is kept so existing
+`<clientid>.<domain>` DoT/DoQ clients keep resolving; it is removed as undesired when `default` is
+retired.
 
 ## Multiple named certificates
 
@@ -166,9 +170,10 @@ ClientID:
 
 The ClientID is the first label of the name a DoT/DoQ client connects to: AdGuard's server name is
 `adguard.<domain>`, so AdGuard's host certificate (`adguard.<domain>`) carries the nested
-`*.adguard.<domain>` SAN, and the zone publishes a matching `*.adguard.<domain>` A/AAAA record. The
-`.adguard` label is what keeps client names out of the app namespace; there is no flat `*.<domain>`
-record.
+`*.adguard.<domain>` SAN, and with the `dns01_cloudflare` challenge the zone publishes a matching
+`*.adguard.<domain>` A/AAAA record (HTTP-01 cannot validate a wildcard). The `.adguard` label is what
+keeps client names out of the app namespace; the reconciler publishes no flat `*.<domain>` record (one
+kept while the legacy shared wildcard certificate still serves is removed once it retires).
 
 **Upgrading from a release that used `<clientid>.<domain>`:** the certificate reissues with the nested SAN,
 AdGuard's server name moves to `adguard.<domain>`, and `<clientid>.<domain>` stops identifying a client.

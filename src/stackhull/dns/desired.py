@@ -83,13 +83,22 @@ def _names(rt: Any, zone: str, notes: list[str]) -> list[tuple[str, str, str]]:
     for r in list_routes(rt.db):
         if r.enabled:
             out.append((f"{r.host}.{zone}", f"route:{r.host}", "http"))
-    # No zone-wide `*.<zone>` record: every host has an explicit A+AAAA record and its own certificate.
-    # DoT/DoQ clients connect as <clientid>.<adguard host>, so only the nested wildcard under the
-    # AdGuard host remains (a legacy flat record is removed as undesired).
-    if any(t.app == "adguard" and t.probe == "tls" for t in forward.targets(rt)) and (
-        client_host and _in_zone(client_host, zone) and client_host.count(".") == zone.count(".") + 1
-    ):
-        out.append((f"*.{client_host}", "wildcard", "wildcard"))
+    # Per-host certificates: every host has an explicit A+AAAA record and its own certificate, so no
+    # zone-wide `*.<zone>` record. DoT/DoQ clients connect as <clientid>.<adguard host>: the nested
+    # wildcard under the AdGuard host is published only with the Cloudflare DNS-01 challenge (HTTP-01
+    # cannot validate a wildcard). While the legacy shared wildcard certificate still has a row, its
+    # flat `*.<zone>` record is kept so existing <clientid>.<zone> clients keep resolving across the
+    # upgrade; it is removed as undesired once that certificate is retired.
+    tls_target = any(t.app == "adguard" and t.probe == "tls" for t in forward.targets(rt))
+    dns01 = rt.settings.certs.challenge == "dns01_cloudflare"
+    if tls_target and dns01:
+        nested = client_host and _in_zone(client_host, zone) and client_host.count(".") == zone.count(".") + 1
+        if nested:
+            out.append((f"*.{client_host}", "wildcard", "wildcard"))
+        from stackhull.certs.store import DEFAULT, CertStore
+
+        if rt.settings.certs.wildcard and CertStore(rt).row(DEFAULT) is not None:
+            out.append((f"*.{zone}", "wildcard", "wildcard"))
     return out
 
 

@@ -317,6 +317,8 @@ def renew(name: str, response: Response, rt: Runtime, body: RenewBody | None = N
     """Queue an issue when one is due (or ``force``); otherwise say how long the certificate has left."""
     store = CertStore(rt)
     _require_cert(store, name)
+    if name == DEFAULT and store.default_retired():
+        return {"job_id": None, "message": "default is retired: host certificates are renewed on their own"}
     if name == DEFAULT and not rt.settings.edge.domain:
         raise ApiError(ErrorCode.CONFLICT, "edge.domain is not set")
     reason = jobs.needs_issue(rt, name)
