@@ -717,6 +717,45 @@ sudo hull routes remove nas
 - A migration from v1 imports v1 Traefik's file-provider routes it can map, with `--auth none` as in v1; see
   [migration-from-v1.md](migration-from-v1.md).
 
+### Import and export
+
+`hull routes import FILE` (or Settings > External routes, or `POST /api/edge/external-routes/import`) adds
+many routes at once. It shows a preview first (`create`, `update`, `unchanged`, `skip` with the reason, or
+`conflict` with the owner of the host) and writes nothing until you confirm; the write needs a recent re-auth
+and queues one edge apply. Every route goes through the same checks as `hull routes add`. Existing routes are
+skipped unless you pass `--update-existing`. The file is at most 256 KiB and 500 routes. `hull routes export`
+writes the current routes in the first format below, and importing that file back reports every route as
+`unchanged`.
+
+```yaml
+# StackHull routes file (version: 1)
+version: 1
+routes:
+  - host: nas                        # one label under edge.domain
+    backend_url: http://192.0.2.5:5000
+    tls_verify: true                 # optional, default true
+    auth: sso                        # optional, sso (default) or none
+    enabled: true                    # optional, default true
+```
+
+```yaml
+# Traefik dynamic file
+http:
+  routers:
+    nas:
+      rule: Host(`nas.example.com`)
+      service: nas
+  services:
+    nas:
+      loadBalancer:
+        servers:
+          - url: http://192.0.2.5:5000
+```
+
+A Traefik file is mapped route by route; its routes default to `auth: sso`. Traefik middlewares, paths,
+TLS options and `{{ env }}` templates are not carried: a router that depends on them is skipped with a
+reason. The edge only serves routes StackHull writes, so a Traefik file is never copied into it as it is.
+
 ### The panel behind a reverse proxy
 
 A site without a domain of its own (or any second site) can reach its panel through the edge of the site that
