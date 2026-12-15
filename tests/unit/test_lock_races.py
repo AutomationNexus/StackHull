@@ -67,6 +67,9 @@ def install_job(life, monkeypatch):
     monkeypatch.setattr(install_module, "install_app", lambda ctx, app, **kw: seen.append(locks.held()))
     monkeypatch.setattr(install_module, "install_plan", lambda reg, app, installed: plans.pop(0) if len(plans) > 1 else plans[0])
     monkeypatch.setattr("stackhull.lifecycle.edge.trigger_apply", lambda rt: None)
+    # the edge pre-step reads the plan too; it has its own tests (test_install_edge_first), and ``plans`` scripts
+    # only the lock loop's reads
+    monkeypatch.setattr(install_module, "_edge_first", lambda ctx, p: None)
     monkeypatch.setattr(reconcile, "on_app_installed", lambda ctx, a: None)
     monkeypatch.setattr(watchers, "after_change", lambda ctx, *a: None)
     return SimpleNamespace(rt=life.build(web={"port": 1}), seen=seen, plans=plans, run=install_module._install_job)
