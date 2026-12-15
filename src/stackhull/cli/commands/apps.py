@@ -43,6 +43,19 @@ def _known(rt: Any, app: str) -> bool:
     return True
 
 
+def edge_line(preview: dict[str, Any]) -> str | None:
+    """The one-line state of the edge proxy an install needs, or ``None`` when the install does not need it."""
+    edge = preview.get("edge") or {}
+    if not edge.get("needed"):
+        return None
+    if edge.get("state") == "running":
+        return "edge (Traefik): running"
+    if edge.get("action") in ("install", "start"):
+        return "edge (Traefik): will be installed and started first"
+    return (f"edge (Traefik): not running: {edge.get('reason') or edge.get('state')}; "
+            "run `hull edge repair` or install with --exposure lan")
+
+
 def install(client: LocalClient, a: Any) -> int:
     """``hull install <app>``; a one-shot input is read from stdin or an echo-off prompt, never an argument."""
     try:
@@ -53,6 +66,8 @@ def install(client: LocalClient, a: Any) -> int:
     with_requires = a.yes
     preview = client.post(f"/api/apps/{a.app}/install/preview")
     missing = preview["missing_requires"]
+    if (line := edge_line(preview)) is not None:
+        say(line)
     if missing and not a.yes and _common.interactive():
         if not ask(f"{a.app} requires: {', '.join(missing)}. Install them too? [y/N] "):
             warn(f"cancelled: {a.app} cannot be installed without {', '.join(missing)}")
