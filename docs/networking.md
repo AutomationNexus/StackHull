@@ -657,6 +657,23 @@ sudo hull routes remove nas
 - A migration from v1 imports v1 Traefik's file-provider routes it can map, with `--auth none` as in v1; see
   [migration-from-v1.md](migration-from-v1.md).
 
+### The panel behind another host's edge
+
+A site without a domain of its own (or any second site) can reach its panel through the edge of the site that
+has one. Two `edge` settings, both empty by default (`PUT /api/settings/edge`), say what the panel accepts:
+
+- `panel_hosts` — fully qualified hostnames (`panel.example.com`) the bridge listener accepts in its `Host`
+  header, besides `<panel_host>.<domain>` and the gateway address. The loopback listener stays loopback-only.
+- `panel_proxies` — unicast, non-loopback addresses of a reverse proxy on another host. Requests from them
+  reach the whole panel over the bridge listener as Traefik's do, and their `X-Forwarded-For` and
+  `X-Forwarded-Proto` headers are believed: `https` origins pass the same-origin check and HSTS is added.
+  Only list an address you control; the panel does not prove the peer is the proxy you meant.
+
+The proxy runs on the site's own host and forwards to the bridge listener's core-gateway address
+(`http://<gateway>:<port>`), sending the public hostname as `Host` and `X-Forwarded-Proto: https`; it should
+accept connections from the edge's address only. On the edge site an external route (`--auth sso` keeps the
+StackHull login in front) points at it. The remote panel still asks for its own sign-in.
+
 ## The network map
 
 `GET /api/network/map` (admin session) returns one picture of how networking is **configured**, not how Docker

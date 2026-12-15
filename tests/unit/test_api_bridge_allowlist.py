@@ -80,6 +80,24 @@ def test_a_loopback_tcp_peer_on_the_bridge_listener_is_left_to_the_auth_layer(cl
     assert api.client(base=BRIDGE, token=False).get("/api/system/info").status_code == 401
 
 
+def test_a_configured_panel_proxy_is_a_trusted_peer_like_the_edge(cli, monkeypatch):
+    from stackhull.api import deps
+    from stackhull.lifecycle import edge as edge_mod
+
+    api = make_api(cli)
+    monkeypatch.setattr(edge_mod, "traefik_addresses", lambda rt: frozenset({TRAEFIK[0]}))
+    api.rt.store.update("edge", {"panel_hosts": ["panel.example.net"],
+                                 "panel_proxies": ["172.30.0.9", "fd00::9"]}, actor="operator")
+    assert deps._edge_peers(api.rt) == frozenset({TRAEFIK[0], "172.30.0.9", "fd00::9"})
+    api_auth.set_peer_source(lambda: deps._edge_peers(api.rt))
+    proxy = api.client(base=BRIDGE, peer=("172.30.0.9", 40000), token=False)
+    host = {"Host": "panel.example.net", "X-Forwarded-Proto": "https"}
+    assert proxy.get("/api/health", headers=host).status_code == 200
+    r = proxy.get("/api/system/info", headers=host)
+    assert r.status_code == 401  # the full panel path reached the auth layer, not a 403 bridge refusal or 400 bad_host
+    assert "strict-transport-security" in r.headers  # X-Forwarded-Proto is believed from the configured proxy
+
+
 def test_the_refusal_is_logged_without_query_or_cookie(cli, caplog):
     logsetup._seen.clear()  # warn_limited remembers earlier tests' keys
     client = bridge(cli)

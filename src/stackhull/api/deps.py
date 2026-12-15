@@ -101,10 +101,14 @@ def _scrape_ok(request: Request) -> bool:
 
 
 def _edge_peers(runtime: Any) -> frozenset[str]:
-    """Return the ``hull-traefik`` addresses (imported late: lifecycle imports the API-free core)."""
+    """Return the ``hull-traefik`` addresses plus the configured panel proxies (a reverse proxy on another host).
+
+    The import is late: lifecycle imports the API-free core.
+    """
     from stackhull.lifecycle.edge import traefik_addresses
 
-    return traefik_addresses(runtime)
+    configured = {str(addr) for addr in getattr(runtime.settings.edge, "panel_proxies", None) or ()}
+    return traefik_addresses(runtime) | configured
 
 
 def bind_runtime(app: FastAPI, runtime: Any) -> None:

@@ -41,12 +41,14 @@ class HostPolicy:
     def __init__(self) -> None:
         self.domain: str | None = None
         self.panel_host = naming.PANEL_HOST_DEFAULT
+        self.panel_hosts: frozenset[str] = frozenset()
 
     def refresh(self, settings: Any) -> None:
-        """Re-read the edge domain and panel host."""
+        """Re-read the edge domain, panel host and extra panel hostnames (a reverse proxy on another host)."""
         edge = settings.edge
         self.domain = edge.domain
         self.panel_host = getattr(edge, "panel_host", None) or naming.PANEL_HOST_DEFAULT
+        self.panel_hosts = frozenset(getattr(edge, "panel_hosts", None) or ())
 
     def allows(self, header: str | None, scope: Scope) -> bool:
         """Decide for one request from its ``Host`` header, listener and path."""
@@ -60,6 +62,8 @@ class HostPolicy:
         if header.strip().lower() == f"{server[0]}:{server[1]}":
             return True
         if domain and name == f"{self.panel_host}.{domain}":
+            return True
+        if name in self.panel_hosts:  # a reverse proxy on another host forwards its own hostname
             return True
         return bool(
             domain and scope.get("path", "").startswith(ACME_PREFIX)

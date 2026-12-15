@@ -6,7 +6,8 @@ The loopback and bridge listeners serve one ASGI app. A container on the bridge 
 things from it: forwardAuth (``/api/auth/verify``), the doctor probe (``/api/health``) and Prometheus's scrape
 of ``/api/metrics`` (the auth layer still demands the scrape bearer or a session). Traefik
 itself (the edge proxy, a trusted peer) proxies the whole panel and the ACME webroot over the bridge,
-so it is unrestricted. Everyone else gets those paths and a 403 for the rest.
+so it is unrestricted; so does a configured remote panel proxy (``edge.panel_proxies``). Everyone
+else gets those paths and a 403 for the rest.
 """
 
 from __future__ import annotations

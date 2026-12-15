@@ -86,9 +86,11 @@ def refresh_peers_forced() -> None:
 
 
 def trusted_peer(request: HTTPConnection) -> bool:
-    """Return whether the TCP peer is the edge proxy, whose forwarded headers may be believed.
+    """Return whether the TCP peer is a trusted proxy, whose forwarded headers may be believed.
 
-    A loopback peer is never the edge proxy: forwarded headers from it can never be believed, so
+    The peers are the ``hull-traefik`` addresses and any address in ``edge.panel_proxies`` (a reverse proxy
+    on another host that forwards a configured panel host).
+    A loopback peer is never a trusted proxy: forwarded headers from it can never be believed, so
     the lookup (and the Docker inspect behind it) is skipped outright. This keeps the installer's
     frequent loopback health polls off the event loop when the daemon is slow or down.
     """
