@@ -38,6 +38,18 @@ What it is responsible for:
   only loopback, the core gateways and `hull-observe` may read; Prometheus scrapes it for the edge dashboard.
   The optional Traefik dashboard is served on `<dashboard host>.<domain>` behind the StackHull SSO login.
 
+**The edge comes with the first routed app.** Installing an app (or a stack member) that lands on `domain`
+exposure, with `edge.domain` set, checks the edge first. When Traefik is not installed or is stopped, the job
+installs or starts it as its own first step (`install edge (Traefik)`), under the edge's lock set, which is
+released before the app's own locks are taken. When the edge cannot come up (ports 80/443 held by another
+program, a Traefik that does not answer `/ping`, or a failed bring-up) the install stops before it writes
+anything and names the reason; `hull edge repair` (or Settings > Domain & certs) fixes the edge, or the app
+can go on `lan` instead. The install preview shows this as its `edge` block, and the install dialogs show it as
+an **Edge (Traefik)** line: *Running*, *Will be installed and started with this app*, or *Not running* with the
+reason, a **Repair edge** button and **Install on LAN instead**. `hull edge status` shows where the edge stands,
+and the `edge.running` doctor check fails while something is routed and the edge is not serving. An app on
+`lan` or `internal` exposure never touches the edge.
+
 **Why Traefik, and not a lighter proxy.** Traefik's footprint is one Go container: about 73 MiB resident on
 a production host serving a panel, around 30 hosts and three mail listeners (image about 183 MiB unpacked).
 The lighter candidates each lose something StackHull relies on: Caddy has no built-in L4 TCP routing — SNI

@@ -1,9 +1,11 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { ApiError, describeError, post, type Schemas } from '../api/client'
 import { InstallSettings, type InstallChoices } from '../pages/apps/fields/InstallSettings'
 import { exposureOf, fieldErrors } from '../pages/apps/fields/model'
 import { AppIcon } from './AppIcon'
+import { edgeShown, edgeStuck, type Edge } from './edge'
+import { EdgeLine } from './EdgeLine'
 import { NEEDS_DOMAIN, acceptNote, loginNote, riskLines } from './exposure'
 import { conflictLine, readConflicts } from './portConflicts'
 import { Badge } from './ui/Badge'
@@ -32,15 +34,23 @@ interface Props {
     Confirm then sends `acknowledge`: the API refuses a risky LAN install without it, and a 422 shows its message.
     so does a domain with no StackHull sign-in in front of the app (its own login is the only one):
     the first visitor to open it becomes its admin, so it is said in the domain's words.
-    a manifest `install_note` (Immich's RAM) is shown under the summary; it is advice, never a gate. */
+    a manifest `install_note` (Immich's RAM) is shown under the summary; it is advice, never a gate.
+    An app that goes behind the edge (Traefik) shows the edge's state in the Exposure section: it is installed and
+    started with the app when it is absent or stopped. When it cannot come up the install would stop before it touches
+    the app, so Confirm is off while that is so, with the reason, and the two ways out are one click each: Repair edge
+    (the repair job is followed here, then the preview is read again) and Install on LAN instead. The preview is read
+    again, for its `edge` block, whenever the exposure changes: the edge is needed for a domain and not for a LAN port. */
 export function InstallDialog({ preview, name, hasIcon, onClose, onStarted }: Props) {
   const ref = useModal()
   const reason = useId()
+  const edgeReason = useId()
   const [secrets, setSecrets] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [choices, setChoices] = useState<InstallChoices>({})
   const [takeOver, setTakeOver] = useState(false)
+  const [edge, setEdge] = useState<Edge | undefined>(preview.edge)
+  const asked = useRef(0)
   const routes = preview.route_takeovers ?? []
   const { storage = {}, exposure = {}, auth = {} } = preview as { storage?: Row; exposure?: Row; auth?: Row }
   const conflicts = readConflicts(preview.port_conflicts)
@@ -52,6 +62,8 @@ export function InstallDialog({ preview, name, hasIcon, onClose, onStarted }: Pr
   // only a new install is refused: an installed app keeps the exposure it has, whatever a manifest default says
   const blocked = !preview.installed && exposure.needs_domain === true && choices.exposure === undefined
   const otherChoice = where.allowed.some((x) => x !== where.mode)
+  const stuck = edgeStuck(edge) // the install would stop on the edge before it touches the app
+  const lanAllowed = where.allowed.includes('lan') && chosen !== 'lan'
   // the risks the API names for the placement in force; shown, and so acknowledged, only while it is in force: a LAN
   // port (any of the three), or a domain once the app's own login is the only one in front of it (`auth_mode: app`)
   const authMode = choices.auth_mode ?? text(auth.mode)
@@ -68,6 +80,39 @@ export function InstallDialog({ preview, name, hasIcon, onClose, onStarted }: Pr
     : chosen === 'domain' && authMode === 'app'
       ? riskLines({ install_exposure: 'domain', lan_risks: Object.keys(domainMessages), domain_risk_messages: domainMessages })
       : []
+
+  /** Reads the preview again for its `edge` block only: the rest is what the dialog shows and the choices were made on.
+      `clear`: a failed read leaves nothing to say (the old block was about another exposure), and the install itself
+      refuses with its reason; `keep`: the block stays (after a repair), so Repair edge can be tried again. A read
+      that a newer one has overtaken is dropped. A daemon with no `edge` block (it is optional in the schema) has no
+      line and nothing to read. */
+  async function reloadEdge(exposure: string | undefined, failed: 'clear' | 'keep') {
+    if (!preview.edge) return
+    const turn = ++asked.current
+    const query = exposure ? `?exposure=${encodeURIComponent(exposure)}` : ''
+    try {
+      const fresh = await post<Preview>(`/api/apps/${preview.app}/install/preview${query}`)
+      if (turn === asked.current) setEdge(fresh.edge)
+    } catch {
+      if (turn === asked.current && failed === 'clear') setEdge(undefined)
+    }
+  }
+
+  // the Advanced section's choices are replaced whole; a changed exposure is what the edge line depends on
+  function choose(next: InstallChoices) {
+    setChoices(next)
+    if (next.exposure !== choices.exposure) void reloadEdge(next.exposure ?? (where.mode || undefined), 'clear')
+  }
+
+  function installOnLan() {
+    setChoices((c) => {
+      const next = { ...c }
+      if (where.mode === 'lan') delete next.exposure // the preview's own exposure is never sent as a choice
+      else next.exposure = 'lan'
+      return next
+    })
+    void reloadEdge('lan', 'clear')
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -136,7 +181,15 @@ export function InstallDialog({ preview, name, hasIcon, onClose, onStarted }: Pr
         )}
 
         <h3>Exposure</h3>
-        <p>{`${text(exposure.mode)}${exposure.url ? ` at ${text(exposure.url)}` : ''}`}</p>
+        <p>
+          {choices.exposure
+            ? `${choices.exposure} (chosen under Advanced)`
+            : `${text(exposure.mode)}${exposure.url ? ` at ${text(exposure.url)}` : ''}`}
+        </p>
+        {edgeShown(edge) && (
+          <EdgeLine edge={edge} what="app" reasonId={edgeReason}
+            onRepaired={() => void reloadEdge(choices.exposure, 'keep')} onLan={lanAllowed ? installOnLan : undefined} />
+        )}
         {blocked && (
           <p id={reason} role="status" data-tone="warn">
             {`${NEEDS_DOMAIN}: `}
@@ -166,12 +219,13 @@ export function InstallDialog({ preview, name, hasIcon, onClose, onStarted }: Pr
           </label>
         ))}
         <details><summary>Advanced</summary>
-          <InstallSettings preview={preview} name={name} onChange={setChoices} />
+          <InstallSettings preview={preview} name={name} exposure={chosen} onChange={choose} />
         </details>
         {error && <p role="alert">{error}</p>}
         <div className="actions">
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" busy={busy} disabled={blocked} aria-describedby={blocked ? reason : undefined}>
+          <Button type="submit" variant="primary" busy={busy} disabled={blocked || stuck}
+            aria-describedby={blocked ? reason : stuck ? edgeReason : undefined}>
             Confirm install
           </Button>
         </div>

@@ -1,4 +1,4 @@
-"""Every ``cs ...`` command a doctor check's hint names exists in the CLI parser.
+"""Every ``hull ...`` command a doctor check's hint names exists in the CLI parser.
 
 The modules scanned are the ones the runtime registers doctor checks from, so a new check that ships a
 stale command is covered without editing a list here. A hint resolves only when each word after ``hull``
@@ -23,7 +23,7 @@ from stackhull.core import checks
 
 SRC = Path(stackhull.__file__).parent
 TOKEN = r"(?:[a-z][a-z0-9-]*|<[^<>]+>|\{[^{}]+\})"
-CMD = re.compile(rf"\bcs ({TOKEN}(?: {TOKEN})*)")
+CMD = re.compile(rf"\bhull ({TOKEN}(?: {TOKEN})*)")
 PLACEHOLDER = re.compile(r"^(?:<[^<>]+>|\{[^{}]+\})$")
 
 
@@ -125,4 +125,4 @@ def test_the_scan_covers_the_registered_doctor_checks() -> None:
 def test_hint_command_exists(rel: str, words: str) -> None:
     tokens = words.split()
     # the prose after a command ("hull redeploy the app") is not part of it: try the longest prefix that resolves
-    assert any(_resolves(tokens[:n]) for n in range(len(tokens), 0, -1)), f"{rel}: `cs {words}` is not a command"
+    assert any(_resolves(tokens[:n]) for n in range(len(tokens), 0, -1)), f"{rel}: `hull {words}` is not a command"

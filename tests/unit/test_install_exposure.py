@@ -179,6 +179,15 @@ def test_the_install_preview_shows_the_same_fallback(build):
     assert (again["mode"], again["needs_domain"], again["lan_without_login"]) == ("domain", False, False)
 
 
+def test_the_install_preview_judges_the_exposure_it_is_given(build):
+    rt = build(web="any")  # default domain; a LAN port has no login of its own
+    default = preview.install_sections(rt, rt.registry.get("web"))["exposure"]
+    assert default["mode"] == "domain" and default["lan_risks"] == []
+    lan = preview.install_sections(rt, rt.registry.get("web"), edge_exposure="lan")["exposure"]
+    assert lan["mode"] == "lan" and lan["lan_risks"] == ["no_login"]
+    assert "no_login" in lan["risk_messages"]
+
+
 def test_the_network_options_of_a_new_app_use_the_fallback_exposure(build):
     rt = build(web="any", other="domain_only", domain=False)
     assert alloc.exposure_of(rt, rt.registry.get("web")) == "lan"

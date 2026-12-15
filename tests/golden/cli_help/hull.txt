@@ -1,9 +1,9 @@
-usage: hull [-h] [--version] {setup,serve,doctor,forwards,auth,install,remove,restart,start,stop,redeploy,list,status,logs,app,custom,pack,credentials,cert,network,net,routes,dns,vpn,update,updates,backup,links,notify,federation,schedule,settings,migrate,migrate-host,adopt,stalwart,switch,uninstall,self-update,selftest} ...
+usage: hull [-h] [--version] {setup,serve,doctor,forwards,auth,install,remove,restart,start,stop,redeploy,list,status,logs,app,custom,pack,credentials,cert,network,net,routes,edge,dns,vpn,update,updates,backup,links,notify,federation,schedule,settings,migrate,migrate-host,adopt,stalwart,switch,uninstall,self-update,selftest} ...
 
 StackHull
 
 positional arguments:
-  {setup,serve,doctor,forwards,auth,install,remove,restart,start,stop,redeploy,list,status,logs,app,custom,pack,credentials,cert,network,net,routes,dns,vpn,update,updates,backup,links,notify,federation,schedule,settings,migrate,migrate-host,adopt,stalwart,switch,uninstall,self-update,selftest}
+  {setup,serve,doctor,forwards,auth,install,remove,restart,start,stop,redeploy,list,status,logs,app,custom,pack,credentials,cert,network,net,routes,edge,dns,vpn,update,updates,backup,links,notify,federation,schedule,settings,migrate,migrate-host,adopt,stalwart,switch,uninstall,self-update,selftest}
     setup               choose paths and network, create the layout and network
     serve               run the API and web panel (loopback, plus the bridge gateway once it exists)
     doctor              run the host and network checks
@@ -26,6 +26,7 @@ positional arguments:
     network             static IPs, host binds and ports (through the local API)
     net                 Stack networks: move every app onto its own stack network
     routes              external routes: edge hostnames for backends that are not StackHull apps
+    edge                the edge (Traefik): its state, and a repair
     dns                 DNS records: status, plan, review, manual rows, import, restore
     vpn                 VPN checks: prove every VPN app is tunnelled and leak-free
     update              check for newer images, update an app or every app, or roll one back

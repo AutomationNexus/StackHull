@@ -176,6 +176,29 @@ class AppDetail(BaseModel):
     vpn_unsupported: str | None = None  # why it cannot run behind a VPN; null when it can
 
 
+EdgeStateName = Literal["not_needed", "absent", "stopped", "running", "unhealthy"]
+EdgeAction = Literal["none", "install", "start", "repair"]
+Exposure = Literal["internal", "lan", "domain"]
+
+
+class EdgePreview(BaseModel):
+    """Whether an install puts an app behind the edge (Traefik), where the edge stands and what the install does first.
+
+    ``action``: ``install`` or ``start`` Traefik as the install's first step; ``repair``: the install would stop
+    with ``reason`` (edge ports held by something else, or a Traefik that does not answer); ``none``: nothing to do.
+    """
+
+    needed: bool
+    state: EdgeStateName
+    action: EdgeAction
+    reason: str | None = None
+
+
+def no_edge() -> EdgePreview:
+    """Return the ``edge`` block's default; it keeps the block optional in the schema, so older clients still type-check."""
+    return EdgePreview(needed=False, state="not_needed", action="none")
+
+
 class InstallPreview(BaseModel):
     """What an install would do; ``order`` ends with the app itself."""
 
@@ -198,6 +221,7 @@ class InstallPreview(BaseModel):
     install_note: str | None = None
     # the host ports this install would clash over (the holder, the hint, and a lan web port's move)
     port_conflicts: list[dict[str, Any]] = []
+    edge: EdgePreview = Field(default_factory=no_edge)  # the edge (Traefik) the install depends on, judged on ``?exposure=`` when given
 
 
 class InstallRequest(BaseModel):
@@ -309,8 +333,10 @@ def get_app(app_id: str, rt: Runtime) -> dict[str, Any]:
 
 
 @router.post("/apps/{app_id}/install/preview", response_model=InstallPreview)
-def install_preview(app_id: str, rt: Runtime) -> dict[str, Any]:
-    """Show what an install would add."""
+def install_preview(app_id: str, rt: Runtime,
+                    exposure: Annotated[Exposure | None, Query(description="judge the edge block on this exposure")] = None,
+                    ) -> dict[str, Any]:  # fmt: skip
+    """Show what an install would add; ``exposure`` (else where the app would land) decides the ``edge`` block and, for a new install, the ``exposure`` block."""
     m = _manifest(rt, app_id)
     missing, plan = _missing(rt, app_id)
     inputs = one_shot_inputs(rt, m)
@@ -320,7 +346,7 @@ def install_preview(app_id: str, rt: Runtime) -> dict[str, Any]:
             "one_shot": [x.name for x in inputs], "one_shot_labels": {x.name: secret_label(x.name, x.label) for x in inputs},
             "route_takeovers": [h for h in external_routes.manifest_hosts(m)
                                 if external_routes.get_route(rt.db, h) is not None],
-            **preview.install_sections(rt, m)}  # fmt: skip
+            **preview.install_sections(rt, m, edge_exposure=exposure)}  # fmt: skip
 
 
 def _takeover_options(rt: Any, m: Any, body: InstallRequest, installed: bool, request: Request) -> dict[str, str]:

@@ -51,7 +51,7 @@ A secret is never taken as a command-line value. Where a verb takes `--secret NA
 |---|---|
 | `hull list [--json]` | List the apps |
 | `hull status [app] [--json]` | System status, or one app's status |
-| `hull install <app> [--yes] [--secret NAME=-\|NAME] [--take-over-route HOST] [--import TAR] [--no-wait]` | Install an app; `--yes` also installs the apps it requires. `--secret` passes a one-shot install input such as the Plex claim |
+| `hull install <app> [--yes] [--secret NAME=-\|NAME] [--take-over-route HOST] [--import TAR] [--exposure internal\|lan\|domain] [--yes-risk] [--no-wait]` | Install an app; `--yes` also installs the apps it requires. `--secret` passes a one-shot install input such as the Plex claim. `--exposure` installs the app internal, on a LAN port or on its domain (default: where the app lands by default) |
 | `hull remove <app> [--yes] [--no-wait]` | Remove an app; its config, data and secrets are kept (refused while another app requires it). Prints what the remove does and keeps (containers, links, ports), then asks `[y/N]`; off a terminal it needs `--yes` (exit 2) |
 | `hull start <app>`, `hull stop <app> [--yes]`, `hull restart <app> [--yes]` | Start, stop or restart an app. `hull stop` asks `[y/N]` and names the apps that need this one (or needs `--yes` off a terminal, exit 2); `hull restart` asks only when other apps require it or link to it, and `--yes` skips the question and confirms. Off a terminal `hull restart` needs `--yes` when it would ask, otherwise it exits 2. Answering no exits 2 |
 | `hull redeploy <app> [--no-wait]` | Render the app's compose project again and recreate it |
@@ -117,6 +117,8 @@ Only `auto` links count: a `manual` or `off` link never changes the exit code.
 | `hull routes add <host> <backend-url> [--no-tls-verify] [--auth sso\|none]` | Publish a backend on `<host>.<domain>` (SSO by default) |
 | `hull routes set <host> [--enable\|--disable] [--auth sso\|none] [--backend URL] [--tls-verify\|--no-tls-verify]` | Change an external route |
 | `hull routes remove <host>` | Remove an external route |
+| `hull edge status [--json]` | Where the edge (Traefik) stands, what is routed through it and what a repair would do; exits 1 when something is routed and the edge is not running |
+| `hull edge repair [--no-wait]` | Render the edge files again, then install, start or redeploy Traefik (an `edge.apply` job; needs `edge.domain`) |
 
 See [networking.md](networking.md).
 
