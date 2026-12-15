@@ -7,10 +7,12 @@ import json
 import os
 import sys
 
+from types import SimpleNamespace
+
 import pytest
 from _cutover_helpers import build_world
 
-from stackhull.migrate import dryrun
+from stackhull.migrate import cutover, dryrun
 from stackhull.migrate.apply import StepError
 from stackhull.migrate.steps import s07a_ownership as s7a
 from stackhull.storage import ownership
@@ -83,6 +85,56 @@ def test_data_root_and_config_root_keep_their_top_dir(world, tmp_path):
     s7a.run_pass(world.env, "7b", [data, cfg])
     assert all(not (fd is None and p in (str(data), str(cfg))) for p, fd, _ in world.chowned)
     assert {r["path"] for r in lines(world.led.run_dir)} == {"media"}
+
+
+def test_pass_excludes_names_only_image_owned_sidecar_config_sources():
+    man = SimpleNamespace(
+        v1=SimpleNamespace(sidecars={"database": ("Immich_postgres",), "redis": ("Immich_redis",)}),
+        sidecars={"database": SimpleNamespace(runs_as="image"), "redis": SimpleNamespace(runs_as="uid")},
+    )
+    entries = [
+        {"v1_container": "Immich", "config_mounts": {"main:/config": "/cfg/Immich/config"}},
+        {"v1_container": "Immich_postgres", "config_mounts": {"/var/lib/postgresql/data": "/cfg/Immich/postgres"}},
+        {"v1_container": "Immich_redis", "config_mounts": {"/data": "/cfg/Immich/redis"}},
+        {"v1_container": "Unmapped_sidecar", "config_mounts": {"/x": "/cfg/Immich/x"}},
+    ]
+    assert dryrun.pass_excludes(man, entries) == ("/cfg/Immich/postgres",)
+    assert dryrun.pass_excludes(None, entries) == ()
+
+
+def test_run_pass_never_chowns_an_image_sidecar_source(world, tmp_path):
+    top = tmp_path / "cfg" / "Immich"
+    (top / "config").mkdir(parents=True)
+    (top / "postgres").mkdir()
+    (top / "config" / "immich.json").write_text("x", encoding="utf-8")
+    (top / "postgres" / "PG_VERSION").write_text("x", encoding="utf-8")
+    s7a.run_pass(world.env, "immich:7a", [top / "config", top / "postgres"], [top], exclude=[top / "postgres"])
+    rows = lines(world.led.run_dir)
+    assert all("postgres" not in r["root"] and "postgres" not in r["path"] for r in rows)
+    assert {r["path"] for r in rows if r["root"] == str(top / "config")} == {".", "immich.json"}
+    assert all("postgres" not in str(p) for p, _, _ in world.chowned)
+
+
+def test_owner_scan_skips_an_excluded_source(tmp_path):
+    top = tmp_path / "Immich"
+    (top / "config").mkdir(parents=True)
+    (top / "postgres").mkdir()
+    probes = dryrun.Probes()
+    excl = [top / "postgres"]
+    parts = [(top, True, False), (top / "config", True, True), (top / "postgres", True, True)]
+    counted = dryrun.owner_scan([("immich", top, parts)], probes, exclude=excl)[0]
+    plain = dryrun.owner_scan([("immich", top, parts)], probes)[0]
+    assert counted["entries"] == plain["entries"] - 1  # the postgres dir itself is not counted
+    tree = dryrun.owner_scan([("immich", top, [(top, False, True)])], probes, exclude=excl)[0]
+    assert tree["entries"] == 1  # config/ only (the root is not counted); postgres/ is invisible
+    assert all("postgres" not in sp for sp in tree["samples"])
+
+
+def test_pass_excludes_of_reads_the_manifest_sidecar_mapping(life, tmp_path, monkeypatch):
+    x = build_world(life, tmp_path, monkeypatch, sidecar=True, manifest_sidecar=True)
+    side = x.app["sidecars"][0]
+    side["config_mounts"] = {"/var/lib/data": str(tmp_path / "v1cfg" / "alpha-side")}
+    assert cutover.pass_excludes_of(x.env, x.app) == (str(tmp_path / "v1cfg" / "alpha-side"),)
 
 
 def test_the_scan_counts_the_root_only_when_asked(tmp_path):

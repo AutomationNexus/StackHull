@@ -74,15 +74,16 @@ def _doctor_fix(rt: Any, a: Any) -> int:
 
 
 def _show_checks(results: list[CheckResult], as_json: bool) -> int:
-    counts = {s: sum(r.status == s for r in results) for s in ("ok", "warn", "fail")}
+    counts = {s: sum(r.status == s for r in results) for s in ("ok", "info", "warn", "fail")}
     if as_json:
         say_json(checks_document(results))
     else:
         for r in results:
             say(f"{r.status:<4}  {r.id}  {r.summary}")
-            if r.hint and r.status != "ok":
+            if r.hint and r.status not in ("ok", "info"):
                 say(f"      {r.hint}")
-        say(f"{counts['ok']} ok, {counts['warn']} warn, {counts['fail']} fail")
+        line = f"{counts['ok']} ok, " + (f"{counts['info']} info, " if counts["info"] else "")
+        say(line + f"{counts['warn']} warn, {counts['fail']} fail")
     return 1 if counts["fail"] else 0
 
 

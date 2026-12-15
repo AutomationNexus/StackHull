@@ -149,12 +149,12 @@ See [networking.md](networking.md).
 |---|---|---|
 | `storage.roots` | A root is not a writable directory, or one root is inside another | Fix the paths in Settings, Storage. A missing root is only noted when its nearest parent is writable; setup creates it. |
 | `storage.free_space` | A root is low on free space | Free up space. |
-| `storage.fs_type` | The filesystem type of each root (info) | Nothing. |
+| `storage.fs_type` | The filesystem type of each root. A note (a network share, tmpfs or an untested kind) is reported as `info` and never counted as a warning or a failure | Nothing. An unreadable `/proc/mounts` stays a `warn`. |
 | `storage.same_device` | Parts of `data_root` are on different filesystems, so hardlinks between downloads and the library fail | Keep `data_root` on one filesystem, mounted once. |
 | `storage.hardlink` | A test hardlink inside `data_root` failed | As above. |
 | `storage.root_squash` | A network export squashes root, so StackHull cannot set ownership | Allow root for this host on the export, or pre-own the directories as `911:911`. |
 | `storage.layout` | The folder layout under `data_root` is incomplete | Run `hull setup`, or the layout fix in Settings, Storage. |
-| `storage.ownership` | Folders are not owned by the media user (`911:911` by default) | Run the ownership fix in Settings, Storage. |
+| `storage.ownership` | Folders are not owned by the media user (`911:911` by default). A config subpath a sidecar running as its own image user owns itself (Immich's `postgres/`) is skipped. | Run the ownership fix in Settings, Storage. |
 | `storage.mountpoint` | A declared external root is not mounted (fail); apps on it are not started | Mount the filesystem, or change the declaration. StackHull never mounts it. |
 | `storage.app_mountpoint` | An app's declared data source is not mounted (fail); that app's deploy and start refuse | Mount the filesystem, or change the declaration. StackHull never mounts it. |
 | `storage.transcode_capacity` | The Plex transcode scratch is nearly full | Check it with `df -h`; give it more space or clear it. |

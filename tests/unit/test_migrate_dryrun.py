@@ -366,8 +366,8 @@ def test_root_squash_from_owner_evidence(tmp_path, monkeypatch, owners, blocked)
     real = os.path.realpath(fx.data_root)
     (fx.root / "proc" / "mounts").write_text(f"nas.example.test:/export {real} nfs4 rw 0 0\n")
     scan = dryrun.owner_scan
-    monkeypatch.setattr(dryrun, "owner_scan", lambda roots, probes: [
-        dict(r, owners=owners) if r["label"] == "data" else r for r in scan(roots, probes)])  # fmt: skip
+    monkeypatch.setattr(dryrun, "owner_scan", lambda roots, probes, exclude=(): [
+        dict(r, owners=owners) if r["label"] == "data" else r for r in scan(roots, probes, exclude=exclude)])  # fmt: skip
     rep = go(fx, tmp_path)
     assert ("root_squash" in codes(rep)) is blocked
     assert any("keeps owner 0" in ln for ln in section(rep, 1).lines) is not blocked

@@ -4,7 +4,7 @@ import { StatusDot, type Tone } from '../ui/Badge'
 type Check = Schemas['CheckOut']
 
 const HARD = ['storage.same_device', 'storage.hardlink']
-const TONE: Record<string, Tone> = { ok: 'ok', warn: 'warn', fail: 'fail' }
+const TONE: Record<string, Tone> = { ok: 'ok', info: 'info', warn: 'warn', fail: 'fail' }
 
 interface Props {
   checks: Check[]

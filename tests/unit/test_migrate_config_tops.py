@@ -139,13 +139,17 @@ def test_both_cutover_passes_and_7b_get_the_tops(tmp_path, monkeypatch):
     env = fake_env(tmp_path, settings, [cs, ag], Registry(adguard="image", crossseed="uid"),
                    {"crossseed": "configured", "adguard": "configured"})  # fmt: skip
     seen = []
-    monkeypatch.setattr(s7b, "run_pass", lambda e, label, roots, tops=(): seen.append((label, list(roots), list(tops))))
+    def fake_run_pass(e, label, roots, tops=(), exclude=()):
+        seen.append((label, list(roots), list(tops), list(exclude)))
+
+    monkeypatch.setattr(s7b, "run_pass", fake_run_pass)
     s7b.do(env)
     assert seen == [("7b", [settings["data_root"], str(cfg / "CrossSeed" / "config"), str(cfg / "AdGuard" / "conf")],
-                     [os.path.realpath(cfg / "CrossSeed")])]  # fmt: skip
+                     [os.path.realpath(cfg / "CrossSeed")], [])]  # fmt: skip
     src = Path(cutover.__file__).read_text("utf-8")
-    assert src.count("run_pass(env, f\"{aid}:7a\", *pass_roots_of(env, app))") == 1
-    assert src.count("run_pass(env, f\"{aid}:topup\", *pass_roots_of(env, app))") == 1
+    tail = ", *pass_roots_of(env, app), exclude=pass_excludes_of(env, app))"
+    assert src.count("run_pass(env, f\"{aid}:7a\"" + tail) == 1
+    assert src.count("run_pass(env, f\"{aid}:topup\"" + tail) == 1
 
 
 # ---------------------------------------------------------------- section 8
@@ -159,8 +163,14 @@ def scan_ctx(tmp_path, monkeypatch, settings, rows, manifests=None):
     ctx.config_root, ctx.data_root = settings["config_root"], Path(settings["data_root"])
     manifests = manifests or {}
     ctx.manifest = lambda aid: manifests.get(aid)
-    items = []
-    monkeypatch.setattr(dryrun, "owner_scan", lambda roots, probes: items.extend(roots) or [])
+    items, excludes = [], []
+
+    def fake_owner_scan(roots, probes, exclude=()):
+        excludes.append(tuple(exclude))
+        return items.extend(roots) or []
+
+    monkeypatch.setattr(dryrun, "owner_scan", fake_owner_scan)
+    ctx._scan_excludes = excludes
     return ctx, items
 
 
@@ -184,6 +194,22 @@ def test_section_8_scans_what_the_passes_chown(tmp_path, monkeypatch):
     assert got[cs_top] == ("crossseed", [(cs_top, True, False), *((t, True, True) for t in sorted(cs[0]))])
     ag_top = os.path.realpath(cfg / "AdGuard")
     assert got[ag_top][1] == [(str(cfg / "AdGuard" / "conf"), True, True), (str(cfg / "AdGuard" / "work"), True, True)]  # no top
+
+
+def test_section_8_excludes_an_image_owned_sidecar_source(tmp_path, monkeypatch):
+    cfg, _data, settings = layout(tmp_path)
+    (cfg / "Immich" / "config").mkdir(parents=True)
+    (cfg / "Immich" / "postgres").mkdir()
+    rows = [row("immich", "Immich", str(cfg / "Immich" / "config")),
+            row("immich", "Immich_postgres", str(cfg / "Immich" / "postgres"), kind="sidecar")]
+    man = SimpleNamespace(
+        containers=SimpleNamespace(main=SimpleNamespace(runs_as="uid", mounts=[])),
+        v1=SimpleNamespace(sidecars={"database": ("Immich_postgres",)}),
+        sidecars={"database": SimpleNamespace(runs_as="image")},
+    )
+    ctx, _items = scan_ctx(tmp_path, monkeypatch, settings, rows, {"immich": man})
+    ctx.owners()
+    assert ctx._scan_excludes == [(str(cfg / "Immich" / "postgres"),)]
 
 
 def test_section_8_drops_a_tree_nested_in_another(tmp_path, monkeypatch):

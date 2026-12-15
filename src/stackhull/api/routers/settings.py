@@ -342,8 +342,9 @@ def ownership_preview(
     """Count wrong-owner entries within the scan budget."""
     s = rt.settings
     roots = ownership.resolve_roots(s, ownership.app_dirs())
+    exclude = ownership.excluded_paths(s, ownership.app_excludes())
     report = ownership.scan(roots, s.media.puid, s.media.pgid, cross_mounts=body.cross_mounts,
-                            budget=Budget())  # fmt: skip
+                            budget=Budget(), exclude=exclude)  # fmt: skip
     return {"roots": [vars(r) for r in report.roots], "entries": report.entries,
             "wrong": report.wrong, "skipped_mounts": report.skipped_mounts,
             "truncated": report.truncated}  # fmt: skip

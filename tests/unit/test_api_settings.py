@@ -237,6 +237,20 @@ def test_ownership_preview_is_bounded_and_shaped(api, monkeypatch):
     assert (seen["uid"], seen["gid"], seen["cross_mounts"]) == (911, 911, False)
 
 
+def test_ownership_preview_excludes_image_owned_sidecar_config_sources(api, monkeypatch):
+    seen = {}
+
+    def fake_scan(roots, uid, gid, **kw):
+        seen.update(kw)
+        return ownership.ScanReport(roots=[ownership.RootScan("/data")])
+
+    monkeypatch.setattr(ownership, "app_excludes", lambda: {"Immich": ["postgres"]})
+    monkeypatch.setattr(ownership, "scan", fake_scan)
+    api.client().post("/api/settings/storage/ownership/preview")
+    assert seen["exclude"] == ownership.excluded_paths(api.rt.settings, {"Immich": ["postgres"]})
+    assert len(seen["exclude"]) == 1
+
+
 @linux
 def test_ownership_preview_scans_the_real_tree(api, tmp_path):
     data = tmp_path / "data"

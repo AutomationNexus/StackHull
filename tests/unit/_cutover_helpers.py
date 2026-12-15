@@ -123,7 +123,10 @@ def build_world(life, tmp_path, monkeypatch, *, hooks=False, fail=(), sidecar=Fa
     env = Env(rt, ctx, {"plan": plan}, led, Sd(), SimpleNamespace(), Seams())
     events = []
     real = cutover.run_pass
-    monkeypatch.setattr(cutover, "run_pass", lambda e, label, roots, *a: events.append(("pass", label)) or real(e, label, roots, *a))
+    monkeypatch.setattr(
+        cutover, "run_pass",
+        lambda e, label, roots, *a, **k: events.append(("pass", label)) or real(e, label, roots, *a, **k),
+    )  # fmt: skip
     monkeypatch.setattr("stackhull.storage.ownership.apply", _fake_apply(events), raising=True)
     return SimpleNamespace(env=env, docker=docker, app=app, events=events, marker=marker, srv=srv, rt=rt, ctx=ctx, led=led, mark=len(docker.calls))
 

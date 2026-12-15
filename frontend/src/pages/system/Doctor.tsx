@@ -12,7 +12,7 @@ import { Table, type Column } from '../../components/ui/Table'
 
 type Check = Schemas['CheckOut']
 
-const TONE: Record<Check['status'], Tone> = { ok: 'ok', warn: 'warn', fail: 'fail' }
+const TONE: Record<Check['status'], Tone> = { ok: 'ok', info: 'info', warn: 'warn', fail: 'fail' }
 
 /** A hint that is a `hull ...` command is shown as text to copy, never as a button. */
 const isCommand = (hint: string) => /^hull [a-z]/.test(hint)
@@ -48,7 +48,7 @@ const COLUMNS: Column<Check>[] = [
   {
     key: 'hint',
     label: 'Hint',
-    render: (c) => c.hint && (
+    render: (c) => (c.status === 'warn' || c.status === 'fail') && c.hint && (
       <span className="doctor-hint">{isCommand(c.hint) ? <>Run: <code>{c.hint}</code></> : c.hint}</span>
     ),
   },
@@ -85,7 +85,7 @@ export function Doctor() {
     <div className="stack system-ops">
       <PageHeader
         title="Doctor"
-        summary={doc ? `${doc.checks.length} checks: ${doc.summary.ok} ok, ${doc.summary.warn} warn, ${doc.summary.fail} fail` : 'Checks the host and the install.'}
+        summary={doc ? `${doc.checks.length} checks: ${doc.summary.ok} ok, ${doc.summary.info ? `${doc.summary.info} info, ` : ''}${doc.summary.warn} warn, ${doc.summary.fail} fail` : 'Checks the host and the install.'}
         actions={<Button busy={busy} onClick={() => setTick((t) => t + 1)}>Run again</Button>}
       />
       {error && <p role="alert">{error}</p>}

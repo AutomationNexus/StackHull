@@ -122,7 +122,7 @@ def test_fs_type_check(tmp_path, monkeypatch):
     ctx.settings.paths.data_root = "/srv/data/tmp"
     ctx.settings.paths.config_root = "/srv/data/cfg"
     res = pf.check_fs_type(ctx)
-    assert res.status == "warn" and "lost on reboot" in res.summary
+    assert res.status == "info" and "lost on reboot" in res.summary  # a note, not a warning
     assert res.data["fs_type"] == {"config_root": "nfs4", "data_root": "tmpfs"}
     ctx.settings.paths.data_root = "/srv/data/media"
     assert pf.check_fs_type(ctx).status == "ok"
@@ -279,3 +279,20 @@ def test_ownership_check_ok_when_owned(built):
     built.settings.media.puid, built.settings.media.pgid = os.getuid(), os.getgid()
     res = pf.check_ownership(built)
     assert res.status == "ok" and res.data["truncated"] is False
+
+
+@linux
+def test_ownership_check_skips_an_image_sidecars_subpath(built, monkeypatch):
+    """Immich's Postgres sidecar owns ``Immich/postgres`` itself; the scan must not count it as wrong."""
+    cfg = built.settings.paths.config_root
+    pg = os.path.join(cfg, "Immich", "postgres")
+    os.makedirs(pg)
+    open(os.path.join(pg, "PG_VERSION"), "w").close()
+    open(os.path.join(cfg, "Immich", "config.json"), "w").close()
+    monkeypatch.setattr(ownership, "_app_dirs_provider", lambda: ["Immich"])
+    monkeypatch.setattr(ownership, "_app_excludes_provider", lambda: {"Immich": ["postgres"]})
+    built.settings.media.puid, built.settings.media.pgid = os.getuid(), os.getgid()
+    res = pf.check_ownership(built)
+    assert res.status == "ok", res
+    assert os.path.realpath(os.path.join(cfg, "Immich")) in res.data["roots"]
+    assert "PG_VERSION" not in str(res.data)

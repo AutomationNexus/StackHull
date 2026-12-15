@@ -101,6 +101,12 @@ def test_a_problem_carries_the_page_that_fixes_it_and_ok_carries_none():
                      "/settings/external-routes", "vpn.applied": None, "os.kernel": None}
 
 
+def test_an_info_note_never_carries_a_fix_link():
+    doc = checks.checks_document([CheckResult("storage.fs_type", "info", "cifs: SMB share")])
+    assert doc["checks"][0]["status"] == "info" and doc["checks"][0]["link"] is None
+    assert doc["summary"] == {"ok": 0, "info": 1, "warn": 0, "fail": 0}
+
+
 def test_the_first_matching_fix_prefix_wins():
     assert checks.fix_link("edge.external_routes") == "/settings/external-routes"
     assert checks.fix_link("edge.app_login_off") == "/settings/auth"

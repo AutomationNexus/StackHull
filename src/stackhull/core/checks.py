@@ -21,7 +21,7 @@ from stackhull.docker.controller import DockerError
 
 log = logging.getLogger(__name__)
 
-Status = Literal["ok", "warn", "fail"]
+Status = Literal["ok", "info", "warn", "fail"]
 PHASES = frozenset({"setup", "install", "doctor"})
 _ID = re.compile(r"^[a-z0-9_]+(\.[a-z0-9_]+)+$")
 
@@ -232,12 +232,12 @@ def checks_document(results: list[CheckResult]) -> dict[str, Any]:
     """Build the ``hull doctor --json`` document, shared with ``POST /api/system/doctor``.
 
     A warn or fail carries ``link``: the settings page where it is fixed, for the panel's "Fix it" jump. An ok
-    check never does: there is nothing to fix.
+    or info check never does: there is nothing to fix (``info`` is a note, not a problem).
     """
-    counts = {s: sum(r.status == s for r in results) for s in ("ok", "warn", "fail")}
+    counts = {s: sum(r.status == s for r in results) for s in ("ok", "info", "warn", "fail")}
     checks = [
         {"id": r.id, "status": r.status, "summary": r.summary, "hint": r.hint, "data": r.data,
-         "link": None if r.status == "ok" else fix_link(r.id)}
+         "link": fix_link(r.id) if r.status in ("warn", "fail") else None}
         for r in results
     ]  # fmt: skip
     return {"version": 1, "checks": checks, "summary": counts}

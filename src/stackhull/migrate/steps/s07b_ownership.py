@@ -13,13 +13,14 @@ from stackhull.migrate.steps.s07a_ownership import run_pass
 
 def do(env: Env) -> None:
     """Run the pass over the data root and the configured apps' roots."""
-    from stackhull.migrate.cutover import pass_roots_of  # lazy: cutover imports s07a, and apply's steps import both
-    roots, tops = [(env.plan.get("settings") or {}).get("data_root") or ""], []
+    from stackhull.migrate.cutover import pass_excludes_of, pass_roots_of  # lazy: cutover imports s07a
+    roots, tops, excludes = [(env.plan.get("settings") or {}).get("data_root") or ""], [], []
     for app in env.plan.get("apps", []):
         if env.ledger.data["apps"].get(app["app_id"], {}).get("state") == "configured":
             trees, more = pass_roots_of(env, app)
             roots, tops = roots + trees, tops + more
-    run_pass(env, "7b", [r for r in roots if r], tops)
+            excludes += pass_excludes_of(env, app)
+    run_pass(env, "7b", [r for r in roots if r], tops, exclude=excludes)
 
 
 STEP = Step("s7b", "final ownership pass", do)

@@ -82,7 +82,7 @@ test('deleting previews the removal, then applies it; a refusal shows the API me
 
 test('the network checks run shows only the net.* results', async () => {
   stubFetch(routes({
-    'POST /api/system/doctor': res({ version: 1, summary: { ok: 2, warn: 0, fail: 0 }, checks: [check('net.default_network'), check('docker.daemon')] }),
+    'POST /api/system/doctor': res({ version: 1, summary: { ok: 2, info: 0, warn: 0, fail: 0 }, checks: [check('net.default_network'), check('docker.daemon')] }),
   }))
   open()
   await userEvent.click(await screen.findByRole('button', { name: 'Run network checks' }))

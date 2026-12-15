@@ -22,7 +22,7 @@ import stat
 import time
 import tomllib
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -168,14 +168,18 @@ class Probes:
     resolve: Callable[[str, int, float], list[str]] = lambda *a: v1_file_routes.resolve(*a)  # noqa: E731
 
 
-def owner_scan(roots: list[tuple], probes: Probes) -> list[dict[str, Any]]:
+def owner_scan(
+    roots: list[tuple], probes: Probes, exclude: Iterable[str | os.PathLike[str]] = ()
+) -> list[dict[str, Any]]:
     """Count entries per root by ``uid:gid`` with the ownership ``scan()`` and a time budget per root.
 
     Each item is ``(label, root)`` or ``(label, root, top)``; ``top=True`` counts the root dir
     itself too, as the apply chowns a per-app root itself. ``(label, root, parts)``
     sums ``parts``, each ``(path, include_root, walk)``, into one row: an app's config top dir
     (itself only) and the trees below it that the apply walks. One time budget per row.
+    ``exclude`` paths are what the passes never chown (``pass_excludes``).
     """
+    exclude = tuple(exclude)  # materialized once: every part's scan() reads it
     if not hasattr(os, "O_DIRECTORY"):
         return []
     out = []
@@ -190,7 +194,7 @@ def owner_scan(roots: list[tuple], probes: Probes) -> list[dict[str, Any]]:
                 row["truncated"] = True
                 break
             rep = scan([path], *TARGET_OWNER, budget=Budget(entries=10**9, seconds=left), clock=probes.clock,
-                       include_root=include, walk=walk)  # fmt: skip
+                       include_root=include, walk=walk, exclude=exclude)  # fmt: skip
             rs = rep.roots[0]
             row["entries"] += rs.entries
             row["wrong"] += rs.wrong
@@ -247,6 +251,29 @@ def pass_roots(entries: list[dict[str, Any]], settings: dict[str, Any], owned: b
         if top is not None and str(top) not in keep and str(top) not in real and str(top) not in tops:
             tops.append(str(top))
     return trees, tops
+
+
+def pass_excludes(manifest: Any, entries: list[dict[str, Any]]) -> tuple[str, ...]:
+    """Return the config mount sources of the app's ``runs_as: image`` sidecars: never chowned by the passes.
+
+    ``entries`` are the plan entries (main, then sidecars). A sidecar entry maps to its manifest sidecar
+    through ``v1.sidecars`` (its v1 container name) and is skipped when that sidecar runs as its own image
+    user: its entrypoint takes the data dir and drops privileges (Immich's Postgres), so a chown would
+    break it. ``manifest`` None (no pack for the app) = no excludes.
+    """
+    if manifest is None:
+        return ()
+    v1 = getattr(manifest, "v1", None)
+    mapping = getattr(v1, "sidecars", None) or {}
+    specs = getattr(manifest, "sidecars", None) or {}
+    by_name = {n: k for k, names in mapping.items() for n in names}
+    out: set[str] = set()
+    for e in entries:
+        key = by_name.get(str(e.get("v1_container")))
+        spec = specs.get(key) if key else None
+        if spec is not None and spec.runs_as == "image":
+            out.update(e.get("config_mounts", {}).values())
+    return tuple(sorted(out))
 
 
 def _du(path: Path, exclude: tuple[str, ...], deadline: float, clock: Callable[[], float]) -> tuple[int, bool]:
@@ -366,7 +393,9 @@ class _Ctx:
         for kind in ("app", "sidecar"):
             for row in (r for r in self.rows if r["kind"] == kind and (kind == "app" or r["app"] in out)):
                 ms = self.cached(f"mount_sources:{row['name']}", lambda r=row: _mount_sources(self, r))[0]
-                out.setdefault(row["app"], []).append({"config_mounts": _config_mounts(self, row)[0], "mount_sources": ms})
+                out.setdefault(row["app"], []).append(
+                    {"v1_container": row["name"], "config_mounts": _config_mounts(self, row)[0], "mount_sources": ms}
+                )
         return out
 
     def owners(self) -> list[dict[str, Any]]:
@@ -384,8 +413,10 @@ class _Ctx:
             settings = {"config_root": self.config_root, "data_root": str(self.data_root) if self.data_root else None}
             keep = operator_tops(settings)
             rows: dict[Path, tuple[str, list[tuple[str, bool, bool]]]] = {}
+            excludes: list[str] = []
             for app, entries in self.pass_entries().items():
                 man = self.manifest(app)
+                excludes.extend(pass_excludes(man, entries))
                 trees, tops = pass_roots(entries, settings, owned=man is None or man.containers.main.runs_as != "image")
                 for t in tops:
                     if os.path.isdir(t):
@@ -399,7 +430,7 @@ class _Ctx:
                 kept = [x for i, x in enumerate(parts) if x not in parts[:i] and not (x[2] and any(
                     w != os.path.normpath(x[0]) and _inside(x[0], w) for w in walked))]  # fmt: skip
                 items.append((app, key, kept))
-            return owner_scan(items, self.probes)
+            return owner_scan(items, self.probes, exclude=excludes)
 
         return self.cached("owners", scan)
 

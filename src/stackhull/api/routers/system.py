@@ -88,7 +88,7 @@ class CheckOut(BaseModel):
     """One check result; ``link`` is the settings page that fixes a warn or fail, when one exists."""
 
     id: str
-    status: Literal["ok", "warn", "fail"]
+    status: Literal["ok", "info", "warn", "fail"]
     summary: str
     hint: str | None
     data: dict[str, Any]
@@ -99,6 +99,7 @@ class DoctorCounts(BaseModel):
     """Result counts by status."""
 
     ok: int
+    info: int
     warn: int
     fail: int
 
