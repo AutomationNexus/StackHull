@@ -1209,6 +1209,17 @@ def trigger_apply(rt: Any, *, links: bool = False) -> None:
         runner.submit("edge.apply", {"links": True} if links else {}, actor="system")
 
 
+def queue_repair(rt: Any) -> int:
+    """Queue an operator's ``edge.apply`` (``hull edge repair``) and return its job id.
+
+    The apply renders every file, then installs, starts or redeploys Traefik. The request is stored first, as
+    ``trigger_apply`` does, so a manager that stops before it finishes queues it again. Needs ``edge.domain`` and
+    the job workers (the caller checks both).
+    """
+    _mark_pending(rt, False)
+    return int(rt.runner.submit("edge.apply", {}, actor="operator"))
+
+
 def _links_param(params_json: str | None) -> bool:
     """Say whether a stored ``edge.apply`` row asks for the links sync (unreadable params count as no)."""
     try:

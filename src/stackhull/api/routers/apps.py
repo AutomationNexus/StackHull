@@ -194,6 +194,11 @@ class EdgePreview(BaseModel):
     reason: str | None = None
 
 
+def no_edge() -> EdgePreview:
+    """Return the ``edge`` block's default; it keeps the block optional in the schema, so older clients still type-check."""
+    return EdgePreview(needed=False, state="not_needed", action="none")
+
+
 class InstallPreview(BaseModel):
     """What an install would do; ``order`` ends with the app itself."""
 
@@ -216,7 +221,7 @@ class InstallPreview(BaseModel):
     install_note: str | None = None
     # the host ports this install would clash over (the holder, the hint, and a lan web port's move)
     port_conflicts: list[dict[str, Any]] = []
-    edge: EdgePreview  # the edge (Traefik) the install depends on, judged on ``?exposure=`` when given
+    edge: EdgePreview = Field(default_factory=no_edge)  # the edge (Traefik) the install depends on, judged on ``?exposure=`` when given
 
 
 class InstallRequest(BaseModel):

@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode
-from stackhull.api.routers.apps import MAX_APPS, AckList, AppId, EdgePreview, SwitchInfo, _not_migrating
+from stackhull.api.routers.apps import MAX_APPS, AckList, AppId, EdgePreview, SwitchInfo, _not_migrating, no_edge
 from stackhull.api.routers.setup import PlanRow, SetupInstallJob, plan_job
 from stackhull.apps.stacks import STACK_IDS, STACKS
 from stackhull.lifecycle import alloc, exposure_default, preview, records, setup_install, status
@@ -128,7 +128,7 @@ class StackPortsPreview(BaseModel):
 
     stack: str
     members: list[StackMemberPorts] = []
-    edge: EdgePreview  # once for the stack: the members that would be installed, where each would land
+    edge: EdgePreview = Field(default_factory=no_edge)  # once for the stack: the members that would be installed, where each would land
 
 
 def link_bucket(link_status: str, last_error: str | None) -> Literal["ok", "warn", "fail"] | None:

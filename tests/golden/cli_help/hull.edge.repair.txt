@@ -1,0 +1,5 @@
+usage: hull edge repair [-h] [--no-wait]
+
+options:
+  -h, --help  show this help message and exit
+  --no-wait   print the job id and return

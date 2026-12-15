@@ -77,6 +77,9 @@ hull.routes.list.txt
 hull.routes.add.txt
 hull.routes.set.txt
 hull.routes.remove.txt
+hull.edge.txt
+hull.edge.status.txt
+hull.edge.repair.txt
 hull.dns.txt
 hull.dns.status.txt
 hull.dns.plan.txt
