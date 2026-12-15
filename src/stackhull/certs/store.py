@@ -193,8 +193,9 @@ def render_tls_all(certs: Mapping[str, int], preferred: str | None = None) -> by
 
     ``tls.certificates`` lists each pair (sorted by name, so the file is deterministic); Traefik
     picks by SNI. ``stores.default.defaultCertificate`` names ``default`` while it is present.
-    Without it, ``preferred`` (the panel's host certificate) is the default; absent that, the
-    first name in sorted order. It is omitted when there is no certificate at all.
+    Without it, ``preferred`` (the panel's host certificate) is the default while it is present;
+    otherwise no ``stores`` block is rendered: a client without SNI gets no certificate rather
+    than another host's one.
     """
     pairs = [_pair(n, v) for n, v in sorted(certs.items())]
     doc: dict[str, Any] = {"tls": {
@@ -204,12 +205,8 @@ def render_tls_all(certs: Mapping[str, int], preferred: str | None = None) -> by
     chosen: tuple[str, int] | None = None
     if (version := certs.get(DEFAULT)) is not None:
         chosen = (DEFAULT, version)
-    elif preferred is not None:
-        if preferred in certs:
-            chosen = (preferred, certs[preferred])
-        elif certs:
-            first = sorted(certs)[0]
-            chosen = (first, certs[first])
+    elif preferred is not None and preferred in certs:
+        chosen = (preferred, certs[preferred])
     if chosen is not None:
         doc["tls"]["stores"] = {"default": {"defaultCertificate": _pair(*chosen)}}
     return yaml.safe_dump(doc, sort_keys=True, default_flow_style=False, width=4096).encode()
@@ -269,7 +266,9 @@ class CertStore:
         Stable order: panel, dashboard, apps sorted by certificate name, external routes sorted.
         An app on a named certificate is left out. A certificate consumer gets ONE certificate
         covering all its hosts, named after its primary host; a client-name app (AdGuard) also
-        carries ``*.<primary>`` for its DoT/DoQ client names.
+        carries ``*.<primary>`` for its DoT/DoQ client names when the Cloudflare DNS-01 challenge
+        is configured (HTTP-01 needs an explicit record for every nested name, which the client
+        names cannot have).
         """
         s = self.rt.settings
         dom = s.edge.domain
@@ -297,7 +296,7 @@ class CertStore:
             if "certs" in m.capabilities:
                 primary = f"{m.http_host}.{dom}"
                 sans: tuple[str, ...] = (primary, *sorted(h for h in set(fqdns) if h != primary))
-                if app_id in CLIENT_APPS:
+                if app_id in CLIENT_APPS and s.certs.challenge == "dns01_cloudflare":
                     sans = (*sans, f"*.{primary}")
                 apps[primary] = sans
             else:
@@ -347,8 +346,8 @@ class CertStore:
         row = self.row(name)
         if row is not None and row.get("kind") == "host":
             return self.desired_hosts(skip).get(name, ())
-        if name == DEFAULT and self.uses_host_certs():
-            return ()  # per-host mode: the legacy default is retired / no longer desired
+        if name == DEFAULT and self.uses_host_certs() and row is None:
+            return ()  # per-host mode and the legacy default row is gone (retired)
         spec = self.spec(name)
         if not spec.base_domain:
             return ()  # a named certificate with no base domain is never issued
@@ -544,9 +543,13 @@ class CertStore:
         now = now_iso()
         for name in sorted(set(desired) - set(rows)):
             with self.rt.db.transaction() as conn:
+                # a dotted 'named' row at the same name (from an older failure path) is adopted, not duplicated
                 conn.execute(
                     "INSERT INTO certs(name, kind, base_domain, wildcard, challenge, provider_ref, status,"
-                    " staging, version, updated_at) VALUES (?,'host',NULL,NULL,NULL,NULL,'pending',0,0,?)",
+                    " staging, version, updated_at) VALUES (?,'host',NULL,NULL,NULL,NULL,'pending',0,0,?)"
+                    " ON CONFLICT(name) DO UPDATE SET kind='host', base_domain=NULL, wildcard=NULL,"
+                    " challenge=NULL, provider_ref=NULL, updated_at=excluded.updated_at"
+                    " WHERE certs.kind <> 'host'",
                     (name, now),
                 )  # fmt: skip
             changed.append(name)
@@ -719,14 +722,16 @@ class CertStore:
         d = self.version_dir(name, n)
         info = parse_bundle((d / "fullchain.pem").read_bytes(), (d / "privkey.pem").read_bytes())
         before = self.row(name)
-        kind = "host" if before and before.get("kind") == "host" else "named"
+        # a host certificate is named after its FQDN; named certificate names never contain a dot
+        kind = "host" if (before and before.get("kind") == "host") or (before is None and "." in name) else "named"
         # a named certificate keeps the challenge it was created with; a host row follows the settings
         challenge = None if kind == "host" else self.spec(name).challenge
         with self.rt.db.transaction() as conn:
             conn.execute(
                 "INSERT INTO certs(name, kind, domains_json, challenge, issuer, serial, not_after, version,"
                 " status, staging, updated_at) VALUES (?,?,?,?,?,?,?,?,'pending',?,?) ON CONFLICT(name)"
-                " DO UPDATE SET domains_json=excluded.domains_json, challenge=excluded.challenge,"
+                " DO UPDATE SET kind=excluded.kind, domains_json=excluded.domains_json,"
+                " challenge=excluded.challenge,"
                 " issuer=excluded.issuer, serial=excluded.serial, not_after=excluded.not_after,"
                 " version=excluded.version, staging=excluded.staging, updated_at=excluded.updated_at",
                 (name, kind, json.dumps(sorted(info.sans)), challenge, info.issuer, info.serial, info.not_after,
@@ -734,11 +739,18 @@ class CertStore:
             )  # fmt: skip
         return before
 
-    def point(self, ctx: Any, name: str, n: int) -> None:
-        """Make the row reference version ``n``, then re-render the edge (restores the row on failure)."""
+    def point(self, ctx: Any, name: str, n: int, *, hooks: bool = True) -> None:
+        """Make the row reference version ``n``, then re-render the edge (restores the row on failure).
+
+        ``hooks=False`` renders the edge without running its post-apply hooks: a revert to the
+        previous version must not queue the certificate that just failed its edge check.
+        """
         before = self.set_row(name, n)
         try:
-            apply_edge(ctx)
+            if hooks:
+                apply_edge(ctx)
+            else:
+                apply_edge(ctx, hooks=False)
         except BaseException:
             if before is not None:
                 self._restore(before)

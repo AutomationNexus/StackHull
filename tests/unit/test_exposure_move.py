@@ -231,7 +231,8 @@ def test_an_observe_app_goes_from_internal_to_the_domain_behind_cs_sign_in(world
     assert (row.exposure, row.auth_mode) == ("domain", "sso")
     main = web_routers(world, m)[f"app-{app_id}"]
     assert main["middlewares"] == ["hull-hsts@file", "hull-sso@file"] and main["tls"] is not None
-    assert dns_names(world, m) == {host} and host in CertStore(world).names()
+    certs = CertStore(world)
+    assert dns_names(world, m) == {host} and host in certs.desired_hosts() and certs.row(host)["kind"] == "host"
     assert ("redeploy_app", app_id) in world.acts
     assert sent == [(("links.sync", {"app": app_id}), {"app_id": app_id, "actor": "system"})]
     assert any("queued links sync job" in line for line in ctx.lines)
@@ -442,7 +443,7 @@ def test_a_render_without_the_cs_guard_is_caught_and_the_app_is_put_back(world, 
     assert state(world, m) == before  # row, routers, ports and DNS names are as they were
     assert len(calls) == 2 and ("redeploy_app", "prometheus") in world.acts
     assert sent == [] and not [r for r in activity.list_recent(world.db, 20) if r.action == "app.exposure"]
-    assert f"prometheus.{ZONE}" not in CertStore(world).names()
+    assert f"prometheus.{ZONE}" not in CertStore(world).names() and CertStore(world).row(f"prometheus.{ZONE}") is None
 
 
 def test_a_route_that_stays_after_a_move_off_the_domain_is_caught(world, monkeypatch):

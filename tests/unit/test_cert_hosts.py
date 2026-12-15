@@ -96,8 +96,8 @@ def test_desired_hosts_panel_dashboard_and_routes(rt):
     external_routes.create_route(rt, "nas", "http://192.0.2.10:8080", trigger=False)
     external_routes.create_route(rt, "off", "http://192.0.2.11:8080", enabled=False, trigger=False)
     desired = certstore.desired_hosts()
-    assert "nas.example.com" in desired and desired["nas.example.com"] == ("nas.example.com",)
-    assert "off.example.com" not in desired
+    assert desired.get("nas.example.com") == ("nas.example.com",)
+    assert desired.get("off.example.com") is None
 
 
 def test_desired_hosts_is_empty_without_edge_domain(rt):
@@ -113,6 +113,7 @@ def test_desired_hosts_apps_consumers_and_adguard(bundled):
     install(bundled, "heimdall", exposure="domain")
     install(bundled, "sftpgo", exposure="internal")
     install(bundled, "qbittorrent", exposure="lan")
+    bundled.store.update("certs", {"challenge": "dns01_cloudflare"}, actor="operator")
     desired = CertStore(bundled).desired_hosts()
     # stable order: panel first, then apps sorted by certificate name
     assert list(desired) == [PANEL, "adguard.example.com", "heimdall.example.com", "stalwart.example.com"]
@@ -122,6 +123,9 @@ def test_desired_hosts_apps_consumers_and_adguard(bundled):
         "mail.example.com", "mta-sts.example.com")  # fmt: skip
     assert desired["heimdall.example.com"] == ("heimdall.example.com",)
     assert "sftpgo.example.com" not in desired and "qbittorrent.example.com" not in desired
+    # under HTTP-01 the nested wildcard is never requested: no record for it would validate
+    bundled.store.update("certs", {"challenge": "http01"}, actor="operator")
+    assert CertStore(bundled).desired_hosts()["adguard.example.com"] == ("adguard.example.com",)
 
 
 def test_desired_hosts_excludes_an_app_on_a_named_certificate(rt):
@@ -156,9 +160,23 @@ def test_names_host_rows_and_legacy_default(rt):
     add_app(rt, "appsso")
     assert store_.names(DEFAULT) == (PANEL, "appsso.example.com")
     store_.sync_hosts()
-    assert store_.names(DEFAULT) == ()  # per-host mode: the legacy default is no longer desired
+    assert store_.names(DEFAULT) == ()  # per-host mode with no legacy default row left
     assert store_.names(PANEL) == (PANEL,)
     assert store_.names("appsso.example.com") == ("appsso.example.com",)
+
+
+def test_a_legacy_default_row_still_gets_its_names_and_renews_until_retired(rt):
+    store_ = CertStore(rt)
+    add_app(rt, "appsso")
+    seed(rt, DEFAULT, (PANEL, "appsso.example.com"), staging=rt.settings.certs.staging)
+    store_.sync_hosts()  # host rows created; the pending host rows keep default as fallback
+    assert store_.row(DEFAULT) is not None
+    assert store_.names(DEFAULT) == (PANEL, "appsso.example.com")
+    assert needs_issue(rt, DEFAULT) is None  # still valid and covering
+    with rt.db.transaction() as conn:  # within the renewal window: the legacy default is renewed, not ignored
+        conn.execute("UPDATE certs SET not_after=? WHERE name=?",
+                     ((datetime.now(UTC) + timedelta(days=5)).isoformat(), DEFAULT))
+    assert needs_issue(rt, DEFAULT) is not None
 
 
 def test_spec_and_set_row_of_a_host_row_follow_the_settings(rt):
@@ -272,9 +290,9 @@ def test_render_tls_all_prefers_the_panel_host_certificate(rt):
         "/certs/app.example.com/v1/fullchain.pem", f"/certs/{PANEL}/v2/fullchain.pem"]
     assert chosen(doc) == {"certFile": f"/certs/{PANEL}/v2/fullchain.pem",
                            "keyFile": f"/certs/{PANEL}/v2/privkey.pem"}
-    # a preferred name that is absent falls back to the first certificate in sorted order
+    # a preferred name that is absent: no defaultCertificate (never another host's certificate)
     doc = yaml.safe_load(render_tls_all(certs, preferred="missing.example.com"))
-    assert chosen(doc)["certFile"] == "/certs/app.example.com/v1/fullchain.pem"
+    assert "stores" not in doc["tls"]
     # the legacy default always wins while present
     doc = yaml.safe_load(render_tls_all({DEFAULT: 3, PANEL: 2}, preferred=PANEL))
     assert chosen(doc)["certFile"] == "/certs/default/v3/fullchain.pem"
@@ -374,6 +392,10 @@ def test_needs_issue_for_host_rows_and_the_legacy_default(rt):
     seed(rt, DEFAULT, (PANEL,), staging=True)
     assert "appsso.example.com not covered" in needs_issue(rt, DEFAULT)
     certstore.sync_hosts()  # per-host mode
+    # the legacy default row still present is evaluated (and renewed) until it is retired
+    assert "appsso.example.com not covered" in needs_issue(rt, DEFAULT)
+    with rt.db.transaction() as conn:  # retired: the row is deleted
+        conn.execute("DELETE FROM certs WHERE name=?", (DEFAULT,))
     assert needs_issue(rt, DEFAULT) is None
     assert needs_issue(rt, PANEL) == "no certificate is referenced"
     seed(rt, PANEL, staging=True)
@@ -395,16 +417,17 @@ def test_needs_issue_for_host_rows_and_the_legacy_default(rt):
 def test_on_edge_applied_creates_host_rows_and_queues_them_once_active(rt, accepting):
     add_app(rt, "appsso")
     on_edge_applied(rt)
-    assert all_queued(rt) == ["edge.apply"]  # the new host rows are rendered; none active yet
+    assert all_queued(rt) == []  # rows without a version do not change _tls.yml; no edge apply is queued
     assert cert_queued(rt) == []
     seed(rt, DEFAULT, (PANEL,), staging=True)
     CertStore(rt).add("named", "named.example.com")  # an operator named cert with no version: not auto-issued
     on_edge_applied(rt)
-    assert [p["name"] for p in cert_queued(rt)] == ["appsso.example.com", PANEL]
+    # the legacy default fallback is still evaluated for coverage while its row exists
+    assert [p["name"] for p in cert_queued(rt)] == ["appsso.example.com", DEFAULT, PANEL]
     assert all(p["when_due"] for p in cert_queued(rt))
-    assert all_queued(rt)[:2] == ["cert.issue", "cert.issue"]
+    assert all_queued(rt)[:3] == ["cert.issue", "cert.issue", "cert.issue"]
     on_edge_applied(rt)  # coalesced, no second rows
-    assert len(cert_queued(rt)) == 2
+    assert len(cert_queued(rt)) == 3
 
 
 def test_on_edge_applied_skips_a_host_in_backoff_and_retires_the_default(rt, accepting):
@@ -596,3 +619,64 @@ def test_api_delete_and_token_refuse_a_host_certificate(hosts_api):
     assert (r.status_code, r.json()["code"]) == (422, "validation_error")
     assert "shared Cloudflare token" in r.json()["message"]
     assert CertStore(api.rt).row(PANEL) is not None
+
+
+# --------------------------------------------------------------- regressions: hook sync, failure rows, API
+
+
+def test_on_edge_applied_syncs_host_rows_even_without_a_challenge(rt, accepting):
+    rt.settings = rt.settings.model_copy(update={
+        "certs": rt.settings.certs.model_copy(update={"challenge": None})})
+    add_app(rt, "appsso")
+    on_edge_applied(rt)
+    assert [r["name"] for r in CertStore(rt).host_rows()] == ["appsso.example.com", PANEL]
+    assert all_queued(rt) == []  # rows carry no version yet: _tls.yml is unchanged, so no edge apply is queued
+    assert cert_queued(rt) == []
+
+
+def test_a_failure_or_attempt_before_sync_creates_a_host_kind_row_not_a_named_one(rt):
+    from types import SimpleNamespace
+
+    ctx = SimpleNamespace(runtime=rt, emitted=set(), job_id=1)
+    jobs._record_failure(ctx, "appsso.example.com", RuntimeError("boom"))
+    jobs._mark_attempt(rt, "stackhull.example.com")
+    certstore = CertStore(rt)
+    assert certstore.row("appsso.example.com")["kind"] == "host"
+    assert certstore.row(PANEL)["kind"] == "host"
+    # the rows already are the desired host rows: sync_hosts() sees them and writes nothing (no conflict)
+    add_app(rt, "appsso")
+    assert certstore.sync_hosts() == []
+    assert sorted(r["name"] for r in certstore.host_rows()) == ["appsso.example.com", PANEL]
+
+
+def test_sync_hosts_adopts_a_stray_dotted_named_row(rt):
+    add_app(rt, "appsso")
+    with rt.db.transaction() as conn:
+        conn.execute(
+            "INSERT INTO certs(name, kind, status, staging, updated_at) VALUES ('appsso.example.com', 'named', 'failed', 0, ?)",
+            (datetime.now(UTC).isoformat(),))
+    assert CertStore(rt).sync_hosts() == ["appsso.example.com", PANEL]
+    row = CertStore(rt).row("appsso.example.com")
+    assert row["kind"] == "host" and row["status"] == "failed" and row["version"] == 0
+    assert sorted(r["name"] for r in CertStore(rt).host_rows()) == ["appsso.example.com", PANEL]
+
+
+def test_api_preflight_on_default_in_host_mode_checks_every_desired_host_name(hosts_api, monkeypatch):
+    api = hosts_api
+    assert CertStore(api.rt).sync_hosts()
+    seen = []
+    monkeypatch.setattr("stackhull.api.routers.certs.dns_preflight",
+                        lambda rt_, names: seen.append(tuple(names)) or [CheckResult("certs.dns", "ok", "fine")])
+    r = api.client().post("/api/certs/preflight")
+    assert r.status_code == 200 and seen == [("appsso.example.com", PANEL)]
+    assert r.json() == [{"id": "certs.dns", "status": "ok", "summary": "fine", "hint": None, "data": {}, "link": None}]
+
+
+def test_api_renew_on_a_retired_default_reports_nothing_is_due(hosts_api):
+    api = hosts_api
+    assert CertStore(api.rt).sync_hosts()
+    assert CertStore(api.rt).row(DEFAULT) is None
+    r = api.client().post(f"/api/certs/{DEFAULT}/renew", json={})
+    assert r.status_code == 200
+    assert r.json() == {"job_id": None, "message": "default has no certificate row; nothing is due"}
+    assert cert_queued(api.rt) == []

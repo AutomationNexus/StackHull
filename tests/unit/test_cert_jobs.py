@@ -58,7 +58,7 @@ def rt(life, tmp_path, monkeypatch):
         monkeypatch.setattr(swap.os, "readlink", lambda p: Path(p).read_text())  # and reads it back
     monkeypatch.setattr(jobs, "dns_preflight", lambda rt_, names: [CheckResult("certs.dns", "ok", "fine")])
     monkeypatch.setattr(edge, "apply_edge", lambda ctx, **kw: rt.applies.append((kw, edge_held(rt))))
-    monkeypatch.setattr(store, "apply_edge", lambda ctx: rt.applies.append(({"point": True}, edge_held(rt))))
+    monkeypatch.setattr(store, "apply_edge", lambda ctx, **kw: rt.applies.append(({"point": True, **kw}, edge_held(rt))))
     rt.docker.script_lego()
     # step 4 handshakes the edge; these tests have no TLS endpoint (test_certs_swap.py has them)
     monkeypatch.setattr(swap, "wait_for_leaf", lambda *a, **kw: VerifyResult(True, "x", "x"))
@@ -315,14 +315,15 @@ def queued(rt):
 def test_the_hook_queues_for_an_uncovered_host_only_with_an_active_certificate(rt, accepting):
     add_app(rt, "appsso")
     on_edge_applied(rt)
-    assert queued(rt) == ["edge.apply"]  # the new host rows are rendered; no certificate yet: not the cert hook's job
+    assert queued(rt) == []  # rows without a version do not change _tls.yml, so no edge apply is queued yet
     assert cert_queued(rt) == []
     seed(rt, NAMES)
     on_edge_applied(rt)
     on_edge_applied(rt)
-    assert queued(rt) == ["cert.issue", "cert.issue", "edge.apply"]  # coalesced per host
+    assert queued(rt) == ["cert.issue", "cert.issue", "cert.issue"]  # coalesced per host
     assert cert_queued(rt) == [
         {"name": "appsso.example.com", "when_due": True},
+        {"name": "default", "when_due": True},  # the legacy fallback still covers every host until retired
         {"name": "stackhull.example.com", "when_due": True},
     ]
 
@@ -331,7 +332,7 @@ def test_the_hook_queues_host_certificates_even_when_the_legacy_wildcard_covers_
     seed(rt, ("stackhull.example.com", "*.example.com"))
     add_app(rt, "appsso")
     on_edge_applied(rt)
-    assert queued(rt) == ["cert.issue", "cert.issue", "edge.apply"]
+    assert queued(rt) == ["cert.issue", "cert.issue"]  # the new host rows have no version yet: no edge apply
     assert [p["name"] for p in cert_queued(rt)] == ["appsso.example.com", "stackhull.example.com"]
 
 
@@ -346,7 +347,8 @@ def test_the_hook_queues_for_an_uncovered_external_route_only_when_it_is_served(
     assert [p["name"] for p in cert_queued(rt)] == ["stackhull.example.com"]
     external_routes.create_route(rt, "router", "http://192.0.2.10", trigger=False)
     on_edge_applied(rt)
-    assert [p["name"] for p in cert_queued(rt)] == ["stackhull.example.com", "router.example.com"]
+    # the legacy fallback is kept covering the new host too while its row exists
+    assert [p["name"] for p in cert_queued(rt)] == ["stackhull.example.com", "default", "router.example.com"]
 
 
 def test_the_hook_is_registered_and_queues_nothing_without_a_daemon(rt):
@@ -607,26 +609,34 @@ def test_a_consumer_failure_after_the_swap_removes_the_stored_copy(rt, monkeypat
     assert "its staged copy is removed" in logtext(rt, job)
 
 
-def test_a_bad_bundle_whose_revert_requeues_it_stops_after_the_second_swap(rt, monkeypatch, accepting):
+def test_a_failed_edge_check_reverts_without_running_post_apply_hooks(rt, monkeypatch, accepting):
     seed(rt, staging=True)
-    add_app(rt, "appsso")  # uncovered: every edge apply would queue an issue
-
-    def reverting(ctx, name, fullchain, key, names=()):
-        on_edge_applied(rt)  # the revert re-applies the edge, which runs the post-apply hooks
-        raise swap.SwapError("the edge does not serve the new certificate")
-
-    monkeypatch.setattr(swap, "run", reverting)
+    add_app(rt, "appsso")  # uncovered: a revert that ran the hooks would queue an issue
+    rt.applies.clear()
+    monkeypatch.setattr(swap, "_check_edge", lambda *a: "the edge does not serve the new certificate")
     assert run(rt).status == "failed" and len(rt.docker.lego_runs) == 1
-    for _ in range(10):  # bounded: a loop would keep queueing
-        ids = [j.id for j in rt.runner.list(status="queued")]
-        if not ids:
-            break
-        with rt.db.transaction() as conn:  # run_inline stands in for the runner picking the queued job up
-            for job_id in ids:
-                conn.execute("UPDATE jobs SET status='cancelled' WHERE id=?", (job_id,))
-        rt.runner.run_inline("cert.issue", {"name": "default", "when_due": True}, actor="system")
-    assert queued(rt) == [] and len(rt.docker.lego_runs) == 1
-    assert not CertStore(rt).has_issued("default")
+    # step 1 renders with hooks off, the point renders the new leaf, and the revert points the row back at v1
+    # with hooks off too: the failing certificate is not queued again
+    assert rt.applies == [({"hooks": False}, True), ({"point": True}, True), ({"point": True, "hooks": False}, True)]
+    assert queued(rt) == [] and not cert_queued(rt)
+    assert jobs.in_backoff(rt)  # the attempt is recorded; a later hook skips the certificate
+    on_edge_applied(rt)
+    assert "default" not in [p["name"] for p in cert_queued(rt)]
+    assert len(rt.docker.lego_runs) == 1
+
+
+def test_a_failed_first_host_issue_reverts_without_hooks_and_leaves_one_backoff_row(rt, monkeypatch):
+    add_app(rt, "appsso")
+    assert CertStore(rt).sync_hosts()
+    rt.applies.clear()
+    monkeypatch.setattr(swap, "_check_edge", lambda *a: "the edge does not serve the new certificate")
+    job = rt.runner.run_inline("cert.issue", {"name": "appsso.example.com"}, actor="operator")
+    assert job.status == "failed" and len(rt.docker.lego_runs) == 1
+    # the revert deleted the row and re-rendered the edge with hooks off: sync_hosts never got to recreate it
+    assert rt.applies == [({"hooks": False}, True), ({"point": True}, True), ({"hooks": False}, True)]
+    row = CertStore(rt).row("appsso.example.com")
+    assert row["kind"] == "host" and row["status"] == "failed" and row["last_attempt_at"] and row["version"] == 0
+    assert not cert_queued(rt) and CertStore(rt).active("appsso.example.com") is None
 
 
 def test_unfinished_issue_engages_the_backoff(rt, monkeypatch):
@@ -666,8 +676,8 @@ def test_an_issue_in_flight_is_not_a_failure_and_a_new_host_still_queues(rt, mon
     monkeypatch.setattr(jobs, "run_lego", lego)
     assert run(rt).status == "succeeded"
     assert seen == [(jobs.UNFINISHED, False)]
-    assert queued(rt) == ["cert.issue", "cert.issue", "edge.apply"]  # each new host gets its own issue, no backoff
-    assert [p["name"] for p in cert_queued(rt)] == ["appsso.example.com", "stackhull.example.com"]
+    assert queued(rt) == ["cert.issue", "cert.issue", "cert.issue"]  # each host its issue, no backoff
+    assert [p["name"] for p in cert_queued(rt)] == ["appsso.example.com", "default", "stackhull.example.com"]
 
 
 def test_a_due_only_issue_with_nothing_due_clears_an_unfinished_marker(rt):

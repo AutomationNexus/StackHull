@@ -126,6 +126,16 @@ def test_create_stopped_records_a_baseline_and_stays_stopped(rt):
     assert rt.docker.inspect_container("hull-web")["State"]["Status"] == "exited"
 
 
+def test_create_only_recreates_a_stopped_apps_container_without_starting_it(rt):
+    stop_app(StubCtx(rt), "web")
+    rt.docker.calls.clear()
+    redeploy_app(StubCtx(rt), "web", create_only=True)
+    assert rt.docker.inspect_container("hull-web")["State"]["Status"] == "exited"
+    assert "compose_create" in methods(rt)
+    assert "compose_up" not in methods(rt) and "compose_start" not in methods(rt)
+    assert not records.wants_running(rt.db, "web")
+
+
 def _revs(rt):
     return [
         (r["rev"], r["status"])

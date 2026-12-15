@@ -182,6 +182,43 @@ def _running(rt: Any, m: AppManifest) -> bool:
     return not keys
 
 
+def mounted_cert(rt: Any, m: AppManifest) -> str | None:
+    """Return the certificate name the running container actually mounts, or None when unknown.
+
+    A consumer container mounts ``<state>/certs/<name>`` at the manifest's certs target. A redeploy
+    re-renders that name; a restart does not. Docker reports no ``Mounts`` in a bare inspect (and
+    the test fake only when a test scripts them), so None means "cannot tell" and is treated as ok.
+    """
+    targets = {
+        mt.target.rstrip("/") for c in m.all_containers.values() for mt in c.mounts if mt.kind == "certs"
+    }
+    if not targets:
+        return None
+    for key in _mount_keys(m):
+        info = rt.docker.inspect_container(container_name(m.id, key)) or {}
+        for mt in info.get("Mounts") or ():
+            dest = str(mt.get("Destination") or "").rstrip("/")
+            src = str(mt.get("Source") or "").rstrip("/")
+            if dest in targets and src:
+                return src.rsplit("/", 1)[-1]
+    return None
+
+
+def _mount_ok(rt: Any, m: AppManifest, name: str) -> bool:
+    """Whether the consumer's container mounts certificate ``name`` (or it cannot be told)."""
+    mounted = mounted_cert(rt, m)
+    return mounted is None or mounted == name
+
+
+def _queue_redeploy(rt: Any, app_id: str, running: bool) -> None:
+    """Queue an ``app.redeploy`` that re-renders the consumer's certs mount (stopped: create only)."""
+    params = {"app": app_id, "attach_cert": True} if running else {"app": app_id, "create_only": True}
+    try:
+        rt.runner.submit("app.redeploy", params, app_id=app_id, actor="system")
+    except JobConflict:
+        pass
+
+
 def _bridge_ip(rt: Any, m: AppManifest, port: int) -> tuple[str, int]:
     """Return the bridge address and port that serve ``port`` as the app runs now.
 
@@ -319,6 +356,11 @@ def _consumer(ctx: Any, name: str, app_id: str, n: int, mode: str = "renew",
         ctx.log(f"{app_id} is stopped: left stopped, it reads current/ when it next starts")
         return []
     expected = expected_leaf(CertStore(rt), name, n)
+    if not _mount_ok(rt, m, name):
+        msg = f"{app_id} mounts certificate {mounted_cert(rt, m)}, not {name}: it needs a redeploy"
+        ctx.log(msg)
+        _emit(ctx, "cert_verify_failed", name=name, endpoint=f"{app_id}:mount", expected=expected.serial)
+        return [msg]
     if failure := _renew_step(ctx, name, m, cert_info(rt, name, n, m), mode):
         ctx.log(failure)
         _emit(ctx, "cert_verify_failed", name=name, endpoint=f"{app_id}:restart", expected=expected.serial)
@@ -337,11 +379,13 @@ def _probe(address: str, port: int, sni: str, expected: Leaf) -> dict[str, Any]:
 
 def verify_all(rt: Any, name: str = DEFAULT) -> list[dict[str, Any]]:
     """Read-only: handshake the edge and every consumer port once against the ``current`` leaf."""
-    store, n = CertStore(rt), current_version(CertStore(rt), name)
+    store = CertStore(rt)
+    row = store.row(name)
+    n = current_version(store, name) if row is not None else None
     if n is None:
         return []
     expected = expected_leaf(store, name, n)
-    sans = json.loads(store.row(name)["domains_json"])
+    sans = json.loads(row["domains_json"])
     plain = [x for x in sans if not x.startswith("*.")]
     sni, port = (plain[0] if plain else f"{naming.VERIFY_LABEL}.{rt.settings.edge.domain}"), rt.settings.edge.https_port
     out = [{"endpoint": f"edge:{port}", **_probe(edge_addresses(rt)[0], port, sni, expected)}]
@@ -407,11 +451,11 @@ def run(ctx: Any, name: str, fullchain: bytes, key: bytes, names: tuple[str, ...
 def _revert(ctx: Any, name: str, n: int, prev: int | None) -> None:
     store = CertStore(ctx.runtime)
     if prev is not None:
-        store.point(ctx, name, prev)
+        store.point(ctx, name, prev, hooks=False)  # the edge check failed: do not run post-apply hooks
     else:
         with ctx.runtime.db.transaction() as conn:
             conn.execute("DELETE FROM certs WHERE name=?", (name,))
-        edge.apply_edge(ctx)
+        edge.apply_edge(ctx, hooks=False)  # the edge check failed: do not run post-apply hooks
     shutil.rmtree(store.version_dir(name, n), ignore_errors=True)
 
 
@@ -431,6 +475,13 @@ def complete(ctx: Any, name: str, n: int, prev: int | None) -> None:
         ctx.check_cancel()
         if _unlocked(ctx, app_id, True):  # an install attached it after the swap took its locks
             results[app_id] = "skipped"
+            continue
+        m = rt.registry.get(app_id)
+        if not _mount_ok(rt, m, name):
+            # a restart keeps the old bind mount: only a redeploy re-renders the cert name into it
+            ctx.log(f"{app_id} mounts certificate {mounted_cert(rt, m)}, not {name}: a redeploy is queued")
+            _queue_redeploy(rt, app_id, _running(rt, m))
+            results[app_id] = "redeploy queued"
             continue
         errs = _consumer(ctx, name, app_id, n, skip_unlocked=True)
         results[app_id] = "ok" if not errs else "; ".join(errs)
@@ -541,6 +592,10 @@ def _check_consumer(ctx: Any, name: str, app_id: str, n: int, link: float) -> li
     m = rt.registry.get(app_id)
     if not _running(rt, m):
         return []  # an operator-stopped consumer stays stopped; it reads current/ when it starts
+    if not _mount_ok(rt, m, name):
+        ctx.log(f"{app_id} mounts certificate {mounted_cert(rt, m)}, not {name}: queuing a redeploy")
+        _queue_redeploy(rt, app_id, True)
+        return _consumer(ctx, name, app_id, n, skip_unlocked=True)
     expected = expected_leaf(CertStore(rt), name, n)
     if m.certs is not None and m.certs.verify_ports:
         bad = []

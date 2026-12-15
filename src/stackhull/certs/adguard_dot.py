@@ -50,7 +50,7 @@ from stackhull.certs.store import DEFAULT, CertStore
 from stackhull.core import activity
 from stackhull.core.checks import CheckContext, CheckResult, register_check
 from stackhull.core.jobs import JobConflict, JobContext, JobEvent, register_kind
-from stackhull.lifecycle import options, records
+from stackhull.lifecycle import edge, options, records
 from stackhull.links.formats import yaml_load
 from stackhull.render.compose import config_dir
 
@@ -274,7 +274,8 @@ def reconcile(rt: Any, log_line: Callable[[str], None] = log.info) -> str:
         return "stopped"
 
     store = CertStore(rt)
-    store.sync_hosts()  # per-host rows follow the installed apps; no-op without edge.domain
+    if store.sync_hosts():  # per-host rows follow the installed apps; no-op without edge.domain
+        edge.trigger_apply(rt)
     cert_name = _host_cert(rt, store, s.edge.domain)
     if cert_name == DEFAULT:
         if not s.certs.wildcard:

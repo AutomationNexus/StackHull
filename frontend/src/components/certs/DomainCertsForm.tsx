@@ -167,21 +167,27 @@ function Fields({ edge, certs, stored, submitLabel, onSaved, actions, busy }: Pr
         </label>
       )}
       <button type="button" onClick={() => void checkDns()} disabled={!domain.trim() || working || busy}>Check DNS</button>
-      {domain.trim() && (
-        <div aria-label="DNS records to create">
-          <p className="muted">
-            Create these records at your DNS provider, unproxied ("DNS only"). The panel does not look up your
-            addresses, so use your public IPv4 and your global IPv6:
-          </p>
-          <ul>
-            {[domain.trim(), `*.${domain.trim()}`].flatMap((n) => [
-              <li key={`${n}-a`}>{`${n}  A  your public IPv4`}</li>,
-              <li key={`${n}-aaaa`}>{`${n}  AAAA  your global IPv6`}</li>,
-            ])}
-          </ul>
-          <p className="muted">A name with only an AAAA record is unreachable from an IPv4-only client.</p>
-        </div>
-      )}
+      {domain.trim() && (() => {
+        const d = domain.trim().toLowerCase()
+        const panel = `${host.trim() || edge.panel_host}.${d}`
+        return (
+          <div aria-label="DNS records to create">
+            <p className="muted">
+              With DNS mode Auto and a stored Cloudflare token, StackHull writes an explicit A and AAAA record for
+              every host (the panel, each app host and each route host), with no zone-wide wildcard. To create the
+              records at your DNS provider yourself, add these unproxied ("DNS only"). The panel does not look up
+              your addresses, so use your public IPv4 and your global IPv6:
+            </p>
+            <ul>
+              <li key={`${panel}-a`}>{`${panel}  A  your public IPv4`}</li>
+              <li key={`${panel}-aaaa`}>{`${panel}  AAAA  your global IPv6`}</li>
+            </ul>
+            <p className="muted">
+              {`Each app host and route host gets its own A + AAAA pair. AdGuard DoT/DoQ client names need *.<adguard host>.${d} (Cloudflare DNS-01 only). A name with only an AAAA record is unreachable from an IPv4-only client.`}
+            </p>
+          </div>
+        )
+      })()}
       <ul className="checks" aria-label="DNS checks">
         {results.map((c) => (
           <li key={c.id} data-status={c.status}>{`${c.id}: ${c.status}, ${c.summary}`}{c.hint && ` (${c.hint})`}</li>

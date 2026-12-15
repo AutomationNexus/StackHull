@@ -68,8 +68,8 @@ def needs_issue(rt: Any, name: str = DEFAULT, now: datetime | None = None) -> st
     if name == DEFAULT:
         if not s.edge.domain:
             return None  # it follows edge.domain; without one there is nothing to ask for
-        if store.uses_host_certs():
-            return None  # per-host mode: the legacy default fallback is no longer desired
+        if store.uses_host_certs() and row is None:
+            return None  # per-host mode and the legacy default row is retired (deleted)
     if row is not None and row["kind"] == "host" and not s.edge.domain:
         return None  # a host certificate follows edge.domain
     spec = store.spec(name)
@@ -186,11 +186,14 @@ def start_staged_issues(rt: Any) -> None:
 def on_edge_applied(rt: Any) -> None:
     """Post-apply hook (daemon only): every certificate that misses an installed host queues an issue."""
     runner = getattr(rt, "runner", None)
-    if runner is None or not runner.accepting or not rt.settings.certs.challenge:
+    if runner is None or not runner.accepting:
         return
     store = CertStore(rt)
-    if store.sync_hosts():
+    before = store.active_all()  # only issued certificates change _tls.yml, so only they re-queue an apply
+    if store.sync_hosts() and store.active_all() != before:  # rows follow the edge even without a challenge
         edge.trigger_apply(rt)
+    if not rt.settings.certs.challenge:
+        return
     active = store.active_all()
     if not active:
         return  # the first certificate is the operator's choice (wizard, settings, daily check)
@@ -240,6 +243,11 @@ def _locked(ctx: JobContext) -> Any:
                    paths=ctx.runtime.paths)  # fmt: skip
 
 
+def _row_kind(name: str) -> str:
+    """Return the row kind a fresh insert uses: a host certificate is named by its FQDN."""
+    return "host" if "." in name else "named"
+
+
 def _record_failure(ctx: JobContext, name: str, exc: Exception) -> None:
     """Record the failure and leave the notify seam; a row still serving a valid version stays active.
 
@@ -252,10 +260,11 @@ def _record_failure(ctx: JobContext, name: str, exc: Exception) -> None:
         row = conn.execute("SELECT * FROM certs WHERE name=?", (name,)).fetchone()
         status = "active" if serving(dict(row) if row else None) else "failed"
         conn.execute(
-            "INSERT INTO certs(name, status, last_error, last_attempt_at, updated_at) VALUES (?,?,?,?,?)"
-            " ON CONFLICT(name) DO UPDATE SET status=excluded.status, last_error=excluded.last_error,"
+            "INSERT INTO certs(name, kind, status, last_error, last_attempt_at, updated_at)"
+            " VALUES (?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET kind=excluded.kind,"
+            " status=excluded.status, last_error=excluded.last_error,"
             " last_attempt_at=excluded.last_attempt_at, updated_at=excluded.updated_at",
-            (name, status, error, now_iso(), now_iso()),
+            (name, _row_kind(name), status, error, now_iso(), now_iso()),
         )  # fmt: skip
     ctx.emitted.add("cert_failed")  # this event replaces the generic job_failed
     try:
@@ -268,10 +277,11 @@ def _mark_attempt(rt: Any, name: str) -> None:
     """Record an unfinished attempt (``UNFINISHED``) before lego runs; the row's status is left as it is."""
     with rt.db.transaction() as conn:
         conn.execute(
-            "INSERT INTO certs(name, status, last_error, last_attempt_at, updated_at) VALUES (?,'pending',?,?,?)"
-            " ON CONFLICT(name) DO UPDATE SET last_error=excluded.last_error,"
-            " last_attempt_at=excluded.last_attempt_at, updated_at=excluded.updated_at",
-            (name, UNFINISHED, now_iso(), now_iso()),
+            "INSERT INTO certs(name, kind, status, last_error, last_attempt_at, updated_at)"
+            " VALUES (?,?,'pending',?,?,?) ON CONFLICT(name) DO UPDATE SET kind=excluded.kind,"
+            " last_error=excluded.last_error, last_attempt_at=excluded.last_attempt_at,"
+            " updated_at=excluded.updated_at",
+            (name, _row_kind(name), UNFINISHED, now_iso(), now_iso()),
         )  # fmt: skip
 
 

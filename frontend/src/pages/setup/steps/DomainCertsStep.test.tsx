@@ -174,7 +174,7 @@ test('the DNS provider token is trimmed before it is sent', async () => {
   expect(JSON.parse(sent(f, 'PUT /api/certs/cloudflare-token')?.body as string)).toEqual({ token: 'test-value-1' })
 })
 
-test('next to Check DNS, the records to create are listed for the domain and its wildcard, unproxied', async () => {
+test('next to Check DNS, the records to create list the panel host explicitly, unproxied', async () => {
   stubFetch(base())
   renderAt(<DomainCertsStep {...stepProps()} />, '/setup')
   expect(screen.queryByLabelText('DNS records to create')).toBeNull()
@@ -182,9 +182,10 @@ test('next to Check DNS, the records to create are listed for the domain and its
   const box = screen.getByLabelText('DNS records to create')
   const items = [...box.querySelectorAll('li')].map((li) => li.textContent?.replace(/\s+/g, ' '))
   expect(items).toEqual([
-    'example.com A your public IPv4', 'example.com AAAA your global IPv6',
-    '*.example.com A your public IPv4', '*.example.com AAAA your global IPv6',
+    'hull.example.com A your public IPv4', 'hull.example.com AAAA your global IPv6',
   ])
   expect(box).toHaveTextContent('DNS only')
+  expect(box).toHaveTextContent('no zone-wide wildcard')
+  expect(box).toHaveTextContent('*.<adguard host>.example.com') // AdGuard nested names
   expect(box).toHaveTextContent('unreachable from an IPv4-only client')
 })

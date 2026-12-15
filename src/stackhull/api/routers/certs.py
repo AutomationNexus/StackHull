@@ -157,8 +157,13 @@ def cert_status(request: Request, rt: Runtime) -> dict[str, Any]:
 @router.post("/certs/preflight", response_model=list[CheckOut])
 def preflight(rt: Runtime, name: str = DEFAULT) -> list[dict[str, Any]]:
     """Run the DNS preflight for an existing certificate."""
-    _require_cert(CertStore(rt), name)
-    results = dns_preflight(rt, jobs.required_names(rt, name))
+    store = CertStore(rt)
+    _require_cert(store, name)
+    if name == DEFAULT and store.uses_host_certs():  # per-host mode: default asks for every host name
+        names = tuple(sorted({n for sans in store.desired_hosts().values() for n in sans}))
+    else:
+        names = jobs.required_names(rt, name)
+    results = dns_preflight(rt, names)
     return [{"id": r.id, "status": r.status, "summary": r.summary, "hint": r.hint, "data": r.data}
             for r in results]  # fmt: skip
 
@@ -317,6 +322,8 @@ def renew(name: str, response: Response, rt: Runtime, body: RenewBody | None = N
     reason = jobs.needs_issue(rt, name)
     if reason is None and not (body and body.force):
         row = store.row(name)
+        if row is None:  # the legacy default is retired: host certificates are renewed on their own
+            return {"job_id": None, "message": f"{name} has no certificate row; nothing is due"}
         left = _row(dict(row))["days_left"]
         return {"job_id": None, "message": f"not due ({left} days left)"}
     response.status_code = 202

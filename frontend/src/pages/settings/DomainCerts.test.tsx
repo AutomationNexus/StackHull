@@ -113,7 +113,10 @@ test('the page shows the DNS records to create for the saved domain', async () =
   stubFetch(routes())
   renderAt(<DomainCerts />, '/settings/domain')
   const box = await screen.findByLabelText('DNS records to create')
-  expect(box).toHaveTextContent('*.example.com')
+  expect(box).toHaveTextContent('hull.example.com A your public IPv4')
+  expect(box).toHaveTextContent('hull.example.com AAAA your global IPv6')
+  expect(box).toHaveTextContent('no zone-wide wildcard')
+  expect(box).toHaveTextContent('DNS only')
 })
 
 // the multi-cert page. Fixtures are example.com only.

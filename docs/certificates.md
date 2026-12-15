@@ -55,7 +55,8 @@ The rows follow what the edge publishes right now, and are created and removed a
 - every installed app on the `domain` exposure: one certificate named after each of its host names
   (group hosts included). A certificate **consumer** (stalwart, sftpgo, plex, adguard) gets a single
   certificate covering all its names, named after its primary host; AdGuard's also carries
-  `*.<adguard host>.<domain>` for its DoT/DoQ ClientIDs;
+  `*.<adguard host>.<domain>` for its DoT/DoQ ClientIDs when the challenge is
+  `dns01_cloudflare` (HTTP-01 cannot validate a name that has no explicit record);
 - every enabled external route's host (`<host>.<domain>`);
 - the Traefik dashboard host when it is enabled.
 
@@ -63,7 +64,8 @@ Each certificate is ordered, renewed, swapped, edge-checked and verified on its 
 reissue for one app never touches another app's certificate or restarts it. Apps assigned to a
 named certificate (below) stay on that certificate. Host certificates follow `edge.domain` and
 `certs.challenge`; `certs.wildcard` does not apply to them. The DNS reconciler publishes an explicit
-A/AAAA record for every host; only the nested `*.<adguard host>.<domain>` wildcard record remains.
+A/AAAA record for every host; the only wildcard record left is the nested
+`*.<adguard host>.<domain>` under `dns01_cloudflare`.
 
 **Upgrading from a shared certificate:** the first start after the upgrade creates the host rows,
 keeps the old `default` certificate as Traefik's fallback, and queues the host certificates. Once
