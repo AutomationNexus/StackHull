@@ -245,6 +245,90 @@ def test_guard_write_cap_holds_the_whole_run():
     assert {i.cls for i in guard.apply(p, settings=dns(cap=3), facts=facts()).items} == {"auto"}
 
 
+def test_guard_write_cap_lets_a_fresh_v4_move_through():
+    lives = [live(f"r{n}", "A", f"h{n}.{Z}", V4B, f"app:h{n}") for n in range(25)]
+    moved = [want("A", f"h{n}.{Z}", V4, f"app:h{n}") for n in range(25)]
+    out = guard.apply(plan(moved, lives), settings=dns(cap=20), facts=facts())
+    assert [i.cls for i in out.items] == ["auto"] * 25
+
+
+def test_guard_write_cap_lets_a_moved_v6_prefix_through():
+    lives = [live(f"r{n}", "AAAA", f"h{n}.{Z}", f"2001:db8:1::{n + 1}", f"manual:{n}") for n in range(25)]
+    moved = [want("AAAA", f"h{n}.{Z}", f"2001:db8:2::{n + 1}", f"manual:{n}", "manual") for n in range(25)]
+    out = guard.apply(plan(moved, lives), settings=dns(cap=20), facts=facts(v6="2001:db8:2::10"))
+    assert [i.cls for i in out.items] == ["auto"] * 25
+
+
+def test_guard_write_cap_counts_only_what_no_fact_explains():
+    lives = [live(f"a{n}", "A", f"a{n}.{Z}", V4B, f"app:a{n}") for n in range(2)]
+    moves = [want("A", f"a{n}.{Z}", V4, f"app:a{n}") for n in range(2)]
+    creates = [want("A", f"n{n}.{Z}", V4, f"app:n{n}") for n in range(2)]
+    out = guard.apply(plan(moves + creates, lives), settings=dns(cap=1), facts=facts())
+    by = {i.record.name: i for i in out.items}
+    assert [by[f"a{n}.{Z}"].cls for n in range(2)] == ["auto", "auto"]
+    assert [by[f"n{n}.{Z}"].cls for n in range(2)] == ["review", "review"]
+    assert all("over write cap" in by[f"n{n}.{Z}"].reason for n in range(2))
+
+
+def test_guard_write_cap_still_holds_an_unexplained_update():
+    lives = [live(f"r{n}", "A", f"h{n}.{Z}", V4, f"app:h{n}") for n in range(4)]
+    p = plan([want("A", f"h0.{Z}", "198.51.100.4", "app:h0"), want("A", f"new.{Z}", V4, "app:new")], lives)
+    out = guard.apply(p, settings=dns(cap=1), facts=facts())
+    by = {i.record.name: i for i in out.items}
+    assert by[f"h0.{Z}"].cls == "review" and "over write cap" in by[f"h0.{Z}"].reason
+    assert by[f"new.{Z}"].cls == "review" and "over write cap" in by[f"new.{Z}"].reason
+
+
+def test_guard_a_stale_fact_never_makes_a_move_exempt():
+    lives = [live(f"r{n}", "A", f"h{n}.{Z}", V4B, f"app:h{n}") for n in range(3)]
+    moved = [want("A", f"h{n}.{Z}", V4, f"app:h{n}") for n in range(3)]
+    out = guard.apply(plan(moved, lives), settings=dns(cap=1), facts=facts(stale=True))
+    assert {i.cls for i in out.items} == {"review"}
+
+
+def test_guard_review_mode_still_holds_an_explained_move():
+    lives = [live(f"r{n}", "A", f"h{n}.{Z}", V4B, f"app:h{n}") for n in range(3)]
+    moved = [want("A", f"h{n}.{Z}", V4, f"app:h{n}") for n in range(3)]
+    out = guard.apply(plan(moved, lives), settings=dns(mode="review", cap=1), facts=facts())
+    assert [i.cls for i in out.items] == ["review"] * 3 and all("review mode" in i.reason for i in out.items)
+
+
+def test_guard_a_node_move_with_both_families_applies_in_one_run():
+    lives = [live(f"a{n}", "A", f"h{n}.{Z}", V4B, f"app:h{n}") for n in range(15)]
+    lives += [live(f"q{n}", "AAAA", f"h{n}.{Z}", f"2001:db8:1::{n + 1}", f"app:h{n}") for n in range(15)]
+    moved = [want("A", f"h{n}.{Z}", V4, f"app:h{n}") for n in range(15)]
+    moved += [want("AAAA", f"h{n}.{Z}", f"2001:db8:2::{n + 1}", f"app:h{n}") for n in range(15)]
+    out = guard.apply(plan(moved, lives), settings=dns(cap=20), facts=facts(v6="2001:db8:2::10"))
+    assert [i.cls for i in out.items] == ["auto"] * 30
+
+
+def test_guard_an_aaaa_move_onto_the_hosts_own_new_address_is_exempt():
+    lives = [live(f"r{n}", "AAAA", f"h{n}.{Z}", f"2001:db8:1::{n + 1}", f"app:h{n}") for n in range(25)]
+    moved = [want("AAAA", f"h{n}.{Z}", "2001:db8:2::10", f"app:h{n}") for n in range(25)]
+    out = guard.apply(plan(moved, lives), settings=dns(cap=20), facts=facts(v6="2001:db8:2::10"))
+    assert [i.cls for i in out.items] == ["auto"] * 25
+
+
+def test_guard_a_aaaa_change_inside_the_same_prefix_is_not_a_move():
+    lives = [live(f"r{n}", "AAAA", f"h{n}.{Z}", f"2001:db8:2::{n + 1}", f"app:h{n}") for n in range(4)]
+    changed = [want("AAAA", f"h{n}.{Z}", f"2001:db8:2::{n + 101}", f"app:h{n}") for n in range(4)]
+    out = guard.apply(plan(changed, lives), settings=dns(cap=20), facts=facts(v6="2001:db8:2::10"))
+    assert {i.cls for i in out.items} == {"review"}
+    assert all("more than half" in i.reason for i in out.items)
+
+
+def test_guard_a_ttl_only_update_beside_a_move_still_counts_toward_the_cap():
+    lives = [live("a0", "A", f"a0.{Z}", V4B, "app:a0"), live("a1", "A", f"a1.{Z}", V4, "app:a1", ttl=600),
+             live("a2", "A", f"a2.{Z}", V4, "app:a2", ttl=600)]
+    p = plan([want("A", f"a0.{Z}", V4, "app:a0"), want("A", f"a1.{Z}", V4, "app:a1"),
+              want("A", f"a2.{Z}", V4, "app:a2")], lives)
+    out = guard.apply(p, settings=dns(cap=1), facts=facts())
+    by = {i.record.name: i for i in out.items}
+    assert by[f"a0.{Z}"].cls == "auto"  # the explained v4 move passes the cap
+    for n in (1, 2):  # two metadata-only updates count as two writes against the cap of one
+        assert by[f"a{n}.{Z}"].cls == "review" and "over write cap" in by[f"a{n}.{Z}"].reason
+
+
 def test_guard_review_mode_holds_everything():
     p = plan([want("A", PANEL, V4)], [])
     assert [i.cls for i in guard.apply(p, settings=dns("review"), facts=facts()).items] == ["review"]
