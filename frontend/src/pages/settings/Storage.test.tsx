@@ -23,7 +23,7 @@ const media = (over = {}) => res({
   read_only: [], read_only_reasons: {},
 })
 const routes = (extra = {}) => ({ 'GET /api/settings/paths': paths(), 'GET /api/settings/media': media(), ...extra })
-const doctor = (...checks: unknown[]) => res({ version: 1, checks, summary: { ok: 0, warn: 0, fail: 0 } })
+const doctor = (...checks: unknown[]) => res({ version: 1, checks, summary: { ok: 0, info: 0, warn: 0, fail: 0 } })
 const open = () => renderAt(<Storage />, '/settings/storage')
 
 test('the nav has a Storage entry', () => {

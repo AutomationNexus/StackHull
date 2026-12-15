@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from stackhull.core.jobs import JobContext, register_kind
-from stackhull.storage.ownership import app_dirs, apply, resolve_roots
+from stackhull.storage.ownership import app_dirs, app_excludes, apply, excluded_paths, resolve_roots
 
 
 def _progress(ctx: JobContext):
@@ -21,6 +21,7 @@ def run_ownership(ctx: JobContext, params: dict[str, Any]) -> None:
     rt = ctx.runtime
     s = rt.settings
     roots = resolve_roots(s, app_dirs())
+    exclude = excluded_paths(s, app_excludes())
     ctx.step("ownership")
     report = apply(
         roots,
@@ -30,6 +31,7 @@ def run_ownership(ctx: JobContext, params: dict[str, Any]) -> None:
         cancel=ctx.cancel_token,
         progress=_progress(ctx),
         checkpoint_dir=rt.paths.root / "ownership",
+        exclude=exclude,
     )
     ctx.log(
         f"ownership: {report.seen} seen, {report.changed} changed, "

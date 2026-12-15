@@ -11,7 +11,7 @@ from typing import Any
 from stackhull.apps.registry import Registry
 from stackhull.core.db import Database, now_iso
 from stackhull.lifecycle.ownership import media_owned
-from stackhull.storage.ownership import set_app_dirs_provider
+from stackhull.storage.ownership import set_app_dirs_provider, set_app_excludes_provider
 
 
 @dataclass(frozen=True)
@@ -316,6 +316,37 @@ def app_config_dirs(db: Database, registry: Registry) -> list[str]:
     return sorted(dirs)
 
 
+def app_config_excludes(db: Database, registry: Registry) -> dict[str, list[str]]:
+    """Per puid:pgid app dir, the config subpaths a ``runs_as: image`` sidecar owns itself.
+
+    The image entrypoint takes its data dir and drops privileges (Immich's Postgres: ``postgres/``
+    becomes ``999:999``), so the ownership scan and apply must skip it. The app dir is excluded
+    only when its main container makes it media-owned in the first place (``app_config_dirs``).
+    ``""`` means the sidecar mounts the whole app dir.
+    """
+    from stackhull.apps.generations import installed_manifest  # generations imports records
+
+    excludes: dict[str, list[str]] = {}
+    for app_id in installed_apps(db):
+        try:
+            m = installed_manifest(db, registry, app_id)
+        except ValueError:
+            continue
+        if not media_owned(m):
+            continue
+        subs = sorted({
+            mount.subpath or ""
+            for sidecar in m.sidecars.values()
+            if sidecar.runs_as == "image"
+            for mount in sidecar.mounts
+            if mount.kind == "config"
+        })
+        if subs:
+            excludes[m.name] = subs
+    return excludes
+
+
 def register_providers(db: Database, registry: Registry) -> None:
-    """Bind ``app_config_dirs`` to the ownership provider (``open_runtime`` calls it)."""
+    """Bind the ownership providers: puid:pgid app dirs and the image-sidecar subpaths they exclude."""
     set_app_dirs_provider(lambda: app_config_dirs(db, registry))
+    set_app_excludes_provider(lambda: app_config_excludes(db, registry))

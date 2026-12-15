@@ -119,7 +119,7 @@ function Basics({ net, onSaved }: { net: Net; onSaved: () => void }) {
   )
 }
 
-const TONE: Record<string, Tone> = { ok: 'ok', warn: 'warn', fail: 'fail' }
+const TONE: Record<string, Tone> = { ok: 'ok', info: 'info', warn: 'warn', fail: 'fail' }
 
 /** The doctor's network checks (the wizard's setup preflight only works before the network exists). */
 function Preflight() {

@@ -17,7 +17,7 @@ import os
 import stat
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -124,6 +124,7 @@ class ApplyReport:
 # -- roots --------------------------------------------------------------------------------
 
 _app_dirs_provider: Callable[[], list[str]] = list
+_app_excludes_provider: Callable[[], dict[str, list[str]]] = dict
 
 
 def set_app_dirs_provider(fn: Callable[[], list[str]]) -> None:
@@ -132,9 +133,33 @@ def set_app_dirs_provider(fn: Callable[[], list[str]]) -> None:
     _app_dirs_provider = fn
 
 
+def set_app_excludes_provider(fn: Callable[[], dict[str, list[str]]]) -> None:
+    """Register the function mapping an app dir to the config subpaths its ``runs_as: image`` sidecar owns."""
+    global _app_excludes_provider
+    _app_excludes_provider = fn
+
+
 def app_dirs() -> list[str]:
     """Return the registered app dir names (empty until a provider is registered)."""
     return list(_app_dirs_provider())
+
+
+def app_excludes() -> dict[str, list[str]]:
+    """Return the registered ``{app dir: [subpath, ...]}`` exclusions (empty until a provider is registered).
+
+    ``""`` as a subpath means the whole app dir is excluded.
+    """
+    return {name: list(subs) for name, subs in _app_excludes_provider().items()}
+
+
+def _app_dir(config: str, name: str) -> str:
+    """Return the real path of a plain app dir name directly under the real ``config_root``."""
+    if not name or name.startswith(".") or "/" in name or "\\" in name or "\0" in name:
+        raise PathEscapeError(f"app dir {name!r} must be a plain name under config_root")
+    real = os.path.realpath(os.path.join(config, name))
+    if os.path.dirname(real) != config:
+        raise PathEscapeError(f"app dir {name!r} resolves outside config_root")
+    return real
 
 
 def resolve_roots(settings: Any, dirs: list[str]) -> list[Path]:
@@ -142,14 +167,44 @@ def resolve_roots(settings: Any, dirs: list[str]) -> list[Path]:
     roots = [Path(os.path.realpath(settings.paths.data_root))]
     config = os.path.realpath(settings.paths.config_root)
     for name in dirs:
-        if not name or name.startswith(".") or "/" in name or "\\" in name or "\0" in name:
-            raise PathEscapeError(f"app dir {name!r} must be a plain name under config_root")
-        real = os.path.realpath(os.path.join(config, name))
-        if os.path.dirname(real) != config:
-            raise PathEscapeError(f"app dir {name!r} resolves outside config_root")
+        real = _app_dir(config, name)
         if os.path.isdir(real) and Path(real) not in roots:
             roots.append(Path(real))
     return roots
+
+
+def excluded_paths(settings: Any, excludes: dict[str, list[str]]) -> list[str]:
+    """Return the absolute paths the ownership pass must never count or chown.
+
+    Each is ``<real app dir>[/<subpath>]``: a config subpath a sidecar running ``runs_as: image`` owns
+    itself (its entrypoint takes the dir and drops privileges, e.g. Immich's Postgres ``postgres/``).
+    The subpath is joined, never resolved, so a symlinked component is still excluded by name only.
+    """
+    if not excludes:
+        return []
+    config = os.path.realpath(settings.paths.config_root)
+    out: list[str] = []
+    for name, subs in excludes.items():
+        real = _app_dir(config, name)
+        for sub in subs:
+            parts = sub.split("/") if sub else []
+            if any(p in ("", ".", "..") or "\\" in p or "\0" in p for p in parts):
+                raise PathEscapeError(f"exclude subpath {sub!r} must stay under app dir {name!r}")
+            out.append(os.path.join(real, *parts))
+    return out
+
+
+def _rel_excludes(root: str, exclude: Iterable[str | os.PathLike[str]]) -> frozenset[tuple[str, ...]]:
+    """Map absolute exclude paths to path tuples relative to ``root``; ``()`` is the root itself."""
+    base = os.path.normpath(root)
+    out: set[tuple[str, ...]] = set()
+    for raw in exclude:
+        p = os.path.normpath(os.fspath(raw))
+        if p == base:
+            out.add(())
+        elif p.startswith(base + os.sep):
+            out.add(tuple(p[len(base) + 1:].split(os.sep)))
+    return frozenset(out)
 
 
 # -- the walk -----------------------------------------------------------------------------
@@ -164,27 +219,29 @@ class _Mounts:
 
 
 def _walk(
-    root: str, cross_mounts: bool, after: tuple[str, ...] | None, mounts: _Mounts
-) -> Iterator[tuple[int, str, tuple[str, ...], os.stat_result]]:
+    root: str, cross_mounts: bool, after: tuple[str, ...] | None, mounts: _Mounts,
+    exclude: frozenset[tuple[str, ...]] = frozenset(),
+) -> Iterator[tuple[int, str, tuple[str, ...], os.stat_result]]:  # fmt: skip
     """Yield ``(dirfd, name, rel, lstat)`` in pre-order with sorted children.
 
     The root itself is not yielded. ``after`` skips every path at or before it; a subtree is
-    pruned unless its directory is a prefix of ``after``. Symlinks are yielded as links and
-    never entered; a directory is re-checked with ``samestat`` after it is opened.
+    pruned unless its directory is a prefix of ``after``. ``exclude`` paths are neither yielded
+    nor entered. Symlinks are yielded as links and never entered; a directory is re-checked
+    with ``samestat`` after it is opened.
     """
     try:
         fd = os.open(root, _OPEN)
     except FileNotFoundError:
         return  # the root vanished between resolve_roots and the walk
     try:
-        yield from _walk_dir(fd, (), os.fstat(fd).st_dev, cross_mounts, after, mounts)
+        yield from _walk_dir(fd, (), os.fstat(fd).st_dev, cross_mounts, after, mounts, exclude)
     finally:
         os.close(fd)
 
 
 def _walk_dir(
     fd: int, rel: tuple[str, ...], dev: int, cross: bool, after: tuple[str, ...] | None,
-    mounts: _Mounts,
+    mounts: _Mounts, exclude: frozenset[tuple[str, ...]] = frozenset(),
 ) -> Iterator[tuple[int, str, tuple[str, ...], os.stat_result]]:  # fmt: skip
     try:
         names = sorted(os.listdir(fd))
@@ -192,6 +249,8 @@ def _walk_dir(
         return
     for name in names:
         path = (*rel, name)
+        if path in exclude:
+            continue
         try:
             st = os.stat(name, dir_fd=fd, follow_symlinks=False)
         except FileNotFoundError:
@@ -215,7 +274,7 @@ def _walk_dir(
             raise
         try:
             if os.path.samestat(st, os.fstat(child)):
-                yield from _walk_dir(child, path, dev, cross, after, mounts)
+                yield from _walk_dir(child, path, dev, cross, after, mounts, exclude)
         finally:
             os.close(child)
 
@@ -251,13 +310,14 @@ def scan(
     roots: list[Path], uid: int, gid: int, *, cross_mounts: bool = False,
     cancel: CancelToken | None = None, progress: Progress | None = None,
     budget: Budget | None = None, clock: Callable[[], float] = time.monotonic,
-    include_root: bool = False, walk: bool = True,
+    include_root: bool = False, walk: bool = True, exclude: Iterable[str | os.PathLike[str]] = (),
 ) -> ScanReport:  # fmt: skip
     """Run the dry run: count entries with the wrong owner per root, sampling 20 paths.
 
     A hardlinked file is counted once per ``(st_dev, st_ino)``. Stops early, with
     ``truncated`` set, when ``budget`` runs out. ``include_root`` counts each root dir itself,
     as ``apply(include_root=True)`` chowns it; ``walk=False`` counts nothing below it.
+    ``exclude`` paths (absolute, e.g. an image-owned sidecar dir) are neither counted nor entered.
     """
     report = ScanReport()
     start, seen_links, total = clock(), set(), 0
@@ -265,6 +325,9 @@ def scan(
     for root in roots:
         rs = RootScan(str(root))
         report.roots.append(rs)
+        excl = _rel_excludes(str(root), exclude)
+        if () in excl:
+            continue  # the whole root is excluded
         mounts = _Mounts()
         if include_root and (st := _lstat_dir(str(root))) is not None:
             rs.entries += 1
@@ -274,7 +337,8 @@ def scan(
             if _wrong(st, uid, gid):
                 rs.wrong += 1
                 rs.samples.append(str(root))
-        for _fd, _name, rel, st in _walk(str(root), cross_mounts, None, mounts) if walk else ():
+        walker = _walk(str(root), cross_mounts, None, mounts, excl) if walk else ()
+        for _fd, _name, rel, st in walker:
             if not stat.S_ISDIR(st.st_mode) and st.st_nlink > 1:
                 if (st.st_dev, st.st_ino) in seen_links:
                     continue
@@ -353,12 +417,14 @@ def apply(
     checkpoint_dir: Path, chown: Chown | None = None, total_estimate: int | None = None,
     clock: Callable[[], float] = time.monotonic,
     on_change: Callable[[str, int, int], None] | None = None, include_root: bool = False, walk: bool = True,
+    exclude: Iterable[str | os.PathLike[str]] = (),
 ) -> ApplyReport:  # fmt: skip
     """Chown every wrong-owner entry under ``roots`` to ``uid:gid``; modes are untouched.
 
     ``include_root`` chowns each root dir itself as well (the walk never yields it); a symlinked
     root then raises ``PathEscapeError`` instead of being followed. ``walk=False`` touches nothing
-    below a root: with ``include_root`` only the root dir itself (a config top dir).
+    below a root: with ``include_root`` only the root dir itself (a config top dir). ``exclude``
+    paths (absolute, e.g. an image-owned sidecar dir) are never entered or chowned.
 
     Resumable: a checkpoint for the same root and uid:gid skips everything at or before the
     last processed path. A symlink's own owner changes; its target and symlinked
@@ -381,12 +447,17 @@ def apply(
         root = str(root_path)
         report.roots.append(root)
         ckpt = _checkpoint_file(checkpoint_dir, root)
+        excl = _rel_excludes(root, exclude)
+        if () in excl:
+            ckpt.unlink(missing_ok=True)
+            continue  # the whole root is excluded
         after = _load_checkpoint(ckpt, root, uid, gid)
         mounts, last, since = _Mounts(), None, 0
         if include_root:
             _chown_root(do_chown, root, uid, gid, report, on_change)
         try:
-            for fd, name, rel, st in _walk(root, cross_mounts, after, mounts) if walk else ():
+            walker = _walk(root, cross_mounts, after, mounts, excl) if walk else ()
+            for fd, name, rel, st in walker:
                 report.seen += 1
                 since += 1
                 if _wrong(st, uid, gid):

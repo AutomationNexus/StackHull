@@ -169,7 +169,8 @@ def check_fs_type(ctx: CheckContext) -> CheckResult:
         elif fstype not in _FS_OK:
             notes.append(f"{label} is {fstype}, which is untested")
     if notes:
-        return CheckResult(cid, "warn", "; ".join(notes), data={"fs_type": facts})
+        # A note, not a problem: the hardlink/layout checks are the proof; this only says what is mounted.
+        return CheckResult(cid, "info", "; ".join(notes), data={"fs_type": facts})
     return CheckResult(cid, "ok", ", ".join(f"{k} {v}" for k, v in facts.items()),
                        data={"fs_type": facts})  # fmt: skip
 
@@ -334,7 +335,8 @@ def check_ownership(ctx: CheckContext) -> CheckResult:
     if not hasattr(os, "O_DIRECTORY"):
         return CheckResult(cid, "warn", "ownership scan needs Linux", data={"skipped": True})
     roots = ownership.resolve_roots(ctx.settings, ownership.app_dirs())
-    report = ownership.scan(roots, media.puid, media.pgid, budget=ownership.Budget())
+    exclude = ownership.excluded_paths(ctx.settings, ownership.app_excludes())
+    report = ownership.scan(roots, media.puid, media.pgid, budget=ownership.Budget(), exclude=exclude)
     per_root = {r.root: {"entries": r.entries, "wrong": r.wrong, "samples": r.samples}
                 for r in report.roots}  # fmt: skip
     data: dict[str, Any] = {"roots": per_root, "truncated": report.truncated}

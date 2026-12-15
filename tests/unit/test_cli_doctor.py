@@ -102,7 +102,7 @@ def test_doctor_json_shape(cli, capsys):
     _, data = doctor_json(cli, capsys)
     assert set(data) == {"version", "checks", "summary"}
     assert set(data["checks"][0]) == {"id", "status", "summary", "hint", "data", "link"}
-    counts = {s: sum(c["status"] == s for c in data["checks"]) for s in ("ok", "warn", "fail")}
+    counts = {s: sum(c["status"] == s for c in data["checks"]) for s in ("ok", "info", "warn", "fail")}
     assert data["summary"] == counts
 
 
@@ -116,6 +116,18 @@ def test_doctor_text_format(cli, capsys, monkeypatch):
     assert capsys.readouterr().out.splitlines() == [
         "ok    a.ok  fine", "warn  b.warn  careful", "      do this",
         "fail  c.fail  broken", "      fix that", "1 ok, 1 warn, 1 fail",
+    ]  # fmt: skip
+
+
+def test_doctor_text_shows_info_as_its_own_category(cli, capsys, monkeypatch):
+    cli.build()
+    fake = [CheckResult("a.ok", "ok", "fine"), CheckResult("b.info", "info", "just a note", "ignored"),
+            CheckResult("c.warn", "warn", "careful", "do this")]  # fmt: skip
+    monkeypatch.setattr(commands.doctor, "run_checks", lambda ctx, phase, ids=None: fake)
+    assert cli.run("doctor") == 0  # an info note is never a failure either
+    assert capsys.readouterr().out.splitlines() == [
+        "ok    a.ok  fine", "info  b.info  just a note", "warn  c.warn  careful", "      do this",
+        "1 ok, 1 info, 1 warn, 0 fail",
     ]  # fmt: skip
 
 

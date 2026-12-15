@@ -17,6 +17,7 @@ from stackhull.storage.ownership import (
     PathEscapeError,
     RootSquashError,
     apply,
+    excluded_paths,
     resolve_roots,
     scan,
 )
@@ -89,6 +90,39 @@ def test_resolve_roots(tmp_path):
     for bad in ("../etc", "a/b", ".x", "", "a\\b"):
         with pytest.raises(PathEscapeError):
             resolve_roots(make_settings(tmp_path), [bad])
+
+
+def test_excluded_paths_joins_under_the_real_app_dir_without_resolving_the_subpath(tmp_path):
+    cfg = tmp_path / "cfg"
+    (cfg / "Immich" / "postgres").mkdir(parents=True)
+    s = make_settings(tmp_path)
+    assert excluded_paths(s, {"Immich": ["postgres"]}) == [str(cfg.resolve() / "Immich" / "postgres")]
+    assert excluded_paths(s, {"Immich": [""]}) == [str(cfg.resolve() / "Immich")]
+    assert excluded_paths(s, {}) == []
+    for bad in ({"Immich": ["../elsewhere"]}, {"Immich": ["a//b"]}, {"../etc": ["postgres"]}):
+        with pytest.raises(PathEscapeError):
+            excluded_paths(s, bad)
+
+
+@linux
+def test_scan_and_apply_skip_an_excluded_subtree(tmp_path, fake):
+    root = tree(tmp_path)
+    excl = [root / "d1"]
+    rep = scan([root], UID, GID, exclude=excl)
+    assert rep.entries == 3 and rep.wrong == 3  # f0..f2 only; d1/ and its children are invisible
+    got = run(root, fake, tmp_path, exclude=excl)
+    assert got.seen == got.changed == 3
+    assert not any(os.sep + "d1" + os.sep in c or c.endswith(os.sep + "d1") for c in fake.calls)
+
+
+@linux
+def test_an_excluded_whole_root_is_skipped(tmp_path, fake):
+    root = tree(tmp_path)
+    rep = scan([root], UID, GID, include_root=True, exclude=[root])
+    assert rep.entries == 0 and rep.wrong == 0 and len(rep.roots) == 1
+    got = apply([root], UID, GID, checkpoint_dir=tmp_path / "ckpt", chown=fake, include_root=True,
+                exclude=[root])  # fmt: skip
+    assert got.seen == got.changed == 0 and fake.calls == []
 
 
 def test_resolve_roots_rejects_symlinked_app_dir(tmp_path):

@@ -197,6 +197,18 @@ def test_the_ownership_scan_skips_the_g1_store_and_walks_g0(rt):
     assert name not in records.app_config_dirs(rt.db, rt.registry)  # g1: owned 2000:2000, never walked
 
 
+def test_the_ownership_scan_skips_an_image_sidecars_config_subpath(rt):
+    """Immich's Postgres sidecar runs as the image user and owns ``postgres/`` itself (999:999)."""
+    records.upsert_app(rt.db, "immich", options={}, exposure="domain", auth_mode="app")
+    records.mark_installed(rt.db, "immich", 0)
+    assert "Immich" in records.app_config_dirs(rt.db, rt.registry)  # main runs uid: media-owned
+    excl = records.app_config_excludes(rt.db, rt.registry)
+    # only the database sidecar; the ml sidecar runs uid, so ml-cache stays walked
+    assert excl == {"Immich": ["postgres"]}
+    assert records.app_config_excludes(rt.db, rt.registry) == excl
+    assert records.app_config_dirs(rt.db, rt.registry) == sorted(records.app_config_dirs(rt.db, rt.registry))
+
+
 def test_media_owned_matches_the_owner_rule():
     settings = SimpleNamespace(media=SimpleNamespace(puid=911, pgid=911))
     for runs_as, owner in (("lsio", None), ("uid", None), ("image", None), ("image", "2000:2000"), ("image", "911:911")):
