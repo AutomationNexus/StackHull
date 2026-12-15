@@ -72,6 +72,7 @@ ALLOW_V4 = {
     "tests/unit/test_ipam.py": {_v4(8, 0, 0, 0)},
     "tests/unit/test_manifest.py": {_v4(1, 2, 3, 4)},
     "tests/unit/test_external_routes.py": {_v4(0, 1, 2, 3)},  # refused 0.0.0.0/8 negative
+    "tests/unit/test_api_settings.py": {_v4(0, 0, 0, 1)},  # refused 0.0.0.0/8 negative (this network, never a proxy peer)
     # PEP 440 version strings, not addresses
     "tests/unit/test_gate_validation.py": {_v4(2, 9, 2, 1), _v4(1, 1, 1, 0), _v4(1, 0, 0, 0), _ANYCAST},
     # the retired SnappyMail v3.0.1.2 pin, named where its retirement is recorded: a four-part
