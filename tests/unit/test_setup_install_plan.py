@@ -510,3 +510,57 @@ def test_2090_adds_the_acknowledged_column_and_an_old_plan_has_none_acknowledged
         assert [(r.app, r.acknowledged) for r in si.rows(db)] == [("solo", False)]
     finally:
         db.close()
+
+
+def test_a_lan_member_still_installs_after_the_edge_refuses_the_domain_member(cli, tmp_path, monkeypatch):
+    import time
+
+    from _cli_helpers import configure
+    from _lifecycle_helpers import serve, write_app
+
+    from stackhull.lifecycle import edge, health
+    from stackhull.lifecycle import install as install_module
+    from stackhull.lifecycle import redeploy, watchers
+    from stackhull.links import reconcile
+
+    srv, port = serve()
+    try:
+        root = tmp_path / "apps"
+        write_app(root, "domapp", port=port, own_login=True)
+        write_app(root, "lanapp", port=port, own_login=True)
+        path = root / "domapp" / "app.yml"
+        text = path.read_text(encoding="utf-8")
+        lan_only = "exposure: { default: lan, allowed: [lan] }"
+        assert lan_only in text
+        path.write_text(text.replace(lan_only, "exposure: { default: domain, allowed: [lan, domain] }"), encoding="utf-8")
+        rt = cli.build()
+        configure(rt)
+        monkeypatch.setattr(redeploy, "ensure_app_config_dirs", lambda *a, **k: [])
+        monkeypatch.setattr(redeploy, "write_docker_config", lambda *a: None)
+        monkeypatch.setattr(install_module, "run_checks", lambda ctx, phase: [])
+        monkeypatch.setattr(edge, "_ports_held", lambda rt: None)
+        monkeypatch.setattr(edge, "trigger_apply", lambda rt, **kw: None)
+        monkeypatch.setattr(reconcile, "on_app_installed", lambda ctx, app_id: None)
+        monkeypatch.setattr(watchers, "after_change", lambda ctx, before=None: None)
+        traefik = health.container_name("traefik", "main")
+        monkeypatch.setattr(health, "http_get", lambda rt, name, port, path, host=None:
+                            None if name == traefik else (200, {}))  # Traefik is running but does not answer /ping
+        rt.docker.add_container(traefik, status="running")
+        rt.runner.start()
+        si.start_listener(rt)
+        try:
+            si.start(rt, ["domapp", "lanapp"])
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                found = si.rows(rt.db)
+                if len(found) == 2 and all(r.status in (si.SUCCEEDED, si.FAILED) for r in found):
+                    break
+                time.sleep(0.05)
+            found = si.rows(rt.db)
+            assert [(r.app, r.status) for r in found] == [("domapp", si.FAILED), ("lanapp", si.SUCCEEDED)]
+            assert "cannot come up" in (found[0].error or "")
+            assert records.installed_apps(rt.db) == ["lanapp"]
+        finally:
+            rt.runner.stop(timeout=5)
+    finally:
+        srv.shutdown()

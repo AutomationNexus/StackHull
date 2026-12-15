@@ -345,11 +345,20 @@ def edge_block(rt: Any, needed: bool) -> dict[str, Any]:
     return {"needed": needed, "state": found.state, "action": found.action, "reason": found.reason}
 
 
+EDGE_UNAVAILABLE = "the edge (Traefik) cannot come up"
+EDGE_LOCK_CHURN = "the edge lock set kept changing"
+
+
 def blocked_message(app_id: str, found: EdgeState) -> str:
     """Return the refusal of an install whose app is routed on the domain while the edge cannot come up."""
-    return (f"{app_id} is served through the edge, and the edge (Traefik) cannot come up: {found.reason}. "
+    return (f"{app_id} is served through the edge, and {EDGE_UNAVAILABLE}: {found.reason}. "
             "Nothing was installed. Repair the edge with `hull edge repair` (or Settings > Domain & certs), "
             "or install the app on the LAN instead")  # fmt: skip
+
+
+def edge_unavailable(error: str | None) -> bool:
+    """Say whether a failed install job stopped because the edge could not come up (a stack plan may still try LAN apps)."""
+    return bool(error) and (EDGE_UNAVAILABLE in error or EDGE_LOCK_CHURN in error)
 
 
 def _started(rt: Any) -> str:

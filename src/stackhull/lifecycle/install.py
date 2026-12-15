@@ -459,7 +459,7 @@ def _edge_first(ctx: JobContext, p: dict[str, Any]) -> None:
     except Exception as exc:
         raise LifecycleError(edge.blocked_message(app_id, edge.EdgeState("absent", f"{exc}"))) from exc
     if not ok:
-        raise LifecycleError(f"{app_id}: the edge lock set kept changing; nothing was installed, try again")
+        raise LifecycleError(f"{app_id}: {edge.EDGE_LOCK_CHURN}; nothing was installed, try again")
     if (after := edge.edge_state(rt)).state != "running":
         raise LifecycleError(edge.blocked_message(app_id, after))
 
