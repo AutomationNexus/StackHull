@@ -6,6 +6,43 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-15
+
+The per-host certificates release: with a domain set, every host gets its own certificate and its own
+DNS record instead of one shared wildcard, so a reissue for one app touches nothing else, and a host
+moving to a new public IPv4 address or IPv6 prefix updates its records in one automatic run.
+
+### Added
+
+- Per-host certificates: one certificate per host the edge publishes (the panel host, each app host
+  including group hosts, each enabled external route host and the Traefik dashboard host), created and
+  removed automatically as the edge changes. A certificate consumer (stalwart, sftpgo, plex, adguard)
+  gets one certificate covering all its host names; AdGuard's on the `domain` exposure also carries
+  `*.<adguard host>.<domain>` for its DoT/DoQ ClientIDs under `dns01_cloudflare`. Each certificate is
+  issued, renewed, swapped, edge-checked and verified on its own.
+- Upgrade: the first start creates the host rows and keeps the legacy `default` certificate as
+  Traefik's fallback until every host certificate serves a production certificate covering all of its
+  names, then retires it and prunes its directory. `hull cert issue` without `--name` queues every host
+  certificate that still needs one. Host certificates follow `edge.domain` and `certs.challenge`; they
+  cannot be assigned, edited, given a token or removed individually. Named certificates are unchanged.
+- DNS: an explicit A/AAAA record per host, written by the reconciler. The zone-wide `*.<domain>` record
+  is no longer desired and the reconciler removes it once the legacy `default` certificate is retired;
+  the nested `*.<adguard>.<domain>` record for AdGuard DoT/DoQ clients stays.
+- DNS: fact-explained address moves - an A record moving to the fresh public IPv4, or an AAAA record
+  moving into the host's new `/64` (same suffix, or the host's own new address) - no longer count
+  toward `dns.write_cap` and pass the family guard, so a new provider or IPv6 prefix updates every
+  record in one `auto` run. Creates, unexplained updates, metadata-only drift and deletes are still
+  counted or held for review.
+
+### Fixed
+
+- A domain cleared and set again, or changed twice before the new host certificates are issued, queues
+  the new host certificates at once instead of waiting for the daily check.
+- Preflight and renewal checks use the certificate's own challenge and Cloudflare token, so a named
+  certificate with its own token passes the DNS-01 check.
+- A certificate whose host row disappears while its swap is running is discarded cleanly and leaves no
+  key behind.
+
 ## [1.6.0] - 2026-12-14
 
 The federation onboarding release: a hub and a spoke can be set up from the wizard or from the CLI

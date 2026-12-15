@@ -4,6 +4,14 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 1.7.0
+
+- New: one certificate per host - the panel, each domain-exposed app, each external route and the Traefik dashboard get their own certificate, issued, renewed and edge-checked on their own; reissuing one app's certificate touches nothing else.
+- New: the DNS reconciler publishes an explicit A/AAAA record per host; the zone-wide `*.<domain>` wildcard record is removed once the legacy shared certificate is retired, while the nested `*.<adguard>.<domain>` record for AdGuard DoT/DoQ clients stays.
+- New: a host moving to a new public IPv4 or a new IPv6 prefix updates all its DNS records in one automatic run, no longer held by the DNS write cap or the family review.
+- Changed: on the first start the host certificates are created and queued; the old shared `default` certificate stays as fallback until every host certificate serves, then it is retired. `hull cert issue` with no `--name` queues the host certificates that still need one.
+- Fixed: setting the domain again after clearing it, or changing it twice before the first host certificates issue, queues the new certificates immediately.
+
 ## 1.6.0
 
 - New: `hull federation` commands to inspect or set the role and site, mint and store spoke tokens, manage the hub's sites and run a log pull - tokens are read from stdin or with echo off, never from the command line.
