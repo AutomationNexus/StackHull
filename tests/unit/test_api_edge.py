@@ -102,17 +102,30 @@ def test_queue_repair_refuses_without_job_workers_and_records_nothing(api, monke
 
 def test_a_failed_repair_submit_rolls_back_the_pending_request(api, monkeypatch):
     from stackhull.core import runtime_state
+    from stackhull.lifecycle.redeploy import LifecycleError
 
     monkeypatch.setattr(api.rt.runner, "submit",
                         lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("db locked")))
-    with pytest.raises(RuntimeError, match="db locked"):
+    with pytest.raises(LifecycleError, match="could not be queued") as exc:
         edge.queue_repair(api.rt)
+    assert isinstance(exc.value.__cause__, RuntimeError)
     assert runtime_state.get(api.rt.db, edge.PENDING_KEY) is None
     earlier = {"since": "2026-01-01T00:00:00Z", "id": "old", "links": True}
     runtime_state.put(api.rt.db, edge.PENDING_KEY, earlier)
-    with pytest.raises(RuntimeError, match="db locked"):
+    with pytest.raises(LifecycleError, match="could not be queued"):
         edge.queue_repair(api.rt)
     assert runtime_state.get(api.rt.db, edge.PENDING_KEY) == earlier
+
+
+def test_a_repair_whose_submit_fails_is_a_503_and_rolls_back(api, monkeypatch):
+    from stackhull.core import runtime_state
+
+    monkeypatch.setattr(api.rt.runner, "submit",
+                        lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("db locked")))
+    r = api.client().post("/api/edge/repair")
+    assert r.status_code == 503, r.text
+    assert "could not be queued" in r.json()["message"] and "db locked" not in r.json()["message"]
+    assert runtime_state.get(api.rt.db, edge.PENDING_KEY) is None
 
 
 def test_cli_status_exits_1_when_a_routed_edge_is_down(api, cli, capsys):
