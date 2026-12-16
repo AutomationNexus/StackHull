@@ -344,6 +344,8 @@ def _submit_locked(rt: Any, row: Row) -> int:
 
 def _next_locked(rt: Any) -> int | None:
     """Submit the first pending row (call with ``_LOCK`` held); ``None`` when the plan is complete."""
+    if _first(rt.db, RUNNING) is not None:
+        return None  # one member still owns the plan: nothing runs beside it
     row = _first(rt.db, PENDING)
     return None if row is None else _submit_locked(rt, row)
 
@@ -372,7 +374,12 @@ def _advance_locked(rt: Any, job_id: int, status: str, error: str | None) -> Non
             _next_locked(rt)  # nothing advances past an interrupted event: those end failed
         return
     detail = error or (RESTARTED if status == "interrupted" else f"the job was {status}")
-    _finish(rt.db, row.position, FAILED, detail)
+    if not _finish(rt.db, row.position, FAILED, detail):
+        return
+    from stackhull.lifecycle import edge  # edge imports this module
+
+    if edge.edge_unavailable(detail):
+        _next_locked(rt)  # the edge is down, not this member: later LAN members can still install
 
 
 def start_listener(rt: Any) -> None:

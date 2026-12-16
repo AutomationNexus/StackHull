@@ -10,10 +10,13 @@ import { VpnFields, VpnUnsupported } from './VpnFields'
 
 export interface InstallChoices { exposure?: string; auth_mode?: string; options?: Row }
 
-/** The "Advanced" section of the install dialog: what `POST /install` accepts besides the secrets. */
-export function InstallSettings({ preview, name, onChange }: {
+/** The "Advanced" section of the install dialog: what `POST /install` accepts besides the secrets. `exposure` is the
+    dialog's own reading of the choice (a shortcut outside this section can set it: Install on LAN instead); the
+    select follows it, and is its own state until the dialog passes one. */
+export function InstallSettings({ preview, name, exposure: given, onChange }: {
   preview: Schemas['InstallPreview']
   name: string
+  exposure?: string
   onChange: (c: InstallChoices) => void
 }) {
   const auth = authOf(preview.auth)
@@ -22,7 +25,8 @@ export function InstallSettings({ preview, name, onChange }: {
   const stored = useApi<Schemas['OptionsOut']>(`/api/apps/${preview.app}/options`)
   const id = useId()
   const [mode, setMode] = useState(auth.mode)
-  const [exposure, setExposure] = useState(exp.mode)
+  const [own, setOwn] = useState(exp.mode)
+  const exposure = given ?? own
   const [gpu, setGpu] = useState<string | null>(null)
   const [vpn, setVpn] = useState<VpnDraft | null>(null)
   const needed = caps.includes('gpu') || caps.includes('vpn')
@@ -51,7 +55,7 @@ export function InstallSettings({ preview, name, onChange }: {
       {exp.allowed.length > 1 && (
         <Field label="Exposure" id={`${id}-exposure`}>
           <Select value={exposure} options={exp.allowed.map((m) => ({ value: m, label: m }))}
-            onChange={(e) => { setExposure(e.target.value); emit({ exposure: e.target.value }) }} />
+            onChange={(e) => { setOwn(e.target.value); emit({ exposure: e.target.value }) }} />
         </Field>
       )}
       <LoginField name={name} auth={auth} exposure={exposure} mode={mode} installing
