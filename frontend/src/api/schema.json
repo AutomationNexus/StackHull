@@ -6226,6 +6226,7 @@
             "anyOf": [
               {
                 "items": {
+                  "maxLength": 63,
                   "type": "string"
                 },
                 "maxItems": 500,
