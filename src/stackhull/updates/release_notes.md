@@ -4,6 +4,13 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 1.9.0
+
+- New: an app served through the edge (Traefik) brings the edge up first when it is absent or stopped, and an install stops before touching the app when the edge cannot come up; the install preview and dialogs show the edge state with "Repair edge" and "Install on LAN instead".
+- New: `hull edge status` / `hull edge repair` (and `GET /api/edge/status`, `POST /api/edge/repair`), and doctor check `edge.running`.
+- New: external routes import and export - drag-drop or paste a StackHull routes file or a Traefik dynamic YAML in Settings > External routes, or `hull routes import FILE` / `hull routes export [FILE]`; a preview comes first and applying needs a recent re-auth. Imported routes default to SSO.
+- Fixed: a refused install no longer leaves its one-shot inputs behind; an install that starts while Traefik is restarting waits for it instead of being refused; `POST /api/edge/repair` answers 503 when the job cannot be queued.
+
 ## 1.8.0
 
 - New: a site's panel can be served through another site's edge - `edge.panel_hosts` lists the public hostnames the bridge listener accepts and `edge.panel_proxies` the IPv4 addresses of the reverse proxies whose forwarded headers the panel believes (loopback, unspecified, multicast and reserved addresses refused; removing an entry revokes trust at once). Both empty by default.

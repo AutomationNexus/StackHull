@@ -6,8 +6,20 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-16
+
 ### Added
 
+- Installing an app that the edge (Traefik) serves - on the `domain` exposure, or with TCP or raw
+  TCP routes - now brings the edge up first: when Traefik is absent or stopped the install job installs
+  or starts it as its own step, under the edge locks, before the app is touched. When the edge cannot
+  come up (ports 80/443 held by something else, unhealthy, or the bring-up fails) the install stops with
+  the reason before anything about the app is written. The install preview (app and stack) reports the
+  edge state and what will happen, and the install dialogs show an "Edge (Traefik)" line with
+  "Repair edge" and "Install on LAN instead".
+- `GET /api/edge/status` and `POST /api/edge/repair`, with `hull edge status` and `hull edge repair`.
+- Doctor check `edge.running`: fails when something is routed (a domain-exposed app, a TCP route or an
+  enabled external route) but Traefik is not running and healthy.
 - External routes can be imported from and exported to a file. `hull routes import FILE`
   (`--update-existing`, `--dry-run`, `--yes`) reads a StackHull routes file or a Traefik dynamic YAML,
   shows a preview and writes only after you confirm; `hull routes export [FILE]` writes the current
@@ -25,6 +37,8 @@ All notable changes to StackHull are documented here. The format follows
   file, in the CLI and in Settings; a skip reason no longer repeats an env template name of any length.
 - Reading a large routes file for import is several times faster when PyYAML has libyaml.
 - `POST /api/edge/repair` answers 503 instead of 500 when the repair job cannot be queued.
+- A routes file holding a value PyYAML cannot build (such as an integer of thousands of digits) is
+  refused as a file error instead of an internal error.
 
 ## [1.8.0] - 2026-12-15
 
