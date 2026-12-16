@@ -1,11 +1,11 @@
 /* "Install stack": what starts ticked, what is locked, the desk servers as one radio set, and the three
    answers to Confirm (202 starts, 409 follows, 422 says why). It also covers where each app will live, "Needs a domain"
    and the no-login warning; the warning per LAN risk and the `acknowledge` the install sends after it. */
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { res, sent, stubFetch } from '../test/helpers'
+import { res, sent, stubEventSource, stubFetch } from '../test/helpers'
 import { Where } from '../test/render'
 import { desk, domainRiskText, member, needsDomain, openOnDomain, openOnLan, riskText, stack } from '../test/stacks'
 import { StackInstallDialog } from './StackInstallDialog'
@@ -423,4 +423,99 @@ test('a preview that cannot be read shows no ports section, and the install stil
   await waitFor(() => expect(screen.queryByRole('list', { name: 'Port clashes' })).toBeNull())
   await userEvent.click(confirm(1))
   await waitFor(() => expect(sent(f, 'POST /api/stacks/manage/install')).toBeDefined())
+})
+
+// -- the edge (Traefik) the stack's apps go behind --------------------------------------------------------------
+
+const PING = 'Traefik is running but its health check (/ping) does not answer'
+const edgeOf = (over: Record<string, unknown> = {}) => ({ needed: true, state: 'running', action: 'none', reason: null, ...over })
+const PREVIEW = 'POST /api/stacks/manage/install/preview'
+const withEdge = (edge: Record<string, unknown> | undefined) => res({ stack: 'manage', members: [], edge })
+
+test('a running edge reads Running', async () => {
+  stubFetch({ [PREVIEW]: withEdge(edgeOf()) })
+  show()
+  expect(await screen.findByText('Running')).toHaveClass('badge')
+  expect(screen.getByText('Edge (Traefik)')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Repair edge' })).toBeNull()
+  expect(confirm(1)).toBeEnabled()
+})
+
+test.each(['absent', 'stopped'])('a %s edge is said to come with this stack', async (state) => {
+  stubFetch({ [PREVIEW]: withEdge(edgeOf({ state, action: state === 'absent' ? 'install' : 'start' })) })
+  show()
+  expect(await screen.findByText('Will be installed and started with this stack')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Repair edge' })).toBeNull()
+  expect(confirm(1)).toBeEnabled()
+})
+
+test.each([
+  ['a stack that stays off the edge', edgeOf({ needed: false, state: 'not_needed' })],
+  ['a preview with no edge block', undefined],
+])('%s shows no edge line', async (_name, edge) => {
+  const f = stubFetch({ [PREVIEW]: withEdge(edge) })
+  show()
+  await waitFor(() => expect(sent(f, PREVIEW)).toBeDefined())
+  await act(async () => undefined)
+  expect(screen.queryByText('Edge (Traefik)')).toBeNull()
+})
+
+test('an edge that cannot come up says why and offers Repair edge; Confirm stays on, and there is no LAN shortcut', async () => {
+  const f = stubFetch({ [PREVIEW]: withEdge(edgeOf({ state: 'unhealthy', action: 'repair', reason: PING })),
+    'POST /api/stacks/manage/install': res({ job_id: 5 }, 202) })
+  const { onStarted } = show()
+  expect(await screen.findByText(`Not running: ${PING}`)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Repair edge' })).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Install on LAN instead' })).toBeNull() // a stack has no one exposure to move
+  expect(confirm(1)).toBeEnabled() // the plan installs what needs no edge and reports each app that does
+  await userEvent.click(confirm(1))
+  expect(sent(f, 'POST /api/stacks/manage/install')).toBeDefined()
+  expect(onStarted).toHaveBeenCalled()
+})
+
+test('Repair edge queues the repair, follows its job, then reads the stack preview again', async () => {
+  const ES = stubEventSource()
+  let reads = 0
+  const f = stubFetch({
+    'POST /api/edge/repair': res({ job_id: 41 }, 202),
+    [PREVIEW]: () => {
+      reads += 1
+      return withEdge(reads === 1 ? edgeOf({ state: 'unhealthy', action: 'repair', reason: PING }) : edgeOf())
+    },
+  })
+  show()
+  await userEvent.click(await screen.findByRole('button', { name: 'Repair edge' }))
+  expect(sent(f, 'POST /api/edge/repair')).toBeDefined()
+  expect(await screen.findByRole('region', { name: 'Job 41' })).toBeInTheDocument()
+  expect(reads).toBe(1) // read again when the job has ended, not before
+  act(() => ES.instances[0].emit({ type: 'status', status: 'succeeded' }))
+  expect(await screen.findByText('Running')).toBeInTheDocument()
+  expect(reads).toBe(2)
+  expect(screen.queryByRole('button', { name: 'Repair edge' })).toBeNull()
+})
+
+test('a repair the API refuses shows its message and Repair edge can be tried again', async () => {
+  stubFetch({
+    [PREVIEW]: withEdge(edgeOf({ state: 'unhealthy', action: 'repair', reason: PING })),
+    'POST /api/edge/repair': res({ code: 'conflict', message: 'edge.domain is not set, so there is no edge to repair' }, 409),
+  })
+  show()
+  await userEvent.click(await screen.findByRole('button', { name: 'Repair edge' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('edge.domain is not set')
+  expect(screen.getByRole('button', { name: 'Repair edge' })).toBeEnabled()
+})
+
+test('a re-read after a repair that cannot be read keeps the line, so Repair edge can be tried again', async () => {
+  const ES = stubEventSource()
+  let reads = 0
+  stubFetch({
+    'POST /api/edge/repair': res({ job_id: 42 }, 202),
+    [PREVIEW]: () => (++reads === 1 ? withEdge(edgeOf({ state: 'unhealthy', action: 'repair', reason: PING })) : res({ code: 'internal', message: 'boom' }, 500)),
+  })
+  show()
+  await userEvent.click(await screen.findByRole('button', { name: 'Repair edge' }))
+  await screen.findByRole('region', { name: 'Job 42' })
+  act(() => ES.instances[0].emit({ type: 'status', status: 'succeeded' }))
+  await waitFor(() => expect(reads).toBe(2))
+  expect(screen.getByText(`Not running: ${PING}`)).toBeInTheDocument()
 })

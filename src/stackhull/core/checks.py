@@ -207,6 +207,7 @@ def run_checks(
 # Where an operator fixes a problem an id names (in-app paths); most ids have no such page and get no link.
 _FIX_LINKS = (
     ("edge.external_routes", "/settings/external-routes"),
+    ("edge.running", "/settings/domain"),
     ("edge.", "/settings/auth"),
     ("certs.", "/settings/domain"),
     ("storage.", "/settings/storage"),

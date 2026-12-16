@@ -1,0 +1,10 @@
+usage: hull routes import [-h] [--update-existing] [--dry-run] [--yes] FILE
+
+positional arguments:
+  FILE
+
+options:
+  -h, --help         show this help message and exit
+  --update-existing  change routes that already exist (default: skip them)
+  --dry-run          show what would change and write nothing
+  --yes              do not ask before importing

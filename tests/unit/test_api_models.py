@@ -36,6 +36,7 @@ NO_MODEL: set[tuple[str, str]] = {
     ("GET", "/.well-known/acme-challenge/{token}"),  # text/plain
     ("GET", "/api/apps/{app_id}/icon"),  # image bytes
     ("GET", "/api/backups/{set_id}/export"),  # one .tar stream, not JSON
+    ("GET", "/api/edge/external-routes/export"),  # YAML file download, not JSON
     ("GET", "/api/metrics"),  # Prometheus text exposition, not JSON
     ("GET", "/api/federation/metrics"),  # Prometheus text exposition, not JSON
     ("POST", "/api/federation/token"),  # the one-time token value, deliberately not a model

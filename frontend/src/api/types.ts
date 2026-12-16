@@ -377,7 +377,7 @@ export interface paths {
         put?: never;
         /**
          * Install Preview
-         * @description Show what an install would add.
+         * @description Show what an install would add; ``exposure`` (else where the app would land) decides the ``edge`` block and, for a new install, the ``exposure`` block.
          */
         post: operations["install_preview_api_apps__app_id__install_preview_post"];
         delete?: never;
@@ -1949,6 +1949,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/edge/external-routes/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export External Routes
+         * @description Download every route as a StackHull routes file.
+         */
+        get: operations["export_external_routes_api_edge_external_routes_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/edge/external-routes/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import External Routes
+         * @description Preview a routes file, or with ``apply`` write its importable rows (recent re-auth, one edge apply).
+         */
+        post: operations["import_external_routes_api_edge_external_routes_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/edge/external-routes/{host}": {
         parameters: {
             query?: never;
@@ -1970,6 +2010,48 @@ export interface paths {
          * @description Remove a route.
          */
         delete: operations["delete_external_route_api_edge_external_routes__host__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/edge/repair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Edge Repair
+         * @description Queue ``edge.apply``: render the edge files again, then install, start or redeploy Traefik.
+         *
+         *     A host with no ``edge.domain`` has no edge to repair (409), and neither does one in the middle of a migration.
+         */
+        post: operations["edge_repair_api_edge_repair_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/edge/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Edge Status
+         * @description Return where the edge stands, what is routed through it and its ports.
+         */
+        get: operations["edge_status_api_edge_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3491,7 +3573,9 @@ export interface paths {
          * Stack Install Preview
          * @description Return each member's would-be host-port clashes, checked once for the whole stack.
          *
-         *     Only members that would be installed now are listed, and only the ones with a clash (an installed app
+         *     ``edge`` says, once for the stack, whether a member that would be installed lands behind the edge (Traefik)
+         *     and what the first of those installs does about it. Only members that would be installed now are listed, and
+         *     only the ones with a clash (an installed app
          *     keeps its ports; a clashing redeploy reports it itself). Read-only: nothing is written and nothing blocks —
          *     the dialog shows the lines and the install decides. An unknown stack is a 404, as on the install itself.
          */
@@ -6452,6 +6536,29 @@ export interface components {
             v1_version: string | null;
         };
         /**
+         * EdgePreview
+         * @description Whether an install puts an app behind the edge (Traefik), where the edge stands and what the install does first.
+         *
+         *     ``action``: ``install`` or ``start`` Traefik as the install's first step; ``repair``: the install would stop
+         *     with ``reason`` (edge ports held by something else, or a Traefik that does not answer); ``none``: nothing to do.
+         */
+        EdgePreview: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "none" | "install" | "start" | "repair";
+            /** Needed */
+            needed: boolean;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "not_needed" | "absent" | "stopped" | "running" | "unhealthy";
+        };
+        /**
          * EdgeSettings
          * @description Public edge: domain, ports, TCP entrypoints.
          */
@@ -6546,6 +6653,52 @@ export interface components {
                 [key: string]: string;
             };
             values: components["schemas"]["EdgeSettings"];
+        };
+        /**
+         * EdgeStatus
+         * @description The edge as ``hull edge status`` shows it.
+         *
+         *     ``state`` is ``not_needed`` without ``edge.domain``. ``required``: something is routed through the edge (an
+         *     installed app on the domain or an enabled external route); the ``edge.running`` doctor check fails when it is
+         *     and ``state`` is not ``running``. ``action`` is what a repair would do about it; ``ports_blocked`` says the edge
+         *     ports are held by something else (``reason`` names it).
+         */
+        EdgeStatus: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "none" | "install" | "start" | "repair";
+            /** Domain */
+            domain: string | null;
+            /**
+             * External Routes
+             * @default 0
+             */
+            external_routes: number;
+            /** Http Port */
+            http_port: number;
+            /** Https Port */
+            https_port: number;
+            /**
+             * Ports Blocked
+             * @default false
+             */
+            ports_blocked: boolean;
+            /** Reason */
+            reason?: string | null;
+            /** Required */
+            required: boolean;
+            /**
+             * Routed Apps
+             * @default []
+             */
+            routed_apps: string[];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "not_needed" | "absent" | "stopped" | "running" | "unhealthy";
         };
         /**
          * EncryptionBody
@@ -6812,6 +6965,43 @@ export interface components {
             enabled?: boolean | null;
             /** Tls Verify */
             tls_verify?: boolean | null;
+        };
+        /**
+         * ExternalRoutesImport
+         * @description ``POST /import`` body: a routes file (StackHull or Traefik YAML); ``apply`` false only previews.
+         */
+        ExternalRoutesImport: {
+            /**
+             * Apply
+             * @default false
+             */
+            apply: boolean;
+            /** Content */
+            content: string;
+            /** Hosts */
+            hosts?: string[] | null;
+            /**
+             * On Existing
+             * @default skip
+             * @enum {string}
+             */
+            on_existing: "skip" | "update";
+        };
+        /**
+         * ExternalRoutesImportOut
+         * @description The rows; ``applied``, ``failed`` and ``counts`` are set only after an apply.
+         */
+        ExternalRoutesImportOut: {
+            /** Applied */
+            applied?: string[] | null;
+            /** Counts */
+            counts?: {
+                [key: string]: number;
+            } | null;
+            /** Failed */
+            failed?: string[] | null;
+            /** Rows */
+            rows: components["schemas"]["ImportRowOut"][];
         };
         /**
          * ExtraChange
@@ -7457,6 +7647,33 @@ export interface components {
             warnings: string[];
         };
         /**
+         * ImportRowOut
+         * @description One route of the file and what the import does (or did) with it.
+         */
+        ImportRowOut: {
+            /**
+             * Auth
+             * @enum {string}
+             */
+            auth: "sso" | "none";
+            /** Backend Url */
+            backend_url: string | null;
+            /** Enabled */
+            enabled: boolean;
+            /** Host */
+            host: string;
+            /** No Login */
+            no_login: boolean;
+            /** Owner */
+            owner: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Status */
+            status: string;
+            /** Tls Verify */
+            tls_verify: boolean;
+        };
+        /**
          * ImportedService
          * @description One service read as a custom-app draft the form can open (validate it with preview/save as usual).
          */
@@ -7487,6 +7704,7 @@ export interface components {
              */
             capabilities: string[];
             conflict?: components["schemas"]["GroupConflictOut"] | null;
+            edge?: components["schemas"]["EdgePreview"];
             /**
              * Exposure
              * @default {}
@@ -9885,6 +10103,7 @@ export interface components {
          * @description The host-port clashes a stack install would meet: one entry per member that has one.
          */
         StackPortsPreview: {
+            edge?: components["schemas"]["EdgePreview"];
             /**
              * Members
              * @default []
@@ -11237,7 +11456,10 @@ export interface operations {
     };
     install_preview_api_apps__app_id__install_preview_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description judge the edge block on this exposure */
+                exposure?: ("internal" | "lan" | "domain") | null;
+            };
             header?: never;
             path: {
                 app_id: string;
@@ -13810,6 +14032,59 @@ export interface operations {
             };
         };
     };
+    export_external_routes_api_edge_external_routes_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    import_external_routes_api_edge_external_routes_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalRoutesImport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalRoutesImportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     update_external_route_api_edge_external_routes__host__put: {
         parameters: {
             query?: never;
@@ -13870,6 +14145,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edge_repair_api_edge_repair_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAccepted"];
+                };
+            };
+        };
+    };
+    edge_status_api_edge_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EdgeStatus"];
                 };
             };
         };

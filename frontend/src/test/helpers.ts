@@ -8,6 +8,7 @@ export function res(body: unknown, status = 200, headers: Record<string, string>
     status,
     headers: { get: (k: string) => headers[k] ?? null },
     json: async () => body,
+    text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
   }
 }
 

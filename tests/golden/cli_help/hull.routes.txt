@@ -1,10 +1,12 @@
-usage: hull routes [-h] {list,add,set,remove} ...
+usage: hull routes [-h] {list,add,set,import,export,remove} ...
 
 positional arguments:
-  {list,add,set,remove}
+  {list,add,set,import,export,remove}
     list                the external routes
     add                 route <host>.<edge.domain> to a backend URL
     set                 change an external route
+    import              add routes from a file (StackHull routes file or Traefik dynamic YAML)
+    export              write every route as a StackHull routes file
     remove              remove an external route
 
 options:
