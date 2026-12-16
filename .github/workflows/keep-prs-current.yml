@@ -1,7 +1,7 @@
 name: Keep PRs current
 
 # main requires a pull request's branch to be up to date before it merges. When main
-# moves (or a PR opens behind it), merge main into every ready same-repository PR that
+# moves, merge main into every ready same-repository PR that
 # auto-merge would take, so its checks run again on the current base and auto-merge.yml
 # can finish. Drafts, forks, Dependabot majors and Dependabot GitHub Actions updates
 # are left alone, and so is a PR whose CI already failed on its current head (updating
@@ -12,9 +12,8 @@ name: Keep PRs current
 on:
   push:
     branches: [main]
-  pull_request_target:
-    types: [opened, reopened, ready_for_review]
-    branches: [main]
+  # pull_request_target is blocked on public repositories by default; a PR opened
+  # behind main is updated on the next push to main, or by the author.
 
 permissions: {}
 
