@@ -1,0 +1,61 @@
+name: Keep PRs current
+
+# main requires a pull request's branch to be up to date before it merges. When main
+# moves (or a PR opens behind it), merge main into every ready same-repository PR that
+# auto-merge would take, so its checks run again on the current base and auto-merge.yml
+# can finish. Drafts, forks and Dependabot majors are left alone. The update is pushed
+# with the CI-Bot token, which (unlike GITHUB_TOKEN) starts the PR's workflows again.
+# No pull request code is checked out or run here.
+on:
+  push:
+    branches: [main]
+  pull_request_target:
+    types: [opened, reopened, ready_for_review]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: keep-prs-current
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Update behind pull requests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Mint CI-Bot token
+        id: bot-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.CI_BOT_APP_ID }}
+          private-key: ${{ secrets.CI_BOT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Merge main into behind pull requests
+        env:
+          GH_TOKEN: ${{ steps.bot-token.outputs.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh pr list --repo "$REPO" --base main --state open --limit 100 \
+            --json number,isDraft,isCrossRepository,headRefName,headRefOid \
+            --jq '.[] | select(.isDraft == false and .isCrossRepository == false)
+                      | select((.headRefName | startswith("dependabot/") | not)
+                               or (.headRefName | contains("-minor-patch-")))
+                      | "\(.number) \(.headRefOid)"' |
+          while read -r pr sha; do
+            behind=$(gh api "repos/${REPO}/compare/main...${sha}" --jq '.behind_by')
+            if [ "${behind}" -gt 0 ]; then
+              if gh api -X PUT "repos/${REPO}/pulls/${pr}/update-branch" \
+                   -f expected_head_sha="${sha}" >/dev/null; then
+                echo "PR #${pr}: was ${behind} commit(s) behind main; updated."
+              else
+                echo "::warning::PR #${pr}: could not update the branch (likely a conflict); it needs a manual rebase."
+              fi
+            fi
+          done

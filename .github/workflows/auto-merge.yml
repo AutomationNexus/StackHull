@@ -1,0 +1,49 @@
+name: Auto-merge
+
+# CI-Bot squash-merges a ready (non-draft) pull request into main once every gate
+# workflow is green, using the organisation's shared single-shot workflow in its
+# main-only mode. pull_request_target evaluates a PR when it opens or moves;
+# workflow_run re-evaluates it the moment a gate workflow finishes, so nothing polls.
+#
+# What is never merged automatically:
+#   - draft pull requests (open security-sensitive changes as draft until reviewed);
+#   - pull requests from forks (the head repository must be this repository);
+#   - Dependabot majors (only the grouped *-minor-patch branches qualify).
+# Branch protection still applies: the seven required checks and an up-to-date branch.
+# keep-prs-current.yml brings a behind branch up to date so this can finish.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [main]
+  workflow_run:
+    workflows: ["CI", "CodeQL", "Dependency review"]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: auto-merge-${{ github.event.pull_request.number || github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  auto-merge:
+    if: >-
+      (github.event_name == 'pull_request_target' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        (!startsWith(github.event.pull_request.head.ref, 'dependabot/') ||
+          contains(github.event.pull_request.head.ref, '-minor-patch-'))) ||
+      (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        (!startsWith(github.event.workflow_run.head_branch, 'dependabot/') ||
+          contains(github.event.workflow_run.head_branch, '-minor-patch-')))
+    uses: AutomationNexus/.github/.github/workflows/auto-merge.yml@v1
+    with:
+      main-only: true
+      runner-labels: '["ubuntu-latest"]'
+      gate-workflow-paths: '[".github/workflows/ci.yml",".github/workflows/codeql.yml",".github/workflows/dependency-review.yml"]'
+    secrets:
+      ci-bot-app-id: ${{ secrets.CI_BOT_APP_ID }}
+      ci-bot-app-private-key: ${{ secrets.CI_BOT_APP_PRIVATE_KEY }}

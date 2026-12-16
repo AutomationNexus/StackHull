@@ -1,8 +1,10 @@
 version: 2
 # One grouped minor/patch PR per ecosystem each week. pip and npm majors are held
 # back until they have been tested deliberately (the 1.0.0 pin set is gated on a
-# real host). Action majors arrive on the same weekly schedule for a deliberate
-# review and are never auto-merged. Security updates do not depend on this file.
+# real host). The grouped *-minor-patch PRs are merged by the CI-Bot once green
+# (auto-merge.yml). Action majors arrive on the same weekly schedule for a
+# deliberate review and are never auto-merged. Security updates do not depend on
+# this file.
 updates:
   - package-ecosystem: pip
     directory: /
@@ -45,6 +47,6 @@ updates:
         update-types: ["minor", "patch"]
     # Action majors are proposed on the weekly schedule so each one gets a
     # deliberate review rather than being held indefinitely. They are never
-    # merged automatically: the repository has no auto-merge for them, and a
+    # merged automatically: auto-merge.yml only takes *-minor-patch branches, and a
     # major is upgraded in a separate, tested change (a SHA-pinned action moves
     # its commit pin and version comment together).
