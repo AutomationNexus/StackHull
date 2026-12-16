@@ -1,0 +1,244 @@
+"""The Observe stack scrapes the hosts in the ``observe`` settings: ``scrape/observe_<id>.yml`` plus its credential.
+
+Notes
+-----
+Observe targets are a settings group, not apps, so no ``link_metrics`` hook can write their scrape files. This
+module writes them the way ``federation_sync`` writes a hub's fleet: through a hook context of the app that reads
+them, so every file is listed in ``.hook-files`` (a re-render keeps it, drift never reports it). Each target's
+credential lives in ``secrets/observe-target-<id>``; for a node target with ``basic`` or ``bearer`` auth its only
+copy outside ``secrets/`` is ``scrape/observe_<id>.cred`` (0640), written before the scrape file that names it. A
+pve target's scrape file holds no credential at all: the pve-exporter's ``pve.yml`` module does.
+
+The sync runs as sections, each under its own app lock, one after the other and never nested (``core/locks.py``
+order, so the sync never holds ``app:prometheus`` while it takes ``app:grafana``):
+
+* ``app:grafana``: the observe alert rules -- not written yet (a later release adds them here).
+* ``app:prometheus``: the scrape and credential files (this module).
+* ``app:pve-exporter``: the exporter's ``pve.yml`` -- not written yet (a later release adds it here). Until then a
+  pve target has no scrape file unless the pve-exporter app is installed.
+
+A disabled, removed or secretless target has both files removed, so a stale credential is never left. A bad scrape
+file makes Prometheus refuse its WHOLE config (every scrape stops), so a changed target is guarded: the old bytes
+are kept, the new ones written, and ``promtool check config`` (shipped as ``/bin/promtool`` in the
+``prom/prometheus`` image) runs in the Prometheus container. A refusal restores the old bytes unless the config
+still fails with them (then something else broke it, and the target's own file passed the Python-side check). When
+promtool cannot run (Prometheus is stopped, or the exec failed) the Python-side check (``observe_scrape_ok``) is the
+only guard. Prometheus has no reload endpoint: it restarts only when a file changed. A log line carries a target id
+and an exception's type name, never a value.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from contextlib import ExitStack
+from typing import Any
+
+import stackhull.links.observe as obs
+from stackhull.core import locks, naming
+from stackhull.lifecycle import records
+
+log = logging.getLogger(__name__)
+
+APP = "prometheus"
+PVE_APP = "pve-exporter"
+SECRET_PREFIX = "observe-target-"  # the secret of a target: ``observe-target-<id>``
+LOCK_WAIT_S = 5.0  # how long a section waits for its app lock; busy or out of order skips (the next sync repairs)
+PROM_CONFIG = "/etc/prometheus/prometheus.yml"  # the file the container starts with (its app.yml ``command``)
+PROMTOOL = ("promtool", "check", "config", PROM_CONFIG)
+PROMTOOL_TIMEOUT_S = 30
+_FILE = re.compile(r"observe_([a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?)\.(?:yml|cred)")
+
+
+def secret_name(target_id: str) -> str:
+    """Return the SecretStore name of a target's credential."""
+    return f"{SECRET_PREFIX}{target_id}"
+
+
+def _target_ids(rt: Any) -> set[str]:
+    """Return the target ids that have a scrape or credential file in Prometheus's files root."""
+    scrape = rt.paths.stacks / APP / "files" / "scrape"
+    if not scrape.is_dir():
+        return set()
+    ids = set()
+    for path in scrape.iterdir():
+        if (match := _FILE.fullmatch(path.name)) and path.is_file() and not path.is_symlink():
+            ids.add(match.group(1))
+    return ids
+
+
+def _remove_target(ctx: Any, target_id: str) -> bool:
+    """Remove a target's scrape file (it names the credential) and its credential; return whether either existed."""
+    gone = ctx.files.remove("stack", obs.observe_scrape_file(target_id))
+    return ctx.files.remove("stack", obs.observe_cred_file(target_id)) or gone
+
+
+def _remove_files(rt: Any) -> bool:
+    """Remove every observe file without a context (Prometheus is gone); a plain unlink, never a symlink.
+
+    The names are also dropped from the stack's ``.hook-files`` list, the bookkeeping ``ctx.files.remove``
+    would have updated, so a later render does not remember files that no longer exist.
+    """
+    scrape = rt.paths.stacks / APP / "files" / "scrape"
+    if not scrape.is_dir():
+        return False
+    names = []
+    for target in scrape.iterdir():
+        if _FILE.fullmatch(target.name) and target.is_file() and not target.is_symlink():
+            target.unlink()
+            names.append(f"scrape/{target.name}")
+    if names:
+        from stackhull.core.atomic import atomic_write
+
+        side = rt.paths.stacks / APP / ".hook-files"
+        try:
+            have = set(side.read_text(encoding="utf-8").splitlines())
+        except FileNotFoundError:
+            have = set()
+        left = have - set(names)
+        if left != have:
+            atomic_write(side, ("\n".join(sorted(left)) + "\n" if left else "").encode(), 0o600)
+    return bool(names)
+
+
+def promtool_verdict(rt: Any) -> bool | None:
+    """Run ``promtool check config`` in the Prometheus container: ``True`` valid, ``False`` refused, ``None`` unknown.
+
+    ``None`` covers a stopped or missing container, a failed exec and any exit code but 0 and 1 (promtool's own
+    success and failure codes), such as 126/127 from an image without promtool. Its output is never logged: a
+    refusal can quote the config.
+    """
+    try:
+        res = rt.docker.exec(naming.container(APP), list(PROMTOOL), timeout=PROMTOOL_TIMEOUT_S)
+    except Exception as exc:  # DockerError, DockerUnavailable, a timeout: promtool cannot judge now
+        log.info("promtool check not run: %s", type(exc).__name__)
+        return None
+    if res.exit_code == 0:
+        return True
+    if res.exit_code == 1:
+        return False
+    return None
+
+
+def _desired(rt: Any, installed: set[str]) -> dict[str, tuple[str | None, str]]:
+    """Return ``{target id: (credential or None, scrape text)}`` for every target that is to be scraped now.
+
+    A disabled target, a pve target while the pve-exporter is not installed, a target whose credential is
+    missing or one a header cannot hold, and one the builder refuses are left out (so their files go).
+    """
+    group = getattr(rt.settings, "observe", None)
+    want: dict[str, tuple[str | None, str]] = {}
+    for target in getattr(group, "targets", ()):
+        if not target.enabled or (target.kind == "pve" and PVE_APP not in installed):
+            continue
+        try:
+            value = None
+            if target.kind == "node" and target.auth != "none":
+                value = obs.credential(rt.secrets.get(secret_name(target.id)).reveal())
+            elif target.kind == "pve" and not rt.secrets.exists(secret_name(target.id)):
+                raise KeyError(target.id)  # no module in pve.yml without the token: no scrape either
+            text = obs.observe_scrape(target, group.scrape_interval_s)
+            if not obs.observe_scrape_ok(text, target.id):
+                raise ValueError("the scrape file did not read back")
+        except (OSError, ValueError, KeyError) as exc:  # the message never carries the value; one never stops the rest
+            log.warning("observe scrape not written for %s: %s", target.id, type(exc).__name__)
+            continue
+        want[target.id] = (value, text)
+    return want
+
+
+def _write(ctx: Any, target_id: str, value: str | None, text: str | bytes) -> bool:
+    """Write a target's credential (or remove it when there is none), then its scrape file; return whether either changed."""
+    cred = obs.observe_cred_file(target_id)
+    if value is None:
+        changed = ctx.files.remove("stack", cred)
+    else:
+        changed = ctx.files.write("stack", cred, value, secret=True)  # before the scrape file that names it
+    return ctx.files.write("stack", obs.observe_scrape_file(target_id), text) or changed
+
+
+def _restore(ctx: Any, target_id: str, old_cred: bytes | None, old_yml: bytes | None) -> None:
+    """Put a target's files back to the bytes they had before this sync (absent ones are removed)."""
+    if old_yml is None:
+        _remove_target(ctx, target_id)
+        return
+    if old_cred is None:
+        ctx.files.remove("stack", obs.observe_cred_file(target_id))
+    else:
+        ctx.files.write("stack", obs.observe_cred_file(target_id), old_cred, secret=True)
+    ctx.files.write("stack", obs.observe_scrape_file(target_id), old_yml)
+
+
+def sync_prometheus(rt: Any, ctx: Any) -> bool:
+    """Write every scraped target's files, remove the others', guard each change; return whether a file changed."""
+    want = _desired(rt, set(records.installed_apps(rt.db)))
+    changed = False
+    for target_id in sorted(_target_ids(rt) - set(want)):  # disabled, removed, secretless or refused
+        changed = _remove_target(ctx, target_id) or changed
+    for target_id, (value, text) in want.items():
+        old_cred = ctx.files.read("stack", obs.observe_cred_file(target_id))
+        old_yml = ctx.files.read("stack", obs.observe_scrape_file(target_id))
+        new_cred = None if value is None else value.encode()
+        if old_cred == new_cred and old_yml == text.encode():
+            _write(ctx, target_id, value, text)  # a no-op that keeps both names in ``.hook-files``
+            continue
+        _write(ctx, target_id, value, text)
+        if promtool_verdict(rt) is False:
+            _restore(ctx, target_id, old_cred, old_yml)
+            if promtool_verdict(rt) is False:  # it fails without this target's change too: not this file's fault
+                _write(ctx, target_id, value, text)
+                log.warning("observe scrape for %s written; the Prometheus config fails without it too", target_id)
+            else:
+                log.warning("observe scrape not written for %s: promtool refused the config", target_id)
+                continue
+        changed = True
+    if changed:
+        obs.restart_if_running(ctx)
+    return changed
+
+
+def run(jctx: Any) -> bool:
+    """Sync the observe targets section by section, each under its own app lock; return whether a file changed.
+
+    Sections run one after the other and never nest (``app:grafana`` -> ``app:prometheus`` -> ``app:pve-exporter``).
+    Only the Prometheus section exists yet: the alert rules (Grafana) and ``pve.yml`` (pve-exporter) are added
+    in their own sections, before and after it.
+    """
+    changed = False
+    # EXTENSION POINT (Grafana alert rules): a ``_section(jctx, "grafana", sync_grafana)`` call goes here.
+    changed = _section(jctx, APP, _run_prometheus) or changed
+    # EXTENSION POINT (pve-exporter ``pve.yml``): a ``_section(jctx, PVE_APP, sync_pve_exporter)`` call goes here.
+    return changed
+
+
+def _section(jctx: Any, app_id: str, fn: Any) -> bool:
+    """Run ``fn(jctx)`` under ``app:<app_id>`` (kept when held, else taken, bounded); busy or out of order skips."""
+    rt = jctx.runtime
+    lock = f"app:{app_id}"
+    if lock in locks.held():
+        return fn(jctx)
+    stack = ExitStack()
+    try:
+        stack.enter_context(locks.acquire(lock, timeout=LOCK_WAIT_S, owner="links.observe_sync", paths=rt.paths))
+    except (locks.LockBusy, locks.LockOrderError) as exc:
+        log.info("observe targets not synced now (%s); the next links sync repairs it", exc)
+        if callable(line := getattr(jctx, "log", None)):
+            line(f"observe targets skipped: {lock} is busy or out of order; the next links sync repairs it")
+        return False
+    with stack:
+        return fn(jctx)
+
+
+def _run_prometheus(jctx: Any) -> bool:
+    """Sync the scrape files when Prometheus is installed; remove them (and build no context) when it is not."""
+    from stackhull.lifecycle.hookctx import build_context  # hookctx imports the link tree
+
+    rt = jctx.runtime
+    if APP not in records.installed_apps(rt.db):
+        return _remove_files(rt)
+    ctx = build_context(jctx, APP, mode="reconcile")
+    ctx.arm(60.0)  # the clock docker.restart reads; an unarmed context has no deadline
+    try:
+        return sync_prometheus(rt, ctx)
+    finally:
+        ctx.revoke()

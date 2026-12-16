@@ -570,7 +570,7 @@ def sync(ctx: Any, scope: dict[str, Any] | None = None, *, force_secrets: bool =
 
 
 def _sync_daemon(ctx: Any) -> None:
-    """Keep Prometheus's scrapes (the daemon and a hub's fleet) current after every sync; a failure never fails it."""
+    """Keep Prometheus's scrapes (the daemon, a hub's fleet, observe targets) current after every sync; never fails it."""
     try:
         from stackhull.links import daemon_scrape  # it imports the hook context
 
@@ -589,6 +589,15 @@ def _sync_daemon(ctx: Any) -> None:
         if type(exc).__name__ == "JobCancelled":
             raise
         ctx.log(f"federation scrape not synced: {type(exc).__name__}")
+    try:
+        from stackhull.lifecycle import observe_sync  # it imports the hook context too
+
+        if observe_sync.run(ctx):
+            ctx.log("observe target scrape files synced (Prometheus restarts when they changed)")
+    except Exception as exc:
+        if type(exc).__name__ == "JobCancelled":
+            raise
+        ctx.log(f"observe targets not synced: {type(exc).__name__}")
 
 
 def _clear_degraded(rt: Any, scope: dict[str, Any], errored: set[str]) -> None:
