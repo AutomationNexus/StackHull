@@ -151,14 +151,15 @@ def _meta(row: Any) -> SecretMeta:
                       verified)
 
 
-# A stamped delete's check and removal never interleave with a write in this process. Take it outside any
-# db.transaction(): a holder waiting on the database while another thread waits here stalls for busy_timeout.
+# Serialises writes and deletes between threads of this process. Take it outside any db.transaction(): a holder
+# waiting on the database while another thread waits here stalls for busy_timeout. Between processes, every file
+# change happens inside a BEGIN IMMEDIATE transaction, so the database's write lock orders them.
 _WRITE_LOCK = threading.RLock()
 
 
-def _stamp(st: os.stat_result) -> str:
-    """Return a write's identity: inode and mtime, never the value or its length."""
-    return f"{st.st_ino}:{st.st_mtime_ns}"
+def _new_write_id() -> str:
+    """Return a random, value-free identity for one write (its stamp)."""
+    return secrets.token_hex(16)
 
 
 def _register(name: str, value: str) -> None:
@@ -193,7 +194,7 @@ class SecretStore:
 
         ``source`` and ``in_use`` say who wrote the value and whether it is known to be the
         app's live credential; the default is an operator-entered value the app was given. The stamp (see
-        ``stamp``) is taken from the written file itself, so it names this write even when another one follows.
+        ``stamp``) is a random id stored with this write only, so it names this write even when another one follows.
         """
         path = self._path(name)
         if kind not in KINDS:
@@ -210,29 +211,38 @@ class SecretStore:
 
     def _write(self, path: Path, name: str, value: str, kind: str, owner_app: str | None, source: str,
                in_use: bool | None) -> str:  # fmt: skip
-        try:
-            previous = path.read_bytes()
-        except FileNotFoundError:
-            previous = None
-        written = atomic_write(path, value.encode("utf-8"))
-        try:
+        write_id = _new_write_id()
+        written: list[bytes | None] = []  # the value the file held before this write, once it was replaced
+
+        def undo() -> None:  # the row did not commit: restore the old value on a rotation, else remove
+            if written:
+                if written[0] is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    atomic_write(path, written[0])
+
+        # The file changes under the database write lock (see _WRITE_LOCK); undo also covers a failed COMMIT.
+        with self._db.transaction(undo=undo) as conn:
+            try:
+                previous = path.read_bytes()
+            except FileNotFoundError:
+                previous = None
+            atomic_write(path, value.encode("utf-8"))
+            written.append(previous)
             now = now_iso()
-            with self._db.transaction() as conn:
+            try:
                 conn.execute(
-                    "INSERT INTO secrets_index(name, kind, owner_app, created_at, source, in_use) "
-                    "VALUES (?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET "
+                    "INSERT INTO secrets_index(name, kind, owner_app, created_at, source, in_use, write_id) "
+                    "VALUES (?,?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET "
                     "kind=excluded.kind, owner_app=excluded.owner_app, rotated_at=?, "
-                    "source=excluded.source, in_use=excluded.in_use, verified_at=NULL",
-                    (name, kind, owner_app, now, source, _flag(in_use), now),
+                    "source=excluded.source, in_use=excluded.in_use, verified_at=NULL, write_id=excluded.write_id",
+                    (name, kind, owner_app, now, source, _flag(in_use), write_id, now),
                 )
-        except BaseException:
-            # Undo the file write: restore the old value on a rotation, else remove.
-            if previous is None:
-                path.unlink(missing_ok=True)
-            else:
-                atomic_write(path, previous)
-            raise
-        return _stamp(written)
+            except BaseException:  # undo now: a caller of a nested call may catch this and still commit
+                undo()
+                written.clear()
+                raise
+        return write_id
 
     def get(self, name: str) -> Secret:
         """Read a secret, tightening a file that is wider than 0600."""
@@ -254,32 +264,55 @@ class SecretStore:
         return self._path(name).is_file()
 
     def stamp(self, name: str) -> str | None:
-        """Return a value-free identity of the stored file (inode and mtime), or None when there is none.
+        """Return the value-free identity of the stored write (what ``set`` returned), or None when there is none.
 
-        Every ``set`` writes a new file and renames it into place, so a later write of the same name gets a new
-        stamp. It says nothing about the value, not even its length, and is safe to keep in job params.
+        Every ``set`` stores a new random id, so a later write of the same name gets a new stamp. It says nothing
+        about the value, not even its length, and is safe to keep in job params.
         """
-        try:
-            return _stamp(self._path(name).stat())
-        except FileNotFoundError:
+        path = self._path(name)
+        row = self._db.connection().execute("SELECT write_id FROM secrets_index WHERE name=?", (name,)).fetchone()
+        if row is None or row[0] is None or not path.is_file():
             return None
+        return str(row[0])
 
     def delete(self, name: str, *, stamp: str | None = None) -> bool:
         """Remove the index row first, then the file; return whether anything existed.
 
         With ``stamp`` (what ``set`` returned), only that write is removed: a value written since (another request
-        storing the same name) is kept and False is returned. The check and the removal hold the store's write
-        lock, so no ``set`` in this process lands between them.
+        storing the same name, in this or another process) is kept and False is returned. The check, the row and
+        the file change in one database transaction, so no ``set`` from any process lands between them. The file
+        is first moved aside under a dot name; it is removed once the COMMIT succeeded and put back if it failed.
         """
         path = self._path(name)
-        with _WRITE_LOCK:
-            if stamp is not None and self.stamp(name) != stamp:
-                return False
-            with self._db.transaction() as conn:
-                gone = conn.execute("DELETE FROM secrets_index WHERE name=?", (name,)).rowcount
-            existed = path.exists()
-            path.unlink(missing_ok=True)
+        buried: list[Path] = []
+
+        def undo() -> None:
+            for tomb in buried:
+                os.replace(tomb, path)
+
+        def drop() -> None:
+            for tomb in buried:
+                tomb.unlink(missing_ok=True)
+
+        with _WRITE_LOCK, self._db.transaction(undo=undo, after_commit=drop) as conn:
+            if stamp is not None:
+                if not conn.execute("DELETE FROM secrets_index WHERE name=? AND write_id=?", (name, stamp)).rowcount:
+                    return False
+                self._bury(path, buried)
+                return True
+            gone = conn.execute("DELETE FROM secrets_index WHERE name=?", (name,)).rowcount
+            existed = self._bury(path, buried)
         return bool(gone or existed)
+
+    def _bury(self, path: Path, buried: list[Path]) -> bool:
+        """Move a secret file aside to a dot name (ignored by ``verify``); return whether there was one."""
+        tomb = path.with_name(f".{path.name}.del-{secrets.token_hex(8)}")
+        try:
+            os.replace(path, tomb)
+        except FileNotFoundError:
+            return False
+        buried.append(tomb)
+        return True
 
     def generate(
         self, name: str, *, kind: str, owner_app: str | None = None, nbytes: int = 32

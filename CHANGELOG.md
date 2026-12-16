@@ -18,6 +18,9 @@ All notable changes to StackHull are documented here. The format follows
 - An install refused because the edge cannot come up deletes only the one-shot inputs its own request
   stored: the job carries a value-free identity of each stored file, so a value another request stored
   under the same name since is kept.
+- That identity is now a random id stored with each secret write (database migration 2210), and the
+  check and the removal happen in one database transaction, so two writes in the same instant or a
+  write from another StackHull process can no longer be mistaken for each other.
 - The error of a failed edge (Traefik) bring-up is shown in the install refusal with known secret
   values and credential shapes masked, on one line and clipped to 240 characters.
 

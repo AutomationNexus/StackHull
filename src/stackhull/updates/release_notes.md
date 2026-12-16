@@ -6,7 +6,7 @@ run. One `## X.Y.Z` heading per release, newest first. The full notes are in the
 
 ## 1.9.1
 
-- Fixed: an install refused because the edge cannot come up deletes only the one-shot inputs its own request stored, so a value another request stored under the same name since is kept.
+- Fixed: an install refused because the edge cannot come up deletes only the one-shot inputs its own request stored, so a value another request stored under the same name since is kept, even when both were stored in the same instant or by another StackHull process.
 - Fixed: a failed edge (Traefik) bring-up error is shown in the install refusal with secret values and credential shapes masked, on one line and clipped to 240 characters.
 - Changed: current minimum versions for the main Python dependencies (FastAPI, Uvicorn, Pydantic, PyYAML, argon2-cffi, cryptography) and a refreshed host dependency lock.
 
