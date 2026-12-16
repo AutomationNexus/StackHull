@@ -18,8 +18,8 @@ export function logFileText(lines: readonly Pick<LogEntry, 'text'>[]): string {
 }
 
 /** Save `text` as `name` through a blob: URL and a click on an `<a download>`; the URL is revoked after. */
-export function downloadText(name: string, text: string): void {
-  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
+export function downloadText(name: string, text: string, type = 'text/plain;charset=utf-8'): void {
+  const blob = new Blob([text], { type })
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url

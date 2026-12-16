@@ -6,6 +6,15 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- External routes can be imported from and exported to a file. `hull routes import FILE`
+  (`--update-existing`, `--dry-run`, `--yes`) reads a StackHull routes file or a Traefik dynamic YAML,
+  shows a preview and writes only after you confirm; `hull routes export [FILE]` writes the current
+  routes. The API gains `POST /api/edge/external-routes/import` (the write needs a recent re-auth and
+  queues one edge apply) and `GET /api/edge/external-routes/export`. Traefik middlewares, paths, TLS
+  options and env templates are not carried.
+
 ## [1.8.0] - 2026-12-15
 
 ### Added

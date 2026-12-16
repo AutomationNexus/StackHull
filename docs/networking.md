@@ -38,6 +38,18 @@ What it is responsible for:
   only loopback, the core gateways and `hull-observe` may read; Prometheus scrapes it for the edge dashboard.
   The optional Traefik dashboard is served on `<dashboard host>.<domain>` behind the StackHull SSO login.
 
+**The edge comes with the first routed app.** Installing an app (or a stack member) that lands on `domain`
+exposure, with `edge.domain` set, checks the edge first. When Traefik is not installed or is stopped, the job
+installs or starts it as its own first step (`install edge (Traefik)`), under the edge's lock set, which is
+released before the app's own locks are taken. When the edge cannot come up (ports 80/443 held by another
+program, a Traefik that does not answer `/ping`, or a failed bring-up) the install stops before it writes
+anything and names the reason; `hull edge repair` (or Settings > Domain & certs) fixes the edge, or the app
+can go on `lan` instead. The install preview shows this as its `edge` block, and the install dialogs show it as
+an **Edge (Traefik)** line: *Running*, *Will be installed and started with this app*, or *Not running* with the
+reason, a **Repair edge** button and **Install on LAN instead**. `hull edge status` shows where the edge stands,
+and the `edge.running` doctor check fails while something is routed and the edge is not serving. An app on
+`lan` or `internal` exposure never touches the edge.
+
 **Why Traefik, and not a lighter proxy.** Traefik's footprint is one Go container: about 73 MiB resident on
 a production host serving a panel, around 30 hosts and three mail listeners (image about 183 MiB unpacked).
 The lighter candidates each lose something StackHull relies on: Caddy has no built-in L4 TCP routing — SNI
@@ -704,6 +716,46 @@ sudo hull routes remove nas
 - Editing a route the migration imported makes it yours: a migration rollback no longer removes it.
 - A migration from v1 imports v1 Traefik's file-provider routes it can map, with `--auth none` as in v1; see
   [migration-from-v1.md](migration-from-v1.md).
+
+### Import and export
+
+`hull routes import FILE` (or Settings > External routes, or `POST /api/edge/external-routes/import`) adds
+many routes at once. It shows a preview first (`create`, `update`, `unchanged`, `skip` with the reason, or
+`conflict` with the owner of the host) and writes nothing until you confirm; the write needs a recent re-auth
+and queues one edge apply. Every route goes through the same checks as `hull routes add`. Existing routes are
+skipped unless you pass `--update-existing`. The file is at most 256 KiB and 500 routes. `hull routes export`
+writes the current routes in the first format below, and importing that file back reports every stored route
+as `unchanged`; a stored route whose host now conflicts with the panel, an app or a group shows `conflict`,
+and stored data that is no longer valid shows `skip` with the reason.
+
+```yaml
+# StackHull routes file (version: 1)
+version: 1
+routes:
+  - host: nas                        # one label under edge.domain
+    backend_url: http://192.0.2.5:5000
+    tls_verify: true                 # optional, default true
+    auth: sso                        # optional, sso (default) or none
+    enabled: true                    # optional, default true
+```
+
+```yaml
+# Traefik dynamic file
+http:
+  routers:
+    nas:
+      rule: Host(`nas.example.com`)
+      service: nas
+  services:
+    nas:
+      loadBalancer:
+        servers:
+          - url: http://192.0.2.5:5000
+```
+
+A Traefik file is mapped route by route; its routes default to `auth: sso`. Traefik middlewares, paths,
+TLS options and `{{ env }}` templates are not carried: a router that depends on them is skipped with a
+reason. The edge only serves routes StackHull writes, so a Traefik file is never copied into it as it is.
 
 ### The panel behind a reverse proxy
 

@@ -1,8 +1,8 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { res, sent, stubFetch } from '../test/helpers'
+import { held, res, sent, stubEventSource, stubFetch } from '../test/helpers'
 import { Where } from '../test/render'
 import { InstallDialog } from './InstallDialog'
 
@@ -431,4 +431,220 @@ test('moving an own-login-only app from its domain to a LAN port swaps the domai
   await userEvent.selectOptions(screen.getByLabelText('Exposure'), 'lan')
   expect(screen.queryByText(DOMAIN_VISITOR)).toBeNull()
   expect(screen.getByText(FIRST_VISITOR)).toBeInTheDocument()
+})
+
+// -- the edge (Traefik) the install goes behind ------------------------------------------------------------------
+
+const PING = 'Traefik is running but its health check (/ping) does not answer'
+const PORTS = 'the edge ports are taken: 443 is in use by nginx'
+const edgeOf = (over: Record<string, unknown> = {}) => ({ needed: true, state: 'running', action: 'none', reason: null, ...over })
+/** An app that lands on the domain, and may be put on a LAN port instead. */
+const onDomain = { exposure: { mode: 'domain', allowed: ['domain', 'lan'], url: 'https://plex.example.com' } }
+const PREVIEW = '/api/apps/plex/install/preview'
+
+test('a running edge reads Running, offers nothing to repair, and Confirm stays on', () => {
+  show({ ...onDomain, edge: edgeOf() })
+  expect(screen.getByText('Edge (Traefik)')).toBeInTheDocument()
+  expect(screen.getByText('Running')).toHaveClass('badge')
+  expect(screen.queryByRole('button', { name: 'Repair edge' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Install on LAN instead' })).toBeNull()
+  expect(confirmInstall()).toBeEnabled()
+})
+
+test.each(['absent', 'stopped'])('a %s edge is said to come with this app, and Confirm stays on', (state) => {
+  show({ ...onDomain, edge: edgeOf({ state, action: state === 'absent' ? 'install' : 'start', reason: 'Traefik is not installed' }) })
+  expect(screen.getByText('Will be installed and started with this app')).toBeInTheDocument()
+  expect(screen.queryByText(/Not running/)).toBeNull() // the reason is for an edge that cannot come up
+  expect(screen.queryByRole('button', { name: 'Repair edge' })).toBeNull()
+  expect(confirmInstall()).toBeEnabled()
+})
+
+test('an app that stays off the edge shows no edge line', () => {
+  show({ ...onDomain, edge: edgeOf({ needed: false, state: 'not_needed' }) })
+  expect(screen.queryByText('Edge (Traefik)')).toBeNull()
+  expect(confirmInstall()).toBeEnabled()
+})
+
+test('a host with no domain keeps the Needs a domain flow and shows no edge line', () => {
+  showRouted({
+    ...noDomain({ mode: 'domain', allowed: ['domain'], needs_domain: true }),
+    edge: edgeOf({ state: 'not_needed', action: 'none', reason: 'edge.domain is not set' }),
+  })
+  expect(screen.queryByText('Edge (Traefik)')).toBeNull()
+  expect(confirmInstall()).toBeDisabled()
+  expect(confirmInstall()).toHaveAccessibleDescription(/^Needs a domain/)
+})
+
+test.each([
+  ['unhealthy', { state: 'unhealthy', action: 'repair', reason: PING }, PING],
+  ['held ports', { state: 'absent', action: 'repair', reason: PORTS }, PORTS],
+])('an edge that cannot come up (%s) says why, offers both ways out and turns Confirm off', async (_n, over, why) => {
+  const f = stubFetch({ 'POST /api/apps/plex/install': res({ job_id: 1 }, 202) })
+  show({ ...onDomain, edge: edgeOf(over) })
+  expect(screen.getByText(`Not running: ${why}`)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Repair edge' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Install on LAN instead' })).toBeEnabled()
+  expect(confirmInstall()).toBeDisabled()
+  expect(confirmInstall()).toHaveAccessibleDescription(`Not running: ${why}`)
+  await userEvent.click(confirmInstall())
+  expect(sent(f, 'POST /api/apps/plex/install')).toBeUndefined()
+})
+
+test('a broken edge with no reason still says it is not running', () => {
+  show({ ...onDomain, edge: edgeOf({ state: 'unhealthy', action: 'repair', reason: null }) })
+  expect(screen.getByText('Not running')).toBeInTheDocument()
+})
+
+test('Repair edge queues the repair, follows its job, then reads the preview again and lifts the block', async () => {
+  const ES = stubEventSource()
+  let reads = 0
+  const f = stubFetch({
+    'POST /api/edge/repair': res({ job_id: 31 }, 202),
+    [`POST ${PREVIEW}`]: () => { reads += 1; return res({ ...preview, ...onDomain, edge: edgeOf() }) },
+  })
+  show({ ...onDomain, edge: edgeOf({ state: 'unhealthy', action: 'repair', reason: PING }) })
+  await userEvent.click(screen.getByRole('button', { name: 'Repair edge' }))
+  expect(sent(f, 'POST /api/edge/repair')).toBeDefined()
+  expect(await screen.findByRole('region', { name: 'Job 31' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Repair edge' })).toHaveAttribute('aria-busy', 'true')
+  expect(reads).toBe(0) // the edge is read again when the job has ended, not before
+  act(() => ES.instances[0].emit({ type: 'status', status: 'succeeded' }))
+  expect(await screen.findByText('Running')).toBeInTheDocument()
+  expect(reads).toBe(1)
+  expect(sent(f, `POST ${PREVIEW}`)).toBeDefined() // no exposure was chosen, so none is asked about
+  expect(screen.queryByRole('button', { name: 'Repair edge' })).toBeNull()
+  expect(screen.getByRole('region', { name: 'Job 31' })).toHaveTextContent('Finished successfully.')
+  expect(confirmInstall()).toBeEnabled()
+})
+
+test('a repair that fails leaves the edge as it was, with the job result, and Repair edge can be tried again', async () => {
+  const ES = stubEventSource()
+  stubFetch({
+    'POST /api/edge/repair': res({ job_id: 32 }, 202),
+    [`POST ${PREVIEW}`]: res({ ...preview, ...onDomain, edge: edgeOf({ state: 'unhealthy', action: 'repair', reason: PING }) }),
+  })
+  show({ ...onDomain, edge: edgeOf({ state: 'unhealthy', action: 'repair', reason: PING }) })
+  await userEvent.click(screen.getByRole('button', { name: 'Repair edge' }))
+  await screen.findByRole('region', { name: 'Job 32' })
+  act(() => ES.instances[0].emit({ type: 'status', status: 'failed' }))
+  expect(await screen.findByText('Job failed.')).toBeInTheDocument()
+  expect(screen.getByText(`Not running: ${PING}`)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Repair edge' })).toBeEnabled()
+  expect(confirmInstall()).toBeDisabled()
+})
+
+test('a repair the API refuses shows its message and leaves both buttons usable', async () => {
+  stubFetch({ 'POST /api/edge/repair': res({ code: 'conflict', message: 'edge.domain is not set, so there is no edge to repair' }, 409) })
+  show({ ...onDomain, edge: edgeOf({ state: 'unhealthy', action: 'repair', reason: PING }) })
+  await userEvent.click(screen.getByRole('button', { name: 'Repair edge' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('edge.domain is not set')
+  expect(screen.getByRole('button', { name: 'Repair edge' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Install on LAN instead' })).toBeEnabled()
+})
+
+test('Install on LAN instead chooses the LAN exposure, reads the edge for it and sends it with the install', async () => {
+  const f = stubFetch({
+    [`POST ${PREVIEW}?exposure=lan`]: res({ ...preview, edge: edgeOf({ needed: false, state: 'not_needed' }) }),
+    'POST /api/apps/plex/install': res({ job_id: 33 }, 202),
+  })
+  const { onStarted } = show({ ...onDomain, missing_requires: [], edge: edgeOf({ state: 'unhealthy', action: 'repair', reason: PING }) })
+  await userEvent.click(screen.getByRole('button', { name: 'Install on LAN instead' }))
+  expect(sent(f, `POST ${PREVIEW}?exposure=lan`)).toBeDefined()
+  expect(await screen.findByRole('button', { name: 'Confirm install' })).toBeEnabled()
+  expect(screen.queryByText('Edge (Traefik)')).toBeNull()
+  expect(screen.getByText('lan (chosen under Advanced)')).toBeInTheDocument()
+  await userEvent.click(screen.getByText('Advanced')) // the Advanced select follows the shortcut
+  expect(screen.getByLabelText('Exposure')).toHaveValue('lan')
+  await userEvent.click(confirmInstall())
+  expect(JSON.parse(sent(f, 'POST /api/apps/plex/install')?.body as string)).toEqual({ with_requires: false, exposure: 'lan' })
+  expect(onStarted).toHaveBeenCalledWith(33)
+})
+
+test('Install on LAN instead is not offered when the app has no LAN port, or is already on one', () => {
+  show({ exposure: { mode: 'domain', allowed: ['domain'], url: '' }, edge: edgeOf({ state: 'unhealthy', action: 'repair', reason: PING }) })
+  expect(screen.getByRole('button', { name: 'Repair edge' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Install on LAN instead' })).toBeNull()
+})
+
+test('a LAN app that still needs the edge (a TCP route) can be repaired, not moved to the LAN it is already on', () => {
+  show({ exposure: { mode: 'lan', allowed: ['lan', 'domain'], url: 'http://host:25' }, edge: edgeOf({ state: 'unhealthy', action: 'repair', reason: PING }) })
+  expect(screen.getByRole('button', { name: 'Repair edge' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Install on LAN instead' })).toBeNull()
+  expect(confirmInstall()).toBeDisabled()
+})
+
+test('changing the exposure reads the preview again for it, and the edge line follows each answer', async () => {
+  const f = stubFetch({
+    [`POST ${PREVIEW}?exposure=domain`]: res({ ...preview, edge: edgeOf({ state: 'absent', action: 'install', reason: 'Traefik is not installed' }) }),
+    [`POST ${PREVIEW}?exposure=lan`]: res({ ...preview, edge: edgeOf({ needed: false, state: 'not_needed' }) }),
+  })
+  show({ exposure: { mode: 'lan', allowed: ['lan', 'domain'], url: 'http://host:32400' }, edge: edgeOf({ needed: false, state: 'not_needed' }) })
+  expect(screen.queryByText('Edge (Traefik)')).toBeNull()
+  await userEvent.click(screen.getByText('Advanced'))
+  await userEvent.selectOptions(screen.getByLabelText('Exposure'), 'domain')
+  expect(await screen.findByText('Will be installed and started with this app')).toBeInTheDocument()
+  expect(sent(f, `POST ${PREVIEW}?exposure=domain`)).toBeDefined()
+  await userEvent.selectOptions(screen.getByLabelText('Exposure'), 'lan') // back to the one the preview started on
+  await act(async () => undefined)
+  expect(sent(f, `POST ${PREVIEW}?exposure=lan`)).toBeDefined()
+  expect(screen.queryByText('Edge (Traefik)')).toBeNull()
+})
+
+test('picking the domain on a broken edge turns Confirm off, and going back to the LAN turns it on again', async () => {
+  stubFetch({
+    [`POST ${PREVIEW}?exposure=domain`]: res({ ...preview, edge: edgeOf({ state: 'unhealthy', action: 'repair', reason: PING }) }),
+    [`POST ${PREVIEW}?exposure=lan`]: res({ ...preview, edge: edgeOf({ needed: false, state: 'not_needed' }) }),
+  })
+  show({ exposure: { mode: 'lan', allowed: ['lan', 'domain'], url: 'http://host:32400' }, edge: edgeOf({ needed: false, state: 'not_needed' }) })
+  await userEvent.click(screen.getByText('Advanced'))
+  await userEvent.selectOptions(screen.getByLabelText('Exposure'), 'domain')
+  expect(await screen.findByText(`Not running: ${PING}`)).toBeInTheDocument()
+  expect(confirmInstall()).toBeDisabled()
+  await userEvent.selectOptions(screen.getByLabelText('Exposure'), 'lan')
+  await vi.waitFor(() => expect(confirmInstall()).toBeEnabled())
+  expect(screen.queryByText(/Not running/)).toBeNull()
+})
+
+test('a changed choice other than the exposure reads nothing again', async () => {
+  const f = stubFetch({ 'GET /api/apps/plex/options': gpuOptions })
+  show({ ...choice, edge: edgeOf({ needed: false, state: 'not_needed' }) })
+  await userEvent.click(screen.getByText('Advanced'))
+  await userEvent.selectOptions(await screen.findByLabelText('GPU'), 'dri')
+  expect(sent(f, `POST ${PREVIEW}`)).toBeUndefined()
+  expect(f.mock.calls.some((c) => String(c[0]).startsWith(PREVIEW))).toBe(false)
+})
+
+test('a preview read that fails shows no edge line, so the install itself decides', async () => {
+  const f = stubFetch({}) // the preview answers 404
+  show({ ...onDomain, edge: edgeOf({ state: 'unhealthy', action: 'repair', reason: PING }) })
+  expect(confirmInstall()).toBeDisabled()
+  await userEvent.click(screen.getByText('Advanced'))
+  await userEvent.selectOptions(screen.getByLabelText('Exposure'), 'lan')
+  await vi.waitFor(() => expect(screen.queryByText('Edge (Traefik)')).toBeNull())
+  expect(sent(f, `POST ${PREVIEW}?exposure=lan`)).toBeDefined()
+  expect(confirmInstall()).toBeEnabled()
+})
+
+test('a read that a newer choice has overtaken is dropped when it answers last', async () => {
+  const slow = held(res({ ...preview, edge: edgeOf({ state: 'unhealthy', action: 'repair', reason: PING }) }))
+  stubFetch({
+    [`POST ${PREVIEW}?exposure=domain`]: slow.route,
+    [`POST ${PREVIEW}?exposure=lan`]: res({ ...preview, edge: edgeOf({ needed: false, state: 'not_needed' }) }),
+  })
+  show({ exposure: { mode: 'lan', allowed: ['lan', 'domain'], url: 'http://host:32400' }, edge: edgeOf({ needed: false, state: 'not_needed' }) })
+  await userEvent.click(screen.getByText('Advanced'))
+  await userEvent.selectOptions(screen.getByLabelText('Exposure'), 'domain')
+  await userEvent.selectOptions(screen.getByLabelText('Exposure'), 'lan')
+  await slow.answer()
+  expect(screen.queryByText(/Not running/)).toBeNull()
+  expect(confirmInstall()).toBeEnabled()
+})
+
+test('a daemon with no edge block shows no edge line and reads nothing when the exposure changes', async () => {
+  const f = stubFetch({})
+  show({ ...onDomain })
+  await userEvent.click(screen.getByText('Advanced'))
+  await userEvent.selectOptions(screen.getByLabelText('Exposure'), 'lan')
+  expect(screen.queryByText('Edge (Traefik)')).toBeNull()
+  expect(f.mock.calls.some((c) => String(c[0]).startsWith(PREVIEW))).toBe(false)
 })

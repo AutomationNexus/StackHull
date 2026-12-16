@@ -68,3 +68,9 @@
 .guardrails > li { padding: var(--sp-3); border: 1px solid var(--edge); border-radius: var(--r-sm); background: var(--bg-inset); }
 .guardrails p { margin: var(--sp-1) 0 0; }
 .guardrails [role="note"] { color: var(--status-warn-text); }
+
+/* The edge (Traefik) line of the install dialogs: its state, then the two ways out when it is not running. */
+.edge-line { display: grid; gap: var(--sp-2); }
+.edge-line [role="status"][data-tone] { padding: 0 var(--sp-2); border-radius: var(--r-sm); }
+.edge-line p { margin: 0; }
+.edge-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }

@@ -1,0 +1,7 @@
+usage: hull routes export [-h] [FILE]
+
+positional arguments:
+  FILE        write here (mode 0600) instead of to stdout
+
+options:
+  -h, --help  show this help message and exit

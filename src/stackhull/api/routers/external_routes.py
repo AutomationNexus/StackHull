@@ -10,16 +10,18 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from stackhull.api.auth import require_recent_reauth
 from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode, field_errors
 from stackhull.lifecycle import external_routes as ext
+from stackhull.lifecycle import external_routes_file as rfile
 
 router = APIRouter(prefix="/api/edge/external-routes")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
 Auth = Literal["sso", "none"]
+HostLabel = Annotated[str, Field(max_length=63)]  # one DNS label
 
 
 class ExternalRouteOut(BaseModel):
@@ -57,6 +59,40 @@ class ExternalRouteUpdate(BaseModel):
     tls_verify: bool | None = None
     auth: Auth | None = None
     enabled: bool | None = None
+
+
+class ExternalRoutesImport(BaseModel):
+    """``POST /import`` body: a routes file (StackHull or Traefik YAML); ``apply`` false only previews."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    content: str = Field(max_length=256 * 1024)
+    on_existing: Literal["skip", "update"] = "skip"
+    apply: bool = False
+    hosts: list[HostLabel] | None = Field(default=None, max_length=500)  # None: every importable row
+
+
+class ImportRowOut(BaseModel):
+    """One route of the file and what the import does (or did) with it."""
+
+    host: str
+    backend_url: str | None
+    tls_verify: bool
+    auth: Auth
+    enabled: bool
+    status: str
+    reason: str | None
+    owner: str | None
+    no_login: bool
+
+
+class ExternalRoutesImportOut(BaseModel):
+    """The rows; ``applied``, ``failed`` and ``counts`` are set only after an apply."""
+
+    rows: list[ImportRowOut]
+    applied: list[str] | None = None
+    failed: list[str] | None = None
+    counts: dict[str, int] | None = None
 
 
 def _out(rt: Any, r: ext.ExternalRoute, owners: dict[str, str]) -> dict[str, Any]:
@@ -121,3 +157,27 @@ def delete_external_route(host: str, rt: Runtime) -> Response:
     except ext.RouteNotFound:
         raise ApiError(ErrorCode.NOT_FOUND, "no such external route") from None
     return Response(status_code=204)
+
+
+@router.post("/import", response_model=ExternalRoutesImportOut)
+def import_external_routes(body: ExternalRoutesImport, rt: Runtime, request: Request) -> dict[str, Any]:
+    """Preview a routes file, or with ``apply`` write its importable rows (recent re-auth, one edge apply)."""
+    if body.apply:
+        require_recent_reauth(request)
+    try:
+        if body.apply:
+            res = rfile.apply(rt, body.content, body.hosts, body.on_existing)
+            return {"rows": [r.as_dict() for r in res.rows], "applied": res.applied, "failed": res.failed,
+                    "counts": res.counts}  # fmt: skip
+        rows = rfile.plan(rt, rfile.parse(body.content, rt.settings.edge.domain), body.on_existing)
+    except rfile.RoutesFileError as exc:  # its messages never carry the file's text
+        raise field_errors({"body.content": [str(exc)]}, "invalid routes file") from None
+    return {"rows": [r.as_dict() for r in rows]}
+
+
+@router.get("/export")
+def export_external_routes(rt: Runtime) -> Response:
+    """Download every route as a StackHull routes file."""
+    return Response(rfile.export(rt), media_type="application/yaml",
+                    headers={"Content-Disposition": "attachment; filename=external-routes.yml",
+                             "Cache-Control": "no-store"})  # fmt: skip
