@@ -323,6 +323,10 @@ def _construct(text: str) -> Any:
     loader = _SAFE_LOADER(text)
     try:
         return loader.get_single_data()
+    except yaml.YAMLError:
+        raise
+    except ValueError:  # a scalar the constructor cannot build, such as an integer past Python's digit limit
+        raise RoutesFileError("the file holds a value that cannot be read") from None
     finally:
         loader.dispose()
 

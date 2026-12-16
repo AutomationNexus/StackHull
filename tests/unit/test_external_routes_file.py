@@ -153,7 +153,7 @@ def test_the_stackhull_format_is_read_and_normalised():
     ({"host": "nas", "backend_url": "ftp://192.0.2.5"}, "backend: the backend URL scheme must be http or https"),
     ({"host": "nas"}, "backend: a backend URL is required"),
     ({"host": "a.b.example.com", "backend_url": "http://192.0.2.5"}, "host is not one label under example.com"),
-    ({"host": "nas.other.org", "backend_url": "http://192.0.2.5"}, "host is not one label under example.com"),
+    ({"host": "nas.other.example", "backend_url": "http://192.0.2.5"}, "host is not one label under example.com"),
     ({"host": "a_b", "backend_url": "http://192.0.2.5"}, "host is not one label under example.com"),
     ({"backend_url": "http://192.0.2.5"}, "the host is missing"),
     ({"host": False, "backend_url": "http://192.0.2.5"}, "quote the host: YAML reads it as bool"),
@@ -320,6 +320,11 @@ def test_both_loaders_refuse_the_same_files(loader, text, msg):
         parse(text, DOMAIN)
 
 
+def test_an_integer_past_the_digit_limit_is_refused(loader):
+    with pytest.raises(RoutesFileError, match="cannot be read"):
+        parse("version: " + "9" * 5000 + "\nroutes: []\n", DOMAIN)
+
+
 def test_both_loaders_read_the_same_routes(loader):
     got = by_ref(parse(TRAEFIK_FILE, DOMAIN))
     assert (got["router nas"].host, got["router nas"].backend_url) == ("nas", "http://192.0.2.5:5000")
@@ -353,11 +358,11 @@ def test_a_traefik_file_maps_plain_routers_and_reports_the_rest():
 
 
 def test_a_traefik_host_off_the_domain_or_without_a_domain_is_skipped():
-    text = ("http:\n  routers:\n    a: {rule: 'Host(`a.other.org`)', service: s}\n"
+    text = ("http:\n  routers:\n    a: {rule: 'Host(`a.other.example`)', service: s}\n"
             "    b: {rule: 'Host(`b`)', service: s}\n"
             "  services:\n    s: {loadBalancer: {servers: [{url: 'http://192.0.2.5'}]}}\n")  # fmt: skip
     got = by_ref(parse(text, DOMAIN))
-    assert (got["router a"].host, got["router a"].reason) == ("a.other.org", "host is not one label under example.com")
+    assert (got["router a"].host, got["router a"].reason) == ("a.other.example", "host is not one label under example.com")
     assert got["router b"].reason is None
     got = by_ref(parse(text, None))
     assert got["router a"].reason == "set the domain first" and got["router b"].reason is None
