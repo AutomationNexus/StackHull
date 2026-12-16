@@ -23,8 +23,11 @@ def _replace(src: Path, dst: Path) -> None:
             time.sleep(0.02 * (attempt + 1))
 
 
-def atomic_write(path: Path | str, data: bytes, mode: int = 0o600, *, owner: tuple[int, int] | None = None) -> None:
+def atomic_write(path: Path | str, data: bytes, mode: int = 0o600, *, owner: tuple[int, int] | None = None) -> os.stat_result:
     """Write ``data`` to ``path`` atomically; on failure the target is untouched.
+
+    Returns the written file's ``fstat``, taken before the rename: its inode and mtime are the file now at ``path``,
+    whatever another writer renames over it afterwards.
 
     ``owner`` (``uid, gid``) is set on the temp file before the rename, so the target never has another owner;
     it is ignored where the OS has no ``fchown``.
@@ -41,6 +44,7 @@ def atomic_write(path: Path | str, data: bytes, mode: int = 0o600, *, owner: tup
             if owner is not None and hasattr(os, "fchown"):
                 os.fchown(fd, *owner)
             os.fsync(fd)
+            written = os.fstat(fd)
         finally:
             os.close(fd)
         os.chmod(tmp, mode)
@@ -57,3 +61,4 @@ def atomic_write(path: Path | str, data: bytes, mode: int = 0o600, *, owner: tup
             os.fsync(dfd)
         finally:
             os.close(dfd)
+    return written

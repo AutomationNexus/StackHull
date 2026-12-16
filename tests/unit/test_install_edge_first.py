@@ -324,6 +324,7 @@ def test_an_api_install_refused_for_the_edge_deletes_the_one_shot_input_it_store
     row = rt.db.connection().execute("SELECT params_json FROM jobs WHERE id = ?", (r.json()["job_id"],)).fetchone()
     params = json.loads(row["params_json"])
     assert params["one_shot"] == ["claim"] and "synthetic-claim" not in row["params_json"]
+    assert set(params["one_shot_stamps"]) == {"claim"}  # value-free: the file identity, never the value
     rt.docker.add_container(TRAEFIK_MAIN, status="running")
     monkeypatch.setattr(edge, "_ports_held", lambda rt: None)
     monkeypatch.setattr(health, "http_get", lambda *a, **kw: None)  # Traefik runs but does not answer /ping
@@ -354,6 +355,44 @@ def test_a_refused_install_keeps_one_shot_inputs_while_another_install_of_the_ap
         "VALUES ('app.install', '{}', 'site', 'operator', 'queued', '2026-01-01T00:00:00Z', 'jobs/x.log')")
     install._drop_one_shots(ctx, {"app": "site", "one_shot": ["claim"]})
     assert rt.secrets.exists("site.claim")  # another install of the app may own the value now
+
+
+def test_a_refused_install_keeps_a_one_shot_value_stored_after_its_own(rt, tmp_path):
+    root = tmp_path / "routed2"
+    (root / "site").mkdir(parents=True)
+    (root / "site" / "app.yml").write_text(DOMAIN_APP.format(id="site", requires=[]) + f"secrets: {ONE_SHOT}\n",
+                                           encoding="utf-8")  # fmt: skip
+    rt.registry = Registry.load(root)
+    mine = rt.secrets.set("site.claim", "synthetic-mine-1", kind="token", owner_app="site")
+    theirs = rt.secrets.set("site.claim", "synthetic-their1", kind="token", owner_app="site")  # same length, before
+    ctx = RecCtx(rt)  # the second request's job row exists: the queued-job guard cannot see it
+    ctx.job_id = -5
+    install._drop_one_shots(ctx, {"app": "site", "one_shot": ["claim"], "one_shot_stamps": {"claim": mine}})
+    assert rt.secrets.get("site.claim").reveal() == "synthetic-their1"
+    assert not any("deleted the one-shot" in line for line in ctx.lines)
+    install._drop_one_shots(ctx, {"app": "site", "one_shot": ["claim"], "one_shot_stamps": {}})
+    assert rt.secrets.exists("site.claim")  # stamps recorded but none for this name: never deleted blind
+    install._drop_one_shots(ctx, {"app": "site", "one_shot": ["claim"], "one_shot_stamps": {"claim": theirs}})
+    assert not rt.secrets.exists("site.claim")  # its own write is still deleted
+
+
+def test_a_failed_bring_up_error_is_masked_and_clipped_in_the_refusal(rt, seen, monkeypatch):
+    from stackhull.core import redaction
+
+    redaction.register_secret_value("synthetic-bring-up-secret-value")
+
+    def boom(ctx):
+        raise RuntimeError("pull failed for https://user:pw@registry.example.com/x with synthetic-bring-up-secret-value\n"
+                           + "y" * 2000)  # fmt: skip
+
+    monkeypatch.setattr(edge, "ensure_traefik", boom)
+    with pytest.raises(LifecycleError) as caught:
+        run(rt)
+    msg = str(caught.value)
+    assert "synthetic-bring-up-secret-value" not in msg and "user:pw" not in msg and "\n" not in msg
+    assert "pull failed" in msg and "…" in msg and len(msg) < 600
+    assert seen == []
+    nothing_written(rt)
 
 
 def test_a_cleanup_failure_keeps_the_edge_refusal(rt, seen, monkeypatch):

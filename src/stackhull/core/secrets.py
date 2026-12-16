@@ -12,6 +12,7 @@ import os
 import re
 import secrets  # the stdlib module, not this file
 import stat
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -150,6 +151,16 @@ def _meta(row: Any) -> SecretMeta:
                       verified)
 
 
+# A stamped delete's check and removal never interleave with a write in this process. Take it outside any
+# db.transaction(): a holder waiting on the database while another thread waits here stalls for busy_timeout.
+_WRITE_LOCK = threading.RLock()
+
+
+def _stamp(st: os.stat_result) -> str:
+    """Return a write's identity: inode and mtime, never the value or its length."""
+    return f"{st.st_ino}:{st.st_mtime_ns}"
+
+
 def _register(name: str, value: str) -> None:
     if not redaction.register_secret_value(value):
         log.warning(
@@ -177,11 +188,12 @@ class SecretStore:
     def set(
         self, name: str, value: str, *, kind: str, owner_app: str | None = None,
         source: str = "operator", in_use: bool | None = True,
-    ) -> None:  # fmt: skip
-        """Write the secret file, then upsert its index row (``rotated_at`` on update).
+    ) -> str:  # fmt: skip
+        """Write the secret file, then upsert its index row (``rotated_at`` on update); return the write's stamp.
 
         ``source`` and ``in_use`` say who wrote the value and whether it is known to be the
-        app's live credential; the default is an operator-entered value the app was given.
+        app's live credential; the default is an operator-entered value the app was given. The stamp (see
+        ``stamp``) is taken from the written file itself, so it names this write even when another one follows.
         """
         path = self._path(name)
         if kind not in KINDS:
@@ -193,11 +205,16 @@ class SecretStore:
         if any(c in value for c in _BAD_VALUE_CHARS):
             raise InvalidSecret(f"secret {name!r}: value must not contain NUL, CR or LF")
         _register(name, value)
+        with _WRITE_LOCK:
+            return self._write(path, name, value, kind, owner_app, source, in_use)
+
+    def _write(self, path: Path, name: str, value: str, kind: str, owner_app: str | None, source: str,
+               in_use: bool | None) -> str:  # fmt: skip
         try:
             previous = path.read_bytes()
         except FileNotFoundError:
             previous = None
-        atomic_write(path, value.encode("utf-8"))
+        written = atomic_write(path, value.encode("utf-8"))
         try:
             now = now_iso()
             with self._db.transaction() as conn:
@@ -215,6 +232,7 @@ class SecretStore:
             else:
                 atomic_write(path, previous)
             raise
+        return _stamp(written)
 
     def get(self, name: str) -> Secret:
         """Read a secret, tightening a file that is wider than 0600."""
@@ -235,13 +253,32 @@ class SecretStore:
         """Return whether the secret file exists."""
         return self._path(name).is_file()
 
-    def delete(self, name: str) -> bool:
-        """Remove the index row first, then the file; return whether anything existed."""
+    def stamp(self, name: str) -> str | None:
+        """Return a value-free identity of the stored file (inode and mtime), or None when there is none.
+
+        Every ``set`` writes a new file and renames it into place, so a later write of the same name gets a new
+        stamp. It says nothing about the value, not even its length, and is safe to keep in job params.
+        """
+        try:
+            return _stamp(self._path(name).stat())
+        except FileNotFoundError:
+            return None
+
+    def delete(self, name: str, *, stamp: str | None = None) -> bool:
+        """Remove the index row first, then the file; return whether anything existed.
+
+        With ``stamp`` (what ``set`` returned), only that write is removed: a value written since (another request
+        storing the same name) is kept and False is returned. The check and the removal hold the store's write
+        lock, so no ``set`` in this process lands between them.
+        """
         path = self._path(name)
-        with self._db.transaction() as conn:
-            gone = conn.execute("DELETE FROM secrets_index WHERE name=?", (name,)).rowcount
-        existed = path.exists()
-        path.unlink(missing_ok=True)
+        with _WRITE_LOCK:
+            if stamp is not None and self.stamp(name) != stamp:
+                return False
+            with self._db.transaction() as conn:
+                gone = conn.execute("DELETE FROM secrets_index WHERE name=?", (name,)).rowcount
+            existed = path.exists()
+            path.unlink(missing_ok=True)
         return bool(gone or existed)
 
     def generate(
