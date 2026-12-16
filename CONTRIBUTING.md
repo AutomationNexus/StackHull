@@ -4,7 +4,7 @@ Thanks for helping. StackHull is MIT-licensed and contributions are welcome.
 
 ## Development
 
-Requirements: Python 3.12+, Node 22+, Docker Engine with Compose v2 (Linux for
+Requirements: Python 3.12+, Node 24+, Docker Engine with Compose v2 (Linux for
 install/deploy paths; rendering works on any OS).
 
 ```sh
