@@ -447,7 +447,9 @@ def _edge_first(ctx: JobContext, p: dict[str, Any]) -> bool:
     ``edge`` is never taken under ``app:*``. A Traefik that runs and answers ``/ping`` needs nothing. One that is
     absent or stopped is installed or started (``ensure_traefik``); edge ports held by something else, a Traefik that
     does not answer, or a bring-up that fails stop the job with the reason, before the app's row or files exist.
-    Returns whether it engaged the edge (anything it changed or tried to bring up); a failure or cancel after that
+    The state is read again under the edge locks before anything is brought up or refused, so an edge job that was
+    restarting Traefik finishes first; when one was in flight, a Traefik that does not answer yet gets a short wait
+    (``EDGE_SETTLE_SECONDS``). Returns whether it engaged the edge (anything it changed or tried to bring up); a failure or cancel after that
     still queues the edge apply and refreshes the watchers.
     """
     from stackhull.core import hostmig
@@ -463,37 +465,66 @@ def _edge_first(ctx: JobContext, p: dict[str, Any]) -> bool:
     if hostmig.migration_pending(rt.paths):  # the rename renders and recreates the edge itself
         ctx.log("the edge is not checked while the host rename is unfinished")
         return False
-    found = edge.edge_state(rt)
+    found = edge.edge_state(rt)  # a running edge needs no lock; anything else is read again under the locks
     if found.action == "none":
         return False
-    if found.action == "repair":
+    if found.reason == edge.DOCKER_UNREADABLE:  # nothing to wait for or bring up
         raise LifecycleError(edge.blocked_message(app_id, found))
-    ctx.step("install edge (Traefik)")
-    ctx.log(f"{app_id} is served through the edge: {found.reason.lower() if found.reason else found.state}; "
-            f"{'installing' if found.action == 'install' else 'starting'} it first")  # fmt: skip
+    busy = edge._edge_busy(rt.db)  # an edge job in flight may be restarting Traefik: give /ping a moment after it
     engaged = False
 
-    def bring_up() -> Any:
+    def under_locks() -> Any:
         nonlocal engaged
+        now = _settled_edge_state(rt, wait=busy)
+        if now.action in ("none", "repair"):  # running by now, or it cannot come up: nothing is brought up
+            return now
+        ctx.step("install edge (Traefik)")
+        ctx.log(f"{app_id} is served through the edge: {now.reason.lower() if now.reason else now.state}; "
+                f"{'installing' if now.action == 'install' else 'starting'} it first")  # fmt: skip
         engaged = True
-        return edge.ensure_traefik(ctx)
+        edge.ensure_traefik(ctx)
+        return edge.edge_state(rt)
 
     try:
         try:
-            ok, _ = ctx.run_locked(lambda: edge._edge_locks({}, rt), bring_up, label="edge")
+            ok, after = ctx.run_locked(lambda: edge._edge_locks({}, rt), under_locks, label="edge")
         except JobCancelled:
             raise
         except Exception as exc:
             raise LifecycleError(edge.blocked_message(app_id, edge.EdgeState("absent", f"{exc}"))) from exc
         if not ok:
             raise LifecycleError(f"{app_id}: {edge.EDGE_LOCK_CHURN}; nothing was installed, try again")
-        if (after := edge.edge_state(rt)).state != "running":
+        if after.state != "running":
             raise LifecycleError(edge.blocked_message(app_id, after))
     except BaseException:
         if engaged:
             _settle_edge(ctx)
         raise
-    return True
+    return engaged
+
+
+EDGE_SETTLE_SECONDS = 20.0  # how long an install waits under the edge locks for a Traefik an edge job just restarted
+EDGE_SETTLE_POLL = 1.0
+
+
+def _settled_edge_state(rt: Any, *, wait: bool) -> Any:
+    """Read the edge state; with ``wait``, a Traefik that runs but does not answer ``/ping`` yet is read again.
+
+    Called under the edge locks, so no other edge job moves Traefik meanwhile: an edge job that held them (``wait``:
+    one was in flight before the locks) may have just recreated it, and a fresh Traefik answers ``/ping`` a few
+    seconds after it starts. Waits at most ``EDGE_SETTLE_SECONDS``; a Docker that cannot be read is not waited for.
+    """
+    import time
+
+    from stackhull.lifecycle import edge  # edge imports this module
+
+    found = edge.edge_state(rt)
+    deadline = time.monotonic() + EDGE_SETTLE_SECONDS
+    while (wait and found.state == "unhealthy" and found.reason != edge.DOCKER_UNREADABLE
+           and time.monotonic() < deadline):  # fmt: skip
+        time.sleep(EDGE_SETTLE_POLL)
+        found = edge.edge_state(rt)
+    return found
 
 
 def _drop_one_shots(ctx: JobContext, p: dict[str, Any]) -> None:
