@@ -151,7 +151,9 @@ def _meta(row: Any) -> SecretMeta:
                       verified)
 
 
-_WRITE_LOCK = threading.RLock()  # a stamped delete's check and removal never interleave with a write in this process
+# A stamped delete's check and removal never interleave with a write in this process. Take it outside any
+# db.transaction(): a holder waiting on the database while another thread waits here stalls for busy_timeout.
+_WRITE_LOCK = threading.RLock()
 
 
 def _stamp(st: os.stat_result) -> str:
