@@ -363,16 +363,16 @@ def test_a_refused_install_keeps_a_one_shot_value_stored_after_its_own(rt, tmp_p
     (root / "site" / "app.yml").write_text(DOMAIN_APP.format(id="site", requires=[]) + f"secrets: {ONE_SHOT}\n",
                                            encoding="utf-8")  # fmt: skip
     rt.registry = Registry.load(root)
-    rt.secrets.set("site.claim", "mine", kind="token", owner_app="site")
-    mine = rt.secrets.stamp("site.claim")
-    rt.secrets.set("site.claim", "theirs-stored-later", kind="token", owner_app="site")  # a second request, before
-    ctx = RecCtx(rt)  # its job row exists: the queued-job guard cannot see it
+    mine = rt.secrets.set("site.claim", "synthetic-mine-1", kind="token", owner_app="site")
+    theirs = rt.secrets.set("site.claim", "synthetic-their1", kind="token", owner_app="site")  # same length, before
+    ctx = RecCtx(rt)  # the second request's job row exists: the queued-job guard cannot see it
     ctx.job_id = -5
     install._drop_one_shots(ctx, {"app": "site", "one_shot": ["claim"], "one_shot_stamps": {"claim": mine}})
-    assert rt.secrets.get("site.claim").reveal() == "theirs-stored-later"
+    assert rt.secrets.get("site.claim").reveal() == "synthetic-their1"
     assert not any("deleted the one-shot" in line for line in ctx.lines)
-    install._drop_one_shots(ctx, {"app": "site", "one_shot": ["claim"],
-                                  "one_shot_stamps": {"claim": rt.secrets.stamp("site.claim")}})  # fmt: skip
+    install._drop_one_shots(ctx, {"app": "site", "one_shot": ["claim"], "one_shot_stamps": {}})
+    assert rt.secrets.exists("site.claim")  # stamps recorded but none for this name: never deleted blind
+    install._drop_one_shots(ctx, {"app": "site", "one_shot": ["claim"], "one_shot_stamps": {"claim": theirs}})
     assert not rt.secrets.exists("site.claim")  # its own write is still deleted
 
 

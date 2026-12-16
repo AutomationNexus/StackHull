@@ -469,14 +469,15 @@ def install(
                        {"guardrails": [g.model_dump() for g in open_]})  # fmt: skip
     takeover = _takeover_options(rt, m, body, installed, request)  # before anything is stored
     choices = _choices(rt, m, body, request)
+    stamps: dict[str, str] = {}  # value-free identities of this request's writes: the cleanup deletes only these
     for name, value in body.secrets.items():  # the value never goes into the job params or its log
-        rt.secrets.set(f"{app_id}.{name}", value.get_secret_value(), kind=specs[name].kind, owner_app=app_id)
+        stamps[name] = rt.secrets.set(f"{app_id}.{name}", value.get_secret_value(), kind=specs[name].kind,
+                                      owner_app=app_id)  # fmt: skip
     params: dict[str, Any] = {"choices": choices} if choices else {}
     params.update(takeover)
     if body.secrets:  # the names only: a job refused before any write deletes what this request stored
         params["one_shot"] = sorted(body.secrets)
-        # value-free file identities: the cleanup deletes only these writes, never a value stored since
-        params["one_shot_stamps"] = {n: s for n in sorted(body.secrets) if (s := rt.secrets.stamp(f"{app_id}.{n}"))}
+        params["one_shot_stamps"] = dict(sorted(stamps.items()))
     return _submit(rt, response, "app.install", app_id, with_requires=body.with_requires,
                    acknowledge=list(body.acknowledge), **params)  # the job enforces the acknowledgement too
 

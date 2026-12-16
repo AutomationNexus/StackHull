@@ -138,14 +138,15 @@ def test_delete_removes_row_and_file(store):
 
 def test_a_stamped_delete_removes_only_the_write_it_was_taken_from(store):
     assert store.stamp("app.key") is None
-    store.set("app.key", VALUE, kind="token")
-    first = store.stamp("app.key")
-    assert first and VALUE not in first
-    store.set("app.key", VALUE + "-rotated", kind="token")  # a new file renamed into place: a new stamp
-    assert store.stamp("app.key") != first
+    first = store.set("app.key", VALUE, kind="token")
+    assert first == store.stamp("app.key") and VALUE not in first and str(len(VALUE)) not in first.split(":")
+    same_length = VALUE[::-1]  # a new file renamed into place: a new stamp, whatever the length
+    assert len(same_length) == len(VALUE) and same_length != VALUE
+    second = store.set("app.key", same_length, kind="token")
+    assert second != first
     assert store.delete("app.key", stamp=first) is False
-    assert store.get("app.key").reveal() == VALUE + "-rotated"
-    assert store.delete("app.key", stamp=store.stamp("app.key")) is True
+    assert store.get("app.key").reveal() == same_length
+    assert store.delete("app.key", stamp=second) is True
     assert not store.exists("app.key") and store.list() == []
 
 

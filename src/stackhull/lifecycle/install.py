@@ -565,8 +565,11 @@ def _drop_one_shots(ctx: JobContext, p: dict[str, Any]) -> None:
     if other is not None:  # another install of this app may have stored the value now in the vault: keep it
         return
     names = sorted(asked & {x.name for x in m.secrets if x.one_shot})
-    stamps = p.get("one_shot_stamps") if isinstance(p.get("one_shot_stamps"), dict) else {}
-    # a stamp limits the delete to the write this request made; a job queued before stamps existed has none
+    if isinstance(p.get("one_shot_stamps"), dict):  # each delete limited to the write this request made
+        stamps = p["one_shot_stamps"]
+        names = [n for n in names if isinstance(stamps.get(n), str)]  # no stamp for a name: never delete blind
+    else:  # a job queued before the stamps existed
+        stamps = {}
     if spent := [n for n in names if rt.secrets.delete(f"{app_id}.{n}", stamp=stamps.get(n))]:
         ctx.log(f"deleted the one-shot input(s) {', '.join(spent)}: nothing was installed")
 
