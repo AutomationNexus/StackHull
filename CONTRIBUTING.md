@@ -38,6 +38,10 @@ End-to-end tests need Playwright's Chromium: `cd frontend && npx playwright inst
   that run hooks) as a **draft** and mark them ready only after a maintainer review;
   a draft is never merged automatically. Pull requests from forks are always merged
   by a maintainer.
+- Because the CI-Bot may merge `main` into your branch, pull before you push and
+  never force-push its merge commit away.
+- Dependabot: grouped pip and npm minor/patch updates merge automatically; GitHub
+  Actions updates and any major version are merged by a maintainer after review.
 
 ## App definitions
 

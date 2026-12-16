@@ -1,15 +1,18 @@
 version: 2
 # One grouped minor/patch PR per ecosystem each week. pip and npm majors are held
 # back until they have been tested deliberately (the 1.0.0 pin set is gated on a
-# real host). The grouped *-minor-patch PRs are merged by the CI-Bot once green
-# (auto-merge.yml). Action majors arrive on the same weekly schedule for a
-# deliberate review and are never auto-merged. Security updates do not depend on
+# real host). The grouped pip and npm *-minor-patch PRs are merged by the CI-Bot
+# once green (auto-merge.yml). Every GitHub Actions update (minor, patch or major)
+# changes workflows, so it is reviewed and merged by hand. A 7-day cooldown keeps
+# brand-new releases out until they have settled. Security updates do not depend on
 # this file.
 updates:
   - package-ecosystem: pip
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     groups:
       pip-minor-patch:
@@ -28,6 +31,8 @@ updates:
     directory: /frontend
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     groups:
       npm-minor-patch:
@@ -40,6 +45,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     groups:
       actions-minor-patch:
@@ -47,6 +54,6 @@ updates:
         update-types: ["minor", "patch"]
     # Action majors are proposed on the weekly schedule so each one gets a
     # deliberate review rather than being held indefinitely. They are never
-    # merged automatically: auto-merge.yml only takes *-minor-patch branches, and a
+    # merged automatically: auto-merge.yml takes no github_actions branch, and a
     # major is upgraded in a separate, tested change (a SHA-pinned action moves
     # its commit pin and version comment together).
