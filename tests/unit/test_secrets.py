@@ -136,6 +136,19 @@ def test_delete_removes_row_and_file(store):
     assert store.delete("app.key") is False
 
 
+def test_a_stamped_delete_removes_only_the_write_it_was_taken_from(store):
+    assert store.stamp("app.key") is None
+    store.set("app.key", VALUE, kind="token")
+    first = store.stamp("app.key")
+    assert first and VALUE not in first
+    store.set("app.key", VALUE + "-rotated", kind="token")  # a new file renamed into place: a new stamp
+    assert store.stamp("app.key") != first
+    assert store.delete("app.key", stamp=first) is False
+    assert store.get("app.key").reveal() == VALUE + "-rotated"
+    assert store.delete("app.key", stamp=store.stamp("app.key")) is True
+    assert not store.exists("app.key") and store.list() == []
+
+
 def test_verify_reports_orphans_both_ways(store, state_dir):
     assert store.verify().ok
     store.set("a.one", VALUE, kind="token")

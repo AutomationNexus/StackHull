@@ -235,9 +235,27 @@ class SecretStore:
         """Return whether the secret file exists."""
         return self._path(name).is_file()
 
-    def delete(self, name: str) -> bool:
-        """Remove the index row first, then the file; return whether anything existed."""
+    def stamp(self, name: str) -> str | None:
+        """Return a value-free identity of the stored file (inode and mtime), or None when there is none.
+
+        Every ``set`` writes a new file and renames it into place, so a later write of the same name gets a new
+        stamp. It says nothing about the value and is safe to keep in job params.
+        """
+        try:
+            st = self._path(name).stat()
+        except FileNotFoundError:
+            return None
+        return f"{st.st_ino}:{st.st_mtime_ns}:{st.st_size}"
+
+    def delete(self, name: str, *, stamp: str | None = None) -> bool:
+        """Remove the index row first, then the file; return whether anything existed.
+
+        With ``stamp``, only the write that ``stamp`` was taken from is removed: a value written since (another
+        request storing the same name) is kept and False is returned.
+        """
         path = self._path(name)
+        if stamp is not None and self.stamp(name) != stamp:
+            return False
         with self._db.transaction() as conn:
             gone = conn.execute("DELETE FROM secrets_index WHERE name=?", (name,)).rowcount
         existed = path.exists()

@@ -475,6 +475,8 @@ def install(
     params.update(takeover)
     if body.secrets:  # the names only: a job refused before any write deletes what this request stored
         params["one_shot"] = sorted(body.secrets)
+        # value-free file identities: the cleanup deletes only these writes, never a value stored since
+        params["one_shot_stamps"] = {n: s for n in sorted(body.secrets) if (s := rt.secrets.stamp(f"{app_id}.{n}"))}
     return _submit(rt, response, "app.install", app_id, with_requires=body.with_requires,
                    acknowledge=list(body.acknowledge), **params)  # the job enforces the acknowledgement too
 
