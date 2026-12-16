@@ -11,7 +11,10 @@ name: Auto-merge
 #   - Dependabot majors and every Dependabot GitHub Actions update (workflow
 #     changes are reviewed by hand); only the grouped pip/npm *-minor-patch
 #     branches qualify;
-#   - a head commit with a failing CodeQL code-scanning result (new alerts).
+#   - a closed or draft PR, or a head commit whose CodeQL workflow did not succeed;
+#   - a head commit with a failing CodeQL code-scanning result (new alerts);
+#   - a PR that changes anything under .github/ (workflows, Dependabot, templates);
+#   - a PR with any commit whose author or committer is not a GitHub noreply address.
 # Branch protection still applies: the seven required checks and an up-to-date branch.
 # keep-prs-current.yml brings a behind branch up to date so this can finish.
 on:
@@ -61,6 +64,12 @@ jobs:
           set -euo pipefail
           echo "go=false" >> "$GITHUB_OUTPUT"
           if [ "$EVENT" = "pull_request_target" ]; then pr="$PRT_NUMBER"; sha="$PRT_SHA"; else pr="$WR_NUMBER"; sha="$WR_SHA"; fi
+          if [ -z "$pr" ] && [ -n "$sha" ]; then
+            # workflow_run can arrive without pull_requests even for a same-repository PR;
+            # look it up by commit, keeping only an open same-repository PR into main.
+            pr=$(gh api "repos/${REPO}/commits/${sha}/pulls" \
+              --jq "[.[] | select(.state == \"open\" and .base.ref == \"main\" and .head.repo.full_name == \"${REPO}\" and .head.sha == \"${sha}\")] | first | .number // \"\"")
+          fi
           if [ -z "$pr" ] || [ -z "$sha" ]; then
             echo "::notice::No same-repository pull request for this event; nothing to do."; exit 0
           fi
@@ -71,6 +80,9 @@ jobs:
           head_ref=$(jq -r '.head.ref' <<<"$meta")
           head_sha=$(jq -r '.head.sha' <<<"$meta")
           base_ref=$(jq -r '.base.ref' <<<"$meta")
+          if [ "$(jq -r '.state' <<<"$meta")" != "open" ] || [ "$(jq -r '.draft' <<<"$meta")" = "true" ]; then
+            echo "::notice::PR #${pr} is closed or a draft; not auto-merged."; exit 0
+          fi
           if [ "$head_repo" != "$REPO" ] || [ "$base_ref" != "main" ]; then
             echo "::notice::PR #${pr} is not a same-repository PR into main; not auto-merged."; exit 0
           fi
@@ -85,12 +97,31 @@ jobs:
               echo "::notice::Dependabot majors and ungrouped updates are merged by hand."; exit 0 ;;
           esac
 
+          # Workflow and repository-automation changes are always reviewed and merged by hand.
+          touched=$(gh api --paginate "repos/${REPO}/pulls/${pr}/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)' | grep -c '^\.github/' || true)
+          if [ "$touched" -gt 0 ]; then
+            echo "::notice::PR #${pr} changes files under .github/; merge it by hand after review."; exit 0
+          fi
+
+          # Squash commits carry Co-authored-by lines from the PR's commits: noreply identities only.
+          bad=$(gh api --paginate "repos/${REPO}/pulls/${pr}/commits?per_page=100" \
+            --jq '.[] | .commit.author.email, .commit.committer.email' |
+            { grep -v -E '(@users\.noreply\.github\.com|^noreply@github\.com)$' || true; } | wc -l)
+          if [ "$bad" -gt 0 ]; then
+            echo "::warning::PR #${pr} has commits with a non-noreply identity; merge it by hand after fixing them."; exit 0
+          fi
+
           # CodeQL: the workflow run only says the analysis ran; the pass/fail verdict on new
           # alerts is the separate "CodeQL" check run posted by code scanning afterwards.
-          codeql_status=$(gh api "repos/${REPO}/actions/workflows/codeql.yml/runs?event=pull_request&head_sha=${sha}&per_page=1" \
-            --jq '.workflow_runs[0].status // "none"')
+          codeql_run=$(gh api "repos/${REPO}/actions/workflows/codeql.yml/runs?event=pull_request&head_sha=${sha}&per_page=1" \
+            --jq '.workflow_runs[0] | "\(.status // "none") \(.conclusion // "")"')
+          read -r codeql_status codeql_conclusion <<<"$codeql_run"
           if [ "$codeql_status" != "completed" ]; then
             echo "::notice::CodeQL has not finished for ${sha}; its completion re-evaluates this PR."; exit 0
+          fi
+          if [ "$codeql_conclusion" != "success" ]; then
+            echo "::warning::The CodeQL workflow ended '${codeql_conclusion}' for ${sha}; not auto-merged."; exit 0
           fi
           verdict=""
           for _ in $(seq 1 30); do

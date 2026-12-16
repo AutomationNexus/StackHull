@@ -38,6 +38,9 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
           permission-pull-requests: write
+          # update-branch makes a merge commit; when main changed a workflow file, GitHub
+          # only accepts that commit from a token that may write workflows.
+          permission-workflows: write
 
       - name: Merge main into behind pull requests
         env:
@@ -61,11 +64,11 @@ jobs:
               echo "PR #${pr}: CI failed on its current head; not updated."; continue
             fi
             if [ "${behind}" -gt 0 ]; then
-              if gh api -X PUT "repos/${REPO}/pulls/${pr}/update-branch" \
-                   -f expected_head_sha="${sha}" >/dev/null; then
+              if err=$(gh api -X PUT "repos/${REPO}/pulls/${pr}/update-branch" \
+                   -f expected_head_sha="${sha}" 2>&1 >/dev/null); then
                 echo "PR #${pr}: was ${behind} commit(s) behind main; updated."
               else
-                echo "::warning::PR #${pr}: could not update the branch (likely a conflict); it needs a manual rebase (Dependabot: comment @dependabot recreate)."
+                echo "::warning::PR #${pr}: could not update the branch: ${err} (a conflict needs a manual rebase; Dependabot: comment @dependabot recreate)."
               fi
             fi
           done
