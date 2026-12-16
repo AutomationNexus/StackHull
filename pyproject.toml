@@ -22,8 +22,8 @@ classifiers = [
 version = "1.9.0"
 dependencies = [
     "fastapi>=0.168.1,<1",
-    # 1.46.0 changed get_logger(); fastapi's telemetry (0.165.x) still calls the old signature, so every request 500s
-    "opentelemetry-api<1.46",
+    # 1.46.0 changed get_logger(), which broke fastapi 0.165.x telemetry; fastapi>=0.168.1 works with 1.46.1 (suite passes)
+    "opentelemetry-api<1.47",
     "uvicorn[standard]>=0.57.0,<1",
     "pydantic>=2.14.4,<3",
     "pyyaml>=6.0.5,<7",
