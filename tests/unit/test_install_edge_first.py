@@ -328,12 +328,44 @@ def test_an_api_install_refused_for_the_edge_deletes_the_one_shot_input_it_store
     monkeypatch.setattr(edge, "_ports_held", lambda rt: None)
     monkeypatch.setattr(health, "http_get", lambda *a, **kw: None)  # Traefik runs but does not answer /ping
     ctx = RecCtx(rt)
+    ctx.job_id = r.json()["job_id"]  # this job's own row is not "another install"
     with pytest.raises(LifecycleError, match="Nothing was installed"):
         install._install_job(ctx, params)
     assert not rt.secrets.exists("site.claim")
     assert rt.secrets.exists("site.other")
     assert any("deleted the one-shot input(s) claim" in line for line in ctx.lines)
     nothing_written(rt)
+
+
+def test_a_refused_install_keeps_one_shot_inputs_while_another_install_of_the_app_is_queued(rt, tmp_path):
+    root = tmp_path / "routed1"
+    (root / "site").mkdir(parents=True)
+    (root / "site" / "app.yml").write_text(DOMAIN_APP.format(id="site", requires=[]) + f"secrets: {ONE_SHOT}\n",
+                                           encoding="utf-8")  # fmt: skip
+    rt.registry = Registry.load(root)
+    rt.secrets.set("site.claim", "v", kind="token", owner_app="site")
+    ctx = RecCtx(rt)
+    ctx.job_id = -5
+    install._drop_one_shots(ctx, {"app": "site", "one_shot": ["claim"]})
+    assert not rt.secrets.exists("site.claim")  # alone: the stored input is deleted
+    rt.secrets.set("site.claim", "v2", kind="token", owner_app="site")
+    rt.db.connection().execute(
+        "INSERT INTO jobs (kind, params_json, app_id, actor, status, created_at, log_path) "
+        "VALUES ('app.install', '{}', 'site', 'operator', 'queued', '2026-01-01T00:00:00Z', 'jobs/x.log')")
+    install._drop_one_shots(ctx, {"app": "site", "one_shot": ["claim"]})
+    assert rt.secrets.exists("site.claim")  # another install of the app may own the value now
+
+
+def test_a_cleanup_failure_keeps_the_edge_refusal(rt, seen, monkeypatch):
+    monkeypatch.setattr(install, "_edge_first",
+                        lambda ctx, p: (_ for _ in ()).throw(LifecycleError("edge refused")))  # fmt: skip
+
+    def boom(ctx, p):
+        raise OSError("vault unavailable")
+
+    monkeypatch.setattr(install, "_drop_one_shots", boom)
+    with pytest.raises(LifecycleError, match="edge refused"):
+        install._install_job(RecCtx(rt), {"app": "site", "one_shot": ["claim"]})
 
 
 def test_a_refused_install_deletes_only_inputs_the_manifest_declares_one_shot(rt, seen, monkeypatch):

@@ -475,7 +475,7 @@ def _edge_first(ctx: JobContext, p: dict[str, Any]) -> bool:
 
     def under_locks() -> Any:
         nonlocal engaged
-        now = _settled_edge_state(rt, wait=busy)
+        now = _settled_edge_state(rt, wait=busy, check_cancel=ctx.check_cancel)
         if now.action in ("none", "repair"):  # running by now, or it cannot come up: nothing is brought up
             return now
         ctx.step("install edge (Traefik)")
@@ -494,7 +494,7 @@ def _edge_first(ctx: JobContext, p: dict[str, Any]) -> bool:
             raise LifecycleError(edge.blocked_message(app_id, edge.EdgeState("absent", f"{exc}"))) from exc
         if not ok:
             raise LifecycleError(f"{app_id}: {edge.EDGE_LOCK_CHURN}; nothing was installed, try again")
-        if after.state != "running":
+        if after.state not in ("running", "not_needed"):  # not_needed: the domain was cleared meanwhile
             raise LifecycleError(edge.blocked_message(app_id, after))
     except BaseException:
         if engaged:
@@ -507,7 +507,7 @@ EDGE_SETTLE_SECONDS = 20.0  # how long an install waits under the edge locks for
 EDGE_SETTLE_POLL = 1.0
 
 
-def _settled_edge_state(rt: Any, *, wait: bool) -> Any:
+def _settled_edge_state(rt: Any, *, wait: bool, check_cancel: Any = None) -> Any:
     """Read the edge state; with ``wait``, a Traefik that runs but does not answer ``/ping`` yet is read again.
 
     Called under the edge locks, so no other edge job moves Traefik meanwhile: an edge job that held them (``wait``:
@@ -522,6 +522,8 @@ def _settled_edge_state(rt: Any, *, wait: bool) -> Any:
     deadline = time.monotonic() + EDGE_SETTLE_SECONDS
     while (wait and found.state == "unhealthy" and found.reason != edge.DOCKER_UNREADABLE
            and time.monotonic() < deadline):  # fmt: skip
+        if check_cancel is not None:
+            check_cancel()
         time.sleep(EDGE_SETTLE_POLL)
         found = edge.edge_state(rt)
     return found
@@ -546,6 +548,11 @@ def _drop_one_shots(ctx: JobContext, p: dict[str, Any]) -> None:
     row = records.get_app(rt.db, app_id)
     if row is not None and row.installed:
         return
+    other = rt.db.connection().execute(
+        "SELECT 1 FROM jobs WHERE kind = 'app.install' AND app_id = ? AND id != ? "
+        "AND status IN ('queued','running') LIMIT 1", (app_id, getattr(ctx, "job_id", -1))).fetchone()  # fmt: skip
+    if other is not None:  # another install of this app may have stored the value now in the vault: keep it
+        return
     names = sorted(asked & {x.name for x in m.secrets if x.one_shot})
     if spent := [n for n in names if rt.secrets.delete(f"{app_id}.{n}")]:
         ctx.log(f"deleted the one-shot input(s) {', '.join(spent)}: nothing was installed")
@@ -561,8 +568,11 @@ def _install_job(ctx: JobContext, p: dict[str, Any]) -> None:
     host, tar = _options_check(ctx, p)
     try:
         brought = _edge_first(ctx, p)  # under its own edge locks, released before the app's: never `edge` under app:*
-    except LifecycleError:
-        _drop_one_shots(ctx, p)  # refused before any write: the inputs the request stored would stay in the vault
+    except (LifecycleError, JobCancelled):
+        try:  # refused or cancelled before any write: the inputs the request stored would stay in the vault
+            _drop_one_shots(ctx, p)
+        except Exception as exc:  # the refusal and its repair guidance matter more than the cleanup
+            ctx.log(f"warning: could not delete the one-shot inputs: {type(exc).__name__}")
         raise
     try:
         def locked_install() -> None:  # released before step 10, which locks each link itself

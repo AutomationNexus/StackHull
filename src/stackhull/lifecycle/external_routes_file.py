@@ -354,6 +354,8 @@ def _load(text: str) -> Any:
         mark = getattr(exc, "problem_mark", None)
         where = f" (line {mark.line + 1})" if mark is not None else ""
         raise RoutesFileError(f"the file is not valid YAML{where}") from None
+    except UnicodeError:  # a lone surrogate: libyaml encodes the text first, the pure-Python reader refuses it
+        raise RoutesFileError("the file is not valid UTF-8 text") from None
 
 
 def _finish(ref: str, host: str | None, shown: str, url: str | None, tls_verify: Any, auth: Any,

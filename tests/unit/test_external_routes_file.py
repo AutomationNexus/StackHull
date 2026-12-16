@@ -550,3 +550,8 @@ def test_a_huge_env_template_name_is_clipped_in_the_reason(where):
     [c] = parse(text, DOMAIN)
     assert c.reason.startswith("uses the env template " + "N" * erf.ENV_NAME_SHOWN + "\u2026,")
     assert len(c.reason) < 300
+
+
+def test_a_lone_surrogate_is_refused_as_text_not_raised():
+    with pytest.raises(RoutesFileError, match="not valid"):
+        parse("version: 1\nroutes:\n- host: a\ud800\n", DOMAIN)
