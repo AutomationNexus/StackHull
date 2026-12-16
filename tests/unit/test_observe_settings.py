@@ -1,0 +1,186 @@
+"""The ``observe`` settings group: targets a hub's Prometheus scrapes, checked before anything reaches a file."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from pydantic import ValidationError
+
+from stackhull.core.db import Database
+from stackhull.core.settings import (
+    GROUPS,
+    OBSERVE_TARGETS_MAX,
+    ObserveSettings,
+    ObserveTarget,
+    Settings,
+    SettingsStore,
+    observe_address_is_v6,
+)
+
+NODE = {"id": "web-1", "kind": "node", "address": "10.0.0.5:9100"}
+PVE = {"id": "pve-a", "kind": "pve", "address": "pve.example.com", "pve_user": "monitor@pve",
+       "pve_token_name": "hull"}  # fmt: skip
+
+
+def test_the_group_is_registered_and_empty_by_default():
+    assert GROUPS["observe"] is ObserveSettings
+    assert Settings().observe == ObserveSettings()
+    assert ObserveSettings().targets == [] and ObserveSettings().scrape_interval_s == 60
+
+
+def test_a_node_target_keeps_its_defaults():
+    t = ObserveTarget(**NODE)
+    assert (t.scheme, t.tls_verify, t.metrics_path, t.auth, t.enabled, t.alerts) == (
+        "http", True, "/metrics", "none", True, True)
+    assert t.needs_secret is False
+
+
+@pytest.mark.parametrize(("kind", "given", "stored"), [
+    ("node", "host.example.com", "host.example.com:9100"),
+    ("node", "Host.Example.COM:9200", "host.example.com:9200"),
+    ("node", "192.168.1.10", "192.168.1.10:9100"),
+    ("pve", "192.168.1.10", "192.168.1.10:8006"),
+    ("pve", "pve.example.com:8443", "pve.example.com:8443"),
+    ("node", "[2001:db8:0::1]:9100", "[2001:db8::1]:9100"),
+    ("node", "[2001:db8::1]", "[2001:db8::1]:9100"),
+])  # fmt: skip
+def test_the_address_is_stored_with_the_kind_default_port(kind, given, stored):
+    extra = {"pve_user": "monitor@pve", "pve_token_name": "hull"} if kind == "pve" else {}
+    t = ObserveTarget(id="x", kind=kind, address=given, **extra)
+    assert t.address == stored
+    assert ObserveTarget.model_validate(t.model_dump()).address == stored  # a stored row reloads unchanged
+
+
+@pytest.mark.parametrize("bad", [
+    "http://host.example.com", "host.example.com/metrics", "host.example.com:0", "host.example.com:70000",
+    "user@host.example.com", "a b", "", "[not-v6]:9100", "2001:db8::1", "1.2.3", "host_name.example.com",
+    "-bad.example.com",
+])  # fmt: skip
+def test_an_address_that_is_not_host_and_port_is_refused(bad):
+    with pytest.raises(ValidationError):
+        ObserveTarget(id="x", kind="node", address=bad)
+
+
+def test_an_ipv6_literal_is_accepted_and_recognised():
+    assert observe_address_is_v6(ObserveTarget(id="x", kind="node", address="[2001:db8::1]").address)
+    assert not observe_address_is_v6(ObserveTarget(**NODE).address)
+
+
+@pytest.mark.parametrize("bad", ["Bad Id", "../x", "x" * 33, "-x", "a_b", ""])
+def test_a_crafted_id_is_refused(bad):
+    with pytest.raises(ValidationError):
+        ObserveTarget(**{**NODE, "id": bad})
+
+
+def test_the_id_is_lowercased():
+    assert ObserveTarget(**{**NODE, "id": "Web-1"}).id == "web-1"
+
+
+@pytest.mark.parametrize("field", ["host", "role", "site"])
+@pytest.mark.parametrize("bad", ["a b", 'q"x', "x" * 64, "", "a{b}"])
+def test_a_label_value_that_would_need_escaping_is_refused(field, bad):
+    with pytest.raises(ValidationError):
+        ObserveTarget(**{**NODE, field: bad})
+
+
+@pytest.mark.parametrize("bad", ["metrics", "/a b", "/a?x=1", "/a#b", "//x", "/a/../b", "/a/./b"])
+def test_a_metrics_path_that_is_not_a_plain_path_is_refused(bad):
+    with pytest.raises(ValidationError):
+        ObserveTarget(**{**NODE, "metrics_path": bad})
+
+
+def test_a_proxy_metrics_path_is_accepted():
+    assert ObserveTarget(**{**NODE, "metrics_path": "/node/web-1/metrics"}).metrics_path == "/node/web-1/metrics"
+
+
+@pytest.mark.parametrize("value", [14, 3601])
+def test_an_interval_out_of_range_is_refused(value):
+    with pytest.raises(ValidationError):
+        ObserveTarget(**{**NODE, "interval_s": value})
+    with pytest.raises(ValidationError):
+        ObserveSettings(scrape_interval_s=value)
+
+
+def test_basic_auth_needs_a_user_and_only_basic_has_one():
+    assert ObserveTarget(**{**NODE, "auth": "basic", "auth_user": "scraper"}).needs_secret is True
+    assert ObserveTarget(**{**NODE, "auth": "bearer"}).needs_secret is True
+    with pytest.raises(ValidationError):
+        ObserveTarget(**{**NODE, "auth": "basic"})
+    with pytest.raises(ValidationError):
+        ObserveTarget(**{**NODE, "auth": "bearer", "auth_user": "scraper"})
+    with pytest.raises(ValidationError):
+        ObserveTarget(**{**NODE, "auth_user": "scraper"})
+
+
+def test_a_pve_target_needs_its_token_identity_and_always_a_secret():
+    assert ObserveTarget(**PVE).needs_secret is True
+    for missing in ("pve_user", "pve_token_name"):
+        with pytest.raises(ValidationError):
+            ObserveTarget(**{k: v for k, v in PVE.items() if k != missing})
+
+
+@pytest.mark.parametrize(("field", "bad"), [("pve_user", "monitor"), ("pve_user", "a b@pve"),
+                                            ("pve_token_name", "1abc"), ("pve_token_name", "a b")])
+def test_a_crafted_pve_identity_is_refused(field, bad):
+    with pytest.raises(ValidationError):
+        ObserveTarget(**{**PVE, field: bad})
+
+
+@pytest.mark.parametrize("extra", [{"scheme": "https"}, {"tls_verify": False}, {"metrics_path": "/x"},
+                                   {"auth": "bearer"}, {"auth_user": "u"}])
+def test_node_fields_on_a_pve_target_are_refused(extra):
+    with pytest.raises(ValidationError):
+        ObserveTarget(**{**PVE, **extra})
+
+
+@pytest.mark.parametrize("extra", [{"pve_user": "monitor@pve"}, {"pve_token_name": "hull"}, {"verify_ssl": False}])
+def test_pve_fields_on_a_node_target_are_refused(extra):
+    with pytest.raises(ValidationError):
+        ObserveTarget(**{**NODE, **extra})
+
+
+def test_ids_are_unique_and_the_list_is_bounded():
+    with pytest.raises(ValidationError):
+        ObserveSettings(targets=[NODE, {**NODE, "address": "10.0.0.6"}])
+    many = [{**NODE, "id": f"n{i}"} for i in range(OBSERVE_TARGETS_MAX + 1)]
+    with pytest.raises(ValidationError):
+        ObserveSettings(targets=many)
+    assert len(ObserveSettings(targets=many[:-1]).targets) == OBSERVE_TARGETS_MAX
+
+
+def test_unknown_keys_are_refused():
+    with pytest.raises(ValidationError):
+        ObserveTarget(**{**NODE, "password": "x"})
+
+
+def test_the_store_round_trips_the_group(state_dir):
+    db = Database(state_dir.db)
+    db.migrate()
+    try:
+        store = SettingsStore(db)
+        store.update("observe", {"targets": [NODE, PVE], "scrape_interval_s": 30}, actor="operator")
+        got = store.get("observe")
+        assert [t.id for t in got.targets] == ["web-1", "pve-a"]
+        assert got.targets[1].address == "pve.example.com:8006"
+        assert store.load().observe == got
+    finally:
+        db.close()
+
+
+def test_a_release_without_the_group_ignores_its_stored_row(state_dir, monkeypatch):
+    """Rollback safety: the store only reads the groups it knows, so an older release skips the ``observe`` row."""
+    import stackhull.core.settings as settings_mod
+
+    db = Database(state_dir.db)
+    db.migrate()
+    try:
+        SettingsStore(db).update("observe", {"targets": [NODE]}, actor="operator")
+        older = {k: v for k, v in GROUPS.items() if k != "observe"}
+        monkeypatch.setattr(settings_mod, "GROUPS", older)
+        loaded = {name: SettingsStore(db).get(name) for name in settings_mod.GROUPS}
+        assert "observe" not in loaded
+        row = db.connection().execute("SELECT value_json FROM settings WHERE key = 'observe'").fetchone()
+        assert json.loads(row["value_json"])["targets"][0]["id"] == "web-1"  # kept for a later upgrade
+    finally:
+        db.close()
