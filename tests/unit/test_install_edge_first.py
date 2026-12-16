@@ -299,3 +299,46 @@ def test_a_failure_after_the_edge_came_up_still_settles_the_edge(rt, monkeypatch
     assert (root / "static.yml").is_file() and (root / "dynamic").is_dir()
     assert rt.docker.inspect_container(TRAEFIK_MAIN)["State"]["Running"] is True
     nothing_written(rt)
+
+
+ONE_SHOT = '[{"name": "claim", "kind": "token", "harvest": "none", "env": "CLAIM_TOKEN", "one_shot": true}]'
+
+
+def test_an_api_install_refused_for_the_edge_deletes_the_one_shot_input_it_stored(cli, tmp_path, monkeypatch):
+    import json
+
+    from _api_helpers import make_api
+
+    api = make_api(cli, apps={"solo": {}})
+    root = tmp_path / "routed"
+    (root / "site").mkdir(parents=True)
+    (root / "site" / "app.yml").write_text(DOMAIN_APP.format(id="site", requires=[]) + f"secrets: {ONE_SHOT}\n",
+                                           encoding="utf-8")  # fmt: skip
+    rt = api.rt
+    rt.registry = Registry.load(root)
+    rt.secrets.set("site.other", "kept", kind="token", owner_app="site")  # not a one-shot input of this request
+    r = api.client().post("/api/apps/site/install", json={"secrets": {"claim": "synthetic-claim"}})
+    assert r.status_code == 202, r.text
+    assert rt.secrets.exists("site.claim")
+    row = rt.db.connection().execute("SELECT params_json FROM jobs WHERE id = ?", (r.json()["job_id"],)).fetchone()
+    params = json.loads(row["params_json"])
+    assert params["one_shot"] == ["claim"] and "synthetic-claim" not in row["params_json"]
+    rt.docker.add_container(TRAEFIK_MAIN, status="running")
+    monkeypatch.setattr(edge, "_ports_held", lambda rt: None)
+    monkeypatch.setattr(health, "http_get", lambda *a, **kw: None)  # Traefik runs but does not answer /ping
+    ctx = RecCtx(rt)
+    with pytest.raises(LifecycleError, match="Nothing was installed"):
+        install._install_job(ctx, params)
+    assert not rt.secrets.exists("site.claim")
+    assert rt.secrets.exists("site.other")
+    assert any("deleted the one-shot input(s) claim" in line for line in ctx.lines)
+    nothing_written(rt)
+
+
+def test_a_refused_install_deletes_only_inputs_the_manifest_declares_one_shot(rt, seen, monkeypatch):
+    rt.docker.add_container(TRAEFIK_MAIN, status="running")
+    monkeypatch.setattr(health, "http_get", lambda *a, **kw: None)
+    rt.secrets.set("site.claim", "v", kind="token", owner_app="site")
+    with pytest.raises(LifecycleError):
+        run(rt, one_shot=["claim"])  # the test manifest declares no one-shot input: nothing is deleted
+    assert rt.secrets.exists("site.claim")

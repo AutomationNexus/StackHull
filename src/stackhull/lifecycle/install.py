@@ -496,6 +496,30 @@ def _edge_first(ctx: JobContext, p: dict[str, Any]) -> bool:
     return True
 
 
+def _drop_one_shots(ctx: JobContext, p: dict[str, Any]) -> None:
+    """Delete the one-shot inputs an install request stored (its ``one_shot`` names) when the job refuses up front.
+
+    A one-shot value is spent by the app's first up; an install refused before any write never gets there, so the
+    value would stay in the vault. Only names the manifest declares one-shot are touched, and an app that is
+    installed by now keeps them.
+    """
+    rt = ctx.runtime
+    app_id = p["app"]
+    asked = {n for n in p.get("one_shot") or () if isinstance(n, str)}
+    if not asked:
+        return
+    try:
+        m = rt.registry.get(app_id)
+    except RegistryError:
+        return
+    row = records.get_app(rt.db, app_id)
+    if row is not None and row.installed:
+        return
+    names = sorted(asked & {x.name for x in m.secrets if x.one_shot})
+    if spent := [n for n in names if rt.secrets.delete(f"{app_id}.{n}")]:
+        ctx.log(f"deleted the one-shot input(s) {', '.join(spent)}: nothing was installed")
+
+
 def _install_job(ctx: JobContext, p: dict[str, Any]) -> None:
     from stackhull.lifecycle.edge import trigger_apply  # edge imports this module
 
@@ -504,7 +528,11 @@ def _install_job(ctx: JobContext, p: dict[str, Any]) -> None:
     rt = ctx.runtime
     before = set(records.installed_apps(rt.db))
     host, tar = _options_check(ctx, p)
-    brought = _edge_first(ctx, p)  # under its own edge locks, released before the app's: never `edge` under app:*
+    try:
+        brought = _edge_first(ctx, p)  # under its own edge locks, released before the app's: never `edge` under app:*
+    except LifecycleError:
+        _drop_one_shots(ctx, p)  # refused before any write: the inputs the request stored would stay in the vault
+        raise
     try:
         def locked_install() -> None:  # released before step 10, which locks each link itself
             taken = route_takeover.begin(ctx, p["app"], host) if host else None
