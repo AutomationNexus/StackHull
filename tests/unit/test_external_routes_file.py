@@ -278,7 +278,7 @@ def test_yaml_aliases_are_refused_before_anything_is_built(monkeypatch):
     laughs = "a: &a [x, x, x, x, x, x, x, x, x]\n" + "".join(
         f"{c}: &{c} [*{p}, *{p}, *{p}, *{p}, *{p}, *{p}, *{p}, *{p}, *{p}]\n" for p, c in zip("abcdefgh", "bcdefghi", strict=True))
     built = []
-    monkeypatch.setattr(erf.yaml, "safe_load", lambda text: built.append(text))
+    monkeypatch.setattr(erf, "_construct", lambda text: built.append(text))
     with pytest.raises(RoutesFileError, match="aliases"):
         parse(laughs, DOMAIN)
     with pytest.raises(RoutesFileError, match="aliases"):
@@ -286,9 +286,40 @@ def test_yaml_aliases_are_refused_before_anything_is_built(monkeypatch):
     assert built == []
 
 
-def test_deep_nesting_is_refused():
+@pytest.fixture(params=["libyaml", "pure"])
+def loader(request, monkeypatch):
+    """Run a test with libyaml's safe loader (when PyYAML has it) and with the pure-Python one."""
+    if request.param == "libyaml" and not hasattr(yaml, "CSafeLoader"):
+        pytest.skip("PyYAML is built without libyaml")
+    monkeypatch.setattr(erf, "_SAFE_LOADER", yaml.CSafeLoader if request.param == "libyaml" else yaml.SafeLoader)
+    return request.param
+
+
+def test_libyaml_is_used_when_available():
+    assert erf._SAFE_LOADER is getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def test_deep_nesting_is_refused(loader):
     with pytest.raises(RoutesFileError, match="nested deeper"):
         parse("http: " + "[" * 1000 + "]" * 1000 + "\n", DOMAIN)
+    with pytest.raises(RoutesFileError, match="nested deeper"):  # never handed to a recursive composer
+        parse("http: " + "[" * 120_000 + "]" * 120_000 + "\n", DOMAIN)
+
+
+@pytest.mark.parametrize(("text", "msg"), [
+    ("http: [unclosed\n", "not valid YAML \\(line 2\\)"),
+    ("version: 1\nroutes: !!python/object:os.system {}\n", "not valid YAML"),
+    ("version: 1\n---\nversion: 1\n", "one YAML document"),
+    ("a: &a [x]\nb: *a\n", "aliases"),
+])  # fmt: skip
+def test_both_loaders_refuse_the_same_files(loader, text, msg):
+    with pytest.raises(RoutesFileError, match=msg):
+        parse(text, DOMAIN)
+
+
+def test_both_loaders_read_the_same_routes(loader):
+    got = by_ref(parse(TRAEFIK_FILE, DOMAIN))
+    assert (got["router nas"].host, got["router nas"].backend_url) == ("nas", "http://192.0.2.5:5000")
 
 
 # -- parse: the Traefik format ----------------------------------------------------------------------

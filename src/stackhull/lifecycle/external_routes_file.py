@@ -9,7 +9,7 @@ Two formats are read (``parse``):
   middlewares, paths, TLS options and every other Traefik feature are reported, never carried.
   A route from a Traefik file gets the StackHull login (``auth: sso``).
 
-The file is untrusted input: ``yaml.safe_load`` only, at most ``MAX_BYTES`` of text and
+The file is untrusted input: a safe YAML loader only, at most ``MAX_BYTES`` of text and
 ``MAX_ROUTES`` routes, no YAML aliases, a bounded nesting depth, no TOML, and ``{{ env }}``
 templates are never expanded (such a route is skipped with the reason). Every field goes through
 the same validation as a route added by hand (``lifecycle.external_routes``), so nothing in a file
@@ -315,12 +315,28 @@ def _refuse_toml(text: str) -> None:
         raise RoutesFileError("TOML is not accepted; convert the file to YAML")
 
 
+_SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # libyaml when PyYAML has it: about 7x faster
+
+
+def _construct(text: str) -> Any:
+    """Build the one document with the safe loader (what ``yaml.safe_load`` does, on libyaml when available)."""
+    loader = _SAFE_LOADER(text)
+    try:
+        return loader.get_single_data()
+    finally:
+        loader.dispose()
+
+
 def _load(text: str) -> Any:
-    """``yaml.safe_load`` behind an event pass that refuses aliases and deep nesting before anything is built."""
+    """Safe-load the text behind an event pass that refuses aliases and deep nesting before anything is built.
+
+    Both passes use libyaml's safe loader when it is available. The pass stays a separate stream of events: the
+    composer recurses, so the depth must be bounded before a node tree is built, not checked on one.
+    """
     try:
         depth = 0
         documents = 0
-        for ev in yaml.parse(text, Loader=yaml.SafeLoader):
+        for ev in yaml.parse(text, Loader=_SAFE_LOADER):
             if isinstance(ev, yaml.AliasEvent):
                 raise RoutesFileError("YAML aliases (*name) are not accepted; write the values out")
             if isinstance(ev, yaml.DocumentStartEvent):
@@ -333,7 +349,7 @@ def _load(text: str) -> Any:
                     raise RoutesFileError(f"the YAML is nested deeper than {MAX_DEPTH} levels")
             elif isinstance(ev, (yaml.MappingEndEvent, yaml.SequenceEndEvent)):
                 depth -= 1
-        return yaml.safe_load(text)
+        return _construct(text)
     except yaml.YAMLError as exc:
         mark = getattr(exc, "problem_mark", None)
         where = f" (line {mark.line + 1})" if mark is not None else ""
