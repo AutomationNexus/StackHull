@@ -9,7 +9,7 @@ Two formats are read (``parse``):
   middlewares, paths, TLS options and every other Traefik feature are reported, never carried.
   A route from a Traefik file gets the StackHull login (``auth: sso``).
 
-The file is untrusted input: ``yaml.safe_load`` only, at most ``MAX_BYTES`` of text and
+The file is untrusted input: a safe YAML loader only, at most ``MAX_BYTES`` of text and
 ``MAX_ROUTES`` routes, no YAML aliases, a bounded nesting depth, no TOML, and ``{{ env }}``
 templates are never expanded (such a route is skipped with the reason). Every field goes through
 the same validation as a route added by hand (``lifecycle.external_routes``), so nothing in a file
@@ -141,7 +141,7 @@ def _router(r: Any, domain: str | None, services: dict[str, Any], bad_services: 
         return None, None, None, "not a router mapping"
     rule = str(r.get("rule") or "")
     if (m := _UNKNOWN_RE.search(rule)) is not None:
-        return None, None, None, f"unknown env var {m.group(1)}"
+        return None, None, None, _unknown_env(m.group(1))
     hm = _HOST_RULE.fullmatch(rule)
     if hm is None:
         return None, None, None, "rule is not a single Host()"
@@ -180,7 +180,7 @@ def _router(r: Any, domain: str | None, services: dict[str, Any], bad_services: 
         return host, None, None, "the service needs exactly one server"
     raw = str(servers[0].get("url") or "")
     if (m := _UNKNOWN_RE.search(raw)) is not None:
-        return host, None, None, f"unknown env var {m.group(1)}"
+        return host, None, None, _unknown_env(m.group(1))
     try:
         url = validate_backend(raw)
     except ExternalRouteError as exc:
@@ -267,6 +267,15 @@ def _map_host(raw: str, domain: str | None) -> tuple[str | None, str | None]:
         return None, f"host is not one label under {d}" if d else str(exc)
 
 
+ENV_NAME_SHOWN = 64  # an env template's name echoed in a skip reason is clipped to this many characters
+
+
+def _unknown_env(name: str) -> str:
+    """Return the skip reason for an env template the import does not expand; a long name is clipped."""
+    shown = name if len(name) <= ENV_NAME_SHOWN else name[:ENV_NAME_SHOWN] + "\u2026"
+    return f"unknown env var {shown}"
+
+
 def _template_reason(why: str | None) -> str | None:
     if why and (m := re.fullmatch(r"(?:backend: )?unknown env var (\S+)", why)):
         return f"uses the env template {m.group(1)}, which is not expanded"
@@ -306,12 +315,32 @@ def _refuse_toml(text: str) -> None:
         raise RoutesFileError("TOML is not accepted; convert the file to YAML")
 
 
+_SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # libyaml when PyYAML has it: about 7x faster
+
+
+def _construct(text: str) -> Any:
+    """Build the one document with the safe loader (what ``yaml.safe_load`` does, on libyaml when available)."""
+    loader = _SAFE_LOADER(text)
+    try:
+        return loader.get_single_data()
+    except yaml.YAMLError:
+        raise
+    except ValueError:  # a scalar the constructor cannot build, such as an integer past Python's digit limit
+        raise RoutesFileError("the file holds a value that cannot be read") from None
+    finally:
+        loader.dispose()
+
+
 def _load(text: str) -> Any:
-    """``yaml.safe_load`` behind an event pass that refuses aliases and deep nesting before anything is built."""
+    """Safe-load the text behind an event pass that refuses aliases and deep nesting before anything is built.
+
+    Both passes use libyaml's safe loader when it is available. The pass stays a separate stream of events: the
+    composer recurses, so the depth must be bounded before a node tree is built, not checked on one.
+    """
     try:
         depth = 0
         documents = 0
-        for ev in yaml.parse(text, Loader=yaml.SafeLoader):
+        for ev in yaml.parse(text, Loader=_SAFE_LOADER):
             if isinstance(ev, yaml.AliasEvent):
                 raise RoutesFileError("YAML aliases (*name) are not accepted; write the values out")
             if isinstance(ev, yaml.DocumentStartEvent):
@@ -324,11 +353,13 @@ def _load(text: str) -> Any:
                     raise RoutesFileError(f"the YAML is nested deeper than {MAX_DEPTH} levels")
             elif isinstance(ev, (yaml.MappingEndEvent, yaml.SequenceEndEvent)):
                 depth -= 1
-        return yaml.safe_load(text)
+        return _construct(text)
     except yaml.YAMLError as exc:
         mark = getattr(exc, "problem_mark", None)
         where = f" (line {mark.line + 1})" if mark is not None else ""
         raise RoutesFileError(f"the file is not valid YAML{where}") from None
+    except UnicodeError:  # a lone surrogate: libyaml encodes the text first, the pure-Python reader refuses it
+        raise RoutesFileError("the file is not valid UTF-8 text") from None
 
 
 def _finish(ref: str, host: str | None, shown: str, url: str | None, tls_verify: Any, auth: Any,
@@ -388,10 +419,10 @@ def _from_stackhull(doc: dict[str, Any], domain: str | None) -> list[Candidate]:
             host, hwhy = None, "the host is missing"
         why = why or hwhy
         if isinstance(raw_host, str) and (m := _UNKNOWN_RE.search(raw_host)):
-            why = f"unknown env var {m.group(1)}"
+            why = _unknown_env(m.group(1))
         raw_url = item.get("backend_url")
         if isinstance(raw_url, str) and (m := _UNKNOWN_RE.search(raw_url)):
-            why = why or f"unknown env var {m.group(1)}"
+            why = why or _unknown_env(m.group(1))
         else:
             try:
                 url = validate_backend(raw_url)

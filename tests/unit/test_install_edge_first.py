@@ -120,8 +120,8 @@ def test_an_absent_edge_is_installed_first_under_its_own_locks(rt, seen):
     assert seen == [("ensure_traefik",), ("install_app", "site")]
     edge_locks = ("app:traefik", "edge", "network")
     assert ctx.events == [
-        ("step", "install edge (Traefik)"),
-        ("lock", edge_locks), ("ensure_traefik",), ("unlock", edge_locks),  # released before the app's locks
+        ("lock", edge_locks), ("step", "install edge (Traefik)"),  # the state is read again under the edge locks
+        ("ensure_traefik",), ("unlock", edge_locks),  # released before the app's locks
         ("lock", ("app:site", "network")), ("install_app", "site"), ("unlock", ("app:site", "network")),
     ]  # fmt: skip
 
@@ -185,7 +185,8 @@ def test_an_unhealthy_edge_stops_the_install_before_anything_is_written(rt, seen
     with pytest.raises(LifecycleError, match="cannot come up: Traefik is running but its health check") as exc:
         install._install_job(ctx, {"app": "site"})
     assert "hull edge repair" in str(exc.value) and "on the LAN instead" in str(exc.value)
-    assert seen == [] and ctx.events == []  # no lock taken, no step run
+    edge_locks = ("app:traefik", "edge", "network")
+    assert seen == [] and ctx.events == [("lock", edge_locks), ("unlock", edge_locks)]  # read again, no step run
     nothing_written(rt)
 
 
@@ -299,3 +300,130 @@ def test_a_failure_after_the_edge_came_up_still_settles_the_edge(rt, monkeypatch
     assert (root / "static.yml").is_file() and (root / "dynamic").is_dir()
     assert rt.docker.inspect_container(TRAEFIK_MAIN)["State"]["Running"] is True
     nothing_written(rt)
+
+
+ONE_SHOT = '[{"name": "claim", "kind": "token", "harvest": "none", "env": "CLAIM_TOKEN", "one_shot": true}]'
+
+
+def test_an_api_install_refused_for_the_edge_deletes_the_one_shot_input_it_stored(cli, tmp_path, monkeypatch):
+    import json
+
+    from _api_helpers import make_api
+
+    api = make_api(cli, apps={"solo": {}})
+    root = tmp_path / "routed"
+    (root / "site").mkdir(parents=True)
+    (root / "site" / "app.yml").write_text(DOMAIN_APP.format(id="site", requires=[]) + f"secrets: {ONE_SHOT}\n",
+                                           encoding="utf-8")  # fmt: skip
+    rt = api.rt
+    rt.registry = Registry.load(root)
+    rt.secrets.set("site.other", "kept", kind="token", owner_app="site")  # not a one-shot input of this request
+    r = api.client().post("/api/apps/site/install", json={"secrets": {"claim": "synthetic-claim"}})
+    assert r.status_code == 202, r.text
+    assert rt.secrets.exists("site.claim")
+    row = rt.db.connection().execute("SELECT params_json FROM jobs WHERE id = ?", (r.json()["job_id"],)).fetchone()
+    params = json.loads(row["params_json"])
+    assert params["one_shot"] == ["claim"] and "synthetic-claim" not in row["params_json"]
+    rt.docker.add_container(TRAEFIK_MAIN, status="running")
+    monkeypatch.setattr(edge, "_ports_held", lambda rt: None)
+    monkeypatch.setattr(health, "http_get", lambda *a, **kw: None)  # Traefik runs but does not answer /ping
+    ctx = RecCtx(rt)
+    ctx.job_id = r.json()["job_id"]  # this job's own row is not "another install"
+    with pytest.raises(LifecycleError, match="Nothing was installed"):
+        install._install_job(ctx, params)
+    assert not rt.secrets.exists("site.claim")
+    assert rt.secrets.exists("site.other")
+    assert any("deleted the one-shot input(s) claim" in line for line in ctx.lines)
+    nothing_written(rt)
+
+
+def test_a_refused_install_keeps_one_shot_inputs_while_another_install_of_the_app_is_queued(rt, tmp_path):
+    root = tmp_path / "routed1"
+    (root / "site").mkdir(parents=True)
+    (root / "site" / "app.yml").write_text(DOMAIN_APP.format(id="site", requires=[]) + f"secrets: {ONE_SHOT}\n",
+                                           encoding="utf-8")  # fmt: skip
+    rt.registry = Registry.load(root)
+    rt.secrets.set("site.claim", "v", kind="token", owner_app="site")
+    ctx = RecCtx(rt)
+    ctx.job_id = -5
+    install._drop_one_shots(ctx, {"app": "site", "one_shot": ["claim"]})
+    assert not rt.secrets.exists("site.claim")  # alone: the stored input is deleted
+    rt.secrets.set("site.claim", "v2", kind="token", owner_app="site")
+    rt.db.connection().execute(
+        "INSERT INTO jobs (kind, params_json, app_id, actor, status, created_at, log_path) "
+        "VALUES ('app.install', '{}', 'site', 'operator', 'queued', '2026-01-01T00:00:00Z', 'jobs/x.log')")
+    install._drop_one_shots(ctx, {"app": "site", "one_shot": ["claim"]})
+    assert rt.secrets.exists("site.claim")  # another install of the app may own the value now
+
+
+def test_a_cleanup_failure_keeps_the_edge_refusal(rt, seen, monkeypatch):
+    monkeypatch.setattr(install, "_edge_first",
+                        lambda ctx, p: (_ for _ in ()).throw(LifecycleError("edge refused")))  # fmt: skip
+
+    def boom(ctx, p):
+        raise OSError("vault unavailable")
+
+    monkeypatch.setattr(install, "_drop_one_shots", boom)
+    with pytest.raises(LifecycleError, match="edge refused"):
+        install._install_job(RecCtx(rt), {"app": "site", "one_shot": ["claim"]})
+
+
+def test_a_refused_install_deletes_only_inputs_the_manifest_declares_one_shot(rt, seen, monkeypatch):
+    rt.docker.add_container(TRAEFIK_MAIN, status="running")
+    monkeypatch.setattr(health, "http_get", lambda *a, **kw: None)
+    rt.secrets.set("site.claim", "v", kind="token", owner_app="site")
+    with pytest.raises(LifecycleError):
+        run(rt, one_shot=["claim"])  # the test manifest declares no one-shot input: nothing is deleted
+    assert rt.secrets.exists("site.claim")
+
+
+def flaky_ping(monkeypatch, misses):
+    """/ping does not answer for the first ``misses`` probes, then answers 200."""
+    calls = []
+
+    def get(rt, name, port, path, host=None):
+        calls.append(name)
+        return None if len(calls) <= misses else (200, {})
+
+    monkeypatch.setattr(health, "http_get", get)
+    return calls
+
+
+def test_an_install_waits_for_a_traefik_an_edge_job_is_restarting(rt, seen, monkeypatch):
+    rt.docker.add_container(TRAEFIK_MAIN, status="running")
+    calls = flaky_ping(monkeypatch, 3)  # the read before the locks, then two more under them
+    monkeypatch.setattr(edge, "_edge_busy", lambda db: True)
+    monkeypatch.setattr(install, "EDGE_SETTLE_POLL", 0)
+    ctx = run(rt)
+    assert seen == [("install_app", "site")] and len(calls) == 4
+    assert "install edge (Traefik)" not in ctx.steps
+    edge_locks = ("app:traefik", "edge", "network")
+    assert ctx.events[:2] == [("lock", edge_locks), ("unlock", edge_locks)]  # settled under the edge locks only
+
+
+def test_an_edge_that_came_back_while_the_install_waited_for_the_locks_is_used(rt, seen, monkeypatch):
+    rt.docker.add_container(TRAEFIK_MAIN, status="running")
+    flaky_ping(monkeypatch, 1)  # unhealthy when first read; the edge job holding the locks restarted it
+    ctx = run(rt)
+    assert seen == [("install_app", "site")] and "install edge (Traefik)" not in ctx.steps
+
+
+def test_a_busy_edge_that_never_answers_is_still_refused_after_the_wait(rt, seen, monkeypatch):
+    rt.docker.add_container(TRAEFIK_MAIN, status="running")
+    calls = flaky_ping(monkeypatch, 10**6)
+    monkeypatch.setattr(edge, "_edge_busy", lambda db: True)
+    monkeypatch.setattr(install, "EDGE_SETTLE_POLL", 0)
+    monkeypatch.setattr(install, "EDGE_SETTLE_SECONDS", 0.05)
+    with pytest.raises(LifecycleError, match="cannot come up: Traefik is running but its health check"):
+        run(rt)
+    assert seen == [] and len(calls) > 2
+    nothing_written(rt)
+
+
+def test_an_idle_unhealthy_edge_is_refused_without_waiting(rt, seen, monkeypatch):
+    rt.docker.add_container(TRAEFIK_MAIN, status="running")
+    calls = flaky_ping(monkeypatch, 10**6)
+    monkeypatch.setattr(install, "EDGE_SETTLE_SECONDS", 3600)  # would hang if it waited
+    with pytest.raises(LifecycleError, match="cannot come up"):
+        run(rt)
+    assert len(calls) == 2  # once before the locks, once under them

@@ -153,7 +153,7 @@ def test_the_stackhull_format_is_read_and_normalised():
     ({"host": "nas", "backend_url": "ftp://192.0.2.5"}, "backend: the backend URL scheme must be http or https"),
     ({"host": "nas"}, "backend: a backend URL is required"),
     ({"host": "a.b.example.com", "backend_url": "http://192.0.2.5"}, "host is not one label under example.com"),
-    ({"host": "nas.other.org", "backend_url": "http://192.0.2.5"}, "host is not one label under example.com"),
+    ({"host": "nas.other.example", "backend_url": "http://192.0.2.5"}, "host is not one label under example.com"),
     ({"host": "a_b", "backend_url": "http://192.0.2.5"}, "host is not one label under example.com"),
     ({"backend_url": "http://192.0.2.5"}, "the host is missing"),
     ({"host": False, "backend_url": "http://192.0.2.5"}, "quote the host: YAML reads it as bool"),
@@ -278,7 +278,7 @@ def test_yaml_aliases_are_refused_before_anything_is_built(monkeypatch):
     laughs = "a: &a [x, x, x, x, x, x, x, x, x]\n" + "".join(
         f"{c}: &{c} [*{p}, *{p}, *{p}, *{p}, *{p}, *{p}, *{p}, *{p}, *{p}]\n" for p, c in zip("abcdefgh", "bcdefghi", strict=True))
     built = []
-    monkeypatch.setattr(erf.yaml, "safe_load", lambda text: built.append(text))
+    monkeypatch.setattr(erf, "_construct", lambda text: built.append(text))
     with pytest.raises(RoutesFileError, match="aliases"):
         parse(laughs, DOMAIN)
     with pytest.raises(RoutesFileError, match="aliases"):
@@ -286,9 +286,48 @@ def test_yaml_aliases_are_refused_before_anything_is_built(monkeypatch):
     assert built == []
 
 
-def test_deep_nesting_is_refused():
-    with pytest.raises(RoutesFileError, match="nested deeper"):
+@pytest.fixture(params=["libyaml", "pure"])
+def loader(request, monkeypatch):
+    """Run a test with libyaml's safe loader (when PyYAML has it) and with the pure-Python one."""
+    if request.param == "libyaml" and not hasattr(yaml, "CSafeLoader"):
+        pytest.skip("PyYAML is built without libyaml")
+    monkeypatch.setattr(erf, "_SAFE_LOADER", yaml.CSafeLoader if request.param == "libyaml" else yaml.SafeLoader)
+    return request.param
+
+
+def test_libyaml_is_used_when_available():
+    assert erf._SAFE_LOADER is getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def test_deep_nesting_is_refused(loader):
+    # Some libyaml builds refuse the nesting in their own parser before the depth check sees level 33; either
+    # refusal is a RoutesFileError, and the pure-Python loader always reaches our check.
+    msg = "nested deeper" if loader == "pure" else "nested deeper|not valid YAML"
+    with pytest.raises(RoutesFileError, match=msg):
         parse("http: " + "[" * 1000 + "]" * 1000 + "\n", DOMAIN)
+    with pytest.raises(RoutesFileError, match=msg):  # never handed to a recursive composer
+        parse("http: " + "[" * 120_000 + "]" * 120_000 + "\n", DOMAIN)
+
+
+@pytest.mark.parametrize(("text", "msg"), [
+    ("http: [unclosed\n", "not valid YAML \\(line 2\\)"),
+    ("version: 1\nroutes: !!python/object:os.system {}\n", "not valid YAML"),
+    ("version: 1\n---\nversion: 1\n", "one YAML document"),
+    ("a: &a [x]\nb: *a\n", "aliases"),
+])  # fmt: skip
+def test_both_loaders_refuse_the_same_files(loader, text, msg):
+    with pytest.raises(RoutesFileError, match=msg):
+        parse(text, DOMAIN)
+
+
+def test_an_integer_past_the_digit_limit_is_refused(loader):
+    with pytest.raises(RoutesFileError, match="cannot be read"):
+        parse("version: " + "9" * 5000 + "\nroutes: []\n", DOMAIN)
+
+
+def test_both_loaders_read_the_same_routes(loader):
+    got = by_ref(parse(TRAEFIK_FILE, DOMAIN))
+    assert (got["router nas"].host, got["router nas"].backend_url) == ("nas", "http://192.0.2.5:5000")
 
 
 # -- parse: the Traefik format ----------------------------------------------------------------------
@@ -319,11 +358,11 @@ def test_a_traefik_file_maps_plain_routers_and_reports_the_rest():
 
 
 def test_a_traefik_host_off_the_domain_or_without_a_domain_is_skipped():
-    text = ("http:\n  routers:\n    a: {rule: 'Host(`a.other.org`)', service: s}\n"
+    text = ("http:\n  routers:\n    a: {rule: 'Host(`a.other.example`)', service: s}\n"
             "    b: {rule: 'Host(`b`)', service: s}\n"
             "  services:\n    s: {loadBalancer: {servers: [{url: 'http://192.0.2.5'}]}}\n")  # fmt: skip
     got = by_ref(parse(text, DOMAIN))
-    assert (got["router a"].host, got["router a"].reason) == ("a.other.org", "host is not one label under example.com")
+    assert (got["router a"].host, got["router a"].reason) == ("a.other.example", "host is not one label under example.com")
     assert got["router b"].reason is None
     got = by_ref(parse(text, None))
     assert got["router a"].reason == "set the domain first" and got["router b"].reason is None
@@ -502,3 +541,25 @@ def test_export_of_nothing_imports_as_nothing(env):
     text = erf.export(env)
     assert yaml.safe_load(text) == {"version": 1, "routes": []}
     assert parse(text, DOMAIN) == []
+
+
+@pytest.mark.parametrize("where", ["rule", "url", "stackhull host", "stackhull url"])
+def test_a_huge_env_template_name_is_clipped_in_the_reason(where):
+    name = "N" * (200 * 1024)
+    tmpl = '{{ env "' + name + '" }}'
+    if where.startswith("stackhull"):
+        row = {"host": f"x{tmpl}", "backend_url": "http://192.0.2.5"} if where.endswith("host") else \
+              {"host": "nas", "backend_url": f"http://{tmpl}"}
+        text = yaml.safe_dump({"version": 1, "routes": [row]}, width=10**9)
+    else:
+        rule, url = ("Host(`a." + tmpl + "`)", "http://192.0.2.5") if where == "rule" else ("Host(`nas`)", f"http://{tmpl}")
+        text = yaml.safe_dump({"http": {"routers": {"r": {"rule": rule, "service": "s"}},
+                                        "services": {"s": {"loadBalancer": {"servers": [{"url": url}]}}}}}, width=10**9)
+    [c] = parse(text, DOMAIN)
+    assert c.reason.startswith("uses the env template " + "N" * erf.ENV_NAME_SHOWN + "\u2026,")
+    assert len(c.reason) < 300
+
+
+def test_a_lone_surrogate_is_refused_as_text_not_raised():
+    with pytest.raises(RoutesFileError, match="not valid"):
+        parse("version: 1\nroutes:\n- host: a\ud800\n", DOMAIN)

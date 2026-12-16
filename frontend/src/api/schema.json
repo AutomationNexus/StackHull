@@ -8029,6 +8029,11 @@
             ],
             "title": "Reason"
           },
+          "ref": {
+            "default": "",
+            "title": "Ref",
+            "type": "string"
+          },
           "status": {
             "title": "Status",
             "type": "string"

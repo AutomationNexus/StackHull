@@ -51,7 +51,8 @@ def _read_file(path: str) -> str | None:
 
 def _row(r: dict[str, Any]) -> str:
     login = "no login" if r["no_login"] else "login sso"
-    line = f"  {r['status']:<9} {r['host'] or '-'} -> {r['backend_url'] or '-'} [{login}"
+    where = r["host"] or r.get("ref") or "-"  # a TCP/UDP router or a row with no host is named by its place in the file
+    line = f"  {r['status']:<9} {where} -> {r['backend_url'] or '-'} [{login}"
     line += f", tls verify {'on' if r['tls_verify'] else 'off'}, {'enabled' if r['enabled'] else 'disabled'}]"
     return line + (f" ({r['reason']})" if r["reason"] else "")
 

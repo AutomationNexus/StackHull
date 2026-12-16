@@ -240,3 +240,27 @@ def test_cli_import_asks_on_a_terminal_and_refuses_bad_files(api, cli, capsys, t
     bad = tmp_path / "bad.yml"
     bad.write_text("just-a-secret-string", encoding="utf-8")
     assert cli.run("routes", "import", str(bad), "--yes") == 2 and "secret" not in capsys.readouterr().err
+
+
+TCP_FILE = """http:
+  routers:
+    nas: {rule: "Host(`nas`)", service: nas}
+  services:
+    nas: {loadBalancer: {servers: [{url: "http://192.0.2.5:5000"}]}}
+tcp:
+  routers:
+    ssh: {rule: "HostSNI(`*`)", service: ssh}
+"""
+
+
+def test_a_preview_row_without_a_host_carries_its_place_in_the_file(api, cli, capsys, tmp_path):
+    r = api.client().post(IMPORT, json={"content": TCP_FILE})
+    assert r.status_code == 200
+    by_ref = {x["ref"]: x for x in r.json()["rows"]}
+    assert by_ref["router nas"]["host"] == "nas"
+    assert (by_ref["tcp router ssh"]["host"], by_ref["tcp router ssh"]["status"]) == ("", "skip")
+    f = tmp_path / "tcp.yml"
+    f.write_text(TCP_FILE, encoding="utf-8")
+    assert cli.run("routes", "import", str(f), "--dry-run") == 0
+    out = capsys.readouterr().out
+    assert "skip      tcp router ssh -> -" in out and "create    nas -> http://192.0.2.5:5000" in out

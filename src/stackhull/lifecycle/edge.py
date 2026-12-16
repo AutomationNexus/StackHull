@@ -1227,7 +1227,8 @@ def queue_repair(rt: Any) -> int:
 
     The apply renders every file, then installs, starts or redeploys Traefik. The request is stored first, as
     ``trigger_apply`` does, so a manager that stops before it finishes queues it again. Needs ``edge.domain`` (the
-    caller checks it) and accepting job workers; a failed submit puts the stored request back as it was.
+    caller checks it) and accepting job workers; a failed submit puts the stored request back as it was and is a
+    ``LifecycleError`` (the API answers 503), whatever the submit raised.
     """
     runner = getattr(rt, "runner", None)
     if runner is None or not runner.accepting:
@@ -1236,14 +1237,17 @@ def queue_repair(rt: Any) -> int:
     stored = _mark_pending(rt, False)
     try:
         return int(runner.submit("edge.apply", {}, actor="operator"))
-    except Exception:
+    except Exception as exc:
         if stored is not None:
             try:
                 if runtime_state.compare_delete(rt.db, PENDING_KEY, stored) and previous is not None:
                     runtime_state.put(rt.db, PENDING_KEY, previous)
             except Exception:
                 log.exception("could not roll back the pending edge apply")
-        raise
+        if isinstance(exc, LifecycleError):
+            raise
+        log.exception("the edge repair job could not be queued")
+        raise LifecycleError("the edge repair could not be queued; try again in a moment") from exc
 
 
 def _links_param(params_json: str | None) -> bool:

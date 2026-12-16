@@ -7668,6 +7668,11 @@ export interface components {
             owner: string | null;
             /** Reason */
             reason: string | null;
+            /**
+             * Ref
+             * @default
+             */
+            ref: string;
             /** Status */
             status: string;
             /** Tls Verify */
