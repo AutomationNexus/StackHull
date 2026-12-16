@@ -174,6 +174,18 @@ test('the preview table renders every status, reason, owner and the no-login bad
   expect(screen.queryByLabelText('Import clash')).not.toBeInTheDocument()
 })
 
+test('a preview row with no host shows where it is in the file', async () => {
+  stubFetch({ [LIST]: res([]), [IMPORT]: res({ rows: [
+    previewRow({ host: '', ref: 'tcp router ssh', backend_url: null, status: 'skip',
+      reason: 'TCP router (only HTTP routers are imported)' }),
+  ] }) })
+  await openImport()
+  fireEvent.change(screen.getByLabelText('Or paste routes YAML'), { target: { value: 'tcp: {}' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  expect(await screen.findByText('tcp router ssh')).toBeInTheDocument()
+  expect(screen.getByText('TCP router (only HTTP routers are imported)')).toBeInTheDocument()
+})
+
 test('checking rows controls which hosts apply sends, then the result and reload show', async () => {
   const f = stubFetch({
     [LIST]: res([]),

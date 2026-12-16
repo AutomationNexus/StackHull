@@ -297,7 +297,7 @@ function ImportPanel({ onClose, onImported }: { onClose: () => void; onImported:
                         )}
                       </td>
                       <td>
-                        <strong>{r.host}</strong>{' '}
+                        <strong>{r.host || r.ref || '-'}</strong>{' '}
                         {r.no_login && <Badge tone="warn" dot>no StackHull login</Badge>}
                       </td>
                       <td>{r.backend_url ?? '-'}</td>
