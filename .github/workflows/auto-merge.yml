@@ -98,6 +98,20 @@ jobs:
             echo "::notice::PR #${pr} changes files under .github/; merge it by hand after review."; exit 0
           fi
 
+          # Security-sensitive source (auth, secrets, sessions, the self-update trust path, app
+          # manifests and hooks, packs) is always reviewed and merged by hand. Grouped Dependabot
+          # minor/patch updates may still touch the dependency manifest and lock on their own.
+          sensitive='^(src/stackhull/(api/(auth|deps|shell_sessions)\.py|api/routers/auth\.py|cli/commands/auth\.py|core/(auth|secrets|totp)\.py|core/migrations/|lifecycle/login_(guard|policy)\.py|migrate/steps/s03_secrets\.py|updates/|apps/[^/]+/(app\.yml|hooks\.py)$|packs/)|CODEOWNERS$)'
+          case "$head_ref" in
+            dependabot/*) ;;
+            *) sensitive="${sensitive%)}|pyproject\.toml$)" ;;
+          esac
+          hits=$(gh api --paginate "repos/${REPO}/pulls/${pr}/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)' | { grep -c -E "$sensitive" || true; })
+          if [ "$hits" -gt 0 ]; then
+            echo "::notice::PR #${pr} changes security-sensitive files; merge it by hand after review."; exit 0
+          fi
+
           # Squash commits carry Co-authored-by lines from the PR's commits: noreply identities only.
           bad=$(gh api --paginate "repos/${REPO}/pulls/${pr}/commits?per_page=100" \
             --jq '.[] | .commit.author.email, .commit.committer.email' |
@@ -143,7 +157,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: AutomationNexus/.github/.github/workflows/auto-merge.yml@v1
+    uses: AutomationNexus/.github/.github/workflows/auto-merge.yml@5ea858891b2ed02cb0f0d35abaab0e2286f528e7 # v1
     with:
       main-only: true
       runner-labels: '["ubuntu-latest"]'

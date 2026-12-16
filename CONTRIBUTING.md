@@ -36,12 +36,15 @@ End-to-end tests need Playwright's Chromium: `cd frontend && npx playwright inst
   and is brought up to date with `main` automatically when `main` moves. The merge is
   decided when a check workflow finishes, so a draft marked ready after its checks
   already passed is merged by a maintainer (or on its next push).
-- A pull request that changes anything under `.github/`, or that contains a commit
-  without a GitHub noreply author/committer address, is never merged automatically.
-- Open security-sensitive changes (workflows, auth, secret handling, app manifests
-  that run hooks) as a **draft** and mark them ready only after a maintainer review;
-  a draft is never merged automatically. Pull requests from forks are always merged
-  by a maintainer.
+- A pull request is never merged automatically when it changes anything under
+  `.github/`, the auth, session, TOTP or secret-handling modules, database migrations,
+  the self-update code (`src/stackhull/updates/`), app manifests or hooks, packs,
+  `CODEOWNERS` or `pyproject.toml` (grouped Dependabot updates may change
+  `pyproject.toml`), or when it contains a commit without a GitHub noreply
+  author/committer address. A maintainer reviews and merges it.
+- Open other security-sensitive changes as a **draft** and mark them ready only after
+  a maintainer review; a draft is never merged automatically. Pull requests from forks
+  are always merged by a maintainer.
 - Because the CI-Bot may merge `main` into your branch, pull before you push and
   never force-push its merge commit away.
 - Dependabot: grouped pip and npm minor/patch updates merge automatically; GitHub
