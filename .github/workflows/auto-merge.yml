@@ -2,8 +2,11 @@ name: Auto-merge
 
 # CI-Bot squash-merges a ready (non-draft) pull request into main once every gate
 # workflow is green, using the organisation's shared single-shot workflow in its
-# main-only mode. pull_request_target evaluates a PR when it opens or moves;
-# workflow_run re-evaluates it the moment a gate workflow finishes, so nothing polls.
+# main-only mode. It runs on workflow_run only: each time a gate workflow finishes
+# for a pull request, the PR is evaluated once, so nothing polls. (GitHub blocks
+# pull_request_target on public repositories by default, and workflow_run never runs
+# pull request code.) A draft marked ready after its checks finished is merged by
+# hand, or picks up on its next push.
 #
 # What is never merged automatically:
 #   - draft pull requests (open security-sensitive changes as draft until reviewed);
@@ -18,9 +21,6 @@ name: Auto-merge
 # Branch protection still applies: the seven required checks and an up-to-date branch.
 # keep-prs-current.yml brings a behind branch up to date so this can finish.
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review]
-    branches: [main]
   workflow_run:
     workflows: ["CI", "CodeQL", "Dependency review", "Docs"]
     types: [completed]
@@ -28,7 +28,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: auto-merge-${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha }}
+  group: auto-merge-${{ github.event.workflow_run.head_sha }}
   cancel-in-progress: false
 
 jobs:
@@ -36,9 +36,7 @@ jobs:
     name: Qualify the pull request
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: >-
-      github.event_name == 'pull_request_target' ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request')
+    if: github.event.workflow_run.event == 'pull_request'
     permissions:
       actions: read
       checks: read
@@ -53,17 +51,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          EVENT: ${{ github.event_name }}
-          # pull_request_target payload
-          PRT_NUMBER: ${{ github.event.pull_request.number }}
-          PRT_SHA: ${{ github.event.pull_request.head.sha }}
           # workflow_run payload; pull_requests is empty for fork PRs, so a fork never resolves
           WR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
           WR_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
           echo "go=false" >> "$GITHUB_OUTPUT"
-          if [ "$EVENT" = "pull_request_target" ]; then pr="$PRT_NUMBER"; sha="$PRT_SHA"; else pr="$WR_NUMBER"; sha="$WR_SHA"; fi
+          pr="$WR_NUMBER"; sha="$WR_SHA"
           if [ -z "$pr" ] && [ -n "$sha" ]; then
             # workflow_run can arrive without pull_requests even for a same-repository PR;
             # look it up by commit, keeping only an open same-repository PR into main.
