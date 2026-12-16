@@ -352,3 +352,79 @@ def test_a_failed_index_write_inside_a_caught_nested_call_restores_the_file(stor
         with pytest.raises(sqlite3.IntegrityError):
             store.set("app.key", VALUE + "2", kind="token")
     assert store.get("app.key").reveal() == VALUE and store.stamp("app.key") == old
+
+
+def _crash_mid_delete(state_dir, name: str, suffix: str = "0123456789abcdef", mtime_ns: int | None = None) -> None:
+    """Leave the file as a delete moves it aside, as if the process died before removing it."""
+    tomb = state_dir.secrets / f".{name}.del-{suffix}"
+    (state_dir.secrets / name).rename(tomb)
+    if mtime_ns is not None:
+        os.utime(tomb, ns=(mtime_ns, mtime_ns))
+
+
+def test_an_interrupted_delete_that_never_committed_gets_its_file_back(store, state_dir):
+    stamp = store.set("app.key", VALUE, kind="token")
+    _crash_mid_delete(state_dir, "app.key")
+    r = store.verify()
+    assert (r.missing_files, r.interrupted_deletes, r.ok) == (["app.key"], ["app.key"], False)
+    assert store.recover_interrupted_deletes() == ["app.key"]
+    assert store.get("app.key").reveal() == VALUE and store.stamp("app.key") == stamp
+    assert store.verify().ok and [p.name for p in state_dir.secrets.iterdir()] == ["app.key"]
+
+
+def test_an_interrupted_delete_that_committed_loses_its_copy(store, state_dir, db):
+    store.set("app.key", VALUE, kind="token")
+    _crash_mid_delete(state_dir, "app.key")
+    db.connection().execute("DELETE FROM secrets_index WHERE name='app.key'")
+    assert store.recover_interrupted_deletes() == ["app.key"]
+    assert list(state_dir.secrets.iterdir()) == [] and store.verify().ok
+
+
+def test_a_newer_file_wins_over_a_moved_aside_copy(store, state_dir):
+    store.set("app.key", VALUE, kind="token")
+    _crash_mid_delete(state_dir, "app.key")
+    store.set("app.key", VALUE + "2", kind="token")
+    assert store.recover_interrupted_deletes() == ["app.key"]
+    assert store.get("app.key").reveal() == VALUE + "2" and store.verify().ok
+
+
+def test_with_two_copies_the_newest_comes_back_and_the_older_goes(store, state_dir):
+    store.set("app.key", "old-" + VALUE, kind="token")
+    # The newer copy sorts first by name, the older one last: the choice must follow the write time, not the name.
+    _crash_mid_delete(state_dir, "app.key", "ffffffffffffffff", mtime_ns=1_000_000_000_000_000_000)
+    stamp = store.set("app.key", VALUE, kind="token")
+    _crash_mid_delete(state_dir, "app.key", "0000000000000000", mtime_ns=2_000_000_000_000_000_000)
+    assert store.verify().interrupted_deletes == ["app.key"]
+    assert store.recover_interrupted_deletes() == ["app.key"]
+    assert store.get("app.key").reveal() == VALUE and store.stamp("app.key") == stamp
+    assert [p.name for p in state_dir.secrets.iterdir()] == ["app.key"] and store.verify().ok
+
+
+def test_a_copy_that_cannot_be_moved_does_not_stop_the_others(store, state_dir, monkeypatch):
+    store.set("a.key", VALUE, kind="token")
+    store.set("b.key", VALUE, kind="token")
+    _crash_mid_delete(state_dir, "a.key")
+    _crash_mid_delete(state_dir, "b.key")
+    real = os.replace
+
+    def flaky(src, dst):
+        if os.path.basename(dst) == "a.key":
+            raise PermissionError(13, "Permission denied")
+        return real(src, dst)
+
+    monkeypatch.setattr(os, "replace", flaky)
+    assert store.recover_interrupted_deletes() == ["b.key"]
+    assert store.get("b.key").reveal() == VALUE and store.verify().interrupted_deletes == ["a.key"]
+
+
+def test_a_moved_aside_file_with_an_invalid_name_is_neither_touched_nor_reported(store, state_dir):
+    odd = state_dir.secrets / ".BAD NAME.del-0123456789abcdef"
+    odd.write_text("x")
+    assert store.recover_interrupted_deletes() == [] and store.verify().interrupted_deletes == []
+    assert odd.exists()
+
+
+def test_recovery_ignores_other_dot_files(store, state_dir):
+    (state_dir.secrets / ".app.key.tmp-abc").write_text("x")
+    (state_dir.secrets / ".notes").write_text("x")
+    assert store.recover_interrupted_deletes() == [] and store.verify().ok

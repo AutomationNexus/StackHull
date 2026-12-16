@@ -181,3 +181,22 @@ def test_an_admin_session_needs_the_csrf_header_to_run(api, sched, cheap_hash):
     assert schedule_rows(api.rt) == []
     assert b.post(run_path("demo.job")).status_code == 202
     assert schedule_rows(api.rt)[0][0] == "operator"
+
+
+def test_startup_finishes_interrupted_secret_deletes_before_the_workers_start(api, monkeypatch):
+    order = []
+    monkeypatch.setattr(lifespan, "STARTUP_HOOKS", [])
+    monkeypatch.setattr(type(api.rt.secrets), "recover_interrupted_deletes", lambda self: order.append("recover") or [])
+    real_start = type(api.rt.runner).start
+    monkeypatch.setattr(type(api.rt.runner), "start", lambda self: order.append("workers") or real_start(self))
+    with api.client():
+        pass
+    assert order[:2] == ["recover", "workers"]
+
+
+def test_a_failed_secret_recovery_does_not_stop_startup(caplog):
+    def boom():
+        raise OSError("disk")
+
+    lifespan._recover_secret_deletes(SimpleNamespace(secrets=SimpleNamespace(recover_interrupted_deletes=boom)))
+    assert "finishing interrupted secret deletes failed" in caplog.text

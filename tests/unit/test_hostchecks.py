@@ -73,6 +73,13 @@ def test_secrets_ok_lists_names_only_on_fail():
     assert hostchecks.check_secrets(ctx()).status == "warn"
 
 
+def test_secrets_reports_an_interrupted_delete_with_a_restart_hint():
+    store = SimpleNamespace(verify=lambda: VerifyReport([], ["app.key"], ["app.key"]))
+    res = hostchecks.check_secrets(ctx(secrets=store))
+    assert res.status == "fail" and "cut off by a crash: app.key" in res.summary
+    assert "Restart" in res.hint and res.data["interrupted_deletes"] == ["app.key"]
+
+
 # -- state.perms (real modes: Linux only) -----------------------------------------------------
 
 linux = pytest.mark.linux

@@ -6,6 +6,14 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.9.2] - 2026-12-16
+
+### Fixed
+
+- A secret delete cut off by a crash no longer leaves a hidden, moved-aside copy of the file in the secret
+  store. Startup finishes the delete: the file comes back when the delete never committed, and the copy is
+  removed when it did. `hull doctor` (`state.secrets`) now reports such a leftover by name, with a restart hint.
+
 ## [1.9.1] - 2026-12-16
 
 ### Changed
