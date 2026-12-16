@@ -33,7 +33,9 @@ End-to-end tests need Playwright's Chromium: `cd frontend && npx playwright inst
 - Do not commit build output, rendered stacks, credentials, or operator state.
 - CI must be green. A ready (non-draft) pull request from a branch of this
   repository is squash-merged automatically by the CI-Bot once every check passes,
-  and is brought up to date with `main` automatically when it falls behind.
+  and is brought up to date with `main` automatically when `main` moves. The merge is
+  decided when a check workflow finishes, so a draft marked ready after its checks
+  already passed is merged by a maintainer (or on its next push).
 - A pull request that changes anything under `.github/`, or that contains a commit
   without a GitHub noreply author/committer address, is never merged automatically.
 - Open security-sensitive changes (workflows, auth, secret handling, app manifests
