@@ -8,7 +8,7 @@ import re
 import sqlite3
 import threading
 import weakref
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from importlib import resources
@@ -49,6 +49,15 @@ def load_migrations() -> list[Migration]:
                 raise RuntimeError(f"duplicate migration id {mid:04d}")
             found[mid] = entry.read_text(encoding="utf-8")
     return sorted(found.items())
+
+
+def _run_hooks(hooks: Iterable[Callable[[], None]], what: str) -> None:
+    """Run transaction hooks; an error is logged and never replaces the transaction's own outcome."""
+    for fn in hooks:
+        try:
+            fn()
+        except Exception as exc:  # a hook must not mask the commit or the original error
+            log.warning("transaction %s hook failed: %s: %s", what, type(exc).__name__, exc)
 
 
 class _Slot:
@@ -122,22 +131,42 @@ class Database:
             return sum(1 for thread, _ in self._all if _alive(thread))
 
     @contextmanager
-    def transaction(self) -> Iterator[sqlite3.Connection]:
-        """``BEGIN IMMEDIATE`` .. commit/rollback; a nested call joins the outer one."""
+    def transaction(
+        self, *, undo: Callable[[], None] | None = None, after_commit: Callable[[], None] | None = None,
+    ) -> Iterator[sqlite3.Connection]:  # fmt: skip
+        """``BEGIN IMMEDIATE`` .. commit/rollback; a nested call joins the outer one.
+
+        ``undo`` reverses a change made outside the database (a file) when the transaction does not commit,
+        including a failed COMMIT; it runs before the rollback, so the write lock still keeps other writers out.
+        ``after_commit`` runs once the COMMIT succeeded. A nested call hands both to the outermost transaction.
+        Neither may raise into the caller: an error is logged and the original outcome stands.
+        """
         conn = self.connection()
         if self._local.depth:
+            if undo is not None:
+                self._local.undo.append(undo)
+            if after_commit is not None:
+                self._local.after.append(after_commit)
             yield conn
             return
         conn.execute("BEGIN IMMEDIATE")
         self._local.depth = 1
+        self._local.undo = [undo] if undo is not None else []
+        self._local.after = [after_commit] if after_commit is not None else []
         try:
             yield conn
             conn.execute("COMMIT")
         except BaseException:
+            _run_hooks(reversed(self._local.undo), "undo")
             self._rollback(conn)  # the original exception (or the COMMIT error) always propagates
             raise
+        else:
+            after = self._local.after
         finally:
             self._local.depth = 0
+            self._local.undo = []
+            self._local.after = []
+        _run_hooks(after, "after-commit")
 
     def _rollback(self, conn: sqlite3.Connection) -> None:
         """Roll back only if a transaction is still open; SQLite may already have done it itself.

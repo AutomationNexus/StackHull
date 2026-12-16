@@ -324,7 +324,7 @@ def test_an_api_install_refused_for_the_edge_deletes_the_one_shot_input_it_store
     row = rt.db.connection().execute("SELECT params_json FROM jobs WHERE id = ?", (r.json()["job_id"],)).fetchone()
     params = json.loads(row["params_json"])
     assert params["one_shot"] == ["claim"] and "synthetic-claim" not in row["params_json"]
-    assert set(params["one_shot_stamps"]) == {"claim"}  # value-free: the file identity, never the value
+    assert set(params["one_shot_stamps"]) == {"claim"}  # value-free: a random write id, never the value
     rt.docker.add_container(TRAEFIK_MAIN, status="running")
     monkeypatch.setattr(edge, "_ports_held", lambda rt: None)
     monkeypatch.setattr(health, "http_get", lambda *a, **kw: None)  # Traefik runs but does not answer /ping

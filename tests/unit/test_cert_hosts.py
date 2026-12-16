@@ -358,7 +358,7 @@ def test_migration_2200_adds_kind_and_keeps_existing_rows_named(tmp_path):
             "3,'active',0,'2026-10-01T00:00:00Z')",
             (json.dumps([PANEL]),),
         )
-    assert db.migrate() == [2200]
+    assert db.migrate() == [2200, 2210]
     conn = db.connection()
     row = dict(conn.execute("SELECT * FROM certs WHERE name='default'").fetchone())
     assert row["kind"] == "named" and row["version"] == 3 and row["challenge"] == "http01"

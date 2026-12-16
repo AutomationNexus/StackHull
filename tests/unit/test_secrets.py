@@ -3,6 +3,7 @@ import logging
 import os
 import pickle
 import re
+import sqlite3
 import stat
 
 import pytest
@@ -232,3 +233,122 @@ def test_get_tightens_wide_file(store, state_dir):
     os.chmod(state_dir.secrets / "app.key", 0o644)
     store.get("app.key")
     assert stat.S_IMODE((state_dir.secrets / "app.key").stat().st_mode) == 0o600
+
+
+
+def _other_writer_is_locked_out(state_dir) -> bool:
+    """Whether another connection (another process) is refused the database write lock right now."""
+    other = sqlite3.connect(state_dir.db, timeout=0)
+    try:
+        other.execute("BEGIN IMMEDIATE")
+        other.execute("ROLLBACK")
+        return False
+    except sqlite3.OperationalError:
+        return True
+    finally:
+        other.close()
+
+
+def test_a_write_and_a_stamped_delete_change_the_file_under_the_database_write_lock(store, state_dir, monkeypatch):
+    """No write from another process can land between a stamped delete's check and its removal."""
+    import stackhull.core.secrets as mod
+
+    seen = []
+    real_write, real_bury = mod.atomic_write, store._bury
+    monkeypatch.setattr(mod, "atomic_write", lambda *a, **k: (seen.append(_other_writer_is_locked_out(state_dir)),
+                                                               real_write(*a, **k))[1])
+    monkeypatch.setattr(store, "_bury", lambda *a: (seen.append(_other_writer_is_locked_out(state_dir)),
+                                                    real_bury(*a))[1])
+    stamp = store.set("app.key", VALUE, kind="token")
+    assert len(stamp) == 32 and store.stamp("app.key") == stamp
+    assert store.delete("app.key", stamp=stamp) is True
+    assert seen == [True, True]
+
+
+def test_a_stamped_delete_keeps_a_write_made_through_another_connection(store, state_dir):
+    """Another process (its own Database connection) writing the same name after us is never removed."""
+    mine = store.set("app.key", VALUE, kind="token")
+    other_db = Database(state_dir.db)
+    try:
+        theirs = SecretStore(state_dir, other_db).set("app.key", VALUE + "2", kind="token")
+    finally:
+        other_db.close()
+    assert store.stamp("app.key") == theirs != mine
+    assert store.delete("app.key", stamp=mine) is False
+    assert store.get("app.key").reveal() == VALUE + "2"
+
+
+def _fail_commit_on(db, event: str) -> None:
+    """Make the next COMMIT after ``event`` on secrets_index fail (a deferred foreign key left unresolved)."""
+    db.connection().executescript(
+        "CREATE TABLE t_parent(id INTEGER PRIMARY KEY);"
+        "CREATE TABLE t_child(pid INTEGER REFERENCES t_parent(id) DEFERRABLE INITIALLY DEFERRED);"
+        f"CREATE TRIGGER t_fail AFTER {event} ON secrets_index BEGIN INSERT INTO t_child VALUES (42); END;"
+    )
+
+
+def test_a_failed_commit_on_rotation_restores_the_old_value_and_its_stamp(store, db):
+    old = store.set("app.key", VALUE, kind="token")
+    _fail_commit_on(db, "UPDATE")
+    with pytest.raises(sqlite3.IntegrityError):
+        store.set("app.key", VALUE + "2", kind="token")
+    assert store.get("app.key").reveal() == VALUE and store.stamp("app.key") == old
+    db.connection().execute("DROP TRIGGER t_fail")
+    assert store.delete("app.key", stamp=old) is True and not store.exists("app.key")
+
+
+def test_a_failed_commit_on_a_first_write_removes_the_file(store, db, state_dir):
+    _fail_commit_on(db, "INSERT")
+    with pytest.raises(sqlite3.IntegrityError):
+        store.set("app.key", VALUE, kind="token")
+    assert not store.exists("app.key") and store.list() == []
+    assert [p.name for p in state_dir.secrets.iterdir() if p.name.startswith(".app.key")] == []
+
+
+@pytest.mark.parametrize("stamped", [True, False])
+def test_a_failed_commit_on_delete_puts_the_file_back(store, db, state_dir, stamped):
+    stamp = store.set("app.key", VALUE, kind="token")
+    _fail_commit_on(db, "DELETE")
+    with pytest.raises(sqlite3.IntegrityError):
+        store.delete("app.key", stamp=stamp if stamped else None)
+    assert store.get("app.key").reveal() == VALUE and store.stamp("app.key") == stamp
+    assert [p.name for p in state_dir.secrets.iterdir() if p.name.startswith(".")] == []
+    assert store.verify().ok
+
+
+def test_a_delete_leaves_no_moved_aside_file(store, state_dir):
+    store.set("app.key", VALUE, kind="token")
+    assert store.delete("app.key") is True
+    assert list(state_dir.secrets.iterdir()) == []
+
+
+def test_a_stamp_from_before_the_write_ids_never_deletes(store):
+    store.set("app.key", VALUE, kind="token")
+    assert store.delete("app.key", stamp="1234:1700000000000000000") is False
+    assert store.exists("app.key")
+
+
+def test_migration_2210_gives_existing_rows_distinct_write_ids(tmp_path):
+    from stackhull.core.db import load_migrations
+
+    d = Database(tmp_path / "hull.db")
+    try:
+        d.migrate([m for m in load_migrations() if m[0] < 2210])
+        conn = d.connection()
+        for n in ("a.one", "a.two"):
+            conn.execute("INSERT INTO secrets_index(name, kind, created_at) VALUES (?, 'token', '2026-01-01')", (n,))
+        assert d.migrate() == [2210]
+        ids = [r[0] for r in conn.execute("SELECT write_id FROM secrets_index ORDER BY name")]
+        assert len(set(ids)) == 2 and all(len(i) == 32 for i in ids)
+    finally:
+        d.close()
+
+
+def test_a_failed_index_write_inside_a_caught_nested_call_restores_the_file(store, db):
+    old = store.set("app.key", VALUE, kind="token")
+    db.connection().execute(
+        "CREATE TRIGGER t_fail BEFORE UPDATE ON secrets_index BEGIN SELECT RAISE(ABORT, 'no'); END")
+    with db.transaction():
+        with pytest.raises(sqlite3.IntegrityError):
+            store.set("app.key", VALUE + "2", kind="token")
+    assert store.get("app.key").reveal() == VALUE and store.stamp("app.key") == old
