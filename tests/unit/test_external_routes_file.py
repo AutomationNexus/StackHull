@@ -300,9 +300,12 @@ def test_libyaml_is_used_when_available():
 
 
 def test_deep_nesting_is_refused(loader):
-    with pytest.raises(RoutesFileError, match="nested deeper"):
+    # Some libyaml builds refuse the nesting in their own parser before the depth check sees level 33; either
+    # refusal is a RoutesFileError, and the pure-Python loader always reaches our check.
+    msg = "nested deeper" if loader == "pure" else "nested deeper|not valid YAML"
+    with pytest.raises(RoutesFileError, match=msg):
         parse("http: " + "[" * 1000 + "]" * 1000 + "\n", DOMAIN)
-    with pytest.raises(RoutesFileError, match="nested deeper"):  # never handed to a recursive composer
+    with pytest.raises(RoutesFileError, match=msg):  # never handed to a recursive composer
         parse("http: " + "[" * 120_000 + "]" * 120_000 + "\n", DOMAIN)
 
 
