@@ -141,7 +141,7 @@ def _router(r: Any, domain: str | None, services: dict[str, Any], bad_services: 
         return None, None, None, "not a router mapping"
     rule = str(r.get("rule") or "")
     if (m := _UNKNOWN_RE.search(rule)) is not None:
-        return None, None, None, f"unknown env var {m.group(1)}"
+        return None, None, None, _unknown_env(m.group(1))
     hm = _HOST_RULE.fullmatch(rule)
     if hm is None:
         return None, None, None, "rule is not a single Host()"
@@ -180,7 +180,7 @@ def _router(r: Any, domain: str | None, services: dict[str, Any], bad_services: 
         return host, None, None, "the service needs exactly one server"
     raw = str(servers[0].get("url") or "")
     if (m := _UNKNOWN_RE.search(raw)) is not None:
-        return host, None, None, f"unknown env var {m.group(1)}"
+        return host, None, None, _unknown_env(m.group(1))
     try:
         url = validate_backend(raw)
     except ExternalRouteError as exc:
@@ -265,6 +265,15 @@ def _map_host(raw: str, domain: str | None) -> tuple[str | None, str | None]:
         return validate_host(h), None
     except ExternalRouteError as exc:
         return None, f"host is not one label under {d}" if d else str(exc)
+
+
+ENV_NAME_SHOWN = 64  # an env template's name echoed in a skip reason is clipped to this many characters
+
+
+def _unknown_env(name: str) -> str:
+    """Return the skip reason for an env template the import does not expand; a long name is clipped."""
+    shown = name if len(name) <= ENV_NAME_SHOWN else name[:ENV_NAME_SHOWN] + "\u2026"
+    return f"unknown env var {shown}"
 
 
 def _template_reason(why: str | None) -> str | None:
@@ -388,10 +397,10 @@ def _from_stackhull(doc: dict[str, Any], domain: str | None) -> list[Candidate]:
             host, hwhy = None, "the host is missing"
         why = why or hwhy
         if isinstance(raw_host, str) and (m := _UNKNOWN_RE.search(raw_host)):
-            why = f"unknown env var {m.group(1)}"
+            why = _unknown_env(m.group(1))
         raw_url = item.get("backend_url")
         if isinstance(raw_url, str) and (m := _UNKNOWN_RE.search(raw_url)):
-            why = why or f"unknown env var {m.group(1)}"
+            why = why or _unknown_env(m.group(1))
         else:
             try:
                 url = validate_backend(raw_url)

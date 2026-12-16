@@ -502,3 +502,20 @@ def test_export_of_nothing_imports_as_nothing(env):
     text = erf.export(env)
     assert yaml.safe_load(text) == {"version": 1, "routes": []}
     assert parse(text, DOMAIN) == []
+
+
+@pytest.mark.parametrize("where", ["rule", "url", "stackhull host", "stackhull url"])
+def test_a_huge_env_template_name_is_clipped_in_the_reason(where):
+    name = "N" * (200 * 1024)
+    tmpl = '{{ env "' + name + '" }}'
+    if where.startswith("stackhull"):
+        row = {"host": f"x{tmpl}", "backend_url": "http://192.0.2.5"} if where.endswith("host") else \
+              {"host": "nas", "backend_url": f"http://{tmpl}"}
+        text = yaml.safe_dump({"version": 1, "routes": [row]}, width=10**9)
+    else:
+        rule, url = ("Host(`a." + tmpl + "`)", "http://192.0.2.5") if where == "rule" else ("Host(`nas`)", f"http://{tmpl}")
+        text = yaml.safe_dump({"http": {"routers": {"r": {"rule": rule, "service": "s"}},
+                                        "services": {"s": {"loadBalancer": {"servers": [{"url": url}]}}}}}, width=10**9)
+    [c] = parse(text, DOMAIN)
+    assert c.reason.startswith("uses the env template " + "N" * erf.ENV_NAME_SHOWN + "\u2026,")
+    assert len(c.reason) < 300
