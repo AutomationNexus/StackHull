@@ -7670,7 +7670,7 @@ export interface components {
             reason: string | null;
             /**
              * Ref
-             * @default ""
+             * @default
              */
             ref: string;
             /** Status */
