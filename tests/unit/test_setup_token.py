@@ -40,12 +40,12 @@ def test_setup_token_dead_once_admin_exists(cli):
     api = make_api(cli)
     token = core.issue_setup_token(api.rt.db)
     other = Browser(api)
-    assert other.client.get("/api/auth/setup").json() == {"setup_required": True}
+    assert other.client.get("/api/auth/setup").json()["setup_required"] is True
     assert _setup(Browser(api), token).status_code == 200
     assert api.rt.db.connection().execute("SELECT count(*) FROM setup_tokens").fetchone()[0] == 0
     r = _setup(Browser(api), token)
     assert (r.status_code, r.json()["code"]) == (409, "already_set_up")
-    assert other.client.get("/api/auth/setup").json() == {"setup_required": False}
+    assert other.client.get("/api/auth/setup").json()["setup_required"] is False
     with pytest.raises(core.AdminExists):
         core.issue_setup_token(api.rt.db)
 

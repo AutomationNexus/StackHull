@@ -13455,8 +13455,19 @@
         "type": "object"
       },
       "SetupState": {
-        "description": "Whether the panel still needs its first admin.",
+        "description": "Whether the panel still needs its first admin, and this host's name for the browser tab title.",
         "properties": {
+          "host_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host Name"
+          },
           "setup_required": {
             "title": "Setup Required",
             "type": "boolean"
@@ -18565,7 +18576,7 @@
     },
     "/api/auth/setup": {
       "get": {
-        "description": "Tell the panel whether to show the wizard or the login.",
+        "description": "Tell the panel whether to show the wizard or the login, and what to call this host in the tab title.",
         "operationId": "setup_state_api_auth_setup_get",
         "responses": {
           "200": {

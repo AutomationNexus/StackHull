@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { MemoryRouter, useNavigate } from 'react-router'
 import { afterEach, describe, expect, test } from 'vitest'
+import { AuthContext, type Auth } from '../auth/context'
 import { NAV } from '../nav'
 import { pageName, PRODUCT, routeTitle, useRouteTitle } from './routeTitle'
 
@@ -29,6 +30,12 @@ describe('the title map', () => {
     ['/system/migration', 'v1 import'],
   ])('%s is titled %s', (path, page) => {
     expect(routeTitle(path)).toBe(`${page} - StackHull`)
+  })
+
+  test('the host name goes first when it is known, and is left out when it is not', () => {
+    expect(routeTitle('/login', 'node-a')).toBe('node-a - Sign in - StackHull')
+    expect(routeTitle('/login', null)).toBe('Sign in - StackHull')
+    expect(routeTitle('/login', '')).toBe('Sign in - StackHull')
   })
 
   test('an unknown address says so, and still names the product', () => {
@@ -123,6 +130,12 @@ describe('useRouteTitle', () => {
     expect(document.title).toBe('Job details - StackHull')
     act(() => go('/nowhere'))
     expect(document.title).toBe('Page not found - StackHull')
+  })
+
+  test('the host name from the auth context leads the title', () => {
+    const auth = { hostName: 'node-a' } as unknown as Auth
+    render(<AuthContext.Provider value={auth}><MemoryRouter initialEntries={['/jobs']}><Probe /></MemoryRouter></AuthContext.Provider>)
+    expect(document.title).toBe('node-a - Jobs - StackHull')
   })
 
   test('a query string or hash does not change the title', () => {

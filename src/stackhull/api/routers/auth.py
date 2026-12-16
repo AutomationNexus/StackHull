@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import socket
 from datetime import timedelta
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
@@ -35,9 +36,28 @@ _NO_STORE = {"Cache-Control": "no-store"}
 
 
 class SetupState(BaseModel):
-    """Whether the panel still needs its first admin."""
+    """Whether the panel still needs its first admin, and this host's name for the browser tab title."""
 
     setup_required: bool
+    host_name: str | None = None
+
+
+_HOST_NAME_MAX = 63
+
+
+def host_name(rt: Any) -> str | None:
+    """Return the tab-title name: the operator's site name, else the machine hostname, else ``None``.
+
+    The probe is public, so only this one plain string leaves: control characters out, 63 characters at most.
+    """
+    raw = getattr(getattr(rt.settings, "site", None), "name", None)
+    if not isinstance(raw, str) or not raw.strip():
+        try:
+            raw = socket.gethostname()
+        except OSError:
+            return None
+    clean = "".join(ch for ch in raw if ch >= " " and ch != "\x7f").strip()
+    return clean[:_HOST_NAME_MAX].strip() or None
 
 
 class SetupBody(BaseModel):
@@ -200,9 +220,9 @@ def _second_factor(rt: Any, code: str | None, recovery_code: str | None, ip: str
 
 
 @router.get("/auth/setup", response_model=SetupState)
-def setup_state(rt: Runtime) -> dict[str, bool]:
-    """Tell the panel whether to show the wizard or the login."""
-    return {"setup_required": core.admin_row(rt.db) is None}
+def setup_state(rt: Runtime) -> dict[str, bool | str | None]:
+    """Tell the panel whether to show the wizard or the login, and what to call this host in the tab title."""
+    return {"setup_required": core.admin_row(rt.db) is None, "host_name": host_name(rt)}
 
 
 @router.post("/auth/setup", response_model=LoginResult, response_model_exclude_unset=True)

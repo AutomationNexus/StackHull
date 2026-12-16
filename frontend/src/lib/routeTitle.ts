@@ -1,8 +1,10 @@
-/* The browser tab title: one place maps every route to "<page> - StackHull", so a tab, a bookmark and the history
-   list all carry the product name. The pages of the sidebar take their label from the nav table (the same words the
+/* The browser tab title: one place maps every route to "<page> - StackHull", or "<host> - <page> - StackHull" once
+   the host's name is known (host first, so it survives a truncated tab), so a tab, a bookmark and the history
+   list all carry the product name and tell several hosts apart. The pages of the sidebar take their label from the nav table (the same words the
    operator clicked); the few routes outside it are listed here. */
-import { useEffect } from 'react'
+import { useContext, useEffect } from 'react'
 import { matchPath, useLocation } from 'react-router'
+import { AuthContext } from '../auth/context'
 import { NAV } from '../nav'
 
 export const PRODUCT = 'StackHull'
@@ -30,15 +32,18 @@ export function pageName(pathname: string): string {
   return extra ? extra[1] : NOT_FOUND
 }
 
-/** The full tab title for a path. */
-export function routeTitle(pathname: string): string {
-  return `${pageName(pathname)} - ${PRODUCT}`
+/** The full tab title for a path; the host name goes first when there is one. */
+export function routeTitle(pathname: string, host?: string | null): string {
+  const title = `${pageName(pathname)} - ${PRODUCT}`
+  return host ? `${host} - ${title}` : title
 }
 
 /** Keep `document.title` on the current route's title. Call it once, where the routes are. */
 export function useRouteTitle(): void {
   const { pathname } = useLocation()
+  // Read the context directly: the hook is also used where no auth provider is mounted, and then there is no name.
+  const host = useContext(AuthContext)?.hostName ?? null
   useEffect(() => {
-    document.title = routeTitle(pathname)
-  }, [pathname])
+    document.title = routeTitle(pathname, host)
+  }, [pathname, host])
 }

@@ -165,6 +165,17 @@ test('the tab title names the page and the product, on login and in the shell', 
   await waitFor(() => expect(document.title).toBe('Sign in - StackHull'), { timeout: 10_000 })
 })
 
+test('the host name from the setup probe leads the tab title, before and after sign-in', async () => {
+  stubFetch({
+    'GET /api/auth/setup': res({ setup_required: false, host_name: 'node-a' }),
+    'GET /api/auth/session': res({ code: 'unauthorized', message: 'no' }, 401),
+  })
+  document.title = ''
+  mount('/')
+  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+  await waitFor(() => expect(document.title).toBe('node-a - Sign in - StackHull'), { timeout: 10_000 })
+})
+
 // A signed-in visitor who mistypes an address keeps the shell: the nav is there to get back, and the page needs
 // no lazy chunk, so there is no loading fallback either.
 test.each(['/no-such-page', '/settings/no-such-tab'])('a signed-in visitor at %s gets "Page not found" inside the shell', async (path) => {

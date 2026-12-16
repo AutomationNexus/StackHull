@@ -11,6 +11,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading')
   const [username, setUsername] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [hostName, setHostName] = useState<string | null>(null)
   // Every call that hit `reauth_required` while the dialog is open waits here, and the one answer settles
   // them all. A single slot let a second gated call replace the first resolver, so the first never settled.
   const waiting = useRef<((ok: boolean) => void)[]>([])
@@ -25,6 +26,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       const s = await api<Schemas['SetupState']>('/api/auth/setup', { mode: 'public' })
+      setHostName(s.host_name?.trim() || null) // a failed probe keeps the last name: the tab need not lose it
       if (s.setup_required) {
         setError(null)
         setStatus('setup')
@@ -77,6 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       status,
       username,
+      hostName,
       error,
       refresh,
       login: async (body) => {
@@ -93,7 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       },
     }),
-    [status, username, error, refresh],
+    [status, username, hostName, error, refresh],
   )
 
   return (
