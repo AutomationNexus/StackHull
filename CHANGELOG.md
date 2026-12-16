@@ -6,6 +6,8 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-16
+
 ### Changed
 
 - Raised the minimum versions of the main Python dependencies (FastAPI, Uvicorn, Pydantic, PyYAML, argon2-cffi,
