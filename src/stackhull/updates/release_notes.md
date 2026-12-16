@@ -4,6 +4,12 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 1.9.1
+
+- Fixed: an install refused because the edge cannot come up deletes only the one-shot inputs its own request stored, so a value another request stored under the same name since is kept.
+- Fixed: a failed edge (Traefik) bring-up error is shown in the install refusal with secret values and credential shapes masked, on one line and clipped to 240 characters.
+- Changed: current minimum versions for the main Python dependencies (FastAPI, Uvicorn, Pydantic, PyYAML, argon2-cffi, cryptography) and a refreshed host dependency lock.
+
 ## 1.9.0
 
 - New: an app served through the edge (Traefik) brings the edge up first when it is absent or stopped, and an install stops before touching the app when the edge cannot come up; the install preview and dialogs show the edge state with "Repair edge" and "Install on LAN instead".
