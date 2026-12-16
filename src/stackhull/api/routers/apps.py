@@ -473,6 +473,8 @@ def install(
         rt.secrets.set(f"{app_id}.{name}", value.get_secret_value(), kind=specs[name].kind, owner_app=app_id)
     params: dict[str, Any] = {"choices": choices} if choices else {}
     params.update(takeover)
+    if body.secrets:  # the names only: a job refused before any write deletes what this request stored
+        params["one_shot"] = sorted(body.secrets)
     return _submit(rt, response, "app.install", app_id, with_requires=body.with_requires,
                    acknowledge=list(body.acknowledge), **params)  # the job enforces the acknowledgement too
 

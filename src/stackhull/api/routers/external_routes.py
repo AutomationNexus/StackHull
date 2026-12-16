@@ -84,6 +84,7 @@ class ImportRowOut(BaseModel):
     reason: str | None
     owner: str | None
     no_login: bool
+    ref: str = ""  # where in the file the route is (``routes[3]``, ``tcp router ssh``); shown when there is no host
 
 
 class ExternalRoutesImportOut(BaseModel):
