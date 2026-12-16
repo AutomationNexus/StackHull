@@ -13,7 +13,7 @@ import re
 import secrets  # the stdlib module, not this file
 import stat
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -131,11 +131,12 @@ class VerifyReport:
 
     orphan_files: list[str]
     missing_files: list[str]
+    interrupted_deletes: list[str] = field(default_factory=list)  # names with a moved-aside file left by a crash
 
     @property
     def ok(self) -> bool:
-        """True when files and index agree."""
-        return not (self.orphan_files or self.missing_files)
+        """True when files and index agree and no delete was left unfinished."""
+        return not (self.orphan_files or self.missing_files or self.interrupted_deletes)
 
 
 _COLUMNS = "name, kind, owner_app, created_at, rotated_at, source, in_use, verified_at"
@@ -150,6 +151,9 @@ def _meta(row: Any) -> SecretMeta:
     return SecretMeta(name, kind, owner, created, rotated, source, None if in_use is None else bool(in_use),
                       verified)
 
+
+# A file a delete moved aside: ".<name>.del-<16 hex>" (see SecretStore._bury).
+_BURIED_RE = re.compile(r"^\.(.+)\.del-[0-9a-f]{16}$")
 
 # Serialises writes and deletes between threads of this process. Take it outside any db.transaction(): a holder
 # waiting on the database while another thread waits here stalls for busy_timeout. Between processes, every file
@@ -304,8 +308,55 @@ class SecretStore:
             existed = self._bury(path, buried)
         return bool(gone or existed)
 
+    def _buried(self) -> dict[str, list[Path]]:
+        """Map each secret name to the moved-aside files deletes left behind (see ``_bury``), newest first.
+
+        A file whose name is not a valid secret name is left out: it is not one of ours to restore or report.
+        ``os.replace`` keeps the original write's mtime, so newest first means the last value written first.
+        """
+        found: dict[str, list[Path]] = {}
+        for p in self._dir.iterdir():
+            m = _BURIED_RE.match(p.name)
+            if not (m and p.is_file()):
+                continue
+            try:
+                self._path(m.group(1))
+            except InvalidSecret:
+                continue
+            found.setdefault(m.group(1), []).append(p)
+        for tombs in found.values():
+            tombs.sort(key=lambda t: (t.stat().st_mtime_ns, t.name), reverse=True)
+        return found
+
+    def recover_interrupted_deletes(self) -> list[str]:
+        """Finish deletes a crash cut off between moving the file aside and removing it; return the names.
+
+        The index row decides: a row still there means the delete never committed, so the newest copy goes back
+        (unless a newer file took its place); no row means it committed. Every other copy is removed. Startup calls
+        this before the job workers start, so nothing can see the secret as missing and generate a new one first.
+        One file that cannot be moved is logged and skipped; the rest are still finished.
+        """
+        done: list[str] = []
+        with _WRITE_LOCK, self._db.transaction() as conn:
+            for name, tombs in sorted(self._buried().items()):
+                path = self._path(name)
+                row = conn.execute("SELECT 1 FROM secrets_index WHERE name=?", (name,)).fetchone()
+                try:
+                    if row is not None and not path.exists():
+                        os.replace(tombs[0], path)
+                        tombs = tombs[1:]
+                        log.info("secret %s: an interrupted delete never committed; the file is back", name)
+                    for tomb in tombs:
+                        tomb.unlink(missing_ok=True)
+                        log.info("secret %s: removed a copy an interrupted delete left behind", name)
+                except OSError as exc:
+                    log.warning("secret %s: could not finish an interrupted delete: %s", name, exc.strerror)
+                    continue
+                done.append(name)
+        return done
+
     def _bury(self, path: Path, buried: list[Path]) -> bool:
-        """Move a secret file aside to a dot name (ignored by ``verify``); return whether there was one."""
+        """Move a secret file aside to a dot name (``verify`` reports one a crash left); return whether there was one."""
         tomb = path.with_name(f".{path.name}.del-{secrets.token_hex(8)}")
         try:
             os.replace(path, tomb)
@@ -369,7 +420,11 @@ class SecretStore:
     NON_INDEX_FILES = frozenset({BACKUP_KEY_NAME})
 
     def verify(self) -> VerifyReport:
-        """Report files without an index row and index rows without a file (``NON_INDEX_FILES`` excepted)."""
+        """Report orphan files, rows without a file and names with a copy an interrupted delete left behind.
+
+        Orphans are files without an index row; ``NON_INDEX_FILES`` are excepted from both of the first two lists.
+        """
         files = {p.name for p in self._dir.iterdir() if p.is_file() and not p.name.startswith(".")}
         indexed = {m.name for m in self.list()}
-        return VerifyReport(sorted(files - indexed - self.NON_INDEX_FILES), sorted(indexed - files))
+        return VerifyReport(sorted(files - indexed - self.NON_INDEX_FILES), sorted(indexed - files),
+                            sorted(self._buried()))  # fmt: skip

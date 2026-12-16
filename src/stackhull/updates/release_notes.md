@@ -4,6 +4,10 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 1.9.2
+
+- Fixed: a secret delete cut off by a crash is finished at startup (the file comes back, or the leftover copy is removed), and `hull doctor` reports such a leftover.
+
 ## 1.9.1
 
 - Fixed: an install refused because the edge cannot come up deletes only the one-shot inputs its own request stored, so a value another request stored under the same name since is kept, even when both were stored in the same instant or by another StackHull process.

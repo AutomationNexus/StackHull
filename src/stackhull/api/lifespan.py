@@ -42,6 +42,19 @@ from stackhull.updates import self_auto, selfupdate
 
 log = logging.getLogger(__name__)
 
+
+def _recover_secret_deletes(rt: Runtime) -> None:
+    """Finish secret deletes a crash cut off.
+
+    Runs before the workers: a job that saw the secret missing would generate a new one, and the recovery would then
+    remove the value the app really uses.
+    """
+    try:
+        rt.secrets.recover_interrupted_deletes()
+    except Exception:
+        log.exception("finishing interrupted secret deletes failed")
+
+
 # Each subsystem appends here: STARTUP_HOOKS run in order after the workers start (one of them is
 # recover_interrupted); SCHEDULES are register_schedule(scheduler) callables, called once at startup
 # to add their schedules.
@@ -99,6 +112,7 @@ def _start(app: FastAPI) -> Scheduler:
     app.state.owns_runtime = owned
     bind_runtime(app, rt)
     ensure_local_token(rt.paths)
+    _recover_secret_deletes(rt)  # before the workers: see the function
     rt.runner.start()
     for index, hook in enumerate(STARTUP_HOOKS):
         held = STARTUP_HOOKS[index + 1 :]

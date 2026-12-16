@@ -180,9 +180,14 @@ def check_secrets(ctx: CheckContext) -> CheckResult:
         parts.append(f"files without an index row: {', '.join(report.orphan_files)}")
     if report.missing_files:
         parts.append(f"index rows without a file: {', '.join(report.missing_files)}")
-    return CheckResult("state.secrets", "fail", "; ".join(parts),
+    hint = None
+    if report.interrupted_deletes:
+        parts.append(f"deletes cut off by a crash: {', '.join(report.interrupted_deletes)}")
+        hint = "Restart StackHull: startup finishes an interrupted delete (the file comes back or the copy goes)."
+    return CheckResult("state.secrets", "fail", "; ".join(parts), hint,
                        data={"orphan_files": report.orphan_files,
-                             "missing_files": report.missing_files})  # fmt: skip
+                             "missing_files": report.missing_files,
+                             "interrupted_deletes": report.interrupted_deletes})  # fmt: skip
 
 
 def _file_bytes(path: Path) -> int:
