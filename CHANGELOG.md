@@ -15,6 +15,17 @@ All notable changes to StackHull are documented here. The format follows
   queues one edge apply) and `GET /api/edge/external-routes/export`. Traefik middlewares, paths, TLS
   options and env templates are not carried.
 
+### Fixed
+
+- An install refused because the edge cannot come up no longer leaves the one-shot inputs it was
+  given (such as a claim token) in the vault.
+- An install that starts while another job is restarting Traefik waits for that job and checks the
+  edge again, instead of being refused with a request to repair the edge.
+- The routes import preview names a row that has no host (a TCP or UDP router) by its place in the
+  file, in the CLI and in Settings; a skip reason no longer repeats an env template name of any length.
+- Reading a large routes file for import is several times faster when PyYAML has libyaml.
+- `POST /api/edge/repair` answers 503 instead of 500 when the repair job cannot be queued.
+
 ## [1.8.0] - 2026-12-15
 
 ### Added
