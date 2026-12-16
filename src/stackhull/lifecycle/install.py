@@ -491,7 +491,7 @@ def _edge_first(ctx: JobContext, p: dict[str, Any]) -> bool:
         except JobCancelled:
             raise
         except Exception as exc:
-            raise LifecycleError(edge.blocked_message(app_id, edge.EdgeState("absent", f"{exc}"))) from exc
+            raise LifecycleError(edge.blocked_message(app_id, edge.EdgeState("absent", _bring_up_reason(exc)))) from exc
         if not ok:
             raise LifecycleError(f"{app_id}: {edge.EDGE_LOCK_CHURN}; nothing was installed, try again")
         if after.state not in ("running", "not_needed"):  # not_needed: the domain was cleared meanwhile
@@ -501,6 +501,17 @@ def _edge_first(ctx: JobContext, p: dict[str, Any]) -> bool:
             _settle_edge(ctx)
         raise
     return engaged
+
+
+BRING_UP_REASON_MAX = 240  # characters of a failed bring-up's error shown in the job error
+
+
+def _bring_up_reason(exc: BaseException) -> str:
+    """Return a failed edge bring-up's error for the job error: secrets masked, one line, clipped."""
+    from stackhull.core import redaction
+
+    text = " ".join(redaction.redact(str(exc)).split()) or type(exc).__name__
+    return text if len(text) <= BRING_UP_REASON_MAX else text[:BRING_UP_REASON_MAX - 1] + "…"
 
 
 EDGE_SETTLE_SECONDS = 20.0  # how long an install waits under the edge locks for a Traefik an edge job just restarted
@@ -554,7 +565,12 @@ def _drop_one_shots(ctx: JobContext, p: dict[str, Any]) -> None:
     if other is not None:  # another install of this app may have stored the value now in the vault: keep it
         return
     names = sorted(asked & {x.name for x in m.secrets if x.one_shot})
-    if spent := [n for n in names if rt.secrets.delete(f"{app_id}.{n}")]:
+    if isinstance(p.get("one_shot_stamps"), dict):  # each delete limited to the write this request made
+        stamps = p["one_shot_stamps"]
+        names = [n for n in names if isinstance(stamps.get(n), str)]  # no stamp for a name: never delete blind
+    else:  # a job queued before the stamps existed
+        stamps = {}
+    if spent := [n for n in names if rt.secrets.delete(f"{app_id}.{n}", stamp=stamps.get(n))]:
         ctx.log(f"deleted the one-shot input(s) {', '.join(spent)}: nothing was installed")
 
 
