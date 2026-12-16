@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode
-from stackhull.api.routers.apps import MAX_APPS, AckList, AppId, SwitchInfo, _not_migrating
+from stackhull.api.routers.apps import MAX_APPS, AckList, AppId, EdgePreview, SwitchInfo, _not_migrating, no_edge
 from stackhull.api.routers.setup import PlanRow, SetupInstallJob, plan_job
 from stackhull.apps.stacks import STACK_IDS, STACKS
 from stackhull.lifecycle import alloc, exposure_default, preview, records, setup_install, status
@@ -128,6 +128,7 @@ class StackPortsPreview(BaseModel):
 
     stack: str
     members: list[StackMemberPorts] = []
+    edge: EdgePreview = Field(default_factory=no_edge)  # once for the stack: the members that would be installed, where each would land
 
 
 def link_bucket(link_status: str, last_error: str | None) -> Literal["ok", "warn", "fail"] | None:
@@ -232,7 +233,9 @@ def stack_plan_action(action: Literal["retry", "skip"], rt: Runtime, response: R
 def stack_install_preview(stack_id: str, rt: Runtime) -> dict[str, Any]:
     """Return each member's would-be host-port clashes, checked once for the whole stack.
 
-    Only members that would be installed now are listed, and only the ones with a clash (an installed app
+    ``edge`` says, once for the stack, whether a member that would be installed lands behind the edge (Traefik)
+    and what the first of those installs does about it. Only members that would be installed now are listed, and
+    only the ones with a clash (an installed app
     keeps its ports; a clashing redeploy reports it itself). Read-only: nothing is written and nothing blocks —
     the dialog shows the lines and the install decides. An unknown stack is a 404, as on the install itself.
     """
@@ -241,11 +244,12 @@ def stack_install_preview(stack_id: str, rt: Runtime) -> dict[str, Any]:
         raise ApiError(ErrorCode.NOT_FOUND, f"unknown stack {stack_id}")
     _not_migrating(rt)
     installed = set(records.installed_apps(rt.db))
+    edge = preview.edge_section(rt, [m for app_id, m in sorted(members.items()) if app_id not in installed])
     allocator = PortAllocator(rt.db, rt.docker, HostListenerProbe(rt.host))
     try:
         snap = allocator.snapshot()
     except alloc.DockerUnavailable:
-        return {"stack": stack_id, "members": []}  # nothing to read; the install reports the daemon itself
+        return {"stack": stack_id, "members": [], "edge": edge}  # nothing to read; the install reports the daemon itself
     out = []
     for app_id, m in sorted(members.items()):
         if app_id in installed:
@@ -255,7 +259,7 @@ def stack_install_preview(stack_id: str, rt: Runtime) -> dict[str, Any]:
                                        alloc.exposure_of(rt, m), allocator=allocator, snapshot=snap)
         if found:
             out.append({"app": app_id, "port_conflicts": found})
-    return {"stack": stack_id, "members": out}
+    return {"stack": stack_id, "members": out, "edge": edge}
 
 
 @router.post("/stacks/{stack_id}/install", response_model=SetupInstallJob, status_code=202)

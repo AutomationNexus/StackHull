@@ -4,11 +4,17 @@
    install plan; the caller shows its progress (PlanProgress on /api/stacks/plan). With no domain an app that needs
    one is disabled with a link to Settings, Domain & certs, and is left out of the first ticks. A ticked app
    whose row warns about its LAN port is sent in `acknowledge`: the server refuses a risky LAN install
-   without it, so the acknowledgement follows the warning on screen and a 422 shows the server's own message. */
-import { useEffect, useState, type FormEvent } from 'react'
+   without it, so the acknowledgement follows the warning on screen and a 422 shows the server's own message.
+   Once for the stack, the dialog says where the edge (Traefik) stands when a member that would be installed lands behind
+   it: it comes with the first such app, or, when it cannot come up, says why and offers Repair edge (the job is followed
+   here, then the preview is read again). It does not turn Confirm off: the plan installs the members that need no edge
+   and reports each one that does, and the stack has no one exposure to move to the LAN (each app takes its default). */
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { ApiError, describeError, post, type Schemas } from '../api/client'
 import { fieldErrors } from '../pages/apps/fields/model'
+import { edgeShown, type Edge } from './edge'
+import { EdgeLine } from './EdgeLine'
 import { acceptNote, riskLines } from './exposure'
 import { conflictLine, readConflicts } from './portConflicts'
 import { StackChecklist } from './StackChecklist'
@@ -39,17 +45,24 @@ export function StackInstallDialog({ stack, onClose, onStarted, onConflict }: Pr
   const [error, setError] = useState<string | null>(null)
   const [modules, setModules] = useState<{ app: string; module: string }[]>([])
   const [ports, setPorts] = useState<Schemas['StackMemberPorts'][]>([])
+  const [edge, setEdge] = useState<Edge | undefined>(undefined)
   const [busy, setBusy] = useState(false)
 
-  // what the install would clash over, read once against one probe. Advice only: a failed read shows nothing
-  // and the install itself reports a clash at its allocation step.
+  // what the install would clash over, and where the edge stands, read against one probe. Advice only: a failed read
+  // shows nothing (a repair's re-read keeps what is on screen) and the install itself reports a clash at its
+  // allocation step, or the edge's reason at its first routed app.
+  const read = useCallback((live: () => boolean) => post<Schemas['StackPortsPreview']>(`/api/stacks/${stack.id}/install/preview`)
+    .then((p) => {
+      if (!live()) return
+      setPorts(p.members)
+      setEdge(p.edge)
+    })
+    .catch(() => undefined), [stack.id])
   useEffect(() => {
-    let live = true
-    post<Schemas['StackPortsPreview']>(`/api/stacks/${stack.id}/install/preview`)
-      .then((p) => { if (live) setPorts(p.members) })
-      .catch(() => undefined)
-    return () => { live = false }
-  }, [stack.id])
+    let alive = true
+    void read(() => alive)
+    return () => { alive = false }
+  }, [read])
 
   // in the stack's own order, whatever order the boxes were ticked in; an app that needs a domain is never sent
   const apps = stack.members.filter((m) => !m.installed && !m.needs_domain && picked.includes(m.id)).map((m) => m.id)
@@ -104,6 +117,7 @@ export function StackInstallDialog({ stack, onClose, onStarted, onConflict }: Pr
             </ul>
           </>
         )}
+        {edgeShown(edge) && <EdgeLine edge={edge} what="stack" onRepaired={() => void read(() => true)} />}
         <p className="muted">
           Apps a ticked app needs are added automatically. Each app installs with its defaults; you can change its
           settings on its page afterwards.

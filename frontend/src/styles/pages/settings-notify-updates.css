@@ -45,3 +45,12 @@
 .nu-events { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); margin: var(--sp-3) 0 0; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--edge); border-radius: var(--r-sm); }
 .nu-events legend { padding: 0 var(--sp-1); font-size: var(--fs-sm); color: var(--fg-muted); }
 .nu-events label { display: inline-flex; align-items: center; gap: var(--sp-1); margin: 0; font-family: var(--font-mono); font-size: var(--fs-sm); }
+
+/* External routes import: a drop zone around the file picker, and the apply result under the preview. */
+.import-drop {
+  display: grid; gap: var(--sp-2); padding: var(--sp-4);
+  border: 1px dashed var(--edge-strong); border-radius: var(--r-sm); background: var(--bg-inset);
+}
+.import-drop[data-over] { border-color: var(--accent-text); background: var(--accent-tint); }
+.import-drop > label { margin: 0; }
+.import-result { margin-top: var(--sp-3); }

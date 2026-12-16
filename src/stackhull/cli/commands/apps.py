@@ -43,6 +43,22 @@ def _known(rt: Any, app: str) -> bool:
     return True
 
 
+def edge_line(preview: dict[str, Any]) -> str | None:
+    """Return the one-line state of the edge proxy an install needs, or ``None`` when the install does not need it."""
+    edge = preview.get("edge") or {}
+    if not edge.get("needed"):
+        return None
+    if edge.get("state") == "running":
+        return "edge (Traefik): running"
+    if edge.get("action") in ("install", "start"):
+        return "edge (Traefik): will be installed and started first"
+    line = f"edge (Traefik): not running: {edge.get('reason') or edge.get('state')}; run `hull edge repair`"
+    allowed = (preview.get("exposure") or {}).get("allowed")
+    if allowed is None or "lan" in allowed:  # never suggest a placement the app does not allow
+        line += " or install with --exposure lan"
+    return line
+
+
 def install(client: LocalClient, a: Any) -> int:
     """``hull install <app>``; a one-shot input is read from stdin or an echo-off prompt, never an argument."""
     try:
@@ -51,8 +67,18 @@ def install(client: LocalClient, a: Any) -> int:
         warn(str(exc))
         return 2
     with_requires = a.yes
-    preview = client.post(f"/api/apps/{a.app}/install/preview")
+    exposure = getattr(a, "exposure", None)
+    preview = client.post(f"/api/apps/{a.app}/install/preview" + (f"?exposure={exposure}" if exposure else ""))
+    allowed = (preview.get("exposure") or {}).get("allowed")
+    if exposure and allowed is not None and exposure not in allowed:
+        warn(f"{a.app} cannot be installed as {exposure}: choose from {', '.join(allowed)}")
+        return 2
     missing = preview["missing_requires"]
+    if (line := edge_line(preview)) is not None:
+        say(line)
+    edge = preview.get("edge") or {}
+    if edge.get("needed") and edge.get("action") not in ("none", "install", "start"):
+        return 2  # the install job would fail on the edge: stop before storing options or secrets
     if missing and not a.yes and _common.interactive():
         if not ask(f"{a.app} requires: {', '.join(missing)}. Install them too? [y/N] "):
             warn(f"cancelled: {a.app} cannot be installed without {', '.join(missing)}")
@@ -68,6 +94,8 @@ def install(client: LocalClient, a: Any) -> int:
         warn(str(exc))
         return 2
     body: dict[str, Any] = {"with_requires": with_requires, "secrets": given}
+    if exposure:
+        body["exposure"] = exposure
     if (acknowledged := _lan_risk_ack(a, preview)) is None:
         return 2
     ack = [a.app] if acknowledged else []
@@ -380,6 +408,8 @@ def register(sub: argparse._SubParsersAction) -> None:
                         "a risk: on a LAN port (no login, the first visitor makes the admin, or it needs https) or on "
                         "a domain with no StackHull sign-in in front of it (the first visitor makes the admin); "
                         "required when not on a terminal. --yes-lan-risk is the old name")  # fmt: skip
+    s.add_argument("--exposure", choices=app_settings.EXPOSURES, default=None,
+                   help="install the app internal, on a LAN port or on its domain (default: where the app lands by default)")
     s.add_argument("--no-wait", action="store_true", help="print the job id and return")
     for verb, text in (("remove", "remove an app"), ("restart", "restart an app"),
                        ("start", "start an app"), ("stop", "stop an app"),

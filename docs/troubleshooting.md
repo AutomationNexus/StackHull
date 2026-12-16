@@ -165,6 +165,7 @@ See [storage.md](storage.md).
 
 | Check | Meaning | Fix |
 |---|---|---|
+| `edge.running` | Something is routed through the edge (an installed app on `domain` exposure or an enabled external route, with `edge.domain` set) and Traefik is absent, stopped, kept off ports 80/443 by another program, or does not answer `/ping` (fail). Silent while nothing is routed, and while an edge apply is queued or running | `hull edge repair` (or apply the edge from Settings > Domain & certs); `hull edge status` names the reason, for example the program holding port 80 or 443. |
 | `edge.external_routes` | An external route is not served because its host is taken by the panel or an app, or its backend no longer validates (fail); or an enabled route has no StackHull login (warn) | Remove the route with `hull routes remove <host>`, fix it with `hull routes set`, or switch it to SSO with `hull routes set <host> --auth sso` (`hull routes list` shows them). |
 | `edge.app_login_only` | An app is published on the domain behind its own login only (warn) | Turn "Require StackHull login" on in app detail, Settings, Login, unless that is what you want (new installs now start behind it). |
 | `edge.app_login_off` | An app set to its own login has that login turned off (fail) | Turn the app's own login on; the login guard has already switched it back to panel SSO. |

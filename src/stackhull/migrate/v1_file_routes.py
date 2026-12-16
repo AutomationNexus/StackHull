@@ -24,7 +24,6 @@ from __future__ import annotations
 import ipaddress
 import os
 import posixpath
-import re
 import socket
 import threading
 import time
@@ -36,21 +35,29 @@ from typing import Any
 import yaml
 
 from stackhull.apps.registry import PANEL_HOST
-from stackhull.lifecycle.external_routes import ExternalRouteError, manifest_hosts, validate_backend
+from stackhull.lifecycle.external_routes import manifest_hosts
+from stackhull.lifecycle.external_routes_file import (  # the router mapping, shared with the file import
+    _ENV_TMPL,
+    _HOST_RULE,  # noqa: F401
+    _LABEL,  # noqa: F401
+    _LB_KEYS,  # noqa: F401
+    _UNKNOWN,  # noqa: F401
+    _UNKNOWN_RE,  # noqa: F401
+    _collect,
+    _expand,
+    _merge,  # noqa: F401
+    _ref,  # noqa: F401
+    _router,
+    _transport_insecure,  # noqa: F401
+)
 from stackhull.migrate.readonly import read_file
 
-_LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
-_ENV_TMPL = re.compile(r"\{\{-?\s*env\s+\"([A-Za-z_][A-Za-z0-9_]*)\"\s*-?\}\}")
-_UNKNOWN = "__cs_unknown_env_{}__"
-_UNKNOWN_RE = re.compile(r"__cs_unknown_env_([A-Za-z0-9_]+)__")
-_HOST_RULE = re.compile(r"\s*Host\(\s*`([^`]+)`\s*\)\s*")
 _STATIC = ("/etc/traefik/traefik.yml", "/etc/traefik/traefik.yaml")
 _STATIC_TOML = "/etc/traefik/traefik.toml"
 _PROVIDER_ENV = ("TRAEFIK_PROVIDERS_FILE_DIRECTORY", "TRAEFIK_PROVIDERS_FILE_FILENAME")
 _EP = "websecure"
 _SUFFIXES = (".yml", ".yaml", ".toml")
 _MAX_FILES = 500
-_LB_KEYS = {"servers", "serversTransport"}
 _MAX_ADDRS = 4  # addresses tried per resolved name
 CONNECT_TIMEOUT = 2.0
 RESOLVE_TIMEOUT = 2.0
@@ -265,95 +272,6 @@ def _files(kind: str, host: Path) -> list[tuple[str, Path]]:
     return out[:_MAX_FILES]
 
 
-def _merge(into: dict[str, Any], bad: set[str], name: str, value: Any) -> None:
-    if name in into and into[name] != value:
-        bad.add(name)
-    into.setdefault(name, value)
-
-
-def _ref(name: Any) -> tuple[str | None, str | None]:
-    """``(name, problem)`` for a service or transport reference; only the file provider resolves."""
-    if not isinstance(name, str) or not name:
-        return None, "missing"
-    base, at, prov = name.partition("@")
-    return (base, None) if not at or prov == "file" else (None, f"from the {prov} provider")
-
-
-def _transport_insecure(name: Any, transports: dict[str, Any], bad: set[str]) -> tuple[bool, str | None]:
-    if name is None:
-        return False, None
-    t, why = _ref(name)
-    if t is None:
-        return False, f"serversTransport {name} is {why}"
-    if t in bad:
-        return False, f"serversTransport {t} is defined differently in two files"
-    spec = transports.get(t)
-    if spec is None:
-        return False, f"serversTransport {t} is not defined"
-    if not isinstance(spec, dict) or set(spec) - {"insecureSkipVerify"} or not isinstance(spec.get("insecureSkipVerify", False), bool):
-        return False, f"serversTransport {t} has settings StackHull does not carry"
-    return bool(spec.get("insecureSkipVerify")), None
-
-
-def _router(r: Any, domain: str | None, st: _Static, services: dict[str, Any], bad_services: set[str],
-            transports: dict[str, Any], bad_transports: set[str]) -> tuple[str | None, str | None, bool | None, str | None]:  # fmt: skip
-    """Return ``(host label, backend URL, tls verify, reason)``; ``reason`` is ``None`` when mappable."""
-    if not isinstance(r, dict):
-        return None, None, None, "not a router mapping"
-    rule = str(r.get("rule") or "")
-    if (m := _UNKNOWN_RE.search(rule)) is not None:
-        return None, None, None, f"unknown env var {m.group(1)}"
-    hm = _HOST_RULE.fullmatch(rule)
-    if hm is None:
-        return None, None, None, "rule is not a single Host()"
-    fqdn, host = hm.group(1).strip().lower(), None
-    if domain and fqdn.endswith("." + domain.lower()):
-        host = fqdn[: -len(domain) - 1]
-    if host is None or not _LABEL.fullmatch(host):
-        return None, None, None, "host is not one label under the v1 domain"
-    eps = r.get("entryPoints")
-    if eps is not None and "websecure" not in (eps if isinstance(eps, list) else [eps]):
-        return host, None, None, "not on the websecure entrypoint"
-    if st.ep_reason:
-        return host, None, None, st.ep_reason
-    if r.get("middlewares"):
-        return host, None, None, "uses middlewares"
-    tls = r.get("tls")
-    if isinstance(tls, dict):
-        if tls.get("options"):
-            return host, None, None, "custom TLS options"
-        if tls.get("certResolver") and str(tls["certResolver"]).lower() not in st.resolvers:
-            return host, None, None, "custom certResolver"
-    sname, why = _ref(r.get("service"))
-    if sname is None:
-        return host, None, None, f"service is {why}"
-    if sname in bad_services:
-        return host, None, None, f"service {sname} is defined differently in two files"
-    svc = services.get(sname)
-    if svc is None:
-        return host, None, None, f"service {sname} is not defined"
-    lb = svc.get("loadBalancer") if isinstance(svc, dict) else None
-    if not isinstance(lb, dict):
-        return host, None, None, "weighted, mirroring or failover service"
-    extra = sorted(set(lb) - _LB_KEYS - ({"passHostHeader"} if lb.get("passHostHeader") is True else set()))
-    if extra:
-        return host, None, None, f"load balancer settings StackHull does not carry: {', '.join(extra)}"
-    servers = lb.get("servers")
-    if not isinstance(servers, list) or len(servers) != 1 or not isinstance(servers[0], dict):
-        return host, None, None, "the service needs exactly one server"
-    raw = str(servers[0].get("url") or "")
-    if (m := _UNKNOWN_RE.search(raw)) is not None:
-        return host, None, None, f"unknown env var {m.group(1)}"
-    try:
-        url = validate_backend(raw)
-    except ExternalRouteError as exc:
-        return host, None, None, f"backend: {exc}"
-    insecure, why = _transport_insecure(lb.get("serversTransport"), transports, bad_transports)
-    if why:
-        return host, url, None, why
-    return host, url, not insecure, None
-
-
 def _owners(ctx: Any, plan: Any) -> dict[str, str]:
     """Return the owners: the panel, the apps StackHull already runs (``ctx.cs_hosts``), then the plan's apps (SNI too)."""
     owners = {ctx.edge.panel_host: "the panel"}
@@ -401,7 +319,7 @@ def read_routes(ctx: Any, plan: Any) -> tuple[list[dict[str, Any]], list[str]]:
     env = env_values(trow["name"], sorted(names)) if names and env_values else {}
     docs = []
     for name, text in raw:
-        text = _ENV_TMPL.sub(lambda m: env.get(m.group(1), _UNKNOWN.format(m.group(1))), text)
+        text = _expand(text, env)
         try:
             doc = yaml.safe_load(text)
         except yaml.YAMLError:
@@ -413,30 +331,17 @@ def read_routes(ctx: Any, plan: Any) -> tuple[list[dict[str, Any]], list[str]]:
             warnings.append(f"{name}: not a Traefik dynamic config mapping; not read")
             continue
         docs.append((name, doc))
-    services: dict[str, Any] = {}
-    transports: dict[str, Any] = {}
-    bad_s: set[str] = set()
-    bad_t: set[str] = set()
-    routers: list[tuple[str, str, Any]] = []
-    entries: list[dict[str, Any]] = []
-    for name, doc in docs:
-        http = doc.get("http") if isinstance(doc.get("http"), dict) else {}
-        for k, v in (http.get("services") or {}).items() if isinstance(http.get("services"), dict) else ():
-            _merge(services, bad_s, str(k), v)
-        for k, v in (http.get("serversTransports") or {}).items() if isinstance(http.get("serversTransports"), dict) else ():
-            _merge(transports, bad_t, str(k), v)
-        rs = http.get("routers")
-        routers += [(name, str(k), v) for k, v in rs.items()] if isinstance(rs, dict) else []
-        for proto in ("tcp", "udp"):
-            sect = doc.get(proto) if isinstance(doc.get(proto), dict) else {}
-            for k in sect.get("routers") or {} if isinstance(sect.get("routers"), dict) else ():
-                entries.append(_entry(name, str(k), None, None, None,
-                                      f"{proto.upper()} router (only HTTP routers are imported)"))  # fmt: skip
+    found = _collect(docs)
+    entries: list[dict[str, Any]] = [
+        _entry(name, rname, None, None, None, f"{proto} router (only HTTP routers are imported)")
+        for name, rname, proto in found.others
+    ]
     owners, seen = _owners(ctx, plan), {}
     domain = ctx.snap.values.get("domain")
     deadline = clock() + PROBE_DEADLINE
-    for name, rname, r in sorted(routers, key=lambda x: (x[0], x[1])):
-        label, url, verify, why = _router(r, domain, st, services, bad_s, transports, bad_t)
+    for name, rname, r in sorted(found.routers, key=lambda x: (x[0], x[1])):
+        label, url, verify, why = _router(r, domain, found.services, found.bad_services, found.transports,
+                                          found.bad_transports, ep_reason=st.ep_reason, resolvers=st.resolvers)  # fmt: skip
         if why is None and label in owners:
             why = f"not imported: host taken by {owners[label]}"
         elif why is None and label in seen:
