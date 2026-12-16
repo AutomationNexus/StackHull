@@ -6,6 +6,14 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- An install refused because the edge cannot come up deletes only the one-shot inputs its own request
+  stored: the job carries a value-free identity of each stored file, so a value another request stored
+  under the same name since is kept.
+- The error of a failed edge (Traefik) bring-up is shown in the install refusal with known secret
+  values and credential shapes masked, on one line and clipped to 240 characters.
+
 ## [1.9.0] - 2026-12-16
 
 ### Added
