@@ -10,6 +10,8 @@ export type AuthStatus = 'loading' | 'setup' | 'anon' | 'authed' | 'unreachable'
 export interface Auth {
   status: AuthStatus
   username: string | null
+  /** This host's name from the public setup probe, for the tab title; `null` until it answers or when it has none. */
+  hostName: string | null
   /** The server's own message for a failed session probe; set only while `status` is `error`. */
   error: string | null
   login: (body: Schemas['LoginBody']) => Promise<Schemas['LoginResult']>

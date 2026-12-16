@@ -8,6 +8,12 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [1.9.2] - 2026-12-16
 
+### Added
+
+- The browser tab title starts with the host's name (`<host> - <page> - StackHull`), also on the sign-in page, so
+  tabs of several hosts can be told apart. The name is the site name set with `hull setup --site-name`, else the
+  machine hostname; the public `GET /api/auth/setup` probe now returns it as `host_name`.
+
 ### Fixed
 
 - A secret delete cut off by a crash no longer leaves a hidden, moved-aside copy of the file in the secret

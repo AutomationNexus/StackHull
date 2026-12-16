@@ -988,7 +988,7 @@ export interface paths {
         };
         /**
          * Setup State
-         * @description Tell the panel whether to show the wizard or the login.
+         * @description Tell the panel whether to show the wizard or the login, and what to call this host in the tab title.
          */
         get: operations["setup_state_api_auth_setup_get"];
         put?: never;
@@ -9806,9 +9806,11 @@ export interface components {
         };
         /**
          * SetupState
-         * @description Whether the panel still needs its first admin.
+         * @description Whether the panel still needs its first admin, and this host's name for the browser tab title.
          */
         SetupState: {
+            /** Host Name */
+            host_name?: string | null;
             /** Setup Required */
             setup_required: boolean;
         };

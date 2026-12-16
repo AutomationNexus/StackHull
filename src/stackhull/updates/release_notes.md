@@ -6,6 +6,7 @@ run. One `## X.Y.Z` heading per release, newest first. The full notes are in the
 
 ## 1.9.2
 
+- Added: the browser tab title starts with the host's name (the site name, else the machine hostname), also on the sign-in page.
 - Fixed: a secret delete cut off by a crash is finished at startup (the file comes back, or the leftover copy is removed), and `hull doctor` reports such a leftover.
 
 ## 1.9.1
