@@ -92,7 +92,7 @@ test('the desk servers are one radio set with None, never ticked first', async (
 test('with one desk server installed, the other is disabled and says why, and the installed one is locked', () => {
   show(REMOTE('rustdesk'))
   const set = screen.getByRole('group', { name: 'Desk server (pick one)' })
-  const held = within(set).getByRole('radio', { name: /RustDesk already installed/ })
+  const held = within(set).getByRole('radio', { name: /RustDesk\s*already installed/ })
   expect(held).toBeDisabled()
   expect(held).toBeChecked() // and None too: the locked radio is not in the set's name, so both stay checked
   expect(within(set).getByRole('radio', { name: 'None' })).toBeChecked()

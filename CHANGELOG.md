@@ -6,6 +6,11 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Raised the minimum versions of the main Python dependencies (FastAPI, Uvicorn, Pydantic, PyYAML, argon2-cffi,
+  cryptography) to current releases, and moved the frontend toolchain and CI to Node 24.
+
 ### Fixed
 
 - An install refused because the edge cannot come up deletes only the one-shot inputs its own request
