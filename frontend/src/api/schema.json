@@ -6208,6 +6208,111 @@
         "title": "ExternalRouteUpdate",
         "type": "object"
       },
+      "ExternalRoutesImport": {
+        "additionalProperties": false,
+        "description": "``POST /import`` body: a routes file (StackHull or Traefik YAML); ``apply`` false only previews.",
+        "properties": {
+          "apply": {
+            "default": false,
+            "title": "Apply",
+            "type": "boolean"
+          },
+          "content": {
+            "maxLength": 262144,
+            "title": "Content",
+            "type": "string"
+          },
+          "hosts": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 63,
+                  "type": "string"
+                },
+                "maxItems": 500,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hosts"
+          },
+          "on_existing": {
+            "default": "skip",
+            "enum": [
+              "skip",
+              "update"
+            ],
+            "title": "On Existing",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "ExternalRoutesImport",
+        "type": "object"
+      },
+      "ExternalRoutesImportOut": {
+        "description": "The rows; ``applied``, ``failed`` and ``counts`` are set only after an apply.",
+        "properties": {
+          "applied": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied"
+          },
+          "counts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counts"
+          },
+          "failed": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ImportRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "title": "ExternalRoutesImportOut",
+        "type": "object"
+      },
       "ExtraChange": {
         "additionalProperties": false,
         "description": "The wanted network; nothing happens until ``apply`` is true.",
@@ -7866,6 +7971,85 @@
           "warnings"
         ],
         "title": "ImportOut",
+        "type": "object"
+      },
+      "ImportRowOut": {
+        "description": "One route of the file and what the import does (or did) with it.",
+        "properties": {
+          "auth": {
+            "enum": [
+              "sso",
+              "none"
+            ],
+            "title": "Auth",
+            "type": "string"
+          },
+          "backend_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend Url"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "no_login": {
+            "title": "No Login",
+            "type": "boolean"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tls_verify": {
+            "title": "Tls Verify",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "host",
+          "backend_url",
+          "tls_verify",
+          "auth",
+          "enabled",
+          "status",
+          "reason",
+          "owner",
+          "no_login"
+        ],
+        "title": "ImportRowOut",
         "type": "object"
       },
       "ImportedService": {
@@ -20283,6 +20467,62 @@
           }
         },
         "summary": "Create External Route"
+      }
+    },
+    "/api/edge/external-routes/export": {
+      "get": {
+        "description": "Download every route as a StackHull routes file.",
+        "operationId": "export_external_routes_api_edge_external_routes_export_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Export External Routes"
+      }
+    },
+    "/api/edge/external-routes/import": {
+      "post": {
+        "description": "Preview a routes file, or with ``apply`` write its importable rows (recent re-auth, one edge apply).",
+        "operationId": "import_external_routes_api_edge_external_routes_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalRoutesImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalRoutesImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import External Routes"
       }
     },
     "/api/edge/external-routes/{host}": {

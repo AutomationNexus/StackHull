@@ -76,6 +76,8 @@ hull.routes.txt
 hull.routes.list.txt
 hull.routes.add.txt
 hull.routes.set.txt
+hull.routes.import.txt
+hull.routes.export.txt
 hull.routes.remove.txt
 hull.edge.txt
 hull.edge.status.txt

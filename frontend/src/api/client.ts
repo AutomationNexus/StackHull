@@ -184,5 +184,15 @@ export async function api<T>(path: string, o: Options = {}, retried = false): Pr
   throw err
 }
 
+/** A GET whose answer is a text file (an export), not JSON. It is the same session, the same 401 handling and the
+    same `ApiError` for a refusal as `api`; there is no reauth retry because a read never asks for one. */
+export async function apiText(path: string, o: Pick<Options, 'signal'> = {}): Promise<string> {
+  const res = await send(path, { signal: o.signal })
+  if (res.ok) return res.text()
+  const err = await toError(res)
+  if (err.status === 401) handlers.onUnauthorized()
+  throw err
+}
+
 export const post = <T>(path: string, body?: unknown, mode?: Mode) =>
   api<T>(path, { method: 'POST', body, mode })

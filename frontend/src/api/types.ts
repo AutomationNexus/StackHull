@@ -1949,6 +1949,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/edge/external-routes/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export External Routes
+         * @description Download every route as a StackHull routes file.
+         */
+        get: operations["export_external_routes_api_edge_external_routes_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/edge/external-routes/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import External Routes
+         * @description Preview a routes file, or with ``apply`` write its importable rows (recent re-auth, one edge apply).
+         */
+        post: operations["import_external_routes_api_edge_external_routes_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/edge/external-routes/{host}": {
         parameters: {
             query?: never;
@@ -6927,6 +6967,43 @@ export interface components {
             tls_verify?: boolean | null;
         };
         /**
+         * ExternalRoutesImport
+         * @description ``POST /import`` body: a routes file (StackHull or Traefik YAML); ``apply`` false only previews.
+         */
+        ExternalRoutesImport: {
+            /**
+             * Apply
+             * @default false
+             */
+            apply: boolean;
+            /** Content */
+            content: string;
+            /** Hosts */
+            hosts?: string[] | null;
+            /**
+             * On Existing
+             * @default skip
+             * @enum {string}
+             */
+            on_existing: "skip" | "update";
+        };
+        /**
+         * ExternalRoutesImportOut
+         * @description The rows; ``applied``, ``failed`` and ``counts`` are set only after an apply.
+         */
+        ExternalRoutesImportOut: {
+            /** Applied */
+            applied?: string[] | null;
+            /** Counts */
+            counts?: {
+                [key: string]: number;
+            } | null;
+            /** Failed */
+            failed?: string[] | null;
+            /** Rows */
+            rows: components["schemas"]["ImportRowOut"][];
+        };
+        /**
          * ExtraChange
          * @description The wanted network; nothing happens until ``apply`` is true.
          */
@@ -7568,6 +7645,33 @@ export interface components {
             services: components["schemas"]["ImportedService"][];
             /** Warnings */
             warnings: string[];
+        };
+        /**
+         * ImportRowOut
+         * @description One route of the file and what the import does (or did) with it.
+         */
+        ImportRowOut: {
+            /**
+             * Auth
+             * @enum {string}
+             */
+            auth: "sso" | "none";
+            /** Backend Url */
+            backend_url: string | null;
+            /** Enabled */
+            enabled: boolean;
+            /** Host */
+            host: string;
+            /** No Login */
+            no_login: boolean;
+            /** Owner */
+            owner: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Status */
+            status: string;
+            /** Tls Verify */
+            tls_verify: boolean;
         };
         /**
          * ImportedService
@@ -13915,6 +14019,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExternalRouteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_external_routes_api_edge_external_routes_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    import_external_routes_api_edge_external_routes_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalRoutesImport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalRoutesImportOut"];
                 };
             };
             /** @description Validation Error */
