@@ -190,6 +190,7 @@ Every installable app is one of four login classes. The class comes from the app
 | Loki | Observe | No | StackHull sign-in only | StackHull sign-in only | — | Locked to StackHull sign-in |
 | ntfy | Observe | Yes | Own login | Own login | — | Login switch |
 | Prometheus | Observe | No | StackHull sign-in only | StackHull sign-in only | — | Locked to StackHull sign-in |
+| PveExporter | Observe | No | No web login | No web login | — | Locked (internal only) |
 | UptimeKuma | Observe | Yes | StackHull sign-in, then own login | Own login, once verified | — | Login switch |
 
 **Login switch** is the app's Settings → **Require StackHull login** switch. Turning it off makes the app's own login the only gate; StackHull allows that only while that login is on, and a guard checks every 15 minutes and turns the StackHull sign-in back on if it is off. The guard covers only apps that allow a StackHull sign-in mode; crossseed, plex, rustdesk and stalwart allow their own login only, so the guard skips them and the `edge.app_login_only` doctor warning is the signal for those. Changing the mode asks for re-auth. There is no `hull` verb for the login mode today: the panel switch calls `PUT /api/apps/<app>/auth-mode`, and the CLI has none. The other values are fixed by the app's definition — an app with no login of its own can never get one, and an app whose login exists only after its setup (Seerr, Wizarr, Autobrr) starts behind the StackHull sign-in on a new install and then moves to its own login.
@@ -315,10 +316,17 @@ access to an app's whole stack network for a bounded time (1 minute to 24 hours;
 the panel's Networking, Networks & ports page). The grant joins the tool's containers to that network with no aliases, so it
 opens the whole stack net in both directions for as long as it is active, and the app's internal ports
 are reachable from the tool as if it were a member. That is deliberate and bounded: it is refused for a
-legacy (core-network) app, the edge and `hull-observe`, and a tool inside the shared VPN; it is removed
+legacy (core-network) app, the edge and `hull-observe`, a tool inside the shared VPN, and a tool kept off the
+shared networks on purpose (the pve-exporter, Prometheus, Loki, Alloy); it is removed
 within a minute of expiry (and at daemon startup), or at once on revoke; and every grant, extension,
 revoke and expiry is written to the activity log with the apps and the network, never an address.
 `hull doctor` reports active grants and fails on one that outlived its expiry.
+
+**The PVE exporter.** The pve-exporter holds the API tokens of the `pve` observe targets and takes the host to
+query from each request, with no login of its own. Any container that could reach it could ask it to send a token
+to a host of its choosing, so it sits on `hull-pve`, a link network that only Prometheus joins: no other app, no
+sidecar, not Traefik and not a temporary grant reaches it. Give each Proxmox token a privilege-separated user with
+the `PVEAuditor` role only (read-only), so a leaked token can read the cluster but never change it.
 
 **The log and Docker-API exposure.** Alloy reads every app's logs
 through the GET-only socket proxy, and that exposure is accepted because it is behind StackHull sign-in: logs

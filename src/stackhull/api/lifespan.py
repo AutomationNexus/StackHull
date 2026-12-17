@@ -25,7 +25,8 @@ from stackhull.core.scheduler import Daily, Scheduler
 from stackhull.dns import reconcile as dns_reconcile
 from stackhull.lifecycle import (
     alloc, credentials_verify, docker_watch, drift, edge, federation_logs, helper_sweep, login_guard, login_policy,
-    net_grants, pcd_check, route_takeover, segment, setup_install, shared_vpn, stack_net, switch, switch_state,
+    net_grants, observe_sync, pcd_check, route_takeover, segment, setup_install, shared_vpn, stack_net, switch,
+    switch_state,
 )
 from stackhull.lifecycle import startup as startup_reconcile
 from stackhull.backups import run as backups_run
@@ -97,6 +98,7 @@ SCHEDULES: list[Callable[[Scheduler], None]] = [
     links_restart_watch.register_schedule,  # links.restart_watch: inline crash-restart watch, queues links.sync
     docker_watch.register_schedule,  # docker.watch: the 60 s daemon check behind the docker_unreachable notification
     federation_logs.register_schedule,  # federation.logs: a hub pulls enabled spokes' logs every five minutes
+    observe_sync.register_schedule,  # observe.sync_retry: inline, queues a links sync a skipped observe section asked for
 ]
 
 

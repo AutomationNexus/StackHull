@@ -373,3 +373,26 @@ def test_a_post_update_hook_file_is_not_in_the_baseline(upd, monkeypatch):
     dep = records.active_deployment(upd.rt.db, "web")
     paths = {r.path for r in records.deployment_files(upd.rt.db, dep.id)}
     assert "files/late.conf" not in paths  # hook-owned: a watcher's rewrite is never drift
+
+
+def test_an_update_ensures_the_apps_link_networks_before_the_render(upd, monkeypatch):
+    # an upgrade can add a link network to a bundle (hull-pve on Prometheus): its render names it external
+    order = []
+    real_ensure, real_prepare = apply.stack_net.ensure_app, apply.redeploy._prepare
+    monkeypatch.setattr(apply.stack_net, "ensure_app", lambda ctx, m: order.append(("ensure", m.id)) or real_ensure(ctx, m))
+    monkeypatch.setattr(apply.redeploy, "_prepare", lambda *a, **k: order.append(("render",)) or real_prepare(*a, **k))
+    assert upd.run().status == "succeeded"
+    assert order[:2] == [("ensure", "web"), ("render",)]
+
+
+def test_an_update_whose_link_network_is_taken_fails_at_the_render_and_never_ups(upd, monkeypatch):
+    from stackhull.lifecycle import link_net
+
+    def taken(ctx, m):
+        raise link_net.LinkNetworkConflict("hull-pve exists but StackHull did not create it")
+
+    monkeypatch.setattr(apply.stack_net, "ensure_app", taken)
+    rec = upd.run()
+    assert rec.status == "failed"
+    assert names(upd.events) == ["update_failed"] and upd.events[0][1]["error"] == "render"
+    assert "compose_up" not in upd.methods()

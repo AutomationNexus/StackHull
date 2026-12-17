@@ -334,28 +334,41 @@ def ensure(rt: Any, stack: str) -> str | None:
 
 def _legacy_observe(rt: Any, say: Any, prefix: str = linknet.PREFIX) -> tuple[str, bool]:
     """Create ``hull-observe`` exactly as 1.6.1 did (an IPv4-only link network); the host has no observe row yet."""
-    name = linknet.docker_name("observe", prefix)
+    return _link_network(rt, "observe", say, prefix)
+
+
+def _link_network(rt: Any, n: str, say: Any, prefix: str = linknet.PREFIX) -> tuple[str, bool]:
+    """Create link network ``hull-<n>`` as 1.6.1 did ``hull-observe``: an IPv4-only bridge with the link labels.
+
+    ``hull-observe`` takes this path only while the host has no observe row; ``hull-pve`` (no stack of its own)
+    always does. A same-name network StackHull did not make is a conflict, never adopted.
+    """
+    name = linknet.docker_name(n, prefix)
     net = rt.docker.network_inspect(name)
     if net is not None:
-        if not linknet.is_ours(net, "observe"):
+        if not linknet.is_ours(net, n):
             raise link_net._conflict(name)
         if why := link_net.drift(net):
             say(f"warning: {name} differs from what StackHull creates ({', '.join(why)}); it is kept while "
                 f"its members use it (hull doctor reports it)")  # fmt: skip
         return name, False
-    say(f"creating {name}: the private link network of observe")
+    say(f"creating {name}: the private link network of {n}")
     try:
-        rt.docker.network_create(name, **linknet.spec("observe", link_net._pick_subnet(rt)))
+        rt.docker.network_create(name, **linknet.spec(n, link_net._pick_subnet(rt, n)))
     except Exception:
         again = rt.docker.network_inspect(name)
-        if again is None or not linknet.is_ours(again, "observe"):
+        if again is None or not linknet.is_ours(again, n):
             raise
         return name, False
     return name, True
 
 
 def ensure_all(rt: Any, say: Any = None, *, name_prefix: str = linknet.PREFIX) -> dict[str, str]:
-    """Ensure every stored stack network (sorted) plus the legacy ``hull-observe``; return ``{stack: name}``."""
+    """Ensure every stored stack network (sorted), the legacy ``hull-observe`` and each declared link network.
+
+    A link network with no stack row (``hull-pve``) is ensured when an installed app declares it, so an app whose
+    render names it external can start after an upgrade added it. Return ``{stack or link name: network}``.
+    """
     say = say or log.info
     out: dict[str, str] = {}
     have = {r["stack"] for r in rows(rt.db.connection())}
@@ -366,6 +379,19 @@ def ensure_all(rt: Any, say: Any = None, *, name_prefix: str = linknet.PREFIX) -
                 out[stack] = name
         if "observe" not in have:
             out["observe"], _ = _legacy_observe(rt, say, name_prefix)
+        for n in sorted(_declared_links(rt) - have - {"observe"}):
+            out[n], _ = _link_network(rt, n, say, name_prefix)
+    return out
+
+
+def _declared_links(rt: Any) -> set[str]:
+    """Return the link networks the installed apps declare (an app the registry cannot load declares none)."""
+    out: set[str] = set()
+    for app_id in records.installed_apps(rt.db):
+        try:
+            out.update(linknet.declared(rt.registry.get(app_id)))
+        except Exception:  # noqa: S112 - an unknown or broken bundle: its own install or redeploy reports it
+            continue
     return out
 
 
@@ -373,8 +399,8 @@ def ensure_app(ctx: Any, m: Any, *, name_prefix: str = linknet.PREFIX) -> list[s
     """Create what app ``m`` needs before its allocation and render; return the names created.
 
     Its own stack network (once the migration put it there), the stack networks the edge joins, the home networks
-    its ``extra_hosts`` app targets declare, and ``hull-observe`` when ``m`` declares it: from the observe
-    row if there is one, else the 1.6.1 link network (legacy host).
+    its ``extra_hosts`` app targets declare, and each link network ``m`` declares: ``hull-observe`` from the
+    observe row if there is one, else the 1.6.1 link network (legacy host); ``hull-pve`` always as a link network.
     """
     rt, made = ctx.runtime, []
     db = getattr(rt, "db", None)
@@ -391,11 +417,13 @@ def ensure_app(ctx: Any, m: Any, *, name_prefix: str = linknet.PREFIX) -> list[s
                     done.add(row["stack"])
                     if _ensure(rt, row["stack"], ctx.log)[1]:
                         made.append(n)
-        if "observe" in linknet.declared(m) and "observe" not in done:
-            if db is not None and get(db, "observe") is not None:
+        for n in linknet.declared(m):
+            if n in done:
+                continue
+            if n == "observe" and db is not None and get(db, "observe") is not None:
                 name, new = _ensure(rt, "observe", ctx.log)
-            else:
-                name, new = _legacy_observe(rt, ctx.log, name_prefix)
+            else:  # a legacy hull-observe, or a link network with no stack of its own (hull-pve)
+                name, new = _link_network(rt, n, ctx.log, name_prefix)
             if new:
                 made.append(str(name))
     return made
@@ -817,7 +845,7 @@ def creates_network(rt: Any, app_id: str) -> bool:
         for n in dict.fromkeys([app_network(db, m), *edge_nets(db, m), *extra_host_nets(rt, m)]):
             if n and get_by_name(db, n) is not None and rt.docker.network_inspect(n) is None:
                 return True
-        return "observe" in linknet.declared(m) and rt.docker.network_inspect(linknet.docker_name("observe")) is None
+        return any(rt.docker.network_inspect(linknet.docker_name(n)) is None for n in linknet.declared(m))
     except Exception:  # see the docstring
         return True
 

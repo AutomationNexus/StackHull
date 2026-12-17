@@ -18,7 +18,7 @@ from stackhull.api.routers.system import Doctor
 from stackhull.certs import swap
 from stackhull.core.checks import checks_document, run_checks
 from stackhull.core.setup import domain_step_ever_done
-from stackhull.core.settings import AUTH_CAPS, GROUPS
+from stackhull.core.settings import AUTH_CAPS, GROUPS, observe_secret_name
 from stackhull.docker.controller import DockerUnavailable
 from stackhull.lifecycle import media_needs, records
 from stackhull.lifecycle.edge import edge_apps
@@ -208,6 +208,68 @@ def _request_federation_sync(rt: Any) -> None:
         log.warning("federation change not synced now: %s", type(exc).__name__)
 
 
+def _target_identity(target: Any) -> tuple[Any, ...]:
+    """Return what a stored observe credential belongs to: the host, the transport that carries it, and the login.
+
+    The transport counts: a credential stored for ``https`` with a verified certificate must not go out over plain
+    ``http`` or to an unverified peer after an edit, so a changed scheme or verification drops it too.
+    """
+    return (target.kind, target.address, target.scheme, target.tls_verify, target.verify_ssl, target.auth,
+            target.auth_user, target.pve_user, target.pve_key_name)  # fmt: skip
+
+
+def _stale_target_ids(before: Any, after: Any) -> list[str]:
+    """Return the ids whose stored credential no longer belongs to their target (gone, or another host or login).
+
+    A credential belongs to the host, transport and login it was issued for: keeping it would send it to a target
+    re-added under the same id, to a changed address, kind or auth, or over a weaker transport. A credential of an
+    unchanged target is kept; every other one is removed, so the operator stores a fresh one for that target.
+    """
+    wanted = {t.id: _target_identity(t) for t in after.targets}
+    return [t.id for t in before.targets if wanted.get(t.id) != _target_identity(t)]
+
+
+def _update(rt: Any, group: str, patch: dict[str, Any], stale: list[str]) -> None:
+    """Save ``patch``; a save that fails after ``stale`` credentials were deleted is logged, then raised.
+
+    Accepted: the old targets keep their settings without a credential (their scrape stops until it is stored
+    again), which never sends a credential anywhere new. Deleting after the save instead would leave a window in
+    which a sync meets the new target with the old credential.
+    """
+    try:
+        rt.store.update(group, patch, actor="operator")
+    except ValidationError:
+        raise
+    except Exception as exc:
+        if stale:
+            log.warning("observe settings not saved (%s) after the credentials of %s were removed; store them again",
+                        type(exc).__name__, ", ".join(sorted(stale)))  # fmt: skip
+        raise
+
+
+def _drop_stale_target_secrets(rt: Any, stale: list[str]) -> None:
+    """Delete the credentials of ``stale`` targets; a failure is logged by type and never fails the write."""
+    for target_id in stale:
+        try:
+            rt.secrets.delete(observe_secret_name(target_id))
+        except Exception as exc:  # never fail the settings write over a cleanup
+            log.warning("stale observe target credential not dropped: %s", type(exc).__name__)
+
+
+def _request_observe_sync(rt: Any) -> None:
+    """Queue a links sync after an observe change; a failure here never fails the settings write.
+
+    The sync is what writes (or removes) the targets' scrape files, so a change is applied at once instead of
+    at the nightly sync.
+    """
+    try:
+        from stackhull.links import reconcile  # inside: links imports lifecycle
+
+        reconcile.request_sync(rt, actor="operator")
+    except Exception as exc:  # a queued sync is a convenience; the settings write already succeeded
+        log.warning("observe change not synced now: %s", type(exc).__name__)
+
+
 RESPONSES = {name: _response_model(name, m) for name, m in GROUPS.items()}
 PUT_RESPONSES = {name: _response_model(name, m, put=True) for name, m in GROUPS.items()}
 PATCHES = {name: _patch_model(m) for name, m in GROUPS.items()}
@@ -265,8 +327,17 @@ def _routes(group: str) -> None:
                 raise ApiError(ErrorCode.VALIDATION_ERROR, f"invalid certs settings: {exc}") from None
         if group == "edge":
             _check_edge_ports(rt, patch)
+        stale: list[str] = []
+        if group == "observe":
+            # Before the new list is saved: a sync started by anything else in between must never meet the new
+            # target with the old target's credential. A patch that does not validate deletes nothing.
+            try:
+                stale = _stale_target_ids(current, rt.store.merged(group, patch)[1])
+                _drop_stale_target_secrets(rt, stale)
+            except ValidationError:
+                pass  # the update below raises the same error, with the reply the operator reads
         try:
-            rt.store.update(group, patch, actor="operator")
+            _update(rt, group, patch, stale)
         except ValidationError as exc:  # never echo the input values
             errors = [{"loc": [str(p) for p in e["loc"]], "msg": e["msg"], "type": e["type"]}
                       for e in exc.errors()]  # fmt: skip
@@ -283,6 +354,8 @@ def _routes(group: str) -> None:
             _drop_stale_site_tokens(rt, current, rt.settings.federation)
             if rt.store.get(group).model_dump() != now:
                 _request_federation_sync(rt)  # a hub's scrape files follow the new role or site list
+        if group == "observe" and rt.store.get(group).model_dump() != now:
+            _request_observe_sync(rt)  # the targets' scrape files follow the new list
         return {**_group_out(rt, group), **extra}
 
     read.__doc__, write.__doc__ = f"Return the {group} group.", f"Patch the {group} group."

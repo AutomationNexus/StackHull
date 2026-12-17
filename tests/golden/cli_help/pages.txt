@@ -147,6 +147,13 @@ hull.federation.site.token.txt
 hull.federation.site.rm.txt
 hull.federation.logs.txt
 hull.federation.logs.run.txt
+hull.observe.txt
+hull.observe.target.txt
+hull.observe.target.add.txt
+hull.observe.target.list.txt
+hull.observe.target.remove.txt
+hull.observe.target.test.txt
+hull.observe.sync.txt
 hull.schedule.txt
 hull.schedule.list.txt
 hull.schedule.run.txt

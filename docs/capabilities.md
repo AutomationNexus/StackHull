@@ -47,7 +47,7 @@ A step that fails fails the job with a reason, and the app does not become healt
 
 ## 2. The apps
 
-Fifty app manifests ship inside the package — forty-nine installable apps plus Traefik,
+Fifty-one app manifests ship inside the package — fifty installable apps plus Traefik,
 which is the built-in edge and is never installed or removed by hand. A new app or a changed
 manifest arrives with a StackHull release; an operator-defined app is added through the
 `custom` overlay (`hull custom`).
@@ -67,7 +67,7 @@ is the built-in edge and sits outside every stack.
 | Remote access | betterdesk, chrome, cortendesk, firefox, rustdesk |
 | Security | vaultwarden |
 | Management | code-server, heimdall, homepage, portainer |
-| Observe | alloy, grafana, loki, ntfy, prometheus, uptime-kuma |
+| Observe | alloy, grafana, loki, ntfy, prometheus, pve-exporter, uptime-kuma |
 | (none: the built-in edge) | traefik |
 
 An app manifest (`app.yml`) declares its containers and sidecars, its typed settings (each
@@ -100,7 +100,7 @@ the real app.
 | `cf-solver` | A FlareSolverr-compatible endpoint URL | flaresolverr, byparr → jackett, prowlarr |
 | `webhook-sink` | A URL and path for "torrent finished" events, with its key | crossseed → qbittorrent |
 | `mail-server` | Stalwart IMAP/SMTP on the bridge | stalwart → snappymail |
-| `metrics` | A Prometheus metrics endpoint: URL and path, with a credential (a basic login, a bearer token or a header of its own) only if the provider has one | alloy, lidarr, loki, ntfy, prowlarr, qbittorrent, radarr, sabnzbd, sonarr, traefik, uptime-kuma → prometheus |
+| `metrics` | A Prometheus metrics endpoint: URL and path, with a credential (a basic login, a bearer token or a header of its own) only if the provider has one | alloy, lidarr, loki, ntfy, prowlarr, pve-exporter, qbittorrent, radarr, sabnzbd, sonarr, traefik, uptime-kuma → prometheus |
 | `metrics-store` | A Prometheus-compatible query API URL | prometheus → grafana, homepage |
 | `log-store` | A Loki push and query API URL and path (Loki, the Observe app stack's log store) | loki → alloy, grafana |
 | `alert-sink` | An HTTP endpoint that takes alert notifications (ntfy): URL and path, and the Bearer token if the provider has one | ntfy → grafana |
@@ -202,7 +202,7 @@ What each link actually creates:
 | Maintainerr ← Plex / Sonarr / Radarr | Its settings API |
 | Jackett ← FlareSolverr / Byparr | Solver URL (single slot) |
 | Snappymail ← Stalwart | A domain file with IMAP/SMTP on the bridge |
-| Prometheus ← any `metrics` provider | One scrape file per provider (Traefik, Loki, Alloy, ntfy, Uptime Kuma, and the six exporter sidecars of the Arrs, SABnzbd and qBittorrent); a provider with a credential also gets `scrape/<app>.cred`, and until you save the credential its link is a checklist step; a restart reads them |
+| Prometheus ← any `metrics` provider | One scrape file per provider (Traefik, Loki, Alloy, ntfy, Uptime Kuma, the PVE exporter, and the six exporter sidecars of the Arrs, SABnzbd and qBittorrent); a provider with a credential also gets `scrape/<app>.cred`, and until you save the credential its link is a checklist step; a restart reads them |
 | Grafana ← Prometheus / Loki | A provisioned datasource, read-only in the UI |
 | Grafana ← ntfy | A provisioned contact point `ntfy` (webhook to the topic `hull-grafana`, Bearer token); never a notification policy, so choosing it as the default contact point stays a checklist step |
 | Alloy ← Loki | `config.alloy` with the log pipeline pushing to Loki's push URL; unlinked, a comment only |
@@ -437,6 +437,7 @@ Built-in schedules (the update-check interval and the backup time are editable i
 | `net.forward_check` | every 6 h | Port-forward proof |
 | `vpn.ipv6_watch` | every 6 h | Tunnel IPv6 loss |
 | `links.restart_watch` | every 5 min | Apps with `auto` links that Docker restarted after a crash: queues one links sync once healthy |
+| `observe.sync_retry` | every 30 s | Queues one links sync about a minute after an observe section was skipped (lock busy) or a Prometheus restart was deferred; does nothing otherwise |
 | `vpn.self_heal` | every 2 min | Shared-VPN members on a dead namespace: submits the boot check |
 | `health.sweep` | hourly | Failure sweep into notifications |
 | `auth.login_guard` | every 15 min | Login-limiter maintenance |

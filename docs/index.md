@@ -3,7 +3,7 @@
 **Self-hosted apps on one Linux host, installed and kept wired together.**
 
 StackHull is an all-in-one manager for a self-hosted server, in the spirit of swizzin. Pick an
-app from a store of 49 bundled apps across ten app stacks (Arr automation, media servers,
+app from a store of 50 bundled apps across ten app stacks (Arr automation, media servers,
 downloads, mail, files, network, remote access, security, management and Observe), and StackHull
 renders it, starts it, health-checks it, wires it to the apps it works with, publishes it behind
 one login, gives it a certificate, backs it up and keeps it updated. You run it from a web panel

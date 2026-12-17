@@ -28,6 +28,7 @@ CASES = {
     "heimdall": "heimdall", "better-ccflare": "better-ccflare", "heimdall-adopted": "heimdall",
     "goldenfix": "goldenfix", "prometheus": "prometheus", "prometheus-domain": "prometheus",
     "grafana": "grafana", "loki": "loki", "alloy": "alloy", "homepage": "homepage", "ntfy": "ntfy", "uptime-kuma": "uptime-kuma",
+    "pve-exporter": "pve-exporter",
     # WP-267: the exporter sidecar's networks in both VPN states, main unchanged
     "sonarr": "sonarr", "sonarr-vpn": "sonarr", **{a: a for a in INFRA},
 }

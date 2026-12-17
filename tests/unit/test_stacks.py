@@ -22,7 +22,7 @@ EXPECTED = {
     "remote": ["betterdesk", "chrome", "cortendesk", "firefox", "rustdesk"],
     "security": ["vaultwarden"],
     "manage": ["code-server", "heimdall", "homepage", "portainer"],
-    "observe": ["alloy", "grafana", "loki", "ntfy", "prometheus", "uptime-kuma"],
+    "observe": ["alloy", "grafana", "loki", "ntfy", "prometheus", "pve-exporter", "uptime-kuma"],
     "builtin": ["traefik"],
 }
 
@@ -50,7 +50,7 @@ def test_the_observe_stack_is_the_tenth_with_metrics_logs_and_alerts():
         "Observe", 10, ("prometheus", "grafana", "loki", "alloy", "ntfy"))
     assert STACK_IDS[-1] == "observe"
     assert [m.id for m in Registry.load().all() if m.group == "observe"] == [
-        "alloy", "grafana", "loki", "ntfy", "prometheus", "uptime-kuma"]
+        "alloy", "grafana", "loki", "ntfy", "prometheus", "pve-exporter", "uptime-kuma"]
 
 
 def test_every_stack_has_a_title_and_a_one_line_blurb():

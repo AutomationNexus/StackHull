@@ -15,7 +15,7 @@ that a generic container UI leaves to you.
 |---|---|---|---|---|---|
 | What it is | A manager for all apps on one host | A dashboard with an app store over Docker | A UI for Docker and Compose | A Debian-based distribution for self-hosted web apps | A set of install scripts for media apps, with a light panel |
 | Host | Your existing Linux host, unchanged | Your host, with its own layers on top | Your host, unchanged | Its own Debian install | Debian or Ubuntu, media-server focused |
-| App catalog | 49 bundled apps in ten stacks, plus packs for private apps | Community app stores | None: you bring Compose or an image | Large catalogue of packaged web apps | The classic media stack (Arr, torrents, media servers) |
+| App catalog | 50 bundled apps in ten stacks, plus packs for private apps | Community app stores | None: you bring Compose or an image | Large catalogue of packaged web apps | The classic media stack (Arr, torrents, media servers) |
 | Wires apps to each other | Yes, from a capability vocabulary: torrent client, Arr, indexer, media server, mail, webhook sink | Mostly left to you | No | Partly (reverse proxy and SSO yes; app-to-app no) | Partly, by script |
 | Edge, certificates, one login | Built in: Traefik, Let's Encrypt HTTP-01 or Cloudflare DNS-01 wildcards, panel SSO in front of apps | Usually a bundled reverse proxy; SSO by app or by add-on | No | Built in: nginx, Let's Encrypt, LDAP SSO | nginx + per-app auth, no unified SSO |
 | Updates | Digest-pinned, inside a window you choose, gated on the app's own health check, with rollback | App-store updates, mostly without health gating | Whatever the image tag gives you | Package updates | Scripts and manual steps |

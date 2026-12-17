@@ -2972,6 +2972,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/observe/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Observe Sync
+         * @description Queue one links sync so the targets' scrape files, ``pve.yml`` and the alert rules follow settings now.
+         *
+         *     Only an install with Prometheus has scrape files to write; without it this is a conflict. A sync
+         *     already queued makes this one redundant, which is a 200 with ``queued`` false, not an error.
+         */
+        post: operations["observe_sync_api_observe_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/observe/targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Observe Targets
+         * @description List the configured targets in settings order, each with whether its credential is stored.
+         */
+        get: operations["observe_targets_api_observe_targets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/observe/targets/{target_id}/secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Observe Target Secret Set
+         * @description Store one target's credential; the value is never returned.
+         *
+         *     It is written as ``observe-target-<id>`` (source ``operator``); a second call rotates it. A ``node``
+         *     target with ``auth: none`` takes no credential, which is a conflict.
+         */
+        put: operations["observe_target_secret_set_api_observe_targets__target_id__secret_put"];
+        post?: never;
+        /**
+         * Observe Target Secret Delete
+         * @description Remove one target's stored credential; deleting an absent one is not an error (``removed`` false).
+         */
+        delete: operations["observe_target_secret_delete_api_observe_targets__target_id__secret_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/observe/targets/{target_id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Observe Target Test
+         * @description Check one target: build its scrape configuration offline, then probe it once from this host.
+         *
+         *     ``node``: GET ``<scheme>://<address><metrics_path>`` with its credential. ``pve``: GET
+         *     ``https://<address>/api2/json/version`` with ``Authorization: PVEAPIToken=<user>!<id>=<value>``.
+         *     No redirect is followed, the read is bounded and the answer never carries the credential.
+         */
+        post: operations["observe_target_test_api_observe_targets__target_id__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/packs": {
         parameters: {
             query?: never;
@@ -3285,6 +3379,30 @@ export interface paths {
          * @description Patch the network group.
          */
         put: operations["put_network_settings_api_settings_network_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/observe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Observe Settings
+         * @description Return the observe group.
+         */
+        get: operations["get_observe_settings_api_settings_observe_get"];
+        /**
+         * Put Observe Settings
+         * @description Patch the observe group.
+         */
+        put: operations["put_observe_settings_api_settings_observe_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4622,6 +4740,7 @@ export interface components {
             general: components["schemas"]["GeneralSettingsResponse"];
             media: components["schemas"]["MediaSettingsResponse"];
             network: components["schemas"]["NetworkSettingsResponse"];
+            observe: components["schemas"]["ObserveSettingsResponse"];
             paths: components["schemas"]["PathsSettingsResponse"];
             registries: components["schemas"]["RegistriesSettingsResponse"];
             site: components["schemas"]["SiteSettingsResponse"];
@@ -8672,6 +8791,189 @@ export interface components {
              * @enum {string}
              */
             state: "ready" | "not_checked" | "unavailable" | "none";
+        };
+        /**
+         * ObserveSecretDeleted
+         * @description The answer to deleting a target's credential; ``removed`` says whether anything existed.
+         */
+        ObserveSecretDeleted: {
+            /**
+             * Present
+             * @default false
+             */
+            present: boolean;
+            /** Removed */
+            removed: boolean;
+            /** Target */
+            target: string;
+        };
+        /**
+         * ObserveSecretIn
+         * @description One target's credential as the operator stores it; written to the secret store, never returned.
+         */
+        ObserveSecretIn: {
+            /** Value */
+            value: string;
+        };
+        /**
+         * ObserveSecretStored
+         * @description The answer to storing a target's credential; the value itself is never returned.
+         */
+        ObserveSecretStored: {
+            /**
+             * Present
+             * @default true
+             */
+            present: boolean;
+            /** Target */
+            target: string;
+        };
+        /**
+         * ObserveSettings
+         * @description Hosts outside StackHull that the Observe stack's Prometheus scrapes (empty by default).
+         */
+        ObserveSettings: {
+            /**
+             * Scrape Interval S
+             * @default 60
+             */
+            scrape_interval_s: number;
+            /** Targets */
+            targets?: components["schemas"]["ObserveTarget"][];
+        };
+        /** ObserveSettingsPatch */
+        ObserveSettingsPatch: {
+            /** Scrape Interval S */
+            scrape_interval_s?: number | null;
+            /** Targets */
+            targets?: components["schemas"]["ObserveTarget"][] | null;
+        };
+        /** ObserveSettingsResponse */
+        ObserveSettingsResponse: {
+            /** Read Only */
+            read_only: string[];
+            /**
+             * Read Only Reasons
+             * @default {}
+             */
+            read_only_reasons: {
+                [key: string]: string;
+            };
+            values: components["schemas"]["ObserveSettings"];
+        };
+        /**
+         * ObserveSyncQueued
+         * @description The answer to a requested observe sync; a queued sync makes a second one redundant.
+         */
+        ObserveSyncQueued: {
+            /** Job Id */
+            job_id?: number | null;
+            /** Queued */
+            queued: boolean;
+        };
+        /**
+         * ObserveTarget
+         * @description One host the Observe stack's Prometheus scrapes: a ``node`` exporter or a Proxmox VE API (``pve``).
+         *
+         *     The model is flat; the ``kind`` decides which fields apply and the validator refuses the other kind's
+         *     fields at anything but their defaults. Its credential (a basic-auth password, a bearer token or the PVE API
+         *     token value) lives in ``secrets/observe-target-<id>``, never in settings.
+         */
+        ObserveTarget: {
+            /** Address */
+            address: string;
+            /**
+             * Alerts
+             * @default true
+             */
+            alerts: boolean;
+            /**
+             * Auth
+             * @default none
+             * @enum {string}
+             */
+            auth: "none" | "basic" | "bearer";
+            /** Auth User */
+            auth_user?: string | null;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Host */
+            host?: string | null;
+            /** Id */
+            id: string;
+            /** Interval S */
+            interval_s?: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "node" | "pve";
+            /**
+             * Metrics Path
+             * @default /metrics
+             */
+            metrics_path: string;
+            /** Name */
+            name?: string | null;
+            /** Pve Key Name */
+            pve_key_name?: string | null;
+            /** Pve User */
+            pve_user?: string | null;
+            /** Role */
+            role?: string | null;
+            /**
+             * Scheme
+             * @default http
+             * @enum {string}
+             */
+            scheme: "http" | "https";
+            /** Site */
+            site?: string | null;
+            /**
+             * Tls Verify
+             * @default true
+             */
+            tls_verify: boolean;
+            /**
+             * Verify Ssl
+             * @default true
+             */
+            verify_ssl: boolean;
+        };
+        /**
+         * ObserveTargetRow
+         * @description One configured target and whether its credential is stored; the value itself is never read back.
+         */
+        ObserveTargetRow: {
+            /** Address */
+            address: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name?: string | null;
+            /** Needs Secret */
+            needs_secret: boolean;
+            /** Secret Present */
+            secret_present: boolean;
+        };
+        /**
+         * ObserveTestResult
+         * @description One target check: ``status`` is the probe's HTTP status (absent when it never got one).
+         */
+        ObserveTestResult: {
+            /** Detail */
+            detail: string;
+            /** Ok */
+            ok: boolean;
+            /** Status */
+            status?: number | null;
         };
         /**
          * OptionsOut
@@ -15604,6 +15906,143 @@ export interface operations {
             };
         };
     };
+    observe_sync_api_observe_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObserveSyncQueued"];
+                };
+            };
+        };
+    };
+    observe_targets_api_observe_targets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObserveTargetRow"][];
+                };
+            };
+        };
+    };
+    observe_target_secret_set_api_observe_targets__target_id__secret_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObserveSecretIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObserveSecretStored"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    observe_target_secret_delete_api_observe_targets__target_id__secret_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObserveSecretDeleted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    observe_target_test_api_observe_targets__target_id__test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObserveTestResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_packs_api_packs_get: {
         parameters: {
             query?: never;
@@ -16221,6 +16660,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NetworkSettingsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_observe_settings_api_settings_observe_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObserveSettingsResponse"];
+                };
+            };
+        };
+    };
+    put_observe_settings_api_settings_observe_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObserveSettingsPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObserveSettingsResponse"];
                 };
             };
             /** @description Validation Error */

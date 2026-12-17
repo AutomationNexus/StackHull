@@ -82,8 +82,8 @@ def test_data_is_app_data_and_the_provisioning_dir_is_the_read_only_stack_files(
     assert manifest.snapshot.sqlite == ("data/grafana.db",)
 
 
-def test_the_provisioning_dirs_exist_from_the_start_and_it_ships_one_dashboard():
+def test_the_provisioning_dirs_exist_from_the_start_and_it_ships_three_dashboards():
     # the datasources dir holds only a placeholder here: the link hooks write the ``hull-<provider>.yml`` files into it
     assert sorted(load_templates("grafana")) == [
-        f"dashboards/{naming.GRAFANA_PROVIDER_FILE}", f"{naming.GRAFANA_DIR}/hull-overview.json",
-        "datasources/README.md"]
+        f"dashboards/{naming.GRAFANA_PROVIDER_FILE}", f"{naming.GRAFANA_DIR}/hull-hosts.json",
+        f"{naming.GRAFANA_DIR}/hull-overview.json", f"{naming.GRAFANA_DIR}/hull-proxmox.json", "datasources/README.md"]

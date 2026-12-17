@@ -174,6 +174,9 @@ apps:
       PORT: the listen port its health probe and route expect
       URL: the sidecar's internal app address and port
     reviewed_image: 3.1.0.5799-ls171
+  pve-exporter:
+    fixed: {}
+    reviewed_image: 3.12.0
   qbittorrent:
     fixed:
       DOCKER_MODS: the add-on set the image was pinned with

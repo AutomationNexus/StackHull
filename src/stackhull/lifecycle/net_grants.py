@@ -155,6 +155,9 @@ def _guards(rt: Any, tool: str, app_id: str, minutes: int) -> tuple[Any, str]:
                            "to grant it (grant a tool outside the tunnel)")  # fmt: skip
     if tool == TRAEFIK:
         raise GrantRefused("the edge (traefik) cannot be a grant's tool: it already joins every stack network")
+    if kept_off := _kept_off(m_tool):
+        raise GrantRefused(f"{tool} is kept on {', '.join(kept_off)} on purpose (it would answer any app it shares "
+                           "a network with), so it cannot be a grant's tool")  # fmt: skip
     if app_id == TRAEFIK:
         raise GrantRefused("the edge (traefik) is not grantable")
     if stacknet.stack_of(m_app) == "observe":
@@ -172,6 +175,19 @@ def _guards(rt: Any, tool: str, app_id: str, minutes: int) -> tuple[Any, str]:
                            "joining it exposes every VPN member. Turn the tool into a VPN member instead, or grant "
                            "a target in a stack with no VPN member")  # fmt: skip
     return m_app, str(home)
+
+
+def _kept_off(m: Any) -> list[str]:
+    """Return the link networks of an app kept off the shared networks (``on_default_network: false``), else ``[]``.
+
+    Such an app (the pve-exporter, which holds Proxmox tokens and queries any host a caller names; Loki; Alloy;
+    Prometheus) is reachable only by the members of its link networks; a grant would join it to a stack network.
+    """
+    from stackhull.apps import linknet
+
+    if all(c.on_default_network for c in m.all_containers.values()):
+        return []
+    return [linknet.docker_name(n) for n in linknet.declared(m)]
 
 
 def _vpn_carriers(rt: Any, network: str) -> list[str]:

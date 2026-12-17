@@ -319,6 +319,198 @@ def federation_scrape(site_id: str, url: str, path: str, interval: int | None) -
     return _dump({"scrape_configs": [job]})
 
 
+OBSERVE_PREFIX = "observe_"  # the job name and file stem of a target: an app id never holds an underscore
+TARGET_LABEL = f"{naming.TAG}_target"  # every observe target's series carry its id ...
+TARGET_KIND_LABEL = f"{naming.TAG}_target_kind"  # ... its kind (``node`` or ``pve``) ...
+ALERT_LABEL = f"{naming.TAG}_alert"  # ... and ``off`` here when the operator turned its alerts off
+PVE_EXPORTER = "pve-exporter:9221"  # the pve-exporter app on hull-pve: it, not Prometheus, holds the token
+PVE_PATH = "/pve"
+_OBSERVE_ADDRESS = re.compile(r"(?:\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?):\d{1,5}")
+_OBSERVE_LABEL = re.compile(r"[A-Za-z0-9._-]{1,63}")
+_OBSERVE_USER = re.compile(r"[A-Za-z0-9._@-]{1,64}")
+_OBSERVE_KEYS = frozenset({
+    "job_name", "metrics_path", "scheme", "scrape_interval", "params", "tls_config", "basic_auth", "authorization",
+    "static_configs", "relabel_configs"})  # fmt: skip
+
+
+def _observe_id(target_id: Any) -> str:
+    """Return the target id when it is the settings' slug; a crafted one never shapes a path or YAML."""
+    if not isinstance(target_id, str) or _SITE_ID.fullmatch(target_id) is None:
+        raise ValueError(f"not an observe target id: {target_id!r}")
+    return target_id
+
+
+def observe_scrape_file(target_id: str) -> str:
+    """Return the stack-relative path of an observe target's scrape file: ``scrape/observe_<id>.yml``."""
+    return f"scrape/{OBSERVE_PREFIX}{_observe_id(target_id)}.yml"
+
+
+def observe_cred_file(target_id: str) -> str:
+    """Return the stack-relative path of an observe target's credential file (``*.cred`` is never loaded as config)."""
+    return f"scrape/{OBSERVE_PREFIX}{_observe_id(target_id)}.cred"
+
+
+def _observe_labels(target: Any) -> dict[str, str]:
+    """Return a target's static labels: ``host`` (the id unless set), ``role``, ``site``, its id, kind and alert opt-out."""
+    labels = {"host": target.host or target.id}
+    if target.role:
+        labels["role"] = target.role
+    if target.site:
+        labels["site"] = target.site
+    labels[TARGET_LABEL] = target.id
+    labels[TARGET_KIND_LABEL] = target.kind
+    if not target.alerts:
+        labels[ALERT_LABEL] = "off"
+    for value in labels.values():
+        if _OBSERVE_LABEL.fullmatch(value) is None:
+            raise ValueError("not a label value a scrape file can hold")
+    return labels
+
+
+def _observe_interval(interval: Any) -> str:
+    if not isinstance(interval, int) or isinstance(interval, bool) or not 15 <= interval <= 3600:
+        raise ValueError(f"not a scrape interval: {interval!r}")
+    return f"{interval}s"
+
+
+def observe_scrape(target: Any, interval: int) -> str:
+    """Return the scrape file of one observe target (an ``ObserveTarget``): one job ``observe_<id>``, no credential.
+
+    ``node``: Prometheus scrapes the address itself, with the target's scheme, path and TLS check; ``basic`` and
+    ``bearer`` auth name ``scrape/observe_<id>.cred`` by its path in the container (the password or the token).
+    ``pve``: Prometheus asks the pve-exporter app for ``/pve?module=<id>&target=<address>``; the exporter's
+    ``pve.yml`` module ``<id>`` holds the API token, so no Prometheus file ever does. ``interval`` (seconds) is the
+    group's ``scrape_interval_s``; the target's own ``interval_s`` wins. Every value is re-checked here, so a stored
+    row that skipped the settings validation still cannot shape the YAML.
+    """
+    target_id = _observe_id(target.id)
+    address = target.address
+    if not isinstance(address, str) or _OBSERVE_ADDRESS.fullmatch(address) is None:
+        raise ValueError("not an observe target address")
+    job: dict[str, Any] = {"job_name": f"{OBSERVE_PREFIX}{target_id}"}
+    every = _observe_interval(target.interval_s if target.interval_s is not None else interval)
+    static = [{"targets": [address], "labels": _observe_labels(target)}]
+    if target.kind == "node":
+        path = target.metrics_path
+        if not isinstance(path, str) or _BASE_PATH.fullmatch(path) is None:
+            raise ValueError(f"not a metrics path: {path!r}")
+        job["metrics_path"] = path
+        if target.scheme == "https":
+            job["scheme"] = "https"
+            if not target.tls_verify:
+                job["tls_config"] = {"insecure_skip_verify": True}
+        elif target.scheme != "http":
+            raise ValueError("not a scrape scheme")
+        job["scrape_interval"] = every
+        where = f"{PROM_DIR}/{observe_cred_file(target_id)}"
+        if target.auth == "basic":
+            if not isinstance(target.auth_user, str) or _OBSERVE_USER.fullmatch(target.auth_user) is None:
+                raise ValueError("not a basic-auth user")
+            job["basic_auth"] = {"username": target.auth_user, "password_file": where}
+        elif target.auth == "bearer":
+            job["authorization"] = {"type": "Bearer", "credentials_file": where}
+        elif target.auth != "none":
+            raise ValueError("not a scrape auth")
+        job["static_configs"] = static
+    elif target.kind == "pve":
+        job["metrics_path"] = PVE_PATH
+        job["scrape_interval"] = every
+        job["params"] = {"module": [target_id], "cluster": ["1"], "node": ["1"]}
+        job["static_configs"] = static
+        # the PVE host goes to the exporter as ``target`` and stays the ``instance``; the exporter is scraped
+        job["relabel_configs"] = [
+            {"source_labels": ["__address__"], "target_label": "__param_target"},
+            {"source_labels": ["__param_target"], "target_label": "instance"},
+            {"target_label": "__address__", "replacement": PVE_EXPORTER},
+        ]
+    else:
+        raise ValueError("not an observe target kind")
+    return _dump({"scrape_configs": [job]})
+
+
+def observe_scrape_ok(text: str, target_id: str) -> bool:
+    """Say whether ``text`` reads back as the one-job scrape file ``observe_scrape`` builds for ``target_id``.
+
+    The Python-side check the sync uses when ``promtool`` cannot judge (Prometheus is stopped, or the check
+    could not run): it re-reads the YAML and allows only the keys and shapes this module writes.
+    """
+    try:
+        data = yaml.safe_load(text)
+        jobs = data["scrape_configs"]
+        if set(data) != {"scrape_configs"} or not isinstance(jobs, list) or len(jobs) != 1:
+            return False
+        job = jobs[0]
+        if not isinstance(job, dict) or not set(job) <= _OBSERVE_KEYS:
+            return False
+        if job.get("job_name") != f"{OBSERVE_PREFIX}{_observe_id(target_id)}":
+            return False
+        if _BASE_PATH.fullmatch(str(job.get("metrics_path", ""))) is None:
+            return False
+        if re.fullmatch(r"\d{2,4}s", str(job.get("scrape_interval", ""))) is None:
+            return False
+        static = job["static_configs"]
+        if not isinstance(static, list) or len(static) != 1 or set(static[0]) != {"targets", "labels"}:
+            return False
+        targets, labels = static[0]["targets"], static[0]["labels"]
+        if not (isinstance(targets, list) and len(targets) == 1 and isinstance(targets[0], str)
+                and _OBSERVE_ADDRESS.fullmatch(targets[0])):
+            return False
+        return isinstance(labels, dict) and all(
+            isinstance(k, str) and isinstance(v, str) and _OBSERVE_LABEL.fullmatch(v) for k, v in labels.items())
+    except (yaml.YAMLError, KeyError, TypeError, IndexError, AttributeError, ValueError):
+        return False
+
+
+_PVE_USER = re.compile(r"[A-Za-z0-9._-]{1,64}@[A-Za-z][A-Za-z0-9._-]{0,31}")  # settings' own ``pve_user``
+_PVE_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9._-]{1,63}")  # settings' own ``pve_key_name``
+
+
+def pve_modules(targets: Any, tokens: dict[str, str]) -> str:
+    """Return the pve-exporter's ``pve.yml``: one module per pve target in ``tokens`` (target id -> token value).
+
+    The exporter (3.12.0, ``config_from_yaml``) reads the file once at start and takes its TOP-LEVEL keys as
+    module names (there is no ``modules:`` wrapper); a request's ``module`` parameter picks one. It refuses an
+    empty mapping ("No modules specified") and does not start, so a caller with no pve target must not write
+    this file for a running exporter. The file holds the API token values: it is written with the secret flag
+    (0640) and rewritten whole. A target without a token in ``tokens`` gets no module, so its scrape fails
+    rather than using another target's token.
+    """
+    modules: dict[str, Any] = {}
+    for target in targets:
+        if target.kind != "pve" or target.id not in tokens:
+            continue
+        if _PVE_USER.fullmatch(str(target.pve_user)) is None or _PVE_TOKEN.fullmatch(str(target.pve_key_name)) is None:
+            raise ValueError(f"not a PVE API token identity for {_observe_id(target.id)}")
+        modules[_observe_id(target.id)] = {
+            "user": target.pve_user, "token_name": target.pve_key_name,
+            "token_value": credential(tokens[target.id]), "verify_ssl": bool(target.verify_ssl)}  # fmt: skip
+    return _dump(modules)
+
+
+def pve_modules_ok(text: str, target_ids: Any) -> bool:
+    """Say whether ``text`` reads back as the ``pve.yml`` ``pve_modules`` builds for exactly ``target_ids``.
+
+    The exporter exits at its start on a file it cannot use, and the sync restarts it after a change, so a file is
+    written only when it passes: a non-empty mapping with one module per id, each holding the four keys the builder
+    writes and nothing else.
+    """
+    try:
+        data = yaml.safe_load(text)
+        if not isinstance(data, dict) or not data or set(data) != set(target_ids):
+            return False
+        for module in data.values():
+            if not isinstance(module, dict) or set(module) != {"user", "token_name", "token_value", "verify_ssl"}:
+                return False
+            if not (isinstance(module["user"], str) and _PVE_USER.fullmatch(module["user"])
+                    and isinstance(module["token_name"], str) and _PVE_TOKEN.fullmatch(module["token_name"])
+                    and isinstance(module["token_value"], str) and _CREDENTIAL.fullmatch(module["token_value"])
+                    and isinstance(module["verify_ssl"], bool)):
+                return False
+        return True
+    except (yaml.YAMLError, TypeError, ValueError):
+        return False
+
+
 def datasource_file(provider: str) -> str:
     """Return the stack-relative path of the datasource file of a ``metrics-store`` or ``log-store`` provider."""
     return f"datasources/{naming.TAG}-{provider}.yml"
@@ -424,3 +616,154 @@ def restart_if_running(ctx: Any) -> bool:
             ctx.docker.restart(name)
             restarted = True
     return restarted
+
+
+# ------------------------------------------------------------------ the observe alert rules (Grafana)
+
+RULES_FILE = "alerting/observe-rules.yml"  # in Grafana's files root, mounted at /etc/grafana/provisioning
+RULES_HEADER = "# Managed by StackHull: rewritten by the observe sync. Edits are overwritten.\n"
+RULE_GROUP = "observe"
+RULE_FOLDER = "StackHull alerts"
+RULE_INTERVAL = "1m"  # how often Grafana evaluates the group
+RULE_DATASOURCE = naming.grafana_uid("prometheus")  # the provisioned metrics-store datasource (``hull-prometheus``)
+RULE_EXPR_DATASOURCE = "__expr__"  # Grafana's own server-side expressions (reduce, threshold)
+RULE_UID_PREFIX = f"{naming.TAG}-obs-"
+RULE_RANGE_S = 600  # the query's relative time range: the last ten minutes, evaluated as an instant query
+TARGET_DOWN_MIN_S = 180  # a target is down after three minutes at the least, three scrape intervals at the most
+_FS_TYPES = "ext2|ext3|ext4|xfs|btrfs|zfs|f2fs"
+_ON = f'{TARGET_LABEL}!="",{ALERT_LABEL}!="off"'  # every rule reads observe targets only, never one with alerts off
+_FS = f'fstype=~"{_FS_TYPES}",{_ON}'
+_STORAGE = f'id=~"storage/.+",{_ON}'
+# (slug, title, PromQL, ``for``, severity, summary); ``None`` for ``for`` is the target-down duration the sync computes.
+# A comparison without ``bool`` keeps only the series past the threshold (no series: no data, which is OK); with
+# ``bool`` every series is 0 or 1 and the threshold (> 0) fires on 1.
+_RULES: tuple[tuple[str, str, str, str | None, str, str], ...] = (
+    ("target-down", "Observe target down", f"up{{{_ON}}} == bool 0", None, "warning",
+     "Prometheus cannot scrape an observe target."),
+    ("fs-full", "Filesystem over 85 percent",
+     f"100 * (1 - node_filesystem_avail_bytes{{{_FS}}} / (node_filesystem_size_bytes{{{_FS}}} > 0)) > 85", "10m",
+     "warning", "A filesystem of an observed host is more than 85 percent full."),
+    ("pve-storage-full", "Proxmox storage over 85 percent",
+     f"100 * pve_disk_usage_bytes{{{_STORAGE}}} / (pve_disk_size_bytes{{{_STORAGE}}} > 0) > 85", "10m", "warning",
+     "A Proxmox storage is more than 85 percent full."),
+    ("memory-pressure", "Memory pressure",
+     f"100 * (1 - node_memory_MemAvailable_bytes{{{_ON}}} / node_memory_MemTotal_bytes{{{_ON}}}) > 90", "15m",
+     "warning", "An observed host has had less than 10 percent of its memory available for 15 minutes."),
+    ("systemd-failed", "Failed systemd unit", f'node_systemd_unit_state{{state="failed",{_ON}}} == 1', "5m",
+     "warning", "A systemd unit of an observed host is in the failed state."),
+    ("guest-stopped", "Guest stopped that starts at boot",
+     f'(pve_up{{id=~"(qemu|lxc)/.+",{_ON}}} == bool 0) * on(id, instance) (pve_onboot_status{{{_ON}}} == bool 1)',
+     "5m", "warning", "A Proxmox VM or container that starts at boot is not running."),
+    ("pve-node-down", "Proxmox node down", f'pve_up{{id=~"node/.+",{_ON}}} == bool 0', "3m", "critical",
+     "A Proxmox node is not online in its cluster."),
+)
+_DEAD_MAN = ("not-scraped", "Observe targets not scraped", "critical",
+             "Fewer observe targets are scraped than StackHull configured: a scrape file is missing or Prometheus is down.")
+RULE_UIDS = tuple(f"{RULE_UID_PREFIX}{slug}" for slug in (*(r[0] for r in _RULES), _DEAD_MAN[0]))
+
+
+def _duration(seconds: int) -> str:
+    return f"{seconds // 60}m" if seconds % 60 == 0 else f"{seconds}s"
+
+
+def target_down_for(intervals: Any) -> str:
+    """Return the target-down rule's ``for``: three of the longest scrape interval (seconds), three minutes at the least."""
+    longest = 0
+    for interval in intervals:
+        if not isinstance(interval, int) or isinstance(interval, bool) or not 15 <= interval <= 3600:
+            raise ValueError(f"not a scrape interval: {interval!r}")
+        longest = max(longest, interval)
+    return _duration(max(TARGET_DOWN_MIN_S, 3 * longest))
+
+
+def _rule(slug: str, title: str, expr: str, wait: str, severity: str, summary: str, *, no_data: str = "OK",
+          exec_err: str = "KeepLast") -> dict[str, Any]:  # fmt: skip
+    """One Grafana alert rule: A queries Prometheus, B reduces each series to its last value, C fires above 0.
+
+    ``exec_err`` is what a failed evaluation (Prometheus unreachable, a query error) does. A data rule keeps its
+    last state (``KeepLast``), so a Prometheus restart neither fires every rule nor resolves a real alert; only
+    the dead-man rule, which exists to say that scraping stopped, fires on it (``Alerting``).
+    """
+    expr_ds = {"type": RULE_EXPR_DATASOURCE, "uid": RULE_EXPR_DATASOURCE}
+    data = [
+        {"refId": "A", "relativeTimeRange": {"from": RULE_RANGE_S, "to": 0}, "datasourceUid": RULE_DATASOURCE,
+         "model": {"refId": "A", "expr": expr, "instant": True, "range": False, "intervalMs": 1000,
+                   "maxDataPoints": 43200}},
+        {"refId": "B", "relativeTimeRange": {"from": 0, "to": 0}, "datasourceUid": RULE_EXPR_DATASOURCE,
+         "model": {"refId": "B", "type": "reduce", "expression": "A", "reducer": "last", "datasource": expr_ds}},
+        {"refId": "C", "relativeTimeRange": {"from": 0, "to": 0}, "datasourceUid": RULE_EXPR_DATASOURCE,
+         "model": {"refId": "C", "type": "threshold", "expression": "B", "datasource": expr_ds,
+                   "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}},
+    ]  # fmt: skip
+    return {"uid": f"{RULE_UID_PREFIX}{slug}", "title": title, "condition": "C", "data": data,
+            "noDataState": no_data, "execErrState": exec_err, "for": wait,
+            "annotations": {"summary": summary}, "labels": {"severity": severity, "component": "observe"},
+            "isPaused": False}  # fmt: skip
+
+
+def observe_rules(down_for: str, expected: int) -> str:
+    """Return ``alerting/observe-rules.yml``: the observe rule group in the ``StackHull alerts`` folder.
+
+    ``down_for`` is ``target_down_for(...)``; ``expected`` is how many observe targets with alerts on are scraped.
+    The dead-man rule fires when fewer ``up`` series than that exist, or none at all (no data is Alerting there):
+    with ``expected`` 0 it is left out and deleted by uid, so an older copy with a higher count cannot fire. No
+    rule names a receiver: Grafana's default notification policy routes them (the operator points it at ntfy).
+    """
+    if re.fullmatch(r"\d{1,5}[ms]", down_for) is None:
+        raise ValueError(f"not a duration: {down_for!r}")
+    if not isinstance(expected, int) or isinstance(expected, bool) or not 0 <= expected <= 1000:
+        raise ValueError(f"not a target count: {expected!r}")
+    rules = [_rule(slug, title, expr, wait or down_for, severity, summary)
+             for slug, title, expr, wait, severity, summary in _RULES]  # fmt: skip
+    data: dict[str, Any] = {"apiVersion": 1}
+    slug, title, severity, summary = _DEAD_MAN
+    if expected:
+        rules.insert(1, _rule(slug, title, f'count(up{{{_ON}}}) < bool {expected}', down_for, severity, summary,
+                              no_data="Alerting", exec_err="Alerting"))  # fmt: skip
+    else:
+        data["deleteRules"] = [{"orgId": ORG_ID, "uid": f"{RULE_UID_PREFIX}{slug}"}]
+    data["groups"] = [{"orgId": ORG_ID, "name": RULE_GROUP, "folder": RULE_FOLDER, "interval": RULE_INTERVAL,
+                       "rules": rules}]  # fmt: skip
+    return RULES_HEADER + yaml.safe_dump(data, sort_keys=False, default_flow_style=False, allow_unicode=False)
+
+
+def observe_rules_delete() -> str:
+    """Return the file that deletes every observe rule by uid: only ``deleteRules``, so it stays harmless."""
+    data = {"apiVersion": 1, "deleteRules": [{"orgId": ORG_ID, "uid": uid} for uid in RULE_UIDS]}
+    return RULES_HEADER + yaml.safe_dump(data, sort_keys=False, default_flow_style=False, allow_unicode=False)
+
+
+def observe_rules_ok(text: str) -> bool:
+    """Say whether ``text`` reads back as a file ``observe_rules`` or ``observe_rules_delete`` builds.
+
+    Grafana reads every ``alerting/*.yml`` at start, so a file it cannot read is never written: the keys, the
+    known uids, the folder, the data sources and a ``for`` on every rule are checked.
+    """
+    try:
+        data = yaml.safe_load(text)
+        if not isinstance(data, dict) or data.get("apiVersion") != 1 or not set(data) <= {
+                "apiVersion", "groups", "deleteRules"}:  # fmt: skip
+            return False
+        for entry in data.get("deleteRules", []):
+            if entry != {"orgId": ORG_ID, "uid": entry.get("uid")} or entry["uid"] not in RULE_UIDS:
+                return False
+        groups = data.get("groups", [])
+        if len(groups) > 1 or (not groups and not data.get("deleteRules")):
+            return False
+        for group in groups:
+            if (group.get("orgId"), group.get("name"), group.get("folder")) != (ORG_ID, RULE_GROUP, RULE_FOLDER):
+                return False
+            rules = group["rules"]
+            if not rules or len({r["uid"] for r in rules}) != len(rules):
+                return False
+            for rule in rules:
+                if rule["uid"] not in RULE_UIDS or re.fullmatch(r"\d{1,5}[ms]", str(rule.get("for"))) is None:
+                    return False
+                if [d["datasourceUid"] for d in rule["data"]] != [RULE_DATASOURCE, RULE_EXPR_DATASOURCE,
+                                                                  RULE_EXPR_DATASOURCE]:  # fmt: skip
+                    return False
+                if rule["condition"] != "C" or "notification_settings" in rule:
+                    return False
+        return True
+    except (yaml.YAMLError, TypeError, KeyError, AttributeError):
+        return False

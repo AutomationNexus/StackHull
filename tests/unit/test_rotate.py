@@ -970,3 +970,25 @@ def test_has_rotate_hook_reads_the_loader_and_a_broken_hook_file_has_none(monkey
     for fn, want in ((lambda ctx, name: None, True), (None, False), (HookLoadError("bad"), False)):
         monkeypatch.setattr(rotate, "loader_for", lambda reg, fn=fn: Loader(fn))
         assert rotate.has_rotate_hook(r, "web") is want
+
+
+def test_a_rotation_ensures_the_apps_link_networks_before_it_stops_the_app(rt, hooks, synced, monkeypatch):
+    seen = []
+    real = rotate.stack_net.ensure_app
+    monkeypatch.setattr(rotate.stack_net, "ensure_app",
+                        lambda ctx, m: seen.append((m.id, list(methods(rt)))) or real(ctx, m))  # fmt: skip
+    rotate.rotate_secret(StubCtx(rt), "web", "pw")
+    assert [s[0] for s in seen] == ["web"] and "compose_stop" not in seen[0][1]
+
+
+def test_a_rotation_whose_link_network_is_taken_fails_before_anything_stops(rt, hooks, monkeypatch):
+    from stackhull.lifecycle import link_net
+
+    def taken(ctx, m):
+        raise link_net.LinkNetworkConflict("hull-pve exists but StackHull did not create it")
+
+    old = value(rt)
+    monkeypatch.setattr(rotate.stack_net, "ensure_app", taken)
+    with pytest.raises(LifecycleError, match="did not create it"):
+        rotate.rotate_secret(StubCtx(rt), "web", "pw")
+    assert "compose_stop" not in methods(rt) and value(rt) == old

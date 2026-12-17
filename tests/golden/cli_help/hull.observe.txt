@@ -1,0 +1,9 @@
+usage: hull observe [-h] {target,sync} ...
+
+positional arguments:
+  {target,sync}
+    target       the observe targets and their credentials
+    sync         queue one sync of the scrape files, pve.yml and alert rules now
+
+options:
+  -h, --help     show this help message and exit
