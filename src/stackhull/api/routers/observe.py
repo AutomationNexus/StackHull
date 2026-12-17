@@ -1,4 +1,4 @@
-"""Observe routes: a target's stored credential, an on-demand scrape sync and a target check.
+"""Observe routes: the target list with credential presence, a target's stored credential, an on-demand scrape sync and a target check.
 
 Notes
 -----
@@ -79,6 +79,18 @@ class ObserveSyncQueued(BaseModel):
     job_id: int | None = None
 
 
+class ObserveTargetRow(BaseModel):
+    """One configured target and whether its credential is stored; the value itself is never read back."""
+
+    id: str
+    kind: str
+    address: str
+    name: str | None = None
+    enabled: bool
+    needs_secret: bool  # whether the target is scraped with a credential at all
+    secret_present: bool  # whether ``secrets/observe-target-<id>`` exists
+
+
 class ObserveTestResult(BaseModel):
     """One target check: ``status`` is the probe's HTTP status (absent when it never got one)."""
 
@@ -108,6 +120,14 @@ def _sync_after_secret_change(rt: Any) -> None:
         _request_observe_sync(rt)
     except Exception as exc:  # a queued sync is a convenience; the write already succeeded
         log.warning("observe credential change not synced now: %s", type(exc).__name__)
+
+
+@router.get("/observe/targets", response_model=list[ObserveTargetRow])
+def observe_targets(rt: Runtime) -> list[ObserveTargetRow]:
+    """List the configured targets in settings order, each with whether its credential is stored."""
+    return [ObserveTargetRow(id=t.id, kind=t.kind, address=t.address, name=t.name, enabled=t.enabled,
+                             needs_secret=t.needs_secret, secret_present=rt.secrets.exists(secret_name(t.id)))
+            for t in rt.settings.observe.targets]  # fmt: skip
 
 
 @router.put("/observe/targets/{target_id}/secret", response_model=ObserveSecretStored)

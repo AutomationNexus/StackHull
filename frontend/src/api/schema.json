@@ -10974,6 +10974,56 @@
         "title": "ObserveTarget",
         "type": "object"
       },
+      "ObserveTargetRow": {
+        "description": "One configured target and whether its credential is stored; the value itself is never read back.",
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "needs_secret": {
+            "title": "Needs Secret",
+            "type": "boolean"
+          },
+          "secret_present": {
+            "title": "Secret Present",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "address",
+          "enabled",
+          "needs_secret",
+          "secret_present"
+        ],
+        "title": "ObserveTargetRow",
+        "type": "object"
+      },
       "ObserveTestResult": {
         "description": "One target check: ``status`` is the probe's HTTP status (absent when it never got one).",
         "properties": {
@@ -22872,6 +22922,29 @@
           }
         },
         "summary": "Observe Sync"
+      }
+    },
+    "/api/observe/targets": {
+      "get": {
+        "description": "List the configured targets in settings order, each with whether its credential is stored.",
+        "operationId": "observe_targets_api_observe_targets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ObserveTargetRow"
+                  },
+                  "title": "Response Observe Targets Api Observe Targets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Observe Targets"
       }
     },
     "/api/observe/targets/{target_id}/secret": {

@@ -2995,6 +2995,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/observe/targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Observe Targets
+         * @description List the configured targets in settings order, each with whether its credential is stored.
+         */
+        get: operations["observe_targets_api_observe_targets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/observe/targets/{target_id}/secret": {
         parameters: {
             query?: never;
@@ -8922,6 +8942,26 @@ export interface components {
              * @default true
              */
             verify_ssl: boolean;
+        };
+        /**
+         * ObserveTargetRow
+         * @description One configured target and whether its credential is stored; the value itself is never read back.
+         */
+        ObserveTargetRow: {
+            /** Address */
+            address: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name?: string | null;
+            /** Needs Secret */
+            needs_secret: boolean;
+            /** Secret Present */
+            secret_present: boolean;
         };
         /**
          * ObserveTestResult
@@ -15882,6 +15922,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ObserveSyncQueued"];
+                };
+            };
+        };
+    };
+    observe_targets_api_observe_targets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObserveTargetRow"][];
                 };
             };
         };

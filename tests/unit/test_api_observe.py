@@ -116,6 +116,19 @@ def test_secret_delete_removes_and_reports_without_the_value(api):
     assert again.json()["removed"] is False and api.synced == ["operator"]  # nothing changed: no second sync
 
 
+def test_targets_list_reports_credential_presence_never_the_value(api):
+    _targets(api, PVE, NODE)
+    _store(api, "pve1")
+    r = api.client().get("/api/observe/targets")
+    assert r.status_code == 200 and SECRET not in r.text
+    assert r.json() == [
+        {"id": "pve1", "kind": "pve", "address": "10.0.0.2:8006", "name": None, "enabled": True,
+         "needs_secret": True, "secret_present": True},
+        {"id": "nas", "kind": "node", "address": "192.168.10.20:9100", "name": None, "enabled": True,
+         "needs_secret": False, "secret_present": False},
+    ]  # fmt: skip
+
+
 # --- the sync ------------------------------------------------------------------------------------
 
 
