@@ -676,8 +676,14 @@ def target_down_for(intervals: Any) -> str:
     return _duration(max(TARGET_DOWN_MIN_S, 3 * longest))
 
 
-def _rule(slug: str, title: str, expr: str, wait: str, severity: str, summary: str, *, no_data: str = "OK") -> dict[str, Any]:
-    """One Grafana alert rule: A queries Prometheus, B reduces each series to its last value, C fires above 0."""
+def _rule(slug: str, title: str, expr: str, wait: str, severity: str, summary: str, *, no_data: str = "OK",
+          exec_err: str = "KeepLast") -> dict[str, Any]:  # fmt: skip
+    """One Grafana alert rule: A queries Prometheus, B reduces each series to its last value, C fires above 0.
+
+    ``exec_err`` is what a failed evaluation (Prometheus unreachable, a query error) does. A data rule keeps its
+    last state (``KeepLast``), so a Prometheus restart neither fires every rule nor resolves a real alert; only
+    the dead-man rule, which exists to say that scraping stopped, fires on it (``Alerting``).
+    """
     expr_ds = {"type": RULE_EXPR_DATASOURCE, "uid": RULE_EXPR_DATASOURCE}
     data = [
         {"refId": "A", "relativeTimeRange": {"from": RULE_RANGE_S, "to": 0}, "datasourceUid": RULE_DATASOURCE,
@@ -690,7 +696,7 @@ def _rule(slug: str, title: str, expr: str, wait: str, severity: str, summary: s
                    "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}},
     ]  # fmt: skip
     return {"uid": f"{RULE_UID_PREFIX}{slug}", "title": title, "condition": "C", "data": data,
-            "noDataState": no_data, "execErrState": "Alerting", "for": wait,
+            "noDataState": no_data, "execErrState": exec_err, "for": wait,
             "annotations": {"summary": summary}, "labels": {"severity": severity, "component": "observe"},
             "isPaused": False}  # fmt: skip
 
@@ -713,7 +719,7 @@ def observe_rules(down_for: str, expected: int) -> str:
     slug, title, severity, summary = _DEAD_MAN
     if expected:
         rules.insert(1, _rule(slug, title, f'count(up{{{_ON}}}) < bool {expected}', down_for, severity, summary,
-                              no_data="Alerting"))  # fmt: skip
+                              no_data="Alerting", exec_err="Alerting"))  # fmt: skip
     else:
         data["deleteRules"] = [{"orgId": ORG_ID, "uid": f"{RULE_UID_PREFIX}{slug}"}]
     data["groups"] = [{"orgId": ORG_ID, "name": RULE_GROUP, "folder": RULE_FOLDER, "interval": RULE_INTERVAL,

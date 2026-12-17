@@ -90,6 +90,8 @@ directory). The rules are read-only in Grafana and evaluated every minute.
 Every rule carries the labels `severity` and `component=observe`. A target with `alerts` turned off still gets
 scraped and shown on the dashboards; its series carry `hull_alert="off"`, which every rule skips (use it for a host
 whose guests are stopped on purpose). The dead-man check expects one series per scraped target with alerts on.
+When Grafana cannot evaluate a rule (Prometheus is restarting or unreachable), every rule but the dead-man check
+keeps its last state, so a restart neither fires nor resolves them; the dead-man check fires.
 
 When the last target is removed or disabled, the file is replaced by one that deletes the rules (`deleteRules`, by
 uid), because Grafana keeps a provisioned rule whose file is simply removed. A host that never had a target gets no

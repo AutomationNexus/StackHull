@@ -50,7 +50,10 @@ def test_the_rule_promql_for_severity_and_no_data_are_pinned(text):
         rule = rules[uid]
         assert rule["data"][0]["model"]["expr"] == expr, uid
         assert (rule["for"], rule["labels"]["severity"], rule["noDataState"]) == (wait, severity, no_data), uid
-        assert rule["execErrState"] == "Alerting" and rule["labels"]["component"] == "observe", uid
+        assert rule["labels"]["component"] == "observe", uid
+        # a failed evaluation keeps a data rule's state; only the dead man fires on it
+        assert rule["execErrState"] == ("Alerting" if uid == f"{naming.TAG}-obs-not-scraped" else "KeepLast"), uid
+        assert rule["execErrState"] in ("Alerting", "Error", "OK", "KeepLast"), uid  # what Grafana accepts
 
 
 def test_every_rule_has_a_for_and_a_unique_grafana_sized_uid(text):

@@ -7,9 +7,12 @@ hold what settings never do: a target's credential (a basic-auth password, a bea
 API token value), stored as ``secrets/observe-target-<id>`` and never returned by any route.
 
 ``POST /api/observe/targets/{id}/test`` first builds the target's scrape file (and its pve-exporter
-module) offline, exactly as the sync would, then probes the target once from this host: one GET, a
-short timeout, no redirects and a bounded read. Its ``detail`` is built from fixed phrases and the
-HTTP status, never from the credential or the target's body text.
+module) offline, exactly as the sync would, then probes the target once from this host: one GET, no
+proxy from the environment, no redirects, a bounded read and one deadline (``PROBE_DEADLINE_S``) for
+the connect and every read together, so a target that answers a byte at a time cannot hold the
+request. Name resolution runs before the first connect and is bounded by the host's resolver only.
+Its ``detail`` is built from fixed phrases and the HTTP status, never from the credential or the
+target's body text.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ import logging
 import re
 import socket
 import ssl
+import time
 import urllib.error
 import urllib.request
 from typing import Annotated, Any
@@ -39,8 +43,11 @@ router = APIRouter(prefix="/api")  # the full path lives on the router; see app.
 Runtime = Annotated[Any, Depends(get_runtime)]
 log = logging.getLogger(__name__)
 
-PROBE_TIMEOUT_S = 5.0  # one connect and one read; the route answers within about twice this
+PROBE_TIMEOUT_S = 5.0  # the socket timeout of one connect or one read, never past the deadline
+PROBE_DEADLINE_S = 10.0  # the whole probe: connect, TLS, request and every read of the answer
 PROBE_READ_MAX = 64 * 1024  # bytes of the answer read: enough to see an exposition header or a JSON version
+PROBE_CHUNK = 8 * 1024  # one read of the answer; the deadline is checked between reads
+_clock = time.monotonic  # a seam for the tests
 PVE_VERSION_PATH = "/api2/json/version"
 _VERSION = re.compile(r"[A-Za-z0-9.+~-]{1,32}")  # a PVE version as the target reports it, or nothing
 
@@ -191,17 +198,51 @@ def _tls_context(verify: bool) -> ssl.SSLContext:
     return context
 
 
-def _http_get(url: str, headers: dict[str, str], verify: bool) -> tuple[int, bytes]:
-    """GET ``url`` once (no redirect, ``PROBE_TIMEOUT_S``) and return the status and at most ``PROBE_READ_MAX`` bytes.
+def _left(end: float) -> float:
+    """Return the socket timeout for the next step: what is left of the deadline, at most ``PROBE_TIMEOUT_S``."""
+    left = end - _clock()
+    if left <= 0:
+        raise TimeoutError("the probe deadline passed")
+    return min(PROBE_TIMEOUT_S, left)
 
-    An HTTP error status is returned, not raised; anything else that fails raises. The credential only ever
-    travels in ``headers``, so no exception message can carry it.
+
+def _set_timeout(response: Any, seconds: float) -> None:
+    """Shorten the answer's socket timeout to ``seconds`` (best effort: a response without a socket is left alone)."""
+    sock = getattr(getattr(getattr(response, "fp", None), "raw", None), "_sock", None)
+    if sock is not None and callable(getattr(sock, "settimeout", None)):
+        sock.settimeout(seconds)
+
+
+def _read_bounded(response: Any, end: float) -> bytes:
+    """Read at most ``PROBE_READ_MAX`` bytes in chunks, checking the deadline before every read."""
+    read = getattr(response, "read1", None) or response.read  # read1: return what arrived, never wait to fill
+    chunks: list[bytes] = []
+    size = 0
+    while size < PROBE_READ_MAX:
+        _set_timeout(response, _left(end))
+        chunk = read(min(PROBE_CHUNK, PROBE_READ_MAX - size))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        size += len(chunk)
+    return b"".join(chunks)
+
+
+def _http_get(url: str, headers: dict[str, str], verify: bool) -> tuple[int, bytes]:
+    """GET ``url`` once and return the status and at most ``PROBE_READ_MAX`` bytes, all within ``PROBE_DEADLINE_S``.
+
+    No proxy from the environment is used (``ProxyHandler({})``: the credential goes to the target, never to a
+    proxy) and no redirect is followed. An HTTP error status is returned, not raised; anything else that fails
+    raises, a passed deadline as ``TimeoutError``. The credential only ever travels in ``headers``, so no
+    exception message can carry it.
     """
-    opener = urllib.request.build_opener(_NoRedirect(), urllib.request.HTTPSHandler(context=_tls_context(verify)))
+    end = _clock() + PROBE_DEADLINE_S
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect(),
+                                         urllib.request.HTTPSHandler(context=_tls_context(verify)))  # fmt: skip
     request = urllib.request.Request(url, method="GET", headers=headers)
     try:
-        with opener.open(request, timeout=PROBE_TIMEOUT_S) as response:
-            return getattr(response, "status", 200), response.read(PROBE_READ_MAX)
+        with opener.open(request, timeout=_left(end)) as response:
+            return getattr(response, "status", 200), _read_bounded(response, end)
     except urllib.error.HTTPError as exc:
         exc.close()
         return exc.code, b""
@@ -255,7 +296,7 @@ def _failure(exc: BaseException) -> str:
     if isinstance(reason, ssl.SSLError):
         return "the TLS handshake failed"
     if isinstance(reason, (TimeoutError, socket.timeout)):
-        return f"no answer within {PROBE_TIMEOUT_S:g} s"
+        return f"no complete answer within {PROBE_DEADLINE_S:g} s"
     if isinstance(reason, socket.gaierror):
         return "the host name did not resolve"
     if isinstance(reason, ConnectionRefusedError):

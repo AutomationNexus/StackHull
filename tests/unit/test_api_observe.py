@@ -211,7 +211,7 @@ def test_test_reports_a_bad_answer(api, monkeypatch, status, body, detail):
     (urllib.error.URLError(ConnectionRefusedError(111, "refused")), "the connection was refused"),
     (urllib.error.URLError(socket.gaierror(-2, "Name or service not known")), "the host name did not resolve"),
     (urllib.error.URLError(ssl.SSLCertVerificationError("bad cert")), "the TLS certificate was not trusted"),
-    (TimeoutError("timed out"), "no answer within 5 s"),
+    (TimeoutError("timed out"), "no complete answer within 10 s"),
     (urllib.error.URLError(OSError(f"leaky {SECRET}")), "the target could not be reached"),
 ])  # fmt: skip
 def test_test_reports_an_unreachable_target_with_a_fixed_phrase(api, monkeypatch, exc, detail):
@@ -232,16 +232,50 @@ def test_test_reports_a_stored_credential_a_header_cannot_hold(api, monkeypatch)
     assert "bad value" not in r.text
 
 
-def test_http_get_refuses_redirects_and_bounds_the_read(monkeypatch):
-    """The real opener: a redirect handler that never follows, and the read capped at PROBE_READ_MAX."""
-    seen = {}
+def test_a_slow_drip_answer_stops_at_the_overall_deadline(monkeypatch):
+    """A target that sends a byte at a time never holds the probe past PROBE_DEADLINE_S."""
+    now = [100.0]
+    monkeypatch.setattr(obs_router, "_clock", lambda: now[0])
 
     class Resp:
         status = 200
 
-        def read(self, n):
-            seen["n"] = n
+        def read1(self, n):
+            now[0] += 4.0  # each read waits almost a whole socket timeout and yields one byte
             return b"x"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    class Opener:
+        def open(self, request, timeout):
+            return Resp()
+
+    monkeypatch.setattr(obs_router.urllib.request, "build_opener", lambda *h: Opener())
+    with pytest.raises(TimeoutError):
+        obs_router._http_get("http://192.168.10.20:9100/metrics", {}, True)
+    assert now[0] <= 100.0 + obs_router.PROBE_DEADLINE_S + 4.0
+    assert "within 10 s" in obs_router._failure(TimeoutError())
+
+
+def test_http_get_refuses_redirects_skips_env_proxies_and_bounds_the_read(monkeypatch):
+    """The real opener: no env proxy, a redirect handler that never follows, and the read capped at PROBE_READ_MAX."""
+    seen = {"reads": []}
+
+    class Resp:
+        status = 200
+
+        def __init__(self):
+            self.left = obs_router.PROBE_READ_MAX + 5000  # more than the cap: the loop stops at PROBE_READ_MAX
+
+        def read1(self, n):
+            seen["reads"].append(n)
+            chunk = b"x" * min(n, self.left)
+            self.left -= len(chunk)
+            return chunk
 
         def __enter__(self):
             return self
@@ -257,8 +291,12 @@ def test_http_get_refuses_redirects_and_bounds_the_read(monkeypatch):
             seen["timeout"] = timeout
             return Resp()
 
+    monkeypatch.setenv("HTTP_PROXY", "http://192.168.10.99:3128")
     monkeypatch.setattr(obs_router.urllib.request, "build_opener", lambda *h: Opener(*h))
-    assert obs_router._http_get("http://192.168.10.20:9100/metrics", {}, True) == (200, b"x")
-    assert seen["n"] == obs_router.PROBE_READ_MAX and seen["timeout"] == obs_router.PROBE_TIMEOUT_S
+    status, body = obs_router._http_get("http://192.168.10.20:9100/metrics", {}, True)
+    assert status == 200 and len(body) == obs_router.PROBE_READ_MAX
+    assert max(seen["reads"]) <= obs_router.PROBE_CHUNK and seen["timeout"] <= obs_router.PROBE_TIMEOUT_S
+    proxies = [h for h in seen["handlers"] if isinstance(h, obs_router.urllib.request.ProxyHandler)]
+    assert len(proxies) == 1 and proxies[0].proxies == {}  # the environment's proxy is never used
     assert any(isinstance(h, obs_router._NoRedirect) for h in seen["handlers"])
     assert obs_router._NoRedirect().redirect_request(None, None, 302, "", {}, "http://203.0.113.9/") is None
