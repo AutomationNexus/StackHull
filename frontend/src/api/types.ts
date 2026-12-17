@@ -2835,7 +2835,7 @@ export interface paths {
         post?: never;
         /**
          * Remove Agent
-         * @description Remove one agent and revoke its live tokens at once (their rows stay for the audit trail).
+         * @description Remove one agent, revoke its live tokens and forget its state in one transaction (token rows stay for audit).
          */
         delete: operations["remove_agent_api_observe_agents__agent_id__delete"];
         options?: never;
