@@ -4,6 +4,11 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 1.10.0
+
+- New: a hub can watch Proxmox nodes (every VM and container on them, through the new pve-exporter app) and any host running node_exporter, set up with `hull observe target add` or Settings → Observe; with Grafana dashboards and alert rules for down hosts, full disks or storage, memory pressure, failed systemd units and stopped guests.
+- Changed: updates and secret rotations create an app's declared link networks before rendering it.
+
 ## 1.9.2
 
 - Added: the browser tab title starts with the host's name (the site name, else the machine hostname), also on the sign-in page.

@@ -6,6 +6,27 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-17
+
+### Added
+
+- A hub can watch machines that do not run StackHull. The new `observe` setting holds scrape targets of two kinds:
+  `node` (any host running node_exporter) and `pve` (a Proxmox VE node or cluster, read through the new
+  `pve-exporter` app, so every VM and container on it shows up). Each target has labels (host, role, site), its own
+  interval and an alerts switch; credentials are stored as secrets and written only to `.cred` files.
+- `hull observe target add|list|remove|test` and `hull observe sync`, matching API routes, and a Settings → Observe
+  page in the panel.
+- Grafana dashboards "Proxmox overview" and "Hosts", and eight alert rules: target down, targets not scraped,
+  filesystem or Proxmox storage over 85 percent, memory pressure, failed systemd unit, a start-at-boot guest
+  stopped, and Proxmox node down.
+- `hull doctor` checks the observe setup and the `hull-pve` network.
+
+### Changed
+
+- The `pve-exporter` app runs on its own network, `hull-pve`, shared only with Prometheus; a temporary network
+  grant cannot attach it to another network.
+- App updates and secret rotations create any link network the app declares before rendering it.
+
 ## [1.9.2] - 2026-12-16
 
 ### Added
