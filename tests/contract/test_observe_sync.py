@@ -7,10 +7,12 @@ them. A changed file is checked by ``promtool`` in the container (scripted here)
 from __future__ import annotations
 
 import logging
+import shutil
 
 import pytest
 import yaml
-from _observe_helpers import observe_env
+from _links_helpers import reload
+from _observe_helpers import BUNDLED, observe_env
 
 from stackhull.core import locks
 from stackhull.core.settings import ObserveSettings
@@ -118,11 +120,14 @@ def test_dropping_auth_removes_the_credential_file(env):
     assert "authorization" not in job(env, "web-2")
 
 
-def test_a_pve_target_waits_for_the_exporter_and_its_token(env):
+def test_a_pve_target_waits_for_the_exporter_and_its_token(env, tmp_path):
     env.observe(PVE)
     env.rt.secrets.set("observe-target-pve-a", TOKEN, kind="api_key")
     sync(env.ctx())
     assert files(env) == []  # no pve-exporter installed: nothing could answer the scrape
+    root = tmp_path / "obsapps"  # the bundled exporter joins the catalog, then is installed
+    shutil.copytree(BUNDLED / "pve-exporter", root / "pve-exporter", ignore=shutil.ignore_patterns("__pycache__"))
+    reload(env.rt, root)
     records.upsert_app(env.rt.db, "pve-exporter", options={}, exposure="internal", auth_mode="sso")
     records.mark_installed(env.rt.db, "pve-exporter", 1)
     sync(env.ctx())

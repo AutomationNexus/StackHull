@@ -13,9 +13,16 @@ The sync runs as sections, each under its own app lock, one after the other and 
 order, so the sync never holds ``app:prometheus`` while it takes ``app:grafana``):
 
 * ``app:grafana``: the observe alert rules -- not written yet (a later release adds them here).
-* ``app:prometheus``: the scrape and credential files (this module).
-* ``app:pve-exporter``: the exporter's ``pve.yml`` -- not written yet (a later release adds it here). Until then a
-  pve target has no scrape file unless the pve-exporter app is installed.
+* ``app:prometheus``: the scrape and credential files.
+* ``app:pve-exporter``: the exporter's ``pve.yml`` (one module per usable pve target, each holding its API token), and
+  only while the pve-exporter app is installed (a pve target has no scrape file without it).
+
+``pve.yml`` is read by the exporter once, at its start, and the exporter refuses to start with no module in it. The
+file is therefore never empty: the app ships a placeholder module (``files/pve.yml.j2``) that the first install
+renders, and the sync writes that same template again while no pve target is usable. It rewrites the whole file
+(``secret=True``: 0640, hook-owned so a render and the drift check leave it alone) and restarts the exporter only when
+its bytes changed. The scrape files go first (``app:prometheus``), so for a moment after a new target a scrape can
+meet an exporter that does not know the module yet: it answers 400 and the next scrape is right.
 
 A disabled, removed or secretless target has both files removed, so a stale credential is never left. A bad scrape
 file makes Prometheus refuse its WHOLE config (every scrape stops), so a changed target is guarded: the old bytes
@@ -42,6 +49,8 @@ log = logging.getLogger(__name__)
 
 APP = "prometheus"
 PVE_APP = "pve-exporter"
+PVE_FILE = "pve.yml"  # in the pve-exporter's files root, mounted at /etc/prometheus (its default ``--config.file`` directory)
+PVE_TEMPLATE = "pve.yml.j2"  # the placeholder module the app ships: the exporter refuses to start with an empty file
 SECRET_PREFIX = "observe-target-"  # the secret of a target: ``observe-target-<id>``
 LOCK_WAIT_S = 5.0  # how long a section waits for its app lock; busy or out of order skips (the next sync repairs)
 PROM_CONFIG = "/etc/prometheus/prometheus.yml"  # the file the container starts with (its app.yml ``command``)
@@ -135,8 +144,8 @@ def _desired(rt: Any, installed: set[str]) -> dict[str, tuple[str | None, str]]:
             value = None
             if target.kind == "node" and target.auth != "none":
                 value = obs.credential(rt.secrets.get(secret_name(target.id)).reveal())
-            elif target.kind == "pve" and not rt.secrets.exists(secret_name(target.id)):
-                raise KeyError(target.id)  # no module in pve.yml without the token: no scrape either
+            elif target.kind == "pve":  # no module in pve.yml without a usable token: no scrape either
+                obs.credential(rt.secrets.get(secret_name(target.id)).reveal())
             text = obs.observe_scrape(target, group.scrape_interval_s)
             if not obs.observe_scrape_ok(text, target.id):
                 raise ValueError("the scrape file did not read back")
@@ -197,17 +206,59 @@ def sync_prometheus(rt: Any, ctx: Any) -> bool:
     return changed
 
 
+def _pve_tokens(rt: Any) -> tuple[list[Any], dict[str, str]]:
+    """Return the enabled pve targets that can have a module in ``pve.yml`` and their token values.
+
+    A target without a stored token, with a token a file cannot hold or with an identity the builder refuses is
+    left out and logged by its id and the exception's type; one such target never keeps the others from a module.
+    """
+    group = getattr(rt.settings, "observe", None)
+    targets: list[Any] = []
+    tokens: dict[str, str] = {}
+    for target in getattr(group, "targets", ()):
+        if target.kind != "pve" or not target.enabled:
+            continue
+        try:
+            token = obs.credential(rt.secrets.get(secret_name(target.id)).reveal())
+            obs.pve_modules([target], {target.id: token})  # the identity check, for this target alone
+        except (OSError, ValueError, KeyError) as exc:  # the message never carries the value
+            log.warning("observe pve module not written for %s: %s", target.id, type(exc).__name__)
+            continue
+        targets.append(target)
+        tokens[target.id] = token
+    return targets, tokens
+
+
+def sync_pve_exporter(rt: Any, ctx: Any) -> bool:
+    """Write the exporter's ``pve.yml`` whole; restart the exporter only when its bytes changed.
+
+    With no usable pve target the file is the app's own placeholder (never empty: the exporter would not start). A
+    file the Python-side check cannot read back is not written and the old one stays.
+    """
+    targets, tokens = _pve_tokens(rt)
+    if tokens:
+        text = obs.pve_modules(targets, tokens)
+        if not obs.pve_modules_ok(text, tokens):
+            log.warning("observe pve.yml not written: it did not read back")
+            return False
+        changed = ctx.files.write("stack", PVE_FILE, text, secret=True)
+    else:
+        changed = ctx.files.render("stack", PVE_FILE, PVE_TEMPLATE, secret=True)
+    if changed:
+        obs.restart_if_running(ctx)
+    return changed
+
+
 def run(jctx: Any) -> bool:
     """Sync the observe targets section by section, each under its own app lock; return whether a file changed.
 
     Sections run one after the other and never nest (``app:grafana`` -> ``app:prometheus`` -> ``app:pve-exporter``).
-    Only the Prometheus section exists yet: the alert rules (Grafana) and ``pve.yml`` (pve-exporter) are added
-    in their own sections, before and after it.
+    The Prometheus and pve-exporter sections exist; the alert rules (Grafana) are added in their own section, first.
     """
     changed = False
     # EXTENSION POINT (Grafana alert rules): a ``_section(jctx, "grafana", sync_grafana)`` call goes here.
     changed = _section(jctx, APP, _run_prometheus) or changed
-    # EXTENSION POINT (pve-exporter ``pve.yml``): a ``_section(jctx, PVE_APP, sync_pve_exporter)`` call goes here.
+    changed = _section(jctx, PVE_APP, _run_pve_exporter) or changed
     return changed
 
 
@@ -240,5 +291,20 @@ def _run_prometheus(jctx: Any) -> bool:
     ctx.arm(60.0)  # the clock docker.restart reads; an unarmed context has no deadline
     try:
         return sync_prometheus(rt, ctx)
+    finally:
+        ctx.revoke()
+
+
+def _run_pve_exporter(jctx: Any) -> bool:
+    """Sync ``pve.yml`` when the pve-exporter is installed; nothing else (its stack, and the file, go with the app)."""
+    from stackhull.lifecycle.hookctx import build_context  # hookctx imports the link tree
+
+    rt = jctx.runtime
+    if PVE_APP not in records.installed_apps(rt.db):
+        return False
+    ctx = build_context(jctx, PVE_APP, mode="reconcile")
+    ctx.arm(60.0)
+    try:
+        return sync_pve_exporter(rt, ctx)
     finally:
         ctx.revoke()
