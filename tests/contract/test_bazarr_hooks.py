@@ -184,6 +184,14 @@ def test_a_foreign_slot_is_a_conflict_and_is_left_alone(pilot):
     assert cfg(env).read_text(encoding="utf-8") == foreign and stops(env) == 0
 
 
+def test_take_over_overwrites_a_foreign_slot(pilot):
+    env = pilot("bazarr", "sonarr")
+    put(env, BASE.replace("ip: 127.0.0.1\n  port: 8989", "ip: 192.168.1.9\n  port: 8989"))
+    result = run(env, takeover=True).results[0]
+    assert result.status == "ok"
+    assert load(env)["sonarr"]["ip"] == "sonarr" and load(env)["general"]["use_sonarr"] is True
+
+
 def test_a_missing_config_is_a_link_error_not_a_crash(pilot):
     env = pilot("bazarr", "sonarr")
     assert run(env).results[0].status == "error"

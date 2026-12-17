@@ -280,6 +280,14 @@ def test_a_foreign_plex_slot_is_a_conflict_and_left_alone(pilot):
     assert res.status != "ok" and text(env) == own and stops(env) == 0
 
 
+def test_take_over_overwrites_a_foreign_plex_slot(pilot):
+    env = pilot("tautulli", "plex")
+    put(env, BASE.replace("pms_ip =", "pms_ip = 192.0.2.7"))
+    assert run(env, takeover=True).results[0].status == "ok"
+    t = text(env)
+    assert ini_get(t, "PMS", "pms_ip") == "plex" and ini_get(t, "PMS", "pms_token")
+
+
 def test_unlink_clears_the_slot_only_while_it_names_the_provider(pilot):
     env = pilot("tautulli", "plex")
     put(env)

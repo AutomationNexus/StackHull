@@ -4,7 +4,8 @@ Notes
 -----
 Maintainerr has no API key and no login (SSO fronts it), so ``ctx.http`` needs no header. Each slot is
 single: it is ours when empty or when it names the provider alias; anything else is the operator's
-(``SlotConflict``). Shapes (sources: Maintainerr ``apps/server/src/modules/settings/*``; a real host proved
+(``SlotConflict``) unless the link is taken over: then the media-server and media-stats slots are rewritten as
+ours, and a Sonarr/Radarr entry of ours is added next to the operator's, which stay untouched. Shapes (sources: Maintainerr ``apps/server/src/modules/settings/*``; a real host proved
 the create envelope against the pinned 3.x image):
 
 - media server: ``GET /api/settings`` -> ``plex_hostname`` / ``plex_port`` / ``plex_ssl`` / ``plex_auth_token``;
@@ -84,7 +85,7 @@ def link_media_server(ctx, provider):
     ctx.remember(token)
     cur = _ok(ctx.http.get("/api/settings"), "GET /api/settings").json()
     host = str(cur.get("plex_hostname") or "").lower()
-    if host not in FREE + (provider.alias.lower(),):
+    if host not in FREE + (provider.alias.lower(),) and not ctx.link.takeover:
         raise SlotConflict(f"maintainerr's Plex slot points at {host}")
     if cur.get("plex_auth_token") not in (token, _masked(token)):  # Plex settings are refused until a token is stored
         _written(ctx.http.post("/api/settings/plex/token", json={"plex_auth_token": token}), "POST /api/settings/plex/token")
@@ -113,7 +114,7 @@ def link_media_stats(ctx, provider):
     if not isinstance(cur, dict):
         raise LinkFailed(f"maintainerr GET {TAUTULLI} returned no settings", 200)
     url = str(cur.get("url") or "").strip()
-    if url and not _same(url, provider.url):
+    if url and not _same(url, provider.url) and not ctx.link.takeover:
         raise SlotConflict(f"maintainerr's Tautulli settings point at {url}")
     if not (_same(url, provider.url) and cur.get("api_key") == key):
         # one POST carries both: the schema requires url and api_key together, so "only what differs" is not an option
@@ -135,8 +136,9 @@ def _link(ctx, provider, kind, label):
     items = _ok(ctx.http.get(path), f"GET {path}").json()
     cur = next((i for i in items if _host(i.get("url")) == provider.alias.lower() or _same(i.get("url"), provider.url)
                 or _same(i.get("serverName"), name) or _ours(i.get("serverName"), label)), None)  # fmt: skip
-    if cur is None and items:
-        raise SlotConflict(f"maintainerr already has a {label} server ({items[0].get('serverName') or items[0].get('url')})")
+    if cur is None and items and not ctx.link.takeover:  # Take over adds ours next to the operator's entries
+        first = items[0].get("serverName") or items[0].get("url")
+        raise SlotConflict(f"maintainerr already has a {label} server ({first})")
     want = {"serverName": name, "url": provider.url, "apiKey": key}
     if cur is None:
         made = _written(ctx.http.post(path, json=want), f"POST {path}")
