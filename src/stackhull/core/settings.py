@@ -663,6 +663,8 @@ def observe_address_is_v6(address: str) -> bool:
     return address.startswith("[")
 
 
+OBSERVE_CLEAR_CREDENTIAL = "sends its credential over plain HTTP, readable on the network; prefer scheme https"
+
 OBSERVE_SECRET_PREFIX = "observe-target-"  # a target's credential is the secret ``observe-target-<id>``
 
 
@@ -783,6 +785,11 @@ class ObserveTarget(_Group):
     def needs_secret(self) -> bool:
         """Whether the target is scraped with a credential (``secrets/observe-target-<id>``)."""
         return self.kind == "pve" or self.auth != "none"
+
+    @property
+    def credential_over_http(self) -> bool:
+        """Whether a ``node`` target sends its basic or bearer credential over plain HTTP (allowed, but warned about)."""
+        return self.kind == "node" and self.scheme == "http" and self.auth != "none"
 
 
 class ObserveSettings(_Group):

@@ -10981,6 +10981,11 @@
             "title": "Address",
             "type": "string"
           },
+          "credential_over_http": {
+            "default": false,
+            "title": "Credential Over Http",
+            "type": "boolean"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"

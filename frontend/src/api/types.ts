@@ -8951,6 +8951,11 @@ export interface components {
         ObserveTargetRow: {
             /** Address */
             address: string;
+            /**
+             * Credential Over Http
+             * @default false
+             */
+            credential_over_http: boolean;
             /** Enabled */
             enabled: boolean;
             /** Id */

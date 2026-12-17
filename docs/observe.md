@@ -43,7 +43,7 @@ hull observe target add pve1 --kind pve --address 10.0.0.2 \
 Then check and apply:
 
 ```sh
-hull observe target list           # id, kind, address, enabled, credential stored or missing
+hull observe target list           # id, kind, address, enabled, credential stored or missing (+ plain-HTTP warning)
 hull observe target test pve1      # builds the scrape configuration, then probes the host once
 hull observe sync                  # writes the scrape files now instead of waiting for the next sync
 hull observe target remove pve1    # the stored credential goes with it
@@ -63,6 +63,10 @@ Before `test` connects it resolves the name and refuses the probe if any answer 
 unspecified or multicast address; it then connects to one of exactly the addresses it checked, while TLS still
 checks the certificate against the name. One check per target runs at a time; a second one while it runs is
 refused (HTTP 409).
+
+A node target with `--auth basic` or `--auth bearer` over `--scheme http` is accepted, but its credential crosses
+the network in clear text: `add` and `list` warn about it, and the panel shows the same warning on the target. Use
+`--scheme https` when the host offers it.
 
 Older releases ignore the `observe` setting but leave the `observe_*` scrape files in Prometheus, which keeps
 scraping them. Remove the targets (`hull observe target remove <id>`) before downgrading.

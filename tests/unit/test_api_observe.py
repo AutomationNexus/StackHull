@@ -126,10 +126,16 @@ def test_targets_list_reports_credential_presence_never_the_value(api):
     assert r.status_code == 200 and SECRET not in r.text
     assert r.json() == [
         {"id": "pve1", "kind": "pve", "address": "10.0.0.2:8006", "name": None, "enabled": True,
-         "needs_secret": True, "secret_present": True},
+         "needs_secret": True, "secret_present": True, "credential_over_http": False},
         {"id": "nas", "kind": "node", "address": "192.168.10.20:9100", "name": None, "enabled": True,
-         "needs_secret": False, "secret_present": False},
+         "needs_secret": False, "secret_present": False, "credential_over_http": False},
     ]  # fmt: skip
+
+
+def test_targets_list_flags_a_credential_sent_over_plain_http(api):
+    _targets(api, NODE_BASIC, NODE_BEARER, {**NODE_BASIC, "id": "lab-tls", "scheme": "https"}, NODE)
+    flags = {row["id"]: row["credential_over_http"] for row in api.client().get("/api/observe/targets").json()}
+    assert flags == {"lab": True, "edge": False, "lab-tls": False, "nas": False}
 
 
 # --- the sync ------------------------------------------------------------------------------------

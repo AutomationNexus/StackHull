@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { configureClient } from '../../api/client'
 import { held, res, sent, sentCount, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { Observe } from './Observe'
@@ -27,6 +28,7 @@ const group = (targets: T[], readOnly: string[] = [], interval = 60) =>
 const rowOf = (t: T, present: boolean) => ({
   id: t.id, kind: t.kind, address: t.address, name: t.name, enabled: t.enabled,
   needs_secret: t.kind === 'pve' || t.auth !== 'none', secret_present: present,
+  credential_over_http: t.kind === 'node' && t.scheme === 'http' && t.auth !== 'none',
 })
 const body = (f: ReturnType<typeof stubFetch>, key: string) => JSON.parse(sent(f, key)?.body as string)
 
@@ -69,6 +71,41 @@ test('each target lists its kind, address, labels, state and whether its credent
   expect(within(items[2]).getByText('Proxmox VE')).toBeInTheDocument()
   expect(within(items[2]).getByText('credential missing')).toBeInTheDocument()
   expect(within(items[2]).getByText('No extra labels')).toBeInTheDocument()
+})
+
+test('a credential sent over plain HTTP is flagged with a warning; https and no-auth targets are not', async () => {
+  const clear = node({ id: 'lab', name: 'Lab', auth: 'bearer' })
+  const tls = node({ id: 'edge', name: 'Edge', auth: 'bearer', scheme: 'https' })
+  const plain = node()
+  stubFetch({ [SETTINGS]: group([clear, tls, plain]), [ROWS]: res([rowOf(clear, true), rowOf(tls, true), rowOf(plain, false)]) })
+  renderAt(<Observe />, '/settings/observe')
+  const items = within(await screen.findByRole('list', { name: 'Observe targets' })).getAllByRole('listitem')
+  await within(items[0]).findByText('credential stored')
+  expect(within(items[0]).getByText(/sent over plain HTTP/)).toBeInTheDocument()
+  expect(within(items[1]).queryByText(/plain HTTP/)).toBeNull()
+  expect(within(items[2]).queryByText(/plain HTTP/)).toBeNull()
+})
+
+test('saving a credential after the re-auth window lapsed asks for the password once and retries', async () => {
+  const basic = node({ id: 'lab', name: 'Lab', auth: 'basic', auth_user: 'scraper', scheme: 'https' })
+  const reauth = vi.fn(async () => true)
+  configureClient({ onUnauthorized: () => {}, requestReauth: reauth })
+  let puts = 0
+  const f = stubFetch({
+    [SETTINGS]: group([basic]),
+    [ROWS]: res([rowOf(basic, false)]),
+    'GET /api/auth/session': res({ reauth_valid_until: null }),
+    'PUT /api/observe/targets/lab/secret': () => (++puts === 1
+      ? res({ code: 'reauth_required', message: 'password confirmation required' }, 403)
+      : res({ target: 'lab', present: true })),
+  })
+  renderAt(<Observe />, '/settings/observe')
+  const user = userEvent.setup()
+  await user.type(await screen.findByLabelText('Credential for Lab'), 'value-for-tests')
+  await user.click(screen.getByRole('button', { name: 'Save credential for Lab' }))
+  expect(await screen.findByText('Credential saved.')).toBeInTheDocument()
+  expect(reauth).toHaveBeenCalledTimes(1)
+  expect(sentCount(f, 'PUT /api/observe/targets/lab/secret')).toBe(2)
 })
 
 test('adding a node target sends the whole list with the new target, then reloads', async () => {

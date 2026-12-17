@@ -110,6 +110,7 @@ class ObserveTargetRow(BaseModel):
     enabled: bool
     needs_secret: bool  # whether the target is scraped with a credential at all
     secret_present: bool  # whether ``secrets/observe-target-<id>`` exists
+    credential_over_http: bool = False  # a node target with basic/bearer auth over plain http: shown as a warning
 
 
 class ObserveTestResult(BaseModel):
@@ -145,7 +146,8 @@ def _sync_after_secret_change(rt: Any) -> None:
 def observe_targets(rt: Runtime) -> list[ObserveTargetRow]:
     """List the configured targets in settings order, each with whether its credential is stored."""
     return [ObserveTargetRow(id=t.id, kind=t.kind, address=t.address, name=t.name, enabled=t.enabled,
-                             needs_secret=t.needs_secret, secret_present=rt.secrets.exists(secret_name(t.id)))
+                             needs_secret=t.needs_secret, secret_present=rt.secrets.exists(secret_name(t.id)),
+                             credential_over_http=t.credential_over_http)
             for t in rt.settings.observe.targets]  # fmt: skip
 
 
