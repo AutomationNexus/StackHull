@@ -22955,6 +22955,78 @@
         "summary": "Revoke Agent Token"
       }
     },
+    "/api/observe/ingest/logs": {
+      "post": {
+        "description": "Take a Loki push (snappy protobuf or JSON) from an agent; bearer token only.",
+        "operationId": "ingest_logs_api_observe_ingest_logs_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "malformed body"
+          },
+          "401": {
+            "description": "missing or bad bearer token"
+          },
+          "404": {
+            "description": "this host is not a hub"
+          },
+          "413": {
+            "description": "body over a cap"
+          },
+          "415": {
+            "description": "unsupported type, encoding or version"
+          },
+          "429": {
+            "description": "busy, retry later"
+          },
+          "502": {
+            "description": "the store failed"
+          },
+          "503": {
+            "description": "the store is not available"
+          }
+        },
+        "summary": "Ingest Logs"
+      }
+    },
+    "/api/observe/ingest/metrics": {
+      "post": {
+        "description": "Take a Prometheus remote write 1.0 push (snappy protobuf) from an agent; bearer token only.",
+        "operationId": "ingest_metrics_api_observe_ingest_metrics_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "malformed body"
+          },
+          "401": {
+            "description": "missing or bad bearer token"
+          },
+          "404": {
+            "description": "this host is not a hub"
+          },
+          "413": {
+            "description": "body over a cap"
+          },
+          "415": {
+            "description": "unsupported type, encoding or version"
+          },
+          "429": {
+            "description": "busy, retry later"
+          },
+          "502": {
+            "description": "the store failed"
+          },
+          "503": {
+            "description": "the store is not available"
+          }
+        },
+        "summary": "Ingest Metrics"
+      }
+    },
     "/api/observe/push": {
       "get": {
         "description": "Report this install's push side (a spoke pushes to ``hub_url`` with its stored token).",

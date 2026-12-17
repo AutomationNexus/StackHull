@@ -6,6 +6,8 @@ import json
 
 from test_cli_client import Fake, jdoc, run_with
 
+from stackhull.core import observe_checks
+
 AGENTS = "/api/observe/agents"
 TOKEN = "hullpush_Synthetic-Token-That-Prints-Once-9f2c"
 ROW = {"agent": {"id": "pve-a", "name": "pve-a", "kind": "node", "site": "home", "ingest_url": None,
@@ -72,7 +74,8 @@ def test_sync_queues_or_reports_one_already_queued(cli, capsys):
     assert "already queued" in capsys.readouterr().out
 
 
-def test_federation_status_shows_role_hub_url_and_push_state(cli, capsys):
+def test_federation_status_shows_role_hub_url_and_push_state(cli, capsys, monkeypatch):
+    monkeypatch.setattr(observe_checks, "RECEIVER_READY", False)  # an older hub's answer has no receiver_ready
     push = {"role": "spoke", "hub_url": "https://hub.example.com", "push_logs": True, "token_present": False}
     fake = Fake({("GET", "/api/settings/site"): [jdoc({"values": {"id": "node-b", "name": None}})],
                  ("GET", "/api/observe/push"): [jdoc(push)]})  # fmt: skip
@@ -86,7 +89,8 @@ def test_federation_status_shows_role_hub_url_and_push_state(cli, capsys):
     assert "next: store the push token" in capsys.readouterr().out
 
 
-def test_federation_role_spoke_with_hub_url(cli, capsys):
+def test_federation_role_spoke_with_hub_url(cli, capsys, monkeypatch):
+    monkeypatch.setattr(observe_checks, "RECEIVER_READY", False)
     fake = Fake({("GET", "/api/settings/federation"): [jdoc({"values": {"role": "off", "hub_url": None}})],
                  ("PUT", "/api/settings/federation"): [jdoc({"values": {"role": "spoke",
                                                                         "hub_url": "https://hub.example.com"}})]})  # fmt: skip
@@ -94,6 +98,12 @@ def test_federation_role_spoke_with_hub_url(cli, capsys):
     assert _bodies(fake, "PUT") == [("/api/settings/federation", {"role": "spoke", "hub_url": "https://hub.example.com"})]
     assert "mint" not in capsys.readouterr().out  # no receiver yet: nothing to mint
     assert run_with(cli, Fake({}), "federation", "role", "hub", "--hub-url", "https://hub.example.com") == 2
+    monkeypatch.setattr(observe_checks, "RECEIVER_READY", True)  # this build: the next step is the token
+    fake = Fake({("GET", "/api/settings/federation"): [jdoc({"values": {"role": "off", "hub_url": None}})],
+                 ("PUT", "/api/settings/federation"): [jdoc({"values": {"role": "spoke",
+                                                                        "hub_url": "https://hub.example.com"}})]})  # fmt: skip
+    assert run_with(cli, fake, "federation", "role", "spoke", "--hub-url", "https://hub.example.com") == 0
+    assert "then mint its push token" in capsys.readouterr().out
 
 
 class _BrokenStdout:
