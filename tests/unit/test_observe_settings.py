@@ -74,7 +74,7 @@ def test_a_loopback_address_is_refused_with_a_clear_message(bad, kind):
         ObserveTarget(id="x", kind=kind, address=bad, **extra)
 
 
-@pytest.mark.parametrize("bad", ["0x7f000001", "0x7f.1", "2130706433", "127.1", "0177.0.0.1", "0x7f.0.0.1:9100",
+@pytest.mark.parametrize("bad", ["0x7f000001", "0x7f.1", "2130706433", "127.1", "0177.0.1", "0x7f.0.0.1:9100",
                                  "10.1", "0xc0a80a14"])  # fmt: skip
 @pytest.mark.parametrize("kind", ["node", "pve"])
 def test_an_ipv4_number_not_written_as_a_dotted_quad_is_refused(bad, kind):
@@ -82,6 +82,20 @@ def test_an_ipv4_number_not_written_as_a_dotted_quad_is_refused(bad, kind):
     extra = {"pve_user": "monitor@pve", "pve_key_name": "hull"} if kind == "pve" else {}
     with pytest.raises(ValidationError, match="four decimal numbers"):
         ObserveTarget(id="x", kind=kind, address=bad, **extra)
+
+
+@pytest.mark.parametrize("bad", ["010.0.0.1", "0177.0.0.1:9100", "192.168.001.020"])
+def test_an_ipv4_address_with_a_leading_zero_is_refused_with_an_octal_hint(bad):
+    """``010.0.0.1`` is 8.0.0.1 to the C resolver, not 10.0.0.1: say why instead of a generic number message."""
+    with pytest.raises(ValidationError, match="leading zero"):
+        ObserveTarget(id="x", kind="node", address=bad)
+
+
+@pytest.mark.parametrize("bad", ["224.0.0.1", "239.255.255.250:9100", "255.255.255.255", "[ff02::1]",
+                                 "[ff05::fb]:9100", "[::ffff:224.0.0.251]", "[::ffff:255.255.255.255]"])  # fmt: skip
+def test_a_multicast_or_broadcast_address_is_refused(bad):
+    with pytest.raises(ValidationError, match="multicast or broadcast"):
+        ObserveTarget(id="x", kind="node", address=bad)
 
 
 @pytest.mark.parametrize("bad", ["169.254.169.254", "169.254.1.2:9100", "[fe80::1]", "[fe80::1]:9100",
@@ -93,7 +107,7 @@ def test_a_link_local_address_is_refused(bad):
 
 @pytest.mark.parametrize("bad", ["0.1.2.3", "[::ffff:0.1.2.3]"])
 def test_an_address_in_this_network_is_refused_like_the_unspecified_one(bad):
-    with pytest.raises(ValidationError, match="unspecified"):
+    with pytest.raises(ValidationError, match=r"unspecified .*0\.0\.0\.0/8"):
         ObserveTarget(id="x", kind="node", address=bad)
 
 
@@ -223,5 +237,40 @@ def test_a_release_without_the_group_ignores_its_stored_row(state_dir, monkeypat
         assert "observe" not in loaded
         row = db.connection().execute("SELECT value_json FROM settings WHERE key = 'observe'").fetchone()
         assert json.loads(row["value_json"])["targets"][0]["id"] == "web-1"  # kept for a later upgrade
+    finally:
+        db.close()
+
+
+def _store_raw(db, value):
+    with db.connection() as conn:  # what an older release stored, past the current rules
+        conn.execute("UPDATE settings SET value_json = ? WHERE key = 'observe'", (json.dumps(value),))
+
+
+@pytest.mark.parametrize("old_address", ["169.254.10.20:9100", "0.1.2.3:9100", "[::ffff:169.254.1.1]:9100",
+                                         "0x7f000001:9100", "224.0.0.1:9100"])  # fmt: skip
+def test_a_stored_target_an_older_release_accepted_is_dropped_on_load_and_the_rest_kept(
+        state_dir, monkeypatch, caplog, old_address):  # fmt: skip
+    """Settings load on every access: one refused stored target must not make the whole load fail."""
+    import stackhull.core.settings as settings_mod
+
+    monkeypatch.setattr(settings_mod, "_OBSERVE_DROPPED", set())
+    db = Database(state_dir.db)
+    db.migrate()
+    try:
+        store = SettingsStore(db)
+        store.update("observe", {"targets": [NODE, PVE]}, actor="operator")
+        stored = store.get("observe").model_dump()
+        stored["targets"][0]["address"] = old_address
+        _store_raw(db, stored)
+        caplog.set_level("WARNING")
+        loaded = store.load()
+        assert [t.id for t in loaded.observe.targets] == ["pve-a"]
+        assert "dropping stored target 'web-1'" in caplog.text
+        store.load()
+        assert caplog.text.count("dropping stored target") == 1  # said once, not at every load
+        with pytest.raises(ValidationError):  # a write stays strict
+            store.update("observe", {"targets": [{**NODE, "address": old_address}]}, actor="operator")
+        store.update("observe", {"scrape_interval_s": 30}, actor="operator")  # other writes still work
+        assert [t.id for t in store.get("observe").targets] == ["pve-a"]
     finally:
         db.close()

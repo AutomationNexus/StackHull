@@ -224,9 +224,13 @@ def _stale_target_ids(before: Any, after: Any) -> list[str]:
     A credential belongs to the host, transport and login it was issued for: keeping it would send it to a target
     re-added under the same id, to a changed address, kind or auth, or over a weaker transport. A credential of an
     unchanged target is kept; every other one is removed, so the operator stores a fresh one for that target.
+    A target new to the list gets none either: a credential left under its id (a target dropped at load because
+    the current rules refuse its address) belonged to another host.
     """
     wanted = {t.id: _target_identity(t) for t in after.targets}
-    return [t.id for t in before.targets if wanted.get(t.id) != _target_identity(t)]
+    had = {t.id for t in before.targets}
+    stale = [t.id for t in before.targets if wanted.get(t.id) != _target_identity(t)]
+    return stale + [t.id for t in after.targets if t.id not in had]
 
 
 def _update(rt: Any, group: str, patch: dict[str, Any], stale: list[str]) -> None:

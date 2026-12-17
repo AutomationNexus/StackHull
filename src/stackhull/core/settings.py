@@ -18,6 +18,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    ValidationError,
     ValidationInfo,
     computed_field,
     field_validator,
@@ -590,6 +591,8 @@ def _observe_address(value: str, kind: str) -> str:
             raise ValueError(OBSERVE_LOOPBACK)
         if _observe_link_local(addr):
             raise ValueError(OBSERVE_LINK_LOCAL)
+        if _observe_multicast(addr):
+            raise ValueError(OBSERVE_MULTICAST)
         return f"[{addr.compressed}]:{port}"
     host = match["host"].lower()
     try:
@@ -601,10 +604,15 @@ def _observe_address(value: str, kind: str) -> str:
             raise ValueError(OBSERVE_LOOPBACK)
         if _observe_link_local(v4):
             raise ValueError(OBSERVE_LINK_LOCAL)
+        if _observe_multicast(v4):
+            raise ValueError(OBSERVE_MULTICAST)
         return f"{v4}:{port}"
     if _observe_loopback(host):  # before the name rule, so ``localhost.`` gets this message too
         raise ValueError(OBSERVE_LOOPBACK)
     if _observe_numeric(host):
+        labels = host.rstrip(".").split(".")
+        if len(labels) == 4 and all(x.isdigit() for x in labels):  # ``010.0.0.1``: the resolver reads it as octal
+            raise ValueError(OBSERVE_LEADING_ZERO)
         raise ValueError(OBSERVE_NUMERIC)
     if not _HOSTNAME.match(host):
         raise ValueError("the host must be a DNS name or an IP address")
@@ -636,6 +644,13 @@ def _observe_link_local(host: ipaddress.IPv4Address | ipaddress.IPv6Address) -> 
     return any(x is not None and x.is_link_local for x in (host, mapped))
 
 
+def _observe_multicast(host: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Say whether an IP literal is multicast (224.0.0.0/4, ff00::/8) or the IPv4 broadcast, also IPv4-mapped."""
+    mapped = getattr(host, "ipv4_mapped", None)
+    return any(x is not None and (x.is_multicast or x == _BROADCAST_V4) for x in (host, mapped))
+
+
+_BROADCAST_V4 = ipaddress.IPv4Address("255.255.255.255")
 _NUMERIC_LABEL = re.compile(r"[0-9]+|0x[0-9a-f]*")  # a label the C resolver reads as part of an IPv4 number
 
 
@@ -651,11 +666,19 @@ def _observe_numeric(host: str) -> bool:
 
 
 OBSERVE_LOOPBACK = (
-    "a loopback or unspecified address (127.0.0.0/8, ::1, 0.0.0.0, ::, localhost) points the scrape at "
+    "a loopback or unspecified address (127.0.0.0/8, ::1, 0.0.0.0/8, ::, localhost) points the scrape at "
     "Prometheus's own container, not at the host; use the host's LAN address or DNS name"
 )
 OBSERVE_LINK_LOCAL = "a link-local address (169.254.0.0/16, fe80::/10) cannot be a target; use the host's LAN address"
 OBSERVE_NUMERIC = "write an IPv4 address as four decimal numbers (such as 192.168.1.20), or use a DNS name"
+OBSERVE_LEADING_ZERO = (
+    "an IPv4 number with a leading zero (such as 010.0.0.1) reads as octal to the resolver; "
+    "write each number without leading zeros"
+)
+OBSERVE_MULTICAST = (
+    "a multicast or broadcast address (224.0.0.0/4, 255.255.255.255, ff00::/8) cannot be a target; "
+    "use the host's LAN address"
+)
 
 
 def observe_address_is_v6(address: str) -> bool:
@@ -848,6 +871,36 @@ class Settings(_Group):
 CAPS: dict[str, dict[str, int]] = {"auth": AUTH_CAPS}
 
 
+_OBSERVE_DROPPED: set[str] = set()  # the target ids a load already warned about
+
+
+def _loadable_observe(values: dict[str, Any]) -> dict[str, Any]:
+    """Drop, on load only, each stored observe target the current rules refuse, and keep the rest.
+
+    An address an older release accepted (a link-local or ``0.0.0.0/8`` address, an IPv4 number not written as a
+    dotted quad) would otherwise make the whole group, and so every settings load, fail. A dropped target is gone
+    from the loaded settings: the next links sync removes its scrape and credential files like a removed target's,
+    and a target added again under its id never inherits its stored credential (the settings write drops it). A
+    write still validates strictly. The log line names the target id only.
+    """
+    targets = values.get("targets")
+    if not isinstance(targets, list):
+        return values
+    kept = []
+    for target in targets:
+        try:
+            ObserveTarget.model_validate(target)
+        except ValidationError:
+            target_id = str(target.get("id") if isinstance(target, dict) else None)[:32]
+            if target_id not in _OBSERVE_DROPPED:  # settings load on every access: say it once per process
+                _OBSERVE_DROPPED.add(target_id)
+                log.warning("settings group observe: dropping stored target %r: the current target rules refuse "
+                            "it; add it again with a LAN address or DNS name", target_id)  # fmt: skip
+            continue
+        kept.append(target)
+    return {**values, "targets": kept}
+
+
 def over_caps(db: Database, group: str = "auth") -> list[str]:
     """Return the stored keys of ``group`` above their cap (``get`` clamps them; doctor warns)."""
     row = db.connection().execute("SELECT value_json FROM settings WHERE key = ?", (group,)).fetchone()
@@ -892,6 +945,8 @@ class SettingsStore:
             if isinstance(values.get(k), int) and values[k] > cap:
                 log.warning("settings group %s: %s is above its cap; using %s", group, k, cap)
                 values[k] = cap
+        if group == "observe":
+            values = _loadable_observe(values)
         return model.model_validate(values)
 
     def load(self) -> Settings:

@@ -8,9 +8,13 @@ All notable changes to StackHull are documented here. The format follows
 
 ### Security
 
-- An observe target address is refused when it is link-local (`169.254.0.0/16`, `fe80::/10`), in `0.0.0.0/8`, or
-  an IPv4 number not written as a dotted quad (such as `127.1`, `2130706433` or `0x7f000001`, which the system
-  resolver reads as loopback). Private (RFC 1918) addresses stay accepted.
+- An observe target address is refused when it is link-local (`169.254.0.0/16`, `fe80::/10`), multicast or
+  broadcast (`224.0.0.0/4`, `ff00::/8`, `255.255.255.255`), in `0.0.0.0/8`, or an IPv4 number not written as a
+  dotted quad of plain decimal numbers (such as `127.1`, `2130706433`, `0x7f000001` or `010.0.0.1`, which the
+  system resolver reads differently). Private (RFC 1918) addresses stay accepted.
+- A stored observe target that an earlier release accepted but these rules refuse no longer stops the settings
+  from loading: it is left out with a warning naming its id, its scrape files go at the next sync, and when a
+  target with that id is added again it starts without the old credential.
 - The observe target check resolves the target's name first and refuses the probe when any answer is a loopback,
   link-local, unspecified or multicast address; it then connects only to an address it checked, so a name that
   answers differently on a second lookup cannot redirect it. TLS still verifies the certificate against the name.
