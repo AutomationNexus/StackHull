@@ -29,6 +29,7 @@ from stackhull.lifecycle import (
     switch_state,
 )
 from stackhull.lifecycle import startup as startup_reconcile
+from stackhull.observe import upgrade as observe_upgrade
 from stackhull.backups import run as backups_run
 from stackhull.links import reconcile as links_reconcile
 from stackhull.links import restart_watch as links_restart_watch
@@ -62,6 +63,7 @@ def _recover_secret_deletes(rt: Runtime) -> None:
 STARTUP_HOOKS: list[Callable[[Runtime], None]] = [
     hostmig.start_host_migration,  # first: when it queues a pass, every later hook waits for the pass to end
     helper_sweep.sweep_helpers,  # a crashed first-start helper is removed and its app started again
+    observe_upgrade.upgrade,  # once, from 1.x: pull targets and sites become push agents; before any trigger
     alloc.backfill_startup, edge.start_triggers, fixtures.record_loaded,
     cert_swap.start_safety_net,
     cert_jobs.start_staged_issues,  # after the safety net: an issued certificate no swap stored is swapped, not reordered
