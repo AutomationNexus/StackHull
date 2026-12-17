@@ -97,7 +97,6 @@ export function App() {
           <Route path="settings/notifications" element={<Notifications />} />
           <Route path="settings/auth" element={<Auth />} />
           <Route path="settings/site" element={<Site />} />
-          <Route path="settings/federation" element={<Navigate to="/settings/observe" replace />} />
           <Route path="settings/observe" element={<Observe />} />
           <Route path="settings/updates" element={<Updates />} />
           <Route path="settings/backups" element={<Backups />} />

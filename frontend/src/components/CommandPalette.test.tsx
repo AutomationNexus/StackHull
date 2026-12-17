@@ -54,7 +54,7 @@ test('typing filters the destinations and reports how many matched', async () =>
   stubFetch({ 'GET /api/apps': res({ apps: [] }) })
   mount()
   await open()
-  expect(screen.getByText('31 results')).toBeInTheDocument() // every sidebar destination, no apps installed
+  expect(screen.getByText('30 results')).toBeInTheDocument() // every sidebar destination, no apps installed
 
   await userEvent.type(combobox(), 'doctor')
   expect(screen.getByRole('option', { name: /Doctor/ })).toHaveTextContent('/system/doctor')
@@ -96,7 +96,7 @@ test('the list is capped and says how many results it hides', async () => {
   mount()
   await open()
   expect(screen.getAllByRole('option')).toHaveLength(12)
-  expect(screen.getByText('Showing 12 of 31 results. Type to narrow.')).toBeInTheDocument()
+  expect(screen.getByText('Showing 12 of 30 results. Type to narrow.')).toBeInTheDocument()
 })
 
 test('ArrowDown moves the highlight and Enter navigates, then the palette closes', async () => {
@@ -171,8 +171,8 @@ test('the Install entries follow the destinations and apps, and a path search fo
   stubFetch({ 'GET /api/apps': res({ apps: [] }), 'GET /api/stacks': STACKS })
   mount()
   await open()
-  expect(await screen.findByText('33 results')).toBeInTheDocument() // 31 destinations + 2 Install entries
-  expect(screen.getByText('Showing 12 of 33 results. Type to narrow.')).toBeInTheDocument()
+  expect(await screen.findByText('32 results')).toBeInTheDocument() // 30 destinations + 2 Install entries
+  expect(screen.getByText('Showing 12 of 32 results. Type to narrow.')).toBeInTheDocument()
 
   await userEvent.type(combobox(), 'store')
   expect(screen.getByRole('option', { name: /^Store/ })).toBeInTheDocument()
