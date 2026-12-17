@@ -965,6 +965,57 @@ def _legacy_link_networks(ctx: CheckContext) -> CheckResult | None:
     return CheckResult("net.stack_networks", "ok", "; ".join(carried))
 
 
+def _rowless_link_networks(ctx: CheckContext, names: Sequence[str], installed: set[str], pending: Any,
+                           fails: list[tuple[str, str]], warns: list[tuple[str, str]], carried: list[str]) -> None:
+    """Check the link networks with no stack row (``hull-pve``) on a segmented host; append to the lists.
+
+    The same per-network checks as the 1.6.1 branch, without the home-network ones (a member's home is its stack
+    network there): a network an installed member needs that is missing (a warn while every member is pending a
+    redeploy), a same-name network StackHull did not make, a container attached that no member declares, a member's
+    container that runs and is not on it (a warn while that member is pending), and a left-over or IPv6 network.
+    """
+    for n in names:
+        name = linknet.docker_name(n)
+        members = [m for m in linknet.members(ctx.registry, n) if m.id in installed]
+        net = ctx.docker.network_inspect(name)
+        if not members:
+            if net is not None and linknet.is_ours(net, n):
+                warns.append((f"{name} is left over: no installed app uses it", f"docker network rm {name}"))
+            continue
+        first = members[0].id
+        if net is None:
+            need = f"{name} is missing ({', '.join(m.id for m in members)} need it)"
+            if all(pending(m) for m in members):
+                warns.append((f"{need}: not redeployed since the update",
+                              f"Redeploy {', '.join(m.id for m in members)} (hull redeploy <app>)"))  # fmt: skip
+            else:
+                fails.append((need, f"Redeploy {first} (hull redeploy {first})"))
+            continue
+        if not linknet.is_ours(net, n):
+            fails.append((f"a network named {name} exists and is not managed",
+                          f"Remove or rename {name}, then redeploy {first} (hull redeploy {first})"))  # fmt: skip
+            continue
+        if extra := link_net.attached_unexpected(ctx, n):
+            fails.append((f"{name} carries containers that are no member's: {', '.join(extra)}",
+                          f"Disconnect them: docker network disconnect {name} <container>"))  # fmt: skip
+        for m in members:
+            for key in link_net.link_keys(m, n):
+                who = container_name(m.id, key)
+                info = ctx.docker.inspect_container(who)
+                if info is None or name in _nets_of(info):
+                    continue
+                why, fix = f"{who} is not on {name}", f"Redeploy {m.id} (hull redeploy {m.id})"
+                if pending(m):
+                    warns.append((f"{m.id} not redeployed since the update: {why}", fix))
+                else:
+                    fails.append((why, fix))
+        if net.get("EnableIPv6"):
+            warns.append((f"{name} has IPv6 on (StackHull creates it IPv4 only)",
+                          f"Remove the members, then docker network rm {name}; a redeploy recreates it"))  # fmt: skip
+        on = sorted(str(c.get("Name") or cid) for cid, c in (net.get("Containers") or {}).items())
+        carried.append(f"{name} carries only {', '.join(on) or 'no running container'}")
+
+
 def _manifest_map(ctx: CheckContext, ids: Sequence[str]) -> dict[str, Any]:
     """Return ``{app id: manifest}`` for the ids the registry knows (a removed catalog entry is left out)."""
     out: dict[str, Any] = {}
@@ -1182,6 +1233,9 @@ def check_stack_networks(ctx: CheckContext) -> CheckResult | None:
             if not same:
                 warns.append((f"{r['app_id']}: the stored static {r['family']} address is not the live one on {r['network']}",
                               f"Redeploy {r['app_id']} (hull redeploy {r['app_id']}) to apply the stored address"))  # fmt: skip
+        rowless = [n for n in linknet.NAMES if n not in {r["stack"] for r in srows}]  # hull-pve: no stack of its own
+        _rowless_link_networks(ctx, rowless, set(installed), lambda m: pending(m.id) if m.id in apps else False,
+                               fails, warns, carried)  # fmt: skip
     except (DockerError, DockerUnavailable):
         return None
     warns += _ipam_warnings(ctx)
