@@ -146,6 +146,216 @@
         "title": "AddressRow",
         "type": "object"
       },
+      "AgentProbe": {
+        "additionalProperties": false,
+        "description": "One blackbox probe an agent runs from its own network: an HTTP(S) URL, a TCP ``host:port`` or an ICMP host.",
+        "properties": {
+          "alerts": {
+            "default": true,
+            "title": "Alerts",
+            "type": "boolean"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "interval_s": {
+            "anyOf": [
+              {
+                "maximum": 3600.0,
+                "minimum": 15.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval S"
+          },
+          "module": {
+            "enum": [
+              "http",
+              "tcp",
+              "icmp"
+            ],
+            "title": "Module",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "module",
+          "target"
+        ],
+        "title": "AgentProbe",
+        "type": "object"
+      },
+      "AgentScrape": {
+        "additionalProperties": false,
+        "description": "One endpoint an agent's Alloy scrapes on its own network, before it pushes the samples to the hub.\n\nThe address rules are the 1.x target rules (``_observe_address``), except that a node agent may name its own\nhost by a loopback address: the scrape runs there, not in the hub's Prometheus container. A credential (Home\nAssistant's bearer token, an SNMP community) lives in the agent's own environment file on its host, never in\nsettings. The legacy labels ``hull_target``, ``hull_target_kind``, ``hull_alert``, ``host`` and ``role`` are\nstamped from ``id``, ``kind``, ``alerts``, ``host`` and ``role``, so 1.x dashboards and rules keep working.",
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "alerts": {
+            "default": true,
+            "title": "Alerts",
+            "type": "boolean"
+          },
+          "auth": {
+            "default": "none",
+            "enum": [
+              "none",
+              "basic",
+              "bearer"
+            ],
+            "title": "Auth",
+            "type": "string"
+          },
+          "auth_user": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auth User"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "interval_s": {
+            "anyOf": [
+              {
+                "maximum": 3600.0,
+                "minimum": 15.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval S"
+          },
+          "kind": {
+            "enum": [
+              "node_exporter",
+              "pve-exporter",
+              "cadvisor",
+              "generic",
+              "ha",
+              "snmp"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "metrics_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metrics Path"
+          },
+          "module": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Module"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "scheme": {
+            "default": "http",
+            "enum": [
+              "http",
+              "https"
+            ],
+            "title": "Scheme",
+            "type": "string"
+          },
+          "tls_verify": {
+            "default": true,
+            "title": "Tls Verify",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "address"
+        ],
+        "title": "AgentScrape",
+        "type": "object"
+      },
       "AliasOut": {
         "description": "A name ``from`` kept after a switch until the operator removes it.",
         "properties": {
@@ -6675,8 +6885,24 @@
       },
       "FederationSettings": {
         "additionalProperties": false,
-        "description": "Independent-site federation: off by default, a hub lists the spokes it polls, a spoke serves one token.",
+        "description": "Independent-site federation: off by default; a spoke pushes its metrics and logs to one hub.\n\nA hub lists the agents that push to it in ``observe.agents``; a spoke names its hub here. The spoke's push\ntoken lives in the secret ``observe-push-token``, never in settings.",
         "properties": {
+          "hub_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hub Url"
+          },
+          "push_logs": {
+            "default": true,
+            "title": "Push Logs",
+            "type": "boolean"
+          },
           "role": {
             "default": "off",
             "enum": [
@@ -6686,20 +6912,6 @@
             ],
             "title": "Role",
             "type": "string"
-          },
-          "scrape_interval_s": {
-            "default": 60,
-            "maximum": 3600.0,
-            "minimum": 15.0,
-            "title": "Scrape Interval S",
-            "type": "integer"
-          },
-          "sites": {
-            "items": {
-              "$ref": "#/components/schemas/FederationSite"
-            },
-            "title": "Sites",
-            "type": "array"
           }
         },
         "title": "FederationSettings",
@@ -6708,6 +6920,28 @@
       "FederationSettingsPatch": {
         "additionalProperties": false,
         "properties": {
+          "hub_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hub Url"
+          },
+          "push_logs": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Push Logs"
+          },
           "role": {
             "anyOf": [
               {
@@ -6723,33 +6957,6 @@
               }
             ],
             "title": "Role"
-          },
-          "scrape_interval_s": {
-            "anyOf": [
-              {
-                "maximum": 3600.0,
-                "minimum": 15.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scrape Interval S"
-          },
-          "sites": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/FederationSite"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sites"
           }
         },
         "title": "FederationSettingsPatch",
@@ -6781,36 +6988,6 @@
           "read_only"
         ],
         "title": "FederationSettingsResponse",
-        "type": "object"
-      },
-      "FederationSite": {
-        "additionalProperties": false,
-        "description": "One site a hub polls; its token lives in ``secrets/federation-<id>``, never in settings.",
-        "properties": {
-          "enabled": {
-            "default": true,
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "target": {
-            "title": "Target",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "target"
-        ],
-        "title": "FederationSite",
         "type": "object"
       },
       "FederationSyncQueued": {
@@ -10645,6 +10822,70 @@
         "title": "NotesPreviewOut",
         "type": "object"
       },
+      "ObserveAgent": {
+        "additionalProperties": false,
+        "description": "One host or site that pushes its metrics (and logs) to this hub.\n\nA ``node`` agent is an Alloy on a host outside StackHull (a Proxmox node: its own node metrics, the\npve-exporter, VM exporters, SNMP devices). A ``site`` agent is another StackHull site's Alloy (the hub is a site\nagent of itself). The hub stamps ``agent`` and ``site`` on every sample from the agent's token, never from the\nagent. Its push tokens live in the ``observe_agent_tokens`` table (sha256 only), never in settings.",
+        "properties": {
+          "expected": {
+            "default": true,
+            "title": "Expected",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "ingest_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingest Url"
+          },
+          "kind": {
+            "enum": [
+              "node",
+              "site"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "probes": {
+            "items": {
+              "$ref": "#/components/schemas/AgentProbe"
+            },
+            "title": "Probes",
+            "type": "array"
+          },
+          "scrape": {
+            "items": {
+              "$ref": "#/components/schemas/AgentScrape"
+            },
+            "title": "Scrape",
+            "type": "array"
+          },
+          "site": {
+            "title": "Site",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "site"
+        ],
+        "title": "ObserveAgent",
+        "type": "object"
+      },
       "ObserveSecretDeleted": {
         "description": "The answer to deleting a target's credential; ``removed`` says whether anything existed.",
         "properties": {
@@ -10704,21 +10945,54 @@
       },
       "ObserveSettings": {
         "additionalProperties": false,
-        "description": "Hosts outside StackHull that the Observe stack's Prometheus scrapes (empty by default).",
+        "description": "The agents that push to this hub, and how long this host keeps metrics and logs.\n\nThe retention days are unset by default: ``retention()`` then gives the role's default (a hub 90/30 days, any\nother host 15/14, the install templates' own values). Set, they win for any role.",
         "properties": {
-          "scrape_interval_s": {
-            "default": 60,
-            "maximum": 3600.0,
-            "minimum": 15.0,
-            "title": "Scrape Interval S",
+          "agent_silent_s": {
+            "default": 180,
+            "maximum": 86400.0,
+            "minimum": 60.0,
+            "title": "Agent Silent S",
             "type": "integer"
           },
-          "targets": {
+          "agents": {
             "items": {
-              "$ref": "#/components/schemas/ObserveTarget"
+              "$ref": "#/components/schemas/ObserveAgent"
             },
-            "title": "Targets",
+            "title": "Agents",
             "type": "array"
+          },
+          "ingest_hosts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ingest Hosts",
+            "type": "array"
+          },
+          "retention_logs_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retention Logs Days"
+          },
+          "retention_metrics_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retention Metrics Days"
           }
         },
         "title": "ObserveSettings",
@@ -10727,24 +11001,24 @@
       "ObserveSettingsPatch": {
         "additionalProperties": false,
         "properties": {
-          "scrape_interval_s": {
+          "agent_silent_s": {
             "anyOf": [
               {
-                "maximum": 3600.0,
-                "minimum": 15.0,
+                "maximum": 86400.0,
+                "minimum": 60.0,
                 "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Scrape Interval S"
+            "title": "Agent Silent S"
           },
-          "targets": {
+          "agents": {
             "anyOf": [
               {
                 "items": {
-                  "$ref": "#/components/schemas/ObserveTarget"
+                  "$ref": "#/components/schemas/ObserveAgent"
                 },
                 "type": "array"
               },
@@ -10752,7 +11026,47 @@
                 "type": "null"
               }
             ],
-            "title": "Targets"
+            "title": "Agents"
+          },
+          "ingest_hosts": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingest Hosts"
+          },
+          "retention_logs_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retention Logs Days"
+          },
+          "retention_metrics_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retention Metrics Days"
           }
         },
         "title": "ObserveSettingsPatch",
@@ -10809,169 +11123,6 @@
           "queued"
         ],
         "title": "ObserveSyncQueued",
-        "type": "object"
-      },
-      "ObserveTarget": {
-        "additionalProperties": false,
-        "description": "One host the Observe stack's Prometheus scrapes: a ``node`` exporter or a Proxmox VE API (``pve``).\n\nThe model is flat; the ``kind`` decides which fields apply and the validator refuses the other kind's\nfields at anything but their defaults. Its credential (a basic-auth password, a bearer token or the PVE API\ntoken value) lives in ``secrets/observe-target-<id>``, never in settings.",
-        "properties": {
-          "address": {
-            "title": "Address",
-            "type": "string"
-          },
-          "alerts": {
-            "default": true,
-            "title": "Alerts",
-            "type": "boolean"
-          },
-          "auth": {
-            "default": "none",
-            "enum": [
-              "none",
-              "basic",
-              "bearer"
-            ],
-            "title": "Auth",
-            "type": "string"
-          },
-          "auth_user": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Auth User"
-          },
-          "enabled": {
-            "default": true,
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "host": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Host"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "interval_s": {
-            "anyOf": [
-              {
-                "maximum": 3600.0,
-                "minimum": 15.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Interval S"
-          },
-          "kind": {
-            "enum": [
-              "node",
-              "pve"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "metrics_path": {
-            "default": "/metrics",
-            "title": "Metrics Path",
-            "type": "string"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "pve_key_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pve Key Name"
-          },
-          "pve_user": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pve User"
-          },
-          "role": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Role"
-          },
-          "scheme": {
-            "default": "http",
-            "enum": [
-              "http",
-              "https"
-            ],
-            "title": "Scheme",
-            "type": "string"
-          },
-          "site": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Site"
-          },
-          "tls_verify": {
-            "default": true,
-            "title": "Tls Verify",
-            "type": "boolean"
-          },
-          "verify_ssl": {
-            "default": true,
-            "title": "Verify Ssl",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "address"
-        ],
-        "title": "ObserveTarget",
         "type": "object"
       },
       "ObserveTargetRow": {

@@ -251,21 +251,6 @@ def test_identity_plan_and_apply_persist_role_and_site(cli, monkeypatch):
     assert queued == [True]
 
 
-def test_identity_plan_refuses_to_drop_a_hub_with_sites(cli):
-    from types import SimpleNamespace
-
-    from stackhull.cli.commands import setup as setup_mod
-
-    rt = cli.build()
-    rt.store.update("federation", {"role": "hub", "sites": [{"id": "prod", "name": "NexusServer",
-                                                             "target": "https://stackhull.example.com"}]},
-                    actor="operator")  # fmt: skip
-    identity, problem = setup_mod._identity_plan(rt, SimpleNamespace(role="spoke", site_id="x", site_name=None))
-    assert identity is None and "still lists site(s) prod" in problem
-    identity, problem = setup_mod._identity_plan(rt, SimpleNamespace(role="hub", site_id="x", site_name=None))
-    assert problem is None and identity == {"role": "hub", "site": {"id": "x"}}
-
-
 def test_identity_plan_is_none_without_flags_and_keeps_existing_site(cli):
     from types import SimpleNamespace
 

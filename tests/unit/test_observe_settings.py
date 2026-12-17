@@ -1,34 +1,18 @@
-"""The ``observe`` settings group: targets a hub's Prometheus scrapes, checked before anything reaches a file."""
+"""The 1.x observe target rules (``observe/legacy.py``): the address rules 2.0 agents reuse, and what an upgrade reads."""
 
 from __future__ import annotations
-
-import json
 
 import pytest
 from pydantic import ValidationError
 
-from stackhull.core.db import Database
-from stackhull.core.settings import (
-    GROUPS,
-    OBSERVE_TARGETS_MAX,
-    ObserveSettings,
-    ObserveTarget,
-    Settings,
-    SettingsStore,
-    observe_address_is_v6,
-)
+from stackhull.core.settings import observe_address_is_v6
+from stackhull.observe.legacy import ObserveTarget
 
 # an address in 0.0.0.0/8 ("this network"), split so the public-IPv4 scan of the repo does not read it
 THIS_NETWORK = "0." + "1.2.3"
 NODE = {"id": "web-1", "kind": "node", "address": "10.0.0.5:9100"}
 PVE = {"id": "pve-a", "kind": "pve", "address": "pve.example.com", "pve_user": "monitor@pve",
        "pve_key_name": "hull"}  # fmt: skip
-
-
-def test_the_group_is_registered_and_empty_by_default():
-    assert GROUPS["observe"] is ObserveSettings
-    assert Settings().observe == ObserveSettings()
-    assert ObserveSettings().targets == [] and ObserveSettings().scrape_interval_s == 60
 
 
 def test_a_node_target_keeps_its_defaults():
@@ -155,8 +139,6 @@ def test_a_proxy_metrics_path_is_accepted():
 def test_an_interval_out_of_range_is_refused(value):
     with pytest.raises(ValidationError):
         ObserveTarget(**{**NODE, "interval_s": value})
-    with pytest.raises(ValidationError):
-        ObserveSettings(scrape_interval_s=value)
 
 
 def test_basic_auth_needs_a_user_and_only_basic_has_one():
@@ -197,82 +179,6 @@ def test_pve_fields_on_a_node_target_are_refused(extra):
         ObserveTarget(**{**NODE, **extra})
 
 
-def test_ids_are_unique_and_the_list_is_bounded():
-    with pytest.raises(ValidationError):
-        ObserveSettings(targets=[NODE, {**NODE, "address": "10.0.0.6"}])
-    many = [{**NODE, "id": f"n{i}"} for i in range(OBSERVE_TARGETS_MAX + 1)]
-    with pytest.raises(ValidationError):
-        ObserveSettings(targets=many)
-    assert len(ObserveSettings(targets=many[:-1]).targets) == OBSERVE_TARGETS_MAX
-
-
 def test_unknown_keys_are_refused():
     with pytest.raises(ValidationError):
         ObserveTarget(**{**NODE, "password": "x"})
-
-
-def test_the_store_round_trips_the_group(state_dir):
-    db = Database(state_dir.db)
-    db.migrate()
-    try:
-        store = SettingsStore(db)
-        store.update("observe", {"targets": [NODE, PVE], "scrape_interval_s": 30}, actor="operator")
-        got = store.get("observe")
-        assert [t.id for t in got.targets] == ["web-1", "pve-a"]
-        assert got.targets[1].address == "pve.example.com:8006"
-        assert store.load().observe == got
-    finally:
-        db.close()
-
-
-def test_a_release_without_the_group_ignores_its_stored_row(state_dir, monkeypatch):
-    """Rollback safety: the store only reads the groups it knows, so an older release skips the ``observe`` row."""
-    import stackhull.core.settings as settings_mod
-
-    db = Database(state_dir.db)
-    db.migrate()
-    try:
-        SettingsStore(db).update("observe", {"targets": [NODE]}, actor="operator")
-        older = {k: v for k, v in GROUPS.items() if k != "observe"}
-        monkeypatch.setattr(settings_mod, "GROUPS", older)
-        loaded = {name: SettingsStore(db).get(name) for name in settings_mod.GROUPS}
-        assert "observe" not in loaded
-        row = db.connection().execute("SELECT value_json FROM settings WHERE key = 'observe'").fetchone()
-        assert json.loads(row["value_json"])["targets"][0]["id"] == "web-1"  # kept for a later upgrade
-    finally:
-        db.close()
-
-
-def _store_raw(db, value):
-    with db.connection() as conn:  # what an older release stored, past the current rules
-        conn.execute("UPDATE settings SET value_json = ? WHERE key = 'observe'", (json.dumps(value),))
-
-
-@pytest.mark.parametrize("old_address", ["169.254.10.20:9100", f"{THIS_NETWORK}:9100", "[::ffff:169.254.1.1]:9100",
-                                         "0x7f000001:9100", "224.0.0.1:9100"])  # fmt: skip
-def test_a_stored_target_an_older_release_accepted_is_dropped_on_load_and_the_rest_kept(
-        state_dir, monkeypatch, caplog, old_address):  # fmt: skip
-    """Settings load on every access: one refused stored target must not make the whole load fail."""
-    import stackhull.core.settings as settings_mod
-
-    monkeypatch.setattr(settings_mod, "_OBSERVE_DROPPED", set())
-    db = Database(state_dir.db)
-    db.migrate()
-    try:
-        store = SettingsStore(db)
-        store.update("observe", {"targets": [NODE, PVE]}, actor="operator")
-        stored = store.get("observe").model_dump()
-        stored["targets"][0]["address"] = old_address
-        _store_raw(db, stored)
-        caplog.set_level("WARNING")
-        loaded = store.load()
-        assert [t.id for t in loaded.observe.targets] == ["pve-a"]
-        assert "dropping stored target 'web-1'" in caplog.text
-        store.load()
-        assert caplog.text.count("dropping stored target") == 1  # said once, not at every load
-        with pytest.raises(ValidationError):  # a write stays strict
-            store.update("observe", {"targets": [{**NODE, "address": old_address}]}, actor="operator")
-        store.update("observe", {"scrape_interval_s": 30}, actor="operator")  # other writes still work
-        assert [t.id for t in store.get("observe").targets] == ["pve-a"]
-    finally:
-        db.close()
