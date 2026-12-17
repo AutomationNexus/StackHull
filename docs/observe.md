@@ -51,9 +51,14 @@ hull observe target remove pve1    # the stored credential goes with it
 
 `test` runs from the StackHull host, not from the Prometheus container: a node target is fetched at
 `<scheme>://<address><path>` with its credential, a pve target at `https://<address>/api2/json/version` with its API
-token. It follows no redirect, reads at most 64 KiB, gives up after 5 seconds and reports the HTTP status and a fixed
-phrase, never the credential or the target's answer. Changing a target's kind, address, auth or login removes its
-stored credential, so store it again with `--secret-stdin`.
+token. It uses no proxy, follows no redirect, reads at most 64 KiB, gives up when the whole request takes more than
+10 seconds and reports the HTTP status and a fixed phrase, never the credential or the target's answer. Changing a
+target's kind, address, scheme, TLS check, auth or login removes its stored credential, so store it again with
+`--secret-stdin`. A loopback address (`127.0.0.0/8`, `::1`, `localhost`) is refused: Prometheus would scrape its
+own container, not the host, so use the host's LAN address or DNS name.
+
+Older releases ignore the `observe` setting but leave the `observe_*` scrape files in Prometheus, which keeps
+scraping them. Remove the targets (`hull observe target remove <id>`) before downgrading.
 
 The API routes behind these commands are `GET /api/observe/targets`, `PUT`/`DELETE
 /api/observe/targets/{id}/secret` (body `{"value": "..."}`; the value is never returned), `POST

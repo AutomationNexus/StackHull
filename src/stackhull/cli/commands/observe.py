@@ -105,9 +105,23 @@ def _add(client: LocalClient, a: Any) -> int:
     if secret is not None:
         client.put(_target_path(target["id"], "secret"), {"value": secret})
         say(f"stored the credential for target {target['id']} (the value is never shown again)")
-    elif needs_secret:
+    elif needs_secret and not _secret_present(client, target["id"]):
         say(f"target {target['id']} is scraped only once its credential is stored: rerun with --secret-stdin")
     return 0
+
+
+def _secret_present(client: Any, target_id: str) -> bool:
+    """Say whether the target's credential is stored, read after the write (a changed host or login drops it).
+
+    A failed lookup answers ``False``, so the hint how to store one is shown rather than hidden.
+    """
+    try:
+        rows = client.get(TARGETS)
+    except Exception:  # the hint is advice only; the target is already saved
+        return False
+    return isinstance(rows, list) and any(
+        isinstance(r, dict) and r.get("id") == target_id and r.get("secret_present") for r in rows
+    )
 
 
 def _list(client: LocalClient, a: Any) -> int:

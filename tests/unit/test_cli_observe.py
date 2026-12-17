@@ -71,11 +71,23 @@ def test_add_replaces_a_target_with_the_same_id_and_keeps_its_enabled_state(cli,
     assert "updated observe target nas" in capsys.readouterr().out
 
 
-def test_add_a_target_that_needs_a_secret_without_one_says_how(cli, capsys):
-    fake = Fake(_routes())
+def _row(present):
+    return {"id": "pve1", "kind": "pve", "needs_secret": True, "secret_present": present}
+
+
+@pytest.mark.parametrize("rows", [None, [_row(False)], [{**_row(True), "id": "other"}]])
+def test_add_a_target_that_needs_a_secret_without_one_says_how(cli, capsys, rows):
+    fake = Fake(_routes(extra=None if rows is None else {("GET", TARGETS): [jdoc(rows)]}))
     assert run_with(cli, fake, *PVE_ARGS) == 0
     assert [p for p, _ in _puts(fake)] == [SETTINGS]
     assert "rerun with --secret-stdin" in capsys.readouterr().out
+
+
+def test_add_keeps_quiet_about_the_secret_when_the_target_still_has_one(cli, capsys):
+    fake = Fake(_routes(extra={("GET", TARGETS): [jdoc([_row(True)])]}))
+    assert run_with(cli, fake, *PVE_ARGS) == 0
+    assert [p for p, _ in _puts(fake)] == [SETTINGS]
+    assert "credential" not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("argv", [
