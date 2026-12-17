@@ -569,3 +569,35 @@ def test_a_probe_thread_that_outlives_its_deadline_keeps_the_slot_until_it_ends(
     _fake_get(monkeypatch)
     assert api.client().post("/api/observe/targets/nas/test").json()["ok"] is True
     assert obs_router._probing == {}
+
+
+def test_an_https_probe_through_the_checked_address_verifies_tls_against_the_name(monkeypatch):
+    """The pinned connect changes where the socket goes, never the TLS server name: SNI and the check stay the name."""
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+    seen = {}
+
+    class Context:
+        """Record what the HTTPS connection asks TLS for, then stop before any handshake."""
+
+        def wrap_socket(self, sock, server_hostname=None, **kwargs):
+            seen["server_hostname"] = server_hostname
+            seen["peer"] = sock.getpeername()[0]
+            sock.close()
+            raise ssl.SSLError("stop after recording the server name")
+
+    monkeypatch.setattr(obs_router, "_tls_context", lambda verify: Context())
+    monkeypatch.setattr(obs_router, "_blocked", lambda ip: False)  # the test server is on loopback
+    calls = _resolver(monkeypatch, ["127.0.0.1"])
+    _pinned_only(monkeypatch)
+    vetted = _spy_checks(monkeypatch)
+    try:
+        with pytest.raises(Exception):  # noqa: B017 - urllib wraps the SSLError as URLError
+            obs_router._http_get(f"https://probe.example.com:{port}/metrics", {}, True)
+    finally:
+        server.close()
+    assert seen == {"server_hostname": "probe.example.com", "peer": "127.0.0.1"}
+    assert vetted == [("probe.example.com", port)]
+    assert calls == [("probe.example.com", port)]
