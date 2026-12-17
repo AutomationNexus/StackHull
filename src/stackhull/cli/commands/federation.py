@@ -11,6 +11,7 @@ from typing import Any
 
 from stackhull.cli.client import LocalClient
 from stackhull.cli.output import say, say_json, warn
+from stackhull.core import observe_checks
 
 FED = "/api/settings/federation"
 SITE = "/api/settings/site"
@@ -24,7 +25,7 @@ def _next_step(push: dict[str, Any]) -> str:
     if role == "spoke":
         if not push.get("hub_url"):
             return "set this site's hub with `hull federation role spoke --hub-url <url>`"
-        if not push.get("token_present"):
+        if not push.get("token_present") and observe_checks.RECEIVER_READY:
             return "store the push token the hub minted for this site (secret observe-push-token)"
         return "nothing to do"
     return "set a role with `hull federation role hub` (or spoke)"

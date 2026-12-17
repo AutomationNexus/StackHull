@@ -2,8 +2,8 @@
 
 Notes
 -----
-``observe.agents`` and ``observe.ingest`` speak on a hub only, ``observe.push`` on a spoke only; each is silent in
-every other role. ``observe.legacy`` speaks wherever the 1.x upgrade left something for the operator. No token
+``observe.agents`` speaks on a hub, and elsewhere only to say that registered agents need the hub role;
+``observe.ingest`` speaks on a hub only, ``observe.push`` on a spoke only. ``observe.legacy`` speaks wherever the 1.x upgrade left something for the operator. No token
 value or hash is ever read here: only whether an agent holds a live token and whether the spoke's secret exists.
 """
 
@@ -38,12 +38,25 @@ def _installed(ctx: CheckContext) -> set[str]:
 
 
 def check_agents(ctx: CheckContext) -> CheckResult | None:
-    """On a hub: warn about expected agents with no live token, that never pushed, or that went silent."""
-    if _role(ctx) != "hub" or ctx.db is None:
+    """On a hub: warn about expected agents with no live token, that never pushed, or that went silent.
+
+    Off a hub: warn when agents are registered anyway (the 1.x upgrade on a host whose role is not hub), since no
+    token can be minted for them and nothing accepts their pushes; silent otherwise.
+    """
+    if ctx.db is None:
         return None
     from stackhull.observe import registry, state, tokens  # lazy, as above
 
     agents = registry.agents(ctx.settings)
+    role = _role(ctx)
+    if role != "hub":
+        if not agents:
+            return None
+        return CheckResult(AGENTS_CHECK, "warn",
+                           f"{len(agents)} observe agent(s) registered, but this host's federation role is {role}",
+                           "only a hub mints tokens and accepts pushes: make this host the hub with "
+                           "`hull federation role hub`, or remove the agents with `hull observe agent remove <id>`",
+                           {"agents": len(agents), "role": role})  # fmt: skip
     if not agents:
         return CheckResult(AGENTS_CHECK, "info", "no observe agent is registered on this hub",
                            "add one with `hull observe agent add <id>`, then mint its token", {"agents": 0})  # fmt: skip
@@ -93,13 +106,20 @@ def check_ingest(ctx: CheckContext) -> CheckResult | None:
 
 
 def check_push(ctx: CheckContext) -> CheckResult | None:
-    """On a spoke: warn when the hub URL or the push token is missing."""
+    """On a spoke: warn when the hub URL or the push token is missing.
+
+    Until this build can store and use a push token (``RECEIVER_READY``), a missing token is only reported (info):
+    nothing could store it yet.
+    """
     if _role(ctx) != "spoke":
         return None
     hub_url = getattr(ctx.settings.federation, "hub_url", None)
     token = bool(ctx.secrets is not None and ctx.secrets.exists(PUSH_SECRET))
-    missing = ([] if hub_url else ["hub_url"]) + ([] if token else ["push token"])
+    missing = ([] if hub_url else ["hub_url"]) + ([] if token or not RECEIVER_READY else ["push token"])
     data = {"hub_url": bool(hub_url), "token": token}
+    if not missing and not token:
+        return CheckResult(PUSH_CHECK, "info", "this spoke has a hub URL; pushing to the hub comes in a later build",
+                           "nothing to do yet: a build with the push receiver will ask for the push token", data)  # fmt: skip
     if missing:
         return CheckResult(PUSH_CHECK, "warn", f"this spoke cannot push to its hub: no {' and no '.join(missing)}",
                            "set federation.hub_url and store the token the hub minted for this site "
@@ -108,7 +128,11 @@ def check_push(ctx: CheckContext) -> CheckResult | None:
 
 
 def check_legacy(ctx: CheckContext) -> CheckResult | None:
-    """Warn about 1.x leftovers: an installed pve-exporter app and entries the upgrade could not migrate."""
+    """Report 1.x leftovers: entries the upgrade could not migrate, kept 1.x credentials, an installed pve-exporter.
+
+    Unmigrated entries warn. Kept credentials are info: the upgrade leaves them so a rollback to 1.x still has them.
+    The pve-exporter is named (info) only once agents can push (``RECEIVER_READY``); until then it still serves.
+    """
     if ctx.db is None:
         return None
     from stackhull.observe import upgrade  # lazy, as above
@@ -116,21 +140,29 @@ def check_legacy(ctx: CheckContext) -> CheckResult | None:
     outcome = upgrade.result(ctx.db)
     raw = (outcome or {}).get("unmigrated") or []
     unmigrated = [u for u in raw if isinstance(u, dict)]
-    leftover = LEGACY_APP in _installed(ctx)
-    if outcome is None and not leftover:
+    leftover = RECEIVER_READY and LEGACY_APP in _installed(ctx)
+    try:
+        kept = upgrade.legacy_secrets(ctx.secrets) if ctx.secrets is not None else []
+    except Exception:  # a secrets store that cannot list never fails the doctor
+        kept = []
+    if outcome is None and not leftover and not kept:
         return None
-    data = {"pve_exporter": leftover, "unmigrated": [
+    data = {"pve_exporter": leftover, "legacy_secrets": kept, "unmigrated": [
         {k: str(u.get(k, "")) for k in ("what", "id", "reason")} for u in unmigrated]}  # fmt: skip
     parts, hints = [], []
-    if leftover:
-        parts.append("the 1.x pve-exporter app is still installed")
-        hints.append("Proxmox metrics now come from a node agent: remove it with `hull remove pve-exporter`")
     if unmigrated:
         ids = ", ".join(f"{u.get('what', '?')} {u.get('id', '?')}" for u in unmigrated)
         parts.append(f"{len(unmigrated)} 1.x observe entr{'y' if len(unmigrated) == 1 else 'ies'} not migrated: {ids}")
         hints.append("re-add each as an agent with `hull observe agent add <id>`")
+    if kept:
+        parts.append(f"{len(kept)} 1.x observe credential(s) kept for a rollback to 1.x: {', '.join(kept)}")
+        hints.append("nothing to do: 2.0 never reads them, and they stay so a rollback to 1.x keeps its "
+                     "credentials until an explicit cleanup step removes them")  # fmt: skip
+    if leftover:
+        parts.append("the 1.x pve-exporter app is still installed")
+        hints.append("Proxmox metrics now come from a node agent: remove it with `hull remove pve-exporter`")
     if parts:
-        return CheckResult(LEGACY_CHECK, "warn", "; ".join(parts), "; ".join(hints), data)
+        return CheckResult(LEGACY_CHECK, "warn" if unmigrated else "info", "; ".join(parts), "; ".join(hints), data)
     return CheckResult(LEGACY_CHECK, "ok", "nothing is left over from 1.x observe", data=data)
 
 

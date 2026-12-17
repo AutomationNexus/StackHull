@@ -117,16 +117,18 @@ def test_a_1x_hub_becomes_agents(hub_1x):
         ("observe target", "nas", "duplicate id"),
         ("observe target", "orphan", "no site label to fold into an agent"),
     ]
-    counts = {"node_agents": 2, "site_agents": 2, "scrapes_folded": 2, "unmigrated": 5,
-              "secrets_removed": len(OLD_SECRETS), "files_removed": len(STALE_FILES)}  # fmt: skip
+    counts = {"node_agents": 2, "site_agents": 2, "scrapes_folded": 2, "unmigrated": 5}
     assert out.counts() == counts
     stored = upgrade.result(hub_1x.db)
     assert stored["counts"] == counts and stored["unmigrated"] == out.unmigrated and stored["done_at"]
 
+    # a self-rollback restores only the database: the 1.x credentials stay for it, listed by the doctor
     names = {m.name for m in hub_1x.secrets.list()}
-    assert names == {KEPT_SECRET}
+    assert names == {*OLD_SECRETS, KEPT_SECRET}
+    assert upgrade.legacy_secrets(hub_1x.secrets) == sorted(OLD_SECRETS)
+    # the scrape files are the sync sections' to remove (under the Prometheus lock, with a restart): left here
     scrape = hub_1x.paths.stacks / "prometheus" / "files" / "scrape"
-    assert sorted(p.name for p in scrape.iterdir()) == sorted([*KEPT_FILES, "observe_dir"])
+    assert sorted(p.name for p in scrape.iterdir()) == sorted([*STALE_FILES, *KEPT_FILES, "observe_dir"])
 
     rows = _upgrade_rows(hub_1x)
     assert len(rows) == 1 and rows[0].actor == "system"

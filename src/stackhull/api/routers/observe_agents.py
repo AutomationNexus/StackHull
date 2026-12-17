@@ -96,7 +96,7 @@ def _hub(rt: Any) -> None:
 
 
 def _agent(rt: Any, agent_id: str) -> ObserveAgent:
-    """Return the agent, or a 404 that never echoes the id."""
+    """Return the agent (the id is matched case-insensitively), or a 404 that never echoes the id."""
     found = registry.get(rt.settings, agent_id)
     if found is None:
         raise ApiError(ErrorCode.NOT_FOUND, "unknown observe agent")
@@ -151,9 +151,10 @@ def add_agent(body: ObserveAgent, rt: Runtime) -> AgentRow:
 @router.patch("/observe/agents/{agent_id}", response_model=AgentRow)
 def change_agent(agent_id: str, body: dict[str, Any], rt: Runtime) -> AgentRow:
     """Change fields of one agent; its id never changes."""
-    _agent(rt, agent_id)
-    if "id" in body and body["id"] != agent_id:
+    agent_id = _agent(rt, agent_id).id
+    if "id" in body and registry.normalise(body["id"]) != agent_id:
         raise ApiError(ErrorCode.VALIDATION_ERROR, "an agent's id cannot change")
+    body = {k: v for k, v in body.items() if k != "id"}
     try:
         agent = registry.update(rt.store, agent_id, body, actor=ACTOR)
     except ValidationError as exc:
@@ -166,10 +167,9 @@ def change_agent(agent_id: str, body: dict[str, Any], rt: Runtime) -> AgentRow:
 
 @router.delete("/observe/agents/{agent_id}", response_model=AgentDeleted)
 def remove_agent(agent_id: str, rt: Runtime) -> AgentDeleted:
-    """Remove one agent and revoke its live tokens at once (their rows stay for the audit trail)."""
-    _agent(rt, agent_id)
-    removed = registry.remove(rt.store, agent_id, actor=ACTOR)
-    revoked = tokens.revoke_agent(rt.db, agent_id)
+    """Remove one agent, revoke its live tokens and forget its state in one transaction (token rows stay for audit)."""
+    agent_id = _agent(rt, agent_id).id
+    removed, revoked = registry.retire(rt.store, agent_id, actor=ACTOR)
     activity.record(rt.db, actor=ACTOR, action="observe.agent.remove", target=agent_id,
                     detail={"revoked_count": revoked})  # fmt: skip
     return AgentDeleted(id=agent_id, removed=removed, revoked_count=revoked)
@@ -178,7 +178,7 @@ def remove_agent(agent_id: str, rt: Runtime) -> AgentDeleted:
 @router.get("/observe/agents/{agent_id}/tokens", response_model=list[AgentToken])
 def list_agent_tokens(agent_id: str, rt: Runtime) -> list[AgentToken]:
     """List one agent's tokens (oldest first): ids and dates only, never a value or a hash."""
-    _agent(rt, agent_id)
+    agent_id = _agent(rt, agent_id).id
     return [AgentToken(id=t.id, created_at=t.created_at, revoked_at=t.revoked_at, live=t.live)
             for t in tokens.list_tokens(rt.db, agent_id)]  # fmt: skip
 
@@ -191,7 +191,7 @@ def mint_agent_token(agent_id: str, rt: Runtime, response: Response) -> MintedAg
     The agent's other tokens stay live, so a rotation mints, re-points the agent, then revokes the old one.
     """
     _hub(rt)
-    _agent(rt, agent_id)
+    agent_id = _agent(rt, agent_id).id
     try:
         minted = tokens.mint(rt.db, agent_id)
     except tokens.TooManyTokens:
@@ -205,7 +205,7 @@ def mint_agent_token(agent_id: str, rt: Runtime, response: Response) -> MintedAg
 @router.delete("/observe/agents/{agent_id}/tokens/{token_id}", response_model=TokenRevoked)
 def revoke_agent_token(agent_id: str, token_id: int, rt: Runtime) -> TokenRevoked:
     """Revoke one of the agent's tokens now; an unknown token (or another agent's) is a 404."""
-    _agent(rt, agent_id)
+    agent_id = _agent(rt, agent_id).id
     if not any(t.id == token_id for t in tokens.list_tokens(rt.db, agent_id)):
         raise ApiError(ErrorCode.NOT_FOUND, "unknown token for this agent")
     revoked = tokens.revoke(rt.db, token_id, agent_id=agent_id)

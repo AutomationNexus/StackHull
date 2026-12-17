@@ -45,6 +45,8 @@ NETWORK_FIXED = ("name", "v4_subnet", "v6_mode", "v6_subnet")  # fixed once the 
 OWN_ROUTES = {  # fields with their own sensitive route: the generic PUT can't change them
     "backups": ("encrypt", "Change it with the encryption switch; it needs re-auth."),
     "registries": ("entries", "Use Settings → Registries; it keeps the password and the Docker login in step."),
+    # an agent's push tokens must go with it: only the agents routes add or remove one, revoking in the same step
+    "observe": ("agents", "Use Observe → Agents (or `hull observe agent`); removing an agent revokes its tokens."),
 }
 
 

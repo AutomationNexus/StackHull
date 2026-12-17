@@ -9,23 +9,21 @@ first start of 2.0 this hook turns what it can into agents:
   ``node_exporter`` scrape; one with no site, or no agent for it, is listed as unmigrated;
 * each federation site becomes a ``site`` agent with no token: it shows as waiting until the operator mints one.
 
-It then deletes the 1.x credentials (``federation-token``, ``federation-<site>``, ``observe-target-<id>``; 2.0 never
-reads them) and the 1.x scrape files in Prometheus's ``scrape/`` directory, and writes one activity row with counts
-only. Validation is lenient: an entry the 1.x loader would have refused or hidden is listed as unmigrated (by id and
+It writes one activity row with counts only, and once that commits queues a links sync: the 1.x observe and
+federation sync sections, finding no targets or sites left, remove their own scrape files and the pve-exporter's
+token modules and restart Prometheus under its app lock. The 1.x credentials (``federation-token``,
+``federation-<site>``, ``observe-target-<id>``) are kept: a self-rollback restores only the database, and 1.x
+needs them (a PVE token value cannot be read back from Proxmox). 2.0 never reads them; the ``observe.legacy``
+doctor check lists them until the operator deletes them. Validation is lenient: an entry the 1.x loader would have refused or hidden is listed as unmigrated (by id and
 a fixed reason, never its content), and the rest still migrate. The outcome is stored in the ``observe_upgrade``
 row, whose presence is the done flag: a second start does nothing. The hook never fails startup and never reads a
 secret's value; an error is logged by type only and the hook runs again on the next start.
-
-TODO(S7): Prometheus keeps the removed 1.x scrape jobs in memory until it reloads. The upgrade leaves the restart
-to the observe sync that rewrites its configuration in S7 (one restart for the new remote-write flag and the
-removed jobs), since the hook has no tested runtime path to restart an app.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -41,17 +39,15 @@ from stackhull.core.settings import (
     ObserveAgent,
     ObserveSettings,
 )
-from stackhull.observe import legacy
+from stackhull.observe import legacy, tokens
 
 log = logging.getLogger(__name__)
 
 LEGACY_KEY = "observe_legacy"  # the staged 1.x groups (migration 2221)
 FLAG_KEY = "observe_upgrade"  # {"done_at", "counts", "unmigrated"}: present means the upgrade ran
 ACTION = "observe.upgrade"
-PROMETHEUS_APP = "prometheus"  # its ``files`` directory holds ``scrape/``
 _SECRET_NAME = re.compile(r"federation-token|federation-[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?"
                           r"|observe-target-[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?")  # fmt: skip
-_STALE_FILE = re.compile(r"(?:observe_|federation-)[A-Za-z0-9_.-]+")
 _SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 
 
@@ -62,8 +58,6 @@ class Outcome:
     node_agents: int = 0
     site_agents: int = 0
     scrapes_folded: int = 0
-    secrets_removed: int = 0
-    files_removed: int = 0
     unmigrated: list[dict[str, str]] = field(default_factory=list)
 
     def skip(self, what: str, raw_id: Any, reason: str) -> None:
@@ -74,8 +68,12 @@ class Outcome:
     def counts(self) -> dict[str, int]:
         """Return the counts the activity row and the done flag carry."""
         return {"node_agents": self.node_agents, "site_agents": self.site_agents,
-                "scrapes_folded": self.scrapes_folded, "unmigrated": len(self.unmigrated),
-                "secrets_removed": self.secrets_removed, "files_removed": self.files_removed}  # fmt: skip
+                "scrapes_folded": self.scrapes_folded, "unmigrated": len(self.unmigrated)}  # fmt: skip
+
+
+def legacy_secrets(secrets: Any) -> list[str]:
+    """Return the names of the stored 1.x observe and federation credentials (sorted; never a value)."""
+    return sorted(meta.name for meta in secrets.list() if _SECRET_NAME.fullmatch(meta.name))
 
 
 def _read_row(db: Any, key: str) -> tuple[bool, Any]:
@@ -227,48 +225,22 @@ def _write_agents(rt: Any, agents: list[ObserveAgent]) -> None:
         rows = [a.model_dump(mode="json") for a in current.agents]
         return {"agents": rows + [a.model_dump(mode="json") for a in agents if a.id not in ids]}
 
-    rt.store.update("observe", patch, actor="system")
-
-
-def _remove_secrets(rt: Any, out: Outcome) -> None:
-    for meta in rt.secrets.list():
-        if not _SECRET_NAME.fullmatch(meta.name):
-            continue
-        try:
-            if rt.secrets.delete(meta.name):
-                out.secrets_removed += 1
-        except Exception as exc:  # one stuck secret does not stop the rest
-            log.warning("observe upgrade: could not delete a 1.x credential (%s)", type(exc).__name__)
-
-
-def _remove_files(rt: Any, out: Outcome) -> None:
-    scrape = rt.paths.stacks / PROMETHEUS_APP / "files" / "scrape"
-    try:
-        entries = list(os.scandir(scrape))
-    except (FileNotFoundError, NotADirectoryError):
-        return
-    for entry in entries:  # names come from listing the directory, never from settings
-        if not _STALE_FILE.fullmatch(entry.name) or entry.is_dir(follow_symlinks=False):
-            continue
-        try:
-            os.unlink(scrape / entry.name)
-            out.files_removed += 1
-        except OSError as exc:
-            log.warning("observe upgrade: could not remove a 1.x scrape file (%s)", type(exc).__name__)
+    with rt.db.transaction():
+        rt.store.update("observe", patch, actor="system")
+        for agent in agents:  # a token stored under a new agent's id belonged to an earlier holder of the id
+            tokens.revoke_agent(rt.db, agent.id)
 
 
 def run(rt: Any) -> Outcome | None:
     """Do the upgrade once; return its outcome, or None when it already ran. Errors propagate (``upgrade`` hook).
 
-    The cleanup comes first (repeating it is harmless); the agents, the done flag and the activity row then commit
-    in one transaction, so a pass cut off before it never leaves agents without the flag (a retry would list them
-    as taken ids).
+    The agents, the done flag and the activity row commit in one transaction, so a pass cut off before it never
+    leaves agents without the flag (a retry would list them as taken ids). The settings listeners run, and the
+    links sync that retires the 1.x scrape files is queued, only after that commit.
     """
     if done(rt.db):
         return None
     out = Outcome()
-    _remove_secrets(rt, out)
-    _remove_files(rt, out)
     present, staged = _read_row(rt.db, LEGACY_KEY)
     if present and staged is None:
         out.skip("legacy settings", None, "unreadable")
@@ -287,7 +259,19 @@ def run(rt: Any) -> Outcome | None:
         conn.execute("INSERT INTO settings(key, value_json, updated_at) VALUES (?, ?, ?)",
                      (FLAG_KEY, json.dumps(stamp, sort_keys=True), stamp["done_at"]))  # fmt: skip
         activity.record(rt.db, actor="system", action=ACTION, detail=out.counts())
+    _request_sync(rt)
     return out
+
+
+def _request_sync(rt: Any) -> None:
+    """Queue a links sync so the 1.x sync sections retire their files; a failure is logged and the nightly sync does it."""
+    try:
+        from stackhull.links import reconcile  # inside: links imports lifecycle
+
+        reconcile.request_sync(rt, actor="system")
+    except Exception as exc:
+        log.warning("observe upgrade: links sync not queued (%s); the next links sync retires the 1.x scrape files",
+                    type(exc).__name__)  # fmt: skip
 
 
 def _write_one_by_one(rt: Any, agents: list[ObserveAgent], out: Outcome) -> list[ObserveAgent]:

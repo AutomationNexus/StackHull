@@ -62,21 +62,27 @@ def test_ingest_needs_prometheus_and_loki_then_says_the_receiver_is_not_here_yet
     assert (r.status, r.data) == ("warn", {"absent": [], "receiver": False})
 
 
-def test_push_on_a_spoke_needs_hub_url_and_token(cli):
+def test_push_on_a_spoke_needs_hub_url_and_token(cli, monkeypatch):
     rt = cli.build()
     _role(rt, "spoke")
     r = checks.check_push(_ctx(rt))
-    assert r.status == "warn" and "hub_url" in r.summary and "push token" in r.summary
+    assert r.status == "warn" and "hub_url" in r.summary and "push token" not in r.summary  # nothing stores it yet
     _role(rt, "spoke", hub_url="https://hub.example.com")
+    assert checks.check_push(_ctx(rt)).status == "info"
+    monkeypatch.setattr(checks, "RECEIVER_READY", True)
+    r = checks.check_push(_ctx(rt))
+    assert r.status == "warn" and "push token" in r.summary
     rt.secrets.set(checks.PUSH_SECRET, "hullpush_synthetic-0123456789", kind="api_key", source="operator")
     assert checks.check_push(_ctx(rt)).status == "ok"
 
 
-def test_legacy_reports_the_pve_exporter_and_unmigrated_entries(cli):
+def test_legacy_reports_the_pve_exporter_and_unmigrated_entries(cli, monkeypatch):
     rt = cli.build()
     _install(rt, "pve-exporter")
+    assert checks.check_legacy(_ctx(rt)) is None  # no removal advice while the exporter still serves
+    monkeypatch.setattr(checks, "RECEIVER_READY", True)
     r = checks.check_legacy(_ctx(rt))
-    assert r.status == "warn" and "hull remove pve-exporter" in r.hint and r.data["pve_exporter"] is True
+    assert r.status == "info" and "hull remove pve-exporter" in r.hint and r.data["pve_exporter"] is True
     with rt.db.transaction() as conn:
         conn.execute("INSERT INTO settings(key, value_json, updated_at) VALUES (?, ?, 'x')", (upgrade.FLAG_KEY, json.dumps(
             {"done_at": "x", "counts": {}, "unmigrated": [{"what": "target", "id": "nas", "reason": "no site"}]})))
@@ -89,3 +95,22 @@ def test_checks_hold_slots_84_to_87():
 
     order = {c.id: c.order for c in _REGISTRY.values() if c.id.startswith(("observe.", "federation."))}
     assert order == {"observe.agents": 84, "observe.ingest": 85, "observe.push": 86, "observe.legacy": 87}
+
+
+def test_agents_off_a_hub_warn_to_set_the_role(cli):
+    rt = cli.build()
+    assert checks.check_agents(_ctx(rt)) is None  # no agents, not a hub: silent
+    from stackhull.observe import registry
+
+    registry.add(rt.store, {"id": "pve-a", "name": "pve-a", "kind": "node", "site": "pve-a"}, actor="operator")
+    r = checks.check_agents(_ctx(rt))
+    assert r.status == "warn" and "hull federation role hub" in r.hint and r.data["agents"] == 1
+
+
+def test_legacy_lists_kept_1x_credentials_as_info(cli):
+    rt = cli.build()
+    rt.secrets.generate("observe-target-pve-a", kind="api_key")
+    rt.secrets.generate("federation-token", kind="api_key")
+    r = checks.check_legacy(_ctx(rt))
+    assert r.status == "info" and r.data["legacy_secrets"] == ["federation-token", "observe-target-pve-a"]
+    assert "rollback" in r.summary

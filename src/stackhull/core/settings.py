@@ -481,11 +481,12 @@ class SiteSettings(_Group):
         return self
 
 
-def _base_url(value: str) -> str:
+def _base_url(value: str, *, https_only: bool = False) -> str:
     """Validate a StackHull base URL: http(s), a host, an optional port, and nothing else.
 
     The caller appends its own API path, so a path, query, fragment or embedded credentials would either be lost
-    or send the bearer somewhere else; refuse them here.
+    or send the bearer somewhere else; refuse them here. ``https_only`` refuses ``http://``: a URL a push token
+    travels to must never send it in the clear.
     """
     text = value.strip()
     try:
@@ -495,6 +496,8 @@ def _base_url(value: str) -> str:
         raise ValueError("must be a valid http:// or https:// URL") from None
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ValueError("must be an http:// or https:// URL with a host")
+    if https_only and parts.scheme != "https":
+        raise ValueError("must be an https:// URL (a push token is never sent over plain http)")
     if parts.username is not None or parts.password is not None:
         raise ValueError("must not carry a username or password")
     # A bare trailing ``?`` or ``#`` leaves ``query``/``fragment`` empty yet still breaks the URL when
@@ -518,7 +521,7 @@ class FederationSettings(_Group):
     @field_validator("hub_url")
     @classmethod
     def _hub_url(cls, v: str | None) -> str | None:
-        return None if v is None else _base_url(v)
+        return None if v is None else _base_url(v, https_only=True)
 
 
 # An address without a port gets its kind's usual one. ``node``/``pve`` are the 1.x target kinds (still parsed by
@@ -906,7 +909,7 @@ class ObserveAgent(_Group):
     @field_validator("ingest_url")
     @classmethod
     def _ingest_url(cls, v: str | None) -> str | None:
-        return None if v is None else _base_url(v)
+        return None if v is None else _base_url(v, https_only=True)
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -1044,7 +1047,8 @@ class SettingsStore:
     def add_listener(self, fn: Callable[[str, list[str], str], None]) -> None:
         """Call ``fn(group, changed_keys, actor)`` after an update commits and changed a key.
 
-        Listeners run in the writing process only and must be fast; an exception is logged and
+        An update inside an outer transaction notifies once that outer transaction commits (never when it rolls
+        back). Listeners run in the writing process only and must be fast; an exception is logged and
         swallowed, so the write still succeeds. Nothing may rely on the hook alone.
         """
         self._listeners.append(fn)
@@ -1094,11 +1098,20 @@ class SettingsStore:
         transaction, so a read-modify-write (add one list entry) never loses a concurrent writer's change.
         """
         model = GROUPS[group]
-        with self.db.transaction() as conn:
+        changed: list[str] = []
+
+        def notify() -> None:  # after the outermost COMMIT: a listener never sees a write that may still roll back
+            for fn in list(self._listeners):
+                try:
+                    fn(group, changed, actor)
+                except Exception:
+                    log.exception("settings listener failed for group %s", group)
+
+        with self.db.transaction(after_commit=lambda: notify() if changed else None) as conn:
             if callable(patch):
                 patch = patch(self.get(group))
             current, new, patch = self.merged(group, patch)
-            changed = sorted(k for k in patch if getattr(new, k) != getattr(current, k, None))
+            changed[:] = sorted(k for k in patch if getattr(new, k) != getattr(current, k, None))
             payload = new.model_dump(
                 mode="json", exclude=set(model.model_computed_fields)
             )
@@ -1110,12 +1123,6 @@ class SettingsStore:
             )
             activity.record(
                 self.db, actor=actor, action="settings.update", target=group,
-                detail={"changed": changed},  # keys only, never values
+                detail={"changed": list(changed)},  # keys only, never values
             )
-        if changed:
-            for fn in list(self._listeners):
-                try:
-                    fn(group, changed, actor)
-                except Exception:
-                    log.exception("settings listener failed for group %s", group)
         return new

@@ -104,9 +104,14 @@ def _remove(client: LocalClient, a: Any) -> int:
 def _token_mint(client: LocalClient, a: Any) -> int:
     out = client.post(_agent_path(a.id, "tokens"))
     token = out["value"]
-    sys.stdout.write(token + "\n")  # the only stdout line, unredacted on purpose: say() would mask it
-    sys.stdout.flush()
-    register_secret_value(token)  # keep it out of anything printed afterwards
+    register_secret_value(token)  # keep it out of anything printed afterwards (an error included)
+    try:
+        sys.stdout.write(token + "\n")  # the only stdout line, unredacted on purpose: say() would mask it
+        sys.stdout.flush()
+    except (OSError, ValueError):  # a closed or broken stdout: nobody saw the token, so it must not stay live
+        client.delete(_agent_path(a.id, f"tokens/{int(out['id'])}"))
+        warn(f"push token {out['id']} could not be written to stdout; it was revoked again, mint a new one")
+        return 1
     warn(f"push token {out['id']} for agent {a.id} (shown once; install it on the agent host now)")
     return 0
 

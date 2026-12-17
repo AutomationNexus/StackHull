@@ -1,7 +1,13 @@
 """Look up, add, change and remove observe agents (``observe.agents`` in the settings).
 
 Every write goes through ``SettingsStore.update`` with a patch computed inside its write transaction, so two
-writers never lose each other's change, and the settings listeners see a normal ``observe`` update.
+writers never lose each other's change, and the settings listeners see a normal ``observe`` update once it commits.
+
+An agent's tokens never outlive its registration: ``remove`` drops the agent, revokes every live token and forgets
+its receipt state in one transaction, and ``add`` revokes any live token still stored under the id (an agent the
+settings load dropped, or a row left by an older build) in the same transaction that registers it, so a token
+issued to an earlier holder of an id never authenticates its next one. These are the only writers of
+``observe.agents`` (the generic settings route refuses the field; the 1.x upgrade does the same revoke).
 """
 
 from __future__ import annotations
@@ -9,6 +15,7 @@ from __future__ import annotations
 from typing import Any
 
 from stackhull.core.settings import ObserveAgent, ObserveSettings, Settings, SettingsStore
+from stackhull.observe import state, tokens
 
 GROUP = "observe"
 
@@ -27,9 +34,15 @@ def agents(settings: Settings | ObserveSettings) -> list[ObserveAgent]:
     return list(group.agents)
 
 
+def normalise(agent_id: str) -> str:
+    """Return ``agent_id`` as stored: ids are lowercase slugs, so a lookup ignores case and outer spaces."""
+    return agent_id.strip().lower() if isinstance(agent_id, str) else agent_id
+
+
 def get(settings: Settings | ObserveSettings, agent_id: str) -> ObserveAgent | None:
-    """Return the agent with ``agent_id``, or None."""
-    return next((a for a in agents(settings) if a.id == agent_id), None)
+    """Return the agent with ``agent_id`` (case-insensitive), or None."""
+    wanted = normalise(agent_id)
+    return next((a for a in agents(settings) if a.id == wanted), None)
 
 
 def require(settings: Settings | ObserveSettings, agent_id: str) -> ObserveAgent:
@@ -53,7 +66,10 @@ def add(store: SettingsStore, agent: ObserveAgent | dict[str, Any], *, actor: st
             raise AgentExists(new.id)
         return {"agents": [*(_dump(a) for a in current.agents), _dump(new)]}
 
-    store.update(GROUP, patch, actor=actor)
+    with store.db.transaction():
+        store.update(GROUP, patch, actor=actor)
+        tokens.revoke_agent(store.db, new.id)  # a fresh registration starts with no token
+        state.forget(store.db, new.id)
     return new
 
 
@@ -78,10 +94,13 @@ def update(store: SettingsStore, agent_id: str, changes: dict[str, Any], *, acto
     return result[0]
 
 
-def remove(store: SettingsStore, agent_id: str, *, actor: str) -> bool:
-    """Remove one agent; return whether it was there (a missing one writes nothing)."""
-    if get(store.get(GROUP), agent_id) is None:
-        return False
+def retire(store: SettingsStore, agent_id: str, *, actor: str) -> tuple[bool, int]:
+    """Remove one agent, revoke its live tokens and forget its receipt state, all in one transaction.
+
+    Return ``(whether it was registered, how many tokens were revoked)``. Tokens of an id that is not registered
+    (dropped at load) are revoked too, so nothing is left to revive on a later add.
+    """
+    agent_id = normalise(agent_id)
     removed: list[bool] = []
 
     def patch(current: ObserveSettings) -> dict[str, Any]:
@@ -89,5 +108,14 @@ def remove(store: SettingsStore, agent_id: str, *, actor: str) -> bool:
         removed.append(len(rest) != len(current.agents))
         return {"agents": rest}
 
-    store.update(GROUP, patch, actor=actor)
-    return removed[0]
+    with store.db.transaction():
+        if get(store.get(GROUP), agent_id) is not None:
+            store.update(GROUP, patch, actor=actor)
+        revoked = tokens.revoke_agent(store.db, agent_id)
+        state.forget(store.db, agent_id)
+    return bool(removed and removed[0]), revoked
+
+
+def remove(store: SettingsStore, agent_id: str, *, actor: str) -> bool:
+    """Remove one agent with its tokens and state (``retire``); return whether it was there."""
+    return retire(store, agent_id, actor=actor)[0]
