@@ -99,7 +99,7 @@ def _resolve(rt: Any, app_id: str) -> str:
         m = running(rt, manifest_for(rt, app_id))
         name = container_name(app_id, "main")
         ip = _address(rt, name, rt.docker.inspect_container(name))
-    except Exception as exc:  # noqa: BLE001 - any lookup failure means the store is not reachable now
+    except Exception as exc:  # any lookup failure means the store is not reachable now
         raise SinkMissing(f"{app_id} address lookup failed ({type(exc).__name__})") from None
     port = getattr(m, "http_port", None)
     if not ip or not port:

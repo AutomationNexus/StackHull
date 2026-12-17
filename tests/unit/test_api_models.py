@@ -29,6 +29,8 @@ NO_MODEL: set[tuple[str, str]] = {
     ("DELETE", "/api/edge/external-routes/{host}"),  # 204, no body
     ("DELETE", "/api/auth/totp"),  # 204, no body
     ("DELETE", "/api/registries/{host}"),  # 204, no body
+    ("POST", "/api/observe/ingest/metrics"),  # 204, no body (agents push here)
+    ("POST", "/api/observe/ingest/logs"),  # 204, no body (agents push here)
     ("DELETE", "/api/custom-apps/{app_id}"),  # 204, no body
     ("DELETE", "/api/packs/{pack_id}"),  # 204, no body (Phase 2 app packs)
     ("DELETE", "/api/dns/manual/{row_id}"),  # 204, no body
