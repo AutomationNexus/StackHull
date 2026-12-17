@@ -101,6 +101,26 @@ def test_a_stale_credential_is_gone_before_the_new_list_is_saved(api, monkeypatc
     assert seen == [False]  # already deleted when the new address was saved
 
 
+def test_a_save_that_fails_after_the_credentials_went_logs_which_ones(api, monkeypatch, caplog):
+    assert put(api, {"targets": [BEARER]}).status_code == 200
+    api.rt.secrets.set("observe-target-web-2", "hull_TEST_x", kind="api_key")
+
+    def update(group, patch, **kw):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(api.rt.store, "update", update)
+    caplog.set_level("WARNING")
+    try:
+        r = put(api, {"targets": [{**BEARER, "address": "elsewhere.example.com"}]})
+    except RuntimeError:
+        pass  # the test client may re-raise instead of answering 500
+    else:
+        assert r.status_code == 500
+    assert not api.rt.secrets.exists("observe-target-web-2")
+    text = caplog.text
+    assert "not saved" in text and "web-2" in text and "hull_TEST_x" not in text
+
+
 def test_a_refused_patch_deletes_no_credential(api):
     assert put(api, {"targets": [BEARER]}).status_code == 200
     api.rt.secrets.set("observe-target-web-2", "hull_TEST_x", kind="api_key")

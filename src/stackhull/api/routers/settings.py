@@ -229,6 +229,24 @@ def _stale_target_ids(before: Any, after: Any) -> list[str]:
     return [t.id for t in before.targets if wanted.get(t.id) != _target_identity(t)]
 
 
+def _update(rt: Any, group: str, patch: dict[str, Any], stale: list[str]) -> None:
+    """Save ``patch``; a save that fails after ``stale`` credentials were deleted is logged, then raised.
+
+    Accepted: the old targets keep their settings without a credential (their scrape stops until it is stored
+    again), which never sends a credential anywhere new. Deleting after the save instead would leave a window in
+    which a sync meets the new target with the old credential.
+    """
+    try:
+        rt.store.update(group, patch, actor="operator")
+    except ValidationError:
+        raise
+    except Exception as exc:
+        if stale:
+            log.warning("observe settings not saved (%s) after the credentials of %s were removed; store them again",
+                        type(exc).__name__, ", ".join(sorted(stale)))  # fmt: skip
+        raise
+
+
 def _drop_stale_target_secrets(rt: Any, stale: list[str]) -> None:
     """Delete the credentials of ``stale`` targets; a failure is logged by type and never fails the write."""
     for target_id in stale:
@@ -309,15 +327,17 @@ def _routes(group: str) -> None:
                 raise ApiError(ErrorCode.VALIDATION_ERROR, f"invalid certs settings: {exc}") from None
         if group == "edge":
             _check_edge_ports(rt, patch)
+        stale: list[str] = []
         if group == "observe":
             # Before the new list is saved: a sync started by anything else in between must never meet the new
             # target with the old target's credential. A patch that does not validate deletes nothing.
             try:
-                _drop_stale_target_secrets(rt, _stale_target_ids(current, rt.store.merged(group, patch)[1]))
+                stale = _stale_target_ids(current, rt.store.merged(group, patch)[1])
+                _drop_stale_target_secrets(rt, stale)
             except ValidationError:
                 pass  # the update below raises the same error, with the reply the operator reads
         try:
-            rt.store.update(group, patch, actor="operator")
+            _update(rt, group, patch, stale)
         except ValidationError as exc:  # never echo the input values
             errors = [{"loc": [str(p) for p in e["loc"]], "msg": e["msg"], "type": e["type"]}
                       for e in exc.errors()]  # fmt: skip

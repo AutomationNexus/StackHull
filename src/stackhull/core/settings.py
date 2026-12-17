@@ -606,17 +606,21 @@ def _observe_address(value: str, kind: str) -> str:
 
 
 def _observe_loopback(host: ipaddress.IPv4Address | ipaddress.IPv6Address | str) -> bool:
-    """Say whether a target host is this machine's loopback (an IP literal, ``localhost`` or a ``.localhost`` name)."""
+    """Say whether a target host is this machine itself.
+
+    That is a loopback or unspecified IP literal (``0.0.0.0``, ``::``), ``localhost``, a ``.localhost`` name,
+    or the Debian names ``ip6-localhost`` / ``ip6-loopback``.
+    """
     if isinstance(host, str):
-        name = host.rstrip(".")
-        return name == "localhost" or name.endswith(".localhost")
+        name = host.rstrip(".").lower()
+        return name in {"localhost", "ip6-localhost", "ip6-loopback"} or name.endswith(".localhost")
     mapped = getattr(host, "ipv4_mapped", None)
-    return host.is_loopback or (mapped is not None and mapped.is_loopback)
+    return any(x is not None and (x.is_loopback or x.is_unspecified) for x in (host, mapped))
 
 
 OBSERVE_LOOPBACK = (
-    "a loopback address (127.0.0.0/8, ::1, localhost) points the scrape at Prometheus's own container, not at "
-    "the host; use the host's LAN address or DNS name"
+    "a loopback or unspecified address (127.0.0.0/8, ::1, 0.0.0.0, ::, localhost) points the scrape at "
+    "Prometheus's own container, not at the host; use the host's LAN address or DNS name"
 )
 
 

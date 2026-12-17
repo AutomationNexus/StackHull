@@ -64,7 +64,8 @@ def test_an_address_that_is_not_host_and_port_is_refused(bad):
 
 @pytest.mark.parametrize("bad", [
     "127.0.0.1", "127.8.9.10:9100", "[::1]", "[::1]:9100", "[::ffff:127.0.0.1]", "localhost", "LOCALHOST:9100",
-    "localhost.", "node.localhost",
+    "localhost.", "node.localhost", "0.0.0.0", "0.0.0.0:9100", "[::]", "[::ffff:0.0.0.0]", "ip6-localhost",
+    "IP6-LOOPBACK:9100",
 ])  # fmt: skip
 @pytest.mark.parametrize("kind", ["node", "pve"])
 def test_a_loopback_address_is_refused_with_a_clear_message(bad, kind):

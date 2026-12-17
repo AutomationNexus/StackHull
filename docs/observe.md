@@ -54,7 +54,7 @@ hull observe target remove pve1    # the stored credential goes with it
 token. It uses no proxy, follows no redirect, reads at most 64 KiB, gives up when the whole request takes more than
 10 seconds and reports the HTTP status and a fixed phrase, never the credential or the target's answer. Changing a
 target's kind, address, scheme, TLS check, auth or login removes its stored credential, so store it again with
-`--secret-stdin`. A loopback address (`127.0.0.0/8`, `::1`, `localhost`) is refused: Prometheus would scrape its
+`--secret-stdin`. A loopback or unspecified address (`127.0.0.0/8`, `::1`, `0.0.0.0`, `::`, `localhost`) is refused: Prometheus would scrape its
 own container, not the host, so use the host's LAN address or DNS name.
 
 Older releases ignore the `observe` setting but leave the `observe_*` scrape files in Prometheus, which keeps
