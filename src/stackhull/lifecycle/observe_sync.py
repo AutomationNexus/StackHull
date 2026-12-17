@@ -12,7 +12,7 @@ pve target's scrape file holds no credential at all: the pve-exporter's ``pve.ym
 The sync runs as sections, each under its own app lock, one after the other and never nested (``core/locks.py``
 order, so the sync never holds ``app:prometheus`` while it takes ``app:grafana``):
 
-* ``app:grafana``: the observe alert rules -- not written yet (a later release adds them here).
+* ``app:grafana``: the observe alert rules, ``alerting/observe-rules.yml`` (only while Grafana is installed).
 * ``app:prometheus``: the scrape and credential files.
 * ``app:pve-exporter``: the exporter's ``pve.yml`` (one module per usable pve target, each holding its API token), and
   only while the pve-exporter app is installed (a pve target has no scrape file without it).
@@ -32,6 +32,14 @@ still fails with them (then something else broke it, and the target's own file p
 promtool cannot run (Prometheus is stopped, or the exec failed) the Python-side check (``observe_scrape_ok``) is the
 only guard. Prometheus has no reload endpoint: it restarts only when a file changed. A log line carries a target id
 and an exception's type name, never a value.
+
+The alert rules are written only while at least one target is scraped (the same set the Prometheus section writes,
+computed before it) and Grafana has the ``hull-prometheus`` datasource the rules query. Without either, a file that
+was written before becomes ``deleteRules`` for every observe uid (Grafana keeps a provisioned rule whose file
+changed or went, so the file is never just removed); a host that never had rules gets no file. The dead-man rule
+expects as many ``up`` series as targets with alerts on are scraped. Grafana reads the file at start only, so it
+restarts when the bytes changed, never otherwise. No rule names a receiver: the default notification policy routes
+them, which the operator points at the ntfy contact point (the app's checklist).
 """
 
 from __future__ import annotations
@@ -48,6 +56,7 @@ from stackhull.lifecycle import records
 log = logging.getLogger(__name__)
 
 APP = "prometheus"
+GRAFANA_APP = "grafana"
 PVE_APP = "pve-exporter"
 PVE_FILE = "pve.yml"  # in the pve-exporter's files root, mounted at /etc/prometheus (its default ``--config.file`` directory)
 PVE_TEMPLATE = "pve.yml.j2"  # the placeholder module the app ships: the exporter refuses to start with an empty file
@@ -129,11 +138,12 @@ def promtool_verdict(rt: Any) -> bool | None:
     return None
 
 
-def _desired(rt: Any, installed: set[str]) -> dict[str, tuple[str | None, str]]:
+def _desired(rt: Any, installed: set[str], *, quiet: bool = False) -> dict[str, tuple[str | None, str]]:
     """Return ``{target id: (credential or None, scrape text)}`` for every target that is to be scraped now.
 
     A disabled target, a pve target while the pve-exporter is not installed, a target whose credential is
-    missing or one a header cannot hold, and one the builder refuses are left out (so their files go).
+    missing or one a header cannot hold, and one the builder refuses are left out (so their files go). ``quiet``
+    logs a left-out target at debug level only (the Grafana section asks first; the Prometheus section warns).
     """
     group = getattr(rt.settings, "observe", None)
     want: dict[str, tuple[str | None, str]] = {}
@@ -150,7 +160,7 @@ def _desired(rt: Any, installed: set[str]) -> dict[str, tuple[str | None, str]]:
             if not obs.observe_scrape_ok(text, target.id):
                 raise ValueError("the scrape file did not read back")
         except (OSError, ValueError, KeyError) as exc:  # the message never carries the value; one never stops the rest
-            log.warning("observe scrape not written for %s: %s", target.id, type(exc).__name__)
+            (log.debug if quiet else log.warning)("observe scrape not written for %s: %s", target.id, type(exc).__name__)
             continue
         want[target.id] = (value, text)
     return want
@@ -249,14 +259,60 @@ def sync_pve_exporter(rt: Any, ctx: Any) -> bool:
     return changed
 
 
+def _datasource_linked(ctx: Any) -> bool:
+    """Say whether Grafana provisions the ``hull-prometheus`` datasource the rules query (not its delete file)."""
+    import yaml
+
+    raw = ctx.files.read("stack", obs.datasource_file(APP))
+    try:
+        data = yaml.safe_load(raw) if raw is not None else None
+    except yaml.YAMLError:
+        return False
+    return isinstance(data, dict) and bool(data.get("datasources"))
+
+
+def rules_text(rt: Any, linked: bool) -> str | None:
+    """Return the rule file the scraped targets want, or ``None`` when no rule is wanted (no target or datasource)."""
+    installed = set(records.installed_apps(rt.db))
+    if not linked or APP not in installed:
+        return None
+    want = _desired(rt, installed, quiet=True)
+    group = getattr(rt.settings, "observe", None)
+    targets = [t for t in getattr(group, "targets", ()) if t.id in want]
+    if not targets:
+        return None
+    alerting = [t for t in targets if t.alerts]
+    intervals = [t.interval_s if t.interval_s is not None else group.scrape_interval_s for t in alerting]
+    return obs.observe_rules(obs.target_down_for(intervals or [group.scrape_interval_s]), len(alerting))
+
+
+def sync_grafana(rt: Any, ctx: Any) -> bool:
+    """Write the observe rules (or delete them by uid); restart Grafana only when the file's bytes changed."""
+    try:
+        text = rules_text(rt, _datasource_linked(ctx))
+    except ValueError as exc:  # a stored interval the builder refuses: keep the old file
+        log.warning("observe alert rules not written: %s", type(exc).__name__)
+        return False
+    if text is None:
+        if ctx.files.read("stack", obs.RULES_FILE) is None:
+            return False  # never written: nothing for Grafana to delete
+        text = obs.observe_rules_delete()
+    if not obs.observe_rules_ok(text):
+        log.warning("observe alert rules not written: the file did not read back")
+        return False
+    changed = ctx.files.write("stack", obs.RULES_FILE, text)
+    if changed:
+        obs.restart_if_running(ctx)
+    return changed
+
+
 def run(jctx: Any) -> bool:
     """Sync the observe targets section by section, each under its own app lock; return whether a file changed.
 
     Sections run one after the other and never nest (``app:grafana`` -> ``app:prometheus`` -> ``app:pve-exporter``).
-    The Prometheus and pve-exporter sections exist; the alert rules (Grafana) are added in their own section, first.
+    The Grafana section goes first: it reads the same target set the Prometheus section then writes.
     """
-    changed = False
-    # EXTENSION POINT (Grafana alert rules): a ``_section(jctx, "grafana", sync_grafana)`` call goes here.
+    changed = _section(jctx, GRAFANA_APP, _run_grafana)
     changed = _section(jctx, APP, _run_prometheus) or changed
     changed = _section(jctx, PVE_APP, _run_pve_exporter) or changed
     return changed
@@ -306,5 +362,20 @@ def _run_pve_exporter(jctx: Any) -> bool:
     ctx.arm(60.0)
     try:
         return sync_pve_exporter(rt, ctx)
+    finally:
+        ctx.revoke()
+
+
+def _run_grafana(jctx: Any) -> bool:
+    """Sync the alert rules when Grafana is installed; nothing else (its stack, and the file, go with the app)."""
+    from stackhull.lifecycle.hookctx import build_context  # hookctx imports the link tree
+
+    rt = jctx.runtime
+    if GRAFANA_APP not in records.installed_apps(rt.db):
+        return False
+    ctx = build_context(jctx, GRAFANA_APP, mode="reconcile")
+    ctx.arm(60.0)
+    try:
+        return sync_grafana(rt, ctx)
     finally:
         ctx.revoke()

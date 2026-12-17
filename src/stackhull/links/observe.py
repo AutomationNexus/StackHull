@@ -616,3 +616,148 @@ def restart_if_running(ctx: Any) -> bool:
             ctx.docker.restart(name)
             restarted = True
     return restarted
+
+
+# ------------------------------------------------------------------ the observe alert rules (Grafana)
+
+RULES_FILE = "alerting/observe-rules.yml"  # in Grafana's files root, mounted at /etc/grafana/provisioning
+RULES_HEADER = "# Managed by Stackhull: rewritten by the observe sync. Edits are overwritten.\n"
+RULE_GROUP = "observe"
+RULE_FOLDER = "Stackhull alerts"
+RULE_INTERVAL = "1m"  # how often Grafana evaluates the group
+RULE_DATASOURCE = naming.grafana_uid("prometheus")  # the provisioned metrics-store datasource (``hull-prometheus``)
+RULE_EXPR_DATASOURCE = "__expr__"  # Grafana's own server-side expressions (reduce, threshold)
+RULE_UID_PREFIX = f"{naming.TAG}-obs-"
+RULE_RANGE_S = 600  # the query's relative time range: the last ten minutes, evaluated as an instant query
+TARGET_DOWN_MIN_S = 180  # a target is down after three minutes at the least, three scrape intervals at the most
+_FS_TYPES = "ext2|ext3|ext4|xfs|btrfs|zfs|f2fs"
+_ON = f'{TARGET_LABEL}!="",{ALERT_LABEL}!="off"'  # every rule reads observe targets only, never one with alerts off
+_FS = f'fstype=~"{_FS_TYPES}",{_ON}'
+_STORAGE = f'id=~"storage/.+",{_ON}'
+# (slug, title, PromQL, ``for``, severity, summary); ``None`` for ``for`` is the target-down duration the sync computes.
+# A comparison without ``bool`` keeps only the series past the threshold (no series: no data, which is OK); with
+# ``bool`` every series is 0 or 1 and the threshold (> 0) fires on 1.
+_RULES: tuple[tuple[str, str, str, str | None, str, str], ...] = (
+    ("target-down", "Observe target down", f"up{{{_ON}}} == bool 0", None, "warning",
+     "Prometheus cannot scrape an observe target."),
+    ("fs-full", "Filesystem over 85 percent",
+     f"100 * (1 - node_filesystem_avail_bytes{{{_FS}}} / (node_filesystem_size_bytes{{{_FS}}} > 0)) > 85", "10m",
+     "warning", "A filesystem of an observed host is more than 85 percent full."),
+    ("pve-storage-full", "Proxmox storage over 85 percent",
+     f"100 * pve_disk_usage_bytes{{{_STORAGE}}} / (pve_disk_size_bytes{{{_STORAGE}}} > 0) > 85", "10m", "warning",
+     "A Proxmox storage is more than 85 percent full."),
+    ("memory-pressure", "Memory pressure",
+     f"100 * (1 - node_memory_MemAvailable_bytes{{{_ON}}} / node_memory_MemTotal_bytes{{{_ON}}}) > 90", "15m",
+     "warning", "An observed host has had less than 10 percent of its memory available for 15 minutes."),
+    ("systemd-failed", "Failed systemd unit", f'node_systemd_unit_state{{state="failed",{_ON}}} == 1', "5m",
+     "warning", "A systemd unit of an observed host is in the failed state."),
+    ("guest-stopped", "Guest stopped that starts at boot",
+     f'(pve_up{{id=~"(qemu|lxc)/.+",{_ON}}} == bool 0) * on(id, instance) (pve_onboot_status{{{_ON}}} == bool 1)',
+     "5m", "warning", "A Proxmox VM or container that starts at boot is not running."),
+    ("pve-node-down", "Proxmox node down", f'pve_up{{id=~"node/.+",{_ON}}} == bool 0', "3m", "critical",
+     "A Proxmox node is not online in its cluster."),
+)
+_DEAD_MAN = ("not-scraped", "Observe targets not scraped", "critical",
+             "Fewer observe targets are scraped than Stackhull configured: a scrape file is missing or Prometheus is down.")
+RULE_UIDS = tuple(f"{RULE_UID_PREFIX}{slug}" for slug in (*(r[0] for r in _RULES), _DEAD_MAN[0]))
+
+
+def _duration(seconds: int) -> str:
+    return f"{seconds // 60}m" if seconds % 60 == 0 else f"{seconds}s"
+
+
+def target_down_for(intervals: Any) -> str:
+    """Return the target-down rule's ``for``: three of the longest scrape interval (seconds), three minutes at the least."""
+    longest = 0
+    for interval in intervals:
+        if not isinstance(interval, int) or isinstance(interval, bool) or not 15 <= interval <= 3600:
+            raise ValueError(f"not a scrape interval: {interval!r}")
+        longest = max(longest, interval)
+    return _duration(max(TARGET_DOWN_MIN_S, 3 * longest))
+
+
+def _rule(slug: str, title: str, expr: str, wait: str, severity: str, summary: str, *, no_data: str = "OK") -> dict[str, Any]:
+    """One Grafana alert rule: A queries Prometheus, B reduces each series to its last value, C fires above 0."""
+    expr_ds = {"type": RULE_EXPR_DATASOURCE, "uid": RULE_EXPR_DATASOURCE}
+    data = [
+        {"refId": "A", "relativeTimeRange": {"from": RULE_RANGE_S, "to": 0}, "datasourceUid": RULE_DATASOURCE,
+         "model": {"refId": "A", "expr": expr, "instant": True, "range": False, "intervalMs": 1000,
+                   "maxDataPoints": 43200}},
+        {"refId": "B", "relativeTimeRange": {"from": 0, "to": 0}, "datasourceUid": RULE_EXPR_DATASOURCE,
+         "model": {"refId": "B", "type": "reduce", "expression": "A", "reducer": "last", "datasource": expr_ds}},
+        {"refId": "C", "relativeTimeRange": {"from": 0, "to": 0}, "datasourceUid": RULE_EXPR_DATASOURCE,
+         "model": {"refId": "C", "type": "threshold", "expression": "B", "datasource": expr_ds,
+                   "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}},
+    ]  # fmt: skip
+    return {"uid": f"{RULE_UID_PREFIX}{slug}", "title": title, "condition": "C", "data": data,
+            "noDataState": no_data, "execErrState": "Alerting", "for": wait,
+            "annotations": {"summary": summary}, "labels": {"severity": severity, "component": "observe"},
+            "isPaused": False}  # fmt: skip
+
+
+def observe_rules(down_for: str, expected: int) -> str:
+    """Return ``alerting/observe-rules.yml``: the observe rule group in the ``Stackhull alerts`` folder.
+
+    ``down_for`` is ``target_down_for(...)``; ``expected`` is how many observe targets with alerts on are scraped.
+    The dead-man rule fires when fewer ``up`` series than that exist, or none at all (no data is Alerting there):
+    with ``expected`` 0 it is left out and deleted by uid, so an older copy with a higher count cannot fire. No
+    rule names a receiver: Grafana's default notification policy routes them (the operator points it at ntfy).
+    """
+    if re.fullmatch(r"\d{1,5}[ms]", down_for) is None:
+        raise ValueError(f"not a duration: {down_for!r}")
+    if not isinstance(expected, int) or isinstance(expected, bool) or not 0 <= expected <= 1000:
+        raise ValueError(f"not a target count: {expected!r}")
+    rules = [_rule(slug, title, expr, wait or down_for, severity, summary)
+             for slug, title, expr, wait, severity, summary in _RULES]  # fmt: skip
+    data: dict[str, Any] = {"apiVersion": 1}
+    slug, title, severity, summary = _DEAD_MAN
+    if expected:
+        rules.insert(1, _rule(slug, title, f'count(up{{{_ON}}}) < bool {expected}', down_for, severity, summary,
+                              no_data="Alerting"))  # fmt: skip
+    else:
+        data["deleteRules"] = [{"orgId": ORG_ID, "uid": f"{RULE_UID_PREFIX}{slug}"}]
+    data["groups"] = [{"orgId": ORG_ID, "name": RULE_GROUP, "folder": RULE_FOLDER, "interval": RULE_INTERVAL,
+                       "rules": rules}]  # fmt: skip
+    return RULES_HEADER + yaml.safe_dump(data, sort_keys=False, default_flow_style=False, allow_unicode=False)
+
+
+def observe_rules_delete() -> str:
+    """Return the file that deletes every observe rule by uid: only ``deleteRules``, so it stays harmless."""
+    data = {"apiVersion": 1, "deleteRules": [{"orgId": ORG_ID, "uid": uid} for uid in RULE_UIDS]}
+    return RULES_HEADER + yaml.safe_dump(data, sort_keys=False, default_flow_style=False, allow_unicode=False)
+
+
+def observe_rules_ok(text: str) -> bool:
+    """Say whether ``text`` reads back as a file ``observe_rules`` or ``observe_rules_delete`` builds.
+
+    Grafana reads every ``alerting/*.yml`` at start, so a file it cannot read is never written: the keys, the
+    known uids, the folder, the data sources and a ``for`` on every rule are checked.
+    """
+    try:
+        data = yaml.safe_load(text)
+        if not isinstance(data, dict) or data.get("apiVersion") != 1 or not set(data) <= {
+                "apiVersion", "groups", "deleteRules"}:  # fmt: skip
+            return False
+        for entry in data.get("deleteRules", []):
+            if entry != {"orgId": ORG_ID, "uid": entry.get("uid")} or entry["uid"] not in RULE_UIDS:
+                return False
+        groups = data.get("groups", [])
+        if len(groups) > 1 or (not groups and not data.get("deleteRules")):
+            return False
+        for group in groups:
+            if (group.get("orgId"), group.get("name"), group.get("folder")) != (ORG_ID, RULE_GROUP, RULE_FOLDER):
+                return False
+            rules = group["rules"]
+            if not rules or len({r["uid"] for r in rules}) != len(rules):
+                return False
+            for rule in rules:
+                if rule["uid"] not in RULE_UIDS or re.fullmatch(r"\d{1,5}[ms]", str(rule.get("for"))) is None:
+                    return False
+                if [d["datasourceUid"] for d in rule["data"]] != [RULE_DATASOURCE, RULE_EXPR_DATASOURCE,
+                                                                  RULE_EXPR_DATASOURCE]:  # fmt: skip
+                    return False
+                if rule["condition"] != "C" or "notification_settings" in rule:
+                    return False
+        return True
+    except (yaml.YAMLError, TypeError, KeyError, AttributeError):
+        return False

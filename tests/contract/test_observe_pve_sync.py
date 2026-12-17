@@ -201,7 +201,8 @@ def test_the_sections_run_one_after_the_other_and_never_nested(env, monkeypatch)
     env.observe(PVE)
     env.rt.secrets.set("observe-target-pve-a", TOKEN, kind="api_key")
     observe_sync.run(env.ctx())
-    assert seen == [("app:prometheus", ()), ("app:pve-exporter", ())]  # prometheus was released before the next
+    # in core/locks.py order, each released before the next: never app:prometheus while asking for app:grafana
+    assert seen == [("app:grafana", ()), ("app:prometheus", ()), ("app:pve-exporter", ())]
 
 
 def test_a_busy_exporter_lock_skips_only_the_exporter_section(env, monkeypatch):
