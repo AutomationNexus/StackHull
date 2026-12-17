@@ -59,15 +59,24 @@ def read_only_reasons(rt: Any, group: str) -> dict[str, str]:
     elif group == "network" and _network_may_exist(rt):
         why = "The Docker network already exists (or Docker can't say), so this can't change."
         fixed |= dict.fromkeys(NETWORK_FIXED, why)
-    elif group in OWN_ROUTES:
-        field, why = OWN_ROUTES[group]
-        fixed[field] = why
     return fixed
 
 
+def own_route_reasons(group: str) -> dict[str, str]:
+    """Fields of ``group`` changed only through their own route, each with where to change it.
+
+    They are not read-only (their own route changes them at any time), so they are reported apart from
+    ``read_only``; the generic PUT still refuses a changed value for them.
+    """
+    if group not in OWN_ROUTES:
+        return {}
+    field, why = OWN_ROUTES[group]
+    return {field: why}
+
+
 def read_only_fields(rt: Any, group: str) -> list[str]:
-    """Fields of ``group`` that can't change right now (derived ones always)."""
-    return list(read_only_reasons(rt, group))
+    """Fields of ``group`` the generic PUT can't change right now: the read-only ones and the own-route ones."""
+    return [*read_only_reasons(rt, group), *own_route_reasons(group)]
 
 
 def _mounts_patch_is_safe(rt: Any, patch: dict[str, Any]) -> bool:
@@ -165,7 +174,8 @@ def _patch_model(model: type[BaseModel]) -> type[BaseModel]:
 def _response_model(name: str, model: type[BaseModel], *, put: bool = False) -> type[BaseModel]:
     extra = {"created": (list[str], []), "left_in_place": (list[str], [])} if put and name == "media" else {}
     return create_model(f"{model.__name__}{'Put' if extra else ''}Response", values=(model, ...),
-                        read_only=(list[str], ...), read_only_reasons=(dict[str, str], {}), **extra)  # fmt: skip
+                        read_only=(list[str], ...), read_only_reasons=(dict[str, str], {}),
+                        own_route=(dict[str, str], {}), **extra)  # fmt: skip
 
 
 def _media_apply(rt: Any, old: Any) -> dict[str, list[str]]:
@@ -255,7 +265,8 @@ AllSettings = create_model("AllSettings", **{n: (r, ...) for n, r in RESPONSES.i
 
 def _group_out(rt: Any, group: str) -> dict[str, Any]:
     reasons = read_only_reasons(rt, group)
-    return {"values": rt.store.get(group), "read_only": list(reasons), "read_only_reasons": reasons}
+    return {"values": rt.store.get(group), "read_only": list(reasons), "read_only_reasons": reasons,
+            "own_route": own_route_reasons(group)}
 
 
 @router.get("/settings", response_model=AllSettings)
@@ -287,7 +298,8 @@ def _routes(group: str) -> None:
             locked.discard("mounts")  # an app bind for a not-installed app is not a root change
         blocked = sorted(k for k, v in patch.items() if k in locked and v != now[k])
         if blocked:
-            raise ApiError(ErrorCode.READ_ONLY, f"{group}: {', '.join(blocked)} can't change now",
+            elsewhere = [why for k, why in own_route_reasons(group).items() if k in blocked]
+            raise ApiError(ErrorCode.READ_ONLY, " ".join([f"{group}: {', '.join(blocked)} can't change now", *elsewhere]),
                            {"fields": blocked})  # fmt: skip
         names = [*patch.get("categories", []), *patch.get("libraries", [])] if group == "media" else []
         for n in names:
