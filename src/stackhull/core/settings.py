@@ -586,20 +586,51 @@ def _observe_address(value: str, kind: str) -> str:
             addr = ipaddress.IPv6Address(match["v6"])
         except ValueError:
             raise ValueError("the bracketed part must be an IPv6 address") from None
+        if _observe_loopback(addr):
+            raise ValueError(OBSERVE_LOOPBACK)
         return f"[{addr.compressed}]:{port}"
     host = match["host"].lower()
     try:
-        return f"{ipaddress.IPv4Address(host)}:{port}"
+        v4 = ipaddress.IPv4Address(host)
     except ValueError:
-        pass
+        v4 = None
+    if v4 is not None:
+        if _observe_loopback(v4):
+            raise ValueError(OBSERVE_LOOPBACK)
+        return f"{v4}:{port}"
+    if _observe_loopback(host):  # before the name rule, so ``localhost.`` gets this message too
+        raise ValueError(OBSERVE_LOOPBACK)
     if not _HOSTNAME.match(host) or host.replace(".", "").isdigit():
         raise ValueError("the host must be a DNS name or an IP address")
     return f"{host}:{port}"
 
 
+def _observe_loopback(host: ipaddress.IPv4Address | ipaddress.IPv6Address | str) -> bool:
+    """Say whether a target host is this machine's loopback (an IP literal, ``localhost`` or a ``.localhost`` name)."""
+    if isinstance(host, str):
+        name = host.rstrip(".")
+        return name == "localhost" or name.endswith(".localhost")
+    mapped = getattr(host, "ipv4_mapped", None)
+    return host.is_loopback or (mapped is not None and mapped.is_loopback)
+
+
+OBSERVE_LOOPBACK = (
+    "a loopback address (127.0.0.0/8, ::1, localhost) points the scrape at Prometheus's own container, not at "
+    "the host; use the host's LAN address or DNS name"
+)
+
+
 def observe_address_is_v6(address: str) -> bool:
     """Return whether a validated target address is an IPv6 literal (the observe network has no IPv6 egress)."""
     return address.startswith("[")
+
+
+OBSERVE_SECRET_PREFIX = "observe-target-"  # a target's credential is the secret ``observe-target-<id>``
+
+
+def observe_secret_name(target_id: str) -> str:
+    """Return the secret store name of an observe target's credential."""
+    return f"{OBSERVE_SECRET_PREFIX}{target_id}"
 
 
 class ObserveTarget(_Group):

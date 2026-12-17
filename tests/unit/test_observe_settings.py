@@ -62,6 +62,22 @@ def test_an_address_that_is_not_host_and_port_is_refused(bad):
         ObserveTarget(id="x", kind="node", address=bad)
 
 
+@pytest.mark.parametrize("bad", [
+    "127.0.0.1", "127.8.9.10:9100", "[::1]", "[::1]:9100", "[::ffff:127.0.0.1]", "localhost", "LOCALHOST:9100",
+    "localhost.", "node.localhost",
+])  # fmt: skip
+@pytest.mark.parametrize("kind", ["node", "pve"])
+def test_a_loopback_address_is_refused_with_a_clear_message(bad, kind):
+    extra = {"pve_user": "monitor@pve", "pve_key_name": "hull"} if kind == "pve" else {}
+    with pytest.raises(ValidationError, match="loopback"):
+        ObserveTarget(id="x", kind=kind, address=bad, **extra)
+
+
+@pytest.mark.parametrize("good", ["10.0.0.5", "[2001:db8::1]", "localhost-1.example.com", "mylocalhost.example.com"])
+def test_an_address_that_only_looks_like_loopback_is_kept(good):
+    assert ObserveTarget(id="x", kind="node", address=good).address
+
+
 def test_an_ipv6_literal_is_accepted_and_recognised():
     assert observe_address_is_v6(ObserveTarget(id="x", kind="node", address="[2001:db8::1]").address)
     assert not observe_address_is_v6(ObserveTarget(**NODE).address)

@@ -16,8 +16,13 @@ def _install(rt, app):
     records.mark_installed(rt.db, app, 1)
 
 
-def test_the_secret_prefix_matches_the_sync():
-    assert checks.SECRET_PREFIX == observe_sync.SECRET_PREFIX
+def test_the_secret_name_is_defined_once_and_shared():
+    from stackhull.api.routers import observe as api_observe
+    from stackhull.core.settings import observe_secret_name
+
+    assert observe_sync.secret_name is observe_secret_name is api_observe.secret_name
+    assert checks.observe_secret_name is observe_secret_name
+    assert observe_secret_name("web-1") == "observe-target-web-1"
 
 
 def test_every_check_is_silent_without_an_enabled_target(cli):

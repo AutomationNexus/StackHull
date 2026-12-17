@@ -32,7 +32,7 @@ from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode
 from stackhull.core.jobs import JobConflict
 from stackhull.lifecycle import records
-from stackhull.lifecycle.observe_sync import SECRET_PREFIX
+from stackhull.core.settings import observe_secret_name
 from stackhull.links import observe as obs
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
@@ -99,9 +99,7 @@ class ObserveTestResult(BaseModel):
     detail: str  # fixed phrases and the status only: never the credential, never the target's body text
 
 
-def secret_name(target_id: str) -> str:
-    """Return the secret store name of a target's credential."""
-    return f"{SECRET_PREFIX}{target_id}"
+secret_name = observe_secret_name  # the secret store name of a target's credential
 
 
 def _target(rt: Any, target_id: str) -> Any:

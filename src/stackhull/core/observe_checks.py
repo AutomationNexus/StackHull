@@ -10,10 +10,8 @@ is a warning rather than silence. No credential value is ever read here: only wh
 from __future__ import annotations
 
 from stackhull.core.checks import CheckContext, CheckResult, register_check
-from stackhull.core.settings import observe_address_is_v6
+from stackhull.core.settings import observe_address_is_v6, observe_secret_name
 
-# Must match ``stackhull.lifecycle.observe_sync.SECRET_PREFIX``; a core module does not import the lifecycle layer.
-SECRET_PREFIX = "observe-target-"
 SECRETS_CHECK = "observe.secrets"
 APPS_CHECK = "observe.apps"
 IPV6_CHECK = "observe.ipv6"
@@ -28,7 +26,7 @@ def check_secrets(ctx: CheckContext) -> CheckResult | None:
     targets = _enabled(ctx)
     if not targets or ctx.secrets is None:
         return None
-    missing = [t.id for t in targets if t.needs_secret and not ctx.secrets.exists(f"{SECRET_PREFIX}{t.id}")]
+    missing = [t.id for t in targets if t.needs_secret and not ctx.secrets.exists(observe_secret_name(t.id))]
     if missing:
         return CheckResult(
             SECRETS_CHECK, "warn",

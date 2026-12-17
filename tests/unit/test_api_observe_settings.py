@@ -72,6 +72,43 @@ def test_an_auth_or_kind_change_drops_the_credential(api, change):
     assert not api.rt.secrets.exists("observe-target-web-2")
 
 
+@pytest.mark.parametrize(("target", "change"), [
+    (BEARER, {"scheme": "https"}),
+    ({**BEARER, "scheme": "https"}, {"scheme": "http"}),
+    ({**BEARER, "scheme": "https"}, {"tls_verify": False}),
+    (PVE, {"verify_ssl": False}),
+])  # fmt: skip
+def test_a_transport_change_drops_the_credential(api, target, change):
+    assert put(api, {"targets": [target]}).status_code == 200
+    name = observe_sync.secret_name(target["id"])
+    api.rt.secrets.set(name, "hull_TEST_x", kind="api_key")
+    assert put(api, {"targets": [{**target, **change}]}).status_code == 200
+    assert not api.rt.secrets.exists(name)
+
+
+def test_a_stale_credential_is_gone_before_the_new_list_is_saved(api, monkeypatch):
+    assert put(api, {"targets": [BEARER]}).status_code == 200
+    api.rt.secrets.set("observe-target-web-2", "hull_TEST_x", kind="api_key")
+    seen = []
+    real = api.rt.store.update
+
+    def update(group, patch, **kw):
+        seen.append(api.rt.secrets.exists("observe-target-web-2"))
+        return real(group, patch, **kw)
+
+    monkeypatch.setattr(api.rt.store, "update", update)
+    assert put(api, {"targets": [{**BEARER, "address": "elsewhere.example.com"}]}).status_code == 200
+    assert seen == [False]  # already deleted when the new address was saved
+
+
+def test_a_refused_patch_deletes_no_credential(api):
+    assert put(api, {"targets": [BEARER]}).status_code == 200
+    api.rt.secrets.set("observe-target-web-2", "hull_TEST_x", kind="api_key")
+    r = put(api, {"targets": [{**BEARER, "address": "127.0.0.1"}]})
+    assert r.status_code == 422 and "loopback" in r.text
+    assert api.rt.secrets.exists("observe-target-web-2")
+
+
 def test_a_failed_sync_request_never_fails_the_write(api, monkeypatch):
     def boom(rt, actor="operator"):
         raise RuntimeError("queue down")

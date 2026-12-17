@@ -51,6 +51,7 @@ from typing import Any
 
 import stackhull.links.observe as obs
 from stackhull.core import locks, naming
+from stackhull.core.settings import observe_secret_name
 from stackhull.lifecycle import records
 
 log = logging.getLogger(__name__)
@@ -60,7 +61,6 @@ GRAFANA_APP = "grafana"
 PVE_APP = "pve-exporter"
 PVE_FILE = "pve.yml"  # in the pve-exporter's files root, mounted at /etc/prometheus (its default ``--config.file`` directory)
 PVE_TEMPLATE = "pve.yml.j2"  # the placeholder module the app ships: the exporter refuses to start with an empty file
-SECRET_PREFIX = "observe-target-"  # the secret of a target: ``observe-target-<id>``
 LOCK_WAIT_S = 5.0  # how long a section waits for its app lock; busy or out of order skips (the next sync repairs)
 PROM_CONFIG = "/etc/prometheus/prometheus.yml"  # the file the container starts with (its app.yml ``command``)
 PROMTOOL = ("promtool", "check", "config", PROM_CONFIG)
@@ -68,9 +68,7 @@ PROMTOOL_TIMEOUT_S = 30
 _FILE = re.compile(r"observe_([a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?)\.(?:yml|cred)")
 
 
-def secret_name(target_id: str) -> str:
-    """Return the SecretStore name of a target's credential."""
-    return f"{SECRET_PREFIX}{target_id}"
+secret_name = observe_secret_name  # the SecretStore name of a target's credential
 
 
 def _target_ids(rt: Any) -> set[str]:
