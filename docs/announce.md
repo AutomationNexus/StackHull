@@ -88,7 +88,7 @@ Maintainer here. A few details people usually ask:
 - It is not a distribution and not a container UI: it installs onto the host you already run and
   manages the whole app lifecycle. Portainer and Dockge are better if you want a generic Compose
   UI.
-- App catalog: 49 apps in ten stacks today, plus "packs" for private apps you distribute
+- App catalog: 50 apps in ten stacks today, plus "packs" for private apps you distribute
   yourself (hash-pinned, with a trust prompt).
 - Why not compose files? Because a compose file cannot know that app A should be wired into app B
   after an update, or that an update should be rolled back when the app's own health check does
@@ -117,7 +117,7 @@ stack (swizzin was the inspiration) and my frustration with the glue between app
 
 What it does:
 
-- App store with 49 bundled apps across ten stacks: Arr automation, media servers, downloads,
+- App store with 50 bundled apps across ten stacks: Arr automation, media servers, downloads,
   mail, files, network, remote access, security, management, and Observe (Grafana, Loki, ntfy,
   Uptime Kuma, Prometheus, Alloy).
 - Wires apps together automatically. Each app declares what it provides and consumes (torrent

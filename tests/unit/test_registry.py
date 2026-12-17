@@ -227,8 +227,9 @@ def test_the_builtin_app_is_reachable_from_an_app_off_the_cs_network(tmp_path):
 def test_the_real_catalog_passes_the_link_network_checks():
     reg = Registry.load()
     assert {m.id for m in reg.all() if m.containers.main.link_networks} == {
-        "traefik", "loki", "alloy", "prometheus", "grafana", "ntfy", "uptime-kuma", "homepage"}
-    assert {m.id for m in reg.all() if not m.containers.main.on_default_network} == {"loki", "alloy", "prometheus"}
+        "traefik", "loki", "alloy", "prometheus", "grafana", "ntfy", "uptime-kuma", "homepage", "pve-exporter"}
+    assert {m.id for m in reg.all() if not m.containers.main.on_default_network} == {
+        "loki", "alloy", "prometheus", "pve-exporter"}
 
 
 def test_only_the_four_arrs_mark_a_strict_api_key_format():

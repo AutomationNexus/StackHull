@@ -36,6 +36,7 @@ prometheus and uptime-kuma: fetched 2026-11-28; audiobookshelf, jellyfin and imm
 | profilarr | profilarr/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/profilarr.svg | Apache-2.0 (collection); mark (c) its owner |
 | prometheus | prometheus/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/prometheus.svg | Apache-2.0 (collection); mark (c) its owner |
 | prowlarr | prowlarr/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/prowlarr.svg | Apache-2.0 (collection); mark (c) its owner |
+| pve-exporter | pve-exporter/icon.svg | https://github.com/AutomationNexus/StackHull (a plain server drawn for this app; the collection has no mark for it and the upstream project's logo is not used) | MIT (this repository); not the exporter's own logo |
 | qbittorrent | qbittorrent/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/qbittorrent.svg | Apache-2.0 (collection); mark (c) its owner |
 | radarr | radarr/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/radarr.svg | Apache-2.0 (collection); mark (c) its owner |
 | rustdesk | rustdesk/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/rustdesk.svg | Apache-2.0 (collection); mark (c) its owner |

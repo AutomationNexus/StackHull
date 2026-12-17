@@ -487,6 +487,30 @@ def pve_modules(targets: Any, tokens: dict[str, str]) -> str:
     return _dump(modules)
 
 
+def pve_modules_ok(text: str, target_ids: Any) -> bool:
+    """Say whether ``text`` reads back as the ``pve.yml`` ``pve_modules`` builds for exactly ``target_ids``.
+
+    The exporter exits at its start on a file it cannot use, and the sync restarts it after a change, so a file is
+    written only when it passes: a non-empty mapping with one module per id, each holding the four keys the builder
+    writes and nothing else.
+    """
+    try:
+        data = yaml.safe_load(text)
+        if not isinstance(data, dict) or not data or set(data) != set(target_ids):
+            return False
+        for module in data.values():
+            if not isinstance(module, dict) or set(module) != {"user", "token_name", "token_value", "verify_ssl"}:
+                return False
+            if not (isinstance(module["user"], str) and _PVE_USER.fullmatch(module["user"])
+                    and isinstance(module["token_name"], str) and _PVE_TOKEN.fullmatch(module["token_name"])
+                    and isinstance(module["token_value"], str) and _CREDENTIAL.fullmatch(module["token_value"])
+                    and isinstance(module["verify_ssl"], bool)):
+                return False
+        return True
+    except (yaml.YAMLError, TypeError, ValueError):
+        return False
+
+
 def datasource_file(provider: str) -> str:
     """Return the stack-relative path of the datasource file of a ``metrics-store`` or ``log-store`` provider."""
     return f"datasources/{naming.TAG}-{provider}.yml"

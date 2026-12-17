@@ -13,7 +13,7 @@
 | Remote access | betterdesk, chrome, cortendesk, firefox, rustdesk |
 | Security | vaultwarden |
 | Management | code-server, heimdall, homepage, portainer |
-| Observe | alloy, grafana, loki, ntfy, prometheus, uptime-kuma |
+| Observe | alloy, grafana, loki, ntfy, prometheus, pve-exporter, uptime-kuma |
 
 An **app stack** is a set of apps that StackHull links to each other. Every bundled app belongs to exactly one stack, fixed
 by StackHull (the manifest `group`); you cannot move an app between stacks, and nothing about a stack is
@@ -161,7 +161,8 @@ many earlier lines it dropped.
 ## Observe: metrics, logs and dashboards
 
 The Observe stack shows how your apps run. It takes Prometheus (a metrics store), Grafana (dashboards), Loki (a log
-store), Alloy (the log shipper) and ntfy (push notifications); Uptime Kuma (an uptime checker) is an optional extra.
+store), Alloy (the log shipper) and ntfy (push notifications); Uptime Kuma (an uptime checker) and the PVE exporter
+(metrics of your Proxmox hosts) are optional extras.
 Nothing is configured by hand: StackHull links the apps, so a new app that exposes metrics shows up in Prometheus,
 Prometheus and Loki show up in Grafana, Alloy ships every StackHull container's log to Loki, and ntfy shows up in Grafana as
 a contact point, with no operator step. The one exception is a credential only you can make: Uptime Kuma's API key
@@ -175,6 +176,7 @@ a contact point, with no operator step. The one exception is a credential only y
 | Alloy | Ships every StackHull container's log to Loki | `domain` (or `internal` on request) | StackHull's sign-in on a domain; no login of its own |
 | ntfy | Push notifications for StackHull, Grafana and Kuma | `domain` (`lan` with no domain yet) | Its own logins (`admin`, and the publish-only `hull-bot`) |
 | Uptime Kuma | Checks that your apps answer (optional) | `domain` (a first install is behind StackHull's sign-in; `lan` with no domain yet) | Its own admin, created by StackHull (the StackHull sign-in can be turned back on) |
+| PVE exporter | Reads the metrics of your Proxmox VE hosts for Prometheus (optional) | `internal` only (no web page for people) | None: nothing outside `hull-observe` can reach it |
 
 The built-in Traefik dashboard is not one of these apps: it is off by default, and when you turn it on it is
 already served on its own host name behind the StackHull sign-in.
@@ -300,11 +302,24 @@ required: a site keeps serving and running with the hub off, and the hub never w
   - **Optional, with ntfy installed:** in Kuma, Settings, Notifications, add ntfy with ntfy's address and the topic
     `hull-kuma`. Use an access token made in ntfy's web app (Account, Access tokens) as `admin`, not StackHull's publish token:
     `hull-bot` can write only to the topics StackHull owns, and its token stays StackHull's own.
+- **PVE exporter** ([Apache-2.0](https://github.com/prometheus-pve/prometheus-pve-exporter)) runs
+  `docker.io/prompve/prometheus-pve-exporter` (pinned, semver `3.x`) on port 9221. It is an optional member of the
+  stack: the Observe install does not take it, so you install it on its own, and it matters only when you add a
+  Proxmox VE host as an Observe target (Settings, Observe). It is `internal` only: it is on `hull-observe` and
+  nowhere else, publishes no port and has no web page of its own, so only Prometheus reaches it. The exporter reads
+  its file `pve.yml` only when it starts. StackHull writes that file whole from your Proxmox VE targets (one module
+  per target, holding the API token's user, name and secret) and restarts the exporter when the file changes; the
+  file is mode 0640, owned by StackHull, and is not shown in the config drift check. With no Proxmox VE target the
+  file holds one placeholder module, because the exporter refuses to start with none. The exporter's own `/` page
+  answers 200 and is the health check. A Proxmox VE target's scrape file in Prometheus points at this exporter
+  (`pve-exporter:9221`) with the host as the `target`; it is written only when the exporter is installed and the
+  target's token is saved. After a token or target change one scrape can fail with "Module not found" until the
+  restart finishes.
 - **The Observe network.** Loki, Prometheus and Alloy are on a private network, `hull-observe`, with Grafana,
-  ntfy, Uptime Kuma and Traefik; the other apps cannot reach them there. They join the StackHull network only when
+  ntfy, Uptime Kuma, the PVE exporter and Traefik; the other apps cannot reach them there. They join the StackHull network only when
   exposed on a domain (the default). Two manifest fields on the main container say so:
   `link_networks: [observe]` (the only name there is) and `on_default_network: false` (off the StackHull network while
-  the exposure is `internal`). Only these seven bundled apps may use them; a custom app cannot. A sidecar may join
+  the exposure is `internal`). Only a short list of bundled apps may use them; a custom app cannot. A sidecar may join
   `hull-observe` too, but only an allowlisted `(app, sidecar)` pair: the six download-pipeline exporters. See
   [networking.md](networking.md#the-observe-network).
 - **Logs can hold secrets.** An app that prints a password, a token or a cookie into its log has that line stored

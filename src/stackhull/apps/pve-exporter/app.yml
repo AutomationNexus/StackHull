@@ -1,0 +1,39 @@
+id: pve-exporter
+name: PveExporter
+group: observe
+manifest_version: 1
+containers:
+  main:
+    # the Proxmox VE metrics exporter of the Observe stack (Apache-2.0); upstream image tags carry no v. It holds the
+    # API tokens of the `pve` observe targets in its pve.yml, so Prometheus's own files never do. Not in the stack's
+    # core: it is installed on its own, once a Proxmox host is to be watched
+    image: docker.io/prompve/prometheus-pve-exporter
+    tag: 3.12.0
+    update:
+      ceiling: "3.12"
+      scheme: semver
+      series: '^3\.\d+\.\d+$'
+      release_notes: https://github.com/prometheus-pve/prometheus-pve-exporter/releases/tag/v{version}
+      notes:
+        repo: prometheus-pve/prometheus-pve-exporter
+    runs_as: uid
+    # on the private hull-observe network only, never on the StackHull network
+    link_networks: [observe]
+    on_default_network: false
+    web_port: 9221
+    # the exporter reads this file once, at its start, and refuses to start without a module in it: StackHull writes
+    # it (the observe sync) and restarts the exporter only when its bytes change. Everything else is a default
+    command:
+      - --config.file=/etc/prometheus/pve.yml
+    mounts:
+      # pve.yml (a template at install, then written by the observe sync with the API tokens), read-only
+      - { kind: files, target: /etc/prometheus }
+# no login of its own and nothing for a person to open: Prometheus reaches it over hull-observe and no route is made
+exposure: { default: internal, allowed: [internal] }
+# `/` answers 200 with a short page and needs no module or target
+health: { http: { container: main, port: 9221, path: /, expect: [200] }, timeout: 120 }
+provides:
+  # its own process metrics; the `pve` targets are scraped through /pve by the observe sync's scrape files
+  - { capability: metrics, port: 9221, path: /metrics }
+# no config or data directory of its own: pve.yml is a stack file, rebuilt from the observe settings and secrets
+auto_update: { default: true }

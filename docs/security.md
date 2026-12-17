@@ -190,6 +190,7 @@ Every installable app is one of four login classes. The class comes from the app
 | Loki | Observe | No | StackHull sign-in only | StackHull sign-in only | — | Locked to StackHull sign-in |
 | ntfy | Observe | Yes | Own login | Own login | — | Login switch |
 | Prometheus | Observe | No | StackHull sign-in only | StackHull sign-in only | — | Locked to StackHull sign-in |
+| PveExporter | Observe | No | No web login | No web login | — | Locked (internal only) |
 | UptimeKuma | Observe | Yes | StackHull sign-in, then own login | Own login, once verified | — | Login switch |
 
 **Login switch** is the app's Settings → **Require StackHull login** switch. Turning it off makes the app's own login the only gate; StackHull allows that only while that login is on, and a guard checks every 15 minutes and turns the StackHull sign-in back on if it is off. The guard covers only apps that allow a StackHull sign-in mode; crossseed, plex, rustdesk and stalwart allow their own login only, so the guard skips them and the `edge.app_login_only` doctor warning is the signal for those. Changing the mode asks for re-auth. There is no `hull` verb for the login mode today: the panel switch calls `PUT /api/apps/<app>/auth-mode`, and the CLI has none. The other values are fixed by the app's definition — an app with no login of its own can never get one, and an app whose login exists only after its setup (Seerr, Wizarr, Autobrr) starts behind the StackHull sign-in on a new install and then moves to its own login.
