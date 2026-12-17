@@ -1,4 +1,4 @@
-"""The provisioned Grafana dashboards: "Stackhull overview", "Stackhull Proxmox" and "Stackhull hosts" (provider file,
+"""The provisioned Grafana dashboards: "Stackhull overview", "StackHull Proxmox" and "StackHull hosts" (provider file,
 JSON models, data source variables)."""
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from stackhull.render.files import load_templates, render_files
 PROVIDER = f"dashboards/{naming.GRAFANA_PROVIDER_FILE}"
 DASHBOARD = f"{naming.GRAFANA_DIR}/hull-overview.json"
 # the observe targets' dashboards: Prometheus only, filtered by the ``hull_target`` and ``host`` variables
-OBSERVE_DASHBOARDS = {"hull-proxmox": "Stackhull Proxmox", "hull-hosts": "Stackhull hosts"}
+OBSERVE_DASHBOARDS = {"hull-proxmox": "StackHull Proxmox", "hull-hosts": "StackHull hosts"}
 DASHBOARDS = (DASHBOARD, *(f"{naming.GRAFANA_DIR}/{uid}.json" for uid in OBSERVE_DASHBOARDS))
 VARIABLES = {"ds_prom": ("prometheus", "${ds_prom}"), "ds_loki": ("loki", "${ds_loki}")}
 # Grafana's named colours, and the one neutral grey of the "Scrape targets" base step (an empty panel must not look red)

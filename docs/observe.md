@@ -14,19 +14,19 @@ log line or an API answer.
 
 ## Dashboards
 
-Grafana's read-only `Stackhull` folder holds two dashboards for the targets, next to the Stackhull overview:
+Grafana's read-only dashboards folder (the one the overview dashboard is in) holds two more for the targets:
 
 | Dashboard | Shows |
 |---|---|
-| Stackhull Proxmox (`hull-proxmox`) | node up, node CPU and memory, storage use, every guest with its running and start-at-boot state |
-| Stackhull hosts (`hull-hosts`) | target up, failed systemd units, CPU, memory, load per core, filesystems, network |
+| StackHull Proxmox (`hull-proxmox`) | node up, node CPU and memory, storage use, every guest with its running and start-at-boot state |
+| StackHull hosts (`hull-hosts`) | target up, failed systemd units, CPU, memory, load per core, filesystems, network |
 
 Both filter by the `hull_target` (the target id) and `host` variables. To change one, copy it in Grafana.
 
 ## Alerts
 
 While at least one target is scraped and Grafana has the Prometheus datasource, StackHull provisions one rule group,
-`observe`, in the Grafana folder `Stackhull alerts` (file `alerting/observe-rules.yml` in Grafana's provisioning
+`observe`, in the Grafana folder `StackHull alerts` (file `alerting/observe-rules.yml` in Grafana's provisioning
 directory). The rules are read-only in Grafana and evaluated every minute.
 
 | Rule | Fires when | For | Severity |

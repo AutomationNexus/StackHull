@@ -76,7 +76,7 @@ def test_every_selector_reads_observe_targets_and_skips_the_ones_with_alerts_off
 
 def test_the_rule_shape_is_query_reduce_threshold(text):
     (group,) = yaml.safe_load(text)["groups"]
-    assert (group["orgId"], group["name"], group["folder"], group["interval"]) == (1, "observe", "Stackhull alerts", "1m")
+    assert (group["orgId"], group["name"], group["folder"], group["interval"]) == (1, "observe", "StackHull alerts", "1m")
     for uid, rule in _rules(text).items():
         a, b, c = rule["data"]
         assert rule["condition"] == "C"
@@ -104,7 +104,7 @@ def test_no_rule_names_a_receiver_so_the_default_policy_routes_them(text):
 def test_the_files_hold_no_jinja_opener_and_read_back(build):
     text = build()
     assert not any(opener in text for opener in ("{{", "{%", "{#"))
-    assert text.startswith("# Managed by Stackhull") and obs.observe_rules_ok(text)
+    assert text.startswith("# Managed by StackHull") and obs.observe_rules_ok(text)
 
 
 @pytest.mark.parametrize(("intervals", "expected"), [

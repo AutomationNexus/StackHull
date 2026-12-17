@@ -621,9 +621,9 @@ def restart_if_running(ctx: Any) -> bool:
 # ------------------------------------------------------------------ the observe alert rules (Grafana)
 
 RULES_FILE = "alerting/observe-rules.yml"  # in Grafana's files root, mounted at /etc/grafana/provisioning
-RULES_HEADER = "# Managed by Stackhull: rewritten by the observe sync. Edits are overwritten.\n"
+RULES_HEADER = "# Managed by StackHull: rewritten by the observe sync. Edits are overwritten.\n"
 RULE_GROUP = "observe"
-RULE_FOLDER = "Stackhull alerts"
+RULE_FOLDER = "StackHull alerts"
 RULE_INTERVAL = "1m"  # how often Grafana evaluates the group
 RULE_DATASOURCE = naming.grafana_uid("prometheus")  # the provisioned metrics-store datasource (``hull-prometheus``)
 RULE_EXPR_DATASOURCE = "__expr__"  # Grafana's own server-side expressions (reduce, threshold)
@@ -658,7 +658,7 @@ _RULES: tuple[tuple[str, str, str, str | None, str, str], ...] = (
      "A Proxmox node is not online in its cluster."),
 )
 _DEAD_MAN = ("not-scraped", "Observe targets not scraped", "critical",
-             "Fewer observe targets are scraped than Stackhull configured: a scrape file is missing or Prometheus is down.")
+             "Fewer observe targets are scraped than StackHull configured: a scrape file is missing or Prometheus is down.")
 RULE_UIDS = tuple(f"{RULE_UID_PREFIX}{slug}" for slug in (*(r[0] for r in _RULES), _DEAD_MAN[0]))
 
 
@@ -696,7 +696,7 @@ def _rule(slug: str, title: str, expr: str, wait: str, severity: str, summary: s
 
 
 def observe_rules(down_for: str, expected: int) -> str:
-    """Return ``alerting/observe-rules.yml``: the observe rule group in the ``Stackhull alerts`` folder.
+    """Return ``alerting/observe-rules.yml``: the observe rule group in the ``StackHull alerts`` folder.
 
     ``down_for`` is ``target_down_for(...)``; ``expected`` is how many observe targets with alerts on are scraped.
     The dead-man rule fires when fewer ``up`` series than that exist, or none at all (no data is Alerting there):
