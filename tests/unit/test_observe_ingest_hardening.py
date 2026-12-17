@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import anyio
 import pytest
 import yaml
 from _api_helpers import BRIDGE
@@ -60,7 +61,7 @@ def test_histograms_count_as_samples_and_the_count_comes_back_from_the_same_pass
 
 
 def test_many_two_byte_copies_hit_the_snappy_op_budget():
-    copies = 2 * MIB - 2  # a 4 MiB block of 4-byte copies: within the size and ratio caps, but 2M operations
+    copies = 2 * MIB - 3  # a 4 MiB block of 4-byte copies: within the size and ratio caps, but 2M operations
     block = varint(1 + 4 * copies) + b"\x00a" + b"\x01\x01" * copies
     assert len(block) <= DEFAULT_LIMITS.max_compressed_bytes
     with pytest.raises(TooLarge, match="too many literals and copies"):
@@ -196,12 +197,12 @@ def test_the_global_slot_is_taken_only_after_the_body_is_in(hub):
 def test_a_slow_body_is_408(hub, monkeypatch):
     monkeypatch.setattr(observe_ingest, "BODY_DEADLINE_S", 0.05)
 
-    def slow():
-        yield b"a"
-        time.sleep(0.3)
-        yield b"b"
+    async def slow(_request):  # a sender that stalls mid-body
+        await anyio.sleep(5)
+        return b""
 
-    r = hub.push(body=slow())
+    monkeypatch.setattr(observe_ingest, "_read_body", slow)
+    r = hub.push()
     assert r.status_code == 408 and r.json()["code"] == "request_timeout"
     assert hub.sent["metrics"] == [] and observe_ingest._busy == set()
 
@@ -287,7 +288,7 @@ def test_the_receiver_flag_is_rendered_on_a_hub_only():
 def test_the_edge_never_routes_the_prometheus_write_path():
     manifest = Registry.load().get("prometheus")
     out = render_edge(make_settings(), [AppEdge(manifest, "domain", "sso")], ("10.0.0.1", 8800))
-    doc = yaml.safe_load(out.files["dynamic/app-prometheus.yml"])["http"]["routers"]
+    doc = yaml.safe_load(out.files["dynamic/prometheus.yml"])["http"]["routers"]
     blocked, main = doc["app-prometheus-blocked"], doc["app-prometheus"]
     assert blocked["service"] == "noop@internal" and blocked["priority"] > main["priority"]
     assert blocked["rule"] == f"{main['rule']} && (PathPrefix(`/api/v1/write`))"

@@ -11,7 +11,10 @@ from stackhull.api.app import api_routes, create_app
 from stackhull.api.deps import PUBLIC_ROUTES
 
 # Hardcoded on purpose (not PUBLIC_ROUTES): adding a public route must change this test.
-VERIFY_LIKE = {("GET", "/api/auth/verify")}
+# Public routes that still answer 401 to this probe: verify without a valid hull_sso, and the observe ingest
+# routes, which answer the same 401 off a hub as for a wrong token (test_observe_ingest covers them).
+VERIFY_LIKE = {("GET", "/api/auth/verify"), ("POST", "/api/observe/ingest/metrics"),
+               ("POST", "/api/observe/ingest/logs")}  # fmt: skip
 EXPECTED_PUBLIC = {
     ("GET", "/api/health"),
     ("GET", "/api/health/ready"),  # a public route; the detail is for loopback, token and session callers (401 otherwise)

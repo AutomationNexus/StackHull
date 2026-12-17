@@ -299,7 +299,7 @@ def test_selector_parses(text, expected):
         '{"a"="b"}',
         '{a="b" c="d"}',
         '{a="b", a="c"}',
-        r'{a="\x41"}',
+            r'{a="\q"}',  # \x41 is a valid Go escape now; \q is not
         '{a="b\\"}',
         '{,a="b"}',
         '{a="b"}{c="d"}',
