@@ -1,0 +1,11 @@
+usage: hull observe target [-h] {add,list,remove,test} ...
+
+positional arguments:
+  {add,list,remove,test}
+    add                 add a target, or replace the one with this id
+    list                list the targets and whether each credential is stored
+    remove              remove a target and forget its credential
+    test                build a target's scrape configuration, then probe it once from this host
+
+options:
+  -h, --help            show this help message and exit

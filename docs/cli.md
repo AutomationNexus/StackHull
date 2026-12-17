@@ -240,6 +240,21 @@ Settings are changed in the panel (Settings).
 Tokens are never taken as an argument or printed after they are stored; the quickstart is in
 [federation.md](federation.md#connect-two-sites-in-5-minutes).
 
+## Observe
+
+| Command | What it does |
+|---|---|
+| `hull observe target add <id> --kind node\|pve --address HOST[:PORT] [options] [--secret-stdin]` | Add a target, or replace the one with this id (its enabled state is kept); `--secret-stdin` stores its credential from one stdin line |
+| `hull observe target list [--json]` | List the targets: id, kind, address, enabled state and whether the credential is stored |
+| `hull observe target remove <id>` | Remove a target and forget its stored credential |
+| `hull observe target test <id>` | Build the target's scrape configuration, then probe it once from this host (exit 1 when it fails) |
+| `hull observe sync` | Queue one sync of the scrape files, the pve-exporter modules and the alert rules now |
+
+`add` options: `--name`, `--host`, `--role`, `--site` (labels), `--interval S`, `--no-alerts`; for a node target
+`--scheme http|https`, `--no-tls-verify`, `--path`, `--auth none|basic|bearer` and `--auth-user`; for a pve target
+`--pve-user` and `--pve-key-name` (the API token id), and `--no-verify-ssl`. A credential is never taken as an
+argument or printed; see [observe.md](observe.md#from-the-command-line).
+
 ## Migration from v1
 
 | Command | What it does |

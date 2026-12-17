@@ -12,6 +12,50 @@ The links sync writes one scrape file per enabled target into Prometheus, the pv
 rules below. A target's credential is kept in the secret `observe-target-<id>` and never appears in a scrape file, a
 log line or an API answer.
 
+## From the command line
+
+The target list is the `observe` settings group; `hull observe` edits it through the local API and also stores
+each target's credential. A node exporter on the LAN without auth:
+
+```sh
+hull observe target add nas --kind node --address 192.168.10.20 --name "Storage box"
+```
+
+A node exporter behind a reverse proxy with basic auth (the password comes from stdin, never an argument):
+
+```sh
+printf '%s\n' "$NODE_PASSWORD" | hull observe target add edge --kind node \
+    --address edge.example.com:443 --scheme https --path /node/edge/metrics \
+    --auth basic --auth-user scraper --secret-stdin
+```
+
+A Proxmox VE host with a read-only API token `monitor@pve!prom` (give the token the `PVEAuditor` role on `/`).
+Without a pipe, `--secret-stdin` asks for the token value with echo off:
+
+```sh
+hull observe target add pve1 --kind pve --address 10.0.0.2 \
+    --pve-user monitor@pve --pve-key-name prom --role hypervisor --secret-stdin
+```
+
+Then check and apply:
+
+```sh
+hull observe target list           # id, kind, address, enabled, credential stored or missing
+hull observe target test pve1      # builds the scrape configuration, then probes the host once
+hull observe sync                  # writes the scrape files now instead of waiting for the next sync
+hull observe target remove pve1    # the stored credential goes with it
+```
+
+`test` runs from the StackHull host, not from the Prometheus container: a node target is fetched at
+`<scheme>://<address><path>` with its credential, a pve target at `https://<address>/api2/json/version` with its API
+token. It follows no redirect, reads at most 64 KiB, gives up after 5 seconds and reports the HTTP status and a fixed
+phrase, never the credential or the target's answer. Changing a target's kind, address, auth or login removes its
+stored credential, so store it again with `--secret-stdin`.
+
+The API routes behind these commands are `GET /api/observe/targets`, `PUT`/`DELETE
+/api/observe/targets/{id}/secret` (body `{"value": "..."}`; the value is never returned), `POST
+/api/observe/targets/{id}/test` and `POST /api/observe/sync`; the target list itself is `/api/settings/observe`.
+
 ## Dashboards
 
 Grafana's read-only dashboards folder (the one the overview dashboard is in) holds two more for the targets:
