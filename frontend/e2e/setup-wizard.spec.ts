@@ -39,15 +39,11 @@ test('@fake-only the first-run wizard, token to dashboard', async ({ page }) => 
   await page.getByLabel('No domain for now (LAN only)').check()
   await page.getByRole('button', { name: 'Continue' }).click()
 
-  // the federation choice: standalone is the shipped default; pick hub with a first site and token so the
-  // real backend checks the role+site write ordering and the trimmed token store
+  // the federation choice: standalone is the shipped default; pick hub, which saves only the role (its agents and
+  // their push tokens are managed later in Settings -> Observe)
   await expect(page.getByRole('heading', { level: 2, name: 'Federation' })).toBeVisible()
   await expect(page.getByRole('radio', { name: /Standalone/ })).toBeChecked()
   await page.getByRole('radio', { name: 'Hub' }).check()
-  await page.getByLabel('Site id').fill('node-b')
-  await page.getByLabel('Name').fill('Node B')
-  await page.getByLabel('Target').fill('https://node-b.example.com')
-  await page.getByLabel('Token').fill('hull_e2e_site_token ')
   await page.getByRole('button', { name: 'Continue' }).click()
 
   // the update default: Safe auto is the shipped choice, which is what this run keeps
