@@ -437,6 +437,7 @@ Built-in schedules (the update-check interval and the backup time are editable i
 | `net.forward_check` | every 6 h | Port-forward proof |
 | `vpn.ipv6_watch` | every 6 h | Tunnel IPv6 loss |
 | `links.restart_watch` | every 5 min | Apps with `auto` links that Docker restarted after a crash: queues one links sync once healthy |
+| `observe.sync_retry` | every 30 s | Queues one links sync about a minute after an observe section was skipped (lock busy) or a Prometheus restart was deferred; does nothing otherwise |
 | `vpn.self_heal` | every 2 min | Shared-VPN members on a dead namespace: submits the boot check |
 | `health.sweep` | hourly | Failure sweep into notifications |
 | `auth.login_guard` | every 15 min | Login-limiter maintenance |

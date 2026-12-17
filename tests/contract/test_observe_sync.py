@@ -35,7 +35,16 @@ def env(state_dir, tmp_path, monkeypatch):
     e.observe = lambda *targets, **kw: setattr(e.rt, "settings", e.rt.settings.model_copy(
         update={"observe": ObserveSettings(targets=list(targets), **kw)}))  # fmt: skip
     e.promtool_calls = lambda: [c for c in e.rt.docker.calls if c.method == "exec" and c.args["argv"] == PROMTOOL]
-    return e
+    observe_sync._reset_retry()
+    yield e
+    observe_sync._reset_retry()
+
+
+def script(env, *verdicts):
+    """Answer the next promtool runs with exit codes ``verdicts`` (then fail loudly); other execs run as usual."""
+    seq = iter([ExecResult(code, "", "") for code in verdicts])
+    real = env.rt.docker.exec
+    env.rt.docker.exec = lambda c, argv, **kw: next(seq) if list(argv) == PROMTOOL else real(c, argv, **kw)
 
 
 def files(env):
@@ -57,7 +66,7 @@ def test_a_sync_writes_each_target_and_a_second_sync_is_a_no_op(env):
     hook = env.hook_files("prometheus").read_text(encoding="utf-8").splitlines()
     assert {"scrape/observe_web-1.yml", "scrape/observe_web-2.cred", "scrape/observe_web-2.yml"} <= set(hook)
     checks = len(env.promtool_calls())
-    assert checks == 2  # one per changed target
+    assert checks == 1  # one run for every changed target together
     sync(env.ctx())
     assert env.docker_restarts() == ["hull-prometheus"] and len(env.promtool_calls()) == checks
 
@@ -203,6 +212,7 @@ def test_a_busy_prometheus_lock_writes_nothing(env, monkeypatch):
     env.observe(NODE)
     assert observe_sync.run(env.ctx()) is False
     assert files(env) == []
+    assert observe_sync.retry_pending()  # a links sync follows in about a minute, not at the nightly one
 
 
 def test_the_reconcile_hook_reraises_a_cancel_and_swallows_the_rest(env, monkeypatch):
@@ -221,3 +231,100 @@ def test_the_reconcile_hook_reraises_a_cancel_and_swallows_the_rest(env, monkeyp
 
     monkeypatch.setattr(observe_sync, "run", boom)
     reconcile._sync_daemon(env.ctx())  # only logs
+
+
+def test_several_changes_are_checked_once_and_only_a_refusal_looks_closer(env, caplog):
+    env.observe(NODE, BEARER)
+    env.rt.secrets.set("observe-target-web-2", TOKEN, kind="api_key")
+    script(env, 1, 0, 0, 1)  # refused together; fine without both; fine with web-1; refused with web-2
+    with caplog.at_level(logging.WARNING):
+        sync(env.ctx())
+    assert files(env) == ["observe_web-1.yml"]  # the refused new target left nothing behind, not even its credential
+    assert "promtool refused" in caplog.text and "web-2" in caplog.text and TOKEN not in caplog.text
+    assert env.docker_restarts() == ["hull-prometheus"]
+    assert observe_sync.unverified_ids(env.rt) == set()
+
+
+def test_a_sync_cut_off_after_writing_leaves_the_target_to_be_checked_again(env, monkeypatch):
+    env.observe(NODE)
+
+    def die(*_a, **_kw):
+        raise KeyboardInterrupt  # the process dies between the write and the verdict ...
+
+    monkeypatch.setattr(observe_sync, "_judge", die)
+    monkeypatch.setattr(observe_sync, "_restore", lambda *a, **kw: None)  # ... so nothing is put back either
+    with pytest.raises(KeyboardInterrupt):
+        sync(env.ctx())
+    assert files(env) == ["observe_web-1.yml"] and observe_sync.unverified_ids(env.rt) == {"web-1"}
+    monkeypatch.undo()
+    script(env, 1, 0)  # the same bytes are not "unchanged": promtool refuses them, so they go
+    sync(env.ctx())
+    assert files(env) == [] and observe_sync.unverified_ids(env.rt) == set()
+
+
+def test_an_error_while_checking_restores_the_old_bytes(env, monkeypatch):
+    env.observe(NODE)
+    sync(env.ctx())
+    before = (env.scrape_dir / "observe_web-1.yml").read_bytes()
+
+    def boom(*_a, **_kw):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(observe_sync, "_judge", boom)
+    env.observe({**NODE, "interval_s": 30})
+    sync(env.ctx())  # the reconcile hook logs the error
+    assert (env.scrape_dir / "observe_web-1.yml").read_bytes() == before
+    assert observe_sync.unverified_ids(env.rt) == {"web-1"}  # checked again by the next sync
+
+
+def test_a_target_kept_in_a_broken_config_is_checked_again_until_accepted(env):
+    script(env, 1, 1, 0)  # refused with and without it (something else broke the config), then accepted
+    env.observe(NODE)
+    sync(env.ctx())
+    assert files(env) == ["observe_web-1.yml"] and observe_sync.unverified_ids(env.rt) == {"web-1"}
+    sync(env.ctx())  # the same bytes are checked again (one run), and now accepted
+    assert observe_sync.unverified_ids(env.rt) == set() and files(env) == ["observe_web-1.yml"]
+    sync(env.ctx())  # accepted and unchanged: no more runs (the scripted answers are used up)
+
+
+def test_a_rotated_credential_alone_does_not_restart_prometheus(env):
+    env.observe(BEARER)
+    env.rt.secrets.set("observe-target-web-2", TOKEN, kind="api_key")
+    sync(env.ctx())
+    env.rt.secrets.set("observe-target-web-2", TOKEN + "2", kind="api_key")
+    sync(env.ctx())
+    assert (env.scrape_dir / "observe_web-2.cred").read_text(encoding="utf-8") == TOKEN + "2"
+    assert env.docker_restarts() == ["hull-prometheus"]  # it re-reads credentials_file at every scrape
+
+
+def test_a_restart_near_the_deadline_is_deferred_to_a_retry(env, monkeypatch):
+    monkeypatch.setattr(observe_sync, "RESTART_MIN_S", 10_000.0)  # far more than the hook clock has left
+    env.observe(NODE)
+    sync(env.ctx())
+    assert files(env) == ["observe_web-1.yml"] and env.docker_restarts() == []
+    assert observe_sync.retry_pending()
+    monkeypatch.setattr(observe_sync, "RESTART_MIN_S", 15.0)
+    sync(env.ctx())  # nothing changed, but the pending restart is done now
+    assert env.docker_restarts() == ["hull-prometheus"]
+    sync(env.ctx())
+    assert env.docker_restarts() == ["hull-prometheus"]
+
+
+def test_the_retry_schedule_queues_one_sync_once_due(env, monkeypatch):
+    from stackhull.links import reconcile as rec
+
+    now = [1000.0]
+    monkeypatch.setattr(observe_sync, "_clock", lambda: now[0])
+    queued = []
+    monkeypatch.setattr(rec, "request_sync", lambda rt, actor="operator": queued.append(actor) or 7)
+    assert observe_sync._retry(env.rt) is None  # nothing requested
+    observe_sync.request_retry()
+    observe_sync.request_retry()  # a second request keeps the first due time
+    assert observe_sync._retry(env.rt) is None and queued == []  # not due yet
+    now[0] += observe_sync.RETRY_S
+    assert observe_sync._retry(env.rt) == 7 and queued == ["system"]
+    assert observe_sync._retry(env.rt) is None and queued == ["system"]  # one request, one sync
+    observe_sync.request_retry()
+    now[0] += observe_sync.RETRY_S
+    monkeypatch.setattr(observe_sync, "_sync_queued", lambda rt: True)  # a queued links sync covers it
+    assert observe_sync._retry(env.rt) is None and queued == ["system"] and not observe_sync.retry_pending()

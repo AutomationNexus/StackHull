@@ -9,48 +9,69 @@ credential lives in ``secrets/observe-target-<id>``; for a node target with ``ba
 copy outside ``secrets/`` is ``scrape/observe_<id>.cred`` (0640), written before the scrape file that names it. A
 pve target's scrape file holds no credential at all: the pve-exporter's ``pve.yml`` module does.
 
-The sync runs as sections, each under its own app lock, one after the other and never nested (``core/locks.py``
-order, so the sync never holds ``app:prometheus`` while it takes ``app:grafana``):
+The sync runs as sections, each under its own app lock, one after the other and never nested, so the
+``core/locks.py`` order is never at stake (a section that finds its lock held by the caller runs under it):
 
-* ``app:grafana``: the observe alert rules, ``alerting/observe-rules.yml`` (only while Grafana is installed).
 * ``app:prometheus``: the scrape and credential files.
 * ``app:pve-exporter``: the exporter's ``pve.yml`` (one module per usable pve target, each holding its API token), and
   only while the pve-exporter app is installed (a pve target has no scrape file without it).
+* ``app:grafana``: the observe alert rules, ``alerting/observe-rules.yml`` (only while Grafana is installed). It goes
+  last and reads what the Prometheus section left on disk, so the dead-man rule counts real scrape files.
+
+Each section waits at most ``LOCK_WAIT_S`` for its lock. A busy (or out of order) lock skips that section and asks
+for one more links sync about ``RETRY_S`` later (``request_retry``; the ``observe.sync_retry`` schedule queues it
+unless a links sync is already queued), so a skipped section is repaired within minutes, not at the nightly sync.
 
 ``pve.yml`` is read by the exporter once, at its start, and the exporter refuses to start with no module in it. The
 file is therefore never empty: the app ships a placeholder module (``files/pve.yml.j2``) that the first install
 renders, and the sync writes that same template again while no pve target is usable. It rewrites the whole file
 (``secret=True``: 0640, hook-owned so a render and the drift check leave it alone) and restarts the exporter only when
-its bytes changed. The scrape files go first (``app:prometheus``), so for a moment after a new target a scrape can
-meet an exporter that does not know the module yet: it answers 400 and the next scrape is right.
+its bytes changed. The scrape files go first, so for a moment after a new target a scrape can meet an exporter that
+does not know the module yet: it answers 400 and the next scrape is right.
 
 A disabled, removed or secretless target has both files removed, so a stale credential is never left. A bad scrape
-file makes Prometheus refuse its WHOLE config (every scrape stops), so a changed target is guarded: the old bytes
-are kept, the new ones written, and ``promtool check config`` (shipped as ``/bin/promtool`` in the
-``prom/prometheus`` image) runs in the Prometheus container. A refusal restores the old bytes unless the config
-still fails with them (then something else broke it, and the target's own file passed the Python-side check). When
-promtool cannot run (Prometheus is stopped, or the exec failed) the Python-side check (``observe_scrape_ok``) is the
-only guard. Prometheus has no reload endpoint: it restarts only when a file changed. A log line carries a target id
-and an exception's type name, never a value.
+file makes Prometheus refuse its WHOLE config (every scrape stops), so changes are guarded by ``promtool check
+config`` (shipped as ``/bin/promtool`` in the ``prom/prometheus`` image), run in the Prometheus container ONCE for
+all changed targets together. Only when it refuses does the sync look closer: with every change undone it runs
+again, and when the config then passes, the changed targets are tried one at a time (one target alone needs no
+extra run) and each refused one gets its old bytes back. When the config fails without the changes too, something
+else broke it: the changes are kept (the Python-side check, ``observe_scrape_ok``, passed them). When promtool cannot
+run (Prometheus is stopped, or the exec failed) the Python-side check is the only guard.
 
-The alert rules are written only while at least one target is scraped (the same set the Prometheus section writes,
-computed before it) and Grafana has the ``hull-prometheus`` datasource the rules query. Without either, a file that
-was written before becomes ``deleteRules`` for every observe uid (Grafana keeps a provisioned rule whose file
-changed or went, so the file is never just removed); a host that never had rules gets no file. The dead-man rule
-expects as many ``up`` series as targets with alerts on are scraped. Grafana reads the file at start only, so it
-restarts when the bytes changed, never otherwise. No rule names a receiver: the default notification policy routes
-them, which the operator points at the ntfy contact point (the app's checklist).
+A target whose files were written but not yet accepted is listed in ``stacks/prometheus/.observe-sync.json``
+(``unverified``) BEFORE the first byte is written and taken off only once promtool accepted it (or could not run):
+a sync cut off between the write and the check, or one that kept a target in a config broken elsewhere, leaves it
+listed, so the next sync checks it again instead of reading equal bytes as "unchanged", and removes it if refused.
+
+Prometheus has no reload endpoint and re-reads a ``password_file``/``credentials_file`` at every scrape, so it
+restarts only when a scrape file (``.yml``) changed: a rotated credential alone is picked up without one. A restart
+needs time left on the hook clock; with less than ``RESTART_MIN_S`` left it is not attempted with a hurried grace
+period: the restart is recorded as pending in the same state file and a links sync is requested, which restarts it.
+A log line carries a target id and an exception's type name, never a value.
+
+The alert rules are written only while at least one target is scraped and Grafana has the ``hull-prometheus``
+datasource the rules query. A target counts when its scrape file on disk holds the bytes the settings want and it is
+not ``unverified``; the dead-man rule expects as many ``up`` series as such targets with alerts on (counting low is
+the safe side: the rule cannot fire for a target that was never written). Without a target or the datasource, a file
+that was written before becomes ``deleteRules`` for every observe uid (Grafana keeps a provisioned rule whose file
+changed or went, so the file is never just removed); a host that never had rules gets no file. Grafana reads the
+file at start only, so it restarts when the bytes changed, never otherwise. No rule names a receiver: the default
+notification policy routes them, which the operator points at the ntfy contact point (the app's checklist).
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import re
+import threading
+import time
 from contextlib import ExitStack
 from typing import Any
 
 import stackhull.links.observe as obs
 from stackhull.core import locks, naming
+from stackhull.core.scheduler import Interval
 from stackhull.core.settings import observe_secret_name
 from stackhull.lifecycle import records
 
@@ -61,14 +82,120 @@ GRAFANA_APP = "grafana"
 PVE_APP = "pve-exporter"
 PVE_FILE = "pve.yml"  # in the pve-exporter's files root, mounted at /etc/prometheus (its default ``--config.file`` directory)
 PVE_TEMPLATE = "pve.yml.j2"  # the placeholder module the app ships: the exporter refuses to start with an empty file
-LOCK_WAIT_S = 5.0  # how long a section waits for its app lock; busy or out of order skips (the next sync repairs)
+LOCK_WAIT_S = 5.0  # how long a section waits for its app lock; busy or out of order skips and requests a retry
 PROM_CONFIG = "/etc/prometheus/prometheus.yml"  # the file the container starts with (its app.yml ``command``)
 PROMTOOL = ("promtool", "check", "config", PROM_CONFIG)
 PROMTOOL_TIMEOUT_S = 30
+HOOK_BUDGET_S = 90.0  # the Prometheus section's hook clock: one promtool run, a restart, and room for a closer look
+RESTART_MIN_S = 15.0  # less hook time than this left: no restart now (it would get a ~1 s grace); a retry does it
+STATE_FILE = ".observe-sync.json"  # in stacks/prometheus/, outside files/: never mounted, never rendered
+RETRY_S = 60.0  # a skipped section or a deferred restart asks for one more links sync about this much later
+RETRY_SCHEDULE = "observe.sync_retry"
+RETRY_TICK_S = 30
 _FILE = re.compile(r"observe_([a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?)\.(?:yml|cred)")
-
+_clock = time.monotonic  # a seam for the tests
+_retry_lock = threading.Lock()
+_retry_at: list[float | None] = [None]  # monotonic time a retry is due; process memory (a restart runs a sync anyway)
 
 secret_name = observe_secret_name  # the SecretStore name of a target's credential
+
+
+# ------------------------------------------------------------------ a delayed retry of the links sync
+
+
+def request_retry() -> None:
+    """Ask for one more links sync about ``RETRY_S`` from now (an earlier pending request is kept)."""
+    with _retry_lock:
+        if _retry_at[0] is None:
+            _retry_at[0] = _clock() + RETRY_S
+
+
+def retry_pending() -> bool:
+    """Say whether a retry is requested and not yet queued (the tests, the docs' troubleshooting)."""
+    with _retry_lock:
+        return _retry_at[0] is not None
+
+
+def _reset_retry() -> None:
+    """Forget a requested retry (the tests)."""
+    with _retry_lock:
+        _retry_at[0] = None
+
+
+def _sync_queued(rt: Any) -> bool:
+    """Say whether a ``links.sync`` is queued: every links sync runs this module, so that one covers the retry."""
+    return rt.db.connection().execute(
+        "SELECT 1 FROM jobs WHERE kind = 'links.sync' AND status = 'queued' LIMIT 1"
+    ).fetchone() is not None  # fmt: skip
+
+
+def _retry(rt: Any) -> int | None:
+    """Scheduler callable: queue the requested links sync once it is due; never raises (a failure re-arms it)."""
+    with _retry_lock:
+        due = _retry_at[0]
+        if due is None or _clock() < due:
+            return None
+        _retry_at[0] = None
+    try:
+        if _sync_queued(rt):
+            return None
+        from stackhull.links import reconcile  # reconcile imports this module lazily too
+
+        return reconcile.request_sync(rt, actor="system")
+    except Exception as exc:  # nothing here may kill the scheduler; try again a little later
+        log.warning("observe sync retry not queued: %s", type(exc).__name__)
+        request_retry()
+        return None
+
+
+def register_schedule(scheduler: Any) -> None:
+    """Check every ``RETRY_TICK_S`` seconds, inline: a job is queued only when a section asked for a retry."""
+    scheduler.register(RETRY_SCHEDULE, Interval(RETRY_TICK_S, jitter=5), _retry)
+
+
+# ------------------------------------------------------------------ the Prometheus section's state file
+
+
+def _state_path(rt: Any) -> Any:
+    return rt.paths.stacks / APP / STATE_FILE
+
+
+def _state(rt: Any) -> dict[str, Any]:
+    """Return ``{"unverified": set of ids, "restart": bool}``; a missing or unreadable file is the empty state."""
+    path = _state_path(rt)
+    try:
+        if path.is_symlink():
+            raise ValueError("a symlink")
+        data = json.loads(path.read_text(encoding="utf-8"))
+        ids = {i for i in data.get("unverified", []) if isinstance(i, str) and _FILE.fullmatch(f"observe_{i}.yml")}
+        return {"unverified": ids, "restart": data.get("restart") is True}
+    except FileNotFoundError:
+        return {"unverified": set(), "restart": False}
+    except (OSError, ValueError, AttributeError) as exc:
+        log.warning("observe sync state not read (%s): every target is checked again", type(exc).__name__)
+        return {"unverified": set(), "restart": False, "recheck": True}
+
+
+def _save_state(rt: Any, unverified: set[str], restart: bool) -> None:
+    """Write the state file (0600, atomic), or remove it when there is nothing to remember."""
+    from stackhull.core.atomic import atomic_write
+
+    path = _state_path(rt)
+    if not unverified and not restart:
+        if path.is_file() and not path.is_symlink():
+            path.unlink()
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {"unverified": sorted(unverified), "restart": restart}
+    atomic_write(path, (json.dumps(data, sort_keys=True) + "\n").encode(), 0o600)
+
+
+def unverified_ids(rt: Any) -> set[str]:
+    """Return the targets whose scrape file is on disk but not (yet) accepted by promtool."""
+    return set(_state(rt)["unverified"])
+
+
+# ------------------------------------------------------------------ the scrape and credential files
 
 
 def _target_ids(rt: Any) -> set[str]:
@@ -84,17 +211,21 @@ def _target_ids(rt: Any) -> set[str]:
 
 
 def _remove_target(ctx: Any, target_id: str) -> bool:
-    """Remove a target's scrape file (it names the credential) and its credential; return whether either existed."""
+    """Remove a target's scrape file (it names the credential) and its credential; return whether the scrape file existed."""
     gone = ctx.files.remove("stack", obs.observe_scrape_file(target_id))
-    return ctx.files.remove("stack", obs.observe_cred_file(target_id)) or gone
+    ctx.files.remove("stack", obs.observe_cred_file(target_id))
+    return gone
 
 
 def _remove_files(rt: Any) -> bool:
     """Remove every observe file without a context (Prometheus is gone); a plain unlink, never a symlink.
 
     The names are also dropped from the stack's ``.hook-files`` list, the bookkeeping ``ctx.files.remove``
-    would have updated, so a later render does not remember files that no longer exist.
+    would have updated, so a later render does not remember files that no longer exist. The state file goes too.
     """
+    state = _state_path(rt)
+    if state.is_file() and not state.is_symlink():
+        state.unlink()
     scrape = rt.paths.stacks / APP / "files" / "scrape"
     if not scrape.is_dir():
         return False
@@ -117,7 +248,7 @@ def _remove_files(rt: Any) -> bool:
     return bool(names)
 
 
-def promtool_verdict(rt: Any) -> bool | None:
+def promtool_verdict(rt: Any, timeout: int = PROMTOOL_TIMEOUT_S) -> bool | None:
     """Run ``promtool check config`` in the Prometheus container: ``True`` valid, ``False`` refused, ``None`` unknown.
 
     ``None`` covers a stopped or missing container, a failed exec and any exit code but 0 and 1 (promtool's own
@@ -125,7 +256,7 @@ def promtool_verdict(rt: Any) -> bool | None:
     refusal can quote the config.
     """
     try:
-        res = rt.docker.exec(naming.container(APP), list(PROMTOOL), timeout=PROMTOOL_TIMEOUT_S)
+        res = rt.docker.exec(naming.container(APP), list(PROMTOOL), timeout=timeout)
     except Exception as exc:  # DockerError, DockerUnavailable, a timeout: promtool cannot judge now
         log.info("promtool check not run: %s", type(exc).__name__)
         return None
@@ -164,14 +295,17 @@ def _desired(rt: Any, installed: set[str], *, quiet: bool = False) -> dict[str, 
     return want
 
 
-def _write(ctx: Any, target_id: str, value: str | None, text: str | bytes) -> bool:
-    """Write a target's credential (or remove it when there is none), then its scrape file; return whether either changed."""
+def _write(ctx: Any, target_id: str, value: str | None, text: str | bytes) -> tuple[bool, bool]:
+    """Write a target's credential (or remove it when there is none), then its scrape file.
+
+    Return ``(credential changed, scrape file changed)``.
+    """
     cred = obs.observe_cred_file(target_id)
     if value is None:
-        changed = ctx.files.remove("stack", cred)
+        cred_changed = ctx.files.remove("stack", cred)
     else:
-        changed = ctx.files.write("stack", cred, value, secret=True)  # before the scrape file that names it
-    return ctx.files.write("stack", obs.observe_scrape_file(target_id), text) or changed
+        cred_changed = ctx.files.write("stack", cred, value, secret=True)  # before the scrape file that names it
+    return cred_changed, ctx.files.write("stack", obs.observe_scrape_file(target_id), text)
 
 
 def _restore(ctx: Any, target_id: str, old_cred: bytes | None, old_yml: bytes | None) -> None:
@@ -186,31 +320,119 @@ def _restore(ctx: Any, target_id: str, old_cred: bytes | None, old_yml: bytes | 
     ctx.files.write("stack", obs.observe_scrape_file(target_id), old_yml)
 
 
+class _Change:
+    """One target whose files this sync writes: the new value and text, and the bytes to go back to."""
+
+    __slots__ = ("id", "value", "text", "old_cred", "old_yml", "was_cred", "was_yml")
+
+    def __init__(self, target_id: str, value: str | None, text: str, old: tuple[bytes | None, bytes | None],
+                 was: tuple[bytes | None, bytes | None]) -> None:  # fmt: skip
+        self.id, self.value, self.text = target_id, value, text
+        (self.old_cred, self.old_yml), (self.was_cred, self.was_yml) = old, was
+
+
+def _promtool_timeout(ctx: Any) -> int:
+    """Return promtool's timeout: ``PROMTOOL_TIMEOUT_S``, never past the hook clock."""
+    return max(1, min(PROMTOOL_TIMEOUT_S, int(ctx.remaining())))
+
+
+def _judge(rt: Any, ctx: Any, changes: list[_Change]) -> tuple[set[str], set[str], bool]:
+    """Check the written ``changes`` with promtool; return ``(refused, kept unverified, deferred)``.
+
+    One promtool run judges every change at once. Only a refusal looks closer (see the module notes). A refused or
+    deferred change is back at its old bytes; a change kept in a config that fails anyway is ``kept unverified``;
+    ``deferred`` says a change was undone only for lack of a verdict or of time (a retry is requested).
+    """
+    first = promtool_verdict(rt, _promtool_timeout(ctx))
+    if first is not False:  # accepted, or promtool cannot judge now (the Python-side check is the guard)
+        return set(), set(), False
+    for change in changes:
+        _restore(ctx, change.id, change.old_cred, change.old_yml)
+    base = promtool_verdict(rt, _promtool_timeout(ctx))
+    if base is False:  # it fails without these changes too: not their fault; keep them, check again next time
+        for change in changes:
+            _write(ctx, change.id, change.value, change.text)
+        log.warning("observe scrape written for %s; the Prometheus config fails without it too",
+                    ", ".join(c.id for c in changes))  # fmt: skip
+        return set(), {c.id for c in changes}, False
+    if base is None:  # promtool stopped answering: leave the old bytes, try again shortly
+        log.info("observe scrape changes left for a retry: promtool cannot judge now")
+        return set(), set(), True
+    if len(changes) == 1:  # refused with it, valid without it: no extra run needed
+        log.warning("observe scrape not written for %s: promtool refused the config", changes[0].id)
+        return {changes[0].id}, set(), False
+    refused: set[str] = set()
+    for index, change in enumerate(changes):
+        if ctx.remaining() < PROMTOOL_TIMEOUT_S + RESTART_MIN_S:  # no time for one more run and the restart
+            log.info("observe scrape changes left for a retry: %d not checked in time", len(changes) - index)
+            return refused, set(), True
+        _write(ctx, change.id, change.value, change.text)
+        verdict = promtool_verdict(rt, _promtool_timeout(ctx))
+        if verdict is True:
+            continue
+        _restore(ctx, change.id, change.old_cred, change.old_yml)
+        if verdict is None:
+            log.info("observe scrape changes left for a retry: promtool cannot judge now")
+            return refused, set(), True
+        refused.add(change.id)
+        log.warning("observe scrape not written for %s: promtool refused the config", change.id)
+    return refused, set(), False
+
+
 def sync_prometheus(rt: Any, ctx: Any) -> bool:
-    """Write every scraped target's files, remove the others', guard each change; return whether a file changed."""
+    """Write every scraped target's files, remove the others', check the changes once; return whether a file changed."""
     want = _desired(rt, set(records.installed_apps(rt.db)))
-    changed = False
+    state = _state(rt)
+    unverified = set(want) if state.get("recheck") else state["unverified"] & set(want)
+    changed = restart = False
     for target_id in sorted(_target_ids(rt) - set(want)):  # disabled, removed, secretless or refused
-        changed = _remove_target(ctx, target_id) or changed
+        restart = _remove_target(ctx, target_id) or restart
+        changed = True
+    changes: list[_Change] = []
     for target_id, (value, text) in want.items():
         old_cred = ctx.files.read("stack", obs.observe_cred_file(target_id))
         old_yml = ctx.files.read("stack", obs.observe_scrape_file(target_id))
         new_cred = None if value is None else value.encode()
-        if old_cred == new_cred and old_yml == text.encode():
+        same = old_cred == new_cred and old_yml == text.encode()
+        if same and target_id not in unverified:
             _write(ctx, target_id, value, text)  # a no-op that keeps both names in ``.hook-files``
             continue
-        _write(ctx, target_id, value, text)
-        if promtool_verdict(rt) is False:
-            _restore(ctx, target_id, old_cred, old_yml)
-            if promtool_verdict(rt) is False:  # it fails without this target's change too: not this file's fault
-                _write(ctx, target_id, value, text)
-                log.warning("observe scrape for %s written; the Prometheus config fails without it too", target_id)
-            else:
-                log.warning("observe scrape not written for %s: promtool refused the config", target_id)
-                continue
-        changed = True
-    if changed:
+        was = (old_cred, old_yml)
+        if same:  # written earlier, never accepted: a refusal now removes it rather than "restoring" the same bytes
+            old_cred = old_yml = None
+        changes.append(_Change(target_id, value, text, (old_cred, old_yml), was))
+    deferred = False
+    if changes:
+        _save_state(rt, unverified | {c.id for c in changes}, state["restart"])  # before the first byte is written
+        try:
+            for change in changes:
+                _write(ctx, change.id, change.value, change.text)
+            _refused, kept, deferred = _judge(rt, ctx, changes)
+        except BaseException:
+            for change in changes:  # never leave an unchecked change behind; the state file still lists them
+                try:
+                    _restore(ctx, change.id, change.old_cred, change.old_yml)
+                except Exception as exc:
+                    log.warning("observe scrape for %s not restored: %s", change.id, type(exc).__name__)
+            raise
+        unverified = (unverified - {c.id for c in changes}) | kept
+        for change in changes:
+            yml_now = ctx.files.read("stack", obs.observe_scrape_file(change.id))
+            cred_now = ctx.files.read("stack", obs.observe_cred_file(change.id))
+            restart = restart or yml_now != change.was_yml  # a credential alone is re-read at every scrape
+            changed = changed or yml_now != change.was_yml or cred_now != change.was_cred
+    restart = restart or state["restart"]
+    if restart and ctx.remaining() < RESTART_MIN_S:  # a restart now would get a ~1 s grace: leave it to a retry
+        log.info("Prometheus restart left for a retry: too little time left in this sync")
+        _save_state(rt, unverified, True)
+        request_retry()
+        return changed
+    _save_state(rt, unverified, restart)  # a restart that fails stays pending for the next sync
+    if restart:
         obs.restart_if_running(ctx)
+        _save_state(rt, unverified, False)
+    if deferred:
+        request_retry()
     return changed
 
 
@@ -269,14 +491,33 @@ def _datasource_linked(ctx: Any) -> bool:
     return isinstance(data, dict) and bool(data.get("datasources"))
 
 
+def scraped_targets(rt: Any, want: dict[str, tuple[str | None, str]]) -> set[str]:
+    """Return the wanted targets Prometheus really scrapes.
+
+    A target counts when its scrape file on disk holds the wanted bytes and is not ``unverified`` (written but never
+    accepted). It is read without a lock: a stale answer only counts low.
+    """
+    scrape = rt.paths.stacks / APP / "files"
+    skip = unverified_ids(rt)
+    out = set()
+    for target_id, (_value, text) in want.items():
+        path = scrape / obs.observe_scrape_file(target_id)
+        try:
+            if target_id not in skip and not path.is_symlink() and path.read_bytes() == text.encode():
+                out.add(target_id)
+        except OSError:
+            continue
+    return out
+
+
 def rules_text(rt: Any, linked: bool) -> str | None:
     """Return the rule file the scraped targets want, or ``None`` when no rule is wanted (no target or datasource)."""
     installed = set(records.installed_apps(rt.db))
     if not linked or APP not in installed:
         return None
-    want = _desired(rt, installed, quiet=True)
+    scraped = scraped_targets(rt, _desired(rt, installed, quiet=True))
     group = getattr(rt.settings, "observe", None)
-    targets = [t for t in getattr(group, "targets", ()) if t.id in want]
+    targets = [t for t in getattr(group, "targets", ()) if t.id in scraped]
     if not targets:
         return None
     alerting = [t for t in targets if t.alerts]
@@ -307,17 +548,20 @@ def sync_grafana(rt: Any, ctx: Any) -> bool:
 def run(jctx: Any) -> bool:
     """Sync the observe targets section by section, each under its own app lock; return whether a file changed.
 
-    Sections run one after the other and never nest (``app:grafana`` -> ``app:prometheus`` -> ``app:pve-exporter``).
-    The Grafana section goes first: it reads the same target set the Prometheus section then writes.
+    Sections run one after the other and never nest: ``app:prometheus`` -> ``app:pve-exporter`` -> ``app:grafana``.
+    Grafana goes last, so the alert rules count the scrape files the Prometheus section actually left on disk.
     """
-    changed = _section(jctx, GRAFANA_APP, _run_grafana)
-    changed = _section(jctx, APP, _run_prometheus) or changed
+    changed = _section(jctx, APP, _run_prometheus)
     changed = _section(jctx, PVE_APP, _run_pve_exporter) or changed
+    changed = _section(jctx, GRAFANA_APP, _run_grafana) or changed
     return changed
 
 
 def _section(jctx: Any, app_id: str, fn: Any) -> bool:
-    """Run ``fn(jctx)`` under ``app:<app_id>`` (kept when held, else taken, bounded); busy or out of order skips."""
+    """Run ``fn(jctx)`` under ``app:<app_id>`` (kept when held, else taken, bounded).
+
+    A busy or out of order lock skips the section and requests a retry: one more links sync about ``RETRY_S`` later.
+    """
     rt = jctx.runtime
     lock = f"app:{app_id}"
     if lock in locks.held():
@@ -326,9 +570,10 @@ def _section(jctx: Any, app_id: str, fn: Any) -> bool:
     try:
         stack.enter_context(locks.acquire(lock, timeout=LOCK_WAIT_S, owner="links.observe_sync", paths=rt.paths))
     except (locks.LockBusy, locks.LockOrderError) as exc:
-        log.info("observe targets not synced now (%s); the next links sync repairs it", exc)
+        log.info("observe targets not synced now (%s); a links sync is requested for later", exc)
         if callable(line := getattr(jctx, "log", None)):
-            line(f"observe targets skipped: {lock} is busy or out of order; the next links sync repairs it")
+            line(f"observe targets skipped: {lock} is busy or out of order; a links sync follows in about a minute")
+        request_retry()
         return False
     with stack:
         return fn(jctx)
@@ -342,7 +587,7 @@ def _run_prometheus(jctx: Any) -> bool:
     if APP not in records.installed_apps(rt.db):
         return _remove_files(rt)
     ctx = build_context(jctx, APP, mode="reconcile")
-    ctx.arm(60.0)  # the clock docker.restart reads; an unarmed context has no deadline
+    ctx.arm(HOOK_BUDGET_S)  # the clock promtool, the closer look and docker.restart read
     try:
         return sync_prometheus(rt, ctx)
     finally:

@@ -201,8 +201,8 @@ def test_the_sections_run_one_after_the_other_and_never_nested(env, monkeypatch)
     env.observe(PVE)
     env.rt.secrets.set("observe-target-pve-a", TOKEN, kind="api_key")
     observe_sync.run(env.ctx())
-    # in core/locks.py order, each released before the next: never app:prometheus while asking for app:grafana
-    assert seen == [("app:grafana", ()), ("app:prometheus", ()), ("app:pve-exporter", ())]
+    # each released before the next, so no order is at stake; Grafana last, to count the files really written
+    assert seen == [("app:prometheus", ()), ("app:pve-exporter", ()), ("app:grafana", ())]
 
 
 def test_a_busy_exporter_lock_skips_only_the_exporter_section(env, monkeypatch):
@@ -214,10 +214,13 @@ def test_a_busy_exporter_lock_skips_only_the_exporter_section(env, monkeypatch):
         return real(name, **kw)
 
     monkeypatch.setattr(observe_sync.locks, "acquire", busy_for_the_exporter)
+    observe_sync._reset_retry()
     env.observe(PVE)
     env.rt.secrets.set("observe-target-pve-a", TOKEN, kind="api_key")
     assert observe_sync.run(env.ctx()) is True  # the scrape file went in
     assert (env.scrape_dir / "observe_pve-a.yml").exists() and not env.pve.exists()
+    assert observe_sync.retry_pending()  # a links sync follows shortly
+    observe_sync._reset_retry()
     monkeypatch.setattr(observe_sync.locks, "acquire", real)
     assert observe_sync.run(env.ctx()) is True  # the next sync repairs it
     assert env.modules()["pve-a"]["token_value"] == TOKEN

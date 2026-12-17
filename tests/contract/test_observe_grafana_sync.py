@@ -12,7 +12,9 @@ import yaml
 from _observe_helpers import observe_env
 
 import stackhull.links.observe as obs
+from stackhull.core import locks
 from stackhull.core.settings import ObserveSettings
+from stackhull.docker.controller import ExecResult
 from stackhull.lifecycle import hookctx, observe_sync, records, stackfiles
 from stackhull.links.reconcile import sync
 
@@ -137,3 +139,43 @@ def test_the_rules_file_is_hook_owned_so_drift_never_reports_it(env):
     sync(env.ctx())
     assert env.rules.is_file()
     assert stackfiles.file_drift(env.rt, "grafana", records.active_deployment(env.rt.db, "grafana")) == []
+
+
+def _promtool(env, *codes):
+    seq = iter([ExecResult(code, "", "") for code in codes])
+    real = env.rt.docker.exec
+    argv = list(observe_sync.PROMTOOL)
+    env.rt.docker.exec = lambda c, a, **kw: next(seq) if list(a) == argv else real(c, a, **kw)
+
+
+def test_the_dead_man_counts_only_targets_whose_file_promtool_accepted(env):
+    other = {**NODE, "id": "web-2", "address": "10.0.0.6:9100"}
+    env.observe(NODE, other)
+    _promtool(env, 1, 0, 0, 1)  # refused together; fine without both; fine with web-1; refused with web-2
+    sync(env.ctx())
+    assert by_uid(env)["hull-obs-not-scraped"]["data"][0]["model"]["expr"].endswith("< bool 1")  # not 2
+
+
+def test_a_target_left_unverified_is_not_counted(env):
+    env.observe(NODE)
+    _promtool(env, 1, 1)  # the config fails with and without it: written, but not accepted
+    sync(env.ctx())
+    assert observe_sync.unverified_ids(env.rt) == {"web-1"}
+    assert not env.rules.exists()  # nothing counts yet, and no rules were ever written
+
+
+def test_a_skipped_prometheus_section_leaves_the_rules_to_what_is_on_disk(env, monkeypatch):
+    real = locks.acquire
+
+    def busy_for_prometheus(name, **kw):
+        if name == "app:prometheus":
+            raise locks.LockBusy(name)
+        return real(name, **kw)
+
+    monkeypatch.setattr(observe_sync.locks, "acquire", busy_for_prometheus)
+    observe_sync._reset_retry()
+    env.observe(NODE)
+    observe_sync.run(env.ctx())
+    assert not env.rules.exists()  # no scrape file yet: the dead man must not expect one
+    assert observe_sync.retry_pending()
+    observe_sync._reset_retry()
