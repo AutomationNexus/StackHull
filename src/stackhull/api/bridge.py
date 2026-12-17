@@ -4,7 +4,8 @@ Notes
 -----
 The loopback and bridge listeners serve one ASGI app. A container on the bridge needs three
 things from it: forwardAuth (``/api/auth/verify``), the doctor probe (``/api/health``) and Prometheus's scrape
-of ``/api/metrics`` (the auth layer still demands the scrape bearer or a session). Traefik
+of ``/api/metrics`` (the auth layer still demands the scrape bearer or a session). The hub's own Alloy pushes to
+the two observe ingest paths over the bridge too (POST only; the route demands an agent's bearer token). Traefik
 itself (the edge proxy, a trusted peer) proxies the whole panel and the ACME webroot over the bridge,
 so it is unrestricted; so does a configured remote panel proxy (``edge.panel_proxies``). Everyone
 else gets those paths and a 403 for the rest.
@@ -21,7 +22,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from stackhull.api.auth import refresh_peers_forced, trusted_peer
 from stackhull.api.errors import ErrorCode, error_response
-from stackhull.api.hosts import is_loopback
+from stackhull.api.hosts import INGEST_PATHS, is_loopback
 from stackhull.core.logsetup import warn_limited
 from stackhull.core.redaction import redact
 
@@ -43,6 +44,8 @@ def bridge_path_allowed(method: str, path: str) -> bool:
     if any(seg in (".", "..") for seg in path.split("/")):
         return False
     normalised = posixpath.normpath(path)
+    if method == "POST":
+        return path in INGEST_PATHS
     return method in BRIDGE_METHODS and (normalised in BRIDGE_PATHS or normalised.startswith(BRIDGE_PREFIXES))
 
 

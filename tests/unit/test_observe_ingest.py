@@ -1,0 +1,392 @@
+"""Observe push ingest routes: check order, fail-closed auth before any body byte, caps, sinks, hosts, no token leak."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from types import SimpleNamespace
+
+import pytest
+from _api_helpers import BRIDGE
+from _wire_helpers import sample, time_series, write_request
+from starlette.requests import Request
+
+from stackhull.api.bridge import bridge_path_allowed
+from stackhull.api.deps import PUBLIC_ROUTES
+from stackhull.api.errors import ApiError
+from stackhull.api.hosts import INGEST_PATHS
+from stackhull.api.routers import observe_ingest
+from stackhull.observe import registry, sinks, state, tokens, wire
+
+METRICS = "/api/observe/ingest/metrics"
+LOGS = "/api/observe/ingest/logs"
+AGENT = {"id": "pve-a", "name": "Proxmox A", "kind": "node", "site": "home"}
+RW_HEADERS = {"Content-Type": "application/x-protobuf", "Content-Encoding": "snappy",
+              "X-Prometheus-Remote-Write-Version": "0.1.0"}  # fmt: skip
+FORGED = [("__name__", "up"), ("agent", "evil"), ("site", "elsewhere"), ("job", "node")]
+
+
+def _rw_body(labels=FORGED):
+    return wire.snappy_encode(write_request([time_series(labels, sample(1.0, 1000) + sample(2.0, 2000))]))
+
+
+def _loki_body():
+    doc = {"streams": [{"stream": {"job": "x", "agent": "evil", "site": "elsewhere"}, "values": [["1", "hello"]]}]}
+    return json.dumps(doc).encode()
+
+
+@pytest.fixture
+def hub(papi, monkeypatch):
+    rt = papi.rt
+    rt.store.update("federation", {"role": "hub"}, actor="operator")
+    registry.add(rt.store, AGENT, actor="operator")
+    minted = tokens.mint(rt.db, "pve-a")
+    sent = {"metrics": [], "logs": []}
+    monkeypatch.setattr(sinks, "missing", lambda _rt: [])
+    monkeypatch.setattr(sinks, "forward_metrics", lambda _rt, body: sent["metrics"].append(body))
+    monkeypatch.setattr(sinks, "forward_logs", lambda _rt, payload: sent["logs"].append(payload))
+    client = papi.client(token=False)
+
+    def push(path=METRICS, body=None, token=minted.token, headers=None, **kw):
+        hdrs = dict(RW_HEADERS if path == METRICS else {"Content-Type": "application/json"})
+        if token is not None:
+            hdrs["Authorization"] = f"Bearer {token}"
+        hdrs.update(headers or {})
+        if body is None:
+            body = _rw_body() if path == METRICS else _loki_body()
+        return client.post(path, content=body, headers=hdrs, **kw)
+
+    return SimpleNamespace(api=papi, rt=rt, token=minted.token, token_id=minted.id, sent=sent, push=push,
+                           client=client)  # fmt: skip
+
+
+class Untouched:
+    """A request body that records whether the app ever pulled a chunk of it."""
+
+    def __init__(self, chunks=(b"x" * 16,)):
+        self.chunks, self.pulled = list(chunks), 0
+
+    def __iter__(self):
+        for chunk in self.chunks:
+            self.pulled += 1
+            yield chunk
+
+
+def _is_401(r):
+    return r.status_code == 401 and r.headers.get("www-authenticate") == "Bearer" and r.json()["code"] == "unauthorized"
+
+
+# ------------------------------------------------------------------------------------------- order and auth
+
+
+def test_not_a_hub_is_404_even_with_a_good_token(hub):
+    hub.rt.store.update("federation", {"role": "off"}, actor="operator")
+    for path in (METRICS, LOGS):
+        body = Untouched()
+        r = hub.push(path, body=body)
+        assert r.status_code == 404 and body.pulled == 0
+
+
+def test_no_live_token_at_all_is_401(hub):
+    tokens.revoke_agent(hub.rt.db, "pve-a")
+    for path in (METRICS, LOGS):
+        assert _is_401(hub.push(path))
+    assert hub.sent == {"metrics": [], "logs": []}
+
+
+@pytest.mark.parametrize("header", [None, "", "Bearer", "Bearer ", "Basic abc", "Bearer a b", "bearer\tx",
+                                    "Bearer hullpush_wrong", "Bearer " + "a" * 300])  # fmt: skip
+def test_missing_malformed_or_wrong_token_is_401(hub, header):
+    body = Untouched()
+    headers = {**RW_HEADERS, **({"Authorization": header} if header is not None else {})}
+    r = hub.client.post(METRICS, content=body, headers=headers)
+    assert _is_401(r) and body.pulled == 0
+    assert hub.sent["metrics"] == []
+
+
+def test_revoked_token_is_401_at_once(hub):
+    other = tokens.mint(hub.rt.db, "pve-a")  # one token stays live, so the refusal is about this token
+    assert hub.push().status_code == 204
+    tokens.revoke(hub.rt.db, hub.token_id)
+    assert _is_401(hub.push())
+    assert hub.push(token=other.token).status_code == 204
+
+
+def test_token_of_a_retired_agent_is_401(hub):
+    hub.rt.store.update("observe", {"agents": []}, actor="operator")  # a live row left behind (no revoke)
+    assert tokens.has_live(hub.rt.db)
+    assert _is_401(hub.push())
+
+
+def test_auth_happens_before_the_body_is_read(hub):
+    for path in (METRICS, LOGS):
+        body = Untouched([b"a" * 1024] * 8)
+        r = hub.push(path, body=body, token="hullpush_not-a-token")
+        assert _is_401(r) and body.pulled == 0
+        body = Untouched([b"a" * 1024] * 8)  # over the length cap as declared: refused without a read either
+        r = hub.push(path, body=body, token="hullpush_not-a-token",
+                     headers={"Content-Length": str(observe_ingest.MAX_BODY + 1)})  # fmt: skip
+        assert _is_401(r) and body.pulled == 0
+
+
+def test_a_session_cookie_is_ignored_and_no_csrf_is_needed(hub):
+    hub.client.cookies.set("hull_admin", "forged")
+    assert hub.push().status_code == 204
+    assert _is_401(hub.push(token=None))  # a cookie never stands in for the bearer token
+
+
+# ------------------------------------------------------------------------------------------------ headers
+
+
+def test_store_not_installed_is_503_after_auth(hub, monkeypatch):
+    monkeypatch.setattr(sinks, "missing", lambda _rt: ["prometheus"])
+    body = Untouched()
+    r = hub.push(METRICS, body=body)
+    assert r.status_code == 503 and body.pulled == 0
+    assert hub.push(LOGS).status_code == 204  # Loki is there
+    assert _is_401(hub.push(METRICS, token="hullpush_wrong"))  # nothing about the hub before auth
+
+
+@pytest.mark.parametrize("path, headers", [
+    (METRICS, {"Content-Type": "application/json"}),
+    (METRICS, {"Content-Type": "application/x-protobuf;proto=io.prometheus.write.v2.Request"}),
+    (METRICS, {"X-Prometheus-Remote-Write-Version": "2.0.0"}),
+    (METRICS, {"X-Prometheus-Remote-Write-Version": ""}),
+    (METRICS, {"Content-Encoding": "gzip"}),
+    (LOGS, {"Content-Type": "text/plain"}),
+    (LOGS, {"Content-Encoding": "gzip"}),
+    (LOGS, {"Content-Encoding": "snappy"}),
+])  # fmt: skip
+def test_unsupported_type_encoding_or_version_is_415(hub, path, headers):
+    body = Untouched()
+    r = hub.push(path, body=body, headers=headers)
+    assert r.status_code == 415 and r.json()["code"] == "unsupported_media" and body.pulled == 0
+
+
+def test_remote_write_1_proto_parameter_is_accepted(hub):
+    r = hub.push(headers={"Content-Type": "application/x-protobuf; proto=prometheus.WriteRequest"})
+    assert r.status_code == 204
+
+
+def test_declared_length_over_the_cap_is_413_without_a_read(hub):
+    body = Untouched()
+    r = hub.push(body=body, headers={"Content-Length": str(observe_ingest.MAX_BODY + 1)})
+    assert r.status_code == 413 and r.json()["code"] == "too_large" and body.pulled == 0
+
+
+def test_streamed_body_over_the_cap_is_413(hub, monkeypatch):
+    monkeypatch.setattr(observe_ingest, "MAX_BODY", 1024)
+    r = hub.push(body=Untouched([b"a" * 512] * 10))  # chunked: no Content-Length to refuse up front
+    assert r.status_code == 413 and r.json()["code"] == "too_large"
+    assert hub.sent["metrics"] == []
+    assert hub.push(body=Untouched([b"a" * 512] * 2)).status_code == 400  # at the cap: read, then malformed
+
+
+def test_the_body_reader_stops_at_the_first_chunk_past_the_cap(monkeypatch):
+    monkeypatch.setattr(observe_ingest, "MAX_BODY", 1024)
+    pulled = []
+
+    async def receive():
+        pulled.append(1)
+        return {"type": "http.request", "body": b"a" * 512, "more_body": True}  # an endless stream
+
+    request = Request({"type": "http", "method": "POST", "path": METRICS, "headers": []}, receive)
+    with pytest.raises(ApiError) as info:
+        asyncio.run(observe_ingest._read_body(request))
+    assert info.value.code == "too_large" and len(pulled) == 3
+
+
+def test_semaphore_full_is_429_with_retry_after(hub):
+    slots = observe_ingest._slots
+    taken = [slots.acquire(blocking=False) for _ in range(observe_ingest.CONCURRENCY)]
+    try:
+        assert all(taken)
+        body = Untouched()
+        r = hub.push(body=body)
+        assert r.status_code == 429 and r.headers["retry-after"] == "5" and body.pulled == 0
+    finally:
+        for _ in taken:
+            slots.release()
+    assert hub.push().status_code == 204  # the slots are free again
+
+
+# --------------------------------------------------------------------------------------------- body, sink
+
+
+@pytest.mark.parametrize("path, body", [(METRICS, b"\xff\xff\xff\xff\xff\xff"), (METRICS, b"not snappy"),
+                                        (LOGS, b"{not json"), (LOGS, b"[]")])  # fmt: skip
+def test_malformed_body_is_400_without_echo(hub, path, body):
+    r = hub.push(path, body=body)
+    assert r.status_code == 400 and r.json()["code"] == "malformed"
+    assert "snappy" not in r.text and "json" not in r.text.lower()
+    assert state.get(hub.rt.db, "pve-a").last_error
+
+
+def test_store_missing_or_failing(hub, monkeypatch):
+    def gone(_rt, _body):
+        raise sinks.SinkMissing("prometheus has no bridge address")
+
+    def broken(_rt, _body):
+        raise sinks.SinkFailed("prometheus unreachable (ConnectionRefusedError)")
+
+    def refused(_rt, _body):
+        raise sinks.SinkRefused("prometheus refused the data (400)")
+
+    def busy(_rt, _body):
+        raise sinks.SinkBusy("prometheus answered 429")
+
+    monkeypatch.setattr(sinks, "forward_metrics", gone)
+    assert hub.push().status_code == 503
+    monkeypatch.setattr(sinks, "forward_metrics", broken)
+    r = hub.push()
+    assert r.status_code == 502 and r.json()["code"] == "bad_gateway" and "unreachable" not in r.text
+    assert state.get(hub.rt.db, "pve-a").last_error == "prometheus unreachable (ConnectionRefusedError)"
+    assert state.get(hub.rt.db, "pve-a").last_push_at is None
+    monkeypatch.setattr(sinks, "forward_metrics", refused)
+    assert hub.push().status_code == 400
+    monkeypatch.setattr(sinks, "forward_metrics", busy)
+    r = hub.push()
+    assert r.status_code == 429 and r.headers["retry-after"] == "5"
+
+
+def _labels(snappy_body):
+    raw = wire.snappy_decode(snappy_body)
+    out = []
+    for series in wire.iter_fields(raw):
+        for part in wire.iter_fields(raw, series.value_start, series.end):
+            if part.number == 1:
+                kv = {p.number: raw[p.value_start:p.end].decode()
+                      for p in wire.iter_fields(raw, part.value_start, part.end)}  # fmt: skip
+                out.append((kv[1], kv[2]))
+    return out
+
+
+def test_success_stamps_the_hub_identity_and_records_a_receipt(hub):
+    r = hub.push()
+    assert r.status_code == 204 and r.content == b""
+    assert _labels(hub.sent["metrics"][0]) == [("__name__", "up"), ("agent", "pve-a"), ("job", "node"),
+                                               ("site", "home")]  # fmt: skip
+    st = state.get(hub.rt.db, "pve-a")
+    assert st.last_push_at and st.first_push_at and st.last_samples == 2 and st.last_error is None
+    assert st.last_bytes == len(_rw_body())
+    r = hub.push(LOGS)
+    assert r.status_code == 204
+    (stream,) = hub.sent["logs"][0]["streams"]
+    assert stream["stream"] == {"agent": "pve-a", "job": "x", "site": "home"}
+    assert state.get(hub.rt.db, "pve-a").last_samples == 1
+
+
+def test_identity_comes_from_the_token_record_only(hub):
+    registry.add(hub.rt.store, {**AGENT, "id": "pve-b", "site": "away"}, actor="operator")
+    other = tokens.mint(hub.rt.db, "pve-b")
+    assert hub.push(token=other.token, headers={"X-Agent": "pve-a"}).status_code == 204
+    assert ("agent", "pve-b") in _labels(hub.sent["metrics"][0]) and ("site", "away") in _labels(hub.sent["metrics"][0])
+    assert state.get(hub.rt.db, "pve-a") is None
+
+
+# ------------------------------------------------------------------------------------------------- hosts
+
+
+def test_ingest_host_answers_only_the_ingest_paths(hub):
+    hub.rt.store.update("observe", {"ingest_hosts": ["ingest.example.net"]}, actor="operator")
+    c = hub.api.client(base=BRIDGE, token=False)
+    auth = {**RW_HEADERS, "Authorization": f"Bearer {hub.token}", "Host": "ingest.example.net"}
+    assert c.post(METRICS, content=_rw_body(), headers=auth).status_code == 204
+    for method, path in (("GET", "/api/health"), ("GET", "/api/system/info"), ("POST", "/api/auth/login"),
+                         ("GET", "/"), ("GET", "/api/observe/ingest/metrics/../../health"),
+                         ("GET", METRICS)):  # fmt: skip
+        r = c.request(method, path, headers={"Host": "ingest.example.net"})
+        assert r.status_code in (404, 405), (method, path, r.status_code)
+        assert r.status_code == 404 or path == METRICS
+    # the panel host still answers the ingest paths and everything else
+    assert c.post(METRICS, content=_rw_body(), headers={**auth, "Host": "stackhull.example.com"}).status_code == 204
+    assert c.get("/api/health", headers={"Host": "stackhull.example.com"}).status_code == 200
+    # an unknown host is still refused, and dropping the setting closes the ingest host again
+    assert c.post(METRICS, content=_rw_body(), headers={**auth, "Host": "other.example.net"}).status_code == 400
+    hub.rt.store.update("observe", {"ingest_hosts": []}, actor="operator")
+    assert c.post(METRICS, content=_rw_body(), headers=auth).status_code == 400
+
+
+def test_bridge_peers_may_post_to_the_ingest_paths_only():
+    for path in INGEST_PATHS:
+        assert bridge_path_allowed("POST", path)
+        assert not bridge_path_allowed("GET", path)
+        assert not bridge_path_allowed("POST", path + "/../../auth/login")
+    for path in ("/api/auth/login", "/api/health", "/api/observe/agents", "/api/observe/ingest/other"):
+        assert not bridge_path_allowed("POST", path)
+
+
+def test_public_routes_gained_exactly_the_two_ingest_routes():
+    before = {
+        ("GET", "/api/health"), ("GET", "/api/health/ready"), ("GET", "/api/auth/setup"),
+        ("POST", "/api/auth/setup"), ("POST", "/api/auth/login"), ("POST", "/api/auth/login/totp"),
+        ("GET", "/api/auth/verify"), ("GET", "/.well-known/acme-challenge/{token}"),
+    }  # fmt: skip
+    assert set(PUBLIC_ROUTES) - before == {("POST", METRICS), ("POST", LOGS)}
+    assert before <= set(PUBLIC_ROUTES)
+
+
+# ------------------------------------------------------------------------------------------------ no leak
+
+
+def test_the_token_never_leaks(hub, monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG)
+    answers = [hub.push(), hub.push(LOGS), hub.push(body=b"junk"), hub.push(token=hub.token + "x"),
+               hub.push(token=hub.token[:-1])]  # fmt: skip
+
+    def broken(_rt, _body):
+        raise sinks.SinkFailed("prometheus answered 500")
+
+    monkeypatch.setattr(sinks, "forward_metrics", broken)
+    answers.append(hub.push())
+    tokens.revoke(hub.rt.db, hub.token_id)
+    answers.append(hub.push())
+    assert [a.status_code for a in answers] == [204, 204, 400, 401, 401, 502, 401]
+    secret = hub.token
+    for a in answers:
+        assert secret not in a.text and all(secret not in v for v in a.headers.values())
+    assert secret not in caplog.text
+    conn = hub.rt.db.connection()
+    tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+    assert {"jobs", "activity", "observe_agent_state"} <= set(tables)
+    for table in tables:
+        for row in conn.execute(f'SELECT * FROM "{table}"'):  # nosec B608 - names from sqlite_master
+            assert all(secret not in str(v) for v in tuple(row)), table
+
+
+# ------------------------------------------------------------------------------------------------- sinks
+
+
+def test_sinks_map_store_answers(monkeypatch, papi):
+    rt = papi.rt
+    monkeypatch.setattr(sinks, "missing", lambda _rt: [])
+    monkeypatch.setattr(sinks, "_base", lambda _rt, app: "http://10.0.0.9:9090")
+    calls = []
+
+    def answer(status):
+        def send(url, headers, body, timeout):
+            calls.append((url, headers, body))
+            if isinstance(status, Exception):
+                raise status
+            return status
+        return send
+
+    monkeypatch.setattr(sinks, "_send", answer(204))
+    sinks.forward_metrics(rt, b"snappy")
+    assert calls[-1] == ("http://10.0.0.9:9090/api/v1/write", sinks.METRICS_HEADERS, b"snappy")
+    sinks.forward_logs(rt, {"streams": []})
+    assert calls[-1][0].endswith("/loki/api/v1/push") and json.loads(calls[-1][2]) == {"streams": []}
+    for status, error in ((400, sinks.SinkRefused), (429, sinks.SinkBusy), (500, sinks.SinkFailed),
+                          (ConnectionRefusedError("10.0.0.9 refused"), sinks.SinkFailed)):  # fmt: skip
+        monkeypatch.setattr(sinks, "_send", answer(status))
+        with pytest.raises(error) as info:
+            sinks.forward_metrics(rt, b"x")
+        assert "10.0.0.9" not in str(info.value)
+    monkeypatch.setattr(sinks, "missing", lambda _rt: ["loki"])
+    with pytest.raises(sinks.SinkMissing):
+        sinks.forward_logs(rt, {"streams": []})
+
+
+def test_sinks_missing_reads_installed_apps(papi):
+    assert sinks.missing(papi.rt) == ["prometheus", "loki"]

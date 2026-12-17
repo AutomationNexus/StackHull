@@ -21,10 +21,13 @@ containers:
     on_default_network: false
     web_port: 9090
     # no --web.enable-lifecycle and no --web.enable-admin-api: nothing can change it over HTTP. Retention is fixed
-    # at 15 days in the rendered prometheus.yml (storage.tsdb.retention): the command-line flag is deprecated
+    # at 15 days in the rendered prometheus.yml (storage.tsdb.retention): the command-line flag is deprecated.
+    # The remote-write receiver takes the pushes StackHull's observe ingest forwards over hull-observe (each one
+    # authenticated and relabelled by the panel first)
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
+      - --web.enable-remote-write-receiver
     mounts:
       - { kind: config, subpath: data, target: /prometheus }
       # prometheus.yml (a template) and scrape/<provider>.yml (written by the metrics link hook), read-only

@@ -55,6 +55,10 @@ class ErrorCode(StrEnum):
     GROUP_CONFLICT = "group_conflict"  # a second member of an exclusive switch group
     PREVIEW_STALE = "preview_stale"  # a switch confirm against a changed preview
     DNS_OFF = "dns_off"  # a Cloudflare read was asked for while dns.mode is off
+    MALFORMED = "malformed"  # an observe ingest body that does not parse
+    TOO_LARGE = "too_large"  # an observe ingest body over a cap
+    UNSUPPORTED_MEDIA = "unsupported_media"  # an observe ingest body of another type or encoding
+    BAD_GATEWAY = "bad_gateway"  # an observe store failed to take a push
     UNAVAILABLE = "unavailable"
     INTERNAL = "internal"
 
@@ -72,7 +76,8 @@ STATUS: dict[ErrorCode, int] = {
     ErrorCode.ALREADY_CONFIGURED: 409, ErrorCode.APP_LOGIN_OFF: 409,
     ErrorCode.NOT_ROTATABLE: 409, ErrorCode.DERIVED_SECRET: 409, ErrorCode.RATE_LIMITED: 429,
     ErrorCode.GUARDRAIL_CONFIRMATION_REQUIRED: 409, ErrorCode.DNS_OFF: 409, ErrorCode.GROUP_CONFLICT: 409,
-    ErrorCode.PREVIEW_STALE: 409,
+    ErrorCode.PREVIEW_STALE: 409, ErrorCode.MALFORMED: 400, ErrorCode.TOO_LARGE: 413,
+    ErrorCode.UNSUPPORTED_MEDIA: 415, ErrorCode.BAD_GATEWAY: 502,
 }  # fmt: skip
 _BY_HTTP = {401: ErrorCode.UNAUTHORIZED, 403: ErrorCode.FORBIDDEN, 404: ErrorCode.NOT_FOUND,
             405: ErrorCode.NOT_FOUND}  # fmt: skip

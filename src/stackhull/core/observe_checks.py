@@ -26,7 +26,7 @@ LEGACY_APP = "pve-exporter"
 # info only, no push token can be minted (the agents routes refuse it), and the API reports ``receiver_ready``.
 # The single switch: the build that ships the receiver sets it True. Read it as ``observe_checks.RECEIVER_READY`` at
 # call time (never ``from ... import``), so a test can monkeypatch it.
-RECEIVER_READY = False
+RECEIVER_READY = True
 _now = lambda: datetime.now(UTC).timestamp()  # noqa: E731  # a seam for the tests
 
 
