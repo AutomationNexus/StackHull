@@ -1613,6 +1613,14 @@
       },
       "AuthSettingsResponse": {
         "properties": {
+          "own_route": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Own Route",
+            "type": "object"
+          },
           "read_only": {
             "items": {
               "type": "string"
@@ -1855,6 +1863,14 @@
       },
       "BackupsSettingsResponse": {
         "properties": {
+          "own_route": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Own Route",
+            "type": "object"
+          },
           "read_only": {
             "items": {
               "type": "string"
@@ -2328,6 +2344,14 @@
       },
       "CertsSettingsResponse": {
         "properties": {
+          "own_route": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Own Route",
+            "type": "object"
+          },
           "read_only": {
             "items": {
               "type": "string"
@@ -5060,6 +5084,14 @@
       },
       "DnsSettingsResponse": {
         "properties": {
+          "own_route": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Own Route",
+            "type": "object"
+          },
           "read_only": {
             "items": {
               "type": "string"
@@ -5764,6 +5796,14 @@
       },
       "EdgeSettingsResponse": {
         "properties": {
+          "own_route": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Own Route",
+            "type": "object"
+          },
           "read_only": {
             "items": {
               "type": "string"
@@ -7049,6 +7089,14 @@
       },
       "FederationSettingsResponse": {
         "properties": {
+          "own_route": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Own Route",
+            "type": "object"
+          },
           "read_only": {
             "items": {
               "type": "string"
@@ -7405,6 +7453,14 @@
       },
       "GeneralSettingsResponse": {
         "properties": {
+          "own_route": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Own Route",
+            "type": "object"
+          },
           "read_only": {
             "items": {
               "type": "string"
@@ -9733,6 +9789,14 @@
             "title": "Left In Place",
             "type": "array"
           },
+          "own_route": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Own Route",
+            "type": "object"
+          },
           "read_only": {
             "items": {
               "type": "string"
@@ -9761,6 +9825,14 @@
       },
       "MediaSettingsResponse": {
         "properties": {
+          "own_route": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Own Route",
+            "type": "object"
+          },
           "read_only": {
             "items": {
               "type": "string"
@@ -10604,6 +10676,14 @@
       },
       "NetworkSettingsResponse": {
         "properties": {
+          "own_route": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Own Route",
+            "type": "object"
+          },
           "read_only": {
             "items": {
               "type": "string"
@@ -10904,6 +10984,14 @@
       },
       "ObserveSettingsResponse": {
         "properties": {
+          "own_route": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Own Route",
+            "type": "object"
+          },
           "read_only": {
             "items": {
               "type": "string"
@@ -11347,6 +11435,14 @@
       },
       "PathsSettingsResponse": {
         "properties": {
+          "own_route": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Own Route",
+            "type": "object"
+          },
           "read_only": {
             "items": {
               "type": "string"
@@ -11965,6 +12061,10 @@
             "title": "Push Logs",
             "type": "boolean"
           },
+          "receiver_ready": {
+            "title": "Receiver Ready",
+            "type": "boolean"
+          },
           "role": {
             "title": "Role",
             "type": "string"
@@ -11977,7 +12077,8 @@
         "required": [
           "role",
           "push_logs",
-          "token_present"
+          "token_present",
+          "receiver_ready"
         ],
         "title": "PushStatus",
         "type": "object"
@@ -12168,6 +12269,14 @@
       },
       "RegistriesSettingsResponse": {
         "properties": {
+          "own_route": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Own Route",
+            "type": "object"
+          },
           "read_only": {
             "items": {
               "type": "string"
@@ -14098,6 +14207,14 @@
       },
       "SiteSettingsResponse": {
         "properties": {
+          "own_route": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Own Route",
+            "type": "object"
+          },
           "read_only": {
             "items": {
               "type": "string"
@@ -16116,6 +16233,14 @@
       },
       "UpdatesSettingsResponse": {
         "properties": {
+          "own_route": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Own Route",
+            "type": "object"
+          },
           "read_only": {
             "items": {
               "type": "string"
@@ -22742,7 +22867,7 @@
         "summary": "List Agent Tokens"
       },
       "post": {
-        "description": "Mint a push token after a fresh password confirmation (hub only) and return it, the only time it is shown.\n\nThe agent's other tokens stay live, so a rotation mints, re-points the agent, then revokes the old one.",
+        "description": "Mint a push token after a fresh password confirmation (hub only) and return it, the only time it is shown.\n\nThe agent's other tokens stay live, so a rotation mints, re-points the agent, then revokes the old one.\nRefused (409) until this build has the push receiver: a live token nothing accepts would only be a liability.",
         "operationId": "mint_agent_token_api_observe_agents__agent_id__tokens_post",
         "parameters": [
           {

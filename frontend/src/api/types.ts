@@ -2865,6 +2865,7 @@ export interface paths {
          * @description Mint a push token after a fresh password confirmation (hub only) and return it, the only time it is shown.
          *
          *     The agent's other tokens stay live, so a rotation mints, re-points the agent, then revokes the old one.
+         *     Refused (409) until this build has the push receiver: a live token nothing accepts would only be a liability.
          */
         post: operations["mint_agent_token_api_observe_agents__agent_id__tokens_post"];
         delete?: never;
@@ -5164,6 +5165,13 @@ export interface components {
         };
         /** AuthSettingsResponse */
         AuthSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -5256,6 +5264,13 @@ export interface components {
         };
         /** BackupsSettingsResponse */
         BackupsSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -5415,6 +5430,13 @@ export interface components {
         };
         /** CertsSettingsResponse */
         CertsSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -6490,6 +6512,13 @@ export interface components {
         };
         /** DnsSettingsResponse */
         DnsSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -6764,6 +6793,13 @@ export interface components {
         };
         /** EdgeSettingsResponse */
         EdgeSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -7263,6 +7299,13 @@ export interface components {
         };
         /** FederationSettingsResponse */
         FederationSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -7415,6 +7458,13 @@ export interface components {
         };
         /** GeneralSettingsResponse */
         GeneralSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -8355,6 +8405,13 @@ export interface components {
              * @default []
              */
             left_in_place: string[];
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -8368,6 +8425,13 @@ export interface components {
         };
         /** MediaSettingsResponse */
         MediaSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -8648,6 +8712,13 @@ export interface components {
         };
         /** NetworkSettingsResponse */
         NetworkSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -8759,6 +8830,13 @@ export interface components {
         };
         /** ObserveSettingsResponse */
         ObserveSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -8960,6 +9038,13 @@ export interface components {
         };
         /** PathsSettingsResponse */
         PathsSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -9199,6 +9284,8 @@ export interface components {
             hub_url?: string | null;
             /** Push Logs */
             push_logs: boolean;
+            /** Receiver Ready */
+            receiver_ready: boolean;
             /** Role */
             role: string;
             /** Token Present */
@@ -9290,6 +9377,13 @@ export interface components {
         };
         /** RegistriesSettingsResponse */
         RegistriesSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -10034,6 +10128,13 @@ export interface components {
         };
         /** SiteSettingsResponse */
         SiteSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -10783,6 +10884,13 @@ export interface components {
         };
         /** UpdatesSettingsResponse */
         UpdatesSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
