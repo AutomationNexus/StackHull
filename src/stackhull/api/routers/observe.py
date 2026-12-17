@@ -10,7 +10,13 @@ API token value), stored as ``secrets/observe-target-<id>`` and never returned b
 module) offline, exactly as the sync would, then probes the target once from this host: one GET, no
 proxy from the environment, no redirects, a bounded read and one deadline (``PROBE_DEADLINE_S``) for
 the connect and every read together, so a target that answers a byte at a time cannot hold the
-request. Name resolution runs before the first connect and is bounded by the host's resolver only.
+request. Name resolution runs in the same worker, so the deadline bounds it too.
+
+The probe never reaches this host or a link-local service: every address the target's name resolves to is
+checked first (loopback, link-local, unspecified and multicast addresses, also IPv4-mapped, are refused), and
+the connection goes to one of exactly those checked addresses, never to a second lookup, so a name that
+answers differently the next time (DNS rebinding) cannot move the probe afterwards. TLS still verifies the
+certificate against the name and the ``Host`` header carries the name.
 Its ``detail`` is built from fixed phrases and the HTTP status, never from the credential or the
 target's body text.
 """
@@ -19,6 +25,7 @@ from __future__ import annotations
 
 import base64
 import http.client
+import ipaddress
 import json
 import logging
 import re
@@ -182,6 +189,69 @@ def observe_sync(rt: Runtime) -> ObserveSyncQueued:
     return ObserveSyncQueued(queued=True, job_id=job_id)
 
 
+_ZERO_NET_V4 = ipaddress.IPv4Network("0.0.0.0/8")  # "this network": never a probe destination
+
+
+class ProbeRefused(OSError):
+    """The target's name resolved to an address the probe never connects to (the message holds no address)."""
+
+
+def _blocked(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Say whether the probe must not connect to ``ip``: loopback, link-local, unspecified, 0.0.0.0/8 or multicast.
+
+    An IPv4-mapped IPv6 address is judged by its IPv4 part as well. RFC 1918 and other private addresses are
+    the normal targets and pass.
+    """
+    mapped = getattr(ip, "ipv4_mapped", None)
+    return any(x is not None and (x.is_loopback or x.is_link_local or x.is_unspecified or x.is_multicast
+                                  or (x.version == 4 and x in _ZERO_NET_V4))
+               for x in (ip, mapped))  # fmt: skip
+
+
+def _checked_addresses(host: str, port: int) -> list[tuple[Any, ...]]:
+    """Resolve ``host`` and return every stream address, or raise ``ProbeRefused`` if ANY of them is ``_blocked``.
+
+    One refused answer refuses them all: a name with one LAN and one loopback answer is not a target to probe.
+    An answer that is not an IP address at all is refused too (fail closed).
+    """
+    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    if not infos:
+        raise socket.gaierror("the host name did not resolve")
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(str(info[4][0]).split("%", 1)[0])  # judged without an IPv6 scope (%eth0)
+        except ValueError:
+            raise ProbeRefused("the target resolved to an address that is not an IP address") from None
+        if _blocked(ip):
+            raise ProbeRefused("the target resolved to a refused address")
+    return infos
+
+
+def _pinned_connection(address: tuple[str, int], timeout: Any = socket._GLOBAL_DEFAULT_TIMEOUT,
+                       source_address: Any = None) -> socket.socket:  # fmt: skip
+    """Connect to one of the addresses ``_checked_addresses`` returned for ``address``; never resolve a second time.
+
+    It stands in for ``socket.create_connection`` on the probe's connections: ``http.client`` keeps the name as
+    ``host`` for the ``Host`` header and the TLS server name (so certificate checks are unchanged), and only the
+    TCP connect goes to the checked address.
+    """
+    host, port = address
+    error: OSError | None = None
+    for family, kind, proto, _canon, sockaddr in _checked_addresses(host, port):
+        sock = socket.socket(family, kind, proto)
+        try:
+            if timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
+                sock.settimeout(timeout)
+            if source_address is not None:
+                sock.bind(source_address)
+            sock.connect(sockaddr)
+            return sock
+        except OSError as exc:
+            error = exc
+            sock.close()
+    raise error if error is not None else OSError("no address to connect to")
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """Refuse every redirect: a 3xx becomes an ``HTTPError`` rather than a silently followed fetch."""
 
@@ -239,6 +309,7 @@ class _HttpHandler(urllib.request.HTTPHandler):
     def http_open(self, req: Any) -> Any:
         def make(host: str, **kw: Any) -> Any:
             conn = http.client.HTTPConnection(host, **kw)
+            conn._create_connection = _pinned_connection  # connect only to the checked addresses
             self._conns.append(conn)
             return conn
 
@@ -255,6 +326,7 @@ class _HttpsHandler(urllib.request.HTTPSHandler):
     def https_open(self, req: Any) -> Any:
         def make(host: str, **kw: Any) -> Any:
             conn = http.client.HTTPSConnection(host, **kw)
+            conn._create_connection = _pinned_connection  # the TLS server name stays ``host``
             self._conns.append(conn)
             return conn
 
@@ -280,7 +352,8 @@ def _http_get(url: str, headers: dict[str, str], verify: bool) -> tuple[int, byt
     """GET ``url`` once and return the status and at most ``PROBE_READ_MAX`` bytes, all within ``PROBE_DEADLINE_S``.
 
     No proxy from the environment is used (``ProxyHandler({})``: the credential goes to the target, never to a
-    proxy) and no redirect is followed. An HTTP error status is returned, not raised; anything else that fails
+    proxy) and no redirect is followed. The connection goes only to an address the name resolved to that is not
+    loopback, link-local, unspecified or multicast (``_pinned_connection``). An HTTP error status is returned, not raised; anything else that fails
     raises, a passed deadline as ``TimeoutError``. The credential only ever travels in ``headers``, so no
     exception message can carry it.
 
@@ -361,6 +434,8 @@ def _probe_request(target: Any, value: str | None) -> tuple[str, dict[str, str],
 def _failure(exc: BaseException) -> str:
     """Return a fixed phrase for a probe that got no HTTP answer (the exception text is never used)."""
     reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+    if isinstance(reason, ProbeRefused):
+        return "the host resolves to a loopback, link-local, unspecified or multicast address; it is not probed"
     if isinstance(reason, ssl.SSLCertVerificationError):
         return "the TLS certificate was not trusted"
     if isinstance(reason, ssl.SSLError):

@@ -74,7 +74,31 @@ def test_a_loopback_address_is_refused_with_a_clear_message(bad, kind):
         ObserveTarget(id="x", kind=kind, address=bad, **extra)
 
 
-@pytest.mark.parametrize("good", ["10.0.0.5", "[2001:db8::1]", "localhost-1.example.com", "mylocalhost.example.com"])
+@pytest.mark.parametrize("bad", ["0x7f000001", "0x7f.1", "2130706433", "127.1", "0177.0.0.1", "0x7f.0.0.1:9100",
+                                 "10.1", "0xc0a80a14"])  # fmt: skip
+@pytest.mark.parametrize("kind", ["node", "pve"])
+def test_an_ipv4_number_not_written_as_a_dotted_quad_is_refused(bad, kind):
+    """The C resolver reads these as IPv4 addresses (127.1 is 127.0.0.1), so a name check alone would pass them."""
+    extra = {"pve_user": "monitor@pve", "pve_key_name": "hull"} if kind == "pve" else {}
+    with pytest.raises(ValidationError, match="four decimal numbers"):
+        ObserveTarget(id="x", kind=kind, address=bad, **extra)
+
+
+@pytest.mark.parametrize("bad", ["169.254.169.254", "169.254.1.2:9100", "[fe80::1]", "[fe80::1]:9100",
+                                 "[::ffff:169.254.169.254]"])  # fmt: skip
+def test_a_link_local_address_is_refused(bad):
+    with pytest.raises(ValidationError, match="link-local"):
+        ObserveTarget(id="x", kind="node", address=bad)
+
+
+@pytest.mark.parametrize("bad", ["0.1.2.3", "[::ffff:0.1.2.3]"])
+def test_an_address_in_this_network_is_refused_like_the_unspecified_one(bad):
+    with pytest.raises(ValidationError, match="unspecified"):
+        ObserveTarget(id="x", kind="node", address=bad)
+
+
+@pytest.mark.parametrize("good", ["10.0.0.5", "[2001:db8::1]", "localhost-1.example.com", "mylocalhost.example.com",
+                                  "0x1.example.com", "123.example.com", "172.16.4.9", "203.0.113.7"])  # fmt: skip
 def test_an_address_that_only_looks_like_loopback_is_kept(good):
     assert ObserveTarget(id="x", kind="node", address=good).address
 

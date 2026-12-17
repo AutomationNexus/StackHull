@@ -55,7 +55,13 @@ token. It uses no proxy, follows no redirect, reads at most 64 KiB, gives up whe
 10 seconds and reports the HTTP status and a fixed phrase, never the credential or the target's answer. Changing a
 target's kind, address, scheme, TLS check, auth or login removes its stored credential, so store it again with
 `--secret-stdin`. A loopback or unspecified address (`127.0.0.0/8`, `::1`, `0.0.0.0`, `::`, `localhost`) is refused: Prometheus would scrape its
-own container, not the host, so use the host's LAN address or DNS name.
+own container, not the host, so use the host's LAN address or DNS name. A link-local address (`169.254.0.0/16`,
+`fe80::/10`) is refused too, and an IPv4 address must be written as four decimal numbers (`192.168.1.20`, not
+`127.1`, `2130706433` or `0x7f000001`). Private (RFC 1918) addresses are the normal case and are accepted.
+
+Before `test` connects it resolves the name and refuses the probe if any answer is a loopback, link-local,
+unspecified or multicast address; it then connects to one of exactly the addresses it checked, while TLS still
+checks the certificate against the name.
 
 Older releases ignore the `observe` setting but leave the `observe_*` scrape files in Prometheus, which keeps
 scraping them. Remove the targets (`hull observe target remove <id>`) before downgrading.

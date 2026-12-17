@@ -588,6 +588,8 @@ def _observe_address(value: str, kind: str) -> str:
             raise ValueError("the bracketed part must be an IPv6 address") from None
         if _observe_loopback(addr):
             raise ValueError(OBSERVE_LOOPBACK)
+        if _observe_link_local(addr):
+            raise ValueError(OBSERVE_LINK_LOCAL)
         return f"[{addr.compressed}]:{port}"
     host = match["host"].lower()
     try:
@@ -597,10 +599,14 @@ def _observe_address(value: str, kind: str) -> str:
     if v4 is not None:
         if _observe_loopback(v4):
             raise ValueError(OBSERVE_LOOPBACK)
+        if _observe_link_local(v4):
+            raise ValueError(OBSERVE_LINK_LOCAL)
         return f"{v4}:{port}"
     if _observe_loopback(host):  # before the name rule, so ``localhost.`` gets this message too
         raise ValueError(OBSERVE_LOOPBACK)
-    if not _HOSTNAME.match(host) or host.replace(".", "").isdigit():
+    if _observe_numeric(host):
+        raise ValueError(OBSERVE_NUMERIC)
+    if not _HOSTNAME.match(host):
         raise ValueError("the host must be a DNS name or an IP address")
     return f"{host}:{port}"
 
@@ -608,20 +614,48 @@ def _observe_address(value: str, kind: str) -> str:
 def _observe_loopback(host: ipaddress.IPv4Address | ipaddress.IPv6Address | str) -> bool:
     """Say whether a target host is this machine itself.
 
-    That is a loopback or unspecified IP literal (``0.0.0.0``, ``::``), ``localhost``, a ``.localhost`` name,
-    or the Debian names ``ip6-localhost`` / ``ip6-loopback``.
+    That is a loopback or unspecified IP literal (``0.0.0.0`` and the rest of 0.0.0.0/8, ``::``), also as an
+    IPv4-mapped IPv6 address, ``localhost``, a ``.localhost`` name, or the Debian names ``ip6-localhost`` /
+    ``ip6-loopback``.
     """
     if isinstance(host, str):
         name = host.rstrip(".").lower()
         return name in {"localhost", "ip6-localhost", "ip6-loopback"} or name.endswith(".localhost")
     mapped = getattr(host, "ipv4_mapped", None)
-    return any(x is not None and (x.is_loopback or x.is_unspecified) for x in (host, mapped))
+    return any(x is not None and (x.is_loopback or x.is_unspecified or x in _ZERO_NET_V4)
+               for x in (host, mapped))  # fmt: skip
+
+
+def _observe_link_local(host: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Say whether an IP literal is link-local (169.254.0.0/16, fe80::/10), also as an IPv4-mapped IPv6 address.
+
+    Such an address is only meaningful on one link and 169.254.169.254 is the cloud metadata service: never a
+    node_exporter or a Proxmox API the hub should scrape or probe.
+    """
+    mapped = getattr(host, "ipv4_mapped", None)
+    return any(x is not None and x.is_link_local for x in (host, mapped))
+
+
+_NUMERIC_LABEL = re.compile(r"[0-9]+|0x[0-9a-f]*")  # a label the C resolver reads as part of an IPv4 number
+
+
+def _observe_numeric(host: str) -> bool:
+    """Say whether a host that is not a dotted-quad IPv4 literal still reads as a number to the C resolver.
+
+    ``inet_aton`` (and so glibc's ``getaddrinfo``) accepts ``2130706433``, ``0x7f000001``, ``0x7f.1``, ``127.1``
+    and ``0177.0.0.1`` as 127.0.0.1, so a name check alone would let them through: a host whose every label is
+    decimal or ``0x`` hex digits is refused unless it is the canonical dotted quad (checked before this).
+    """
+    labels = host.rstrip(".").split(".")
+    return all(_NUMERIC_LABEL.fullmatch(label) for label in labels)
 
 
 OBSERVE_LOOPBACK = (
     "a loopback or unspecified address (127.0.0.0/8, ::1, 0.0.0.0, ::, localhost) points the scrape at "
     "Prometheus's own container, not at the host; use the host's LAN address or DNS name"
 )
+OBSERVE_LINK_LOCAL = "a link-local address (169.254.0.0/16, fe80::/10) cannot be a target; use the host's LAN address"
+OBSERVE_NUMERIC = "write an IPv4 address as four decimal numbers (such as 192.168.1.20), or use a DNS name"
 
 
 def observe_address_is_v6(address: str) -> bool:

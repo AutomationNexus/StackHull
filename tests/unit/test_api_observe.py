@@ -308,6 +308,7 @@ def test_a_status_line_sent_a_byte_at_a_time_stops_at_the_overall_deadline(monke
     """Every byte arrives within the socket timeout, but the whole answer never does: the deadline still holds."""
     monkeypatch.setattr(obs_router, "PROBE_DEADLINE_S", 1.0)
     monkeypatch.setattr(obs_router, "PROBE_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(obs_router, "_blocked", lambda ip: False)  # the test server listens on loopback
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.bind(("127.0.0.1", 0))
     server.listen(1)
@@ -335,3 +336,80 @@ def test_a_status_line_sent_a_byte_at_a_time_stops_at_the_overall_deadline(monke
     finally:
         stop.set()
         server.close()
+
+
+# --- where the probe may connect -----------------------------------------------------------------
+
+
+def _resolver(monkeypatch, *answers):
+    """Fake the resolver: each call returns the next list of IPs (the last one repeats); return the call log."""
+    calls = []
+
+    def getaddrinfo(host, port, *args, **kwargs):
+        calls.append((host, port))
+        ips = answers[min(len(calls), len(answers)) - 1]
+        out = []
+        for ip in ips:
+            if ":" in ip:
+                out.append((socket.AF_INET6, socket.SOCK_STREAM, 6, "", (ip, port, 0, 0)))
+            else:
+                out.append((socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port)))
+        return out
+
+    monkeypatch.setattr(obs_router.socket, "getaddrinfo", getaddrinfo)
+    return calls
+
+
+@pytest.mark.parametrize("ips", [
+    ["127.0.0.1"], ["127.0.0.53"], ["::1"], ["::ffff:127.0.0.1"], ["169.254.169.254"], ["fe80::1"],
+    ["0.0.0.0"], ["::"], ["0.1.2.3"], ["224.0.0.251"], ["ff02::1"], ["::ffff:169.254.169.254"],
+    ["192.168.10.20", "127.0.0.1"],  # one refused answer refuses the name
+])  # fmt: skip
+def test_a_name_resolving_to_this_host_or_a_link_local_address_is_refused(monkeypatch, ips):
+    _resolver(monkeypatch, ips)
+    with pytest.raises(obs_router.ProbeRefused):
+        obs_router._checked_addresses("probe.example.com", 9100)
+
+
+@pytest.mark.parametrize("ips", [["192.168.10.20"], ["10.0.0.5", "172.16.0.9"], ["203.0.113.7"], ["2001:db8::5"]])
+def test_a_private_or_public_address_may_be_probed(monkeypatch, ips):
+    _resolver(monkeypatch, ips)
+    assert [info[4][0] for info in obs_router._checked_addresses("probe.example.com", 9100)] == ips
+
+
+def test_the_check_route_refuses_a_name_that_resolves_to_loopback_with_a_fixed_phrase(api, monkeypatch):
+    _targets(api, NODE_BEARER)
+    _store(api, "edge")
+    calls = _resolver(monkeypatch, ["127.0.0.1"])
+    r = api.client().post("/api/observe/targets/edge/test")
+    assert r.status_code == 200
+    assert r.json() == {"ok": False, "status": None, "detail": "the host resolves to a loopback, link-local, "
+                        "unspecified or multicast address; it is not probed"}  # fmt: skip
+    assert calls == [("edge.example.com", 9443)] and SECRET not in r.text
+
+
+def test_the_probe_connects_to_the_checked_address_and_keeps_the_name_in_the_host_header(monkeypatch):
+    """A name that answers differently on a second lookup (DNS rebinding) never moves the probe: there is none."""
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+    seen = {}
+
+    def serve():
+        conn, _ = server.accept()
+        with conn:
+            seen["request"] = conn.recv(4096)
+            conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 18\r\nConnection: close\r\n\r\n# TYPE up gauge\nx\n")
+
+    threading.Thread(target=serve, daemon=True).start()
+    # the test server is on loopback, so only the rebinding answer (127.0.0.2) stands for a refused address
+    monkeypatch.setattr(obs_router, "_blocked", lambda ip: str(ip) == "127.0.0.2")
+    calls = _resolver(monkeypatch, ["127.0.0.1"], ["127.0.0.2"])
+    try:
+        status, body = obs_router._http_get(f"http://probe.example.com:{port}/metrics", {}, True)
+    finally:
+        server.close()
+    assert status == 200 and body.startswith(b"# TYPE up gauge")
+    assert calls == [("probe.example.com", port)]  # one lookup: the connect never asks again
+    assert f"Host: probe.example.com:{port}".encode() in seen["request"]
