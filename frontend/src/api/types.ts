@@ -3292,6 +3292,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/observe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Observe Settings
+         * @description Return the observe group.
+         */
+        get: operations["get_observe_settings_api_settings_observe_get"];
+        /**
+         * Put Observe Settings
+         * @description Patch the observe group.
+         */
+        put: operations["put_observe_settings_api_settings_observe_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/paths": {
         parameters: {
             query?: never;
@@ -4622,6 +4646,7 @@ export interface components {
             general: components["schemas"]["GeneralSettingsResponse"];
             media: components["schemas"]["MediaSettingsResponse"];
             network: components["schemas"]["NetworkSettingsResponse"];
+            observe: components["schemas"]["ObserveSettingsResponse"];
             paths: components["schemas"]["PathsSettingsResponse"];
             registries: components["schemas"]["RegistriesSettingsResponse"];
             site: components["schemas"]["SiteSettingsResponse"];
@@ -8672,6 +8697,111 @@ export interface components {
              * @enum {string}
              */
             state: "ready" | "not_checked" | "unavailable" | "none";
+        };
+        /**
+         * ObserveSettings
+         * @description Hosts outside StackHull that the Observe stack's Prometheus scrapes (empty by default).
+         */
+        ObserveSettings: {
+            /**
+             * Scrape Interval S
+             * @default 60
+             */
+            scrape_interval_s: number;
+            /** Targets */
+            targets?: components["schemas"]["ObserveTarget"][];
+        };
+        /** ObserveSettingsPatch */
+        ObserveSettingsPatch: {
+            /** Scrape Interval S */
+            scrape_interval_s?: number | null;
+            /** Targets */
+            targets?: components["schemas"]["ObserveTarget"][] | null;
+        };
+        /** ObserveSettingsResponse */
+        ObserveSettingsResponse: {
+            /** Read Only */
+            read_only: string[];
+            /**
+             * Read Only Reasons
+             * @default {}
+             */
+            read_only_reasons: {
+                [key: string]: string;
+            };
+            values: components["schemas"]["ObserveSettings"];
+        };
+        /**
+         * ObserveTarget
+         * @description One host the Observe stack's Prometheus scrapes: a ``node`` exporter or a Proxmox VE API (``pve``).
+         *
+         *     The model is flat; the ``kind`` decides which fields apply and the validator refuses the other kind's
+         *     fields at anything but their defaults. Its credential (a basic-auth password, a bearer token or the PVE API
+         *     token value) lives in ``secrets/observe-target-<id>``, never in settings.
+         */
+        ObserveTarget: {
+            /** Address */
+            address: string;
+            /**
+             * Alerts
+             * @default true
+             */
+            alerts: boolean;
+            /**
+             * Auth
+             * @default none
+             * @enum {string}
+             */
+            auth: "none" | "basic" | "bearer";
+            /** Auth User */
+            auth_user?: string | null;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Host */
+            host?: string | null;
+            /** Id */
+            id: string;
+            /** Interval S */
+            interval_s?: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "node" | "pve";
+            /**
+             * Metrics Path
+             * @default /metrics
+             */
+            metrics_path: string;
+            /** Name */
+            name?: string | null;
+            /** Pve Key Name */
+            pve_key_name?: string | null;
+            /** Pve User */
+            pve_user?: string | null;
+            /** Role */
+            role?: string | null;
+            /**
+             * Scheme
+             * @default http
+             * @enum {string}
+             */
+            scheme: "http" | "https";
+            /** Site */
+            site?: string | null;
+            /**
+             * Tls Verify
+             * @default true
+             */
+            tls_verify: boolean;
+            /**
+             * Verify Ssl
+             * @default true
+             */
+            verify_ssl: boolean;
         };
         /**
          * OptionsOut
@@ -16221,6 +16351,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NetworkSettingsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_observe_settings_api_settings_observe_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObserveSettingsResponse"];
+                };
+            };
+        };
+    };
+    put_observe_settings_api_settings_observe_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObserveSettingsPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObserveSettingsResponse"];
                 };
             };
             /** @description Validation Error */

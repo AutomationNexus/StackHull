@@ -462,7 +462,7 @@ def observe_scrape_ok(text: str, target_id: str) -> bool:
 
 
 _PVE_USER = re.compile(r"[A-Za-z0-9._-]{1,64}@[A-Za-z][A-Za-z0-9._-]{0,31}")  # settings' own ``pve_user``
-_PVE_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9._-]{1,63}")  # settings' own ``pve_token_name``
+_PVE_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9._-]{1,63}")  # settings' own ``pve_key_name``
 
 
 def pve_modules(targets: Any, tokens: dict[str, str]) -> str:
@@ -479,10 +479,10 @@ def pve_modules(targets: Any, tokens: dict[str, str]) -> str:
     for target in targets:
         if target.kind != "pve" or target.id not in tokens:
             continue
-        if _PVE_USER.fullmatch(str(target.pve_user)) is None or _PVE_TOKEN.fullmatch(str(target.pve_token_name)) is None:
+        if _PVE_USER.fullmatch(str(target.pve_user)) is None or _PVE_TOKEN.fullmatch(str(target.pve_key_name)) is None:
             raise ValueError(f"not a PVE API token identity for {_observe_id(target.id)}")
         modules[_observe_id(target.id)] = {
-            "user": target.pve_user, "token_name": target.pve_token_name,
+            "user": target.pve_user, "token_name": target.pve_key_name,
             "token_value": credential(tokens[target.id]), "verify_ssl": bool(target.verify_ssl)}  # fmt: skip
     return _dump(modules)
 

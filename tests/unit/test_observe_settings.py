@@ -20,7 +20,7 @@ from stackhull.core.settings import (
 
 NODE = {"id": "web-1", "kind": "node", "address": "10.0.0.5:9100"}
 PVE = {"id": "pve-a", "kind": "pve", "address": "pve.example.com", "pve_user": "monitor@pve",
-       "pve_token_name": "hull"}  # fmt: skip
+       "pve_key_name": "hull"}  # fmt: skip
 
 
 def test_the_group_is_registered_and_empty_by_default():
@@ -46,7 +46,7 @@ def test_a_node_target_keeps_its_defaults():
     ("node", "[2001:db8::1]", "[2001:db8::1]:9100"),
 ])  # fmt: skip
 def test_the_address_is_stored_with_the_kind_default_port(kind, given, stored):
-    extra = {"pve_user": "monitor@pve", "pve_token_name": "hull"} if kind == "pve" else {}
+    extra = {"pve_user": "monitor@pve", "pve_key_name": "hull"} if kind == "pve" else {}
     t = ObserveTarget(id="x", kind=kind, address=given, **extra)
     assert t.address == stored
     assert ObserveTarget.model_validate(t.model_dump()).address == stored  # a stored row reloads unchanged
@@ -115,13 +115,13 @@ def test_basic_auth_needs_a_user_and_only_basic_has_one():
 
 def test_a_pve_target_needs_its_token_identity_and_always_a_secret():
     assert ObserveTarget(**PVE).needs_secret is True
-    for missing in ("pve_user", "pve_token_name"):
+    for missing in ("pve_user", "pve_key_name"):
         with pytest.raises(ValidationError):
             ObserveTarget(**{k: v for k, v in PVE.items() if k != missing})
 
 
 @pytest.mark.parametrize(("field", "bad"), [("pve_user", "monitor"), ("pve_user", "a b@pve"),
-                                            ("pve_token_name", "1abc"), ("pve_token_name", "a b")])
+                                            ("pve_key_name", "1abc"), ("pve_key_name", "a b")])
 def test_a_crafted_pve_identity_is_refused(field, bad):
     with pytest.raises(ValidationError):
         ObserveTarget(**{**PVE, field: bad})
@@ -134,7 +134,7 @@ def test_node_fields_on_a_pve_target_are_refused(extra):
         ObserveTarget(**{**PVE, **extra})
 
 
-@pytest.mark.parametrize("extra", [{"pve_user": "monitor@pve"}, {"pve_token_name": "hull"}, {"verify_ssl": False}])
+@pytest.mark.parametrize("extra", [{"pve_user": "monitor@pve"}, {"pve_key_name": "hull"}, {"verify_ssl": False}])
 def test_pve_fields_on_a_node_target_are_refused(extra):
     with pytest.raises(ValidationError):
         ObserveTarget(**{**NODE, **extra})

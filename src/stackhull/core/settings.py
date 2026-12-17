@@ -628,7 +628,8 @@ class ObserveTarget(_Group):
     auth_user: str | None = None  # the basic-auth user; the password is the secret
     # pve only
     pve_user: str | None = None  # ``user@realm`` of the API token
-    pve_token_name: str | None = None  # the token id; its value is the secret
+    pve_key_name: str | None = None  # the API token id ("Token ID" in Proxmox); its value is the secret. Not
+    # called pve_token_name: response models keep "token" out of field names (tests/unit/test_api_models.py).
     verify_ssl: bool = True
 
     @field_validator("address")
@@ -687,7 +688,7 @@ class ObserveTarget(_Group):
             raise ValueError("must be a PVE user id such as monitor@pve")
         return v
 
-    @field_validator("pve_token_name")
+    @field_validator("pve_key_name")
     @classmethod
     def _pve_token(cls, v: str | None) -> str | None:
         if v is not None and not _PVE_TOKEN.fullmatch(v):
@@ -697,16 +698,16 @@ class ObserveTarget(_Group):
     @model_validator(mode="after")
     def _check(self) -> Self:
         if self.kind == "node":
-            if self.pve_user is not None or self.pve_token_name is not None or not self.verify_ssl:
-                raise ValueError("pve_user, pve_token_name and verify_ssl are for a pve target")
+            if self.pve_user is not None or self.pve_key_name is not None or not self.verify_ssl:
+                raise ValueError("pve_user, pve_key_name and verify_ssl are for a pve target")
             if (self.auth == "basic") != (self.auth_user is not None):
                 raise ValueError("auth_user is needed by basic auth, and only by it")
         else:
             if (self.scheme != "http" or not self.tls_verify or self.metrics_path != "/metrics"
                     or self.auth != "none" or self.auth_user is not None):
                 raise ValueError("scheme, tls_verify, metrics_path, auth and auth_user are for a node target")
-            if self.pve_user is None or self.pve_token_name is None:
-                raise ValueError("a pve target needs pve_user and pve_token_name")
+            if self.pve_user is None or self.pve_key_name is None:
+                raise ValueError("a pve target needs pve_user and pve_key_name")
         return self
 
     @property

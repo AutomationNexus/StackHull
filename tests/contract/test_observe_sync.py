@@ -21,7 +21,7 @@ from stackhull.links.reconcile import sync
 
 NODE = {"id": "web-1", "kind": "node", "address": "10.0.0.5:9100"}
 BEARER = {"id": "web-2", "kind": "node", "address": "web-2.example.com", "auth": "bearer"}
-PVE = {"id": "pve-a", "kind": "pve", "address": "192.168.1.20", "pve_user": "monitor@pve", "pve_token_name": "hull"}
+PVE = {"id": "pve-a", "kind": "pve", "address": "192.168.1.20", "pve_user": "monitor@pve", "pve_key_name": "hull"}
 TOKEN = "hull_TEST_observe_token"
 PROMTOOL = list(observe_sync.PROMTOOL)
 

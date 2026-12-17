@@ -208,6 +208,45 @@ def _request_federation_sync(rt: Any) -> None:
         log.warning("federation change not synced now: %s", type(exc).__name__)
 
 
+OBSERVE_SECRET_PREFIX = "observe-target-"  # must match ``lifecycle.observe_sync.SECRET_PREFIX``
+
+
+def _target_identity(target: Any) -> tuple[Any, ...]:
+    """Return what a stored observe credential belongs to: the host it goes to and the login it is for."""
+    return (target.kind, target.address, target.auth, target.auth_user, target.pve_user, target.pve_key_name)
+
+
+def _drop_stale_target_secrets(rt: Any, before: Any, after: Any) -> None:
+    """Forget stored observe-target credentials whose target left the list or now points at another host or login.
+
+    A credential belongs to the host and login it was issued for: keeping it would send it to a target re-added
+    under the same id, or to a changed address, kind or auth. A credential of an unchanged target is kept; every
+    other one is removed, so the operator stores a fresh one for that target.
+    """
+    wanted = {t.id: _target_identity(t) for t in after.targets}
+    for target in before.targets:
+        if wanted.get(target.id) == _target_identity(target):
+            continue
+        try:
+            rt.secrets.delete(f"{OBSERVE_SECRET_PREFIX}{target.id}")
+        except Exception as exc:  # never fail the settings write over a cleanup
+            log.warning("stale observe target credential not dropped: %s", type(exc).__name__)
+
+
+def _request_observe_sync(rt: Any) -> None:
+    """Queue a links sync after an observe change; a failure here never fails the settings write.
+
+    The sync is what writes (or removes) the targets' scrape files, so a change is applied at once instead of
+    at the nightly sync.
+    """
+    try:
+        from stackhull.links import reconcile  # inside: links imports lifecycle
+
+        reconcile.request_sync(rt, actor="operator")
+    except Exception as exc:  # a queued sync is a convenience; the settings write already succeeded
+        log.warning("observe change not synced now: %s", type(exc).__name__)
+
+
 RESPONSES = {name: _response_model(name, m) for name, m in GROUPS.items()}
 PUT_RESPONSES = {name: _response_model(name, m, put=True) for name, m in GROUPS.items()}
 PATCHES = {name: _patch_model(m) for name, m in GROUPS.items()}
@@ -283,6 +322,10 @@ def _routes(group: str) -> None:
             _drop_stale_site_tokens(rt, current, rt.settings.federation)
             if rt.store.get(group).model_dump() != now:
                 _request_federation_sync(rt)  # a hub's scrape files follow the new role or site list
+        if group == "observe":
+            _drop_stale_target_secrets(rt, current, rt.settings.observe)
+            if rt.store.get(group).model_dump() != now:
+                _request_observe_sync(rt)  # the targets' scrape files follow the new list
         return {**_group_out(rt, group), **extra}
 
     read.__doc__, write.__doc__ = f"Return the {group} group.", f"Patch the {group} group."

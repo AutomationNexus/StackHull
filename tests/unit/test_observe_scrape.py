@@ -12,7 +12,7 @@ from stackhull.links import observe as obs
 
 NODE = {"id": "web-1", "kind": "node", "address": "10.0.0.5:9100"}
 PVE = {"id": "pve-a", "kind": "pve", "address": "pve.example.com", "pve_user": "monitor@pve",
-       "pve_token_name": "hull"}  # fmt: skip
+       "pve_key_name": "hull"}  # fmt: skip
 TOKEN = "hull_TEST_observe_token"
 
 
