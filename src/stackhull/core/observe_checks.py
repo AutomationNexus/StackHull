@@ -55,7 +55,7 @@ def check_agents(ctx: CheckContext) -> CheckResult | None:
         return CheckResult(AGENTS_CHECK, "warn",
                            f"{len(agents)} observe agent(s) registered, but this host's federation role is {role}",
                            "only a hub mints tokens and accepts pushes: make this host the hub with "
-                           "`hull federation role hub`, or remove the agents with `hull observe agent remove <id>`",
+                           "`hull federation role hub`, or remove the agents with `hull observe agent rm <id>`",
                            {"agents": len(agents), "role": role})  # fmt: skip
     if not agents:
         return CheckResult(AGENTS_CHECK, "info", "no observe agent is registered on this hub",
