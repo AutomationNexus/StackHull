@@ -37,6 +37,10 @@ def test_agents_no_token_never_pushed_silent_and_ok(cli, monkeypatch):
     assert checks.check_agents(_ctx(rt)).status == "info"
     rt.store.update("observe", {"agents": [AGENT, {**AGENT, "id": "quiet", "expected": False}]}, actor="operator")
     r = checks.check_agents(_ctx(rt))
+    assert (r.status, r.data["no_token"]) == ("info", ["pve-a"])  # no receiver yet: nothing to mint or push to
+    assert "token mint" not in r.hint and "waiting for the push receiver" in r.summary
+    monkeypatch.setattr(checks, "RECEIVER_READY", True)
+    r = checks.check_agents(_ctx(rt))
     assert (r.status, r.data["no_token"]) == ("warn", ["pve-a"])
     minted = tokens.mint(rt.db, "pve-a")
     r = checks.check_agents(_ctx(rt))
@@ -66,7 +70,11 @@ def test_push_on_a_spoke_needs_hub_url_and_token(cli, monkeypatch):
     rt = cli.build()
     _role(rt, "spoke")
     r = checks.check_push(_ctx(rt))
-    assert r.status == "warn" and "hub_url" in r.summary and "push token" not in r.summary  # nothing stores it yet
+    assert r.status == "info" and "hub URL" in r.summary and "token" not in r.summary + r.hint  # nothing stores it yet
+    monkeypatch.setattr(checks, "RECEIVER_READY", True)
+    r = checks.check_push(_ctx(rt))
+    assert r.status == "warn" and "hub_url" in r.summary and "push token" in r.summary
+    monkeypatch.setattr(checks, "RECEIVER_READY", False)
     _role(rt, "spoke", hub_url="https://hub.example.com")
     assert checks.check_push(_ctx(rt)).status == "info"
     monkeypatch.setattr(checks, "RECEIVER_READY", True)

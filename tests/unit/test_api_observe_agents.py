@@ -7,13 +7,15 @@ import json
 import pytest
 from _auth_helpers import Browser, freeze, setup_admin
 
+from stackhull.core import observe_checks
 from stackhull.observe import tokens
 
 AGENT = {"id": "pve-a", "name": "Proxmox A", "kind": "node", "site": "home"}
 
 
 @pytest.fixture
-def hub(papi):
+def hub(papi, monkeypatch):
+    monkeypatch.setattr(observe_checks, "RECEIVER_READY", True)  # the build that ships the receiver flips it
     papi.rt.store.update("federation", {"role": "hub"}, actor="operator")
     return papi
 
@@ -128,7 +130,22 @@ def test_push_status_reports_presence_only(papi):
     papi.rt.store.update("federation", {"role": "spoke", "hub_url": "https://hub.example.com"}, actor="operator")
     c = papi.client()
     assert c.get("/api/observe/push").json() == {"role": "spoke", "hub_url": "https://hub.example.com",
-                                                 "push_logs": True, "token_present": False}  # fmt: skip
+                                                 "push_logs": True, "token_present": False,
+                                                 "receiver_ready": False}  # fmt: skip
     papi.rt.secrets.set("observe-push-token", "hullpush_synthetic-value-0123", kind="api_key", source="operator")
     r = c.get("/api/observe/push")
     assert r.json()["token_present"] is True and "synthetic-value" not in r.text
+
+
+def test_mint_is_refused_until_the_push_receiver_ships(papi, monkeypatch):
+    papi.rt.store.update("federation", {"role": "hub"}, actor="operator")
+    c = papi.client()
+    assert c.post("/api/observe/agents", json=AGENT).status_code == 201  # registering an agent still works
+    r = _mint(papi)
+    assert (r.status_code, r.json()["code"]) == (409, "conflict")
+    assert r.json()["message"] == "the push receiver is not available in this build yet"
+    assert tokens.list_tokens(papi.rt.db) == [] and _rows(papi.rt, "observe.token") == []
+    assert c.get("/api/observe/push").json()["receiver_ready"] is False
+    monkeypatch.setattr(observe_checks, "RECEIVER_READY", True)
+    assert c.get("/api/observe/push").json()["receiver_ready"] is True
+    assert _mint(papi).status_code == 201

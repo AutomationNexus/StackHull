@@ -22,7 +22,10 @@ PUSH_SECRET = "observe-push-token"  # a spoke's push token (settings.FederationS
 INGEST_APPS = ("prometheus", "loki")
 LEGACY_APP = "pve-exporter"
 # The hub's push receiver (the ingest routes and Prometheus' remote-write receiver) ships in a later build of 2.0;
-# until then a hub with Prometheus and Loki is told so instead of being reported ready.
+# until then a hub with Prometheus and Loki is told so instead of being reported ready, token and push advice is
+# info only, no push token can be minted (the agents routes refuse it), and the API reports ``receiver_ready``.
+# The single switch: the build that ships the receiver sets it True. Read it as ``observe_checks.RECEIVER_READY`` at
+# call time (never ``from ... import``), so a test can monkeypatch it.
 RECEIVER_READY = False
 _now = lambda: datetime.now(UTC).timestamp()  # noqa: E731  # a seam for the tests
 
@@ -39,6 +42,9 @@ def _installed(ctx: CheckContext) -> set[str]:
 
 def check_agents(ctx: CheckContext) -> CheckResult | None:
     """On a hub: warn about expected agents with no live token, that never pushed, or that went silent.
+
+    Until the push receiver ships (``RECEIVER_READY``) no token can be minted and nothing can push, so agents
+    without a token or a push are only reported (info).
 
     Off a hub: warn when agents are registered anyway (the 1.x upgrade on a host whose role is not hub), since no
     token can be minted for them and nothing accepts their pushes; silent otherwise.
@@ -58,8 +64,9 @@ def check_agents(ctx: CheckContext) -> CheckResult | None:
                            "`hull federation role hub`, or remove the agents with `hull observe agent rm <id>`",
                            {"agents": len(agents), "role": role})  # fmt: skip
     if not agents:
+        then = ", then mint its token" if RECEIVER_READY else "; tokens can be minted once the push receiver ships"
         return CheckResult(AGENTS_CHECK, "info", "no observe agent is registered on this hub",
-                           "add one with `hull observe agent add <id>`, then mint its token", {"agents": 0})  # fmt: skip
+                           f"add one with `hull observe agent add <id>`{then}", {"agents": 0})  # fmt: skip
     live = {agent_id for _, agent_id in tokens.live_digests(ctx.db)}
     states = state.all_states(ctx.db)
     silent_s = ctx.settings.observe.agent_silent_s
@@ -80,6 +87,11 @@ def check_agents(ctx: CheckContext) -> CheckResult | None:
         return CheckResult(AGENTS_CHECK, "warn",
                            f"{len(silent)} observe agent(s) silent for over {silent_s} s: {', '.join(silent)}",
                            "check the agent host and its Alloy; its token may have been revoked", data)  # fmt: skip
+    if (no_token or never) and not RECEIVER_READY:
+        waiting = no_token + never
+        return CheckResult(AGENTS_CHECK, "info", f"{len(waiting)} observe agent(s) waiting for the push receiver",
+                           "nothing to do yet: the push receiver is not available in this build; a later build "
+                           "lets you mint their tokens", data)  # fmt: skip
     if no_token or never:
         parts = ([f"without a token: {', '.join(no_token)}"] if no_token else []) + (
             [f"never pushed: {', '.join(never)}"] if never else [])  # fmt: skip
@@ -108,8 +120,8 @@ def check_ingest(ctx: CheckContext) -> CheckResult | None:
 def check_push(ctx: CheckContext) -> CheckResult | None:
     """On a spoke: warn when the hub URL or the push token is missing.
 
-    Until this build can store and use a push token (``RECEIVER_READY``), a missing token is only reported (info):
-    nothing could store it yet.
+    Until this build can store and use a push token (``RECEIVER_READY``), nothing is a warning: a missing hub URL
+    is only reported (info) and a missing token is not mentioned, since no hub can mint one yet.
     """
     if _role(ctx) != "spoke":
         return None
@@ -120,6 +132,9 @@ def check_push(ctx: CheckContext) -> CheckResult | None:
     if not missing and not token:
         return CheckResult(PUSH_CHECK, "info", "this spoke has a hub URL; pushing to the hub comes in a later build",
                            "nothing to do yet: a build with the push receiver will ask for the push token", data)  # fmt: skip
+    if missing and not RECEIVER_READY:
+        return CheckResult(PUSH_CHECK, "info", "this spoke has no hub URL; pushing to the hub comes in a later build",
+                           "set it with `hull federation role spoke --hub-url <url>`", data)  # fmt: skip
     if missing:
         return CheckResult(PUSH_CHECK, "warn", f"this spoke cannot push to its hub: no {' and no '.join(missing)}",
                            "set federation.hub_url and store the token the hub minted for this site "

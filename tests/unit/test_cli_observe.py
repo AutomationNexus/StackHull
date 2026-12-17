@@ -79,6 +79,11 @@ def test_federation_status_shows_role_hub_url_and_push_state(cli, capsys):
     assert run_with(cli, fake, "federation", "status") == 0
     out = capsys.readouterr().out
     assert "role: spoke" in out and "hub url: https://hub.example.com" in out and "push token is unset" in out
+    assert "next: nothing to do" in out  # no receiver yet: no token advice
+    fake = Fake({("GET", "/api/settings/site"): [jdoc({"values": {"id": "node-b", "name": None}})],
+                 ("GET", "/api/observe/push"): [jdoc({**push, "receiver_ready": True})]})  # fmt: skip
+    assert run_with(cli, fake, "federation", "status") == 0
+    assert "next: store the push token" in capsys.readouterr().out
 
 
 def test_federation_role_spoke_with_hub_url(cli, capsys):
@@ -87,4 +92,5 @@ def test_federation_role_spoke_with_hub_url(cli, capsys):
                                                                         "hub_url": "https://hub.example.com"}})]})  # fmt: skip
     assert run_with(cli, fake, "federation", "role", "spoke", "--hub-url", "https://hub.example.com") == 0
     assert _bodies(fake, "PUT") == [("/api/settings/federation", {"role": "spoke", "hub_url": "https://hub.example.com"})]
+    assert "mint" not in capsys.readouterr().out  # no receiver yet: nothing to mint
     assert run_with(cli, Fake({}), "federation", "role", "hub", "--hub-url", "https://hub.example.com") == 2

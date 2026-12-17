@@ -25,7 +25,7 @@ def _next_step(push: dict[str, Any]) -> str:
     if role == "spoke":
         if not push.get("hub_url"):
             return "set this site's hub with `hull federation role spoke --hub-url <url>`"
-        if not push.get("token_present") and observe_checks.RECEIVER_READY:
+        if not push.get("token_present") and push.get("receiver_ready", observe_checks.RECEIVER_READY):
             return "store the push token the hub minted for this site (secret observe-push-token)"
         return "nothing to do"
     return "set a role with `hull federation role hub` (or spoke)"
@@ -67,10 +67,13 @@ def _role(client: LocalClient, a: Any) -> int:
         return 0
     out = client.put(FED, patch)["values"]
     say(f"federation role set to {out['role']}" + (f", hub {out['hub_url']}" if out.get("hub_url") else ""))
+    ready = observe_checks.RECEIVER_READY
     if a.role == "spoke":
-        say("next: on the hub, `hull observe agent add <id> --kind site`, then mint its push token")
+        say("next: on the hub, `hull observe agent add <id> --kind site`, then mint its push token" if ready else
+            "next: on the hub, `hull observe agent add <id> --kind site`; pushing comes in a later build")
     elif a.role == "hub":
-        say("next: add an agent with `hull observe agent add <id>`, then mint its token")
+        say("next: add an agent with `hull observe agent add <id>`, then mint its token" if ready else
+            "next: add an agent with `hull observe agent add <id>`; tokens and pushes come in a later build")
     return 0
 
 

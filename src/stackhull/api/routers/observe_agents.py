@@ -12,7 +12,8 @@ fresh password confirmation from a panel session (the local token, the CLI, pass
 Activity rows carry ids only.
 
 Adding an agent and minting a token are hub-only: only a hub accepts pushes, so a token minted anywhere else
-could never be used. Listing, changing, removing and revoking work in every role, so a leftover can always be
+could never be used. Minting is also refused until this build has the push receiver
+(``core.observe_checks.RECEIVER_READY``): no live bearer token exists before anything accepts it. Listing, changing, removing and revoking work in every role, so a leftover can always be
 cleaned up.
 """
 
@@ -26,7 +27,7 @@ from pydantic import BaseModel, ValidationError
 from stackhull.api.auth import require_recent_reauth
 from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode
-from stackhull.core import activity
+from stackhull.core import activity, observe_checks
 from stackhull.core.settings import ObserveAgent
 from stackhull.observe import registry, state, tokens
 
@@ -36,6 +37,7 @@ SENSITIVE = {"x-sensitive": True}  # the route walk checks this against require_
 ACTOR = "operator"
 PUSH_SECRET = "observe-push-token"  # a spoke's push token (core.observe_checks names it too)
 NOT_HUB = "only a hub registers observe agents; set the federation role to hub first"
+NO_RECEIVER = "the push receiver is not available in this build yet"
 
 
 class AgentToken(BaseModel):
@@ -88,6 +90,7 @@ class PushStatus(BaseModel):
     hub_url: str | None = None
     push_logs: bool
     token_present: bool  # whether ``secrets/observe-push-token`` exists; the value itself is never read back
+    receiver_ready: bool  # whether this build has the push receiver; until then no token is minted or used
 
 
 def _hub(rt: Any) -> None:
@@ -121,7 +124,8 @@ def push_status(rt: Runtime) -> PushStatus:
     """Report this install's push side (a spoke pushes to ``hub_url`` with its stored token)."""
     fed = rt.settings.federation
     return PushStatus(role=fed.role, hub_url=fed.hub_url, push_logs=fed.push_logs,
-                      token_present=rt.secrets.exists(PUSH_SECRET))  # fmt: skip
+                      token_present=rt.secrets.exists(PUSH_SECRET),
+                      receiver_ready=observe_checks.RECEIVER_READY)  # fmt: skip
 
 
 @router.get("/observe/agents", response_model=list[AgentRow])
@@ -189,8 +193,11 @@ def mint_agent_token(agent_id: str, rt: Runtime, response: Response) -> MintedAg
     """Mint a push token after a fresh password confirmation (hub only) and return it, the only time it is shown.
 
     The agent's other tokens stay live, so a rotation mints, re-points the agent, then revokes the old one.
+    Refused (409) until this build has the push receiver: a live token nothing accepts would only be a liability.
     """
     _hub(rt)
+    if not observe_checks.RECEIVER_READY:
+        raise ApiError(ErrorCode.CONFLICT, NO_RECEIVER)
     agent_id = _agent(rt, agent_id).id
     try:
         minted = tokens.mint(rt.db, agent_id)
