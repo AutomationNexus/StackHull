@@ -509,6 +509,10 @@ def _base_url(value: str, *, https_only: bool = False) -> str:
     """
     text = value.strip()
     kind = "an https://" if https_only else "an http:// or https://"
+    # ``urlsplit`` silently drops tab, CR and LF before it reads the host, so a control character would pass
+    # the host check yet stay in the stored value; refuse every control character up front.
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
+        raise ValueError(f"must be {kind} URL with no control characters")
     try:
         parts = urlsplit(text)
         _ = parts.port  # accessing it validates the port (ValueError on a bad or out-of-range one)

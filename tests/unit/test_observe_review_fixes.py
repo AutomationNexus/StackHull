@@ -83,7 +83,8 @@ def test_listeners_run_after_the_outer_commit_only(store):
 
 @pytest.mark.parametrize("url", ["https://hub\\evil.example.com", "https://hub.example.com\\", "https://hub example.com",
                                  "https://hub_x.example.com", "https://[2001:db8::1%25eth0]", "https://-hub.example.com",
-                                 "https://hub..example.com"])  # fmt: skip
+                                 "https://hub..example.com", "https://hub.exa\nmple.com", "https://h\tub.example.com",
+                                 "https://hub.ex\rample.com","https://hub.exa\x7fmple.com"])  # fmt: skip
 def test_push_urls_refuse_odd_host_characters_and_say_https(url):
     with pytest.raises(ValidationError) as exc:
         FederationSettings(role="spoke", hub_url=url)
