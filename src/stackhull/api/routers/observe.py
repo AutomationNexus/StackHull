@@ -24,6 +24,7 @@ import logging
 import re
 import socket
 import ssl
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -228,6 +229,53 @@ def _read_bounded(response: Any, end: float) -> bytes:
     return b"".join(chunks)
 
 
+class _HttpHandler(urllib.request.HTTPHandler):
+    """``HTTPHandler`` that keeps each connection it opens, so a passed deadline can close its socket."""
+
+    def __init__(self, conns: list[Any]) -> None:
+        super().__init__()
+        self._conns = conns
+
+    def http_open(self, req: Any) -> Any:
+        def make(host: str, **kw: Any) -> Any:
+            conn = http.client.HTTPConnection(host, **kw)
+            self._conns.append(conn)
+            return conn
+
+        return self.do_open(make, req)
+
+
+class _HttpsHandler(urllib.request.HTTPSHandler):
+    """``HTTPSHandler`` that keeps each connection it opens (see ``_HttpHandler``)."""
+
+    def __init__(self, conns: list[Any], context: ssl.SSLContext) -> None:
+        super().__init__(context=context)
+        self._conns, self._ctx = conns, context
+
+    def https_open(self, req: Any) -> Any:
+        def make(host: str, **kw: Any) -> Any:
+            conn = http.client.HTTPSConnection(host, **kw)
+            self._conns.append(conn)
+            return conn
+
+        return self.do_open(make, req, context=self._ctx)
+
+
+def _abort(conns: list[Any]) -> None:
+    """Close the probe's sockets so a worker still waiting on the status line or a header returns at once."""
+    for conn in conns:
+        sock = getattr(conn, "sock", None)
+        try:
+            if sock is not None:
+                sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        try:
+            conn.close()
+        except Exception:  # noqa: S110 - best effort; the worker is a daemon thread either way
+            pass
+
+
 def _http_get(url: str, headers: dict[str, str], verify: bool) -> tuple[int, bytes]:
     """GET ``url`` once and return the status and at most ``PROBE_READ_MAX`` bytes, all within ``PROBE_DEADLINE_S``.
 
@@ -235,17 +283,39 @@ def _http_get(url: str, headers: dict[str, str], verify: bool) -> tuple[int, byt
     proxy) and no redirect is followed. An HTTP error status is returned, not raised; anything else that fails
     raises, a passed deadline as ``TimeoutError``. The credential only ever travels in ``headers``, so no
     exception message can carry it.
+
+    The request runs in a daemon thread joined with what is left of the deadline: a socket timeout bounds one
+    read only, so a target that sends its status line or headers a byte at a time would otherwise hold the probe
+    as long as it likes. When the deadline passes first, the probe's sockets are closed and ``TimeoutError`` raised.
     """
     end = _clock() + PROBE_DEADLINE_S
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect(),
-                                         urllib.request.HTTPSHandler(context=_tls_context(verify)))  # fmt: skip
+    conns: list[Any] = []
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect(), _HttpHandler(conns),
+                                         _HttpsHandler(conns, _tls_context(verify)))  # fmt: skip
     request = urllib.request.Request(url, method="GET", headers=headers)
-    try:
-        with opener.open(request, timeout=_left(end)) as response:
-            return getattr(response, "status", 200), _read_bounded(response, end)
-    except urllib.error.HTTPError as exc:
-        exc.close()
-        return exc.code, b""
+    box: dict[str, Any] = {}
+
+    def fetch() -> None:
+        try:
+            try:
+                with opener.open(request, timeout=_left(end)) as response:
+                    conns.append(response)  # the body's socket: the connection hands it over to the response
+                    box["result"] = (getattr(response, "status", 200), _read_bounded(response, end))
+            except urllib.error.HTTPError as exc:
+                exc.close()
+                box["result"] = (exc.code, b"")
+        except BaseException as exc:  # handed to the caller below
+            box["error"] = exc
+
+    worker = threading.Thread(target=fetch, name="observe-probe", daemon=True)
+    worker.start()
+    worker.join(max(0.0, end - _clock()))
+    if worker.is_alive():
+        _abort(conns)
+        raise TimeoutError("the probe deadline passed")
+    if "error" in box:
+        raise box["error"]
+    return box["result"]
 
 
 def _offline(rt: Any, target: Any) -> str | None:

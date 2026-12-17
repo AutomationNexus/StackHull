@@ -9,6 +9,8 @@ import base64
 import json
 import socket
 import ssl
+import threading
+import time
 import urllib.error
 
 import pytest
@@ -300,3 +302,36 @@ def test_http_get_refuses_redirects_skips_env_proxies_and_bounds_the_read(monkey
     assert len(proxies) == 1 and proxies[0].proxies == {}  # the environment's proxy is never used
     assert any(isinstance(h, obs_router._NoRedirect) for h in seen["handlers"])
     assert obs_router._NoRedirect().redirect_request(None, None, 302, "", {}, "http://203.0.113.9/") is None
+
+
+def test_a_status_line_sent_a_byte_at_a_time_stops_at_the_overall_deadline(monkeypatch):
+    """Every byte arrives within the socket timeout, but the whole answer never does: the deadline still holds."""
+    monkeypatch.setattr(obs_router, "PROBE_DEADLINE_S", 1.0)
+    monkeypatch.setattr(obs_router, "PROBE_TIMEOUT_S", 0.5)
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    stop = threading.Event()
+
+    def drip():
+        conn, _ = server.accept()
+        with conn:
+            conn.recv(4096)
+            for byte in b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nX-Slow: " + b"x" * 200:
+                if stop.is_set():
+                    return
+                try:
+                    conn.sendall(bytes([byte]))
+                except OSError:  # the probe closed its socket: what the deadline is for
+                    return
+                time.sleep(0.2)  # well inside the 0.5 s socket timeout
+
+    threading.Thread(target=drip, daemon=True).start()
+    started = time.monotonic()
+    try:
+        with pytest.raises(TimeoutError):
+            obs_router._http_get(f"http://127.0.0.1:{server.getsockname()[1]}/metrics", {}, True)
+        assert time.monotonic() - started < 3.0
+    finally:
+        stop.set()
+        server.close()
