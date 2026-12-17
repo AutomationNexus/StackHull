@@ -35,13 +35,17 @@ config`` (shipped as ``/bin/promtool`` in the ``prom/prometheus`` image), run in
 all changed targets together. Only when it refuses does the sync look closer: with every change undone it runs
 again, and when the config then passes, the changed targets are tried one at a time (one target alone needs no
 extra run) and each refused one gets its old bytes back. When the config fails without the changes too, something
-else broke it: the changes are kept (the Python-side check, ``observe_scrape_ok``, passed them). When promtool cannot
-run (Prometheus is stopped, or the exec failed) the Python-side check is the only guard.
+else broke it: the changes are kept (the Python-side check, ``observe_scrape_ok``, passed them), but Prometheus is
+not restarted into that config: the restart stays pending until promtool accepts it. When promtool cannot run
+(Prometheus is stopped, or the exec failed) the Python-side check is the only guard. A change left without a verdict
+(promtool stopped answering, or no time for one more run; the closer look always checks at least one change) goes
+back to the bytes the sync found and asks for a retry, at most ``DEFER_MAX`` syncs in a row.
 
 A target whose files were written but not yet accepted is listed in ``stacks/prometheus/.observe-sync.json``
 (``unverified``) BEFORE the first byte is written and taken off only once promtool accepted it (or could not run):
 a sync cut off between the write and the check, or one that kept a target in a config broken elsewhere, leaves it
 listed, so the next sync checks it again instead of reading equal bytes as "unchanged", and removes it if refused.
+A changed scrape file also marks the restart pending there before the write, so the recheck still restarts.
 
 Prometheus has no reload endpoint and re-reads a ``password_file``/``credentials_file`` at every scrape, so it
 restarts only when a scrape file (``.yml``) changed: a rotated credential alone is picked up without one. A restart
@@ -92,10 +96,16 @@ STATE_FILE = ".observe-sync.json"  # in stacks/prometheus/, outside files/: neve
 RETRY_S = 60.0  # a skipped section or a deferred restart asks for one more links sync about this much later
 RETRY_SCHEDULE = "observe.sync_retry"
 RETRY_TICK_S = 30
+DEFER_MAX = 5  # consecutive syncs that left changes unchecked (promtool slow or silent) before retries stop
 _FILE = re.compile(r"observe_([a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?)\.(?:yml|cred)")
 _clock = time.monotonic  # a seam for the tests
 _retry_lock = threading.Lock()
-_retry_at: list[float | None] = [None]  # monotonic time a retry is due; process memory (a restart runs a sync anyway)
+# The monotonic time a retry is due. Process memory only: the daemon's scheduler acts on it. A links sync run
+# inline by a short-lived process (a CLI fallback) loses its request when the process exits; queueing a links sync
+# from inside a links sync instead would run it at once and loop while a long lock holder keeps a section busy. What
+# a lost request leaves is still on disk (the state file) and the next links sync (startup, nightly, any settings
+# or app change) finishes it.
+_retry_at: list[float | None] = [None]
 
 secret_name = observe_secret_name  # the SecretStore name of a target's credential
 
@@ -161,32 +171,34 @@ def _state_path(rt: Any) -> Any:
 
 
 def _state(rt: Any) -> dict[str, Any]:
-    """Return ``{"unverified": set of ids, "restart": bool}``; a missing or unreadable file is the empty state."""
+    """Return ``{"unverified": set of ids, "restart": bool, "deferrals": int}``; missing or unreadable is empty."""
     path = _state_path(rt)
     try:
         if path.is_symlink():
             raise ValueError("a symlink")
         data = json.loads(path.read_text(encoding="utf-8"))
         ids = {i for i in data.get("unverified", []) if isinstance(i, str) and _FILE.fullmatch(f"observe_{i}.yml")}
-        return {"unverified": ids, "restart": data.get("restart") is True}
+        deferrals = data.get("deferrals", 0)
+        deferrals = deferrals if isinstance(deferrals, int) and not isinstance(deferrals, bool) and deferrals > 0 else 0
+        return {"unverified": ids, "restart": data.get("restart") is True, "deferrals": deferrals}
     except FileNotFoundError:
-        return {"unverified": set(), "restart": False}
+        return {"unverified": set(), "restart": False, "deferrals": 0}
     except (OSError, ValueError, AttributeError) as exc:
         log.warning("observe sync state not read (%s): every target is checked again", type(exc).__name__)
-        return {"unverified": set(), "restart": False, "recheck": True}
+        return {"unverified": set(), "restart": False, "deferrals": 0, "recheck": True}
 
 
-def _save_state(rt: Any, unverified: set[str], restart: bool) -> None:
+def _save_state(rt: Any, unverified: set[str], restart: bool, deferrals: int = 0) -> None:
     """Write the state file (0600, atomic), or remove it when there is nothing to remember."""
     from stackhull.core.atomic import atomic_write
 
     path = _state_path(rt)
-    if not unverified and not restart:
+    if not unverified and not restart and not deferrals:
         if path.is_file() and not path.is_symlink():
             path.unlink()
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = {"unverified": sorted(unverified), "restart": restart}
+    data = {"unverified": sorted(unverified), "restart": restart, "deferrals": deferrals}
     atomic_write(path, (json.dumps(data, sort_keys=True) + "\n").encode(), 0o600)
 
 
@@ -336,16 +348,24 @@ def _promtool_timeout(ctx: Any) -> int:
     return max(1, min(PROMTOOL_TIMEOUT_S, int(ctx.remaining())))
 
 
-def _judge(rt: Any, ctx: Any, changes: list[_Change]) -> tuple[set[str], set[str], bool]:
+def _put_back(ctx: Any, changes: list[_Change]) -> set[str]:
+    """Return ``changes`` to the bytes they had when this sync began (no verdict on them yet); return their ids."""
+    for change in changes:
+        _restore(ctx, change.id, change.was_cred, change.was_yml)
+    return {c.id for c in changes}
+
+
+def _judge(rt: Any, ctx: Any, changes: list[_Change]) -> tuple[set[str], set[str], set[str]]:
     """Check the written ``changes`` with promtool; return ``(refused, kept unverified, deferred)``.
 
-    One promtool run judges every change at once. Only a refusal looks closer (see the module notes). A refused or
-    deferred change is back at its old bytes; a change kept in a config that fails anyway is ``kept unverified``;
-    ``deferred`` says a change was undone only for lack of a verdict or of time (a retry is requested).
+    One promtool run judges every change at once. Only a refusal looks closer (see the module notes). A refused
+    change is back at its old bytes; a change kept in a config that fails anyway is ``kept unverified``; a
+    ``deferred`` change got no verdict (promtool stopped answering, or no time was left) and is back at the bytes it
+    had when the sync began. The closer look always checks at least one change, so every sync makes progress.
     """
     first = promtool_verdict(rt, _promtool_timeout(ctx))
     if first is not False:  # accepted, or promtool cannot judge now (the Python-side check is the guard)
-        return set(), set(), False
+        return set(), set(), set()
     for change in changes:
         _restore(ctx, change.id, change.old_cred, change.old_yml)
     base = promtool_verdict(rt, _promtool_timeout(ctx))
@@ -354,29 +374,29 @@ def _judge(rt: Any, ctx: Any, changes: list[_Change]) -> tuple[set[str], set[str
             _write(ctx, change.id, change.value, change.text)
         log.warning("observe scrape written for %s; the Prometheus config fails without it too",
                     ", ".join(c.id for c in changes))  # fmt: skip
-        return set(), {c.id for c in changes}, False
-    if base is None:  # promtool stopped answering: leave the old bytes, try again shortly
+        return set(), {c.id for c in changes}, set()
+    if base is None:  # promtool stopped answering: leave the bytes the sync found, try again shortly
         log.info("observe scrape changes left for a retry: promtool cannot judge now")
-        return set(), set(), True
+        return set(), set(), _put_back(ctx, changes)
     if len(changes) == 1:  # refused with it, valid without it: no extra run needed
         log.warning("observe scrape not written for %s: promtool refused the config", changes[0].id)
-        return {changes[0].id}, set(), False
+        return {changes[0].id}, set(), set()
     refused: set[str] = set()
     for index, change in enumerate(changes):
-        if ctx.remaining() < PROMTOOL_TIMEOUT_S + RESTART_MIN_S:  # no time for one more run and the restart
+        if index and ctx.remaining() < PROMTOOL_TIMEOUT_S + RESTART_MIN_S:  # no time for one more run and the restart
             log.info("observe scrape changes left for a retry: %d not checked in time", len(changes) - index)
-            return refused, set(), True
+            return refused, set(), _put_back(ctx, changes[index:])
         _write(ctx, change.id, change.value, change.text)
         verdict = promtool_verdict(rt, _promtool_timeout(ctx))
         if verdict is True:
             continue
-        _restore(ctx, change.id, change.old_cred, change.old_yml)
         if verdict is None:
             log.info("observe scrape changes left for a retry: promtool cannot judge now")
-            return refused, set(), True
+            return refused, set(), _put_back(ctx, changes[index:])
+        _restore(ctx, change.id, change.old_cred, change.old_yml)
         refused.add(change.id)
         log.warning("observe scrape not written for %s: promtool refused the config", change.id)
-    return refused, set(), False
+    return refused, set(), set()
 
 
 def sync_prometheus(rt: Any, ctx: Any) -> bool:
@@ -401,9 +421,13 @@ def sync_prometheus(rt: Any, ctx: Any) -> bool:
         if same:  # written earlier, never accepted: a refusal now removes it rather than "restoring" the same bytes
             old_cred = old_yml = None
         changes.append(_Change(target_id, value, text, (old_cred, old_yml), was))
-    deferred = False
+    kept: set[str] = set()
+    deferred: set[str] = set()
     if changes:
-        _save_state(rt, unverified | {c.id for c in changes}, state["restart"])  # before the first byte is written
+        # before the first byte is written: a sync cut off after the write leaves them listed for a recheck, and a
+        # scrape file it changed leaves the restart pending (the recheck finds equal bytes and would not restart)
+        moved = any(c.text.encode() != c.was_yml for c in changes)
+        _save_state(rt, unverified | {c.id for c in changes}, state["restart"] or moved, state["deferrals"])
         try:
             for change in changes:
                 _write(ctx, change.id, change.value, change.text)
@@ -415,25 +439,40 @@ def sync_prometheus(rt: Any, ctx: Any) -> bool:
                 except Exception as exc:
                     log.warning("observe scrape for %s not restored: %s", change.id, type(exc).__name__)
             raise
-        unverified = (unverified - {c.id for c in changes}) | kept
+        # a deferred change is back at the bytes it had: still unverified if it was so before this sync
+        unverified = (unverified - {c.id for c in changes}) | kept | (deferred & unverified)
         for change in changes:
             yml_now = ctx.files.read("stack", obs.observe_scrape_file(change.id))
             cred_now = ctx.files.read("stack", obs.observe_cred_file(change.id))
             restart = restart or yml_now != change.was_yml  # a credential alone is re-read at every scrape
             changed = changed or yml_now != change.was_yml or cred_now != change.was_cred
     restart = restart or state["restart"]
+    deferrals = state["deferrals"] + 1 if deferred else 0
+    if deferred:
+        _ask_retry(deferrals)
+    if restart and (kept or deferred & unverified):  # a config promtool refused (or never judged) is on disk
+        log.warning("Prometheus not restarted: its config holds scrape files promtool has not accepted")
+        _save_state(rt, unverified, True, deferrals)
+        return changed
     if restart and ctx.remaining() < RESTART_MIN_S:  # a restart now would get a ~1 s grace: leave it to a retry
         log.info("Prometheus restart left for a retry: too little time left in this sync")
-        _save_state(rt, unverified, True)
+        _save_state(rt, unverified, True, deferrals)
         request_retry()
         return changed
-    _save_state(rt, unverified, restart)  # a restart that fails stays pending for the next sync
+    _save_state(rt, unverified, restart, deferrals)  # a restart that fails stays pending for the next sync
     if restart:
         obs.restart_if_running(ctx)
-        _save_state(rt, unverified, False)
-    if deferred:
-        request_retry()
+        _save_state(rt, unverified, False, deferrals)
     return changed
+
+
+def _ask_retry(deferrals: int) -> None:
+    """Request a retry for changes left unchecked, unless ``DEFER_MAX`` syncs in a row already left some."""
+    if deferrals < DEFER_MAX:
+        request_retry()
+        return
+    log.warning("observe scrape changes left unchecked by %d syncs in a row (promtool slow or silent): "
+                "no more early retries; the next links sync checks them", deferrals)  # fmt: skip
 
 
 def _pve_tokens(rt: Any) -> tuple[list[Any], dict[str, str]]:

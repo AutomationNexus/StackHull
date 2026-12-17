@@ -328,3 +328,63 @@ def test_the_retry_schedule_queues_one_sync_once_due(env, monkeypatch):
     now[0] += observe_sync.RETRY_S
     monkeypatch.setattr(observe_sync, "_sync_queued", lambda rt: True)  # a queued links sync covers it
     assert observe_sync._retry(env.rt) is None and queued == ["system"] and not observe_sync.retry_pending()
+
+
+def test_a_config_promtool_refuses_anyway_never_restarts_prometheus(env):
+    script(env, 1, 1, 0)  # broken with and without the new target, then fixed elsewhere and accepted
+    env.observe(NODE)
+    sync(env.ctx())
+    assert files(env) == ["observe_web-1.yml"] and env.docker_restarts() == []  # never into a refused config
+    assert observe_sync._state(env.rt)["restart"] is True  # pending until promtool accepts it
+    sync(env.ctx())
+    assert env.docker_restarts() == ["hull-prometheus"] and observe_sync._state(env.rt)["restart"] is False
+
+
+def test_a_sync_cut_off_before_its_restart_restarts_once_the_recheck_accepts(env, monkeypatch):
+    env.observe(NODE)
+
+    def die(*_a, **_kw):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(observe_sync, "_judge", die)
+    monkeypatch.setattr(observe_sync, "_restore", lambda *a, **kw: None)
+    with pytest.raises(KeyboardInterrupt):
+        sync(env.ctx())
+    monkeypatch.undo()
+    assert env.docker_restarts() == []
+    script(env, 0)  # the same bytes on disk now: accepted, and the restart the cut-off sync owed is done
+    sync(env.ctx())
+    assert env.docker_restarts() == ["hull-prometheus"] and observe_sync.unverified_ids(env.rt) == set()
+
+
+def test_a_closer_look_short_of_time_still_checks_one_change_and_asks_for_a_retry(env, monkeypatch):
+    monkeypatch.setattr(observe_sync, "PROMTOOL_TIMEOUT_S", 10_000)  # never time for "one more" run
+    env.observe(NODE, BEARER)
+    env.rt.secrets.set("observe-target-web-2", TOKEN, kind="api_key")
+    script(env, 1, 0, 0)  # refused together, fine without both, fine with web-1 (web-2 is left for later)
+    sync(env.ctx())
+    assert files(env) == ["observe_web-1.yml"] and observe_sync.retry_pending()
+    assert observe_sync._state(env.rt)["deferrals"] == 1
+
+
+def test_a_target_left_without_a_verdict_keeps_the_bytes_the_sync_found(env):
+    script(env, 1, 1, 1, 127)  # kept in a broken config; then refused, and promtool stops answering
+    env.observe(NODE)
+    sync(env.ctx())
+    before = (env.scrape_dir / "observe_web-1.yml").read_bytes()
+    sync(env.ctx())
+    assert (env.scrape_dir / "observe_web-1.yml").read_bytes() == before  # not removed: it was never judged
+    assert observe_sync.unverified_ids(env.rt) == {"web-1"} and observe_sync.retry_pending()
+    assert env.docker_restarts() == []
+
+
+def test_retries_stop_after_too_many_syncs_in_a_row_left_changes_unchecked(env, caplog):
+    observe_sync._save_state(env.rt, set(), False, observe_sync.DEFER_MAX - 1)
+    script(env, 1, 127, 0)  # refused, then no verdict (deferred); later accepted
+    env.observe(NODE)
+    with caplog.at_level(logging.WARNING):
+        sync(env.ctx())
+    assert files(env) == [] and not observe_sync.retry_pending() and "in a row" in caplog.text
+    assert observe_sync._state(env.rt)["deferrals"] == observe_sync.DEFER_MAX
+    sync(env.ctx())  # the next links sync checks it; a sync with a verdict resets the count
+    assert files(env) == ["observe_web-1.yml"] and not observe_sync._state_path(env.rt).exists()
