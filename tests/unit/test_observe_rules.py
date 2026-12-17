@@ -1,0 +1,162 @@
+"""The observe alert rules Grafana provisions: PromQL, ``for``, the alert opt-out, the delete file."""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+import yaml
+
+import stackhull.links.observe as obs
+from stackhull.core import naming
+
+FS = 'fstype=~"ext2|ext3|ext4|xfs|btrfs|zfs|f2fs",hull_target!="",hull_alert!="off"'
+ON = 'hull_target!="",hull_alert!="off"'
+# uid -> (PromQL, for, severity, noDataState) with the default 60 s interval and three scraped targets
+EXPECTED = {
+    "hull-obs-target-down": (f"up{{{ON}}} == bool 0", "3m", "warning", "OK"),
+    "hull-obs-not-scraped": (f"count(up{{{ON}}}) < bool 3", "3m", "critical", "Alerting"),
+    "hull-obs-fs-full": (
+        f"100 * (1 - node_filesystem_avail_bytes{{{FS}}} / (node_filesystem_size_bytes{{{FS}}} > 0)) > 85", "10m",
+        "warning", "OK"),
+    "hull-obs-pve-storage-full": (
+        f'100 * pve_disk_usage_bytes{{id=~"storage/.+",{ON}}} / (pve_disk_size_bytes{{id=~"storage/.+",{ON}}} > 0) > 85',
+        "10m", "warning", "OK"),
+    "hull-obs-memory-pressure": (
+        f"100 * (1 - node_memory_MemAvailable_bytes{{{ON}}} / node_memory_MemTotal_bytes{{{ON}}}) > 90", "15m",
+        "warning", "OK"),
+    "hull-obs-systemd-failed": (f'node_systemd_unit_state{{state="failed",{ON}}} == 1', "5m", "warning", "OK"),
+    "hull-obs-guest-stopped": (
+        f'(pve_up{{id=~"(qemu|lxc)/.+",{ON}}} == bool 0) * on(id, instance) (pve_onboot_status{{{ON}}} == bool 1)',
+        "5m", "warning", "OK"),
+    "hull-obs-pve-node-down": (f'pve_up{{id=~"node/.+",{ON}}} == bool 0', "3m", "critical", "OK"),
+}  # fmt: skip
+
+
+def _rules(text: str) -> dict[str, dict]:
+    (group,) = yaml.safe_load(text)["groups"]
+    return {rule["uid"]: rule for rule in group["rules"]}
+
+
+@pytest.fixture(scope="module")
+def text() -> str:
+    return obs.observe_rules(obs.target_down_for([60, 60, 60]), 3)
+
+
+def test_the_rule_promql_for_severity_and_no_data_are_pinned(text):
+    rules = _rules(text)
+    assert list(rules) == list(EXPECTED)
+    for uid, (expr, wait, severity, no_data) in EXPECTED.items():
+        rule = rules[uid]
+        assert rule["data"][0]["model"]["expr"] == expr, uid
+        assert (rule["for"], rule["labels"]["severity"], rule["noDataState"]) == (wait, severity, no_data), uid
+        assert rule["execErrState"] == "Alerting" and rule["labels"]["component"] == "observe", uid
+
+
+def test_every_rule_has_a_for_and_a_unique_grafana_sized_uid(text):
+    rules = _rules(text)
+    for uid, rule in rules.items():
+        assert re.fullmatch(r"\d+[ms]", rule["for"]), uid
+        assert uid.startswith(f"{naming.TAG}-obs-") and len(uid) <= 40, uid
+    assert set(rules) == set(obs.RULE_UIDS)
+    assert len({r["title"] for r in rules.values()}) == len(rules)
+
+
+def test_every_selector_reads_observe_targets_and_skips_the_ones_with_alerts_off(text):
+    for uid, rule in _rules(text).items():
+        selectors = re.findall(r"\{([^}]*)\}", rule["data"][0]["model"]["expr"])
+        assert selectors, uid
+        assert all('hull_alert!="off"' in s and 'hull_target!=""' in s for s in selectors), uid
+        # every metric name is followed by its selector: no bare metric reads a series with alerts off
+        outside = re.sub(r"\{[^}]*\}", "{}", rule["data"][0]["model"]["expr"])
+        names = re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\b(\{?)", outside)
+        bare = {n for n, brace in names if not brace} - {"bool", "on", "id", "instance", "count"}
+        assert not bare, (uid, bare)
+
+
+def test_the_rule_shape_is_query_reduce_threshold(text):
+    (group,) = yaml.safe_load(text)["groups"]
+    assert (group["orgId"], group["name"], group["folder"], group["interval"]) == (1, "observe", "Stackhull alerts", "1m")
+    for uid, rule in _rules(text).items():
+        a, b, c = rule["data"]
+        assert rule["condition"] == "C"
+        assert (a["refId"], a["relativeTimeRange"], a["model"]["instant"]) == ("A", {"from": 600, "to": 0}, True)
+        assert (b["model"]["type"], b["model"]["expression"], b["model"]["reducer"]) == ("reduce", "A", "last")
+        assert (c["model"]["type"], c["model"]["expression"]) == ("threshold", "B")
+        assert c["model"]["conditions"] == [{"evaluator": {"type": "gt", "params": [0]}}], uid
+
+
+def test_only_the_provisioned_prometheus_and_grafana_expressions_are_data_sources(text):
+    data = yaml.safe_load(text)
+    uids = {d["datasourceUid"] for g in data["groups"] for r in g["rules"] for d in r["data"]}
+    assert uids == {naming.grafana_uid("prometheus"), "__expr__"}
+    found = set(re.findall(r"(?:datasourceUid|uid): (\S+)", text)) - set(obs.RULE_UIDS)
+    assert found == {"hull-prometheus", "__expr__"}
+
+
+def test_no_rule_names_a_receiver_so_the_default_policy_routes_them(text):
+    assert "notification_settings" not in text and "receiver" not in text and "contactPoints" not in text
+    assert "policies" not in yaml.safe_load(text)
+
+
+@pytest.mark.parametrize("build", [lambda: obs.observe_rules("3m", 1), lambda: obs.observe_rules("3m", 0),
+                                   obs.observe_rules_delete])
+def test_the_files_hold_no_jinja_opener_and_read_back(build):
+    text = build()
+    assert not any(opener in text for opener in ("{{", "{%", "{#"))
+    assert text.startswith("# Managed by Stackhull") and obs.observe_rules_ok(text)
+
+
+@pytest.mark.parametrize(("intervals", "expected"), [
+    ([], "3m"), ([60], "3m"), ([15, 30], "3m"), ([60, 120], "6m"), ([61], "183s"), ([3600], "180m")])
+def test_target_down_waits_three_intervals_and_three_minutes_at_the_least(intervals, expected):
+    assert obs.target_down_for(intervals) == expected
+
+
+@pytest.mark.parametrize("bad", [[0], [14], [3601], [True], ["60"]])
+def test_target_down_refuses_an_interval_settings_would_refuse(bad):
+    with pytest.raises(ValueError):
+        obs.target_down_for(bad)
+
+
+def test_the_dead_man_counts_the_scraped_targets_with_alerts_on_and_goes_with_none():
+    rules = _rules(obs.observe_rules("6m", 5))
+    assert rules["hull-obs-not-scraped"]["data"][0]["model"]["expr"].endswith("< bool 5")
+    assert rules["hull-obs-target-down"]["for"] == rules["hull-obs-not-scraped"]["for"] == "6m"
+    data = yaml.safe_load(obs.observe_rules("3m", 0))
+    # every target has alerts off: no dead man, and an older one (with a higher count) is deleted by uid
+    assert "hull-obs-not-scraped" not in _rules(obs.observe_rules("3m", 0))
+    assert data["deleteRules"] == [{"orgId": 1, "uid": "hull-obs-not-scraped"}]
+
+
+def test_the_delete_file_deletes_every_observe_rule_by_uid_and_nothing_else():
+    data = yaml.safe_load(obs.observe_rules_delete())
+    assert data == {"apiVersion": 1, "deleteRules": [{"orgId": 1, "uid": uid} for uid in obs.RULE_UIDS]}
+    assert len(obs.RULE_UIDS) == 8
+
+
+@pytest.mark.parametrize("bad", [("3", 1), ("3m", -1), ("3m", True), ("3m\nx: 1", 1)])
+def test_the_builder_refuses_a_bad_duration_or_count(bad):
+    with pytest.raises(ValueError):
+        obs.observe_rules(*bad)
+
+
+def _tamper(text: str, fn) -> str:
+    data = yaml.safe_load(text)
+    fn(data)
+    return yaml.safe_dump(data)
+
+
+@pytest.mark.parametrize("change", [
+    lambda d: d["groups"][0]["rules"][0].pop("for"),
+    lambda d: d["groups"][0]["rules"][0].update(uid="other"),
+    lambda d: d["groups"][0]["rules"][0]["data"][0].update(datasourceUid="hull-loki"),
+    lambda d: d["groups"][0]["rules"][0].update(notification_settings={"receiver": "x"}),
+    lambda d: d["groups"][0].update(folder="General"),
+    lambda d: d.update(policies=[]),
+    lambda d: d.update(deleteRules=[{"orgId": 1, "uid": "someone-elses"}]),
+])
+def test_the_read_back_check_refuses_a_file_the_builder_never_writes(text, change):
+    assert obs.observe_rules_ok(text)
+    assert not obs.observe_rules_ok(_tamper(text, change))
+    assert not obs.observe_rules_ok("groups: [")
