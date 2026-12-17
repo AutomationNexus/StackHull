@@ -481,6 +481,25 @@ class SiteSettings(_Group):
         return self
 
 
+_URL_HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)*\.?")
+
+
+def _url_host_ok(host: str, netloc: str) -> bool:
+    """Say whether a URL's host is a DNS name or an IP address (a bracketed one for IPv6) and nothing else.
+
+    ``urlsplit`` keeps a backslash, a space or other odd characters in the host, and other URL parsers read such
+    a host differently (a backslash as a path separator), so the bearer would go elsewhere; refuse them.
+    """
+    if any(ch in netloc for ch in "\\ \t%"):
+        return False
+    if netloc.startswith("["):
+        try:
+            return ipaddress.ip_address(host).version == 6
+        except ValueError:
+            return False
+    return len(host) <= 253 and _URL_HOST.fullmatch(host) is not None
+
+
 def _base_url(value: str, *, https_only: bool = False) -> str:
     """Validate a StackHull base URL: http(s), a host, an optional port, and nothing else.
 
@@ -489,13 +508,14 @@ def _base_url(value: str, *, https_only: bool = False) -> str:
     travels to must never send it in the clear.
     """
     text = value.strip()
+    kind = "an https://" if https_only else "an http:// or https://"
     try:
         parts = urlsplit(text)
         _ = parts.port  # accessing it validates the port (ValueError on a bad or out-of-range one)
     except ValueError:
-        raise ValueError("must be a valid http:// or https:// URL") from None
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise ValueError("must be an http:// or https:// URL with a host")
+        raise ValueError(f"must be {kind} URL") from None
+    if parts.scheme not in ("http", "https") or not parts.hostname or not _url_host_ok(parts.hostname, parts.netloc):
+        raise ValueError(f"must be {kind} URL with a valid host name or IP address")
     if https_only and parts.scheme != "https":
         raise ValueError("must be an https:// URL (a push token is never sent over plain http)")
     if parts.username is not None or parts.password is not None:
@@ -998,6 +1018,29 @@ CAPS: dict[str, dict[str, int]] = {"auth": AUTH_CAPS}
 
 
 _OBSERVE_DROPPED: set[str] = set()  # the agent ids a load already warned about
+_HUB_URL_DROPPED: set[str] = set()  # whether a load already warned about the stored hub URL
+
+
+def _loadable_federation(values: dict[str, Any]) -> dict[str, Any]:
+    """Drop, on load only, a stored ``hub_url`` the current rules refuse; a write still validates strictly.
+
+    A hub URL stored before a rule tightened would otherwise make every settings load fail. The spoke then has no
+    hub (the doctor says so) until the operator sets it again. The log line never carries the value.
+    """
+    url = values.get("hub_url")
+    if url is None:
+        return values
+    try:
+        if not isinstance(url, str):
+            raise ValueError("not a string")
+        _base_url(url, https_only=True)
+    except ValueError:
+        if "hub_url" not in _HUB_URL_DROPPED:  # settings load on every access: say it once per process
+            _HUB_URL_DROPPED.add("hub_url")
+            log.warning("settings group federation: dropping the stored hub_url: the current rules refuse it; "
+                        "set it again")  # fmt: skip
+        return {**values, "hub_url": None}
+    return values
 
 
 def _loadable_observe(values: dict[str, Any]) -> dict[str, Any]:
@@ -1072,6 +1115,8 @@ class SettingsStore:
                 values[k] = cap
         if group == "observe":
             values = _loadable_observe(values)
+        elif group == "federation":
+            values = _loadable_federation(values)
         return model.model_validate(values)
 
     def load(self) -> Settings:

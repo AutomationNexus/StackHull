@@ -79,3 +79,40 @@ def test_listeners_run_after_the_outer_commit_only(store):
         store.update("observe", {"agent_silent_s": 300}, actor="operator")
         assert seen == []
     assert seen == [("observe", ["agent_silent_s"], False)]
+
+
+@pytest.mark.parametrize("url", ["https://hub\\evil.example.com", "https://hub.example.com\\", "https://hub example.com",
+                                 "https://hub_x.example.com", "https://[2001:db8::1%25eth0]", "https://-hub.example.com",
+                                 "https://hub..example.com"])  # fmt: skip
+def test_push_urls_refuse_odd_host_characters_and_say_https(url):
+    with pytest.raises(ValidationError) as exc:
+        FederationSettings(role="spoke", hub_url=url)
+    assert "must be an https:// URL" in str(exc.value) and "http:// or" not in str(exc.value)
+    with pytest.raises(ValidationError):
+        ObserveAgent.model_validate({**AGENT, "ingest_url": url})
+
+
+@pytest.mark.parametrize("url", ["https://hub.example.com:8443", "https://10.0.0.5", "https://[2001:db8::1]:8443",
+                                 "https://Hub.Example.com."])  # fmt: skip
+def test_push_urls_accept_names_and_addresses(url):
+    assert FederationSettings(role="spoke", hub_url=url).hub_url == url
+
+
+def test_a_stored_hub_url_the_rules_refuse_is_dropped_on_load_not_fatal(store, caplog, monkeypatch):
+    import json
+
+    from stackhull.core import settings
+
+    monkeypatch.setattr(settings, "_HUB_URL_DROPPED", set())  # the warning is once per process
+
+    with store.db.transaction() as conn:
+        conn.execute("INSERT INTO settings(key, value_json, updated_at) VALUES ('federation', ?, 'x')",
+                     (json.dumps({"role": "spoke", "hub_url": "https://hub\\evil.example.com", "push_logs": False}),))
+    with caplog.at_level("WARNING"):
+        fed = store.load().federation
+    assert (fed.role, fed.hub_url, fed.push_logs) == ("spoke", None, False)
+    assert "dropping the stored hub_url" in caplog.text and "evil" not in caplog.text
+    with pytest.raises(ValidationError):  # a write stays strict
+        store.update("federation", {"hub_url": "https://hub\\evil.example.com"}, actor="operator")
+    store.update("federation", {"hub_url": "https://hub.example.com"}, actor="operator")
+    assert store.load().federation.hub_url == "https://hub.example.com"
