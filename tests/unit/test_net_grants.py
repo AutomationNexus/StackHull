@@ -16,8 +16,10 @@ from stackhull.net import preflight
 
 APPS = {"sonarr": ("arr", 8989), "plex": ("media", 32400), "firefox": ("remote", 9000),
         "notes": ("remote", 9001), "legacy": ("arr", 9002), "loki": ("observe", 3100),
-        "tautulli": ("media", 8181), "traefik": ("builtin", 80)}  # fmt: skip
-EXTRA = {"firefox": "    extra_hosts: [{ name: plex.example, target: plex }]\n"}  # a static dependency
+        "tautulli": ("media", 8181), "traefik": ("builtin", 80), "pve-exporter": ("observe", 9221)}  # fmt: skip
+EXTRA = {"firefox": "    extra_hosts: [{ name: plex.example, target: plex }]\n",  # a static dependency
+         "loki": "    link_networks: [observe]\n    on_default_network: false\n",
+         "pve-exporter": "    link_networks: [pve]\n    on_default_network: false\n"}  # fmt: skip
 STACKED = (("sonarr", "arr"), ("plex", "media"), ("tautulli", "media"), ("firefox", "remote"), ("notes", "remote"), ("loki", "observe"))
 
 
@@ -37,6 +39,7 @@ def grt(life, tmp_path, monkeypatch):
         segment(rt, app_id, stack)
     put(rt, "traefik", [CORE])
     put(rt, "legacy", [CORE])
+    put(rt, "pve-exporter", [CORE])  # installed; where it runs does not matter to the tool guard
     return rt
 
 
@@ -221,6 +224,13 @@ def test_a_legacy_app_or_the_same_home_is_refused(grt):
 
 def test_the_edge_as_a_tool_is_refused(grt):
     refuse(grt, "traefik", "plex", match="edge")
+
+
+@pytest.mark.parametrize("tool, net", [("pve-exporter", "hull-pve"), ("loki", "hull-observe")])
+def test_a_tool_kept_off_the_shared_networks_is_refused(grt, tool, net):
+    # the pve-exporter sends a Proxmox token to any host a caller names: a grant would hand it to the stack
+    refuse(grt, tool, "plex", match=f"{tool} is kept on {net} on purpose")
+    assert net_grants.active(grt.db) == []
 
 
 def test_a_target_network_that_carries_a_vpn_member_is_refused(grt):

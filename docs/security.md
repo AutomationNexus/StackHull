@@ -316,7 +316,8 @@ access to an app's whole stack network for a bounded time (1 minute to 24 hours;
 the panel's Networking, Networks & ports page). The grant joins the tool's containers to that network with no aliases, so it
 opens the whole stack net in both directions for as long as it is active, and the app's internal ports
 are reachable from the tool as if it were a member. That is deliberate and bounded: it is refused for a
-legacy (core-network) app, the edge and `hull-observe`, and a tool inside the shared VPN; it is removed
+legacy (core-network) app, the edge and `hull-observe`, a tool inside the shared VPN, and a tool kept off the
+shared networks on purpose (the pve-exporter, Prometheus, Loki, Alloy); it is removed
 within a minute of expiry (and at daemon startup), or at once on revoke; and every grant, extension,
 revoke and expiry is written to the activity log with the apps and the network, never an address.
 `hull doctor` reports active grants and fails on one that outlived its expiry.
