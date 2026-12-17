@@ -1,0 +1,8 @@
+usage: hull observe agent token revoke [-h] id token_id
+
+positional arguments:
+  id
+  token_id    the token id from `token list`
+
+options:
+  -h, --help  show this help message and exit

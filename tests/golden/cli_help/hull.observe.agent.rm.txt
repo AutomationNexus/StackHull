@@ -1,4 +1,4 @@
-usage: hull federation site rm [-h] id
+usage: hull observe agent rm [-h] id
 
 positional arguments:
   id

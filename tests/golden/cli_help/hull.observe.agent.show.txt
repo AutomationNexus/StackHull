@@ -1,7 +1,8 @@
-usage: hull observe target remove [-h] id
+usage: hull observe agent show [-h] [--json] id
 
 positional arguments:
   id
 
 options:
   -h, --help  show this help message and exit
+  --json

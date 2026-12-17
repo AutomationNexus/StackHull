@@ -1,9 +1,9 @@
-usage: hull observe [-h] {target,sync} ...
+usage: hull observe [-h] {agent,sync} ...
 
 positional arguments:
-  {target,sync}
-    target       the observe targets and their credentials
-    sync         queue one sync of the scrape files, pve.yml and alert rules now
+  {agent,sync}
+    agent       the push agents this hub accepts and their tokens
+    sync        queue one sync of the Observe stack's scrape files and alert rules now
 
 options:
-  -h, --help     show this help message and exit
+  -h, --help    show this help message and exit

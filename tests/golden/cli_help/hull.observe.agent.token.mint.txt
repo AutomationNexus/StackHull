@@ -1,4 +1,4 @@
-usage: hull observe target test [-h] id
+usage: hull observe agent token mint [-h] id
 
 positional arguments:
   id

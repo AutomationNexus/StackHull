@@ -1,0 +1,12 @@
+usage: hull observe agent add [-h] [--kind {node,site}] [--name NAME] [--site SITE] [--ingest-url URL] [--not-expected] id
+
+positional arguments:
+  id                  the agent id, its `agent` label (1-32 lowercase letters, digits or hyphens)
+
+options:
+  -h, --help          show this help message and exit
+  --kind {node,site}  node: a host outside StackHull; site: another StackHull site (default node)
+  --name NAME         the name an operator reads (default: the id)
+  --site SITE         the `site` label of every sample from it (default: the id)
+  --ingest-url URL    the hub base URL it pushes to, when not the usual one
+  --not-expected      show it when silent, but never alert on it
