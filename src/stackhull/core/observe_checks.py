@@ -46,7 +46,7 @@ def check_agents(ctx: CheckContext) -> CheckResult | None:
     agents = registry.agents(ctx.settings)
     if not agents:
         return CheckResult(AGENTS_CHECK, "info", "no observe agent is registered on this hub",
-                           "add one with `hull observe agent add`, then mint its token", {"agents": 0})  # fmt: skip
+                           "add one with `hull observe agent add <id>`, then mint its token", {"agents": 0})  # fmt: skip
     live = {agent_id for _, agent_id in tokens.live_digests(ctx.db)}
     states = state.all_states(ctx.db)
     silent_s = ctx.settings.observe.agent_silent_s
@@ -128,7 +128,7 @@ def check_legacy(ctx: CheckContext) -> CheckResult | None:
     if unmigrated:
         ids = ", ".join(f"{u.get('what', '?')} {u.get('id', '?')}" for u in unmigrated)
         parts.append(f"{len(unmigrated)} 1.x observe entr{'y' if len(unmigrated) == 1 else 'ies'} not migrated: {ids}")
-        hints.append("re-add each as an agent with `hull observe agent add`")
+        hints.append("re-add each as an agent with `hull observe agent add <id>`")
     if parts:
         return CheckResult(LEGACY_CHECK, "warn", "; ".join(parts), "; ".join(hints), data)
     return CheckResult(LEGACY_CHECK, "ok", "nothing is left over from 1.x observe", data=data)
