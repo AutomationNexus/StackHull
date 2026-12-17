@@ -1,4 +1,5 @@
 import { CSRF_COOKIE } from '../lib/naming'
+import { noteServerDate } from './serverClock'
 import type { components } from './types'
 
 export type Schemas = components['schemas']
@@ -121,13 +122,15 @@ async function send(path: string, o: Options): Promise<Response> {
     }
     if (token) headers['X-CSRF-Token'] = token
   }
-  return fetch(path, {
+  const res = await fetch(path, {
     method: o.method ?? 'GET',
     headers,
     credentials: 'same-origin',
     signal: o.signal,
     body: o.body === undefined ? undefined : JSON.stringify(o.body),
   })
+  noteServerDate(() => res.headers.get('Date')) // the server's clock, for ages measured against its timestamps
+  return res
 }
 
 async function toError(res: Response): Promise<ApiError> {

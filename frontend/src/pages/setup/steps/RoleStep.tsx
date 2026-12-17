@@ -1,7 +1,8 @@
 import { useId, useState } from 'react'
 import type { FormEvent } from 'react'
-import { api, fieldMessage } from '../../../api/client'
+import { api, fieldMessage, type Schemas } from '../../../api/client'
 import { useAction } from '../../../api/useAction'
+import { useApi } from '../../../api/useApi'
 import { Field, Input } from '../../../components/ui/Field'
 import { Button } from '../../../components/ui/Button'
 import { baseUrlError } from '../../../lib/observe'
@@ -43,6 +44,9 @@ export function RoleStep({ shared, onDone, onBack }: StepProps) {
   const [hubUrl, setHubUrl] = useState(shared.federation?.hubUrl ?? '')
   const [problem, setProblem] = useState<string | null>(null)
   const { error, failure, pending, run } = useAction()
+  // Token guidance waits for the hub's word that its receiver is there; an unanswered question counts as "not yet".
+  const push = useApi<Schemas['PushStatus']>('/api/observe/push')
+  const receiverReady = push.data?.receiver_ready === true
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -90,8 +94,9 @@ export function RoleStep({ shared, onDone, onBack }: StepProps) {
 
       {choice === 'hub' && (
         <p className="muted">
-          Add each site or host as an agent later in Settings → Observe, and mint its push token there. Nothing is
-          received until an agent holds a token.
+          {receiverReady
+            ? 'Add each site or host as an agent later in Settings → Observe, and mint its push token there. Nothing is received until an agent holds a token.'
+            : 'Add each site or host as an agent later in Settings → Observe. Agents can be registered now; push tokens become available when the push receiver ships.'}
         </p>
       )}
 
@@ -104,12 +109,19 @@ export function RoleStep({ shared, onDone, onBack }: StepProps) {
             <Input id={`${id}-hub-url`} value={hubUrl} placeholder="https://hub.example.com" inputMode="url"
               disabled={pending} onChange={(e) => { setHubUrl(e.target.value); setProblem(null) }} />
           </Field>
-          <p className="muted">
-            This install pushes nothing until it holds a push token. On the hub, add this install as an agent of kind
-            Site in Settings → Observe and mint its token (or run <code>hull observe agent token mint &lt;id&gt;</code>{' '}
-            there), then store the value on this host as the secret <code>observe-push-token</code>. The setup
-            wizard does not take the token; Settings → Observe shows whether it is stored.
-          </p>
+          {receiverReady ? (
+            <p className="muted">
+              This install pushes nothing until it holds a push token. On the hub, add this install as an agent of kind
+              Site in Settings → Observe and mint its token (or run <code>hull observe agent token mint &lt;id&gt;</code>{' '}
+              there), then store the value on this host as the secret <code>observe-push-token</code>. The setup
+              wizard does not take the token; Settings → Observe shows whether it is stored.
+            </p>
+          ) : (
+            <p className="muted">
+              This install pushes nothing yet: push tokens become available when the push receiver ships, so there
+              is no token to store. Settings → Observe will show whether one is stored once it does.
+            </p>
+          )}
         </div>
       )}
 

@@ -18,14 +18,19 @@ const agent = (over: T = {}): T => ({
 const row = (a: T, over: T = {}): T => ({
   agent: a, live_count: 1, first_push_at: ago(600), last_push_at: ago(20), last_error: null, ...over,
 })
+// The agent list has its own routes, so the server reports it as own-route, not as read-only.
+const OWN_AGENTS = 'Use Observe → Agents (or `hull observe agent`); removing an agent revokes its tokens.'
 const settings = (over: T = {}, readOnly: string[] = []) => res({
   values: { agents: [], agent_silent_s: 180, ingest_hosts: [], retention_metrics_days: null, retention_logs_days: null, ...over },
   read_only: readOnly, read_only_reasons: Object.fromEntries(readOnly.map((k) => [k, 'locked by the operator'])),
+  own_route: { agents: OWN_AGENTS },
 })
 const federation = (role = 'hub', over: T = {}) => res({
-  values: { role, hub_url: null, push_logs: true, ...over }, read_only: [], read_only_reasons: {},
+  values: { role, hub_url: null, push_logs: true, ...over }, read_only: [], read_only_reasons: {}, own_route: {},
 })
-const pushOf = (role = 'hub', over: T = {}) => res({ role, hub_url: null, push_logs: true, token_present: false, ...over })
+const pushOf = (role = 'hub', over: T = {}) =>
+  res({ role, hub_url: null, push_logs: true, token_present: false, receiver_ready: true, ...over })
+const NOT_READY = 'Agents can be registered now; push tokens become available when the push receiver ships.'
 const body = (f: ReturnType<typeof stubFetch>, key: string) => JSON.parse(sent(f, key)?.body as string)
 /** The body of the latest request with this key, for a form that saves more than once. */
 const lastBody = (f: ReturnType<typeof stubFetch>, key: string) => {
@@ -76,7 +81,7 @@ test('each agent shows its kind, site, live tokens and last push, and silence is
   expect(within(items[1]).getByText('Never pushed')).toBeInTheDocument()
   expect(within(items[2]).getByText('silent')).toBeInTheDocument()
   expect(within(items[2]).getByText('2 live tokens')).toBeInTheDocument()
-  expect(within(items[3]).getByText('no token yet')).toBeInTheDocument()
+  expect(within(items[3]).getByText('no live token')).toBeInTheDocument()
   expect(within(items[3]).getByText('0 live tokens')).toBeInTheDocument()
   expect(within(items[4]).getByText('not expected')).toBeInTheDocument()
   expect(screen.getAllByText('pushing')).toHaveLength(1)
@@ -226,7 +231,68 @@ test('a refused mint (too many live tokens) shows the API text', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Mint token for Proxmox A' }))
   const dialog = await screen.findByRole('dialog')
   await userEvent.click(within(dialog).getByRole('button', { name: 'Mint token' }))
-  expect(await within(dialog).findByRole('alert')).toHaveTextContent('already holds 3 live tokens')
+  expect(await within(dialog).findByText(/already holds 3 live tokens/)).toBeInTheDocument()
+})
+
+test('before the push receiver ships: a calm notice, Mint token disabled, and no token guidance anywhere', async () => {
+  const f = open([row(agent({ id: 'bare', name: 'Bare' }), { last_push_at: null, live_count: 0 })], {
+    'GET /api/observe/push': pushOf('hub', { receiver_ready: false }),
+  })
+  expect(await screen.findByText(NOT_READY)).toBeInTheDocument()
+  const mint = screen.getByRole('button', { name: 'Mint token for Bare' })
+  expect(mint).toBeDisabled()
+  expect(mint).toHaveAttribute('title', 'Push tokens become available when the push receiver ships.')
+  expect(mint).toHaveAccessibleDescription(NOT_READY)
+  expect(screen.queryByText(/A token is shown once/)).not.toBeInTheDocument()
+  expect(screen.getByText(/A new agent has no token yet/)).toBeInTheDocument()
+  await userEvent.click(mint)
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(sentCount(f, MINT)).toBe(0)
+  // adding, editing and removing an agent use their own routes and stay available
+  expect(screen.getByRole('button', { name: 'Add agent' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Edit Bare' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Remove Bare' })).toBeEnabled()
+})
+
+test('the notice does not show once the receiver is ready', async () => {
+  open([row(agent())])
+  await screen.findByRole('button', { name: 'Mint token for Proxmox A' })
+  expect(screen.queryByText(NOT_READY)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Mint token for Proxmox A' })).toBeEnabled()
+})
+
+test('a spoke is not told to store a token before the receiver ships', async () => {
+  open([], { 'GET /api/observe/push': pushOf('spoke', { hub_url: 'https://hub.example.com', receiver_ready: false }) },
+    'spoke', { hub_url: 'https://hub.example.com' })
+  expect(await screen.findByText('no push token')).toBeInTheDocument()
+  expect(screen.getByText(/push tokens become available when the push receiver ships, so there is no token to store/)).toBeInTheDocument()
+  expect(screen.queryByText(/observe-push-token/)).not.toBeInTheDocument()
+})
+
+test('a hub URL that the browser would repair but the server refuses is stopped before anything is sent', async () => {
+  const f = open([], { 'PUT /api/settings/federation': res({}) }, 'spoke', { hub_url: 'https://hub.example.com' })
+  const url = await screen.findByLabelText('Hub URL')
+  for (const bad of ['https:\\\\hub.example.com', 'https:/hub.example.com', 'https://hub .example.com', 'hub.example.com']) {
+    await userEvent.clear(url)
+    await userEvent.type(url, bad)
+    await userEvent.click(screen.getByRole('button', { name: 'Save role' }))
+    expect(await screen.findByText(/Remove the spaces and backslashes|Start with https:\/\//)).toBeInTheDocument()
+  }
+  expect(sent(f, 'PUT /api/settings/federation')).toBeUndefined()
+})
+
+test('when the agent list cannot be refreshed, the last list stays but its status reads unknown', async () => {
+  let calls = 0
+  open([], {
+    [AGENTS]: (() => (++calls === 1 ? res([row(agent())]) : res({ code: 'internal', message: 'boom' }, 500))) as never,
+    'DELETE /api/observe/agents/pve-a': res({ id: 'pve-a', removed: true, revoked_count: 1 }),
+  })
+  expect(await screen.findByText('pushing')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Remove Proxmox A' })) // the list is read again after it
+  await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirm remove' }))
+  expect(await screen.findByText('status unknown')).toBeInTheDocument()
+  expect(screen.queryByText('pushing')).not.toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent(/boom.*last one received/)
 })
 
 test('a host that is not a hub cannot add agents, and says how', async () => {
@@ -308,14 +374,13 @@ test('Sync now queues a sync and links its job', async () => {
   expect(await screen.findByRole('link', { name: 'job 9' })).toHaveAttribute('href', '/jobs/9')
 })
 
-test('a read-only agent list disables its edit controls and shows the reason', async () => {
-  stubFetch({
-    'GET /api/settings/observe': settings({}, ['agents']), 'GET /api/settings/federation': federation(),
-    'GET /api/observe/push': pushOf(), [AGENTS]: res([row(agent())]),
-  })
-  renderAt(<Observe />, '/settings/observe')
-  expect(await screen.findByText('locked by the operator')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Edit Proxmox A' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: 'Remove Proxmox A' })).toBeDisabled()
+test('the agent list is managed on this page: own-route is not read-only, so Add, Edit and Remove stay enabled', async () => {
+  open([row(agent())])
+  await screen.findByRole('list', { name: 'Observe agents' })
+  expect(screen.queryByText(OWN_AGENTS)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Add agent' })).toBeEnabled()
+  expect(screen.getByLabelText('Name')).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Edit Proxmox A' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Remove Proxmox A' })).toBeEnabled()
   expect(screen.getByRole('button', { name: 'Mint token for Proxmox A' })).toBeEnabled()
 })

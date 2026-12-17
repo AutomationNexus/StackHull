@@ -47,11 +47,16 @@ const RETENTION_MAX = 3650
 const CHIP: Record<Receipt, { tone: Tone | undefined; text: string }> = {
   ok: { tone: 'ok', text: 'pushing' },
   never: { tone: 'warn', text: 'never pushed' },
-  'no-token': { tone: 'warn', text: 'no token yet' },
+  'no-token': { tone: 'warn', text: 'no live token' },
   silent: { tone: 'fail', text: 'silent' },
   error: { tone: 'fail', text: 'push rejected' },
+  unknown: { tone: 'warn', text: 'status unknown' },
 }
+/** Said wherever push tokens are held back, so every mention of one reads the same. */
+const NO_RECEIVER = 'Agents can be registered now; push tokens become available when the push receiver ships.'
+const NO_RECEIVER_TIP = 'Push tokens become available when the push receiver ships.'
 
+const NOTICE_ID = 'observe-receiver-notice'
 const agentPath = (id: string) => `/api/observe/agents/${encodeURIComponent(id)}`
 
 /**
@@ -65,7 +70,8 @@ export function Observe() {
   const push = useApi<Push>('/api/observe/push')
   const agents = useApi<AgentRow[]>('/api/observe/agents')
   const [editing, setEditing] = useState<string | null>(null)
-  const [minting, setMinting] = useState<string | null>(null)
+  // The agent is copied in when the dialog opens: the dialog (and a token it may be showing) must not vanish with a row.
+  const [minting, setMinting] = useState<{ id: string; name: string } | null>(null)
   const [formKey, setFormKey] = useState(0)
   const [version, setVersion] = useState(0)
   const [flash, setFlash] = useState<string | null>(null)
@@ -73,11 +79,12 @@ export function Observe() {
   const rows = agents.data ?? NO_ROWS
   const role = push.data?.role ?? federation.data?.values.role ?? 'off'
   const isHub = role === 'hub'
-  const locked = settings.data?.read_only.includes('agents') ?? false
+  // Held back until the hub says its receiver is there: a token minted before then could be stored but never used.
+  const receiverReady = push.data?.receiver_ready === true
+  const known = !agents.error // a failed refresh leaves the last list on screen, but nobody can vouch for its status
   const silentS = settings.data?.values.agent_silent_s ?? DEFAULT_SILENT_S
   const nameOf = (id: string) => rows.find((r) => r.agent.id === id)?.agent.name ?? id
   const editingRow = editing ? rows.find((r) => r.agent.id === editing) : undefined
-  const minter = minting ? rows.find((r) => r.agent.id === minting)?.agent : undefined
 
   const refresh = () => { agents.reload(); push.reload(); setVersion((v) => v + 1) }
   const openForm = (id: string | null) => { setEditing(id); setFormKey((k) => k + 1); setFlash(null) }
@@ -97,37 +104,46 @@ export function Observe() {
         summary="Push observability: a hub receives metrics and logs from the agents you register, and a spoke pushes its own to a hub." />
       {settings.error && <p role="alert">{settings.error}</p>}
       {federation.error && <p role="alert">{federation.error}</p>}
+      {push.error && <p role="alert">{push.error}</p>}
       {federation.data ? (
-        <RolePanel federation={federation.data} push={push.data} onSaved={roleSaved} />
+        <RolePanel federation={federation.data} push={push.data} receiverReady={receiverReady} onSaved={roleSaved} />
       ) : !federation.error && <Panel title="Role" loading>{null}</Panel>}
 
       {settings.data ? (
         <>
-          {locked && <Alert tone="info">{settings.data.read_only_reasons.agents ?? 'The agent list is read-only.'}</Alert>}
+          {!receiverReady && !push.loading && (
+            <Alert tone="info"><span id={NOTICE_ID}>{NO_RECEIVER}</span></Alert>
+          )}
           {(isHub || rows.length > 0) && (
             <Panel title="Agents">
-              {agents.error && <p role="alert">{agents.error}</p>}
+              {agents.error && (
+                <p role="alert">{`${agents.error} The list below is the last one received; its status is shown as unknown.`}</p>
+              )}
               {flash && <p role="status">{flash}</p>}
               {rows.length === 0 ? (
                 <EmptyState title="No agents yet">
-                  Add an agent below, then mint its push token. Nothing is received until an agent holds a token.
+                  {receiverReady
+                    ? 'Add an agent below, then mint its push token. Nothing is received until an agent holds a token.'
+                    : 'Add an agent below. Nothing is received until the push receiver ships and an agent holds a token.'}
                 </EmptyState>
               ) : (
                 <ul className="nu-list" aria-label="Observe agents">
                   {rows.map((r) => (
-                    <AgentItem key={r.agent.id} row={r} silentS={silentS} locked={locked} version={version}
-                      onEdit={() => openForm(r.agent.id)} onMint={() => setMinting(r.agent.id)}
+                    <AgentItem key={r.agent.id} row={r} silentS={silentS} known={known} receiverReady={receiverReady}
+                      version={version} onEdit={() => openForm(r.agent.id)}
+                      onMint={() => setMinting({ id: r.agent.id, name: r.agent.name })}
                       onRemove={() => remove(r.agent.id)} onChanged={refresh} />
                   ))}
                 </ul>
               )}
               <p className="observe-note">
-                {`An expected agent that has not pushed for ${silentS} s reads as silent. A token is shown once when it is minted; only its hash is kept.`}
+                {`An expected agent that has not pushed for ${silentS} s reads as silent.`}
+                {receiverReady && ' A token is shown once when it is minted; only its hash is kept.'}
               </p>
             </Panel>
           )}
           {isHub || editingRow ? (
-            <AgentForm key={formKey} rows={rows} initial={editingRow?.agent} locked={locked}
+            <AgentForm key={formKey} rows={rows} initial={editingRow?.agent} receiverReady={receiverReady}
               onSaved={saved} onCancel={() => openForm(null)} />
           ) : (
             <Alert tone="info">
@@ -138,15 +154,20 @@ export function Observe() {
           <SyncPanel />
         </>
       ) : !settings.error && <Panel title="Agents" loading>{null}</Panel>}
-      {minter && (
-        <MintTokenDialog agent={minter} onClose={() => setMinting(null)} onMinted={refresh} />
+      {minting && receiverReady && (
+        <MintTokenDialog agent={minting} onClose={() => setMinting(null)} onMinted={refresh} />
       )}
     </div>
   )
 }
 
 /** This install's role; a spoke also names its hub and says whether its push token is stored. */
-function RolePanel({ federation, push, onSaved }: { federation: Federation; push?: Push; onSaved: () => void }) {
+function RolePanel({ federation, push, receiverReady, onSaved }: {
+  federation: Federation
+  push?: Push
+  receiverReady: boolean
+  onSaved: () => void
+}) {
   const current = federation.values
   const locked = federation.read_only.includes('role')
   const [role, setRole] = useState<Role>(current.role)
@@ -208,11 +229,17 @@ function RolePanel({ federation, push, onSaved }: { federation: Federation; push
               ? <Badge tone="ok" dot>push token stored</Badge>
               : <Badge tone="warn" dot>no push token</Badge>}
           </p>
-          {!push.token_present && (
+          {!push.token_present && receiverReady && (
             <p className="observe-note">
               On the hub, add this install as an agent in this page and mint its push token (or run{' '}
               <code>hull observe agent token mint &lt;id&gt;</code> there). Store the value on this host as the
               secret <code>observe-push-token</code>; the panel cannot take it, and shows only whether it is stored.
+            </p>
+          )}
+          {!push.token_present && !receiverReady && (
+            <p className="observe-note">
+              This install pushes nothing yet: push tokens become available when the push receiver ships, so there
+              is no token to store.
             </p>
           )}
         </div>
@@ -222,10 +249,12 @@ function RolePanel({ federation, push, onSaved }: { federation: Federation; push
 }
 
 /** One agent: what it is, what its last push says, and its Edit, Mint token, Tokens and Remove. */
-function AgentItem({ row, silentS, locked, version, onEdit, onMint, onRemove, onChanged }: {
+function AgentItem({ row, silentS, known, receiverReady, version, onEdit, onMint, onRemove, onChanged }: {
   row: AgentRow
   silentS: number
-  locked: boolean
+  /** False when the list could not be refreshed: the status is then unknown, never the last one. */
+  known: boolean
+  receiverReady: boolean
   version: number
   onEdit: () => void
   onMint: () => void
@@ -236,11 +265,12 @@ function AgentItem({ row, silentS, locked, version, onEdit, onMint, onRemove, on
   const [confirming, setConfirming] = useState(false)
   const [tokens, setTokens] = useState(false)
   const removal = useAction()
-  const state = receipt(row, silentS)
+  const state = known ? receipt(row, silentS) : 'unknown'
   const expected = a.expected ?? true
   // An agent that is not expected is shown but never alerted on, so its silence is not a failure tone.
   const chip = CHIP[state]
-  const tone = !expected && (state === 'silent' || state === 'never' || state === 'no-token') ? undefined : chip.tone
+  const tone = !expected && (state === 'silent' || state === 'never' || state === 'no-token' || state === 'unknown')
+    ? undefined : chip.tone
   const tokensId = `observe-tokens-${a.id}`
 
   return (
@@ -265,14 +295,16 @@ function AgentItem({ row, silentS, locked, version, onEdit, onMint, onRemove, on
       </p>
       {row.last_error && <p className="nu-meta" title={row.last_error}>{`Last rejection: ${row.last_error}`}</p>}
       <div className="actions row">
-        <Button size="sm" aria-label={`Edit ${a.name}`} disabled={locked} onClick={onEdit}>Edit</Button>
-        <Button size="sm" aria-label={`Mint token for ${a.name}`} onClick={onMint}>Mint token</Button>
+        <Button size="sm" aria-label={`Edit ${a.name}`} onClick={onEdit}>Edit</Button>
+        <Button size="sm" aria-label={`Mint token for ${a.name}`} disabled={!receiverReady}
+          aria-describedby={receiverReady ? undefined : NOTICE_ID} title={receiverReady ? undefined : NO_RECEIVER_TIP}
+          onClick={onMint}>Mint token</Button>
         <Button size="sm" variant="ghost" aria-label={`Tokens of ${a.name}`} aria-expanded={tokens}
           aria-controls={tokensId} onClick={() => setTokens((t) => !t)}>Tokens</Button>
-        <Button size="sm" variant="danger" aria-label={`Remove ${a.name}`} disabled={locked}
+        <Button size="sm" variant="danger" aria-label={`Remove ${a.name}`}
           onClick={() => setConfirming(true)}>Remove</Button>
       </div>
-      {tokens && <TokenList key={version} id={tokensId} agent={a} onChanged={onChanged} />}
+      {tokens && <TokenList key={version} id={tokensId} agent={a} receiverReady={receiverReady} onChanged={onChanged} />}
       {confirming && (
         <div className="nu-confirm" role="alertdialog" aria-label={`Remove ${a.name}?`}>
           <p>{`Remove ${a.name}? Its ${row.live_count} live ${row.live_count === 1 ? 'token is' : 'tokens are'} revoked at once and it can no longer push.`}</p>
@@ -289,7 +321,12 @@ function AgentItem({ row, silentS, locked, version, onEdit, onMint, onRemove, on
 }
 
 /** One agent's tokens by id and date, never a value; a live one can be revoked. */
-function TokenList({ id, agent, onChanged }: { id: string; agent: AgentRow['agent']; onChanged: () => void }) {
+function TokenList({ id, agent, receiverReady, onChanged }: {
+  id: string
+  agent: AgentRow['agent']
+  receiverReady: boolean
+  onChanged: () => void
+}) {
   const list = useApi<Token[]>(`${agentPath(agent.id)}/tokens`)
   const [revoking, setRevoking] = useState<number | null>(null)
   const revoke = useAction()
@@ -297,7 +334,7 @@ function TokenList({ id, agent, onChanged }: { id: string; agent: AgentRow['agen
   return (
     <div id={id} className="observe-tokens">
       {list.error && <p role="alert">{list.error}</p>}
-      {list.data && list.data.length === 0 && <p className="nu-meta muted">No tokens yet. Mint one to let this agent push.</p>}
+      {list.data && list.data.length === 0 && <p className="nu-meta muted">{receiverReady ? 'No tokens yet. Mint one to let this agent push.' : 'No tokens yet.'}</p>}
       {list.data && list.data.length > 0 && (
         <ul className="nu-list" aria-label={`Tokens of ${agent.name}`}>
           {list.data.map((t) => (
@@ -331,10 +368,10 @@ function TokenList({ id, agent, onChanged }: { id: string; agent: AgentRow['agen
 }
 
 /** The add form, or the edit form of one agent. An agent keeps its id: the id is the `agent` label on its samples. */
-function AgentForm({ rows, initial, locked, onSaved, onCancel }: {
+function AgentForm({ rows, initial, receiverReady, onSaved, onCancel }: {
   rows: AgentRow[]
   initial?: AgentRow['agent']
-  locked: boolean
+  receiverReady: boolean
   onSaved: (message: string) => void
   onCancel: () => void
 }) {
@@ -371,41 +408,42 @@ function AgentForm({ rows, initial, locked, onSaved, onCancel }: {
             help={initial ? 'The id labels every sample the agent pushes, so it cannot change.'
               : '1-32 lowercase letters, digits or interior hyphens. It labels every sample the agent pushes.'}
             error={message('id', 'id')}>
-            <Input value={draft.id} placeholder="pve-a" disabled={locked || Boolean(initial)}
+            <Input value={draft.id} placeholder="pve-a" disabled={Boolean(initial)}
               onChange={(e) => set({ id: e.target.value.toLowerCase() })} />
           </Field>
           <Field label="Name" id="observe-agent-name" help="What people read instead of the id." error={message('name', 'name')}>
-            <Input ref={first} value={draft.name} placeholder="Proxmox node A" disabled={locked}
+            <Input ref={first} value={draft.name} placeholder="Proxmox node A"
               onChange={(e) => set({ name: e.target.value })} />
           </Field>
           <Field label="Kind" id="observe-agent-kind" help={KIND_HELP[draft.kind]} error={message('kind', 'kind')}>
-            <Select value={draft.kind} disabled={locked}
+            <Select value={draft.kind}
               options={[{ value: 'node', label: KIND_LABEL.node }, { value: 'site', label: KIND_LABEL.site }]}
               onChange={(e) => set({ kind: e.target.value as Kind })} />
           </Field>
           <Field label="Site" id="observe-agent-site"
             help="The site label on every sample from this agent. Empty uses the agent id."
             error={message('site', 'site')}>
-            <Input value={draft.site} placeholder="home" disabled={locked} onChange={(e) => set({ site: e.target.value.toLowerCase() })} />
+            <Input value={draft.site} placeholder="home" onChange={(e) => set({ site: e.target.value.toLowerCase() })} />
           </Field>
           <Field label="Ingest URL" id="observe-agent-ingest"
             help="Optional. The hub address this agent pushes to, when it is not the hub’s usual one."
             error={message('ingestUrl', 'ingest_url')}>
-            <Input value={draft.ingestUrl} inputMode="url" placeholder="https://hub.example.com" disabled={locked}
+            <Input value={draft.ingestUrl} inputMode="url" placeholder="https://hub.example.com"
               onChange={(e) => set({ ingestUrl: e.target.value })} />
           </Field>
         </div>
         <div className="observe-toggles">
-          <Toggle label="Expected to push" id="observe-agent-expected" checked={draft.expected} disabled={locked}
+          <Toggle label="Expected to push" id="observe-agent-expected" checked={draft.expected}
             onChange={(e) => set({ expected: e.target.checked })} />
         </div>
         <p className="observe-note">
           An agent that is not expected stays listed but is never alerted on, which suits a host that is down on
-          purpose. {initial ? 'Its scrapes and probes are left as they are.' : 'A new agent has no token until you mint one.'}
+          purpose. {initial ? 'Its scrapes and probes are left as they are.'
+            : `A new agent has no token${receiverReady ? ' until you mint one' : ' yet'}.`}
         </p>
         <div className="save-bar">
           {error && <p role="alert">{error}</p>}
-          <Button type="submit" variant="primary" busy={pending} disabled={locked}>
+          <Button type="submit" variant="primary" busy={pending}>
             {initial ? 'Save agent' : 'Add agent'}
           </Button>
           {initial && <Button variant="ghost" onClick={onCancel}>Cancel</Button>}

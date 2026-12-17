@@ -14,6 +14,9 @@ const body = (f: ReturnType<typeof stubFetch>, key: string) => JSON.parse(sent(f
 const writes = (f: ReturnType<typeof stubFetch>) =>
   f.mock.calls.filter(([, init]) => ['PUT', 'POST'].includes((init as RequestInit | undefined)?.method ?? ''))
 const PUT = 'PUT /api/settings/federation'
+const PUSH = 'GET /api/observe/push'
+const push = (receiver_ready: boolean) =>
+  res({ role: 'off', hub_url: null, push_logs: true, token_present: false, receiver_ready })
 
 test('Standalone is the default and advances with no API write', async () => {
   const f = stubFetch({})
@@ -29,11 +32,11 @@ test('Standalone is the default and advances with no API write', async () => {
 })
 
 test('hub saves only the role and points at Observe settings for agents', async () => {
-  const f = stubFetch({ [PUT]: res({}) })
+  const f = stubFetch({ [PUT]: res({}), [PUSH]: push(true) })
   const p = stepProps()
   renderAt(<RoleStep {...p} />, '/setup')
   await userEvent.click(screen.getByRole('radio', { name: 'Hub' }))
-  expect(screen.getByText(/Add each site or host as an agent later in Settings → Observe/)).toBeInTheDocument()
+  expect(await screen.findByText(/mint its push token there/)).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
   await waitFor(() => expect(p.onDone).toHaveBeenCalled())
   expect(body(f, PUT)).toEqual({ role: 'hub' })
@@ -44,11 +47,11 @@ test('hub saves only the role and points at Observe settings for agents', async 
 })
 
 test('spoke needs a hub URL, saves it with the role, and says how the push token is stored', async () => {
-  const f = stubFetch({ [PUT]: res({}) })
+  const f = stubFetch({ [PUT]: res({}), [PUSH]: push(true) })
   const p = stepProps()
   renderAt(<RoleStep {...p} />, '/setup')
   await userEvent.click(screen.getByRole('radio', { name: 'Spoke' }))
-  expect(screen.getByText(/observe-push-token/)).toBeInTheDocument()
+  expect(await screen.findByText(/observe-push-token/)).toBeInTheDocument()
   expect(screen.queryByLabelText(/token/i)).not.toBeInTheDocument() // the wizard takes no token
 
   await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
@@ -68,6 +71,41 @@ test('spoke needs a hub URL, saves it with the role, and says how the push token
   expect(p.shared.federation).toEqual({ role: 'spoke', hubUrl: 'https://hub.example.com' })
   render(<RoleSummary shared={p.shared} />)
   expect(screen.getByText('Federation: Spoke (pushes to https://hub.example.com).')).toBeInTheDocument()
+})
+
+test('before the push receiver ships neither role is told to mint or store a token', async () => {
+  stubFetch({ [PUSH]: push(false) })
+  renderAt(<RoleStep {...stepProps()} />, '/setup')
+  await userEvent.click(screen.getByRole('radio', { name: 'Hub' }))
+  expect(await screen.findByText(/push tokens become available when the push receiver ships/)).toBeInTheDocument()
+  expect(screen.queryByText(/mint its push token/)).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('radio', { name: 'Spoke' }))
+  expect(await screen.findByText(/there is no token to store/)).toBeInTheDocument()
+  expect(screen.queryByText(/observe-push-token/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/hull observe agent token mint/)).not.toBeInTheDocument()
+})
+
+test('guidance stays on the held-back wording when the receiver state cannot be read', async () => {
+  stubFetch({}) // GET /api/observe/push answers 404
+  renderAt(<RoleStep {...stepProps()} />, '/setup')
+  await userEvent.click(screen.getByRole('radio', { name: 'Spoke' }))
+  expect(await screen.findByText(/there is no token to store/)).toBeInTheDocument()
+})
+
+test('a hub URL the browser would repair but the server refuses is stopped before anything is sent', async () => {
+  const f = stubFetch({ [PUT]: res({}), [PUSH]: push(true) })
+  const p = stepProps()
+  renderAt(<RoleStep {...p} />, '/setup')
+  await userEvent.click(screen.getByRole('radio', { name: 'Spoke' }))
+  const url = screen.getByLabelText('Hub URL')
+  for (const bad of ['https:\\\\hub.example.com', 'https:/hub.example.com', 'https://hub .example.com', 'http://hub.example.com', 'hub.example.com']) {
+    await userEvent.clear(url)
+    await userEvent.type(url, bad)
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(await screen.findByText(/Remove the spaces and backslashes|Start with https:\/\/|never sent over plain http/)).toBeInTheDocument()
+  }
+  expect(writes(f)).toHaveLength(0)
+  expect(p.onDone).not.toHaveBeenCalled()
 })
 
 test('leaving a saved hub for standalone clears the role on the server', async () => {

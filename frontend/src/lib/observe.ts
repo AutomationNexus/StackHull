@@ -1,4 +1,5 @@
 import type { Schemas } from '../api/client'
+import { serverNow } from '../api/serverClock'
 
 export type Agent = Schemas['ObserveAgent']
 export type AgentRow = Schemas['AgentRow']
@@ -21,19 +22,35 @@ export function nameError(value: string): string | undefined {
   return undefined
 }
 
-/** The base-URL rule the server enforces: https, a host, an optional port, nothing else (a push token never travels over plain http). */
+/** A DNS name, as the server's `_url_host_ok` reads one (a bracketed IPv6 address is checked apart). */
+const URL_HOST = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)*\.?$/i
+
+const URL_V6 = /^\[[0-9a-f:.]+\]$/i
+
+/**
+ * The base-URL rule the server enforces: a literal `https://`, a host, an optional port, nothing else (a push token
+ * never travels over plain http). The text is checked before the browser's URL parser sees it: that parser repairs
+ * `https:\\host`, `https:/host` and `https://a b` into URLs the server refuses, or reads differently, so an address
+ * it accepts here could still send the token somewhere else.
+ */
 export function baseUrlError(value: string, what: string): string | undefined {
   const text = value.trim()
   if (!text) return `${what} needs a base URL.`
+  if (/[\s\\]/.test(text)) return 'Remove the spaces and backslashes: enter an https:// URL with a host.'
+  if (/^http:\/\//i.test(text)) return 'Use https://: a push token is never sent over plain http.'
+  if (!/^https:\/\//i.test(text)) return 'Start with https:// (for example https://hub.example.com).'
+  const authority = text.slice('https://'.length).split(/[/?#]/, 1)[0]
+  if (!authority) return 'Enter an https:// URL with a host.'
+  if (authority.includes('@')) return 'Remove the embedded username or password.'
+  if (authority.includes('%')) return 'Enter an https:// URL with a valid host name or IP address.'
   let url: URL
   try {
     url = new URL(text)
   } catch {
     return 'Enter an https:// URL with a host.'
   }
-  if (url.protocol === 'http:') return 'Use https://: a push token is never sent over plain http.'
-  if (url.protocol !== 'https:') return 'Use https://.'
-  if (url.username || url.password) return 'Remove the embedded username or password.'
+  if (url.protocol !== 'https:' || !url.hostname) return 'Enter an https:// URL with a host.'
+  if (!URL_V6.test(url.hostname) && !URL_HOST.test(url.hostname)) return 'Enter an https:// URL with a valid host name or IP address.'
   if (url.pathname !== '/' || url.search || url.hash || text.includes('?') || text.includes('#')) {
     return 'Use the host only, with no path, query or fragment.'
   }
@@ -93,19 +110,33 @@ export const patchOf = (d: Draft) => ({
   ingest_url: d.ingestUrl.trim() || null,
 })
 
-export type Receipt = 'never' | 'no-token' | 'ok' | 'silent' | 'error'
+/** `unknown` is a state nobody can vouch for: the list could not be refreshed, or a push is dated after the server's now. */
+export type Receipt = 'never' | 'no-token' | 'ok' | 'silent' | 'error' | 'unknown'
+
+/** How far ahead of the server's clock a push may be dated before its age cannot be trusted (seconds). */
+export const FUTURE_TOLERANCE_S = 60
 
 /**
- * What the last push says about an agent. Blindness never reads as healthy: no push yet is `never` (or `no-token`
- * when nothing could have pushed) and a push older than the silence limit is `silent`. `error` is a push the hub
- * turned away after the last good one (an accepted push clears it), so it outranks the age.
+ * What the last push says about an agent. Blindness never reads as healthy: an agent holding no live token cannot be
+ * pushing (`no-token`), no push yet is `never`, and a push older than the silence limit is `silent`. `error` is a
+ * push the hub turned away after the last good one (an accepted push clears it), so it outranks the age.
+ *
+ * Ages are measured on the server's clock (`serverNow`, from the `Date` of the answers), so a browser clock that
+ * is minutes off neither hides a silent agent nor flags a live one. A push dated further ahead of that clock than
+ * `FUTURE_TOLERANCE_S` has no age to judge, so it is `unknown`, never `ok`.
  */
-export function receipt(row: AgentRow, silentS: number, now = Date.now()): Receipt {
+export function receipt(row: AgentRow, silentS: number, now = serverNow()): Receipt {
   if (row.last_error) return 'error'
+  if (row.live_count === 0) return 'no-token'
   const last = row.last_push_at ? Date.parse(row.last_push_at) : Number.NaN
-  if (Number.isNaN(last)) return row.live_count === 0 ? 'no-token' : 'never'
-  return now - last > silentS * 1000 ? 'silent' : 'ok'
+  if (Number.isNaN(last)) return 'never'
+  const age = (now - last) / 1000
+  if (age < -FUTURE_TOLERANCE_S) return 'unknown'
+  return age > silentS ? 'silent' : 'ok'
 }
 
 /** The silence limit the server reports, or its own default when settings have not loaded. */
 export const DEFAULT_SILENT_S = 180
+
+/** How often the Fleet list is read again: a site that has stopped pushing turns up there within about this long. */
+export const FLEET_POLL_MS = 30_000
