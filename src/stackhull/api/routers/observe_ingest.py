@@ -225,7 +225,7 @@ def _logs(rt: Any, agent: _Agent, body: bytes, content_type: str | None) -> int:
 
 
 def _process(rt: Any, agent: _Agent, what: str, body: bytes, work: Callable[[], int]) -> None:
-    """Decode, rewrite, forward and record (steps 6-8, in a worker thread); map every failure to its answer."""
+    """Decode, rewrite, forward and record (steps 8-9, in a worker thread); map every failure to its answer."""
     try:
         count = work()
     except TooLarge as exc:
