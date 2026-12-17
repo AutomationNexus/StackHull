@@ -1,5 +1,5 @@
 settings:
-  paths: {config_root: /srv/cs/config, data_root: /srv/cs/data}
+  paths: {config_root: /srv/stackhull/config, data_root: /srv/stackhull/data}
   media: {puid: 911, pgid: 911, umask: "002"}
   network:
     name: stackhull
