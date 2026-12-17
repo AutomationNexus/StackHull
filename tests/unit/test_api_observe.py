@@ -413,13 +413,64 @@ def test_the_probe_connects_to_the_checked_address_and_keeps_the_name_in_the_hos
     # the test server is on loopback, so only the rebinding answer (127.0.0.2) stands for a refused address
     monkeypatch.setattr(obs_router, "_blocked", lambda ip: str(ip) == "127.0.0.2")
     calls = _resolver(monkeypatch, ["127.0.0.1"], ["127.0.0.2"])
+    _pinned_only(monkeypatch)
+    vetted = _spy_checks(monkeypatch)
     try:
         status, body = obs_router._http_get(f"http://probe.example.com:{port}/metrics", {}, True)
     finally:
         server.close()
     assert status == 200 and body.startswith(b"# TYPE up gauge")
+    assert vetted == [("probe.example.com", port)]  # the connect went through the check
     assert calls == [("probe.example.com", port)]  # one lookup: the connect never asks again
     assert f"Host: probe.example.com:{port}".encode() in seen["request"]
+
+
+def _pinned_only(monkeypatch):
+    """Fail the test if the probe connects the stock way (``socket.create_connection`` resolves the name again)."""
+
+    def unpinned(*args, **kwargs):
+        raise AssertionError("the probe connected without its checked address")
+
+    monkeypatch.setattr(socket, "create_connection", unpinned)
+
+
+def _spy_checks(monkeypatch):
+    """Record every ``_checked_addresses`` call (the connect must go through it); return the call log."""
+    real, seen = obs_router._checked_addresses, []
+
+    def spy(host, port):
+        seen.append((host, port))
+        return real(host, port)
+
+    monkeypatch.setattr(obs_router, "_checked_addresses", spy)
+    return seen
+
+
+def test_an_https_probe_connects_to_the_checked_address_and_keeps_the_name_for_tls(monkeypatch):
+    """The TLS layer is handed the original name (SNI and certificate check), not the address it connected to."""
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+    wrapped = {}
+
+    def wrap_socket(self, sock, *args, **kwargs):
+        wrapped["server_hostname"] = kwargs.get("server_hostname")
+        wrapped["peer"] = sock.getpeername()[:2]
+        raise ssl.SSLError("stopped by the test before the handshake")
+
+    monkeypatch.setattr(obs_router, "_blocked", lambda ip: False)
+    _resolver(monkeypatch, ["127.0.0.1"])
+    _pinned_only(monkeypatch)
+    vetted = _spy_checks(monkeypatch)
+    monkeypatch.setattr(ssl.SSLContext, "wrap_socket", wrap_socket)
+    try:
+        with pytest.raises(urllib.error.URLError):
+            obs_router._http_get(f"https://probe.example.com:{port}/metrics", {}, True)
+    finally:
+        server.close()
+    assert wrapped == {"server_hostname": "probe.example.com", "peer": ("127.0.0.1", port)}
+    assert vetted == [("probe.example.com", port)]
 
 
 # --- the re-auth gate ----------------------------------------------------------------------------
