@@ -118,6 +118,8 @@ export function App() {
           <Route path="system/connections" element={<Redirect to="/links" />} />
           <Route path="system/migration" element={<Redirect to="/system/v1-import" />} />
           <Route path="activity" element={<Redirect to="/audit" />} />
+          {/* Federation became push observability: its settings page is Observe now (role, agents and tokens). */}
+          <Route path="settings/federation" element={<Redirect to="/settings/observe" />} />
           {/* Last, and inside the gate and the shell: an unknown address keeps the nav, and a visitor without a
               session signs in first, like on any other address. */}
           <Route path="*" element={<NotFound />} />
