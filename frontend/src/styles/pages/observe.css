@@ -1,4 +1,4 @@
-/* Settings → Observe: the target list, its add/edit form and the scrape controls. Theme-aware through the shared
+/* Settings → Observe (role, agents, tokens, retention) and Overview → Fleet. Theme-aware through the shared
    tokens only; the list rows, inline confirm and form card come from settings-notify-updates.css. */
 
 .observe-page .panel-body > form.nu-form { display: grid; gap: var(--sp-3); }
@@ -15,3 +15,31 @@
 .observe-credential { display: grid; gap: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--edge); }
 .observe-credential .field { margin: 0; max-width: 32rem; }
 .observe-credential .actions { margin-top: 0; align-items: center; }
+
+/* The agent list's token rows, and the one-time token shown by the mint dialog. */
+.observe-tokens { display: grid; gap: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--edge); }
+.observe-tokens .nu-list { margin: 0; }
+.observe-token { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+.observe-token .actions { margin: 0; }
+.observe-token-value {
+  width: 100%;
+  margin: var(--sp-2) 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+/* Overview → Fleet: one row per site agent. Theme-aware through the shared tokens. */
+.fleet-target { display: block; color: var(--fg-muted); font-size: var(--fs-xs); }
+.fleet-status { display: grid; gap: 2px; justify-items: start; }
+.fleet-note { color: var(--fg-muted); font-size: var(--fs-xs); white-space: normal; max-width: 30ch; }
+.fleet-page .table td { height: auto; padding-top: var(--sp-2); padding-bottom: var(--sp-2); vertical-align: top; }
+
+/* A router link that reads as a primary button in the Fleet empty states. */
+.fleet-page .empty a.btn {
+  display: inline-flex; align-items: center; justify-content: center; min-height: var(--h-ctl);
+  padding: 0 var(--sp-3); margin-top: var(--sp-2); font-size: var(--fs-base); font-weight: var(--fw-medium);
+  line-height: 1; white-space: nowrap; color: var(--accent-on); background: var(--accent-fill);
+  border: 1px solid transparent; border-radius: var(--r-sm); text-decoration: none;
+  transition: background var(--motion), border-color var(--motion);
+}
+.fleet-page .empty a.btn:hover { text-decoration: none; background: color-mix(in srgb, var(--accent-fill) 86%, #000); }

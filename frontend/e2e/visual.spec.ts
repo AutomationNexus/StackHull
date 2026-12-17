@@ -25,7 +25,6 @@ const ROUTES: [string, string][] = [
   ['settings-notifications', '/settings/notifications'],
   ['settings-auth', '/settings/auth'],
   ['settings-site', '/settings/site'],
-  ['settings-federation', '/settings/federation'],
   ['settings-observe', '/settings/observe'],
   ['settings-updates', '/settings/updates'],
   ['settings-backups', '/settings/backups'],

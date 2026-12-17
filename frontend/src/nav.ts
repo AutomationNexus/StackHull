@@ -6,7 +6,7 @@
 import type { ComponentType, SVGProps } from 'react'
 import {
   Activity, Bell, BellRing, Blocks, Box, CircleCheck, ClipboardList, Database, Download, Eye, FileText, Globe, HardDrive, Import, Info, Key,
-  LayoutDashboard, LayoutGrid, Link, Network, Package, RefreshCw, Route, ScrollText, Server, Settings, Share2, ShieldCheck,
+  LayoutDashboard, LayoutGrid, Link, Network, Package, RefreshCw, Route, ScrollText, Server, Settings, ShieldCheck,
   Signpost, Trash2, Waypoints,
 } from './components/ui/icons'
 
@@ -48,7 +48,6 @@ const ENTRIES: readonly (readonly [string, string, string, NavIcon])[] = [
   ['/settings/notifications', 'Notifications', 'Settings', Bell],
   ['/settings/auth', 'Auth', 'Settings', Key],
   ['/settings/site', 'Site', 'Settings', Info],
-  ['/settings/federation', 'Federation', 'Settings', Share2],
   ['/settings/observe', 'Observe', 'Settings', Eye],
   ['/system/self-update', 'Self-update', 'System', RefreshCw],
   ['/system/v1-import', 'v1 import', 'System', Import],

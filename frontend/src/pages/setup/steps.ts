@@ -31,7 +31,7 @@ export interface Shared {
   /** The default for new apps: `safe` turns auto-update on, the other two are notify-only on the server. */
   updates?: 'safe' | 'notify' | 'manual'
   /** The federation choice, for its summary. */
-  federation?: { role: 'off' | 'hub' | 'spoke'; siteId?: string }
+  federation?: { role: 'off' | 'hub' | 'spoke'; hubUrl?: string }
 }
 
 export interface StepProps {
@@ -74,7 +74,7 @@ export const STEPS: WizardStep[] = [
   { id: 'network', title: 'Network', description: 'The IPv6 mode of the app network; Continue creates it.', Component: NetworkStep, isComplete: (s) => s.network, Summary: NetworkSummary },
   { id: 'domain-certs', title: 'Domain & certs', description: 'An optional domain, and how its certificates are issued.', Component: DomainCertsStep, isComplete: (s) => s.domain, Summary: DomainCertsSummary },
   // Preferences, not host facts: the setup status has no flag to read, so they never block a resume.
-  { id: 'role', title: 'Federation', description: 'Whether this install stands alone or joins other sites in a read-only fleet view.', Component: RoleStep, isComplete: () => true, Summary: RoleSummary },
+  { id: 'role', title: 'Federation', description: 'Whether this install stands alone, receives metrics pushed by other sites as a hub, or pushes its own to a hub.', Component: RoleStep, isComplete: () => true, Summary: RoleSummary },
   { id: 'updates', title: 'Updates', description: 'How apps keep themselves current.', Component: UpdatesStep, isComplete: () => true, Summary: UpdatesSummary },
   { id: 'apps', title: 'Apps', description: 'What to install now; the store has the rest.', Component: AppsStep, isComplete: () => false },
   { id: 'review', title: 'Review', description: 'Check the choices before anything is installed.', Component: ReviewStep, isComplete: () => false },

@@ -1,140 +1,110 @@
 import type { Schemas } from '../api/client'
-import { SITE_ID, siteNameError } from './federation'
 
-export type Target = Schemas['ObserveTarget']
-export type Kind = Target['kind']
+export type Agent = Schemas['ObserveAgent']
+export type AgentRow = Schemas['AgentRow']
+export type Kind = Agent['kind']
 
-/** The port a target address gets when it names none; the server adds it, so the form only tells the operator. */
-export const DEFAULT_PORT: Record<Kind, number> = { node: 9100, pve: 8006 }
+export const KIND_LABEL: Record<Kind, string> = { node: 'Node', site: 'Site' }
 
-export const KIND_LABEL: Record<Kind, string> = { node: 'Node exporter', pve: 'Proxmox VE' }
+/** The id and site rule the server enforces: 1-32 lowercase letters, digits or interior hyphens. */
+export const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/
+export const SLUG_ERROR = 'Use 1-32 lowercase letters, digits or interior hyphens.'
 
-/** One form's worth of a target: text stays text until it is sent, so a half-typed number is never lost. */
+/** The same display-name rule the server enforces: 1-64 characters, no control characters. */
+export function nameError(value: string): string | undefined {
+  const text = value.trim()
+  if (!text) return 'An agent needs a name.'
+  if (text.length > 64) return 'At most 64 characters.'
+  if ([...text].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127)) {
+    return 'Must not contain control characters.'
+  }
+  return undefined
+}
+
+/** The base-URL rule the server enforces: http(s), a host, an optional port, nothing else. */
+export function baseUrlError(value: string, what: string): string | undefined {
+  const text = value.trim()
+  if (!text) return `${what} needs a base URL.`
+  let url: URL
+  try {
+    url = new URL(text)
+  } catch {
+    return 'Enter an http:// or https:// URL with a host.'
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return 'Use http:// or https://.'
+  if (url.username || url.password) return 'Remove the embedded username or password.'
+  if (url.pathname !== '/' || url.search || url.hash || text.includes('?') || text.includes('#')) {
+    return 'Use the host only, with no path, query or fragment.'
+  }
+  return undefined
+}
+
+/** One form's worth of an agent: text stays text until it is sent. */
 export interface Draft {
   id: string
-  kind: Kind
-  address: string
   name: string
-  enabled: boolean
-  alerts: boolean
-  host: string
-  role: string
+  kind: Kind
   site: string
-  interval: string
-  scheme: Target['scheme']
-  tlsVerify: boolean
-  metricsPath: string
-  auth: Target['auth']
-  authUser: string
-  pveUser: string
-  pveKeyName: string
-  verifySsl: boolean
+  ingestUrl: string
+  expected: boolean
 }
 
-export const EMPTY_DRAFT: Draft = {
-  id: '', kind: 'node', address: '', name: '', enabled: true, alerts: true, host: '', role: '', site: '', interval: '',
-  scheme: 'http', tlsVerify: true, metricsPath: '/metrics', auth: 'none', authUser: '',
-  pveUser: '', pveKeyName: '', verifySsl: true,
-}
+export const EMPTY_DRAFT: Draft = { id: '', name: '', kind: 'node', site: '', ingestUrl: '', expected: true }
 
-export function draftOf(t: Target): Draft {
-  return {
-    id: t.id, kind: t.kind, address: t.address, name: t.name ?? '', enabled: t.enabled, alerts: t.alerts,
-    host: t.host ?? '', role: t.role ?? '', site: t.site ?? '', interval: t.interval_s == null ? '' : String(t.interval_s),
-    scheme: t.scheme, tlsVerify: t.tls_verify, metricsPath: t.metrics_path, auth: t.auth, authUser: t.auth_user ?? '',
-    pveUser: t.pve_user ?? '', pveKeyName: t.pve_key_name ?? '', verifySsl: t.verify_ssl,
-  }
-}
+export const draftOf = (a: Agent): Draft => ({
+  id: a.id, name: a.name, kind: a.kind, site: a.site, ingestUrl: a.ingest_url ?? '', expected: a.expected ?? true,
+})
 
-const orNull = (text: string) => text.trim() || null
-
-/**
- * The target a draft stands for. The server refuses the other kind's fields at anything but their defaults,
- * so a node sends no Proxmox fields and a Proxmox target none of the node's: switching kind never carries
- * a stale value across.
- */
-export function targetOf(d: Draft): Target {
-  const common = {
-    id: d.id.trim().toLowerCase(), kind: d.kind, address: d.address.trim(), name: orNull(d.name),
-    enabled: d.enabled, alerts: d.alerts, host: orNull(d.host), role: orNull(d.role), site: orNull(d.site),
-    interval_s: d.interval.trim() ? Number(d.interval) : null,
-  }
-  if (d.kind === 'pve') {
-    return {
-      ...common, scheme: 'http', tls_verify: true, metrics_path: '/metrics', auth: 'none', auth_user: null,
-      pve_user: d.pveUser.trim(), pve_key_name: d.pveKeyName.trim(), verify_ssl: d.verifySsl,
-    }
-  }
-  return {
-    ...common, scheme: d.scheme, tls_verify: d.scheme === 'https' ? d.tlsVerify : true,
-    metrics_path: d.metricsPath.trim(), auth: d.auth, auth_user: d.auth === 'basic' ? d.authUser.trim() : null,
-    pve_user: null, pve_key_name: null, verify_ssl: true,
-  }
-}
-
-const LABEL = /^[A-Za-z0-9._-]{1,63}$/
-const PATH = /^\/[A-Za-z0-9._~/-]{0,255}$/
-const USER = /^[A-Za-z0-9._@-]{1,64}$/
-const PVE_USER = /^[A-Za-z0-9._-]{1,64}@[A-Za-z][A-Za-z0-9._-]{0,31}$/
-const PVE_TOKEN = /^[A-Za-z][A-Za-z0-9._-]{1,63}$/
-const CREDENTIAL = /^[!-~]{1,512}$/
-
-const LABEL_MESSAGE = 'Use 1-63 letters, digits, dots, underscores or hyphens.'
-
-/**
- * The same rules the server enforces, per field, so a typo is named on its field before the request. The server
- * stays the authority (it also checks the address): its own message is shown for what this does not catch.
- * `taken` holds the ids that cannot be reused; leave it empty when editing a saved target.
- */
+/** Field problems of a draft, keyed by field; empty when it can be sent. `taken` are the ids already registered. */
 export function draftErrors(d: Draft, taken: ReadonlySet<string>): Record<string, string> {
   const out: Record<string, string> = {}
-  const id = d.id.trim().toLowerCase()
-  if (!SITE_ID.test(id)) out.id = 'Use 1-32 lowercase letters, digits or interior hyphens.'
-  else if (taken.has(id)) out.id = 'That id is already used by another target.'
-
-  const address = d.address.trim()
-  if (!address) out.address = 'Enter the host name or address.'
-  else if (/\s/.test(address) || address.includes('/')) {
-    out.address = 'Use host or host:port only: no http://, path or spaces.'
-  }
-
-  if (d.name.trim()) {
-    const name = siteNameError(d.name)
-    if (name) out.name = name
-  }
-  for (const [key, value] of [['host', d.host], ['role', d.role], ['site', d.site]] as const) {
-    if (value.trim() && !LABEL.test(value.trim())) out[key] = LABEL_MESSAGE
-  }
-  if (d.interval.trim()) {
-    const seconds = Number(d.interval)
-    if (!Number.isInteger(seconds) || seconds < 15 || seconds > 3600) out.interval = 'Between 15 and 3600 seconds.'
-  }
-
-  if (d.kind === 'node') {
-    const path = d.metricsPath.trim()
-    if (!PATH.test(path) || path.includes('//') || `${path}/`.includes('/../') || `${path}/`.includes('/./')) {
-      out.metricsPath = 'Start with / and use letters, digits and . _ ~ / - only.'
-    }
-    if (d.auth === 'basic' && !USER.test(d.authUser.trim())) {
-      out.authUser = 'Use 1-64 letters, digits or . _ @ -.'
-    }
-  } else {
-    if (!PVE_USER.test(d.pveUser.trim())) out.pveUser = 'Use a Proxmox user id such as monitor@pve.'
-    if (!PVE_TOKEN.test(d.pveKeyName.trim())) {
-      out.pveKeyName = 'Use a letter, then letters, digits or . _ - (2-64 characters).'
-    }
+  const id = d.id.trim()
+  if (!SLUG.test(id)) out.id = SLUG_ERROR
+  else if (taken.has(id)) out.id = 'An agent with this id already exists.'
+  const name = nameError(d.name)
+  if (name) out.name = name
+  // The site label defaults to the id, so an empty one is only a problem when the id cannot stand in for it.
+  const site = d.site.trim() || id
+  if (!SLUG.test(site)) out.site = SLUG_ERROR
+  if (d.ingestUrl.trim()) {
+    const bad = baseUrlError(d.ingestUrl, 'The ingest URL')
+    if (bad) out.ingestUrl = bad
   }
   return out
 }
 
-/** The rule for a stored credential: visible ASCII without spaces, after trimming a paste. */
-export function credentialError(value: string): string | undefined {
-  const text = value.trim()
-  if (!text) return 'Enter the credential.'
-  if (text.length > 512) return 'At most 512 characters.'
-  if (!CREDENTIAL.test(text)) return 'Use visible ASCII characters without spaces.'
-  return undefined
+/** The body for adding an agent. */
+export const agentOf = (d: Draft): Agent => ({
+  id: d.id.trim(),
+  name: d.name.trim(),
+  kind: d.kind,
+  site: d.site.trim() || d.id.trim(),
+  expected: d.expected,
+  ...(d.ingestUrl.trim() ? { ingest_url: d.ingestUrl.trim() } : {}),
+})
+
+/** The patch for editing one: the fields the form owns, so the agent's scrapes and probes are left as they are. */
+export const patchOf = (d: Draft) => ({
+  name: d.name.trim(),
+  kind: d.kind,
+  site: d.site.trim() || d.id.trim(),
+  expected: d.expected,
+  ingest_url: d.ingestUrl.trim() || null,
+})
+
+export type Receipt = 'never' | 'no-token' | 'ok' | 'silent' | 'error'
+
+/**
+ * What the last push says about an agent. Blindness never reads as healthy: no push yet is `never` (or `no-token`
+ * when nothing could have pushed) and a push older than the silence limit is `silent`. `error` is a push the hub
+ * turned away after the last good one (an accepted push clears it), so it outranks the age.
+ */
+export function receipt(row: AgentRow, silentS: number, now = Date.now()): Receipt {
+  if (row.last_error) return 'error'
+  const last = row.last_push_at ? Date.parse(row.last_push_at) : Number.NaN
+  if (Number.isNaN(last)) return row.live_count === 0 ? 'no-token' : 'never'
+  return now - last > silentS * 1000 ? 'silent' : 'ok'
 }
 
-/** Whether a target is scraped with a credential at all (a Proxmox API token, or basic or bearer auth). */
-export const needsCredential = (t: Target) => t.kind === 'pve' || t.auth !== 'none'
+/** The silence limit the server reports, or its own default when settings have not loaded. */
+export const DEFAULT_SILENT_S = 180
