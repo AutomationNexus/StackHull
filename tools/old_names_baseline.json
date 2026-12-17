@@ -161,6 +161,7 @@
   "tests/golden/expected/portainer/compose.yml": 1,
   "tests/golden/expected/prometheus-domain/compose.yml": 1,
   "tests/golden/expected/prometheus-domain/files/prometheus.yml": 1,
+  "tests/golden/expected/prometheus-hub/files/prometheus.yml": 1,
   "tests/golden/expected/prometheus/compose.yml": 1,
   "tests/golden/expected/prometheus/files/prometheus.yml": 1,
   "tests/golden/expected/rustdesk/compose.yml": 2,

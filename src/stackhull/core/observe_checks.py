@@ -133,7 +133,7 @@ def check_ingest(ctx: CheckContext) -> CheckResult | None:
                            {"absent": [], "receiver": False})  # fmt: skip
     if _receiver_rendered(ctx) is False:
         return CheckResult(INGEST_CHECK, "warn", "Prometheus on this hub was rendered without its remote-write receiver",
-                           "redeploy it (`hull app redeploy prometheus`) so pushed metrics can be stored",
+                           "redeploy it (`hull redeploy prometheus`) so pushed metrics can be stored",
                            {"absent": [], "receiver": False})  # fmt: skip
     return CheckResult(INGEST_CHECK, "ok", "this hub stores pushed metrics and logs",
                        data={"absent": [], "receiver": True})  # fmt: skip
