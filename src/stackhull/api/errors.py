@@ -59,6 +59,7 @@ class ErrorCode(StrEnum):
     TOO_LARGE = "too_large"  # an observe ingest body over a cap
     UNSUPPORTED_MEDIA = "unsupported_media"  # an observe ingest body of another type or encoding
     BAD_GATEWAY = "bad_gateway"  # an observe store failed to take a push
+    REQUEST_TIMEOUT = "request_timeout"  # an observe ingest body that did not arrive in time
     UNAVAILABLE = "unavailable"
     INTERNAL = "internal"
 
@@ -77,7 +78,7 @@ STATUS: dict[ErrorCode, int] = {
     ErrorCode.NOT_ROTATABLE: 409, ErrorCode.DERIVED_SECRET: 409, ErrorCode.RATE_LIMITED: 429,
     ErrorCode.GUARDRAIL_CONFIRMATION_REQUIRED: 409, ErrorCode.DNS_OFF: 409, ErrorCode.GROUP_CONFLICT: 409,
     ErrorCode.PREVIEW_STALE: 409, ErrorCode.MALFORMED: 400, ErrorCode.TOO_LARGE: 413,
-    ErrorCode.UNSUPPORTED_MEDIA: 415, ErrorCode.BAD_GATEWAY: 502,
+    ErrorCode.UNSUPPORTED_MEDIA: 415, ErrorCode.BAD_GATEWAY: 502, ErrorCode.REQUEST_TIMEOUT: 408,
 }  # fmt: skip
 _BY_HTTP = {401: ErrorCode.UNAUTHORIZED, 403: ErrorCode.FORBIDDEN, 404: ErrorCode.NOT_FOUND,
             405: ErrorCode.NOT_FOUND}  # fmt: skip

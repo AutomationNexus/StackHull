@@ -21,6 +21,7 @@ LEGACY_CHECK = "observe.legacy"
 PUSH_SECRET = "observe-push-token"  # a spoke's push token (settings.FederationSettings names it too)
 INGEST_APPS = ("prometheus", "loki")
 LEGACY_APP = "pve-exporter"
+RECEIVER_FLAG = "--web.enable-remote-write-receiver"  # render.compose.HUB_COMMAND adds it on a hub
 # The hub's push receiver (the ingest routes and Prometheus' remote-write receiver) ships in a later build of 2.0;
 # until then a hub with Prometheus and Loki is told so instead of being reported ready, token and push advice is
 # info only, no push token can be minted (the agents routes refuse it), and the API reports ``receiver_ready``.
@@ -101,6 +102,23 @@ def check_agents(ctx: CheckContext) -> CheckResult | None:
     return CheckResult(AGENTS_CHECK, "ok", f"every expected observe agent is pushing ({len(agents)})", data=data)
 
 
+def _receiver_rendered(ctx: CheckContext) -> bool | None:
+    """Whether the hub's rendered Prometheus compose file carries the remote-write receiver flag.
+
+    None when there is no state tree to look in (nothing to judge). The flag is added at render time on a hub
+    only (``render.compose.HUB_COMMAND``), so a host that became a hub after Prometheus was rendered lacks it
+    until a redeploy. Reading the file is cheap and needs no network probe.
+    """
+    paths = getattr(ctx, "paths", None)
+    if paths is None:
+        return None
+    try:
+        text = (paths.stacks / "prometheus" / "compose.yml").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return RECEIVER_FLAG in text
+
+
 def check_ingest(ctx: CheckContext) -> CheckResult | None:
     """On a hub: warn when Prometheus or Loki is missing, or the push receiver is not available yet."""
     if _role(ctx) != "hub" or ctx.db is None:
@@ -112,6 +130,10 @@ def check_ingest(ctx: CheckContext) -> CheckResult | None:
     if not RECEIVER_READY:
         return CheckResult(INGEST_CHECK, "warn", "the push receiver is not available in this build yet",
                            "agents cannot push to this hub until a build with the receiver is installed",
+                           {"absent": [], "receiver": False})  # fmt: skip
+    if _receiver_rendered(ctx) is False:
+        return CheckResult(INGEST_CHECK, "warn", "Prometheus on this hub was rendered without its remote-write receiver",
+                           "redeploy it (`hull app redeploy prometheus`) so pushed metrics can be stored",
                            {"absent": [], "receiver": False})  # fmt: skip
     return CheckResult(INGEST_CHECK, "ok", "this hub stores pushed metrics and logs",
                        data={"absent": [], "receiver": True})  # fmt: skip

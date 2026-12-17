@@ -28,7 +28,7 @@ import re
 from collections.abc import Callable, Iterator
 from typing import Any, NamedTuple
 
-from stackhull.observe.limits import DEFAULT_LIMITS, Limits, TooLarge, WireError
+from stackhull.observe.limits import DEFAULT_LIMITS, RATIO_FLOOR, Limits, TooLarge, WireError
 
 __all__ = [
     "LOKI_JSON",
@@ -42,6 +42,7 @@ __all__ = [
     "rewrite_loki_push",
     "rewrite_remote_write",
     "rewrite_write_request",
+    "rewrite_write_request_counted",
     "snappy_decode",
     "snappy_encode",
 ]
@@ -54,11 +55,23 @@ LOKI_JSON = "application/json"
 # nothing but WireError/TooLarge ever reaches the HTTP layer.
 _SLIPS = (IndexError, KeyError, ValueError, TypeError, OverflowError, RecursionError, AttributeError)
 
+# The classic Prometheus label name, ASCII only. Prometheus 3 also allows UTF-8 names (quoted in selectors); this
+# codec refuses them on purpose: every name it forwards is one any query, relabel rule or older reader can name.
+# A name starting with ``__`` is reserved (Prometheus' internal and meta labels) and refused, except ``__name__``
+# on a metric series; Loki stream labels and structured metadata may not use ``__`` names at all.
 _LABEL_NAME = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*", re.ASCII)
+_RESERVED_PREFIX = "__"
+_METRIC_NAME_LABEL = "__name__"
 _SELECTOR_WS = " \t\r\n"
 _QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"', re.DOTALL)
-_ESCAPE = re.compile(r"\\(.)", re.DOTALL)
-_ESCAPES = {'"': '"', "\\": "\\", "n": "\n", "t": "\t", "r": "\r"}
+# Go's strconv.Quote / Unquote escapes (what Loki writes a stream's labels with): one-letter escapes, \xNN (a
+# byte), \NNN (an octal byte), \uNNNN and \UNNNNNNNN (a code point). The bytes they make must be valid UTF-8.
+_ESCAPE = re.compile(r"\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[0-7]{3}|.)", re.DOTALL)
+_ESCAPES = {'"': '"', "\\": "\\", "'": "'", "n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "f": "\f",
+            "v": "\v"}
+# JSON: a string token (unrolled, possessive: linear time) and the whole body as strings and the runs between them
+_JSON_STRING = re.compile(rb'"[^"\\]*+(?:\\[\s\S][^"\\]*+)*+"')
+_JSON_TOKENS = re.compile(rb'(?:"[^"\\]*+(?:\\[\s\S][^"\\]*+)*+"|[^"]++)*+')
 _TS_DIGITS = re.compile(r"[0-9]{1,19}", re.ASCII)
 _INT64_LIMIT = 1 << 63
 _NANOS_PER_SECOND = 1_000_000_000
@@ -84,21 +97,33 @@ def _check_stamp(agent: str, site: str) -> tuple[tuple[str, str], ...]:
 # --------------------------------------------------------------------------------------------------- snappy
 
 
-def snappy_decode(data: bytes | bytearray | memoryview, *, max_output: int = DEFAULT_LIMITS.max_decompressed_bytes) -> bytes:
+def snappy_decode(
+    data: bytes | bytearray | memoryview,
+    *,
+    max_output: int = DEFAULT_LIMITS.max_decompressed_bytes,
+    max_ratio: int = DEFAULT_LIMITS.max_decompression_ratio,
+    max_ops: int = DEFAULT_LIMITS.max_snappy_ops,
+) -> bytes:
     """Decode one snappy block, refusing a declared length over ``max_output`` before producing any output.
 
     Raises
     ------
     TooLarge
-        The declared uncompressed length is over ``max_output``.
+        The declared uncompressed length is over ``max_output``, or over ``max_ratio`` times the block's own size
+        (when it is over ``RATIO_FLOOR``), or the block holds more than ``max_ops`` literals and copies.
     WireError
         A truncated or over-long length, a literal or copy that runs past the input or the declared length, a copy
         offset of 0 or beyond what was produced so far, trailing bytes, or output shorter than declared.
     """
-    return _guard(_snappy_decode, bytes(data), max_output)
+    return _guard(_snappy_decode, bytes(data), max_output, max_ratio, max_ops)
 
 
-def _snappy_decode(src: bytes, max_output: int) -> bytes:
+def _snappy_decode(
+    src: bytes,
+    max_output: int,
+    max_ratio: int = DEFAULT_LIMITS.max_decompression_ratio,
+    max_ops: int = DEFAULT_LIMITS.max_snappy_ops,
+) -> bytes:
     n = len(src)
     declared = 0
     pos = 0
@@ -118,8 +143,14 @@ def _snappy_decode(src: bytes, max_output: int) -> bytes:
         raise WireError("snappy: length does not fit 32 bits")
     if declared > max_output:
         raise TooLarge("snappy: declared length is over the cap")
+    if declared > max(RATIO_FLOOR, max_ratio * n):
+        raise TooLarge("snappy: declared length is over the decompression ratio cap")
     out = bytearray()
+    ops = 0
     while pos < n:
+        ops += 1
+        if ops > max_ops:
+            raise TooLarge("snappy: too many literals and copies")
         tag = src[pos]
         pos += 1
         kind = tag & 3
@@ -228,11 +259,21 @@ def read_varint(buf: bytes, pos: int, end: int) -> tuple[int, int]:
     raise WireError("protobuf: varint is longer than 10 bytes")
 
 
-def iter_fields(buf: bytes, start: int = 0, end: int | None = None) -> Iterator[Field]:
+class Budget:
+    """How many more protobuf fields one request may make ``iter_fields`` yield (``Limits.max_fields``)."""
+
+    __slots__ = ("left",)
+
+    def __init__(self, fields: int) -> None:
+        self.left = fields
+
+
+def iter_fields(buf: bytes, start: int = 0, end: int | None = None, budget: Budget | None = None) -> Iterator[Field]:
     """Yield the fields of the message in ``buf[start:end]`` in wire order, checking every length against ``end``.
 
     Raises ``WireError`` for a truncated field, a field number of 0 or over 2**29-1, a group (wire types 3 and
-    4) or an unknown wire type (6, 7).
+    4) or an unknown wire type (6, 7), and ``TooLarge`` once ``budget`` (shared by every call of one request)
+    runs out: every field counts, known or not, so repeated or unknown fields cannot buy a long parse.
     """
     if end is None:
         end = len(buf)
@@ -240,6 +281,10 @@ def iter_fields(buf: bytes, start: int = 0, end: int | None = None) -> Iterator[
         raise WireError("protobuf: message bounds out of range")
     pos = start
     while pos < end:
+        if budget is not None:
+            budget.left -= 1
+            if budget.left < 0:
+                raise TooLarge("protobuf: too many fields")
         field_start = pos
         key, pos = read_varint(buf, pos, end)
         number, wire_type = key >> 3, key & 7
@@ -315,17 +360,26 @@ def _check_value(size: int, limits: Limits) -> None:
 
 
 def _check_text_label(name: Any, value: Any, limits: Limits) -> tuple[str, str]:
+    """Check a Loki label or structured metadata pair given as text (JSON, a selector): no ``__`` names."""
     if not isinstance(name, str) or not isinstance(value, str):
         raise WireError("label names and values must be strings")
     _check_name(name, _utf8_size(name, "label name"), limits)
+    _refuse_reserved(name, metric=False)
     _check_value(_utf8_size(value, "label value"), limits)
     return name, value
 
 
-def _read_label_pair(buf: bytes, start: int, end: int, limits: Limits) -> tuple[str, str]:
+def _refuse_reserved(name: str, *, metric: bool) -> None:
+    """Refuse a ``__``-prefixed label name; a metric series keeps ``__name__``."""
+    if name.startswith(_RESERVED_PREFIX) and not (metric and name == _METRIC_NAME_LABEL):
+        raise WireError("label name is reserved (starts with __)")
+
+
+def _read_label_pair(buf: bytes, start: int, end: int, limits: Limits, budget: Budget | None = None,
+                     *, metric: bool = False) -> tuple[str, str]:  # fmt: skip
     """Parse a ``Label`` / ``LabelPairAdapter`` message (1 name, 2 value); size caps are checked before decoding."""
     name_span = value_span = (start, start)
-    for field in iter_fields(buf, start, end):
+    for field in iter_fields(buf, start, end, budget):
         if field.number in (1, 2):
             _expect(field, WIRE_LEN, "label")
             if field.number == 1:
@@ -337,6 +391,7 @@ def _read_label_pair(buf: bytes, start: int, end: int, limits: Limits) -> tuple[
                 value_span = (field.value_start, field.end)
     name = _utf8(buf[name_span[0] : name_span[1]], "label name")
     _check_name(name, name_span[1] - name_span[0], limits)
+    _refuse_reserved(name, metric=metric)
     return name, _utf8(buf[value_span[0] : value_span[1]], "label value")
 
 
@@ -376,36 +431,53 @@ def rewrite_write_request(
     WireError
         Bad protobuf, a duplicate or invalid label name, a non-UTF-8 value, or a series without ``__name__``.
     """
+    return rewrite_write_request_counted(raw, agent=agent, site=site, limits=limits)[0]
+
+
+def rewrite_write_request_counted(
+    raw: bytes | bytearray | memoryview, *, agent: str, site: str, limits: Limits = DEFAULT_LIMITS
+) -> tuple[bytes, int]:
+    """``rewrite_write_request``, and the number of samples and histograms it kept (counted in the same pass)."""
     stamp = _check_stamp(agent, site)
     return _guard(_rewrite_write_request, bytes(raw), stamp, limits)
 
 
-def _rewrite_write_request(buf: bytes, stamp: tuple[tuple[str, str], ...], limits: Limits) -> bytes:
+def _rewrite_write_request(buf: bytes, stamp: tuple[tuple[str, str], ...], limits: Limits) -> tuple[bytes, int]:
     if len(buf) > limits.max_decompressed_bytes:
         raise TooLarge("write request is over the decompressed cap")
+    budget = Budget(limits.max_fields)
     out = bytearray()
-    series = 0
-    for field in iter_fields(buf):
+    series = samples = 0
+    for field in iter_fields(buf, budget=budget):
         if field.number != 1:
-            continue  # metadata (3) and anything unknown are dropped
+            continue  # metadata (3) and anything unknown are dropped (each still counted against the budget)
         _expect(field, WIRE_LEN, "time series")
         series += 1
         if series > limits.max_series:
             raise TooLarge("too many series")
-        out += _len_field(1, _rewrite_series(buf, field.value_start, field.end, stamp, limits))
-    return bytes(out)
+        body, kept = _rewrite_series(buf, field.value_start, field.end, stamp, limits, budget)
+        out += _len_field(1, body)
+        samples += kept
+    return bytes(out), samples
 
 
-def _rewrite_series(buf: bytes, start: int, end: int, stamp: tuple[tuple[str, str], ...], limits: Limits) -> bytes:
+def _rewrite_series(buf: bytes, start: int, end: int, stamp: tuple[tuple[str, str], ...], limits: Limits,
+                    budget: Budget) -> tuple[bytes, int]:  # fmt: skip
     labels: dict[str, str] = {}
     rest = bytearray()
-    for field in iter_fields(buf, start, end):
+    samples = 0
+    for field in iter_fields(buf, start, end, budget):
         if field.number == 1:
             _expect(field, WIRE_LEN, "label")
-            name, value = _read_label_pair(buf, field.value_start, field.end, limits)
+            name, value = _read_label_pair(buf, field.value_start, field.end, limits, budget, metric=True)
             _add_label(labels, name, value, limits)
-        else:  # samples (2), exemplars (3), histograms (4) and anything else: byte for byte
-            rest += buf[field.start : field.end]
+            continue
+        if field.number in (2, 4):  # a sample or a histogram
+            samples += 1
+            if samples > limits.max_samples_per_series:
+                raise TooLarge("too many samples in one series")
+        # samples (2), exemplars (3), histograms (4) and anything else: byte for byte
+        rest += buf[field.start : field.end]
     final = _stamped(labels, stamp, limits)
     if not final.get("__name__"):
         raise WireError("series has no __name__ label")
@@ -413,7 +485,7 @@ def _rewrite_series(buf: bytes, start: int, end: int, stamp: tuple[tuple[str, st
     for name, value in final.items():
         out += _len_field(1, _len_field(1, name.encode("utf-8")) + _len_field(2, value.encode("utf-8")))
     out += rest
-    return bytes(out)
+    return bytes(out), samples
 
 
 def rewrite_remote_write(
@@ -428,8 +500,9 @@ def rewrite_remote_write(
     data = bytes(body)
     if len(data) > limits.max_compressed_bytes:
         raise TooLarge("request body is over the compressed cap")
-    raw = _guard(_snappy_decode, data, limits.max_decompressed_bytes)
-    return snappy_encode(_guard(_rewrite_write_request, raw, stamp, limits))
+    raw = _guard(_snappy_decode, data, limits.max_decompressed_bytes, limits.max_decompression_ratio,
+                 limits.max_snappy_ops)  # fmt: skip
+    return snappy_encode(_guard(_rewrite_write_request, raw, stamp, limits)[0])
 
 
 # ------------------------------------------------------------------------------------------------ loki push
@@ -479,10 +552,11 @@ def rewrite_loki_push(
 
 
 def _loki_from_protobuf(data: bytes, stamp: tuple[tuple[str, str], ...], limits: Limits) -> dict[str, Any]:
-    raw = _snappy_decode(data, limits.max_decompressed_bytes)
+    raw = _snappy_decode(data, limits.max_decompressed_bytes, limits.max_decompression_ratio, limits.max_snappy_ops)
+    budget = Budget(limits.max_fields)
     streams: list[dict[str, Any]] = []
     lines = 0
-    for field in iter_fields(raw):
+    for field in iter_fields(raw, budget=budget):
         if field.number != 1:
             continue
         _expect(field, WIRE_LEN, "stream")
@@ -490,7 +564,7 @@ def _loki_from_protobuf(data: bytes, stamp: tuple[tuple[str, str], ...], limits:
             raise TooLarge("too many streams")
         selector: str | None = None
         values: list[list[Any]] = []
-        for part in iter_fields(raw, field.value_start, field.end):
+        for part in iter_fields(raw, field.value_start, field.end, budget):
             if part.number == 1:
                 _expect(part, WIRE_LEN, "stream labels")
                 if part.value > _selector_cap(limits):
@@ -501,21 +575,21 @@ def _loki_from_protobuf(data: bytes, stamp: tuple[tuple[str, str], ...], limits:
                 lines += 1
                 if lines > limits.max_lines:
                     raise TooLarge("too many lines")
-                values.append(_protobuf_entry(raw, part.value_start, part.end, limits))
+                values.append(_protobuf_entry(raw, part.value_start, part.end, limits, budget))
         if selector is None:
             raise WireError("stream has no labels")
         streams.append({"stream": _stamped(_parse_selector(selector, limits), stamp, limits), "values": values})
     return {"streams": streams}
 
 
-def _protobuf_entry(raw: bytes, start: int, end: int, limits: Limits) -> list[Any]:
+def _protobuf_entry(raw: bytes, start: int, end: int, limits: Limits, budget: Budget) -> list[Any]:
     ts_ns = 0
     line = ""
     metadata: dict[str, str] = {}
-    for field in iter_fields(raw, start, end):
+    for field in iter_fields(raw, start, end, budget):
         if field.number == 1:
             _expect(field, WIRE_LEN, "timestamp")
-            ts_ns = _protobuf_timestamp(raw, field.value_start, field.end)
+            ts_ns = _protobuf_timestamp(raw, field.value_start, field.end, budget)
         elif field.number == 2:
             _expect(field, WIRE_LEN, "line")
             if field.value > limits.max_line_bytes:
@@ -523,14 +597,14 @@ def _protobuf_entry(raw: bytes, start: int, end: int, limits: Limits) -> list[An
             line = _utf8(raw[field.value_start : field.end], "line")
         elif field.number == 3:
             _expect(field, WIRE_LEN, "structured metadata")
-            name, value = _read_label_pair(raw, field.value_start, field.end, limits)
+            name, value = _read_label_pair(raw, field.value_start, field.end, limits, budget)
             _add_label(metadata, name, value, limits)
     return _entry(ts_ns, line, metadata, limits)
 
 
-def _protobuf_timestamp(raw: bytes, start: int, end: int) -> int:
+def _protobuf_timestamp(raw: bytes, start: int, end: int, budget: Budget | None = None) -> int:
     seconds = nanos = 0
-    for field in iter_fields(raw, start, end):
+    for field in iter_fields(raw, start, end, budget):
         if field.number in (1, 2):
             _expect(field, WIRE_VARINT, "timestamp")
             if field.number == 1:
@@ -568,9 +642,30 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return obj
 
 
+def _json_containers(limits: Limits) -> int:
+    # the root and its streams list; each stream's object, labels and values list; each value's list and metadata
+    # object: the most objects and arrays a push within the caps can hold
+    return 2 + 3 * limits.max_streams + 2 * limits.max_lines
+
+
+def _check_json_shape(data: bytes, limits: Limits) -> None:
+    """Refuse, before parsing, a body with more objects and arrays than a push within the caps can hold.
+
+    Brackets inside strings (a log line that is JSON itself) do not count: the strings are cut out first. Both
+    regular expressions are possessive, so this takes linear time; a string that never ends is malformed.
+    """
+    whole = _JSON_TOKENS.match(data)
+    if whole is None or whole.end() != len(data):
+        raise WireError("JSON: not a valid document")
+    bare = _JSON_STRING.sub(b"", data)
+    if bare.count(b"{") + bare.count(b"[") > _json_containers(limits):
+        raise TooLarge("JSON: more objects and arrays than the caps allow")
+
+
 def _loki_from_json(data: bytes, stamp: tuple[tuple[str, str], ...], limits: Limits) -> dict[str, Any]:
     if len(data) > limits.max_decompressed_bytes:
         raise TooLarge("request body is over the decompressed cap")
+    _check_json_shape(data, limits)
     try:
         doc = json.loads(
             _utf8(data, "request body"), parse_constant=_reject_constant, object_pairs_hook=_unique_object
@@ -634,19 +729,47 @@ def _skip_ws(text: str, pos: int) -> int:
     return pos
 
 
-def _unescape(match: re.Match[str]) -> str:
-    replacement = _ESCAPES.get(match.group(1))
-    if replacement is None:
-        raise WireError("label selector: unsupported escape")
-    return replacement
+def _escape_bytes(code: str) -> bytes:
+    """Return the bytes one Go escape (without its backslash) stands for."""
+    if len(code) == 1:
+        replacement = _ESCAPES.get(code)
+        if replacement is None:
+            raise WireError("label selector: unsupported escape")
+        return replacement.encode("ascii")
+    if code[0] == "x":
+        return bytes((int(code[1:], 16),))
+    if code[0] in "uU":
+        point = int(code[1:], 16)
+        if point > 0x10FFFF or 0xD800 <= point <= 0xDFFF:
+            raise WireError("label selector: escape is not a valid code point")
+        return chr(point).encode("utf-8")
+    value = int(code, 8)  # \NNN
+    if value > 0xFF:
+        raise WireError("label selector: octal escape is over 255")
+    return bytes((value,))
+
+
+def _unquote(body: str) -> str:
+    """Decode the inside of a Go-quoted string; the bytes the escapes make must be valid UTF-8."""
+    if "\\" not in body:
+        return body
+    out = bytearray()
+    pos = 0
+    for match in _ESCAPE.finditer(body):
+        out += body[pos : match.start()].encode("utf-8")
+        out += _escape_bytes(match.group(1))
+        pos = match.end()
+    out += body[pos:].encode("utf-8")
+    return _utf8(bytes(out), "label value")
 
 
 def parse_selector(text: str, limits: Limits = DEFAULT_LIMITS) -> dict[str, str]:
     r"""Parse a Loki stream label set like ``{a="b", c="d"}`` into a dict, strictly.
 
     Accepted: ``{`` then zero or more ``name="value"`` pairs separated by ``,``, then ``}``, with optional
-    whitespace between tokens. Values are double-quoted with the escapes ``\"``, ``\\``, ``\n``, ``\t`` and
-    ``\r``. Anything else (other matchers, a trailing comma, unquoted values, text after ``}``) is a
+    whitespace between tokens. Values are double-quoted with Go's escapes (``strconv.Quote``): ``\"``, ``\\``,
+    ``\'``, ``\a \b \f \n \r \t \v``, ``\xNN``, ``\NNN`` (octal), ``\uNNNN`` and ``\UNNNNNNNN``; the decoded value must
+    be valid UTF-8. Names starting with ``__`` are refused. Anything else (other matchers, a trailing comma, unquoted values, text after ``}``) is a
     ``WireError``; label caps raise ``TooLarge``.
     """
     return _guard(_parse_selector, text, limits)
@@ -677,7 +800,7 @@ def _parse_selector(text: str, limits: Limits) -> dict[str, str]:
             value_match = _QUOTED.match(text, pos)
             if value_match is None:
                 raise WireError("label selector: expected a quoted value")
-            value = _ESCAPE.sub(_unescape, value_match.group(1))
+            value = _unquote(value_match.group(1))
             _check_text_label(name, value, limits)
             _add_label(labels, name, value, limits)
             pos = _skip_ws(text, value_match.end())

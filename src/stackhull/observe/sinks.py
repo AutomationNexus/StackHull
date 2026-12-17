@@ -28,6 +28,7 @@ METRICS_PATH = "/api/v1/write"
 LOGS_PATH = "/loki/api/v1/push"
 TIMEOUT_S = 10.0
 ADDRESS_TTL_S = 30.0
+REFUSED = frozenset({400, 413, 422})  # the store judged the data itself bad: the agent drops the batch
 ANSWER_MAX = 64 * 1024  # an answer is only read so the connection ends cleanly; its text is never kept
 
 METRICS_HEADERS = {
@@ -43,11 +44,15 @@ class SinkMissing(Exception):
 
 
 class SinkFailed(Exception):
-    """The store could not be reached or failed with a 5xx (HTTP 502); the message is a fixed short reason."""
+    """The store could not be reached or answered anything but 2xx, 400, 413, 422 or 429 (HTTP 502, retryable).
+
+    A 401/403/404/405 means the store is not the receiver this hub expects (Prometheus without its remote-write
+    receiver answers 404, for one), not that the agent's data is bad, so the agent keeps the batch and retries.
+    """
 
 
 class SinkRefused(SinkFailed):
-    """The store refused the data with a 4xx (HTTP 400 to the agent, so it does not retry the same batch)."""
+    """The store refused the data itself: 400, 413 or 422 (HTTP 400 to the agent, so it drops that batch)."""
 
 
 class SinkBusy(SinkFailed):
@@ -131,9 +136,11 @@ def _forward(rt: Any, app_id: str, path: str, headers: dict[str, str], body: byt
         raise SinkFailed(f"{app_id} unreachable ({type(exc).__name__})") from None
     if 200 <= status < 300:
         return
+    with _lock:
+        _addresses.pop(app_id, None)  # any other answer: look the store up again next time
     if status == 429:
         raise SinkBusy(f"{app_id} answered 429")
-    if 400 <= status < 500:
+    if status in REFUSED:
         raise SinkRefused(f"{app_id} refused the data ({status})")
     raise SinkFailed(f"{app_id} answered {status}")
 

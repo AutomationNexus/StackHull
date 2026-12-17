@@ -93,8 +93,21 @@ class HostPolicy:
         )
 
 
+def ingest_host_path(scope: Scope) -> bool:
+    """Whether an ingest host may reach this path: the ingest routes, and a GET/HEAD of an ACME http-01 challenge.
+
+    The challenge stays reachable so a certificate for the ingest hostname can still be issued and renewed.
+    """
+    if scope["type"] != "http":
+        return False
+    path = scope.get("path", "")
+    if path in INGEST_PATHS:
+        return True
+    return path.startswith(ACME_PREFIX) and scope.get("method", "") in ("GET", "HEAD")
+
+
 class HostAllowlist:
-    """Pure ASGI middleware: answer 400 ``bad_host`` before routing, and 404 off the ingest paths on an ingest host."""
+    """Pure ASGI middleware: answer 400 ``bad_host`` before routing, and 404 off the ingest paths (and ACME) on an ingest host."""
 
     def __init__(self, app: ASGIApp, policy: HostPolicy) -> None:
         self.app, self.policy = app, policy
@@ -106,9 +119,7 @@ class HostAllowlist:
             return
         header = next((v.decode("latin-1") for k, v in scope["headers"] if k == b"host"), None)
         if self.policy.allows(header, scope):
-            if self.policy.ingest_only(header, scope) and not (
-                scope["type"] == "http" and scope.get("path", "") in INGEST_PATHS
-            ):
+            if self.policy.ingest_only(header, scope) and not ingest_host_path(scope):
                 if scope["type"] == "websocket":
                     await send({"type": "websocket.close", "code": 1008})
                     return

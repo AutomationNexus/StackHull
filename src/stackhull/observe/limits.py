@@ -36,7 +36,18 @@ class Limits:
     max_label_value_bytes: int = 2 * 1024
     max_streams: int = 1_000
     max_lines: int = 50_000
-    max_line_bytes: int = 1 * MIB
+    max_line_bytes: int = 256 * 1024  # Loki's own default (limits_config.max_line_size)
+    # CPU caps: a small body must not buy a long parse. The decompressed size may be at most this many times the
+    # compressed size (beyond RATIO_FLOOR bytes); a snappy block may hold at most this many literals and copies;
+    # one request may make the protobuf reader yield at most ``max_fields`` fields in all (known or not); and one
+    # remote-write series may hold at most this many samples and histograms together.
+    max_decompression_ratio: int = 32
+    max_snappy_ops: int = 1_000_000
+    max_fields: int = 1_000_000
+    max_samples_per_series: int = 50_000
+
+
+RATIO_FLOOR = 64 * 1024  # a block this small may decompress to this many bytes whatever its own size
 
 
 DEFAULT_LIMITS = Limits()

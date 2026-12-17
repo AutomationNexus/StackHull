@@ -38,12 +38,22 @@ def _loki_body():
 
 @pytest.fixture
 def hub(papi, monkeypatch):
+    return make_hub(papi, monkeypatch)
+
+
+def make_hub(papi, monkeypatch):
+    """A hub with one agent and a live token, its stores faked; ``push`` posts to an ingest route."""
     rt = papi.rt
     rt.store.update("federation", {"role": "hub"}, actor="operator")
     registry.add(rt.store, AGENT, actor="operator")
     minted = tokens.mint(rt.db, "pve-a")
     sent = {"metrics": [], "logs": []}
     monkeypatch.setattr(sinks, "missing", lambda _rt: [])
+    # receipts and errors written at once, and no state left over from another test
+    monkeypatch.setattr(observe_ingest, "FLUSH_EVERY_S", 0.0)
+    monkeypatch.setattr(observe_ingest, "ERROR_EVERY_S", 0.0)
+    for name, fresh in (("_busy", set()), ("_receipts", {}), ("_error_at", {}), ("_flushed_at", 0.0)):
+        monkeypatch.setattr(observe_ingest, name, fresh)
     monkeypatch.setattr(sinks, "forward_metrics", lambda _rt, body: sent["metrics"].append(body))
     monkeypatch.setattr(sinks, "forward_logs", lambda _rt, payload: sent["logs"].append(payload))
     client = papi.client(token=False)
@@ -80,12 +90,14 @@ def _is_401(r):
 # ------------------------------------------------------------------------------------------- order and auth
 
 
-def test_not_a_hub_is_404_even_with_a_good_token(hub):
-    hub.rt.store.update("federation", {"role": "off"}, actor="operator")
-    for path in (METRICS, LOGS):
-        body = Untouched()
-        r = hub.push(path, body=body)
-        assert r.status_code == 404 and body.pulled == 0
+def test_not_a_hub_is_the_same_401_as_a_wrong_token(hub):
+    wrong = hub.push(token="hull_" + "x" * 40)
+    for role in ("off", "spoke"):
+        hub.rt.store.update("federation", {"role": role}, actor="operator")
+        for path in (METRICS, LOGS):
+            body = Untouched()
+            r = hub.push(path, body=body)
+            assert _is_401(r) and body.pulled == 0 and r.json() == wrong.json()
 
 
 def test_no_live_token_at_all_is_401(hub):
@@ -203,8 +215,9 @@ def test_semaphore_full_is_429_with_retry_after(hub):
     try:
         assert all(taken)
         body = Untouched()
-        r = hub.push(body=body)
-        assert r.status_code == 429 and r.headers["retry-after"] == "5" and body.pulled == 0
+        r = hub.push(body=body)  # the slot is taken after the (authenticated, capped) body is read
+        assert r.status_code == 429 and r.headers["retry-after"] == "5" and body.pulled == 1
+        assert hub.sent["metrics"] == []
     finally:
         for _ in taken:
             slots.release()
@@ -377,12 +390,19 @@ def test_sinks_map_store_answers(monkeypatch, papi):
     assert calls[-1] == ("http://10.0.0.9:9090/api/v1/write", sinks.METRICS_HEADERS, b"snappy")
     sinks.forward_logs(rt, {"streams": []})
     assert calls[-1][0].endswith("/loki/api/v1/push") and json.loads(calls[-1][2]) == {"streams": []}
-    for status, error in ((400, sinks.SinkRefused), (429, sinks.SinkBusy), (500, sinks.SinkFailed),
+    for status, error in ((400, sinks.SinkRefused), (413, sinks.SinkRefused), (422, sinks.SinkRefused),
+                          (429, sinks.SinkBusy), (500, sinks.SinkFailed), (503, sinks.SinkFailed),
                           (ConnectionRefusedError("10.0.0.9 refused"), sinks.SinkFailed)):  # fmt: skip
         monkeypatch.setattr(sinks, "_send", answer(status))
         with pytest.raises(error) as info:
             sinks.forward_metrics(rt, b"x")
         assert "10.0.0.9" not in str(info.value)
+    # a store that is not the receiver this hub expects is a retryable failure, never a refusal of the data
+    for status in (401, 403, 404, 405, 302):
+        monkeypatch.setattr(sinks, "_send", answer(status))
+        with pytest.raises(sinks.SinkFailed) as info:
+            sinks.forward_metrics(rt, b"x")
+        assert type(info.value) is sinks.SinkFailed, status
     monkeypatch.setattr(sinks, "missing", lambda _rt: ["loki"])
     with pytest.raises(sinks.SinkMissing):
         sinks.forward_logs(rt, {"streams": []})

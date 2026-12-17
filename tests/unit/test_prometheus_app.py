@@ -35,8 +35,8 @@ def test_the_tag_fits_its_update_series_and_the_notes_link_keeps_the_v(manifest)
 
 def test_nothing_can_change_it_over_http_and_retention_is_fixed(manifest):
     cmd = manifest.containers.main.command
-    assert cmd == ("--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus",
-                   "--web.enable-remote-write-receiver")  # the observe ingest forwards pushes here
+    # the remote-write receiver is added at render time on a hub only (render.compose.HUB_COMMAND)
+    assert cmd == ("--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus")
     assert not [c for c in cmd if "lifecycle" in c or "admin" in c]
     assert not manifest.settings  # retention is fixed in the rendered config, not an operator setting
 

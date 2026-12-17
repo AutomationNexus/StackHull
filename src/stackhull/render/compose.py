@@ -37,6 +37,13 @@ from stackhull.render.files import (
 )
 from stackhull.storage.layout import declared_mounts, nested_bind_stubs
 
+# Flags appended to an app's main command only on a federation hub (``federation.role == "hub"``). Prometheus'
+# remote-write receiver accepts any push sent to it, so only a hub (whose observe ingest authenticates and
+# relabels each push before forwarding it over hull-observe) runs with it; a spoke or a standalone host never
+# does. ``core.observe_checks.check_ingest`` warns when a hub's rendered Prometheus lacks it (the role changed
+# after Prometheus was rendered: a redeploy renders it again).
+HUB_COMMAND: dict[str, tuple[str, ...]] = {"prometheus": ("--web.enable-remote-write-receiver",)}
+
 __all__ = [
     "SECRET_VAR_PREFIX",
     "AppAddress",
@@ -814,8 +821,11 @@ def _service(
     hosts = _extra_hosts(manifest, spec, ctx)
     if hosts:
         c["extra_hosts"] = hosts
-    if spec.command:
-        c["command"] = list(spec.command)
+    command = list(spec.command or ())
+    if key == "main" and getattr(getattr(ctx.settings, "federation", None), "role", "off") == "hub":
+        command += HUB_COMMAND.get(manifest.id, ())
+    if command:
+        c["command"] = command
     if ports := _ports(key, ctx):
         c["ports"] = ports
     return svc, c, managed_dirs, override_dirs

@@ -8,33 +8,44 @@ from the token's record alone; a client's own ``agent``/``site`` labels are drop
 (``observe.wire``). Each request is checked in a fixed order, and nothing about the body is looked at before the
 caller is known:
 
-1. 404 unless this host's federation role is ``hub``.
-2. 401 (``WWW-Authenticate: Bearer``) when no token is live at all, or the header is missing, malformed, unknown,
-   revoked, or of an agent that is no longer registered.
+1. 401 (``WWW-Authenticate: Bearer``) at once, on the event loop, when the ``Authorization`` header is missing or
+   not a well-formed bearer token: no thread and no database work for it.
+2. The same 401 when this host's federation role is not ``hub`` (a spoke does not reveal that the route exists
+   differently from a wrong token), when no token is live at all, or when the token is unknown, revoked, or of
+   an agent that is no longer registered.
 3. 503 when Prometheus or Loki (the one this route feeds) is not installed: fail closed.
 4. Headers only: 415 for a ``Content-Encoding`` other than the route's own (``snappy`` for remote write, as the
    protocol sets; none or ``identity`` for Loki), another content type, or a remote-write version other than
    ``0.1.0`` (remote write 2.0 is refused); 413 when ``Content-Length`` is over the compressed cap.
-5. 429 (``Retry-After: 5``) when ``CONCURRENCY`` pushes are already in progress.
-6. The body is read in chunks and refused with 413 as soon as it passes the cap, then decoded and rewritten in a
-   worker thread: 400 malformed, 413 over a cap.
-7. The rewritten push goes to the store over the bridge: 503 when it has no address, 502 when it fails, 400 when
-   it refuses the data (so the agent drops that batch instead of retrying it forever), 429 when it is busy.
-8. 204, and the agent's receipt (time, samples or lines, bytes) is recorded.
+5. 429 (``Retry-After: 5``) when this agent already has a push in progress (one at a time per agent).
+6. The body is read in chunks and refused with 413 as soon as it passes the cap, and with 408 when it has not
+   all arrived within ``BODY_DEADLINE_S``; a client that hangs up mid-body gets a bare 400 and no log line.
+7. 429 (``Retry-After: 5``) when ``CONCURRENCY`` pushes are already being decoded and forwarded: the global slot
+   is taken only now, with the whole (at most 4 MiB, authenticated) body in hand, so a slow sender holds no slot.
+8. Decoded and rewritten in a worker thread: 400 malformed, 413 over a cap. The rewritten push goes to the store
+   over the bridge: 503 when it has no address, 502 when it fails, 400 when it refuses the data (so the agent
+   drops that batch instead of retrying it forever), 429 when it is busy.
+9. 204. The agent's receipt (time, samples or lines, bytes) is kept in memory and written at most every
+   ``FLUSH_EVERY_S`` seconds, by the next accepted push; a failed write is logged (rate-limited) and never turns
+   an already-forwarded push into an error.
 
 Every refusal answers a short fixed message and never echoes the request. A failure after step 2 is recorded as
-the agent's redacted ``last_error``. The presented token is never logged, stored or returned.
+the agent's redacted ``last_error``, at most once per ``ERROR_EVERY_S`` per agent. The presented token is never
+logged, stored or returned.
 """
 
 from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
+import anyio
 from anyio import to_thread
 from fastapi import APIRouter, Request, Response
+from starlette.requests import ClientDisconnect
 
 from stackhull.api.errors import ApiError, ErrorCode
 from stackhull.api.hosts import INGEST_LOGS_PATH, INGEST_METRICS_PATH
@@ -52,7 +63,15 @@ RETRY_AFTER_S = "5"
 RW_VERSION = "0.1.0"
 RW_PROTO = "prometheus.WriteRequest"  # the only proto= a remote-write 1.0 content type may name
 MAX_BODY = DEFAULT_LIMITS.max_compressed_bytes
+BODY_DEADLINE_S = 60.0  # the whole body must arrive within this
+FLUSH_EVERY_S = 30.0  # receipts are written at most this often
+ERROR_EVERY_S = 30.0  # an agent's last_error is written at most this often
 _slots = threading.BoundedSemaphore(CONCURRENCY)
+_lock = threading.Lock()  # guards the four below
+_busy: set[str] = set()  # agents with a push in progress
+_receipts: dict[str, state.Push] = {}  # accepted pushes not yet written, the latest per agent
+_flushed_at = 0.0  # monotonic time of the last receipt write (0: the first accepted push writes at once)
+_error_at: dict[str, float] = {}  # monotonic time of each agent's last written last_error
 
 _UNAUTHORIZED = {"WWW-Authenticate": "Bearer"}
 
@@ -75,10 +94,52 @@ def _refuse(request: Request, why: str) -> ApiError:
     return ApiError(ErrorCode.UNAUTHORIZED, "authentication required", headers=dict(_UNAUTHORIZED))
 
 
+def _record_error(rt: Any, agent_id: str, error: str) -> None:
+    """Write an authenticated agent's ``last_error``, at most once per ``ERROR_EVERY_S``; never raise."""
+    now = time.monotonic()
+    with _lock:
+        last = _error_at.get(agent_id)
+        if last is not None and now - last < ERROR_EVERY_S:
+            return
+        _error_at[agent_id] = now
+    try:
+        state.record_error(rt.db, agent_id, error)
+    except Exception as exc:  # the answer to the agent does not depend on this write
+        warn_limited(log, "ingest:record-error", "could not record an observe push error: %s", type(exc).__name__)
+
+
+def _receipt(rt: Any, push: state.Push) -> None:
+    """Keep an accepted push's receipt; write every kept receipt when ``FLUSH_EVERY_S`` has passed. Never raise."""
+    global _flushed_at
+    now = time.monotonic()
+    with _lock:
+        _receipts[push.agent_id] = push
+        if _flushed_at and now - _flushed_at < FLUSH_EVERY_S:
+            return
+        batch, _flushed_at = list(_receipts.values()), now
+        _receipts.clear()
+    try:
+        state.flush(rt.db, batch)
+    except Exception as exc:  # the push is already in the store: keep the receipts for the next write
+        with _lock:
+            for p in batch:
+                _receipts.setdefault(p.agent_id, p)
+        warn_limited(log, "ingest:receipts", "could not record observe push receipts: %s", type(exc).__name__)
+
+
+def flush_receipts(rt: Any) -> int:
+    """Write every kept receipt now (shutdown, tests); return how many agents' rows were written."""
+    global _flushed_at
+    with _lock:
+        batch, _flushed_at = list(_receipts.values()), time.monotonic()
+        _receipts.clear()
+    return state.flush(rt.db, batch) if batch else 0
+
+
 def _authenticate(rt: Any, request: Request, app_id: str) -> _Agent:
-    """Check the role, the bearer token and the store (steps 1-3); read headers and the database only."""
+    """Check the role, the bearer token and the store (steps 2-3); read headers and the database only."""
     if rt.settings.federation.role != "hub":
-        raise ApiError(ErrorCode.NOT_FOUND, "not found")
+        raise _refuse(request, "not a hub")
     if not tokens.has_live(rt.db):
         raise _refuse(request, "no live token")
     agents = registry.agents(rt.settings)
@@ -87,7 +148,7 @@ def _authenticate(rt: Any, request: Request, app_id: str) -> _Agent:
         raise _refuse(request, "bad token")
     agent = next(a for a in agents if a.id == agent_id)
     if app_id in sinks.missing(rt):
-        state.record_error(rt.db, agent.id, f"this hub has no {app_id}")
+        _record_error(rt, agent.id, f"this hub has no {app_id}")
         raise ApiError(ErrorCode.UNAVAILABLE, "this hub cannot store pushes now")
     return _Agent(agent.id, agent.site)
 
@@ -133,7 +194,8 @@ def _check_length(request: Request) -> None:
     declared = request.headers.get("content-length")
     if declared is None:
         return
-    if not declared.strip().isdigit():
+    declared = declared.strip()
+    if not (declared.isascii() and declared.isdigit() and len(declared) <= 12):
         raise ApiError(ErrorCode.MALFORMED, "malformed request")
     if int(declared) > MAX_BODY:
         raise _too_large()
@@ -149,19 +211,11 @@ async def _read_body(request: Request) -> bytes:
     return bytes(buf)
 
 
-def _count_samples(raw: bytes) -> int:
-    """Count the samples of a rewritten (hub-built, so well-formed) ``WriteRequest``."""
-    count = 0
-    for series in wire.iter_fields(raw):
-        count += sum(1 for f in wire.iter_fields(raw, series.value_start, series.end) if f.number == 2)
-    return count
-
-
 def _metrics(rt: Any, agent: _Agent, body: bytes) -> int:
     raw = wire.snappy_decode(body, max_output=DEFAULT_LIMITS.max_decompressed_bytes)
-    rewritten = wire.rewrite_write_request(raw, agent=agent.id, site=agent.site)
+    rewritten, samples = wire.rewrite_write_request_counted(raw, agent=agent.id, site=agent.site)
     sinks.forward_metrics(rt, wire.snappy_encode(rewritten))
-    return _count_samples(rewritten)
+    return samples
 
 
 def _logs(rt: Any, agent: _Agent, body: bytes, content_type: str | None) -> int:
@@ -175,25 +229,25 @@ def _process(rt: Any, agent: _Agent, what: str, body: bytes, work: Callable[[], 
     try:
         count = work()
     except TooLarge as exc:
-        state.record_error(rt.db, agent.id, f"{what} push over a cap: {exc}")
+        _record_error(rt, agent.id, f"{what} push over a cap: {exc}")
         raise _too_large() from None
     except WireError as exc:
-        state.record_error(rt.db, agent.id, f"{what} push malformed: {exc}")
+        _record_error(rt, agent.id, f"{what} push malformed: {exc}")
         raise ApiError(ErrorCode.MALFORMED, "malformed request") from None
     except sinks.SinkMissing as exc:
-        state.record_error(rt.db, agent.id, str(exc))
+        _record_error(rt, agent.id, str(exc))
         raise ApiError(ErrorCode.UNAVAILABLE, "this hub cannot store pushes now") from None
     except sinks.SinkBusy as exc:
-        state.record_error(rt.db, agent.id, str(exc))
+        _record_error(rt, agent.id, str(exc))
         raise ApiError(ErrorCode.RATE_LIMITED, "busy, retry later", headers={"Retry-After": RETRY_AFTER_S}) from None
     except sinks.SinkRefused as exc:
-        state.record_error(rt.db, agent.id, str(exc))
+        _record_error(rt, agent.id, str(exc))
         raise ApiError(ErrorCode.MALFORMED, "the store refused the data") from None
     except sinks.SinkFailed as exc:
-        state.record_error(rt.db, agent.id, str(exc))
+        _record_error(rt, agent.id, str(exc))
         warn_limited(log, f"ingest:sink:{what}", "observe %s push failed: %s", what, state.clean_error(str(exc)))
         raise ApiError(ErrorCode.BAD_GATEWAY, "the store did not take the push") from None
-    state.flush(rt.db, [state.Push(agent.id, now_iso(), count, len(body))])
+    _receipt(rt, state.Push(agent.id, now_iso(), count, len(body)))
 
 
 async def _ingest(request: Request, app_id: str, what: str, check_headers: Callable[[Request], None],
@@ -201,23 +255,43 @@ async def _ingest(request: Request, app_id: str, what: str, check_headers: Calla
     rt = request.app.state.runtime
     if rt is None:
         raise ApiError(ErrorCode.UNAVAILABLE, "the service is starting")
+    if auth.bearer(request.headers.get("authorization")) is None:  # on the loop: no thread, no database
+        raise _refuse(request, "bad token")
     agent = await to_thread.run_sync(_authenticate, rt, request, app_id)
     check_headers(request)
     _check_length(request)
-    if not _slots.acquire(blocking=False):
-        raise ApiError(ErrorCode.RATE_LIMITED, "busy, retry later", headers={"Retry-After": RETRY_AFTER_S})
+    with _lock:
+        if agent.id in _busy:
+            raise _busy_error()
+        _busy.add(agent.id)
     try:
-        body = await _read_body(request)
-        await to_thread.run_sync(_process, rt, agent, what, body, lambda: work(rt, agent, body))
+        try:
+            with anyio.fail_after(BODY_DEADLINE_S):
+                body = await _read_body(request)
+        except TimeoutError:
+            raise ApiError(ErrorCode.REQUEST_TIMEOUT, "the request body did not arrive in time") from None
+        except ClientDisconnect:  # the agent hung up: nobody reads an answer, and it is not an error here
+            return Response(status_code=400)
+        if not _slots.acquire(blocking=False):
+            raise _busy_error()
+        try:
+            await to_thread.run_sync(_process, rt, agent, what, body, lambda: work(rt, agent, body))
+        finally:
+            _slots.release()
     finally:
-        _slots.release()
+        with _lock:
+            _busy.discard(agent.id)
     return Response(status_code=204)
+
+
+def _busy_error() -> ApiError:
+    return ApiError(ErrorCode.RATE_LIMITED, "busy, retry later", headers={"Retry-After": RETRY_AFTER_S})
 
 
 _RESPONSES: dict[int | str, dict[str, Any]] = {
     code: {"description": text} for code, text in (
-        (400, "malformed body"), (401, "missing or bad bearer token"), (404, "this host is not a hub"),
-        (413, "body over a cap"), (415, "unsupported type, encoding or version"), (429, "busy, retry later"),
+        (400, "malformed body"), (401, "missing or bad bearer token, or this host is not a hub"),
+        (408, "the body did not arrive in time"), (413, "body over a cap"), (415, "unsupported type, encoding or version"), (429, "busy, retry later"),
         (502, "the store failed"), (503, "the store is not available"),
     )
 }  # fmt: skip

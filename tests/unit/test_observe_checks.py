@@ -65,7 +65,17 @@ def test_ingest_needs_prometheus_and_loki_then_says_the_receiver_is_not_here_yet
     _install(rt, "prometheus")
     _install(rt, "loki")
     r = checks.check_ingest(_ctx(rt))
-    assert (r.status, r.data) == ("ok", {"absent": [], "receiver": True})
+    assert (r.status, r.data) == ("ok", {"absent": [], "receiver": True})  # no state tree: nothing to judge
+    stack = rt.paths.stacks / "prometheus"
+    ctx = SimpleNamespace(settings=rt.settings, db=rt.db, secrets=rt.secrets, paths=rt.paths)
+    r = checks.check_ingest(ctx)  # never rendered
+    assert (r.status, r.data["receiver"]) == ("warn", False) and "redeploy" in r.hint
+    stack.mkdir(parents=True, exist_ok=True)
+    (stack / "compose.yml").write_text("services:\n  prometheus:\n    command: [--config.file=x]\n", encoding="utf-8")
+    assert checks.check_ingest(ctx).status == "warn"  # rendered before this host became a hub
+    (stack / "compose.yml").write_text(f"services:\n  prometheus:\n    command: [{checks.RECEIVER_FLAG}]\n",
+                                       encoding="utf-8")  # fmt: skip
+    assert checks.check_ingest(ctx).status == "ok"
     monkeypatch.setattr(checks, "RECEIVER_READY", False)
     r = checks.check_ingest(_ctx(rt))
     assert (r.status, r.data) == ("warn", {"absent": [], "receiver": False})

@@ -21,7 +21,7 @@ EXPECTED_PUBLIC = {
     ("POST", "/api/auth/login/totp"),  # public route, but it needs the challenge cookie
     ("GET", "/api/auth/verify"),
     ("GET", "/.well-known/acme-challenge/{token}"),
-    # observe push ingest: an agent's bearer token only; 404 off a hub (this probe), 401 without a token on one
+    # observe push ingest: an agent's bearer token only; 401 without a good token, on a hub or not
     ("POST", "/api/observe/ingest/metrics"),
     ("POST", "/api/observe/ingest/logs"),  # the last allowlist entry
 }

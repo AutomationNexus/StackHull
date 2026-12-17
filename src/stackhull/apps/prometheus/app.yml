@@ -22,12 +22,12 @@ containers:
     web_port: 9090
     # no --web.enable-lifecycle and no --web.enable-admin-api: nothing can change it over HTTP. Retention is fixed
     # at 15 days in the rendered prometheus.yml (storage.tsdb.retention): the command-line flag is deprecated.
-    # The remote-write receiver takes the pushes StackHull's observe ingest forwards over hull-observe (each one
-    # authenticated and relabelled by the panel first)
+    # The remote-write receiver is not listed here: the compose render adds --web.enable-remote-write-receiver
+    # only on a federation hub (render.compose.HUB_COMMAND), where the observe ingest forwards each push over
+    # hull-observe after authenticating and relabelling it. The edge never routes /api/v1/write from the domain.
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
-      - --web.enable-remote-write-receiver
     mounts:
       - { kind: config, subpath: data, target: /prometheus }
       # prometheus.yml (a template) and scrape/<provider>.yml (written by the metrics link hook), read-only

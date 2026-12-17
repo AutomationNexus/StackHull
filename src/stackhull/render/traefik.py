@@ -61,6 +61,11 @@ HTTP_ENTRYPOINTS = ("web", "websecure")
 _LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 _BAD_PATH = re.compile(r"[`\"'\\\s\x00-\x1f\x7f]")
 _ACME_PREFIX = "/.well-known/acme-challenge/"
+# Paths of an app the edge never forwards from its domain, whatever its auth mode: a router above the app's own
+# (and its bypass router) answers them with ``noop@internal``. Prometheus' remote-write receiver (on a hub) takes
+# pushes only from the panel's observe ingest over hull-observe, never through the edge, even behind the sign-in.
+BLOCKED_PATHS: dict[str, tuple[str, ...]] = {"prometheus": ("/api/v1/write",)}
+_BLOCKED_PRIORITY = 300  # above the app router (100) and its bypass router (200)
 
 
 class EdgeRenderError(ValueError):
@@ -460,6 +465,13 @@ def _app_file(app: AppEdge, domain: str) -> DynamicFile:
         routers[f"{name}-bypass"] = Router(
             entryPoints=("websecure",), rule=_bypass_rule(app, hosts), priority=200, tls={},
             middlewares=(_HSTS, _STRIP_REF), service=f"{name}@file",
+        )
+    if blocked := BLOCKED_PATHS.get(m.id):
+        host = f"({hosts})" if " || " in hosts else hosts
+        paths = " || ".join(f"PathPrefix(`{p}`)" for p in blocked)
+        routers[f"{name}-blocked"] = Router(
+            entryPoints=("websecure",), rule=f"{host} && ({paths})", priority=_BLOCKED_PRIORITY, tls={},
+            middlewares=(_HSTS,), service="noop@internal",
         )
     return DynamicFile(
         http=Http(

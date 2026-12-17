@@ -1,0 +1,294 @@
+"""Observe push ingest hardening: CPU and memory caps of the codec, reserved labels, Go escapes, the route's
+fairness and timing rules, receipts, sink answers, the hub-only receiver and the edge block on its write path."""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import yaml
+from _api_helpers import BRIDGE
+from _render_helpers import settings as make_settings
+from _wire_helpers import ld, pair, push_request, sample, stream, time_series, varint, write_request
+from starlette.requests import ClientDisconnect
+from test_observe_ingest import AGENT, METRICS, Untouched, _is_401, _rw_body, make_hub
+
+from stackhull.api.errors import ApiError
+from stackhull.api.routers import observe_ingest
+from stackhull.apps.registry import Registry
+from stackhull.observe import registry, sinks, state, tokens, wire
+from stackhull.observe.limits import DEFAULT_LIMITS, MIB, Limits, TooLarge, WireError
+from stackhull.render.traefik import AppEdge, render_edge
+
+HUB = {"agent": "hub-a", "site": "s1"}
+GOLDEN = Path(__file__).resolve().parents[1] / "golden" / "expected"
+
+
+@pytest.fixture
+def hub(papi, monkeypatch):
+    return make_hub(papi, monkeypatch)
+
+
+# ------------------------------------------------------------------------------------------ CPU and memory
+
+
+def test_sixteen_mib_of_empty_unknown_fields_hits_the_field_budget():
+    raw = b"\x28\x00" * (8 * MIB)  # field 5, varint 0: unknown, dropped, but each one still costs a parse step
+    with pytest.raises(TooLarge, match="too many fields"):
+        wire.rewrite_write_request(raw, **HUB)
+    with pytest.raises(TooLarge, match="too many fields"):
+        wire.rewrite_write_request(b"\x28\x00" * 11, **HUB, limits=Limits(max_fields=10))
+    assert wire.rewrite_write_request(b"\x28\x00" * 10, **HUB, limits=Limits(max_fields=10)) == b""
+
+
+def test_one_series_of_millions_of_empty_samples_is_too_large():
+    raw = write_request([time_series([("__name__", "up")], b"\x12\x00" * 8_000_000)])
+    with pytest.raises(TooLarge, match="too many samples"):
+        wire.rewrite_write_request(raw, **HUB)
+
+
+def test_histograms_count_as_samples_and_the_count_comes_back_from_the_same_pass():
+    ts = time_series([("__name__", "up")], sample(1.0, 1) + sample(2.0, 2) + ld(4, b"") + ld(3, b""))
+    out, count = wire.rewrite_write_request_counted(write_request([ts, ts]), **HUB)
+    assert count == 6 and out == wire.rewrite_write_request(write_request([ts, ts]), **HUB)
+    with pytest.raises(TooLarge):
+        wire.rewrite_write_request(write_request([ts]), **HUB, limits=Limits(max_samples_per_series=2))
+
+
+def test_many_two_byte_copies_hit_the_snappy_op_budget():
+    copies = 2 * MIB - 2  # a 4 MiB block of 4-byte copies: within the size and ratio caps, but 2M operations
+    block = varint(1 + 4 * copies) + b"\x00a" + b"\x01\x01" * copies
+    assert len(block) <= DEFAULT_LIMITS.max_compressed_bytes
+    with pytest.raises(TooLarge, match="too many literals and copies"):
+        wire.snappy_decode(block)
+    with pytest.raises(TooLarge):
+        wire.rewrite_remote_write(block, **HUB)
+    small = varint(1 + 4 * 10) + b"\x00a" + b"\x01\x01" * 10
+    assert wire.snappy_decode(small, max_ops=11) == b"a" * 41
+    with pytest.raises(TooLarge):
+        wire.snappy_decode(small, max_ops=10)
+
+
+def test_the_decompression_ratio_is_capped_beyond_the_floor():
+    with pytest.raises(TooLarge, match="ratio"):
+        wire.snappy_decode(varint(10 * MIB) + b"\x00a")  # refused before any output exists
+    # under the floor a tiny block may still expand (and here is merely short)
+    with pytest.raises(WireError) as info:
+        wire.snappy_decode(varint(60_000) + b"\x00a")
+    assert not isinstance(info.value, TooLarge)
+
+
+def test_line_cap_matches_lokis_default():
+    assert DEFAULT_LIMITS.max_line_bytes == 256 * 1024
+
+
+# ---------------------------------------------------------------------------------------------- labels
+
+
+def test_reserved_label_names_are_refused_except_a_metric_name():
+    ok = write_request([time_series([("__name__", "up"), ("job", "j")], sample(1.0, 1))])
+    assert wire.rewrite_write_request(ok, **HUB)
+    for name in ("__meta_x", "__address__", "__"):
+        with pytest.raises(WireError, match="reserved"):
+            wire.rewrite_write_request(write_request([time_series([("__name__", "up"), (name, "v")])]), **HUB)
+    js = {"streams": [{"stream": {"__name__": "x"}, "values": [["1", "a"]]}]}
+    with pytest.raises(WireError, match="reserved"):
+        wire.rewrite_loki_push(json.dumps(js).encode(), "application/json", **HUB)
+    js = {"streams": [{"stream": {"job": "x"}, "values": [["1", "a", {"__k": "v"}]]}]}
+    with pytest.raises(WireError, match="reserved"):
+        wire.rewrite_loki_push(json.dumps(js).encode(), "application/json", **HUB)
+    with pytest.raises(WireError, match="reserved"):
+        wire.parse_selector('{__name__="x"}')
+    entry = ld(1, b"") + ld(2, b"line") + ld(3, pair("__k", "v"))
+    body = wire.snappy_encode(push_request([stream('{job="x"}', [entry])]))
+    with pytest.raises(WireError, match="reserved"):
+        wire.rewrite_loki_push(body, "application/x-protobuf", **HUB)
+
+
+@pytest.mark.parametrize("quoted, value", [
+    (r"\a\b\f\v\n\r\t", "\a\b\f\v\n\r\t"), (r"\x41\101", "AA"), (r"\xc3\xa9", "\u00e9"), (r"\u00e9", "\u00e9"),
+    (r"\U0001F600", "\U0001f600"), (r"\"\\\'", "\"\\'"), (r"\x00", "\x00"), ("plain", "plain"),
+])  # fmt: skip
+def test_selector_accepts_go_quote_escapes(quoted, value):
+    assert wire.parse_selector('{a="' + quoted + '"}') == {"a": value}
+
+
+@pytest.mark.parametrize("quoted", [r"\xff", r"\xc3", r"\ud800", r"\U00110000", r"\q", r"\x4", r"\u12", r"\400"])
+def test_selector_refuses_bad_escapes(quoted):
+    with pytest.raises(WireError):
+        wire.parse_selector('{a="' + quoted + '"}')
+
+
+# ------------------------------------------------------------------------------------------- Loki JSON
+
+
+def test_json_with_more_containers_than_the_caps_allow_is_refused_before_parsing():
+    small = Limits(max_streams=2, max_lines=3)  # at most 2 + 6 + 6 = 14 objects and arrays
+    body = b'{"streams": [' + b",".join([b"[]"] * 20) + b"]}"
+    with pytest.raises(TooLarge, match="objects and arrays"):
+        wire.rewrite_loki_push(body, "application/json", **HUB, limits=small)
+    # brackets inside a line (a JSON log line) do not count
+    line = "{[" * 500
+    js = {"streams": [{"stream": {"job": "x"}, "values": [["1", line], ["2", line, {"k": "v"}]]}]}
+    out = wire.rewrite_loki_push(json.dumps(js).encode(), "application/json", **HUB, limits=small)
+    assert out["streams"][0]["values"][0][1] == line
+
+
+def test_json_with_a_string_that_never_ends_is_malformed():
+    for body in (b'"' + b'\\"' * 100_000, b'{"streams": ["abc', b'{"a": "\\'):
+        with pytest.raises(WireError) as info:
+            wire.rewrite_loki_push(body, "application/json", **HUB)
+        assert not isinstance(info.value, TooLarge)
+
+
+# ------------------------------------------------------------------------------------------------ route
+
+
+def test_content_length_must_be_a_short_ascii_number():
+    def req(value):
+        return SimpleNamespace(headers={"content-length": value})
+
+    observe_ingest._check_length(req(" 12 "))
+    for bad in ("\u0661\u0662", "1" * 13, "-1", "1e3", ""):
+        with pytest.raises(ApiError) as info:
+            observe_ingest._check_length(req(bad))
+        assert info.value.code == "malformed", bad
+
+
+def test_a_malformed_header_is_refused_on_the_loop_before_any_lookup(hub, monkeypatch):
+    def boom(*_a):
+        raise AssertionError("looked up")
+
+    monkeypatch.setattr(observe_ingest, "_authenticate", boom)
+    for header in ("Basic abc", "Bearer", "Bearer a b", None):
+        hdrs = {"Authorization": header} if header else {}
+        r = hub.client.post(METRICS, content=b"x", headers={**hdrs, "Content-Type": "application/x-protobuf"})
+        assert _is_401(r), header
+
+
+def test_one_push_at_a_time_per_agent(hub):
+    observe_ingest._busy.add("pve-a")
+    body = Untouched()
+    r = hub.push(body=body)
+    assert r.status_code == 429 and r.headers["retry-after"] == "5" and body.pulled == 0
+    registry.add(hub.rt.store, {**AGENT, "id": "pve-b"}, actor="operator")
+    assert hub.push(token=tokens.mint(hub.rt.db, "pve-b").token).status_code == 204  # another agent is not held
+    observe_ingest._busy.discard("pve-a")
+    assert hub.push().status_code == 204 and observe_ingest._busy == set()
+
+
+def test_the_global_slot_is_taken_only_after_the_body_is_in(hub):
+    slots = observe_ingest._slots
+    taken = [slots.acquire(blocking=False) for _ in range(observe_ingest.CONCURRENCY)]
+    try:
+        body = Untouched([_rw_body()])
+        r = hub.push(body=body)
+        assert r.status_code == 429 and body.pulled == 1 and observe_ingest._busy == set()
+    finally:
+        for _ in taken:
+            slots.release()
+
+
+def test_a_slow_body_is_408(hub, monkeypatch):
+    monkeypatch.setattr(observe_ingest, "BODY_DEADLINE_S", 0.05)
+
+    def slow():
+        yield b"a"
+        time.sleep(0.3)
+        yield b"b"
+
+    r = hub.push(body=slow())
+    assert r.status_code == 408 and r.json()["code"] == "request_timeout"
+    assert hub.sent["metrics"] == [] and observe_ingest._busy == set()
+
+
+def test_a_client_that_hangs_up_is_quiet(hub, monkeypatch, caplog):
+    async def gone(_request):
+        raise ClientDisconnect()
+
+    monkeypatch.setattr(observe_ingest, "_read_body", gone)
+    with caplog.at_level(logging.WARNING):
+        r = hub.push()
+    assert r.status_code == 400 and observe_ingest._busy == set()
+    assert not [rec for rec in caplog.records if rec.levelno >= logging.ERROR]
+
+
+def test_receipts_are_batched_and_a_failed_write_never_fails_the_push(hub, monkeypatch):
+    monkeypatch.setattr(observe_ingest, "FLUSH_EVERY_S", 30.0)
+    assert hub.push().status_code == 204  # the first push after start is written at once
+    first = state.get(hub.rt.db, "pve-a")
+    assert first.last_bytes == len(_rw_body())
+    bigger = _rw_body([("__name__", "up"), ("job", "node"), ("extra", "x" * 50)])
+    assert hub.push(body=bigger).status_code == 204
+    assert state.get(hub.rt.db, "pve-a").last_bytes == first.last_bytes  # kept in memory
+    assert observe_ingest.flush_receipts(hub.rt) == 1
+    assert state.get(hub.rt.db, "pve-a").last_bytes == len(bigger)
+
+    def broken(_db, _pushes):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(observe_ingest, "FLUSH_EVERY_S", 0.0)
+    monkeypatch.setattr(state, "flush", broken)
+    assert hub.push().status_code == 204 and len(hub.sent["metrics"]) == 3
+    assert "pve-a" in observe_ingest._receipts  # kept for the next write
+
+
+def test_errors_are_written_at_most_once_per_window_and_never_before_auth(hub, monkeypatch):
+    monkeypatch.setattr(observe_ingest, "ERROR_EVERY_S", 30.0)
+    written = []
+    monkeypatch.setattr(state, "record_error", lambda _db, agent, error: written.append(agent))
+    assert _is_401(hub.push(token="hull_" + "y" * 40, body=b"junk"))
+    assert written == []
+    for _ in range(3):
+        assert hub.push(body=b"not snappy").status_code == 400
+    assert written == ["pve-a"]
+
+
+def test_a_non_2xx_store_answer_drops_the_cached_address(papi, monkeypatch):
+    monkeypatch.setattr(sinks, "missing", lambda _rt: [])
+    sinks.forget_addresses()
+    sinks._addresses["prometheus"] = ("http://10.0.0.9:9090", time.monotonic() + 600)
+    monkeypatch.setattr(sinks, "_send", lambda *_a: 404)
+    with pytest.raises(sinks.SinkFailed) as info:
+        sinks.forward_metrics(papi.rt, b"x")
+    assert type(info.value) is sinks.SinkFailed and "prometheus" not in sinks._addresses
+
+
+def test_an_ingest_host_still_answers_acme_challenges(hub):
+    hub.rt.store.update("observe", {"ingest_hosts": ["ingest.example.net"]}, actor="operator")
+    webroot = hub.rt.paths.root / "acme" / "webroot" / ".well-known" / "acme-challenge"
+    webroot.mkdir(parents=True, exist_ok=True)
+    (webroot / "tok-123").write_text("tok-123.key", encoding="utf-8")
+    c = hub.api.client(base=BRIDGE, token=False)
+    r = c.get("/.well-known/acme-challenge/tok-123", headers={"Host": "ingest.example.net"})
+    assert r.status_code == 200 and r.text == "tok-123.key"
+    r = c.post("/.well-known/acme-challenge/tok-123", headers={"Host": "ingest.example.net"})
+    assert r.status_code == 404  # GET and HEAD only
+    assert c.get("/api/health", headers={"Host": "ingest.example.net"}).status_code == 404
+
+
+# ------------------------------------------------------------------------------------ receiver and edge
+
+
+def test_the_receiver_flag_is_rendered_on_a_hub_only():
+    def command(case):
+        doc = yaml.safe_load((GOLDEN / case / "compose.yml").read_text(encoding="utf-8"))
+        return doc["services"]["prometheus"]["command"]
+
+    assert "--web.enable-remote-write-receiver" not in command("prometheus")
+    assert "--web.enable-remote-write-receiver" not in command("prometheus-domain")
+    assert command("prometheus-hub")[-1] == "--web.enable-remote-write-receiver"
+
+
+def test_the_edge_never_routes_the_prometheus_write_path():
+    manifest = Registry.load().get("prometheus")
+    out = render_edge(make_settings(), [AppEdge(manifest, "domain", "sso")], ("10.0.0.1", 8800))
+    doc = yaml.safe_load(out.files["dynamic/app-prometheus.yml"])["http"]["routers"]
+    blocked, main = doc["app-prometheus-blocked"], doc["app-prometheus"]
+    assert blocked["service"] == "noop@internal" and blocked["priority"] > main["priority"]
+    assert blocked["rule"] == f"{main['rule']} && (PathPrefix(`/api/v1/write`))"
+    assert blocked["entryPoints"] == main["entryPoints"]
