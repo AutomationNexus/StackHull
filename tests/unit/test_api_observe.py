@@ -1,0 +1,251 @@
+"""The observe routes: a target's credential (never echoed), the on-demand sync and the target check.
+
+Every probe is faked: no test opens a socket.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import socket
+import ssl
+import urllib.error
+
+import pytest
+from _api_helpers import make_api
+
+from stackhull.api.routers import observe as obs_router
+from stackhull.links import reconcile
+from stackhull.lifecycle import records
+
+SECRET = "Obs3rve-Cred-That-Must-Never-Leak-7d1e"
+NODE = {"id": "nas", "kind": "node", "address": "192.168.10.20"}
+NODE_BEARER = {"id": "edge", "kind": "node", "address": "edge.example.com:9443", "scheme": "https",
+               "tls_verify": False, "metrics_path": "/node/edge/metrics", "auth": "bearer"}  # fmt: skip
+NODE_BASIC = {"id": "lab", "kind": "node", "address": "10.0.0.5", "auth": "basic", "auth_user": "scraper"}
+PVE = {"id": "pve1", "kind": "pve", "address": "10.0.0.2", "pve_user": "monitor@pve", "pve_key_name": "prom"}
+
+
+@pytest.fixture
+def api(cli, monkeypatch):
+    api = make_api(cli)
+    synced: list[str] = []
+    monkeypatch.setattr(reconcile, "request_sync", lambda rt, actor="operator": synced.append(actor) or 7)
+    api.synced = synced
+    return api
+
+
+def _targets(api, *targets):
+    r = api.client().put("/api/settings/observe", json={"targets": list(targets)})
+    assert r.status_code == 200, r.text
+    api.synced.clear()
+
+
+def _store(api, target_id, value=SECRET):
+    return api.client().put(f"/api/observe/targets/{target_id}/secret", json={"value": value})
+
+
+def _fake_get(monkeypatch, status=200, body=b"# HELP node_load1 x\n# TYPE node_load1 gauge\nnode_load1 0.1\n",
+              exc=None):  # fmt: skip
+    calls = []
+
+    def get(url, headers, verify):
+        calls.append((url, headers, verify))
+        if exc is not None:
+            raise exc
+        return status, body
+
+    monkeypatch.setattr(obs_router, "_http_get", get)
+    return calls
+
+
+# --- the credential ----------------------------------------------------------------------------
+
+
+def test_secret_put_stores_it_never_echoes_it_and_syncs(api):
+    _targets(api, PVE)
+    r = _store(api, "pve1")
+    assert r.status_code == 200, r.text
+    assert r.json() == {"target": "pve1", "present": True}
+    assert SECRET not in r.text
+    assert api.rt.secrets.get("observe-target-pve1").reveal() == SECRET
+    assert api.synced == ["operator"]
+
+
+def test_secret_put_rotates(api):
+    _targets(api, NODE_BASIC)
+    assert _store(api, "lab").status_code == 200
+    assert _store(api, "lab", "second-value").status_code == 200
+    assert api.rt.secrets.get("observe-target-lab").reveal() == "second-value"
+
+
+def test_secret_put_refuses_a_value_a_header_cannot_hold_without_echoing_it(api):
+    _targets(api, PVE)
+    bad = "has a space " + SECRET
+    r = _store(api, "pve1", bad)
+    assert r.status_code == 422
+    assert SECRET not in r.text and "has a space" not in r.text
+    assert not api.rt.secrets.exists("observe-target-pve1")
+
+
+def test_secret_routes_404_an_unknown_target(api):
+    _targets(api, PVE)
+    r = _store(api, "ghost")
+    assert r.status_code == 404 and SECRET not in r.text
+    assert api.client().delete("/api/observe/targets/ghost/secret").status_code == 404
+    assert api.client().post("/api/observe/targets/ghost/test").status_code == 404
+    assert not api.rt.secrets.exists("observe-target-ghost")
+
+
+def test_secret_put_is_a_conflict_for_a_target_without_auth(api):
+    _targets(api, NODE)
+    r = _store(api, "nas")
+    assert r.status_code == 409
+    assert not api.rt.secrets.exists("observe-target-nas")
+
+
+def test_secret_delete_removes_and_reports_without_the_value(api):
+    _targets(api, PVE)
+    _store(api, "pve1")
+    api.synced.clear()
+    r = api.client().delete("/api/observe/targets/pve1/secret")
+    assert r.status_code == 200 and r.json() == {"target": "pve1", "present": False, "removed": True}
+    assert SECRET not in r.text and not api.rt.secrets.exists("observe-target-pve1")
+    assert api.synced == ["operator"]
+    again = api.client().delete("/api/observe/targets/pve1/secret")
+    assert again.json()["removed"] is False and api.synced == ["operator"]  # nothing changed: no second sync
+
+
+# --- the sync ------------------------------------------------------------------------------------
+
+
+def test_sync_needs_prometheus(api):
+    assert api.client().post("/api/observe/sync").status_code == 409
+    assert api.synced == []
+
+
+def test_sync_queues_one_links_sync(api):
+    records.upsert_app(api.rt.db, "prometheus", options={}, exposure="internal", auth_mode="sso")
+    records.mark_installed(api.rt.db, "prometheus", 1)
+    r = api.client().post("/api/observe/sync")
+    assert r.status_code == 200 and r.json() == {"queued": True, "job_id": 7}
+    assert api.synced == ["operator"]
+
+
+# --- the target check ----------------------------------------------------------------------------
+
+
+def test_test_without_a_stored_credential_never_probes(api, monkeypatch):
+    _targets(api, PVE)
+    calls = _fake_get(monkeypatch)
+    r = api.client().post("/api/observe/targets/pve1/test")
+    assert r.status_code == 200
+    assert r.json() == {"ok": False, "status": None, "detail": "no credential is stored for this target"}
+    assert calls == []
+
+
+def test_test_pve_sends_the_api_token_header_and_reads_the_version(api, monkeypatch):
+    _targets(api, {**PVE, "verify_ssl": False})
+    _store(api, "pve1")
+    calls = _fake_get(monkeypatch, body=json.dumps({"data": {"version": "8.4.1", "release": "8.4"}}).encode())
+    r = api.client().post("/api/observe/targets/pve1/test")
+    assert r.json() == {"ok": True, "status": 200, "detail": "Proxmox VE 8.4.1 answered"}
+    assert SECRET not in r.text
+    assert calls == [("https://10.0.0.2:8006/api2/json/version",
+                      {"Authorization": f"PVEAPIToken=monitor@pve!prom={SECRET}"}, False)]  # fmt: skip
+
+
+def test_test_pve_never_shows_a_crafted_version(api, monkeypatch):
+    _targets(api, PVE)
+    _store(api, "pve1")
+    _fake_get(monkeypatch, body=json.dumps({"data": {"version": "<script>alert(1)</script>"}}).encode())
+    assert api.client().post("/api/observe/targets/pve1/test").json()["detail"] == "Proxmox VE answered"
+
+
+def test_test_node_bearer_uses_scheme_path_and_tls_choice(api, monkeypatch):
+    _targets(api, NODE_BEARER)
+    _store(api, "edge")
+    calls = _fake_get(monkeypatch)
+    r = api.client().post("/api/observe/targets/edge/test")
+    assert r.json() == {"ok": True, "status": 200, "detail": "metrics were read"}
+    assert calls == [("https://edge.example.com:9443/node/edge/metrics", {"Authorization": f"Bearer {SECRET}"}, False)]
+
+
+def test_test_node_basic_and_plain(api, monkeypatch):
+    _targets(api, NODE_BASIC, NODE)
+    _store(api, "lab")
+    calls = _fake_get(monkeypatch)
+    assert api.client().post("/api/observe/targets/lab/test").json()["ok"] is True
+    assert api.client().post("/api/observe/targets/nas/test").json()["ok"] is True
+    pair = base64.b64encode(f"scraper:{SECRET}".encode()).decode()
+    assert calls == [("http://10.0.0.5:9100/metrics", {"Authorization": f"Basic {pair}"}, True),
+                     ("http://192.168.10.20:9100/metrics", {}, True)]  # fmt: skip
+
+
+@pytest.mark.parametrize(("status", "body", "detail"), [
+    (401, b"", "the target refused the credential (HTTP 401)"),
+    (302, b"", "the target redirected (HTTP 302); redirects are not followed"),
+    (500, b"", "the target answered HTTP 500"),
+    (200, b"<html>login</html>", "the answer did not look like Prometheus metrics"),
+])  # fmt: skip
+def test_test_reports_a_bad_answer(api, monkeypatch, status, body, detail):
+    _targets(api, NODE)
+    _fake_get(monkeypatch, status=status, body=body)
+    assert api.client().post("/api/observe/targets/nas/test").json() == {"ok": False, "status": status, "detail": detail}
+
+
+@pytest.mark.parametrize(("exc", "detail"), [
+    (urllib.error.URLError(ConnectionRefusedError(111, "refused")), "the connection was refused"),
+    (urllib.error.URLError(socket.gaierror(-2, "Name or service not known")), "the host name did not resolve"),
+    (urllib.error.URLError(ssl.SSLCertVerificationError("bad cert")), "the TLS certificate was not trusted"),
+    (TimeoutError("timed out"), "no answer within 5 s"),
+    (urllib.error.URLError(OSError(f"leaky {SECRET}")), "the target could not be reached"),
+])  # fmt: skip
+def test_test_reports_an_unreachable_target_with_a_fixed_phrase(api, monkeypatch, exc, detail):
+    _targets(api, PVE)
+    _store(api, "pve1")
+    _fake_get(monkeypatch, exc=exc)
+    r = api.client().post("/api/observe/targets/pve1/test")
+    assert r.json() == {"ok": False, "status": None, "detail": detail}
+    assert SECRET not in r.text
+
+
+def test_test_reports_a_stored_credential_a_header_cannot_hold(api, monkeypatch):
+    _targets(api, PVE)
+    api.rt.secrets.set("observe-target-pve1", "bad value", kind="api_key", source="operator")
+    calls = _fake_get(monkeypatch)
+    r = api.client().post("/api/observe/targets/pve1/test")
+    assert r.json()["ok"] is False and "store it again" in r.json()["detail"] and calls == []
+    assert "bad value" not in r.text
+
+
+def test_http_get_refuses_redirects_and_bounds_the_read(monkeypatch):
+    """The real opener: a redirect handler that never follows, and the read capped at PROBE_READ_MAX."""
+    seen = {}
+
+    class Resp:
+        status = 200
+
+        def read(self, n):
+            seen["n"] = n
+            return b"x"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    class Opener:
+        def __init__(self, *handlers):
+            seen["handlers"] = handlers
+
+        def open(self, request, timeout):
+            seen["timeout"] = timeout
+            return Resp()
+
+    monkeypatch.setattr(obs_router.urllib.request, "build_opener", lambda *h: Opener(*h))
+    assert obs_router._http_get("http://192.168.10.20:9100/metrics", {}, True) == (200, b"x")
+    assert seen["n"] == obs_router.PROBE_READ_MAX and seen["timeout"] == obs_router.PROBE_TIMEOUT_S
+    assert any(isinstance(h, obs_router._NoRedirect) for h in seen["handlers"])
+    assert obs_router._NoRedirect().redirect_request(None, None, 302, "", {}, "http://203.0.113.9/") is None

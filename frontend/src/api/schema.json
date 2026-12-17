@@ -10645,6 +10645,63 @@
         "title": "NotesPreviewOut",
         "type": "object"
       },
+      "ObserveSecretDeleted": {
+        "description": "The answer to deleting a target's credential; ``removed`` says whether anything existed.",
+        "properties": {
+          "present": {
+            "default": false,
+            "title": "Present",
+            "type": "boolean"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "boolean"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "removed"
+        ],
+        "title": "ObserveSecretDeleted",
+        "type": "object"
+      },
+      "ObserveSecretIn": {
+        "description": "One target's credential as the operator stores it; written to the secret store, never returned.",
+        "properties": {
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "ObserveSecretIn",
+        "type": "object"
+      },
+      "ObserveSecretStored": {
+        "description": "The answer to storing a target's credential; the value itself is never returned.",
+        "properties": {
+          "present": {
+            "default": true,
+            "title": "Present",
+            "type": "boolean"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "title": "ObserveSecretStored",
+        "type": "object"
+      },
       "ObserveSettings": {
         "additionalProperties": false,
         "description": "Hosts outside StackHull that the Observe stack's Prometheus scrapes (empty by default).",
@@ -10727,6 +10784,31 @@
           "read_only"
         ],
         "title": "ObserveSettingsResponse",
+        "type": "object"
+      },
+      "ObserveSyncQueued": {
+        "description": "The answer to a requested observe sync; a queued sync makes a second one redundant.",
+        "properties": {
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "queued": {
+            "title": "Queued",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "queued"
+        ],
+        "title": "ObserveSyncQueued",
         "type": "object"
       },
       "ObserveTarget": {
@@ -10890,6 +10972,36 @@
           "address"
         ],
         "title": "ObserveTarget",
+        "type": "object"
+      },
+      "ObserveTestResult": {
+        "description": "One target check: ``status`` is the probe's HTTP status (absent when it never got one).",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "ok",
+          "detail"
+        ],
+        "title": "ObserveTestResult",
         "type": "object"
       },
       "OptionsOut": {
@@ -22741,6 +22853,153 @@
           }
         },
         "summary": "List Events"
+      }
+    },
+    "/api/observe/sync": {
+      "post": {
+        "description": "Queue one links sync so the targets' scrape files, ``pve.yml`` and the alert rules follow settings now.\n\nOnly an install with Prometheus has scrape files to write; without it this is a conflict. A sync\nalready queued makes this one redundant, which is a 200 with ``queued`` false, not an error.",
+        "operationId": "observe_sync_api_observe_sync_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObserveSyncQueued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Observe Sync"
+      }
+    },
+    "/api/observe/targets/{target_id}/secret": {
+      "delete": {
+        "description": "Remove one target's stored credential; deleting an absent one is not an error (``removed`` false).",
+        "operationId": "observe_target_secret_delete_api_observe_targets__target_id__secret_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "target_id",
+            "required": true,
+            "schema": {
+              "title": "Target Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObserveSecretDeleted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Observe Target Secret Delete"
+      },
+      "put": {
+        "description": "Store one target's credential; the value is never returned.\n\nIt is written as ``observe-target-<id>`` (source ``operator``); a second call rotates it. A ``node``\ntarget with ``auth: none`` takes no credential, which is a conflict.",
+        "operationId": "observe_target_secret_set_api_observe_targets__target_id__secret_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "target_id",
+            "required": true,
+            "schema": {
+              "title": "Target Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObserveSecretIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObserveSecretStored"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Observe Target Secret Set"
+      }
+    },
+    "/api/observe/targets/{target_id}/test": {
+      "post": {
+        "description": "Check one target: build its scrape configuration offline, then probe it once from this host.\n\n``node``: GET ``<scheme>://<address><metrics_path>`` with its credential. ``pve``: GET\n``https://<address>/api2/json/version`` with ``Authorization: PVEAPIToken=<user>!<id>=<value>``.\nNo redirect is followed, the read is bounded and the answer never carries the credential.",
+        "operationId": "observe_target_test_api_observe_targets__target_id__test_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "target_id",
+            "required": true,
+            "schema": {
+              "title": "Target Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObserveTestResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Observe Target Test"
       }
     },
     "/api/packs": {
