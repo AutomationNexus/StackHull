@@ -1,4 +1,5 @@
-"""The provisioned Grafana dashboard "Stackhull overview" (provider file, JSON model, data source variables)."""
+"""The provisioned Grafana dashboards: "Stackhull overview", "Stackhull Proxmox" and "Stackhull hosts" (provider file,
+JSON models, data source variables)."""
 
 from __future__ import annotations
 
@@ -13,10 +14,14 @@ import yaml
 
 from stackhull.apps.registry import Registry
 from stackhull.core import naming
+import stackhull.links.observe as obs
 from stackhull.render.files import load_templates, render_files
 
 PROVIDER = f"dashboards/{naming.GRAFANA_PROVIDER_FILE}"
 DASHBOARD = f"{naming.GRAFANA_DIR}/hull-overview.json"
+# the observe targets' dashboards: Prometheus only, filtered by the ``hull_target`` and ``host`` variables
+OBSERVE_DASHBOARDS = {"hull-proxmox": "Stackhull Proxmox", "hull-hosts": "Stackhull hosts"}
+DASHBOARDS = (DASHBOARD, *(f"{naming.GRAFANA_DIR}/{uid}.json" for uid in OBSERVE_DASHBOARDS))
 VARIABLES = {"ds_prom": ("prometheus", "${ds_prom}"), "ds_loki": ("loki", "${ds_loki}")}
 # Grafana's named colours, and the one neutral grey of the "Scrape targets" base step (an empty panel must not look red)
 COLOURS = {"green", "red", "yellow", "blue", "orange", "#6E7681"}
@@ -32,6 +37,13 @@ NON_TAG_METRICS = frozenset({
     "prowlarr_system_health_issues",
     "sabnzbd_speed_bps", "sabnzbd_queue_length", "qbittorrent_global_download_speed_bytes",
     "prowlarr_history_total", "sonarr_history_total", "radarr_history_total", "lidarr_history_total",
+    # node_exporter (an observe ``node`` target)
+    "node_cpu_seconds_total", "node_memory_MemAvailable_bytes", "node_memory_MemTotal_bytes", "node_load5",
+    "node_filesystem_avail_bytes", "node_filesystem_size_bytes", "node_network_receive_bytes_total",
+    "node_network_transmit_bytes_total", "node_systemd_unit_state",
+    # prometheus-pve-exporter 3.x (an observe ``pve`` target)
+    "pve_up", "pve_cpu_usage_ratio", "pve_memory_usage_bytes", "pve_memory_size_bytes", "pve_disk_usage_bytes",
+    "pve_disk_size_bytes", "pve_guest_info", "pve_onboot_status",
 })  # fmt: skip
 # The metrics Stackhull exposes itself: each name is one ``naming.metric(...)`` builds.
 TAG_METRICS = frozenset(naming.metric(name) for name in (
@@ -39,7 +51,9 @@ TAG_METRICS = frozenset(naming.metric(name) for name in (
 # The words inside a PromQL expression that are not metric selectors: keywords, functions and label names.
 NOT_A_METRIC = frozenset({
     "by", "code", "histogram_quantile", "label_replace", "le", "min", "or", "rate", "reason", "service", "status",
-    "sum", naming.METRIC_APP_LABEL})  # fmt: skip
+    "sum", naming.METRIC_APP_LABEL,
+    "avg", "count", "on", "group_left", "mode", "state", "fstype", "device", "id", "host", "bool",
+    obs.TARGET_LABEL, obs.TARGET_KIND_LABEL})  # fmt: skip
 _WORD = re.compile(r"(?<![0-9A-Za-z_:])[A-Za-z_:][A-Za-z0-9_:]*")
 
 
@@ -51,6 +65,11 @@ def templates() -> dict[str, str]:
 @pytest.fixture(scope="module")
 def dash(templates) -> dict[str, Any]:
     return json.loads(templates[DASHBOARD])
+
+
+@pytest.fixture(scope="module")
+def dashboards(templates) -> dict[str, dict[str, Any]]:
+    return {rel: json.loads(templates[rel]) for rel in DASHBOARDS}
 
 
 @pytest.fixture(scope="module")
@@ -182,18 +201,19 @@ def test_the_provider_is_read_only_and_points_at_the_mounted_json_directory(prov
     assert target == "/etc/grafana/provisioning"
     path = entry["options"]["path"]
     assert path == f"{target}/{posixpath.dirname(DASHBOARD)}"
-    # exactly the dashboard sits in that directory, and the provider file does not (Grafana would read it as a model)
+    # exactly the dashboards sit in that directory, and the provider file does not (Grafana would read it as a model)
     in_dir = [rel for rel in templates if f"{target}/{posixpath.dirname(rel)}" == path]
-    assert in_dir == [DASHBOARD] and PROVIDER not in in_dir
+    assert sorted(in_dir) == sorted(DASHBOARDS) and PROVIDER not in in_dir
 
 
 def test_the_files_render_as_they_are_because_they_carry_no_jinja(templates):
     # the files mount runs every file through Jinja (a ``.j2`` suffix only strips the name), so the JSON must hold no
     # Jinja opener: Grafana's own ``{{legend}}`` syntax would break the render
-    for rel in (PROVIDER, DASHBOARD):
+    names = (PROVIDER, *DASHBOARDS)
+    for rel in names:
         assert not any(opener in templates[rel] for opener in ("{{", "{%", "{#")), rel
     rendered = render_files(templates, {"app": {"id": "grafana"}}, lambda n: pytest.fail(f"secret {n}"))
-    assert {rel: rendered[rel].decode() for rel in (PROVIDER, DASHBOARD)} == {rel: templates[rel] for rel in (PROVIDER, DASHBOARD)}
+    assert {rel: rendered[rel].decode() for rel in names} == {rel: templates[rel] for rel in names}
 
 
 def test_the_comment_in_the_provider_says_the_dashboards_are_read_only(templates):
@@ -223,12 +243,14 @@ def _words(expr: str) -> list[str]:
     return _WORD.findall(re.sub(r'"(?:[^"\\]|\\.)*"', " ", expr))
 
 
-def test_every_referenced_metric_is_a_naming_metric_or_a_known_non_tag_metric(dash):
-    expressions = _prometheus_expressions(dash)
-    assert expressions
-    names = {word for expr in expressions for word in _words(expr)} - NOT_A_METRIC
-    assert names <= NON_TAG_METRICS | TAG_METRICS
-    assert TAG_METRICS <= names
+def test_every_referenced_metric_is_a_naming_metric_or_a_known_non_tag_metric(dashboards):
+    for rel, model in dashboards.items():
+        expressions = _prometheus_expressions(model)
+        assert expressions, rel
+        names = {word for expr in expressions for word in _words(expr)} - NOT_A_METRIC
+        assert names <= NON_TAG_METRICS | TAG_METRICS, rel
+    overview = {word for expr in _prometheus_expressions(dashboards[DASHBOARD]) for word in _words(expr)}
+    assert TAG_METRICS <= overview
 
 
 def test_the_dashboard_names_its_label_job_datasources_and_files_through_naming(dash):
@@ -242,3 +264,74 @@ def test_the_dashboard_names_its_label_job_datasources_and_files_through_naming(
         naming.grafana_uid("prometheus"), naming.grafana_uid("loki")}
     assert PROVIDER == posixpath.join(posixpath.dirname(naming.GRAFANA_DIR), naming.GRAFANA_PROVIDER_FILE)
     assert DASHBOARD == posixpath.join(naming.GRAFANA_DIR, f"{naming.GRAFANA_DASHBOARD_UID}.json")
+
+
+# ------------------------------------------------------------------ the observe targets' dashboards
+
+
+@pytest.fixture(scope="module", params=sorted(OBSERVE_DASHBOARDS))
+def observe_dash(request, templates) -> dict[str, Any]:
+    return json.loads(templates[f"{naming.GRAFANA_DIR}/{request.param}.json"])
+
+
+def test_an_observe_dashboard_is_named_after_its_file_and_looks_like_the_overview(observe_dash):
+    assert observe_dash["title"] == OBSERVE_DASHBOARDS[observe_dash["uid"]]
+    assert observe_dash["schemaVersion"] >= 39 and observe_dash["refresh"] == "1m"
+    assert observe_dash["time"] == {"from": "now-6h", "to": "now"} and observe_dash["tags"] == ["stackhull"]
+
+
+def test_an_observe_dashboard_reads_only_the_prometheus_variable_whose_default_is_the_provisioned_uid(observe_dash):
+    sources = [(p, v) for p, v in _walk(observe_dash) if p.endswith(".datasource")]
+    assert sources
+    assert all(v == {"type": "prometheus", "uid": "${ds_prom}"} for _p, v in sources)
+    # the one provisioned uid in the model is the variable's default: no other data source is ever named
+    named = {p: v for p, v in _walk(observe_dash) if isinstance(v, str) and v.startswith(f"{naming.TAG}-")
+             and p.endswith(".value")}  # fmt: skip
+    assert named == {"$.templating.list[0].current.value": naming.grafana_uid("prometheus")}
+    uids = {v["uid"] for _p, v in sources} | {v for p, v in _walk(observe_dash) if p.endswith(".uid")
+                                               and p != "$.uid"}  # fmt: skip
+    assert uids == {"${ds_prom}"}
+
+
+def test_an_observe_dashboard_filters_every_query_by_target_and_host(observe_dash):
+    ds, target, host = observe_dash["templating"]["list"]
+    assert (ds["name"], ds["type"], ds["query"]) == ("ds_prom", "datasource", "prometheus")
+    kind = "pve" if observe_dash["uid"] == "hull-proxmox" else "node"
+    assert (target["name"], host["name"]) == (obs.TARGET_LABEL, "host")
+    assert target["definition"] == f'label_values(up{{{obs.TARGET_KIND_LABEL}="{kind}"}}, {obs.TARGET_LABEL})'
+    assert host["definition"].startswith(f'label_values(up{{{obs.TARGET_KIND_LABEL}="{kind}", ')
+    for var in (target, host):
+        assert var["multi"] and var["includeAll"] and var["allValue"] == ".+"
+    expressions = _prometheus_expressions(observe_dash)
+    assert expressions
+    for expr in expressions:
+        assert f'{obs.TARGET_LABEL}=~"$hull_target"' in expr and 'host=~"$host"' in expr, expr
+
+
+def test_an_observe_dashboards_panels_have_titles_unique_ids_and_named_colours(observe_dash):
+    panels = _panels(observe_dash)
+    assert all(p["title"].strip() for p in panels)
+    ids = [p["id"] for p in panels]
+    assert len(ids) == len(set(ids))
+    colours = [v for p, v in _walk(observe_dash) if p.endswith(".color") and isinstance(v, str)]
+    assert colours and set(colours) <= COLOURS
+    for panel in panels:
+        if panel["type"] != "row":
+            assert panel["targets"] and all(re.fullmatch(r"[A-Z]", t["refId"]) for t in panel["targets"])
+
+
+def test_the_proxmox_dashboard_reads_nodes_storage_and_guests_with_their_onboot_flag(templates):
+    model = json.loads(templates[f"{naming.GRAFANA_DIR}/hull-proxmox.json"])
+    by_title = {p["title"]: p for p in _panels(model) if p["type"] != "row"}
+    assert sorted(by_title) == ["Guests", "Node CPU", "Node memory", "Node up", "Storage use"]
+    assert all('id=~"storage/.+"' in t["expr"] for t in by_title["Storage use"]["targets"])
+    guests = " ".join(t["expr"] for t in by_title["Guests"]["targets"])
+    assert all(name in guests for name in ("pve_guest_info", "pve_up", "pve_onboot_status"))
+
+
+def test_the_hosts_dashboard_reads_cpu_memory_load_filesystems_network_and_failed_units(templates):
+    model = json.loads(templates[f"{naming.GRAFANA_DIR}/hull-hosts.json"])
+    exprs = " ".join(_prometheus_expressions(model))
+    for name in ("node_cpu_seconds_total", "node_memory_MemAvailable_bytes", "node_load5", "node_filesystem_avail_bytes",
+                 "node_network_receive_bytes_total", 'node_systemd_unit_state{state="failed"'):
+        assert name in exprs, name
