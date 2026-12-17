@@ -364,7 +364,11 @@ def _link_network(rt: Any, n: str, say: Any, prefix: str = linknet.PREFIX) -> tu
 
 
 def ensure_all(rt: Any, say: Any = None, *, name_prefix: str = linknet.PREFIX) -> dict[str, str]:
-    """Ensure every stored stack network (sorted) plus the legacy ``hull-observe``; return ``{stack: name}``."""
+    """Ensure every stored stack network (sorted), the legacy ``hull-observe`` and each declared link network.
+
+    A link network with no stack row (``hull-pve``) is ensured when an installed app declares it, so an app whose
+    render names it external can start after an upgrade added it. Return ``{stack or link name: network}``.
+    """
     say = say or log.info
     out: dict[str, str] = {}
     have = {r["stack"] for r in rows(rt.db.connection())}
@@ -375,6 +379,19 @@ def ensure_all(rt: Any, say: Any = None, *, name_prefix: str = linknet.PREFIX) -
                 out[stack] = name
         if "observe" not in have:
             out["observe"], _ = _legacy_observe(rt, say, name_prefix)
+        for n in sorted(_declared_links(rt) - have - {"observe"}):
+            out[n], _ = _link_network(rt, n, say, name_prefix)
+    return out
+
+
+def _declared_links(rt: Any) -> set[str]:
+    """Return the link networks the installed apps declare (an app the registry cannot load declares none)."""
+    out: set[str] = set()
+    for app_id in records.installed_apps(rt.db):
+        try:
+            out.update(linknet.declared(rt.registry.get(app_id)))
+        except Exception:  # noqa: S112 - an unknown or broken bundle: its own install or redeploy reports it
+            continue
     return out
 
 

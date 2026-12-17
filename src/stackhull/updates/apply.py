@@ -30,7 +30,7 @@ from stackhull.core.settings import parse_window
 from stackhull.docker.controller import ProjectName
 from stackhull.docker.images import HELPER_IMAGES
 from stackhull.docker.registry_client import RegistryError, write_docker_config
-from stackhull.lifecycle import alloc, records, redeploy, stack_net, stackfiles, vpn_listeners
+from stackhull.lifecycle import alloc, link_net, records, redeploy, stack_net, stackfiles, vpn_listeners
 from stackhull.lifecycle import pcd_check
 from stackhull.lifecycle.health import HealthGateFailed, container_name, health_gate, namespace_gone
 from stackhull.lifecycle.hookctx import run_phase
@@ -545,6 +545,10 @@ class _Update:
 
         if shared_vpn.member_pending(self.rt, self.id):  # only the app's own job runs reconcile
             raise _Step("render", f"redeploy {self.id} first: its shared-VPN change is pending")
+        try:  # the render declares its link networks external: one added by an upgrade must exist before the up
+            stack_net.ensure_app(self.ctx, self.m)
+        except link_net.LinkNetworkConflict as exc:
+            raise _Step("render", str(exc)) from None
         try:
             plan = alloc.allocate_app(self.rt, self.m, self.app.options, self.app.exposure)
         except alloc.AllocationError as exc:

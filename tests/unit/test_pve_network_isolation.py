@@ -89,3 +89,27 @@ def test_an_unmanaged_hull_pve_is_a_conflict_never_adopted(prt):
     prt.docker.network_create(PVE_NET, driver="bridge", enable_ipv6=False, ipam=[{"subnet": "10.88.9.0/24"}], labels={})
     with pytest.raises(link_net.LinkNetworkConflict):
         stack_net.ensure_app(StubCtx(prt), prt.registry.get("pve-exporter"))
+
+
+def _installed(rt, *app_ids):
+    from stackhull.lifecycle import records
+
+    for app_id in app_ids:
+        records.upsert_app(rt.db, app_id, options={}, exposure="internal", auth_mode="none")
+        records.mark_installed(rt.db, app_id, 1)
+
+
+def test_ensure_all_creates_hull_pve_once_an_installed_app_declares_it(prt):
+    stack_net.ensure_all(prt, lambda *_: None)
+    assert prt.docker.network_inspect(PVE_NET) is None  # nothing installed declares it
+    _installed(prt, "prometheus")
+    out = stack_net.ensure_all(prt, lambda *_: None)
+    assert out["pve"] == PVE_NET and linknet.is_ours(prt.docker.network_inspect(PVE_NET), "pve")
+    assert stack_net.ensure_all(prt, lambda *_: None)["pve"] == PVE_NET  # idempotent
+
+
+def test_ensure_all_refuses_an_unmanaged_hull_pve(prt):
+    _installed(prt, "pve-exporter")
+    prt.docker.network_create(PVE_NET, driver="bridge", enable_ipv6=False, ipam=[{"subnet": "10.88.9.0/24"}], labels={})
+    with pytest.raises(link_net.LinkNetworkConflict):
+        stack_net.ensure_all(prt, lambda *_: None)

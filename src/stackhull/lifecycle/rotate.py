@@ -26,7 +26,7 @@ from stackhull.apps.registry import RegistryError
 from stackhull.core import redaction
 from stackhull.core.jobs import JobContext, register_kind
 from stackhull.core.secrets import Secret, SecretNotFound, api_key_conforms, generated_value
-from stackhull.lifecycle import alloc, records, stackfiles
+from stackhull.lifecycle import alloc, link_net, records, stack_net, stackfiles
 from stackhull.lifecycle.health import health_gate
 from stackhull.lifecycle.hookctx import loader_for, run_phase
 from stackhull.lifecycle.hooks import HookLoadError
@@ -342,6 +342,10 @@ def rotate_secret(ctx: JobContext, app_id: str, name: str, token: str | None = N
         )
     ctx.check_cancel()  # the last point where cancelling leaves the app untouched
     rec = records.get_app(rt.db, app_id)
+    try:  # the render declares its link networks external: one added by an upgrade must exist before the up
+        stack_net.ensure_app(ctx, m)
+    except link_net.LinkNetworkConflict as exc:
+        raise LifecycleError(str(exc)) from None
     try:
         plan = alloc.allocate_app(rt, m, rec.options, rec.exposure)
     except alloc.AllocationError as exc:
