@@ -4,6 +4,12 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 1.10.1
+
+- Security: observe target addresses that are link-local, multicast, broadcast, in `0.0.0.0/8` or written as an unusual IPv4 number are refused; the target check connects only to an address it vetted, keeps TLS checks on the target's name, and storing, removing or sending a target's credential from the panel needs a recent password confirmation.
+- Fixed: a target saved by 1.10.0 that these rules refuse is left out with a warning instead of stopping the settings from loading; added again, it starts without the old credential.
+- Changed: one check per target at a time (a second one gets 409), and a node target that sends its credential over plain `http` is flagged in the CLI, API and panel.
+
 ## 1.10.0
 
 - New: a hub can watch Proxmox nodes (every VM and container on them, through the new pve-exporter app) and any host running node_exporter, set up with `hull observe target add` or Settings → Observe; with Grafana dashboards and alert rules for down hosts, full disks or storage, memory pressure, failed systemd units and stopped guests.

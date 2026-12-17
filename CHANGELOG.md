@@ -6,6 +6,8 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-17
+
 ### Security
 
 - An observe target address is refused when it is link-local (`169.254.0.0/16`, `fe80::/10`), multicast or
