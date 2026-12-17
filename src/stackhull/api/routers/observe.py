@@ -4,13 +4,21 @@ Notes
 -----
 The target list itself is the ``observe`` settings group (``/api/settings/observe``). These routes
 hold what settings never do: a target's credential (a basic-auth password, a bearer value or a PVE
-API token value), stored as ``secrets/observe-target-<id>`` and never returned by any route.
+API token value), stored as ``secrets/observe-target-<id>`` and never returned by any route. Storing or
+removing a credential and the target check (which sends it) need a recent re-auth from a panel session;
+the local token (the CLI) passes.
 
 ``POST /api/observe/targets/{id}/test`` first builds the target's scrape file (and its pve-exporter
 module) offline, exactly as the sync would, then probes the target once from this host: one GET, no
 proxy from the environment, no redirects, a bounded read and one deadline (``PROBE_DEADLINE_S``) for
 the connect and every read together, so a target that answers a byte at a time cannot hold the
-request. Name resolution runs before the first connect and is bounded by the host's resolver only.
+request. Name resolution runs in the same worker, so the deadline bounds it too.
+
+The probe never reaches this host or a link-local service: every address the target's name resolves to is
+checked first (loopback, link-local, unspecified and multicast addresses, also IPv4-mapped, are refused), and
+the connection goes to one of exactly those checked addresses, never to a second lookup, so a name that
+answers differently the next time (DNS rebinding) cannot move the probe afterwards. TLS still verifies the
+certificate against the name and the ``Host`` header carries the name.
 Its ``detail`` is built from fixed phrases and the HTTP status, never from the credential or the
 target's body text.
 """
@@ -19,6 +27,7 @@ from __future__ import annotations
 
 import base64
 import http.client
+import ipaddress
 import json
 import logging
 import re
@@ -33,6 +42,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, field_validator
 
+from stackhull.api.auth import require_recent_reauth
 from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode
 from stackhull.core.jobs import JobConflict
@@ -51,6 +61,12 @@ PROBE_CHUNK = 8 * 1024  # one read of the answer; the deadline is checked betwee
 _clock = time.monotonic  # a seam for the tests
 PVE_VERSION_PATH = "/api2/json/version"
 _VERSION = re.compile(r"[A-Za-z0-9.+~-]{1,32}")  # a PVE version as the target reports it, or nothing
+# the target ids with a check in flight, one at a time per target: None while the route runs, then the probe's
+# worker thread while that outlives a passed deadline (it may still be in a name lookup or a connect)
+_probing: dict[str, threading.Thread | None] = {}
+_probing_lock = threading.Lock()  # guards ``_probing`` only; never held while a probe runs
+_straggler = threading.local()  # ``worker``: the probe thread this request thread left running at its deadline
+PROBE_BUSY = "a check of this target is already running; wait for it to finish"
 
 
 class ObserveSecretIn(BaseModel):
@@ -97,6 +113,7 @@ class ObserveTargetRow(BaseModel):
     enabled: bool
     needs_secret: bool  # whether the target is scraped with a credential at all
     secret_present: bool  # whether ``secrets/observe-target-<id>`` exists
+    credential_over_http: bool = False  # a node target with basic/bearer auth over plain http: shown as a warning
 
 
 class ObserveTestResult(BaseModel):
@@ -132,11 +149,13 @@ def _sync_after_secret_change(rt: Any) -> None:
 def observe_targets(rt: Runtime) -> list[ObserveTargetRow]:
     """List the configured targets in settings order, each with whether its credential is stored."""
     return [ObserveTargetRow(id=t.id, kind=t.kind, address=t.address, name=t.name, enabled=t.enabled,
-                             needs_secret=t.needs_secret, secret_present=rt.secrets.exists(secret_name(t.id)))
+                             needs_secret=t.needs_secret, secret_present=rt.secrets.exists(secret_name(t.id)),
+                             credential_over_http=t.credential_over_http)
             for t in rt.settings.observe.targets]  # fmt: skip
 
 
-@router.put("/observe/targets/{target_id}/secret", response_model=ObserveSecretStored)
+@router.put("/observe/targets/{target_id}/secret", response_model=ObserveSecretStored,
+            dependencies=[Depends(require_recent_reauth)], openapi_extra={"x-sensitive": True})  # fmt: skip
 def observe_target_secret_set(target_id: str, body: ObserveSecretIn, rt: Runtime) -> ObserveSecretStored:
     """Store one target's credential; the value is never returned.
 
@@ -152,7 +171,8 @@ def observe_target_secret_set(target_id: str, body: ObserveSecretIn, rt: Runtime
     return ObserveSecretStored(target=target.id)
 
 
-@router.delete("/observe/targets/{target_id}/secret", response_model=ObserveSecretDeleted)
+@router.delete("/observe/targets/{target_id}/secret", response_model=ObserveSecretDeleted,
+               dependencies=[Depends(require_recent_reauth)], openapi_extra={"x-sensitive": True})  # fmt: skip
 def observe_target_secret_delete(target_id: str, rt: Runtime) -> ObserveSecretDeleted:
     """Remove one target's stored credential; deleting an absent one is not an error (``removed`` false)."""
     target = _target(rt, target_id)
@@ -180,6 +200,69 @@ def observe_sync(rt: Runtime) -> ObserveSyncQueued:
     if job_id is None:
         return ObserveSyncQueued(queued=False)
     return ObserveSyncQueued(queued=True, job_id=job_id)
+
+
+_ZERO_NET_V4 = ipaddress.IPv4Network("0.0.0.0/8")  # "this network": never a probe destination
+
+
+class ProbeRefused(OSError):
+    """The target's name resolved to an address the probe never connects to (the message holds no address)."""
+
+
+def _blocked(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Say whether the probe must not connect to ``ip``: loopback, link-local, unspecified, 0.0.0.0/8 or multicast.
+
+    An IPv4-mapped IPv6 address is judged by its IPv4 part as well. RFC 1918 and other private addresses are
+    the normal targets and pass.
+    """
+    mapped = getattr(ip, "ipv4_mapped", None)
+    return any(x is not None and (x.is_loopback or x.is_link_local or x.is_unspecified or x.is_multicast
+                                  or (x.version == 4 and x in _ZERO_NET_V4))
+               for x in (ip, mapped))  # fmt: skip
+
+
+def _checked_addresses(host: str, port: int) -> list[tuple[Any, ...]]:
+    """Resolve ``host`` and return every stream address, or raise ``ProbeRefused`` if ANY of them is ``_blocked``.
+
+    One refused answer refuses them all: a name with one LAN and one loopback answer is not a target to probe.
+    An answer that is not an IP address at all is refused too (fail closed).
+    """
+    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    if not infos:
+        raise socket.gaierror("the host name did not resolve")
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(str(info[4][0]).split("%", 1)[0])  # judged without an IPv6 scope (%eth0)
+        except ValueError:
+            raise ProbeRefused("the target resolved to an address that is not an IP address") from None
+        if _blocked(ip):
+            raise ProbeRefused("the target resolved to a refused address")
+    return infos
+
+
+def _pinned_connection(address: tuple[str, int], timeout: Any = socket._GLOBAL_DEFAULT_TIMEOUT,
+                       source_address: Any = None) -> socket.socket:  # fmt: skip
+    """Connect to one of the addresses ``_checked_addresses`` returned for ``address``; never resolve a second time.
+
+    It stands in for ``socket.create_connection`` on the probe's connections: ``http.client`` keeps the name as
+    ``host`` for the ``Host`` header and the TLS server name (so certificate checks are unchanged), and only the
+    TCP connect goes to the checked address.
+    """
+    host, port = address
+    error: OSError | None = None
+    for family, kind, proto, _canon, sockaddr in _checked_addresses(host, port):
+        sock = socket.socket(family, kind, proto)
+        try:
+            if timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
+                sock.settimeout(timeout)
+            if source_address is not None:
+                sock.bind(source_address)
+            sock.connect(sockaddr)
+            return sock
+        except OSError as exc:
+            error = exc
+            sock.close()
+    raise error if error is not None else OSError("no address to connect to")
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -239,6 +322,7 @@ class _HttpHandler(urllib.request.HTTPHandler):
     def http_open(self, req: Any) -> Any:
         def make(host: str, **kw: Any) -> Any:
             conn = http.client.HTTPConnection(host, **kw)
+            conn._create_connection = _pinned_connection  # connect only to the checked addresses
             self._conns.append(conn)
             return conn
 
@@ -255,6 +339,7 @@ class _HttpsHandler(urllib.request.HTTPSHandler):
     def https_open(self, req: Any) -> Any:
         def make(host: str, **kw: Any) -> Any:
             conn = http.client.HTTPSConnection(host, **kw)
+            conn._create_connection = _pinned_connection  # the TLS server name stays ``host``
             self._conns.append(conn)
             return conn
 
@@ -280,13 +365,16 @@ def _http_get(url: str, headers: dict[str, str], verify: bool) -> tuple[int, byt
     """GET ``url`` once and return the status and at most ``PROBE_READ_MAX`` bytes, all within ``PROBE_DEADLINE_S``.
 
     No proxy from the environment is used (``ProxyHandler({})``: the credential goes to the target, never to a
-    proxy) and no redirect is followed. An HTTP error status is returned, not raised; anything else that fails
-    raises, a passed deadline as ``TimeoutError``. The credential only ever travels in ``headers``, so no
-    exception message can carry it.
+    proxy) and no redirect is followed. The connection goes only to an address the name resolved to that is not
+    loopback, link-local, unspecified or multicast (``_pinned_connection``). An HTTP error status is returned,
+    not raised; anything else that fails raises, a passed deadline as ``TimeoutError``. The credential only ever
+    travels in ``headers``, so no exception message can carry it.
 
     The request runs in a daemon thread joined with what is left of the deadline: a socket timeout bounds one
     read only, so a target that sends its status line or headers a byte at a time would otherwise hold the probe
-    as long as it likes. When the deadline passes first, the probe's sockets are closed and ``TimeoutError`` raised.
+    as long as it likes. When the deadline passes first, the probe's sockets are closed and ``TimeoutError`` raised;
+    a worker still blocked where closing a socket cannot reach (the system resolver) is left in
+    ``_straggler.worker`` so the route keeps the target's slot until it ends.
     """
     end = _clock() + PROBE_DEADLINE_S
     conns: list[Any] = []
@@ -312,6 +400,7 @@ def _http_get(url: str, headers: dict[str, str], verify: bool) -> tuple[int, byt
     worker.join(max(0.0, end - _clock()))
     if worker.is_alive():
         _abort(conns)
+        _straggler.worker = worker
         raise TimeoutError("the probe deadline passed")
     if "error" in box:
         raise box["error"]
@@ -361,6 +450,8 @@ def _probe_request(target: Any, value: str | None) -> tuple[str, dict[str, str],
 def _failure(exc: BaseException) -> str:
     """Return a fixed phrase for a probe that got no HTTP answer (the exception text is never used)."""
     reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+    if isinstance(reason, ProbeRefused):
+        return "the host resolves to a loopback, link-local, unspecified or multicast address; it is not probed"
     if isinstance(reason, ssl.SSLCertVerificationError):
         return "the TLS certificate was not trusted"
     if isinstance(reason, ssl.SSLError):
@@ -396,15 +487,38 @@ def _verdict(target: Any, status: int, body: bytes) -> ObserveTestResult:
     return ObserveTestResult(ok=False, status=status, detail="the answer did not look like Prometheus metrics")
 
 
-@router.post("/observe/targets/{target_id}/test", response_model=ObserveTestResult)
+@router.post("/observe/targets/{target_id}/test", response_model=ObserveTestResult,
+             dependencies=[Depends(require_recent_reauth)], openapi_extra={"x-sensitive": True})  # fmt: skip
 def observe_target_test(target_id: str, rt: Runtime) -> ObserveTestResult:
     """Check one target: build its scrape configuration offline, then probe it once from this host.
 
     ``node``: GET ``<scheme>://<address><metrics_path>`` with its credential. ``pve``: GET
     ``https://<address>/api2/json/version`` with ``Authorization: PVEAPIToken=<user>!<id>=<value>``.
-    No redirect is followed, the read is bounded and the answer never carries the credential.
+    No redirect is followed, the read is bounded and the answer never carries the credential. One check per
+    target runs at a time: a second one while the first is in flight is a 409 at once, never a queued wait. A
+    probe thread that outlives its deadline keeps the slot until it ends, so timed-out checks never pile up.
     """
     target = _target(rt, target_id)
+    with _probing_lock:
+        if target.id in _probing:
+            holder = _probing[target.id]
+            if holder is None or holder.is_alive():
+                raise ApiError(ErrorCode.CONFLICT, PROBE_BUSY)
+        _probing[target.id] = None
+    _straggler.worker = None
+    try:
+        return _check(rt, target)
+    finally:
+        worker, _straggler.worker = getattr(_straggler, "worker", None), None
+        with _probing_lock:
+            if worker is not None and worker.is_alive():
+                _probing[target.id] = worker  # freed by the next check that finds it ended
+            else:
+                _probing.pop(target.id, None)
+
+
+def _check(rt: Any, target: Any) -> ObserveTestResult:
+    """Build ``target`` offline, then probe it once (the body of ``observe_target_test``)."""
     try:
         value = _offline(rt, target)
     except ValueError as exc:

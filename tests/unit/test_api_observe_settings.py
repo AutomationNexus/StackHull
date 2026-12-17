@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from _api_helpers import make_api
 
@@ -136,3 +138,21 @@ def test_a_failed_sync_request_never_fails_the_write(api, monkeypatch):
     monkeypatch.setattr(reconcile, "request_sync", boom)
     assert put(api, {"targets": [NODE]}).status_code == 200
     assert [t.id for t in api.rt.store.get("observe").targets] == ["web-1"]
+
+
+def test_a_stored_target_the_current_rules_refuse_is_dropped_and_its_id_starts_without_a_credential(api):
+    """A target an older release stored (a link-local address) is left out on load; added again, the id gets no
+    leftover credential from the host it used to name, and the sync never scrapes the dropped one."""
+    assert put(api, {"targets": [NODE, BEARER]}).status_code == 200
+    api.rt.secrets.set("observe-target-web-2", "hull_TEST_old", kind="api_key")
+    stored = api.rt.store.get("observe").model_dump()
+    stored["targets"][1]["address"] = "169.254.10.20:9100"
+    with api.rt.db.connection() as conn:
+        conn.execute("UPDATE settings SET value_json = ? WHERE key = 'observe'", (json.dumps(stored),))
+    r = api.client().get("/api/settings/observe")
+    assert r.status_code == 200, r.text
+    assert [t["id"] for t in r.json()["values"]["targets"]] == ["web-1"]
+    assert "web-2" not in observe_sync._desired(api.rt, set())
+    r = put(api, {"targets": [NODE, BEARER]})  # added again, now with a DNS name
+    assert r.status_code == 200, r.text
+    assert not api.rt.secrets.exists("observe-target-web-2")

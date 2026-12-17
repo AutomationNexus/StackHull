@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from stackhull.cli.client import LocalClient
 from stackhull.cli.output import say, warn
 from stackhull.core.redaction import register_secret_value
-from stackhull.core.settings import ObserveTarget
+from stackhull.core.settings import OBSERVE_CLEAR_CREDENTIAL, ObserveTarget
 from stackhull.links import observe as obs
 
 SETTINGS = "/api/settings/observe"
@@ -102,6 +102,8 @@ def _add(client: LocalClient, a: Any) -> int:
     client.put(SETTINGS, {"targets": targets})
     verb = "added" if idx is None else "updated"
     say(f"{verb} observe target {target['id']} ({target['kind']}) -> {target['address']}")
+    if ObserveTarget(**target).credential_over_http:
+        warn(f"warning: target {target['id']} {OBSERVE_CLEAR_CREDENTIAL}")
     if secret is not None:
         client.put(_target_path(target["id"], "secret"), {"value": secret})
         say(f"stored the credential for target {target['id']} (the value is never shown again)")
@@ -137,7 +139,8 @@ def _list(client: LocalClient, a: Any) -> int:
         state = "enabled" if row.get("enabled", True) else "disabled"
         cred = ("credential stored" if row["secret_present"] else "credential missing") if row.get(
             "needs_secret") else "no credential"  # fmt: skip
-        say(f"{row['id']}  {row['kind']}  {row['address']}  {state}  {cred}")  # no "secret:" key: say() masks it
+        over_http = "  warning: credential over plain HTTP" if row.get("credential_over_http") else ""
+        say(f"{row['id']}  {row['kind']}  {row['address']}  {state}  {cred}{over_http}")  # no "secret:": say() masks it
     return 0
 
 

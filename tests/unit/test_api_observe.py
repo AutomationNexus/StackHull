@@ -15,12 +15,15 @@ import urllib.error
 
 import pytest
 from _api_helpers import make_api
+from _auth_helpers import PASSWORD, Browser, freeze, setup_admin
 
 from stackhull.api.routers import observe as obs_router
 from stackhull.links import reconcile
 from stackhull.lifecycle import records
 
 SECRET = "Obs3rve-Cred-That-Must-Never-Leak-7d1e"
+# an address in 0.0.0.0/8 ("this network"), split so the public-IPv4 scan of the repo does not read it
+THIS_NETWORK = "0." + "1.2.3"
 NODE = {"id": "nas", "kind": "node", "address": "192.168.10.20"}
 NODE_BEARER = {"id": "edge", "kind": "node", "address": "edge.example.com:9443", "scheme": "https",
                "tls_verify": False, "metrics_path": "/node/edge/metrics", "auth": "bearer"}  # fmt: skip
@@ -125,10 +128,16 @@ def test_targets_list_reports_credential_presence_never_the_value(api):
     assert r.status_code == 200 and SECRET not in r.text
     assert r.json() == [
         {"id": "pve1", "kind": "pve", "address": "10.0.0.2:8006", "name": None, "enabled": True,
-         "needs_secret": True, "secret_present": True},
+         "needs_secret": True, "secret_present": True, "credential_over_http": False},
         {"id": "nas", "kind": "node", "address": "192.168.10.20:9100", "name": None, "enabled": True,
-         "needs_secret": False, "secret_present": False},
+         "needs_secret": False, "secret_present": False, "credential_over_http": False},
     ]  # fmt: skip
+
+
+def test_targets_list_flags_a_credential_sent_over_plain_http(api):
+    _targets(api, NODE_BASIC, NODE_BEARER, {**NODE_BASIC, "id": "lab-tls", "scheme": "https"}, NODE)
+    flags = {row["id"]: row["credential_over_http"] for row in api.client().get("/api/observe/targets").json()}
+    assert flags == {"lab": True, "edge": False, "lab-tls": False, "nas": False}
 
 
 # --- the sync ------------------------------------------------------------------------------------
@@ -308,6 +317,7 @@ def test_a_status_line_sent_a_byte_at_a_time_stops_at_the_overall_deadline(monke
     """Every byte arrives within the socket timeout, but the whole answer never does: the deadline still holds."""
     monkeypatch.setattr(obs_router, "PROBE_DEADLINE_S", 1.0)
     monkeypatch.setattr(obs_router, "PROBE_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(obs_router, "_blocked", lambda ip: False)  # the test server listens on loopback
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.bind(("127.0.0.1", 0))
     server.listen(1)
@@ -329,9 +339,265 @@ def test_a_status_line_sent_a_byte_at_a_time_stops_at_the_overall_deadline(monke
     threading.Thread(target=drip, daemon=True).start()
     started = time.monotonic()
     try:
+        obs_router._straggler.worker = None
         with pytest.raises(TimeoutError):
             obs_router._http_get(f"http://127.0.0.1:{server.getsockname()[1]}/metrics", {}, True)
         assert time.monotonic() - started < 3.0
+        assert isinstance(obs_router._straggler.worker, threading.Thread)  # handed to the route's slot
+        obs_router._straggler.worker = None
     finally:
         stop.set()
         server.close()
+
+
+# --- where the probe may connect -----------------------------------------------------------------
+
+
+def _resolver(monkeypatch, *answers):
+    """Fake the resolver: each call returns the next list of IPs (the last one repeats); return the call log."""
+    calls = []
+
+    def getaddrinfo(host, port, *args, **kwargs):
+        calls.append((host, port))
+        ips = answers[min(len(calls), len(answers)) - 1]
+        out = []
+        for ip in ips:
+            if ":" in ip:
+                out.append((socket.AF_INET6, socket.SOCK_STREAM, 6, "", (ip, port, 0, 0)))
+            else:
+                out.append((socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port)))
+        return out
+
+    monkeypatch.setattr(obs_router.socket, "getaddrinfo", getaddrinfo)
+    return calls
+
+
+@pytest.mark.parametrize("ips", [
+    ["127.0.0.1"], ["127.0.0.53"], ["::1"], ["::ffff:127.0.0.1"], ["169.254.169.254"], ["fe80::1"],
+    ["0.0.0.0"], ["::"], [THIS_NETWORK], ["224.0.0.251"], ["ff02::1"], ["::ffff:169.254.169.254"],
+    ["192.168.10.20", "127.0.0.1"],  # one refused answer refuses the name
+])  # fmt: skip
+def test_a_name_resolving_to_this_host_or_a_link_local_address_is_refused(monkeypatch, ips):
+    _resolver(monkeypatch, ips)
+    with pytest.raises(obs_router.ProbeRefused):
+        obs_router._checked_addresses("probe.example.com", 9100)
+
+
+@pytest.mark.parametrize("ips", [["192.168.10.20"], ["10.0.0.5", "172.16.0.9"], ["203.0.113.7"], ["2001:db8::5"]])
+def test_a_private_or_public_address_may_be_probed(monkeypatch, ips):
+    _resolver(monkeypatch, ips)
+    assert [info[4][0] for info in obs_router._checked_addresses("probe.example.com", 9100)] == ips
+
+
+def test_the_check_route_refuses_a_name_that_resolves_to_loopback_with_a_fixed_phrase(api, monkeypatch):
+    _targets(api, NODE_BEARER)
+    _store(api, "edge")
+    calls = _resolver(monkeypatch, ["127.0.0.1"])
+    r = api.client().post("/api/observe/targets/edge/test")
+    assert r.status_code == 200
+    assert r.json() == {"ok": False, "status": None, "detail": "the host resolves to a loopback, link-local, "
+                        "unspecified or multicast address; it is not probed"}  # fmt: skip
+    assert calls == [("edge.example.com", 9443)] and SECRET not in r.text
+
+
+def test_the_probe_connects_to_the_checked_address_and_keeps_the_name_in_the_host_header(monkeypatch):
+    """A name that answers differently on a second lookup (DNS rebinding) never moves the probe: there is none."""
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+    seen = {}
+
+    def serve():
+        conn, _ = server.accept()
+        with conn:
+            seen["request"] = conn.recv(4096)
+            conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 18\r\nConnection: close\r\n\r\n# TYPE up gauge\nx\n")
+
+    threading.Thread(target=serve, daemon=True).start()
+    # the test server is on loopback, so only the rebinding answer (127.0.0.2) stands for a refused address
+    monkeypatch.setattr(obs_router, "_blocked", lambda ip: str(ip) == "127.0.0.2")
+    calls = _resolver(monkeypatch, ["127.0.0.1"], ["127.0.0.2"])
+    _pinned_only(monkeypatch)
+    vetted = _spy_checks(monkeypatch)
+    try:
+        status, body = obs_router._http_get(f"http://probe.example.com:{port}/metrics", {}, True)
+    finally:
+        server.close()
+    assert status == 200 and body.startswith(b"# TYPE up gauge")
+    assert vetted == [("probe.example.com", port)]  # the connect went through the check
+    assert calls == [("probe.example.com", port)]  # one lookup: the connect never asks again
+    assert f"Host: probe.example.com:{port}".encode() in seen["request"]
+
+
+def _pinned_only(monkeypatch):
+    """Fail the test if the probe connects the stock way (``socket.create_connection`` resolves the name again)."""
+
+    def unpinned(*args, **kwargs):
+        raise AssertionError("the probe connected without its checked address")
+
+    monkeypatch.setattr(socket, "create_connection", unpinned)
+
+
+def _spy_checks(monkeypatch):
+    """Record every ``_checked_addresses`` call (the connect must go through it); return the call log."""
+    real, seen = obs_router._checked_addresses, []
+
+    def spy(host, port):
+        seen.append((host, port))
+        return real(host, port)
+
+    monkeypatch.setattr(obs_router, "_checked_addresses", spy)
+    return seen
+
+
+def test_an_https_probe_connects_to_the_checked_address_and_keeps_the_name_for_tls(monkeypatch):
+    """The TLS layer is handed the original name (SNI and certificate check), not the address it connected to."""
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+    wrapped = {}
+
+    def wrap_socket(self, sock, *args, **kwargs):
+        wrapped["server_hostname"] = kwargs.get("server_hostname")
+        wrapped["peer"] = sock.getpeername()[:2]
+        raise ssl.SSLError("stopped by the test before the handshake")
+
+    monkeypatch.setattr(obs_router, "_blocked", lambda ip: False)
+    _resolver(monkeypatch, ["127.0.0.1"])
+    _pinned_only(monkeypatch)
+    vetted = _spy_checks(monkeypatch)
+    monkeypatch.setattr(ssl.SSLContext, "wrap_socket", wrap_socket)
+    try:
+        with pytest.raises(urllib.error.URLError):
+            obs_router._http_get(f"https://probe.example.com:{port}/metrics", {}, True)
+    finally:
+        server.close()
+    assert wrapped == {"server_hostname": "probe.example.com", "peer": ("127.0.0.1", port)}
+    assert vetted == [("probe.example.com", port)]
+
+
+# --- the re-auth gate ----------------------------------------------------------------------------
+
+
+@pytest.mark.usefixtures("cheap_hash")
+def test_credential_writes_and_the_check_need_a_recent_reauth_from_a_panel_session(api, monkeypatch):
+    _targets(api, PVE)
+    calls = _fake_get(monkeypatch, body=json.dumps({"data": {"version": "8.4.1"}}).encode())
+    setup_admin(api)
+    clock = freeze(monkeypatch)
+    b = Browser(api)
+    b.login()
+    clock.advance(seconds=301)  # past the re-auth window
+    path = "/api/observe/targets/pve1"
+    put, delete = (lambda: b.request("PUT", f"{path}/secret", json={"value": SECRET})), (
+        lambda: b.request("DELETE", f"{path}/secret"))  # fmt: skip
+    for r in (put(), delete(), b.post(f"{path}/test")):
+        assert (r.status_code, r.json()["code"]) == (403, "reauth_required") and SECRET not in r.text
+    assert not api.rt.secrets.exists("observe-target-pve1") and calls == []
+    assert b.post("/api/auth/reauth", {"password": PASSWORD}).status_code == 200
+    assert put().status_code == 200
+    assert b.post(f"{path}/test").json()["ok"] is True and len(calls) == 1
+    assert delete().json()["removed"] is True
+    assert b.get("/api/observe/targets").status_code == 200  # reading the list needs no re-auth
+
+
+# --- one check per target at a time ------------------------------------------------------------
+
+
+def test_a_second_check_of_the_same_target_is_refused_at_once_while_the_first_runs(api, monkeypatch):
+    _targets(api, NODE, {**NODE, "id": "nas2", "address": "192.168.10.21"})
+    entered, release = threading.Event(), threading.Event()
+
+    def get(url, headers, verify):
+        if "192.168.10.20" in url:
+            entered.set()
+            assert release.wait(10)
+        return 200, b"# TYPE up gauge\n"
+
+    monkeypatch.setattr(obs_router, "_http_get", get)
+    first: dict = {}
+    worker = threading.Thread(target=lambda: first.update(r=api.client().post("/api/observe/targets/nas/test")))
+    worker.start()
+    try:
+        assert entered.wait(10)
+        started = time.monotonic()
+        r = api.client().post("/api/observe/targets/nas/test")
+        assert (r.status_code, r.json()["code"]) == (409, "conflict")
+        assert r.json()["message"] == obs_router.PROBE_BUSY and time.monotonic() - started < 5
+        assert api.client().post("/api/observe/targets/nas2/test").json()["ok"] is True  # another target is free
+    finally:
+        release.set()
+        worker.join(10)
+    assert first["r"].json()["ok"] is True
+    assert api.client().post("/api/observe/targets/nas/test").json()["ok"] is True  # the slot is free again
+
+
+def test_a_failed_check_frees_its_slot(api, monkeypatch):
+    _targets(api, NODE)
+
+    def boom(url, headers, verify):
+        raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(obs_router, "_http_get", boom)
+    assert api.client().post("/api/observe/targets/nas/test").status_code == 500
+    assert obs_router._probing == {}
+
+
+def test_a_probe_thread_that_outlives_its_deadline_keeps_the_slot_until_it_ends(api, monkeypatch):
+    """A timed-out probe still blocked in a lookup is not stacked on by more checks of the same target."""
+    _targets(api, NODE)
+    release = threading.Event()
+
+    def stuck(url, headers, verify):
+        worker = threading.Thread(target=release.wait, args=(10,), daemon=True)
+        worker.start()
+        obs_router._straggler.worker = worker  # what ``_http_get`` leaves when its deadline passes first
+        raise TimeoutError("the probe deadline passed")
+
+    monkeypatch.setattr(obs_router, "_http_get", stuck)
+    first = api.client().post("/api/observe/targets/nas/test")
+    assert first.status_code == 200 and first.json()["ok"] is False
+    held = obs_router._probing["nas"]
+    try:
+        r = api.client().post("/api/observe/targets/nas/test")
+        assert (r.status_code, r.json()["message"]) == (409, obs_router.PROBE_BUSY)
+    finally:
+        release.set()
+        held.join(10)
+    _fake_get(monkeypatch)
+    assert api.client().post("/api/observe/targets/nas/test").json()["ok"] is True
+    assert obs_router._probing == {}
+
+
+def test_an_https_probe_through_the_checked_address_verifies_tls_against_the_name(monkeypatch):
+    """The pinned connect changes where the socket goes, never the TLS server name: SNI and the check stay the name."""
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+    seen = {}
+
+    class Context:
+        """Record what the HTTPS connection asks TLS for, then stop before any handshake."""
+
+        def wrap_socket(self, sock, server_hostname=None, **kwargs):
+            seen["server_hostname"] = server_hostname
+            seen["peer"] = sock.getpeername()[0]
+            sock.close()
+            raise ssl.SSLError("stop after recording the server name")
+
+    monkeypatch.setattr(obs_router, "_tls_context", lambda verify: Context())
+    monkeypatch.setattr(obs_router, "_blocked", lambda ip: False)  # the test server is on loopback
+    calls = _resolver(monkeypatch, ["127.0.0.1"])
+    _pinned_only(monkeypatch)
+    vetted = _spy_checks(monkeypatch)
+    try:
+        with pytest.raises(Exception):  # noqa: B017 - urllib wraps the SSLError as URLError
+            obs_router._http_get(f"https://probe.example.com:{port}/metrics", {}, True)
+    finally:
+        server.close()
+    assert seen == {"server_hostname": "probe.example.com", "peer": "127.0.0.1"}
+    assert vetted == [("probe.example.com", port)]
+    assert calls == [("probe.example.com", port)]

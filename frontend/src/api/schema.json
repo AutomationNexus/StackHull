@@ -10981,6 +10981,11 @@
             "title": "Address",
             "type": "string"
           },
+          "credential_over_http": {
+            "default": false,
+            "title": "Credential Over Http",
+            "type": "boolean"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
@@ -22984,7 +22989,8 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Observe Target Secret Delete"
+        "summary": "Observe Target Secret Delete",
+        "x-sensitive": true
       },
       "put": {
         "description": "Store one target's credential; the value is never returned.\n\nIt is written as ``observe-target-<id>`` (source ``operator``); a second call rotates it. A ``node``\ntarget with ``auth: none`` takes no credential, which is a conflict.",
@@ -23032,12 +23038,13 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Observe Target Secret Set"
+        "summary": "Observe Target Secret Set",
+        "x-sensitive": true
       }
     },
     "/api/observe/targets/{target_id}/test": {
       "post": {
-        "description": "Check one target: build its scrape configuration offline, then probe it once from this host.\n\n``node``: GET ``<scheme>://<address><metrics_path>`` with its credential. ``pve``: GET\n``https://<address>/api2/json/version`` with ``Authorization: PVEAPIToken=<user>!<id>=<value>``.\nNo redirect is followed, the read is bounded and the answer never carries the credential.",
+        "description": "Check one target: build its scrape configuration offline, then probe it once from this host.\n\n``node``: GET ``<scheme>://<address><metrics_path>`` with its credential. ``pve``: GET\n``https://<address>/api2/json/version`` with ``Authorization: PVEAPIToken=<user>!<id>=<value>``.\nNo redirect is followed, the read is bounded and the answer never carries the credential. One check per\ntarget runs at a time: a second one while the first is in flight is a 409 at once, never a queued wait. A\nprobe thread that outlives its deadline keeps the slot until it ends, so timed-out checks never pile up.",
         "operationId": "observe_target_test_api_observe_targets__target_id__test_post",
         "parameters": [
           {
@@ -23072,7 +23079,8 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Observe Target Test"
+        "summary": "Observe Target Test",
+        "x-sensitive": true
       }
     },
     "/api/packs": {

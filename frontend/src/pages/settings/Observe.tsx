@@ -127,6 +127,8 @@ function TargetRow({ target: t, row, locked, onEdit, onRemove, onCredentialChang
   const label = t.name ?? t.id
   const needs = row?.needs_secret ?? needsCredential(t)
   const stored = row?.secret_present
+  // The server's flag when the list loaded, else the same rule on the saved target: basic or bearer over plain http
+  const clearCredential = row?.credential_over_http ?? (t.kind === 'node' && t.scheme === 'http' && t.auth !== 'none')
   const [confirming, setConfirming] = useState(false)
   const [result, setResult] = useState<CheckResult | null>(null)
   const [value, setValue] = useState('')
@@ -186,6 +188,11 @@ function TargetRow({ target: t, row, locked, onEdit, onRemove, onCredentialChang
       </div>
       <p className="nu-meta"><span className="observe-address">{t.address}</span></p>
       <p className="nu-meta muted">{details(t)}</p>
+      {clearCredential && (
+        <Alert tone="warn">
+          The credential is sent over plain HTTP and can be read on the network. Use https if the host offers it.
+        </Alert>
+      )}
       <div className="actions row">
         <Button size="sm" aria-label={`Edit ${label}`} disabled={locked} onClick={onEdit}>Edit</Button>
         <Button size="sm" aria-label={`Check ${label}`} busy={check.pending} onClick={() => void runCheck()}>Check</Button>

@@ -166,6 +166,25 @@ def test_list_shows_kind_address_state_and_secret_presence(cli, capsys):
     assert json.loads(capsys.readouterr().out) == rows
 
 
+def test_add_warns_when_a_credential_would_go_over_plain_http_but_still_saves(cli, capsys):
+    fake = Fake(_routes())
+    assert run_with(cli, fake, "observe", "target", "add", "lab", "--kind", "node", "--address", "10.0.0.5",
+                    "--auth", "bearer") == 0  # fmt: skip
+    assert [p for p, _ in _puts(fake)] == [SETTINGS]
+    assert "warning: target lab sends its credential over plain HTTP" in capsys.readouterr().err
+    assert run_with(cli, Fake(_routes()), "observe", "target", "add", "lab", "--kind", "node", "--address",
+                    "10.0.0.5", "--auth", "bearer", "--scheme", "https") == 0  # fmt: skip
+    assert "plain HTTP" not in capsys.readouterr().err
+
+
+def test_list_warns_about_a_credential_over_plain_http(cli, capsys):
+    rows = [{"id": "lab", "kind": "node", "address": "10.0.0.5:9100", "name": None, "enabled": True,
+             "needs_secret": True, "secret_present": True, "credential_over_http": True}]  # fmt: skip
+    assert run_with(cli, Fake({("GET", TARGETS): [jdoc(rows)]}), "observe", "target", "list") == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "lab  node  10.0.0.5:9100  enabled  credential stored  warning: credential over plain HTTP"]
+
+
 def test_list_empty_says_how_to_add(cli, capsys):
     assert run_with(cli, Fake({("GET", TARGETS): [jdoc([])]}), "observe", "target", "list") == 0
     assert "hull observe target add" in capsys.readouterr().out

@@ -43,7 +43,7 @@ hull observe target add pve1 --kind pve --address 10.0.0.2 \
 Then check and apply:
 
 ```sh
-hull observe target list           # id, kind, address, enabled, credential stored or missing
+hull observe target list           # id, kind, address, enabled, credential stored or missing (+ plain-HTTP warning)
 hull observe target test pve1      # builds the scrape configuration, then probes the host once
 hull observe sync                  # writes the scrape files now instead of waiting for the next sync
 hull observe target remove pve1    # the stored credential goes with it
@@ -54,15 +54,32 @@ hull observe target remove pve1    # the stored credential goes with it
 token. It uses no proxy, follows no redirect, reads at most 64 KiB, gives up when the whole request takes more than
 10 seconds and reports the HTTP status and a fixed phrase, never the credential or the target's answer. Changing a
 target's kind, address, scheme, TLS check, auth or login removes its stored credential, so store it again with
-`--secret-stdin`. A loopback or unspecified address (`127.0.0.0/8`, `::1`, `0.0.0.0`, `::`, `localhost`) is refused: Prometheus would scrape its
-own container, not the host, so use the host's LAN address or DNS name.
+`--secret-stdin`. A loopback or unspecified address (`127.0.0.0/8`, `::1`, `0.0.0.0/8`, `::`, `localhost`) is
+refused: Prometheus would scrape its own container, not the host, so use the host's LAN address or DNS name. A
+link-local address (`169.254.0.0/16`, `fe80::/10`) and a multicast or broadcast address (`224.0.0.0/4`, `ff00::/8`,
+`255.255.255.255`) are refused too, and an IPv4 address must be written as four decimal numbers without leading
+zeros (`192.168.1.20`, not `127.1`, `2130706433`, `0x7f000001` or `010.0.0.1`). Private (RFC 1918) addresses are the
+normal case and are accepted. A target saved by an earlier release whose address these rules now refuse is left
+out when the settings load (a warning names its id) and is no longer scraped; add it again with a LAN address or
+DNS name, then store its credential again.
+
+Before `test` connects it resolves the name and refuses the probe if any answer is a loopback, link-local,
+unspecified or multicast address; it then connects to one of exactly the addresses it checked, while TLS still
+checks the certificate against the name. One check per target runs at a time; a second one while it runs is
+refused (HTTP 409).
+
+A node target with `--auth basic` or `--auth bearer` over `--scheme http` is accepted, but its credential crosses
+the network in clear text: `add` and `list` warn about it, and the panel shows the same warning on the target. Use
+`--scheme https` when the host offers it.
 
 Older releases ignore the `observe` setting but leave the `observe_*` scrape files in Prometheus, which keeps
 scraping them. Remove the targets (`hull observe target remove <id>`) before downgrading.
 
 The API routes behind these commands are `GET /api/observe/targets`, `PUT`/`DELETE
 /api/observe/targets/{id}/secret` (body `{"value": "..."}`; the value is never returned), `POST
-/api/observe/targets/{id}/test` and `POST /api/observe/sync`; the target list itself is `/api/settings/observe`.
+/api/observe/targets/{id}/test` and `POST /api/observe/sync`; the target list itself is `/api/settings/observe`. From a
+panel session the credential routes and the test need a recent password confirmation; the CLI's local token
+passes.
 
 ## Dashboards
 

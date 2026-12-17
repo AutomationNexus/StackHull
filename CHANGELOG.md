@@ -6,6 +6,31 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- An observe target address is refused when it is link-local (`169.254.0.0/16`, `fe80::/10`), multicast or
+  broadcast (`224.0.0.0/4`, `ff00::/8`, `255.255.255.255`), in `0.0.0.0/8`, or an IPv4 number not written as a
+  dotted quad of plain decimal numbers (such as `127.1`, `2130706433`, `0x7f000001` or `010.0.0.1`, which the
+  system resolver reads differently). Private (RFC 1918) addresses stay accepted.
+- A stored observe target that an earlier release accepted but these rules refuse no longer stops the settings
+  from loading: it is left out with a warning naming its id, its scrape files go at the next sync, and when a
+  target with that id is added again it starts without the old credential.
+- The observe target check resolves the target's name first and refuses the probe when any answer is a loopback,
+  link-local, unspecified or multicast address; it then connects only to an address it checked, so a name that
+  answers differently on a second lookup cannot redirect it. TLS still verifies the certificate against the name.
+- Storing or removing an observe target's credential and the target check (which sends the credential) now need
+  a recent password confirmation from a panel session, like other credential changes; the panel asks for it and
+  retries. The CLI (local token) is unaffected.
+
+### Changed
+
+- Only one check of an observe target runs at a time: a second check of the same target while one is in flight
+  is answered at once with 409 (conflict) instead of starting another probe. A check that hit its deadline while
+  its probe was still blocked (for example in a name lookup) keeps the target busy until that probe ends.
+- A node observe target that sends a basic or bearer credential over plain `http` is still accepted, but now
+  warned about: `hull observe target add` and `list` print a warning, `GET /api/observe/targets` carries
+  `credential_over_http`, and the panel shows a short warning on the target.
+
 ## [1.10.0] - 2026-12-17
 
 ### Added
