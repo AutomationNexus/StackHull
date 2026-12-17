@@ -25,14 +25,15 @@ test('the name and site follow the server rules', () => {
   expect(draftErrors(draft({ site: 'Home Lab' }), none).site).toMatch(/1-32 lowercase/)
 })
 
-test('an ingest URL is a bare http(s) base, and an empty one is left out of the body', () => {
+test('an ingest URL is a bare https base, and an empty one is left out of the body', () => {
   expect(baseUrlError('https://hub.example.com', 'X')).toBeUndefined()
   expect(baseUrlError('https://hub.example.com:8443', 'X')).toBeUndefined()
   expect(baseUrlError('', 'A spoke')).toBe('A spoke needs a base URL.')
-  expect(baseUrlError('ftp://hub.example.com', 'X')).toBe('Use http:// or https://.')
+  expect(baseUrlError('ftp://hub.example.com', 'X')).toBe('Use https://.')
+  expect(baseUrlError('http://hub.example.com', 'X')).toMatch(/never sent over plain http/)
   expect(baseUrlError('https://u:p@hub.example.com', 'X')).toMatch(/username/)
   expect(baseUrlError('https://hub.example.com/path', 'X')).toMatch(/host only/)
-  expect(baseUrlError('hub.example.com', 'X')).toMatch(/http:\/\//)
+  expect(baseUrlError('hub.example.com', 'X')).toMatch(/https:\/\//)
   expect(draftErrors(draft({ ingestUrl: 'https://hub.example.com/x' }), none).ingestUrl).toMatch(/host only/)
   expect(agentOf(draft({ ingestUrl: ' https://hub.example.com ' })).ingest_url).toBe('https://hub.example.com')
   expect('ingest_url' in agentOf(draft())).toBe(false)

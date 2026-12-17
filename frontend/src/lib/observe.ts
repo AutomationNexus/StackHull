@@ -21,7 +21,7 @@ export function nameError(value: string): string | undefined {
   return undefined
 }
 
-/** The base-URL rule the server enforces: http(s), a host, an optional port, nothing else. */
+/** The base-URL rule the server enforces: https, a host, an optional port, nothing else (a push token never travels over plain http). */
 export function baseUrlError(value: string, what: string): string | undefined {
   const text = value.trim()
   if (!text) return `${what} needs a base URL.`
@@ -29,9 +29,10 @@ export function baseUrlError(value: string, what: string): string | undefined {
   try {
     url = new URL(text)
   } catch {
-    return 'Enter an http:// or https:// URL with a host.'
+    return 'Enter an https:// URL with a host.'
   }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return 'Use http:// or https://.'
+  if (url.protocol === 'http:') return 'Use https://: a push token is never sent over plain http.'
+  if (url.protocol !== 'https:') return 'Use https://.'
   if (url.username || url.password) return 'Remove the embedded username or password.'
   if (url.pathname !== '/' || url.search || url.hash || text.includes('?') || text.includes('#')) {
     return 'Use the host only, with no path, query or fragment.'
