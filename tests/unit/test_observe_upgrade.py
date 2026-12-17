@@ -224,3 +224,16 @@ def test_the_hook_runs_before_any_trigger():
     assert lifespan.observe_upgrade.upgrade in lifespan.STARTUP_HOOKS
     first_trigger = next(i for i, n in enumerate(names) if n in ("start_triggers", "start"))
     assert names.index("upgrade") < first_trigger
+
+
+def test_a_sync_already_queued_is_not_a_warning(hub_1x, monkeypatch, caplog):
+    from stackhull.core.jobs import JobConflict
+    from stackhull.links import reconcile
+
+    def busy(*_a, **_k):
+        raise JobConflict("links.sync")
+
+    monkeypatch.setattr(reconcile, "request_sync", busy)
+    with caplog.at_level(logging.DEBUG, logger=upgrade.__name__):
+        upgrade._request_sync(hub_1x)
+    assert [r.levelno for r in caplog.records if r.name == upgrade.__name__] == [logging.DEBUG]

@@ -11,10 +11,12 @@ first start of 2.0 this hook turns what it can into agents:
 
 It writes one activity row with counts only, and once that commits queues a links sync: the 1.x observe and
 federation sync sections, finding no targets or sites left, remove their own scrape files and the pve-exporter's
-token modules and restart Prometheus under its app lock. The 1.x credentials (``federation-token``,
+token modules and restart Prometheus under its app lock. From then on the hub no longer scrapes the 1.x targets or
+federates the 1.x sites; the agents that replace them report only once a build with the push receiver is installed
+(``core.observe_checks.RECEIVER_READY``), and until then the ``observe.legacy`` doctor check warns about the gap. The 1.x credentials (``federation-token``,
 ``federation-<site>``, ``observe-target-<id>``) are kept: a self-rollback restores only the database, and 1.x
 needs them (a PVE token value cannot be read back from Proxmox). 2.0 never reads them; the ``observe.legacy``
-doctor check lists them until the operator deletes them. Validation is lenient: an entry the 1.x loader would have refused or hidden is listed as unmigrated (by id and
+doctor check lists them (info) while they exist. Validation is lenient: an entry the 1.x loader would have refused or hidden is listed as unmigrated (by id and
 a fixed reason, never its content), and the rest still migrate. The outcome is stored in the ``observe_upgrade``
 row, whose presence is the done flag: a second start does nothing. The hook never fails startup and never reads a
 secret's value; an error is logged by type only and the hook runs again on the next start.
@@ -32,6 +34,7 @@ from pydantic import ValidationError
 
 from stackhull.core import activity
 from stackhull.core.db import now_iso
+from stackhull.core.jobs import JobConflict
 from stackhull.core.settings import (
     AGENT_SCRAPES_MAX,
     OBSERVE_AGENTS_MAX,
@@ -269,6 +272,8 @@ def _request_sync(rt: Any) -> None:
         from stackhull.links import reconcile  # inside: links imports lifecycle
 
         reconcile.request_sync(rt, actor="system")
+    except JobConflict:  # a links sync is already queued or running; it retires the files just the same
+        log.debug("observe upgrade: a links sync is already queued")
     except Exception as exc:
         log.warning("observe upgrade: links sync not queued (%s); the next links sync retires the 1.x scrape files",
                     type(exc).__name__)  # fmt: skip

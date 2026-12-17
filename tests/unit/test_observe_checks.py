@@ -122,3 +122,27 @@ def test_legacy_lists_kept_1x_credentials_as_info(cli):
     r = checks.check_legacy(_ctx(rt))
     assert r.status == "info" and r.data["legacy_secrets"] == ["federation-token", "observe-target-pve-a"]
     assert "rollback" in r.summary
+
+
+def _upgraded(rt, counts, unmigrated=()):
+    with rt.db.transaction() as conn:
+        conn.execute("INSERT INTO settings(key, value_json, updated_at) VALUES (?, ?, 'x')", (upgrade.FLAG_KEY, json.dumps(
+            {"done_at": "x", "counts": counts, "unmigrated": list(unmigrated)})))
+
+
+def test_legacy_warns_that_1x_targets_are_no_longer_scraped_until_the_receiver_ships(cli, monkeypatch):
+    rt = cli.build()
+    _upgraded(rt, {"node_agents": 2, "site_agents": 0, "scrapes_folded": 1, "unmigrated": 0})
+    r = checks.check_legacy(_ctx(rt))
+    assert r.status == "warn" and r.data["not_scraped"] is True
+    assert "1.x targets are no longer scraped; push agents arrive in a later build" in r.summary
+    monkeypatch.setattr(checks, "RECEIVER_READY", True)
+    r = checks.check_legacy(_ctx(rt))
+    assert r.status == "ok" and r.data["not_scraped"] is False
+
+
+def test_legacy_is_quiet_after_an_upgrade_that_found_nothing(cli):
+    rt = cli.build()
+    _upgraded(rt, {"node_agents": 0, "site_agents": 0, "scrapes_folded": 0, "unmigrated": 0})
+    r = checks.check_legacy(_ctx(rt))
+    assert r.status == "ok" and r.data["not_scraped"] is False

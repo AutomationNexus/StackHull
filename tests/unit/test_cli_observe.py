@@ -94,3 +94,23 @@ def test_federation_role_spoke_with_hub_url(cli, capsys):
     assert _bodies(fake, "PUT") == [("/api/settings/federation", {"role": "spoke", "hub_url": "https://hub.example.com"})]
     assert "mint" not in capsys.readouterr().out  # no receiver yet: nothing to mint
     assert run_with(cli, Fake({}), "federation", "role", "hub", "--hub-url", "https://hub.example.com") == 2
+
+
+class _BrokenStdout:
+    def write(self, _text):
+        raise OSError("broken pipe")
+
+    def flush(self):
+        raise OSError("broken pipe")
+
+
+def test_token_mint_names_the_revoke_command_when_the_revoke_fails_too(cli, capsys, monkeypatch):
+    import sys
+
+    fake = Fake({("POST", f"{AGENTS}/pve-a/tokens"): [jdoc({"id": 7, "agent_id": "pve-a",
+                                                           "created_at": "2026-01-01T00:00:00Z", "value": TOKEN})],
+                 ("DELETE", f"{AGENTS}/pve-a/tokens/7"): [(ConnectionRefusedError("daemon gone"), [])]})  # fmt: skip
+    monkeypatch.setattr(sys, "stdout", _BrokenStdout())
+    assert run_with(cli, fake, "observe", "agent", "token", "mint", "pve-a") == 1
+    err = capsys.readouterr().err
+    assert "still live" in err and "`hull observe agent token revoke pve-a 7`" in err and TOKEN not in err

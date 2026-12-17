@@ -109,8 +109,14 @@ def _token_mint(client: LocalClient, a: Any) -> int:
         sys.stdout.write(token + "\n")  # the only stdout line, unredacted on purpose: say() would mask it
         sys.stdout.flush()
     except (OSError, ValueError):  # a closed or broken stdout: nobody saw the token, so it must not stay live
-        client.delete(_agent_path(a.id, f"tokens/{int(out['id'])}"))
-        warn(f"push token {out['id']} could not be written to stdout; it was revoked again, mint a new one")
+        token_id = int(out["id"])
+        try:
+            client.delete(_agent_path(a.id, f"tokens/{token_id}"))
+        except Exception as exc:  # the token is live and unseen: say exactly how to revoke it
+            warn(f"push token {token_id} could not be written to stdout and is still live: revoking it failed "
+                 f"({type(exc).__name__}); revoke it now with `hull observe agent token revoke {a.id} {token_id}`")  # fmt: skip
+            return 1
+        warn(f"push token {token_id} could not be written to stdout; it was revoked again, mint a new one")
         return 1
     warn(f"push token {out['id']} for agent {a.id} (shown once; install it on the agent host now)")
     return 0
