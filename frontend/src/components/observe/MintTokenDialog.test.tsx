@@ -2,7 +2,7 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { configureClient } from '../../api/client'
-import { res, sentCount, stubFetch } from '../../test/helpers'
+import { held, res, sentCount, stubFetch } from '../../test/helpers'
 import { MintTokenDialog } from './MintTokenDialog'
 
 beforeEach(() => { document.cookie = 'hull_csrf=tok' })
@@ -108,6 +108,54 @@ test('a cancelled password confirmation shows the reason and no token', async ()
 test('a refused mint shows the API text and can be tried again', async () => {
   open({ [MINT]: res({ code: 'conflict', message: 'this agent already holds 3 live tokens; revoke one first' }, 409) })
   await userEvent.click(screen.getByRole('button', { name: 'Mint token' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('already holds 3 live tokens')
+  expect(await screen.findByText(/already holds 3 live tokens/)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Mint token' })).toBeEnabled()
+})
+
+test('a hub that cannot mint yet (409) is a calm notice with its words, no token, and the dialog closes normally', async () => {
+  const { onClose, onMinted } = open({
+    [MINT]: res({ code: 'conflict', message: 'the push receiver is not available in this build yet' }, 409),
+  })
+  await userEvent.click(screen.getByRole('button', { name: 'Mint token' }))
+  expect(await screen.findByText('the push receiver is not available in this build yet')).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument() // a refusal for now, not a failure
+  expect(screen.queryByLabelText('New push token')).not.toBeInTheDocument()
+  expect(onMinted).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+test('while the mint is in flight the dialog cannot be dismissed, and the token still arrives', async () => {
+  const wait = held(minted)
+  const { onClose } = open({ [MINT]: wait.route })
+  await userEvent.click(screen.getByRole('button', { name: 'Mint token' }))
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  expect(screen.getByRole('status')).toHaveTextContent('Keep this window open')
+  // Escape is refused ...
+  const cancel = new Event('cancel', { cancelable: true })
+  act(() => { screen.getByRole('dialog').dispatchEvent(cancel) })
+  expect(cancel.defaultPrevented).toBe(true)
+  expect(onClose).not.toHaveBeenCalled()
+  // ... and so is a browser that closes the modal anyway: it is opened again
+  const dialog = screen.getByRole('dialog') as HTMLDialogElement
+  dialog.removeAttribute('open')
+  act(() => { dialog.dispatchEvent(new Event('close')) })
+  expect(dialog.open).toBe(true)
+  expect(onClose).not.toHaveBeenCalled()
+
+  await wait.answer()
+  expect(await screen.findByLabelText('New push token')).toHaveValue(SECRET)
+  expect(onClose).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+test('once the token is shown (nothing in flight) Escape closes as before', async () => {
+  const { onClose } = open()
+  await userEvent.click(screen.getByRole('button', { name: 'Mint token' }))
+  await screen.findByLabelText('New push token')
+  const cancel = new Event('cancel', { cancelable: true })
+  act(() => { screen.getByRole('dialog').dispatchEvent(cancel) })
+  expect(cancel.defaultPrevented).toBe(false)
+  expect(onClose).toHaveBeenCalledTimes(1)
 })
