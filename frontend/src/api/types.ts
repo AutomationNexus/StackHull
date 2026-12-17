@@ -15892,15 +15892,15 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description missing or bad bearer token */
+            /** @description missing or bad bearer token, or this host is not a hub */
             401: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description this host is not a hub */
-            404: {
+            /** @description the body did not arrive in time */
+            408: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15966,15 +15966,15 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description missing or bad bearer token */
+            /** @description missing or bad bearer token, or this host is not a hub */
             401: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description this host is not a hub */
-            404: {
+            /** @description the body did not arrive in time */
+            408: {
                 headers: {
                     [name: string]: unknown;
                 };

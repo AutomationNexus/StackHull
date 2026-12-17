@@ -22967,10 +22967,10 @@
             "description": "malformed body"
           },
           "401": {
-            "description": "missing or bad bearer token"
+            "description": "missing or bad bearer token, or this host is not a hub"
           },
-          "404": {
-            "description": "this host is not a hub"
+          "408": {
+            "description": "the body did not arrive in time"
           },
           "413": {
             "description": "body over a cap"
@@ -23003,10 +23003,10 @@
             "description": "malformed body"
           },
           "401": {
-            "description": "missing or bad bearer token"
+            "description": "missing or bad bearer token, or this host is not a hub"
           },
-          "404": {
-            "description": "this host is not a hub"
+          "408": {
+            "description": "the body did not arrive in time"
           },
           "413": {
             "description": "body over a cap"
