@@ -14,6 +14,9 @@ All notable changes to StackHull are documented here. The format follows
 - The observe target check resolves the target's name first and refuses the probe when any answer is a loopback,
   link-local, unspecified or multicast address; it then connects only to an address it checked, so a name that
   answers differently on a second lookup cannot redirect it. TLS still verifies the certificate against the name.
+- Storing or removing an observe target's credential and the target check (which sends the credential) now need
+  a recent password confirmation from a panel session, like other credential changes; the panel asks for it and
+  retries. The CLI (local token) is unaffected.
 
 ## [1.10.0] - 2026-12-17
 

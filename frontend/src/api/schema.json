@@ -22984,7 +22984,8 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Observe Target Secret Delete"
+        "summary": "Observe Target Secret Delete",
+        "x-sensitive": true
       },
       "put": {
         "description": "Store one target's credential; the value is never returned.\n\nIt is written as ``observe-target-<id>`` (source ``operator``); a second call rotates it. A ``node``\ntarget with ``auth: none`` takes no credential, which is a conflict.",
@@ -23032,7 +23033,8 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Observe Target Secret Set"
+        "summary": "Observe Target Secret Set",
+        "x-sensitive": true
       }
     },
     "/api/observe/targets/{target_id}/test": {
@@ -23072,7 +23074,8 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Observe Target Test"
+        "summary": "Observe Target Test",
+        "x-sensitive": true
       }
     },
     "/api/packs": {

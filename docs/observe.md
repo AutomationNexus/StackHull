@@ -68,7 +68,9 @@ scraping them. Remove the targets (`hull observe target remove <id>`) before dow
 
 The API routes behind these commands are `GET /api/observe/targets`, `PUT`/`DELETE
 /api/observe/targets/{id}/secret` (body `{"value": "..."}`; the value is never returned), `POST
-/api/observe/targets/{id}/test` and `POST /api/observe/sync`; the target list itself is `/api/settings/observe`.
+/api/observe/targets/{id}/test` and `POST /api/observe/sync`; the target list itself is `/api/settings/observe`. From a
+panel session the credential routes and the test need a recent password confirmation; the CLI's local token
+passes.
 
 ## Dashboards
 

@@ -4,7 +4,9 @@ Notes
 -----
 The target list itself is the ``observe`` settings group (``/api/settings/observe``). These routes
 hold what settings never do: a target's credential (a basic-auth password, a bearer value or a PVE
-API token value), stored as ``secrets/observe-target-<id>`` and never returned by any route.
+API token value), stored as ``secrets/observe-target-<id>`` and never returned by any route. Storing or
+removing a credential and the target check (which sends it) need a recent re-auth from a panel session;
+the local token (the CLI) passes.
 
 ``POST /api/observe/targets/{id}/test`` first builds the target's scrape file (and its pve-exporter
 module) offline, exactly as the sync would, then probes the target once from this host: one GET, no
@@ -40,6 +42,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, field_validator
 
+from stackhull.api.auth import require_recent_reauth
 from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode
 from stackhull.core.jobs import JobConflict
@@ -143,7 +146,8 @@ def observe_targets(rt: Runtime) -> list[ObserveTargetRow]:
             for t in rt.settings.observe.targets]  # fmt: skip
 
 
-@router.put("/observe/targets/{target_id}/secret", response_model=ObserveSecretStored)
+@router.put("/observe/targets/{target_id}/secret", response_model=ObserveSecretStored,
+            dependencies=[Depends(require_recent_reauth)], openapi_extra={"x-sensitive": True})  # fmt: skip
 def observe_target_secret_set(target_id: str, body: ObserveSecretIn, rt: Runtime) -> ObserveSecretStored:
     """Store one target's credential; the value is never returned.
 
@@ -159,7 +163,8 @@ def observe_target_secret_set(target_id: str, body: ObserveSecretIn, rt: Runtime
     return ObserveSecretStored(target=target.id)
 
 
-@router.delete("/observe/targets/{target_id}/secret", response_model=ObserveSecretDeleted)
+@router.delete("/observe/targets/{target_id}/secret", response_model=ObserveSecretDeleted,
+               dependencies=[Depends(require_recent_reauth)], openapi_extra={"x-sensitive": True})  # fmt: skip
 def observe_target_secret_delete(target_id: str, rt: Runtime) -> ObserveSecretDeleted:
     """Remove one target's stored credential; deleting an absent one is not an error (``removed`` false)."""
     target = _target(rt, target_id)
@@ -471,7 +476,8 @@ def _verdict(target: Any, status: int, body: bytes) -> ObserveTestResult:
     return ObserveTestResult(ok=False, status=status, detail="the answer did not look like Prometheus metrics")
 
 
-@router.post("/observe/targets/{target_id}/test", response_model=ObserveTestResult)
+@router.post("/observe/targets/{target_id}/test", response_model=ObserveTestResult,
+             dependencies=[Depends(require_recent_reauth)], openapi_extra={"x-sensitive": True})  # fmt: skip
 def observe_target_test(target_id: str, rt: Runtime) -> ObserveTestResult:
     """Check one target: build its scrape configuration offline, then probe it once from this host.
 

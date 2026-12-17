@@ -15,6 +15,7 @@ import urllib.error
 
 import pytest
 from _api_helpers import make_api
+from _auth_helpers import PASSWORD, Browser, freeze, setup_admin
 
 from stackhull.api.routers import observe as obs_router
 from stackhull.links import reconcile
@@ -413,3 +414,28 @@ def test_the_probe_connects_to_the_checked_address_and_keeps_the_name_in_the_hos
     assert status == 200 and body.startswith(b"# TYPE up gauge")
     assert calls == [("probe.example.com", port)]  # one lookup: the connect never asks again
     assert f"Host: probe.example.com:{port}".encode() in seen["request"]
+
+
+# --- the re-auth gate ----------------------------------------------------------------------------
+
+
+@pytest.mark.usefixtures("cheap_hash")
+def test_credential_writes_and_the_check_need_a_recent_reauth_from_a_panel_session(api, monkeypatch):
+    _targets(api, PVE)
+    calls = _fake_get(monkeypatch, body=json.dumps({"data": {"version": "8.4.1"}}).encode())
+    setup_admin(api)
+    clock = freeze(monkeypatch)
+    b = Browser(api)
+    b.login()
+    clock.advance(seconds=301)  # past the re-auth window
+    path = "/api/observe/targets/pve1"
+    put, delete = (lambda: b.request("PUT", f"{path}/secret", json={"value": SECRET})), (
+        lambda: b.request("DELETE", f"{path}/secret"))  # fmt: skip
+    for r in (put(), delete(), b.post(f"{path}/test")):
+        assert (r.status_code, r.json()["code"]) == (403, "reauth_required") and SECRET not in r.text
+    assert not api.rt.secrets.exists("observe-target-pve1") and calls == []
+    assert b.post("/api/auth/reauth", {"password": PASSWORD}).status_code == 200
+    assert put().status_code == 200
+    assert b.post(f"{path}/test").json()["ok"] is True and len(calls) == 1
+    assert delete().json()["removed"] is True
+    assert b.get("/api/observe/targets").status_code == 200  # reading the list needs no re-auth
