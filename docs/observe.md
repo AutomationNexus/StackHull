@@ -29,8 +29,11 @@ printf '%s\n' "$NODE_PASSWORD" | hull observe target add edge --kind node \
     --auth basic --auth-user scraper --secret-stdin
 ```
 
-A Proxmox VE host with a read-only API token `monitor@pve!prom` (give the token the `PVEAuditor` role on `/`).
-Without a pipe, `--secret-stdin` asks for the token value with echo off:
+A Proxmox VE host with a read-only API token `monitor@pve!prom`. Make it a privilege-separated token and give it the
+`PVEAuditor` role on `/` and nothing more: the pve-exporter only reads. It sits on `hull-pve`, a network only
+Prometheus shares, because it would send the token to any host a caller names. Add one `pve` target per Proxmox
+cluster, not one per node: the exporter reads the whole cluster through any node, so a second target in the same
+cluster scrapes every series twice. Without a pipe, `--secret-stdin` asks for the token value with echo off:
 
 ```sh
 hull observe target add pve1 --kind pve --address 10.0.0.2 \

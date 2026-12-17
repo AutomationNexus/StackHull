@@ -321,6 +321,12 @@ within a minute of expiry (and at daemon startup), or at once on revoke; and eve
 revoke and expiry is written to the activity log with the apps and the network, never an address.
 `hull doctor` reports active grants and fails on one that outlived its expiry.
 
+**The PVE exporter.** The pve-exporter holds the API tokens of the `pve` observe targets and takes the host to
+query from each request, with no login of its own. Any container that could reach it could ask it to send a token
+to a host of its choosing, so it sits on `hull-pve`, a link network that only Prometheus joins: no other app, no
+sidecar, not Traefik and not a temporary grant reaches it. Give each Proxmox token a privilege-separated user with
+the `PVEAuditor` role only (read-only), so a leaked token can read the cluster but never change it.
+
 **The log and Docker-API exposure.** Alloy reads every app's logs
 through the GET-only socket proxy, and that exposure is accepted because it is behind StackHull sign-in: logs
 can hold secrets an app prints, so treat Loki as secret-bearing. The proxy sits on no network

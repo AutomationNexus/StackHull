@@ -52,7 +52,7 @@ CONFIG_ROOT_ALLOWED = frozenset({("code-server", "main")})  # the option-gated c
 # the bundled apps that may join a link network (hull-observe) or leave the StackHull network. Any other
 # app that declares link_networks or on_default_network is a load error, so a custom or lsio app never joins.
 # homepage: its metrics widget reads Prometheus, which is on hull-observe only
-# pve-exporter: Prometheus scrapes the Proxmox hosts through it, so it is on hull-observe only
+# pve-exporter: Prometheus scrapes the Proxmox hosts through it; it is on hull-pve only (Prometheus's alone)
 LINK_NETWORK_ALLOWED = frozenset({
     "traefik", "loki", "alloy", "prometheus", "grafana", "ntfy", "uptime-kuma", "homepage", "pve-exporter",
 })  # fmt: skip

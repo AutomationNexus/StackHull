@@ -56,9 +56,9 @@ def test_the_tag_fits_its_update_series_and_the_notes_link_adds_the_v(manifest):
     assert manifest.auto_update.default
 
 
-def test_it_is_on_hull_observe_only_and_may_join_it(manifest):
+def test_it_is_on_hull_pve_only_and_may_join_it(manifest):
     main = manifest.containers.main
-    assert main.link_networks == ("observe",) and main.on_default_network is False
+    assert main.link_networks == ("pve",) and main.on_default_network is False
     assert "pve-exporter" in LINK_NETWORK_ALLOWED
 
 
@@ -92,7 +92,7 @@ def test_the_compose_publishes_nothing_and_mounts_the_files_read_only(manifest):
     doc = yaml.safe_load(text)
     service = doc["services"]["pve-exporter"]
     assert "ports" not in service and "docker.sock" not in text and "privileged" not in service
-    assert set(service["networks"]) == {"hull-observe"} and set(doc["networks"]) == {"hull-observe"}
+    assert set(service["networks"]) == {"hull-pve"} and set(doc["networks"]) == {"hull-pve"}
     assert service["command"] == ["--config.file=/etc/prometheus/pve.yml"]
     (mount,) = [v for v in service["volumes"] if v["target"] == "/etc/prometheus"]
     assert mount["read_only"] is True and mount["source"].endswith("/stacks/pve-exporter/files")

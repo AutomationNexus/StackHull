@@ -17,8 +17,10 @@ containers:
       notes:
         repo: prometheus-pve/prometheus-pve-exporter
     runs_as: uid
-    # on the private hull-observe network only, never on the StackHull network
-    link_networks: [observe]
+    # on hull-pve only, the link network it shares with Prometheus alone: it holds the Proxmox API tokens and takes
+    # the host to send one to from the request, so no other container (on hull-observe or anywhere) may reach it.
+    # Never on the StackHull network
+    link_networks: [pve]
     on_default_network: false
     web_port: 9221
     # the exporter reads this file once, at its start, and refuses to start without a module in it: StackHull writes
@@ -28,7 +30,7 @@ containers:
     mounts:
       # pve.yml (a template at install, then written by the observe sync with the API tokens), read-only
       - { kind: files, target: /etc/prometheus }
-# no login of its own and nothing for a person to open: Prometheus reaches it over hull-observe and no route is made
+# no login of its own and nothing for a person to open: Prometheus reaches it over hull-pve and no route is made
 exposure: { default: internal, allowed: [internal] }
 # `/` answers 200 with a short page and needs no module or target
 health: { http: { container: main, port: 9221, path: /, expect: [200] }, timeout: 120 }

@@ -1,8 +1,8 @@
 name: hull-pve-exporter
 networks:
-  hull-observe:
+  hull-pve:
     external: true
-    name: hull-observe
+    name: hull-pve
 services:
   pve-exporter:
     command:
@@ -15,7 +15,7 @@ services:
       io.stackhull.app: pve-exporter
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:ccc75ddaa19544233e27f6d6d5f6aa296193319604efe0603ceca362a5b61c76
+      io.stackhull.render-hash: sha256:bbd249849eeb5ec2ba5b8597335756c6b013efc0878f9457415767d0bd77d954
       io.stackhull.rev: '1'
       io.stackhull.service: pve-exporter
       io.stackhull.tag: 3.12.0
@@ -25,7 +25,7 @@ services:
         max-file: '3'
         max-size: 10m
     networks:
-      hull-observe:
+      hull-pve:
         aliases:
         - pve-exporter
     pids_limit: 1024

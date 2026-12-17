@@ -41,13 +41,14 @@ def test_loki_is_on_observe_only_with_its_alias():
 @pytest.mark.parametrize("app_id", ["prometheus", "alloy"])
 def test_an_internal_prometheus_or_alloy_is_on_observe_only(app_id):
     doc, _ = rendered(app_id)
-    assert set(main_nets(doc, app_id)) == {OBS}
+    pve = {linknet.docker_name("pve")} if app_id == "prometheus" else set()  # the pve-exporter's own network
+    assert set(main_nets(doc, app_id)) == {OBS} | pve
 
 
 def test_a_domain_prometheus_is_on_both_and_its_traefik_backend_is_unchanged():
     doc, _ = rendered("prometheus", "domain")
     nets = main_nets(doc, "prometheus")
-    assert set(nets) == {CS, OBS} and nets[OBS] == {"aliases": ["prometheus"]}
+    assert set(nets) == {CS, OBS, linknet.docker_name("pve")} and nets[OBS] == {"aliases": ["prometheus"]}
     out = render_edge(ctx().settings, [AppEdge(bundled("prometheus"), "domain", "sso")], ("172.30.0.1", 8800))
     text = "\n".join(v if isinstance(v, str) else v.decode() for v in out.files.values())
     assert "http://prometheus:9090" in text
@@ -83,8 +84,10 @@ def test_isolation_only_the_allowlist_joins_and_loki_never_has_the_cs_network():
         if m.id not in LINK_NETWORK_ALLOWED:
             assert not m.containers.main.link_networks and m.containers.main.on_default_network, m.id
     members = {m.id for m in linknet.members(reg, "observe")}
-    # an allowlisted sidecar (the metrics exporters) may join beside the app allowlist
-    assert members == set(LINK_NETWORK_ALLOWED) | {app for app, key in SIDECAR_LINK_NETWORK_ALLOWED}
+    # an allowlisted sidecar (the metrics exporters) may join beside the app allowlist; the pve-exporter is on
+    # hull-pve instead, which only Prometheus shares
+    assert members == (set(LINK_NETWORK_ALLOWED) - {"pve-exporter"}) | {app for app, key in SIDECAR_LINK_NETWORK_ALLOWED}
+    assert {m.id for m in linknet.members(reg, "pve")} == {"prometheus", "pve-exporter"}
     assert linknet.container_networks(reg.get("loki"), "main", "internal") == {"observe"}
 
 
