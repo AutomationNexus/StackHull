@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from stackhull.cli.client import LocalClient
 from stackhull.cli.output import say, warn
 from stackhull.core.redaction import register_secret_value
-from stackhull.core.settings import OBSERVE_CLEAR_CREDENTIAL, ObserveTarget
+from stackhull.observe.legacy import OBSERVE_CLEAR_CREDENTIAL, ObserveTarget
 from stackhull.links import observe as obs
 
 SETTINGS = "/api/settings/observe"

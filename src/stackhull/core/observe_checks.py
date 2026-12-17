@@ -10,7 +10,8 @@ is a warning rather than silence. No credential value is ever read here: only wh
 from __future__ import annotations
 
 from stackhull.core.checks import CheckContext, CheckResult, register_check
-from stackhull.core.settings import observe_address_is_v6, observe_secret_name
+from stackhull.core.settings import observe_address_is_v6
+from stackhull.observe.legacy import observe_secret_name
 
 SECRETS_CHECK = "observe.secrets"
 APPS_CHECK = "observe.apps"

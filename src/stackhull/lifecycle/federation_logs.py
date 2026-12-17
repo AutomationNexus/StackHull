@@ -128,12 +128,16 @@ def _push(jctx: Any, site_id: str, items: list[dict[str, Any]]) -> None:
 
 def run(jctx: Any, _params: dict[str, Any] | None = None) -> bool:
     """Pull every enabled site's next page into the hub's Loki; return whether any cursor advanced."""
+    # 2.0 stopgap: the hub no longer lists sites (spokes push their logs) and migration 2222 dropped the cursor
+    # table, so the pull has nothing to do; this module and its job go in a later slice.
+    if not getattr(jctx.runtime.settings.federation, "sites", ()):
+        return False
     rt = jctx.runtime
     fed = rt.settings.federation
     if fed.role != "hub" or APP not in records.installed_apps(rt.db):
         return False
     changed = False
-    for site in fed.sites:
+    for site in getattr(fed, "sites", ()):  # 2.0 stopgap: the setting is gone, read as empty until this module goes
         if not site.enabled:
             continue
         jctx.check_cancel()
@@ -158,7 +162,7 @@ def run(jctx: Any, _params: dict[str, Any] | None = None) -> bool:
             jctx.log(f"{site.id}: logs not collected ({type(exc).__name__})")
     if changed:
         jctx.mark_acted()  # a quiet-capable trace of a real collection, never the token or a line
-    _prune(rt, {site.id for site in fed.sites})
+    _prune(rt, {site.id for site in getattr(fed, "sites", ())})
     return changed
 
 

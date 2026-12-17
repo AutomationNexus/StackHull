@@ -337,7 +337,7 @@ def test_migration_2210_gives_existing_rows_distinct_write_ids(tmp_path):
         conn = d.connection()
         for n in ("a.one", "a.two"):
             conn.execute("INSERT INTO secrets_index(name, kind, created_at) VALUES (?, 'token', '2026-01-01')", (n,))
-        assert d.migrate() == [2210]
+        assert d.migrate() == [2210, 2220, 2221, 2222]
         ids = [r[0] for r in conn.execute("SELECT write_id FROM secrets_index ORDER BY name")]
         assert len(set(ids)) == 2 and all(len(i) == 32 for i in ids)
     finally:

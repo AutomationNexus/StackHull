@@ -47,7 +47,7 @@ from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode
 from stackhull.core.jobs import JobConflict
 from stackhull.lifecycle import records
-from stackhull.core.settings import observe_secret_name
+from stackhull.observe.legacy import observe_secret_name
 from stackhull.links import observe as obs
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
@@ -129,7 +129,7 @@ secret_name = observe_secret_name  # the secret store name of a target's credent
 
 def _target(rt: Any, target_id: str) -> Any:
     """Return the configured target ``target_id``, or a 404 that never echoes the id."""
-    for target in rt.settings.observe.targets:
+    for target in getattr(rt.settings.observe, "targets", ()):  # 2.0 stopgap: the setting is gone, read as empty until this module goes
         if target.id == target_id:
             return target
     raise ApiError(ErrorCode.NOT_FOUND, "unknown observe target")
@@ -151,7 +151,7 @@ def observe_targets(rt: Runtime) -> list[ObserveTargetRow]:
     return [ObserveTargetRow(id=t.id, kind=t.kind, address=t.address, name=t.name, enabled=t.enabled,
                              needs_secret=t.needs_secret, secret_present=rt.secrets.exists(secret_name(t.id)),
                              credential_over_http=t.credential_over_http)
-            for t in rt.settings.observe.targets]  # fmt: skip
+            for t in getattr(rt.settings.observe, "targets", ())]  # fmt: skip  # 2.0 stopgap: read as empty
 
 
 @router.put("/observe/targets/{target_id}/secret", response_model=ObserveSecretStored,
@@ -422,7 +422,7 @@ def _offline(rt: Any, target: Any) -> str | None:
         except (OSError, ValueError, KeyError):
             raise ValueError("the stored credential cannot be sent in a header; store it again") from None
     try:
-        text = obs.observe_scrape(target, rt.settings.observe.scrape_interval_s)
+        text = obs.observe_scrape(target, getattr(rt.settings.observe, "scrape_interval_s", 60))
         if not obs.observe_scrape_ok(text, target.id):
             raise ValueError
         if target.kind == "pve" and not obs.pve_modules_ok(obs.pve_modules([target], {target.id: value}), [target.id]):

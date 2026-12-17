@@ -121,8 +121,6 @@ def _classify() -> None:
         Entry("external_route_takeovers", "owned", "closed rows older than the 7-day undo window",
               owner="lifecycle/route_takeover.py"),
         Entry("external_routes", "permanent", "one row per external route"),
-        Entry("federation_cursors", "permanent",
-              "one row per site; the hub's log cursor; a removed site's row is dropped"),
         Entry("forward_cells", "bounded", "replaced per target on every forward check"),
         Entry("jobs", "owned",
               "finished rows older than 30 days, never the newest 200; a quiet kind's succeeded "
@@ -140,6 +138,8 @@ def _classify() -> None:
         Entry("net_segment_state", "permanent", "rollback state snapshots; deleted by key"),
         Entry("net_segmentation", "permanent", "one row per stack"),
         Entry("notify_channels", "permanent", "configuration; one row per channel"),
+        Entry("observe_agent_state", "permanent", "one row per agent that ever pushed; dropped with the agent"),
+        Entry("observe_agent_tokens", "permanent", "one row per push token an agent was given, revoked ones kept"),
         Entry("ports", "permanent", "installed state: one row per port"),
         Entry("runtime_state", "permanent",
               "small durable facts; each row is deleted by the module that owns its key"),

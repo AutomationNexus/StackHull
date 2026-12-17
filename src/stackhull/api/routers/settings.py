@@ -18,7 +18,8 @@ from stackhull.api.routers.system import Doctor
 from stackhull.certs import swap
 from stackhull.core.checks import checks_document, run_checks
 from stackhull.core.setup import domain_step_ever_done
-from stackhull.core.settings import AUTH_CAPS, GROUPS, observe_secret_name
+from stackhull.core.settings import AUTH_CAPS, GROUPS
+from stackhull.observe.legacy import observe_secret_name
 from stackhull.docker.controller import DockerUnavailable
 from stackhull.lifecycle import media_needs, records
 from stackhull.lifecycle.edge import edge_apps
@@ -184,8 +185,8 @@ def _drop_stale_site_tokens(rt: Any, before: Any, after: Any) -> None:
     (or a changed target) send the old host's token to the new one. A token for an unchanged site is
     kept; every other one is removed, so the operator enters a fresh token for that site.
     """
-    wanted = {s.id: s.target for s in after.sites} if after.role == "hub" else {}
-    for site in before.sites:
+    wanted = {s.id: s.target for s in getattr(after, "sites", ())} if after.role == "hub" else {}  # 2.0 stopgap: the setting is gone, read as empty until this module goes
+    for site in getattr(before, "sites", ()):
         if wanted.get(site.id) == site.target:
             continue
         try:
@@ -227,10 +228,11 @@ def _stale_target_ids(before: Any, after: Any) -> list[str]:
     A target new to the list gets none either: a credential left under its id (a target dropped at load because
     the current rules refuse its address) belonged to another host.
     """
-    wanted = {t.id: _target_identity(t) for t in after.targets}
-    had = {t.id for t in before.targets}
-    stale = [t.id for t in before.targets if wanted.get(t.id) != _target_identity(t)]
-    return stale + [t.id for t in after.targets if t.id not in had]
+    before_t, after_t = getattr(before, "targets", ()), getattr(after, "targets", ())  # 2.0 stopgap: the setting is gone, read as empty until this module goes
+    wanted = {t.id: _target_identity(t) for t in after_t}
+    had = {t.id for t in before_t}
+    stale = [t.id for t in before_t if wanted.get(t.id) != _target_identity(t)]
+    return stale + [t.id for t in after_t if t.id not in had]
 
 
 def _update(rt: Any, group: str, patch: dict[str, Any], stale: list[str]) -> None:

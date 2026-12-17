@@ -76,7 +76,7 @@ from typing import Any
 import stackhull.links.observe as obs
 from stackhull.core import locks, naming
 from stackhull.core.scheduler import Interval
-from stackhull.core.settings import observe_secret_name
+from stackhull.observe.legacy import observe_secret_name
 from stackhull.lifecycle import records
 
 log = logging.getLogger(__name__)

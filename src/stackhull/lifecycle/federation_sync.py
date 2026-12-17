@@ -96,7 +96,7 @@ def sync_federation(rt: Any, ctx: Any) -> bool:
             obs.restart_if_running(ctx)
         return changed
     changed, keep = False, set()
-    for site in fed.sites:
+    for site in getattr(fed, "sites", ()):  # 2.0 stopgap: the setting is gone, read as empty until this module goes
         keep.add(site.id)
         if not site.enabled:
             changed = _remove_site(ctx, site.id) or changed
@@ -104,7 +104,7 @@ def sync_federation(rt: Any, ctx: Any) -> bool:
         try:
             value = rt.secrets.get(f"{PREFIX}{site.id}").reveal()
             obs.credential(value)
-            text = obs.federation_scrape(site.id, site.target, PATH, fed.scrape_interval_s)
+            text = obs.federation_scrape(site.id, site.target, PATH, getattr(fed, "scrape_interval_s", 60))
             changed = ctx.files.write("stack", obs.federation_cred_file(site.id), value, secret=True) or changed
             changed = ctx.files.write("stack", obs.federation_scrape_file(site.id), text) or changed
         except (OSError, ValueError, KeyError) as exc:  # the message never carries the value; one site never stops the rest

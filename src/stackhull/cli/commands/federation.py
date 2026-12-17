@@ -20,7 +20,7 @@ from stackhull.cli.client import ApiFailure, CallTimeout, LocalClient
 from stackhull.cli.commands import _common
 from stackhull.cli.output import say, warn
 from stackhull.core.redaction import register_secret_value
-from stackhull.core.settings import FederationSite
+from stackhull.observe.legacy import FederationSite
 
 FED = "/api/settings/federation"
 SITE = "/api/settings/site"

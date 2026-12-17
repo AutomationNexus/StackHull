@@ -70,8 +70,9 @@ def _identity_plan(rt: Any, a: Any) -> tuple[dict[str, Any] | None, str | None]:
     role = ROLES[a.role] if a.role else cur_fed.role
     if role == "spoke" and not site.id:
         return None, "--role spoke needs a site id: add --site-id <slug> (e.g. node-b)"
-    if cur_fed.role == "hub" and role != "hub" and cur_fed.sites:
-        ids = ", ".join(s.id for s in cur_fed.sites)
+    old_sites = getattr(cur_fed, "sites", ())  # 2.0 stopgap: the setting is gone, read as empty until this module goes
+    if cur_fed.role == "hub" and role != "hub" and old_sites:
+        ids = ", ".join(s.id for s in old_sites)
         return None, f"this hub still lists site(s) {ids}; remove them first with `hull federation site rm <id>`"
     patch: dict[str, Any] = {}
     if a.site_id is not None and site.id != cur_site.id:

@@ -571,7 +571,7 @@ def _site_for_token_write(rt: Any, site_id: str) -> None:
     """Refuse a token write or delete off a hub or for a site the hub does not list."""
     if rt.settings.federation.role != "hub":
         raise ApiError(ErrorCode.CONFLICT, "only a hub stores site tokens")
-    if site_id not in {site.id for site in rt.settings.federation.sites}:
+    if site_id not in {site.id for site in getattr(rt.settings.federation, "sites", ())}:  # 2.0 stopgap: the setting is gone, read as empty until this module goes
         raise ApiError(ErrorCode.NOT_FOUND, "unknown site")
 
 
@@ -646,8 +646,9 @@ def federation_fleet(rt: Runtime) -> list[FleetRow]:
         raise ApiError(ErrorCode.CONFLICT, "only a hub reads the fleet")
     now = datetime.now(UTC)
     checked_at = _iso(now)
-    enabled = [site for site in fed.sites if site.enabled]
-    disabled = [site for site in fed.sites if not site.enabled]
+    sites = getattr(fed, "sites", ())  # 2.0 stopgap: the setting is gone, read as empty until this module goes
+    enabled = [site for site in sites if site.enabled]
+    disabled = [site for site in sites if not site.enabled]
     rows: dict[str, FleetRow] = {}
     if enabled:
         with ThreadPoolExecutor(max_workers=min(_MAX_WORKERS, len(enabled))) as pool:
@@ -660,7 +661,7 @@ def federation_fleet(rt: Runtime) -> list[FleetRow]:
                 if not token:
                     rows[site.id] = _row(site, checked_at, status="no-token", token_present=False)
                     continue
-                futures[pool.submit(_fetch_row, site, token, checked_at, now, fed.scrape_interval_s)] = site
+                futures[pool.submit(_fetch_row, site, token, checked_at, now, getattr(fed, "scrape_interval_s", 60))] = site
             for future, site in futures.items():
                 rows[site.id] = future.result()
     for site in disabled:
