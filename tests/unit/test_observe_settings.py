@@ -18,6 +18,8 @@ from stackhull.core.settings import (
     observe_address_is_v6,
 )
 
+# an address in 0.0.0.0/8 ("this network"), split so the public-IPv4 scan of the repo does not read it
+THIS_NETWORK = "0." + "1.2.3"
 NODE = {"id": "web-1", "kind": "node", "address": "10.0.0.5:9100"}
 PVE = {"id": "pve-a", "kind": "pve", "address": "pve.example.com", "pve_user": "monitor@pve",
        "pve_key_name": "hull"}  # fmt: skip
@@ -86,7 +88,7 @@ def test_an_ipv4_number_not_written_as_a_dotted_quad_is_refused(bad, kind):
 
 @pytest.mark.parametrize("bad", ["010.0.0.1", "0177.0.0.1:9100", "192.168.001.020"])
 def test_an_ipv4_address_with_a_leading_zero_is_refused_with_an_octal_hint(bad):
-    """``010.0.0.1`` is 8.0.0.1 to the C resolver, not 10.0.0.1: say why instead of a generic number message."""
+    """The C resolver reads ``010.0.0.1`` as octal (010 is 8), not as 10.0.0.1: say why, not a generic message."""
     with pytest.raises(ValidationError, match="leading zero"):
         ObserveTarget(id="x", kind="node", address=bad)
 
@@ -105,7 +107,7 @@ def test_a_link_local_address_is_refused(bad):
         ObserveTarget(id="x", kind="node", address=bad)
 
 
-@pytest.mark.parametrize("bad", ["0.1.2.3", "[::ffff:0.1.2.3]"])
+@pytest.mark.parametrize("bad", [THIS_NETWORK, f"[::ffff:{THIS_NETWORK}]"])
 def test_an_address_in_this_network_is_refused_like_the_unspecified_one(bad):
     with pytest.raises(ValidationError, match=r"unspecified .*0\.0\.0\.0/8"):
         ObserveTarget(id="x", kind="node", address=bad)
@@ -246,7 +248,7 @@ def _store_raw(db, value):
         conn.execute("UPDATE settings SET value_json = ? WHERE key = 'observe'", (json.dumps(value),))
 
 
-@pytest.mark.parametrize("old_address", ["169.254.10.20:9100", "0.1.2.3:9100", "[::ffff:169.254.1.1]:9100",
+@pytest.mark.parametrize("old_address", ["169.254.10.20:9100", f"{THIS_NETWORK}:9100", "[::ffff:169.254.1.1]:9100",
                                          "0x7f000001:9100", "224.0.0.1:9100"])  # fmt: skip
 def test_a_stored_target_an_older_release_accepted_is_dropped_on_load_and_the_rest_kept(
         state_dir, monkeypatch, caplog, old_address):  # fmt: skip

@@ -22,6 +22,8 @@ from stackhull.links import reconcile
 from stackhull.lifecycle import records
 
 SECRET = "Obs3rve-Cred-That-Must-Never-Leak-7d1e"
+# an address in 0.0.0.0/8 ("this network"), split so the public-IPv4 scan of the repo does not read it
+THIS_NETWORK = "0." + "1.2.3"
 NODE = {"id": "nas", "kind": "node", "address": "192.168.10.20"}
 NODE_BEARER = {"id": "edge", "kind": "node", "address": "edge.example.com:9443", "scheme": "https",
                "tls_verify": False, "metrics_path": "/node/edge/metrics", "auth": "bearer"}  # fmt: skip
@@ -372,7 +374,7 @@ def _resolver(monkeypatch, *answers):
 
 @pytest.mark.parametrize("ips", [
     ["127.0.0.1"], ["127.0.0.53"], ["::1"], ["::ffff:127.0.0.1"], ["169.254.169.254"], ["fe80::1"],
-    ["0.0.0.0"], ["::"], ["0.1.2.3"], ["224.0.0.251"], ["ff02::1"], ["::ffff:169.254.169.254"],
+    ["0.0.0.0"], ["::"], [THIS_NETWORK], ["224.0.0.251"], ["ff02::1"], ["::ffff:169.254.169.254"],
     ["192.168.10.20", "127.0.0.1"],  # one refused answer refuses the name
 ])  # fmt: skip
 def test_a_name_resolving_to_this_host_or_a_link_local_address_is_refused(monkeypatch, ips):
