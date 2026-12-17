@@ -439,3 +439,45 @@ def test_credential_writes_and_the_check_need_a_recent_reauth_from_a_panel_sessi
     assert b.post(f"{path}/test").json()["ok"] is True and len(calls) == 1
     assert delete().json()["removed"] is True
     assert b.get("/api/observe/targets").status_code == 200  # reading the list needs no re-auth
+
+
+# --- one check per target at a time ------------------------------------------------------------
+
+
+def test_a_second_check_of_the_same_target_is_refused_at_once_while_the_first_runs(api, monkeypatch):
+    _targets(api, NODE, {**NODE, "id": "nas2", "address": "192.168.10.21"})
+    entered, release = threading.Event(), threading.Event()
+
+    def get(url, headers, verify):
+        if "192.168.10.20" in url:
+            entered.set()
+            assert release.wait(10)
+        return 200, b"# TYPE up gauge\n"
+
+    monkeypatch.setattr(obs_router, "_http_get", get)
+    first: dict = {}
+    worker = threading.Thread(target=lambda: first.update(r=api.client().post("/api/observe/targets/nas/test")))
+    worker.start()
+    try:
+        assert entered.wait(10)
+        started = time.monotonic()
+        r = api.client().post("/api/observe/targets/nas/test")
+        assert (r.status_code, r.json()["code"]) == (409, "conflict")
+        assert r.json()["message"] == obs_router.PROBE_BUSY and time.monotonic() - started < 5
+        assert api.client().post("/api/observe/targets/nas2/test").json()["ok"] is True  # another target is free
+    finally:
+        release.set()
+        worker.join(10)
+    assert first["r"].json()["ok"] is True
+    assert api.client().post("/api/observe/targets/nas/test").json()["ok"] is True  # the slot is free again
+
+
+def test_a_failed_check_frees_its_slot(api, monkeypatch):
+    _targets(api, NODE)
+
+    def boom(url, headers, verify):
+        raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(obs_router, "_http_get", boom)
+    assert api.client().post("/api/observe/targets/nas/test").status_code == 500
+    assert obs_router._probing == set()

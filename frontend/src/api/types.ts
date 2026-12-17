@@ -3057,7 +3057,8 @@ export interface paths {
          *
          *     ``node``: GET ``<scheme>://<address><metrics_path>`` with its credential. ``pve``: GET
          *     ``https://<address>/api2/json/version`` with ``Authorization: PVEAPIToken=<user>!<id>=<value>``.
-         *     No redirect is followed, the read is bounded and the answer never carries the credential.
+         *     No redirect is followed, the read is bounded and the answer never carries the credential. One check per
+         *     target runs at a time: a second one while the first is in flight is a 409 at once, never a queued wait.
          */
         post: operations["observe_target_test_api_observe_targets__target_id__test_post"];
         delete?: never;

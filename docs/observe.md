@@ -61,7 +61,8 @@ own container, not the host, so use the host's LAN address or DNS name. A link-l
 
 Before `test` connects it resolves the name and refuses the probe if any answer is a loopback, link-local,
 unspecified or multicast address; it then connects to one of exactly the addresses it checked, while TLS still
-checks the certificate against the name.
+checks the certificate against the name. One check per target runs at a time; a second one while it runs is
+refused (HTTP 409).
 
 Older releases ignore the `observe` setting but leave the `observe_*` scrape files in Prometheus, which keeps
 scraping them. Remove the targets (`hull observe target remove <id>`) before downgrading.

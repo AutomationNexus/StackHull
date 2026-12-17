@@ -18,6 +18,11 @@ All notable changes to StackHull are documented here. The format follows
   a recent password confirmation from a panel session, like other credential changes; the panel asks for it and
   retries. The CLI (local token) is unaffected.
 
+### Changed
+
+- Only one check of an observe target runs at a time: a second check of the same target while one is in flight
+  is answered at once with 409 (conflict) instead of starting another probe.
+
 ## [1.10.0] - 2026-12-17
 
 ### Added

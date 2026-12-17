@@ -61,6 +61,9 @@ PROBE_CHUNK = 8 * 1024  # one read of the answer; the deadline is checked betwee
 _clock = time.monotonic  # a seam for the tests
 PVE_VERSION_PATH = "/api2/json/version"
 _VERSION = re.compile(r"[A-Za-z0-9.+~-]{1,32}")  # a PVE version as the target reports it, or nothing
+_probing: set[str] = set()  # the target ids with a check in flight: one at a time per target
+_probing_lock = threading.Lock()  # guards ``_probing`` only; never held while a probe runs
+PROBE_BUSY = "a check of this target is already running; wait for it to finish"
 
 
 class ObserveSecretIn(BaseModel):
@@ -483,9 +486,23 @@ def observe_target_test(target_id: str, rt: Runtime) -> ObserveTestResult:
 
     ``node``: GET ``<scheme>://<address><metrics_path>`` with its credential. ``pve``: GET
     ``https://<address>/api2/json/version`` with ``Authorization: PVEAPIToken=<user>!<id>=<value>``.
-    No redirect is followed, the read is bounded and the answer never carries the credential.
+    No redirect is followed, the read is bounded and the answer never carries the credential. One check per
+    target runs at a time: a second one while the first is in flight is a 409 at once, never a queued wait.
     """
     target = _target(rt, target_id)
+    with _probing_lock:
+        if target.id in _probing:
+            raise ApiError(ErrorCode.CONFLICT, PROBE_BUSY)
+        _probing.add(target.id)
+    try:
+        return _check(rt, target)
+    finally:
+        with _probing_lock:
+            _probing.discard(target.id)
+
+
+def _check(rt: Any, target: Any) -> ObserveTestResult:
+    """Build ``target`` offline, then probe it once (the body of ``observe_target_test``)."""
     try:
         value = _offline(rt, target)
     except ValueError as exc:

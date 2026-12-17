@@ -23039,7 +23039,7 @@
     },
     "/api/observe/targets/{target_id}/test": {
       "post": {
-        "description": "Check one target: build its scrape configuration offline, then probe it once from this host.\n\n``node``: GET ``<scheme>://<address><metrics_path>`` with its credential. ``pve``: GET\n``https://<address>/api2/json/version`` with ``Authorization: PVEAPIToken=<user>!<id>=<value>``.\nNo redirect is followed, the read is bounded and the answer never carries the credential.",
+        "description": "Check one target: build its scrape configuration offline, then probe it once from this host.\n\n``node``: GET ``<scheme>://<address><metrics_path>`` with its credential. ``pve``: GET\n``https://<address>/api2/json/version`` with ``Authorization: PVEAPIToken=<user>!<id>=<value>``.\nNo redirect is followed, the read is bounded and the answer never carries the credential. One check per\ntarget runs at a time: a second one while the first is in flight is a 409 at once, never a queued wait.",
         "operationId": "observe_target_test_api_observe_targets__target_id__test_post",
         "parameters": [
           {
