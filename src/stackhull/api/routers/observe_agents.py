@@ -1,0 +1,215 @@
+"""Observe agent routes: the hub's agent registry and each agent's push tokens.
+
+Notes
+-----
+An agent is a host or another site that pushes its metrics and logs to this hub. The registry itself is the
+``observe.agents`` settings list; these routes add, change and remove one entry at a time through
+``observe.registry``, and manage the agent's push tokens through ``observe.tokens``.
+
+A push token is shown exactly once, in the answer to ``POST /api/observe/agents/{id}/tokens``; that route needs a
+fresh password confirmation from a panel session (the local token, the CLI, passes) and answers with
+``Cache-Control: no-store``. Every other answer lists tokens by id and dates only, never a value or a hash.
+Activity rows carry ids only.
+
+Adding an agent and minting a token are hub-only: only a hub accepts pushes, so a token minted anywhere else
+could never be used. Listing, changing, removing and revoking work in every role, so a leftover can always be
+cleaned up.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, Response
+from pydantic import BaseModel, ValidationError
+
+from stackhull.api.auth import require_recent_reauth
+from stackhull.api.deps import get_runtime
+from stackhull.api.errors import ApiError, ErrorCode
+from stackhull.core import activity
+from stackhull.core.settings import ObserveAgent
+from stackhull.observe import registry, state, tokens
+
+router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
+Runtime = Annotated[Any, Depends(get_runtime)]
+SENSITIVE = {"x-sensitive": True}  # the route walk checks this against require_recent_reauth
+ACTOR = "operator"
+PUSH_SECRET = "observe-push-token"  # a spoke's push token (core.observe_checks names it too)
+NOT_HUB = "only a hub registers observe agents; set the federation role to hub first"
+
+
+class AgentToken(BaseModel):
+    """One stored push token, without anything secret (not even its hash)."""
+
+    id: int
+    created_at: str
+    revoked_at: str | None = None
+    live: bool
+
+
+class AgentRow(BaseModel):
+    """One agent as settings hold it, with its receipt state and live token count."""
+
+    agent: ObserveAgent
+    live_count: int
+    first_push_at: str | None = None
+    last_push_at: str | None = None
+    last_error: str | None = None
+
+
+class AgentDeleted(BaseModel):
+    """The answer to removing an agent: its live tokens are revoked with it."""
+
+    id: str
+    removed: bool
+    revoked_count: int
+
+
+class MintedAgentToken(BaseModel):
+    """A token just minted: ``value`` is the only copy that exists and is never shown again."""
+
+    id: int
+    agent_id: str
+    created_at: str
+    value: str
+
+
+class TokenRevoked(BaseModel):
+    """The answer to revoking one token; ``revoked`` is false when it was already revoked."""
+
+    id: int
+    revoked: bool
+
+
+class PushStatus(BaseModel):
+    """The push side of this install: its role, its hub, and whether its push token is stored."""
+
+    role: str
+    hub_url: str | None = None
+    push_logs: bool
+    token_present: bool  # whether ``secrets/observe-push-token`` exists; the value itself is never read back
+
+
+def _hub(rt: Any) -> None:
+    if rt.settings.federation.role != "hub":
+        raise ApiError(ErrorCode.CONFLICT, NOT_HUB)
+
+
+def _agent(rt: Any, agent_id: str) -> ObserveAgent:
+    """Return the agent, or a 404 that never echoes the id."""
+    found = registry.get(rt.settings, agent_id)
+    if found is None:
+        raise ApiError(ErrorCode.NOT_FOUND, "unknown observe agent")
+    return found
+
+
+def _row(rt: Any, agent: ObserveAgent) -> AgentRow:
+    st = state.get(rt.db, agent.id)
+    live = len(tokens.list_tokens(rt.db, agent.id, include_revoked=False))
+    return AgentRow(agent=agent, live_count=live, first_push_at=st.first_push_at if st else None,
+                    last_push_at=st.last_push_at if st else None, last_error=st.last_error if st else None)  # fmt: skip
+
+
+def _invalid(exc: ValidationError) -> ApiError:
+    """Return a validation error with field paths and messages only, never the submitted values."""
+    errors = [{"loc": [str(p) for p in e.get("loc", ())], "msg": e.get("msg", "invalid")} for e in exc.errors()]
+    return ApiError(ErrorCode.VALIDATION_ERROR, "invalid observe agent", {"errors": errors})
+
+
+@router.get("/observe/push", response_model=PushStatus)
+def push_status(rt: Runtime) -> PushStatus:
+    """Report this install's push side (a spoke pushes to ``hub_url`` with its stored token)."""
+    fed = rt.settings.federation
+    return PushStatus(role=fed.role, hub_url=fed.hub_url, push_logs=fed.push_logs,
+                      token_present=rt.secrets.exists(PUSH_SECRET))  # fmt: skip
+
+
+@router.get("/observe/agents", response_model=list[AgentRow])
+def list_agents(rt: Runtime) -> list[AgentRow]:
+    """List the registered agents in settings order, each with its receipt state and live token count."""
+    return [_row(rt, a) for a in registry.agents(rt.settings)]
+
+
+@router.get("/observe/agents/{agent_id}", response_model=AgentRow)
+def show_agent(agent_id: str, rt: Runtime) -> AgentRow:
+    """Show one agent."""
+    return _row(rt, _agent(rt, agent_id))
+
+
+@router.post("/observe/agents", response_model=AgentRow, status_code=201)
+def add_agent(body: ObserveAgent, rt: Runtime) -> AgentRow:
+    """Register a new agent (hub only); a taken id is a conflict. It has no token until one is minted."""
+    _hub(rt)
+    try:
+        agent = registry.add(rt.store, body, actor=ACTOR)
+    except registry.AgentExists:
+        raise ApiError(ErrorCode.CONFLICT, "an observe agent with this id already exists") from None
+    activity.record(rt.db, actor=ACTOR, action="observe.agent.add", target=agent.id)
+    return _row(rt, agent)
+
+
+@router.patch("/observe/agents/{agent_id}", response_model=AgentRow)
+def change_agent(agent_id: str, body: dict[str, Any], rt: Runtime) -> AgentRow:
+    """Change fields of one agent; its id never changes."""
+    _agent(rt, agent_id)
+    if "id" in body and body["id"] != agent_id:
+        raise ApiError(ErrorCode.VALIDATION_ERROR, "an agent's id cannot change")
+    try:
+        agent = registry.update(rt.store, agent_id, body, actor=ACTOR)
+    except ValidationError as exc:
+        raise _invalid(exc) from None
+    except registry.AgentNotFound:
+        raise ApiError(ErrorCode.NOT_FOUND, "unknown observe agent") from None
+    activity.record(rt.db, actor=ACTOR, action="observe.agent.change", target=agent.id)
+    return _row(rt, agent)
+
+
+@router.delete("/observe/agents/{agent_id}", response_model=AgentDeleted)
+def remove_agent(agent_id: str, rt: Runtime) -> AgentDeleted:
+    """Remove one agent and revoke its live tokens at once (their rows stay for the audit trail)."""
+    _agent(rt, agent_id)
+    removed = registry.remove(rt.store, agent_id, actor=ACTOR)
+    revoked = tokens.revoke_agent(rt.db, agent_id)
+    activity.record(rt.db, actor=ACTOR, action="observe.agent.remove", target=agent_id,
+                    detail={"revoked_count": revoked})  # fmt: skip
+    return AgentDeleted(id=agent_id, removed=removed, revoked_count=revoked)
+
+
+@router.get("/observe/agents/{agent_id}/tokens", response_model=list[AgentToken])
+def list_agent_tokens(agent_id: str, rt: Runtime) -> list[AgentToken]:
+    """List one agent's tokens (oldest first): ids and dates only, never a value or a hash."""
+    _agent(rt, agent_id)
+    return [AgentToken(id=t.id, created_at=t.created_at, revoked_at=t.revoked_at, live=t.live)
+            for t in tokens.list_tokens(rt.db, agent_id)]  # fmt: skip
+
+
+@router.post("/observe/agents/{agent_id}/tokens", response_model=MintedAgentToken, status_code=201,
+             dependencies=[Depends(require_recent_reauth)], openapi_extra=SENSITIVE)  # fmt: skip
+def mint_agent_token(agent_id: str, rt: Runtime, response: Response) -> MintedAgentToken:
+    """Mint a push token after a fresh password confirmation (hub only) and return it, the only time it is shown.
+
+    The agent's other tokens stay live, so a rotation mints, re-points the agent, then revokes the old one.
+    """
+    _hub(rt)
+    _agent(rt, agent_id)
+    try:
+        minted = tokens.mint(rt.db, agent_id)
+    except tokens.TooManyTokens:
+        raise ApiError(ErrorCode.CONFLICT,
+                       f"this agent already holds {tokens.LIVE_TOKENS_MAX} live tokens; revoke one first") from None  # fmt: skip
+    activity.record(rt.db, actor=ACTOR, action="observe.token.mint", target=agent_id, detail={"token_id": minted.id})
+    response.headers["Cache-Control"] = "no-store"
+    return MintedAgentToken(id=minted.id, agent_id=agent_id, created_at=minted.created_at, value=minted.token)
+
+
+@router.delete("/observe/agents/{agent_id}/tokens/{token_id}", response_model=TokenRevoked)
+def revoke_agent_token(agent_id: str, token_id: int, rt: Runtime) -> TokenRevoked:
+    """Revoke one of the agent's tokens now; an unknown token (or another agent's) is a 404."""
+    _agent(rt, agent_id)
+    if not any(t.id == token_id for t in tokens.list_tokens(rt.db, agent_id)):
+        raise ApiError(ErrorCode.NOT_FOUND, "unknown token for this agent")
+    revoked = tokens.revoke(rt.db, token_id, agent_id=agent_id)
+    if revoked:
+        activity.record(rt.db, actor=ACTOR, action="observe.token.revoke", target=agent_id,
+                        detail={"token_id": token_id})  # fmt: skip
+    return TokenRevoked(id=token_id, revoked=revoked)

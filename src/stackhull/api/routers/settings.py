@@ -178,37 +178,6 @@ def _media_apply(rt: Any, old: Any) -> dict[str, list[str]]:
         raise ApiError(ErrorCode.CONFLICT, str(exc)) from None
 
 
-def _drop_stale_site_tokens(rt: Any, before: Any, after: Any) -> None:
-    """Forget stored site tokens whose site left the hub's list or now points at another host.
-
-    A bearer belongs to the host that issued it: keeping it would let a site re-added under the same id
-    (or a changed target) send the old host's token to the new one. A token for an unchanged site is
-    kept; every other one is removed, so the operator enters a fresh token for that site.
-    """
-    wanted = {s.id: s.target for s in getattr(after, "sites", ())} if after.role == "hub" else {}  # 2.0 stopgap: the setting is gone, read as empty until this module goes
-    for site in getattr(before, "sites", ()):
-        if wanted.get(site.id) == site.target:
-            continue
-        try:
-            rt.secrets.delete(f"federation-{site.id}")
-        except Exception as exc:  # never fail the settings write over a cleanup
-            log.warning("stale federation site token not dropped: %s", type(exc).__name__)
-
-
-def _request_federation_sync(rt: Any) -> None:
-    """Queue a links sync after a federation change; a failure here never fails the settings write.
-
-    The sync is what writes (or removes) a hub's Prometheus scrape files, so a role or site change is
-    applied at once instead of at the nightly sync.
-    """
-    try:
-        from stackhull.links import reconcile  # inside: links imports lifecycle
-
-        reconcile.request_sync(rt, actor="operator")
-    except Exception as exc:  # a queued sync is a convenience; the settings write already succeeded
-        log.warning("federation change not synced now: %s", type(exc).__name__)
-
-
 def _target_identity(target: Any) -> tuple[Any, ...]:
     """Return what a stored observe credential belongs to: the host, the transport that carries it, and the login.
 
@@ -356,10 +325,6 @@ def _routes(group: str) -> None:
         extra = _media_apply(rt, current) if group == "media" and (
             list(current.categories), list(current.libraries)) != (
             list(rt.settings.media.categories), list(rt.settings.media.libraries)) else {}  # fmt: skip
-        if group == "federation":
-            _drop_stale_site_tokens(rt, current, rt.settings.federation)
-            if rt.store.get(group).model_dump() != now:
-                _request_federation_sync(rt)  # a hub's scrape files follow the new role or site list
         if group == "observe" and rt.store.get(group).model_dump() != now:
             _request_observe_sync(rt)  # the targets' scrape files follow the new list
         return {**_group_out(rt, group), **extra}

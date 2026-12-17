@@ -146,6 +146,30 @@
         "title": "AddressRow",
         "type": "object"
       },
+      "AgentDeleted": {
+        "description": "The answer to removing an agent: its live tokens are revoked with it.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "boolean"
+          },
+          "revoked_count": {
+            "title": "Revoked Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "removed",
+          "revoked_count"
+        ],
+        "title": "AgentDeleted",
+        "type": "object"
+      },
       "AgentProbe": {
         "additionalProperties": false,
         "description": "One blackbox probe an agent runs from its own network: an HTTP(S) URL, a TCP ``host:port`` or an ICMP host.",
@@ -208,6 +232,57 @@
           "target"
         ],
         "title": "AgentProbe",
+        "type": "object"
+      },
+      "AgentRow": {
+        "description": "One agent as settings hold it, with its receipt state and live token count.",
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/ObserveAgent"
+          },
+          "first_push_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Push At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_push_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Push At"
+          },
+          "live_count": {
+            "title": "Live Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent",
+          "live_count"
+        ],
+        "title": "AgentRow",
         "type": "object"
       },
       "AgentScrape": {
@@ -354,6 +429,41 @@
           "address"
         ],
         "title": "AgentScrape",
+        "type": "object"
+      },
+      "AgentToken": {
+        "description": "One stored push token, without anything secret (not even its hash).",
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "live": {
+            "title": "Live",
+            "type": "boolean"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "live"
+        ],
+        "title": "AgentToken",
         "type": "object"
       },
       "AliasOut": {
@@ -6858,31 +6968,6 @@
         "title": "ExtraPreview",
         "type": "object"
       },
-      "FederationLogsQueued": {
-        "description": "The answer to an operator's kick of the log pull; ``job_id`` is absent when one is already live.",
-        "properties": {
-          "job_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Job Id"
-          },
-          "queued": {
-            "title": "Queued",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "queued"
-        ],
-        "title": "FederationLogsQueued",
-        "type": "object"
-      },
       "FederationSettings": {
         "additionalProperties": false,
         "description": "Independent-site federation: off by default; a spoke pushes its metrics and logs to one hub.\n\nA hub lists the agents that push to it in ``observe.agents``; a spoke names its hub here. The spoke's push\ntoken lives in the secret ``observe-push-token``, never in settings.",
@@ -6990,56 +7075,6 @@
         "title": "FederationSettingsResponse",
         "type": "object"
       },
-      "FederationSyncQueued": {
-        "description": "The answer to a requested federation scrape sync; a queued sync makes a second one redundant.",
-        "properties": {
-          "job_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Job Id"
-          },
-          "queued": {
-            "title": "Queued",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "queued"
-        ],
-        "title": "FederationSyncQueued",
-        "type": "object"
-      },
-      "FederationTokenStatus": {
-        "description": "Whether a token exists; the value itself is never returned by a read.",
-        "properties": {
-          "present": {
-            "title": "Present",
-            "type": "boolean"
-          },
-          "rotated_hint": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rotated Hint"
-          }
-        },
-        "required": [
-          "present"
-        ],
-        "title": "FederationTokenStatus",
-        "type": "object"
-      },
       "FinalizeBody": {
         "additionalProperties": false,
         "description": "``move_panel_port`` writes ``port = 8800`` to ``hull.toml`` (a manager restart is still needed).",
@@ -7118,124 +7153,6 @@
           "message"
         ],
         "title": "FindingOut",
-        "type": "object"
-      },
-      "FleetRow": {
-        "description": "One site in a hub's fleet view.",
-        "properties": {
-          "apps_total": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Apps Total"
-          },
-          "apps_unhealthy": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Apps Unhealthy"
-          },
-          "checked_at": {
-            "title": "Checked At",
-            "type": "string"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "reported_site_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reported Site Id"
-          },
-          "site": {
-            "title": "Site",
-            "type": "string"
-          },
-          "stale": {
-            "default": false,
-            "title": "Stale",
-            "type": "boolean"
-          },
-          "status": {
-            "enum": [
-              "ok",
-              "stale",
-              "never",
-              "error",
-              "no-token",
-              "disabled"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "target": {
-            "title": "Target",
-            "type": "string"
-          },
-          "token_present": {
-            "default": false,
-            "title": "Token Present",
-            "type": "boolean"
-          },
-          "updates_available": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Updates Available"
-          },
-          "version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Version"
-          }
-        },
-        "required": [
-          "site",
-          "name",
-          "target",
-          "status",
-          "checked_at"
-        ],
-        "title": "FleetRow",
         "type": "object"
       },
       "ForwardIn": {
@@ -9141,65 +9058,6 @@
         "title": "LoadOut",
         "type": "object"
       },
-      "LogItem": {
-        "description": "One log line a spoke exports: its Loki timestamp in nanoseconds, stream labels and capped text.",
-        "properties": {
-          "line": {
-            "title": "Line",
-            "type": "string"
-          },
-          "site": {
-            "default": "",
-            "title": "Site",
-            "type": "string"
-          },
-          "stream": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "default": {},
-            "title": "Stream",
-            "type": "object"
-          },
-          "ts": {
-            "title": "Ts",
-            "type": "string"
-          }
-        },
-        "required": [
-          "ts",
-          "line"
-        ],
-        "title": "LogItem",
-        "type": "object"
-      },
-      "LogPage": {
-        "description": "A spoke's bounded answer: at most ``limit`` items and ``LOGS_BODY_MAX`` bytes of text.",
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/LogItem"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "next_since": {
-            "title": "Next Since",
-            "type": "string"
-          },
-          "truncated": {
-            "title": "Truncated",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "items",
-          "next_since",
-          "truncated"
-        ],
-        "title": "LogPage",
-        "type": "object"
-      },
       "LoginBody": {
         "description": "A login; ``rd`` is the forwardAuth return address.",
         "properties": {
@@ -10123,6 +9981,35 @@
         "title": "MigrationStatus",
         "type": "object"
       },
+      "MintedAgentToken": {
+        "description": "A token just minted: ``value`` is the only copy that exists and is never shown again.",
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agent_id",
+          "created_at",
+          "value"
+        ],
+        "title": "MintedAgentToken",
+        "type": "object"
+      },
       "ModeBody": {
         "additionalProperties": false,
         "description": "``PUT /api/links/{id}/mode``; the value is checked by the reconciler (422).",
@@ -10886,63 +10773,6 @@
         "title": "ObserveAgent",
         "type": "object"
       },
-      "ObserveSecretDeleted": {
-        "description": "The answer to deleting a target's credential; ``removed`` says whether anything existed.",
-        "properties": {
-          "present": {
-            "default": false,
-            "title": "Present",
-            "type": "boolean"
-          },
-          "removed": {
-            "title": "Removed",
-            "type": "boolean"
-          },
-          "target": {
-            "title": "Target",
-            "type": "string"
-          }
-        },
-        "required": [
-          "target",
-          "removed"
-        ],
-        "title": "ObserveSecretDeleted",
-        "type": "object"
-      },
-      "ObserveSecretIn": {
-        "description": "One target's credential as the operator stores it; written to the secret store, never returned.",
-        "properties": {
-          "value": {
-            "title": "Value",
-            "type": "string"
-          }
-        },
-        "required": [
-          "value"
-        ],
-        "title": "ObserveSecretIn",
-        "type": "object"
-      },
-      "ObserveSecretStored": {
-        "description": "The answer to storing a target's credential; the value itself is never returned.",
-        "properties": {
-          "present": {
-            "default": true,
-            "title": "Present",
-            "type": "boolean"
-          },
-          "target": {
-            "title": "Target",
-            "type": "string"
-          }
-        },
-        "required": [
-          "target"
-        ],
-        "title": "ObserveSecretStored",
-        "type": "object"
-      },
       "ObserveSettings": {
         "additionalProperties": false,
         "description": "The agents that push to this hub, and how long this host keeps metrics and logs.\n\nThe retention days are unset by default: ``retention()`` then gives the role's default (a hub 90/30 days, any\nother host 15/14, the install templates' own values). Set, they win for any role.",
@@ -11123,91 +10953,6 @@
           "queued"
         ],
         "title": "ObserveSyncQueued",
-        "type": "object"
-      },
-      "ObserveTargetRow": {
-        "description": "One configured target and whether its credential is stored; the value itself is never read back.",
-        "properties": {
-          "address": {
-            "title": "Address",
-            "type": "string"
-          },
-          "credential_over_http": {
-            "default": false,
-            "title": "Credential Over Http",
-            "type": "boolean"
-          },
-          "enabled": {
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "needs_secret": {
-            "title": "Needs Secret",
-            "type": "boolean"
-          },
-          "secret_present": {
-            "title": "Secret Present",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "address",
-          "enabled",
-          "needs_secret",
-          "secret_present"
-        ],
-        "title": "ObserveTargetRow",
-        "type": "object"
-      },
-      "ObserveTestResult": {
-        "description": "One target check: ``status`` is the probe's HTTP status (absent when it never got one).",
-        "properties": {
-          "detail": {
-            "title": "Detail",
-            "type": "string"
-          },
-          "ok": {
-            "title": "Ok",
-            "type": "boolean"
-          },
-          "status": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Status"
-          }
-        },
-        "required": [
-          "ok",
-          "detail"
-        ],
-        "title": "ObserveTestResult",
         "type": "object"
       },
       "OptionsOut": {
@@ -12200,6 +11945,41 @@
           "provider"
         ],
         "title": "ProviderBody",
+        "type": "object"
+      },
+      "PushStatus": {
+        "description": "The push side of this install: its role, its hub, and whether its push token is stored.",
+        "properties": {
+          "hub_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hub Url"
+          },
+          "push_logs": {
+            "title": "Push Logs",
+            "type": "boolean"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "token_present": {
+            "title": "Token Present",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "role",
+          "push_logs",
+          "token_present"
+        ],
+        "title": "PushStatus",
         "type": "object"
       },
       "Ready": {
@@ -14344,63 +14124,6 @@
         "title": "SiteSettingsResponse",
         "type": "object"
       },
-      "SiteTokenDeleted": {
-        "description": "The answer to deleting one site's token; ``removed`` says whether anything existed.",
-        "properties": {
-          "present": {
-            "default": false,
-            "title": "Present",
-            "type": "boolean"
-          },
-          "removed": {
-            "title": "Removed",
-            "type": "boolean"
-          },
-          "site": {
-            "title": "Site",
-            "type": "string"
-          }
-        },
-        "required": [
-          "site",
-          "removed"
-        ],
-        "title": "SiteTokenDeleted",
-        "type": "object"
-      },
-      "SiteTokenIn": {
-        "description": "One spoke's bearer as a hub stores it; the value is written to the secret store, never returned.",
-        "properties": {
-          "token": {
-            "title": "Token",
-            "type": "string"
-          }
-        },
-        "required": [
-          "token"
-        ],
-        "title": "SiteTokenIn",
-        "type": "object"
-      },
-      "SiteTokenStored": {
-        "description": "The answer to storing one site's token; the value itself is never returned.",
-        "properties": {
-          "present": {
-            "default": true,
-            "title": "Present",
-            "type": "boolean"
-          },
-          "site": {
-            "title": "Site",
-            "type": "string"
-          }
-        },
-        "required": [
-          "site"
-        ],
-        "title": "SiteTokenStored",
-        "type": "object"
-      },
       "StackInstall": {
         "description": "The apps of the stack to install (the dialog ticks the core ones first).",
         "properties": {
@@ -15753,6 +15476,25 @@
           "token"
         ],
         "title": "TokenBody",
+        "type": "object"
+      },
+      "TokenRevoked": {
+        "description": "The answer to revoking one token; ``revoked`` is false when it was already revoked.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "revoked": {
+            "title": "Revoked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "revoked"
+        ],
+        "title": "TokenRevoked",
         "type": "object"
       },
       "TotpConfirmBody": {
@@ -21229,299 +20971,6 @@
         "summary": "Edge Status"
       }
     },
-    "/api/federation/fleet": {
-      "get": {
-        "description": "Read every configured site concurrently; enabled sites first, disabled ones marked.\n\nA hub-only view: anything but a hub is a conflict, and the value read from another site is\nnever written back anywhere.",
-        "operationId": "federation_fleet_api_federation_fleet_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/FleetRow"
-                  },
-                  "title": "Response Federation Fleet Api Federation Fleet Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Federation Fleet"
-      }
-    },
-    "/api/federation/logs": {
-      "get": {
-        "description": "Export one bounded page of this site's own Loki logs for a hub.\n\nSame bearer, role gate and failure answer as ``/api/federation/metrics``; nothing here writes\nanywhere. A site without Loki installed or running answers ``409 no log store``. Every line is\ncapped and the page stops at ``LOGS_BODY_MAX`` bytes, so a caller can never ask for unbounded\ndata; container environment variables are never part of a label or a line.\n\n``next_since`` is the newest line actually returned (plus its own step), never the window's end\nwhile lines exist: a hub whose clock runs ahead of this spoke, or a line Loki indexed late, then\nstays inside the next window instead of being skipped. A page that filled up is flagged\n``truncated`` and its boundary entries replay on the next page rather than being cut.",
-        "operationId": "federation_logs_api_federation_logs_get",
-        "parameters": [
-          {
-            "description": "ISO-8601 window start; the hub's stored cursor",
-            "in": "query",
-            "name": "since",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "ISO-8601 window start; the hub's stored cursor",
-              "title": "Since"
-            }
-          },
-          {
-            "description": "ISO-8601 window end; defaults to now",
-            "in": "query",
-            "name": "until",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "ISO-8601 window end; defaults to now",
-              "title": "Until"
-            }
-          },
-          {
-            "description": "entries per page, 1-5000",
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "entries per page, 1-5000",
-              "title": "Limit"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LogPage"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Federation Logs"
-      }
-    },
-    "/api/federation/logs/run": {
-      "post": {
-        "description": "Queue one hub pull of the fleet's logs; a pull already live makes this one redundant.",
-        "operationId": "federation_logs_run_api_federation_logs_run_post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FederationLogsQueued"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Federation Logs Run"
-      }
-    },
-    "/api/federation/metrics": {
-      "get": {
-        "description": "Return this site's metrics for a hub: its own bearer, accepted only while federation is on.\n\nUnlike the scrape bearer this is not tied to the loopback listener or a non-edge peer: a hub\nreaches a spoke through the spoke's own edge, so forwarded headers are expected here. The\nanswer never says why a request was refused, and the token is never logged.",
-        "operationId": "federation_metrics_api_federation_metrics_get",
-        "responses": {
-          "200": {
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Federation Metrics"
-      }
-    },
-    "/api/federation/sites/{site_id}/token": {
-      "delete": {
-        "description": "Remove one spoke's stored bearer from this hub; the value is never returned.\n\nDeleting an absent token is not an error: ``removed`` is false and the next fleet read reports\nthat site as ``no-token``.",
-        "operationId": "federation_site_token_delete_api_federation_sites__site_id__token_delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "site_id",
-            "required": true,
-            "schema": {
-              "title": "Site Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SiteTokenDeleted"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Federation Site Token Delete"
-      },
-      "put": {
-        "description": "Store one spoke's bearer on this hub; the value is never returned.\n\nThe token is written to the secret store as ``federation-<site id>`` (kind ``api_key``,\nsource ``operator``), so the fleet read and the doctor check find it; a second call rotates it.",
-        "operationId": "federation_site_token_set_api_federation_sites__site_id__token_put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "site_id",
-            "required": true,
-            "schema": {
-              "title": "Site Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SiteTokenIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SiteTokenStored"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Federation Site Token Set"
-      }
-    },
-    "/api/federation/sync": {
-      "post": {
-        "description": "Queue one links sync so this hub's Prometheus scrapes the fleet now.\n\nOnly a hub with Prometheus installed has scrape files to write; anything else is a conflict. A\nsync already queued makes this one redundant, which is a 200 with ``queued`` false, not an error.",
-        "operationId": "federation_sync_api_federation_sync_post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FederationSyncQueued"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Federation Sync"
-      }
-    },
-    "/api/federation/token": {
-      "get": {
-        "description": "Report whether this site holds a federation token; never return the token itself.",
-        "operationId": "federation_token_status_api_federation_token_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FederationTokenStatus"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Federation Token Status"
-      },
-      "post": {
-        "description": "Mint this site's federation token and return it once.\n\nThe value is shown only in this answer; afterwards only the secret file holds it and\n``GET /api/federation/token`` reports its presence, never its value.",
-        "operationId": "federation_token_mint_api_federation_token_post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Federation Token Mint Api Federation Token Post",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Federation Token Mint"
-      }
-    },
     "/api/health": {
       "get": {
         "description": "Report liveness; the installed version only to a loopback, token or signed-in caller.",
@@ -23061,9 +22510,348 @@
         "summary": "List Events"
       }
     },
+    "/api/observe/agents": {
+      "get": {
+        "description": "List the registered agents in settings order, each with its receipt state and live token count.",
+        "operationId": "list_agents_api_observe_agents_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgentRow"
+                  },
+                  "title": "Response List Agents Api Observe Agents Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Agents"
+      },
+      "post": {
+        "description": "Register a new agent (hub only); a taken id is a conflict. It has no token until one is minted.",
+        "operationId": "add_agent_api_observe_agents_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObserveAgent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Agent"
+      }
+    },
+    "/api/observe/agents/{agent_id}": {
+      "delete": {
+        "description": "Remove one agent and revoke its live tokens at once (their rows stay for the audit trail).",
+        "operationId": "remove_agent_api_observe_agents__agent_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentDeleted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Agent"
+      },
+      "get": {
+        "description": "Show one agent.",
+        "operationId": "show_agent_api_observe_agents__agent_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show Agent"
+      },
+      "patch": {
+        "description": "Change fields of one agent; its id never changes.",
+        "operationId": "change_agent_api_observe_agents__agent_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Agent"
+      }
+    },
+    "/api/observe/agents/{agent_id}/tokens": {
+      "get": {
+        "description": "List one agent's tokens (oldest first): ids and dates only, never a value or a hash.",
+        "operationId": "list_agent_tokens_api_observe_agents__agent_id__tokens_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgentToken"
+                  },
+                  "title": "Response List Agent Tokens Api Observe Agents  Agent Id  Tokens Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Agent Tokens"
+      },
+      "post": {
+        "description": "Mint a push token after a fresh password confirmation (hub only) and return it, the only time it is shown.\n\nThe agent's other tokens stay live, so a rotation mints, re-points the agent, then revokes the old one.",
+        "operationId": "mint_agent_token_api_observe_agents__agent_id__tokens_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MintedAgentToken"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mint Agent Token",
+        "x-sensitive": true
+      }
+    },
+    "/api/observe/agents/{agent_id}/tokens/{token_id}": {
+      "delete": {
+        "description": "Revoke one of the agent's tokens now; an unknown token (or another agent's) is a 404.",
+        "operationId": "revoke_agent_token_api_observe_agents__agent_id__tokens__token_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "title": "Token Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenRevoked"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Agent Token"
+      }
+    },
+    "/api/observe/push": {
+      "get": {
+        "description": "Report this install's push side (a spoke pushes to ``hub_url`` with its stored token).",
+        "operationId": "push_status_api_observe_push_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Push Status"
+      }
+    },
     "/api/observe/sync": {
       "post": {
-        "description": "Queue one links sync so the targets' scrape files, ``pve.yml`` and the alert rules follow settings now.\n\nOnly an install with Prometheus has scrape files to write; without it this is a conflict. A sync\nalready queued makes this one redundant, which is a 200 with ``queued`` false, not an error.",
+        "description": "Queue one links sync so the Observe stack's scrape files and alert rules follow settings now.\n\nOnly an install with Prometheus has scrape files to write; without it this is a conflict. A sync\nalready queued makes this one redundant, which is a 200 with ``queued`` false, not an error.",
         "operationId": "observe_sync_api_observe_sync_post",
         "responses": {
           "200": {
@@ -23078,160 +22866,6 @@
           }
         },
         "summary": "Observe Sync"
-      }
-    },
-    "/api/observe/targets": {
-      "get": {
-        "description": "List the configured targets in settings order, each with whether its credential is stored.",
-        "operationId": "observe_targets_api_observe_targets_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ObserveTargetRow"
-                  },
-                  "title": "Response Observe Targets Api Observe Targets Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Observe Targets"
-      }
-    },
-    "/api/observe/targets/{target_id}/secret": {
-      "delete": {
-        "description": "Remove one target's stored credential; deleting an absent one is not an error (``removed`` false).",
-        "operationId": "observe_target_secret_delete_api_observe_targets__target_id__secret_delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "target_id",
-            "required": true,
-            "schema": {
-              "title": "Target Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ObserveSecretDeleted"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Observe Target Secret Delete",
-        "x-sensitive": true
-      },
-      "put": {
-        "description": "Store one target's credential; the value is never returned.\n\nIt is written as ``observe-target-<id>`` (source ``operator``); a second call rotates it. A ``node``\ntarget with ``auth: none`` takes no credential, which is a conflict.",
-        "operationId": "observe_target_secret_set_api_observe_targets__target_id__secret_put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "target_id",
-            "required": true,
-            "schema": {
-              "title": "Target Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ObserveSecretIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ObserveSecretStored"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Observe Target Secret Set",
-        "x-sensitive": true
-      }
-    },
-    "/api/observe/targets/{target_id}/test": {
-      "post": {
-        "description": "Check one target: build its scrape configuration offline, then probe it once from this host.\n\n``node``: GET ``<scheme>://<address><metrics_path>`` with its credential. ``pve``: GET\n``https://<address>/api2/json/version`` with ``Authorization: PVEAPIToken=<user>!<id>=<value>``.\nNo redirect is followed, the read is bounded and the answer never carries the credential. One check per\ntarget runs at a time: a second one while the first is in flight is a 409 at once, never a queued wait. A\nprobe thread that outlives its deadline keeps the slot until it ends, so timed-out checks never pile up.",
-        "operationId": "observe_target_test_api_observe_targets__target_id__test_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "target_id",
-            "required": true,
-            "schema": {
-              "title": "Target Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ObserveTestResult"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Observe Target Test",
-        "x-sensitive": true
       }
     },
     "/api/packs": {
