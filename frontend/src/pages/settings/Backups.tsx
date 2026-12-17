@@ -147,6 +147,8 @@ function PolicyForm({ p, onChanged }: { p: Policy; onChanged: () => void }) {
       onChanged()
     })
   const why = p.read_only_reasons
+  // The switch has its own route (and its own panel), so the server says where to go, not that the field is locked.
+  const encryptHelp = p.own_route.encrypt ?? why.encrypt
   return (
     <Panel title="Policy">
       <form onSubmit={(e) => { e.preventDefault(); void save() }}>
@@ -156,7 +158,7 @@ function PolicyForm({ p, onChanged }: { p: Policy; onChanged: () => void }) {
         ))}
         <div className="field">
           <Toggle label="Encrypt backups" checked={v.encrypt} disabled readOnly />
-          {why.encrypt && <p className="field-help">{why.encrypt}</p>}
+          {encryptHelp && <p className="field-help">{encryptHelp}</p>}
         </div>
         {error && <p role="alert">{error}</p>}
         <div className="actions row">

@@ -16,6 +16,7 @@ const paths = (mounts: Mounts = {}): Paths => ({
   values: { config_root: '/srv/hull/config', data_root: '/srv/hull/data', backup_target: null, mounts },
   read_only: [],
   read_only_reasons: {},
+  own_route: {},
 })
 
 function open(mounts: Mounts = {}) {

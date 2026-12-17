@@ -20,6 +20,7 @@ const net = (over = {}) => res({
     extra_networks: [], trusted_proxy_cidrs: ['10.30.0.0/24', '2001:db8:30::/64'], ...over,
   },
   read_only: ['name', 'v4_subnet', 'v6_mode', 'v6_subnet', 'trusted_proxy_cidrs'],
+  own_route: {},
   read_only_reasons: { name: FIXED, v4_subnet: FIXED, v6_mode: FIXED, v6_subnet: FIXED, trusted_proxy_cidrs: 'Worked out from the subnets.' },
 })
 const extra = (over = {}) => ({

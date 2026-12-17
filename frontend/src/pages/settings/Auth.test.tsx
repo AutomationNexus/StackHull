@@ -10,7 +10,7 @@ import { Auth, PASSWORD_ONLY_NOTE } from './Auth'
 beforeEach(() => { document.cookie = 'hull_csrf=tok' })
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
-const group = (values: object, reasons = {}) => res({ values, read_only: Object.keys(reasons), read_only_reasons: reasons })
+const group = (values: object, reasons = {}) => res({ values, read_only: Object.keys(reasons), read_only_reasons: reasons, own_route: {} })
 const totp = (enabled = false) =>
   res({ enabled, enrolled_at: enabled ? '2026-10-01T00:00:00Z' : null, recovery_codes_left: enabled ? 10 : 0 })
 const routes = (domain: string | null, rest = {}) => ({

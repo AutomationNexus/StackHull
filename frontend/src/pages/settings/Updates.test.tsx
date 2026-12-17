@@ -19,7 +19,7 @@ const row = (over = {}) => ({
 })
 const policy = (reasons = {}) => res({
   values: { schedule: '6h', window: null, health_timeout: null, notify_only_default: false },
-  read_only: Object.keys(reasons), read_only_reasons: reasons,
+  read_only: Object.keys(reasons), read_only_reasons: reasons, own_route: {},
 })
 const routes = (rows: object[], rest = {}) => ({
   'GET /api/settings/updates': policy(), 'GET /api/updates': res(rows),

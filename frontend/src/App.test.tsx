@@ -126,10 +126,10 @@ test('a routed page loads behind the fallback, inside the shell, then shows its 
     'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: null }),
     ...dashboard,
     'GET /api/settings/paths': res({
-      values: { config_root: '/srv/hull/config', data_root: '/srv/hull/data', backup_target: null }, read_only: [], read_only_reasons: {},
+      values: { config_root: '/srv/hull/config', data_root: '/srv/hull/data', backup_target: null }, read_only: [], read_only_reasons: {}, own_route: {},
     }),
     'GET /api/settings/media': res({
-      values: { puid: 911, pgid: 911, umask: '002', categories: [], libraries: [] }, read_only: [], read_only_reasons: {},
+      values: { puid: 911, pgid: 911, umask: '002', categories: [], libraries: [] }, read_only: [], read_only_reasons: {}, own_route: {},
     }),
   })
   mount('/settings/storage')

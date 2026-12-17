@@ -183,7 +183,7 @@ test('a stale VPN namespace shows a notice with a restart that starts a job', as
 })
 
 const authSettings = (shell_enabled: boolean) => res({
-  values: { session_ttl: 1, session_idle: 1, reauth_window: 300, shell_enabled }, read_only: [], read_only_reasons: {},
+  values: { session_ttl: 1, session_idle: 1, reauth_window: 300, shell_enabled }, read_only: [], read_only_reasons: {}, own_route: {},
 })
 
 test('the Shell tab is absent while the toggle is off and present while it is on', async () => {
