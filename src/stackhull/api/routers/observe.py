@@ -61,8 +61,11 @@ PROBE_CHUNK = 8 * 1024  # one read of the answer; the deadline is checked betwee
 _clock = time.monotonic  # a seam for the tests
 PVE_VERSION_PATH = "/api2/json/version"
 _VERSION = re.compile(r"[A-Za-z0-9.+~-]{1,32}")  # a PVE version as the target reports it, or nothing
-_probing: set[str] = set()  # the target ids with a check in flight: one at a time per target
+# the target ids with a check in flight, one at a time per target: None while the route runs, then the probe's
+# worker thread while that outlives a passed deadline (it may still be in a name lookup or a connect)
+_probing: dict[str, threading.Thread | None] = {}
 _probing_lock = threading.Lock()  # guards ``_probing`` only; never held while a probe runs
+_straggler = threading.local()  # ``worker``: the probe thread this request thread left running at its deadline
 PROBE_BUSY = "a check of this target is already running; wait for it to finish"
 
 
@@ -363,13 +366,15 @@ def _http_get(url: str, headers: dict[str, str], verify: bool) -> tuple[int, byt
 
     No proxy from the environment is used (``ProxyHandler({})``: the credential goes to the target, never to a
     proxy) and no redirect is followed. The connection goes only to an address the name resolved to that is not
-    loopback, link-local, unspecified or multicast (``_pinned_connection``). An HTTP error status is returned, not raised; anything else that fails
-    raises, a passed deadline as ``TimeoutError``. The credential only ever travels in ``headers``, so no
-    exception message can carry it.
+    loopback, link-local, unspecified or multicast (``_pinned_connection``). An HTTP error status is returned,
+    not raised; anything else that fails raises, a passed deadline as ``TimeoutError``. The credential only ever
+    travels in ``headers``, so no exception message can carry it.
 
     The request runs in a daemon thread joined with what is left of the deadline: a socket timeout bounds one
     read only, so a target that sends its status line or headers a byte at a time would otherwise hold the probe
-    as long as it likes. When the deadline passes first, the probe's sockets are closed and ``TimeoutError`` raised.
+    as long as it likes. When the deadline passes first, the probe's sockets are closed and ``TimeoutError`` raised;
+    a worker still blocked where closing a socket cannot reach (the system resolver) is left in
+    ``_straggler.worker`` so the route keeps the target's slot until it ends.
     """
     end = _clock() + PROBE_DEADLINE_S
     conns: list[Any] = []
@@ -395,6 +400,7 @@ def _http_get(url: str, headers: dict[str, str], verify: bool) -> tuple[int, byt
     worker.join(max(0.0, end - _clock()))
     if worker.is_alive():
         _abort(conns)
+        _straggler.worker = worker
         raise TimeoutError("the probe deadline passed")
     if "error" in box:
         raise box["error"]
@@ -489,18 +495,26 @@ def observe_target_test(target_id: str, rt: Runtime) -> ObserveTestResult:
     ``node``: GET ``<scheme>://<address><metrics_path>`` with its credential. ``pve``: GET
     ``https://<address>/api2/json/version`` with ``Authorization: PVEAPIToken=<user>!<id>=<value>``.
     No redirect is followed, the read is bounded and the answer never carries the credential. One check per
-    target runs at a time: a second one while the first is in flight is a 409 at once, never a queued wait.
+    target runs at a time: a second one while the first is in flight is a 409 at once, never a queued wait. A
+    probe thread that outlives its deadline keeps the slot until it ends, so timed-out checks never pile up.
     """
     target = _target(rt, target_id)
     with _probing_lock:
         if target.id in _probing:
-            raise ApiError(ErrorCode.CONFLICT, PROBE_BUSY)
-        _probing.add(target.id)
+            holder = _probing[target.id]
+            if holder is None or holder.is_alive():
+                raise ApiError(ErrorCode.CONFLICT, PROBE_BUSY)
+        _probing[target.id] = None
+    _straggler.worker = None
     try:
         return _check(rt, target)
     finally:
+        worker, _straggler.worker = getattr(_straggler, "worker", None), None
         with _probing_lock:
-            _probing.discard(target.id)
+            if worker is not None and worker.is_alive():
+                _probing[target.id] = worker  # freed by the next check that finds it ended
+            else:
+                _probing.pop(target.id, None)
 
 
 def _check(rt: Any, target: Any) -> ObserveTestResult:

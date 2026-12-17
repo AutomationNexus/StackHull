@@ -7,7 +7,7 @@ import { renderAt } from '../../test/render'
 import { Observe } from './Observe'
 
 beforeEach(() => { document.cookie = 'hull_csrf=tok' })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => { vi.unstubAllGlobals(); configureClient({ onUnauthorized: () => {}, requestReauth: async () => false }) })
 
 type T = Record<string, unknown>
 

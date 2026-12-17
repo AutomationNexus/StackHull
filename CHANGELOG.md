@@ -25,7 +25,8 @@ All notable changes to StackHull are documented here. The format follows
 ### Changed
 
 - Only one check of an observe target runs at a time: a second check of the same target while one is in flight
-  is answered at once with 409 (conflict) instead of starting another probe.
+  is answered at once with 409 (conflict) instead of starting another probe. A check that hit its deadline while
+  its probe was still blocked (for example in a name lookup) keeps the target busy until that probe ends.
 - A node observe target that sends a basic or bearer credential over plain `http` is still accepted, but now
   warned about: `hull observe target add` and `list` print a warning, `GET /api/observe/targets` carries
   `credential_over_http`, and the panel shows a short warning on the target.

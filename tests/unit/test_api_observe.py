@@ -337,9 +337,12 @@ def test_a_status_line_sent_a_byte_at_a_time_stops_at_the_overall_deadline(monke
     threading.Thread(target=drip, daemon=True).start()
     started = time.monotonic()
     try:
+        obs_router._straggler.worker = None
         with pytest.raises(TimeoutError):
             obs_router._http_get(f"http://127.0.0.1:{server.getsockname()[1]}/metrics", {}, True)
         assert time.monotonic() - started < 3.0
+        assert isinstance(obs_router._straggler.worker, threading.Thread)  # handed to the route's slot
+        obs_router._straggler.worker = None
     finally:
         stop.set()
         server.close()
@@ -537,4 +540,30 @@ def test_a_failed_check_frees_its_slot(api, monkeypatch):
 
     monkeypatch.setattr(obs_router, "_http_get", boom)
     assert api.client().post("/api/observe/targets/nas/test").status_code == 500
-    assert obs_router._probing == set()
+    assert obs_router._probing == {}
+
+
+def test_a_probe_thread_that_outlives_its_deadline_keeps_the_slot_until_it_ends(api, monkeypatch):
+    """A timed-out probe still blocked in a lookup is not stacked on by more checks of the same target."""
+    _targets(api, NODE)
+    release = threading.Event()
+
+    def stuck(url, headers, verify):
+        worker = threading.Thread(target=release.wait, args=(10,), daemon=True)
+        worker.start()
+        obs_router._straggler.worker = worker  # what ``_http_get`` leaves when its deadline passes first
+        raise TimeoutError("the probe deadline passed")
+
+    monkeypatch.setattr(obs_router, "_http_get", stuck)
+    first = api.client().post("/api/observe/targets/nas/test")
+    assert first.status_code == 200 and first.json()["ok"] is False
+    held = obs_router._probing["nas"]
+    try:
+        r = api.client().post("/api/observe/targets/nas/test")
+        assert (r.status_code, r.json()["message"]) == (409, obs_router.PROBE_BUSY)
+    finally:
+        release.set()
+        held.join(10)
+    _fake_get(monkeypatch)
+    assert api.client().post("/api/observe/targets/nas/test").json()["ok"] is True
+    assert obs_router._probing == {}
