@@ -144,8 +144,15 @@ export const STATUS_CHIP: Record<Shown, { tone: ChipTone; text: string }> = {
   unknown: { tone: 'warn', text: 'status unknown' },
 }
 
-/** The status to show: the server's, or `unknown` when the list behind it could not be refreshed. */
-export const shownStatus = (row: AgentRow, known: boolean): Shown => (known ? row.status : 'unknown')
+/**
+ * The status to show: the server's, or `unknown` when the list behind it could not be refreshed. An agent that was
+ * switched off is the exception: that is a setting, not a measurement, so a list that cannot vouch for the pushes
+ * still says it is disabled, and keeps its neutral look instead of turning into a warning.
+ */
+export const shownStatus = (row: AgentRow, known: boolean): Shown => {
+  if (known) return row.status
+  return row.status === 'disabled' || row.agent.expected === false ? 'disabled' : 'unknown'
+}
 
 /** A health chip: `sr` is what a screen reader hears in place of a text that is only a dash. */
 export type HealthChip = { tone: ChipTone; text: string; sr?: string }
@@ -156,8 +163,9 @@ export type HealthChip = { tone: ChipTone; text: string; sr?: string }
  * An agent that is not pushing has no health to report: its status chip already says why, so health is a dash.
  */
 export function healthChip(row: AgentRow, known: boolean): HealthChip {
-  if (!known) return { tone: 'warn', text: 'health unknown' }
-  if (row.status !== 'ok') return { tone: undefined, text: DASH, sr: 'no health to report while it is not pushing' }
+  const status = shownStatus(row, known)
+  if (status === 'unknown') return { tone: 'warn', text: 'health unknown' }
+  if (status !== 'ok') return { tone: undefined, text: DASH, sr: 'no health to report while it is not pushing' }
   if (row.healthy) return { tone: 'ok', text: 'healthy' }
   const unhealthy = row.facts?.apps_unhealthy
   if (unhealthy != null && unhealthy > 0) return { tone: 'fail', text: `${unhealthy} unhealthy` }

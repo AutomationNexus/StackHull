@@ -440,6 +440,23 @@ test('when the agent list cannot be refreshed, the last list stays but its statu
   expect(screen.getByRole('alert')).toHaveTextContent(/boom.*last one received/)
 })
 
+test('a disabled agent keeps its neutral look when the list cannot be refreshed, and the others read unknown', async () => {
+  let calls = 0
+  const off = row(agent({ id: 'off', name: 'Off', expected: false }), { status: 'disabled', healthy: false, live_count: 1 })
+  open([], {
+    [AGENTS]: (() => (++calls === 1 ? res([row(agent()), off]) : res({ code: 'internal', message: 'boom' }, 500))) as never,
+    'DELETE /api/observe/agents/off': res({ id: 'off', removed: true, revoked_count: 1 }),
+  })
+  expect(await screen.findByText('pushing')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Remove Off' })) // the list is read again after it, and fails
+  await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirm remove' }))
+  expect(await screen.findByText('status unknown')).toBeInTheDocument()
+  const items = within(screen.getByRole('list', { name: 'Observe agents' })).getAllByRole('listitem')
+  expect(within(items[0]).getByText('status unknown')).toBeInTheDocument()
+  expect(within(items[1]).getByText('disabled')).toBeInTheDocument()
+  expect(within(items[1]).queryByText('status unknown')).not.toBeInTheDocument()
+})
+
 test('a host that is not a hub cannot add agents, and says how', async () => {
   open([], {}, 'off')
   expect(await screen.findByText(/Only a hub registers agents or mints push tokens/)).toBeInTheDocument()

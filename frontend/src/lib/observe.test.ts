@@ -114,13 +114,25 @@ test('each server status has one chip, and only pushing is green', () => {
 })
 
 test('the status shown is the server\u2019s, and unknown when the list could not be refreshed', () => {
-  for (const status of ['ok', 'stale', 'waiting', 'no-token', 'disabled'] as const) {
+  for (const status of ['ok', 'stale', 'waiting', 'no-token'] as const) {
     expect(shownStatus(row({ status }), true)).toBe(status)
     expect(shownStatus(row({ status }), false)).toBe('unknown')
   }
+  expect(shownStatus(row({ status: 'disabled' }), true)).toBe('disabled')
   // nothing but the server's status decides: a recent push or a stored error changes nothing here
   expect(shownStatus(row({ status: 'disabled', last_push_at: new Date().toISOString() }), true)).toBe('disabled')
   expect(shownStatus(row({ status: 'no-token', live_count: 0, last_push_at: new Date().toISOString() }), true)).toBe('no-token')
+})
+
+test('a disabled agent keeps its neutral look when the list could not be refreshed: that is a setting, not a measurement', () => {
+  const off = row({ status: 'disabled', agent: { id: 'a', name: 'A', kind: 'node', site: 's', expected: false } })
+  expect(shownStatus(off, false)).toBe('disabled')
+  expect(STATUS_CHIP[shownStatus(off, false)].tone).toBeUndefined()
+  // switched off in the list that is still on screen, whatever it last measured
+  expect(shownStatus(row({ status: 'ok', agent: { id: 'a', name: 'A', kind: 'node', site: 's', expected: false } }), false)).toBe('disabled')
+  expect(healthChip(off, false)).toMatchObject({ tone: undefined, text: '—' })
+  // an expected agent has no such setting to fall back on
+  expect(shownStatus(row({ status: 'ok' }), false)).toBe('unknown')
 })
 
 test('health is green only when the server says healthy, and never a guess', () => {

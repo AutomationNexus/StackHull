@@ -142,6 +142,25 @@ test('the list is read again every 30 s, and a failed read turns every status to
   expect(screen.getByText('Node B')).toBeInTheDocument() // the last list stays, its names and times with it
 })
 
+test('a disabled site keeps its neutral look when the list cannot be refreshed, and the others read unknown', async () => {
+  let calls = 0
+  stubFetch({
+    [AGENTS]: (() => (++calls === 1
+      ? res([row(), row({ id: 'off', name: 'Off', expected: false, status: 'disabled', healthy: false, facts: null })])
+      : res({ code: 'internal', message: 'boom' }, 500))) as never,
+    'GET /api/settings/observe': settings, 'GET /api/observe/push': push(true),
+  })
+  renderAt(<Fleet />, '/fleet')
+  expect(await screen.findByText('pushing')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  expect(await screen.findByText('status unknown')).toBeInTheDocument()
+  const off = within(screen.getByText('Off').closest('tr')!)
+  expect(off.getByText('disabled')).toBeInTheDocument()
+  expect(off.getByText('Disabled: listed, never alerted on.')).toBeInTheDocument()
+  expect(off.queryByText('status unknown')).not.toBeInTheDocument()
+  expect(within(screen.getByText('Node B').closest('tr')!).getByText('status unknown')).toBeInTheDocument()
+})
+
 test('Refresh reads again and a good answer clears the unknown state', async () => {
   let calls = 0
   stubFetch({
