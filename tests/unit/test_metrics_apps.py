@@ -198,3 +198,25 @@ def test_receipt_series_stay_distinct_after_the_hubs_own_push_is_stamped(api):
     assert len(set(seen)) == len(seen) == 2 * len(AGENTS)
     agents = {dict(s)["observe_agent"] for s in seen}
     assert agents == {"pve-a", "branch"} and {dict(s)["agent"] for s in seen} == {"hub"}
+
+
+def test_a_failed_receipt_write_keeps_the_batch_for_the_next_try(api, monkeypatch):
+    from stackhull.api.routers import observe_ingest
+    from stackhull.observe import state
+
+    _hub(api)
+    monkeypatch.setattr(observe_ingest, "_flushed_at", 1e18)
+    observe_ingest._receipt(api.rt, state.Push("pve-a", "2027-01-15T08:00:00Z", 1, 1))
+    real = state.flush
+
+    def broken(db, pushes):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(state, "flush", broken)
+    with pytest.raises(RuntimeError):
+        observe_ingest.flush_receipts(api.rt)
+    assert observe_ingest._flushed_at == 1e18  # the write time did not move
+    observe_ingest._flush_due(api.rt)  # the schedule logs and keeps it again
+    monkeypatch.setattr(state, "flush", real)
+    assert observe_ingest.flush_receipts(api.rt) == 1
+    assert state.get(api.rt.db, "pve-a").last_push_at == "2027-01-15T08:00:00Z"

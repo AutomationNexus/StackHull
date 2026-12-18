@@ -157,12 +157,27 @@ def register_schedule(scheduler: Any) -> None:
 
 
 def flush_receipts(rt: Any) -> int:
-    """Write every kept receipt now (shutdown, tests); return how many agents' rows were written."""
+    """Write every kept receipt now (shutdown, the schedule, tests); return how many agents' rows were written.
+
+    A failed write puts the batch back (a newer receipt of the same agent kept meanwhile wins) and raises; the write
+    time only moves on success, so the next push or schedule run tries again.
+    """
     global _flushed_at
     with _lock:
-        batch, _flushed_at = list(_receipts.values()), time.monotonic()
+        batch = list(_receipts.values())
         _receipts.clear()
-    return state.flush(rt.db, batch) if batch else 0
+    if not batch:
+        return 0
+    try:
+        written = state.flush(rt.db, batch)
+    except Exception:
+        with _lock:
+            for p in batch:
+                _receipts.setdefault(p.agent_id, p)
+        raise
+    with _lock:
+        _flushed_at = time.monotonic()
+    return written
 
 
 def _authenticate(rt: Any, request: Request, app_id: str) -> _Agent:
