@@ -93,3 +93,48 @@ def after_rotation(rt: Any, app_id: str, name: str) -> None:
     """After ``secret.rotate`` stored a new value: re-render the edge when it was this login's password."""
     if (app_id, name) == (APP, SECRET):
         prometheus_login.request_edge(rt)
+
+
+ALLOY_APP = "alloy"
+LOCK_WAIT_S = 5.0
+
+
+def before_up(jctx: Any, app_id: str, name: str, value: str) -> bool:
+    """While a rotation (or its restore) has Loki stopped: give Alloy the password the gateway is about to ask for.
+
+    Alloy retries a push that cannot connect but drops one the gateway answers with 401. Writing its credential
+    file while Loki is down, before the gateway starts with the new hash, means its pushes wait for Loki instead of
+    being refused with the old password; the links sync after the store then finds the same bytes. Only an existing
+    ``loki-login.cred`` (Alloy linked to this Loki with its login) is rewritten. Best effort: a busy lock or any
+    error leaves the file to that links sync, as before. Returns whether the file was written; never logs a value.
+    """
+    if (app_id, name) != (APP, SECRET):
+        return False
+    from stackhull.core import locks
+    from stackhull.lifecycle import records
+    from stackhull.lifecycle.hookctx import build_context  # hookctx imports the link tree
+
+    rt = jctx.runtime
+    try:
+        if ALLOY_APP not in records.installed_apps(rt.db):
+            return False
+        lock = f"app:{ALLOY_APP}"
+        with locks.acquire(lock, timeout=LOCK_WAIT_S, owner="secret.rotate", paths=rt.paths) \
+                if lock not in locks.held() else _held():  # fmt: skip
+            ctx = build_context(jctx, ALLOY_APP, mode="reconcile")
+            ctx.arm(30.0)
+            try:
+                if ctx.files.read("stack", CRED_FILE) is None:
+                    return False
+                return bool(ctx.files.write("stack", CRED_FILE, value, secret=True))
+            finally:
+                ctx.revoke()
+    except Exception as exc:  # the links sync after the store writes it; the message never carries the value
+        log.warning("loki login: alloy's copy left for the links sync (%s)", type(exc).__name__)
+        return False
+
+
+def _held() -> Any:
+    from contextlib import nullcontext
+
+    return nullcontext()

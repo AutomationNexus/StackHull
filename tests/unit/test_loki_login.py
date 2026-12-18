@@ -157,3 +157,51 @@ def test_no_rendered_bundle_file_but_the_gateway_file_reads_a_secret() -> None:
         body = src.read_text(encoding="utf-8")
         assert "log." not in body or "reveal()" not in "".join(
             line for line in body.splitlines() if "log." in line), src.name  # fmt: skip
+
+
+def _fake_alloy(monkeypatch, cred: bytes | None):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from stackhull.core import locks
+    from stackhull.lifecycle import hookctx, records
+
+    files = {"loki-login.cred": cred} if cred is not None else {}
+    writes: list[tuple[str, bool]] = []
+
+    def write(root, rel, data, *, secret=False):
+        writes.append((rel, secret))
+        changed = files.get(rel) != data.encode()
+        files[rel] = data.encode()
+        return changed
+
+    ctx = SimpleNamespace(arm=lambda s: None, revoke=lambda: None,
+                          files=SimpleNamespace(read=lambda root, rel: files.get(rel), write=write))
+    monkeypatch.setattr(records, "installed_apps", lambda db: {"loki", "alloy"})
+    monkeypatch.setattr(locks, "acquire", lambda *a, **k: nullcontext())
+    monkeypatch.setattr(hookctx, "build_context", lambda jctx, app, **k: ctx)
+    return SimpleNamespace(runtime=SimpleNamespace(db=None, paths=None)), files, writes
+
+
+def test_a_rotation_gives_alloy_the_new_password_before_loki_starts(monkeypatch) -> None:
+    jctx, files, writes = _fake_alloy(monkeypatch, b"old-value")
+    assert loki_login.before_up(jctx, "loki", "web_password", "new-value") is True
+    assert files["loki-login.cred"] == b"new-value" and writes == [("loki-login.cred", True)]
+    assert loki_login.before_up(jctx, "loki", "web_password", "new-value") is False  # same bytes
+
+
+def test_only_the_loki_login_and_an_existing_alloy_copy_are_written(monkeypatch) -> None:
+    jctx, files, writes = _fake_alloy(monkeypatch, None)
+    assert loki_login.before_up(jctx, "loki", "web_password", "new-value") is False  # Alloy has no login copy
+    assert loki_login.before_up(jctx, "prometheus", "web_password", "new-value") is False
+    assert loki_login.before_up(jctx, "loki", "web_password_hash", "x") is False
+    assert writes == [] and files == {}
+
+
+def test_a_failure_leaves_alloy_to_the_links_sync_and_never_logs_the_value(monkeypatch, caplog) -> None:
+    from stackhull.lifecycle import hookctx
+
+    jctx, _files, _writes = _fake_alloy(monkeypatch, b"old-value")
+    monkeypatch.setattr(hookctx, "build_context", lambda *a, **k: (_ for _ in ()).throw(OSError("boom")))
+    assert loki_login.before_up(jctx, "loki", "web_password", "secret-new-value") is False
+    assert "secret-new-value" not in caplog.text

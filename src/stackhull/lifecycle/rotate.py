@@ -354,6 +354,9 @@ def rotate_secret(ctx: JobContext, app_id: str, name: str, token: str | None = N
         raise LifecycleError(str(exc)) from None
     stop_app(ctx, app_id, keep_intent=True)  # the job starts it again itself: the operator's intent stays as it was
     rot = _progress(stopped=True)
+    from stackhull.observe import loki_login  # clients that drop a refused push learn the value before the app does
+
+    loki_login.before_up(ctx, app_id, name, new)
     try:
         overlay, dep_id = _apply(ctx, m, name, new, plan, hook=hook, state=rot)
     except BaseException as exc:
@@ -371,6 +374,7 @@ def rotate_secret(ctx: JobContext, app_id: str, name: str, token: str | None = N
             # A harvest hook writes into the app's own config, which a running app may save over: stop it first.
             stop_app(shielded, app_id, keep_intent=True)
             back["stopped"] = True
+            loki_login.before_up(shielded, app_id, name, old)
             # the rotate hook runs again (with the old value) only where it wrote the new one
             _apply(shielded, m, name, old, plan, hook="hook" in rot["placed"], state=back)
         except Exception as fail:
