@@ -30,6 +30,7 @@ METRICS_PATH = "/api/v1/write"
 LOGS_PATH = "/loki/api/v1/push"
 TIMEOUT_S = 10.0
 ADDRESS_TTL_S = 30.0
+LOGIN_REFUSED = frozenset({401, 403})  # the store refused this hub's own login: the agent retries (``SinkLogin``)
 REFUSED = frozenset({400, 413, 422})  # the store judged the data itself bad: the agent drops the batch
 ANSWER_MAX = 64 * 1024  # an answer is only read so the connection ends cleanly; its text is never kept
 
@@ -48,13 +49,22 @@ class SinkMissing(Exception):
 class SinkFailed(Exception):
     """The store could not be reached or answered anything but 2xx, 400, 413, 422 or 429 (HTTP 502, retryable).
 
-    A 401/403/404/405 means the store is not the receiver this hub expects (Prometheus without its remote-write
+    A 404/405 means the store is not the receiver this hub expects (Prometheus without its remote-write
     receiver answers 404, for one), not that the agent's data is bad, so the agent keeps the batch and retries.
     """
 
 
 class SinkRefused(SinkFailed):
     """The store refused the data itself: 400, 413 or 422 (HTTP 400 to the agent, so it drops that batch)."""
+
+
+class SinkLogin(SinkFailed):
+    """The store refused this hub's own login: 401 or 403 (HTTP 503 with ``Retry-After`` to the agent, which retries).
+
+    The stored login is read on every push, so this is a rotation's short window (the store already runs the new
+    password, the store of secrets does not hold it yet) or a store rendered without the login this hub sends;
+    either way the agent's data is fine and it keeps the batch. The message holds the status only.
+    """
 
 
 class SinkBusy(SinkFailed):
@@ -149,6 +159,8 @@ def _forward(rt: Any, app_id: str, path: str, headers: dict[str, str], body: byt
         raise SinkBusy(f"{app_id} answered 429")
     if status in REFUSED:
         raise SinkRefused(f"{app_id} refused the data ({status})")
+    if status in LOGIN_REFUSED:
+        raise SinkLogin(f"{app_id} refused this hub's login ({status})")
     raise SinkFailed(f"{app_id} answered {status}")
 
 
@@ -188,5 +200,5 @@ def forward_logs(rt: Any, payload: dict[str, Any]) -> None:
     _forward(rt, LOKI, LOGS_PATH, {**LOGS_HEADERS, **_logs_login(rt)}, body)
 
 
-__all__ = ["INGEST_APPS", "LOGS_PATH", "METRICS_PATH", "SinkBusy", "SinkFailed", "SinkMissing", "SinkRefused",
+__all__ = ["INGEST_APPS", "LOGS_PATH", "METRICS_PATH", "SinkBusy", "SinkFailed", "SinkLogin", "SinkMissing", "SinkRefused",
            "forget_addresses", "forward_logs", "forward_metrics", "metrics_login", "missing", "store_base"]
