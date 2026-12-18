@@ -139,3 +139,25 @@ def test_auth_reads_only_the_header(db):
     import inspect
 
     assert list(inspect.signature(auth.resolve).parameters) == ["db", "header", "known_agents"]
+
+
+def test_a_read_racing_a_revoke_is_used_once_but_never_cached(monkeypatch):
+    """A revoke that commits while a read is in flight clears the cache; the stale read must not be put back."""
+    from types import SimpleNamespace
+
+    from stackhull.observe import tokens as tk
+
+    db = SimpleNamespace(path="race.db")
+    reads = iter([[("old-digest", "pve-a")], []])  # before the revoke, then after it
+
+    def read(_db):
+        rows = next(reads)
+        if rows:  # the revoke lands while this first read is in flight
+            tk.forget_cached()
+        return rows
+
+    tk.forget_cached()
+    monkeypatch.setattr(tk, "live_digests", read)
+    assert tk.cached_live_digests(db) == [("old-digest", "pve-a")]  # this request saw the pre-revoke table
+    assert tk.cached_live_digests(db) == []  # the next one reads again instead of reusing the stale rows
+    tk.forget_cached()

@@ -133,12 +133,15 @@ LIVE_TTL_S = 2.0  # how long the ingest reuses one read of the live digests (``c
 _clock = time.monotonic
 _cache_lock = threading.Lock()
 _cache: dict[str, tuple[float, list[tuple[str, str]]]] = {}  # database path -> (read at, live digests)
+_generation = 0  # bumped by ``forget_cached``: a read that started before a bump is not cached
 
 
 def forget_cached() -> None:
     """Drop the ingest's cached read: a mint or revoke in this process counts at the next request."""
+    global _generation
     with _cache_lock:
         _cache.clear()
+        _generation += 1
 
 
 def cached_live_digests(db: Database) -> list[tuple[str, str]]:
@@ -153,9 +156,11 @@ def cached_live_digests(db: Database) -> list[tuple[str, str]]:
         hit = _cache.get(key)
         if hit is not None and 0 <= now - hit[0] < LIVE_TTL_S:
             return hit[1]
+        seen = _generation
     rows = live_digests(db)
     with _cache_lock:
-        _cache[key] = (now, rows)
+        if _generation == seen:  # a mint or revoke cleared the cache during the read: it may predate that write
+            _cache[key] = (now, rows)
     return rows
 
 
