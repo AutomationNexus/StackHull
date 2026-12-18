@@ -299,3 +299,10 @@ def test_an_upgraded_store_without_its_login_keeps_its_old_config_until_the_logi
     assert env.stack("prometheus", retention.PROMETHEUS_FILE).read_text(encoding="utf-8") == \
         retention.prometheus_config(30)
     assert env.count("loki") == 1 and env.count("prometheus") == 1
+
+
+def test_prometheus_scrapes_a_loki_rendered_before_its_login_without_asking_to_save_one(env):
+    env.rt.secrets.delete("loki.web_password")  # a 1.x Loki: no gateway, no login yet, nothing for the operator to save
+    sync(env.ctx())
+    assert env.stack("prometheus", obs.scrape_file("loki")).is_file()
+    assert not env.stack("prometheus", obs.cred_file("loki")).exists()
