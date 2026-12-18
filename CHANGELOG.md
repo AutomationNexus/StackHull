@@ -6,6 +6,66 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0] - Unreleased
+
+Observe is now push-based. Grafana Alloy agents on each Proxmox host and each StackHull site send metrics
+(Prometheus `remote_write`) and logs (Loki push) over HTTPS to an ingest host on the hub. See
+[docs/observe-agents.md](docs/observe-agents.md) and [docs/federation.md](docs/federation.md).
+
+### Added
+
+- `hull observe agent add|list|show|rm|config|bundle` and `hull observe agent token mint|list|revoke`. Each agent
+  has its own tokens, minted on the hub and shown once (the hub keeps a SHA-256 digest only); the hub stamps the
+  `agent` and `site` labels itself. A Settings, Observe page in the panel manages agents and mints tokens.
+- Authenticated ingest routes, `POST /api/observe/ingest/metrics` and `/logs`, answered on the hosts in
+  `observe.ingest_hosts` (those hosts serve nothing else and need no StackHull sign-in); the token is checked
+  before the body is read, and requests are size-bounded.
+- Retention settings `observe.retention_metrics_days` and `observe.retention_logs_days` (hub defaults 90 days of
+  metrics and 30 of logs; other hosts 15 and 14), and `observe.agent_silent_s` (default 180).
+- StackHull-managed logins for Prometheus (basic auth) and Loki (a login gateway). Every StackHull client is
+  configured with them, and the edge adds the Prometheus login behind the StackHull sign-in.
+- The Fleet view reads from pushes: states `ok`, `stale`, `waiting`, `no-token` and `disabled`; a stale or
+  never-seen site shows no facts. Per-app container figures are exported on `/api/metrics`.
+- Grafana: a `severity` label on every alert rule, a notification policy provisioned by StackHull (critical goes
+  to ntfy and email at once; warning goes to email, repeated every 12 hours), and new rules (agent silent, probe
+  failed, certificate expiry, backup failed, overdue or uncovered, ZFS pool degraded, SMART failing) and six
+  dashboards (estate, Proxmox, hosts, containers, probes and certificates, storage and backups).
+- Agents run blackbox probes (HTTP, TCP, ICMP) and a node agent can ship a Proxmox backup-status script.
+
+### Removed
+
+- Pull federation: the spoke routes `/api/federation/*`, the hub's fetch, the log cursors and the
+  `hull federation site|logs|token` commands. `hull federation status` and `role` remain.
+- `observe.targets`, `observe.scrape_interval_s`, `hull observe target` and the matching routes.
+- The `pve-exporter` app and the `hull-pve` network.
+
+### Upgrading from 1.x
+
+- **Upgrade the hub first.** Expect a short gap in the fleet view while the hub is on 2.0 and sites are still on
+  1.x: a site shows as waiting until it is upgraded and given a token.
+- **Automatic migration.** On first start the daemon turns each Proxmox target into a `node` agent and each
+  federation site into a `site` agent, all "waiting for first push" with no token, removes the old scrape files
+  and stored target and federation credentials, and restarts Prometheus once. A node-exporter target that cannot
+  be folded into an agent is reported by `hull doctor` (`observe.legacy`). Mint a token for each agent
+  (`hull observe agent token mint <id>`) and install the pushing side.
+- **Spoke token.** A spoke stores the token its hub minted as the secret `observe-push-token`. It is entered by
+  the CLI only; the setup wizard shows only whether it is stored.
+- **Grafana notification policy.** StackHull now owns Grafana's whole notification policy tree and replaces
+  your edits to it; set up routing through the notification channels instead. The ntfy topic changes with it, so
+  check which topic you are subscribed to under Settings, Notifications.
+- **Alert changes.** Target down now fires after 5 minutes and is critical. Muting the `ntfy-local` channel
+  (its enabled flag) also mutes Grafana's ntfy route.
+- **SMART is opt-in.** Nothing scrapes `smartctl_exporter` by default; add a generic scrape of `127.0.0.1:9633`
+  to the node agent to use it.
+- **Logins.** Prometheus and Loki now require logins. StackHull's own clients are configured automatically; any
+  client of your own must use the login (`hull credentials reveal`).
+- **Pinned Alloy.** Install the same Alloy version on each Proxmox host that the bundled Alloy app uses.
+- **Rolling back to 1.10.x (manual step).** Before rolling back, remove `loki.yml` and `prometheus.yml` from
+  `/var/lib/stackhull/stacks/<app>/.hook-files` (for Loki and for Prometheus), and redeploy Loki and Prometheus
+  after the rollback. The database schema is forward-only, so restore a backup or snapshot taken before the
+  upgrade.
+- **Known caveat.** A Loki password rotation can drop a few seconds of logs.
+
 ## [1.10.1] - 2026-12-17
 
 ### Security
