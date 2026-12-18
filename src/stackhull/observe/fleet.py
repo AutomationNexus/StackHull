@@ -28,6 +28,7 @@ import http.client
 import json
 import logging
 import math
+import threading
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -42,7 +43,8 @@ log = logging.getLogger(__name__)
 
 Status = Literal["ok", "stale", "waiting", "no-token", "disabled"]
 QUERY_PATH = "/api/v1/query"
-TIMEOUT_S = 3.0  # an API route waits on it: a slow Prometheus gives null facts, not a slow panel
+TIMEOUT_S = 3.0  # the whole query, connect to last byte: a slow Prometheus gives null facts, not a slow panel
+CACHE_S = 10.0  # an answer (or a failure) is reused this long
 ANSWER_MAX = 1024 * 1024
 TEXT_MAX = 64  # characters kept of a label value read back (a pushing site chooses its own version label)
 RECEIPT_AGENT_LABEL = "observe_agent"  # the agent a receipt series is about (``agent`` is the pusher's, stamped)
@@ -110,18 +112,38 @@ Getter = Callable[[str, dict[str, str], float], tuple[int, bytes]]
 
 
 def _get(url: str, headers: dict[str, str], timeout: float) -> tuple[int, bytes]:
-    """GET ``url`` over plain HTTP on the bridge; return the status and at most ``ANSWER_MAX`` bytes (no redirects)."""
+    """GET ``url`` over plain HTTP on the bridge; return the status and at most ``ANSWER_MAX + 1`` bytes.
+
+    ``timeout`` bounds the whole exchange, not each socket call: an answer that trickles in is cut off at the
+    deadline (``TimeoutError``). Redirects are never followed.
+    """
+    deadline = time.monotonic() + timeout
     u = urlsplit(url)
     conn = http.client.HTTPConnection(u.hostname, u.port, timeout=timeout)
     try:
         conn.request("GET", f"{u.path}?{u.query}", headers=headers)
         resp = conn.getresponse()
-        return int(resp.status), resp.read(ANSWER_MAX + 1)
+        chunks: list[bytes] = []
+        size = 0
+        while size <= ANSWER_MAX:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError("prometheus answer took too long")
+            if conn.sock is not None:
+                conn.sock.settimeout(left)
+            chunk = resp.read1(min(64 * 1024, ANSWER_MAX + 1 - size))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+        return int(resp.status), b"".join(chunks)
     finally:
         conn.close()
 
 
 _fetch: Getter = _get  # a seam for the tests
+_cache_lock = threading.Lock()
+_cached: tuple[float, list[dict[str, Any]] | None] | None = None  # (monotonic time, answer)
 
 
 def _query() -> str:
@@ -129,8 +151,31 @@ def _query() -> str:
     return f'{{__name__=~"{names}",agent!=""}}'
 
 
+def forget_cache() -> None:
+    """Drop the cached query answer (tests; a caller that must see Prometheus now)."""
+    global _cached
+    with _cache_lock:
+        _cached = None
+
+
 def query_facts(rt: Any) -> list[dict[str, Any]] | None:
-    """Return the raw instant-query result of the fact families, or ``None`` when Prometheus cannot answer."""
+    """Return the instant-query result of the fact families, or ``None`` when Prometheus cannot answer.
+
+    An answer, a failure included, is reused for ``CACHE_S``: the panel polls, and a dead Prometheus should cost one
+    ``TIMEOUT_S`` wait per window, not one per poll.
+    """
+    global _cached
+    now = time.monotonic()
+    with _cache_lock:
+        if _cached is not None and now - _cached[0] < CACHE_S:
+            return _cached[1]
+    result = _query_facts(rt)
+    with _cache_lock:
+        _cached = (time.monotonic(), result)
+    return result
+
+
+def _query_facts(rt: Any) -> list[dict[str, Any]] | None:
     try:
         if sinks.PROMETHEUS in sinks.missing(rt):
             return None
@@ -211,5 +256,5 @@ def statuses(rt: Any, agents: list[Any], *, with_facts: bool = True) -> dict[str
     return out
 
 
-__all__ = ["AgentStatus", "Facts", "Status", "facts_by_agent", "query_facts", "receipt_samples", "status_of",
+__all__ = ["AgentStatus", "Facts", "Status", "facts_by_agent", "forget_cache", "query_facts", "receipt_samples", "status_of",
            "statuses"]

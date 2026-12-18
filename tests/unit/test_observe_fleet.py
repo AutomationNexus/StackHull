@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -39,6 +41,13 @@ ANSWER = [
     _vec("hull_apps_total", "branch", 4),
     _vec("hull_apps_unhealthy", "branch", 1),
 ]
+
+
+@pytest.fixture(autouse=True)
+def _fresh_cache():
+    fleet.forget_cache()
+    yield
+    fleet.forget_cache()
 
 
 @pytest.fixture
@@ -222,3 +231,58 @@ def test_last_push_only_moves_forward(hub):
     assert state.get(hub.rt.db, "hub").last_push_at == _iso(10)
     _push(hub, "hub", 1)
     assert state.get(hub.rt.db, "hub").last_push_at == _iso(1)
+
+
+def test_the_answer_is_cached_for_ten_seconds_failures_included(hub, monkeypatch):
+    prom = Prom(monkeypatch, ANSWER, raises=ConnectionRefusedError())
+    _push(hub, "hub", 5)
+    assert _list(hub)[0]["hub"]["facts"] is None
+    prom.raises = None
+    assert _list(hub)[0]["hub"]["facts"] is None and len(prom.calls) == 1  # the failure is reused
+    at, answer = fleet._cached
+    monkeypatch.setattr(fleet, "_cached", (at - fleet.CACHE_S - 1, answer))  # the window has passed
+    assert _list(hub)[0]["hub"]["facts"]["apps_total"] == 12 and len(prom.calls) == 2
+
+
+@pytest.mark.parametrize("answer", [
+    (200, b"x" * (fleet.ANSWER_MAX + 1)),  # oversize
+    (200, b'{"status": "error", "error": "bad"}'),  # not a success
+    (200, b'{"status": "success", "data": {"result": "nope"}}'),  # malformed result
+    (503, b"{}"),  # non-200
+])  # fmt: skip
+def test_query_facts_refuses_bad_answers(hub, monkeypatch, answer):
+    Prom(monkeypatch, ANSWER)
+    monkeypatch.setattr(fleet, "_fetch", lambda url, headers, timeout: answer)
+    assert fleet.query_facts(hub.rt) is None
+
+
+def test_get_enforces_one_deadline_over_a_trickling_answer(monkeypatch):
+    import http.server
+    import socket
+
+    class Slow(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 - the stdlib's name
+            self.send_response(200)
+            self.end_headers()
+            try:
+                for _ in range(40):
+                    self.wfile.write(b"x")
+                    self.wfile.flush()
+                    time.sleep(0.1)
+            except OSError:
+                pass
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+    port = server.server_address[1]
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        start = time.monotonic()
+        with pytest.raises((TimeoutError, socket.timeout)):
+            fleet._get(f"http://127.0.0.1:{port}/api/v1/query?query=x", {}, 0.5)
+        assert time.monotonic() - start < 2.0  # each byte came within 0.5 s, the whole answer did not
+    finally:
+        server.shutdown()
