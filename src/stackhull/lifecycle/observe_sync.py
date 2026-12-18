@@ -445,7 +445,7 @@ def sync_notify(rt: Any, ctx: Any) -> bool:
     missing: set[str] = set()
     try:
         ntfy, smtp = notify_targets(rt, skipped, missing)
-    except Exception as exc:  # noqa: BLE001 - a broken channel table must not stop the rule sync
+    except Exception as exc:  # a broken channel table must not stop the rule sync
         log.warning("grafana notifications not synced: %s", type(exc).__name__)
         return False
     state = _notify_state(rt)
@@ -509,7 +509,7 @@ def request_notify_sync(rt: Any, *kinds: str | None, actor: str = "operator") ->
         from stackhull.links import reconcile  # links imports lifecycle
 
         reconcile.request_sync(rt, actor=actor)
-    except Exception as exc:  # noqa: BLE001 - the channel write already succeeded; the nightly sync catches up
+    except Exception as exc:  # the channel write already succeeded; the nightly sync catches up
         log.warning("grafana notification sync not queued: %s", type(exc).__name__)
 
 
