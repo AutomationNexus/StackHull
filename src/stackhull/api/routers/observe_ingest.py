@@ -26,7 +26,8 @@ caller is known:
    (``observe.quota``); after the decode in step 8, the same when its samples or lines are over theirs.
 7. 429 (``Retry-After: 5``) when ``CONCURRENCY`` pushes are already being decoded and forwarded: the global slot
    is taken only now, with the whole (at most 4 MiB, authenticated) body in hand, so a slow sender holds no slot.
-8. Decoded and rewritten in a worker thread: 400 malformed, 413 over a cap. The rewritten push goes to the store
+8. Decoded and rewritten in a worker thread: 400 malformed, 413 over a cap, 503 (``Retry-After: 5``) when the
+   decode ran past its wall-clock budget (a loaded hub: the agent keeps the batch and retries). The rewritten push goes to the store
    over the bridge: 503 when it has no address, 502 when it fails, 400 when it refuses the data (so the agent
    drops that batch instead of retrying it forever), 429 when it is busy.
 9. 204. The agent's receipt (time, samples or lines, bytes) is kept in memory and written at most every
@@ -57,7 +58,7 @@ from stackhull.core.db import now_iso
 from stackhull.core.logsetup import warn_limited
 from stackhull.core.redaction import redact
 from stackhull.observe import auth, quota, registry, sinks, state, tokens, wire
-from stackhull.observe.limits import DEFAULT_LIMITS, TooLarge, WireError
+from stackhull.observe.limits import DEFAULT_LIMITS, TooLarge, TooSlow, WireError
 
 log = logging.getLogger(__name__)
 router = APIRouter()  # the full paths live on the routes; see app.ROUTERS
@@ -218,9 +219,10 @@ async def _read_body(request: Request) -> bytes:
 
 
 def _metrics(rt: Any, agent: _Agent, body: bytes) -> int:
+    deadline = wire.decode_deadline(DEFAULT_LIMITS)  # one budget for the snappy and the protobuf stage
     raw = wire.snappy_decode(body, max_output=DEFAULT_LIMITS.max_decompressed_bytes,
-                            max_ops=DEFAULT_LIMITS.max_snappy_ops, max_s=DEFAULT_LIMITS.max_decode_s)
-    rewritten, samples = wire.rewrite_write_request_counted(raw, agent=agent.id, site=agent.site)
+                            max_ops=DEFAULT_LIMITS.max_snappy_ops, deadline=deadline)
+    rewritten, samples = wire.rewrite_write_request_counted(raw, agent=agent.id, site=agent.site, deadline=deadline)
     _quota.take(agent.id, "samples", samples, DEFAULT_LIMITS.quota_samples_per_min)
     sinks.forward_metrics(rt, wire.snappy_encode(rewritten))
     return samples
@@ -241,6 +243,9 @@ def _process(rt: Any, agent: _Agent, what: str, body: bytes, work: Callable[[], 
     except quota.OverQuota as exc:
         _record_error(rt, agent.id, f"{what} push {exc}")
         raise _over_quota(exc) from None
+    except TooSlow as exc:  # not 413: an agent drops a 413 batch for good, and this one is only a loaded hub
+        _record_error(rt, agent.id, f"{what} push decode ran out of time: {exc}")
+        raise ApiError(ErrorCode.UNAVAILABLE, "busy, retry later", headers={"Retry-After": RETRY_AFTER_S}) from None
     except TooLarge as exc:
         _record_error(rt, agent.id, f"{what} push over a cap: {exc}")
         raise _too_large() from None
@@ -318,7 +323,7 @@ _RESPONSES: dict[int | str, dict[str, Any]] = {
     code: {"description": text} for code, text in (
         (400, "malformed body"), (401, "missing or bad bearer token, or this host is not a hub"),
         (408, "the body did not arrive in time"), (413, "body over a cap"), (415, "unsupported type, encoding or version"), (429, "busy or over the agent's quota, retry later"),
-        (502, "the store failed"), (503, "the store is not available"),
+        (502, "the store failed"), (503, "the store is not available, or the hub is too busy to decode the push; retry later"),
     )
 }  # fmt: skip
 

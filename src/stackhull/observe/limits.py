@@ -20,6 +20,13 @@ class TooLarge(WireError):
     """The request body is well-formed so far but goes over one of the caps in ``Limits`` (413)."""
 
 
+class TooSlow(WireError):
+    """The decode ran past its wall-clock budget (``Limits.max_decode_s``): a loaded hub, not a bad body (503).
+
+    Not a ``TooLarge``: an agent drops a batch refused with 413 for good, while this one must be retried.
+    """
+
+
 @dataclass(frozen=True, slots=True)
 class Limits:
     """Per-request caps of the ingest codec. Sizes are in bytes, label sizes in UTF-8 bytes.
@@ -47,7 +54,8 @@ class Limits:
     # hundred KiB to about 1 MiB uncompressed. A snappy copy yields at most 64 bytes, so the decompressed cap
     # (16 MiB) needs at least 262,144 operations of even an ideal encoder: ``max_snappy_ops`` sits just above it,
     # and a 16 MiB push of ordinary data (shorter copies and literals) is refused (413) rather than parsed slowly.
-    # ``max_decode_s`` is a wall-clock backstop for the decode loops (checked every ``DEADLINE_EVERY`` steps).
+    # ``max_decode_s`` is a wall-clock backstop for the decode loops (checked every ``DEADLINE_EVERY`` steps), one
+    # deadline shared by the snappy and protobuf stages of a request; running past it is ``TooSlow`` (503, retry).
     max_decompression_ratio: int = 32
     max_snappy_ops: int = 300_000
     max_fields: int = 200_000

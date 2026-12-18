@@ -22,7 +22,7 @@ from stackhull.api.errors import ApiError
 from stackhull.api.routers import observe_ingest
 from stackhull.apps.registry import Registry
 from stackhull.observe import registry, sinks, state, tokens, wire
-from stackhull.observe.limits import DEFAULT_LIMITS, MIB, Limits, TooLarge, WireError
+from stackhull.observe.limits import DEFAULT_LIMITS, MIB, Limits, TooLarge, TooSlow, WireError
 from stackhull.render.traefik import AppEdge, render_edge
 
 HUB = {"agent": "hub-a", "site": "s1"}
@@ -340,13 +340,41 @@ def test_an_agent_over_its_quota_gets_429_with_retry_after(hub, monkeypatch, lim
 def test_the_decode_loops_stop_at_their_wall_clock_budget():
     late = Limits(max_decode_s=-1.0)  # already past: the first clock check trips
     raw = b"\x28\x00" * (2 * 4096)
-    with pytest.raises(TooLarge, match="took too long"):
+    with pytest.raises(TooSlow, match="took too long"):
         wire.rewrite_write_request(raw, **HUB, limits=late)
     assert wire.rewrite_write_request(b"\x28\x00" * 3000, **HUB, limits=late) == b""  # the clock is read only now and then
     block = varint(1 + 4 * 5000) + b"\x00a" + b"\x01\x01" * 5000
-    with pytest.raises(TooLarge, match="took too long"):
+    with pytest.raises(TooSlow, match="took too long"):
         wire.snappy_decode(block, max_s=-1.0)
     assert wire.snappy_decode(block) == b"a" * (1 + 4 * 5000)
+
+
+def test_the_snappy_and_protobuf_stages_share_one_deadline(monkeypatch):
+    """The deadline is set once per request: a protobuf stage after a slow snappy stage has no fresh budget."""
+    now = [100.0]
+    monkeypatch.setattr(wire.time, "monotonic", lambda: now[0])
+    deadline = wire.decode_deadline(Limits(max_decode_s=3.0))
+    assert deadline == 103.0
+    raw = b"\x28\x00" * (2 * 4096)
+    assert wire.snappy_decode(wire.snappy_encode(raw), deadline=deadline) == raw
+    now[0] = 103.5  # the snappy stage used up the whole budget
+    with pytest.raises(TooSlow):
+        wire.rewrite_write_request_counted(raw, **HUB, deadline=deadline)
+    now[0] = 100.0
+    assert wire.rewrite_write_request_counted(raw, **HUB, deadline=deadline)[1] == 0
+
+
+@pytest.mark.parametrize(("path", "stage"), [(METRICS, "rewrite_write_request_counted"), (LOGS, "rewrite_loki_push")])
+def test_a_decode_out_of_time_answers_503_with_retry_after_not_413(hub, monkeypatch, path, stage):
+    """413 makes the agent drop the batch for good; a decode cut off by the clock is a loaded hub: retry it."""
+
+    def slow(*a, **k):
+        raise TooSlow("protobuf: the decode took too long")
+
+    monkeypatch.setattr(wire, stage, slow)
+    r = hub.push(path)
+    assert r.status_code == 503 and r.headers["retry-after"] == observe_ingest.RETRY_AFTER_S
+    assert observe_ingest._busy == {} and hub.sent["metrics" if path == METRICS else "logs"] == []
 
 
 def test_a_full_alloy_sized_push_fits_the_caps():

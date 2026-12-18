@@ -22985,7 +22985,7 @@
             "description": "the store failed"
           },
           "503": {
-            "description": "the store is not available"
+            "description": "the store is not available, or the hub is too busy to decode the push; retry later"
           }
         },
         "summary": "Ingest Logs"
@@ -23021,7 +23021,7 @@
             "description": "the store failed"
           },
           "503": {
-            "description": "the store is not available"
+            "description": "the store is not available, or the hub is too busy to decode the push; retry later"
           }
         },
         "summary": "Ingest Metrics"

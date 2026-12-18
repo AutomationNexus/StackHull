@@ -15934,7 +15934,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description the store is not available */
+            /** @description the store is not available, or the hub is too busy to decode the push; retry later */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -16008,7 +16008,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description the store is not available */
+            /** @description the store is not available, or the hub is too busy to decode the push; retry later */
             503: {
                 headers: {
                     [name: string]: unknown;
