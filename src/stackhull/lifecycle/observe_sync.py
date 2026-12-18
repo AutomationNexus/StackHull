@@ -262,7 +262,7 @@ def rules_text(rt: Any, linked: bool) -> str | None:
     """Return the rule file this hub's agents want, or ``None`` when no rule is wanted (no agent or datasource)."""
     if not linked or APP not in records.installed_apps(rt.db):
         return None
-    agents = list(getattr(rt.settings.observe, "agents", ()))
+    agents: list[Any] = list(getattr(rt.settings.observe, "agents", ()))
     if not agents:
         return None
     intervals = [s.interval_s if s.interval_s is not None else agent_config.DEFAULT_INTERVAL_S
