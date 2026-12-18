@@ -2804,7 +2804,7 @@ export interface paths {
         };
         /**
          * List Agents
-         * @description List the registered agents in settings order, each with its receipt state and live token count.
+         * @description List the registered agents in settings order, each with its receipt state, live tokens and fleet status.
          */
         get: operations["list_agents_api_observe_agents_get"];
         put?: never;
@@ -2828,7 +2828,7 @@ export interface paths {
         };
         /**
          * Show Agent
-         * @description Show one agent.
+         * @description Show one agent, with its fleet status and (a site agent) its facts.
          */
         get: operations["show_agent_api_observe_agents__agent_id__get"];
         put?: never;
@@ -4701,18 +4701,35 @@ export interface components {
         };
         /**
          * AgentRow
-         * @description One agent as settings hold it, with its receipt state and live token count.
+         * @description One agent as settings hold it, with its receipt state, live token count and fleet status.
+         *
+         *     ``status`` comes from the hub's own receipt times (``observe.fleet``). ``facts`` is a site agent's last exported
+         *     facts and is null unless the agent is ``ok`` and Prometheus answered with its samples; ``healthy`` is never true
+         *     without them (a node agent is healthy when ``ok``). Only the list and show routes ask Prometheus: the answers to
+         *     add and change carry ``facts: null`` and ``healthy: false``.
          */
         AgentRow: {
             agent: components["schemas"]["ObserveAgent"];
+            facts?: components["schemas"]["SiteFacts"] | null;
             /** First Push At */
             first_push_at?: string | null;
+            /**
+             * Healthy
+             * @default false
+             */
+            healthy: boolean;
             /** Last Error */
             last_error?: string | null;
             /** Last Push At */
             last_push_at?: string | null;
             /** Live Count */
             live_count: number;
+            /**
+             * Status
+             * @default waiting
+             * @enum {string}
+             */
+            status: "ok" | "stale" | "waiting" | "no-token" | "disabled";
         };
         /**
          * AgentScrape
@@ -10196,6 +10213,20 @@ export interface components {
             problems: components["schemas"]["VpnProblem"][];
             /** Running */
             running: boolean;
+        };
+        /**
+         * SiteFacts
+         * @description A site agent's newest exported facts, read back from the hub's Prometheus; a field is null when not exported.
+         */
+        SiteFacts: {
+            /** Apps Total */
+            apps_total?: number | null;
+            /** Apps Unhealthy */
+            apps_unhealthy?: number | null;
+            /** Updates Available */
+            updates_available?: number | null;
+            /** Version */
+            version?: string | null;
         };
         /**
          * SiteSettings
