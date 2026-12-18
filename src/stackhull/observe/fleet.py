@@ -5,11 +5,13 @@ Notes
 The status comes only from what the hub measured itself (``observe.state``, written about every 30 s by the ingest
 route and the ``observe.receipts_flush`` schedule), so an agent's clock never counts:
 
-- ``ok``: an accepted push within ``observe.agent_silent_s``;
-- ``disabled``: the agent is set as not expected and has not pushed recently (shown, never alerted on);
-- ``no-token``: no live push token, so it cannot push;
+- ``disabled``: the agent is set as not expected (shown, never alerted on), whether or not it pushes;
+- ``no-token``: no live push token, so it cannot push (a recent push from a revoked token is not ``ok``);
 - ``waiting``: it never pushed;
+- ``ok``: an accepted push within ``observe.agent_silent_s``;
 - ``stale``: its last push is older than ``agent_silent_s``.
+
+The first that applies wins, so a disabled or token-less agent never reads ``ok`` or healthy.
 
 A site agent's facts (version, installed apps, unhealthy apps, pending updates) are the newest samples of the
 ``hull_*`` families its own ``/api/metrics`` exports, read back from the hub's Prometheus by the ``agent`` label the
@@ -75,14 +77,14 @@ def _now() -> float:
 
 def status_of(agent: Any, st: state.AgentState | None, live_tokens: int, silent_s: float, now: float) -> Status:
     """Return the agent's status from its receipt state (see the module notes for the order)."""
-    last = st.last_push_ts if st is not None else 0.0
-    if last and now - last <= silent_s:
-        return "ok"
     if not agent.expected:
         return "disabled"
     if live_tokens <= 0:
         return "no-token"
-    return "waiting" if not last else "stale"
+    last = st.last_push_ts if st is not None else 0.0
+    if not last:
+        return "waiting"
+    return "ok" if now - last <= silent_s else "stale"
 
 
 def receipt_samples(rt: Any) -> tuple[list[tuple[dict[str, str], float]], list[tuple[dict[str, str], float]]]:

@@ -87,7 +87,8 @@ def test_status_order():
     pushed = state.AgentState("x", _iso(10), _iso(10), 1, 1, None)
     old = state.AgentState("x", _iso(500), _iso(500), 1, 1, None)
     assert fleet.status_of(a, pushed, 1, 180, NOW) == "ok"
-    assert fleet.status_of(off, pushed, 0, 180, NOW) == "ok"  # pushing is ok whatever the flags say
+    assert fleet.status_of(off, pushed, 1, 180, NOW) == "disabled"  # disabled wins over a recent push
+    assert fleet.status_of(a, pushed, 0, 180, NOW) == "no-token"  # so does a revoked last token
     assert fleet.status_of(off, None, 1, 180, NOW) == "disabled"
     assert fleet.status_of(a, old, 0, 180, NOW) == "no-token"
     assert fleet.status_of(a, None, 1, 180, NOW) == "waiting"
@@ -127,11 +128,21 @@ def test_never_pushed_and_stale_agents_are_never_healthy_and_never_ask_prometheu
 
 
 def test_an_agent_without_a_live_token_reads_no_token(hub, monkeypatch):
-    Prom(monkeypatch, ANSWER)
+    prom = Prom(monkeypatch, ANSWER)
+    _push(hub, "branch", 5)  # pushed a moment ago, then its token was revoked
     for t in tokens.list_tokens(hub.rt.db, "branch"):
         tokens.revoke(hub.rt.db, t.id, agent_id="branch")
     rows, _ = _list(hub)
     assert rows["branch"]["status"] == "no-token" and rows["branch"]["healthy"] is False
+    assert rows["branch"]["facts"] is None and prom.calls == []
+
+
+def test_a_disabled_agent_that_pushes_is_never_ok(hub, monkeypatch):
+    Prom(monkeypatch, ANSWER)
+    tokens.mint(hub.rt.db, "spare")
+    _push(hub, "spare", 5)
+    rows, _ = _list(hub)
+    assert rows["spare"]["status"] == "disabled" and rows["spare"]["healthy"] is False and rows["spare"]["facts"] is None
 
 
 @pytest.mark.parametrize("kind", ["raises", "500", "not-installed", "garbage"])
