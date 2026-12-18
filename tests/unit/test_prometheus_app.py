@@ -65,8 +65,9 @@ def test_it_is_never_an_open_lan_port_and_always_behind_sso(manifest):
 
 def test_health_is_the_ready_endpoint(manifest):
     probe = manifest.health.probe()
-    # the probe sends no login: 401 says the listener is up with its login on, and a 200 (no login) fails it
-    assert (probe.port, probe.path, probe.expect) == (9090, "/-/ready", (401,))
+    # the probe sends the login from web_password (none while it does not exist yet): 200 says it is ready
+    assert (probe.port, probe.path, probe.expect) == (9090, "/-/ready", (200,))
+    assert (probe.auth.user, probe.auth.secret) == ("stackhull", "web_password")
 
 
 def test_it_provides_a_metrics_store_and_consumes_metrics_from_any_number_of_apps(manifest):

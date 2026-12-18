@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import calendar
 import http.client
 import logging
@@ -292,8 +293,31 @@ def _status_ok(expect: tuple[int | str, ...], status: int) -> bool:
     return any(e == status if isinstance(e, int) else status // 100 == int(e[0]) for e in expect)
 
 
-def _one(rt: Any, name: str, probe: Any, restarts: dict[str, int]) -> ProbeResult:
-    """Probe one container once."""
+def _probe_headers(rt: Any, app_id: str | None, probe: Any) -> dict[str, str]:
+    """Return the probe's request headers: its ``Host`` and, with ``auth``, basic auth from the app's own secret.
+
+    No credential is sent while the secret does not exist (or cannot be read): an app rendered before its login
+    answers without one. The value is never logged or put in a probe's detail.
+    """
+    headers = {"Host": probe.host} if probe.host else {}
+    auth = getattr(probe, "auth", None)
+    store = getattr(rt, "secrets", None)
+    if auth is None or app_id is None or store is None:
+        return headers
+    try:
+        full = f"{app_id}.{auth.secret}"
+        if not store.exists(full):
+            return headers
+        value = str(store.get(full).reveal())
+    except Exception as exc:  # an unreadable store: probe without it; the status it answers says the rest
+        log.warning("health probe of %s: its login could not be read (%s)", app_id, type(exc).__name__)
+        return headers
+    token = base64.b64encode(f"{auth.user}:{value}".encode()).decode("ascii")
+    return headers | {"Authorization": f"Basic {token}"}
+
+
+def _one(rt: Any, name: str, probe: Any, restarts: dict[str, int], app_id: str | None = None) -> ProbeResult:
+    """Probe one container once; ``app_id`` names the app whose secret an ``auth`` probe sends."""
     info = rt.docker.inspect_container(name)
     if info is None:
         return ProbeResult(False, f"container {name} does not exist", name, True)
@@ -333,7 +357,7 @@ def _one(rt: Any, name: str, probe: Any, restarts: dict[str, int]) -> ProbeResul
         conn = http.client.HTTPConnection(ip, probe.port, timeout=HTTP_PROBE_S)
         try:  # redirects are not followed: a 3xx is a status like any other
             # a Host-checked app (Homepage's healthcheck) gets the manifest's Host; others the address
-            conn.request("GET", probe.path, headers={"Host": probe.host} if probe.host else {})
+            conn.request("GET", probe.path, headers=_probe_headers(rt, app_id, probe))
             resp = conn.getresponse()
             resp.read(64 * 1024)
         finally:
@@ -424,7 +448,7 @@ def probe_once(
             return leak
         lines.append(g.detail)
     for probe in probes:  # every configured probe must pass (a manifest may need the port and the readiness path)
-        main = _one(rt, container_name(app.id, probe.container), probe, restarts)
+        main = _one(rt, container_name(app.id, probe.container), probe, restarts, app.id)
         if not main.ok:
             return replace(main, extra_logs=(side,)) if side else main
         lines.append(main.detail)
@@ -435,7 +459,7 @@ def probe_once(
         if spec.health is None or container_name(app.id, key) in skip:
             continue
         for p in spec.health.probes():
-            r = _one(rt, container_name(app.id, key), p, restarts)
+            r = _one(rt, container_name(app.id, key), p, restarts, app.id)
             if not r.ok:
                 return ProbeResult(False, f"sidecar {key}: {r.detail}", r.container, r.fatal)
             lines.append(r.detail)

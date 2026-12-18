@@ -38,9 +38,12 @@ containers:
 # no login of its own: defaults to the domain behind the StackHull sign-in, or internal on request; never a LAN port
 exposure: { default: domain, allowed: [internal, domain] }
 auth: { default: sso, allowed: [sso] }
-# The probe sends no credential, and Prometheus asks every request for its login (web.yml), /-/ready included:
-# a 401 there says the listener is up with its login on. A Prometheus that answered 200 would have no login.
-health: { http: { container: main, port: 9090, path: /-/ready, expect: [401] }, timeout: 120 }
+# Prometheus asks every request for its login (web.yml), /-/ready included: the probe sends web_password, so a 200
+# says it is ready. An install that predates the login has no web_password yet and is probed without one (its
+# /-/ready needs none); the doctor's ingest check names a Prometheus rendered without its login.
+health:
+  http: { container: main, port: 9090, path: /-/ready, expect: [200], auth: { user: stackhull, secret: web_password } }
+  timeout: 120
 secrets:
   # the password of the basic-auth login (user stackhull) every StackHull client sends: Grafana's datasource,
   # Homepage's widget, the hub's push ingest and Prometheus' own self-scrape (web.cred, the secret file mode).

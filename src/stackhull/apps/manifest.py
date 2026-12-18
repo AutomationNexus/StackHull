@@ -649,6 +649,17 @@ class Containers(_Model):
 HostHeader = Annotated[str, Field(min_length=1, max_length=200, pattern=r"^[\x21-\x7e]+$")]
 
 
+class ProbeAuth(_Model):
+    """HTTP basic auth a probe sends: ``user`` and the value of the app's own secret ``secret``.
+
+    The probe sends no credential while the secret does not exist yet (an install that predates it), so a
+    manifest can ask for it as soon as the app may have the login. The value never appears in a probe's detail.
+    """
+
+    user: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+    secret: str = Field(pattern=_SECRET_RE.pattern)
+
+
 class HttpProbe(_Model):
     """HTTP GET health probe."""
 
@@ -658,6 +669,8 @@ class HttpProbe(_Model):
     expect: tuple[int | str, ...] = (200,)
     # unset -> ``<ip>:<port>``, http.client's default
     host: HostHeader | None = None
+    # basic auth from the app's own secret, for an app whose every path (its readiness path too) needs a login
+    auth: ProbeAuth | None = None
 
     _expect_ok = field_validator("expect", mode="before")(_expect)
 

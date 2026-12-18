@@ -49,12 +49,12 @@ def test_the_web_config_holds_a_hash_of_the_stored_password_and_never_the_passwo
     assert password not in files["prometheus.yml"].decode()
 
 
-def test_the_manifest_starts_prometheus_with_its_login_and_the_probe_expects_the_login_prompt(cli):
+def test_the_manifest_starts_prometheus_with_its_login_and_the_probe_sends_it(cli):
     m = BUNDLED.get("prometheus")
     main = next(c for c in m.model_dump()["containers"] if c.get("name", "main") == "main") if isinstance(
         m.model_dump()["containers"], list) else m.model_dump()["containers"]["main"]
     assert "--web.config.file=/etc/prometheus/web.yml" in main["command"]
-    assert tuple(m.health.http.expect) == (401,)
+    assert tuple(m.health.http.expect) == (200,) and m.health.http.auth.secret == "web_password"
     specs = {s.name: s for s in m.secrets}
     assert specs["web_password"].harvest == "preseed" and specs["web_password_hash"].from_ == "web_password"
 
