@@ -107,3 +107,21 @@ def test_a_plain_http_base_needs_the_bridge_flag_and_its_exact_form():
 def test_a_node_agent_always_pushes_its_journal():
     with pytest.raises(ValueError):
         ac.section(ObserveAgent.model_validate(NODE), HUB, logs=False)
+
+
+def test_an_internal_alloy_keeps_egress_to_the_hub_and_the_daemon_bridge():
+    """The push needs no extra network: hull-observe (link or stack network) is a NATed bridge, never ``internal``.
+
+    An internal Alloy is on hull-observe only. It reaches a hub URL through the bridge's NAT, and this daemon at the
+    core gateway through the host's routing table, as Prometheus's own daemon scrape from hull-observe does. Joining
+    the StackHull network instead would put the Docker-API reader beside every app.
+    """
+    from stackhull.apps import linknet, stacknet
+    from stackhull.apps.registry import Registry
+
+    m = Registry.load().get("alloy")
+    assert linknet.container_networks(m, "main", "internal") == {"observe"}
+    assert linknet.spec("observe", "10.250.0.0/24")["internal"] is False
+    assert stacknet.spec("observe", v4_subnet="10.251.0.0/24", v6_subnet=None, v6_mode="off").get("internal") is not True
+    prom = Registry.load().get("prometheus")
+    assert linknet.container_networks(prom, "main", "internal") == {"observe"}  # the daemon scrape's own path
