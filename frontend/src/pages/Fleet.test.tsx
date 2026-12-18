@@ -57,7 +57,11 @@ test('each server status reads as its own chip, and only ok reads pushing', asyn
   expect(cells('Quiet').getByText('silent')).toBeInTheDocument()
   expect(cells('Off').getByText('disabled')).toBeInTheDocument()
   expect(cells('Off').getByText('Disabled: listed, never alerted on.')).toBeInTheDocument()
-  for (const name of ['Never', 'Bare', 'Quiet', 'Off']) expect(cells(name).getByText('not healthy')).toBeInTheDocument()
+  // not pushing: no health to report, a dash that a screen reader hears as why
+  for (const name of ['Never', 'Bare', 'Quiet', 'Off']) {
+    expect(cells(name).getByText('no health to report while it is not pushing')).toBeInTheDocument()
+    expect(cells(name).queryByText('not healthy')).not.toBeInTheDocument()
+  }
 })
 
 test('a disabled or token-less site is not pushing however recent its last push', async () => {

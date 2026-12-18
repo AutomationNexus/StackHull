@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import type { Schemas } from '../api/client'
 import { useApi } from '../api/useApi'
 import { useReloadEvery } from '../hooks/useReloadEvery'
+import { HealthBadge } from '../components/observe/HealthBadge'
 import { Alert } from '../components/ui/Alert'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
@@ -44,7 +45,7 @@ function Status({ row, known, receiverReady }: {
 
 function Health({ row, known }: { row: AgentRow; known: boolean }) {
   const chip = healthChip(row, known)
-  return <Badge tone={chip.tone} dot>{chip.text}</Badge>
+  return <HealthBadge chip={chip} dot />
 }
 
 /** A fact cell: the value, or a dash for a fact the hub does not have (read back from Prometheus, so it can be missing). */

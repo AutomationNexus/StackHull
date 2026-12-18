@@ -130,7 +130,9 @@ test('health is green only when the server says healthy, and never a guess', () 
   expect(healthChip(row({ status: 'ok', healthy: false, facts: { apps_unhealthy: 2 } }), true)).toEqual({ tone: 'fail', text: '2 unhealthy' })
   for (const status of ['stale', 'waiting', 'no-token', 'disabled'] as const) {
     expect(healthChip(row({ status, healthy: false }), true).tone).not.toBe('ok')
-    expect(healthChip(row({ status, healthy: false }), true).text).toBe('not healthy')
+    // an agent that is not pushing has no health to report; its status chip says why
+    expect(healthChip(row({ status, healthy: false }), true)).toMatchObject({ tone: undefined, text: '—' })
+    expect(healthChip(row({ status, healthy: false }), true).sr).toMatch(/not pushing/)
   }
   // a refreshed-away list is not vouched for, whatever the last answer said
   expect(healthChip(row({ status: 'ok', healthy: true }), false)).toEqual({ tone: 'warn', text: 'health unknown' })

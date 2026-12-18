@@ -89,7 +89,10 @@ test('each agent shows its kind, site, live tokens and last push, and silence is
   expect(within(items[4]).getByText('disabled')).toBeInTheDocument() // a recent push does not make it pushing
   expect(within(items[4]).queryByText('pushing')).not.toBeInTheDocument()
   expect(within(items[0]).getByText('healthy')).toBeInTheDocument()
-  for (const i of [1, 2, 3, 4]) expect(within(items[i]).getByText('not healthy')).toBeInTheDocument()
+  for (const i of [1, 2, 3, 4]) {
+    expect(within(items[i]).getByText('no health to report while it is not pushing')).toBeInTheDocument()
+    expect(within(items[i]).queryByText('not healthy')).not.toBeInTheDocument()
+  }
   expect(screen.getAllByText('pushing')).toHaveLength(1)
 })
 

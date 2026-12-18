@@ -4,6 +4,7 @@ import { api, fieldMessage, post, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
 import { useReloadEvery } from '../../hooks/useReloadEvery'
+import { HealthBadge } from '../../components/observe/HealthBadge'
 import { AgentConfigPanel } from '../../components/observe/AgentConfigPanel'
 import { MintTokenDialog } from '../../components/observe/MintTokenDialog'
 import { clearMintCutOff, mintsCutOff } from '../../components/observe/mintGuard'
@@ -298,7 +299,7 @@ function AgentItem({ row, known, receiverReady, isHub, version, onEdit, onMint, 
         <strong className="nu-name">{a.name}</strong>
         <Badge>{KIND_LABEL[a.kind]}</Badge>
         <Badge tone={chip.tone} dot>{chip.text}</Badge>
-        <Badge tone={health.tone}>{health.text}</Badge>
+        <HealthBadge chip={health} />
         <Badge tone={row.live_count > 0 ? 'ok' : 'warn'}>
           {`${row.live_count} live ${row.live_count === 1 ? 'token' : 'tokens'}`}
         </Badge>

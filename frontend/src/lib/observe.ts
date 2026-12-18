@@ -128,6 +128,8 @@ export type Status = AgentRow['status']
 export type Shown = Status | 'unknown'
 type ChipTone = 'ok' | 'warn' | 'fail' | undefined
 
+export const DASH = '—'
+
 /**
  * One chip per server status. The server settles the order (disabled, then no live token, then never pushed, then
  * the age of the last accepted push), so a disabled or token-less agent never reads as pushing whatever its last
@@ -145,20 +147,23 @@ export const STATUS_CHIP: Record<Shown, { tone: ChipTone; text: string }> = {
 /** The status to show: the server's, or `unknown` when the list behind it could not be refreshed. */
 export const shownStatus = (row: AgentRow, known: boolean): Shown => (known ? row.status : 'unknown')
 
+/** A health chip: `sr` is what a screen reader hears in place of a text that is only a dash. */
+export type HealthChip = { tone: ChipTone; text: string; sr?: string }
+
 /**
  * The health chip of one row, from the server's `healthy` and `facts`. Never green without `healthy`, and never a
  * guess: a site that pushes but whose facts the hub could not read says so, instead of reading healthy or unhealthy.
+ * An agent that is not pushing has no health to report: its status chip already says why, so health is a dash.
  */
-export function healthChip(row: AgentRow, known: boolean): { tone: ChipTone; text: string } {
+export function healthChip(row: AgentRow, known: boolean): HealthChip {
   if (!known) return { tone: 'warn', text: 'health unknown' }
+  if (row.status !== 'ok') return { tone: undefined, text: DASH, sr: 'no health to report while it is not pushing' }
   if (row.healthy) return { tone: 'ok', text: 'healthy' }
-  if (row.status !== 'ok') return { tone: undefined, text: 'not healthy' }
   const unhealthy = row.facts?.apps_unhealthy
   if (unhealthy != null && unhealthy > 0) return { tone: 'fail', text: `${unhealthy} unhealthy` }
   return { tone: 'warn', text: 'health unknown' }
 }
 
-export const DASH = '—'
 
 /** One fact for a table cell: the number or text, or a dash when the hub has none (a node agent, a silent site, no Prometheus). */
 export const factText = (value: string | number | null | undefined): string => (value == null || value === '' ? DASH : String(value))
