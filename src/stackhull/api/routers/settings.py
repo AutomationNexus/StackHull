@@ -278,8 +278,10 @@ def _routes(group: str) -> None:
         extra = _media_apply(rt, current) if group == "media" and (
             list(current.categories), list(current.libraries)) != (
             list(rt.settings.media.categories), list(rt.settings.media.libraries)) else {}  # fmt: skip
-        if group == "observe" and rt.store.get(group).model_dump() != now:
-            _request_observe_sync(rt)  # retention and the alert rules follow the new settings
+        if (group == "observe" and rt.store.get(group).model_dump() != now) or (
+                group == "federation" and any(getattr(rt.settings.federation, k) != getattr(current, k)
+                                              for k in ("role", "hub_url"))):  # fmt: skip
+            _request_observe_sync(rt)  # retention, the alert rules and the push follow the new settings
         return {**_group_out(rt, group), **extra}
 
     read.__doc__, write.__doc__ = f"Return the {group} group.", f"Patch the {group} group."
