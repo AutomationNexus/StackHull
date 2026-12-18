@@ -29,7 +29,7 @@ from stackhull.lifecycle import (
     switch_state,
 )
 from stackhull.lifecycle import startup as startup_reconcile
-from stackhull.observe import loki_login, prometheus_login
+from stackhull.observe import loki_login, loki_netns, prometheus_login
 from stackhull.observe import upgrade as observe_upgrade
 from stackhull.backups import run as backups_run
 from stackhull.links import reconcile as links_reconcile
@@ -96,6 +96,7 @@ SCHEDULES: list[Callable[[Scheduler], None]] = [
     dns_reconcile.register_schedule, switch.register_schedule,  # switch.expiry marks, never deletes
     self_auto.register_schedule,  # updates.self_auto_apply: notify once, auto patch/minor when on
     stack_net.register_schedule,  # net.stack_reconcile: ensure + reapply every 15 minutes
+    loki_netns.register_schedule,  # observe.loki_netns: a gateway stranded by a Loki that restarted alone
     net_grants.register_schedule,  # net.grant_expire: an expired grant loses its join within a minute
     segment.register_schedule,  # net.segment.retry: a pending/running/partial migration is retried about hourly
     stats_history.register_schedule,  # system.stats_sample: the 60 s history behind /api/system/stats/history

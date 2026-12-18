@@ -17,7 +17,7 @@ from stackhull.updates import apply as update_apply
 # Hardcoded on purpose: a new schedule must change this list.
 NAMES = [
     "adguard.dot_reconcile", "app.pcd_check", "auth.login_guard", "auth.login_policy", "backups.run", "certs.check", "certs.safety_net",
-    "credentials.verify", "dns.reconcile", "docker.watch", "edge.reconcile", "health.sweep", "jobs.prune", "links.restart_watch", "links.sync", "mounts.reconcile", "net.forward_check", "net.grant_expire", "net.segment.retry", "net.stack_reconcile", "observe.sync_retry", "switch.expiry",
+    "credentials.verify", "dns.reconcile", "docker.watch", "edge.reconcile", "health.sweep", "jobs.prune", "links.restart_watch", "links.sync", "mounts.reconcile", "net.forward_check", "net.grant_expire", "net.segment.retry", "net.stack_reconcile", "observe.loki_netns", "observe.sync_retry", "switch.expiry",
     "system.drift_check", "system.stats_sample", "updates.auto_apply", "updates.check",
     "updates.digest", "updates.self_auto_apply", "vpn.ipv6_watch", "vpn.self_heal",
 ]  # fmt: skip
