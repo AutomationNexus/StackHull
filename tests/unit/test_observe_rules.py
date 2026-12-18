@@ -12,10 +12,13 @@ from stackhull.core import naming
 
 FS = 'fstype=~"ext2|ext3|ext4|xfs|btrfs|zfs|f2fs",hull_target!="",hull_alert!="off"'
 ON = 'hull_target!="",hull_alert!="off"'
+NO_ADDR = "without (instance, job)"
+GUEST = "by (site, agent, vmid)"
+CERT = f"(min {NO_ADDR} (probe_ssl_earliest_cert_expiry{{{ON}}}) - time()) / 86400"
 # uid -> (PromQL, for, severity, noDataState) with the default 60 s interval and three scraped targets
 EXPECTED = {
-    "hull-obs-target-down": (f"up{{{ON}}} == bool 0", "3m", "warning", "OK"),
-    "hull-obs-not-scraped": (f"count(up{{{ON}}}) < bool 3", "3m", "critical", "Alerting"),
+    "hull-obs-target-down": (f"min {NO_ADDR} (up{{{ON}}}) == bool 0", "5m", "critical", "OK"),
+    "hull-obs-not-scraped": (f"count(up{{{ON}}}) < bool 3", "5m", "critical", "Alerting"),
     "hull-obs-fs-full": (
         f"100 * (1 - node_filesystem_avail_bytes{{{FS}}} / (node_filesystem_size_bytes{{{FS}}} > 0)) > 85", "10m",
         "warning", "OK"),
@@ -30,6 +33,24 @@ EXPECTED = {
         f'(pve_up{{id=~"(qemu|lxc)/.+",{ON}}} == bool 0) * on(id, instance) (pve_onboot_status{{{ON}}} == bool 1)',
         "5m", "warning", "OK"),
     "hull-obs-pve-node-down": (f'pve_up{{id=~"node/.+",{ON}}} == bool 0', "3m", "critical", "OK"),
+    "hull-obs-probe-failed": (f"min {NO_ADDR} (probe_success{{{ON}}}) == bool 0", "3m", "critical", "OK"),
+    "hull-obs-cert-expiring": (f"{CERT} < 21 >= 7", "10m", "warning", "OK"),
+    "hull-obs-cert-expiry-critical": (f"{CERT} < bool 7", "10m", "critical", "OK"),
+    "hull-obs-backup-overdue": (
+        f"(time() - max {GUEST} (hull_backup_last_success_timestamp_seconds{{{ON}}})) > on (site, agent, vmid) "
+        f"(max {GUEST} (hull_backup_expected_interval_seconds{{{ON}}}) + 7200)", "10m", "warning", "OK"),
+    "hull-obs-backup-failed": (f"min {GUEST} (hull_backup_last_result{{{ON}}}) == bool 0", "1m", "critical", "OK"),
+    "hull-obs-backup-uncovered": (f"max {GUEST} (hull_backup_job_covered{{{ON}}}) == bool 0", "60m", "warning", "OK"),
+    "hull-obs-zfs-degraded": (
+        f'max {NO_ADDR} (node_zfs_zpool_state{{state=~"degraded|faulted|offline|removed|unavail|suspended",{ON}}})'
+        " == bool 1", "5m", "critical", "OK"),
+    "hull-obs-smart-failing": (f"min {NO_ADDR} (smartctl_device_smart_status{{{ON}}}) == bool 0", "5m", "critical",
+                               "OK"),
+    "hull-obs-agent-silent": (
+        'label_join(label_join((time() - max by (observe_agent, observe_site) '
+        "(hull_observe_agent_last_push_timestamp_seconds)) > 270 and on (observe_agent, observe_site) "
+        "(max by (observe_agent, observe_site) (hull_observe_agent_expected) == 1), "
+        '"agent", "", "observe_agent"), "site", "", "observe_site")', "1m", "critical", "OK"),
 }  # fmt: skip
 
 
@@ -65,16 +86,73 @@ def test_every_rule_has_a_for_and_a_unique_grafana_sized_uid(text):
     assert len({r["title"] for r in rules.values()}) == len(rules)
 
 
+def test_every_rule_carries_a_severity_the_policy_routes_on(text):
+    for uid, rule in _rules(text).items():
+        assert rule["labels"]["severity"] in ("critical", "warning"), uid
+    assert {r["labels"]["severity"] for r in _rules(text).values()} == {"critical", "warning"}
+
+
+def test_agent_silent_joins_the_expected_agents_and_fires_for_one_that_never_pushed():
+    expr = _rules(obs.observe_rules("5m", 0, agent_silent_s=600))["hull-obs-agent-silent"]["data"][0]["model"]["expr"]
+    # 0 (never pushed) makes time() - 0 huge, so it passes the threshold; only expected agents survive the join
+    # the setting plus the receipt flush and the daemon scrape lag, so a 60 s setting cannot flap
+    assert f"> {600 + obs.AGENT_SILENT_SLACK_S} and on (observe_agent, observe_site)" in expr
+    assert obs.AGENT_SILENT_SLACK_S == 90 and "hull_observe_agent_expected) == 1" in expr
+    assert '"agent", "", "observe_agent"' in expr and '"site", "", "observe_site"' in expr
+    for bad in (59, 86401, True, "180"):
+        with pytest.raises(ValueError):
+            obs.observe_rules("5m", 0, agent_silent_s=bad)
+
+
+def test_no_rule_holds_a_dollar_grafana_could_read_as_an_environment_variable(text):
+    assert "$" not in text
+
+
 def test_every_selector_reads_observe_targets_and_skips_the_ones_with_alerts_off(text):
     for uid, rule in _rules(text).items():
+        if uid == "hull-obs-agent-silent":  # the hub's own receipt series, not an agent's target
+            continue
         selectors = re.findall(r"\{([^}]*)\}", rule["data"][0]["model"]["expr"])
         assert selectors, uid
         assert all('hull_alert!="off"' in s and 'hull_target!=""' in s for s in selectors), uid
         # every metric name is followed by its selector: no bare metric reads a series with alerts off
         outside = re.sub(r"\{[^}]*\}", "{}", rule["data"][0]["model"]["expr"])
+        outside = re.sub(r"\b(?:by|without|on)\s*\([^)]*\)", "", outside)  # grouping clauses name labels only
         names = re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\b(\{?)", outside)
-        bare = {n for n, brace in names if not brace} - {"bool", "on", "id", "instance", "count"}
+        bare = {n for n, brace in names if not brace} - BARE_WORDS
         assert not bare, (uid, bare)
+
+
+BARE_WORDS = {"bool", "count", "min", "max", "time"}  # operators and functions; any other bare word is a metric
+
+
+def _agent_silent(expr: str, pushed: dict, expected: dict, now: float) -> dict:
+    """Evaluate the agent-silent shape the way PromQL does, after checking the text is exactly that shape.
+
+    ``pushed`` and ``expected`` map ``(observe_agent, observe_site)`` to a sample. A comparison without ``bool``
+    filters; ``and on (...)`` keeps left samples whose label pair is on the right; ``label_join`` copies labels.
+    """
+    m = re.fullmatch(
+        r'label_join\(label_join\(\(time\(\) - max by \(observe_agent, observe_site\) '
+        r"\(hull_observe_agent_last_push_timestamp_seconds\)\) > (\d+) and on \(observe_agent, observe_site\) "
+        r"\(max by \(observe_agent, observe_site\) \(hull_observe_agent_expected\) == 1\), "
+        r'"agent", "", "observe_agent"\), "site", "", "observe_site"\)', expr)  # fmt: skip
+    assert m, expr
+    threshold = int(m.group(1))
+    left = {k: now - v for k, v in pushed.items() if now - v > threshold}
+    right = {k for k, v in expected.items() if v == 1}
+    return {k: {"agent": k[0], "site": k[1], "value": v} for k, v in left.items() if k in right}
+
+
+def test_agent_silent_fires_for_a_never_pushed_expected_agent_and_never_for_an_unexpected_one():
+    expr = _rules(obs.observe_rules("5m", 0))["hull-obs-agent-silent"]["data"][0]["model"]["expr"]
+    now = 1_900_000_000.0
+    pushed = {("never", "a"): 0.0, ("quiet", "a"): now - 271, ("fresh", "a"): now - 269, ("gone", "b"): 0.0}
+    expected = {("never", "a"): 1, ("quiet", "a"): 1, ("fresh", "a"): 1, ("gone", "b"): 0}
+    firing = _agent_silent(expr, pushed, expected, now)
+    assert sorted(firing) == [("never", "a"), ("quiet", "a")]  # 0 survives the join; expected == 0 suppresses it
+    assert firing[("never", "a")]["agent"] == "never" and firing[("never", "a")]["site"] == "a"
+    assert _agent_silent(expr, pushed, {}, now) == {}  # no expected series: nothing fires
 
 
 def test_the_rule_shape_is_query_reduce_threshold(text):
@@ -111,7 +189,7 @@ def test_the_files_hold_no_jinja_opener_and_read_back(build):
 
 
 @pytest.mark.parametrize(("intervals", "expected"), [
-    ([], "3m"), ([60], "3m"), ([15, 30], "3m"), ([60, 120], "6m"), ([61], "183s"), ([3600], "180m")])
+    ([], "5m"), ([60], "5m"), ([15, 30], "5m"), ([60, 120], "6m"), ([101], "303s"), ([3600], "180m")])
 def test_target_down_waits_three_intervals_and_three_minutes_at_the_least(intervals, expected):
     assert obs.target_down_for(intervals) == expected
 
@@ -135,7 +213,7 @@ def test_the_dead_man_counts_the_scraped_targets_with_alerts_on_and_goes_with_no
 def test_the_delete_file_deletes_every_observe_rule_by_uid_and_nothing_else():
     data = yaml.safe_load(obs.observe_rules_delete())
     assert data == {"apiVersion": 1, "deleteRules": [{"orgId": 1, "uid": uid} for uid in obs.RULE_UIDS]}
-    assert len(obs.RULE_UIDS) == 8
+    assert len(obs.RULE_UIDS) == 17
 
 
 @pytest.mark.parametrize("bad", [("3", 1), ("3m", -1), ("3m", True), ("3m\nx: 1", 1)])
@@ -155,6 +233,8 @@ def _tamper(text: str, fn) -> str:
     lambda d: d["groups"][0]["rules"][0].update(uid="other"),
     lambda d: d["groups"][0]["rules"][0]["data"][0].update(datasourceUid="hull-loki"),
     lambda d: d["groups"][0]["rules"][0].update(notification_settings={"receiver": "x"}),
+    lambda d: d["groups"][0]["rules"][0]["labels"].pop("severity"),
+    lambda d: d["groups"][0]["rules"][0]["labels"].update(severity="info"),
     lambda d: d["groups"][0].update(folder="General"),
     lambda d: d.update(policies=[]),
     lambda d: d.update(deleteRules=[{"orgId": 1, "uid": "someone-elses"}]),

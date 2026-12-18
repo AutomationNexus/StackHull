@@ -21,7 +21,10 @@ PROVIDER = f"dashboards/{naming.GRAFANA_PROVIDER_FILE}"
 DASHBOARD = f"{naming.GRAFANA_DIR}/hull-overview.json"
 # the observe targets' dashboards: Prometheus only, filtered by the ``hull_target`` and ``host`` variables
 OBSERVE_DASHBOARDS = {"hull-proxmox": "StackHull Proxmox", "hull-hosts": "StackHull hosts"}
-DASHBOARDS = (DASHBOARD, *(f"{naming.GRAFANA_DIR}/{uid}.json" for uid in OBSERVE_DASHBOARDS))
+# the push-observe dashboards: Prometheus only, filtered by the ``site`` and ``agent`` variables
+PUSH_DASHBOARDS = {"hull-estate": "StackHull estate", "hull-storage": "StackHull storage and backups",
+                   "hull-probes": "StackHull probes and certificates", "hull-containers": "StackHull containers"}
+DASHBOARDS = (DASHBOARD, *(f"{naming.GRAFANA_DIR}/{uid}.json" for uid in (*OBSERVE_DASHBOARDS, *PUSH_DASHBOARDS)))
 VARIABLES = {"ds_prom": ("prometheus", "${ds_prom}"), "ds_loki": ("loki", "${ds_loki}")}
 # Grafana's named colours, and the one neutral grey of the "Scrape targets" base step (an empty panel must not look red)
 COLOURS = {"green", "red", "yellow", "blue", "orange", "#6E7681"}
@@ -44,16 +47,25 @@ NON_TAG_METRICS = frozenset({
     # prometheus-pve-exporter 3.x (an observe ``pve`` target)
     "pve_up", "pve_cpu_usage_ratio", "pve_memory_usage_bytes", "pve_memory_size_bytes", "pve_disk_usage_bytes",
     "pve_disk_size_bytes", "pve_guest_info", "pve_onboot_status",
+    # Alloy's blackbox probes, node_exporter's zfs collector and smartctl_exporter
+    "probe_success", "probe_http_status_code", "probe_duration_seconds", "probe_ssl_earliest_cert_expiry",
+    "node_zfs_zpool_state", "smartctl_device_smart_status",
 })  # fmt: skip
 # The metrics Stackhull exposes itself: each name is one ``naming.metric(...)`` builds.
 TAG_METRICS = frozenset(naming.metric(name) for name in (
     "db_connections", "jobs", "jobs_oldest_queued_seconds", "process_open_fds", "scheduler_lag_seconds"))
+# The series the hub, the daemons and the node agents' backup script push (the push dashboards read them).
+PUSH_TAG_METRICS = frozenset(naming.metric(name) for name in (
+    "observe_agent_expected", "observe_agent_last_push_timestamp_seconds", "apps_total", "apps_unhealthy",
+    "updates_available", "app_up", "app_cpu_percent", "app_memory_bytes", "app_net_rx_bytes", "app_net_tx_bytes",
+    "backup_last_success_timestamp_seconds", "backup_last_result", "backup_job_covered"))
 # The words inside a PromQL expression that are not metric selectors: keywords, functions and label names.
 NOT_A_METRIC = frozenset({
     "by", "code", "histogram_quantile", "label_replace", "le", "min", "or", "rate", "reason", "service", "status",
     "sum", naming.METRIC_APP_LABEL,
     "avg", "count", "on", "group_left", "mode", "state", "fstype", "device", "id", "host", "bool",
-    obs.TARGET_LABEL, obs.TARGET_KIND_LABEL})  # fmt: skip
+    obs.TARGET_LABEL, obs.TARGET_KIND_LABEL,
+    "time", "vector", "clamp_min", "deriv", "max", "and", "observe_agent", "observe_site", "site", "agent", "vmid", "app"})  # fmt: skip
 _WORD = re.compile(r"(?<![0-9A-Za-z_:])[A-Za-z_:][A-Za-z0-9_:]*")
 
 
@@ -248,7 +260,7 @@ def test_every_referenced_metric_is_a_naming_metric_or_a_known_non_tag_metric(da
         expressions = _prometheus_expressions(model)
         assert expressions, rel
         names = {word for expr in expressions for word in _words(expr)} - NOT_A_METRIC
-        assert names <= NON_TAG_METRICS | TAG_METRICS, rel
+        assert names <= NON_TAG_METRICS | TAG_METRICS | PUSH_TAG_METRICS, rel
     overview = {word for expr in _prometheus_expressions(dashboards[DASHBOARD]) for word in _words(expr)}
     assert TAG_METRICS <= overview
 
@@ -294,18 +306,23 @@ def test_an_observe_dashboard_reads_only_the_prometheus_variable_whose_default_i
 
 
 def test_an_observe_dashboard_filters_every_query_by_target_and_host(observe_dash):
-    ds, target, host = observe_dash["templating"]["list"]
+    ds, site, agent, target, host = observe_dash["templating"]["list"]
     assert (ds["name"], ds["type"], ds["query"]) == ("ds_prom", "datasource", "prometheus")
+    assert (site["name"], agent["name"]) == ("site", "agent")
     kind = "pve" if observe_dash["uid"] == "hull-proxmox" else "node"
     assert (target["name"], host["name"]) == (obs.TARGET_LABEL, "host")
-    assert target["definition"] == f'label_values(up{{{obs.TARGET_KIND_LABEL}="{kind}"}}, {obs.TARGET_LABEL})'
+    assert target["definition"] == (f'label_values(up{{{obs.TARGET_KIND_LABEL}="{kind}", site=~"$site", '
+                                    f'agent=~"$agent"}}, {obs.TARGET_LABEL})')
     assert host["definition"].startswith(f'label_values(up{{{obs.TARGET_KIND_LABEL}="{kind}", ')
     for var in (target, host):
         assert var["multi"] and var["includeAll"] and var["allValue"] == ".+"
+    for var in (site, agent):  # "All" keeps a series without the label (a 1.10 scrape, a hub's own series)
+        assert var["multi"] and var["includeAll"] and var["allValue"] == ".*"
     expressions = _prometheus_expressions(observe_dash)
     assert expressions
     for expr in expressions:
         assert f'{obs.TARGET_LABEL}=~"$hull_target"' in expr and 'host=~"$host"' in expr, expr
+        assert 'site=~"$site", agent=~"$agent"' in expr, expr
 
 
 def test_an_observe_dashboards_panels_have_titles_unique_ids_and_named_colours(observe_dash):
@@ -335,3 +352,55 @@ def test_the_hosts_dashboard_reads_cpu_memory_load_filesystems_network_and_faile
     for name in ("node_cpu_seconds_total", "node_memory_MemAvailable_bytes", "node_load5", "node_filesystem_avail_bytes",
                  "node_network_receive_bytes_total", 'node_systemd_unit_state{state="failed"'):
         assert name in exprs, name
+
+
+@pytest.fixture(scope="module", params=sorted(PUSH_DASHBOARDS))
+def push_dash(request, templates) -> dict[str, Any]:
+    return json.loads(templates[f"{naming.GRAFANA_DIR}/{request.param}.json"])
+
+
+def test_the_six_dashboards_beside_the_overview_are_shipped():
+    assert len(OBSERVE_DASHBOARDS) + len(PUSH_DASHBOARDS) == 6
+
+
+def test_a_push_dashboard_parses_and_reads_only_the_provisioned_prometheus_uid(push_dash):
+    assert push_dash["title"] == PUSH_DASHBOARDS[push_dash["uid"]]
+    assert push_dash["schemaVersion"] >= 39 and push_dash["tags"] == ["stackhull"]
+    sources = [v for p, v in _walk(push_dash) if p.endswith(".datasource")]
+    assert sources and all(v == {"type": "prometheus", "uid": "${ds_prom}"} for v in sources)
+    ds = push_dash["templating"]["list"][0]
+    assert (ds["name"], ds["type"], ds["current"]["value"]) == ("ds_prom", "datasource", naming.grafana_uid("prometheus"))
+    # the provisioned datasource's uid is the one a provisioned link writes
+    assert ds["current"]["value"] == obs.RULE_DATASOURCE
+
+
+def test_a_push_dashboard_filters_every_query_by_site_and_agent(push_dash):
+    names = [v["name"] for v in push_dash["templating"]["list"]]
+    assert names[:3] == ["ds_prom", "site", "agent"]
+    for v in push_dash["templating"]["list"][1:]:
+        assert v["multi"] and v["includeAll"] and v["allValue"] == (".*" if v["name"] in ("site", "agent") else ".+")
+    expressions = _prometheus_expressions(push_dash)
+    assert expressions
+    for expr in expressions:
+        assert ('site=~"$site", agent=~"$agent"' in expr
+                or 'observe_site=~"$site", observe_agent=~"$agent"' in expr), expr
+
+
+def test_a_push_dashboards_panels_have_titles_unique_ids_and_fit_the_grid(push_dash):
+    panels = _panels(push_dash)
+    ids = [p["id"] for p in panels]
+    assert panels and len(ids) == len(set(ids)) and all(p["title"].strip() for p in panels)
+    for panel in panels:
+        pos = panel["gridPos"]
+        assert 0 <= pos["x"] and pos["x"] + pos["w"] <= 24, panel["title"]
+        if panel["type"] != "row":
+            assert panel["targets"] and all(re.fullmatch(r"[A-Z]", t["refId"]) for t in panel["targets"])
+    colours = [v for p, v in _walk(push_dash) if p.endswith(".color") and isinstance(v, str)]
+    assert set(colours) <= COLOURS
+
+
+def test_the_containers_dashboard_reads_the_app_series_by_app_agent_and_site(templates):
+    model = json.loads(templates[f"{naming.GRAFANA_DIR}/hull-containers.json"])
+    exprs = _prometheus_expressions(model)
+    assert all('app=~"$app"' in e for e in exprs)
+    assert {w for e in exprs for w in _words(e)} >= {naming.metric("app_up"), naming.metric("app_cpu_percent")}

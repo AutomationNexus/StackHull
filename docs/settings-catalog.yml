@@ -94,6 +94,7 @@ apps:
     reviewed_image: v3.5.2
   grafana:
     fixed:
+      GF_PATHS_CONFIG: the grafana.ini StackHull renders, which carries the SMTP settings
       GF_PLUGINS_PREINSTALL_DISABLED: no plugin downloads at start; the image runs
         offline
       GF_SECURITY_ADMIN_USER: the login account StackHull provisions

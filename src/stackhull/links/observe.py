@@ -18,7 +18,8 @@ never reaches a config scalar unchecked this way.
   unlink writes a file with only ``deleteDatasources``; it is a no-op once the datasource is gone, so it can stay.
 * Grafana provisions ``alerting/*.yml`` at start too: ``contactPoints`` (a webhook receiver; the credential sits in
   the file, so a hook writes it with the secret flag) and ``deleteContactPoints``, which works like
-  ``deleteDatasources``. StackHull provisions no notification policy: a provisioned one takes the whole policy tree over.
+  ``deleteDatasources``. The observe sync provisions the whole notification policy tree (``notify_policy``) from
+  the notification settings: it routes on each rule's ``severity`` to contact points of its own.
 * Alloy reads ``config.alloy`` at start (StackHull enables no reload endpoint), so a changed file restarts the container.
   Linked, the file holds the whole log pipeline; unlinked, it holds a comment only, and ``alloy_config(None)``
   is byte for byte the template ``apps/alloy/files/config.alloy.j2`` the install renders.
@@ -28,6 +29,7 @@ never reaches a config scalar unchecked this way.
 from __future__ import annotations
 
 import re
+from email.utils import parseaddr
 from typing import Any
 
 import yaml
@@ -473,17 +475,32 @@ RULE_DATASOURCE = naming.grafana_uid("prometheus")  # the provisioned metrics-st
 RULE_EXPR_DATASOURCE = "__expr__"  # Grafana's own server-side expressions (reduce, threshold)
 RULE_UID_PREFIX = f"{naming.TAG}-obs-"
 RULE_RANGE_S = 600  # the query's relative time range: the last ten minutes, evaluated as an instant query
-TARGET_DOWN_MIN_S = 180  # a target is down after three minutes at the least, three scrape intervals at the most
+TARGET_DOWN_MIN_S = 300  # a target is down after five minutes at the least, three scrape intervals at the most
+SEVERITIES = ("critical", "warning")  # every rule carries one; the notification policy routes on it
+AGENT_SILENT_DEFAULT_S = 180  # ``observe.agent_silent_s``'s default
+# added to ``agent_silent_s``: a push lands in the receipt series up to ~30 s late (the receiver flushes them) and
+# the hub scrapes its own daemon every 60 s, so a timestamp the hub sees can be ~90 s old while the agent is fine
+AGENT_SILENT_SLACK_S = 90
+BACKUP_GRACE_S = 7200  # a backup is overdue two hours after its job's longest gap between runs
 _FS_TYPES = "ext2|ext3|ext4|xfs|btrfs|zfs|f2fs"
 _ON = f'{TARGET_LABEL}!="",{ALERT_LABEL}!="off"'  # every rule reads observe targets only, never one with alerts off
 _FS = f'fstype=~"{_FS_TYPES}",{_ON}'
 _STORAGE = f'id=~"storage/.+",{_ON}'
+_ZFS_BAD = "degraded|faulted|offline|removed|unavail|suspended"  # node_exporter's zpool states other than online
+_NO_ADDR = "without (instance, job)"  # one series per target: two that differ only by address alert once
+_PUSHED = naming.metric("observe_agent_last_push_timestamp_seconds")  # the hub's receipt time (0: never)
+_EXPECTED = naming.metric("observe_agent_expected")
+_BACKUP = {k: naming.metric(f"backup_{k}") for k in (  # the node agent's backup script (agent_files)
+    "last_success_timestamp_seconds", "expected_interval_seconds", "last_result", "job_covered")}
+_GUEST = "by (site, agent, vmid)"  # the backup script's series: one per guest of a node
+_CERT_DAYS = f"(min {_NO_ADDR} (probe_ssl_earliest_cert_expiry{{{_ON}}}) - time()) / 86400"
 # (slug, title, PromQL, ``for``, severity, summary); ``None`` for ``for`` is the target-down duration the sync computes.
 # A comparison without ``bool`` keeps only the series past the threshold (no series: no data, which is OK); with
-# ``bool`` every series is 0 or 1 and the threshold (> 0) fires on 1.
+# ``bool`` every series is 0 or 1 and the threshold (> 0) fires on 1. No PromQL here holds a ``$``: Grafana may
+# read one in a provisioning file as an environment variable.
 _RULES: tuple[tuple[str, str, str, str | None, str, str], ...] = (
-    ("target-down", "Observe target down", f"up{{{_ON}}} == bool 0", None, "warning",
-     "Prometheus cannot scrape an observe target."),
+    ("target-down", "Scrape target down", f"min {_NO_ADDR} (up{{{_ON}}}) == bool 0", None, "critical",
+     "An observe agent cannot scrape one of its targets."),
     ("fs-full", "Filesystem over 85 percent",
      f"100 * (1 - node_filesystem_avail_bytes{{{_FS}}} / (node_filesystem_size_bytes{{{_FS}}} > 0)) > 85", "10m",
      "warning", "A filesystem of an observed host is more than 85 percent full."),
@@ -500,10 +517,49 @@ _RULES: tuple[tuple[str, str, str, str | None, str, str], ...] = (
      "5m", "warning", "A Proxmox VM or container that starts at boot is not running."),
     ("pve-node-down", "Proxmox node down", f'pve_up{{id=~"node/.+",{_ON}}} == bool 0', "3m", "critical",
      "A Proxmox node is not online in its cluster."),
+    ("probe-failed", "Probe failed", f"min {_NO_ADDR} (probe_success{{{_ON}}}) == bool 0", "3m", "critical",
+     "A blackbox probe of an observe agent has failed for three minutes."),
+    ("cert-expiring", "Certificate expires within 21 days", f"{_CERT_DAYS} < 21 >= 7", "10m", "warning",
+     "A probed TLS certificate expires within 21 days."),
+    ("cert-expiry-critical", "Certificate expires within 7 days", f"{_CERT_DAYS} < bool 7", "10m", "critical",
+     "A probed TLS certificate expires within 7 days, or has expired."),
+    ("backup-overdue", "Backup overdue",
+     f"(time() - max {_GUEST} ({_BACKUP['last_success_timestamp_seconds']}{{{_ON}}})) > on (site, agent, vmid) "
+     f"(max {_GUEST} ({_BACKUP['expected_interval_seconds']}{{{_ON}}}) + {BACKUP_GRACE_S})", "10m", "warning",
+     "A guest's newest backup is older than its backup job's schedule allows, plus two hours."),
+    ("backup-failed", "Backup failed", f"min {_GUEST} ({_BACKUP['last_result']}{{{_ON}}}) == bool 0", "1m",
+     "critical", "The newest backup run of a guest failed."),
+    ("backup-uncovered", "Guest with no backup job", f"max {_GUEST} ({_BACKUP['job_covered']}{{{_ON}}}) == bool 0",
+     "60m", "warning", "No enabled backup job covers a Proxmox guest."),
+    ("zfs-degraded", "ZFS pool degraded",
+     f'max {_NO_ADDR} (node_zfs_zpool_state{{state=~"{_ZFS_BAD}",{_ON}}}) == bool 1', "5m", "critical",
+     "A ZFS pool of an observed host is not online."),
+    ("smart-failing", "SMART health check failing",
+     f"min {_NO_ADDR} (smartctl_device_smart_status{{{_ON}}}) == bool 0", "5m", "critical",
+     "A disk reports a failing SMART overall-health self-assessment."),
 )
+_AGENT_SILENT = ("agent-silent", "Observe agent silent", "critical",
+                 "An expected observe agent has not pushed for longer than allowed, or has never pushed.")
 _DEAD_MAN = ("not-scraped", "Observe targets not scraped", "critical",
              "Fewer observe targets are scraped than StackHull configured: a scrape file is missing or Prometheus is down.")
-RULE_UIDS = tuple(f"{RULE_UID_PREFIX}{slug}" for slug in (*(r[0] for r in _RULES), _DEAD_MAN[0]))
+RULE_UIDS = tuple(f"{RULE_UID_PREFIX}{slug}" for slug in (*(r[0] for r in _RULES), _AGENT_SILENT[0], _DEAD_MAN[0]))
+
+
+def agent_silent_expr(silent_s: int) -> str:
+    """Return the agent-silent PromQL: an expected agent whose last push (0: never) is older than ``silent_s``.
+
+    The threshold is ``silent_s + AGENT_SILENT_SLACK_S``, so a 60 s setting never flaps on the flush and scrape lag.
+
+    The hub's receipt series carry ``observe_agent`` and ``observe_site`` (``agent``/``site`` are the hub's own
+    stamp), so they are grouped by those and joined on ``hull_observe_agent_expected == 1``; ``label_join`` then
+    copies them to ``agent`` and ``site``, the labels the notification policy groups by (no ``$`` needed).
+    """
+    if not isinstance(silent_s, int) or isinstance(silent_s, bool) or not 60 <= silent_s <= 86400:
+        raise ValueError(f"not an agent-silent threshold: {silent_s!r}")
+    by = "by (observe_agent, observe_site)"
+    silent = (f"(time() - max {by} ({_PUSHED})) > {silent_s + AGENT_SILENT_SLACK_S} "
+              f"and on (observe_agent, observe_site) (max {by} ({_EXPECTED}) == 1)")  # fmt: skip
+    return f'label_join(label_join({silent}, "agent", "", "observe_agent"), "site", "", "observe_site")'
 
 
 def _duration(seconds: int) -> str:
@@ -545,13 +601,14 @@ def _rule(slug: str, title: str, expr: str, wait: str, severity: str, summary: s
             "isPaused": False}  # fmt: skip
 
 
-def observe_rules(down_for: str, expected: int) -> str:
+def observe_rules(down_for: str, expected: int, *, agent_silent_s: int = AGENT_SILENT_DEFAULT_S) -> str:
     """Return ``alerting/observe-rules.yml``: the observe rule group in the ``StackHull alerts`` folder.
 
     ``down_for`` is ``target_down_for(...)``; ``expected`` is how many observe targets with alerts on are scraped.
     The dead-man rule fires when fewer ``up`` series than that exist, or none at all (no data is Alerting there):
     with ``expected`` 0 it is left out and deleted by uid, so an older copy with a higher count cannot fire. No
-    rule names a receiver: Grafana's default notification policy routes them (the operator points it at ntfy).
+    rule names a receiver: the provisioned notification policy (``notify_policy``) routes on ``severity``.
+    ``agent_silent_s`` is ``observe.agent_silent_s``.
     """
     if re.fullmatch(r"\d{1,5}[ms]", down_for) is None:
         raise ValueError(f"not a duration: {down_for!r}")
@@ -559,6 +616,8 @@ def observe_rules(down_for: str, expected: int) -> str:
         raise ValueError(f"not a target count: {expected!r}")
     rules = [_rule(slug, title, expr, wait or down_for, severity, summary)
              for slug, title, expr, wait, severity, summary in _RULES]  # fmt: skip
+    slug, title, severity, summary = _AGENT_SILENT
+    rules.append(_rule(slug, title, agent_silent_expr(agent_silent_s), "1m", severity, summary))
     data: dict[str, Any] = {"apiVersion": 1}
     slug, title, severity, summary = _DEAD_MAN
     if expected:
@@ -608,6 +667,190 @@ def observe_rules_ok(text: str) -> bool:
                     return False
                 if rule["condition"] != "C" or "notification_settings" in rule:
                     return False
+                if rule["labels"].get("severity") not in SEVERITIES or "$" in str(rule["data"]):
+                    return False
         return True
     except (yaml.YAMLError, TypeError, KeyError, AttributeError):
         return False
+
+
+# ------------------------------------------------------------------ notifications (Grafana): contact points and policy
+
+NOTIFY_FILE = "alerting/notify-policy.yml"  # our contact points and the whole notification policy tree
+GRAFANA_INI = "grafana.ini"  # the files root; ``GF_PATHS_CONFIG`` (app.yml) names it, the app ships a default
+SMTP_PASSWORD_FILE = "secrets/smtp-password"  # read by Grafana through ``$__file{}``, never written into the ini
+PROVISIONING_DIR = "/etc/grafana/provisioning"  # where the Grafana container mounts its files root
+NOTIFY_HEADER = "# Managed by StackHull: rewritten by the observe sync from the notification settings. Edits are overwritten.\n"
+NTFY_CONTACT, EMAIL_CONTACT = "StackHull ntfy", "StackHull email"
+NTFY_UID, EMAIL_UID = naming.grafana_uid("notify-ntfy"), naming.grafana_uid("notify-email")
+GROUP_BY = ["alertname", "site", "agent"]  # one notification per rule and agent, whatever instance a series names
+# (group_wait, group_interval, repeat_interval)
+CRITICAL_TIMING = ("10s", "1m", "4h")  # at once, repeated every four hours while it fires
+WARNING_TIMING = ("5m", "30m", "12h")  # grouped, repeated twice a day
+DEFAULT_TIMING = ("30s", "5m", "12h")  # an operator's own rule without a severity
+_INI_HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
+_INI_USER = re.compile(r"[A-Za-z0-9._@+=-]{1,128}")
+_ADDRESS = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
+_FROM_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._()&'-]{0,63}")  # a display name the ini holds as it is
+FROM_NAME_DEFAULT = "StackHull"
+_NTFY_SERVER = re.compile(r"https?://[A-Za-z0-9.-]{1,253}(?::\d{1,5})?(?:/[A-Za-z0-9._~/-]*)?")
+_STARTTLS = {"starttls": "MandatoryStartTLS", "tls": "NoStartTLS", "none": "NoStartTLS"}
+
+
+class Ntfy:
+    """The ntfy receiver: a webhook to ``<server>/<topic>?template=grafana``, with the channel's token if it has one.
+
+    The topic is a secret on a public server and the token one everywhere, so the policy file is written with the
+    secret flag. A token is only ever sent over https.
+    """
+
+    def __init__(self, server: str, topic: str, token: str | None = None) -> None:
+        server = (server or "https://ntfy.sh").rstrip("/")
+        if _NTFY_SERVER.fullmatch(server) is None:
+            raise ValueError("not an ntfy server URL the webhook can hold")
+        if not isinstance(topic, str) or re.fullmatch(r"[A-Za-z0-9_-]{1,64}", topic) is None:
+            raise ValueError("not an ntfy topic")
+        # no ``$``: Grafana may read one in a provisioning file as an environment variable
+        if token is not None and (_CREDENTIAL.fullmatch(token) is None or "$" in token
+                                  or not server.startswith("https://")):  # fmt: skip
+            raise ValueError("an ntfy token needs https and a header-safe value")
+        self.url, self.token, self.scheme = f"{server}/{topic}?{CONTACT_QUERY}", token, "Bearer"
+        self.channel_id: str | None = None  # the notification channel it came from (None: the linked sink)
+
+    @classmethod
+    def from_sink(cls, raw: bytes | str | None) -> Ntfy | None:
+        """Return the ntfy target of a linked ``alert-sink`` contact-point file, or ``None`` when it holds none.
+
+        The link writes the bundled ntfy's in-network webhook (topic ``hull-grafana``, the app's token). The policy
+        copies it into its own contact point, so the tree never names the link's: an unlink can delete that one.
+        """
+        try:
+            data = yaml.safe_load(raw) if raw else None
+            (point,) = data["contactPoints"]
+            (receiver,) = point["receivers"]
+            settings = receiver["settings"]
+            url = settings["url"]
+        except (yaml.YAMLError, KeyError, TypeError, ValueError):
+            return None
+        if receiver.get("type") != "webhook" or not isinstance(url, str) or "$" in url:
+            return None
+        if not re.fullmatch(r"http://[A-Za-z0-9._~:/?=&-]+", url):
+            return None
+        scheme, credential = settings.get("authorization_scheme"), settings.get("authorization_credentials")
+        if (scheme is None) != (credential is None):
+            return None
+        if credential is not None and (not isinstance(credential, str) or _CREDENTIAL.fullmatch(credential) is None
+                                       or "$" in credential or not isinstance(scheme, str)
+                                       or re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", scheme) is None):  # fmt: skip
+            return None
+        sink = cls.__new__(cls)
+        sink.url, sink.token, sink.scheme, sink.channel_id = url, credential, scheme or "Bearer", None
+        return sink
+
+    def receiver(self) -> dict[str, Any]:
+        """Return the contact point's webhook receiver."""
+        settings: dict[str, Any] = {"url": self.url, "httpMethod": "POST"}
+        if self.token is not None:
+            settings.update(authorization_scheme=self.scheme, authorization_credentials=self.token)
+        return {"uid": NTFY_UID, "type": "webhook", "settings": settings, "disableResolveMessage": False}
+
+
+class Smtp:
+    """Grafana's SMTP server (``[smtp]`` of ``grafana.ini``) and the email receiver's addresses.
+
+    The password never reaches the ini: the ini reads it with ``$__file{}`` from ``SMTP_PASSWORD_FILE``, which the
+    sync writes with the secret flag. Implicit TLS works on port 465 only (Grafana's mailer picks it by the port), so
+    ``tls`` on another port is refused and the sync reports the channel as skipped. A display-name sender
+    (``Name <a@example.com>``) gives ``from_name``; a name the ini cannot hold as it is falls back to StackHull.
+    """
+
+    def __init__(self, host: str, port: int | None, security: str, username: str | None, sender: str,
+                 to: Any, password: str | None = None) -> None:  # fmt: skip
+        if security not in _STARTTLS:
+            raise ValueError("not an SMTP security mode")
+        port = port or (465 if security == "tls" else 587)
+        if not isinstance(port, int) or isinstance(port, bool) or not 0 < port < 65536:
+            raise ValueError("not an SMTP port")
+        if security == "tls" and port != 465:
+            raise ValueError("Grafana sends implicit TLS on port 465 only: use port 465 or STARTTLS")
+        if not isinstance(host, str) or _INI_HOST.fullmatch(host) is None:
+            raise ValueError("not an SMTP host the ini can hold")
+        if username and (security == "none" or _INI_USER.fullmatch(username) is None):
+            raise ValueError("not an SMTP user the ini can hold")
+        name, address = parseaddr(sender) if isinstance(sender, str) else ("", "")
+        if _ADDRESS.fullmatch(address) is None:
+            raise ValueError("not a sender address")
+        name = name.strip()
+        self.sender_name = name if _FROM_NAME.fullmatch(name) else FROM_NAME_DEFAULT
+        items = to if isinstance(to, (list, tuple)) else str(to or "").split(",")
+        self.to = [parseaddr(str(a).strip())[1] for a in items if str(a).strip()]
+        if not self.to or len(self.to) > 20 or any(_ADDRESS.fullmatch(a) is None for a in self.to):
+            raise ValueError("not a recipient list")
+        if username and not password:
+            raise ValueError("an SMTP user needs a password")
+        self.host, self.port, self.security, self.sender = host, port, security, address
+        self.username = username or None
+        self.password = password if self.username else None
+
+    def receiver(self) -> dict[str, Any]:
+        """Return the contact point's email receiver: one mail to every address."""
+        return {"uid": EMAIL_UID, "type": "email", "disableResolveMessage": False,
+                "settings": {"addresses": ";".join(self.to), "singleEmail": True}}  # fmt: skip
+
+
+def grafana_ini(smtp: Smtp | None) -> str:
+    """Return ``grafana.ini``: only ``[smtp]``, off without a server; the password is a ``$__file{}`` reference."""
+    lines = [NOTIFY_HEADER.rstrip("\n").replace("# ", "; ", 1), "[smtp]"]
+    if smtp is None:
+        lines.append("enabled = false")
+    else:
+        lines += ["enabled = true", f"host = {smtp.host}:{smtp.port}"]
+        if smtp.username:
+            lines += [f"user = {smtp.username}", f"password = $__file{{{PROVISIONING_DIR}/{SMTP_PASSWORD_FILE}}}"]
+        lines += [f"from_address = {smtp.sender}", f"from_name = {smtp.sender_name}",
+                  f"startTLS_policy = {_STARTTLS[smtp.security]}"]  # fmt: skip
+    return "\n".join(lines) + "\n"
+
+
+def _route(receiver: str, timing: tuple[str, str, str], severity: str, *, more: bool = False) -> dict[str, Any]:
+    wait, interval, repeat = timing
+    route: dict[str, Any] = {"receiver": receiver, "object_matchers": [["severity", "=", severity]],
+                             "group_by": GROUP_BY, "group_wait": wait, "group_interval": interval,
+                             "repeat_interval": repeat}  # fmt: skip
+    if more:
+        route["continue"] = True
+    return route
+
+
+def notify_policy(ntfy: Ntfy | None, smtp: Smtp | None) -> str:
+    """Return ``alerting/notify-policy.yml``: our contact points and the whole policy tree, or its reset.
+
+    critical goes to ntfy and email at once and repeats every 4 h; warning goes to email (ntfy without email),
+    grouped, every 12 h. The default receiver is email, else ntfy. With neither, the tree is reset to Grafana's own
+    and our contact points deleted. A contact point of ours that is not wanted is deleted by uid: Grafana applies the
+    policy before it deletes, so the old tree never names a deleted contact point.
+    """
+    data: dict[str, Any] = {"apiVersion": 1}
+    points, unused = [], []
+    for name, uid, target in ((NTFY_CONTACT, NTFY_UID, ntfy), (EMAIL_CONTACT, EMAIL_UID, smtp)):
+        if target is None:
+            unused.append({"orgId": ORG_ID, "uid": uid})
+        else:
+            points.append({"orgId": ORG_ID, "name": name, "receivers": [target.receiver()]})
+    if points:
+        default = EMAIL_CONTACT if smtp is not None else NTFY_CONTACT
+        routes = []
+        if ntfy is not None:
+            routes.append(_route(NTFY_CONTACT, CRITICAL_TIMING, "critical", more=smtp is not None))
+        if smtp is not None:
+            routes.append(_route(EMAIL_CONTACT, CRITICAL_TIMING, "critical"))
+        routes.append(_route(default, WARNING_TIMING, "warning"))
+        wait, interval, repeat = DEFAULT_TIMING
+        data["contactPoints"] = points
+        data["policies"] = [{"orgId": ORG_ID, "receiver": default, "group_by": GROUP_BY, "group_wait": wait,
+                             "group_interval": interval, "repeat_interval": repeat, "routes": routes}]  # fmt: skip
+    else:
+        data["resetPolicies"] = [ORG_ID]
+    if unused:
+        data["deleteContactPoints"] = unused
+    return NOTIFY_HEADER + yaml.safe_dump(data, sort_keys=False, default_flow_style=False, allow_unicode=False)
