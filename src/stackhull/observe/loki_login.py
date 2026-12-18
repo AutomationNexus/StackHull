@@ -96,7 +96,24 @@ def after_rotation(rt: Any, app_id: str, name: str) -> None:
 
 
 ALLOY_APP = "alloy"
-LOCK_WAIT_S = 5.0
+
+
+def rotation_locks(runtime: Any, app_id: str, name: str) -> list[str]:
+    """Return the lock a rotation of Loki's login takes besides its own: Alloy's, when Alloy is installed.
+
+    ``before_up`` rewrites Alloy's copy of the password from inside the ``secret.rotate`` job, which already holds
+    ``network`` and ``app:loki``; ``app:alloy`` sorts after ``app:loki``, so it cannot be taken nested there
+    (``core.locks`` refuses an out-of-order request). The job declares it instead, and takes all three in order.
+    """
+    if (app_id, name) != (APP, SECRET):
+        return []
+    from stackhull.lifecycle import records
+
+    try:
+        installed = records.installed_apps(runtime.db)
+    except Exception:  # no store to read: the rotation runs without it and the links sync writes Alloy's copy
+        return []
+    return [f"app:{ALLOY_APP}"] if ALLOY_APP in installed else []
 
 
 def before_up(jctx: Any, app_id: str, name: str, value: str) -> bool:
@@ -105,8 +122,9 @@ def before_up(jctx: Any, app_id: str, name: str, value: str) -> bool:
     Alloy retries a push that cannot connect but drops one the gateway answers with 401. Writing its credential
     file while Loki is down, before the gateway starts with the new hash, means its pushes wait for Loki instead of
     being refused with the old password; the links sync after the store then finds the same bytes. Only an existing
-    ``loki-login.cred`` (Alloy linked to this Loki with its login) is rewritten. Best effort: a busy lock or any
-    error leaves the file to that links sync, as before. Returns whether the file was written; never logs a value.
+    ``loki-login.cred`` (Alloy linked to this Loki with its login) is rewritten, and only under ``app:alloy``, which
+    the rotation job declares (``rotation_locks``); without it, or on any error, the file is left to that links sync,
+    as before. Returns whether the file was written; never logs a value.
     """
     if (app_id, name) != (APP, SECRET):
         return False
@@ -118,23 +136,17 @@ def before_up(jctx: Any, app_id: str, name: str, value: str) -> bool:
     try:
         if ALLOY_APP not in records.installed_apps(rt.db):
             return False
-        lock = f"app:{ALLOY_APP}"
-        with locks.acquire(lock, timeout=LOCK_WAIT_S, owner="secret.rotate", paths=rt.paths) \
-                if lock not in locks.held() else _held():  # fmt: skip
-            ctx = build_context(jctx, ALLOY_APP, mode="reconcile")
-            ctx.arm(30.0)
-            try:
-                if ctx.files.read("stack", CRED_FILE) is None:
-                    return False
-                return bool(ctx.files.write("stack", CRED_FILE, value, secret=True))
-            finally:
-                ctx.revoke()
+        if f"app:{ALLOY_APP}" not in locks.held():  # installed after the job took its locks
+            log.info("loki login: alloy's copy left for the links sync (its lock is not held)")
+            return False
+        ctx = build_context(jctx, ALLOY_APP, mode="reconcile")
+        ctx.arm(30.0)
+        try:
+            if ctx.files.read("stack", CRED_FILE) is None:
+                return False
+            return bool(ctx.files.write("stack", CRED_FILE, value, secret=True))
+        finally:
+            ctx.revoke()
     except Exception as exc:  # the links sync after the store writes it; the message never carries the value
         log.warning("loki login: alloy's copy left for the links sync (%s)", type(exc).__name__)
         return False
-
-
-def _held() -> Any:
-    from contextlib import nullcontext
-
-    return nullcontext()
