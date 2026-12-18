@@ -254,11 +254,16 @@ def check_apps_restarts(ctx: CheckContext) -> CheckResult | None:
     return CheckResult(RESTARTS, "warn", summary, hint, {"containers": looping})
 
 
+# Bundled apps a release retired for good: no pack brings their definition back, so the only advice is to remove them.
+RETIRED_BUNDLED_APPS: tuple[str, ...] = ("pve-exporter",)  # 1.x; Proxmox metrics now come from a node agent
+
+
 def check_apps_definition_missing(ctx: CheckContext) -> CheckResult | None:
     """Doctor check ``apps.definition_missing``: installed apps whose manifest the registry no longer ships.
 
     Such an app keeps its row, its containers and its stored options, but nothing can render or manage it until its
     definition is back: reinstall the pack that carried it (even the same pack re-added restores the definition).
+    A bundled app a release retired (``RETIRED_BUNDLED_APPS``) only warns, with the advice to remove it.
     """
     if ctx.db is None or ctx.registry is None:
         return None
@@ -266,6 +271,11 @@ def check_apps_definition_missing(ctx: CheckContext) -> CheckResult | None:
     missing = [a for a in records.installed_apps(ctx.db) if a not in shipped]
     if not missing:
         return None
+    if all(a in RETIRED_BUNDLED_APPS for a in missing):
+        return CheckResult(DEFINITION_MISSING_CHECK, "warn",
+                           f"installed app(s) a release retired: {', '.join(missing)}",
+                           "no release ships it again: " + "; ".join(f"remove it with `hull remove {a}`" for a in missing),
+                           {"apps": missing, "retired": missing})  # fmt: skip
     return CheckResult(DEFINITION_MISSING_CHECK, "fail",
                        f"installed app(s) with no definition: {', '.join(missing)}",
                        "remove it (hull remove <id>), or reinstall the app's pack (hull pack add <path>) to manage it again",

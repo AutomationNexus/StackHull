@@ -37,7 +37,9 @@ def _doctor(rt):
 
 
 def test_a_retired_app_is_removed_with_its_secrets_and_the_retired_network(rt):
-    assert _doctor(rt).status == "fail"
+    found = _doctor(rt)
+    assert (found.status, found.data["retired"]) == ("warn", [APP])  # retired for good: removing it is the advice
+    assert "hull remove pve-exporter" in found.hint and "pack" not in found.hint
     assert [m.name for m in rt.secrets.list() if m.owner_app == APP]
     apps_router._removable(rt, APP)  # the API accepts it (no 404) and nothing blocks it
     assert apps_router._blockers(rt, APP) == []
@@ -54,3 +56,9 @@ def test_a_retired_app_is_removed_with_its_secrets_and_the_retired_network(rt):
 def test_an_unknown_app_that_was_never_installed_is_still_a_404(rt):
     with pytest.raises(Exception, match="unknown app"):
         apps_router._removable(rt, "never-was")
+
+
+def test_any_other_app_with_no_definition_still_fails(monkeypatch):
+    monkeypatch.setattr(drift.records, "installed_apps", lambda _db: [APP, "custom"])
+    found = drift.check_apps_definition_missing(SimpleNamespace(db=object(), registry=SimpleNamespace(all=list)))
+    assert found.status == "fail" and found.data["apps"] == [APP, "custom"] and "pack" in found.hint
