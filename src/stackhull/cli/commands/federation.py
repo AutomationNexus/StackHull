@@ -3,7 +3,8 @@
 A hub's agents and their push tokens are managed with ``hull observe agent``; this command shows and sets the
 role, reports whether a spoke can push (its hub URL and whether its push token is stored, never the value), and
 stores or clears that token (``push-token set`` / ``clear``). ``set`` reads the token like ``hull credentials set``:
-from stdin off a terminal, or from an echo-off prompt asked twice on one, never from an argument. ``clear`` asks
+from stdin off a terminal, or from an echo-off prompt asked twice on one, never from an argument; blanks around a
+pasted value are dropped. ``clear`` asks
 ``[y/N]`` on a terminal and needs ``--yes`` off one.
 """
 
@@ -18,6 +19,7 @@ from stackhull.cli.commands import _common
 from stackhull.cli.commands.notify import _Usage, prompt_secret, stdin_line
 from stackhull.cli.output import ask, say, say_json, warn
 from stackhull.core import observe_checks
+from stackhull.core.redaction import register_secret_value
 
 FED = "/api/settings/federation"
 SITE = "/api/settings/site"
@@ -93,7 +95,10 @@ def _token_set(client: LocalClient, a: Any) -> int:
     if a.value is not None:  # caught here, not by argparse, which would repeat it as "unrecognized"
         raise _Usage("a push token is never taken from an argument: pipe it on stdin, or run on a terminal")
     on_tty = _common.interactive() or sys.stdin.isatty()  # a terminal on stdin is never read with echo on
-    value = prompt_secret("push token", twice=True) if on_tty else stdin_line()
+    value = (prompt_secret("push token", twice=True) if on_tty else stdin_line()).strip()  # a paste's stray blanks
+    if not value:
+        raise _Usage("an empty push token is refused")
+    register_secret_value(value)
     out = client.put(PUSH_TOKEN, {"token": value})
     say("push token stored" + _synced(out))
     return 0

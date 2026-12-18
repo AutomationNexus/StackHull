@@ -167,9 +167,26 @@ def test_push_token_set_refuses_an_argument_and_an_empty_line(cli, capsys, monke
     assert run_with(cli, fake, "federation", "push-token", "set", TOKEN) == 2
     out, err = capsys.readouterr()
     assert fake.calls == [] and "never taken from an argument" in err and TOKEN not in out + err
-    _piped(monkeypatch, "\n")
-    assert run_with(cli, fake, "federation", "push-token", "set") == 2
-    assert fake.calls == [] and "empty" in capsys.readouterr().err
+    for blank in ("\n", "  \t \n"):
+        _piped(monkeypatch, blank)
+        assert run_with(cli, fake, "federation", "push-token", "set") == 2
+        assert fake.calls == [] and "empty" in capsys.readouterr().err
+
+
+def test_push_token_set_drops_blanks_around_a_pasted_value(cli, capsys, monkeypatch):
+    import getpass
+
+    from stackhull.cli import commands
+
+    monkeypatch.setattr(commands._common, "interactive", lambda: True)
+    monkeypatch.setattr(getpass, "getpass", lambda prompt="": f"  {TOKEN}\t ")
+    fake = Fake({("PUT", PUSH_TOKEN): [jdoc({"token_present": True, "removed": False, "job_id": None})] * 2})
+    assert run_with(cli, fake, "federation", "push-token", "set") == 0
+    _piped(monkeypatch, f" {TOKEN} \n")
+    assert run_with(cli, fake, "federation", "push-token", "set") == 0
+    assert _bodies(fake, "PUT") == [(PUSH_TOKEN, {"token": TOKEN})] * 2
+    out, err = capsys.readouterr()
+    assert "push token stored" in out and TOKEN not in out + err
 
 
 def test_push_token_clear_needs_yes_off_a_terminal(cli, capsys, monkeypatch):
