@@ -175,6 +175,15 @@ def test_a_hub_that_pushes_itself_stops_scraping_its_daemon_directly(env):
     assert all(p.is_file() for p in _daemon_scrape(env))
 
 
+def test_a_hub_whose_alloy_is_not_running_keeps_the_direct_daemon_scrape(env):
+    env.settings(federation=FederationSettings(role="hub"), site=SiteSettings(id="hub"))
+    env.rt.secrets.set(observe_sync.PUSH_SECRET, TOKEN, kind="token")
+    env.rt.docker.containers["hull-alloy"].status = "exited"  # the push section is on disk, but nothing runs it
+    sync(env.ctx())
+    assert not observe_sync.hub_pushes_itself(env.rt)
+    assert all(p.is_file() for p in _daemon_scrape(env))
+
+
 def test_a_spoke_or_a_hub_without_the_push_keeps_the_direct_daemon_scrape(env):
     spoke(env)  # a spoke pushes its daemon to the hub; its own Prometheus keeps the local scrape
     sync(env.ctx())

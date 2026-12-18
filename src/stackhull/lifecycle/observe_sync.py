@@ -54,7 +54,7 @@ from contextlib import ExitStack
 from typing import Any
 
 import stackhull.links.observe as obs
-from stackhull.core import locks
+from stackhull.core import locks, naming
 from stackhull.core.scheduler import Interval
 from stackhull.core.runtime import bridge_endpoint
 from stackhull.core.secrets import SecretNotFound
@@ -400,14 +400,26 @@ def sync_alloy(rt: Any, ctx: Any) -> bool:
             changed = ctx.files.remove("stack", name) or changed
     return changed
 
+def _alloy_running(rt: Any) -> bool:
+    """Whether the bundled Alloy's container runs; a Docker error reads as "not running" (keep the direct scrape)."""
+    try:
+        info = rt.docker.inspect_container(naming.container(ALLOY_APP, "main"))
+    except Exception:
+        return False
+    return bool(((info or {}).get("State") or {}).get("Running"))
+
+
 def hub_pushes_itself(rt: Any) -> bool:
     """Say whether this hub's bundled Alloy pushes its own daemon's metrics through the ingest.
 
     Read from the ``config.alloy`` on disk (the one Alloy runs), not from settings: only a config this module wrote,
-    with the push section and its daemon scrape in it, counts. ``links.daemon_scrape`` then drops the hub
-    Prometheus's direct scrape of the daemon, so the daemon's series exist once.
+    with the push section and its daemon scrape in it, counts, and only while Alloy's container runs (a stopped or
+    crash-looping Alloy pushes nothing). ``links.daemon_scrape`` then drops the hub Prometheus's direct scrape of the
+    daemon, so the daemon's series exist once; when Alloy stops, the next links sync brings the direct scrape back.
     """
     if rt.settings.federation.role != "hub" or ALLOY_APP not in records.installed_apps(rt.db):
+        return False
+    if not _alloy_running(rt):
         return False
     path = rt.paths.stacks / ALLOY_APP / "files" / obs.ALLOY_FILE
     try:
