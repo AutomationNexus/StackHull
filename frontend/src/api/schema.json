@@ -22979,7 +22979,7 @@
             "description": "unsupported type, encoding or version"
           },
           "429": {
-            "description": "busy, retry later"
+            "description": "busy or over the agent's quota, retry later"
           },
           "502": {
             "description": "the store failed"
@@ -23015,7 +23015,7 @@
             "description": "unsupported type, encoding or version"
           },
           "429": {
-            "description": "busy, retry later"
+            "description": "busy or over the agent's quota, retry later"
           },
           "502": {
             "description": "the store failed"

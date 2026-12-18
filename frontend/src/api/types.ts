@@ -15920,7 +15920,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description busy, retry later */
+            /** @description busy or over the agent's quota, retry later */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -15994,7 +15994,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description busy, retry later */
+            /** @description busy or over the agent's quota, retry later */
             429: {
                 headers: {
                     [name: string]: unknown;
