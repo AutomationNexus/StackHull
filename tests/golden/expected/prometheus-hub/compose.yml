@@ -18,7 +18,7 @@ services:
       io.stackhull.app: prometheus
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:3db7a9d8b1f953d871c673111eca0b695b41addebfe090e5e9c5e8dc41342102
+      io.stackhull.render-hash: sha256:4cba851d7e4ef5af379d086de7f5fd145d80bd700877e3bf639a97b465d41a89
       io.stackhull.rev: '1'
       io.stackhull.service: prometheus
       io.stackhull.tag: v3.16.0
