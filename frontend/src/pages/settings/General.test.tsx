@@ -10,7 +10,7 @@ beforeEach(() => { document.cookie = 'hull_csrf=tok' })
 afterEach(() => vi.unstubAllGlobals())
 
 const settings = (timezone = 'Europe/Berlin', over = {}) => res({
-  values: { timezone }, read_only: [], read_only_reasons: {}, ...over,
+  values: { timezone }, read_only: [], read_only_reasons: {}, own_route: {}, ...over,
 })
 const open = () => renderAt(<General />, '/settings/general')
 

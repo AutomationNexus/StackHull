@@ -12,7 +12,7 @@ import stackhull.links.observe as obs
 from stackhull.apps.manifest import AppManifest
 from stackhull.apps.registry import LINK_NETWORK_ALLOWED, Registry
 from stackhull.apps.stacks import STACKS
-from stackhull.core.settings import ObserveTarget
+from stackhull.observe.legacy import ObserveTarget
 from stackhull.render.compose import render_app
 from stackhull.render.files import load_templates, render_files
 

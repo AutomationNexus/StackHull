@@ -28,7 +28,7 @@ def test_get_all_groups_has_values_and_read_only(api):
     body = api.client().get("/api/settings").json()
     assert set(body) == set(GROUPS)
     for group in body.values():
-        assert set(group) == {"values", "read_only", "read_only_reasons"}
+        assert set(group) == {"values", "read_only", "read_only_reasons", "own_route"}
     assert body["media"]["values"]["puid"] == 911 and body["media"]["read_only"] == []
     assert body["network"]["values"]["trusted_proxy_cidrs"] == ["172.30.0.0/24",
                                                                 "2001:db8:30::/64"]  # fmt: skip
@@ -318,8 +318,9 @@ def test_encrypt_and_registry_entries_have_their_own_routes(api):
     # sides of that check are exercised as this test intends.
     api.rt.store.update("backups", {"encrypt": False}, actor="operator")
     body = c.get("/api/settings").json()
-    assert "Change it with the encryption switch" in body["backups"]["read_only_reasons"]["encrypt"]
-    assert "Settings" in body["registries"]["read_only_reasons"]["entries"]
+    assert "Change it with the encryption switch" in body["backups"]["own_route"]["encrypt"]
+    assert "Settings" in body["registries"]["own_route"]["entries"]
+    assert "encrypt" not in body["backups"]["read_only"] and "entries" not in body["registries"]["read_only"]
     r = c.put("/api/settings/backups", json={"encrypt": True})
     assert (r.status_code, r.json()["code"], r.json()["detail"]) == (409, "read_only", {"fields": ["encrypt"]})
     assert c.put("/api/settings/backups", json={"encrypt": False, "include_manager_db": False}).status_code == 200
@@ -458,3 +459,21 @@ def test_edge_put_panel_hosts_refuses_the_edge_panel_host_itself(api):
     r = c.put("/api/settings/edge", json={"panel_hosts": ["stackhull.example.com"]})
     assert r.status_code == 422 and "already names the panel host" in r.text
     assert c.get("/api/settings/edge").json()["values"]["panel_hosts"] == []
+
+
+def test_observe_agents_have_their_own_route_and_are_not_read_only(api):
+    c = api.client()
+    agent = {"id": "pve-a", "name": "Proxmox A", "kind": "node", "site": "home"}
+    api.rt.store.update("observe", {"agents": [agent]}, actor="operator")
+    got = c.get("/api/settings/observe").json()
+    assert "agents" not in got["read_only"] and "agents" not in got["read_only_reasons"]
+    assert "Observe" in got["own_route"]["agents"]
+    assert c.get("/api/settings").json()["observe"]["own_route"] == got["own_route"]
+    r = c.put("/api/settings/observe", json={"agents": []})
+    assert (r.status_code, r.json()["code"], r.json()["detail"]) == (409, "read_only", {"fields": ["agents"]})
+    assert "Observe" in r.json()["message"]
+    assert [a.id for a in api.rt.settings.observe.agents] == ["pve-a"]
+    unchanged = got["values"]["agents"]
+    r = c.put("/api/settings/observe", json={"agents": unchanged, "retention_logs_days": 9})
+    assert r.status_code == 200, r.text
+    assert r.json()["own_route"] == got["own_route"] and "agents" not in r.json()["read_only"]

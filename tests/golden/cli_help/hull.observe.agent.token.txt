@@ -1,0 +1,10 @@
+usage: hull observe agent token [-h] {mint,list,revoke} ...
+
+positional arguments:
+  {mint,list,revoke}
+    mint              mint a push token and print it once, alone on stdout (hub only)
+    list              list an agent's tokens: ids and dates, never a value
+    revoke            revoke one token now
+
+options:
+  -h, --help          show this help message and exit

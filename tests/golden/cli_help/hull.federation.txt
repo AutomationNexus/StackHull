@@ -1,12 +1,9 @@
-usage: hull federation [-h] {status,role,token,site,logs} ...
+usage: hull federation [-h] {status,role} ...
 
 positional arguments:
-  {status,role,token,site,logs}
-    status              this install's role, site identity, token state and fleet
-    role                set the federation role of this install
-    token               this site's federation token
-    site                the hub's site list and each site's token
-    logs                site log collection on the hub
+  {status,role}
+    status       this install's role, site identity, hub URL and push state
+    role         set the federation role of this install
 
 options:
-  -h, --help            show this help message and exit
+  -h, --help     show this help message and exit

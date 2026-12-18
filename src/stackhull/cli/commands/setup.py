@@ -70,9 +70,6 @@ def _identity_plan(rt: Any, a: Any) -> tuple[dict[str, Any] | None, str | None]:
     role = ROLES[a.role] if a.role else cur_fed.role
     if role == "spoke" and not site.id:
         return None, "--role spoke needs a site id: add --site-id <slug> (e.g. node-b)"
-    if cur_fed.role == "hub" and role != "hub" and cur_fed.sites:
-        ids = ", ".join(s.id for s in cur_fed.sites)
-        return None, f"this hub still lists site(s) {ids}; remove them first with `hull federation site rm <id>`"
     patch: dict[str, Any] = {}
     if a.site_id is not None and site.id != cur_site.id:
         patch["id"] = site.id
@@ -99,10 +96,10 @@ def _apply_identity(rt: Any, identity: dict[str, Any]) -> None:
         rt.store.update("federation", {"role": role}, actor="operator")
         changed = True
         if role == "spoke":
-            say("federation role: spoke; mint this site's token with `hull federation token mint`,")
-            say("then store it on the hub with `hull federation site token <site id> --stdin`")
+            say("federation role: spoke; on the hub, add this site with `hull observe agent add <id> --kind site`")
+            say("and mint its push token with `hull observe agent token mint <id>`")
         elif role == "hub":
-            say("federation role: hub; add a site with `hull federation site add <id> <name> <url> --token-stdin`")
+            say("federation role: hub; add an agent with `hull observe agent add <id>`, then mint its token")
     if site_patch:
         rt.store.update("site", site_patch, actor="operator")
         changed = True

@@ -227,33 +227,27 @@ Settings are changed in the panel (Settings).
 
 | Command | What it does |
 |---|---|
-| `hull federation status [--json]` | This install's role, site identity, token state, listed sites and their fleet state, and the next step |
-| `hull federation role off\|hub\|spoke` | Set the federation role of this install (`off` is standalone; a hub with sites cannot drop to `spoke`/`off` until the sites are removed) |
-| `hull federation token mint [--json]` | Mint (or re-mint) this site's token and print it once; it is never shown again |
-| `hull federation site list [--json]` | List the hub's sites with their fleet state and token presence |
-| `hull federation site add <id> <name> <URL> [--token-stdin]` | Add a site to the hub; `--token-stdin` reads its token from one stdin line |
-| `hull federation site set <id> [--name NAME] [--target URL] [--enable\|--disable]` | Change a site; a new target removes its stored token (store it again) |
-| `hull federation site token <id> [--stdin]` | Store or rotate a site's token on the hub (from stdin, or asked with echo off on a terminal) |
-| `hull federation site rm <id>` | Remove a site from the hub and forget its token |
-| `hull federation logs run` | Queue one pull of every enabled site's logs into the hub's Loki now |
+| `hull federation status [--json]` | This install's role, site identity, hub URL and push state, and the next step |
+| `hull federation role off\|hub\|spoke [--hub-url URL]` | Set the federation role of this install (`off` is standalone); a spoke takes the hub URL it pushes to |
 
-Tokens are never taken as an argument or printed after they are stored; the quickstart is in
-[federation.md](federation.md#connect-two-sites-in-5-minutes).
+A spoke pushes its fleet status and logs to the hub with a push token minted on the hub (`hull observe agent
+token mint <id>` there). Tokens are never taken as an argument or printed after they are stored; see
+[federation.md](federation.md).
 
 ## Observe
 
 | Command | What it does |
 |---|---|
-| `hull observe target add <id> --kind node\|pve --address HOST[:PORT] [options] [--secret-stdin]` | Add a target, or replace the one with this id (its enabled state is kept); `--secret-stdin` stores its credential from one stdin line |
-| `hull observe target list [--json]` | List the targets: id, kind, address, enabled state and whether the credential is stored |
-| `hull observe target remove <id>` | Remove a target and forget its stored credential |
-| `hull observe target test <id>` | Build the target's scrape configuration, then probe it once from this host (exit 1 when it fails) |
-| `hull observe sync` | Queue one sync of the scrape files, the pve-exporter modules and the alert rules now |
+| `hull observe agent add <id> [--kind node\|site] [--name NAME] [--site SITE] [--ingest-url URL] [--not-expected]` | Register an agent that pushes to this hub (a Proxmox host's agent, or another StackHull site) |
+| `hull observe agent list [--json]` | List the agents with their kind, site, live token count and last push |
+| `hull observe agent show <id> [--json]` | Show one agent, its tokens (ids only) and its receipt state |
+| `hull observe agent rm <id>` | Remove an agent and revoke its live tokens |
+| `hull observe agent token mint <id>` | Mint a push token and print it once on stdout (nothing else), so it can be piped |
+| `hull observe agent token list <id> [--json]` | List an agent's tokens: id, created and revoked times; never the token |
+| `hull observe agent token revoke <id> <token_id>` | Revoke one token at once |
+| `hull observe sync` | Queue one sync of the observe files and the alert rules now |
 
-`add` options: `--name`, `--host`, `--role`, `--site` (labels), `--interval S`, `--no-alerts`; for a node target
-`--scheme http|https`, `--no-tls-verify`, `--path`, `--auth none|basic|bearer` and `--auth-user`; for a pve target
-`--pve-user` and `--pve-key-name` (the API token id), and `--no-verify-ssl`. A credential is never taken as an
-argument or printed; see [observe.md](observe.md#from-the-command-line).
+A push token is shown only by `token mint`; see [observe.md](observe.md#from-the-command-line).
 
 ## Migration from v1
 

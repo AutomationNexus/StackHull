@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import type { Schemas } from '../api/client'
 import { useApi } from '../api/useApi'
+import { useReloadEvery } from '../hooks/useReloadEvery'
 import { Alert } from '../components/ui/Alert'
 import { Badge, type Tone } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
@@ -9,137 +10,113 @@ import { PageHeader } from '../components/ui/PageHeader'
 import { Panel } from '../components/ui/Panel'
 import { Table, type Column } from '../components/ui/Table'
 import { RefreshCw } from '../components/ui/icons'
+import { DEFAULT_SILENT_S, FLEET_POLL_MS, receipt, type AgentRow, type Receipt } from '../lib/observe'
 import { ago, when } from './dashboard/format'
 
-type Row = Schemas['FleetRow']
-
-/** One legible chip per status: blindness never reads as healthy. `stale` keeps its counters, but marked. */
-const CHIP: Record<Row['status'], { tone?: Tone; text: string }> = {
-  ok: { tone: 'ok', text: 'reachable' },
-  stale: { tone: 'warn', text: 'stale' },
-  never: { tone: 'fail', text: 'never seen' },
-  error: { tone: 'fail', text: 'error' },
-  'no-token': { tone: 'warn', text: 'no token' },
-  disabled: { text: 'disabled' },
+/** One legible chip per receipt state: a site that has not pushed, or has gone quiet, never reads as healthy. */
+const CHIP: Record<Receipt, { tone: Tone; text: string }> = {
+  ok: { tone: 'ok', text: 'pushing' },
+  never: { tone: 'warn', text: 'never pushed' },
+  'no-token': { tone: 'warn', text: 'no live token' },
+  silent: { tone: 'fail', text: 'silent' },
+  error: { tone: 'fail', text: 'push rejected' },
+  unknown: { tone: 'warn', text: 'status unknown' },
 }
 
-const isStale = (row: Row) => row.status === 'stale' || row.stale
-
-/** A counter from the last good reading on a stale row: still shown, but never as if it were current. */
-function Count({ value, stale }: { value: number | null | undefined; stale: boolean }) {
-  if (value == null) return <>—</>
-  return stale
-    ? <span className="fleet-stale" title="From the last good reading, not the failed recheck">{value}</span>
-    : <>{value}</>
-}
-
-function Status({ row }: { row: Row }) {
-  const chip = CHIP[row.status]
-  if (row.status === 'stale') {
-    return (
-      <div className="fleet-status">
-        <span title="The recheck failed; the counters are the last good reading, at most three scrape intervals old">
-          <Badge tone={chip.tone} dot>{`${chip.text} — checked ${ago(row.checked_at) || when(row.checked_at)}`}</Badge>
-        </span>
-        {row.error && <span className="fleet-note" title={row.error}>{row.error}</span>}
-      </div>
-    )
-  }
+function Status({ row, silentS, known, receiverReady }: {
+  row: AgentRow
+  silentS: number
+  /** False when the list could not be refreshed: the last answer is shown, but its status is unknown. */
+  known: boolean
+  receiverReady: boolean
+}) {
+  const state = known ? receipt(row, silentS) : 'unknown'
+  const chip = CHIP[state]
+  // An agent set as not expected is listed but never alerted on: its silence is neutral, never green.
+  const tone = row.agent.expected === false && state !== 'ok' && state !== 'error' ? undefined : chip.tone
   return (
     <div className="fleet-status">
-      <Badge tone={chip.tone} dot={chip.tone !== undefined}>{chip.text}</Badge>
-      {(row.status === 'error' || row.status === 'never' || row.status === 'no-token') && row.error && (
-        <span className="fleet-note" title={row.error}>{row.error}</span>
+      <Badge tone={tone} dot>{chip.text}</Badge>
+      {row.agent.expected === false && <span className="fleet-note">Not expected to push.</span>}
+      {state === 'no-token' && (
+        <span className="fleet-note">
+          {receiverReady ? 'Mint a push token for this site in Settings → Observe.' : 'Push tokens are not available yet.'}
+        </span>
       )}
-      {row.status === 'no-token' && <span className="fleet-note">No token stored for this site on the hub.</span>}
+      {state === 'error' && row.last_error && <span className="fleet-note" title={row.last_error}>{row.last_error}</span>}
     </div>
   )
 }
 
-const columns: Column<Row>[] = [
-  {
-    key: 'site',
-    label: 'Site',
-    render: (r) => (
-      <>
-        <strong>{r.name}</strong>
-        <span className="fleet-target">{r.target}</span>
-        {r.status === 'ok' && r.reported_site_id != null && r.reported_site_id !== r.site && (
-          <span title={`The target reported the site id ${r.reported_site_id}`}>
-            <Badge tone="warn" dot>{`reports ${r.reported_site_id}`}</Badge>
-          </span>
-        )}
-      </>
-    ),
-  },
-  { key: 'status', label: 'Status', render: (r) => <Status row={r} /> },
-  { key: 'version', label: 'Version', render: (r) => r.version ?? '—' },
-  { key: 'apps_total', label: 'Apps', num: true, render: (r) => <Count value={r.apps_total} stale={isStale(r)} /> },
-  {
-    key: 'apps_unhealthy',
-    label: 'Unhealthy',
-    num: true,
-    render: (r) => (r.apps_unhealthy != null && r.apps_unhealthy > 0
-      ? <Badge tone={isStale(r) ? 'warn' : 'fail'} dot>{r.apps_unhealthy}</Badge>
-      : <Count value={r.apps_unhealthy} stale={isStale(r)} />),
-  },
-  {
-    key: 'updates_available',
-    label: 'Updates',
-    num: true,
-    render: (r) => <Count value={r.updates_available} stale={isStale(r)} />,
-  },
-  {
-    key: 'checked_at',
-    label: 'Checked',
-    render: (r) => (
-      <time dateTime={r.checked_at} title={when(r.checked_at)}>{ago(r.checked_at) || when(r.checked_at)}</time>
-    ),
-  },
-]
+function columns(silentS: number, known: boolean, receiverReady: boolean): Column<AgentRow>[] {
+  return [
+    {
+      key: 'site',
+      label: 'Site',
+      render: (r) => (
+        <>
+          <strong>{r.agent.name}</strong>
+          <span className="fleet-target">{`${r.agent.site} · agent ${r.agent.id}`}</span>
+        </>
+      ),
+    },
+    { key: 'status', label: 'Status', render: (r) => <Status row={r} silentS={silentS} known={known} receiverReady={receiverReady} /> },
+    {
+      key: 'last_push_at',
+      label: 'Last push',
+      render: (r) => (r.last_push_at
+        ? <time dateTime={r.last_push_at} title={when(r.last_push_at)}>{ago(r.last_push_at) || when(r.last_push_at)}</time>
+        : 'never'),
+    },
+    { key: 'live_count', label: 'Live tokens', num: true, render: (r) => r.live_count },
+  ]
+}
 
 /**
- * Overview → Fleet: one read-only row per independent site this hub polls. A site the hub cannot
- * read is never shown as healthy: the chip says why, and a stale row keeps its last good counters
- * visibly marked. A site that is not a hub gets guidance, not an error toast.
+ * Overview → Fleet: one read-only row per site that pushes to this hub, from its last push. A site that has never
+ * pushed, holds no live token, or has gone silent is never shown healthy: the chip says which. The list is read
+ * again every `FLEET_POLL_MS` and when the window regains focus; when a read fails, the last list stays on screen
+ * but every status reads unknown, never the last one. Managing the sites and their tokens is Settings → Observe.
  */
 export function Fleet() {
-  const fleet = useApi<Row[]>('/api/federation/fleet')
-  const refresh = <Button icon={<RefreshCw size={14} />} busy={fleet.fetching} onClick={fleet.reload}>Refresh</Button>
-
-  // 409: this site is not a hub. The API refuses the view; the operator must change the role.
-  if (fleet.status === 409) {
-    return (
-      <div className="stack fleet-page">
-        <PageHeader title="Fleet" summary="A read-only view of the independent sites this hub polls." actions={refresh} />
-        <Panel title="Fleet">
-          <EmptyState title="This site is not a federation hub"
-            action={<Link className="btn btn-primary" to="/settings/federation">Open Federation settings</Link>}>
-            Set the role to hub in Settings → Federation, then add the sites it should read.
-          </EmptyState>
-        </Panel>
-      </div>
-    )
-  }
+  const agents = useApi<AgentRow[]>('/api/observe/agents', { focusRefresh: true })
+  const settings = useApi<Schemas['ObserveSettingsResponse']>('/api/settings/observe', { focusRefresh: true })
+  const push = useApi<Schemas['PushStatus']>('/api/observe/push', { focusRefresh: true })
+  useReloadEvery(agents.reload, agents.fetching, FLEET_POLL_MS)
+  const silentS = settings.data?.values.agent_silent_s ?? DEFAULT_SILENT_S
+  const known = !agents.error
+  // Token guidance waits for the hub to say its receiver is there; an unanswered question is "not yet".
+  const receiverReady = push.data?.receiver_ready === true
+  const refresh = (
+    <Button icon={<RefreshCw size={14} />} busy={agents.fetching}
+      onClick={() => { agents.reload(); settings.reload(); push.reload() }}>Refresh</Button>
+  )
+  const sites = agents.data?.filter((r) => r.agent.kind === 'site')
+  const summary = 'A read-only view of the sites that push their metrics to this hub.'
 
   return (
     <div className="stack fleet-page">
-      <PageHeader title="Fleet" summary="A read-only view of the independent sites this hub polls." actions={refresh} />
-      {fleet.error && <Alert tone="fail">{fleet.error}</Alert>}
-      <Panel title="Sites" loading={!fleet.data && !fleet.error}>
-        {fleet.data && fleet.data.length > 0 && (
-          <Table columns={columns} rows={fleet.data} rowKey={(r) => r.site} label="Fleet sites" />
+      <PageHeader title="Fleet" summary={summary} actions={refresh} />
+      {agents.error && (
+        <Alert tone="fail">
+          {`${agents.error}${sites ? ' The list below is the last one received; every status is unknown until a refresh succeeds.' : ''}`}
+        </Alert>
+      )}
+      <Panel title="Sites" loading={!agents.data && !agents.error}>
+        {sites && sites.length > 0 && (
+          <Table columns={columns(silentS, known, receiverReady)} rows={sites} rowKey={(r) => r.agent.id} label="Fleet sites" />
         )}
-        {fleet.data?.length === 0 && (
+        {sites?.length === 0 && (
           <EmptyState title="No sites yet"
-            action={<Link className="btn btn-primary" to="/settings/federation">Add a site in Federation settings</Link>}>
-            Add the sites this hub should read in Settings → Federation.
+            action={<Link className="btn btn-primary" to="/settings/observe">Add a site in Observe settings</Link>}>
+            {receiverReady
+              ? 'On a hub, add each site as an agent of kind Site in Settings → Observe, then mint its push token.'
+              : 'On a hub, add each site as an agent of kind Site in Settings → Observe. Push tokens become available when the push receiver ships.'}
           </EmptyState>
         )}
       </Panel>
       <p className="muted">
-        Counters come from each site&rsquo;s own metrics. A site the hub has not read recently keeps its last
-        good counters, marked stale; a site it has never read shows none.
+        {`Each site pushes on its own schedule. One that has not pushed for ${silentS} s reads as silent; one that never has reads as never pushed. The list refreshes every ${FLEET_POLL_MS / 1000} s.`}
       </p>
     </div>
   )

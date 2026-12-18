@@ -1,7 +1,8 @@
-usage: hull federation role [-h] {off,hub,spoke}
+usage: hull federation role [-h] [--hub-url URL] {off,hub,spoke}
 
 positional arguments:
-  {off,hub,spoke}  off: standalone; spoke: serves this site; hub: reads the listed sites
+  {off,hub,spoke}  off: standalone; spoke: pushes to its hub; hub: receives pushes from agents
 
 options:
   -h, --help       show this help message and exit
+  --hub-url URL    a spoke's hub base URL (https, no path)

@@ -16,11 +16,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 const paths = (read_only: string[] = [], reasons: Record<string, string> = {}) => res({
-  values: { config_root: '/srv/hull/config', data_root: '/srv/hull/data', backup_target: null }, read_only, read_only_reasons: reasons,
+  values: { config_root: '/srv/hull/config', data_root: '/srv/hull/data', backup_target: null }, read_only, read_only_reasons: reasons, own_route: {},
 })
 const media = (over = {}) => res({
   values: { puid: 911, pgid: 911, umask: '002', categories: ['tv-sonarr', 'radarr'], libraries: ['movies'], ...over },
-  read_only: [], read_only_reasons: {},
+  read_only: [], read_only_reasons: {}, own_route: {},
 })
 const routes = (extra = {}) => ({ 'GET /api/settings/paths': paths(), 'GET /api/settings/media': media(), ...extra })
 const doctor = (...checks: unknown[]) => res({ version: 1, checks, summary: { ok: 0, info: 0, warn: 0, fail: 0 } })
@@ -174,7 +174,7 @@ test('the confirm text asks for the password when the sign-in has lapsed', async
 test('removing a category shows what was left in place; a new one shows what was created', async () => {
   const f = stubFetch(routes({
     'PUT /api/settings/media': res({
-      values: {}, read_only: [], read_only_reasons: {}, created: ['torrents/music'], left_in_place: ['torrents/radarr'],
+      values: {}, read_only: [], read_only_reasons: {}, own_route: {}, created: ['torrents/music'], left_in_place: ['torrents/radarr'],
     }),
   }))
   open()

@@ -16,7 +16,7 @@ afterEach(() => {
 const SET = '20261018T030000Z'
 const settings = (encrypt = false) => res({
   values: { schedule: '03:00', retention: { daily: 7, weekly: 4, monthly: 6 }, include_manager_db: true, encrypt },
-  read_only: ['encrypt'], read_only_reasons: { encrypt: 'Change it with the encryption switch; it needs re-auth.' },
+  read_only: [], read_only_reasons: {}, own_route: { encrypt: 'Change it with the encryption switch; it needs re-auth.' },
 })
 const state = (over: Record<string, unknown> = {}) =>
   res({ encrypt: true, key_id: 'k1', recovery_key_saved: true, ...over })

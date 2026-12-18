@@ -1,124 +1,141 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
+import { FLEET_POLL_MS } from '../lib/observe'
 import { res, sentCount, stubFetch } from '../test/helpers'
 import { renderAt } from '../test/render'
 import { Fleet } from './Fleet'
 
 afterEach(() => vi.unstubAllGlobals())
 
-type Row = {
-  site: string
-  name: string
-  target: string
-  status: string
-  version: string | null
-  reported_site_id: string | null
-  apps_total: number | null
-  apps_unhealthy: number | null
-  updates_available: number | null
-  checked_at: string
-  error: string | null
-  stale: boolean
-}
-
-const row = (over: Partial<Row> = {}): Row => ({
-  site: 'node-b',
-  name: 'Node B',
-  target: 'https://node-b.example.com',
-  status: 'ok',
-  version: '1.4.2',
-  reported_site_id: 'node-b',
-  apps_total: 12,
-  apps_unhealthy: 1,
-  updates_available: 2,
-  checked_at: '2026-12-13T12:00:00Z',
-  error: null,
-  stale: false,
-  ...over,
+type Over = { id?: string; name?: string; kind?: string; expected?: boolean; live?: number; last?: string | null; error?: string | null }
+const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString()
+const row = ({ id = 'node-b', name = 'Node B', kind = 'site', expected = true, live = 1, last = ago(30), error = null }: Over = {}) => ({
+  agent: { id, name, kind, site: id, ingest_url: null, expected, scrape: [], probes: [] },
+  live_count: live, first_push_at: last, last_push_at: last, last_error: error,
+})
+const settings = res({
+  values: { agents: [], agent_silent_s: 180, ingest_hosts: [], retention_metrics_days: null, retention_logs_days: null },
+  read_only: [], read_only_reasons: {}, own_route: {},
 })
 
-const open = (rows: Row[]) => {
-  const f = stubFetch({ 'GET /api/federation/fleet': res(rows) })
+const push = (receiver_ready: boolean) =>
+  res({ role: 'hub', hub_url: null, push_logs: true, token_present: false, receiver_ready })
+const AGENTS = 'GET /api/observe/agents'
+
+const open = (rows: unknown[], receiverReady = true) => {
+  const f = stubFetch({ [AGENTS]: res(rows), 'GET /api/settings/observe': settings, 'GET /api/observe/push': push(receiverReady) })
   renderAt(<Fleet />, '/fleet')
   return f
 }
 
-test('an ok row reads reachable and shows its counters plus when it was checked', async () => {
+test('a site that pushed recently reads pushing with its last push', async () => {
   open([row()])
   expect(await screen.findByText('Node B')).toBeInTheDocument()
-  expect(screen.getByText('https://node-b.example.com')).toBeInTheDocument()
-  expect(screen.getByText('reachable')).toBeInTheDocument()
-  expect(screen.getByText('1.4.2')).toBeInTheDocument()
-  expect(screen.getByText('12')).toBeInTheDocument()
-  expect(screen.getByText('1')).toBeInTheDocument()
-  expect(screen.getByText('2')).toBeInTheDocument()
-  const checked = screen.getByTitle('2026-12-13 12:00 UTC')
-  expect(checked.tagName).toBe('TIME')
-  expect(checked).toHaveAttribute('dateTime', '2026-12-13T12:00:00Z')
+  expect(screen.getByText('pushing')).toBeInTheDocument()
+  expect(screen.getByText('node-b · agent node-b')).toBeInTheDocument()
 })
 
-test('a stale row keeps its last good counters and marks them stale', async () => {
-  open([row({ status: 'stale', apps_total: 7, apps_unhealthy: 0, updates_available: 3, stale: true, error: 'HTTP 502' })])
-  expect(await screen.findByText(/^stale — checked/)).toBeInTheDocument()
-  expect(screen.getByText('HTTP 502')).toBeInTheDocument()
-  const apps = screen.getByText('7')
-  expect(apps).toHaveClass('fleet-stale')
-  expect(apps).toHaveAttribute('title', 'From the last good reading, not the failed recheck')
-  expect(screen.getByText('3')).toHaveClass('fleet-stale')
-  // zero unhealthy is still a counter, not a hidden row
-  expect(screen.getByText('0')).toBeInTheDocument()
+test('a site that never pushed, has no token, or went silent is never shown healthy', async () => {
+  open([
+    row({ id: 'never', name: 'Never', last: null }),
+    row({ id: 'bare', name: 'Bare', last: null, live: 0 }),
+    row({ id: 'quiet', name: 'Quiet', last: ago(3600) }),
+    row({ id: 'bad', name: 'Rejected', last: ago(10), error: 'token revoked' }),
+  ])
+  await screen.findByText('Never')
+  expect(screen.queryByText('pushing')).not.toBeInTheDocument()
+  const cells = (name: string) => within(screen.getByText(name).closest('tr')!)
+  expect(cells('Never').getByText('never pushed')).toBeInTheDocument()
+  expect(cells('Bare').getByText('no live token')).toBeInTheDocument()
+  expect(cells('Quiet').getByText('silent')).toBeInTheDocument()
+  expect(cells('Rejected').getByText('push rejected')).toBeInTheDocument()
+  expect(screen.getByText('token revoked')).toBeInTheDocument()
 })
 
-test('a never-seen site is a danger chip, never a healthy zero', async () => {
-  open([row({ status: 'never', version: null, apps_total: null, apps_unhealthy: null, updates_available: null, error: 'unreachable: timed out' })])
-  expect(await screen.findByText('never seen')).toBeInTheDocument()
-  expect(screen.getByText('unreachable: timed out')).toBeInTheDocument()
-  expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(4)
+test('a site whose tokens are all revoked is not healthy however recent its last push', async () => {
+  open([row({ live: 0, last: ago(5) })])
+  expect(await screen.findByText('no live token')).toBeInTheDocument()
+  expect(screen.queryByText('pushing')).not.toBeInTheDocument()
 })
 
-test('a failed read is a danger chip with the server-side reason', async () => {
-  open([row({ status: 'error', error: 'HTTP 401' })])
-  expect(await screen.findByText('error')).toBeInTheDocument()
-  expect(screen.getByText('HTTP 401')).toBeInTheDocument()
+test('a push dated ahead of the server clock reads unknown, never pushing', async () => {
+  open([row({ last: new Date(Date.now() + 3_600_000).toISOString() })])
+  expect(await screen.findByText('status unknown')).toBeInTheDocument()
+  expect(screen.queryByText('pushing')).not.toBeInTheDocument()
 })
 
-test('a site without a token says so instead of showing counters', async () => {
-  open([row({ status: 'no-token', apps_total: null, apps_unhealthy: null, updates_available: null })])
-  expect(await screen.findByText('no token')).toBeInTheDocument()
-  expect(screen.getByText(/No token stored for this site on the hub/)).toBeInTheDocument()
+test('a site with no live token is pointed at minting only once the receiver is ready', async () => {
+  open([row({ live: 0, last: null })], true)
+  expect(await screen.findByText('Mint a push token for this site in Settings → Observe.')).toBeInTheDocument()
 })
 
-test('a disabled site is a neutral chip', async () => {
-  open([row({ status: 'disabled', apps_total: null, apps_unhealthy: null, updates_available: null })])
-  expect(await screen.findByText('disabled')).toBeInTheDocument()
+test('before the push receiver ships, nothing tells the user to mint or store a token', async () => {
+  open([row({ live: 0, last: null })], false)
+  expect(await screen.findByText('Push tokens are not available yet.')).toBeInTheDocument()
+  expect(screen.queryByText(/Mint a push token/)).not.toBeInTheDocument()
 })
 
-test('an ok row whose target reports another site id gets a warning marker', async () => {
-  open([row({ reported_site_id: 'node-x' })])
-  expect(await screen.findByText('reports node-x')).toBeInTheDocument()
+test('an empty fleet before the receiver ships says tokens come later', async () => {
+  open([], false)
+  expect(await screen.findByText(/Push tokens become available when the push receiver ships/)).toBeInTheDocument()
+  expect(screen.queryByText(/then mint its push token/)).not.toBeInTheDocument()
 })
 
-test('a non-hub 409 renders the role guidance, not an error toast', async () => {
-  stubFetch({ 'GET /api/federation/fleet': res({ code: 'conflict', message: 'only a hub reads the fleet' }, 409) })
+test('the list is read again every 30 s, and a failed read turns every status to unknown, not the last one', async () => {
+  const spy = vi.spyOn(window, 'setInterval')
+  let calls = 0
+  const f = stubFetch({
+    [AGENTS]: (() => (++calls === 1 ? res([row()]) : res({ code: 'internal', message: 'boom' }, 500))) as never,
+    'GET /api/settings/observe': settings, 'GET /api/observe/push': push(true),
+  })
   renderAt(<Fleet />, '/fleet')
-  expect(await screen.findByText('This site is not a federation hub')).toBeInTheDocument()
-  expect(screen.getByText(/Set the role to hub in Settings → Federation/)).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Open Federation settings' })).toHaveAttribute('href', '/settings/federation')
+  expect(await screen.findByText('pushing')).toBeInTheDocument()
+  await waitFor(() => expect(spy.mock.calls.some((c) => c[1] === FLEET_POLL_MS)).toBe(true))
+  // the shell's attention poller runs on the same period: firing every timer of that period reads the fleet too
+  act(() => { for (const c of spy.mock.calls.filter((x) => x[1] === FLEET_POLL_MS)) (c[0] as () => void)() })
+  await waitFor(() => expect(sentCount(f, AGENTS)).toBe(2))
+  expect(await screen.findByRole('alert')).toHaveTextContent(/boom.*every status is unknown/)
+  expect(screen.getByText('status unknown')).toBeInTheDocument()
+  expect(screen.queryByText('pushing')).not.toBeInTheDocument()
+  expect(screen.getByText('Node B')).toBeInTheDocument() // the last list stays, its names and times with it
+})
+
+test('Refresh reads again and a good answer clears the unknown state', async () => {
+  let calls = 0
+  stubFetch({
+    [AGENTS]: (() => (++calls === 2 ? res({ code: 'internal', message: 'boom' }, 500) : res([row()]))) as never,
+    'GET /api/settings/observe': settings, 'GET /api/observe/push': push(true),
+  })
+  renderAt(<Fleet />, '/fleet')
+  expect(await screen.findByText('pushing')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  expect(await screen.findByText('status unknown')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  expect(await screen.findByText('pushing')).toBeInTheDocument()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
-test('no sites yet points at the settings page', async () => {
-  open([])
-  expect(await screen.findByText('No sites yet')).toBeInTheDocument()
-  expect(screen.getByText(/Add the sites this hub should read in Settings → Federation/)).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Add a site in Federation settings' })).toHaveAttribute('href', '/settings/federation')
+test('only site agents are listed, and a node agent never appears', async () => {
+  open([row(), row({ id: 'pve-a', name: 'Proxmox A', kind: 'node' })])
+  await screen.findByText('Node B')
+  expect(screen.queryByText('Proxmox A')).not.toBeInTheDocument()
 })
 
-test('Refresh asks the API again', async () => {
-  const f = open([row()])
-  await screen.findByText('reachable')
-  expect(sentCount(f, 'GET /api/federation/fleet')).toBe(1)
-  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
-  await waitFor(() => expect(sentCount(f, 'GET /api/federation/fleet')).toBe(2))
+test('an agent that is not expected is neutral when quiet, not a failure', async () => {
+  open([row({ expected: false, last: null })])
+  expect(await screen.findByText('never pushed')).toBeInTheDocument()
+  expect(screen.getByText('Not expected to push.')).toBeInTheDocument()
+})
+
+test('no site agents points at Observe settings', async () => {
+  open([row({ id: 'pve-a', kind: 'node' })])
+  expect(await screen.findByText('No sites yet')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Add a site in Observe settings' })).toHaveAttribute('href', '/settings/observe')
+})
+
+test('a failed read says so instead of an empty fleet', async () => {
+  stubFetch({ 'GET /api/observe/agents': res({ code: 'internal', message: 'boom' }, 500), 'GET /api/settings/observe': settings })
+  renderAt(<Fleet />, '/fleet')
+  expect(await screen.findByRole('alert')).toHaveTextContent('boom')
 })

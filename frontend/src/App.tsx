@@ -22,7 +22,6 @@ const InstalledApps = lazyPage(() => import('./pages/apps/InstalledApps'), 'Inst
 const AppDetail = lazyPage(() => import('./pages/apps/AppDetail'), 'AppDetail')
 const Auth = lazyPage(() => import('./pages/settings/Auth'), 'Auth')
 const Site = lazyPage(() => import('./pages/settings/Site'), 'Site')
-const Federation = lazyPage(() => import('./pages/settings/Federation'), 'Federation')
 const Observe = lazyPage(() => import('./pages/settings/Observe'), 'Observe')
 const DomainCerts = lazyPage(() => import('./pages/settings/DomainCerts'), 'DomainCerts')
 const Dns = lazyPage(() => import('./pages/settings/Dns'), 'Dns')
@@ -98,7 +97,6 @@ export function App() {
           <Route path="settings/notifications" element={<Notifications />} />
           <Route path="settings/auth" element={<Auth />} />
           <Route path="settings/site" element={<Site />} />
-          <Route path="settings/federation" element={<Federation />} />
           <Route path="settings/observe" element={<Observe />} />
           <Route path="settings/updates" element={<Updates />} />
           <Route path="settings/backups" element={<Backups />} />
@@ -120,6 +118,8 @@ export function App() {
           <Route path="system/connections" element={<Redirect to="/links" />} />
           <Route path="system/migration" element={<Redirect to="/system/v1-import" />} />
           <Route path="activity" element={<Redirect to="/audit" />} />
+          {/* Federation became push observability: its settings page is Observe now (role, agents and tokens). */}
+          <Route path="settings/federation" element={<Redirect to="/settings/observe" />} />
           {/* Last, and inside the gate and the shell: an unknown address keeps the nav, and a visitor without a
               session signs in first, like on any other address. */}
           <Route path="*" element={<NotFound />} />

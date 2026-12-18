@@ -38,16 +38,14 @@ NO_MODEL: set[tuple[str, str]] = {
     ("GET", "/api/backups/{set_id}/export"),  # one .tar stream, not JSON
     ("GET", "/api/edge/external-routes/export"),  # YAML file download, not JSON
     ("GET", "/api/metrics"),  # Prometheus text exposition, not JSON
-    ("GET", "/api/federation/metrics"),  # Prometheus text exposition, not JSON
-    ("POST", "/api/federation/token"),  # the one-time token value, deliberately not a model
 }
 # no 200 for the local token: these answer only to a session or a federation bearer.
-NEEDS_SESSION = {"/api/auth/session", "/api/auth/verify", "/api/federation/metrics", "/api/federation/logs"}
+NEEDS_SESSION = {"/api/auth/session", "/api/auth/verify"}
 # Routes that read a scheduler the app creates only in its lifespan, which make_api() does not run: they
 # answer 503 without one. Their body is still scanned for secrets below (no route may ever return one).
 NEEDS_SCHEDULER = {"/api/system/schedules", "/api/health/ready"}  # readiness reads the runtime
 # routes that answer 409 until a mode is on: DNS reads while dns.mode is off, the fleet off a hub.
-EXPECTED_CONFLICT = {"/api/dns/token/verify", "/api/federation/fleet"}
+EXPECTED_CONFLICT = {"/api/dns/token/verify"}
 FLAGS = {"password_set", "token_present"}  # a bool that says a value exists, never the value
 SECRET = "S3cr3t-Value-That-Must-Never-Leak-9f2c"
 

@@ -33,7 +33,6 @@ test('the nav is 31 entries in six sections, in table order', () => {
     { path: '/settings/notifications', label: 'Notifications', section: 'Settings' },
     { path: '/settings/auth', label: 'Auth', section: 'Settings' },
     { path: '/settings/site', label: 'Site', section: 'Settings' },
-    { path: '/settings/federation', label: 'Federation', section: 'Settings' },
     { path: '/settings/observe', label: 'Observe', section: 'Settings' },
     { path: '/system/self-update', label: 'Self-update', section: 'System' },
     { path: '/system/v1-import', label: 'v1 import', section: 'System' },

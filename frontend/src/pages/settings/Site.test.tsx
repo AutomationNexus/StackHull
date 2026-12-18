@@ -13,7 +13,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 const group = (values: Record<string, unknown>, readOnly: string[] = []) => ({
   values, read_only: readOnly,
-  read_only_reasons: Object.fromEntries(readOnly.map((k) => [k, 'locked'])),
+  read_only_reasons: Object.fromEntries(readOnly.map((k) => [k, 'locked'])), own_route: {},
 })
 const body = (f: ReturnType<typeof stubFetch>, key: string) => JSON.parse(sent(f, key)?.body as string)
 

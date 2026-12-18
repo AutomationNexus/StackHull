@@ -34,8 +34,8 @@ positional arguments:
     backup              back up the manager and the apps' config
     links               how the installed apps are wired together
     notify              notification channels and events
-    federation          multi-site federation: role, site identity, tokens and sites
-    observe             hosts outside StackHull that the Observe stack scrapes
+    federation          multi-site federation: this install's role and push state
+    observe             the hosts and sites that push metrics and logs to this hub
     schedule            scheduled automations: list them, run one now
     settings            show settings
     migrate             plan, apply, roll back or finalize the move from a v1 install

@@ -9,7 +9,10 @@ import { res, stubFetch } from './test/helpers'
 // The three pages these redirects land on are lazy chunks. Load them once up front so a redirect test is not
 // racing a cold module graph (the first dynamic import of a page took over 5 s on a busy runner).
 beforeAll(async () => {
-  await Promise.all([import('./pages/Activity'), import('./pages/system/Connections'), import('./pages/system/Migration')])
+  await Promise.all([
+    import('./pages/Activity'), import('./pages/system/Connections'), import('./pages/system/Migration'),
+    import('./pages/settings/Observe'),
+  ])
 }, 60_000)
 
 afterEach(() => vi.unstubAllGlobals())
@@ -65,6 +68,24 @@ test('/system/migration redirects to /system/v1-import, keeping the query string
   mount('/system/migration?step=2')
   await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/system/v1-import?step=2'), { timeout: 5000 })
   expect(await screen.findByRole('heading', { name: 'v1 import' }, { timeout: 5000 })).toBeInTheDocument()
+})
+
+test('/settings/federation redirects to the Observe settings, keeping the query string and hash', async () => {
+  stubFetch({
+    ...signedIn,
+    'GET /api/settings/observe': res({
+      values: { agents: [], agent_silent_s: 180, ingest_hosts: [], retention_metrics_days: null, retention_logs_days: null },
+      read_only: [], read_only_reasons: {}, own_route: {},
+    }),
+    'GET /api/settings/federation': res({
+      values: { role: 'hub', hub_url: null, push_logs: true }, read_only: [], read_only_reasons: {}, own_route: {},
+    }),
+    'GET /api/observe/push': res({ role: 'hub', hub_url: null, push_logs: true, token_present: false, receiver_ready: false }),
+    'GET /api/observe/agents': res([]),
+  })
+  mount('/settings/federation?tab=agents#top')
+  expect(await screen.findByRole('heading', { level: 1, name: 'Observe' }, { timeout: 5000 })).toBeInTheDocument()
+  await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/settings/observe?tab=agents#top'), { timeout: 5000 })
 })
 
 test('an old address visited signed out still starts at login', async () => {

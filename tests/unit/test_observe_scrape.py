@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from stackhull.core.settings import ObserveTarget
+from stackhull.observe.legacy import ObserveTarget
 from stackhull.links import observe as obs
 
 NODE = {"id": "web-1", "kind": "node", "address": "10.0.0.5:9100"}

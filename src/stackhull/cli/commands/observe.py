@@ -1,15 +1,13 @@
-"""``hull observe``: the hosts outside StackHull the Observe stack's Prometheus scrapes, over the local API.
+"""``hull observe``: the hub's push agents and their tokens, and an on-demand sync, over the local API.
 
-A target's credential (a basic-auth password, a bearer value or a PVE API token value) is a secret:
-it is read from stdin (``--secret-stdin``) or asked on a terminal with echo off, never taken from an
-argument, and nothing here prints a stored value.
+A push token is printed exactly once, by ``hull observe agent token mint``, and that command writes nothing else
+to stdout, so ``hull observe agent token mint web-1 > token`` captures the token alone. Nothing here prints a
+stored token: the list shows ids and dates only.
 """
 
 from __future__ import annotations
 
 import argparse
-import getpass
-import json
 import sys
 from typing import Any
 from urllib.parse import quote
@@ -17,151 +15,131 @@ from urllib.parse import quote
 from pydantic import ValidationError
 
 from stackhull.cli.client import LocalClient
-from stackhull.cli.output import say, warn
+from stackhull.cli.output import say, say_json, warn
 from stackhull.core.redaction import register_secret_value
-from stackhull.core.settings import OBSERVE_CLEAR_CREDENTIAL, ObserveTarget
-from stackhull.links import observe as obs
+from stackhull.core.settings import ObserveAgent
 
-SETTINGS = "/api/settings/observe"
-TARGETS = "/api/observe/targets"
+AGENTS = "/api/observe/agents"
 SYNC = "/api/observe/sync"
-TEST_TIMEOUT = 60.0  # the daemon probes once with a short timeout; this only covers a slow daemon
 
 
 class _Usage(Exception):
     """A refused argument (exit 2); the message never holds a value."""
 
 
-def _target_path(target_id: str, leaf: str) -> str:
-    return f"{TARGETS}/{quote(target_id, safe='')}/{leaf}"
+def _agent_path(agent_id: str, leaf: str = "") -> str:
+    return f"{AGENTS}/{quote(agent_id, safe='')}" + (f"/{leaf}" if leaf else "")
 
 
 def _validation_message(exc: ValidationError) -> str:
-    """Return the first validation problem, without the rejected input (never echoed)."""
-    errors = exc.errors()
-    if not errors:
-        return "invalid value"
-    err = errors[0]
+    """Return the first refusal as one line: field and reason, never the submitted value."""
+    err = exc.errors()[0]
     loc = ".".join(str(p) for p in err.get("loc", ()))
     msg = str(err.get("msg", "invalid value")).removeprefix("Value error, ")
-    return f"{loc}: {msg}" if loc else msg
+    return f"invalid agent: {loc}: {msg}" if loc else f"invalid agent: {msg}"
 
 
-def _check_secret(value: str) -> str:
-    """Refuse a credential the daemon would reject, before any write; never echoes the value."""
-    if not value:
-        raise _Usage("an empty credential is refused")
+def _agent_from_args(a: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {"id": a.id, "name": a.name or a.id, "kind": a.kind, "site": a.site or a.id,
+                            "expected": not a.not_expected}  # fmt: skip
+    if a.ingest_url:
+        body["ingest_url"] = a.ingest_url
     try:
-        obs.credential(value)
-    except ValueError:
-        raise _Usage("invalid credential: must be 1-512 printable ASCII characters without spaces") from None
-    register_secret_value(value)  # keep it out of anything printed or logged afterwards
-    return value
-
-
-def _read_secret() -> str:
-    """Read one credential: a terminal gets echo off, a pipe reads one line."""
-    if sys.stdin.isatty():
-        return _check_secret(getpass.getpass("target credential: ").strip())
-    line = sys.stdin.readline()
-    value = line[:-2] if line.endswith("\r\n") else line[:-1] if line.endswith("\n") else line
-    return _check_secret(value.strip())
-
-
-def _target_from_args(a: Any, enabled: bool) -> dict[str, Any]:
-    """Build and validate one target from the arguments with the settings model; refuse with a usage error."""
-    fields: dict[str, Any] = {"id": a.id, "kind": a.kind, "address": a.address, "enabled": enabled,
-                              "alerts": not a.no_alerts}  # fmt: skip
-    optional = {"name": a.name, "host": a.host, "role": a.role, "site": a.site, "interval_s": a.interval,
-                "scheme": a.scheme, "metrics_path": a.path, "auth": a.auth, "auth_user": a.auth_user,
-                "pve_user": a.pve_user, "pve_key_name": a.pve_key_name}  # fmt: skip
-    fields.update({k: v for k, v in optional.items() if v is not None})
-    if a.no_tls_verify:
-        fields["tls_verify"] = False
-    if a.no_verify_ssl:
-        fields["verify_ssl"] = False
-    try:
-        return ObserveTarget(**fields).model_dump()
+        ObserveAgent.model_validate(body)  # refuse before any call; the daemon checks again
     except ValidationError as exc:
-        raise _Usage(f"invalid target: {_validation_message(exc)}") from None
+        raise _Usage(_validation_message(exc)) from None
+    return body
+
+
+def _when(row: dict[str, Any]) -> str:
+    return f"last push {row['last_push_at']}" if row.get("last_push_at") else "never pushed"
 
 
 def _add(client: LocalClient, a: Any) -> int:
-    targets = [dict(t) for t in client.get(SETTINGS)["values"].get("targets") or []]
-    probe = _target_from_args(a, True)
-    idx = next((i for i, t in enumerate(targets) if t["id"] == probe["id"]), None)
-    target = probe if idx is None else _target_from_args(a, bool(targets[idx].get("enabled", True)))
-    needs_secret = target["kind"] == "pve" or target["auth"] != "none"
-    if a.secret_stdin and not needs_secret:
-        raise _Usage("this target takes no credential (auth is none); drop --secret-stdin")
-    secret = _read_secret() if a.secret_stdin else None  # read before the write: a bad pipe changes nothing
-    if idx is None:
-        targets.append(target)
-    else:
-        targets[idx] = target
-    client.put(SETTINGS, {"targets": targets})
-    verb = "added" if idx is None else "updated"
-    say(f"{verb} observe target {target['id']} ({target['kind']}) -> {target['address']}")
-    if ObserveTarget(**target).credential_over_http:
-        warn(f"warning: target {target['id']} {OBSERVE_CLEAR_CREDENTIAL}")
-    if secret is not None:
-        client.put(_target_path(target["id"], "secret"), {"value": secret})
-        say(f"stored the credential for target {target['id']} (the value is never shown again)")
-    elif needs_secret and not _secret_present(client, target["id"]):
-        say(f"target {target['id']} is scraped only once its credential is stored: rerun with --secret-stdin")
+    out = client.post(AGENTS, _agent_from_args(a))
+    agent = out["agent"]
+    say(f"added {agent['kind']} agent {agent['id']} (site {agent['site']})")
+    say(f"next: mint its push token with `hull observe agent token mint {agent['id']}`")
     return 0
 
 
-def _secret_present(client: Any, target_id: str) -> bool:
-    """Say whether the target's credential is stored, read after the write (a changed host or login drops it).
-
-    A failed lookup answers ``False``, so the hint how to store one is shown rather than hidden.
-    """
-    try:
-        rows = client.get(TARGETS)
-    except Exception:  # the hint is advice only; the target is already saved
-        return False
-    return isinstance(rows, list) and any(
-        isinstance(r, dict) and r.get("id") == target_id and r.get("secret_present") for r in rows
-    )
-
-
 def _list(client: LocalClient, a: Any) -> int:
-    rows = client.get(TARGETS)
+    rows = client.get(AGENTS)
     if a.json:
-        sys.stdout.write(json.dumps(rows, indent=2) + "\n")
-        sys.stdout.flush()
+        say_json(rows)
         return 0
     if not rows:
-        say("no observe targets yet; add one with `hull observe target add <id> --kind node --address <host>`")
+        say("no observe agents; add one with `hull observe agent add <id>`")
         return 0
     for row in rows:
-        state = "enabled" if row.get("enabled", True) else "disabled"
-        cred = ("credential stored" if row["secret_present"] else "credential missing") if row.get(
-            "needs_secret") else "no credential"  # fmt: skip
-        over_http = "  warning: credential over plain HTTP" if row.get("credential_over_http") else ""
-        say(f"{row['id']}  {row['kind']}  {row['address']}  {state}  {cred}{over_http}")  # no "secret:": say() masks it
+        ag = row["agent"]
+        quiet = "" if ag.get("expected", True) else "  (not expected)"
+        say(f"{ag['id']}  {ag['kind']}  site {ag['site']}  {row['live_count']} live token(s)  {_when(row)}{quiet}")
+    return 0
+
+
+def _show(client: LocalClient, a: Any) -> int:
+    row = client.get(_agent_path(a.id))
+    if a.json:
+        say_json(row)
+        return 0
+    ag = row["agent"]
+    say(f"agent: {ag['id']} ({ag['name']})")
+    say(f"kind: {ag['kind']}  site: {ag['site']}  expected: {'yes' if ag.get('expected', True) else 'no'}")
+    if ag.get("ingest_url"):
+        say(f"ingest url: {ag['ingest_url']}")
+    say(f"scrapes: {len(ag.get('scrape') or [])}  probes: {len(ag.get('probes') or [])}")
+    say(f"{row['live_count']} live token(s), {_when(row)}")
+    if row.get("last_error"):
+        say(f"last error: {row['last_error']}")
     return 0
 
 
 def _remove(client: LocalClient, a: Any) -> int:
-    target_id = a.id.strip().lower()
-    targets = [dict(t) for t in client.get(SETTINGS)["values"].get("targets") or []]
-    rest = [t for t in targets if t["id"] != target_id]
-    if len(rest) == len(targets):
-        raise _Usage(f"unknown observe target {a.id!r}")
-    client.put(SETTINGS, {"targets": rest})  # the settings write forgets the target's credential too
-    say(f"removed observe target {target_id}; its stored credential, if any, was removed too")
+    out = client.delete(_agent_path(a.id))
+    say(f"removed agent {out['id']}; revoked {out['revoked_count']} token(s)")
     return 0
 
 
-def _test(client: LocalClient, a: Any) -> int:
-    target_id = a.id.strip().lower()
-    out = client.post(_target_path(target_id, "test"), timeout=TEST_TIMEOUT)
-    status = f" (HTTP {out['status']})" if out.get("status") is not None and str(out["status"]) not in out[
-        "detail"] else ""  # fmt: skip
-    say(f"{target_id}: {'ok' if out['ok'] else 'failed'}: {out['detail']}{status}")
-    return 0 if out["ok"] else 1
+def _token_mint(client: LocalClient, a: Any) -> int:
+    out = client.post(_agent_path(a.id, "tokens"))
+    token = out["value"]
+    register_secret_value(token)  # keep it out of anything printed afterwards (an error included)
+    try:
+        sys.stdout.write(token + "\n")  # the only stdout line, unredacted on purpose: say() would mask it
+        sys.stdout.flush()
+    except (OSError, ValueError):  # a closed or broken stdout: nobody saw the token, so it must not stay live
+        token_id = int(out["id"])
+        try:
+            client.delete(_agent_path(a.id, f"tokens/{token_id}"))
+        except Exception as exc:  # the token is live and unseen: say exactly how to revoke it
+            warn(f"push token {token_id} could not be written to stdout and is still live: revoking it failed "
+                 f"({type(exc).__name__}); revoke it now with `hull observe agent token revoke {a.id} {token_id}`")  # fmt: skip
+            return 1
+        warn(f"push token {token_id} could not be written to stdout; it was revoked again, mint a new one")
+        return 1
+    warn(f"push token {out['id']} for agent {a.id} (shown once; install it on the agent host now)")
+    return 0
+
+
+def _token_list(client: LocalClient, a: Any) -> int:
+    rows = client.get(_agent_path(a.id, "tokens"))
+    if a.json:
+        say_json(rows)
+        return 0
+    if not rows:
+        say(f"agent {a.id} has no tokens; mint one with `hull observe agent token mint {a.id}`")
+        return 0
+    for t in rows:
+        state = "live" if t["live"] else f"revoked {t['revoked_at']}"
+        say(f"{t['id']}  created {t['created_at']}  {state}")
+    return 0
+
+
+def _token_revoke(client: LocalClient, a: Any) -> int:
+    out = client.delete(_agent_path(a.id, f"tokens/{int(a.token_id)}"))
+    say(f"revoked token {out['id']} of agent {a.id}" if out["revoked"] else f"token {out['id']} was already revoked")
+    return 0
 
 
 def _sync(client: LocalClient, a: Any) -> int:
@@ -173,7 +151,8 @@ def _sync(client: LocalClient, a: Any) -> int:
     return 0
 
 
-TARGET_VERBS = {"add": _add, "list": _list, "remove": _remove, "test": _test}
+AGENT_VERBS = {"add": _add, "list": _list, "show": _show, "rm": _remove}
+TOKEN_VERBS = {"mint": _token_mint, "list": _token_list, "revoke": _token_revoke}
 
 
 def observe_cmd(client: LocalClient, a: Any) -> int:
@@ -181,7 +160,9 @@ def observe_cmd(client: LocalClient, a: Any) -> int:
     try:
         if a.action == "sync":
             return _sync(client, a)
-        return TARGET_VERBS[a.target_action](client, a)
+        if a.agent_action == "token":
+            return TOKEN_VERBS[a.token_action](client, a)
+        return AGENT_VERBS[a.agent_action](client, a)
     except _Usage as exc:
         warn(exc)
         return 2
@@ -189,41 +170,36 @@ def observe_cmd(client: LocalClient, a: Any) -> int:
 
 def register(sub: argparse._SubParsersAction) -> None:
     """Add ``hull observe`` and its verbs."""
-    s = sub.add_parser("observe", help="hosts outside StackHull that the Observe stack scrapes")
+    s = sub.add_parser("observe", help="the hosts and sites that push metrics and logs to this hub")
     act = s.add_subparsers(dest="action", required=True)
-    tgt = act.add_parser("target", help="the observe targets and their credentials")
-    ta = tgt.add_subparsers(dest="target_action", required=True)
-    add = ta.add_parser("add", help="add a target, or replace the one with this id")
-    add.add_argument("id", help="the target id (1-32 lowercase letters, digits or interior hyphens)")
-    add.add_argument("--kind", required=True, choices=["node", "pve"],
-                     help="node: a node_exporter; pve: a Proxmox VE API read through the pve-exporter app")  # fmt: skip
-    add.add_argument("--address", required=True, metavar="HOST[:PORT]",
-                     help="a DNS name, IPv4 address or [IPv6 address]; default port 9100 (node) or 8006 (pve)")  # fmt: skip
-    add.add_argument("--name", help="the name an operator reads")
-    add.add_argument("--host", help="the host label (default: the id)")
-    add.add_argument("--role", help="an optional role label, such as hypervisor")
-    add.add_argument("--site", help="an optional site label")
-    add.add_argument("--interval", type=int, metavar="S", help="the scrape interval in seconds (15-3600)")
-    add.add_argument("--no-alerts", action="store_true", help="keep this target out of the observe alert rules")
-    node = add.add_argument_group("node targets")
-    node.add_argument("--scheme", choices=["http", "https"], help="the scrape scheme (default http)")
-    node.add_argument("--no-tls-verify", action="store_true", help="skip the TLS certificate check (https)")
-    node.add_argument("--path", metavar="PATH", help="the metrics path (default /metrics)")
-    node.add_argument("--auth", choices=["none", "basic", "bearer"], help="how the scrape authenticates (default none)")
-    node.add_argument("--auth-user", metavar="U", help="the basic-auth user; the password is the credential")
-    pve = add.add_argument_group("pve targets")
-    pve.add_argument("--pve-user", metavar="U", help="the API token's user, such as monitor@pve")
-    pve.add_argument("--pve-key-name", metavar="N", help="the API token id; its value is the credential")
-    pve.add_argument("--no-verify-ssl", action="store_true", help="skip the PVE API's TLS certificate check")
-    add.add_argument("--secret-stdin", action="store_true",
-                     help="read the credential from one stdin line (asked with echo off on a terminal)")  # fmt: skip
-    ta.add_parser("list", help="list the targets and whether each credential is stored").add_argument(
+    agent = act.add_parser("agent", help="the push agents this hub accepts and their tokens")
+    aa = agent.add_subparsers(dest="agent_action", required=True)
+    add = aa.add_parser("add", help="register an agent on this hub (hub only)")
+    add.add_argument("id", help="the agent id, its `agent` label (1-32 lowercase letters, digits or hyphens)")
+    add.add_argument("--kind", choices=["node", "site"], default="node",
+                     help="node: a host outside StackHull; site: another StackHull site (default node)")  # fmt: skip
+    add.add_argument("--name", help="the name an operator reads (default: the id)")
+    add.add_argument("--site", help="the `site` label of every sample from it (default: the id)")
+    add.add_argument("--ingest-url", metavar="URL", help="the hub base URL it pushes to, when not the usual one")
+    add.add_argument("--not-expected", action="store_true", help="show it when silent, but never alert on it")
+    aa.add_parser("list", help="list the agents, their live tokens and last push").add_argument(
         "--json", action="store_true")  # fmt: skip
-    rm = ta.add_parser("remove", help="remove a target and forget its credential")
+    show = aa.add_parser("show", help="show one agent")
+    show.add_argument("id")
+    show.add_argument("--json", action="store_true")
+    rm = aa.add_parser("rm", help="remove an agent and revoke its tokens")
     rm.add_argument("id")
-    test = ta.add_parser("test", help="build a target's scrape configuration, then probe it once from this host")
-    test.add_argument("id")
-    act.add_parser("sync", help="queue one sync of the scrape files, pve.yml and alert rules now")
+    tok = aa.add_parser("token", help="an agent's push tokens")
+    ta = tok.add_subparsers(dest="token_action", required=True)
+    mint = ta.add_parser("mint", help="mint a push token and print it once, alone on stdout (hub only)")
+    mint.add_argument("id")
+    tl = ta.add_parser("list", help="list an agent's tokens: ids and dates, never a value")
+    tl.add_argument("id")
+    tl.add_argument("--json", action="store_true")
+    rv = ta.add_parser("revoke", help="revoke one token now")
+    rv.add_argument("id")
+    rv.add_argument("token_id", type=int, help="the token id from `token list`")
+    act.add_parser("sync", help="queue one sync of the Observe stack's scrape files and alert rules now")
 
 
 CLIENT_HANDLERS = {"observe": observe_cmd}

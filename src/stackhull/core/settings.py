@@ -481,85 +481,80 @@ class SiteSettings(_Group):
         return self
 
 
-FEDERATION_SITES_MAX = 50  # a hub's fleet list stays bounded: one fetch each per view
+_URL_HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)*\.?")
 
 
-def _federation_target(value: str) -> str:
-    """Validate a spoke's base URL: http(s), a host, an optional port, and nothing else.
+def _url_host_ok(host: str, netloc: str) -> bool:
+    """Say whether a URL's host is a DNS name or an IP address (a bracketed one for IPv6) and nothing else.
 
-    The fleet fetch appends ``/api/federation/metrics`` itself, so a path, query, fragment or
-    embedded credentials would either be lost or send the bearer somewhere else; refuse them here.
+    ``urlsplit`` keeps a backslash, a space or other odd characters in the host, and other URL parsers read such
+    a host differently (a backslash as a path separator), so the bearer would go elsewhere; refuse them.
+    """
+    if any(ch in netloc for ch in "\\ \t%"):
+        return False
+    if netloc.startswith("["):
+        try:
+            return ipaddress.ip_address(host).version == 6
+        except ValueError:
+            return False
+    return len(host) <= 253 and _URL_HOST.fullmatch(host) is not None
+
+
+def _base_url(value: str, *, https_only: bool = False) -> str:
+    """Validate a StackHull base URL: http(s), a host, an optional port, and nothing else.
+
+    The caller appends its own API path, so a path, query, fragment or embedded credentials would either be lost
+    or send the bearer somewhere else; refuse them here. ``https_only`` refuses ``http://``: a URL a push token
+    travels to must never send it in the clear.
     """
     text = value.strip()
+    kind = "an https://" if https_only else "an http:// or https://"
+    # ``urlsplit`` silently drops tab, CR and LF before it reads the host, so a control character would pass
+    # the host check yet stay in the stored value; refuse every control character up front.
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
+        raise ValueError(f"must be {kind} URL with no control characters")
     try:
         parts = urlsplit(text)
         _ = parts.port  # accessing it validates the port (ValueError on a bad or out-of-range one)
     except ValueError:
-        raise ValueError("must be a valid http:// or https:// URL") from None
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise ValueError("must be an http:// or https:// URL with a host")
+        raise ValueError(f"must be {kind} URL") from None
+    if parts.scheme not in ("http", "https") or not parts.hostname or not _url_host_ok(parts.hostname, parts.netloc):
+        raise ValueError(f"must be {kind} URL with a valid host name or IP address")
+    if https_only and parts.scheme != "https":
+        raise ValueError("must be an https:// URL (a push token is never sent over plain http)")
     if parts.username is not None or parts.password is not None:
         raise ValueError("must not carry a username or password")
     # A bare trailing ``?`` or ``#`` leaves ``query``/``fragment`` empty yet still breaks the URL when
     # a path is appended (``https://x?/api/...`` reads as path ``/`` with a query), so refuse the marks.
     if parts.path not in ("", "/") or parts.query or parts.fragment or "?" in text or "#" in text:
         raise ValueError("must be a host URL with no path, query or fragment")
-    return text.rstrip("/")  # a base URL, so appending the metrics path never doubles a slash
-
-
-class FederationSite(_Group):
-    """One site a hub polls; its token lives in ``secrets/federation-<id>``, never in settings."""
-
-    id: str  # the slug the spoke reports in ``site_info``, and the token name's suffix
-    name: str  # what an operator reads in the fleet view; plain text, never a URL
-    target: str  # the spoke's base URL, reached through its own edge
-    enabled: bool = True
-
-    @field_validator("id")
-    @classmethod
-    def _id(cls, v: str) -> str:
-        v = v.strip().lower()
-        if not _SITE_ID.fullmatch(v):
-            raise ValueError("must be 1-32 lowercase letters, digits or interior hyphens")
-        return v
-
-    @field_validator("name")
-    @classmethod
-    def _name(cls, v: str) -> str:
-        v = v.strip()
-        if not v or len(v) > 64:
-            raise ValueError("must be 1-64 characters")
-        if any(ch < " " or ch == "\x7f" for ch in v):
-            raise ValueError("must not contain control characters")
-        return v
-
-    @field_validator("target")
-    @classmethod
-    def _target(cls, v: str) -> str:
-        return _federation_target(v)
+    return text.rstrip("/")  # a base URL, so appending a path never doubles a slash
 
 
 class FederationSettings(_Group):
-    """Independent-site federation: off by default, a hub lists the spokes it polls, a spoke serves one token."""
+    """Independent-site federation: off by default; a spoke pushes its metrics and logs to one hub.
+
+    A hub lists the agents that push to it in ``observe.agents``; a spoke names its hub here. The spoke's push
+    token lives in the secret ``observe-push-token``, never in settings.
+    """
 
     role: Literal["off", "hub", "spoke"] = "off"
-    sites: list[FederationSite] = Field(default_factory=list)  # only a hub has sites
-    scrape_interval_s: int = Field(60, ge=15, le=3600)  # a stale reading is 3x this old
+    hub_url: str | None = None  # a spoke's hub, reached through the hub's edge; read only when the role is spoke
+    push_logs: bool = True  # a spoke also ships its logs to the hub (its own Loki keeps them too)
 
-    @model_validator(mode="after")
-    def _check(self) -> Self:
-        if self.role != "hub" and self.sites:
-            raise ValueError("only a hub lists federation sites")
-        if len(self.sites) > FEDERATION_SITES_MAX:
-            raise ValueError(f"at most {FEDERATION_SITES_MAX} federation sites")
-        ids = [site.id for site in self.sites]
-        if len(set(ids)) != len(ids):
-            raise ValueError("federation sites: ids must be unique")
-        return self
+    @field_validator("hub_url")
+    @classmethod
+    def _hub_url(cls, v: str | None) -> str | None:
+        return None if v is None else _base_url(v, https_only=True)
 
 
-OBSERVE_TARGETS_MAX = 100  # one scrape file each; Prometheus restarts when one changes
-OBSERVE_PORTS = {"node": 9100, "pve": 8006}  # a target address without a port: node_exporter's, the PVE API's
+# An address without a port gets its kind's usual one. ``node``/``pve`` are the 1.x target kinds (still parsed by
+# the upgrade of a 1.x host, ``observe/legacy.py``); the rest are an agent's scrape kinds. ``generic`` has no usual
+# port, so its address must name one.
+OBSERVE_PORTS: dict[str, int | None] = {
+    "node": 9100, "pve": 8006,
+    "node_exporter": 9100, "pve-exporter": 9221, "cadvisor": 8080, "generic": None, "ha": 8123, "snmp": 161,
+}  # fmt: skip
 _OBSERVE_LABEL = re.compile(r"[A-Za-z0-9._-]{1,63}")  # a label value that never needs quoting or escaping
 _OBSERVE_PATH = re.compile(r"/[A-Za-z0-9._~/-]{0,255}")  # links/observe.py ``_BASE_PATH``, bounded
 _OBSERVE_USER = re.compile(r"[A-Za-z0-9._@-]{1,64}")  # a basic-auth user name
@@ -569,17 +564,22 @@ _PVE_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9._-]{1,63}")
 _HOST_PORT = re.compile(r"(?:\[(?P<v6>[0-9A-Fa-f:.]+)\]|(?P<host>[^\[\]:/\s]+))(?::(?P<port>\d{1,5}))?")
 
 
-def _observe_address(value: str, kind: str) -> str:
+def _observe_address(value: str, kind: str, *, allow_loopback: bool = False) -> str:
     """Validate a target address ``host[:port]`` (DNS name, IPv4, or ``[IPv6]``) and add the kind's default port.
 
     No scheme, path, user or space: the address is a Prometheus target (node) or the exporter's ``target``
     parameter (pve) as it stands, so anything else would either be lost or point the scrape somewhere else.
+    ``allow_loopback`` lets a loopback address through for a scrape that runs on the host it names (a node
+    agent's Alloy reaching its own pve-exporter); link-local, multicast and numeric spellings stay refused.
     """
     text = value.strip()
     match = _HOST_PORT.fullmatch(text)
     if match is None:
         raise ValueError("must be host or host:port (a DNS name, an IPv4 address or [an IPv6 address])")
-    port = int(match["port"]) if match["port"] else OBSERVE_PORTS[kind]
+    default = OBSERVE_PORTS[kind]
+    if not match["port"] and default is None:
+        raise ValueError("must name a port (host:port)")
+    port = int(match["port"]) if match["port"] else default
     if not 0 < port < 65536:
         raise ValueError("the port must be 1-65535")
     if match["v6"] is not None:
@@ -587,7 +587,7 @@ def _observe_address(value: str, kind: str) -> str:
             addr = ipaddress.IPv6Address(match["v6"])
         except ValueError:
             raise ValueError("the bracketed part must be an IPv6 address") from None
-        if _observe_loopback(addr):
+        if _observe_loopback(addr) and not allow_loopback:
             raise ValueError(OBSERVE_LOOPBACK)
         if _observe_link_local(addr):
             raise ValueError(OBSERVE_LINK_LOCAL)
@@ -600,7 +600,7 @@ def _observe_address(value: str, kind: str) -> str:
     except ValueError:
         v4 = None
     if v4 is not None:
-        if _observe_loopback(v4):
+        if _observe_loopback(v4) and not allow_loopback:
             raise ValueError(OBSERVE_LOOPBACK)
         if _observe_link_local(v4):
             raise ValueError(OBSERVE_LINK_LOCAL)
@@ -608,7 +608,9 @@ def _observe_address(value: str, kind: str) -> str:
             raise ValueError(OBSERVE_MULTICAST)
         return f"{v4}:{port}"
     if _observe_loopback(host):  # before the name rule, so ``localhost.`` gets this message too
-        raise ValueError(OBSERVE_LOOPBACK)
+        if not allow_loopback:
+            raise ValueError(OBSERVE_LOOPBACK)
+        return f"{host.rstrip('.')}:{port}"
     if _observe_numeric(host):
         labels = host.rstrip(".").split(".")
         if len(labels) == 4 and all(x.isdigit() for x in labels):  # ``010.0.0.1``: the resolver reads it as octal
@@ -686,45 +688,79 @@ def observe_address_is_v6(address: str) -> bool:
     return address.startswith("[")
 
 
-OBSERVE_CLEAR_CREDENTIAL = "sends its credential over plain HTTP, readable on the network; prefer scheme https"
+OBSERVE_AGENTS_MAX = 100  # a hub's agent list stays bounded: one registry row, one status line each
+AGENT_SCRAPES_MAX = 64  # per agent
+AGENT_PROBES_MAX = 64  # per agent
+INGEST_HOSTS_MAX = 16
+# Retention when the setting is unset: a hub keeps the whole fleet's history longer than a site keeps its own.
+# The site values are the ones the Prometheus and Loki install templates carry (15d, 336h).
+RETENTION_DEFAULTS = {"metrics": 15, "logs": 14}
+RETENTION_HUB_DEFAULTS = {"metrics": 90, "logs": 30}
+RETENTION_DAYS_MAX = 3650
 
-OBSERVE_SECRET_PREFIX = "observe-target-"  # a target's credential is the secret ``observe-target-<id>``
+
+def _label_value(v: str | None) -> str | None:
+    if v is not None and not _OBSERVE_LABEL.fullmatch(v):
+        raise ValueError("must be 1-63 letters, digits, dots, underscores or hyphens")
+    return v
 
 
-def observe_secret_name(target_id: str) -> str:
-    """Return the secret store name of an observe target's credential."""
-    return f"{OBSERVE_SECRET_PREFIX}{target_id}"
+def _slug(v: str) -> str:
+    v = v.strip().lower()
+    if not _SITE_ID.fullmatch(v):
+        raise ValueError("must be 1-32 lowercase letters, digits or interior hyphens")
+    return v
 
 
-class ObserveTarget(_Group):
-    """One host the Observe stack's Prometheus scrapes: a ``node`` exporter or a Proxmox VE API (``pve``).
+def _display_name(v: str | None) -> str | None:
+    if v is None:
+        return None
+    v = v.strip()
+    if not v or len(v) > 64:
+        raise ValueError("must be 1-64 characters")
+    if any(ch < " " or ch == "\x7f" for ch in v):
+        raise ValueError("must not contain control characters")
+    return v
 
-    The model is flat; the ``kind`` decides which fields apply and the validator refuses the other kind's
-    fields at anything but their defaults. Its credential (a basic-auth password, a bearer token or the PVE API
-    token value) lives in ``secrets/observe-target-<id>``, never in settings.
+
+def _unique(ids: list[str], what: str) -> None:
+    if len(set(ids)) != len(ids):
+        raise ValueError(f"{what}: ids must be unique")
+
+
+AGENT_SCRAPE_PATHS = {"ha": "/api/prometheus"}  # a kind's usual metrics path when it is not ``/metrics``
+
+
+class AgentScrape(_Group):
+    """One endpoint an agent's Alloy scrapes on its own network, before it pushes the samples to the hub.
+
+    The address rules are the 1.x target rules (``_observe_address``), except that a node agent may name its own
+    host by a loopback address: the scrape runs there, not in the hub's Prometheus container. A credential (Home
+    Assistant's bearer token, an SNMP community) lives in the agent's own environment file on its host, never in
+    settings. The legacy labels ``hull_target``, ``hull_target_kind``, ``hull_alert``, ``host`` and ``role`` are
+    stamped from ``id``, ``kind``, ``alerts``, ``host`` and ``role``, so 1.x dashboards and rules keep working.
     """
 
-    id: str  # the slug of the scrape job, file names and secret name; settings' site slug rules
-    kind: Literal["node", "pve"]
-    address: str  # host[:port]; stored with the kind's default port added
+    id: str  # the ``hull_target`` label; unique within the agent
+    kind: Literal["node_exporter", "pve-exporter", "cadvisor", "generic", "ha", "snmp"]
+    address: str  # host[:port]; stored with the kind's usual port added (``generic`` must name one)
     name: str | None = None  # what an operator reads; plain text, never a URL
     enabled: bool = True
     host: str | None = None  # the ``host`` label; unset means the id
     role: str | None = None  # an optional ``role`` label (such as ``hypervisor``)
-    site: str | None = None  # an optional ``site`` label
-    interval_s: int | None = Field(None, ge=15, le=3600)  # unset: the group's ``scrape_interval_s``
-    alerts: bool = True  # off: the target's series carry ``hull_alert="off"`` and the observe rules skip them
-    # node only
+    alerts: bool = True  # off: the series carry ``hull_alert="off"`` and the observe rules skip them
+    interval_s: int | None = Field(None, ge=15, le=3600)  # unset: the agent's default (60 s)
     scheme: Literal["http", "https"] = "http"
     tls_verify: bool = True
-    metrics_path: str = "/metrics"  # a reverse proxy may need ``/node/<host>/metrics``
-    auth: Literal["none", "basic", "bearer"] = "none"
-    auth_user: str | None = None  # the basic-auth user; the password is the secret
-    # pve only
-    pve_user: str | None = None  # ``user@realm`` of the API token
-    pve_key_name: str | None = None  # the API token id ("Token ID" in Proxmox); its value is the secret. Not
-    # called pve_token_name: response models keep "token" out of field names (tests/unit/test_api_models.py).
-    verify_ssl: bool = True
+    metrics_path: str | None = None  # unset: the kind's usual path (``/metrics``; ``/api/prometheus`` for ha)
+    auth: Literal["none", "basic", "bearer"] = "none"  # the credential comes from the agent's environment file
+    auth_user: str | None = None  # the basic-auth user; the password is in the agent's environment file
+    module: str | None = None  # snmp only: the exporter module (such as ``if_mib``)
+
+    @field_validator("id")
+    @classmethod
+    def _id(cls, v: str) -> str:
+        return _slug(v)
 
     @field_validator("address")
     @classmethod
@@ -732,39 +768,22 @@ class ObserveTarget(_Group):
         kind = info.data.get("kind")
         if kind is None:
             return v  # the kind failed its own validation; that error is the one reported
-        return _observe_address(v, kind)
-
-    @field_validator("id")
-    @classmethod
-    def _id(cls, v: str) -> str:
-        v = v.strip().lower()
-        if not _SITE_ID.fullmatch(v):
-            raise ValueError("must be 1-32 lowercase letters, digits or interior hyphens")
-        return v
+        return _observe_address(v, kind, allow_loopback=True)  # the agent refuses it for a site (``_check``)
 
     @field_validator("name")
     @classmethod
     def _name(cls, v: str | None) -> str | None:
-        if v is None:
-            return None
-        v = v.strip()
-        if not v or len(v) > 64:
-            raise ValueError("must be 1-64 characters")
-        if any(ch < " " or ch == "\x7f" for ch in v):
-            raise ValueError("must not contain control characters")
-        return v
+        return _display_name(v)
 
-    @field_validator("host", "role", "site")
+    @field_validator("host", "role", "module")
     @classmethod
     def _label(cls, v: str | None) -> str | None:
-        if v is not None and not _OBSERVE_LABEL.fullmatch(v):
-            raise ValueError("must be 1-63 letters, digits, dots, underscores or hyphens")
-        return v
+        return _label_value(v)
 
     @field_validator("metrics_path")
     @classmethod
-    def _path(cls, v: str) -> str:
-        if not _OBSERVE_PATH.fullmatch(v) or "//" in v or "/../" in f"{v}/" or "/./" in f"{v}/":
+    def _path(cls, v: str | None) -> str | None:
+        if v is not None and (not _OBSERVE_PATH.fullmatch(v) or "//" in v or "/../" in f"{v}/" or "/./" in f"{v}/"):
             raise ValueError("must be an absolute URL path of letters, digits and . _ ~ / -")
         return v
 
@@ -775,60 +794,191 @@ class ObserveTarget(_Group):
             raise ValueError("must be 1-64 letters, digits or . _ @ -")
         return v
 
-    @field_validator("pve_user")
-    @classmethod
-    def _pve_user(cls, v: str | None) -> str | None:
-        if v is not None and not _PVE_USER.fullmatch(v):
-            raise ValueError("must be a PVE user id such as monitor@pve")
-        return v
-
-    @field_validator("pve_key_name")
-    @classmethod
-    def _pve_token(cls, v: str | None) -> str | None:
-        if v is not None and not _PVE_TOKEN.fullmatch(v):
-            raise ValueError("must be a PVE API token id: a letter, then letters, digits or . _ -")
-        return v
-
     @model_validator(mode="after")
     def _check(self) -> Self:
-        if self.kind == "node":
-            if self.pve_user is not None or self.pve_key_name is not None or not self.verify_ssl:
-                raise ValueError("pve_user, pve_key_name and verify_ssl are for a pve target")
-            if (self.auth == "basic") != (self.auth_user is not None):
-                raise ValueError("auth_user is needed by basic auth, and only by it")
-        else:
-            if (self.scheme != "http" or not self.tls_verify or self.metrics_path != "/metrics"
-                    or self.auth != "none" or self.auth_user is not None):
-                raise ValueError("scheme, tls_verify, metrics_path, auth and auth_user are for a node target")
-            if self.pve_user is None or self.pve_key_name is None:
-                raise ValueError("a pve target needs pve_user and pve_key_name")
+        if (self.auth == "basic") != (self.auth_user is not None):
+            raise ValueError("auth_user is needed by basic auth, and only by it")
+        if self.kind == "snmp":
+            if (self.scheme != "http" or not self.tls_verify or self.metrics_path is not None
+                    or self.auth != "none"):
+                raise ValueError("scheme, tls_verify, metrics_path and auth are not for an snmp scrape")
+        elif self.module is not None:
+            raise ValueError("module is for an snmp scrape")
         return self
 
     @property
-    def needs_secret(self) -> bool:
-        """Whether the target is scraped with a credential (``secrets/observe-target-<id>``)."""
-        return self.kind == "pve" or self.auth != "none"
+    def path(self) -> str:
+        """The metrics path the scrape requests (the kind's usual one when unset)."""
+        return self.metrics_path or AGENT_SCRAPE_PATHS.get(self.kind, "/metrics")
 
     @property
-    def credential_over_http(self) -> bool:
-        """Whether a ``node`` target sends its basic or bearer credential over plain HTTP (allowed, but warned about)."""
-        return self.kind == "node" and self.scheme == "http" and self.auth != "none"
+    def loopback(self) -> bool:
+        """Whether the address names the agent's own host."""
+        return _address_is_loopback(self.address)
+
+
+class AgentProbe(_Group):
+    """One blackbox probe an agent runs from its own network: an HTTP(S) URL, a TCP ``host:port`` or an ICMP host."""
+
+    id: str  # the ``hull_target`` label of the probe's series; unique within the agent
+    module: Literal["http", "tcp", "icmp"]
+    target: str  # http: an http(s) URL with no credentials; tcp: host:port; icmp: host
+    name: str | None = None
+    enabled: bool = True
+    alerts: bool = True
+    interval_s: int | None = Field(None, ge=15, le=3600)
+
+    @field_validator("id")
+    @classmethod
+    def _id(cls, v: str) -> str:
+        return _slug(v)
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str | None) -> str | None:
+        return _display_name(v)
+
+    @field_validator("target")
+    @classmethod
+    def _target(cls, v: str, info: ValidationInfo) -> str:
+        module = info.data.get("module")
+        if module is None:
+            return v
+        return _probe_target(v, module)
+
+    @property
+    def loopback(self) -> bool:
+        """Whether the probe names the agent's own host."""
+        if self.module == "http":
+            return _address_is_loopback(_url_host_port(self.target))
+        return _address_is_loopback(self.target)
+
+
+def _url_host_port(url: str) -> str:
+    """Return ``host:port`` (``[v6]:port``) of a validated http(s) URL."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+
+
+def _probe_target(value: str, module: str) -> str:
+    """Validate a probe target by the same address rules as a scrape (loopback allowed; the agent decides)."""
+    text = value.strip()
+    if module == "tcp":
+        if _HOST_PORT.fullmatch(text) is None or not _HOST_PORT.fullmatch(text)["port"]:
+            raise ValueError("a tcp probe needs host:port")
+        return _observe_address(text, "generic", allow_loopback=True)
+    if module == "icmp":
+        if _HOST_PORT.fullmatch(text) is None or _HOST_PORT.fullmatch(text)["port"]:
+            raise ValueError("an icmp probe needs a host with no port")
+        return _observe_address(text, "node", allow_loopback=True).rsplit(":", 1)[0]
+    try:
+        parts = urlsplit(text)
+        _ = parts.port
+    except ValueError:
+        raise ValueError("must be a valid http:// or https:// URL") from None
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("an http probe needs an http:// or https:// URL with a host")
+    if parts.username is not None or parts.password is not None or "@" in parts.netloc:
+        raise ValueError("must not carry a username or password")
+    if any(ch.isspace() or ch < " " or ch == "\x7f" for ch in text) or len(text) > 2048:
+        raise ValueError("must be a URL of at most 2048 characters with no spaces or control characters")
+    _observe_address(_url_host_port(text), "generic", allow_loopback=True)  # the host rules; the URL stays as given
+    return text
+
+
+def _address_is_loopback(address: str) -> bool:
+    """Say whether a validated ``host[:port]`` (or bare host) names this machine."""
+    match = _HOST_PORT.fullmatch(address)
+    if match is None:
+        return False
+    if match["v6"] is not None:
+        return _observe_loopback(ipaddress.IPv6Address(match["v6"]))
+    host = match["host"]
+    try:
+        return _observe_loopback(ipaddress.IPv4Address(host))
+    except ValueError:
+        return _observe_loopback(host)
+
+
+class ObserveAgent(_Group):
+    """One host or site that pushes its metrics (and logs) to this hub.
+
+    A ``node`` agent is an Alloy on a host outside StackHull (a Proxmox node: its own node metrics, the
+    pve-exporter, VM exporters, SNMP devices). A ``site`` agent is another StackHull site's Alloy (the hub is a site
+    agent of itself). The hub stamps ``agent`` and ``site`` on every sample from the agent's token, never from the
+    agent. Its push tokens live in the ``observe_agent_tokens`` table (sha256 only), never in settings.
+    """
+
+    id: str  # the ``agent`` label; settings' site slug rules
+    name: str  # what an operator reads; plain text, never a URL
+    kind: Literal["node", "site"]
+    site: str  # the ``site`` label every sample from this agent carries
+    ingest_url: str | None = None  # the hub base URL the agent pushes to, when not the hub's usual one
+    expected: bool = True  # off: a silent agent is shown but never alerted on
+    scrape: list[AgentScrape] = Field(default_factory=list)
+    probes: list[AgentProbe] = Field(default_factory=list)
+
+    @field_validator("id", "site")
+    @classmethod
+    def _slugs(cls, v: str) -> str:
+        return _slug(v)
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        return _display_name(v)  # type: ignore[return-value]  # never None for a str
+
+    @field_validator("ingest_url")
+    @classmethod
+    def _ingest_url(cls, v: str | None) -> str | None:
+        return None if v is None else _base_url(v, https_only=True)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if len(self.scrape) > AGENT_SCRAPES_MAX:
+            raise ValueError(f"at most {AGENT_SCRAPES_MAX} scrapes per agent")
+        if len(self.probes) > AGENT_PROBES_MAX:
+            raise ValueError(f"at most {AGENT_PROBES_MAX} probes per agent")
+        _unique([s.id for s in self.scrape], "agent scrapes")
+        _unique([p.id for p in self.probes], "agent probes")
+        # a site agent's Alloy runs in a container: a loopback address is that container, never the host
+        if self.kind == "site" and (any(s.loopback for s in self.scrape) or any(p.loopback for p in self.probes)):
+            raise ValueError(f"site agent {self.id}: {OBSERVE_LOOPBACK}")
+        return self
 
 
 class ObserveSettings(_Group):
-    """Hosts outside StackHull that the Observe stack's Prometheus scrapes (empty by default)."""
+    """The agents that push to this hub, and how long this host keeps metrics and logs.
 
-    targets: list[ObserveTarget] = Field(default_factory=list)
-    scrape_interval_s: int = Field(60, ge=15, le=3600)  # a target's own ``interval_s`` wins
+    The retention days are unset by default: ``retention()`` then gives the role's default (a hub 90/30 days, any
+    other host 15/14, the install templates' own values). Set, they win for any role.
+    """
+
+    agents: list[ObserveAgent] = Field(default_factory=list)  # only a hub reads them
+    retention_metrics_days: int | None = Field(None, ge=1, le=RETENTION_DAYS_MAX)
+    retention_logs_days: int | None = Field(None, ge=1, le=RETENTION_DAYS_MAX)
+    agent_silent_s: int = Field(180, ge=60, le=86400)  # an expected agent quiet this long is "silent" (critical)
+    ingest_hosts: list[Hostname] = Field(default_factory=list)  # host names that answer the ingest paths only
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        if len(self.targets) > OBSERVE_TARGETS_MAX:
-            raise ValueError(f"at most {OBSERVE_TARGETS_MAX} observe targets")
-        ids = [t.id for t in self.targets]
-        if len(set(ids)) != len(ids):
-            raise ValueError("observe targets: ids must be unique")
+        if len(self.agents) > OBSERVE_AGENTS_MAX:
+            raise ValueError(f"at most {OBSERVE_AGENTS_MAX} observe agents")
+        _unique([a.id for a in self.agents], "observe agents")
+        if len(self.ingest_hosts) > INGEST_HOSTS_MAX:
+            raise ValueError(f"at most {INGEST_HOSTS_MAX} ingest hosts")
+        if len(set(self.ingest_hosts)) != len(self.ingest_hosts):
+            raise ValueError("ingest hosts must be unique")
         return self
+
+    def retention(self, role: str) -> tuple[int, int]:
+        """Return ``(metrics_days, logs_days)`` for a host of federation ``role``: a set value wins over the default."""
+        defaults = RETENTION_HUB_DEFAULTS if role == "hub" else RETENTION_DEFAULTS
+        metrics = self.retention_metrics_days if self.retention_metrics_days is not None else defaults["metrics"]
+        logs = self.retention_logs_days if self.retention_logs_days is not None else defaults["logs"]
+        return metrics, logs
 
 
 GROUPS: dict[str, type[_Group]] = {
@@ -871,34 +1021,55 @@ class Settings(_Group):
 CAPS: dict[str, dict[str, int]] = {"auth": AUTH_CAPS}
 
 
-_OBSERVE_DROPPED: set[str] = set()  # the target ids a load already warned about
+_OBSERVE_DROPPED: set[str] = set()  # the agent ids a load already warned about
+_HUB_URL_DROPPED: set[str] = set()  # whether a load already warned about the stored hub URL
+
+
+def _loadable_federation(values: dict[str, Any]) -> dict[str, Any]:
+    """Drop, on load only, a stored ``hub_url`` the current rules refuse; a write still validates strictly.
+
+    A hub URL stored before a rule tightened would otherwise make every settings load fail. The spoke then has no
+    hub (the doctor says so) until the operator sets it again. The log line never carries the value.
+    """
+    url = values.get("hub_url")
+    if url is None:
+        return values
+    try:
+        if not isinstance(url, str):
+            raise ValueError("not a string")
+        _base_url(url, https_only=True)
+    except ValueError:
+        if "hub_url" not in _HUB_URL_DROPPED:  # settings load on every access: say it once per process
+            _HUB_URL_DROPPED.add("hub_url")
+            log.warning("settings group federation: dropping the stored hub_url: the current rules refuse it; "
+                        "set it again")  # fmt: skip
+        return {**values, "hub_url": None}
+    return values
 
 
 def _loadable_observe(values: dict[str, Any]) -> dict[str, Any]:
-    """Drop, on load only, each stored observe target the current rules refuse, and keep the rest.
+    """Drop, on load only, each stored observe agent the current rules refuse, and keep the rest.
 
-    An address an older release accepted (a link-local or ``0.0.0.0/8`` address, an IPv4 number not written as a
-    dotted quad) would otherwise make the whole group, and so every settings load, fail. A dropped target is gone
-    from the loaded settings: the next links sync removes its scrape and credential files like a removed target's,
-    and a target added again under its id never inherits its stored credential (the settings write drops it). A
-    write still validates strictly. The log line names the target id only.
+    A stored agent a later release's rules refuse would otherwise make the whole group, and so every settings
+    load, fail. A dropped agent is gone from the loaded settings (its pushes are refused until it is added again);
+    a write still validates strictly. The log line names the agent id only.
     """
-    targets = values.get("targets")
-    if not isinstance(targets, list):
+    agents = values.get("agents")
+    if not isinstance(agents, list):
         return values
     kept = []
-    for target in targets:
+    for agent in agents:
         try:
-            ObserveTarget.model_validate(target)
+            ObserveAgent.model_validate(agent)
         except ValidationError:
-            target_id = str(target.get("id") if isinstance(target, dict) else None)[:32]
-            if target_id not in _OBSERVE_DROPPED:  # settings load on every access: say it once per process
-                _OBSERVE_DROPPED.add(target_id)
-                log.warning("settings group observe: dropping stored target %r: the current target rules refuse "
-                            "it; add it again with a LAN address or DNS name", target_id)  # fmt: skip
+            agent_id = str(agent.get("id") if isinstance(agent, dict) else None)[:32]
+            if agent_id not in _OBSERVE_DROPPED:  # settings load on every access: say it once per process
+                _OBSERVE_DROPPED.add(agent_id)
+                log.warning("settings group observe: dropping stored agent %r: the current agent rules refuse it; "
+                            "add it again", agent_id)  # fmt: skip
             continue
-        kept.append(target)
-    return {**values, "targets": kept}
+        kept.append(agent)
+    return {**values, "agents": kept}
 
 
 def over_caps(db: Database, group: str = "auth") -> list[str]:
@@ -923,7 +1094,8 @@ class SettingsStore:
     def add_listener(self, fn: Callable[[str, list[str], str], None]) -> None:
         """Call ``fn(group, changed_keys, actor)`` after an update commits and changed a key.
 
-        Listeners run in the writing process only and must be fast; an exception is logged and
+        An update inside an outer transaction notifies once that outer transaction commits (never when it rolls
+        back). Listeners run in the writing process only and must be fast; an exception is logged and
         swallowed, so the write still succeeds. Nothing may rely on the hook alone.
         """
         self._listeners.append(fn)
@@ -947,6 +1119,8 @@ class SettingsStore:
                 values[k] = cap
         if group == "observe":
             values = _loadable_observe(values)
+        elif group == "federation":
+            values = _loadable_federation(values)
         return model.model_validate(values)
 
     def load(self) -> Settings:
@@ -966,12 +1140,27 @@ class SettingsStore:
         new = model.model_validate({**_stored_fields(current), **patch})  # extra="forbid" rejects unknown keys
         return current, new, patch
 
-    def update(self, group: str, patch: dict[str, Any], *, actor: str) -> Any:
-        """Merge ``patch`` into a group, validate it whole, persist, and log the keys."""
+    def update(self, group: str, patch: dict[str, Any] | Callable[[Any], dict[str, Any]], *, actor: str) -> Any:
+        """Merge ``patch`` into a group, validate it whole, persist, and log the keys.
+
+        ``patch`` may be a function of the stored group that returns the patch: it is called inside the write
+        transaction, so a read-modify-write (add one list entry) never loses a concurrent writer's change.
+        """
         model = GROUPS[group]
-        with self.db.transaction() as conn:
+        changed: list[str] = []
+
+        def notify() -> None:  # after the outermost COMMIT: a listener never sees a write that may still roll back
+            for fn in list(self._listeners):
+                try:
+                    fn(group, changed, actor)
+                except Exception:
+                    log.exception("settings listener failed for group %s", group)
+
+        with self.db.transaction(after_commit=lambda: notify() if changed else None) as conn:
+            if callable(patch):
+                patch = patch(self.get(group))
             current, new, patch = self.merged(group, patch)
-            changed = sorted(k for k in patch if getattr(new, k) != getattr(current, k, None))
+            changed[:] = sorted(k for k in patch if getattr(new, k) != getattr(current, k, None))
             payload = new.model_dump(
                 mode="json", exclude=set(model.model_computed_fields)
             )
@@ -983,12 +1172,6 @@ class SettingsStore:
             )
             activity.record(
                 self.db, actor=actor, action="settings.update", target=group,
-                detail={"changed": changed},  # keys only, never values
+                detail={"changed": list(changed)},  # keys only, never values
             )
-        if changed:
-            for fn in list(self._listeners):
-                try:
-                    fn(group, changed, actor)
-                except Exception:
-                    log.exception("settings listener failed for group %s", group)
         return new

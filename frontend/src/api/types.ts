@@ -2057,183 +2057,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/federation/fleet": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Federation Fleet
-         * @description Read every configured site concurrently; enabled sites first, disabled ones marked.
-         *
-         *     A hub-only view: anything but a hub is a conflict, and the value read from another site is
-         *     never written back anywhere.
-         */
-        get: operations["federation_fleet_api_federation_fleet_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/federation/logs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Federation Logs
-         * @description Export one bounded page of this site's own Loki logs for a hub.
-         *
-         *     Same bearer, role gate and failure answer as ``/api/federation/metrics``; nothing here writes
-         *     anywhere. A site without Loki installed or running answers ``409 no log store``. Every line is
-         *     capped and the page stops at ``LOGS_BODY_MAX`` bytes, so a caller can never ask for unbounded
-         *     data; container environment variables are never part of a label or a line.
-         *
-         *     ``next_since`` is the newest line actually returned (plus its own step), never the window's end
-         *     while lines exist: a hub whose clock runs ahead of this spoke, or a line Loki indexed late, then
-         *     stays inside the next window instead of being skipped. A page that filled up is flagged
-         *     ``truncated`` and its boundary entries replay on the next page rather than being cut.
-         */
-        get: operations["federation_logs_api_federation_logs_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/federation/logs/run": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Federation Logs Run
-         * @description Queue one hub pull of the fleet's logs; a pull already live makes this one redundant.
-         */
-        post: operations["federation_logs_run_api_federation_logs_run_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/federation/metrics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Federation Metrics
-         * @description Return this site's metrics for a hub: its own bearer, accepted only while federation is on.
-         *
-         *     Unlike the scrape bearer this is not tied to the loopback listener or a non-edge peer: a hub
-         *     reaches a spoke through the spoke's own edge, so forwarded headers are expected here. The
-         *     answer never says why a request was refused, and the token is never logged.
-         */
-        get: operations["federation_metrics_api_federation_metrics_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/federation/sites/{site_id}/token": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Federation Site Token Set
-         * @description Store one spoke's bearer on this hub; the value is never returned.
-         *
-         *     The token is written to the secret store as ``federation-<site id>`` (kind ``api_key``,
-         *     source ``operator``), so the fleet read and the doctor check find it; a second call rotates it.
-         */
-        put: operations["federation_site_token_set_api_federation_sites__site_id__token_put"];
-        post?: never;
-        /**
-         * Federation Site Token Delete
-         * @description Remove one spoke's stored bearer from this hub; the value is never returned.
-         *
-         *     Deleting an absent token is not an error: ``removed`` is false and the next fleet read reports
-         *     that site as ``no-token``.
-         */
-        delete: operations["federation_site_token_delete_api_federation_sites__site_id__token_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/federation/sync": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Federation Sync
-         * @description Queue one links sync so this hub's Prometheus scrapes the fleet now.
-         *
-         *     Only a hub with Prometheus installed has scrape files to write; anything else is a conflict. A
-         *     sync already queued makes this one redundant, which is a 200 with ``queued`` false, not an error.
-         */
-        post: operations["federation_sync_api_federation_sync_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/federation/token": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Federation Token Status
-         * @description Report whether this site holds a federation token; never return the token itself.
-         */
-        get: operations["federation_token_status_api_federation_token_get"];
-        put?: never;
-        /**
-         * Federation Token Mint
-         * @description Mint this site's federation token and return it once.
-         *
-         *     The value is shown only in this answer; afterwards only the secret file holds it and
-         *     ``GET /api/federation/token`` reports its presence, never its value.
-         */
-        post: operations["federation_token_mint_api_federation_token_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -2972,6 +2795,125 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/observe/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Agents
+         * @description List the registered agents in settings order, each with its receipt state and live token count.
+         */
+        get: operations["list_agents_api_observe_agents_get"];
+        put?: never;
+        /**
+         * Add Agent
+         * @description Register a new agent (hub only); a taken id is a conflict. It has no token until one is minted.
+         */
+        post: operations["add_agent_api_observe_agents_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/observe/agents/{agent_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show Agent
+         * @description Show one agent.
+         */
+        get: operations["show_agent_api_observe_agents__agent_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove Agent
+         * @description Remove one agent, revoke its live tokens and forget its state in one transaction (token rows stay for audit).
+         */
+        delete: operations["remove_agent_api_observe_agents__agent_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Change Agent
+         * @description Change fields of one agent; its id never changes.
+         */
+        patch: operations["change_agent_api_observe_agents__agent_id__patch"];
+        trace?: never;
+    };
+    "/api/observe/agents/{agent_id}/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Agent Tokens
+         * @description List one agent's tokens (oldest first): ids and dates only, never a value or a hash.
+         */
+        get: operations["list_agent_tokens_api_observe_agents__agent_id__tokens_get"];
+        put?: never;
+        /**
+         * Mint Agent Token
+         * @description Mint a push token after a fresh password confirmation (hub only) and return it, the only time it is shown.
+         *
+         *     The agent's other tokens stay live, so a rotation mints, re-points the agent, then revokes the old one.
+         *     Refused (409) until this build has the push receiver: a live token nothing accepts would only be a liability.
+         */
+        post: operations["mint_agent_token_api_observe_agents__agent_id__tokens_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/observe/agents/{agent_id}/tokens/{token_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke Agent Token
+         * @description Revoke one of the agent's tokens now; an unknown token (or another agent's) is a 404.
+         */
+        delete: operations["revoke_agent_token_api_observe_agents__agent_id__tokens__token_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/observe/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Push Status
+         * @description Report this install's push side (a spoke pushes to ``hub_url`` with its stored token).
+         */
+        get: operations["push_status_api_observe_push_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/observe/sync": {
         parameters: {
             query?: never;
@@ -2983,85 +2925,12 @@ export interface paths {
         put?: never;
         /**
          * Observe Sync
-         * @description Queue one links sync so the targets' scrape files, ``pve.yml`` and the alert rules follow settings now.
+         * @description Queue one links sync so the Observe stack's scrape files and alert rules follow settings now.
          *
          *     Only an install with Prometheus has scrape files to write; without it this is a conflict. A sync
          *     already queued makes this one redundant, which is a 200 with ``queued`` false, not an error.
          */
         post: operations["observe_sync_api_observe_sync_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/observe/targets": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Observe Targets
-         * @description List the configured targets in settings order, each with whether its credential is stored.
-         */
-        get: operations["observe_targets_api_observe_targets_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/observe/targets/{target_id}/secret": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Observe Target Secret Set
-         * @description Store one target's credential; the value is never returned.
-         *
-         *     It is written as ``observe-target-<id>`` (source ``operator``); a second call rotates it. A ``node``
-         *     target with ``auth: none`` takes no credential, which is a conflict.
-         */
-        put: operations["observe_target_secret_set_api_observe_targets__target_id__secret_put"];
-        post?: never;
-        /**
-         * Observe Target Secret Delete
-         * @description Remove one target's stored credential; deleting an absent one is not an error (``removed`` false).
-         */
-        delete: operations["observe_target_secret_delete_api_observe_targets__target_id__secret_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/observe/targets/{target_id}/test": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Observe Target Test
-         * @description Check one target: build its scrape configuration offline, then probe it once from this host.
-         *
-         *     ``node``: GET ``<scheme>://<address><metrics_path>`` with its credential. ``pve``: GET
-         *     ``https://<address>/api2/json/version`` with ``Authorization: PVEAPIToken=<user>!<id>=<value>``.
-         *     No redirect is followed, the read is bounded and the answer never carries the credential. One check per
-         *     target runs at a time: a second one while the first is in flight is a 409 at once, never a queued wait. A
-         *     probe thread that outlives its deadline keeps the slot until it ends, so timed-out checks never pile up.
-         */
-        post: operations["observe_target_test_api_observe_targets__target_id__test_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4702,6 +4571,138 @@ export interface components {
             network: string;
         };
         /**
+         * AgentDeleted
+         * @description The answer to removing an agent: its live tokens are revoked with it.
+         */
+        AgentDeleted: {
+            /** Id */
+            id: string;
+            /** Removed */
+            removed: boolean;
+            /** Revoked Count */
+            revoked_count: number;
+        };
+        /**
+         * AgentProbe
+         * @description One blackbox probe an agent runs from its own network: an HTTP(S) URL, a TCP ``host:port`` or an ICMP host.
+         */
+        AgentProbe: {
+            /**
+             * Alerts
+             * @default true
+             */
+            alerts: boolean;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Id */
+            id: string;
+            /** Interval S */
+            interval_s?: number | null;
+            /**
+             * Module
+             * @enum {string}
+             */
+            module: "http" | "tcp" | "icmp";
+            /** Name */
+            name?: string | null;
+            /** Target */
+            target: string;
+        };
+        /**
+         * AgentRow
+         * @description One agent as settings hold it, with its receipt state and live token count.
+         */
+        AgentRow: {
+            agent: components["schemas"]["ObserveAgent"];
+            /** First Push At */
+            first_push_at?: string | null;
+            /** Last Error */
+            last_error?: string | null;
+            /** Last Push At */
+            last_push_at?: string | null;
+            /** Live Count */
+            live_count: number;
+        };
+        /**
+         * AgentScrape
+         * @description One endpoint an agent's Alloy scrapes on its own network, before it pushes the samples to the hub.
+         *
+         *     The address rules are the 1.x target rules (``_observe_address``), except that a node agent may name its own
+         *     host by a loopback address: the scrape runs there, not in the hub's Prometheus container. A credential (Home
+         *     Assistant's bearer token, an SNMP community) lives in the agent's own environment file on its host, never in
+         *     settings. The legacy labels ``hull_target``, ``hull_target_kind``, ``hull_alert``, ``host`` and ``role`` are
+         *     stamped from ``id``, ``kind``, ``alerts``, ``host`` and ``role``, so 1.x dashboards and rules keep working.
+         */
+        AgentScrape: {
+            /** Address */
+            address: string;
+            /**
+             * Alerts
+             * @default true
+             */
+            alerts: boolean;
+            /**
+             * Auth
+             * @default none
+             * @enum {string}
+             */
+            auth: "none" | "basic" | "bearer";
+            /** Auth User */
+            auth_user?: string | null;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Host */
+            host?: string | null;
+            /** Id */
+            id: string;
+            /** Interval S */
+            interval_s?: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "node_exporter" | "pve-exporter" | "cadvisor" | "generic" | "ha" | "snmp";
+            /** Metrics Path */
+            metrics_path?: string | null;
+            /** Module */
+            module?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Role */
+            role?: string | null;
+            /**
+             * Scheme
+             * @default http
+             * @enum {string}
+             */
+            scheme: "http" | "https";
+            /**
+             * Tls Verify
+             * @default true
+             */
+            tls_verify: boolean;
+        };
+        /**
+         * AgentToken
+         * @description One stored push token, without anything secret (not even its hash).
+         */
+        AgentToken: {
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Live */
+            live: boolean;
+            /** Revoked At */
+            revoked_at?: string | null;
+        };
+        /**
          * AliasOut
          * @description A name ``from`` kept after a switch until the operator removes it.
          */
@@ -5164,6 +5165,13 @@ export interface components {
         };
         /** AuthSettingsResponse */
         AuthSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -5256,6 +5264,13 @@ export interface components {
         };
         /** BackupsSettingsResponse */
         BackupsSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -5415,6 +5430,13 @@ export interface components {
         };
         /** CertsSettingsResponse */
         CertsSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -6490,6 +6512,13 @@ export interface components {
         };
         /** DnsSettingsResponse */
         DnsSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -6764,6 +6793,13 @@ export interface components {
         };
         /** EdgeSettingsResponse */
         EdgeSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -7231,45 +7267,45 @@ export interface components {
             name: string;
         };
         /**
-         * FederationLogsQueued
-         * @description The answer to an operator's kick of the log pull; ``job_id`` is absent when one is already live.
-         */
-        FederationLogsQueued: {
-            /** Job Id */
-            job_id?: number | null;
-            /** Queued */
-            queued: boolean;
-        };
-        /**
          * FederationSettings
-         * @description Independent-site federation: off by default, a hub lists the spokes it polls, a spoke serves one token.
+         * @description Independent-site federation: off by default; a spoke pushes its metrics and logs to one hub.
+         *
+         *     A hub lists the agents that push to it in ``observe.agents``; a spoke names its hub here. The spoke's push
+         *     token lives in the secret ``observe-push-token``, never in settings.
          */
         FederationSettings: {
+            /** Hub Url */
+            hub_url?: string | null;
+            /**
+             * Push Logs
+             * @default true
+             */
+            push_logs: boolean;
             /**
              * Role
              * @default off
              * @enum {string}
              */
             role: "off" | "hub" | "spoke";
-            /**
-             * Scrape Interval S
-             * @default 60
-             */
-            scrape_interval_s: number;
-            /** Sites */
-            sites?: components["schemas"]["FederationSite"][];
         };
         /** FederationSettingsPatch */
         FederationSettingsPatch: {
+            /** Hub Url */
+            hub_url?: string | null;
+            /** Push Logs */
+            push_logs?: boolean | null;
             /** Role */
             role?: ("off" | "hub" | "spoke") | null;
-            /** Scrape Interval S */
-            scrape_interval_s?: number | null;
-            /** Sites */
-            sites?: components["schemas"]["FederationSite"][] | null;
         };
         /** FederationSettingsResponse */
         FederationSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -7280,43 +7316,6 @@ export interface components {
                 [key: string]: string;
             };
             values: components["schemas"]["FederationSettings"];
-        };
-        /**
-         * FederationSite
-         * @description One site a hub polls; its token lives in ``secrets/federation-<id>``, never in settings.
-         */
-        FederationSite: {
-            /**
-             * Enabled
-             * @default true
-             */
-            enabled: boolean;
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-            /** Target */
-            target: string;
-        };
-        /**
-         * FederationSyncQueued
-         * @description The answer to a requested federation scrape sync; a queued sync makes a second one redundant.
-         */
-        FederationSyncQueued: {
-            /** Job Id */
-            job_id?: number | null;
-            /** Queued */
-            queued: boolean;
-        };
-        /**
-         * FederationTokenStatus
-         * @description Whether a token exists; the value itself is never returned by a read.
-         */
-        FederationTokenStatus: {
-            /** Present */
-            present: boolean;
-            /** Rotated Hint */
-            rotated_hint?: string | null;
         };
         /**
          * FinalizeBody
@@ -7360,47 +7359,6 @@ export interface components {
              * @enum {string}
              */
             status: "fail" | "warn";
-        };
-        /**
-         * FleetRow
-         * @description One site in a hub's fleet view.
-         */
-        FleetRow: {
-            /** Apps Total */
-            apps_total?: number | null;
-            /** Apps Unhealthy */
-            apps_unhealthy?: number | null;
-            /** Checked At */
-            checked_at: string;
-            /** Error */
-            error?: string | null;
-            /** Name */
-            name: string;
-            /** Reported Site Id */
-            reported_site_id?: string | null;
-            /** Site */
-            site: string;
-            /**
-             * Stale
-             * @default false
-             */
-            stale: boolean;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "ok" | "stale" | "never" | "error" | "no-token" | "disabled";
-            /** Target */
-            target: string;
-            /**
-             * Token Present
-             * @default false
-             */
-            token_present: boolean;
-            /** Updates Available */
-            updates_available?: number | null;
-            /** Version */
-            version?: string | null;
         };
         /**
          * ForwardIn
@@ -7500,6 +7458,13 @@ export interface components {
         };
         /** GeneralSettingsResponse */
         GeneralSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -8185,40 +8150,6 @@ export interface components {
             one: number;
         };
         /**
-         * LogItem
-         * @description One log line a spoke exports: its Loki timestamp in nanoseconds, stream labels and capped text.
-         */
-        LogItem: {
-            /** Line */
-            line: string;
-            /**
-             * Site
-             * @default
-             */
-            site: string;
-            /**
-             * Stream
-             * @default {}
-             */
-            stream: {
-                [key: string]: string;
-            };
-            /** Ts */
-            ts: string;
-        };
-        /**
-         * LogPage
-         * @description A spoke's bounded answer: at most ``limit`` items and ``LOGS_BODY_MAX`` bytes of text.
-         */
-        LogPage: {
-            /** Items */
-            items: components["schemas"]["LogItem"][];
-            /** Next Since */
-            next_since: string;
-            /** Truncated */
-            truncated: boolean;
-        };
-        /**
          * LoginBody
          * @description A login; ``rd`` is the forwardAuth return address.
          */
@@ -8474,6 +8405,13 @@ export interface components {
              * @default []
              */
             left_in_place: string[];
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -8487,6 +8425,13 @@ export interface components {
         };
         /** MediaSettingsResponse */
         MediaSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -8570,6 +8515,20 @@ export interface components {
             /** Updated At */
             updated_at?: string | null;
             window?: components["schemas"]["RollbackWindow"] | null;
+        };
+        /**
+         * MintedAgentToken
+         * @description A token just minted: ``value`` is the only copy that exists and is never shown again.
+         */
+        MintedAgentToken: {
+            /** Agent Id */
+            agent_id: string;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Value */
+            value: string;
         };
         /**
          * ModeBody
@@ -8753,6 +8712,13 @@ export interface components {
         };
         /** NetworkSettingsResponse */
         NetworkSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -8795,63 +8761,82 @@ export interface components {
             state: "ready" | "not_checked" | "unavailable" | "none";
         };
         /**
-         * ObserveSecretDeleted
-         * @description The answer to deleting a target's credential; ``removed`` says whether anything existed.
+         * ObserveAgent
+         * @description One host or site that pushes its metrics (and logs) to this hub.
+         *
+         *     A ``node`` agent is an Alloy on a host outside StackHull (a Proxmox node: its own node metrics, the
+         *     pve-exporter, VM exporters, SNMP devices). A ``site`` agent is another StackHull site's Alloy (the hub is a site
+         *     agent of itself). The hub stamps ``agent`` and ``site`` on every sample from the agent's token, never from the
+         *     agent. Its push tokens live in the ``observe_agent_tokens`` table (sha256 only), never in settings.
          */
-        ObserveSecretDeleted: {
+        ObserveAgent: {
             /**
-             * Present
-             * @default false
-             */
-            present: boolean;
-            /** Removed */
-            removed: boolean;
-            /** Target */
-            target: string;
-        };
-        /**
-         * ObserveSecretIn
-         * @description One target's credential as the operator stores it; written to the secret store, never returned.
-         */
-        ObserveSecretIn: {
-            /** Value */
-            value: string;
-        };
-        /**
-         * ObserveSecretStored
-         * @description The answer to storing a target's credential; the value itself is never returned.
-         */
-        ObserveSecretStored: {
-            /**
-             * Present
+             * Expected
              * @default true
              */
-            present: boolean;
-            /** Target */
-            target: string;
+            expected: boolean;
+            /** Id */
+            id: string;
+            /** Ingest Url */
+            ingest_url?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "node" | "site";
+            /** Name */
+            name: string;
+            /** Probes */
+            probes?: components["schemas"]["AgentProbe"][];
+            /** Scrape */
+            scrape?: components["schemas"]["AgentScrape"][];
+            /** Site */
+            site: string;
         };
         /**
          * ObserveSettings
-         * @description Hosts outside StackHull that the Observe stack's Prometheus scrapes (empty by default).
+         * @description The agents that push to this hub, and how long this host keeps metrics and logs.
+         *
+         *     The retention days are unset by default: ``retention()`` then gives the role's default (a hub 90/30 days, any
+         *     other host 15/14, the install templates' own values). Set, they win for any role.
          */
         ObserveSettings: {
             /**
-             * Scrape Interval S
-             * @default 60
+             * Agent Silent S
+             * @default 180
              */
-            scrape_interval_s: number;
-            /** Targets */
-            targets?: components["schemas"]["ObserveTarget"][];
+            agent_silent_s: number;
+            /** Agents */
+            agents?: components["schemas"]["ObserveAgent"][];
+            /** Ingest Hosts */
+            ingest_hosts?: string[];
+            /** Retention Logs Days */
+            retention_logs_days?: number | null;
+            /** Retention Metrics Days */
+            retention_metrics_days?: number | null;
         };
         /** ObserveSettingsPatch */
         ObserveSettingsPatch: {
-            /** Scrape Interval S */
-            scrape_interval_s?: number | null;
-            /** Targets */
-            targets?: components["schemas"]["ObserveTarget"][] | null;
+            /** Agent Silent S */
+            agent_silent_s?: number | null;
+            /** Agents */
+            agents?: components["schemas"]["ObserveAgent"][] | null;
+            /** Ingest Hosts */
+            ingest_hosts?: string[] | null;
+            /** Retention Logs Days */
+            retention_logs_days?: number | null;
+            /** Retention Metrics Days */
+            retention_metrics_days?: number | null;
         };
         /** ObserveSettingsResponse */
         ObserveSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -8872,115 +8857,6 @@ export interface components {
             job_id?: number | null;
             /** Queued */
             queued: boolean;
-        };
-        /**
-         * ObserveTarget
-         * @description One host the Observe stack's Prometheus scrapes: a ``node`` exporter or a Proxmox VE API (``pve``).
-         *
-         *     The model is flat; the ``kind`` decides which fields apply and the validator refuses the other kind's
-         *     fields at anything but their defaults. Its credential (a basic-auth password, a bearer token or the PVE API
-         *     token value) lives in ``secrets/observe-target-<id>``, never in settings.
-         */
-        ObserveTarget: {
-            /** Address */
-            address: string;
-            /**
-             * Alerts
-             * @default true
-             */
-            alerts: boolean;
-            /**
-             * Auth
-             * @default none
-             * @enum {string}
-             */
-            auth: "none" | "basic" | "bearer";
-            /** Auth User */
-            auth_user?: string | null;
-            /**
-             * Enabled
-             * @default true
-             */
-            enabled: boolean;
-            /** Host */
-            host?: string | null;
-            /** Id */
-            id: string;
-            /** Interval S */
-            interval_s?: number | null;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "node" | "pve";
-            /**
-             * Metrics Path
-             * @default /metrics
-             */
-            metrics_path: string;
-            /** Name */
-            name?: string | null;
-            /** Pve Key Name */
-            pve_key_name?: string | null;
-            /** Pve User */
-            pve_user?: string | null;
-            /** Role */
-            role?: string | null;
-            /**
-             * Scheme
-             * @default http
-             * @enum {string}
-             */
-            scheme: "http" | "https";
-            /** Site */
-            site?: string | null;
-            /**
-             * Tls Verify
-             * @default true
-             */
-            tls_verify: boolean;
-            /**
-             * Verify Ssl
-             * @default true
-             */
-            verify_ssl: boolean;
-        };
-        /**
-         * ObserveTargetRow
-         * @description One configured target and whether its credential is stored; the value itself is never read back.
-         */
-        ObserveTargetRow: {
-            /** Address */
-            address: string;
-            /**
-             * Credential Over Http
-             * @default false
-             */
-            credential_over_http: boolean;
-            /** Enabled */
-            enabled: boolean;
-            /** Id */
-            id: string;
-            /** Kind */
-            kind: string;
-            /** Name */
-            name?: string | null;
-            /** Needs Secret */
-            needs_secret: boolean;
-            /** Secret Present */
-            secret_present: boolean;
-        };
-        /**
-         * ObserveTestResult
-         * @description One target check: ``status`` is the probe's HTTP status (absent when it never got one).
-         */
-        ObserveTestResult: {
-            /** Detail */
-            detail: string;
-            /** Ok */
-            ok: boolean;
-            /** Status */
-            status?: number | null;
         };
         /**
          * OptionsOut
@@ -9162,6 +9038,13 @@ export interface components {
         };
         /** PathsSettingsResponse */
         PathsSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -9393,6 +9276,22 @@ export interface components {
             provider: string;
         };
         /**
+         * PushStatus
+         * @description The push side of this install: its role, its hub, and whether its push token is stored.
+         */
+        PushStatus: {
+            /** Hub Url */
+            hub_url?: string | null;
+            /** Push Logs */
+            push_logs: boolean;
+            /** Receiver Ready */
+            receiver_ready: boolean;
+            /** Role */
+            role: string;
+            /** Token Present */
+            token_present: boolean;
+        };
+        /**
          * Ready
          * @description Readiness for a load balancer or the self-update probe: three booleans, a status and the version.
          */
@@ -9478,6 +9377,13 @@ export interface components {
         };
         /** RegistriesSettingsResponse */
         RegistriesSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -10222,6 +10128,13 @@ export interface components {
         };
         /** SiteSettingsResponse */
         SiteSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -10232,42 +10145,6 @@ export interface components {
                 [key: string]: string;
             };
             values: components["schemas"]["SiteSettings"];
-        };
-        /**
-         * SiteTokenDeleted
-         * @description The answer to deleting one site's token; ``removed`` says whether anything existed.
-         */
-        SiteTokenDeleted: {
-            /**
-             * Present
-             * @default false
-             */
-            present: boolean;
-            /** Removed */
-            removed: boolean;
-            /** Site */
-            site: string;
-        };
-        /**
-         * SiteTokenIn
-         * @description One spoke's bearer as a hub stores it; the value is written to the secret store, never returned.
-         */
-        SiteTokenIn: {
-            /** Token */
-            token: string;
-        };
-        /**
-         * SiteTokenStored
-         * @description The answer to storing one site's token; the value itself is never returned.
-         */
-        SiteTokenStored: {
-            /**
-             * Present
-             * @default true
-             */
-            present: boolean;
-            /** Site */
-            site: string;
         };
         /**
          * StackInstall
@@ -10814,6 +10691,16 @@ export interface components {
             token: string;
         };
         /**
+         * TokenRevoked
+         * @description The answer to revoking one token; ``revoked`` is false when it was already revoked.
+         */
+        TokenRevoked: {
+            /** Id */
+            id: number;
+            /** Revoked */
+            revoked: boolean;
+        };
+        /**
          * TotpConfirmBody
          * @description The code that proves the authenticator holds the pending secret.
          */
@@ -10997,6 +10884,13 @@ export interface components {
         };
         /** UpdatesSettingsResponse */
         UpdatesSettingsResponse: {
+            /**
+             * Own Route
+             * @default {}
+             */
+            own_route: {
+                [key: string]: string;
+            };
             /** Read Only */
             read_only: string[];
             /**
@@ -14505,230 +14399,6 @@ export interface operations {
             };
         };
     };
-    federation_fleet_api_federation_fleet_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FleetRow"][];
-                };
-            };
-        };
-    };
-    federation_logs_api_federation_logs_get: {
-        parameters: {
-            query?: {
-                /** @description ISO-8601 window start; the hub's stored cursor */
-                since?: string | null;
-                /** @description ISO-8601 window end; defaults to now */
-                until?: string | null;
-                /** @description entries per page, 1-5000 */
-                limit?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LogPage"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    federation_logs_run_api_federation_logs_run_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FederationLogsQueued"];
-                };
-            };
-        };
-    };
-    federation_metrics_api_federation_metrics_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/plain": string;
-                };
-            };
-        };
-    };
-    federation_site_token_set_api_federation_sites__site_id__token_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                site_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SiteTokenIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SiteTokenStored"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    federation_site_token_delete_api_federation_sites__site_id__token_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                site_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SiteTokenDeleted"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    federation_sync_api_federation_sync_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FederationSyncQueued"];
-                };
-            };
-        };
-    };
-    federation_token_status_api_federation_token_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FederationTokenStatus"];
-                };
-            };
-        };
-    };
-    federation_token_mint_api_federation_token_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: string;
-                    };
-                };
-            };
-        };
-    };
     health_api_health_get: {
         parameters: {
             query?: never;
@@ -15913,6 +15583,272 @@ export interface operations {
             };
         };
     };
+    list_agents_api_observe_agents_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRow"][];
+                };
+            };
+        };
+    };
+    add_agent_api_observe_agents_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObserveAgent"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    show_agent_api_observe_agents__agent_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_agent_api_observe_agents__agent_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentDeleted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_agent_api_observe_agents__agent_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_agent_tokens_api_observe_agents__agent_id__tokens_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentToken"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mint_agent_token_api_observe_agents__agent_id__tokens_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MintedAgentToken"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_agent_token_api_observe_agents__agent_id__tokens__token_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+                token_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenRevoked"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    push_status_api_observe_push_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushStatus"];
+                };
+            };
+        };
+    };
     observe_sync_api_observe_sync_post: {
         parameters: {
             query?: never;
@@ -15929,123 +15865,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ObserveSyncQueued"];
-                };
-            };
-        };
-    };
-    observe_targets_api_observe_targets_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ObserveTargetRow"][];
-                };
-            };
-        };
-    };
-    observe_target_secret_set_api_observe_targets__target_id__secret_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                target_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ObserveSecretIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ObserveSecretStored"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    observe_target_secret_delete_api_observe_targets__target_id__secret_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                target_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ObserveSecretDeleted"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    observe_target_test_api_observe_targets__target_id__test_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                target_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ObserveTestResult"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

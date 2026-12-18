@@ -18,7 +18,8 @@ from stackhull.api.routers.system import Doctor
 from stackhull.certs import swap
 from stackhull.core.checks import checks_document, run_checks
 from stackhull.core.setup import domain_step_ever_done
-from stackhull.core.settings import AUTH_CAPS, GROUPS, observe_secret_name
+from stackhull.core.settings import AUTH_CAPS, GROUPS
+from stackhull.observe.legacy import observe_secret_name
 from stackhull.docker.controller import DockerUnavailable
 from stackhull.lifecycle import media_needs, records
 from stackhull.lifecycle.edge import edge_apps
@@ -44,6 +45,8 @@ NETWORK_FIXED = ("name", "v4_subnet", "v6_mode", "v6_subnet")  # fixed once the 
 OWN_ROUTES = {  # fields with their own sensitive route: the generic PUT can't change them
     "backups": ("encrypt", "Change it with the encryption switch; it needs re-auth."),
     "registries": ("entries", "Use Settings → Registries; it keeps the password and the Docker login in step."),
+    # an agent's push tokens must go with it: only the agents routes add or remove one, revoking in the same step
+    "observe": ("agents", "Use Observe → Agents (or `hull observe agent`); removing an agent revokes its tokens."),
 }
 
 
@@ -56,15 +59,24 @@ def read_only_reasons(rt: Any, group: str) -> dict[str, str]:
     elif group == "network" and _network_may_exist(rt):
         why = "The Docker network already exists (or Docker can't say), so this can't change."
         fixed |= dict.fromkeys(NETWORK_FIXED, why)
-    elif group in OWN_ROUTES:
-        field, why = OWN_ROUTES[group]
-        fixed[field] = why
     return fixed
 
 
+def own_route_reasons(group: str) -> dict[str, str]:
+    """Fields of ``group`` changed only through their own route, each with where to change it.
+
+    They are not read-only (their own route changes them at any time), so they are reported apart from
+    ``read_only``; the generic PUT still refuses a changed value for them.
+    """
+    if group not in OWN_ROUTES:
+        return {}
+    field, why = OWN_ROUTES[group]
+    return {field: why}
+
+
 def read_only_fields(rt: Any, group: str) -> list[str]:
-    """Fields of ``group`` that can't change right now (derived ones always)."""
-    return list(read_only_reasons(rt, group))
+    """Fields of ``group`` the generic PUT can't change right now: the read-only ones and the own-route ones."""
+    return [*read_only_reasons(rt, group), *own_route_reasons(group)]
 
 
 def _mounts_patch_is_safe(rt: Any, patch: dict[str, Any]) -> bool:
@@ -162,7 +174,8 @@ def _patch_model(model: type[BaseModel]) -> type[BaseModel]:
 def _response_model(name: str, model: type[BaseModel], *, put: bool = False) -> type[BaseModel]:
     extra = {"created": (list[str], []), "left_in_place": (list[str], [])} if put and name == "media" else {}
     return create_model(f"{model.__name__}{'Put' if extra else ''}Response", values=(model, ...),
-                        read_only=(list[str], ...), read_only_reasons=(dict[str, str], {}), **extra)  # fmt: skip
+                        read_only=(list[str], ...), read_only_reasons=(dict[str, str], {}),
+                        own_route=(dict[str, str], {}), **extra)  # fmt: skip
 
 
 def _media_apply(rt: Any, old: Any) -> dict[str, list[str]]:
@@ -175,37 +188,6 @@ def _media_apply(rt: Any, old: Any) -> dict[str, list[str]]:
         return media_needs.apply_change(rt, old, create=create_layout, chown=_chown)
     except media_needs.MediaApplyError as exc:
         raise ApiError(ErrorCode.CONFLICT, str(exc)) from None
-
-
-def _drop_stale_site_tokens(rt: Any, before: Any, after: Any) -> None:
-    """Forget stored site tokens whose site left the hub's list or now points at another host.
-
-    A bearer belongs to the host that issued it: keeping it would let a site re-added under the same id
-    (or a changed target) send the old host's token to the new one. A token for an unchanged site is
-    kept; every other one is removed, so the operator enters a fresh token for that site.
-    """
-    wanted = {s.id: s.target for s in after.sites} if after.role == "hub" else {}
-    for site in before.sites:
-        if wanted.get(site.id) == site.target:
-            continue
-        try:
-            rt.secrets.delete(f"federation-{site.id}")
-        except Exception as exc:  # never fail the settings write over a cleanup
-            log.warning("stale federation site token not dropped: %s", type(exc).__name__)
-
-
-def _request_federation_sync(rt: Any) -> None:
-    """Queue a links sync after a federation change; a failure here never fails the settings write.
-
-    The sync is what writes (or removes) a hub's Prometheus scrape files, so a role or site change is
-    applied at once instead of at the nightly sync.
-    """
-    try:
-        from stackhull.links import reconcile  # inside: links imports lifecycle
-
-        reconcile.request_sync(rt, actor="operator")
-    except Exception as exc:  # a queued sync is a convenience; the settings write already succeeded
-        log.warning("federation change not synced now: %s", type(exc).__name__)
 
 
 def _target_identity(target: Any) -> tuple[Any, ...]:
@@ -227,10 +209,11 @@ def _stale_target_ids(before: Any, after: Any) -> list[str]:
     A target new to the list gets none either: a credential left under its id (a target dropped at load because
     the current rules refuse its address) belonged to another host.
     """
-    wanted = {t.id: _target_identity(t) for t in after.targets}
-    had = {t.id for t in before.targets}
-    stale = [t.id for t in before.targets if wanted.get(t.id) != _target_identity(t)]
-    return stale + [t.id for t in after.targets if t.id not in had]
+    before_t, after_t = getattr(before, "targets", ()), getattr(after, "targets", ())  # 2.0 stopgap: the setting is gone, read as empty until this module goes
+    wanted = {t.id: _target_identity(t) for t in after_t}
+    had = {t.id for t in before_t}
+    stale = [t.id for t in before_t if wanted.get(t.id) != _target_identity(t)]
+    return stale + [t.id for t in after_t if t.id not in had]
 
 
 def _update(rt: Any, group: str, patch: dict[str, Any], stale: list[str]) -> None:
@@ -282,7 +265,8 @@ AllSettings = create_model("AllSettings", **{n: (r, ...) for n, r in RESPONSES.i
 
 def _group_out(rt: Any, group: str) -> dict[str, Any]:
     reasons = read_only_reasons(rt, group)
-    return {"values": rt.store.get(group), "read_only": list(reasons), "read_only_reasons": reasons}
+    return {"values": rt.store.get(group), "read_only": list(reasons), "read_only_reasons": reasons,
+            "own_route": own_route_reasons(group)}
 
 
 @router.get("/settings", response_model=AllSettings)
@@ -314,7 +298,8 @@ def _routes(group: str) -> None:
             locked.discard("mounts")  # an app bind for a not-installed app is not a root change
         blocked = sorted(k for k, v in patch.items() if k in locked and v != now[k])
         if blocked:
-            raise ApiError(ErrorCode.READ_ONLY, f"{group}: {', '.join(blocked)} can't change now",
+            elsewhere = [why for k, why in own_route_reasons(group).items() if k in blocked]
+            raise ApiError(ErrorCode.READ_ONLY, " ".join([f"{group}: {', '.join(blocked)} can't change now", *elsewhere]),
                            {"fields": blocked})  # fmt: skip
         names = [*patch.get("categories", []), *patch.get("libraries", [])] if group == "media" else []
         for n in names:
@@ -354,10 +339,6 @@ def _routes(group: str) -> None:
         extra = _media_apply(rt, current) if group == "media" and (
             list(current.categories), list(current.libraries)) != (
             list(rt.settings.media.categories), list(rt.settings.media.libraries)) else {}  # fmt: skip
-        if group == "federation":
-            _drop_stale_site_tokens(rt, current, rt.settings.federation)
-            if rt.store.get(group).model_dump() != now:
-                _request_federation_sync(rt)  # a hub's scrape files follow the new role or site list
         if group == "observe" and rt.store.get(group).model_dump() != now:
             _request_observe_sync(rt)  # the targets' scrape files follow the new list
         return {**_group_out(rt, group), **extra}

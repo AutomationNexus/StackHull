@@ -10,7 +10,7 @@ import { STREAMED, cases, expectNoFailures, settle } from './visual-helpers'
 const ROUTES: [string, string][] = [
   ['dashboard', '/'],
   ['attention', '/attention'], // the seeded critical and warning rows (tests/e2e/server.py)
-  ['fleet', '/fleet'], // a non-hub site's guidance state (the fake backend runs with federation off)
+  ['fleet', '/fleet'], // the empty state: no site agents (the fake backend runs with federation off)
   ['store', '/store'],
   ['apps', '/apps'],
   ['custom-app-form', '/store/custom/new'],
@@ -25,7 +25,6 @@ const ROUTES: [string, string][] = [
   ['settings-notifications', '/settings/notifications'],
   ['settings-auth', '/settings/auth'],
   ['settings-site', '/settings/site'],
-  ['settings-federation', '/settings/federation'],
   ['settings-observe', '/settings/observe'],
   ['settings-updates', '/settings/updates'],
   ['settings-backups', '/settings/backups'],

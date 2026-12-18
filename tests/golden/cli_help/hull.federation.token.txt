@@ -1,8 +1,0 @@
-usage: hull federation token [-h] {mint} ...
-
-positional arguments:
-  {mint}
-    mint      mint (or re-mint) this site's token and print it once
-
-options:
-  -h, --help  show this help message and exit

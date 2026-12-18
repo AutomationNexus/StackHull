@@ -20,7 +20,6 @@ from stackhull.certs import swap as _certs_swap  # noqa: F401  (registers cert.s
 from stackhull.core.checks import CheckContext, SystemHostProbe
 from stackhull.core import hostchecks as _hostchecks  # noqa: F401  (registers checks)
 from stackhull.core import totp as _totp  # noqa: F401  (registers auth.totp_off_domain_mode)
-from stackhull.core import federation_checks as _federation_checks  # noqa: F401  (registers federation.*)
 from stackhull.core import observe_checks as _observe_checks  # noqa: F401  (registers observe.*)
 from stackhull.core.db import Database
 from stackhull.core.gpu import detect_gpu_facts
