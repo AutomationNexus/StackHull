@@ -1,11 +1,13 @@
-usage: hull observe agent [-h] {add,list,show,rm,token} ...
+usage: hull observe agent [-h] {add,list,show,rm,config,bundle,token} ...
 
 positional arguments:
-  {add,list,show,rm,token}
+  {add,list,show,rm,config,bundle,token}
     add                 register an agent on this hub (hub only)
     list                list the agents, their live tokens and last push
     show                show one agent
     rm                  remove an agent and revoke its tokens
+    config              print an agent's Alloy config (credentials as env references only)
+    bundle              write an agent's Alloy config and install files to a directory
     token               an agent's push tokens
 
 options:

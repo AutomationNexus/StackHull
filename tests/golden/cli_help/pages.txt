@@ -143,6 +143,8 @@ hull.observe.agent.add.txt
 hull.observe.agent.list.txt
 hull.observe.agent.show.txt
 hull.observe.agent.rm.txt
+hull.observe.agent.config.txt
+hull.observe.agent.bundle.txt
 hull.observe.agent.token.txt
 hull.observe.agent.token.mint.txt
 hull.observe.agent.token.list.txt
