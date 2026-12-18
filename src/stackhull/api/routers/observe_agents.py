@@ -15,14 +15,21 @@ Adding an agent and minting a token are hub-only: only a hub accepts pushes, so 
 could never be used. Minting is also refused until this build has the push receiver
 (``core.observe_checks.RECEIVER_READY``): no live bearer token exists before anything accepts it. Listing, changing, removing and revoking work in every role, so a leftover can always be
 cleaned up.
+
+The other side of a token is ``PUT /api/observe/push/token``: a site stores the token its hub minted for it in the
+secret ``observe-push-token`` (a spoke pushes to its hub with it, a hub to itself), and ``DELETE`` removes it. Storing
+needs a role that pushes (spoke or hub) and a value of the minted shape; removing works in every role. The value is
+never echoed, logged or recorded; both queue the links sync that writes it into Alloy's credential file.
 """
 
 from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
+import logging
+
 from fastapi import APIRouter, Depends, Response
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, SecretStr, ValidationError
 
 from stackhull.api.auth import require_recent_reauth
 from stackhull.api.deps import get_runtime
@@ -31,6 +38,7 @@ from stackhull.core import activity, observe_checks
 from stackhull.core.settings import ObserveAgent
 from stackhull.observe import agent_config, fleet, registry, state, tokens
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
 SENSITIVE = {"x-sensitive": True}  # the route walk checks this against require_recent_reauth
@@ -38,6 +46,9 @@ ACTOR = "operator"
 PUSH_SECRET = "observe-push-token"  # a spoke's push token (core.observe_checks names it too)
 NOT_HUB = "only a hub registers observe agents; set the federation role to hub first"
 NO_RECEIVER = "the push receiver is not available in this build yet"
+NO_PUSH = "this install pushes to no hub; set the federation role to spoke (or hub) before storing a push token"
+BAD_TOKEN = (f"not a push token: paste the whole value the hub minted ({tokens.TOKEN_PREFIX}..., one line, "
+             f"at most {tokens.TOKEN_MAX_LEN} characters)")  # fmt: skip
 
 
 class AgentToken(BaseModel):
@@ -129,6 +140,21 @@ class PushStatus(BaseModel):
     receiver_ready: bool  # whether this build has the push receiver; until then no token is minted or used
 
 
+class PushTokenIn(BaseModel):
+    """The push token the hub minted for this site; it is stored, never echoed."""
+
+    model_config = ConfigDict(extra="forbid")
+    token: SecretStr
+
+
+class PushTokenSaved(BaseModel):
+    """The answer to storing or removing the push token: presence only, and the links sync it queued (if any)."""
+
+    token_present: bool
+    removed: bool = False  # DELETE: whether a stored token was there to remove
+    job_id: int | None = None
+
+
 def _hub(rt: Any) -> None:
     if rt.settings.federation.role != "hub":
         raise ApiError(ErrorCode.CONFLICT, NOT_HUB)
@@ -174,6 +200,44 @@ def push_status(rt: Runtime) -> PushStatus:
     return PushStatus(role=fed.role, hub_url=fed.hub_url, push_logs=fed.push_logs,
                       token_present=rt.secrets.exists(PUSH_SECRET),
                       receiver_ready=observe_checks.RECEIVER_READY)  # fmt: skip
+
+
+def _request_push_sync(rt: Any) -> int | None:
+    """Queue the links sync that writes (or removes) Alloy's push credential; a failure never undoes the store."""
+    try:
+        from stackhull.links import reconcile  # inside: links imports lifecycle, like settings' observe sync
+
+        return reconcile.request_sync(rt, actor=ACTOR)
+    except Exception as exc:  # the nightly sync (or the next change) still applies it
+        log.warning("push token change not synced now: %s", type(exc).__name__)
+        return None
+
+
+@router.put("/observe/push/token", response_model=PushTokenSaved)
+def store_push_token(body: PushTokenIn, rt: Runtime) -> PushTokenSaved:
+    """Store the push token the hub minted for this site (spoke, or a hub pushing to itself) and queue a sync.
+
+    A value that is not the minted shape is refused (422) without being echoed; role ``off`` is a 409.
+    """
+    if rt.settings.federation.role not in ("spoke", "hub"):
+        raise ApiError(ErrorCode.CONFLICT, NO_PUSH)
+    value = body.token.get_secret_value()
+    if not tokens.well_formed(value):
+        raise ApiError(ErrorCode.VALIDATION_ERROR, "invalid push token",
+                       {"errors": [{"loc": ["body", "token"], "msg": BAD_TOKEN, "type": "value_error"}]})  # fmt: skip
+    rt.secrets.set(PUSH_SECRET, value, kind="token", source="operator", in_use=None)
+    activity.record(rt.db, actor=ACTOR, action="observe.push_token.set", target=PUSH_SECRET)
+    return PushTokenSaved(token_present=True, job_id=_request_push_sync(rt))
+
+
+@router.delete("/observe/push/token", response_model=PushTokenSaved)
+def remove_push_token(rt: Runtime) -> PushTokenSaved:
+    """Remove the stored push token in any role (a leftover can always go) and queue a sync; idempotent."""
+    removed = rt.secrets.delete(PUSH_SECRET)
+    if not removed:
+        return PushTokenSaved(token_present=False, removed=False)
+    activity.record(rt.db, actor=ACTOR, action="observe.push_token.clear", target=PUSH_SECRET)
+    return PushTokenSaved(token_present=False, removed=True, job_id=_request_push_sync(rt))
 
 
 @router.get("/observe/agents", response_model=list[AgentRow])
