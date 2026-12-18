@@ -3,9 +3,6 @@ networks:
   hull-observe:
     external: true
     name: hull-observe
-  hull-pve:
-    external: true
-    name: hull-pve
 services:
   prometheus:
     command:
@@ -20,7 +17,7 @@ services:
       io.stackhull.app: prometheus
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:ea19034ec74c083357150f7a06e619d041001cdd66f8604b68002b2865593133
+      io.stackhull.render-hash: sha256:237fd97b4f57015877b557c2e6586e00d54cfc483d7001b90a26a90024a9990d
       io.stackhull.rev: '1'
       io.stackhull.service: prometheus
       io.stackhull.tag: v3.16.0
@@ -31,9 +28,6 @@ services:
         max-size: 10m
     networks:
       hull-observe:
-        aliases:
-        - prometheus
-      hull-pve:
         aliases:
         - prometheus
     pids_limit: 1024

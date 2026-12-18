@@ -16,10 +16,11 @@ from typing import Any
 from stackhull.core import naming
 from stackhull.docker.controller import label_value, managed_labels
 
-# the closed vocabulary; a new name is a design change. ``pve`` (``hull-pve``) carries only Prometheus and the
-# pve-exporter: the exporter holds the Proxmox API tokens and takes its scrape target from the request, so no
-# other container may reach it
-NAMES: tuple[str, ...] = ("observe", "pve")
+# the closed vocabulary; a new name is a design change
+NAMES: tuple[str, ...] = ("observe",)
+# link networks a 1.x release made that no app declares any more: never created, never joined, only reported as
+# left over by the doctor (``hull-pve`` carried Prometheus and the removed pve-exporter app)
+RETIRED: tuple[str, ...] = ("pve",)
 CORE = ""  # the core network in ``container_networks`` output (its real name is ``settings.network.name``)
 MANAGED_LABEL = "io.stackhull.managed"
 NETWORK_LABEL = "io.stackhull.network"

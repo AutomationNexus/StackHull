@@ -3,7 +3,7 @@
 Notes
 -----
 ``observe.agents`` speaks on a hub, and elsewhere only to say that registered agents need the hub role;
-``observe.ingest`` speaks on a hub only, ``observe.push`` on a spoke only. ``observe.legacy`` speaks wherever the 1.x upgrade left something for the operator. No token
+``observe.ingest`` speaks on a hub only, ``observe.push`` on a spoke (and on a hub that pushes to itself). ``observe.legacy`` speaks wherever the 1.x upgrade left something for the operator. No token
 value or hash is ever read here: only whether an agent holds a live token and whether the spoke's secret exists.
 """
 
@@ -167,15 +167,25 @@ def check_ingest(ctx: CheckContext) -> CheckResult | None:
 
 
 def check_push(ctx: CheckContext) -> CheckResult | None:
-    """On a spoke: warn when the hub URL or the push token is missing.
+    """On a spoke: warn when the hub URL, the push token or the site id is missing.
 
-    Until this build can store and use a push token (``RECEIVER_READY``), nothing is a warning: a missing hub URL
-    is only reported (info) and a missing token is not mentioned, since no hub can mint one yet.
+    On a hub, speak only when it holds a push token (it pushes to itself) and has no site id. The observe sync skips
+    the push without a site id (no ``site`` label to stamp), so this check is where that shows. Until this build can
+    store and use a push token (``RECEIVER_READY``), nothing is a warning: a missing hub URL is only reported (info)
+    and a missing token is not mentioned, since no hub can mint one yet.
     """
-    if _role(ctx) != "spoke":
+    role = _role(ctx)
+    token = bool(ctx.secrets is not None and ctx.secrets.exists(PUSH_SECRET))
+    site = getattr(getattr(ctx.settings, "site", None), "id", None)
+    no_site = ("the push is skipped: this site has no site id", "set it with `hull setup --site-id <slug>`")
+    if role == "hub":
+        if token and not site and RECEIVER_READY:
+            return CheckResult(PUSH_CHECK, "warn", f"this hub holds a push token, but {no_site[0]}", no_site[1],
+                               {"token": True, "site_id": False})  # fmt: skip
+        return None
+    if role != "spoke":
         return None
     hub_url = getattr(ctx.settings.federation, "hub_url", None)
-    token = bool(ctx.secrets is not None and ctx.secrets.exists(PUSH_SECRET))
     missing = ([] if hub_url else ["hub_url"]) + ([] if token or not RECEIVER_READY else ["push token"])
     data = {"hub_url": bool(hub_url), "token": token}
     if not missing and not token:
@@ -188,6 +198,9 @@ def check_push(ctx: CheckContext) -> CheckResult | None:
         return CheckResult(PUSH_CHECK, "warn", f"this spoke cannot push to its hub: no {' and no '.join(missing)}",
                            "set federation.hub_url and store the token the hub minted for this site "
                            f"(secret {PUSH_SECRET})", data)  # fmt: skip
+    if not site:
+        return CheckResult(PUSH_CHECK, "warn", f"this spoke has a hub URL and a push token, but {no_site[0]}",
+                           no_site[1], {**data, "site_id": False})  # fmt: skip
     return CheckResult(PUSH_CHECK, "ok", "this spoke has a hub URL and a push token", data=data)
 
 

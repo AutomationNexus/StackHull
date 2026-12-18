@@ -146,6 +146,51 @@ def test_the_hub_pushes_its_metrics_to_itself_over_the_bridge(env):
     assert 'loki.write "hub"' not in text and "https://" not in text.partition(obs.ALLOY_PUSH_MARKER)[2]
 
 
+def _daemon_scrape(env):
+    from stackhull.links import daemon_scrape as ds
+
+    return [env.stack("prometheus", obs.scrape_file(ds.JOB)), env.stack("prometheus", obs.cred_file(ds.JOB))]
+
+
+def test_a_hub_that_pushes_itself_stops_scraping_its_daemon_directly(env):
+    assert all(p.is_file() for p in _daemon_scrape(env))  # before the push: Prometheus scrapes the daemon
+    env.settings(federation=FederationSettings(role="hub"), site=SiteSettings(id="hub"))
+    env.rt.secrets.set(observe_sync.PUSH_SECRET, TOKEN, kind="token")
+    sync(env.ctx())
+    assert observe_sync.hub_pushes_itself(env.rt)
+    assert not any(p.exists() for p in _daemon_scrape(env))  # the series arrive once, through the push
+    env.rt.secrets.delete(observe_sync.PUSH_SECRET)  # no push any more: the direct scrape comes back
+    sync(env.ctx())
+    assert not observe_sync.hub_pushes_itself(env.rt)
+    assert all(p.is_file() for p in _daemon_scrape(env))
+
+
+def test_a_spoke_or_a_hub_without_the_push_keeps_the_direct_daemon_scrape(env):
+    spoke(env)  # a spoke pushes its daemon to the hub; its own Prometheus keeps the local scrape
+    sync(env.ctx())
+    assert obs.ALLOY_PUSH_MARKER in env.config() and not observe_sync.hub_pushes_itself(env.rt)
+    assert all(p.is_file() for p in _daemon_scrape(env))
+    env.rt.secrets.delete(observe_sync.PUSH_SECRET)
+    env.settings(federation=FederationSettings(role="hub"), site=SiteSettings(id=None))  # a hub with no site id
+    env.rt.secrets.set(observe_sync.PUSH_SECRET, TOKEN, kind="token")
+    sync(env.ctx())
+    assert not observe_sync.hub_pushes_itself(env.rt) and all(p.is_file() for p in _daemon_scrape(env))
+
+
+def test_the_1x_scrape_files_are_removed_and_prometheus_restarts_once(env):
+    scrape = env.stack("prometheus", "scrape")
+    scrape.mkdir(parents=True, exist_ok=True)
+    for name in ("observe_pve-a.yml", "observe_web-2.cred", "federation-b.yml", "federation-b.cred"):
+        (scrape / name).write_text("x", encoding="utf-8")
+    (scrape / "sonarr.yml").write_text("kept", encoding="utf-8")  # a link hook's file is not a 1.x leftover
+    sync(env.ctx())
+    assert sorted(p.name for p in scrape.iterdir() if p.name.startswith(("observe_", "federation-"))) == []
+    assert (scrape / "sonarr.yml").is_file() and env.count("prometheus") == 1
+    env.rt.docker.calls.clear()
+    sync(env.ctx())
+    assert env.count("prometheus") == 0
+
+
 def test_a_relinked_log_store_keeps_the_hub_section(env):
     from stackhull.apps.alloy import hooks
 

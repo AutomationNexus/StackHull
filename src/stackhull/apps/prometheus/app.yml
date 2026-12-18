@@ -15,9 +15,8 @@ containers:
       notes:
         repo: prometheus/prometheus
     runs_as: uid
-    # on the private hull-observe network, and on hull-pve (the pve-exporter's network, which no other app joins);
-    # off the StackHull network unless exposed by domain
-    link_networks: [observe, pve]
+    # on the private hull-observe network; off the StackHull network unless exposed by domain
+    link_networks: [observe]
     on_default_network: false
     web_port: 9090
     # no --web.enable-lifecycle and no --web.enable-admin-api: nothing can change it over HTTP. Retention is fixed
