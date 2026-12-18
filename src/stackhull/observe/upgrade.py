@@ -27,6 +27,8 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -258,10 +260,11 @@ def run(rt: Any) -> Outcome | None:
         existing = list(rt.store.get("observe").agents)
         agents = plan(staged, existing, out)
         try:
-            _write_agents(rt, agents)
+            with _savepoint(conn):
+                _write_agents(rt, agents)
             written = agents
         except (ValidationError, ValueError):  # the set as a whole refused: keep what goes in one by one
-            written = _write_one_by_one(rt, agents, out)
+            written = _write_one_by_one(rt, conn, agents, out)
         _count(written, out)
         stamp = {"done_at": now_iso(), "counts": out.counts(), "unmigrated": out.unmigrated}
         conn.execute("INSERT INTO settings(key, value_json, updated_at) VALUES (?, ?, ?)",
@@ -284,11 +287,26 @@ def _request_sync(rt: Any) -> None:
                     type(exc).__name__)  # fmt: skip
 
 
-def _write_one_by_one(rt: Any, agents: list[ObserveAgent], out: Outcome) -> list[ObserveAgent]:
+@contextmanager
+def _savepoint(conn: Any) -> Iterator[None]:
+    """Undo only what the block wrote when it raises (inside the upgrade's transaction, which goes on)."""
+    conn.execute("SAVEPOINT observe_upgrade")
+    try:
+        yield
+    except BaseException:
+        conn.execute("ROLLBACK TO SAVEPOINT observe_upgrade")
+        conn.execute("RELEASE SAVEPOINT observe_upgrade")
+        raise
+    conn.execute("RELEASE SAVEPOINT observe_upgrade")
+
+
+def _write_one_by_one(rt: Any, conn: Any, agents: list[ObserveAgent], out: Outcome) -> list[ObserveAgent]:
+    """Write each agent in its own savepoint: one refused never takes another's write (or half of its own) along."""
     written = []
     for agent in agents:
         try:
-            _write_agents(rt, [agent])
+            with _savepoint(conn):
+                _write_agents(rt, [agent])
         except (ValidationError, ValueError):
             out.skip("agent", agent.id, "refused by the settings")
         else:

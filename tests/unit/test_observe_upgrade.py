@@ -239,3 +239,18 @@ def test_a_sync_already_queued_is_not_a_warning(hub_1x, monkeypatch, caplog):
     with caplog.at_level(logging.DEBUG, logger=upgrade.__name__):
         upgrade._request_sync(hub_1x)
     assert [r.levelno for r in caplog.records if r.name == upgrade.__name__] == [logging.DEBUG]
+
+
+def test_an_agent_refused_part_way_leaves_nothing_behind_and_the_rest_is_written(hub_1x, monkeypatch):
+    real = upgrade.tokens.revoke_agent
+
+    def revoke(db, agent_id):
+        if agent_id == "pve-b":
+            raise ValueError("refused")
+        return real(db, agent_id)
+
+    monkeypatch.setattr(upgrade.tokens, "revoke_agent", revoke)
+    out = upgrade.run(hub_1x)
+    assert list(_agents(hub_1x)) == ["pve-a", "node-b", "node-c"]  # pve-b's settings write rolled back with it
+    assert ("agent", "pve-b", "refused by the settings") in {(u["what"], u["id"], u["reason"]) for u in out.unmigrated}
+    assert upgrade.done(hub_1x.db)
