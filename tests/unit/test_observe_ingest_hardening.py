@@ -484,6 +484,20 @@ def test_a_decode_out_of_time_answers_503_with_retry_after_not_413(hub, monkeypa
     assert observe_ingest._busy == {} and hub.sent["metrics" if path == METRICS else "logs"] == []
 
 
+def test_the_field_budget_covers_a_full_batch_at_the_label_cap():
+    """Every push the label cap allows fits the field budget: 2,000 series at the full label count decode."""
+    from stackhull.observe.limits import ALLOY_BATCH, fields_for
+
+    cap = DEFAULT_LIMITS.max_labels_per_series
+    assert DEFAULT_LIMITS.max_fields >= fields_for(ALLOY_BATCH, cap) == 200_000
+    own = cap - len(wire.STAMPED_LABELS)  # the agent's own labels; agent and site are stamped on top
+    labels = [("__name__", "node_load1")] + [(f"l{i:02d}", f"v{i}") for i in range(own - 1)]
+    raw = write_request([time_series(labels, sample(float(n), 1000)) for n in range(ALLOY_BATCH)])
+    assert wire.rewrite_write_request_counted(raw, **HUB)[1] == ALLOY_BATCH
+    with pytest.raises(TooLarge):  # one label more is refused by the label cap, not the field budget
+        wire.rewrite_write_request(write_request([time_series(labels + [("extra", "x")], sample(1.0, 1000))]), **HUB)
+
+
 def test_a_full_alloy_sized_push_fits_the_caps():
     """2,000 series of 30 labels and one sample each (Alloy's default batch) decode within the field budget."""
     labels = [("__name__", "node_cpu_seconds_total")] + [(f"label_{i:02d}", f"value-{i:04d}") for i in range(29)]

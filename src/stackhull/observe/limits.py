@@ -27,6 +27,19 @@ class TooSlow(WireError):
     """
 
 
+ALLOY_BATCH = 2_000  # Alloy's remote-write max_samples_per_send: the most series (of one sample) one push holds
+LABELS_PER_SERIES = 32  # the hub's agent/site labels included: 30 of the agent's own, as Mimir's default allows
+
+
+def fields_for(series: int, labels: int, samples: int = 1) -> int:
+    """Protobuf fields of ``series`` remote-write series of ``labels`` labels and ``samples`` samples each.
+
+    A series is one field, a label three (the pair and its name and value), a sample three (the sample and its
+    value and timestamp).
+    """
+    return series * (1 + 3 * labels + 3 * samples)
+
+
 @dataclass(frozen=True, slots=True)
 class Limits:
     """Per-request caps of the ingest codec. Sizes are in bytes, label sizes in UTF-8 bytes.
@@ -38,7 +51,7 @@ class Limits:
     max_compressed_bytes: int = 4 * MIB
     max_decompressed_bytes: int = 16 * MIB
     max_series: int = 20_000
-    max_labels_per_series: int = 64
+    max_labels_per_series: int = LABELS_PER_SERIES
     max_label_name_bytes: int = 256
     max_label_value_bytes: int = 2 * 1024
     max_streams: int = 1_000
@@ -48,9 +61,10 @@ class Limits:
     # compressed size (beyond RATIO_FLOOR bytes); a snappy block may hold at most this many literals and copies;
     # one request may make the protobuf reader yield at most ``max_fields`` fields in all (known or not); and one
     # remote-write series may hold at most this many samples and histograms together.
-    # Sizing: Alloy's remote write sends at most 2,000 samples per push (max_samples_per_send). A series of L
-    # labels costs 1 + 3L fields plus 3 per sample (the sample and its value and timestamp), so 2,000 one-sample
-    # series of up to 30 labels take about 2,000 x 94 = 188k fields: under ``max_fields``. Such a push is a few
+    # Sizing: Alloy's remote write sends at most 2,000 samples per push (``ALLOY_BATCH``). A series of L labels
+    # costs 1 + 3L fields plus 3 per sample (``fields_for``), so ``max_fields`` is derived from the label cap:
+    # 2,000 one-sample series of the full 32 labels take 2,000 x (1 + 96 + 3) = 200k fields, so every push the
+    # label cap allows fits the field budget, and the budget (CPU) stays where it was. Such a push is a few
     # hundred KiB to about 1 MiB uncompressed. A snappy copy yields at most 64 bytes, so the decompressed cap
     # (16 MiB) needs at least 262,144 operations of even an ideal encoder: ``max_snappy_ops`` sits just above it,
     # and a 16 MiB push of ordinary data (shorter copies and literals) is refused (413) rather than parsed slowly.
@@ -58,7 +72,7 @@ class Limits:
     # deadline shared by the snappy and protobuf stages of a request; running past it is ``TooSlow`` (503, retry).
     max_decompression_ratio: int = 32
     max_snappy_ops: int = 300_000
-    max_fields: int = 200_000
+    max_fields: int = fields_for(ALLOY_BATCH, LABELS_PER_SERIES)  # 200,000
     max_decode_s: float = 3.0
     max_samples_per_series: int = 50_000
     # Sample and histogram timestamps (remote write: milliseconds since the epoch, the hub's clock). One more than
