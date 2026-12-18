@@ -27,7 +27,8 @@ The 1.x pull model is gone: the Prometheus section removes any ``scrape/observe_
 The observe alert rules (``alerting/observe-rules.yml``, Grafana) are written while this hub has at least one
 observe agent and Grafana has the ``hull-prometheus`` datasource the rules query. The rules read the legacy labels
 the agents stamp (``hull_target``, ``hull_alert``). The 1.x dead-man rule counted scrape files; pushed series have no
-such count, so it is left out (and deleted by uid): a silent agent is the ``observe.agents`` doctor check's to report.
+such count, so it is left out (and deleted by uid): the agent-silent rule (the hub's receipt series joined on
+``hull_observe_agent_expected``) and the ``observe.agents`` doctor check report a silent agent instead.
 Without an agent or the datasource, a file that was written before becomes ``deleteRules`` for every observe uid
 (Grafana keeps a provisioned rule whose file changed or went, so the file is never just removed); a host that never
 had rules gets no file. Grafana reads the file at start only, so it restarts when the bytes changed, never otherwise.
@@ -270,7 +271,8 @@ def rules_text(rt: Any, linked: bool) -> str | None:
         return None
     intervals = [s.interval_s if s.interval_s is not None else agent_config.DEFAULT_INTERVAL_S
                  for a in agents for s in a.scrape if s.enabled and s.alerts]  # fmt: skip
-    return obs.observe_rules(obs.target_down_for(intervals or [agent_config.DEFAULT_INTERVAL_S]), 0)
+    down_for = obs.target_down_for(intervals or [agent_config.DEFAULT_INTERVAL_S])
+    return obs.observe_rules(down_for, 0, agent_silent_s=rt.settings.observe.agent_silent_s)
 
 
 def sync_grafana(rt: Any, ctx: Any) -> bool:

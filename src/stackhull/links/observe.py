@@ -473,17 +473,29 @@ RULE_DATASOURCE = naming.grafana_uid("prometheus")  # the provisioned metrics-st
 RULE_EXPR_DATASOURCE = "__expr__"  # Grafana's own server-side expressions (reduce, threshold)
 RULE_UID_PREFIX = f"{naming.TAG}-obs-"
 RULE_RANGE_S = 600  # the query's relative time range: the last ten minutes, evaluated as an instant query
-TARGET_DOWN_MIN_S = 180  # a target is down after three minutes at the least, three scrape intervals at the most
+TARGET_DOWN_MIN_S = 300  # a target is down after five minutes at the least, three scrape intervals at the most
+SEVERITIES = ("critical", "warning")  # every rule carries one; the notification policy routes on it
+AGENT_SILENT_DEFAULT_S = 180  # ``observe.agent_silent_s``'s default
+BACKUP_GRACE_S = 7200  # a backup is overdue two hours after its job's longest gap between runs
 _FS_TYPES = "ext2|ext3|ext4|xfs|btrfs|zfs|f2fs"
 _ON = f'{TARGET_LABEL}!="",{ALERT_LABEL}!="off"'  # every rule reads observe targets only, never one with alerts off
 _FS = f'fstype=~"{_FS_TYPES}",{_ON}'
 _STORAGE = f'id=~"storage/.+",{_ON}'
+_ZFS_BAD = "degraded|faulted|offline|removed|unavail|suspended"  # node_exporter's zpool states other than online
+_NO_ADDR = "without (instance, job)"  # one series per target: two that differ only by address alert once
+_PUSHED = naming.metric("observe_agent_last_push_timestamp_seconds")  # the hub's receipt time (0: never)
+_EXPECTED = naming.metric("observe_agent_expected")
+_BACKUP = {k: naming.metric(f"backup_{k}") for k in (  # the node agent's backup script (agent_files)
+    "last_success_timestamp_seconds", "expected_interval_seconds", "last_result", "job_covered")}
+_GUEST = "by (site, agent, vmid)"  # the backup script's series: one per guest of a node
+_CERT_DAYS = f"(min {_NO_ADDR} (probe_ssl_earliest_cert_expiry{{{_ON}}}) - time()) / 86400"
 # (slug, title, PromQL, ``for``, severity, summary); ``None`` for ``for`` is the target-down duration the sync computes.
 # A comparison without ``bool`` keeps only the series past the threshold (no series: no data, which is OK); with
-# ``bool`` every series is 0 or 1 and the threshold (> 0) fires on 1.
+# ``bool`` every series is 0 or 1 and the threshold (> 0) fires on 1. No PromQL here holds a ``$``: Grafana may
+# read one in a provisioning file as an environment variable.
 _RULES: tuple[tuple[str, str, str, str | None, str, str], ...] = (
-    ("target-down", "Observe target down", f"up{{{_ON}}} == bool 0", None, "warning",
-     "Prometheus cannot scrape an observe target."),
+    ("target-down", "Scrape target down", f"min {_NO_ADDR} (up{{{_ON}}}) == bool 0", None, "critical",
+     "An observe agent cannot scrape one of its targets."),
     ("fs-full", "Filesystem over 85 percent",
      f"100 * (1 - node_filesystem_avail_bytes{{{_FS}}} / (node_filesystem_size_bytes{{{_FS}}} > 0)) > 85", "10m",
      "warning", "A filesystem of an observed host is more than 85 percent full."),
@@ -500,10 +512,47 @@ _RULES: tuple[tuple[str, str, str, str | None, str, str], ...] = (
      "5m", "warning", "A Proxmox VM or container that starts at boot is not running."),
     ("pve-node-down", "Proxmox node down", f'pve_up{{id=~"node/.+",{_ON}}} == bool 0', "3m", "critical",
      "A Proxmox node is not online in its cluster."),
+    ("probe-failed", "Probe failed", f"min {_NO_ADDR} (probe_success{{{_ON}}}) == bool 0", "3m", "critical",
+     "A blackbox probe of an observe agent has failed for three minutes."),
+    ("cert-expiring", "Certificate expires within 21 days", f"{_CERT_DAYS} < 21 >= 7", "10m", "warning",
+     "A probed TLS certificate expires within 21 days."),
+    ("cert-expiry-critical", "Certificate expires within 7 days", f"{_CERT_DAYS} < bool 7", "10m", "critical",
+     "A probed TLS certificate expires within 7 days, or has expired."),
+    ("backup-overdue", "Backup overdue",
+     f"(time() - max {_GUEST} ({_BACKUP['last_success_timestamp_seconds']}{{{_ON}}})) > on (site, agent, vmid) "
+     f"(max {_GUEST} ({_BACKUP['expected_interval_seconds']}{{{_ON}}}) + {BACKUP_GRACE_S})", "10m", "warning",
+     "A guest's newest backup is older than its backup job's schedule allows, plus two hours."),
+    ("backup-failed", "Backup failed", f"min {_GUEST} ({_BACKUP['last_result']}{{{_ON}}}) == bool 0", "1m",
+     "critical", "The newest backup run of a guest failed."),
+    ("backup-uncovered", "Guest with no backup job", f"max {_GUEST} ({_BACKUP['job_covered']}{{{_ON}}}) == bool 0",
+     "60m", "warning", "No enabled backup job covers a Proxmox guest."),
+    ("zfs-degraded", "ZFS pool degraded",
+     f'max {_NO_ADDR} (node_zfs_zpool_state{{state=~"{_ZFS_BAD}",{_ON}}}) == bool 1', "5m", "critical",
+     "A ZFS pool of an observed host is not online."),
+    ("smart-failing", "SMART health check failing",
+     f"min {_NO_ADDR} (smartctl_device_smart_status{{{_ON}}}) == bool 0", "5m", "critical",
+     "A disk reports a failing SMART overall-health self-assessment."),
 )
+_AGENT_SILENT = ("agent-silent", "Observe agent silent", "critical",
+                 "An expected observe agent has not pushed for longer than allowed, or has never pushed.")
 _DEAD_MAN = ("not-scraped", "Observe targets not scraped", "critical",
              "Fewer observe targets are scraped than StackHull configured: a scrape file is missing or Prometheus is down.")
-RULE_UIDS = tuple(f"{RULE_UID_PREFIX}{slug}" for slug in (*(r[0] for r in _RULES), _DEAD_MAN[0]))
+RULE_UIDS = tuple(f"{RULE_UID_PREFIX}{slug}" for slug in (*(r[0] for r in _RULES), _AGENT_SILENT[0], _DEAD_MAN[0]))
+
+
+def agent_silent_expr(silent_s: int) -> str:
+    """Return the agent-silent PromQL: an expected agent whose last push (0: never) is older than ``silent_s``.
+
+    The hub's receipt series carry ``observe_agent`` and ``observe_site`` (``agent``/``site`` are the hub's own
+    stamp), so they are grouped by those and joined on ``hull_observe_agent_expected == 1``; ``label_join`` then
+    copies them to ``agent`` and ``site``, the labels the notification policy groups by (no ``$`` needed).
+    """
+    if not isinstance(silent_s, int) or isinstance(silent_s, bool) or not 60 <= silent_s <= 86400:
+        raise ValueError(f"not an agent-silent threshold: {silent_s!r}")
+    by = "by (observe_agent, observe_site)"
+    silent = (f"(time() - max {by} ({_PUSHED})) > {silent_s} "
+              f"and on (observe_agent, observe_site) (max {by} ({_EXPECTED}) == 1)")  # fmt: skip
+    return f'label_join(label_join({silent}, "agent", "", "observe_agent"), "site", "", "observe_site")'
 
 
 def _duration(seconds: int) -> str:
@@ -545,13 +594,14 @@ def _rule(slug: str, title: str, expr: str, wait: str, severity: str, summary: s
             "isPaused": False}  # fmt: skip
 
 
-def observe_rules(down_for: str, expected: int) -> str:
+def observe_rules(down_for: str, expected: int, *, agent_silent_s: int = AGENT_SILENT_DEFAULT_S) -> str:
     """Return ``alerting/observe-rules.yml``: the observe rule group in the ``StackHull alerts`` folder.
 
     ``down_for`` is ``target_down_for(...)``; ``expected`` is how many observe targets with alerts on are scraped.
     The dead-man rule fires when fewer ``up`` series than that exist, or none at all (no data is Alerting there):
     with ``expected`` 0 it is left out and deleted by uid, so an older copy with a higher count cannot fire. No
-    rule names a receiver: Grafana's default notification policy routes them (the operator points it at ntfy).
+    rule names a receiver: the provisioned notification policy (``notify_policy``) routes on ``severity``.
+    ``agent_silent_s`` is ``observe.agent_silent_s``.
     """
     if re.fullmatch(r"\d{1,5}[ms]", down_for) is None:
         raise ValueError(f"not a duration: {down_for!r}")
@@ -559,6 +609,8 @@ def observe_rules(down_for: str, expected: int) -> str:
         raise ValueError(f"not a target count: {expected!r}")
     rules = [_rule(slug, title, expr, wait or down_for, severity, summary)
              for slug, title, expr, wait, severity, summary in _RULES]  # fmt: skip
+    slug, title, severity, summary = _AGENT_SILENT
+    rules.append(_rule(slug, title, agent_silent_expr(agent_silent_s), "1m", severity, summary))
     data: dict[str, Any] = {"apiVersion": 1}
     slug, title, severity, summary = _DEAD_MAN
     if expected:
@@ -607,6 +659,8 @@ def observe_rules_ok(text: str) -> bool:
                                                                   RULE_EXPR_DATASOURCE]:  # fmt: skip
                     return False
                 if rule["condition"] != "C" or "notification_settings" in rule:
+                    return False
+                if rule["labels"].get("severity") not in SEVERITIES or "$" in str(rule["data"]):
                     return False
         return True
     except (yaml.YAMLError, TypeError, KeyError, AttributeError):
