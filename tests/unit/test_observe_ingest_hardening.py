@@ -356,3 +356,37 @@ def test_a_full_alloy_sized_push_fits_the_caps():
     out, kept = wire.rewrite_write_request_counted(raw, **HUB)
     assert kept == 2000
     assert wire.snappy_decode(wire.snappy_encode(raw)) == raw
+
+
+# ------------------------------------------------------------------------------------------ token lookup cache
+
+
+def test_a_flood_of_random_tokens_reads_the_table_once_per_ttl(hub, monkeypatch):
+    reads = []
+    real = tokens.live_digests
+    monkeypatch.setattr(tokens, "live_digests", lambda db: reads.append(1) or real(db))
+    now = [100.0]
+    monkeypatch.setattr(tokens, "_clock", lambda: now[0])
+    tokens.forget_cached()
+    for i in range(20):
+        assert _is_401(hub.push(token=f"shk_{i:040d}"))
+    assert len(reads) == 1
+    now[0] += tokens.LIVE_TTL_S
+    assert _is_401(hub.push(token="shk_" + "9" * 40))
+    assert len(reads) == 2
+
+
+def test_revocation_counts_at_once_here_and_within_the_ttl_from_elsewhere(hub, monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(tokens, "_clock", lambda: now[0])
+    tokens.forget_cached()
+    assert hub.push().status_code == 204
+    assert tokens.revoke(hub.rt.db, hub.token_id)  # through tokens: the cache is dropped
+    assert _is_401(hub.push())
+    other = tokens.mint(hub.rt.db, "pve-a")
+    assert hub.push(token=other.token).status_code == 204  # a new token authenticates at once
+    hub.rt.db.connection().execute("UPDATE observe_agent_tokens SET revoked_at = 'x' WHERE id = ?", (other.id,))
+    hub.rt.db.connection().commit()  # another process revokes it straight in the table
+    assert hub.push(token=other.token).status_code == 204  # still the cached read ...
+    now[0] += tokens.LIVE_TTL_S
+    assert _is_401(hub.push(token=other.token))  # ... for at most LIVE_TTL_S

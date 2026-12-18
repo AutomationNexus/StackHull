@@ -146,7 +146,7 @@ def _authenticate(rt: Any, request: Request, app_id: str) -> _Agent:
     """Check the role, the bearer token and the store (steps 2-3); read headers and the database only."""
     if rt.settings.federation.role != "hub":
         raise _refuse(request, "not a hub")
-    if not tokens.has_live(rt.db):
+    if not tokens.cached_live_digests(rt.db):  # cached for tokens.LIVE_TTL_S: no SQLite read per request
         raise _refuse(request, "no live token")
     agents = registry.agents(rt.settings)
     agent_id = auth.resolve(rt.db, request.headers.get("authorization"), [a.id for a in agents])

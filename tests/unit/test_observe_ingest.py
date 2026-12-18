@@ -53,6 +53,7 @@ def make_hub(papi, monkeypatch):
     monkeypatch.setattr(observe_ingest, "FLUSH_EVERY_S", 0.0)
     monkeypatch.setattr(observe_ingest, "ERROR_EVERY_S", 0.0)
     monkeypatch.setattr(observe_ingest, "_quota", quota.Buckets())
+    tokens.forget_cached()
     for name, fresh in (("_busy", {}), ("_receipts", {}), ("_error_at", {}), ("_flushed_at", 0.0)):
         monkeypatch.setattr(observe_ingest, name, fresh)
     monkeypatch.setattr(sinks, "forward_metrics", lambda _rt, body: sent["metrics"].append(body))
