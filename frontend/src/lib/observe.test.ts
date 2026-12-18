@@ -62,6 +62,24 @@ test('a base URL needs the literal https:// prefix, a real host, and no backslas
   }
 })
 
+test('a base URL refuses what the server refuses: control characters, a non-ASCII host and an over-long one', () => {
+  for (const ch of ['\u0000', '\u0001', '\t', '\n', '\r', '\u001f', '\u007f']) {
+    for (const bad of [`https://hub${ch}.example.com`, `https://hub.example.com/${ch}x`, `https://hub.example.com${ch}x`]) {
+      expect(baseUrlError(bad, 'X'), JSON.stringify(bad)).toMatch(/control characters/)
+    }
+  }
+  expect(baseUrlError('https://b\u00fccher.example.com', 'X')).toMatch(/ASCII only/)
+  expect(baseUrlError('https://hub.example.com/\u00e9', 'X')).toMatch(/ASCII only/)
+  const label = 'a'.repeat(63)
+  const long = `${label}.${label}.${label}.${'b'.repeat(61)}` // 253 characters: the most the server takes
+  expect(long).toHaveLength(253)
+  expect(baseUrlError(`https://${long}`, 'X')).toBeUndefined()
+  expect(baseUrlError(`https://${long}c`, 'X')).toMatch(/valid host name/)
+  // a hub URL is https only, as the server keeps it for a push token
+  expect(baseUrlError('http://hub.example.com', 'A spoke')).toMatch(/never sent over plain http/)
+  expect(baseUrlError('HTTP://hub.example.com', 'A spoke')).toMatch(/never sent over plain http/)
+})
+
 test('an edit patch clears an emptied ingest URL and never touches scrapes or probes', () => {
   const p = patchOf(draft({ kind: 'site', site: 'home', ingestUrl: '', expected: false }))
   expect(p).toEqual({ name: 'Proxmox A', kind: 'site', site: 'home', expected: false, ingest_url: null })

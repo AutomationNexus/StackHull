@@ -26,17 +26,26 @@ export function nameError(value: string): string | undefined {
 const URL_HOST = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)*\.?$/i
 
 const URL_V6 = /^\[[0-9a-f:.]+\]$/i
+const URL_HOST_MAX = 253
 
 /**
- * The base-URL rule the server enforces: a literal `https://`, a host, an optional port, nothing else (a push token
- * never travels over plain http). The text is checked before the browser's URL parser sees it: that parser repairs
+ * The base-URL rule the server enforces for a hub URL and an agent's ingest URL (`core.settings._base_url` with
+ * `https_only`): no control characters, a literal `https://`, a host, an optional port, nothing else (a push token
+ * never travels over plain http, so `http://` is refused here as it is there). The text is checked before the browser's URL parser sees it: that parser repairs
  * `https:\\host`, `https:/host` and `https://a b` into URLs the server refuses, or reads differently, so an address
  * it accepts here could still send the token somewhere else.
  */
 export function baseUrlError(value: string, what: string): string | undefined {
   const text = value.trim()
   if (!text) return `${what} needs a base URL.`
+  // The server refuses every control character first (the browser's URL parser silently drops tab, CR and LF).
+  if ([...text].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127)) {
+    return 'Must not contain control characters: enter an https:// URL with a host.'
+  }
   if (/[\s\\]/.test(text)) return 'Remove the spaces and backslashes: enter an https:// URL with a host.'
+  // The server reads a host as ASCII letters, digits and hyphens only; the browser would turn an accented one into
+  // its xn-- form and accept it, so write that form here.
+  if (/[^\x20-\x7f]/.test(text)) return 'Use ASCII only: write an international host name in its xn-- form.'
   if (/^http:\/\//i.test(text)) return 'Use https://: a push token is never sent over plain http.'
   if (!/^https:\/\//i.test(text)) return 'Start with https:// (for example https://hub.example.com).'
   const authority = text.slice('https://'.length).split(/[/?#]/, 1)[0]
@@ -50,7 +59,10 @@ export function baseUrlError(value: string, what: string): string | undefined {
     return 'Enter an https:// URL with a host.'
   }
   if (url.protocol !== 'https:' || !url.hostname) return 'Enter an https:// URL with a host.'
-  if (!URL_V6.test(url.hostname) && !URL_HOST.test(url.hostname)) return 'Enter an https:// URL with a valid host name or IP address.'
+  // The server also caps a host name at 253 characters.
+  if (!URL_V6.test(url.hostname) && (url.hostname.length > URL_HOST_MAX || !URL_HOST.test(url.hostname))) {
+    return 'Enter an https:// URL with a valid host name or IP address.'
+  }
   if (url.pathname !== '/' || url.search || url.hash || text.includes('?') || text.includes('#')) {
     return 'Use the host only, with no path, query or fragment.'
   }
