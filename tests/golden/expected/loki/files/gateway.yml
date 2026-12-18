@@ -1,0 +1,19 @@
+# Managed by Stackhull: edits are overwritten. Every request to Loki needs this login; Loki itself listens on loopback.
+http:
+  routers:
+    loki:
+      entryPoints: [loki]
+      rule: PathPrefix(`/`)
+      middlewares: [login]
+      service: loki
+  middlewares:
+    login:
+      basicAuth:
+        removeHeader: true
+        users:
+          - "hull:<secret:web_password_hash>"
+  services:
+    loki:
+      loadBalancer:
+        servers:
+          - url: http://127.0.0.1:3101

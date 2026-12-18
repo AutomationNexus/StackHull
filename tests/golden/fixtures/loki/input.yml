@@ -12,3 +12,4 @@ rev: 1
 adopted_v1: false
 digests:
   main: sha256:7d2f5b1e9a0c4863d1e7f2a5b8c0d3e6f9a1b4c7d0e3f6a9b2c5d8e1f4a7b0c3
+  gateway: sha256:3d0943dcc8914f8d1b19293928f60386eee9a46a838bb3ef2643d4f68fb423c8
