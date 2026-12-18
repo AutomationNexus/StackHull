@@ -12,7 +12,9 @@ import yaml
 from _observe_helpers import observe_env
 
 import stackhull.links.observe as obs
+from stackhull.core import activity
 from stackhull.core.settings import AgentScrape, ObserveAgent, ObserveSettings
+from stackhull.lifecycle import observe_sync
 from stackhull.links.reconcile import sync
 
 DEAD_MAN = f"{obs.RULE_UID_PREFIX}not-scraped"
@@ -191,4 +193,24 @@ def test_a_render_without_the_shipped_ini_gets_no_password_file(env):
     sync(env.ctx())
     assert not env.stack("grafana", obs.GRAFANA_INI).exists()
     assert not env.stack("grafana", obs.SMTP_PASSWORD_FILE).exists()
-    assert env.stack("grafana", obs.NOTIFY_FILE).is_file()  # the email contact point waits for the ini's SMTP
+    # no SMTP in Grafana yet: no email contact point either (it could never send), and the skip is said once
+    assert not env.stack("grafana", obs.NOTIFY_FILE).exists()
+    sync(env.ctx())
+    rows = activity.list_recent(env.rt.db, 20, action=observe_sync.SKIP_ACTION)
+    assert [(r.target, r.detail["reason"]) for r in rows] == [("mail", "Grafana was rendered before its SMTP settings: redeploy Grafana")]
+
+
+def test_a_channel_grafana_cannot_use_is_skipped_and_said_once(env, caplog):
+    from stackhull.notify import channels
+
+    _ship_ini(env)
+    channels.save(env.rt.db, env.rt.secrets, "mail", "smtp",
+                  {"host": "smtp.example.com", "port": 587, "security": "tls", "username": "alerts",
+                   "from": "Ops <alerts@example.com>", "to": "ops@example.com"}, [],
+                  secret_values={"password": SMTP_PASSWORD})  # fmt: skip
+    sync(env.ctx())
+    sync(env.ctx())
+    rows = activity.list_recent(env.rt.db, 20, action=observe_sync.SKIP_ACTION)
+    assert len(rows) == 1 and "port 465 or STARTTLS" in rows[0].detail["reason"]
+    assert SMTP_PASSWORD not in str(rows[0].detail) and SMTP_PASSWORD not in caplog.text
+    assert not env.stack("grafana", obs.NOTIFY_FILE).exists()

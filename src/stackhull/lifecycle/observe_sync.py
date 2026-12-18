@@ -282,11 +282,11 @@ def rules_text(rt: Any, linked: bool) -> str | None:
     return obs.observe_rules(down_for, 0, agent_silent_s=rt.settings.observe.agent_silent_s)
 
 
-def notify_targets(rt: Any) -> tuple[Any, Any]:
+def notify_targets(rt: Any, skipped: dict[str, str] | None = None) -> tuple[Any, Any]:
     """Return ``(Ntfy | None, Smtp | None)``: the first enabled ntfy and SMTP channels that Grafana can use.
 
-    A channel whose secrets are missing or whose values Grafana's files cannot hold is skipped (logged by kind and
-    error class only, never a value).
+    A channel whose secrets are missing or whose values Grafana's files cannot hold is skipped: logged by kind and
+    error class only, and its id mapped to a reason in ``skipped`` (fixed texts, never a value).
     """
     from stackhull.notify import channels
 
@@ -304,6 +304,8 @@ def notify_targets(rt: Any) -> tuple[Any, Any]:
                                          cfg.get("username"), cfg.get("from"), cfg.get("to"), sec.get("password"))
         except (ValueError, KeyError, TypeError, SecretNotFound) as exc:  # ChannelError is a ValueError
             log.warning("grafana notifications skip %s channel %s: %s", ch.kind, ch.id, type(exc).__name__)
+            if skipped is not None:
+                skipped[ch.id] = _skip_reason(exc)
     return found.get("ntfy"), found.get("smtp")
 
 
@@ -370,6 +372,41 @@ def _sync_reset(rt: Any, ctx: Any, state: dict[str, Any]) -> bool:
     return wrote
 
 
+def _first_smtp_id(rt: Any) -> str:
+    from stackhull.notify import channels
+
+    return next((c.id for c in channels.all_channels(rt.db) if c.enabled and c.kind == "smtp"), "smtp")
+
+
+def _skip_reason(exc: Exception) -> str:
+    """Say why a channel is skipped: the builders' and the channel table's fixed texts; anything else by class."""
+    from stackhull.notify.channels import ChannelError
+
+    if isinstance(exc, ChannelError):
+        return "a secret is missing"
+    if type(exc) is ValueError:  # obs.Ntfy and obs.Smtp raise only fixed texts that name no value
+        return str(exc)[:200]
+    return "a secret is missing" if isinstance(exc, (KeyError, SecretNotFound)) else type(exc).__name__
+
+
+SKIP_ACTION = "notify.grafana_skip"  # the activity row that says a channel does not reach Grafana, and why
+
+
+def _note_skips(rt: Any, state: dict[str, Any], skipped: dict[str, str]) -> None:
+    """Record an activity row when a channel starts being skipped (or for another reason); forget the ones that are not."""
+    from stackhull.core import activity
+
+    noted = state.get("skipped") if isinstance(state.get("skipped"), dict) else {}
+    for channel_id, reason in sorted(skipped.items()):
+        if noted.get(channel_id) != reason:
+            activity.record(rt.db, actor="system", action=SKIP_ACTION, target=channel_id,
+                            detail={"reason": reason, "app": GRAFANA_APP})  # fmt: skip
+    if skipped:
+        state["skipped"] = dict(sorted(skipped.items()))
+    else:
+        state.pop("skipped", None)
+
+
 def sync_notify(rt: Any, ctx: Any) -> bool:
     """Write Grafana's SMTP password file, ``grafana.ini`` and the policy file, in that order; say what changed.
 
@@ -377,17 +414,23 @@ def sync_notify(rt: Any, ctx: Any) -> bool:
     the policy file is written only when one was before: it resets the tree and deletes our contact points once,
     and goes when Grafana has applied it (``_sync_reset``).
     """
+    skipped: dict[str, str] = {}
     try:
-        ntfy, smtp = notify_targets(rt)
+        ntfy, smtp = notify_targets(rt, skipped)
     except Exception as exc:  # noqa: BLE001 - a broken channel table must not stop the rule sync
         log.warning("grafana notifications not synced: %s", type(exc).__name__)
         return False
     state = _notify_state(rt)
     before = dict(state)
     changed = False
-    # the install ships the ini (and GF_PATHS_CONFIG with it): a render from before it gets neither ini nor password
+    # the install ships the ini (and GF_PATHS_CONFIG with it): a render from before it gets neither ini nor password,
+    # so it has no SMTP and no email contact point until the next redeploy renders the ini
     ini = ctx.files.read("stack", obs.GRAFANA_INI) is not None
-    password = smtp.password if ini and smtp is not None else None
+    if smtp is not None and not ini:
+        skipped.setdefault(_first_smtp_id(rt), "Grafana was rendered before its SMTP settings: redeploy Grafana")
+        smtp = None
+    _note_skips(rt, state, skipped)
+    password = smtp.password if smtp is not None else None
     if password is not None:
         changed = ctx.files.write("stack", obs.SMTP_PASSWORD_FILE, password, secret=True) or changed
     if ini:

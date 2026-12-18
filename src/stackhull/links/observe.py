@@ -29,6 +29,7 @@ never reaches a config scalar unchecked this way.
 from __future__ import annotations
 
 import re
+from email.utils import parseaddr
 from typing import Any
 
 import yaml
@@ -690,6 +691,8 @@ DEFAULT_TIMING = ("30s", "5m", "12h")  # an operator's own rule without a severi
 _INI_HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
 _INI_USER = re.compile(r"[A-Za-z0-9._@+=-]{1,128}")
 _ADDRESS = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
+_FROM_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._()&'-]{0,63}")  # a display name the ini holds as it is
+FROM_NAME_DEFAULT = "StackHull"
 _NTFY_SERVER = re.compile(r"https?://[A-Za-z0-9.-]{1,253}(?::\d{1,5})?(?:/[A-Za-z0-9._~/-]*)?")
 _STARTTLS = {"starttls": "MandatoryStartTLS", "tls": "NoStartTLS", "none": "NoStartTLS"}
 
@@ -725,7 +728,9 @@ class Smtp:
     """Grafana's SMTP server (``[smtp]`` of ``grafana.ini``) and the email receiver's addresses.
 
     The password never reaches the ini: the ini reads it with ``$__file{}`` from ``SMTP_PASSWORD_FILE``, which the
-    sync writes with the secret flag. Implicit TLS works on port 465 only (Grafana's mailer picks it by the port).
+    sync writes with the secret flag. Implicit TLS works on port 465 only (Grafana's mailer picks it by the port), so
+    ``tls`` on another port is refused and the sync reports the channel as skipped. A display-name sender
+    (``Name <a@example.com>``) gives ``from_name``; a name the ini cannot hold as it is falls back to StackHull.
     """
 
     def __init__(self, host: str, port: int | None, security: str, username: str | None, sender: str,
@@ -736,20 +741,23 @@ class Smtp:
         if not isinstance(port, int) or isinstance(port, bool) or not 0 < port < 65536:
             raise ValueError("not an SMTP port")
         if security == "tls" and port != 465:
-            raise ValueError("Grafana sends implicit TLS on port 465 only")
+            raise ValueError("Grafana sends implicit TLS on port 465 only: use port 465 or STARTTLS")
         if not isinstance(host, str) or _INI_HOST.fullmatch(host) is None:
             raise ValueError("not an SMTP host the ini can hold")
         if username and (security == "none" or _INI_USER.fullmatch(username) is None):
             raise ValueError("not an SMTP user the ini can hold")
-        if not isinstance(sender, str) or _ADDRESS.fullmatch(sender) is None:
+        name, address = parseaddr(sender) if isinstance(sender, str) else ("", "")
+        if _ADDRESS.fullmatch(address) is None:
             raise ValueError("not a sender address")
+        name = name.strip()
+        self.sender_name = name if _FROM_NAME.fullmatch(name) else FROM_NAME_DEFAULT
         items = to if isinstance(to, (list, tuple)) else str(to or "").split(",")
-        self.to = [a.strip() for a in items if str(a).strip()]
+        self.to = [parseaddr(str(a).strip())[1] for a in items if str(a).strip()]
         if not self.to or len(self.to) > 20 or any(_ADDRESS.fullmatch(a) is None for a in self.to):
             raise ValueError("not a recipient list")
         if username and not password:
             raise ValueError("an SMTP user needs a password")
-        self.host, self.port, self.security, self.sender = host, port, security, sender
+        self.host, self.port, self.security, self.sender = host, port, security, address
         self.username = username or None
         self.password = password if self.username else None
 
@@ -768,7 +776,7 @@ def grafana_ini(smtp: Smtp | None) -> str:
         lines += ["enabled = true", f"host = {smtp.host}:{smtp.port}"]
         if smtp.username:
             lines += [f"user = {smtp.username}", f"password = $__file{{{PROVISIONING_DIR}/{SMTP_PASSWORD_FILE}}}"]
-        lines += [f"from_address = {smtp.sender}", "from_name = StackHull",
+        lines += [f"from_address = {smtp.sender}", f"from_name = {smtp.sender_name}",
                   f"startTLS_policy = {_STARTTLS[smtp.security]}"]  # fmt: skip
     return "\n".join(lines) + "\n"
 

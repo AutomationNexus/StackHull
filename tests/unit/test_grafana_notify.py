@@ -135,3 +135,19 @@ def test_the_files_hold_no_jinja_opener():
     for ntfy_, smtp_ in COMBOS.values():
         for text in (obs.notify_policy(ntfy_, smtp_), obs.grafana_ini(smtp_)):
             assert not any(opener in text for opener in ("{{", "{%", "{#"))
+
+
+@pytest.mark.parametrize(("sender", "name"), [
+    ("Ops Team <alerts@example.com>", "Ops Team"), ("alerts@example.com", obs.FROM_NAME_DEFAULT),
+    ('"Evil\\n[x]" <alerts@example.com>', obs.FROM_NAME_DEFAULT), ("$HOME <alerts@example.com>", obs.FROM_NAME_DEFAULT),
+])  # fmt: skip
+def test_a_display_name_sender_gives_from_name_and_the_bare_address(sender, name):
+    ini = obs.grafana_ini(smtp(sender=sender, to="Ops <ops@example.com>"))
+    assert "from_address = alerts@example.com\n" in ini and f"from_name = {name}\n" in ini
+    assert smtp(to="Ops <ops@example.com>").receiver()["settings"]["addresses"] == "ops@example.com"
+    assert "$HOME" not in ini and "[x]" not in ini
+
+
+def test_implicit_tls_off_port_465_says_how_to_fix_it():
+    with pytest.raises(ValueError, match="port 465 or STARTTLS"):
+        smtp(security="tls", port=587)
