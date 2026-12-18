@@ -24,8 +24,8 @@ NET = "stackhull"
 class Gate:
     """A runtime and a ctx stub that collects the log, plus a fake clock."""
 
-    def __init__(self, tmp_path, health_yaml=None, port=1):
-        write_app(tmp_path, "web", port=port, health=health_yaml)
+    def __init__(self, tmp_path, health_yaml=None, port=1, **app_kw):
+        write_app(tmp_path, "web", port=port, health=health_yaml, **app_kw)
         self.app = Registry.load(tmp_path).get("web")
         self.docker = ProbeDocker()
         self.docker.network_create(NET, driver="bridge", enable_ipv6=False, ipam=[], labels={})

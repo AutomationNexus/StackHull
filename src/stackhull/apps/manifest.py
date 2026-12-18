@@ -1660,6 +1660,12 @@ class AppManifest(_Model):
                 yield f"provides.{p.capability}.webhook: for a webhook-sink provide only"
             if str(p.capability) == "webhook-sink":
                 yield from (SOFT + x for x in _sink_problems(p))
+        probed = [("health", self.health)] + [(f"sidecars.{k}.health", v.health) for k, v in self.sidecars.items()]
+        for where, spec in probed:  # a probe's login must be one of this app's own secrets
+            for probe in spec.probes() if spec is not None else ():
+                auth = getattr(probe, "auth", None)
+                if auth is not None and auth.secret not in names:
+                    yield f"{where}.http.auth.secret: unknown secret"
         provided = [p.capability for p in self.provides]
         if len(set(provided)) != len(provided):
             yield "provides: duplicate capability"

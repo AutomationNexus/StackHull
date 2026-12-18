@@ -393,3 +393,32 @@ def test_an_app_mode_route_never_carries_the_login():
     assert "Authorization" not in text and "-login" not in text and "pw-never-sent" not in text
     sso = str(_app_file(SimpleNamespace(manifest=m, auth_mode="sso", extra_hosts=()), "example.com", login))
     assert "Authorization" in sso and "app-prometheus-login@file" in sso  # the same call adds it behind the sign-in
+
+
+def _with_probe_secret(m, secret, *, sidecar=None):
+    data = m.model_dump(mode="json", by_alias=True, exclude_unset=True)
+    http = (data["sidecars"][sidecar] if sidecar else data)["health"]["http"]
+    http["auth"] = {"user": "stackhull", "secret": secret}
+    return data
+
+
+def test_the_manifest_refuses_a_probe_login_from_an_unknown_secret():
+    from pydantic import ValidationError
+
+    from stackhull.apps.manifest import AppManifest
+
+    m = BUNDLED.get("prometheus")
+    assert AppManifest.model_validate(_with_probe_secret(m, "web_password")).health.http.auth.secret == "web_password"
+    with pytest.raises(ValidationError, match=r"health\.http\.auth\.secret: unknown secret"):
+        AppManifest.model_validate(_with_probe_secret(m, "no_such_secret"))
+
+
+def test_the_manifest_refuses_a_sidecar_probe_login_from_an_unknown_secret():
+    from pydantic import ValidationError
+
+    from stackhull.apps.manifest import AppManifest
+
+    m, key = next((m, k) for m in BUNDLED.all() for k, v in m.sidecars.items()
+                  if v.health is not None and v.health.http is not None)  # fmt: skip
+    with pytest.raises(ValidationError, match=rf"sidecars\.{key}\.health\.http\.auth\.secret: unknown secret"):
+        AppManifest.model_validate(_with_probe_secret(m, "no_such_secret", sidecar=key))

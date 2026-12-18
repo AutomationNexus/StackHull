@@ -69,7 +69,7 @@ def gate_for(tmp_path):
     def make(password, stored):
         server, port = login_server(password)
         servers.append(server)
-        gate = Gate(tmp_path, _spec(port))
+        gate = Gate(tmp_path, _spec(port), secrets=[{"name": "web_password", "kind": "password", "harvest": "preseed"}])
         gate.rt.secrets = stored
         gate.add()
         return gate, server
