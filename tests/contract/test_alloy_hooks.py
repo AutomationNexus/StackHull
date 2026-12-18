@@ -133,7 +133,10 @@ def test_a_log_store_link_writes_the_pipeline_pushing_to_lokis_push_url(env):
     res = link(env)
     assert (res.provider, res.status) == ("loki", "ok")
     text = env.text()
-    assert text == obs.alloy_config(PUSH) and text.startswith(obs.ALLOY_HEADER)
+    # the bundled Loki has its gateway login: the config reads the password from a file, never holds it
+    assert text == obs.alloy_config(PUSH, login=True) and text.startswith(obs.ALLOY_HEADER)
+    password = env.rt.secrets.get("loki.web_password").reveal()
+    assert password not in text and env.stack("alloy", obs.LOKI_CRED_FILE).read_text(encoding="utf-8") == password
     assert re.findall(r'^\s+url\s+=\s+"([^"]*)"$', text, re.M) == [PUSH]  # one push target, nothing else
     assert re.findall(r'host\s+=\s+"([^"]*)"', text) == [DOCKER_HOST] * 2  # discovery and source read the proxy
 
@@ -143,7 +146,8 @@ def test_the_link_records_the_push_url_and_keeps_the_file_across_a_render(env):
     (row,) = env.rows()
     assert (row["consumer"], row["capability"], row["provider"], row["status"]) == ("alloy", "log-store", "loki", "ok")
     assert json.loads(row["managed_refs_json"]) == [{"kind": "config", "id": "loki", "name": PUSH}]
-    assert env.hook_files("alloy").read_text(encoding="utf-8").splitlines() == ["config.alloy"]
+    assert sorted(env.hook_files("alloy").read_text(encoding="utf-8").splitlines()) == ["config.alloy",
+                                                                                     obs.LOKI_CRED_FILE]
 
 
 def test_a_changed_file_restarts_the_consumer_and_a_second_sync_does_not(env):
@@ -158,7 +162,31 @@ def test_a_file_edited_by_hand_is_rewritten_and_loaded(env):
     env.config().write_text("// stale\n", encoding="utf-8")
     link(env)
     assert env.restarts == ["alloy", "alloy"]
-    assert env.text() == obs.alloy_config(PUSH)
+    assert env.text() == obs.alloy_config(PUSH, login=True)
+
+
+def test_a_new_loki_password_rewrites_only_the_credential_file_and_restarts_alloy(env):
+    """A rotation changes the credential file alone; that write counts as a changed file, so Alloy is restarted."""
+    link(env)
+    before = env.text()
+    env.rt.secrets.set("loki.web_password", "Rotated-Loki-Password-0123456789", kind="password",
+                        owner_app="loki")
+    assert link(env).status == "ok"
+    assert env.text() == before and "Rotated-Loki-Password" not in before
+    assert env.stack("alloy", obs.LOKI_CRED_FILE).read_text(encoding="utf-8") == "Rotated-Loki-Password-0123456789"
+    assert env.restarts == ["alloy", "alloy"]
+
+
+def test_a_loki_without_its_login_gets_the_plain_pipeline_and_no_credential_file(env):
+    env.rt.secrets.delete("loki.web_password")
+    link(env)
+    assert env.text() == obs.alloy_config(PUSH) and not env.stack("alloy", obs.LOKI_CRED_FILE).exists()
+
+
+def test_an_unlink_removes_the_credential_file(env):
+    link(env)
+    unlink(env)
+    assert env.text() == obs.alloy_config(None) and not env.stack("alloy", obs.LOKI_CRED_FILE).exists()
 
 
 def test_the_provides_path_prefix_is_kept_in_the_push_url(state_dir, tmp_path, monkeypatch):
