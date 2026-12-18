@@ -129,3 +129,32 @@ def test_link_sync_and_the_sweep_probe_send_the_login_too(gate_for, monkeypatch)
         assert set(plain.seen) == {None}
     finally:
         plain.shutdown()
+
+
+def test_rotating_the_login_gates_with_the_pending_value_and_succeeds(gate_for, monkeypatch):
+    """The rotation renders the new hash; its gate must probe with the new value, not the store's old one."""
+    from stackhull.lifecycle import rotate
+
+    new = "probe-pass-new-Kp4"
+    gate, server = gate_for(new, Store({"web.web_password": PASSWORD}))  # the app already runs with ``new``
+    gate.rt.db = None  # records are stubbed below
+    steps: list[str] = []
+    ctx = SimpleNamespace(runtime=gate.rt, log=gate.lines.append, step=steps.append)
+    monkeypatch.setattr(rotate, "spec_of", lambda m, name: SimpleNamespace(harvest="generate", kind="password"))
+    monkeypatch.setattr(rotate, "run_phase", lambda *a, **k: SimpleNamespace(ok=True, status="skipped"))
+    monkeypatch.setattr(rotate, "records", SimpleNamespace(get_app=lambda db, i: None,
+                                                           active_deployment=lambda db, i: None))  # fmt: skip
+    monkeypatch.setattr(rotate, "_prepare", lambda *a, **k: (SimpleNamespace(render=None), None))
+    monkeypatch.setattr(rotate, "_rendered", lambda m, name, render: (False, True))
+    monkeypatch.setattr(rotate, "_compose", lambda *a, **k: None)
+    real_gate = health.health_gate
+    monkeypatch.setattr(rotate, "health_gate", lambda c, m, **k: real_gate(c, m, timeout=3, **k))
+    state = {"placed": set(), "healthy": False}
+    overlay, _dep = rotate._apply(ctx, gate.app, "web_password", new, None, hook=False, state=state)
+    assert state["healthy"] is True and gate.lines[-1] == health.PASS_LINE
+    want = "Basic " + base64.b64encode(f"stackhull:{new}".encode()).decode()
+    assert server.seen and set(server.seen) == {want}
+    assert overlay.get("web.web_password").reveal() == new
+    assert new not in "\n".join(gate.lines) and PASSWORD not in "\n".join(gate.lines)
+    with pytest.raises(HealthGateFailed, match="-> 401"):  # the store alone still holds the old value
+        gate.run(timeout=3)

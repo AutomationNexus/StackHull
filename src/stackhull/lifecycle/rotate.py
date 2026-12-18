@@ -287,7 +287,7 @@ def _apply(ctx: JobContext, m: Any, name: str, value: str, plan: alloc.Plan, *, 
     if in_env:  # not at the render: a container holds the value only once ``up`` recreated it
         placed("containers")
     ctx.step("health gate")
-    health_gate(ctx, m)
+    health_gate(ctx, m, secrets=overlay)  # a login probe must send the pending value the app now runs with
     state["healthy"] = True
     if hook:
         ctx.step("rotate hook")
@@ -305,7 +305,7 @@ def _apply(ctx: JobContext, m: Any, name: str, value: str, plan: alloc.Plan, *, 
         placed("hook")
         if res.cycled:
             ctx.step("health gate")
-            health_gate(ctx, m)
+            health_gate(ctx, m, secrets=overlay)
             state["healthy"] = True
     return overlay, dep_id
 
