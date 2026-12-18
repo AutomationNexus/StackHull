@@ -52,7 +52,7 @@ def make_hub(papi, monkeypatch):
     # receipts and errors written at once, and no state left over from another test
     monkeypatch.setattr(observe_ingest, "FLUSH_EVERY_S", 0.0)
     monkeypatch.setattr(observe_ingest, "ERROR_EVERY_S", 0.0)
-    for name, fresh in (("_busy", set()), ("_receipts", {}), ("_error_at", {}), ("_flushed_at", 0.0)):
+    for name, fresh in (("_busy", {}), ("_receipts", {}), ("_error_at", {}), ("_flushed_at", 0.0)):
         monkeypatch.setattr(observe_ingest, name, fresh)
     monkeypatch.setattr(sinks, "forward_metrics", lambda _rt, body: sent["metrics"].append(body))
     monkeypatch.setattr(sinks, "forward_logs", lambda _rt, payload: sent["logs"].append(payload))

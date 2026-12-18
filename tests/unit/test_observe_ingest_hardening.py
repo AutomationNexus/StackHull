@@ -16,7 +16,7 @@ from _api_helpers import BRIDGE
 from _render_helpers import settings as make_settings
 from _wire_helpers import ld, pair, push_request, sample, stream, time_series, varint, write_request
 from starlette.requests import ClientDisconnect
-from test_observe_ingest import AGENT, METRICS, Untouched, _is_401, _rw_body, make_hub
+from test_observe_ingest import AGENT, LOGS, METRICS, Untouched, _is_401, _rw_body, make_hub
 
 from stackhull.api.errors import ApiError
 from stackhull.api.routers import observe_ingest
@@ -171,15 +171,21 @@ def test_a_malformed_header_is_refused_on_the_loop_before_any_lookup(hub, monkey
         assert _is_401(r), header
 
 
-def test_one_push_at_a_time_per_agent(hub):
-    observe_ingest._busy.add("pve-a")
+def test_a_bounded_number_of_pushes_per_agent_and_route(hub):
+    observe_ingest._busy[("pve-a", "metrics")] = 1
+    assert hub.push().status_code == 204  # a second metrics push (another remote-write shard) is let in
+    assert observe_ingest._busy == {("pve-a", "metrics"): 1}
+    observe_ingest._busy[("pve-a", "metrics")] = observe_ingest.PER_AGENT["metrics"]
     body = Untouched()
     r = hub.push(body=body)
     assert r.status_code == 429 and r.headers["retry-after"] == "5" and body.pulled == 0
+    assert hub.push(LOGS).status_code == 204  # the agent's logs are not held by its metrics
+    observe_ingest._busy[("pve-a", "logs")] = 1
+    assert hub.push(LOGS).status_code == 429  # one logs push at a time
     registry.add(hub.rt.store, {**AGENT, "id": "pve-b"}, actor="operator")
     assert hub.push(token=tokens.mint(hub.rt.db, "pve-b").token).status_code == 204  # another agent is not held
-    observe_ingest._busy.discard("pve-a")
-    assert hub.push().status_code == 204 and observe_ingest._busy == set()
+    observe_ingest._busy.clear()
+    assert hub.push().status_code == 204 and observe_ingest._busy == {}
 
 
 def test_the_global_slot_is_taken_only_after_the_body_is_in(hub):
@@ -188,7 +194,7 @@ def test_the_global_slot_is_taken_only_after_the_body_is_in(hub):
     try:
         body = Untouched([_rw_body()])
         r = hub.push(body=body)
-        assert r.status_code == 429 and body.pulled == 1 and observe_ingest._busy == set()
+        assert r.status_code == 429 and body.pulled == 1 and observe_ingest._busy == {}
     finally:
         for _ in taken:
             slots.release()
@@ -204,7 +210,7 @@ def test_a_slow_body_is_408(hub, monkeypatch):
     monkeypatch.setattr(observe_ingest, "_read_body", slow)
     r = hub.push()
     assert r.status_code == 408 and r.json()["code"] == "request_timeout"
-    assert hub.sent["metrics"] == [] and observe_ingest._busy == set()
+    assert hub.sent["metrics"] == [] and observe_ingest._busy == {}
 
 
 def test_a_client_that_hangs_up_is_quiet(hub, monkeypatch, caplog):
@@ -214,7 +220,7 @@ def test_a_client_that_hangs_up_is_quiet(hub, monkeypatch, caplog):
     monkeypatch.setattr(observe_ingest, "_read_body", gone)
     with caplog.at_level(logging.WARNING):
         r = hub.push()
-    assert r.status_code == 400 and observe_ingest._busy == set()
+    assert r.status_code == 400 and observe_ingest._busy == {}
     assert not [rec for rec in caplog.records if rec.levelno >= logging.ERROR]
 
 

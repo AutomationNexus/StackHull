@@ -17,7 +17,9 @@ caller is known:
 4. Headers only: 415 for a ``Content-Encoding`` other than the route's own (``snappy`` for remote write, as the
    protocol sets; none or ``identity`` for Loki), another content type, or a remote-write version other than
    ``0.1.0`` (remote write 2.0 is refused); 413 when ``Content-Length`` is over the compressed cap.
-5. 429 (``Retry-After: 5``) when this agent already has a push in progress (one at a time per agent).
+5. 429 (``Retry-After: 5``) when this agent already has ``PER_AGENT`` pushes of this route in progress (two
+   metrics pushes, so Alloy's remote-write shards are not serialised, and one logs push; the routes never block
+   each other).
 6. The body is read in chunks and refused with 413 as soon as it passes the cap, and with 408 when it has not
    all arrived within ``BODY_DEADLINE_S``; a client that hangs up mid-body gets a bare 400 and no log line.
 7. 429 (``Retry-After: 5``) when ``CONCURRENCY`` pushes are already being decoded and forwarded: the global slot
@@ -68,7 +70,8 @@ FLUSH_EVERY_S = 30.0  # receipts are written at most this often
 ERROR_EVERY_S = 30.0  # an agent's last_error is written at most this often
 _slots = threading.BoundedSemaphore(CONCURRENCY)
 _lock = threading.Lock()  # guards the four below
-_busy: set[str] = set()  # agents with a push in progress
+PER_AGENT = {"metrics": 2, "logs": 1}  # pushes in progress at once per agent and route
+_busy: dict[tuple[str, str], int] = {}  # (agent, route) -> pushes in progress
 _receipts: dict[str, state.Push] = {}  # accepted pushes not yet written, the latest per agent
 _flushed_at = 0.0  # monotonic time of the last receipt write (0: the first accepted push writes at once)
 _error_at: dict[str, float] = {}  # monotonic time of each agent's last written last_error
@@ -260,10 +263,11 @@ async def _ingest(request: Request, app_id: str, what: str, check_headers: Calla
     agent = await to_thread.run_sync(_authenticate, rt, request, app_id)
     check_headers(request)
     _check_length(request)
+    key = (agent.id, what)
     with _lock:
-        if agent.id in _busy:
+        if _busy.get(key, 0) >= PER_AGENT.get(what, 1):
             raise _busy_error()
-        _busy.add(agent.id)
+        _busy[key] = _busy.get(key, 0) + 1
     try:
         try:
             with anyio.fail_after(BODY_DEADLINE_S):
@@ -280,7 +284,10 @@ async def _ingest(request: Request, app_id: str, what: str, check_headers: Calla
             _slots.release()
     finally:
         with _lock:
-            _busy.discard(agent.id)
+            if (left := _busy.get(key, 0) - 1) > 0:
+                _busy[key] = left
+            else:
+                _busy.pop(key, None)
     return Response(status_code=204)
 
 
