@@ -992,3 +992,17 @@ def test_a_rotation_whose_link_network_is_taken_fails_before_anything_stops(rt, 
     with pytest.raises(LifecycleError, match="did not create it"):
         rotate.rotate_secret(StubCtx(rt), "web", "pw")
     assert "compose_stop" not in methods(rt) and value(rt) == old
+
+
+def test_an_owned_secret_refuses_an_operator_chosen_value(rt, hooks, synced, monkeypatch):
+    """A secret StackHull generates and keeps (``backfill``) is only ever rotated to a generated value."""
+    real = rotate.spec_of
+    monkeypatch.setattr(rotate, "spec_of", lambda m, name: real(m, name).model_copy(update={"backfill": True}))
+    old = value(rt)
+    token = rotate.hold("operator-chosen-value")
+    with pytest.raises(LifecycleError, match="generated and kept by StackHull") as info:
+        rotate.rotate_secret(StubCtx(rt), "web", "pw", token)
+    assert "operator-chosen" not in str(info.value)
+    assert value(rt) == old and hooks == [] and synced == []
+    with pytest.raises(LifecycleError, match="lost"):  # the held value was dropped, not kept for a retry
+        rotate.rotate_secret(StubCtx(rt), "web", "pw", token)

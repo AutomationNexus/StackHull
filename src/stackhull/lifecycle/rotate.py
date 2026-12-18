@@ -320,6 +320,8 @@ def rotate_secret(ctx: JobContext, app_id: str, name: str, token: str | None = N
         spec = spec_of(m, name)
     except KeyError:
         raise LifecycleError(f"{app_id} has no secret {name}") from None
+    if held is not None and owned(spec):  # StackHull generates an owned secret: nobody picks its value
+        raise LifecycleError(owned_message(app_id, name))
     hook = has_rotate_hook(rt, app_id)
     if not rotatable(spec, hook):
         raise LifecycleError(f"{app_id}.{name} cannot be rotated")
