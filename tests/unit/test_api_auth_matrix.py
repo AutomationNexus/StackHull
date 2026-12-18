@@ -11,7 +11,10 @@ from stackhull.api.app import api_routes, create_app
 from stackhull.api.deps import PUBLIC_ROUTES
 
 # Hardcoded on purpose (not PUBLIC_ROUTES): adding a public route must change this test.
-VERIFY_LIKE = {("GET", "/api/auth/verify")}
+# Public routes that still answer 401 to this probe: verify without a valid hull_sso, and the observe ingest
+# routes, which answer the same 401 off a hub as for a wrong token (test_observe_ingest covers them).
+VERIFY_LIKE = {("GET", "/api/auth/verify"), ("POST", "/api/observe/ingest/metrics"),
+               ("POST", "/api/observe/ingest/logs")}  # fmt: skip
 EXPECTED_PUBLIC = {
     ("GET", "/api/health"),
     ("GET", "/api/health/ready"),  # a public route; the detail is for loopback, token and session callers (401 otherwise)
@@ -20,7 +23,10 @@ EXPECTED_PUBLIC = {
     ("POST", "/api/auth/login"),
     ("POST", "/api/auth/login/totp"),  # public route, but it needs the challenge cookie
     ("GET", "/api/auth/verify"),
-    ("GET", "/.well-known/acme-challenge/{token}"),  # the last allowlist entry
+    ("GET", "/.well-known/acme-challenge/{token}"),
+    # observe push ingest: an agent's bearer token only; 401 without a good token, on a hub or not
+    ("POST", "/api/observe/ingest/metrics"),
+    ("POST", "/api/observe/ingest/logs"),  # the last allowlist entry
 }
 
 

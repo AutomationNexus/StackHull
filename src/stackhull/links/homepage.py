@@ -36,6 +36,7 @@ from stackhull.core import naming
 from stackhull.core.secrets import SecretNotFound
 from stackhull.lifecycle.hooks import SlotConflict
 from stackhull.links.markers import CURRENT, NAMES
+from stackhull.observe import prometheus_login
 
 MANAGED = f"# managed by {CURRENT}"
 # every spelling a managed file may carry: the current one, the adopted one and the predecessor's
@@ -54,7 +55,7 @@ WIDGETS: dict[str, tuple[str, dict[str, str]]] = {
     "prowlarr": ("prowlarr", {"api_key": "key"}),
     "qbittorrent": ("qbittorrent", {"webui_username": "username", "webui_password": "password"}),
     "sabnzbd": ("sabnzbd", {"api_key": "key"}),
-    "prometheus": ("prometheus", {}),
+    "prometheus": ("prometheus", {}),  # its login is added by ``widget`` once it exists
 }
 
 
@@ -75,6 +76,12 @@ def widget(ctx: Any, provider: Any) -> dict[str, Any] | None:
         ctx.progress(f"homepage: {provider.id} has no key stored yet; its tile stays plain")
         return None
     out: dict[str, Any] = {"type": kind, "url": provider.url, **{fields[name]: value for name, value in values.items()}}
+    if kind == "prometheus":  # Prometheus' web.yml login, once it exists: a fixed user and the stored password
+        try:
+            out |= {"username": prometheus_login.USER,
+                    "password": provider.secret(prometheus_login.SECRET).reveal()}  # fmt: skip
+        except SecretNotFound:  # rendered before the login existed: it asks for none
+            pass
     if kind == "jellyfin":  # the v2 API the widget talks to
         out["version"] = 2
     return out

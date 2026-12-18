@@ -287,7 +287,7 @@ def _apply(ctx: JobContext, m: Any, name: str, value: str, plan: alloc.Plan, *, 
     if in_env:  # not at the render: a container holds the value only once ``up`` recreated it
         placed("containers")
     ctx.step("health gate")
-    health_gate(ctx, m)
+    health_gate(ctx, m, secrets=overlay)  # a login probe must send the pending value the app now runs with
     state["healthy"] = True
     if hook:
         ctx.step("rotate hook")
@@ -305,7 +305,7 @@ def _apply(ctx: JobContext, m: Any, name: str, value: str, plan: alloc.Plan, *, 
         placed("hook")
         if res.cycled:
             ctx.step("health gate")
-            health_gate(ctx, m)
+            health_gate(ctx, m, secrets=overlay)
             state["healthy"] = True
     return overlay, dep_id
 
@@ -320,6 +320,8 @@ def rotate_secret(ctx: JobContext, app_id: str, name: str, token: str | None = N
         spec = spec_of(m, name)
     except KeyError:
         raise LifecycleError(f"{app_id} has no secret {name}") from None
+    if held is not None and owned(spec):  # StackHull generates an owned secret: nobody picks its value
+        raise LifecycleError(owned_message(app_id, name))
     hook = has_rotate_hook(rt, app_id)
     if not rotatable(spec, hook):
         raise LifecycleError(f"{app_id}.{name} cannot be rotated")
@@ -391,6 +393,19 @@ def rotate_secret(ctx: JobContext, app_id: str, name: str, token: str | None = N
     from stackhull.links import reconcile
 
     reconcile.on_secret_rotated(rt, app_id, name)
+    from stackhull.observe import prometheus_login  # the edge sends Prometheus' login: it follows the new value
+
+    prometheus_login.after_rotation(rt, app_id, name)
+
+
+def owned(spec: Any) -> bool:
+    """Whether StackHull generates and keeps the secret end to end (``backfill``): nobody sets or reads it back."""
+    return bool(getattr(spec, "backfill", False))
+
+
+def owned_message(app_id: str, name: str) -> str:
+    """Why an owned secret cannot be set or read back by hand (names it, never a value)."""
+    return f"{app_id}.{name} is generated and kept by StackHull; rotate it instead of setting it"
 
 
 def reharvest(ctx: JobContext, app_id: str, name: str) -> None:
@@ -398,6 +413,8 @@ def reharvest(ctx: JobContext, app_id: str, name: str) -> None:
     rt = ctx.runtime
     m = _need_installed(rt, app_id)
     spec = spec_of(m, name)
+    if owned(spec):
+        raise LifecycleError(owned_message(app_id, name))
     if spec.harvest != "readback":
         raise LifecycleError(f"{app_id}.{name} is not read back from the app")
     full = f"{app_id}.{name}"
@@ -418,6 +435,8 @@ def reharvest(ctx: JobContext, app_id: str, name: str) -> None:
 def store_current(rt: Any, m: Any, name: str, value: str, audit: Any = None) -> None:
     """Store the value the app already uses (``current``), run ``audit``, then re-sync the links that carry it."""
     spec = spec_of(m, name)
+    if owned(spec):
+        raise LifecycleError(owned_message(m.id, name))
     rt.secrets.set(f"{m.id}.{name}", value, kind=spec.kind, owner_app=m.id, source="operator", in_use=True)
     if audit:
         audit()

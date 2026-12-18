@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import calendar
 import http.client
 import logging
@@ -292,8 +293,33 @@ def _status_ok(expect: tuple[int | str, ...], status: int) -> bool:
     return any(e == status if isinstance(e, int) else status // 100 == int(e[0]) for e in expect)
 
 
-def _one(rt: Any, name: str, probe: Any, restarts: dict[str, int]) -> ProbeResult:
-    """Probe one container once."""
+def _probe_headers(rt: Any, app_id: str | None, probe: Any, secrets: Any = None) -> dict[str, str]:
+    """Return the probe's request headers: its ``Host`` and, with ``auth``, basic auth from the app's own secret.
+
+    ``secrets`` reads the secret instead of ``rt.secrets`` (a rotation's overlay: the app was just rendered with
+    the pending value, which the store does not hold yet). No credential is sent while the secret does not exist (or cannot be read): an app rendered before its login
+    answers without one. The value is never logged or put in a probe's detail.
+    """
+    headers = {"Host": probe.host} if probe.host else {}
+    auth = getattr(probe, "auth", None)
+    store = secrets if secrets is not None else getattr(rt, "secrets", None)
+    if auth is None or app_id is None or store is None:
+        return headers
+    try:
+        full = f"{app_id}.{auth.secret}"
+        if not store.exists(full):
+            return headers
+        value = str(store.get(full).reveal())
+    except Exception as exc:  # an unreadable store: probe without it; the status it answers says the rest
+        log.warning("health probe of %s: its login could not be read (%s)", app_id, type(exc).__name__)
+        return headers
+    token = base64.b64encode(f"{auth.user}:{value}".encode()).decode("ascii")
+    return headers | {"Authorization": f"Basic {token}"}
+
+
+def _one(rt: Any, name: str, probe: Any, restarts: dict[str, int], app_id: str | None = None,
+         secrets: Any = None) -> ProbeResult:  # fmt: skip
+    """Probe one container once; ``app_id`` names the app whose secret an ``auth`` probe sends (from ``secrets``)."""
     info = rt.docker.inspect_container(name)
     if info is None:
         return ProbeResult(False, f"container {name} does not exist", name, True)
@@ -333,7 +359,7 @@ def _one(rt: Any, name: str, probe: Any, restarts: dict[str, int]) -> ProbeResul
         conn = http.client.HTTPConnection(ip, probe.port, timeout=HTTP_PROBE_S)
         try:  # redirects are not followed: a 3xx is a status like any other
             # a Host-checked app (Homepage's healthcheck) gets the manifest's Host; others the address
-            conn.request("GET", probe.path, headers={"Host": probe.host} if probe.host else {})
+            conn.request("GET", probe.path, headers=_probe_headers(rt, app_id, probe, secrets))
             resp = conn.getresponse()
             resp.read(64 * 1024)
         finally:
@@ -406,9 +432,12 @@ def _ipv6_off(rt: Any, app_id: str, side: str) -> ProbeResult | None:
 
 
 def probe_once(
-    app: AppManifest, rt: Any, restarts: dict[str, int] | None = None
+    app: AppManifest, rt: Any, restarts: dict[str, int] | None = None, *, secrets: Any = None
 ) -> ProbeResult:
-    """Run every probe once: the manifest probe, the full project, then each sidecar probe."""
+    """Run every probe once: the manifest probe, the full project, then each sidecar probe.
+
+    ``secrets``: where an ``auth`` probe reads its login (default ``rt.secrets``).
+    """
     restarts = {} if restarts is None else restarts
     app = running(rt, _cutover_health(rt, app))  # the v1 image's own probe first: the VPN port move applies to it
     probes = app.health.probes()
@@ -424,7 +453,7 @@ def probe_once(
             return leak
         lines.append(g.detail)
     for probe in probes:  # every configured probe must pass (a manifest may need the port and the readiness path)
-        main = _one(rt, container_name(app.id, probe.container), probe, restarts)
+        main = _one(rt, container_name(app.id, probe.container), probe, restarts, app.id, secrets)
         if not main.ok:
             return replace(main, extra_logs=(side,)) if side else main
         lines.append(main.detail)
@@ -435,7 +464,7 @@ def probe_once(
         if spec.health is None or container_name(app.id, key) in skip:
             continue
         for p in spec.health.probes():
-            r = _one(rt, container_name(app.id, key), p, restarts)
+            r = _one(rt, container_name(app.id, key), p, restarts, app.id, secrets)
             if not r.ok:
                 return ProbeResult(False, f"sidecar {key}: {r.detail}", r.container, r.fatal)
             lines.append(r.detail)
@@ -510,13 +539,13 @@ def extra_gate(ctx: Any, app: AppManifest, *, timeout: float = 60.0, clock=None,
 
 def wait_ready(
     app: AppManifest, rt: Any, *, timeout: float | None = None, start: float | None = None,
-    clock=None, sleep=None, note=None,
+    clock=None, sleep=None, note=None, secrets: Any = None,
 ) -> ProbeResult:
     """Poll ``probe_once`` until it passes, fails fatally or ``timeout`` runs out; return the last result.
 
     ``timeout`` defaults to the app's own ``health.timeout`` and counts from ``start`` (default now); it
     always probes at least once. ``note(result)`` is called every ``NOTE_S`` while it waits. The health gate
-    and migration step 11 share this wait.
+    and migration step 11 share this wait. ``secrets`` is passed on to ``probe_once``.
     """
     clock, sleep = clock or time.monotonic, sleep or time.sleep
     start = clock() if start is None else start
@@ -524,7 +553,7 @@ def wait_ready(
     note_at = start + NOTE_S
     restarts: dict[str, int] = {}
     while True:
-        result = probe_once(app, rt, restarts)
+        result = probe_once(app, rt, restarts, secrets=secrets)
         if result.ok or result.fatal or clock() >= deadline:
             return result
         if note is not None and clock() >= note_at:
@@ -534,15 +563,18 @@ def wait_ready(
 
 
 def health_gate(
-    ctx: Any, app: AppManifest, *, timeout: float | None = None, clock=None, sleep=None
+    ctx: Any, app: AppManifest, *, timeout: float | None = None, clock=None, sleep=None, secrets: Any = None
 ) -> None:
     """Poll ``probe_once`` until it passes or ``timeout`` runs out; raise ``HealthGateFailed``.
+
+    ``secrets``: where an ``auth`` probe reads its login (default ``ctx.runtime.secrets``); a rotation passes its
+    overlay, since the app now runs with the pending value.
 
     The containers are left running on failure so the operator can inspect them.
     """
     clock = clock or time.monotonic
     start = clock()
-    result = wait_ready(app, ctx.runtime, timeout=timeout, clock=clock, sleep=sleep,
+    result = wait_ready(app, ctx.runtime, timeout=timeout, clock=clock, sleep=sleep, secrets=secrets,
                         note=lambda r: ctx.log(f"waiting for {app.id}: {r.detail}"))  # fmt: skip
     if not result.ok:
         _fail(ctx, result)

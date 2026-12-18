@@ -839,6 +839,7 @@ def _prepare(ctx: JobContext, m: AppManifest, app: records.AppRecord,
     rt, s = ctx.runtime, ctx.runtime.settings
     if m.group == "custom" and (open_ := custom.unconfirmed(rt, m.id)):  # roots move; an edit voids the confirmation
         raise LifecycleError(f"{m.id}: unconfirmed guardrails ({', '.join(g.id for g in open_)}): re-save it to confirm")
+    _seed_new_secrets(ctx, m)  # every render path: redeploy, update, create_only/create_stopped, rotation, cutover
     write_docker_config(s, rt.secrets, rt.paths)
     refs: dict[str, Any] = {}
     adopted_v1 = adopted_v1 or (active is not None and adopted(active.image_refs))
@@ -949,6 +950,40 @@ def _up_with_links(ctx: JobContext, m: AppManifest, app_id: str, plan: Any) -> N
         except link_net.LinkNetworkConflict as exc:
             raise LifecycleError(str(exc)) from None
         _compose(ctx, "up", rt.docker.compose_up, app_id, lambda text: alloc.explain_up_failure(text, plan))
+
+
+def _seed_new_secrets(ctx: JobContext, m: AppManifest) -> None:
+    """Generate a ``backfill`` secret an installed app's manifest gained since its install (an upgrade added it).
+
+    The render reads every declared secret, so without it the redeploy would fail on a value no one can supply
+    (StackHull owns it). Only secrets the manifest marks ``backfill`` are made: any other missing secret stays
+    missing, as before, since a value the app already holds elsewhere must not be replaced by a fresh one. A
+    ``derived`` one is computed by the render from its source. A new value is then pushed to the app's consumers by
+    a forced link sync, as a rotation is, and the edge is re-rendered for a login it sends. Only a missing value is
+    made: a stored one is never replaced here.
+
+    Called by ``_prepare``, the render step every path shares, with the manifest that path renders (``m``: the
+    update's new generation, not the registry's current one).
+    """
+    rt, app_id = ctx.runtime, m.id
+    missing = [s for s in m.secrets
+               if s.backfill and s.harvest == "preseed" and not rt.secrets.exists(f"{app_id}.{s.name}")]  # fmt: skip
+    if not missing:
+        return
+    ctx.step(f"secrets ({app_id})")
+    for spec in missing:
+        rt.secrets.generate(f"{app_id}.{spec.name}", kind=spec.kind, owner_app=app_id)
+        ctx.log(f"generated secret {app_id}.{spec.name}")
+    from stackhull.observe import prometheus_login
+
+    if app_id == prometheus_login.APP:  # the edge adds this login to each request it forwards to the UI
+        prometheus_login.request_edge(rt)
+    from stackhull.links import reconcile  # the link layer imports the lifecycle
+
+    try:
+        reconcile.on_secret_rotated(rt, app_id)
+    except Exception as exc:  # the nightly link sync repairs it; the redeploy itself goes on
+        ctx.log(f"{app_id}: the link sync for its new secret was not queued ({type(exc).__name__})")
 
 
 def redeploy_app(

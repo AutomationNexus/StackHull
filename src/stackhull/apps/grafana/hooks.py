@@ -20,13 +20,31 @@ from stackhull.lifecycle.hooks import LinkFailed, ManagedRef
 import stackhull.links.observe as obs
 
 
-def _link(ctx, provider, kind, *, default):
+def _prometheus_login(provider):
+    """Return (user, password) of the bundled Prometheus' login, or None before its first redeploy made it.
+
+    A Prometheus rendered before the login existed asks for none, so a datasource without it still works.
+    """
+    if provider.id != obs.PROMETHEUS_APP:
+        return None
+    try:
+        return obs.PROMETHEUS_USER, provider.secret(obs.PROMETHEUS_SECRET).reveal()
+    except KeyError:  # SecretNotFound (a KeyError): a hook may not import core.secrets
+        return None
+
+
+def _link(ctx, provider, kind, *, default, basic_auth=None):
     if not provider.port:
         raise LinkFailed(f"{provider.name} has no port to read")
     rel = obs.datasource_file(provider.id)
     retire = obs.retire_old(ctx, rel)  # a host that ran a pre-rename release: the old file goes, the old entry with it
-    ctx.files.write("stack", rel,
-                    obs.datasource(provider.id, provider.name, kind, provider.url, default=default, retire=retire))  # fmt: skip
+    try:
+        text = obs.datasource(provider.id, provider.name, kind, provider.url, default=default, retire=retire,
+                              basic_auth=basic_auth)  # fmt: skip
+    except ValueError:
+        raise LinkFailed(f"{provider.name}: its stored login cannot be sent in a header") from None
+    # a file holding a password is written in the secret file mode
+    ctx.files.write("stack", rel, text, secret=basic_auth is not None)
     return [ManagedRef("datasource", naming.grafana_uid(provider.id), provider.name)]
 
 
@@ -36,8 +54,8 @@ def _unlink(ctx, provider):
 
 
 def link_metrics_store(ctx, provider):
-    """Provision a Prometheus datasource (the default one) named after the provider."""
-    return _link(ctx, provider, "prometheus", default=True)
+    """Provision a Prometheus datasource (the default one) named after the provider, with its login."""
+    return _link(ctx, provider, "prometheus", default=True, basic_auth=_prometheus_login(provider))
 
 
 def unlink_metrics_store(ctx, provider):

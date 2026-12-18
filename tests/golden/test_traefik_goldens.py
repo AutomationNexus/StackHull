@@ -40,14 +40,14 @@ def test_traefik_goldens():
     if os.environ.get("HULL_UPDATE_GOLDENS") == "1":
         assert not os.environ.get("CI"), "HULL_UPDATE_GOLDENS is refused when CI is set"
         for old in EXPECTED.glob("*.yml"):
-            if not old.name.startswith(("tcp-", "raw-")):  # those belong to their own tests
+            if not old.name.startswith(("tcp-", "raw-", "login-")):  # those belong to their own tests
                 old.unlink()
         EXPECTED.mkdir(parents=True, exist_ok=True)
         for name, data in actual.items():
             (EXPECTED / name).write_bytes(data)
         return
     on_disk = {p.name: p.read_bytes() for p in EXPECTED.iterdir()
-               if p.is_file() and not p.name.startswith(("tcp-", "raw-"))}  # fmt: skip
+               if p.is_file() and not p.name.startswith(("tcp-", "raw-", "login-"))}  # fmt: skip
     assert sorted(on_disk) == sorted(actual), "golden file set differs"
     for name in sorted(actual):
         if on_disk[name] != actual[name]:
@@ -90,3 +90,19 @@ def test_traefik_raw_goldens():
         if want != data:
             diff = difflib.unified_diff(want.decode().splitlines(), data.decode().splitlines(), name, "actual", lineterm="")
             pytest.fail("\n".join(diff))
+
+
+LOGIN = "Basic <secret:prometheus.web_password>"  # the edge's Authorization value, as a placeholder
+
+
+def test_the_edge_adds_prometheus_login_behind_the_sign_in_golden():
+    prometheus = load_manifest(BUNDLED / "prometheus" / "app.yml")
+    out = render_edge(Settings.model_validate(SETTINGS), [AppEdge(prometheus, "domain", "sso")], ("172.30.0.1", 8800),
+                      logins={"prometheus": LOGIN})  # fmt: skip
+    actual = out.files["dynamic/prometheus.yml"]
+    golden = EXPECTED / "login-prometheus.yml"
+    if os.environ.get("HULL_UPDATE_GOLDENS") == "1":
+        assert not os.environ.get("CI"), "HULL_UPDATE_GOLDENS is refused when CI is set"
+        golden.write_bytes(actual)
+        return
+    assert golden.read_bytes() == actual

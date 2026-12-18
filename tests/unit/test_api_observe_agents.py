@@ -131,13 +131,14 @@ def test_push_status_reports_presence_only(papi):
     c = papi.client()
     assert c.get("/api/observe/push").json() == {"role": "spoke", "hub_url": "https://hub.example.com",
                                                  "push_logs": True, "token_present": False,
-                                                 "receiver_ready": False}  # fmt: skip
+                                                 "receiver_ready": True}  # fmt: skip
     papi.rt.secrets.set("observe-push-token", "hullpush_synthetic-value-0123", kind="api_key", source="operator")
     r = c.get("/api/observe/push")
     assert r.json()["token_present"] is True and "synthetic-value" not in r.text
 
 
 def test_mint_is_refused_until_the_push_receiver_ships(papi, monkeypatch):
+    monkeypatch.setattr(observe_checks, "RECEIVER_READY", False)  # the one test of the pre-receiver 409
     papi.rt.store.update("federation", {"role": "hub"}, actor="operator")
     c = papi.client()
     assert c.post("/api/observe/agents", json=AGENT).status_code == 201  # registering an agent still works

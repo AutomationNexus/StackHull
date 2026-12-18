@@ -649,6 +649,17 @@ class Containers(_Model):
 HostHeader = Annotated[str, Field(min_length=1, max_length=200, pattern=r"^[\x21-\x7e]+$")]
 
 
+class ProbeAuth(_Model):
+    """HTTP basic auth a probe sends: ``user`` and the value of the app's own secret ``secret``.
+
+    The probe sends no credential while the secret does not exist yet (an install that predates it), so a
+    manifest can ask for it as soon as the app may have the login. The value never appears in a probe's detail.
+    """
+
+    user: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+    secret: str = Field(pattern=_SECRET_RE.pattern)
+
+
 class HttpProbe(_Model):
     """HTTP GET health probe."""
 
@@ -658,6 +669,8 @@ class HttpProbe(_Model):
     expect: tuple[int | str, ...] = (200,)
     # unset -> ``<ip>:<port>``, http.client's default
     host: HostHeader | None = None
+    # basic auth from the app's own secret, for an app whose every path (its readiness path too) needs a login
+    auth: ProbeAuth | None = None
 
     _expect_ok = field_validator("expect", mode="before")(_expect)
 
@@ -936,6 +949,10 @@ class SecretSpec(_Model):
     from_: Annotated[str, Field(pattern=_SECRET_RE.pattern)] | None = Field(default=None, alias="from")
     algo: Literal["bcrypt", "argon2id"] | None = None  # derived only: the hash of ``from``
     label: Annotated[str, Field(min_length=1, max_length=60)] | None = None  # the panel's name for it
+    # Safe to add to an install that predates it: a redeploy generates it when it is missing (lifecycle.redeploy).
+    # Only for a value StackHull owns end to end and the app's own data never depends on: a ``preseed`` secret no
+    # one types (not ``one_shot``), or a ``derived`` one whose ``from`` is itself back-filled.
+    backfill: bool = False
 
     @field_validator("label")
     @classmethod
@@ -966,6 +983,12 @@ class SecretSpec(_Model):
         for name in v.values():
             _env_key(name)
         return v
+
+    @model_validator(mode="after")
+    def _backfill(self) -> SecretSpec:
+        if self.backfill and not (self.kind == "derived" or (self.harvest == "preseed" and not self.one_shot)):
+            raise ValueError("backfill needs a preseed secret that is not one_shot, or a derived one")
+        return self
 
     @model_validator(mode="after")
     def _format(self) -> SecretSpec:
@@ -1637,6 +1660,12 @@ class AppManifest(_Model):
                 yield f"provides.{p.capability}.webhook: for a webhook-sink provide only"
             if str(p.capability) == "webhook-sink":
                 yield from (SOFT + x for x in _sink_problems(p))
+        probed = [("health", self.health)] + [(f"sidecars.{k}.health", v.health) for k, v in self.sidecars.items()]
+        for where, spec in probed:  # a probe's login must be one of this app's own secrets
+            for probe in spec.probes() if spec is not None else ():
+                auth = getattr(probe, "auth", None)
+                if auth is not None and auth.secret not in names:
+                    yield f"{where}.http.auth.secret: unknown secret"
         provided = [p.capability for p in self.provides]
         if len(set(provided)) != len(provided):
             yield "provides: duplicate capability"

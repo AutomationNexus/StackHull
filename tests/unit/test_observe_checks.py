@@ -32,6 +32,7 @@ def test_hub_checks_are_silent_off_a_hub(cli):
 
 
 def test_agents_no_token_never_pushed_silent_and_ok(cli, monkeypatch):
+    monkeypatch.setattr(checks, "RECEIVER_READY", False)  # the pre-receiver path, then the shipped one
     rt = cli.build()
     _role(rt, "hub")
     assert checks.check_agents(_ctx(rt)).status == "info"
@@ -55,7 +56,8 @@ def test_agents_no_token_never_pushed_silent_and_ok(cli, monkeypatch):
     assert minted.token not in json.dumps(r.data) + r.summary + (r.hint or "")
 
 
-def test_ingest_needs_prometheus_and_loki_then_says_the_receiver_is_not_here_yet(cli):
+def test_ingest_needs_prometheus_and_loki_then_says_the_receiver_is_not_here_yet(cli, monkeypatch):
+    assert checks.RECEIVER_READY is True  # this build ships the receiver
     rt = cli.build()
     _role(rt, "hub")
     r = checks.check_ingest(_ctx(rt))
@@ -63,10 +65,25 @@ def test_ingest_needs_prometheus_and_loki_then_says_the_receiver_is_not_here_yet
     _install(rt, "prometheus")
     _install(rt, "loki")
     r = checks.check_ingest(_ctx(rt))
+    assert (r.status, r.data) == ("ok", {"absent": [], "receiver": True})  # no state tree: nothing to judge
+    stack = rt.paths.stacks / "prometheus"
+    ctx = SimpleNamespace(settings=rt.settings, db=rt.db, secrets=rt.secrets, paths=rt.paths)
+    r = checks.check_ingest(ctx)  # never rendered
+    assert (r.status, r.data["receiver"]) == ("warn", False) and "redeploy" in r.hint
+    stack.mkdir(parents=True, exist_ok=True)
+    (stack / "compose.yml").write_text("services:\n  prometheus:\n    command: [--config.file=x]\n", encoding="utf-8")
+    assert checks.check_ingest(ctx).status == "warn"  # rendered before this host became a hub
+    (stack / "compose.yml").write_text(
+        f"services:\n  prometheus:\n    command: [{checks.RECEIVER_FLAG}, {checks.WEB_CONFIG_FLAG}web.yml]\n",
+        encoding="utf-8")  # fmt: skip
+    assert checks.check_ingest(ctx).status == "ok"
+    monkeypatch.setattr(checks, "RECEIVER_READY", False)
+    r = checks.check_ingest(_ctx(rt))
     assert (r.status, r.data) == ("warn", {"absent": [], "receiver": False})
 
 
 def test_push_on_a_spoke_needs_hub_url_and_token(cli, monkeypatch):
+    monkeypatch.setattr(checks, "RECEIVER_READY", False)
     rt = cli.build()
     _role(rt, "spoke")
     r = checks.check_push(_ctx(rt))
@@ -85,6 +102,7 @@ def test_push_on_a_spoke_needs_hub_url_and_token(cli, monkeypatch):
 
 
 def test_legacy_reports_the_pve_exporter_and_unmigrated_entries(cli, monkeypatch):
+    monkeypatch.setattr(checks, "RECEIVER_READY", False)
     rt = cli.build()
     _install(rt, "pve-exporter")
     assert checks.check_legacy(_ctx(rt)) is None  # no removal advice while the exporter still serves
@@ -131,6 +149,7 @@ def _upgraded(rt, counts, unmigrated=()):
 
 
 def test_legacy_warns_that_1x_targets_are_no_longer_scraped_until_the_receiver_ships(cli, monkeypatch):
+    monkeypatch.setattr(checks, "RECEIVER_READY", False)
     rt = cli.build()
     _upgraded(rt, {"node_agents": 2, "site_agents": 0, "scrapes_folded": 1, "unmigrated": 0})
     r = checks.check_legacy(_ctx(rt))

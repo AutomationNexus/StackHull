@@ -241,7 +241,7 @@ def test_a_consumer_probe_is_retried_until_it_passes_and_the_hook_runs_once(rt, 
 
     probes = []
 
-    def probe(m, _rt, *a):
+    def probe(m, _rt, *a, **_kw):
         if m.id == "linkapi":
             probes.append(fake_config_wait[0])
             return ProbeResult(len(probes) > 3, "refused", "main")
@@ -800,7 +800,7 @@ def test_a_passed_health_gate_queues_one_resync_of_links_that_failed_on_an_unhea
     healthy(monkeypatch, reconcile, bad=("linkprov",))
     sync(LinkCtx(rt))
     assert all(r["status"] == "error" and " unhealthy: " in r["last_error"] for r in rows(rt))
-    monkeypatch.setattr(health, "probe_once", lambda m, r, *a: ProbeResult(True, "ok", "main"))
+    monkeypatch.setattr(health, "probe_once", lambda m, r, *a, **_: ProbeResult(True, "ok", "main"))
     ctx = LinkCtx(rt)
     health_gate(ctx, rt.registry.get("linkprov"))  # e.g. app.restart linkprov
     assert _sync_jobs(rt) == [("queued", {"app": "linkprov"})]
@@ -821,7 +821,7 @@ def test_a_passed_health_gate_leaves_other_link_errors_to_the_nightly_sync(rt, m
     fake_phase(monkeypatch, lambda app, phase: failed(LinkFailed("synthetic", 500)) if phase.startswith("link") else ok())
     sync(LinkCtx(rt), {"app": "linkapi"})
     assert link_of(rt, "linkapi")["last_error"] == "linkapi returned 500"
-    monkeypatch.setattr(health, "probe_once", lambda m, r, *a: ProbeResult(True, "ok", "main"))
+    monkeypatch.setattr(health, "probe_once", lambda m, r, *a, **_: ProbeResult(True, "ok", "main"))
     health_gate(LinkCtx(rt), rt.registry.get("linkapi"))
     assert _sync_jobs(rt) == []
 
@@ -946,7 +946,7 @@ def test_a_consumer_that_does_not_come_back_after_its_hook_cycled_it_marks_the_l
 
     calls, after = [], []
 
-    def probe(m, _rt, *a):  # up for the hook, then down for good once the hook cycled it
+    def probe(m, _rt, *a, **_kw):  # up for the hook, then down for good once the hook cycled it
         down = m.id == "linkapi" and ("linkapi", "link_arr_tv") in calls
         after.append(m.id) if down else None
         return ProbeResult(not down, "refused" if down else "ok", "main")

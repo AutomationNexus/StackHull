@@ -30,6 +30,7 @@ from stackhull.lifecycle import (
 )
 from stackhull.lifecycle import startup as startup_reconcile
 from stackhull.lifecycle import federation_logs  # noqa: F401  # registers federation.logs (no schedule in 2.0): a queued 1.x row still runs
+from stackhull.observe import prometheus_login
 from stackhull.observe import upgrade as observe_upgrade
 from stackhull.backups import run as backups_run
 from stackhull.links import reconcile as links_reconcile
@@ -81,6 +82,7 @@ STARTUP_HOOKS: list[Callable[[Runtime], None]] = [
     shared_vpn.start_boot_check,  # background job: members come back only onto a healthy tunnel
     stack_net.start_triggers,  # a migrated host: repair the live joins in a job
     net_grants.start_triggers,  # a timed grant that expired while the daemon was down loses its join
+    prometheus_login.ensure_on_upgrade,  # an upgraded Prometheus without its login gets one queued redeploy
     startup_reconcile.start_reconcile,  # last: the update journal is settled before any app starts
 ]
 SCHEDULES: list[Callable[[Scheduler], None]] = [

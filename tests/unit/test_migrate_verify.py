@@ -21,7 +21,7 @@ def x(life, tmp_path, monkeypatch):
     monkeypatch.setattr(v, "run_checks", lambda ctx, phase, ids: [SimpleNamespace(id=i, status=w.checks[i]) for i in ids])
     w.probes, w.now = [], [0.0]
 
-    def probe(app, rt, restarts):  # ``probe_ok`` is a bool, or a callable of the probe count so far
+    def probe(app, rt, restarts, **_kw):  # ``probe_ok`` is a bool, or a callable of the probe count so far
         w.probes.append((app.id, w.now[0]))
         ok = w.probe_ok(len(w.probes)) if callable(w.probe_ok) else w.probe_ok
         return SimpleNamespace(ok=ok, fatal=False, detail="10.0.0.9:6767: ConnectionRefusedError")

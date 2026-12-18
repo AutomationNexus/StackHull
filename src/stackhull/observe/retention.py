@@ -29,8 +29,12 @@ class RetentionTemplateError(RuntimeError):
 
 
 def _template(app_id: str, name: str) -> str:
-    """Render one install template exactly as an install does (these templates read no context and no secret)."""
-    rendered = render_files(load_templates(app_id), {"app": {"id": app_id}}, _no_secret)
+    """Render one install template exactly as an install does (this template reads no context and no secret)."""
+    # only this file: a sibling template may read a secret (Prometheus' web.yml), which this render never resolves
+    templates = load_templates(app_id)
+    if name not in templates:
+        raise RetentionTemplateError(f"the {app_id} bundle has no {name} template")
+    rendered = render_files({name: templates[name]}, {"app": {"id": app_id}}, _no_secret)
     return rendered[name].decode("utf-8")
 
 

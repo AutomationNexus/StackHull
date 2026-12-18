@@ -106,6 +106,12 @@ class SecretSaved(BaseModel):
     job_id: int | None
 
 
+def _refuse_owned(spec: Any, app_id: str, name: str) -> None:
+    """Refuse to set or read back a secret StackHull generates and keeps itself (``backfill``): 409."""
+    if rotate.owned(spec):
+        raise ApiError(ErrorCode.CONFLICT, rotate.owned_message(app_id, name))
+
+
 def _spec(rt: Any, app_id: str, name: str, *, installed: bool = True) -> tuple[Any, Any]:
     m = rt.registry.get(app_id)  # RegistryError -> 404
     try:
@@ -274,6 +280,7 @@ def rotate_credential(app_id: str, name: str, rt: Runtime, response: Response) -
 def reharvest(app_id: str, name: str, rt: Runtime, response: Response) -> dict[str, int]:
     """Queue a re-read of a ``readback`` secret from the running app."""
     _, spec = _spec(rt, app_id, name)
+    _refuse_owned(spec, app_id, name)
     if spec.harvest != "readback":
         raise ApiError(ErrorCode.CONFLICT, f"{name} is not read back from the app")
     job = rt.runner.submit("secret.reharvest", {"app": app_id, "secret": name}, app_id=app_id, actor="operator")
@@ -321,6 +328,7 @@ def put_secret(app_id: str, name: str, body: SecretIn, rt: Runtime, response: Re
     # exists and the newest dry-run report lists the app. Both paths check the value against v1's config.
     v1 = (_migrating(rt, app_id) or _before_apply(rt, app_id, name)) if body.action == "current" else None
     m, spec = _spec(rt, app_id, name, installed=v1 is None)
+    _refuse_owned(spec, app_id, name)  # neither its current value nor a chosen one: only a generated rotation
     require_no_update(rt, app_id)
     value = body.value.get_secret_value()
     if not value or len(value) > 512 or any(c in value for c in "\0\r\n"):

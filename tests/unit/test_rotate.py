@@ -152,7 +152,7 @@ def test_a_failed_gate_puts_the_old_value_back_and_fails_the_job(rt, hooks, sync
     old, old_hash = value(rt), value(rt, "web.pw_hash")
     gates = []
 
-    def gate(ctx, m):
+    def gate(ctx, m, **_):
         gates.append(1)
         if len(gates) == 1:
             raise LifecycleError("not healthy")
@@ -251,7 +251,7 @@ def test_a_failed_compose_up_restores_the_old_value_and_restarts(rt, hooks, monk
 
 
 def test_a_restore_that_fails_says_the_app_is_left_down(rt, hooks, monkeypatch):
-    def gate(ctx, m):
+    def gate(ctx, m, **_):
         raise LifecycleError("not healthy")
 
     monkeypatch.setattr(rotate, "health_gate", gate)
@@ -431,7 +431,7 @@ def rot(rt, monkeypatch):
         queue = w.plan.get(phase)
         return queue.pop(0) if queue else HookResult(True, "ok", value=True if phase == "rotate" else None)
 
-    def gate(ctx, m):
+    def gate(ctx, m, **_):
         w.order.append(("gate",))
         if (queue := w.plan.get("gate")) and queue.pop(0):
             raise LifecycleError("not healthy")
@@ -689,7 +689,7 @@ def test_a_harvest_none_value_reaches_the_app_only_through_its_rotate_hook(
         queue = plan.get(name)
         return queue.pop(0) if queue else HookResult(True, "ok", value=True if name == "rotate" else None)
 
-    def gate_(ctx, m):
+    def gate_(ctx, m, **_):
         if plan["gate"] and plan["gate"].pop(0):
             raise LifecycleError("not healthy")
 
@@ -765,7 +765,7 @@ def test_a_secret_with_no_env_mapping_reaches_the_stack_only_through_a_template_
             raise LifecycleError("disk full")
         return real[fails](*a, **k)
 
-    def gate(ctx, m):
+    def gate(ctx, m, **_):
         gates.append(1)
         if len(gates) == 1:
             raise LifecycleError("not healthy")
@@ -803,7 +803,7 @@ def test_the_recovery_command_survives_the_cut_a_job_makes_to_its_error(rt, rot,
     # The runner keeps the first 500 characters of "<type>: <message>"; long causes must not push the command out.
     long, gates = "health check failed: " + "the probe got no answer in time; " * 10, []
 
-    def gate(ctx, m):
+    def gate(ctx, m, **_):
         gates.append(1)
         if len(gates) > 1:
             raise LifecycleError(long)
@@ -848,7 +848,7 @@ def test_the_restore_stops_the_app_again_before_its_harvest_hook_runs(rt, synced
         seen.append([c for c in methods(rt) if c.startswith("compose_")][-1:])
         return HookResult(True, "ok")
 
-    def gate(ctx, m):
+    def gate(ctx, m, **_):
         gates.append(1)
         if len(gates) == 1:
             raise LifecycleError("not healthy")
@@ -992,3 +992,17 @@ def test_a_rotation_whose_link_network_is_taken_fails_before_anything_stops(rt, 
     with pytest.raises(LifecycleError, match="did not create it"):
         rotate.rotate_secret(StubCtx(rt), "web", "pw")
     assert "compose_stop" not in methods(rt) and value(rt) == old
+
+
+def test_an_owned_secret_refuses_an_operator_chosen_value(rt, hooks, synced, monkeypatch):
+    """A secret StackHull generates and keeps (``backfill``) is only ever rotated to a generated value."""
+    real = rotate.spec_of
+    monkeypatch.setattr(rotate, "spec_of", lambda m, name: real(m, name).model_copy(update={"backfill": True}))
+    old = value(rt)
+    token = rotate.hold("operator-chosen-value")
+    with pytest.raises(LifecycleError, match="generated and kept by StackHull") as info:
+        rotate.rotate_secret(StubCtx(rt), "web", "pw", token)
+    assert "operator-chosen" not in str(info.value)
+    assert value(rt) == old and hooks == [] and synced == []
+    with pytest.raises(LifecycleError, match="lost"):  # the held value was dropped, not kept for a retry
+        rotate.rotate_secret(StubCtx(rt), "web", "pw", token)

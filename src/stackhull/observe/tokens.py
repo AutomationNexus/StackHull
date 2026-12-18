@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+import threading
+import time
 from dataclasses import dataclass, field
 
 from stackhull.core.db import Database, now_iso
@@ -79,6 +81,7 @@ def mint(db: Database, agent_id: str) -> MintedToken:
             (agent_id, digest(token), created),
         )
         row_id = int(cur.lastrowid)
+    forget_cached()  # the new token authenticates at once
     return MintedToken(id=row_id, agent_id=agent_id, created_at=created, token=token)
 
 
@@ -107,17 +110,58 @@ def revoke(db: Database, token_id: int, *, agent_id: str | None = None) -> bool:
     if agent_id is not None:
         sql += " AND agent_id = ?"
         args.append(agent_id)
-    with db.transaction() as conn:
-        return conn.execute(sql, args).rowcount > 0
+    try:
+        with db.transaction() as conn:
+            return conn.execute(sql, args).rowcount > 0
+    finally:
+        forget_cached()  # after the commit: the next request reads the table again
 
 
 def revoke_agent(db: Database, agent_id: str) -> int:
     """Revoke every live token of ``agent_id`` (the agent was removed); return how many."""
-    with db.transaction() as conn:
-        return conn.execute(
-            "UPDATE observe_agent_tokens SET revoked_at = ? WHERE agent_id = ? AND revoked_at IS NULL",
-            (now_iso(), agent_id),
-        ).rowcount
+    try:
+        with db.transaction() as conn:
+            return conn.execute(
+                "UPDATE observe_agent_tokens SET revoked_at = ? WHERE agent_id = ? AND revoked_at IS NULL",
+                (now_iso(), agent_id),
+            ).rowcount
+    finally:
+        forget_cached()  # after the commit: the next request reads the table again
+
+
+LIVE_TTL_S = 2.0  # how long the ingest reuses one read of the live digests (``cached_live_digests``)
+_clock = time.monotonic
+_cache_lock = threading.Lock()
+_cache: dict[str, tuple[float, list[tuple[str, str]]]] = {}  # database path -> (read at, live digests)
+_generation = 0  # bumped by ``forget_cached``: a read that started before a bump is not cached
+
+
+def forget_cached() -> None:
+    """Drop the ingest's cached read: a mint or revoke in this process counts at the next request."""
+    global _generation
+    with _cache_lock:
+        _cache.clear()
+        _generation += 1
+
+
+def cached_live_digests(db: Database) -> list[tuple[str, str]]:
+    """Return ``live_digests``, read at most once per ``LIVE_TTL_S`` per database (the ingest's pre-auth path).
+
+    A flood of well-formed random tokens then costs a hash and a compare each, not a SQLite read. A mint or
+    revoke through this module clears the cache at once; one made by another process (or straight in the table)
+    counts within ``LIVE_TTL_S``.
+    """
+    key, now = str(getattr(db, "path", id(db))), _clock()
+    with _cache_lock:
+        hit = _cache.get(key)
+        if hit is not None and 0 <= now - hit[0] < LIVE_TTL_S:
+            return hit[1]
+        seen = _generation
+    rows = live_digests(db)
+    with _cache_lock:
+        if _generation == seen:  # a mint or revoke cleared the cache during the read: it may predate that write
+            _cache[key] = (now, rows)
+    return rows
 
 
 def live_digests(db: Database) -> list[tuple[str, str]]:

@@ -13,7 +13,7 @@ from stackhull.api.auth import (
     ADMIN_COOKIE, admin_session, csrf_ok, invalidate_peer_cache, set_peer_source, trusted_peer,
 )
 from stackhull.api.errors import ApiError, ErrorCode
-from stackhull.api.hosts import LOOPBACK_ADDR
+from stackhull.api.hosts import INGEST_LOGS_PATH, INGEST_METRICS_PATH, LOOPBACK_ADDR
 from stackhull.core.localtoken import TOKEN_FILE
 from stackhull.core.logsetup import warn_limited
 from stackhull.core.redaction import redact, register_secret_value
@@ -22,11 +22,14 @@ log = logging.getLogger(__name__)
 
 # (method, path template) pairs that skip auth. The ACME webroot is public too. The SPA mount is
 # not a router route, so it never reaches these dependencies. ``verify`` reads only ``hull_sso``.
+# The observe ingest routes check an agent's bearer token themselves and never read a cookie (no session, no
+# CSRF: ``require_csrf`` only acts for an admin principal, which a public route never sets).
 PUBLIC_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/api/health"), ("GET", "/api/health/ready"), ("GET", "/api/auth/setup"), ("POST", "/api/auth/setup"),
     ("POST", "/api/auth/login"), ("POST", "/api/auth/login/totp"),  # needs the challenge cookie
     ("GET", "/api/auth/verify"),
     ("GET", "/.well-known/acme-challenge/{token}"),
+    ("POST", INGEST_METRICS_PATH), ("POST", INGEST_LOGS_PATH),
 })
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
@@ -108,6 +111,8 @@ def bind_runtime(app: FastAPI, runtime: Any) -> None:
     policy = app.state.host_policy
     policy.refresh(runtime.settings)
     def _on_edge_settings(group: str, changed: list[str], actor: str) -> None:
+        if group == "observe":
+            policy.refresh(runtime.settings)  # observe.ingest_hosts
         if group == "edge":
             policy.refresh(runtime.settings)
             invalidate_peer_cache()  # edge.panel_proxies may have changed: re-read the peers on the next request

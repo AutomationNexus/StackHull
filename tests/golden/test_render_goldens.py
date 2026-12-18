@@ -26,7 +26,7 @@ BUNDLED = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
 INFRA = ("adguard", "wg-easy", "portainer", "chrome", "firefox", "betterdesk", "cortendesk", "rustdesk")  # rendered under the domain exposure with their default binds
 CASES = {
     "heimdall": "heimdall", "better-ccflare": "better-ccflare", "heimdall-adopted": "heimdall",
-    "goldenfix": "goldenfix", "prometheus": "prometheus", "prometheus-domain": "prometheus",
+    "goldenfix": "goldenfix", "prometheus": "prometheus", "prometheus-domain": "prometheus", "prometheus-hub": "prometheus",
     "grafana": "grafana", "loki": "loki", "alloy": "alloy", "homepage": "homepage", "ntfy": "ntfy", "uptime-kuma": "uptime-kuma",
     "pve-exporter": "pve-exporter",
     # WP-267: the exporter sidecar's networks in both VPN states, main unchanged

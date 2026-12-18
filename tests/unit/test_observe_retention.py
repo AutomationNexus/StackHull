@@ -13,7 +13,9 @@ from stackhull.render.files import load_templates, render_files
 
 
 def _installed(app_id: str, name: str) -> str:
-    rendered = render_files(load_templates(app_id), {"app": {"id": app_id}}, lambda n: pytest.fail("no secret"))
+    # only the config file: a sibling template may read a secret (Prometheus' web.yml), this one never does
+    template = {name: load_templates(app_id)[name]}
+    rendered = render_files(template, {"app": {"id": app_id}}, lambda n: pytest.fail("no secret"))
     return rendered[name].decode("utf-8")
 
 

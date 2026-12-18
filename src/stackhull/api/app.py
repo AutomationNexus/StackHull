@@ -53,6 +53,7 @@ from stackhull.api.routers import (
     notifications,
     observe,
     observe_agents,
+    observe_ingest,
     packs,
     registries,
     self_update,
@@ -141,7 +142,7 @@ ROUTERS: tuple[APIRouter, ...] = (
     custom_apps.router, exec_routes.router, self_update.router, vpn.router, forwards.router,
     external_routes.router, dns.router, switches.router, stalwart.router, generation_upgrade.router,
     stacks.router, edge.router, metrics.router,
-    observe.router, observe_agents.router,
+    observe.router, observe_agents.router, observe_ingest.router,
 )
 
 

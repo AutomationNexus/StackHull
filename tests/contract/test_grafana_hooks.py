@@ -32,10 +32,22 @@ def link(env):
 
 def test_a_metrics_store_link_provisions_the_default_prometheus_datasource(env):
     assert link(env)["metrics-store"].status == "ok"
+    password = env.rt.secrets.get("prometheus.web_password").reveal()
     assert env.doc(PROM) == {"apiVersion": 1, "datasources": [{
         "name": "Prometheus", "type": "prometheus", "uid": "hull-prometheus", "access": "proxy",
-        "url": "http://prometheus:9090", "isDefault": True, "editable": False}]}  # fmt: skip
+        "url": "http://prometheus:9090", "isDefault": True, "editable": False,
+        "basicAuth": True, "basicAuthUser": "stackhull", "secureJsonData": {"basicAuthPassword": password}}]}  # fmt: skip
     assert env.file(PROM).read_text(encoding="utf-8").startswith("# Managed by Stackhull")
+    if os.name == "posix":  # it holds a password: the secret file mode
+        assert stat.S_IMODE(env.file(PROM).stat().st_mode) == 0o640  # the container group reads it
+
+
+def test_a_prometheus_without_its_login_yet_gets_a_datasource_without_one(env):
+    """A Prometheus rendered before the login existed asks for none: the datasource sends none (SecretNotFound)."""
+    env.rt.secrets.delete("prometheus.web_password")
+    assert link(env)["metrics-store"].status == "ok"
+    entry = env.doc(PROM)["datasources"][0]
+    assert "basicAuth" not in entry and "secureJsonData" not in entry and entry["uid"] == "hull-prometheus"
 
 
 def test_a_log_store_link_provisions_a_loki_datasource_that_is_not_the_default(env):

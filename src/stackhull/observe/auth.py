@@ -4,7 +4,8 @@
 fails closed: no header, a malformed one, no registered agents, an unknown or revoked token, or a token of an
 agent no longer registered all give None. The presented token is hashed once and compared with
 ``hmac.compare_digest`` against every live digest, with no early exit, so the time taken does not depend on which
-(or whether a) stored digest matches. The table is read on every call: a revoke in any process counts at once.
+(or whether a) stored digest matches. The live digests are read at most once per ``tokens.LIVE_TTL_S`` (2 s): a
+revoke through ``tokens`` counts at once, one made by another process within that time.
 Nothing here logs, raises or returns the presented token.
 """
 
@@ -50,7 +51,7 @@ def resolve(db: Database, header: str | None, known_agents: Iterable[str]) -> st
         return None
     presented = tokens.digest(token).encode("ascii")
     found: str | None = None
-    for stored, agent_id in tokens.live_digests(db):
+    for stored, agent_id in tokens.cached_live_digests(db):
         # every row is compared, matched or not: no early exit
         if hmac.compare_digest(presented, stored.encode("utf-8")) and found is None:
             found = agent_id

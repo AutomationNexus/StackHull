@@ -190,7 +190,10 @@ def _plan(rt: Any) -> tuple[dict[str, bytes], tuple[str, ...]]:
     manager = bridge_endpoint(rt)
     if manager is None:
         raise LifecycleError("the managed network is not set up yet; run `hull setup`")
-    rendered = render_edge(rt.settings, edge_apps(rt), manager, ping_sources=ping_sources(rt))
+    from stackhull.observe import prometheus_login  # it reads the store; the edge sends the login behind the sign-in
+
+    logins = prometheus_login.edge_logins(rt.secrets) if rt.settings.edge.domain else {}
+    rendered = render_edge(rt.settings, edge_apps(rt), manager, ping_sources=ping_sources(rt), logins=logins)
     files = dict(rendered.files)
     for name, fn in sorted(_PROVIDERS.items()):
         for rel, data in fn(rt).items():

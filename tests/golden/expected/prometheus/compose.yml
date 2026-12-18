@@ -10,6 +10,7 @@ services:
   prometheus:
     command:
     - --config.file=/etc/prometheus/prometheus.yml
+    - --web.config.file=/etc/prometheus/web.yml
     - --storage.tsdb.path=/prometheus
     container_name: hull-prometheus
     environment:
@@ -19,7 +20,7 @@ services:
       io.stackhull.app: prometheus
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:123fbf6584badbdb3b50692a6e8d7b45bbf7819ae1f813bdd2a36795f68c2e54
+      io.stackhull.render-hash: sha256:ea19034ec74c083357150f7a06e619d041001cdd66f8604b68002b2865593133
       io.stackhull.rev: '1'
       io.stackhull.service: prometheus
       io.stackhull.tag: v3.16.0

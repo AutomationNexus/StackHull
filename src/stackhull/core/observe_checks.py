@@ -12,6 +12,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from stackhull.observe.prometheus_login import rendered_with_login
 from stackhull.core.checks import CheckContext, CheckResult, register_check
 
 AGENTS_CHECK = "observe.agents"
@@ -21,12 +22,14 @@ LEGACY_CHECK = "observe.legacy"
 PUSH_SECRET = "observe-push-token"  # a spoke's push token (settings.FederationSettings names it too)
 INGEST_APPS = ("prometheus", "loki")
 LEGACY_APP = "pve-exporter"
+RECEIVER_FLAG = "--web.enable-remote-write-receiver"  # render.compose.HUB_COMMAND adds it on a hub
+WEB_CONFIG_FLAG = "--web.config.file="  # Prometheus' login (web.yml), in its app.yml command
 # The hub's push receiver (the ingest routes and Prometheus' remote-write receiver) ships in a later build of 2.0;
 # until then a hub with Prometheus and Loki is told so instead of being reported ready, token and push advice is
 # info only, no push token can be minted (the agents routes refuse it), and the API reports ``receiver_ready``.
 # The single switch: the build that ships the receiver sets it True. Read it as ``observe_checks.RECEIVER_READY`` at
 # call time (never ``from ... import``), so a test can monkeypatch it.
-RECEIVER_READY = False
+RECEIVER_READY = True
 _now = lambda: datetime.now(UTC).timestamp()  # noqa: E731  # a seam for the tests
 
 
@@ -101,9 +104,47 @@ def check_agents(ctx: CheckContext) -> CheckResult | None:
     return CheckResult(AGENTS_CHECK, "ok", f"every expected observe agent is pushing ({len(agents)})", data=data)
 
 
+def _web_config_rendered(ctx: CheckContext) -> bool | None:
+    """Whether the rendered Prometheus starts with its login (``--web.config.file``); None: nothing to judge.
+
+    A Prometheus rendered by a build before the login existed has none, and anything on its network can write to
+    the receiver; its next redeploy generates the login and renders it.
+    """
+    paths = getattr(ctx, "paths", None)
+    return None if paths is None else rendered_with_login(paths)  # unreadable: None, as on a host that is no hub
+
+
+def _receiver_rendered(ctx: CheckContext) -> bool | None:
+    """Whether the hub's rendered Prometheus compose file carries the remote-write receiver flag.
+
+    None when there is no state tree to look in (nothing to judge). The flag is added at render time on a hub
+    only (``render.compose.HUB_COMMAND``), so a host that became a hub after Prometheus was rendered lacks it
+    until a redeploy. Reading the file is cheap and needs no network probe.
+    """
+    paths = getattr(ctx, "paths", None)
+    if paths is None:
+        return None
+    try:
+        text = (paths.stacks / "prometheus" / "compose.yml").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return RECEIVER_FLAG in text
+
+
 def check_ingest(ctx: CheckContext) -> CheckResult | None:
-    """On a hub: warn when Prometheus or Loki is missing, or the push receiver is not available yet."""
-    if _role(ctx) != "hub" or ctx.db is None:
+    """On a hub: warn when Prometheus or Loki is missing, or the push receiver is not available yet.
+
+    On any host: warn when an installed Prometheus was rendered without its login (an upgrade queues the redeploy
+    that adds it; this says so until it ran).
+    """
+    if ctx.db is None:
+        return None
+    if _role(ctx) != "hub":
+        paths = getattr(ctx, "paths", None)
+        if paths is not None and "prometheus" in _installed(ctx) and rendered_with_login(paths) is False:
+            return CheckResult(INGEST_CHECK, "warn", "Prometheus on this host was rendered without its login",
+                               "redeploy it (`hull redeploy prometheus`) so only StackHull can read or write it",
+                               {"login": False})  # fmt: skip
         return None
     absent = [app for app in INGEST_APPS if app not in _installed(ctx)]
     if absent:
@@ -113,6 +154,14 @@ def check_ingest(ctx: CheckContext) -> CheckResult | None:
         return CheckResult(INGEST_CHECK, "warn", "the push receiver is not available in this build yet",
                            "agents cannot push to this hub until a build with the receiver is installed",
                            {"absent": [], "receiver": False})  # fmt: skip
+    if _receiver_rendered(ctx) is False:
+        return CheckResult(INGEST_CHECK, "warn", "Prometheus on this hub was rendered without its remote-write receiver",
+                           "redeploy it (`hull redeploy prometheus`) so pushed metrics can be stored",
+                           {"absent": [], "receiver": False})  # fmt: skip
+    if _web_config_rendered(ctx) is False:
+        return CheckResult(INGEST_CHECK, "warn", "Prometheus on this hub was rendered without its login",
+                           "redeploy it (`hull redeploy prometheus`) so only StackHull can write to it",
+                           {"absent": [], "receiver": True, "login": False})  # fmt: skip
     return CheckResult(INGEST_CHECK, "ok", "this hub stores pushed metrics and logs",
                        data={"absent": [], "receiver": True})  # fmt: skip
 
