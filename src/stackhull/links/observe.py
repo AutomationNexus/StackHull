@@ -535,16 +535,25 @@ def retire_old(ctx: Any, rel: str) -> bool:
     return old != rel and ctx.files.remove("stack", old)
 
 
-def datasource(provider: str, name: str, kind: str, url: str, *, default: bool, retire: bool = False) -> str:
+def datasource(provider: str, name: str, kind: str, url: str, *, default: bool, retire: bool = False,
+               basic_auth: tuple[str, str] | None = None) -> str:
     """Return a provisioned datasource: uid ``<tag>-<provider>``, proxied by Grafana, not editable in the UI.
 
     ``retire`` adds ``deleteDatasources`` for the display name, run before Grafana creates the entries of the
     same file: the pre-rename datasource (same name, old uid) goes and the new one is created in one pass, so a
     migrating host ends with one datasource, not two. The caller passes it only on the sync that removes the
     pre-rename file, so it runs once.
+
+    ``basic_auth`` (user, password) makes Grafana log in to the store (Prometheus' web.yml login): the password
+    goes in ``secureJsonData``, which Grafana encrypts in its database, and the caller writes the file with the
+    secret flag.
     """
-    entry = {"name": name, "type": kind, "uid": naming.grafana_uid(provider), "access": "proxy", "url": url,
-             "isDefault": default, "editable": False}  # fmt: skip
+    entry: dict[str, Any] = {"name": name, "type": kind, "uid": naming.grafana_uid(provider), "access": "proxy",
+                             "url": url, "isDefault": default, "editable": False}  # fmt: skip
+    if basic_auth is not None:
+        user, password = basic_auth
+        credential(password)  # a value a header can carry; the error never names it
+        entry |= {"basicAuth": True, "basicAuthUser": user, "secureJsonData": {"basicAuthPassword": password}}
     data: dict[str, Any] = {"apiVersion": 1, "datasources": [entry]}
     if retire:
         data = {"apiVersion": 1, "deleteDatasources": [{"name": name, "orgId": ORG_ID}], "datasources": [entry]}

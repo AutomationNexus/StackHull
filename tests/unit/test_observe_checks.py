@@ -73,8 +73,9 @@ def test_ingest_needs_prometheus_and_loki_then_says_the_receiver_is_not_here_yet
     stack.mkdir(parents=True, exist_ok=True)
     (stack / "compose.yml").write_text("services:\n  prometheus:\n    command: [--config.file=x]\n", encoding="utf-8")
     assert checks.check_ingest(ctx).status == "warn"  # rendered before this host became a hub
-    (stack / "compose.yml").write_text(f"services:\n  prometheus:\n    command: [{checks.RECEIVER_FLAG}]\n",
-                                       encoding="utf-8")  # fmt: skip
+    (stack / "compose.yml").write_text(
+        f"services:\n  prometheus:\n    command: [{checks.RECEIVER_FLAG}, {checks.WEB_CONFIG_FLAG}web.yml]\n",
+        encoding="utf-8")  # fmt: skip
     assert checks.check_ingest(ctx).status == "ok"
     monkeypatch.setattr(checks, "RECEIVER_READY", False)
     r = checks.check_ingest(_ctx(rt))

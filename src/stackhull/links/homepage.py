@@ -54,7 +54,7 @@ WIDGETS: dict[str, tuple[str, dict[str, str]]] = {
     "prowlarr": ("prowlarr", {"api_key": "key"}),
     "qbittorrent": ("qbittorrent", {"webui_username": "username", "webui_password": "password"}),
     "sabnzbd": ("sabnzbd", {"api_key": "key"}),
-    "prometheus": ("prometheus", {}),
+    "prometheus": ("prometheus", {naming.PROMETHEUS_SECRET: "password"}),  # with ``username`` below
 }
 
 
@@ -75,6 +75,8 @@ def widget(ctx: Any, provider: Any) -> dict[str, Any] | None:
         ctx.progress(f"homepage: {provider.id} has no key stored yet; its tile stays plain")
         return None
     out: dict[str, Any] = {"type": kind, "url": provider.url, **{fields[name]: value for name, value in values.items()}}
+    if kind == "prometheus":  # Prometheus' web.yml login: the user is fixed, the password is the stored secret
+        out["username"] = naming.PROMETHEUS_USER
     if kind == "jellyfin":  # the v2 API the widget talks to
         out["version"] = 2
     return out

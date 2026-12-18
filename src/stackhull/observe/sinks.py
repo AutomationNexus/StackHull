@@ -14,12 +14,15 @@ or a token, so the ingest route can store them as an agent's ``last_error`` as t
 
 from __future__ import annotations
 
+import base64
 import http.client
 import json
 import threading
 import time
 from collections.abc import Callable
 from typing import Any
+
+from stackhull.core import naming
 
 PROMETHEUS = "prometheus"
 LOKI = "loki"
@@ -145,9 +148,23 @@ def _forward(rt: Any, app_id: str, path: str, headers: dict[str, str], body: byt
     raise SinkFailed(f"{app_id} answered {status}")
 
 
+def _metrics_login(rt: Any) -> dict[str, str]:
+    """Return the ``Authorization`` header of Prometheus' web.yml login, or nothing before the login exists.
+
+    Read from the store on every push, so a rotation is followed at once; the value is never logged and never
+    reaches an error (``_forward`` reports a status number or an exception class only).
+    """
+    try:
+        password = rt.secrets.get(f"{PROMETHEUS}.{naming.PROMETHEUS_SECRET}").reveal()
+    except KeyError:  # SecretNotFound: a Prometheus rendered before the login existed asks for none
+        return {}
+    token = base64.b64encode(f"{naming.PROMETHEUS_USER}:{password}".encode()).decode("ascii")
+    return {"Authorization": f"Basic {token}"}
+
+
 def forward_metrics(rt: Any, snappy_body: bytes) -> None:
-    """Send a rewritten, snappy-encoded remote-write 1.0 ``WriteRequest`` to the hub's Prometheus."""
-    _forward(rt, PROMETHEUS, METRICS_PATH, METRICS_HEADERS, snappy_body)
+    """Send a rewritten, snappy-encoded remote-write 1.0 ``WriteRequest`` to the hub's Prometheus, with its login."""
+    _forward(rt, PROMETHEUS, METRICS_PATH, {**METRICS_HEADERS, **_metrics_login(rt)}, snappy_body)
 
 
 def forward_logs(rt: Any, payload: dict[str, Any]) -> None:

@@ -1,0 +1,142 @@
+"""Prometheus' own login: StackHull generates it, renders only its hash for Prometheus, and every client sends it."""
+
+from __future__ import annotations
+
+import base64
+from types import SimpleNamespace
+
+import bcrypt
+import pytest
+import yaml
+
+from stackhull.apps.grafana import hooks as grafana_hooks
+from stackhull.core import naming
+from stackhull.core import observe_checks as checks
+from stackhull.lifecycle import records
+from stackhull.lifecycle.redeploy import _seed_new_secrets
+from stackhull.links import homepage
+from stackhull.links import observe as obs
+from stackhull.observe import retention, sinks
+from stackhull.render.compose import secret_function
+from stackhull.render.files import load_templates, render_files
+from stackhull.render.stack import ensure_derived
+
+SECRET = f"prometheus.{naming.PROMETHEUS_SECRET}"
+
+
+def _render(rt):
+    m = rt.registry.get("prometheus")
+    ensure_derived(m, rt.secrets)
+    resolve = secret_function(m, lambda n: rt.secrets.get(f"prometheus.{n}").reveal())
+    return render_files(load_templates("prometheus"), {"app": {"id": "prometheus"}}, resolve)
+
+
+def test_the_web_config_holds_a_hash_of_the_stored_password_and_never_the_password(cli):
+    rt = cli.build()
+    password = rt.secrets.generate(SECRET, kind="password", owner_app="prometheus").reveal()
+    files = _render(rt)
+    web = files["web.yml"].decode()
+    assert password not in web
+    digest = yaml.safe_load(web)["basic_auth_users"][naming.PROMETHEUS_USER]
+    assert bcrypt.checkpw(password.encode(), digest.encode())
+    # the self-scrape names its password file by path; the file holds the password alone
+    assert files["web.cred"].decode() == password
+    job = yaml.safe_load(files["prometheus.yml"].decode())["scrape_configs"][0]
+    assert job["basic_auth"] == {"username": naming.PROMETHEUS_USER, "password_file": "/etc/prometheus/web.cred"}
+    assert password not in files["prometheus.yml"].decode()
+
+
+def test_the_manifest_starts_prometheus_with_its_login_and_the_probe_expects_the_login_prompt(cli):
+    m = cli.build().registry.get("prometheus")
+    assert "--web.config.file=/etc/prometheus/web.yml" in m.containers["main"].command
+    assert tuple(m.health.http.expect) == (401,)
+    specs = {s.name: s for s in m.secrets}
+    assert specs["web_password"].harvest == "preseed" and specs["web_password_hash"].from_ == "web_password"
+
+
+def test_retention_still_renders_prometheus_yml_alone():
+    assert "time: 30d" in retention.prometheus_config(30)
+
+
+def _capture(monkeypatch, status=204):
+    sent = []
+    monkeypatch.setattr(sinks, "missing", lambda _rt: [])
+    monkeypatch.setattr(sinks, "_resolve", lambda _rt, _app: "http://10.0.0.9:9090")
+    monkeypatch.setattr(sinks, "_send", lambda url, headers, body, timeout: sent.append(headers) or status)
+    sinks.forget_addresses()
+    return sent
+
+
+def test_the_ingest_sink_sends_the_login_and_no_error_carries_it(papi, monkeypatch):
+    rt = papi.rt
+    sent = _capture(monkeypatch)
+    sinks.forward_metrics(rt, b"x")
+    assert "Authorization" not in sent[0]  # a Prometheus rendered before the login asks for none
+    password = rt.secrets.generate(SECRET, kind="password", owner_app="prometheus").reveal()
+    sinks.forward_metrics(rt, b"x")
+    want = base64.b64encode(f"{naming.PROMETHEUS_USER}:{password}".encode()).decode()
+    assert sent[1]["Authorization"] == f"Basic {want}"
+    sent = _capture(monkeypatch, status=401)
+    with pytest.raises(sinks.SinkFailed) as info:
+        sinks.forward_metrics(rt, b"x")
+    assert password not in str(info.value) and want not in str(info.value)
+    assert "Authorization" not in sinks.METRICS_HEADERS  # the shared constant is never changed
+
+
+def _provider(secret=None, pid="prometheus"):
+    def reveal(name):
+        if secret is None or name != naming.PROMETHEUS_SECRET:
+            raise KeyError(name)
+        return SimpleNamespace(reveal=lambda: secret)
+
+    return SimpleNamespace(id=pid, name="Prometheus", port=9090, url="http://prometheus:9090", secret=reveal)
+
+
+def test_the_grafana_datasource_logs_in_with_secure_json_data():
+    assert grafana_hooks._prometheus_login(_provider()) is None
+    assert grafana_hooks._prometheus_login(_provider("pw", pid="other")) is None
+    login = grafana_hooks._prometheus_login(_provider("s3cret-Value"))
+    assert login == (naming.PROMETHEUS_USER, "s3cret-Value")
+    entry = yaml.safe_load(obs.datasource("prometheus", "Prometheus", "prometheus", "http://prometheus:9090",
+                                          default=True, basic_auth=login))["datasources"][0]  # fmt: skip
+    assert entry["basicAuth"] is True and entry["basicAuthUser"] == naming.PROMETHEUS_USER
+    assert entry["secureJsonData"] == {"basicAuthPassword": "s3cret-Value"}
+    with pytest.raises(ValueError) as info:
+        obs.datasource("p", "P", "prometheus", "http://p:9090", default=True, basic_auth=("u", "has space"))
+    assert "has space" not in str(info.value)
+
+
+def test_the_homepage_widget_sends_the_login():
+    ctx = SimpleNamespace(progress=lambda _m: None)
+    w = homepage.widget(ctx, _provider("pw-1"))
+    assert w == {"type": "prometheus", "url": "http://prometheus:9090", "password": "pw-1",
+                 "username": naming.PROMETHEUS_USER}  # fmt: skip
+
+
+def test_a_redeploy_of_an_install_that_predates_the_login_generates_it(cli):
+    rt = cli.build()
+    logs = []
+    ctx = SimpleNamespace(runtime=rt, step=lambda _s: None, log=logs.append)
+    assert not rt.secrets.exists(SECRET)
+    _seed_new_secrets(ctx, "prometheus")
+    password = rt.secrets.get(SECRET).reveal()
+    assert password and all(password not in line for line in logs)
+    _seed_new_secrets(ctx, "prometheus")  # a stored value is never replaced
+    assert rt.secrets.get(SECRET).reveal() == password
+
+
+def test_doctor_warns_when_the_hub_prometheus_was_rendered_without_its_login(cli):
+    rt = cli.build()
+    rt.store.update("federation", {"role": "hub"}, actor="operator")
+    for app in ("prometheus", "loki"):
+        records.upsert_app(rt.db, app, options={}, exposure="internal", auth_mode="sso")
+        records.mark_installed(rt.db, app, 1)
+    stack = rt.paths.stacks / "prometheus"
+    stack.mkdir(parents=True, exist_ok=True)
+    ctx = SimpleNamespace(settings=rt.settings, db=rt.db, secrets=rt.secrets, paths=rt.paths)
+    (stack / "compose.yml").write_text(f"command: [{checks.RECEIVER_FLAG}]\n", encoding="utf-8")
+    r = checks.check_ingest(ctx)
+    assert r.status == "warn" and r.data["login"] is False and "hull redeploy prometheus" in r.hint
+    (stack / "compose.yml").write_text(
+        f"command: [{checks.RECEIVER_FLAG}, {checks.WEB_CONFIG_FLAG}/etc/prometheus/web.yml]\n", encoding="utf-8")
+    assert checks.check_ingest(ctx).status == "ok"

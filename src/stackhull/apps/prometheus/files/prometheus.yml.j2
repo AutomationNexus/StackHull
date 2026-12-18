@@ -9,6 +9,10 @@ storage:
       time: 15d
 scrape_configs:
   - job_name: prometheus
+    # its own listener asks for the login of web.yml; web.cred is the password, in the secret file mode
+    basic_auth:
+      username: stackhull
+      password_file: /etc/prometheus/web.cred
     static_configs:
       - targets: ["localhost:9090"]
         labels:

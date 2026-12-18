@@ -951,6 +951,29 @@ def _up_with_links(ctx: JobContext, m: AppManifest, app_id: str, plan: Any) -> N
         _compose(ctx, "up", rt.docker.compose_up, app_id, lambda text: alloc.explain_up_failure(text, plan))
 
 
+def _seed_new_secrets(ctx: JobContext, app_id: str) -> None:
+    """Generate a ``preseed`` secret an installed app's manifest gained since its install (an upgrade added it).
+
+    The render reads every declared secret, so without it the redeploy would fail on a value no one can supply
+    (StackHull owns it). A new value is then pushed to the app's consumers by a forced link sync, as a rotation is.
+    Only a missing value is made: a stored one is never replaced here.
+    """
+    rt = ctx.runtime
+    if not any(s.harvest == "preseed" and not rt.secrets.exists(f"{app_id}.{s.name}")
+               for s in rt.registry.get(app_id).secrets):  # fmt: skip
+        return
+    from stackhull.lifecycle.install import _seed_secrets  # install imports this module
+
+    ctx.step(f"secrets ({app_id})")
+    _seed_secrets(ctx, app_id)
+    from stackhull.links import reconcile  # the link layer imports the lifecycle
+
+    try:
+        reconcile.on_secret_rotated(rt, app_id)
+    except Exception as exc:  # the nightly link sync repairs it; the redeploy itself goes on
+        ctx.log(f"{app_id}: the link sync for its new secret was not queued ({type(exc).__name__})")
+
+
 def redeploy_app(
     ctx: JobContext, app_id: str, *, installing: bool = False, timeout: float | None = None,
     attach_cert: bool = False, pre_up: Callable[[JobContext], None] | None = None,
@@ -1003,6 +1026,8 @@ def redeploy_app(
         if pinned:
             clear_generation(rt.db, app_id)
         raise
+    if not installing:
+        _seed_new_secrets(ctx, app_id)
     # no per-app endpoint any more: shared_vpn.reconcile re-resolves the tunnel's before its render
     active = records.active_deployment(rt.db, app_id)
     stack = rt.paths.stacks / app_id

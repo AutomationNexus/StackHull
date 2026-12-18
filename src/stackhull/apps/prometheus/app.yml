@@ -25,8 +25,11 @@ containers:
     # The remote-write receiver is not listed here: the compose render adds --web.enable-remote-write-receiver
     # only on a federation hub (render.compose.HUB_COMMAND), where the observe ingest forwards each push over
     # hull-observe after authenticating and relabelling it. The edge never routes /api/v1/write from the domain.
+    # --web.config.file: web.yml holds only the bcrypt hash of web_password, so every request to the listener
+    # (the UI, the query API, the receiver, /metrics, /-/ready) needs the StackHull-owned basic-auth login
     command:
       - --config.file=/etc/prometheus/prometheus.yml
+      - --web.config.file=/etc/prometheus/web.yml
       - --storage.tsdb.path=/prometheus
     mounts:
       - { kind: config, subpath: data, target: /prometheus }
@@ -35,7 +38,16 @@ containers:
 # no login of its own: defaults to the domain behind the StackHull sign-in, or internal on request; never a LAN port
 exposure: { default: domain, allowed: [internal, domain] }
 auth: { default: sso, allowed: [sso] }
-health: { http: { container: main, port: 9090, path: /-/ready, expect: [200] }, timeout: 120 }
+# The probe sends no credential, and Prometheus asks every request for its login (web.yml), /-/ready included:
+# a 401 there says the listener is up with its login on. A Prometheus that answered 200 would have no login.
+health: { http: { container: main, port: 9090, path: /-/ready, expect: [401] }, timeout: 120 }
+secrets:
+  # the password of the basic-auth login (user stackhull) every StackHull client sends: Grafana's datasource,
+  # Homepage's widget, the hub's push ingest and Prometheus' own self-scrape (web.cred, the secret file mode).
+  # Generated at install, or at the first redeploy of an install that predates it; rotating it re-renders
+  # web.yml and re-syncs the linked apps.
+  - { name: web_password, kind: password, harvest: preseed, label: Prometheus login (used by StackHull) }
+  - { name: web_password_hash, kind: derived, from: web_password, algo: bcrypt }
 provides:
   - { capability: metrics-store, port: 9090, path: / }
 consumes:

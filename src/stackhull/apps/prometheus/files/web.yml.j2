@@ -1,0 +1,4 @@
+{#- Prometheus' web config (--web.config.file): the bcrypt hash of web_password only, never the password. -#}
+# Managed by Stackhull: edits are overwritten. Every request to Prometheus needs this login.
+basic_auth_users:
+  stackhull: "{{ secret('web_password_hash') }}"
