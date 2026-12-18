@@ -839,6 +839,7 @@ def _prepare(ctx: JobContext, m: AppManifest, app: records.AppRecord,
     rt, s = ctx.runtime, ctx.runtime.settings
     if m.group == "custom" and (open_ := custom.unconfirmed(rt, m.id)):  # roots move; an edit voids the confirmation
         raise LifecycleError(f"{m.id}: unconfirmed guardrails ({', '.join(g.id for g in open_)}): re-save it to confirm")
+    _seed_new_secrets(ctx, m)  # every render path: redeploy, update, create_only/create_stopped, rotation, cutover
     write_docker_config(s, rt.secrets, rt.paths)
     refs: dict[str, Any] = {}
     adopted_v1 = adopted_v1 or (active is not None and adopted(active.image_refs))
@@ -951,7 +952,7 @@ def _up_with_links(ctx: JobContext, m: AppManifest, app_id: str, plan: Any) -> N
         _compose(ctx, "up", rt.docker.compose_up, app_id, lambda text: alloc.explain_up_failure(text, plan))
 
 
-def _seed_new_secrets(ctx: JobContext, app_id: str) -> None:
+def _seed_new_secrets(ctx: JobContext, m: AppManifest) -> None:
     """Generate a ``backfill`` secret an installed app's manifest gained since its install (an upgrade added it).
 
     The render reads every declared secret, so without it the redeploy would fail on a value no one can supply
@@ -960,9 +961,12 @@ def _seed_new_secrets(ctx: JobContext, app_id: str) -> None:
     ``derived`` one is computed by the render from its source. A new value is then pushed to the app's consumers by
     a forced link sync, as a rotation is, and the edge is re-rendered for a login it sends. Only a missing value is
     made: a stored one is never replaced here.
+
+    Called by ``_prepare``, the render step every path shares, with the manifest that path renders (``m``: the
+    update's new generation, not the registry's current one).
     """
-    rt = ctx.runtime
-    missing = [s for s in rt.registry.get(app_id).secrets
+    rt, app_id = ctx.runtime, m.id
+    missing = [s for s in m.secrets
                if s.backfill and s.harvest == "preseed" and not rt.secrets.exists(f"{app_id}.{s.name}")]  # fmt: skip
     if not missing:
         return
@@ -1034,8 +1038,6 @@ def redeploy_app(
         if pinned:
             clear_generation(rt.db, app_id)
         raise
-    if not installing:
-        _seed_new_secrets(ctx, app_id)
     # no per-app endpoint any more: shared_vpn.reconcile re-resolves the tunnel's before its render
     active = records.active_deployment(rt.db, app_id)
     stack = rt.paths.stacks / app_id

@@ -124,10 +124,10 @@ def test_a_redeploy_of_an_install_that_predates_the_login_generates_it(cli):
     runtime = SimpleNamespace(registry=BUNDLED, secrets=rt.secrets, db=rt.db)
     ctx = SimpleNamespace(runtime=runtime, step=lambda _s: None, log=logs.append)
     assert not rt.secrets.exists(SECRET)
-    _seed_new_secrets(ctx, "prometheus")
+    _seed_new_secrets(ctx, BUNDLED.get("prometheus"))
     password = rt.secrets.get(SECRET).reveal()
     assert password and all(password not in line for line in logs)
-    _seed_new_secrets(ctx, "prometheus")  # a stored value is never replaced
+    _seed_new_secrets(ctx, BUNDLED.get("prometheus"))  # a stored value is never replaced
     assert rt.secrets.get(SECRET).reveal() == password
 
 
@@ -138,8 +138,49 @@ def test_a_redeploy_back_fills_only_secrets_the_manifest_marks_backfill(cli):
                and any(s.harvest == "preseed" and not s.backfill for s in m.secrets))  # fmt: skip
     runtime = SimpleNamespace(registry=BUNDLED, secrets=rt.secrets, db=rt.db)
     ctx = SimpleNamespace(runtime=runtime, step=lambda _s: None, log=lambda _l: None)
-    _seed_new_secrets(ctx, app.id)
+    _seed_new_secrets(ctx, app)
     assert not [s.name for s in app.secrets if rt.secrets.exists(f"{app.id}.{s.name}")]
+
+
+def test_the_seed_uses_the_manifest_being_rendered_not_the_registry_one(cli, monkeypatch):
+    """An update renders the new generation: a back-fill secret only it declares is generated."""
+    from stackhull.apps.manifest import SecretSpec
+
+    rt = cli.build()
+    base = BUNDLED.get("prometheus")
+    extra = SecretSpec.model_validate({"name": "extra_key", "kind": "password", "harvest": "preseed", "backfill": True})
+    m = base.model_copy(update={"secrets": (*base.secrets, extra)})
+    runtime = SimpleNamespace(registry=BUNDLED, secrets=rt.secrets, db=rt.db)
+    monkeypatch.setattr(prometheus_login, "request_edge", lambda _rt: None)
+    _seed_new_secrets(SimpleNamespace(runtime=runtime, step=lambda _s: None, log=lambda _l: None), m)
+    assert rt.secrets.exists("prometheus.extra_key") and rt.secrets.exists(SECRET)
+
+
+def test_the_shared_render_step_seeds_with_its_own_manifest(monkeypatch):
+    """``_prepare`` is the step redeploy, update, create_only/create_stopped, rotation and cutover all render through."""
+    import inspect
+
+    from stackhull.lifecycle import redeploy
+    from stackhull.updates import apply
+
+    seen = []
+
+    class Stop(Exception):
+        pass
+
+    def seed(_ctx, m):
+        seen.append(m)
+        raise Stop
+
+    monkeypatch.setattr(redeploy, "_seed_new_secrets", seed)
+    m = BUNDLED.get("prometheus").model_copy()
+    ctx = SimpleNamespace(runtime=SimpleNamespace(settings=None, registry=BUNDLED))
+    with pytest.raises(Stop):
+        redeploy._prepare(ctx, m, SimpleNamespace(options={}), None, SimpleNamespace(attachments=()))
+    assert seen == [m] and seen[0] is m
+    for fn in (redeploy.redeploy_app, redeploy.create_stopped, apply):
+        assert "_prepare(" in inspect.getsource(fn)
+    assert "_seed_new_secrets" not in inspect.getsource(redeploy.redeploy_app)  # once, in the shared step
 
 
 @pytest.mark.parametrize("spec", [
