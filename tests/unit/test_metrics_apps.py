@@ -119,3 +119,52 @@ def test_label_values_are_escaped(api):
     assert_valid(body)
     assert 'hull_app_up{app="we\\"ird\\\\app\\nx"} 1' in body
     assert metrics_router.escape_label('a"b\\c\nd') == 'a\\"b\\\\c\\nd'
+
+
+# -- receipt series (hub only) ----------------------------------------------------------------------------------
+
+AGENTS = [
+    {"id": "pve-a", "name": "Proxmox A", "kind": "node", "site": "home"},
+    {"id": "branch", "name": "Branch", "kind": "site", "site": "branch", "expected": False},
+]
+
+
+def _hub(api):
+    api.rt.store.update("federation", {"role": "hub"}, actor="operator")
+    api.rt.store.update("observe", {"agents": AGENTS}, actor="operator")
+
+
+def test_a_hub_exports_expected_and_last_push_per_agent(api):
+    from stackhull.observe import state
+
+    _hub(api)
+    state.flush(api.rt.db, [state.Push("pve-a", "2027-01-15T08:00:00Z", 10, 100)])
+    body = _body(api)
+    assert_valid(body)
+    assert 'hull_observe_agent_expected{agent="pve-a",site="home",kind="node"} 1' in body
+    assert 'hull_observe_agent_expected{agent="branch",site="branch",kind="site"} 0' in body
+    ts = int(state.get(api.rt.db, "pve-a").last_push_ts)
+    assert f'hull_observe_agent_last_push_timestamp_seconds{{agent="pve-a",site="home",kind="node"}} {ts}' in body
+    assert 'hull_observe_agent_last_push_timestamp_seconds{agent="branch",site="branch",kind="site"} 0' in body
+
+
+def test_no_receipt_series_off_a_hub(api):
+    api.rt.store.update("observe", {"agents": AGENTS}, actor="operator")
+    body = _body(api)
+    assert "hull_observe_agent_" not in body
+
+
+def test_the_flush_schedule_writes_kept_receipts_without_a_new_push(api, monkeypatch):
+    from stackhull.api.routers import observe_ingest
+    from stackhull.observe import state
+
+    _hub(api)
+    monkeypatch.setattr(observe_ingest, "_flushed_at", 1e18)  # the last write was "just now": the push is kept
+    observe_ingest._receipt(api.rt, state.Push("pve-a", "2027-01-15T08:00:00Z", 1, 1))
+    assert state.get(api.rt.db, "pve-a") is None
+    observe_ingest._flush_due(api.rt)
+    assert state.get(api.rt.db, "pve-a").last_push_at == "2027-01-15T08:00:00Z"
+    registered = {}
+    observe_ingest.register_schedule(type("S", (), {"register": lambda self, n, t, a: registered.update({n: (t, a)})})())
+    trigger, action = registered[observe_ingest.FLUSH_KIND]
+    assert trigger.seconds == 30 and action is observe_ingest._flush_due

@@ -74,7 +74,8 @@ RW_VERSION = "0.1.0"
 RW_PROTO = "prometheus.WriteRequest"  # the only proto= a remote-write 1.0 content type may name
 MAX_BODY = DEFAULT_LIMITS.max_compressed_bytes
 BODY_DEADLINE_S = 60.0  # the whole body must arrive within this
-FLUSH_EVERY_S = 30.0  # receipts are written at most this often
+FLUSH_EVERY_S = 30.0  # receipts are written at most this often (and by the schedule at least this often)
+FLUSH_KIND = "observe.receipts_flush"
 ERROR_EVERY_S = 30.0  # an agent's last_error is written at most this often
 _slots = threading.BoundedSemaphore(CONCURRENCY)
 _lock = threading.Lock()  # guards the five below
@@ -138,6 +139,21 @@ def _receipt(rt: Any, push: state.Push) -> None:
             for p in batch:
                 _receipts.setdefault(p.agent_id, p)
         warn_limited(log, "ingest:receipts", "could not record observe push receipts: %s", type(exc).__name__)
+
+
+def _flush_due(rt: Any) -> None:
+    """Write kept receipts even when no further push arrives (the ``observe.receipts_flush`` schedule); never raise."""
+    try:
+        flush_receipts(rt)
+    except Exception as exc:  # the next run, or the next push, writes them
+        warn_limited(log, "ingest:receipts", "could not record observe push receipts: %s", type(exc).__name__)
+
+
+def register_schedule(scheduler: Any) -> None:
+    """Write kept receipts every ``FLUSH_EVERY_S`` inline (no job row), so a silent agent's last push is on record."""
+    from stackhull.core.scheduler import Interval
+
+    scheduler.register(FLUSH_KIND, Interval(int(FLUSH_EVERY_S)), _flush_due)
 
 
 def flush_receipts(rt: Any) -> int:

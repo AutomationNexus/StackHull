@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from stackhull.api.deps import bind_runtime
 from stackhull.apps import fixtures
 from stackhull.api.listeners import BridgeSupervisor
+from stackhull.api.routers import observe_ingest
 from stackhull.certs import adguard_dot
 from stackhull.certs import jobs as cert_jobs
 from stackhull.certs import swap as cert_swap
@@ -104,6 +105,7 @@ SCHEDULES: list[Callable[[Scheduler], None]] = [
     links_restart_watch.register_schedule,  # links.restart_watch: inline crash-restart watch, queues links.sync
     docker_watch.register_schedule,  # docker.watch: the 60 s daemon check behind the docker_unreachable notification
     observe_sync.register_schedule,  # observe.sync_retry: inline, queues a links sync a skipped observe section asked for
+    observe_ingest.register_schedule,  # observe.receipts_flush: inline, a silent agent's last receipt reaches the table
 ]
 
 
@@ -159,6 +161,10 @@ def _stop(app: FastAPI, scheduler: Scheduler | None) -> None:
         sampler.stop()
     if rt is None:
         return
+    try:
+        observe_ingest.flush_receipts(rt)  # receipts kept since the last write are not lost with the process
+    except Exception as exc:
+        log.warning("observe receipts were not written at shutdown (%s)", type(exc).__name__)
     rt.runner.stop(timeout=20)
     if app.state.owns_runtime:
         rt.db.close()

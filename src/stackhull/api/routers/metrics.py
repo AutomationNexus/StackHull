@@ -141,6 +141,33 @@ def _app_families(rt: Any) -> list[list[str]]:
     return [_family(naming.metric(name), text, samples, kind) for name, text, samples, kind in specs if samples]
 
 
+def _receipt_families(rt: Any) -> list[list[str]]:
+    """On a hub: whether each registered agent is expected to push, and when the hub last accepted one of its pushes.
+
+    The time is the hub's own receipt clock (``observe_agent_state``, written about every 30 s); 0 means the agent
+    never pushed, so ``time() - last_push > agent_silent_s`` also fires for an agent that never did. Any other role
+    exports neither family. A failed read omits both rather than claiming every agent silent.
+    """
+    if getattr(rt.settings.federation, "role", None) != "hub":
+        return []
+    from stackhull.observe import fleet  # lazy: the observe package imports the lifecycle
+
+    try:
+        expected, last = fleet.receipt_samples(rt)
+    except Exception as exc:
+        warn_limited(log, "metrics:receipts", "the observe agent receipts could not be read: %s", type(exc).__name__)
+        return []
+    if not expected:
+        return []
+    return [
+        _family(naming.metric("observe_agent_expected"), "1 when the agent is expected to push (alerted on), else 0.",
+                expected),  # fmt: skip
+        _family(naming.metric("observe_agent_last_push_timestamp_seconds"),
+                "Unix time the hub last accepted a push from the agent, by the hub's clock; 0 when it never pushed.",
+                last),  # fmt: skip
+    ]
+
+
 def _installed_ids(db: Any) -> list[str]:
     from stackhull.lifecycle.records import installed_apps
 
@@ -194,6 +221,7 @@ def render(request: Request, rt: Any) -> str:
                             "Installed apps not fully running: stopped, partial or failing a healthcheck.",
                             [({}, sick)]))  # fmt: skip
     fams += _app_families(rt)
+    fams += _receipt_families(rt)
     return "\n".join(line for fam in fams for line in fam) + "\n"
 
 

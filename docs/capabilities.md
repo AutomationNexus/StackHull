@@ -444,6 +444,7 @@ Built-in schedules (the update-check interval and the backup time are editable i
 | `adguard.dot_reconcile` | every 15 min | AdGuard DNS-over-TLS certificate |
 | `mounts.reconcile` | every 3 min | Mount sweep |
 | `system.stats_sample` | every 60 s | Host and container statistics |
+| `observe.receipts_flush` | every 30 s | Hub: writes the push receipts kept since the last write, so a silent agent's last push is on record |
 
 `hull schedule list` shows the resolved times; `hull schedule run <job>` runs one now.
 
