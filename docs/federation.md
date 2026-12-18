@@ -38,9 +38,10 @@ site, so a site behind NAT, a VPN or a firewall needs no inbound rule.
    hull federation status
    ```
 
-   Then store the token the hub minted as the secret `observe-push-token` on the spoke. It is entered from the
-   command line only: the panel and the setup wizard show whether it is stored, and never take or show the
-   value. `hull federation status` prints what is still missing.
+   Then store the token the hub minted on the spoke with `hull federation push-token set` (it prompts, or
+   reads `--stdin`). It is entered from the command line only: the panel and the setup wizard show whether it
+   is stored, and never take or show the value. `hull federation push-token clear` removes it.
+   `hull federation status` prints what is still missing.
 
 3. On the hub, `hull observe agent list` shows the site as `waiting` until its first push, then `ok`.
 
@@ -75,7 +76,7 @@ A push token is minted on the hub, for one agent, and shown **once**.
 1. `hull observe agent token mint <id>` (or **Mint token** on the panel's Observe page, which asks for your
    password) creates the token. The hub keeps only its SHA-256 digest; nothing can show it again.
 2. The token reaches the sender by a path you choose: piped over SSH into a root-only file for a Proxmox
-   host (see [Observe agents](observe-agents.md)), or stored as `observe-push-token` on a spoke.
+   host (see [Observe agents](observe-agents.md)), or stored on a spoke with `hull federation push-token set`.
 3. Rotate by minting a second token, switching the sender over, then revoking the old one:
    `hull observe agent token revoke <id> <token-id>`. Tokens overlap while both are live, and a revoked token
    stops working on the next request.

@@ -93,8 +93,8 @@ the scrape, the rule has no data and stays quiet.
 A StackHull site pushes with its own Alloy app; no package is installed by hand.
 
 1. On the hub, `hull observe agent add node-b --kind site ...` and `hull observe agent token mint node-b`.
-2. On the site, `hull federation role spoke --hub-url https://ingest.example.com`, then store the token as the
-   secret `observe-push-token` (CLI only; the panel shows whether it is stored). `hull federation status` says
+2. On the site, `hull federation role spoke --hub-url https://ingest.example.com`, then store the token with
+   `hull federation push-token set` (CLI only; the panel shows whether it is stored). `hull federation status` says
    what is missing.
 3. The site keeps logging to its own Loki and also pushes a second copy to the hub, unless
    `federation.push_logs` is off.

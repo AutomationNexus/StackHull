@@ -48,8 +48,9 @@ Observe is now push-based. Grafana Alloy agents on each Proxmox host and each St
   and stored target and federation credentials, and restarts Prometheus once. A node-exporter target that cannot
   be folded into an agent is reported by `hull doctor` (`observe.legacy`). Mint a token for each agent
   (`hull observe agent token mint <id>`) and install the pushing side.
-- **Spoke token.** A spoke stores the token its hub minted as the secret `observe-push-token`. It is entered by
-  the CLI only; the setup wizard shows only whether it is stored.
+- **Spoke token.** A spoke stores the token its hub minted with `hull federation push-token set` (CLI only; the
+  panel and setup wizard show only whether it is stored). Changing the federation settings or the push token
+  from the panel now asks for your password again.
 - **Grafana notification policy.** StackHull now owns Grafana's whole notification policy tree and replaces
   your edits to it; set up routing through the notification channels instead. The ntfy topic changes with it, so
   check which topic you are subscribed to under Settings, Notifications.
@@ -60,11 +61,8 @@ Observe is now push-based. Grafana Alloy agents on each Proxmox host and each St
 - **Logins.** Prometheus and Loki now require logins. StackHull's own clients are configured automatically; any
   client of your own must use the login (`hull credentials reveal`).
 - **Pinned Alloy.** Install the same Alloy version on each Proxmox host that the bundled Alloy app uses.
-- **Rolling back to 1.10.x (manual step).** Before rolling back, remove `loki.yml` and `prometheus.yml` from
-  `/var/lib/stackhull/stacks/<app>/.hook-files` (for Loki and for Prometheus), and redeploy Loki and Prometheus
-  after the rollback. The database schema is forward-only, so restore a backup or snapshot taken before the
-  upgrade.
-- **Known caveat.** A Loki password rotation can drop a few seconds of logs.
+- **Rolling back to 1.10.x.** The database schema is forward-only, so restore a backup or snapshot taken
+  before the upgrade.
 
 ## [1.10.1] - 2026-12-17
 

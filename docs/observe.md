@@ -15,7 +15,7 @@ alerts go. To add a host, see [Observe agents](observe-agents.md); for several s
 
 Change them with `observe.retention_metrics_days` and `observe.retention_logs_days` (`hull settings show
 observe`). StackHull writes Prometheus' and Loki's own settings from them and restarts the app only when the
-value changed. A Loki password rotation can drop a few seconds of logs while Loki restarts.
+value changed.
 
 Prometheus has a basic-auth login and Loki sits behind a login gateway. StackHull generates both passwords,
 configures every client with them (Grafana, Alloy, the ingest receiver, health checks) and, behind the StackHull
