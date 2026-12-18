@@ -151,3 +151,23 @@ def test_a_display_name_sender_gives_from_name_and_the_bare_address(sender, name
 def test_implicit_tls_off_port_465_says_how_to_fix_it():
     with pytest.raises(ValueError, match="port 465 or STARTTLS"):
         smtp(security="tls", port=587)
+
+
+SINK_URL = "http://ntfy.hull-observe:80/hull-grafana?template=grafana"
+
+
+def test_the_linked_sink_becomes_our_own_contact_point_with_its_url_and_token():
+    sink = obs.Ntfy.from_sink(obs.contact_point("ntfy", "StackHull ntfy sink", SINK_URL, scheme="Bearer",
+                                                credentials="tk_" + "s" * 29))  # fmt: skip
+    data = yaml.safe_load(obs.notify_policy(sink, None))
+    (point,) = data["contactPoints"]
+    (receiver,) = point["receivers"]
+    assert receiver["uid"] == obs.NTFY_UID and receiver["settings"]["url"] == SINK_URL
+    assert receiver["settings"]["authorization_scheme"] == "Bearer"
+    assert "hull-ntfy" not in str(data["policies"])  # the tree never names the link's contact point
+
+
+@pytest.mark.parametrize("raw", [None, b"", b"::", obs.contact_point_delete("ntfy"), b"contactPoints: []",
+                                 b"contactPoints: [{receivers: [{type: webhook, settings: {url: 'http://n/t?$HOME'}}]}]"])
+def test_a_sink_file_without_one_webhook_gives_no_target(raw):
+    assert obs.Ntfy.from_sink(raw) is None

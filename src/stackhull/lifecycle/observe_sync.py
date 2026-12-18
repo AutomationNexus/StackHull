@@ -299,6 +299,7 @@ def notify_targets(rt: Any, skipped: dict[str, str] | None = None) -> tuple[Any,
             cfg = ch.config
             if ch.kind == "ntfy":
                 found["ntfy"] = obs.Ntfy(cfg.get("server") or "", sec["topic"], sec.get("token"))
+                found["ntfy"].channel_id = ch.id
             else:
                 found["smtp"] = obs.Smtp(cfg.get("host"), cfg.get("port"), cfg.get("security", "starttls"),
                                          cfg.get("username"), cfg.get("from"), cfg.get("to"), sec.get("password"))
@@ -372,6 +373,27 @@ def _sync_reset(rt: Any, ctx: Any, state: dict[str, Any]) -> bool:
     return wrote
 
 
+POLICY_ACTION = "notify.grafana_policy"  # the activity row of the first provisioned tree (it replaced Grafana's)
+
+
+def _ntfy_target(rt: Any, ctx: Any, ntfy: Any) -> Any:
+    """Prefer the linked in-network ntfy sink over ``ntfy-local``, the bundled ntfy reached through its domain.
+
+    The sink is what 1.10 alerted through (topic ``hull-grafana``, no hairpin through the edge). It stands in for an
+    enabled ``ntfy-local`` row, or for no ntfy channel when there is no such row; a disabled ``ntfy-local`` mutes it,
+    and an operator's own ntfy channel wins over it.
+    """
+    from stackhull.notify import channels, managed
+
+    if ntfy is not None and ntfy.channel_id != managed.CHANNEL:
+        return ntfy
+    local = channels.get(rt.db, managed.CHANNEL)
+    if local is not None and not local.enabled:
+        return ntfy
+    sink = obs.Ntfy.from_sink(ctx.files.read("stack", obs.contact_point_file("ntfy")))
+    return sink if sink is not None else ntfy
+
+
 def _first_smtp_id(rt: Any) -> str:
     from stackhull.notify import channels
 
@@ -430,6 +452,7 @@ def sync_notify(rt: Any, ctx: Any) -> bool:
         skipped.setdefault(_first_smtp_id(rt), "Grafana was rendered before its SMTP settings: redeploy Grafana")
         smtp = None
     _note_skips(rt, state, skipped)
+    ntfy = _ntfy_target(rt, ctx, ntfy)
     password = smtp.password if smtp is not None else None
     if password is not None:
         changed = ctx.files.write("stack", obs.SMTP_PASSWORD_FILE, password, secret=True) or changed
@@ -438,7 +461,14 @@ def sync_notify(rt: Any, ctx: Any) -> bool:
     if password is None:
         changed = ctx.files.remove("stack", obs.SMTP_PASSWORD_FILE) or changed
     if ntfy is not None or smtp is not None:
-        changed = ctx.files.write("stack", obs.NOTIFY_FILE, obs.notify_policy(ntfy, smtp), secret=True) or changed
+        first = ctx.files.read("stack", obs.NOTIFY_FILE) is None
+        if ctx.files.write("stack", obs.NOTIFY_FILE, obs.notify_policy(ntfy, smtp), secret=True):
+            changed = True
+            if first:  # Grafana's own tree (an operator's routes, too) is replaced and read-only from now on
+                from stackhull.core import activity
+
+                activity.record(rt.db, actor="system", action=POLICY_ACTION, target=GRAFANA_APP,
+                                detail={"receivers": [k for k, v in (("ntfy", ntfy), ("email", smtp)) if v]})  # fmt: skip
         state.pop("reset", None)
     else:
         changed = _sync_reset(rt, ctx, state) or changed

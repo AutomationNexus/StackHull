@@ -214,3 +214,31 @@ def test_a_channel_grafana_cannot_use_is_skipped_and_said_once(env, caplog):
     assert len(rows) == 1 and "port 465 or STARTTLS" in rows[0].detail["reason"]
     assert SMTP_PASSWORD not in str(rows[0].detail) and SMTP_PASSWORD not in caplog.text
     assert not env.stack("grafana", obs.NOTIFY_FILE).exists()
+
+
+def _sink(env) -> None:
+    path = env.stack("grafana", obs.contact_point_file("ntfy"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(obs.contact_point("ntfy", "StackHull ntfy", "http://ntfy:80/hull-grafana?template=grafana",
+                                      scheme="Bearer", credentials="tk_" + "s" * 29), encoding="utf-8")  # fmt: skip
+
+
+def test_a_linked_sink_alerts_without_any_channel_and_the_first_tree_is_said(env):
+    _ship_ini(env)
+    _sink(env)
+    sync(env.ctx())
+    sync(env.ctx())
+    data = yaml.safe_load(env.stack("grafana", obs.NOTIFY_FILE).read_text(encoding="utf-8"))
+    (receiver,) = data["contactPoints"][0]["receivers"]
+    assert receiver["settings"]["url"].startswith("http://ntfy:80/hull-grafana")
+    rows = activity.list_recent(env.rt.db, 20, action=observe_sync.POLICY_ACTION)
+    assert [r.detail for r in rows] == [{"receivers": ["ntfy"]}]
+
+
+def test_an_operators_own_ntfy_channel_wins_over_the_sink(env):
+    _ship_ini(env)
+    _sink(env)
+    _channel(env, "ntfy")
+    sync(env.ctx())
+    data = yaml.safe_load(env.stack("grafana", obs.NOTIFY_FILE).read_text(encoding="utf-8"))
+    assert data["contactPoints"][0]["receivers"][0]["settings"]["url"].startswith("https://ntfy.example.com/")

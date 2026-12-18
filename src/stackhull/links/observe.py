@@ -714,13 +714,44 @@ class Ntfy:
         if token is not None and (_CREDENTIAL.fullmatch(token) is None or "$" in token
                                   or not server.startswith("https://")):  # fmt: skip
             raise ValueError("an ntfy token needs https and a header-safe value")
-        self.url, self.token = f"{server}/{topic}?{CONTACT_QUERY}", token
+        self.url, self.token, self.scheme = f"{server}/{topic}?{CONTACT_QUERY}", token, "Bearer"
+        self.channel_id: str | None = None  # the notification channel it came from (None: the linked sink)
+
+    @classmethod
+    def from_sink(cls, raw: bytes | str | None) -> Ntfy | None:
+        """Return the ntfy target of a linked ``alert-sink`` contact-point file, or ``None`` when it holds none.
+
+        The link writes the bundled ntfy's in-network webhook (topic ``hull-grafana``, the app's token). The policy
+        copies it into its own contact point, so the tree never names the link's: an unlink can delete that one.
+        """
+        try:
+            data = yaml.safe_load(raw) if raw else None
+            (point,) = data["contactPoints"]
+            (receiver,) = point["receivers"]
+            settings = receiver["settings"]
+            url = settings["url"]
+        except (yaml.YAMLError, KeyError, TypeError, ValueError):
+            return None
+        if receiver.get("type") != "webhook" or not isinstance(url, str) or "$" in url:
+            return None
+        if not re.fullmatch(r"http://[A-Za-z0-9._~:/?=&-]+", url):
+            return None
+        scheme, credential = settings.get("authorization_scheme"), settings.get("authorization_credentials")
+        if (scheme is None) != (credential is None):
+            return None
+        if credential is not None and (not isinstance(credential, str) or _CREDENTIAL.fullmatch(credential) is None
+                                       or "$" in credential or not isinstance(scheme, str)
+                                       or re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", scheme) is None):  # fmt: skip
+            return None
+        sink = cls.__new__(cls)
+        sink.url, sink.token, sink.scheme, sink.channel_id = url, credential, scheme or "Bearer", None
+        return sink
 
     def receiver(self) -> dict[str, Any]:
         """Return the contact point's webhook receiver."""
         settings: dict[str, Any] = {"url": self.url, "httpMethod": "POST"}
         if self.token is not None:
-            settings.update(authorization_scheme="Bearer", authorization_credentials=self.token)
+            settings.update(authorization_scheme=self.scheme, authorization_credentials=self.token)
         return {"uid": NTFY_UID, "type": "webhook", "settings": settings, "disableResolveMessage": False}
 
 
