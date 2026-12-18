@@ -115,6 +115,7 @@ def test_no_file_holds_a_secret_value(env):
 # -- the alert-sink link provisions a contact point, never a policy ------------------------------------------
 
 CONTACT = "alerting/hull-ntfy.yml"
+POLICY = "alerting/notify-policy.yml"
 
 
 @pytest.fixture
@@ -147,7 +148,8 @@ def test_the_alert_sink_link_provisions_a_webhook_contact_point_with_the_bearer_
 
 def test_the_contact_point_file_is_tracked_as_a_hook_file_and_kept_across_a_render(sink):
     sink_link(sink)
-    assert sink.hook_files("grafana").read_text(encoding="utf-8").splitlines() == [CONTACT]
+    # the observe sync's policy file (it alerts through the linked sink) is a hook file of Grafana's too
+    assert sorted(sink.hook_files("grafana").read_text(encoding="utf-8").splitlines()) == sorted([CONTACT, POLICY])
 
 
 def test_the_link_records_the_contact_point_uid(sink):
@@ -170,16 +172,19 @@ def test_a_rotated_token_reaches_the_contact_point_at_the_next_sync(sink):
     assert sink.restarts == ["grafana", "grafana"]
 
 
-def test_no_policy_is_ever_written(sink):
+def test_the_hook_writes_no_policy_and_the_provisioned_tree_never_names_the_links_contact_point(sink):
     sink_link(sink)
+    assert "policies" not in sink.doc(CONTACT)
+    policy = sink.doc(POLICY)  # the observe sync's tree: the sink's webhook copied into a contact point of its own
+    assert "hull-ntfy" not in json.dumps(policy["policies"])
+    assert [r["uid"] for p in policy["contactPoints"] for r in p["receivers"]] == ["hull-notify-ntfy"]
     reconcile.unlink(sink.ctx(), sink.row())
-    files = [p for p in (sink.rt.paths.stacks / "grafana").rglob("*") if p.is_file()]
-    assert [p.name for p in files if "alerting" in p.parts] == ["hull-ntfy.yml"]
-    assert not [p for p in files if "policies" in p.read_text(encoding="utf-8")]
+    assert set(sink.doc(CONTACT)) == {"apiVersion", "deleteContactPoints"}
 
 
 def test_the_alert_sink_unlink_writes_the_delete_form_and_restarts_grafana_itself(sink):
     sink_link(sink)
+    sink.rt.docker.calls.clear()  # the link's sync restarted Grafana for the new policy file
     assert reconcile.unlink(sink.ctx(), sink.row()) is None
     assert sink.doc(CONTACT) == {"apiVersion": 1, "deleteContactPoints": [{"orgId": 1, "uid": "hull-ntfy"}]}
     assert NTFY_TOKEN not in sink.file(CONTACT).read_text(encoding="utf-8")
@@ -191,6 +196,7 @@ def test_the_alert_sink_unlink_writes_the_delete_form_and_restarts_grafana_itsel
 def test_an_alert_sink_unlink_leaves_a_stopped_grafana_alone(sink):
     sink_link(sink)
     sink.rt.docker.stop_container("hull-grafana")
+    sink.rt.docker.calls.clear()
     assert reconcile.unlink(sink.ctx(), sink.row()) is None
     assert "deleteContactPoints" in sink.doc(CONTACT) and grafana_restarts(sink) == []
 
@@ -202,11 +208,12 @@ def test_a_relink_replaces_the_delete_form_with_the_contact_point(sink):
     assert "contactPoints" in sink.doc(CONTACT) and "deleteContactPoints" not in sink.doc(CONTACT)
 
 
-def test_the_contact_point_file_holds_the_credential_but_no_other_file_does(sink):
+def test_the_contact_point_file_holds_the_credential_and_only_the_policy_file_copies_it(sink):
     sink_link(sink)
-    others = [p for p in (sink.rt.paths.stacks / "grafana").rglob("*") if p.is_file() and p != sink.file(CONTACT)]
+    holders = (sink.file(CONTACT), sink.file(POLICY))  # both written with the secret flag
+    others = [p for p in (sink.rt.paths.stacks / "grafana").rglob("*") if p.is_file() and p not in holders]
     assert others and not [p for p in others if NTFY_TOKEN in p.read_text(encoding="utf-8")]
-    assert NTFY_TOKEN in sink.file(CONTACT).read_text(encoding="utf-8")
+    assert all(NTFY_TOKEN in p.read_text(encoding="utf-8") for p in holders)
 
 
 def test_the_contact_point_file_is_written_with_the_secret_mode(sink):
