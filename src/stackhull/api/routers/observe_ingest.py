@@ -326,6 +326,7 @@ def _answer(rt: Any, agent: _Agent, what: str, exc: Exception) -> ApiError:
     if isinstance(exc, sinks.SinkBusy):
         return _busy_error()
     if isinstance(exc, sinks.SinkLogin):  # the hub's own login is stale for a moment (a rotation): retry soon
+        warn_limited(log, f"ingest:login:{what}", "observe %s push: %s", what, state.clean_error(str(exc)))  # status only
         return ApiError(ErrorCode.UNAVAILABLE, "this hub cannot store pushes now, retry later",
                         headers={"Retry-After": RETRY_AFTER_S})  # fmt: skip
     if isinstance(exc, sinks.SinkRefused):

@@ -238,7 +238,7 @@ def test_malformed_body_is_400_without_echo(hub, path, body):
     assert state.get(hub.rt.db, "pve-a").last_error
 
 
-def test_store_missing_or_failing(hub, monkeypatch):
+def test_store_missing_or_failing(hub, monkeypatch, caplog):
     def gone(_rt, _body):
         raise sinks.SinkMissing("prometheus has no bridge address")
 
@@ -268,6 +268,8 @@ def test_store_missing_or_failing(hub, monkeypatch):
     r = hub.push()
     assert r.status_code == 503 and r.headers.get("retry-after") == "5" and r.json()["code"] == "unavailable"
     assert "login" not in r.text  # a fixed message: nothing about the hub's own login reaches the agent
+    # the operator still sees it: one rate-limited warning with the status only
+    assert any("metrics push" in m and "(401)" in m for m in caplog.messages), caplog.messages
     monkeypatch.setattr(sinks, "forward_metrics", busy)
     r = hub.push()
     assert r.status_code == 429 and r.headers["retry-after"] == "5"
