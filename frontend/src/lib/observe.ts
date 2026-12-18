@@ -1,5 +1,4 @@
 import type { Schemas } from '../api/client'
-import { serverNow } from '../api/serverClock'
 
 export type Agent = Schemas['ObserveAgent']
 export type AgentRow = Schemas['AgentRow']
@@ -122,30 +121,46 @@ export const patchOf = (d: Draft) => ({
   ingest_url: d.ingestUrl.trim() || null,
 })
 
-/** `unknown` is a state nobody can vouch for: the list could not be refreshed, or a push is dated after the server's now. */
-export type Receipt = 'never' | 'no-token' | 'ok' | 'silent' | 'error' | 'unknown'
-
-/** How far ahead of the server's clock a push may be dated before its age cannot be trusted (seconds). */
-export const FUTURE_TOLERANCE_S = 60
+/** What the server says an agent's push state is: its own receipt times decide, never this browser or the agent. */
+export type Status = AgentRow['status']
+/** `unknown` is only ever made here: the list could not be refreshed, so nobody can vouch for the status on screen. */
+export type Shown = Status | 'unknown'
+type ChipTone = 'ok' | 'warn' | 'fail' | undefined
 
 /**
- * What the last push says about an agent. Blindness never reads as healthy: an agent holding no live token cannot be
- * pushing (`no-token`), no push yet is `never`, and a push older than the silence limit is `silent`. `error` is a
- * push the hub turned away after the last good one (an accepted push clears it), so it outranks the age.
- *
- * Ages are measured on the server's clock (`serverNow`, from the `Date` of the answers), so a browser clock that
- * is minutes off neither hides a silent agent nor flags a live one. A push dated further ahead of that clock than
- * `FUTURE_TOLERANCE_S` has no age to judge, so it is `unknown`, never `ok`.
+ * One chip per server status. The server settles the order (disabled, then no live token, then never pushed, then
+ * the age of the last accepted push), so a disabled or token-less agent never reads as pushing whatever its last
+ * push, and this page only names the state. A `disabled` agent is neutral: it is shown, never alerted on.
  */
-export function receipt(row: AgentRow, silentS: number, now = serverNow()): Receipt {
-  if (row.last_error) return 'error'
-  if (row.live_count === 0) return 'no-token'
-  const last = row.last_push_at ? Date.parse(row.last_push_at) : Number.NaN
-  if (Number.isNaN(last)) return 'never'
-  const age = (now - last) / 1000
-  if (age < -FUTURE_TOLERANCE_S) return 'unknown'
-  return age > silentS ? 'silent' : 'ok'
+export const STATUS_CHIP: Record<Shown, { tone: ChipTone; text: string }> = {
+  ok: { tone: 'ok', text: 'pushing' },
+  stale: { tone: 'fail', text: 'silent' },
+  waiting: { tone: 'warn', text: 'never pushed' },
+  'no-token': { tone: 'warn', text: 'no live token' },
+  disabled: { tone: undefined, text: 'disabled' },
+  unknown: { tone: 'warn', text: 'status unknown' },
 }
+
+/** The status to show: the server's, or `unknown` when the list behind it could not be refreshed. */
+export const shownStatus = (row: AgentRow, known: boolean): Shown => (known ? row.status : 'unknown')
+
+/**
+ * The health chip of one row, from the server's `healthy` and `facts`. Never green without `healthy`, and never a
+ * guess: a site that pushes but whose facts the hub could not read says so, instead of reading healthy or unhealthy.
+ */
+export function healthChip(row: AgentRow, known: boolean): { tone: ChipTone; text: string } {
+  if (!known) return { tone: 'warn', text: 'health unknown' }
+  if (row.healthy) return { tone: 'ok', text: 'healthy' }
+  if (row.status !== 'ok') return { tone: undefined, text: 'not healthy' }
+  const unhealthy = row.facts?.apps_unhealthy
+  if (unhealthy != null && unhealthy > 0) return { tone: 'fail', text: `${unhealthy} unhealthy` }
+  return { tone: 'warn', text: 'health unknown' }
+}
+
+export const DASH = '—'
+
+/** One fact for a table cell: the number or text, or a dash when the hub has none (a node agent, a silent site, no Prometheus). */
+export const factText = (value: string | number | null | undefined): string => (value == null || value === '' ? DASH : String(value))
 
 /** The silence limit the server reports, or its own default when settings have not loaded. */
 export const DEFAULT_SILENT_S = 180
