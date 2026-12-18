@@ -251,8 +251,8 @@ function RolePanel({ federation, push, receiverReady, onSaved }: {
           {!push.token_present && receiverReady && (
             <p className="observe-note">
               On the hub, add this install as an agent in this page and mint its push token (or run{' '}
-              <code>hull observe agent token mint &lt;id&gt;</code> there). Store the value on this host as the
-              secret <code>observe-push-token</code>; the panel cannot take it, and shows only whether it is stored.
+              <code>hull observe agent token mint &lt;id&gt;</code> there). Store the value on this host with{' '}
+              <code>hull federation push-token set</code>; the panel cannot take it, and shows only whether it is stored.
             </p>
           )}
           {!push.token_present && !receiverReady && (

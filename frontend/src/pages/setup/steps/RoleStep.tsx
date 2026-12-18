@@ -113,7 +113,7 @@ export function RoleStep({ shared, onDone, onBack }: StepProps) {
             <p className="muted">
               This install pushes nothing until it holds a push token. On the hub, add this install as an agent of kind
               Site in Settings → Observe and mint its token (or run <code>hull observe agent token mint &lt;id&gt;</code>{' '}
-              there), then store the value on this host as the secret <code>observe-push-token</code>. The setup
+              there), then store the value on this host with <code>hull federation push-token set</code>. The setup
               wizard does not take the token; Settings → Observe shows whether it is stored.
             </p>
           ) : (

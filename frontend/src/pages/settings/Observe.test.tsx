@@ -304,7 +304,7 @@ test('a spoke is not told to store a token before the receiver ships', async () 
     'spoke', { hub_url: 'https://hub.example.com' })
   expect(await screen.findByText('no push token')).toBeInTheDocument()
   expect(screen.getByText(/push tokens become available when the push receiver ships, so there is no token to store/)).toBeInTheDocument()
-  expect(screen.queryByText(/observe-push-token/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/hull federation push-token set/)).not.toBeInTheDocument()
 })
 
 test('Disable keeps an agent listed but not expected, and Enable expects it again', async () => {
@@ -493,7 +493,7 @@ test('a spoke names its hub, saves the role, and sees whether its push token is 
   await screen.findByRole('heading', { level: 2, name: 'Role' })
   expect(await screen.findByLabelText('Hub URL')).toHaveValue('https://hub.example.com')
   expect(await screen.findByText('no push token')).toBeInTheDocument()
-  expect(screen.getByText(/observe-push-token/)).toBeInTheDocument()
+  expect(screen.getByText('hull federation push-token set')).toBeInTheDocument()
   await userEvent.clear(screen.getByLabelText('Hub URL'))
   await userEvent.click(screen.getByRole('button', { name: 'Save role' }))
   expect(await screen.findByText('A spoke needs a base URL.')).toBeInTheDocument()
