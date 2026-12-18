@@ -185,7 +185,7 @@ def test_a_channel_back_after_a_reset_writes_the_tree_again(env):
     sync(env.ctx())
     data = yaml.safe_load(env.stack("grafana", obs.NOTIFY_FILE).read_text(encoding="utf-8"))
     assert data["policies"][0]["receiver"] == obs.NTFY_CONTACT
-    assert not (env.rt.paths.stacks / "grafana" / ".notify-sync.json").exists()
+    assert observe_sync._notify_state(env.rt) == {"used": ["ntfy"]}  # no reset pending any more
 
 
 def test_a_render_without_the_shipped_ini_gets_no_password_file(env):
@@ -242,3 +242,17 @@ def test_an_operators_own_ntfy_channel_wins_over_the_sink(env):
     sync(env.ctx())
     data = yaml.safe_load(env.stack("grafana", obs.NOTIFY_FILE).read_text(encoding="utf-8"))
     assert data["contactPoints"][0]["receivers"][0]["settings"]["url"].startswith("https://ntfy.example.com/")
+
+
+def test_a_secret_that_cannot_be_read_keeps_the_files_and_grafana_running(env):
+    from stackhull.notify import channels
+
+    _ship_ini(env)
+    _channel(env, "smtp")
+    sync(env.ctx())
+    before = _grafana_texts(env)
+    env.rt.secrets.delete(channels.secret_name("mail", "password"))  # a store that fails to read it, this once
+    env.rt.docker.calls.clear()
+    sync(env.ctx())
+    assert _grafana_texts(env) == before and env.grafana_restarts() == 0
+    assert env.stack("grafana", obs.SMTP_PASSWORD_FILE).read_text(encoding="utf-8") == SMTP_PASSWORD

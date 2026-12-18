@@ -282,11 +282,12 @@ def rules_text(rt: Any, linked: bool) -> str | None:
     return obs.observe_rules(down_for, 0, agent_silent_s=rt.settings.observe.agent_silent_s)
 
 
-def notify_targets(rt: Any, skipped: dict[str, str] | None = None) -> tuple[Any, Any]:
+def notify_targets(rt: Any, skipped: dict[str, str] | None = None, missing: set[str] | None = None) -> tuple[Any, Any]:
     """Return ``(Ntfy | None, Smtp | None)``: the first enabled ntfy and SMTP channels that Grafana can use.
 
     A channel whose secrets are missing or whose values Grafana's files cannot hold is skipped: logged by kind and
-    error class only, and its id mapped to a reason in ``skipped`` (fixed texts, never a value).
+    error class only, and its id mapped to a reason in ``skipped`` (fixed texts, never a value). The kind of a
+    channel whose secret could not be read goes into ``missing``.
     """
     from stackhull.notify import channels
 
@@ -301,12 +302,16 @@ def notify_targets(rt: Any, skipped: dict[str, str] | None = None) -> tuple[Any,
                 found["ntfy"] = obs.Ntfy(cfg.get("server") or "", sec["topic"], sec.get("token"))
                 found["ntfy"].channel_id = ch.id
             else:
+                if cfg.get("username") and not sec.get("password"):
+                    raise KeyError("password")  # an optional secret this channel needs: it is missing
                 found["smtp"] = obs.Smtp(cfg.get("host"), cfg.get("port"), cfg.get("security", "starttls"),
                                          cfg.get("username"), cfg.get("from"), cfg.get("to"), sec.get("password"))
         except (ValueError, KeyError, TypeError, SecretNotFound) as exc:  # ChannelError is a ValueError
             log.warning("grafana notifications skip %s channel %s: %s", ch.kind, ch.id, type(exc).__name__)
             if skipped is not None:
                 skipped[ch.id] = _skip_reason(exc)
+            if missing is not None and isinstance(exc, (KeyError, SecretNotFound, channels.ChannelError)):
+                missing.add(ch.kind)
     return found.get("ntfy"), found.get("smtp")
 
 
@@ -437,13 +442,20 @@ def sync_notify(rt: Any, ctx: Any) -> bool:
     and goes when Grafana has applied it (``_sync_reset``).
     """
     skipped: dict[str, str] = {}
+    missing: set[str] = set()
     try:
-        ntfy, smtp = notify_targets(rt, skipped)
+        ntfy, smtp = notify_targets(rt, skipped, missing)
     except Exception as exc:  # noqa: BLE001 - a broken channel table must not stop the rule sync
         log.warning("grafana notifications not synced: %s", type(exc).__name__)
         return False
     state = _notify_state(rt)
     before = dict(state)
+    used = set(state.get("used") or ())
+    lost = {k for k in missing & used if (ntfy if k == "ntfy" else smtp) is None}
+    if lost:  # a secret the last policy used could not be read (a passing store error): keep every file as it is
+        log.warning("grafana notifications kept as they are: a secret of the %s channel could not be read",
+                    " and ".join(sorted(lost)))  # fmt: skip
+        return False
     changed = False
     # the install ships the ini (and GF_PATHS_CONFIG with it): a render from before it gets neither ini nor password,
     # so it has no SMTP and no email contact point until the next redeploy renders the ini
@@ -470,7 +482,10 @@ def sync_notify(rt: Any, ctx: Any) -> bool:
                 activity.record(rt.db, actor="system", action=POLICY_ACTION, target=GRAFANA_APP,
                                 detail={"receivers": [k for k, v in (("ntfy", ntfy), ("email", smtp)) if v]})  # fmt: skip
         state.pop("reset", None)
+        # the channel kinds the policy uses (the sink is no channel: its file, not a secret, decides)
+        state["used"] = [k for k, v in (("ntfy", ntfy and ntfy.channel_id), ("smtp", smtp)) if v]
     else:
+        state.pop("used", None)
         changed = _sync_reset(rt, ctx, state) or changed
     if state != before:
         _save_notify_state(rt, state)
