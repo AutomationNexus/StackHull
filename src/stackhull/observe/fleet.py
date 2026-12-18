@@ -43,6 +43,8 @@ QUERY_PATH = "/api/v1/query"
 TIMEOUT_S = 3.0  # an API route waits on it: a slow Prometheus gives null facts, not a slow panel
 ANSWER_MAX = 1024 * 1024
 TEXT_MAX = 64  # characters kept of a label value read back (a pushing site chooses its own version label)
+RECEIPT_AGENT_LABEL = "observe_agent"  # the agent a receipt series is about (``agent`` is the pusher's, stamped)
+RECEIPT_SITE_LABEL = "observe_site"
 FACT_FAMILIES = ("site_info", "build_info", "apps_total", "apps_unhealthy", "updates_available")
 
 
@@ -84,11 +86,16 @@ def status_of(agent: Any, st: state.AgentState | None, live_tokens: int, silent_
 
 
 def receipt_samples(rt: Any) -> tuple[list[tuple[dict[str, str], float]], list[tuple[dict[str, str], float]]]:
-    """Return ``(expected, last_push)`` samples of every registered agent; ``last_push`` is 0 for one that never pushed."""
+    """Return ``(expected, last_push)`` samples of every registered agent; ``last_push`` is 0 for one that never pushed.
+
+    Labelled ``observe_agent``, ``observe_site`` and ``kind``, never ``agent``/``site``: these series reach the hub's
+    Prometheus through the hub's own push, whose ingest stamps ``agent``/``site`` with the hub's values
+    (``wire.STAMPED_LABELS``), which would fold every agent into one series.
+    """
     states = state.all_states(rt.db)
     expected, last = [], []
     for a in registry.agents(rt.settings):
-        labels = {"agent": a.id, "site": a.site, "kind": a.kind}
+        labels = {RECEIPT_AGENT_LABEL: a.id, RECEIPT_SITE_LABEL: a.site, "kind": a.kind}
         st = states.get(a.id)
         expected.append((labels, 1.0 if a.expected else 0.0))
         last.append((dict(labels), st.last_push_ts if st is not None else 0.0))

@@ -2,7 +2,8 @@
 
 Hand-written exposition: gauges, plus two counters (an app's network bytes). Every sample is a number.
 Labels taken from stored data are the site id, app ids (``app``, from the stats history rows) and, on a
-hub, each observe agent's id, site and kind; settings and the registry validate them down to slugs and
+hub, each observe agent's id, site and kind (as ``observe_agent``/``observe_site``/``kind``: ``agent`` and ``site``
+are the labels the hub's ingest stamps on whatever it receives); settings and the registry validate them down to slugs and
 ``escape_label`` escapes every label value anyway. Error text, tokens and secrets never enter the body.
 """
 

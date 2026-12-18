@@ -141,11 +141,11 @@ def test_a_hub_exports_expected_and_last_push_per_agent(api):
     state.flush(api.rt.db, [state.Push("pve-a", "2027-01-15T08:00:00Z", 10, 100)])
     body = _body(api)
     assert_valid(body)
-    assert 'hull_observe_agent_expected{agent="pve-a",site="home",kind="node"} 1' in body
-    assert 'hull_observe_agent_expected{agent="branch",site="branch",kind="site"} 0' in body
+    assert 'hull_observe_agent_expected{observe_agent="pve-a",observe_site="home",kind="node"} 1' in body
+    assert 'hull_observe_agent_expected{observe_agent="branch",observe_site="branch",kind="site"} 0' in body
     ts = int(state.get(api.rt.db, "pve-a").last_push_ts)
-    assert f'hull_observe_agent_last_push_timestamp_seconds{{agent="pve-a",site="home",kind="node"}} {ts}' in body
-    assert 'hull_observe_agent_last_push_timestamp_seconds{agent="branch",site="branch",kind="site"} 0' in body
+    assert f'hull_observe_agent_last_push_timestamp_seconds{{observe_agent="pve-a",observe_site="home",kind="node"}} {ts}' in body
+    assert 'hull_observe_agent_last_push_timestamp_seconds{observe_agent="branch",observe_site="branch",kind="site"} 0' in body
 
 
 def test_no_receipt_series_off_a_hub(api):
@@ -168,3 +168,33 @@ def test_the_flush_schedule_writes_kept_receipts_without_a_new_push(api, monkeyp
     observe_ingest.register_schedule(type("S", (), {"register": lambda self, n, t, a: registered.update({n: (t, a)})})())
     trigger, action = registered[observe_ingest.FLUSH_KIND]
     assert trigger.seconds == 30 and action is observe_ingest._flush_due
+
+
+def test_receipt_series_stay_distinct_after_the_hubs_own_push_is_stamped(api):
+    """The hub pushes its /api/metrics through its own ingest, which overwrites agent/site: one series per agent."""
+    from _wire_helpers import sample, time_series, write_request
+
+    from stackhull.observe import wire
+
+    _hub(api)
+    series = []
+    for line in _body(api).splitlines():
+        if not line.startswith("hull_observe_agent_"):
+            continue
+        name, _, rest = line.partition("{")
+        tags, _, value = rest.rpartition("} ")
+        labels = [("__name__", name)] + [tuple(kv.split("=", 1)) for kv in tags.split(",")]
+        series.append(time_series([(k, v.strip('"')) for k, v in labels], sample(float(value), 1000)))
+    assert len(series) == 2 * len(AGENTS)
+    out = wire.rewrite_write_request(write_request(series), agent="hub", site="home")
+    seen = []
+    for field in wire.iter_fields(out):
+        labels = []
+        for part in wire.iter_fields(out, field.value_start, field.end):
+            if part.number == 1:
+                kv = {p.number: out[p.value_start : p.end].decode() for p in wire.iter_fields(out, part.value_start, part.end)}
+                labels.append((kv[1], kv[2]))
+        seen.append(tuple(labels))
+    assert len(set(seen)) == len(seen) == 2 * len(AGENTS)
+    agents = {dict(s)["observe_agent"] for s in seen}
+    assert agents == {"pve-a", "branch"} and {dict(s)["agent"] for s in seen} == {"hub"}
