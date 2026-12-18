@@ -477,3 +477,23 @@ def test_observe_agents_have_their_own_route_and_are_not_read_only(api):
     r = c.put("/api/settings/observe", json={"agents": unchanged, "retention_logs_days": 9})
     assert r.status_code == 200, r.text
     assert r.json()["own_route"] == got["own_route"] and "agents" not in r.json()["read_only"]
+
+
+@pytest.mark.usefixtures("cheap_hash")
+def test_a_federation_change_needs_a_fresh_reauth(api, monkeypatch):
+    # the role and the hub URL decide where this site sends its push token and its logs
+    clock = freeze(monkeypatch)
+    setup_admin(api)
+    b = Browser(api)
+    assert b.login().status_code == 200
+    clock.advance(seconds=400)
+    for patch in ({"role": "spoke", "hub_url": "https://hub.example.com"}, {"role": "hub"}, {"push_logs": False}):
+        r = b.request("PUT", "/api/settings/federation", json=patch)
+        assert (r.status_code, r.json()["code"]) == (403, "reauth_required"), patch
+    fed = api.rt.store.get("federation")
+    assert (fed.role, fed.hub_url, fed.push_logs) == ("off", None, True)
+    assert b.request("PUT", "/api/settings/federation", json={"role": "off"}).status_code == 200  # no change
+    assert b.post("/api/auth/reauth", {"password": PASSWORD}).status_code == 200
+    r = b.request("PUT", "/api/settings/federation", json={"role": "spoke", "hub_url": "https://hub.example.com"})
+    assert r.status_code == 200, r.text
+    assert api.client().put("/api/settings/federation", json={"push_logs": False}).status_code == 200  # local token

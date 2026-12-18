@@ -239,6 +239,8 @@ def _routes(group: str) -> None:
             require_recent_reauth(request)  # the domain names the zone; not in the first-run wizard
         if group == "updates" and _self_update_sensitive(patch, now):
             require_recent_reauth(request)  # the manager installs its own code, like the manual POST
+        if group == "federation" and any(v != now[k] for k, v in patch.items()):
+            require_recent_reauth(request)  # the role and hub URL say where the push token and the logs are sent
         locked = set(read_only_fields(rt, group))
         if group == "paths" and "mounts" in patch and _mounts_patch_is_safe(rt, patch):
             locked.discard("mounts")  # an app bind for a not-installed app is not a root change

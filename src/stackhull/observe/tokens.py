@@ -10,6 +10,7 @@ returns a token except ``mint``'s return value.
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 import threading
 import time
@@ -20,6 +21,8 @@ from stackhull.core.db import Database, now_iso
 TOKEN_PREFIX = "hullpush_"  # lets a secret scanner and an operator recognise a push token
 TOKEN_BYTES = 32  # 256 bits of randomness, URL-safe base64 after the prefix
 TOKEN_MAX_LEN = 256  # a presented token longer than this is refused before hashing
+TOKEN_MIN_BODY = 32  # a stored token's random part is at least this long (``mint`` makes 43 characters)
+_SHAPE = re.compile(rf"{TOKEN_PREFIX}[A-Za-z0-9_-]{{{TOKEN_MIN_BODY},}}")  # URL-safe base64, one line, no padding
 LIVE_TOKENS_MAX = 5  # live (unrevoked) tokens per agent: enough to rotate, bounded against a runaway caller
 
 
@@ -60,6 +63,15 @@ def digest(token: str) -> str:
 def new_token() -> str:
     """Return a fresh random token (never stored)."""
     return TOKEN_PREFIX + secrets.token_urlsafe(TOKEN_BYTES)
+
+
+def well_formed(token: str) -> bool:
+    """Return whether ``token`` has the shape ``new_token`` makes: the prefix, then URL-safe base64, one line.
+
+    A site stores the token its hub minted with this check, so a pasted value with a space, a line break, a control
+    character or the wrong prefix is refused before it reaches the secret store. It never says what was wrong.
+    """
+    return isinstance(token, str) and len(token) <= TOKEN_MAX_LEN and _SHAPE.fullmatch(token) is not None
 
 
 def mint(db: Database, agent_id: str) -> MintedToken:

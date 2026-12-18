@@ -229,10 +229,12 @@ Settings are changed in the panel (Settings).
 |---|---|
 | `hull federation status [--json]` | This install's role, site identity, hub URL and push state, and the next step |
 | `hull federation role off\|hub\|spoke [--hub-url URL]` | Set the federation role of this install (`off` is standalone); a spoke takes the hub URL it pushes to |
+| `hull federation push-token set` | Store the push token the hub minted for this site, read from stdin (or asked twice, echo off, on a terminal); needs role `spoke` (or `hub`, which pushes to itself) and queues a links sync so Alloy picks it up |
+| `hull federation push-token clear [--yes]` | Remove the stored push token (this site stops pushing); `[y/N]` on a terminal, `--yes` off one |
 
 A spoke pushes its fleet status and logs to the hub with a push token minted on the hub (`hull observe agent
-token mint <id>` there). Tokens are never taken as an argument or printed after they are stored; see
-[federation.md](federation.md).
+token mint <id>` there), then stored on the spoke with `hull federation push-token set` (piped in, or pasted at the echo-off prompt).
+Tokens are never taken as an argument or printed after they are stored; see [federation.md](federation.md).
 
 ## Observe
 

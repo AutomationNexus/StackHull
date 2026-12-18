@@ -1,0 +1,9 @@
+usage: hull federation push-token [-h] {set,clear} ...
+
+positional arguments:
+  {set,clear}
+    set        store the token read from stdin (or asked twice, echo off, on a terminal)
+    clear      remove the stored push token; this site stops pushing
+
+options:
+  -h, --help   show this help message and exit

@@ -51,7 +51,7 @@ test('spoke needs a hub URL, saves it with the role, and says how the push token
   const p = stepProps()
   renderAt(<RoleStep {...p} />, '/setup')
   await userEvent.click(screen.getByRole('radio', { name: 'Spoke' }))
-  expect(await screen.findByText(/observe-push-token/)).toBeInTheDocument()
+  expect(await screen.findByText('hull federation push-token set')).toBeInTheDocument()
   expect(screen.queryByLabelText(/token/i)).not.toBeInTheDocument() // the wizard takes no token
 
   await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
@@ -81,7 +81,7 @@ test('before the push receiver ships neither role is told to mint or store a tok
   expect(screen.queryByText(/mint its push token/)).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('radio', { name: 'Spoke' }))
   expect(await screen.findByText(/there is no token to store/)).toBeInTheDocument()
-  expect(screen.queryByText(/observe-push-token/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/hull federation push-token set/)).not.toBeInTheDocument()
   expect(screen.queryByText(/hull observe agent token mint/)).not.toBeInTheDocument()
 })
 

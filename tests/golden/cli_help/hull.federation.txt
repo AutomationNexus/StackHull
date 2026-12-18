@@ -1,9 +1,10 @@
-usage: hull federation [-h] {status,role} ...
+usage: hull federation [-h] {status,role,push-token} ...
 
 positional arguments:
-  {status,role}
-    status       this install's role, site identity, hub URL and push state
-    role         set the federation role of this install
+  {status,role,push-token}
+    status              this install's role, site identity, hub URL and push state
+    role                set the federation role of this install
+    push-token          store or clear the push token the hub minted for this site
 
 options:
-  -h, --help     show this help message and exit
+  -h, --help            show this help message and exit
