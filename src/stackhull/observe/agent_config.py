@@ -206,7 +206,9 @@ def _scrape(scrape: Any) -> str:
     every = _interval(scrape.interval_s)
     if scrape.kind == "snmp":
         auth = _component("hull", scrape.id)
-        community = f"sys.env({river_string(env_name(scrape.id, 'COMMUNITY'))})"
+        # a YAML single-quoted scalar's one special character is the quote itself, written twice: whatever the
+        # environment holds stays inside the community value and can never add a key of its own
+        community = f"string.replace(sys.env({river_string(env_name(scrape.id, 'COMMUNITY'))}), \"'\", \"''\")"
         module = _label(scrape.module or _SNMP_MODULE)
         # the community comes from the environment into a merged auth; the stock modules stay available
         yaml = f'"auths:\\n  {auth}:\\n    version: 2\\n    community: \'%s\'\\n"'

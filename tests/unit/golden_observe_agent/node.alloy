@@ -102,7 +102,7 @@ prometheus.scrape "scrape_ha" {
 
 prometheus.exporter.snmp "scrape_chr" {
   config_merge_strategy = "merge"
-  config                = string.format("auths:\n  hull_chr:\n    version: 2\n    community: '%s'\n", sys.env("HULL_SCRAPE_CHR_COMMUNITY"))
+  config                = string.format("auths:\n  hull_chr:\n    version: 2\n    community: '%s'\n", string.replace(sys.env("HULL_SCRAPE_CHR_COMMUNITY"), "'", "''"))
 
   target "chr" {
     address = "10.0.0.1:161"
