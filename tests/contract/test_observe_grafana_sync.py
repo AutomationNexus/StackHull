@@ -75,3 +75,85 @@ def test_removing_every_agent_turns_the_file_into_deletes(env):
     env.rt.docker.calls.clear()
     sync(env.ctx())
     assert rules(env) == yaml.safe_load(obs.observe_rules_delete()) and env.grafana_restarts() == 1
+
+
+# ------------------------------------------------------------------ notifications from the notification settings
+
+SMTP_PASSWORD = "Smtp-Pass-for-the-test-9"  # nosec - a test value
+NTFY_TOKEN_VALUE = "tk_contracttesttoken0123456"  # nosec - a test value
+
+
+def _channel(env, kind: str) -> None:
+    from stackhull.notify import channels
+
+    if kind == "ntfy":
+        channels.save(env.rt.db, env.rt.secrets, "phone", "ntfy", {"server": "https://ntfy.example.com"}, [],
+                      secret_values={"topic": "hull-alerts", "token": NTFY_TOKEN_VALUE})  # fmt: skip
+    else:
+        channels.save(env.rt.db, env.rt.secrets, "mail", "smtp",
+                      {"host": "smtp.example.com", "port": 587, "security": "starttls", "username": "alerts",
+                       "from": "alerts@example.com", "to": "ops@example.com"}, [],
+                      secret_values={"password": SMTP_PASSWORD})  # fmt: skip
+
+
+def _ship_ini(env) -> None:
+    """The install renders the app's ``files/grafana.ini``; this runtime installs without rendering files."""
+    path = env.stack("grafana", obs.GRAFANA_INI)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(obs.grafana_ini(None), encoding="utf-8")
+
+
+def _grafana_texts(env) -> str:
+    root = env.stack("grafana", "")
+    return "".join(p.read_text(encoding="utf-8") for p in root.rglob("*")
+                   if p.is_file() and p.name != "smtp-password")  # fmt: skip
+
+
+@pytest.mark.parametrize("kinds", [(), ("ntfy",), ("smtp",), ("ntfy", "smtp")])
+def test_each_combination_of_channels_writes_a_policy_and_the_password_only_in_its_file(env, kinds, caplog):
+    _ship_ini(env)
+    for kind in kinds:
+        _channel(env, kind)
+    sync(env.ctx())
+    policy = env.stack("grafana", obs.NOTIFY_FILE)
+    ini = env.stack("grafana", obs.GRAFANA_INI).read_text(encoding="utf-8")
+    password = env.stack("grafana", obs.SMTP_PASSWORD_FILE)
+    if not kinds:
+        assert not policy.exists() and not password.exists() and ini == obs.grafana_ini(None)
+        return
+    data = yaml.safe_load(policy.read_text(encoding="utf-8"))
+    (tree,) = data["policies"]
+    assert tree["receiver"] == (obs.EMAIL_CONTACT if "smtp" in kinds else obs.NTFY_CONTACT)
+    assert ("enabled = true" in ini) == ("smtp" in kinds) and password.exists() == ("smtp" in kinds)
+    if "smtp" in kinds:
+        assert password.read_text(encoding="utf-8") == SMTP_PASSWORD
+    assert SMTP_PASSWORD not in _grafana_texts(env) and SMTP_PASSWORD not in caplog.text
+    assert NTFY_TOKEN_VALUE not in caplog.text
+
+
+def test_removing_every_channel_resets_the_tree_and_drops_the_password(env):
+    from stackhull.notify import channels
+
+    _ship_ini(env)
+    _channel(env, "smtp")
+    sync(env.ctx())
+    assert env.stack("grafana", obs.SMTP_PASSWORD_FILE).exists()
+    channels.delete(env.rt.db, env.rt.secrets, "mail")
+    env.rt.docker.calls.clear()
+    sync(env.ctx())
+    data = yaml.safe_load(env.stack("grafana", obs.NOTIFY_FILE).read_text(encoding="utf-8"))
+    assert data["resetPolicies"] == [obs.ORG_ID] and "policies" not in data
+    assert not env.stack("grafana", obs.SMTP_PASSWORD_FILE).exists()
+    assert env.stack("grafana", obs.GRAFANA_INI).read_text(encoding="utf-8") == obs.grafana_ini(None)
+    assert env.grafana_restarts() == 1
+    env.rt.docker.calls.clear()
+    sync(env.ctx())  # nothing changed: no restart
+    assert env.grafana_restarts() == 0
+
+
+def test_a_render_without_the_shipped_ini_gets_no_password_file(env):
+    _channel(env, "smtp")
+    sync(env.ctx())
+    assert not env.stack("grafana", obs.GRAFANA_INI).exists()
+    assert not env.stack("grafana", obs.SMTP_PASSWORD_FILE).exists()
+    assert env.stack("grafana", obs.NOTIFY_FILE).is_file()  # the email contact point waits for the ini's SMTP

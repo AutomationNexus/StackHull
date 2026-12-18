@@ -18,7 +18,8 @@ never reaches a config scalar unchecked this way.
   unlink writes a file with only ``deleteDatasources``; it is a no-op once the datasource is gone, so it can stay.
 * Grafana provisions ``alerting/*.yml`` at start too: ``contactPoints`` (a webhook receiver; the credential sits in
   the file, so a hook writes it with the secret flag) and ``deleteContactPoints``, which works like
-  ``deleteDatasources``. StackHull provisions no notification policy: a provisioned one takes the whole policy tree over.
+  ``deleteDatasources``. The observe sync provisions the whole notification policy tree (``notify_policy``) from
+  the notification settings: it routes on each rule's ``severity`` to contact points of its own.
 * Alloy reads ``config.alloy`` at start (StackHull enables no reload endpoint), so a changed file restarts the container.
   Linked, the file holds the whole log pipeline; unlinked, it holds a comment only, and ``alloy_config(None)``
   is byte for byte the template ``apps/alloy/files/config.alloy.j2`` the install renders.
@@ -665,3 +666,145 @@ def observe_rules_ok(text: str) -> bool:
         return True
     except (yaml.YAMLError, TypeError, KeyError, AttributeError):
         return False
+
+
+# ------------------------------------------------------------------ notifications (Grafana): contact points and policy
+
+NOTIFY_FILE = "alerting/notify-policy.yml"  # our contact points and the whole notification policy tree
+GRAFANA_INI = "grafana.ini"  # the files root; ``GF_PATHS_CONFIG`` (app.yml) names it, the app ships a default
+SMTP_PASSWORD_FILE = "secrets/smtp-password"  # read by Grafana through ``$__file{}``, never written into the ini
+PROVISIONING_DIR = "/etc/grafana/provisioning"  # where the Grafana container mounts its files root
+NOTIFY_HEADER = "# Managed by StackHull: rewritten by the observe sync from the notification settings. Edits are overwritten.\n"
+NTFY_CONTACT, EMAIL_CONTACT = "StackHull ntfy", "StackHull email"
+NTFY_UID, EMAIL_UID = naming.grafana_uid("notify-ntfy"), naming.grafana_uid("notify-email")
+GROUP_BY = ["alertname", "site", "agent"]  # one notification per rule and agent, whatever instance a series names
+# (group_wait, group_interval, repeat_interval)
+CRITICAL_TIMING = ("10s", "1m", "4h")  # at once, repeated every four hours while it fires
+WARNING_TIMING = ("5m", "30m", "12h")  # grouped, repeated twice a day
+DEFAULT_TIMING = ("30s", "5m", "12h")  # an operator's own rule without a severity
+_INI_HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
+_INI_USER = re.compile(r"[A-Za-z0-9._@+=-]{1,128}")
+_ADDRESS = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
+_NTFY_SERVER = re.compile(r"https?://[A-Za-z0-9.-]{1,253}(?::\d{1,5})?(?:/[A-Za-z0-9._~/-]*)?")
+_STARTTLS = {"starttls": "MandatoryStartTLS", "tls": "NoStartTLS", "none": "NoStartTLS"}
+
+
+class Ntfy:
+    """The ntfy receiver: a webhook to ``<server>/<topic>?template=grafana``, with the channel's token if it has one.
+
+    The topic is a secret on a public server and the token one everywhere, so the policy file is written with the
+    secret flag. A token is only ever sent over https.
+    """
+
+    def __init__(self, server: str, topic: str, token: str | None = None) -> None:
+        server = (server or "https://ntfy.sh").rstrip("/")
+        if _NTFY_SERVER.fullmatch(server) is None:
+            raise ValueError("not an ntfy server URL the webhook can hold")
+        if not isinstance(topic, str) or re.fullmatch(r"[A-Za-z0-9_-]{1,64}", topic) is None:
+            raise ValueError("not an ntfy topic")
+        if token is not None and (_CREDENTIAL.fullmatch(token) is None or not server.startswith("https://")):
+            raise ValueError("an ntfy token needs https and a header-safe value")
+        self.url, self.token = f"{server}/{topic}?{CONTACT_QUERY}", token
+
+    def receiver(self) -> dict[str, Any]:
+        """Return the contact point's webhook receiver."""
+        settings: dict[str, Any] = {"url": self.url, "httpMethod": "POST"}
+        if self.token is not None:
+            settings.update(authorization_scheme="Bearer", authorization_credentials=self.token)
+        return {"uid": NTFY_UID, "type": "webhook", "settings": settings, "disableResolveMessage": False}
+
+
+class Smtp:
+    """Grafana's SMTP server (``[smtp]`` of ``grafana.ini``) and the email receiver's addresses.
+
+    The password never reaches the ini: the ini reads it with ``$__file{}`` from ``SMTP_PASSWORD_FILE``, which the
+    sync writes with the secret flag. Implicit TLS works on port 465 only (Grafana's mailer picks it by the port).
+    """
+
+    def __init__(self, host: str, port: int | None, security: str, username: str | None, sender: str,
+                 to: Any, password: str | None = None) -> None:  # fmt: skip
+        if security not in _STARTTLS:
+            raise ValueError("not an SMTP security mode")
+        port = port or (465 if security == "tls" else 587)
+        if not isinstance(port, int) or isinstance(port, bool) or not 0 < port < 65536:
+            raise ValueError("not an SMTP port")
+        if security == "tls" and port != 465:
+            raise ValueError("Grafana sends implicit TLS on port 465 only")
+        if not isinstance(host, str) or _INI_HOST.fullmatch(host) is None:
+            raise ValueError("not an SMTP host the ini can hold")
+        if username and (security == "none" or _INI_USER.fullmatch(username) is None):
+            raise ValueError("not an SMTP user the ini can hold")
+        if not isinstance(sender, str) or _ADDRESS.fullmatch(sender) is None:
+            raise ValueError("not a sender address")
+        items = to if isinstance(to, (list, tuple)) else str(to or "").split(",")
+        self.to = [a.strip() for a in items if str(a).strip()]
+        if not self.to or len(self.to) > 20 or any(_ADDRESS.fullmatch(a) is None for a in self.to):
+            raise ValueError("not a recipient list")
+        if username and not password:
+            raise ValueError("an SMTP user needs a password")
+        self.host, self.port, self.security, self.sender = host, port, security, sender
+        self.username = username or None
+        self.password = password if self.username else None
+
+    def receiver(self) -> dict[str, Any]:
+        """Return the contact point's email receiver: one mail to every address."""
+        return {"uid": EMAIL_UID, "type": "email", "disableResolveMessage": False,
+                "settings": {"addresses": ";".join(self.to), "singleEmail": True}}  # fmt: skip
+
+
+def grafana_ini(smtp: Smtp | None) -> str:
+    """Return ``grafana.ini``: only ``[smtp]``, off without a server; the password is a ``$__file{}`` reference."""
+    lines = [NOTIFY_HEADER.rstrip("\n").replace("# ", "; ", 1), "[smtp]"]
+    if smtp is None:
+        lines.append("enabled = false")
+    else:
+        lines += ["enabled = true", f"host = {smtp.host}:{smtp.port}"]
+        if smtp.username:
+            lines += [f"user = {smtp.username}", f"password = $__file{{{PROVISIONING_DIR}/{SMTP_PASSWORD_FILE}}}"]
+        lines += [f"from_address = {smtp.sender}", "from_name = StackHull",
+                  f"startTLS_policy = {_STARTTLS[smtp.security]}"]  # fmt: skip
+    return "\n".join(lines) + "\n"
+
+
+def _route(receiver: str, timing: tuple[str, str, str], severity: str, *, more: bool = False) -> dict[str, Any]:
+    wait, interval, repeat = timing
+    route: dict[str, Any] = {"receiver": receiver, "object_matchers": [["severity", "=", severity]],
+                             "group_by": GROUP_BY, "group_wait": wait, "group_interval": interval,
+                             "repeat_interval": repeat}  # fmt: skip
+    if more:
+        route["continue"] = True
+    return route
+
+
+def notify_policy(ntfy: Ntfy | None, smtp: Smtp | None) -> str:
+    """Return ``alerting/notify-policy.yml``: our contact points and the whole policy tree, or its reset.
+
+    critical goes to ntfy and email at once and repeats every 4 h; warning goes to email (ntfy without email),
+    grouped, every 12 h. The default receiver is email, else ntfy. With neither, the tree is reset to Grafana's own
+    and our contact points deleted. A contact point of ours that is not wanted is deleted by uid: Grafana applies the
+    policy before it deletes, so the old tree never names a deleted contact point.
+    """
+    data: dict[str, Any] = {"apiVersion": 1}
+    points, unused = [], []
+    for name, uid, target in ((NTFY_CONTACT, NTFY_UID, ntfy), (EMAIL_CONTACT, EMAIL_UID, smtp)):
+        if target is None:
+            unused.append({"orgId": ORG_ID, "uid": uid})
+        else:
+            points.append({"orgId": ORG_ID, "name": name, "receivers": [target.receiver()]})
+    if points:
+        default = EMAIL_CONTACT if smtp is not None else NTFY_CONTACT
+        routes = []
+        if ntfy is not None:
+            routes.append(_route(NTFY_CONTACT, CRITICAL_TIMING, "critical", more=smtp is not None))
+        if smtp is not None:
+            routes.append(_route(EMAIL_CONTACT, CRITICAL_TIMING, "critical"))
+        routes.append(_route(default, WARNING_TIMING, "warning"))
+        wait, interval, repeat = DEFAULT_TIMING
+        data["contactPoints"] = points
+        data["policies"] = [{"orgId": ORG_ID, "receiver": default, "group_by": GROUP_BY, "group_wait": wait,
+                             "group_interval": interval, "repeat_interval": repeat, "routes": routes}]  # fmt: skip
+    else:
+        data["resetPolicies"] = [ORG_ID]
+    if unused:
+        data["deleteContactPoints"] = unused
+    return NOTIFY_HEADER + yaml.safe_dump(data, sort_keys=False, default_flow_style=False, allow_unicode=False)

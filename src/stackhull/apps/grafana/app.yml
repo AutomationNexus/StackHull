@@ -23,6 +23,8 @@ containers:
       GF_SERVER_ROOT_URL: "{{ app.url }}"
       # no plugin downloads at start: the image works offline and nothing unreviewed is installed
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      # [smtp] only, rewritten by the observe sync from the notification settings; the password is a $__file{} reference
+      GF_PATHS_CONFIG: /etc/grafana/provisioning/grafana.ini
     mounts:
       - { kind: config, subpath: data, target: /var/lib/grafana }
       # datasources/hull-<provider>.yml, written by the metrics-store and log-store link hooks, and dashboards/ (the StackHull
@@ -53,11 +55,11 @@ secrets:
 consumes:
   - { capability: metrics-store, need: optional, cardinality: one }
   - { capability: log-store, need: optional, cardinality: one }
-  # a contact point (hull-<provider>.yml in alerting/) per linked sink; Grafana keeps its own notification policy
+  # a contact point (hull-<provider>.yml in alerting/) per linked sink; the policy tree comes from the notification settings
   - { capability: alert-sink, need: optional, cardinality: one }
 checklist:
-  # StackHull never provisions a policy: a provisioned one takes over the whole policy tree and makes it read-only
+  # StackHull provisions the whole policy tree from the notification settings, so it is read-only in Grafana
   - id: alert-policy
-    title: "Send alerts to ntfy: with ntfy installed, open Alerting, then Notification policies in Grafana, and set the default contact point to ntfy"
+    title: "Get alerts: add an ntfy or email channel in StackHull's notification settings; critical alerts go to both, warnings to email"
 snapshot: { sqlite: [data/grafana.db] }
 auto_update: { default: true }

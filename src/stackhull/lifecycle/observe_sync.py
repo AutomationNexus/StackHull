@@ -33,6 +33,12 @@ Without an agent or the datasource, a file that was written before becomes ``del
 (Grafana keeps a provisioned rule whose file changed or went, so the file is never just removed); a host that never
 had rules gets no file. Grafana reads the file at start only, so it restarts when the bytes changed, never otherwise.
 
+The same section provisions Grafana's notifications from the notification settings (``sync_notify``): the first
+enabled ntfy and SMTP channels become the ``StackHull ntfy`` and ``StackHull email`` contact points and the whole
+policy tree (``alerting/notify-policy.yml``, secret mode: it holds the ntfy topic and token), routed on each rule's
+``severity``. SMTP goes into ``grafana.ini`` (``GF_PATHS_CONFIG``), whose password is a ``$__file{}`` reference
+to ``secrets/smtp-password`` (secret mode): the password is in no config, environment or log.
+
 Pushing to the hub (``app:alloy``, last): a spoke with ``federation.hub_url`` and the secret ``observe-push-token``,
 or a hub with that secret (the hub is a site agent of itself and pushes over the bridge, never out and back in),
 gets the site section of ``observe.agent_config`` appended to the bundled Alloy's ``config.alloy``. The push token and
@@ -275,8 +281,68 @@ def rules_text(rt: Any, linked: bool) -> str | None:
     return obs.observe_rules(down_for, 0, agent_silent_s=rt.settings.observe.agent_silent_s)
 
 
+def notify_targets(rt: Any) -> tuple[Any, Any]:
+    """Return ``(Ntfy | None, Smtp | None)``: the first enabled ntfy and SMTP channels that Grafana can use.
+
+    A channel whose secrets are missing or whose values Grafana's files cannot hold is skipped (logged by kind and
+    error class only, never a value).
+    """
+    from stackhull.notify import channels
+
+    found: dict[str, Any] = {}
+    for ch in channels.all_channels(rt.db):
+        if not ch.enabled or ch.kind not in ("ntfy", "smtp") or ch.kind in found:
+            continue
+        try:
+            sec = channels.secret_values(rt.secrets, ch)
+            cfg = ch.config
+            if ch.kind == "ntfy":
+                found["ntfy"] = obs.Ntfy(cfg.get("server") or "", sec["topic"], sec.get("token"))
+            else:
+                found["smtp"] = obs.Smtp(cfg.get("host"), cfg.get("port"), cfg.get("security", "starttls"),
+                                         cfg.get("username"), cfg.get("from"), cfg.get("to"), sec.get("password"))
+        except (ValueError, KeyError, TypeError, SecretNotFound) as exc:  # ChannelError is a ValueError
+            log.warning("grafana notifications skip %s channel %s: %s", ch.kind, ch.id, type(exc).__name__)
+    return found.get("ntfy"), found.get("smtp")
+
+
+def sync_notify(rt: Any, ctx: Any) -> bool:
+    """Write Grafana's SMTP password file, ``grafana.ini`` and the policy file, in that order; say what changed.
+
+    The password file comes first and goes last, so the ini never names a file that is missing. With no channel
+    the policy file is written only when one was before (it then resets the tree and deletes our contact points).
+    """
+    try:
+        ntfy, smtp = notify_targets(rt)
+    except Exception as exc:  # noqa: BLE001 - a broken channel table must not stop the rule sync
+        log.warning("grafana notifications not synced: %s", type(exc).__name__)
+        return False
+    changed = False
+    # the install ships the ini (and GF_PATHS_CONFIG with it): a render from before it gets neither ini nor password
+    ini = ctx.files.read("stack", obs.GRAFANA_INI) is not None
+    password = smtp.password if ini and smtp is not None else None
+    if password is not None:
+        changed = ctx.files.write("stack", obs.SMTP_PASSWORD_FILE, password, secret=True) or changed
+    if ini:
+        changed = ctx.files.write("stack", obs.GRAFANA_INI, obs.grafana_ini(smtp)) or changed
+    if password is None:
+        changed = ctx.files.remove("stack", obs.SMTP_PASSWORD_FILE) or changed
+    if ntfy is not None or smtp is not None or ctx.files.read("stack", obs.NOTIFY_FILE) is not None:
+        changed = ctx.files.write("stack", obs.NOTIFY_FILE, obs.notify_policy(ntfy, smtp), secret=True) or changed
+    return changed
+
+
 def sync_grafana(rt: Any, ctx: Any) -> bool:
-    """Write the observe rules (or delete them by uid); restart Grafana only when the file's bytes changed."""
+    """Write the notification settings and the observe rules; restart Grafana only when some file's bytes changed."""
+    changed = sync_notify(rt, ctx)
+    changed = _sync_rules(rt, ctx) or changed
+    if changed:  # Grafana reads all three at start only: one restart for whatever changed
+        obs.restart_if_running(ctx)
+    return changed
+
+
+def _sync_rules(rt: Any, ctx: Any) -> bool:
+    """Write the observe rules (or delete them by uid); say whether the file's bytes changed."""
     try:
         text = rules_text(rt, _datasource_linked(ctx))
     except ValueError as exc:  # a stored interval the builder refuses: keep the old file
@@ -289,10 +355,7 @@ def sync_grafana(rt: Any, ctx: Any) -> bool:
     if not obs.observe_rules_ok(text):
         log.warning("observe alert rules not written: the file did not read back")
         return False
-    changed = ctx.files.write("stack", obs.RULES_FILE, text)
-    if changed:
-        obs.restart_if_running(ctx)
-    return changed
+    return ctx.files.write("stack", obs.RULES_FILE, text)
 
 
 def _retention_text(rt: Any, app_id: str) -> str | None:
