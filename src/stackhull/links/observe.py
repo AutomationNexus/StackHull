@@ -36,6 +36,9 @@ from urllib.parse import urlsplit
 import yaml
 
 from stackhull.apps.dockerapi import DOCKER_HOST
+from stackhull.observe.prometheus_login import APP as PROMETHEUS_APP  # noqa: F401  (re-exported for app hooks)
+from stackhull.observe.prometheus_login import SECRET as PROMETHEUS_SECRET  # noqa: F401
+from stackhull.observe.prometheus_login import USER as PROMETHEUS_USER  # noqa: F401
 from stackhull.core import naming
 from stackhull.core.secrets import api_key_conforms
 

@@ -82,8 +82,8 @@ STARTUP_HOOKS: list[Callable[[Runtime], None]] = [
     shared_vpn.start_boot_check,  # background job: members come back only onto a healthy tunnel
     stack_net.start_triggers,  # a migrated host: repair the live joins in a job
     net_grants.start_triggers,  # a timed grant that expired while the daemon was down loses its join
+    prometheus_login.ensure_on_upgrade,  # an upgraded Prometheus without its login gets one queued redeploy
     startup_reconcile.start_reconcile,  # last: the update journal is settled before any app starts
-    prometheus_login.ensure_on_upgrade,  # after it: an upgraded Prometheus without its login gets one redeploy
 ]
 SCHEDULES: list[Callable[[Scheduler], None]] = [
     edge.register_schedule, cert_jobs.register_schedule, cert_swap.register_schedule,
