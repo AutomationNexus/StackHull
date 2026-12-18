@@ -61,6 +61,20 @@ that was written before becomes ``deleteRules`` for every observe uid (Grafana k
 changed or went, so the file is never just removed); a host that never had rules gets no file. Grafana reads the
 file at start only, so it restarts when the bytes changed, never otherwise. No rule names a receiver: the default
 notification policy routes them, which the operator points at the ntfy contact point (the app's checklist).
+
+Retention: neither Prometheus nor Loki takes it from the environment and an app's ``command`` is not templated, so
+the Prometheus section writes ``prometheus.yml`` and the ``app:loki`` section writes ``loki.yml`` themselves
+(``observe.retention``: the install template with only the retention line changed, so at the defaults the bytes are
+the template's and nothing is rewritten or restarted). A changed ``prometheus.yml`` joins the Prometheus section's
+one restart (marked pending before the write, like a scrape file); Loki restarts only when its bytes changed.
+
+Pushing to the hub (``app:alloy``, last): a spoke with ``federation.hub_url`` and the secret ``observe-push-token``,
+or a hub with that secret (the hub is a site agent of itself and pushes over the bridge, never out and back in),
+gets the site section of ``observe.agent_config`` appended to the bundled Alloy's ``config.alloy``. The push token and
+the daemon's scrape bearer reach Alloy only as ``observe-push.cred`` and ``metrics-scrape.cred`` (0640, written
+before the config that names them) read by ``local.file``; the config, the environment and every log line hold no
+value. Without a hub, a token or a site id, both files go and the config is what it was before pushing existed.
+Alloy re-reads a ``local.file`` on its own, so a rotated token alone never restarts it; a changed config does.
 """
 
 from __future__ import annotations
@@ -76,6 +90,10 @@ from typing import Any
 import stackhull.links.observe as obs
 from stackhull.core import locks, naming
 from stackhull.core.scheduler import Interval
+from stackhull.core.runtime import bridge_endpoint
+from stackhull.core.secrets import SecretNotFound
+from stackhull.core.settings import ObserveAgent
+from stackhull.observe import agent_config, retention
 from stackhull.observe.legacy import observe_secret_name
 from stackhull.lifecycle import records
 
@@ -83,6 +101,10 @@ log = logging.getLogger(__name__)
 
 APP = "prometheus"
 GRAFANA_APP = "grafana"
+LOKI_APP = retention.LOKI_APP
+ALLOY_APP = "alloy"
+PUSH_SECRET = "observe-push-token"  # the token this site pushes to its hub with (never in settings)
+DAEMON_SECRET = "metrics_scrape_token"  # links.daemon_scrape.NAME: the bearer of this daemon's /api/metrics
 PVE_APP = "pve-exporter"
 PVE_FILE = "pve.yml"  # in the pve-exporter's files root, mounted at /etc/prometheus (its default ``--config.file`` directory)
 PVE_TEMPLATE = "pve.yml.j2"  # the placeholder module the app ships: the exporter refuses to start with an empty file
@@ -405,6 +427,12 @@ def sync_prometheus(rt: Any, ctx: Any) -> bool:
     state = _state(rt)
     unverified = set(want) if state.get("recheck") else state["unverified"] & set(want)
     changed = restart = False
+    kept_text = _retention_text(rt, retention.PROMETHEUS_APP)
+    if kept_text is not None and ctx.files.read("stack", retention.PROMETHEUS_FILE) != kept_text.encode():
+        # before the write: a sync cut off after it still restarts (the next one finds equal bytes)
+        _save_state(rt, state["unverified"], True, state["deferrals"])
+        ctx.files.write("stack", retention.PROMETHEUS_FILE, kept_text)
+        state["restart"] = changed = True
     for target_id in sorted(_target_ids(rt) - set(want)):  # disabled, removed, secretless or refused
         restart = _remove_target(ctx, target_id) or restart
         changed = True
@@ -584,15 +612,113 @@ def sync_grafana(rt: Any, ctx: Any) -> bool:
     return changed
 
 
+def _retention_text(rt: Any, app_id: str) -> str | None:
+    """Return the retention config ``app_id`` should run with, or ``None`` (logged) when it cannot be built."""
+    metrics, logs = rt.settings.observe.retention(rt.settings.federation.role)
+    try:
+        if app_id == retention.PROMETHEUS_APP:
+            return retention.prometheus_config(metrics)
+        return retention.loki_config(logs)
+    except (retention.RetentionTemplateError, ValueError, OSError) as exc:
+        log.warning("%s retention not written: %s", app_id, type(exc).__name__)
+        return None
+
+
+def sync_loki(rt: Any, ctx: Any) -> bool:
+    """Write ``loki.yml`` with this host's log retention; restart Loki only when the file's bytes changed."""
+    text = _retention_text(rt, LOKI_APP)
+    if text is None:
+        return False
+    changed = ctx.files.write("stack", retention.LOKI_FILE, text)
+    if changed:
+        obs.restart_if_running(ctx)
+    return changed
+
+
+def _site_agent(settings: Any) -> Any:
+    """Return this site's own agent: the hub's ``observe.agents`` entry for it (its probes), else a bare one."""
+    site = settings.site.id
+    if not site:
+        return None
+    for agent in settings.observe.agents:
+        if agent.kind == "site" and agent.id == site:
+            return agent
+    return ObserveAgent(id=site, name=site, kind="site", site=site)
+
+
+def push_plan(rt: Any) -> tuple[str, str, str] | None:
+    """Return ``(hub section, push token, daemon bearer)`` when this site pushes to a hub, else ``None``.
+
+    A spoke pushes to ``federation.hub_url``; a hub to itself over the bridge (its logs are already in its own Loki,
+    so only the metrics). Both need the stored push token, a site id and the bridge (the daemon it scrapes).
+    """
+    fed = rt.settings.federation
+    if fed.role not in ("hub", "spoke") or (fed.role == "spoke" and not fed.hub_url):
+        return None
+    endpoint = bridge_endpoint(rt)
+    agent = _site_agent(rt.settings)
+    if endpoint is None or agent is None:
+        return None
+    try:
+        token = rt.secrets.get(PUSH_SECRET).reveal()
+    except SecretNotFound:
+        return None
+    try:
+        bearer = rt.secrets.get(DAEMON_SECRET).reveal()
+    except SecretNotFound:
+        bearer = rt.secrets.generate(DAEMON_SECRET, kind="token").reveal()
+    obs.credential(token)  # a value a header can hold; the message never carries it
+    obs.credential(bearer)
+    daemon = f"{endpoint[0]}:{endpoint[1]}"
+    hub = fed.role == "hub"
+    base = agent_config.ingest_base(rt.settings, agent, bridge=daemon) if hub else fed.hub_url
+    text = agent_config.section(agent, base, secrets="file", daemon=daemon, logs=fed.push_logs and not hub,
+                                bridge=hub)  # fmt: skip
+    return text, token, bearer
+
+
+def sync_alloy(rt: Any, ctx: Any) -> bool:
+    """Append (or take out) the hub section of ``config.alloy`` and write (or remove) its credential files.
+
+    A ``config.alloy`` this module cannot read back (hand-edited) is left alone; the next link sync rewrites it.
+    """
+    current = obs.alloy_parse(ctx.files.read("stack", obs.ALLOY_FILE))
+    try:
+        plan = push_plan(rt)
+    except (OSError, ValueError, KeyError) as exc:  # the message never carries a value
+        log.warning("hub push not configured: %s", type(exc).__name__)
+        plan = None
+    changed = False
+    if plan is not None and current is not None:
+        text, token, bearer = plan
+        changed = ctx.files.write("stack", agent_config.PUSH_CRED, token, secret=True)  # before the config
+        changed = ctx.files.write("stack", agent_config.DAEMON_CRED, bearer, secret=True) or changed
+        config = obs.alloy_config(current[0], text)
+    else:
+        if plan is not None:
+            log.warning("hub push not configured: config.alloy is not a file the link sync wrote")
+        config = obs.alloy_config(current[0]) if current is not None else None
+    if config is not None and ctx.files.write("stack", obs.ALLOY_FILE, config):
+        obs.restart_if_running(ctx)  # Alloy has no reload endpoint StackHull enables
+        changed = True
+    if plan is None:  # after the config that named them is gone
+        for name in (agent_config.PUSH_CRED, agent_config.DAEMON_CRED):
+            changed = ctx.files.remove("stack", name) or changed
+    return changed
+
+
 def run(jctx: Any) -> bool:
     """Sync the observe targets section by section, each under its own app lock; return whether a file changed.
 
-    Sections run one after the other and never nest: ``app:prometheus`` -> ``app:pve-exporter`` -> ``app:grafana``.
-    Grafana goes last, so the alert rules count the scrape files the Prometheus section actually left on disk.
+    Sections run one after the other and never nest: ``app:prometheus`` -> ``app:pve-exporter`` -> ``app:grafana``
+    -> ``app:loki`` -> ``app:alloy``. Grafana goes after Prometheus, so the alert rules count the scrape files the
+    Prometheus section actually left on disk.
     """
     changed = _section(jctx, APP, _run_prometheus)
     changed = _section(jctx, PVE_APP, _run_pve_exporter) or changed
     changed = _section(jctx, GRAFANA_APP, _run_grafana) or changed
+    changed = _section(jctx, LOKI_APP, _run_loki) or changed
+    changed = _section(jctx, ALLOY_APP, _run_alloy) or changed
     return changed
 
 
@@ -661,3 +787,28 @@ def _run_grafana(jctx: Any) -> bool:
         return sync_grafana(rt, ctx)
     finally:
         ctx.revoke()
+
+
+def _run_installed(jctx: Any, app_id: str, fn: Any) -> bool:
+    """Run ``fn(rt, ctx)`` through ``app_id``'s hook context when it is installed; nothing otherwise."""
+    from stackhull.lifecycle.hookctx import build_context  # hookctx imports the link tree
+
+    rt = jctx.runtime
+    if app_id not in records.installed_apps(rt.db):
+        return False
+    ctx = build_context(jctx, app_id, mode="reconcile")
+    ctx.arm(60.0)
+    try:
+        return fn(rt, ctx)
+    finally:
+        ctx.revoke()
+
+
+def _run_loki(jctx: Any) -> bool:
+    """Write Loki's retention when Loki is installed (its stack, and the file, go with the app)."""
+    return _run_installed(jctx, LOKI_APP, sync_loki)
+
+
+def _run_alloy(jctx: Any) -> bool:
+    """Sync the hub push of the bundled Alloy when it is installed (its stack, and the files, go with the app)."""
+    return _run_installed(jctx, ALLOY_APP, sync_alloy)

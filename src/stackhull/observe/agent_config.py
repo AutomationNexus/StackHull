@@ -120,8 +120,14 @@ def _host(address: str) -> str:
     return address.rsplit(":", 1)[0] if ":" in address else address
 
 
-def ingest_base(settings: Any, agent: Any) -> str:
-    """Return the hub base URL ``agent`` pushes to: its ``ingest_url``, else the first ingest host, else the panel."""
+def ingest_base(settings: Any, agent: Any, *, bridge: str | None = None) -> str:
+    """Return the hub base URL ``agent`` pushes to: its ``ingest_url``, else the first ingest host, else the panel.
+
+    ``bridge`` is the hub's own daemon (``host:port`` on the StackHull bridge): the hub's own Alloy pushes to itself
+    there, over plain http on the host's bridge, never out through its public name and back.
+    """
+    if bridge is not None:
+        return bridge_base(bridge)
     if getattr(agent, "ingest_url", None):
         base = str(agent.ingest_url)
     elif settings.observe.ingest_hosts:
@@ -134,7 +140,14 @@ def ingest_base(settings: Any, agent: Any) -> str:
     return _base(base)
 
 
-def _base(base: str) -> str:
+def bridge_base(address: str) -> str:
+    """Return the http base URL of the hub's own daemon on the bridge (``host:port``, checked)."""
+    return f"http://{_address(address)}"
+
+
+def _base(base: str, *, bridge: bool = False) -> str:
+    if bridge and base.startswith("http://") and base == bridge_base(base.removeprefix("http://")):  # its exact form
+        return base
     parts = urlsplit(base.rstrip("/"))
     if parts.scheme != "https" or not parts.hostname or parts.path or parts.query or parts.fragment \
             or parts.username is not None or parts.password is not None:
@@ -255,7 +268,7 @@ def _probe(probe: Any) -> str:
             f"  forward_to      = [prometheus.remote_write.hub.receiver]\n}}\n")  # fmt: skip
 
 
-def _push(base: str, refs: _Refs, agent: Any) -> str:
+def _push(base: str, refs: _Refs, agent: Any, logs: bool = True) -> str:
     token = refs.ref(TOKEN_ENV, PUSH_CRED)
     auth = f'    authorization {{\n      type        = "Bearer"\n      credentials = {token}\n    }}\n'
     labels = f"{{\n    agent = {river_string(_slug(agent.id))},\n    site  = {river_string(_slug(agent.site))},\n  }}"
@@ -269,12 +282,12 @@ def _push(base: str, refs: _Refs, agent: Any) -> str:
             "      min_backoff          = \"1s\"\n      max_backoff          = \"5m\"\n"
             "      retry_on_http_429    = true\n    }\n  }\n\n"
             "  wal {\n    truncate_frequency = \"2h\"\n    min_keepalive_time = \"5m\"\n"
-            "    max_keepalive_time = \"8h\"\n  }\n}\n\n"
-            f'loki.write "hub" {{\n  external_labels = {labels}\n\n  endpoint {{\n'
+            "    max_keepalive_time = \"8h\"\n  }\n}\n"
+            + (f'\nloki.write "hub" {{\n  external_labels = {labels}\n\n  endpoint {{\n'
             f"    url = {river_string(base + INGEST_LOGS_PATH)}\n\n{auth}\n"
             "    batch_wait          = \"5s\"\n    batch_size          = \"1MiB\"\n"
             "    min_backoff_period  = \"1s\"\n    max_backoff_period  = \"5m\"\n"
-            "    max_backoff_retries = 20\n    retry_on_http_429   = true\n  }\n}\n")  # fmt: skip
+            "    max_backoff_retries = 20\n    retry_on_http_429   = true\n  }\n}\n" if logs else ""))  # fmt: skip
 
 
 def _node(agent: Any) -> str:
@@ -310,16 +323,28 @@ def render(agent: Any, base_url: str, *, secrets: Secrets = "env", daemon: str |
     instead of the environment. ``daemon`` is a site agent's ``host:port`` of its own daemon; unset, the config
     reads it from ``HULL_DAEMON_ADDRESS``. Disabled scrapes and probes are left out.
     """
+    return HEADER + section(agent, base_url, secrets=secrets, daemon=daemon)
+
+
+def section(agent: Any, base_url: str, *, secrets: Secrets = "env", daemon: str | None = None, logs: bool = True,
+            bridge: bool = False) -> str:  # fmt: skip
+    """Return ``render``'s text without its header: what the bundled Alloy of a site appends to its own config.
+
+    ``logs=False`` (a site agent only) leaves out the hub's ``loki.write``. ``bridge`` accepts the ``http://`` base
+    ``bridge_base`` returns (the hub's own Alloy pushing to itself); any other base must be https.
+    """
     if agent.kind not in ("node", "site"):
         raise ValueError("not an agent kind")
-    base = _base(base_url)
+    if not logs and agent.kind != "site":
+        raise ValueError("a node agent always pushes its journal")
+    base = _base(base_url, bridge=bridge)
     refs = _Refs(secrets)
     body = [_node(agent) if agent.kind == "node" else _site(agent, refs, daemon)]
     body += [_scrape(s) for s in agent.scrape if s.enabled]
     body += [_probe(p) for p in agent.probes if p.enabled]
-    push = _push(base, refs, agent)
+    push = _push(base, refs, agent, logs)
     intro = f"// agent {_slug(agent.id)} ({agent.kind}) of site {_slug(agent.site)}\n"
-    return HEADER + intro + "".join("\n" + block for block in (*refs.files, *body, push))
+    return intro + "".join("\n" + block for block in (*refs.files, *body, push))
 
 
 def _template(name: str) -> str:

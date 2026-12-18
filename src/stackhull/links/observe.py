@@ -191,14 +191,57 @@ def alloy_push_url(alias: str, port: int | None, path: str | None) -> str:
     return f"http://{alias}:{port}{base}{LOKI_PUSH_PATH}"
 
 
-def alloy_config(push_url: str | None) -> str:
-    """Return ``config.alloy``: the log pipeline pushing to ``push_url``, or the comment-only unlinked form."""
+# A site that pushes to its hub: the observe sync appends ``observe.agent_config.section`` after this line, and the
+# container log source forwards to the hub's ``loki.write`` too when that section has one. Without it the file is
+# exactly what it was before pushing existed.
+ALLOY_PUSH_MARKER = "\n// Pushed to the StackHull hub as well: rewritten by the observe sync. Edits are overwritten.\n"
+_ALLOY_HUB_LOGS = 'loki.write "hub" {'
+_ALLOY_LOCAL_URL = re.compile(r'\nloki\.write "[a-z0-9_]+" \{\n  endpoint \{\n    url = "(http://[A-Za-z0-9._~:/-]+)"\n')
+
+
+def alloy_config(push_url: str | None, push: str | None = None) -> str:
+    """Return ``config.alloy``: the log pipeline pushing to ``push_url``, or the comment-only unlinked form.
+
+    ``push`` is the hub section of a site that pushes to its hub (never a credential: it names credential files);
+    ``None`` gives the bytes this function gave before pushing existed.
+    """
     if push_url is None:
-        return _ALLOY_UNLINKED
-    if not re.fullmatch(r"http://[A-Za-z0-9._~:/-]+", push_url):
+        text = _ALLOY_UNLINKED
+    elif not re.fullmatch(r"http://[A-Za-z0-9._~:/-]+", push_url):
         raise ValueError(f"not a push URL: {push_url!r}")
-    return (ALLOY_HEADER + _ALLOY_PIPELINE.replace("@COMPONENT@", naming.ALLOY_COMPONENT)
-            .replace("@DOCKER_HOST@", DOCKER_HOST).replace("@PUSH_URL@", push_url))  # fmt: skip
+    else:
+        text = (ALLOY_HEADER + _ALLOY_PIPELINE.replace("@COMPONENT@", naming.ALLOY_COMPONENT)
+                .replace("@DOCKER_HOST@", DOCKER_HOST).replace("@PUSH_URL@", push_url))  # fmt: skip
+    if push is None:
+        return text
+    if ALLOY_PUSH_MARKER in push:
+        raise ValueError("the hub section cannot hold its own marker")
+    if push_url is not None and _ALLOY_HUB_LOGS in push:  # the container logs go to the hub as well
+        local = f"forward_to    = [loki.write.{naming.ALLOY_COMPONENT}.receiver]"
+        both = f"forward_to    = [loki.write.{naming.ALLOY_COMPONENT}.receiver, loki.write.hub.receiver]"
+        text = text.replace(local, both)
+    return text + ALLOY_PUSH_MARKER + push
+
+
+def alloy_parse(data: bytes | str | None) -> tuple[str | None, str | None] | None:
+    """Return ``(push_url, push)`` of a ``config.alloy`` this module wrote, or ``None`` for any other text.
+
+    The parse is checked by rendering it again: only bytes ``alloy_config`` gives back exactly are recognised.
+    """
+    if data is None:
+        return None
+    try:
+        text = data.decode("utf-8") if isinstance(data, bytes) else data
+    except UnicodeDecodeError:
+        return None
+    head, marker, push = text.partition(ALLOY_PUSH_MARKER)
+    match = _ALLOY_LOCAL_URL.search(head)
+    url = match.group(1) if match else None
+    parsed = (url, push if marker else None)
+    try:
+        return parsed if alloy_config(*parsed) == text else None
+    except ValueError:
+        return None
 
 
 def _dump(data: dict[str, Any]) -> str:
