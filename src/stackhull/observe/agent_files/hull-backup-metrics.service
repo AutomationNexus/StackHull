@@ -1,0 +1,10 @@
+[Unit]
+Description=StackHull: write Proxmox backup status for Alloy's textfile collector
+After=pve-cluster.service
+ConditionPathExists=/usr/bin/pvesh
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hull-backup-metrics
+NoNewPrivileges=yes
+PrivateTmp=yes

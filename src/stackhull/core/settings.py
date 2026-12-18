@@ -728,7 +728,7 @@ def _unique(ids: list[str], what: str) -> None:
         raise ValueError(f"{what}: ids must be unique")
 
 
-AGENT_SCRAPE_PATHS = {"ha": "/api/prometheus"}  # a kind's usual metrics path when it is not ``/metrics``
+AGENT_SCRAPE_PATHS = {"ha": "/api/prometheus", "pve-exporter": "/pve"}  # a kind's usual path when not ``/metrics``
 
 
 class AgentScrape(_Group):

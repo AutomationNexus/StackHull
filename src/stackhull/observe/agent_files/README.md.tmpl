@@ -1,0 +1,34 @@
+# StackHull push agent `@AGENT@` (@KIND@)
+
+These files make this host push its metrics and logs to the StackHull hub at `@INGEST@`.
+They hold no secret: the push token goes into the environment file on this host only.
+
+## Files
+
+| File | Install as | Mode |
+|---|---|---|
+| `config.alloy` | `/etc/alloy/config.alloy` | 0644 |
+| `hull.env` | `@ENV_FILE@` (owner root) | 0600 |
+| `alloy.service.d/hull.conf` | `/etc/systemd/system/alloy.service.d/hull.conf` (node agents) | 0644 |
+| `hull-backup-metrics` | `/usr/local/sbin/hull-backup-metrics` (Proxmox nodes) | 0755 |
+| `hull-backup-metrics.service`, `.timer` | `/etc/systemd/system/` (Proxmox nodes) | 0644 |
+
+## Steps (a node agent)
+
+1. Install Grafana Alloy from Grafana's Debian repository (`apt install alloy`). Stop and disable a host
+   `prometheus-node-exporter` if one runs: `prometheus.exporter.unix` in this config replaces it.
+2. On the hub, mint a push token: `hull observe agent token mint @AGENT@`. It is printed once.
+3. On this host, create the environment file and put the token after `HULL_INGEST_TOKEN=`:
+   `install -o root -g root -m 0600 hull.env @ENV_FILE@`, then edit it. Fill in any other variable it lists
+   (a scrape's bearer token, basic-auth password or SNMP community).
+4. Copy `config.alloy` and the drop-in into place, then `systemctl daemon-reload && systemctl restart alloy`.
+5. Proxmox nodes: copy the backup script, service and timer into place, create `@TEXTFILE_DIR@`, then
+   `systemctl enable --now hull-backup-metrics.timer`. The script reads the backup jobs with `pvesh` and writes
+   `hull_backup_*` series for the textfile collector, including each guest's expected backup interval.
+
+The hub shows the agent as `ok` once its first push arrives (`hull observe agent show @AGENT@`).
+
+## Rotating the token
+
+Mint a second token, replace the value in the environment file, restart Alloy, then revoke the old token with
+`hull observe agent token revoke @AGENT@ <token-id>`.
