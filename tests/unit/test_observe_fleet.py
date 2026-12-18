@@ -261,7 +261,7 @@ def test_get_enforces_one_deadline_over_a_trickling_answer(monkeypatch):
     import socket
 
     class Slow(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):  # noqa: N802 - the stdlib's name
+        def do_GET(self):
             self.send_response(200)
             self.end_headers()
             try:
