@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { api, fieldMessage, post, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
+import { useReloadEvery } from '../../hooks/useReloadEvery'
 import { AgentConfigPanel } from '../../components/observe/AgentConfigPanel'
 import { MintTokenDialog } from '../../components/observe/MintTokenDialog'
 import { clearMintCutOff, mintsCutOff } from '../../components/observe/mintGuard'
@@ -14,7 +15,7 @@ import { Field, Input, Select, Toggle } from '../../components/ui/Field'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Panel } from '../../components/ui/Panel'
 import {
-  DEFAULT_SILENT_S, EMPTY_DRAFT, KIND_LABEL, STATUS_CHIP, agentOf, baseUrlError, draftErrors, draftOf, healthChip, patchOf,
+  DEFAULT_SILENT_S, EMPTY_DRAFT, FLEET_POLL_MS, KIND_LABEL, STATUS_CHIP, agentOf, baseUrlError, draftErrors, draftOf, healthChip, patchOf,
   shownStatus, type AgentRow, type Draft, type Kind,
 } from '../../lib/observe'
 import { ago, when } from '../dashboard/format'
@@ -51,6 +52,7 @@ const NO_RECEIVER = 'Agents can be registered now; push tokens become available 
 const NO_RECEIVER_TIP = 'Push tokens become available when the push receiver ships.'
 
 const NOTICE_ID = 'observe-receiver-notice'
+const REFRESH_ON_FOCUS = { focusRefresh: true } as const
 const agentPath = (id: string) => `/api/observe/agents/${encodeURIComponent(id)}`
 
 /**
@@ -62,7 +64,8 @@ export function Observe() {
   const settings = useApi<Group>('/api/settings/observe')
   const federation = useApi<Federation>('/api/settings/federation')
   const push = useApi<Push>('/api/observe/push')
-  const agents = useApi<AgentRow[]>('/api/observe/agents')
+  // Status and health are the hub's measurement of the last minutes, so the list is read again, as Fleet's is.
+  const agents = useApi<AgentRow[]>('/api/observe/agents', REFRESH_ON_FOCUS)
   const [editing, setEditing] = useState<string | null>(null)
   // The agent is copied in when the dialog opens: the dialog (and a token it may be showing) must not vanish with a row.
   const [minting, setMinting] = useState<{ id: string; name: string } | null>(null)
@@ -81,6 +84,8 @@ export function Observe() {
   const silentS = settings.data?.values.agent_silent_s ?? DEFAULT_SILENT_S
   const nameOf = (id: string) => rows.find((r) => r.agent.id === id)?.agent.name ?? id
   const editingRow = editing ? rows.find((r) => r.agent.id === editing) : undefined
+
+  useReloadEvery(agents.reload, agents.fetching, FLEET_POLL_MS)
 
   const refresh = () => { agents.reload(); push.reload(); setVersion((v) => v + 1) }
   const openForm = (id: string | null) => { setEditing(id); setFormKey((k) => k + 1); setFlash(null) }

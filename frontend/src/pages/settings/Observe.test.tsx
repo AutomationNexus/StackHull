@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { configureClient } from '../../api/client'
 import { clearMintCutOff, mintsCutOff } from '../../components/observe/mintGuard'
+import { FLEET_POLL_MS } from '../../lib/observe'
 import { res, sent, sentCount, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { Observe } from './Observe'
@@ -349,6 +350,20 @@ test('leaving the page mid-mint is remembered by agent id only, and the next vis
   await userEvent.click(screen.getByRole('button', { name: 'Dismiss the notice for Proxmox A' }))
   expect(screen.queryByText(/was being minted when you left this page/)).not.toBeInTheDocument()
   expect(mintsCutOff()).toEqual([])
+})
+
+test('the agent list is read again every 30 s, so a status does not go stale on screen', async () => {
+  const spy = vi.spyOn(window, 'setInterval')
+  let calls = 0
+  const f = open([], {
+    [AGENTS]: (() => (++calls === 1 ? res([row(agent())]) : res([row(agent(), { status: 'stale', healthy: false })]))) as never,
+  })
+  expect(await screen.findByText('pushing')).toBeInTheDocument()
+  await waitFor(() => expect(spy.mock.calls.some((c) => c[1] === FLEET_POLL_MS)).toBe(true))
+  act(() => { for (const c of spy.mock.calls.filter((x) => x[1] === FLEET_POLL_MS)) (c[0] as () => void)() })
+  await waitFor(() => expect(sentCount(f, AGENTS)).toBe(2))
+  expect(await screen.findByText('silent')).toBeInTheDocument()
+  expect(screen.queryByText('pushing')).not.toBeInTheDocument()
 })
 
 test('closing the dialog yourself is not a cut-off, and a token still unseen asks before the tab closes', async () => {
