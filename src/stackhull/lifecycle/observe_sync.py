@@ -5,7 +5,7 @@ Notes
 These files belong to no link, so no hook writes them. This module writes them through a hook context of the app
 that reads them. The alert rules and Alloy's push files are listed in ``.hook-files`` (a re-render keeps them, drift
 never reports them). ``prometheus.yml`` and ``loki.yml`` are not: their templates render the same retention from the
-``observe`` template context, so they are written as render output (``rendered=True``, which also drops an entry an
+``observe`` template context, so they are written as render output (``Files._write_rendered``, which drops an entry an
 earlier 2.0 build listed) and their drift baseline row is refreshed after a write. A rollback to a build without that
 context then renders its own template over them instead of keeping this build's files.
 
@@ -241,8 +241,10 @@ def sync_prometheus(rt: Any, ctx: Any) -> bool:
         if on_disk != kept_text.encode():
             _save_restart(rt, True)  # before the write: a sync cut off after it still restarts
         # unchanged bytes write nothing, but still drop an entry an earlier build left in .hook-files
-        if ctx.files.write("stack", retention.PROMETHEUS_FILE, kept_text, rendered=True):
+        written, dropped = ctx.files._write_rendered(retention.PROMETHEUS_FILE, kept_text)
+        if written or dropped:  # a dropped entry left its bytes out of the baseline: record them, so no drift
             stackfiles.refresh(rt, APP, retention.PROMETHEUS_FILE)
+        if written:
             restart = changed = True
     for name in _legacy_files(rt):  # a 1.x target's or federated site's scrape file: nothing reads it in 2.0
         if ctx.files.remove("stack", name):
@@ -574,9 +576,10 @@ def sync_loki(rt: Any, ctx: Any) -> bool:
     text = _retention_text(rt, LOKI_APP)
     if text is None:
         return False
-    changed = ctx.files.write("stack", retention.LOKI_FILE, text, rendered=True)  # see the module notes
-    if changed:
+    changed, dropped = ctx.files._write_rendered(retention.LOKI_FILE, text)  # see the module notes
+    if changed or dropped:
         stackfiles.refresh(rt, LOKI_APP, retention.LOKI_FILE)
+    if changed:
         obs.restart_if_running(ctx)
     return changed
 

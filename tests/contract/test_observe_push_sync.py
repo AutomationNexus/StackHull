@@ -17,7 +17,7 @@ from _observe_helpers import observe_env
 
 import stackhull.links.observe as obs
 from stackhull.core.settings import FederationSettings, ObserveSettings, SiteSettings
-from stackhull.lifecycle import observe_sync
+from stackhull.lifecycle import observe_sync, records, stackfiles
 from stackhull.links.reconcile import sync
 from stackhull.observe import agent_config as ac
 from stackhull.observe import loki_login, prometheus_login, retention
@@ -291,7 +291,15 @@ def test_an_entry_an_earlier_build_listed_is_dropped_once_and_nothing_restarts(e
     for app, name in ((retention.PROMETHEUS_APP, retention.PROMETHEUS_FILE), (retention.LOKI_APP, retention.LOKI_FILE)):
         listed = _hook_listed(env, app) | {name, "other.yml"}
         env.hook_files(app).write_text("\n".join(sorted(listed)) + "\n", encoding="utf-8")
+        dep = records.insert_deployment(env.rt.db, app, rev=1, image_refs={}, render_hash="sha256:x")
+        records.activate(env.rt.db, dep)
+        stackfiles.harvest(env.rt, app, dep)  # a hook-listed file is left out of the baseline
+        assert f"files/{name}" not in {r.path for r in records.deployment_files(env.rt.db, dep)}
     sync(env.ctx())  # the defaults: the bytes on disk are already the render's
+    for app, name in ((retention.PROMETHEUS_APP, retention.PROMETHEUS_FILE), (retention.LOKI_APP, retention.LOKI_FILE)):
+        # once render output, the file is in the baseline with its bytes: the drift report does not name it
+        drift = stackfiles.file_drift(env.rt, app, records.active_deployment(env.rt.db, app))
+        assert f"files/{name}" not in drift, (app, drift)
     assert retention.PROMETHEUS_FILE not in _hook_listed(env, "prometheus") and \
         "other.yml" in _hook_listed(env, "prometheus")
     assert retention.LOKI_FILE not in _hook_listed(env, "loki") and "other.yml" in _hook_listed(env, "loki")

@@ -595,27 +595,34 @@ class Files:
         return self.read(root, rel) is not None
 
     def write(self, root: str, rel: str, data: bytes | str, *, secret: bool = False, executable: bool = False,
-              reread: bool = False, mode: int | None = None, rendered: bool = False) -> bool:  # fmt: skip
+              reread: bool = False, mode: int | None = None) -> bool:  # fmt: skip
         """Write atomically; return False (and touch nothing) when the bytes are unchanged.
-
-        ``rendered=True`` (stack root only): the app's own template renders this file with the same bytes for the
-        same settings (``observe_sync``'s retention files), so it is never listed in ``.hook-files``, and an entry an
-        earlier build left there is dropped (even when the bytes are unchanged). A re-render then writes it as it
-        writes any template, and a build that renders it differently (a rollback) is not kept from doing so.
 
         ``reread=True``: the app reads the file afresh on every use, so a change needs no consumer restart.
         ``mode``: a config file's mode instead of the default 0664, from a short list that keeps the owner's write and
         never another user's read (``sabnzbd.ini`` holds the UI password and API key, so it is 0660, not
         0664: the app still writes it as its own uid, and no other host user can read it).
         """
+        return self._write(root, rel, data, secret=secret, executable=executable, reread=reread, mode=mode)[0]
+
+    def _write_rendered(self, rel: str, data: bytes | str) -> tuple[bool, bool]:
+        """Write a stack file the app's own template renders (StackHull-internal: ``observe_sync`` only, not hooks).
+
+        The template renders the same bytes for the same settings (the retention files), so the file is never listed
+        in ``.hook-files`` and an entry an earlier build left there is dropped, even when the bytes are unchanged. A
+        re-render then writes it as any template, and a build that renders it differently (a rollback) is not kept
+        from doing so. Returns ``(written, dropped)``: whether the bytes changed, and whether an entry was dropped.
+        """
+        return self._write("stack", rel, data, rendered=True)
+
+    def _write(self, root: str, rel: str, data: bytes | str, *, secret: bool = False, executable: bool = False,
+               reread: bool = False, mode: int | None = None, rendered: bool = False) -> tuple[bool, bool]:  # fmt: skip
         c = self._c
         c.writable("files.write")
         if root == "source":
             c.violate("files: the source root is read-only")
         if executable and (root != "stack" or secret):
             c.violate("executable files are allowed only on the stack root, and never secret")
-        if rendered and (root != "stack" or secret or executable):
-            c.violate("files: rendered is for a plain stack file only")
         if mode is not None and (root != "config" or mode not in _WRITE_MODES):
             c.violate("files: mode is for a config file only, and must keep the owner's write and hide the file "
                       "from other users (0600, 0640, 0660, 0700, 0750 or 0770)")  # fmt: skip
@@ -624,8 +631,7 @@ class Files:
         if self._read(base, parts) == data and (
             mode is None or self._has_mode(base, parts, mode)  # a mode an older write left wider is reset
         ):
-            self._own(root, parts, rendered)
-            return False
+            return False, self._own(root, parts, rendered)
         cfg = root == "config"
         mode = mode or (0o750 if executable else 0o640 if secret or not cfg else 0o664)
         dmode = 0o775 if cfg else 0o750
@@ -640,10 +646,10 @@ class Files:
                     os.chown(base, *owner)
         self._guard(lambda: self._put(base, parts, data, mode, dmode, owner if os.geteuid() == 0 else None)
                     if _LINUX else self._put_plain(base, parts, data))
-        self._own(root, parts, rendered)
+        dropped = self._own(root, parts, rendered)
         self.changed += 1
         self.quiet += bool(reread)
-        return True
+        return True, dropped
 
     @staticmethod
     def _has_mode(base: Path, parts: list[str], mode: int) -> bool:
@@ -655,12 +661,12 @@ class Files:
         except OSError:
             return False
 
-    def _own(self, root: str, parts: list[str], rendered: bool) -> None:
-        """Record who owns a written stack file: the render (``rendered``) or the hook (``.hook-files``)."""
+    def _own(self, root: str, parts: list[str], rendered: bool) -> bool:
+        """Record who owns a written stack file: the render (``rendered``) or the hook; return whether one was dropped."""
         if rendered:
-            self._unkeep(root, parts)
-        else:
-            self._keep(root, parts)
+            return self._unkeep(root, parts)
+        self._keep(root, parts)
+        return False
 
     def _keep(self, root: str, parts: list[str]) -> None:
         """List a hook-written stack file in ``stacks/<id>/.hook-files`` so ``write_stack`` keeps it."""
@@ -709,17 +715,19 @@ class Files:
         self.changed += bool(gone)
         return gone
 
-    def _unkeep(self, root: str, parts: list[str]) -> None:
-        """Drop a removed stack file from ``stacks/<id>/.hook-files`` so the next render forgets it."""
+    def _unkeep(self, root: str, parts: list[str]) -> bool:
+        """Drop a stack file from ``stacks/<id>/.hook-files`` so the next render forgets it; return whether it was listed."""
         if root != "stack":
-            return
+            return False
         side, rel = self._roots["stack"].parent / HOOK_FILES, "/".join(parts)
         try:
             have = set(side.read_text(encoding="utf-8").splitlines())
         except FileNotFoundError:
-            return
-        if rel in have:
-            atomic_write(side, ("\n".join(sorted(have - {rel})) + "\n" if have - {rel} else "").encode(), 0o600)
+            return False
+        if rel not in have:
+            return False
+        atomic_write(side, ("\n".join(sorted(have - {rel})) + "\n" if have - {rel} else "").encode(), 0o600)
+        return True
 
     @staticmethod
     def _put(base: Path, parts: list[str], data: bytes, mode: int, dmode: int, owner: Any) -> None:
