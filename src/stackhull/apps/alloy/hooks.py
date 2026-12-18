@@ -34,7 +34,9 @@ def link_log_store(ctx, provider):
     push = _push(ctx)
     entry = provider.provides
     if entry is not None and entry.auth is not None:
-        if ctx.files.write("stack", obs.ALLOY_FILE, obs.alloy_config(None, push)):  # never keep pushing without the credential
+        changed = ctx.files.write("stack", obs.ALLOY_FILE, obs.alloy_config(None, push))  # never keep pushing
+        changed = ctx.files.remove("stack", obs.LOKI_CRED_FILE) or changed  # after the config that named it
+        if changed:
             obs.restart_if_running(ctx)
         raise LinkFailed(AUTH_REFUSED)
     # the provide's own port first, as Prometheus does: both are the ports the provider runs on now
