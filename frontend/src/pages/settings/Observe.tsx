@@ -333,7 +333,7 @@ function AgentItem({ row, known, receiverReady, isHub, version, onEdit, onMint, 
           onClick={() => setConfirming(true)}>Remove</Button>
       </div>
       {toggle.error && <p role="alert">{toggle.error}</p>}
-      {config && isHub && <AgentConfigPanel id={configId} agent={a} />}
+      {config && isHub && <AgentConfigPanel key={version} id={configId} agent={a} />}
       {tokens && <TokenList key={version} id={tokensId} agent={a} receiverReady={receiverReady} onChanged={onChanged} />}
       {confirming && (
         <div className="nu-confirm" role="alertdialog" aria-label={`Remove ${a.name}?`}>

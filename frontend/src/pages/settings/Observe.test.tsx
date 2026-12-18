@@ -313,6 +313,22 @@ test('Config shows the install commands and each file with a copy button, and ho
   expect(screen.getByText('File mode 0600')).toBeInTheDocument()
 })
 
+test('the open config is read again after the agent changes, so it never shows the old settings', async () => {
+  const f = open([row(agent())], {
+    'GET /api/observe/agents/pve-a/config': res({
+      agent_id: 'pve-a', kind: 'node', ingest_url: 'https://hub.example.com', config: '',
+      files: [{ name: 'config.alloy', mode: '0644', content: 'a' }],
+    }),
+    'PATCH /api/observe/agents/pve-a': res(agent({ expected: false })),
+  })
+  await userEvent.click(await screen.findByRole('button', { name: 'Config of Proxmox A' }))
+  await screen.findByRole('region', { name: 'config.alloy' })
+  expect(sentCount(f, 'GET /api/observe/agents/pve-a/config')).toBe(1)
+  await userEvent.click(screen.getByRole('button', { name: 'Disable Proxmox A' }))
+  await waitFor(() => expect(sentCount(f, 'GET /api/observe/agents/pve-a/config')).toBe(2))
+  expect(await screen.findByRole('region', { name: 'config.alloy' })).toBeInTheDocument()
+})
+
 test('a config the hub cannot render says why, in the server\u2019s words', async () => {
   open([row(agent())], { 'GET /api/observe/agents/pve-a/config': res({ code: 'conflict', message: 'this hub has no URL an agent can push to' }, 409) })
   await userEvent.click(await screen.findByRole('button', { name: 'Config of Proxmox A' }))
