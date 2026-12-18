@@ -42,8 +42,14 @@ def env(state_dir, tmp_path, monkeypatch, caplog):
     if not hasattr(e.rt, "bootstrap"):  # the test runtime has no bootstrap: the daemon's bridge port
         e.rt.bootstrap = SimpleNamespace(port=8443)
     settings(network=e.rt.settings.network.model_copy(update={"v4_subnet": "172.30.0.0/24", "v4_gateway": None}))
+    # what the install renders (this harness installs without rendering the stack files)
+    for app, name, text in ((retention.PROMETHEUS_APP, retention.PROMETHEUS_FILE, retention.prometheus_config(15)),
+                            (retention.LOKI_APP, retention.LOKI_FILE, retention.loki_config(14))):  # fmt: skip
+        e.stack(app, name).parent.mkdir(parents=True, exist_ok=True)
+        e.stack(app, name).write_bytes(text.encode())
     observe_sync._reset_retry()
     sync(e.ctx())  # links loki -> alloy (and the metrics links); the baseline every test starts from
+    e.baseline_restarts = e.docker_restarts()
     e.rt.docker.calls.clear()
     yield e
     observe_sync._reset_retry()
@@ -165,6 +171,8 @@ def test_a_relinked_log_store_keeps_the_hub_section(env):
 
 
 def test_retention_at_the_defaults_writes_nothing_and_restarts_nothing(env):
+    # the first sync (the fixture's) left Loki alone too (Prometheus restarted then for the daemon's scrape file)
+    assert "hull-loki" not in env.baseline_restarts
     prom = env.stack("prometheus", retention.PROMETHEUS_FILE).read_bytes()
     loki = env.stack("loki", retention.LOKI_FILE).read_bytes()
     assert prom.decode() == retention.prometheus_config(15) and loki.decode() == retention.loki_config(14)
@@ -193,3 +201,10 @@ def test_a_hub_defaults_to_90_and_30_days(env):
         retention.prometheus_config(90)
     assert env.stack("loki", retention.LOKI_FILE).read_text(encoding="utf-8") == retention.loki_config(30)
     assert env.count("prometheus") == 1 and env.count("loki") == 1
+
+
+def test_a_config_the_install_did_not_render_is_never_created(env):
+    env.stack("loki", retention.LOKI_FILE).unlink()
+    env.settings(observe=ObserveSettings(retention_logs_days=7))
+    sync(env.ctx())
+    assert not env.stack("loki", retention.LOKI_FILE).exists() and env.count("loki") == 0

@@ -65,7 +65,7 @@ notification policy routes them, which the operator points at the ntfy contact p
 Retention: neither Prometheus nor Loki takes it from the environment and an app's ``command`` is not templated, so
 the Prometheus section writes ``prometheus.yml`` and the ``app:loki`` section writes ``loki.yml`` themselves
 (``observe.retention``: the install template with only the retention line changed, so at the defaults the bytes are
-the template's and nothing is rewritten or restarted). A changed ``prometheus.yml`` joins the Prometheus section's
+the template's and nothing is rewritten or restarted). A file the install did not render is never created here. A changed ``prometheus.yml`` joins the Prometheus section's
 one restart (marked pending before the write, like a scrape file); Loki restarts only when its bytes changed.
 
 Pushing to the hub (``app:alloy``, last): a spoke with ``federation.hub_url`` and the secret ``observe-push-token``,
@@ -428,7 +428,8 @@ def sync_prometheus(rt: Any, ctx: Any) -> bool:
     unverified = set(want) if state.get("recheck") else state["unverified"] & set(want)
     changed = restart = False
     kept_text = _retention_text(rt, retention.PROMETHEUS_APP)
-    if kept_text is not None and ctx.files.read("stack", retention.PROMETHEUS_FILE) != kept_text.encode():
+    on_disk = ctx.files.read("stack", retention.PROMETHEUS_FILE)
+    if kept_text is not None and on_disk is not None and on_disk != kept_text.encode():
         # before the write: a sync cut off after it still restarts (the next one finds equal bytes)
         _save_state(rt, state["unverified"], True, state["deferrals"])
         ctx.files.write("stack", retention.PROMETHEUS_FILE, kept_text)
@@ -626,6 +627,8 @@ def _retention_text(rt: Any, app_id: str) -> str | None:
 
 def sync_loki(rt: Any, ctx: Any) -> bool:
     """Write ``loki.yml`` with this host's log retention; restart Loki only when the file's bytes changed."""
+    if ctx.files.read("stack", retention.LOKI_FILE) is None:  # the install renders it; never created here
+        return False
     text = _retention_text(rt, LOKI_APP)
     if text is None:
         return False
