@@ -1,9 +1,10 @@
-import { useState, type SyntheticEvent } from 'react'
+import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
 import { ApiError, post, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { useModal } from '../useModal'
+import { clearMintCutOff, markMintCutOff } from './mintGuard'
 
 /**
  * Mints one push token for an agent and shows it once. The password is confirmed by the API client's shared
@@ -15,6 +16,10 @@ import { useModal } from '../useModal'
  * The dialog cannot be closed (Cancel, Escape) while the request is in flight: the token is created on the server
  * when the request is served, and a dialog that closed first would drop the only copy of it. A hub that cannot
  * mint yet answers 409; that is shown as a plain notice with the server's words, never as a failure.
+ *
+ * Leaving the page while a mint is in flight, or before a shown token is copied, loses the only copy. A tab close
+ * or reload asks first (`beforeunload`); a route change cannot be stopped here, so the agent's id (never the token)
+ * is remembered in `mintGuard` and the Observe page offers to mint again when the user returns.
  */
 export function MintTokenDialog({ agent, onClose, onMinted }: {
   agent: { id: string; name: string }
@@ -26,14 +31,39 @@ export function MintTokenDialog({ agent, onClose, onMinted }: {
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
   const [refused, setRefused] = useState<string | null>(null)
   const { error, pending, run } = useAction()
+  const closed = useRef(false)
+  const mounted = useRef(true)
+  const atRisk = pending || (value !== null && copy !== 'copied')
+  const risk = useRef(atRisk)
+  useEffect(() => { risk.current = atRisk })
+
+  // Closing the tab or reloading with the only copy of a token on screen (or in flight) asks first.
+  useEffect(() => {
+    if (!atRisk) return
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [atRisk])
+
+  // Unmounted by anything but this dialog's own close (a route change): the token, if made, is lost.
+  useEffect(() => () => { if (risk.current && !closed.current) markMintCutOff(agent.id) }, [agent.id])
+
+  // Whether the dialog is still on screen when the request answers. A request that outlives the dialog has nowhere
+  // to show its token, so its answer must change nothing: least of all the record of the cut-off made at unmount.
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   const mint = () =>
     run(async () => {
       setRefused(null)
       try {
         const minted = await post<Schemas['MintedAgentToken']>(`/api/observe/agents/${encodeURIComponent(agent.id)}/tokens`)
+        if (!mounted.current) return // left mid-mint: the token is lost, and the cut-off stays on record for the page
         setValue(minted.value)
         setCopy('idle')
+        clearMintCutOff(agent.id) // this mint, shown to the user, stands in for the one that was cut off
         onMinted()
       } catch (e) {
         // A conflict is the hub declining for now (no receiver in this build yet, or the agent's tokens are all in
@@ -45,6 +75,7 @@ export function MintTokenDialog({ agent, onClose, onMinted }: {
 
   const close = () => {
     if (pending) return // the answer may carry the only copy of a token: wait for it
+    closed.current = true // the user closed it: not a cut-off
     setValue(null)
     onClose()
   }
@@ -79,7 +110,7 @@ export function MintTokenDialog({ agent, onClose, onMinted }: {
           </p>
           {refused && <Alert tone="warn">{refused}</Alert>}
           {error && <p role="alert">{error}</p>}
-          {pending && <p role="status">Minting the token. Keep this window open until it is shown.</p>}
+          <p role="status">{pending ? 'Minting the token. Keep this window open until it is shown.' : ''}</p>
           <div className="actions">
             <Button variant="ghost" disabled={pending} onClick={close}>Cancel</Button>
             <Button variant="primary" busy={pending} onClick={() => void mint()}>Mint token</Button>
@@ -95,8 +126,9 @@ export function MintTokenDialog({ agent, onClose, onMinted }: {
             spellCheck={false} autoComplete="off" onFocus={(e) => e.currentTarget.select()} />
           <div className="actions row">
             <Button onClick={() => void copyValue()}>Copy</Button>
-            {copy === 'copied' && <span role="status">Copied.</span>}
-            {copy === 'failed' && <span role="status">Could not copy; select the token and copy it by hand.</span>}
+            <span role="status">
+              {copy === 'copied' ? 'Copied.' : copy === 'failed' ? 'Could not copy; select the token and copy it by hand.' : ''}
+            </span>
           </div>
           <div className="actions">
             <Button variant="primary" onClick={close}>Done</Button>

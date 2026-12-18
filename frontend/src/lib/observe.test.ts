@@ -1,6 +1,5 @@
-import { afterEach, expect, test, vi } from 'vitest'
-import { noteServerDate, resetServerClock } from '../api/serverClock'
-import { EMPTY_DRAFT, agentOf, baseUrlError, draftErrors, draftOf, nameError, patchOf, receipt, type AgentRow } from './observe'
+import { expect, test } from 'vitest'
+import { EMPTY_DRAFT, agentOf, baseUrlError, draftErrors, draftOf, nameError, factText, healthChip, patchOf, shownStatus, STATUS_CHIP, type AgentRow } from './observe'
 
 const draft = (over: Partial<typeof EMPTY_DRAFT> = {}) => ({ ...EMPTY_DRAFT, id: 'pve-a', name: 'Proxmox A', ...over })
 const none = new Set<string>()
@@ -62,6 +61,38 @@ test('a base URL needs the literal https:// prefix, a real host, and no backslas
   }
 })
 
+test('a base URL refuses what the server refuses: control characters, a non-ASCII host and an over-long one', () => {
+  for (const ch of ['\u0000', '\u0001', '\t', '\n', '\r', '\u001f', '\u007f']) {
+    for (const bad of [`https://hub${ch}.example.com`, `https://hub.example.com/${ch}x`, `https://hub.example.com${ch}x`]) {
+      expect(baseUrlError(bad, 'X'), JSON.stringify(bad)).toMatch(/control characters/)
+    }
+  }
+  expect(baseUrlError('https://b\u00fccher.example.com', 'X')).toMatch(/ASCII only/)
+  expect(baseUrlError('https://hub.example.com/\u00e9', 'X')).toMatch(/ASCII only/)
+  const label = 'a'.repeat(63)
+  const long = `${label}.${label}.${label}.${'b'.repeat(61)}` // 253 characters: the most the server takes
+  expect(long).toHaveLength(253)
+  expect(baseUrlError(`https://${long}`, 'X')).toBeUndefined()
+  expect(baseUrlError(`https://${long}c`, 'X')).toMatch(/valid host name/)
+  // a hub URL is https only, as the server keeps it for a push token
+  expect(baseUrlError('http://hub.example.com', 'A spoke')).toMatch(/never sent over plain http/)
+  expect(baseUrlError('HTTP://hub.example.com', 'A spoke')).toMatch(/never sent over plain http/)
+})
+
+test('a path the URL parser would fold away is still a path, as it is to the server', () => {
+  for (const bad of [
+    'https://hub.example.com/.', 'https://hub.example.com/./', 'https://hub.example.com/..', 'https://hub.example.com/../',
+    'https://hub.example.com/%2e', 'https://hub.example.com/%2E%2e', 'https://hub.example.com/a/..', 'https://hub.example.com//',
+    'https://hub.example.com:8443/.', 'https://[2001:db8::1]/.',
+  ]) {
+    expect(baseUrlError(bad, 'X'), bad).toMatch(/host only/)
+  }
+  // Nothing, or exactly one slash, may follow the host.
+  for (const good of ['https://hub.example.com', 'https://hub.example.com/', 'https://hub.example.com:8443/', 'https://[2001:db8::1]/']) {
+    expect(baseUrlError(good, 'X'), good).toBeUndefined()
+  }
+})
+
 test('an edit patch clears an emptied ingest URL and never touches scrapes or probes', () => {
   const p = patchOf(draft({ kind: 'site', site: 'home', ingestUrl: '', expected: false }))
   expect(p).toEqual({ name: 'Proxmox A', kind: 'site', site: 'home', expected: false, ingest_url: null })
@@ -72,43 +103,56 @@ test('an edit patch clears an emptied ingest URL and never touches scrapes or pr
 const row = (over: Partial<AgentRow> = {}): AgentRow => ({
   agent: { id: 'a', name: 'A', kind: 'node', site: 's', expected: true }, live_count: 1, status: 'waiting', healthy: false, ...over,
 })
-const NOW = Date.parse('2026-12-17T12:00:00Z')
 
-test('a receipt is never healthy without a recent accepted push', () => {
-  expect(receipt(row({ live_count: 0 }), 180, NOW)).toBe('no-token')
-  expect(receipt(row(), 180, NOW)).toBe('never')
-  expect(receipt(row({ last_push_at: '2026-12-17T11:59:00Z' }), 180, NOW)).toBe('ok')
-  expect(receipt(row({ last_push_at: '2026-12-17T11:56:00Z' }), 180, NOW)).toBe('silent')
-  expect(receipt(row({ last_push_at: 'not a date' }), 180, NOW)).toBe('never')
+test('each server status has one chip, and only pushing is green', () => {
+  expect(STATUS_CHIP.ok).toEqual({ tone: 'ok', text: 'pushing' })
+  expect(STATUS_CHIP.stale).toEqual({ tone: 'fail', text: 'silent' })
+  expect(STATUS_CHIP.waiting.text).toBe('never pushed')
+  expect(STATUS_CHIP['no-token'].text).toBe('no live token')
+  expect(STATUS_CHIP.disabled).toEqual({ tone: undefined, text: 'disabled' })
+  expect(Object.entries(STATUS_CHIP).filter(([, c]) => c.tone === 'ok').map(([k]) => k)).toEqual(['ok'])
 })
 
-afterEach(() => { resetServerClock(); vi.useRealTimers() })
-
-test('an agent that holds no live token is never healthy, even with a recent push', () => {
-  expect(receipt(row({ live_count: 0, last_push_at: '2026-12-17T11:59:50Z' }), 180, NOW)).toBe('no-token')
-  expect(receipt(row({ live_count: 0, last_push_at: null }), 180, NOW)).toBe('no-token')
+test('the status shown is the server\u2019s, and unknown when the list could not be refreshed', () => {
+  for (const status of ['ok', 'stale', 'waiting', 'no-token'] as const) {
+    expect(shownStatus(row({ status }), true)).toBe(status)
+    expect(shownStatus(row({ status }), false)).toBe('unknown')
+  }
+  expect(shownStatus(row({ status: 'disabled' }), true)).toBe('disabled')
+  // nothing but the server's status decides: a recent push or a stored error changes nothing here
+  expect(shownStatus(row({ status: 'disabled', last_push_at: new Date().toISOString() }), true)).toBe('disabled')
+  expect(shownStatus(row({ status: 'no-token', live_count: 0, last_push_at: new Date().toISOString() }), true)).toBe('no-token')
 })
 
-test('a push dated ahead of the server clock has no age to judge: unknown, never ok', () => {
-  expect(receipt(row({ last_push_at: '2026-12-17T12:00:30Z' }), 180, NOW)).toBe('ok') // small skew is tolerated
-  expect(receipt(row({ last_push_at: '2026-12-17T12:05:00Z' }), 180, NOW)).toBe('unknown')
+test('a disabled agent keeps its neutral look when the list could not be refreshed: that is a setting, not a measurement', () => {
+  const off = row({ status: 'disabled', agent: { id: 'a', name: 'A', kind: 'node', site: 's', expected: false } })
+  expect(shownStatus(off, false)).toBe('disabled')
+  expect(STATUS_CHIP[shownStatus(off, false)].tone).toBeUndefined()
+  // switched off in the list that is still on screen, whatever it last measured
+  expect(shownStatus(row({ status: 'ok', agent: { id: 'a', name: 'A', kind: 'node', site: 's', expected: false } }), false)).toBe('disabled')
+  expect(healthChip(off, false)).toMatchObject({ tone: undefined, text: '—' })
+  // an expected agent has no such setting to fall back on
+  expect(shownStatus(row({ status: 'ok' }), false)).toBe('unknown')
 })
 
-test('ages are measured on the server clock, so a browser clock that is minutes off changes nothing', () => {
-  vi.useFakeTimers()
-  const push = '2026-12-17T11:59:00Z' // one minute before the server's now (12:00:00)
-  vi.setSystemTime(new Date('2026-12-17T11:50:00Z')) // the browser is ten minutes behind
-  expect(receipt(row({ last_push_at: push }), 180)).toBe('unknown') // alone it would call a 1-minute-old push future-dated
-  noteServerDate(() => 'Thu, 17 Dec 2026 12:00:00 GMT')
-  expect(receipt(row({ last_push_at: push }), 180)).toBe('ok')
-  vi.setSystemTime(new Date('2026-12-17T12:10:00Z')) // ten minutes later on the same skew: the server says 12:20
-  expect(receipt(row({ last_push_at: push }), 180)).toBe('silent')
-  vi.setSystemTime(new Date('2026-12-17T12:20:00Z')) // a browser clock ahead of the server flags nothing early
-  noteServerDate(() => 'Thu, 17 Dec 2026 12:00:00 GMT')
-  expect(receipt(row({ last_push_at: '2026-12-17T11:58:30Z' }), 180)).toBe('ok')
+test('health is green only when the server says healthy, and never a guess', () => {
+  expect(healthChip(row({ status: 'ok', healthy: true }), true)).toEqual({ tone: 'ok', text: 'healthy' })
+  // a site that pushes but whose facts are missing: the hub could not read them
+  expect(healthChip(row({ status: 'ok', healthy: false, facts: null }), true)).toEqual({ tone: 'warn', text: 'health unknown' })
+  expect(healthChip(row({ status: 'ok', healthy: false, facts: { apps_unhealthy: 2 } }), true)).toEqual({ tone: 'fail', text: '2 unhealthy' })
+  for (const status of ['stale', 'waiting', 'no-token', 'disabled'] as const) {
+    expect(healthChip(row({ status, healthy: false }), true).tone).not.toBe('ok')
+    // an agent that is not pushing has no health to report; its status chip says why
+    expect(healthChip(row({ status, healthy: false }), true)).toMatchObject({ tone: undefined, text: '—' })
+    expect(healthChip(row({ status, healthy: false }), true).sr).toMatch(/not pushing/)
+  }
+  // a refreshed-away list is not vouched for, whatever the last answer said
+  expect(healthChip(row({ status: 'ok', healthy: true }), false)).toEqual({ tone: 'warn', text: 'health unknown' })
 })
 
-test('a rejected push after the last good one outranks the age', () => {
-  expect(receipt(row({ last_push_at: '2026-12-17T11:59:30Z', last_error: 'token revoked' }), 180, NOW)).toBe('error')
-  expect(receipt(row({ last_error: 'token revoked' }), 180, NOW)).toBe('error')
+test('a fact is shown as it is, and a missing one as a dash; zero is a value', () => {
+  expect(factText(0)).toBe('0')
+  expect(factText(3)).toBe('3')
+  expect(factText('1.10.1')).toBe('1.10.1')
+  for (const none of [null, undefined, '']) expect(factText(none)).toBe('\u2014')
 })

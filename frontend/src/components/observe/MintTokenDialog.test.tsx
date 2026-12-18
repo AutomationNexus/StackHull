@@ -3,10 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { configureClient } from '../../api/client'
 import { held, res, sentCount, stubFetch } from '../../test/helpers'
+import { clearMintCutOff, mintsCutOff } from './mintGuard'
 import { MintTokenDialog } from './MintTokenDialog'
 
 beforeEach(() => { document.cookie = 'hull_csrf=tok' })
-afterEach(() => { vi.unstubAllGlobals(); configureClient({ onUnauthorized: () => {}, requestReauth: async () => false }) })
+afterEach(() => { for (const id of mintsCutOff()) clearMintCutOff(id); vi.unstubAllGlobals(); configureClient({ onUnauthorized: () => {}, requestReauth: async () => false }) })
 
 const MINT = 'POST /api/observe/agents/pve-a/tokens'
 const SECRET = 'hull_push_TEST_value_0123456789'
@@ -57,6 +58,24 @@ test('a clipboard that refuses says to copy by hand, and the token stays selecta
   await userEvent.click(await screen.findByRole('button', { name: 'Copy' }))
   expect(await screen.findByText('Could not copy; select the token and copy it by hand.')).toBeInTheDocument()
   expect(screen.getByLabelText('New push token')).toHaveValue(SECRET)
+})
+
+test('the progress and copy notices are live regions that are there before they speak', async () => {
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: vi.fn(async () => undefined) } })
+  const wait = held(minted)
+  open({ [MINT]: wait.route as never })
+  const progress = screen.getByRole('status')
+  expect(progress).toBeEmptyDOMElement()
+  await userEvent.click(screen.getByRole('button', { name: 'Mint token' }))
+  expect(screen.getByRole('status')).toBe(progress)
+  expect(progress).toHaveTextContent('Minting the token')
+  await wait.answer()
+  const copy = await screen.findByRole('button', { name: 'Copy' })
+  const regions = screen.getAllByRole('status')
+  await userEvent.click(copy)
+  const copied = await screen.findByText('Copied.')
+  expect(copied).toHaveAttribute('role', 'status')
+  expect(regions).toContain(copied) // it was already there, empty, when the copy happened
 })
 
 test('Done forgets the token: it is gone from the page and a new dialog starts empty', async () => {
@@ -158,4 +177,29 @@ test('once the token is shown (nothing in flight) Escape closes as before', asyn
   act(() => { screen.getByRole('dialog').dispatchEvent(cancel) })
   expect(cancel.defaultPrevented).toBe(false)
   expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+test('leaving mid-mint records the cut-off, and the late answer neither clears it nor reports a mint', async () => {
+  const wait = held(minted)
+  const { onMinted, onClose, view } = open({ [MINT]: wait.route as never })
+  await userEvent.click(screen.getByRole('button', { name: 'Mint token' }))
+  expect(await screen.findByRole('status')).toHaveTextContent('Minting the token')
+  view.unmount() // the route changes away with the request in flight
+  expect(mintsCutOff()).toEqual(['pve-a'])
+  await wait.answer() // the hub made the token, and nobody can see it
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+  expect(mintsCutOff()).toEqual(['pve-a'])
+  expect(onMinted).not.toHaveBeenCalled()
+  expect(onClose).not.toHaveBeenCalled()
+  expect(document.body).not.toHaveTextContent(SECRET)
+})
+
+test('a mint that is shown and copied, and a dialog closed by the user, leave no cut-off', async () => {
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: vi.fn(async () => undefined) } })
+  const { view } = open()
+  await userEvent.click(screen.getByRole('button', { name: 'Mint token' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Copy' }))
+  expect(await screen.findByText('Copied.')).toBeInTheDocument()
+  view.unmount()
+  expect(mintsCutOff()).toEqual([])
 })

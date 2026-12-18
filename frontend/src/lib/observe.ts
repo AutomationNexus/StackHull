@@ -1,5 +1,4 @@
 import type { Schemas } from '../api/client'
-import { serverNow } from '../api/serverClock'
 
 export type Agent = Schemas['ObserveAgent']
 export type AgentRow = Schemas['AgentRow']
@@ -26,17 +25,26 @@ export function nameError(value: string): string | undefined {
 const URL_HOST = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)*\.?$/i
 
 const URL_V6 = /^\[[0-9a-f:.]+\]$/i
+const URL_HOST_MAX = 253
 
 /**
- * The base-URL rule the server enforces: a literal `https://`, a host, an optional port, nothing else (a push token
- * never travels over plain http). The text is checked before the browser's URL parser sees it: that parser repairs
+ * The base-URL rule the server enforces for a hub URL and an agent's ingest URL (`core.settings._base_url` with
+ * `https_only`): no control characters, a literal `https://`, a host, an optional port, nothing else (a push token
+ * never travels over plain http, so `http://` is refused here as it is there). The text is checked before the browser's URL parser sees it: that parser repairs
  * `https:\\host`, `https:/host` and `https://a b` into URLs the server refuses, or reads differently, so an address
  * it accepts here could still send the token somewhere else.
  */
 export function baseUrlError(value: string, what: string): string | undefined {
   const text = value.trim()
   if (!text) return `${what} needs a base URL.`
+  // The server refuses every control character first (the browser's URL parser silently drops tab, CR and LF).
+  if ([...text].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127)) {
+    return 'Must not contain control characters: enter an https:// URL with a host.'
+  }
   if (/[\s\\]/.test(text)) return 'Remove the spaces and backslashes: enter an https:// URL with a host.'
+  // The server reads a host as ASCII letters, digits and hyphens only; the browser would turn an accented one into
+  // its xn-- form and accept it, so write that form here.
+  if (/[^\x20-\x7f]/.test(text)) return 'Use ASCII only: write an international host name in its xn-- form.'
   if (/^http:\/\//i.test(text)) return 'Use https://: a push token is never sent over plain http.'
   if (!/^https:\/\//i.test(text)) return 'Start with https:// (for example https://hub.example.com).'
   const authority = text.slice('https://'.length).split(/[/?#]/, 1)[0]
@@ -50,10 +58,14 @@ export function baseUrlError(value: string, what: string): string | undefined {
     return 'Enter an https:// URL with a host.'
   }
   if (url.protocol !== 'https:' || !url.hostname) return 'Enter an https:// URL with a host.'
-  if (!URL_V6.test(url.hostname) && !URL_HOST.test(url.hostname)) return 'Enter an https:// URL with a valid host name or IP address.'
-  if (url.pathname !== '/' || url.search || url.hash || text.includes('?') || text.includes('#')) {
-    return 'Use the host only, with no path, query or fragment.'
+  // The server also caps a host name at 253 characters.
+  if (!URL_V6.test(url.hostname) && (url.hostname.length > URL_HOST_MAX || !URL_HOST.test(url.hostname))) {
+    return 'Enter an https:// URL with a valid host name or IP address.'
   }
+  // What follows the authority is read as typed: the URL parser folds `/.`, `/./`, `/..` and `/%2e` into `/`, but the
+  // server keeps the path as written and refuses it. Only nothing, or one slash, may follow the host.
+  const rest = text.slice('https://'.length + authority.length)
+  if (rest !== '' && rest !== '/') return 'Use the host only, with no path, query or fragment.'
   return undefined
 }
 
@@ -110,30 +122,59 @@ export const patchOf = (d: Draft) => ({
   ingest_url: d.ingestUrl.trim() || null,
 })
 
-/** `unknown` is a state nobody can vouch for: the list could not be refreshed, or a push is dated after the server's now. */
-export type Receipt = 'never' | 'no-token' | 'ok' | 'silent' | 'error' | 'unknown'
+/** What the server says an agent's push state is: its own receipt times decide, never this browser or the agent. */
+export type Status = AgentRow['status']
+/** `unknown` is only ever made here: the list could not be refreshed, so nobody can vouch for the status on screen. */
+export type Shown = Status | 'unknown'
+type ChipTone = 'ok' | 'warn' | 'fail' | undefined
 
-/** How far ahead of the server's clock a push may be dated before its age cannot be trusted (seconds). */
-export const FUTURE_TOLERANCE_S = 60
+export const DASH = '—'
 
 /**
- * What the last push says about an agent. Blindness never reads as healthy: an agent holding no live token cannot be
- * pushing (`no-token`), no push yet is `never`, and a push older than the silence limit is `silent`. `error` is a
- * push the hub turned away after the last good one (an accepted push clears it), so it outranks the age.
- *
- * Ages are measured on the server's clock (`serverNow`, from the `Date` of the answers), so a browser clock that
- * is minutes off neither hides a silent agent nor flags a live one. A push dated further ahead of that clock than
- * `FUTURE_TOLERANCE_S` has no age to judge, so it is `unknown`, never `ok`.
+ * One chip per server status. The server settles the order (disabled, then no live token, then never pushed, then
+ * the age of the last accepted push), so a disabled or token-less agent never reads as pushing whatever its last
+ * push, and this page only names the state. A `disabled` agent is neutral: it is shown, never alerted on.
  */
-export function receipt(row: AgentRow, silentS: number, now = serverNow()): Receipt {
-  if (row.last_error) return 'error'
-  if (row.live_count === 0) return 'no-token'
-  const last = row.last_push_at ? Date.parse(row.last_push_at) : Number.NaN
-  if (Number.isNaN(last)) return 'never'
-  const age = (now - last) / 1000
-  if (age < -FUTURE_TOLERANCE_S) return 'unknown'
-  return age > silentS ? 'silent' : 'ok'
+export const STATUS_CHIP: Record<Shown, { tone: ChipTone; text: string }> = {
+  ok: { tone: 'ok', text: 'pushing' },
+  stale: { tone: 'fail', text: 'silent' },
+  waiting: { tone: 'warn', text: 'never pushed' },
+  'no-token': { tone: 'warn', text: 'no live token' },
+  disabled: { tone: undefined, text: 'disabled' },
+  unknown: { tone: 'warn', text: 'status unknown' },
 }
+
+/**
+ * The status to show: the server's, or `unknown` when the list behind it could not be refreshed. An agent that was
+ * switched off is the exception: that is a setting, not a measurement, so a list that cannot vouch for the pushes
+ * still says it is disabled, and keeps its neutral look instead of turning into a warning.
+ */
+export const shownStatus = (row: AgentRow, known: boolean): Shown => {
+  if (known) return row.status
+  return row.status === 'disabled' || row.agent.expected === false ? 'disabled' : 'unknown'
+}
+
+/** A health chip: `sr` is what a screen reader hears in place of a text that is only a dash. */
+export type HealthChip = { tone: ChipTone; text: string; sr?: string }
+
+/**
+ * The health chip of one row, from the server's `healthy` and `facts`. Never green without `healthy`, and never a
+ * guess: a site that pushes but whose facts the hub could not read says so, instead of reading healthy or unhealthy.
+ * An agent that is not pushing has no health to report: its status chip already says why, so health is a dash.
+ */
+export function healthChip(row: AgentRow, known: boolean): HealthChip {
+  const status = shownStatus(row, known)
+  if (status === 'unknown') return { tone: 'warn', text: 'health unknown' }
+  if (status !== 'ok') return { tone: undefined, text: DASH, sr: 'no health to report while it is not pushing' }
+  if (row.healthy) return { tone: 'ok', text: 'healthy' }
+  const unhealthy = row.facts?.apps_unhealthy
+  if (unhealthy != null && unhealthy > 0) return { tone: 'fail', text: `${unhealthy} unhealthy` }
+  return { tone: 'warn', text: 'health unknown' }
+}
+
+
+/** One fact for a table cell: the number or text, or a dash when the hub has none (a node agent, a silent site, no Prometheus). */
+export const factText = (value: string | number | null | undefined): string => (value == null || value === '' ? DASH : String(value))
 
 /** The silence limit the server reports, or its own default when settings have not loaded. */
 export const DEFAULT_SILENT_S = 180
