@@ -125,7 +125,7 @@ def test_an_ingest_base_that_is_not_a_bare_https_url_is_refused(base):
 
 def test_a_site_daemon_address_is_checked():
     with pytest.raises(ValueError):
-        ac.render(ObserveAgent.model_validate(SITE), HUB, daemon='1.2.3.4"} x {')
+        ac.render(ObserveAgent.model_validate(SITE), HUB, daemon='192.0.2.4"} x {')
 
 
 def _settings(ingest_hosts=(), domain=None):
