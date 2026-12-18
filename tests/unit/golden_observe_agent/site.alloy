@@ -1,0 +1,100 @@
+// Managed by StackHull: rendered by `hull observe agent config`. Edits are overwritten.
+// agent site-b (site) of site b
+
+prometheus.scrape "daemon" {
+  targets         = [{"__address__" = sys.env("HULL_DAEMON_ADDRESS"), "host" = "site-b"}]
+  metrics_path    = "/api/metrics"
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.hub.receiver]
+
+  authorization {
+    type        = "Bearer"
+    credentials = sys.env("HULL_METRICS_TOKEN")
+  }
+}
+
+prometheus.exporter.blackbox "probe_panel" {
+  config = "{ modules: { http_2xx: { prober: http, timeout: 10s }, tcp_connect: { prober: tcp, timeout: 10s }, icmp: { prober: icmp, timeout: 10s } } }"
+
+  target {
+    name    = "panel"
+    address = "https://panel.example.com/"
+    module  = "http_2xx"
+  }
+}
+
+discovery.relabel "probe_panel" {
+  targets = prometheus.exporter.blackbox.probe_panel.targets
+
+  rule {
+    target_label = "hull_target"
+    replacement  = "panel"
+  }
+
+  rule {
+    target_label = "hull_target_kind"
+    replacement  = "probe"
+  }
+}
+
+prometheus.scrape "probe_panel" {
+  targets         = discovery.relabel.probe_panel.output
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.hub.receiver]
+}
+
+prometheus.remote_write "hub" {
+  // informational only: the hub stamps agent and site from the token
+  external_labels = {
+    agent = "site-b",
+    site  = "b",
+  }
+
+  endpoint {
+    url = "https://hub.example.com/api/observe/ingest/metrics"
+
+    authorization {
+      type        = "Bearer"
+      credentials = sys.env("HULL_INGEST_TOKEN")
+    }
+
+    queue_config {
+      capacity             = 10000
+      max_shards           = 4
+      max_samples_per_send = 2000
+      batch_send_deadline  = "5s"
+      min_backoff          = "1s"
+      max_backoff          = "5m"
+      retry_on_http_429    = true
+    }
+  }
+
+  wal {
+    truncate_frequency = "2h"
+    min_keepalive_time = "5m"
+    max_keepalive_time = "8h"
+  }
+}
+
+loki.write "hub" {
+  external_labels = {
+    agent = "site-b",
+    site  = "b",
+  }
+
+  endpoint {
+    url = "https://hub.example.com/api/observe/ingest/logs"
+
+    authorization {
+      type        = "Bearer"
+      credentials = sys.env("HULL_INGEST_TOKEN")
+    }
+
+    batch_wait          = "5s"
+    batch_size          = "1MiB"
+    min_backoff_period  = "1s"
+    max_backoff_period  = "5m"
+    max_backoff_retries = 20
+    retry_on_http_429   = true
+  }
+}

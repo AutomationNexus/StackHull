@@ -139,7 +139,7 @@ def _base(base: str) -> str:
     if parts.scheme != "https" or not parts.hostname or parts.path or parts.query or parts.fragment \
             or parts.username is not None or parts.password is not None:
         raise ValueError("an ingest URL must be an https:// base URL")
-    return f"https://{parts.netloc}"
+    return f"https://{_address(parts.netloc)}"
 
 
 class _Refs:
