@@ -221,3 +221,14 @@ def test_a_failed_receipt_write_keeps_the_batch_for_the_next_try(api, monkeypatc
     monkeypatch.setattr(state, "flush", real)
     assert observe_ingest.flush_receipts(api.rt) == 1
     assert state.get(api.rt.db, "pve-a").last_push_at == "2027-01-15T08:00:00Z"
+
+
+def test_a_future_dated_row_is_not_fresh(api):
+    _install(api, "sonarr")
+    _install(api, "radarr")
+    _row(api, "sonarr", age=-60)  # written before the clock stepped back a minute
+    _row(api, "radarr", age=-3)  # within the small allowance
+    body = _body(api)
+    assert_valid(body)
+    assert 'hull_app_memory_bytes{app="sonarr"}' not in body and 'hull_app_up{app="sonarr"} 0' in body
+    assert 'hull_app_up{app="radarr"} 1' in body

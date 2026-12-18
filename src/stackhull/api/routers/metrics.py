@@ -32,6 +32,7 @@ log = logging.getLogger(__name__)
 
 Sample = tuple[dict[str, str], float]
 APP_FRESH_S = 90.0  # an app's stats row older than this is omitted: the 60 s sampler missed a round
+APP_FUTURE_S = 5.0  # a row dated further ahead (written before the clock stepped back) never counts as fresh
 
 
 def escape_label(value: str) -> str:
@@ -112,15 +113,16 @@ def _app_families(rt: Any) -> list[list[str]]:
     """Per-app container figures from each app's newest ``stats_container`` row no older than ``APP_FRESH_S``.
 
     Rows come from the 60 s ``system.stats_sample`` schedule; a stale or missing row omits the app's series
-    rather than repeating an old figure. ``hull_app_up`` is 1 for an app with a fresh row; an installed app
+    rather than repeating an old figure, and a row dated more than ``APP_FUTURE_S`` ahead (the clock stepped back)
+    is ignored rather than staying fresh until the clock catches up. ``hull_app_up`` is 1 for an app with a fresh row; an installed app
     without one reads 0 only while the sampler itself is fresh (some app has a fresh row), so a sampler that
     stopped omits the family instead of calling every app down. A family with no sample is left out.
     """
-    cutoff = _now() - APP_FRESH_S
+    now = _now()
     rows = rt.db.connection().execute(
         "SELECT s.app, s.cpu_percent, s.mem_used, s.mem_limit, s.net_rx_bytes, s.net_tx_bytes FROM stats_container s"
-        " JOIN (SELECT app, MAX(at) AS at FROM stats_container WHERE at >= ? GROUP BY app) m"
-        " ON s.app = m.app AND s.at = m.at ORDER BY s.app", (cutoff,),
+        " JOIN (SELECT app, MAX(at) AS at FROM stats_container WHERE at >= ? AND at <= ? GROUP BY app) m"
+        " ON s.app = m.app AND s.at = m.at ORDER BY s.app", (now - APP_FRESH_S, now + APP_FUTURE_S),
     ).fetchall()  # fmt: skip
     fresh = {str(r[0]): r for r in rows}
     cpu: list[Sample] = [({"app": a}, float(r[1])) for a, r in fresh.items() if r[1] is not None]
