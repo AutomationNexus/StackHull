@@ -94,7 +94,8 @@ def test_a_1x_hub_becomes_agents(hub_1x):
     agents = _agents(hub_1x)
     assert list(agents) == ["pve-a", "pve-b", "node-b", "node-c"]
     pve_a = agents["pve-a"]
-    assert (pve_a["kind"], pve_a["site"], pve_a["name"], pve_a["expected"]) == ("node", "node-a", "pve-a", True)
+    assert (pve_a["kind"], pve_a["site"], pve_a["name"], pve_a["expected"]) == ("node", "node-a", "pve-a", False)
+    assert pve_a["auto_expect"] is True  # enabled in 1.x: alerted on from its first push, never before
     assert [(s["id"], s["kind"]) for s in pve_a["scrape"]] == [("pve-a", "pve-exporter"), ("nas", "node_exporter")]
     pve_scrape, nas = pve_a["scrape"]
     assert pve_scrape["address"] == "localhost:9221" and pve_scrape["role"] == "hypervisor"
@@ -102,12 +103,13 @@ def test_a_1x_hub_becomes_agents(hub_1x):
     assert nas["alerts"] is False and nas["auth"] == "basic" and nas["auth_user"] == "prom"
     assert nas["metrics_path"] == "/node/nas/metrics" and nas["address"] == "nas.example.com:9100"
     pve_b = agents["pve-b"]
-    assert (pve_b["name"], pve_b["site"], pve_b["expected"]) == ("PVE B", "pve-b", False)
+    assert (pve_b["name"], pve_b["site"], pve_b["expected"], pve_b["auto_expect"]) == ("PVE B", "pve-b", False, False)
     assert pve_b["scrape"][0]["enabled"] is False
     node_b = agents["node-b"]
-    assert (node_b["kind"], node_b["site"], node_b["expected"]) == ("site", "node-b", True)
+    assert (node_b["kind"], node_b["site"], node_b["expected"], node_b["auto_expect"]) == ("site", "node-b", False, True)
     assert [s["id"] for s in node_b["scrape"]] == ["vm1"]  # no node agent for node-b: its site agent
-    assert agents["node-c"]["expected"] is False and agents["node-c"]["scrape"] == []
+    assert agents["node-c"]["expected"] is False and agents["node-c"]["auto_expect"] is False
+    assert agents["node-c"]["scrape"] == []
     assert tokens.list_tokens(hub_1x.db) == []  # site agents wait for a token
 
     assert sorted((u["what"], u["id"], u["reason"]) for u in out.unmigrated) == [

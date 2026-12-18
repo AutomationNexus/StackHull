@@ -83,7 +83,10 @@ def update(store: SettingsStore, agent_id: str, changes: dict[str, Any], *, acto
         rows = []
         for a in current.agents:
             if a.id == agent_id:
-                a = ObserveAgent.model_validate({**_dump(a), **changes})
+                given = dict(changes)
+                if "expected" in given and given["expected"] != a.expected and "auto_expect" not in given:
+                    given["auto_expect"] = False  # the operator's choice wins over the first-push switch
+                a = ObserveAgent.model_validate({**_dump(a), **given})
                 result.append(a)
             rows.append(_dump(a))
         if not result:
@@ -92,6 +95,31 @@ def update(store: SettingsStore, agent_id: str, changes: dict[str, Any], *, acto
 
     store.update(GROUP, patch, actor=actor)
     return result[0]
+
+
+def expect_pushed(store: SettingsStore, agent_ids: Any, *, actor: str = "system") -> list[str]:
+    """Turn ``expected`` on for each of ``agent_ids`` that still waits for its first push (``auto_expect``).
+
+    Called once a push of theirs is on record; return the ids switched. Writes nothing when none waits.
+    """
+    wanted = set(agent_ids)
+    if not any(a.auto_expect and a.id in wanted for a in agents(store.get(GROUP))):
+        return []
+    switched: list[str] = []
+
+    def patch(current: ObserveSettings) -> dict[str, Any]:
+        switched.clear()
+        rows = []
+        for a in current.agents:
+            row = _dump(a)
+            if a.auto_expect and a.id in wanted:
+                row.update(expected=True, auto_expect=False)
+                switched.append(a.id)
+            rows.append(row)
+        return {"agents": rows}
+
+    store.update(GROUP, patch, actor=actor)
+    return list(switched)
 
 
 def retire(store: SettingsStore, agent_id: str, *, actor: str) -> tuple[bool, int]:

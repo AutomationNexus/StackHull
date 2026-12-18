@@ -137,8 +137,8 @@ def _valid(model: Any, raw: dict[str, Any], what: str, seen: set[str], out: Outc
 def _pve_agent(t: legacy.ObserveTarget) -> ObserveAgent:
     scrape = AgentScrape(id=t.id, kind="pve-exporter", address="localhost", name=t.name, enabled=t.enabled,
                          host=t.host, role=t.role, alerts=t.alerts, interval_s=t.interval_s)  # fmt: skip
-    return ObserveAgent(id=t.id, name=t.name or t.id, kind="node", site=t.site or t.id, expected=t.enabled,
-                        scrape=[scrape])  # fmt: skip
+    return ObserveAgent(id=t.id, name=t.name or t.id, kind="node", site=t.site or t.id, expected=False,
+                        auto_expect=t.enabled, scrape=[scrape])  # fmt: skip
 
 
 def _node_scrape(t: legacy.ObserveTarget) -> AgentScrape:
@@ -150,7 +150,11 @@ def _node_scrape(t: legacy.ObserveTarget) -> AgentScrape:
 
 
 def plan(staged: Any, existing: list[ObserveAgent], out: Outcome) -> list[ObserveAgent]:
-    """Return the agents to add for the staged 1.x groups (``existing`` are already registered), counting into ``out``."""
+    """Return the agents to add for the staged 1.x groups (``existing`` are already registered), counting into ``out``.
+
+    No agent it creates is expected yet (none has a token or pushes right after the upgrade, so each would page as
+    silent at once); one enabled in 1.x gets ``auto_expect`` and turns expected at its first accepted push.
+    """
     if not isinstance(staged, dict):
         if staged is not None:
             out.skip("legacy settings", None, "unreadable")
@@ -180,7 +184,8 @@ def plan(staged: Any, existing: list[ObserveAgent], out: Outcome) -> list[Observ
             out.skip("federation site", s.id, "agent id taken")
             continue
         try:
-            agent = ObserveAgent(id=s.id, name=s.name, kind="site", site=s.id, expected=s.enabled)
+            agent = ObserveAgent(id=s.id, name=s.name, kind="site", site=s.id, expected=False,
+                                 auto_expect=s.enabled)  # fmt: skip
         except (ValidationError, ValueError):
             out.skip("federation site", s.id, "invalid in 2.0")
             continue

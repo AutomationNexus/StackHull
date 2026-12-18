@@ -345,6 +345,40 @@ def test_the_hubs_own_site_agent_keeps_its_receipt_series(hub):
     assert _names(hub.sent["metrics"][0]) == [*RECEIPTS, "hull_build_info"]
 
 
+def _migrated(hub, **extra):
+    """The agent as the 1.x upgrade leaves it: not expected until its first push."""
+    registry.update(hub.rt.store, "pve-a", {"expected": False, "auto_expect": True, **extra}, actor="system")
+
+
+def test_the_first_push_of_a_migrated_agent_turns_its_alerting_on(hub):
+    _migrated(hub)
+    registry.update(hub.rt.store, "pve-a", {"name": "Renamed", "expected": False}, actor="operator")  # unchanged
+    assert registry.get(hub.rt.store.get("observe"), "pve-a").auto_expect is True
+    assert hub.push().status_code == 204
+    agent = registry.get(hub.rt.store.get("observe"), "pve-a")
+    assert (agent.expected, agent.auto_expect) == (True, False)
+    # the operator turns it off again: a later push never overrides that
+    registry.update(hub.rt.store, "pve-a", {"expected": False}, actor="operator")
+    assert hub.push().status_code == 204
+    assert registry.get(hub.rt.store.get("observe"), "pve-a").expected is False
+
+
+def test_an_operator_choice_before_the_first_push_wins(hub):
+    _migrated(hub)
+    registry.update(hub.rt.store, "pve-a", {"expected": True}, actor="operator")
+    registry.update(hub.rt.store, "pve-a", {"expected": False}, actor="operator")
+    agent = registry.get(hub.rt.store.get("observe"), "pve-a")
+    assert (agent.expected, agent.auto_expect) == (False, False)
+    assert hub.push().status_code == 204
+    assert registry.get(hub.rt.store.get("observe"), "pve-a").expected is False
+
+
+def test_an_agent_added_by_hand_is_never_switched_by_a_push(hub):
+    registry.add(hub.rt.store, {**AGENT, "id": "quiet", "expected": False}, actor="operator")
+    assert registry.get(hub.rt.store.get("observe"), "quiet").auto_expect is None
+    assert registry.expect_pushed(hub.rt.store, ["quiet", "pve-a"]) == []
+
+
 # ------------------------------------------------------------------------------------------------- hosts
 
 

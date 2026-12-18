@@ -917,6 +917,8 @@ class ObserveAgent(_Group):
     site: str  # the ``site`` label every sample from this agent carries
     ingest_url: str | None = None  # the hub base URL the agent pushes to, when not the hub's usual one
     expected: bool = True  # off: a silent agent is shown but never alerted on
+    # set by the 1.x upgrade on an agent it created unexpected: its first accepted push turns ``expected`` on (once)
+    auto_expect: bool | None = None  # optional in the API schema: an agent a client adds never needs it
     scrape: list[AgentScrape] = Field(default_factory=list)
     probes: list[AgentProbe] = Field(default_factory=list)
 

@@ -222,11 +222,9 @@ def check_push(ctx: CheckContext) -> CheckResult | None:
 def check_legacy(ctx: CheckContext) -> CheckResult | None:
     """Report 1.x leftovers: entries the upgrade could not migrate, kept 1.x credentials, an installed pve-exporter.
 
-    Unmigrated entries warn. Until agents can push (``RECEIVER_READY``), a host whose upgrade found 1.x targets or
-    sites warns too: the upgrade stopped scraping them at once, and the agents that replace them report only once a
-    build with the push receiver is installed. Kept credentials are info: the upgrade leaves them so a rollback to
-    1.x still has them. The pve-exporter is named (info) only once agents can push; until then removing it gains
-    nothing.
+    Unmigrated entries warn. Agents the upgrade created that have not pushed yet are info: none is alerted on until
+    its first accepted push. Kept credentials are info: the upgrade leaves them so a rollback to 1.x still has them.
+    The pve-exporter is named (info) only once agents can push; until then removing it gains nothing.
     """
     if ctx.db is None:
         return None
@@ -236,22 +234,21 @@ def check_legacy(ctx: CheckContext) -> CheckResult | None:
     raw = (outcome or {}).get("unmigrated") or []
     unmigrated = [u for u in raw if isinstance(u, dict)]
     leftover = RECEIVER_READY and LEGACY_APP in _installed(ctx)
-    counts = (outcome or {}).get("counts") or {}
-    found_1x = bool(unmigrated) or any(isinstance(n, int) and n > 0 for n in counts.values())
-    gap = not RECEIVER_READY and found_1x  # the upgrade found 1.x targets or sites: nothing scrapes them now
+    observe = getattr(ctx.settings, "observe", None)
+    waiting = [a.id for a in getattr(observe, "agents", ()) if getattr(a, "auto_expect", False)]
     try:
         kept = upgrade.legacy_secrets(ctx.secrets) if ctx.secrets is not None else []
     except Exception:  # a secrets store that cannot list never fails the doctor
         kept = []
     if outcome is None and not leftover and not kept:
         return None
-    data = {"pve_exporter": leftover, "legacy_secrets": kept, "not_scraped": gap, "unmigrated": [
+    data = {"pve_exporter": leftover, "legacy_secrets": kept, "waiting_first_push": waiting, "unmigrated": [
         {k: str(u.get(k, "")) for k in ("what", "id", "reason")} for u in unmigrated]}  # fmt: skip
     parts, hints = [], []
-    if gap:
-        parts.append("1.x targets are no longer scraped; push agents arrive in a later build")
-        hints.append("the upgrade stopped the 1.x scrapes and federation at once; the agents it created report "
-                     "once a build with the push receiver is installed")  # fmt: skip
+    if outcome is not None and waiting:
+        parts.append(f"{len(waiting)} migrated agent(s) not alerted on until their first push: {', '.join(waiting)}")
+        hints.append("migrated agents start alerting after their first push: mint each a token with "
+                     "`hull observe agent token mint <id>` and install its agent")  # fmt: skip
     if unmigrated:
         ids = ", ".join(f"{u.get('what', '?')} {u.get('id', '?')}" for u in unmigrated)
         parts.append(f"{len(unmigrated)} 1.x observe entr{'y' if len(unmigrated) == 1 else 'ies'} not migrated: {ids}")
@@ -264,7 +261,7 @@ def check_legacy(ctx: CheckContext) -> CheckResult | None:
         parts.append("the 1.x pve-exporter app is still installed")
         hints.append("Proxmox metrics now come from a node agent: remove it with `hull remove pve-exporter`")
     if parts:
-        return CheckResult(LEGACY_CHECK, "warn" if unmigrated or gap else "info", "; ".join(parts), "; ".join(hints),
+        return CheckResult(LEGACY_CHECK, "warn" if unmigrated else "info", "; ".join(parts), "; ".join(hints),
                            data)  # fmt: skip
     return CheckResult(LEGACY_CHECK, "ok", "nothing is left over from 1.x observe", data=data)
 

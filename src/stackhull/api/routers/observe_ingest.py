@@ -151,6 +151,19 @@ def _receipt(rt: Any, push: state.Push) -> None:
             for p in batch:
                 _receipts.setdefault(p.agent_id, p)
         warn_limited(log, "ingest:receipts", "could not record observe push receipts: %s", type(exc).__name__)
+        return
+    _expect_pushed(rt, batch)
+
+
+def _expect_pushed(rt: Any, batch: list[state.Push]) -> None:
+    """Turn on alerting for an upgraded agent whose first push is now on record (``auto_expect``); never raise."""
+    try:
+        switched = registry.expect_pushed(rt.store, [p.agent_id for p in batch])
+    except Exception as exc:  # the next recorded push tries again
+        warn_limited(log, "ingest:expect", "could not turn on alerting for a pushing agent: %s", type(exc).__name__)
+        return
+    if switched:
+        log.info("observe agents now expected after their first push: %s", ", ".join(switched))
 
 
 def _flush_due(rt: Any) -> None:
@@ -189,6 +202,7 @@ def flush_receipts(rt: Any) -> int:
         raise
     with _lock:
         _flushed_at = time.monotonic()
+    _expect_pushed(rt, batch)
     return written
 
 
