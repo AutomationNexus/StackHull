@@ -33,7 +33,8 @@ agent on the panel's Observe page, or in the `observe.agents` settings.
 ## Install a node agent
 
 1. **Install Alloy** on the host from Grafana's Debian repository, pinned to the version the bundled Alloy
-   app uses (1.22.0 in this release; see [apps.md](apps.md)), for example `apt install alloy=1.22.0-1` or the
+   app uses (1.22.0 in this release; see [apps.md](apps.md)): find the exact package version with
+   `apt-cache madison alloy`, then `apt install alloy=<that version>` and `apt-mark hold alloy`; or install the
    matching `.deb` from Grafana's release page, whose checksum you verify. Stop and disable a host
    `prometheus-node-exporter` if one runs: the agent config replaces it.
 2. **Render the config** on the hub, and the other files with `bundle`:
