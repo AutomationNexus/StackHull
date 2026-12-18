@@ -106,7 +106,10 @@ Upgrade the hub to 2.0 first, then the sites; the 2.0.0 entry in the changelog h
 
 Agents reach the hub through the hub's edge on a host name you choose, for example `ingest.example.com`:
 
-- Point its DNS at the edge and list it in `observe.ingest_hosts` (`hull settings show observe`).
+- Point its DNS at the edge and list it in `observe.ingest_hosts` (`hull settings show observe`). That setting
+  tells the hub to accept the name and makes it the default ingest URL in generated agent configs. It does
+  not create an edge route: route the name to the hub's panel listener on the edge or reverse proxy in front
+  of the hub, without a sign-in, for the two ingest paths only.
 - That name carries **no StackHull sign-in** (agents are not people) and answers only the two ingest paths,
   `POST /api/observe/ingest/metrics` and `POST /api/observe/ingest/logs`. Any other path on it is refused,
   so the panel is never reachable through it.

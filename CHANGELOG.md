@@ -48,6 +48,13 @@ Observe is now push-based. Grafana Alloy agents on each Proxmox host and each St
   and stored target and federation credentials, and restarts Prometheus once. A node-exporter target that cannot
   be folded into an agent is reported by `hull doctor` (`observe.legacy`). Mint a token for each agent
   (`hull observe agent token mint <id>`) and install the pushing side.
+- **Standalone hosts with observe targets.** Agents push only to a hub. On a host with federation off that
+  used `observe.targets`, those targets are migrated to agents but nothing scrapes them any more until the host
+  is made a hub (`hull federation role hub`) and agents push to it.
+- **Retired `pve-exporter`.** Its container keeps running unused after the upgrade; remove it with
+  `hull remove pve-exporter`.
+- **Ingest host.** List the name agents push to in `observe.ingest_hosts` and route it to the hub on your edge
+  or reverse proxy (no sign-in, ingest paths only); see [Observe agents](docs/observe-agents.md#the-ingest-host).
 - **Spoke token.** A spoke stores the token its hub minted with `hull federation push-token set` (CLI only; the
   panel and setup wizard show only whether it is stored). Changing the federation settings or the push token
   from the panel now asks for your password again.
