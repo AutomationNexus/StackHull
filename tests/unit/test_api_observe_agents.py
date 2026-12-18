@@ -178,8 +178,8 @@ def test_a_spoke_stores_and_clears_its_push_token_without_echoing_it(spoke, capl
     r2 = c.delete("/api/observe/push/token")
     assert r2.json() == {"token_present": False, "removed": True, "job_id": 41}
     assert spoke.rt.secrets.exists("observe-push-token") is False
-    assert c.delete("/api/observe/push/token").json() == {"token_present": False, "removed": False, "job_id": None}
-    assert spoke.jobs == ["operator", "operator"]  # one sync per change, none for a no-op delete
+    assert c.delete("/api/observe/push/token").json() == {"token_present": False, "removed": False, "job_id": 41}
+    assert spoke.jobs == ["operator"] * 3  # a delete with nothing stored still syncs: Alloy's files may be stale
     rows = _rows(spoke.rt, "observe.push_token")
     assert [r["action"] for r in rows] == ["observe.push_token.set", "observe.push_token.clear"]
     body = value[len(tokens.TOKEN_PREFIX):]
@@ -195,7 +195,12 @@ def test_a_hub_may_store_its_own_push_token_but_role_off_may_not(spoke):
     r = c.put("/api/observe/push/token", json={"token": tokens.new_token()})
     assert (r.status_code, r.json()["code"]) == (409, "conflict") and "spoke" in r.json()["message"]
     assert c.delete("/api/observe/push/token").json()["removed"] is True  # a leftover can always go
-    assert spoke.jobs == ["operator", "operator"]
+    spoke.rt.store.update("federation", {"role": "hub"}, actor="operator")
+    assert c.put("/api/observe/push/token", json={"token": tokens.new_token()}).status_code == 200
+    r = c.delete("/api/observe/push/token")
+    assert r.status_code == 200 and r.json()["removed"] is True
+    assert spoke.rt.secrets.exists("observe-push-token") is False
+    assert spoke.jobs == ["operator"] * 4
 
 
 @pytest.mark.parametrize("bad", [
@@ -203,10 +208,11 @@ def test_a_hub_may_store_its_own_push_token_but_role_off_may_not(spoke):
     "hullpush_" + "a" * 20 + " " + "a" * 22, "hullpush_" + "a" * 43 + "\x00", "hullpush_" + "a" * 43 + "\t",
     " hullpush_" + "a" * 43, "hullpush_" + "a" * 300, "hullpush_" + "a" * 40 + "+/=",
 ])  # fmt: skip
-def test_a_value_of_the_wrong_shape_is_refused_unechoed(spoke, bad):
-    r = spoke.client().put("/api/observe/push/token", json={"token": bad})
+def test_a_value_of_the_wrong_shape_is_refused_unechoed(spoke, bad, caplog):
+    with caplog.at_level("DEBUG"):
+        r = spoke.client().put("/api/observe/push/token", json={"token": bad})
     assert r.status_code == 422, r.text
-    assert (bad[9:] or "\x01") not in r.text
+    assert (bad[9:] or "\x01") not in r.text and (bad[9:] or "\x01") not in caplog.text
     assert spoke.rt.secrets.exists("observe-push-token") is False and spoke.jobs == []
     assert _rows(spoke.rt, "observe.push_token") == []
 
@@ -230,3 +236,18 @@ def test_a_failed_sync_request_never_undoes_the_store(spoke, monkeypatch):
     r = spoke.client().put("/api/observe/push/token", json={"token": tokens.new_token()})
     assert r.status_code == 200 and r.json()["job_id"] is None
     assert spoke.rt.secrets.exists("observe-push-token") is True
+
+
+def test_storing_or_clearing_the_push_token_needs_a_fresh_password_confirmation(spoke, monkeypatch):
+    setup_admin(spoke)
+    clock = freeze(monkeypatch)
+    b = Browser(spoke)
+    b.login()
+    clock.advance(seconds=400)
+    for method, body in (("PUT", {"token": tokens.new_token()}), ("DELETE", None)):
+        r = b.request(method, "/api/observe/push/token", json=body)
+        assert (r.status_code, r.json()["code"]) == (403, "reauth_required"), method
+    assert spoke.rt.secrets.exists("observe-push-token") is False and spoke.jobs == []
+    assert _rows(spoke.rt, "observe.push_token") == []
+    assert spoke.client().put("/api/observe/push/token", json={"token": tokens.new_token()}).status_code == 200
+    assert spoke.client().delete("/api/observe/push/token").status_code == 200  # the CLI's local token passes

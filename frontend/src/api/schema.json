@@ -23274,7 +23274,7 @@
     },
     "/api/observe/push/token": {
       "delete": {
-        "description": "Remove the stored push token in any role (a leftover can always go) and queue a sync; idempotent.",
+        "description": "Remove the stored push token in any role (a leftover can always go); idempotent.\n\nThe sync is queued even when nothing was stored, so a stale credential file or push section in Alloy's config\ngoes too.",
         "operationId": "remove_push_token_api_observe_push_token_delete",
         "responses": {
           "200": {
@@ -23288,7 +23288,8 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Remove Push Token"
+        "summary": "Remove Push Token",
+        "x-sensitive": true
       },
       "put": {
         "description": "Store the push token the hub minted for this site (spoke, or a hub pushing to itself) and queue a sync.\n\nA value that is not the minted shape is refused (422) without being echoed; role ``off`` is a 409.",
@@ -23325,7 +23326,8 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Store Push Token"
+        "summary": "Store Push Token",
+        "x-sensitive": true
       }
     },
     "/api/observe/sync": {

@@ -18,15 +18,15 @@ cleaned up.
 
 The other side of a token is ``PUT /api/observe/push/token``: a site stores the token its hub minted for it in the
 secret ``observe-push-token`` (a spoke pushes to its hub with it, a hub to itself), and ``DELETE`` removes it. Storing
-needs a role that pushes (spoke or hub) and a value of the minted shape; removing works in every role. The value is
-never echoed, logged or recorded; both queue the links sync that writes it into Alloy's credential file.
+needs a role that pushes (spoke or hub) and a value of the minted shape; removing works in every role. Both need a
+fresh password confirmation from a panel session (the CLI's local token passes). The value is never echoed, logged or
+recorded; both queue the links sync that writes (or removes) Alloy's credential file.
 """
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
-
 import logging
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, ConfigDict, SecretStr, ValidationError
@@ -213,7 +213,8 @@ def _request_push_sync(rt: Any) -> int | None:
         return None
 
 
-@router.put("/observe/push/token", response_model=PushTokenSaved)
+@router.put("/observe/push/token", response_model=PushTokenSaved,
+            dependencies=[Depends(require_recent_reauth)], openapi_extra=SENSITIVE)  # fmt: skip
 def store_push_token(body: PushTokenIn, rt: Runtime) -> PushTokenSaved:
     """Store the push token the hub minted for this site (spoke, or a hub pushing to itself) and queue a sync.
 
@@ -230,14 +231,18 @@ def store_push_token(body: PushTokenIn, rt: Runtime) -> PushTokenSaved:
     return PushTokenSaved(token_present=True, job_id=_request_push_sync(rt))
 
 
-@router.delete("/observe/push/token", response_model=PushTokenSaved)
+@router.delete("/observe/push/token", response_model=PushTokenSaved,
+               dependencies=[Depends(require_recent_reauth)], openapi_extra=SENSITIVE)  # fmt: skip
 def remove_push_token(rt: Runtime) -> PushTokenSaved:
-    """Remove the stored push token in any role (a leftover can always go) and queue a sync; idempotent."""
+    """Remove the stored push token in any role (a leftover can always go); idempotent.
+
+    The sync is queued even when nothing was stored, so a stale credential file or push section in Alloy's config
+    goes too.
+    """
     removed = rt.secrets.delete(PUSH_SECRET)
-    if not removed:
-        return PushTokenSaved(token_present=False, removed=False)
-    activity.record(rt.db, actor=ACTOR, action="observe.push_token.clear", target=PUSH_SECRET)
-    return PushTokenSaved(token_present=False, removed=True, job_id=_request_push_sync(rt))
+    if removed:
+        activity.record(rt.db, actor=ACTOR, action="observe.push_token.clear", target=PUSH_SECRET)
+    return PushTokenSaved(token_present=False, removed=removed, job_id=_request_push_sync(rt))
 
 
 @router.get("/observe/agents", response_model=list[AgentRow])

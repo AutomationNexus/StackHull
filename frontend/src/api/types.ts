@@ -2992,7 +2992,10 @@ export interface paths {
         post?: never;
         /**
          * Remove Push Token
-         * @description Remove the stored push token in any role (a leftover can always go) and queue a sync; idempotent.
+         * @description Remove the stored push token in any role (a leftover can always go); idempotent.
+         *
+         *     The sync is queued even when nothing was stored, so a stale credential file or push section in Alloy's config
+         *     goes too.
          */
         delete: operations["remove_push_token_api_observe_push_token_delete"];
         options?: never;
