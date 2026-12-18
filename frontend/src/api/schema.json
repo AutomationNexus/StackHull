@@ -12171,6 +12171,53 @@
         "title": "PushStatus",
         "type": "object"
       },
+      "PushTokenIn": {
+        "additionalProperties": false,
+        "description": "The push token the hub minted for this site; it is stored, never echoed.",
+        "properties": {
+          "token": {
+            "format": "password",
+            "title": "Token",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "PushTokenIn",
+        "type": "object"
+      },
+      "PushTokenSaved": {
+        "description": "The answer to storing or removing the push token: presence only, and the links sync it queued (if any).",
+        "properties": {
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "removed": {
+            "default": false,
+            "title": "Removed",
+            "type": "boolean"
+          },
+          "token_present": {
+            "title": "Token Present",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "token_present"
+        ],
+        "title": "PushTokenSaved",
+        "type": "object"
+      },
       "Ready": {
         "description": "Readiness for a load balancer or the self-update probe: three booleans, a status and the version.",
         "properties": {
@@ -23223,6 +23270,62 @@
           }
         },
         "summary": "Push Status"
+      }
+    },
+    "/api/observe/push/token": {
+      "delete": {
+        "description": "Remove the stored push token in any role (a leftover can always go) and queue a sync; idempotent.",
+        "operationId": "remove_push_token_api_observe_push_token_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushTokenSaved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Remove Push Token"
+      },
+      "put": {
+        "description": "Store the push token the hub minted for this site (spoke, or a hub pushing to itself) and queue a sync.\n\nA value that is not the minted shape is refused (422) without being echoed; role ``off`` is a 409.",
+        "operationId": "store_push_token_api_observe_push_token_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushTokenIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushTokenSaved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Store Push Token"
       }
     },
     "/api/observe/sync": {

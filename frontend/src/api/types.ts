@@ -2974,6 +2974,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/observe/push/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Store Push Token
+         * @description Store the push token the hub minted for this site (spoke, or a hub pushing to itself) and queue a sync.
+         *
+         *     A value that is not the minted shape is refused (422) without being echoed; role ``off`` is a 409.
+         */
+        put: operations["store_push_token_api_observe_push_token_put"];
+        post?: never;
+        /**
+         * Remove Push Token
+         * @description Remove the stored push token in any role (a leftover can always go) and queue a sync; idempotent.
+         */
+        delete: operations["remove_push_token_api_observe_push_token_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/observe/sync": {
         parameters: {
             query?: never;
@@ -9393,6 +9419,32 @@ export interface components {
             receiver_ready: boolean;
             /** Role */
             role: string;
+            /** Token Present */
+            token_present: boolean;
+        };
+        /**
+         * PushTokenIn
+         * @description The push token the hub minted for this site; it is stored, never echoed.
+         */
+        PushTokenIn: {
+            /**
+             * Token
+             * Format: password
+             */
+            token: string;
+        };
+        /**
+         * PushTokenSaved
+         * @description The answer to storing or removing the push token: presence only, and the links sync it queued (if any).
+         */
+        PushTokenSaved: {
+            /** Job Id */
+            job_id?: number | null;
+            /**
+             * Removed
+             * @default false
+             */
+            removed: boolean;
             /** Token Present */
             token_present: boolean;
         };
@@ -16143,6 +16195,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PushStatus"];
+                };
+            };
+        };
+    };
+    store_push_token_api_observe_push_token_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushTokenIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushTokenSaved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_push_token_api_observe_push_token_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushTokenSaved"];
                 };
             };
         };

@@ -211,8 +211,8 @@ def check_push(ctx: CheckContext) -> CheckResult | None:
                            "set it with `hull federation role spoke --hub-url <url>`", data)  # fmt: skip
     if missing:
         return CheckResult(PUSH_CHECK, "warn", f"this spoke cannot push to its hub: no {' and no '.join(missing)}",
-                           "set federation.hub_url and store the token the hub minted for this site "
-                           f"(secret {PUSH_SECRET})", data)  # fmt: skip
+                           "set federation.hub_url and store the token the hub minted for this site with "
+                           "`hull federation push-token set`", data)  # fmt: skip
     if not site:
         return CheckResult(PUSH_CHECK, "warn", f"this spoke has a hub URL and a push token, but {no_site[0]}",
                            no_site[1], {**data, "site_id": False})  # fmt: skip
