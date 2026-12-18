@@ -126,6 +126,11 @@ def _base(rt: Any, app_id: str) -> str:
     return base
 
 
+def store_base(rt: Any, app_id: str) -> str:
+    """Return the store's base URL on the bridge (cached for ``ADDRESS_TTL_S``); ``SinkMissing`` when it has none."""
+    return _base(rt, app_id)
+
+
 def _forward(rt: Any, app_id: str, path: str, headers: dict[str, str], body: bytes) -> None:
     if app_id in missing(rt):
         raise SinkMissing(f"{app_id} is not installed")
@@ -159,6 +164,11 @@ def _metrics_login(rt: Any) -> dict[str, str]:
     return {"Authorization": prometheus_login.header(password)}
 
 
+def metrics_login(rt: Any) -> dict[str, str]:
+    """Return the header Prometheus' login needs (empty before the login exists), for a reader such as the fleet view."""
+    return _metrics_login(rt)
+
+
 def forward_metrics(rt: Any, snappy_body: bytes) -> None:
     """Send a rewritten, snappy-encoded remote-write 1.0 ``WriteRequest`` to the hub's Prometheus, with its login."""
     _forward(rt, PROMETHEUS, METRICS_PATH, {**METRICS_HEADERS, **_metrics_login(rt)}, snappy_body)
@@ -179,4 +189,4 @@ def forward_logs(rt: Any, payload: dict[str, Any]) -> None:
 
 
 __all__ = ["INGEST_APPS", "LOGS_PATH", "METRICS_PATH", "SinkBusy", "SinkFailed", "SinkMissing", "SinkRefused",
-           "forget_addresses", "forward_logs", "forward_metrics", "missing"]
+           "forget_addresses", "forward_logs", "forward_metrics", "metrics_login", "missing", "store_base"]

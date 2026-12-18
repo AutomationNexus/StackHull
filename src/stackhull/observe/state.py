@@ -68,7 +68,10 @@ def all_states(db: Database) -> dict[str, AgentState]:
 
 
 def flush(db: Database, pushes: Iterable[Push]) -> int:
-    """Record accepted pushes in one transaction (a later push of the same agent wins); return the rows written."""
+    """Record accepted pushes in one transaction (a later push of the same agent wins); return the rows written.
+
+    ``last_push_at`` only moves forward: a batch older than what is stored (a retried write) never moves it back.
+    """
     latest: dict[str, Push] = {}
     for p in pushes:
         if p.agent_id not in latest or p.at >= latest[p.agent_id].at:
@@ -80,8 +83,10 @@ def flush(db: Database, pushes: Iterable[Push]) -> int:
             "INSERT INTO observe_agent_state(agent_id, first_push_at, last_push_at, last_samples, last_bytes, "
             "last_error) VALUES (?, ?, ?, ?, ?, NULL) ON CONFLICT(agent_id) DO UPDATE SET "
             "first_push_at = COALESCE(observe_agent_state.first_push_at, excluded.first_push_at), "
-            "last_push_at = excluded.last_push_at, last_samples = excluded.last_samples, "
-            "last_bytes = excluded.last_bytes, last_error = NULL",
+            "last_push_at = CASE WHEN observe_agent_state.last_push_at IS NULL "
+            "OR excluded.last_push_at > observe_agent_state.last_push_at "
+            "THEN excluded.last_push_at ELSE observe_agent_state.last_push_at END, "
+            "last_samples = excluded.last_samples, last_bytes = excluded.last_bytes, last_error = NULL",
             [(p.agent_id, p.at, p.at, int(p.samples), int(p.bytes)) for p in latest.values()],
         )
     return len(latest)

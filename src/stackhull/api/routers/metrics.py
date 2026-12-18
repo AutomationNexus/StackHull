@@ -1,8 +1,10 @@
 """``metrics`` route: the daemon's own health and this site's fleet facts as Prometheus text 0.0.4.
 
-Hand-written exposition, gauges only. Every sample is a number. The one label taken from stored
-data is the site id, which settings validate down to a slug and ``escape_label`` escapes like any
-other; app ids, error text and secrets never enter the body.
+Hand-written exposition, gauges only. Every sample is a number.
+Labels taken from stored data are the site id, app ids (``app``, from the stats history rows) and, on a
+hub, each observe agent's id, site and kind (as ``observe_agent``/``observe_site``/``kind``: ``agent`` and ``site``
+are the labels the hub's ingest stamps on whatever it receives); settings and the registry validate them down to slugs and
+``escape_label`` escapes every label value anyway. Error text, tokens and secrets never enter the body.
 """
 
 from __future__ import annotations
@@ -10,6 +12,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
@@ -28,6 +31,8 @@ FD_DIR = "/proc/self/fd"
 log = logging.getLogger(__name__)
 
 Sample = tuple[dict[str, str], float]
+APP_FRESH_S = 90.0  # an app's stats row older than this is omitted: the 60 s sampler missed a round
+APP_FUTURE_S = 5.0  # a row dated further ahead (written before the clock stepped back) never counts as fresh
 
 
 def escape_label(value: str) -> str:
@@ -44,8 +49,13 @@ def _number(value: float) -> str:
     return str(int(value)) if float(value).is_integer() else f"{value:.3f}"
 
 
-def _family(name: str, text: str, samples: list[Sample]) -> list[str]:
-    lines = [f"# HELP {name} {text}", f"# TYPE {name} gauge"]
+def _now() -> float:
+    """Return the current epoch seconds (tests patch this; the stats history stores the same clock)."""
+    return time.time()
+
+
+def _family(name: str, text: str, samples: list[Sample], kind: str = "gauge") -> list[str]:
+    lines = [f"# HELP {name} {text}", f"# TYPE {name} {kind}"]
     for labels, value in samples:
         tag = ",".join(f'{k}="{escape_label(v)}"' for k, v in labels.items())
         lines.append(f"{name}{{{tag}}} {_number(value)}" if tag else f"{name} {_number(value)}")
@@ -99,6 +109,75 @@ def _unhealthy(rt: Any) -> int | None:
                 if i["kind"] in ("app.exited", "app.unhealthy") and i.get("app_id")})  # fmt: skip
 
 
+def _app_families(rt: Any) -> list[list[str]]:
+    """Per-app container figures from each app's newest ``stats_container`` row no older than ``APP_FRESH_S``.
+
+    Rows come from the 60 s ``system.stats_sample`` schedule; a stale or missing row omits the app's series
+    rather than repeating an old figure, and a row dated more than ``APP_FUTURE_S`` ahead (the clock stepped back)
+    is ignored rather than staying fresh until the clock catches up. ``hull_app_up`` covers installed apps only: 1 with a fresh row, 0
+    without one, the 0 only while the sampler itself is fresh (some app has a fresh row), so a sampler that
+    stopped omits the family instead of calling every app down. A family with no sample is left out.
+    """
+    now = _now()
+    rows = rt.db.connection().execute(
+        "SELECT s.app, s.cpu_percent, s.mem_used, s.mem_limit, s.net_rx_bytes, s.net_tx_bytes FROM stats_container s"
+        " JOIN (SELECT app, MAX(at) AS at FROM stats_container WHERE at >= ? AND at <= ? GROUP BY app) m"
+        " ON s.app = m.app AND s.at = m.at ORDER BY s.app", (now - APP_FRESH_S, now + APP_FUTURE_S),
+    ).fetchall()  # fmt: skip
+    fresh = {str(r[0]): r for r in rows}
+    cpu: list[Sample] = [({"app": a}, float(r[1])) for a, r in fresh.items() if r[1] is not None]
+    up: list[Sample] = []
+    if fresh:
+        up = [({"app": a}, 1 if a in fresh else 0) for a in _installed_ids(rt.db)]  # sorted by id
+    specs = [
+        ("app_cpu_percent", "CPU use of the app's containers, percent of one core summed.", cpu, "gauge"),
+        ("app_memory_bytes", "Memory used by the app's containers.", [({"app": a}, r[2]) for a, r in fresh.items()], "gauge"),
+        ("app_memory_limit_bytes", "Memory limit of the app's containers summed; a container without a limit counts the host's memory.",
+         [({"app": a}, r[3]) for a, r in fresh.items()], "gauge"),
+        ("app_net_rx_bytes", "Network bytes received by the app's running containers since each started, summed. "
+         "A gauge, not a counter: a container that restarts or stops lowers it.",
+         [({"app": a}, r[4]) for a, r in fresh.items()], "gauge"),
+        ("app_net_tx_bytes", "Network bytes sent by the app's running containers since each started, summed. "
+         "A gauge, not a counter: a container that restarts or stops lowers it.",
+         [({"app": a}, r[5]) for a, r in fresh.items()], "gauge"),
+        ("app_up", "Installed apps only: 1 when the app had running containers in the last stats round, else 0.", up, "gauge"),
+    ]  # fmt: skip
+    return [_family(naming.metric(name), text, samples, kind) for name, text, samples, kind in specs if samples]
+
+
+def _receipt_families(rt: Any) -> list[list[str]]:
+    """On a hub: whether each registered agent is expected to push, and when the hub last accepted one of its pushes.
+
+    The time is the hub's own receipt clock (``observe_agent_state``, written about every 30 s); 0 means the agent
+    never pushed, so ``time() - last_push > agent_silent_s`` also fires for an agent that never did. Any other role
+    exports neither family. A failed read omits both rather than claiming every agent silent.
+    """
+    if getattr(rt.settings.federation, "role", None) != "hub":
+        return []
+    from stackhull.observe import fleet  # lazy: the observe package imports the lifecycle
+
+    try:
+        expected, last = fleet.receipt_samples(rt)
+    except Exception as exc:
+        warn_limited(log, "metrics:receipts", "the observe agent receipts could not be read: %s", type(exc).__name__)
+        return []
+    if not expected:
+        return []
+    return [
+        _family(naming.metric("observe_agent_expected"), "1 when the agent is expected to push (alerted on), else 0.",
+                expected),  # fmt: skip
+        _family(naming.metric("observe_agent_last_push_timestamp_seconds"),
+                "Unix time the hub last accepted a push from the agent, by the hub's clock; 0 when it never pushed.",
+                last),  # fmt: skip
+    ]
+
+
+def _installed_ids(db: Any) -> list[str]:
+    from stackhull.lifecycle.records import installed_apps
+
+    return [str(a) for a in installed_apps(db)]
+
+
 def render(request: Request, rt: Any) -> str:
     """Build the whole body: the daemon's families, then this site's fleet facts."""
     state = request.app.state
@@ -145,6 +224,8 @@ def render(request: Request, rt: Any) -> str:
         fams.append(_family(naming.metric("apps_unhealthy"),
                             "Installed apps not fully running: stopped, partial or failing a healthcheck.",
                             [({}, sick)]))  # fmt: skip
+    fams += _app_families(rt)
+    fams += _receipt_families(rt)
     return "\n".join(line for fam in fams for line in fam) + "\n"
 
 

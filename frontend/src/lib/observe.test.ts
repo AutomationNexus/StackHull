@@ -70,7 +70,7 @@ test('an edit patch clears an emptied ingest URL and never touches scrapes or pr
 })
 
 const row = (over: Partial<AgentRow> = {}): AgentRow => ({
-  agent: { id: 'a', name: 'A', kind: 'node', site: 's', expected: true }, live_count: 1, ...over,
+  agent: { id: 'a', name: 'A', kind: 'node', site: 's', expected: true }, live_count: 1, status: 'waiting', healthy: false, ...over,
 })
 const NOW = Date.parse('2026-12-17T12:00:00Z')
 

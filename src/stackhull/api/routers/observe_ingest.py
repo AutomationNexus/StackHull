@@ -74,7 +74,8 @@ RW_VERSION = "0.1.0"
 RW_PROTO = "prometheus.WriteRequest"  # the only proto= a remote-write 1.0 content type may name
 MAX_BODY = DEFAULT_LIMITS.max_compressed_bytes
 BODY_DEADLINE_S = 60.0  # the whole body must arrive within this
-FLUSH_EVERY_S = 30.0  # receipts are written at most this often
+FLUSH_EVERY_S = 30.0  # receipts are written at most this often (and by the schedule at least this often)
+FLUSH_KIND = "observe.receipts_flush"
 ERROR_EVERY_S = 30.0  # an agent's last_error is written at most this often
 _slots = threading.BoundedSemaphore(CONCURRENCY)
 _lock = threading.Lock()  # guards the five below
@@ -140,13 +141,43 @@ def _receipt(rt: Any, push: state.Push) -> None:
         warn_limited(log, "ingest:receipts", "could not record observe push receipts: %s", type(exc).__name__)
 
 
+def _flush_due(rt: Any) -> None:
+    """Write kept receipts even when no further push arrives (the ``observe.receipts_flush`` schedule); never raise."""
+    try:
+        flush_receipts(rt)
+    except Exception as exc:  # the next run, or the next push, writes them
+        warn_limited(log, "ingest:receipts", "could not record observe push receipts: %s", type(exc).__name__)
+
+
+def register_schedule(scheduler: Any) -> None:
+    """Write kept receipts every ``FLUSH_EVERY_S`` inline (no job row), so a silent agent's last push is on record."""
+    from stackhull.core.scheduler import Interval
+
+    scheduler.register(FLUSH_KIND, Interval(int(FLUSH_EVERY_S)), _flush_due)
+
+
 def flush_receipts(rt: Any) -> int:
-    """Write every kept receipt now (shutdown, tests); return how many agents' rows were written."""
+    """Write every kept receipt now (shutdown, the schedule, tests); return how many agents' rows were written.
+
+    A failed write puts the batch back (a newer receipt of the same agent kept meanwhile wins) and raises; the write
+    time only moves on success, so the next push or schedule run tries again.
+    """
     global _flushed_at
     with _lock:
-        batch, _flushed_at = list(_receipts.values()), time.monotonic()
+        batch = list(_receipts.values())
         _receipts.clear()
-    return state.flush(rt.db, batch) if batch else 0
+    if not batch:
+        return 0
+    try:
+        written = state.flush(rt.db, batch)
+    except Exception:
+        with _lock:
+            for p in batch:
+                _receipts.setdefault(p.agent_id, p)
+        raise
+    with _lock:
+        _flushed_at = time.monotonic()
+    return written
 
 
 def _authenticate(rt: Any, request: Request, app_id: str) -> _Agent:

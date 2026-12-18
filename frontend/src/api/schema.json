@@ -296,10 +296,20 @@
         "type": "object"
       },
       "AgentRow": {
-        "description": "One agent as settings hold it, with its receipt state and live token count.",
+        "description": "One agent as settings hold it, with its receipt state, live token count and fleet status.\n\n``status`` comes from the hub's own receipt times (``observe.fleet``). ``facts`` is a site agent's last exported\nfacts and is null unless the agent is ``ok`` and Prometheus answered with its samples; ``healthy`` is never true\nwithout them (a node agent is healthy when ``ok``). Only the list and show routes ask Prometheus: the answers to\nadd and change carry ``facts: null`` and ``healthy: false``.",
         "properties": {
           "agent": {
             "$ref": "#/components/schemas/ObserveAgent"
+          },
+          "facts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SiteFacts"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "first_push_at": {
             "anyOf": [
@@ -311,6 +321,11 @@
               }
             ],
             "title": "First Push At"
+          },
+          "healthy": {
+            "default": false,
+            "title": "Healthy",
+            "type": "boolean"
           },
           "last_error": {
             "anyOf": [
@@ -337,6 +352,18 @@
           "live_count": {
             "title": "Live Count",
             "type": "integer"
+          },
+          "status": {
+            "default": "waiting",
+            "enum": [
+              "ok",
+              "stale",
+              "waiting",
+              "no-token",
+              "disabled"
+            ],
+            "title": "Status",
+            "type": "string"
           }
         },
         "required": [
@@ -14207,6 +14234,57 @@
         "title": "SharedVpnSaved",
         "type": "object"
       },
+      "SiteFacts": {
+        "description": "A site agent's newest exported facts, read back from the hub's Prometheus; a field is null when not exported.",
+        "properties": {
+          "apps_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apps Total"
+          },
+          "apps_unhealthy": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apps Unhealthy"
+          },
+          "updates_available": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updates Available"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "title": "SiteFacts",
+        "type": "object"
+      },
       "SiteSettings": {
         "additionalProperties": false,
         "description": "Site identity among independent sites; unset means a standalone single-host install.",
@@ -22698,7 +22776,7 @@
     },
     "/api/observe/agents": {
       "get": {
-        "description": "List the registered agents in settings order, each with its receipt state and live token count.",
+        "description": "List the registered agents in settings order, each with its receipt state, live tokens and fleet status.",
         "operationId": "list_agents_api_observe_agents_get",
         "responses": {
           "200": {
@@ -22796,7 +22874,7 @@
         "summary": "Remove Agent"
       },
       "get": {
-        "description": "Show one agent.",
+        "description": "Show one agent, with its fleet status and (a site agent) its facts.",
         "operationId": "show_agent_api_observe_agents__agent_id__get",
         "parameters": [
           {

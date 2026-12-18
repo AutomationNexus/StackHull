@@ -19,7 +19,7 @@ cleaned up.
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, ValidationError
@@ -29,7 +29,7 @@ from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode
 from stackhull.core import activity, observe_checks
 from stackhull.core.settings import ObserveAgent
-from stackhull.observe import agent_config, registry, state, tokens
+from stackhull.observe import agent_config, fleet, registry, state, tokens
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
@@ -49,14 +49,32 @@ class AgentToken(BaseModel):
     live: bool
 
 
+class SiteFacts(BaseModel):
+    """A site agent's newest exported facts, read back from the hub's Prometheus; a field is null when not exported."""
+
+    version: str | None = None
+    apps_total: int | None = None
+    apps_unhealthy: int | None = None
+    updates_available: int | None = None
+
+
 class AgentRow(BaseModel):
-    """One agent as settings hold it, with its receipt state and live token count."""
+    """One agent as settings hold it, with its receipt state, live token count and fleet status.
+
+    ``status`` comes from the hub's own receipt times (``observe.fleet``). ``facts`` is a site agent's last exported
+    facts and is null unless the agent is ``ok`` and Prometheus answered with its samples; ``healthy`` is never true
+    without them (a node agent is healthy when ``ok``). Only the list and show routes ask Prometheus: the answers to
+    add and change carry ``facts: null`` and ``healthy: false``.
+    """
 
     agent: ObserveAgent
     live_count: int
     first_push_at: str | None = None
     last_push_at: str | None = None
     last_error: str | None = None
+    status: Literal["ok", "stale", "waiting", "no-token", "disabled"] = "waiting"
+    healthy: bool = False
+    facts: SiteFacts | None = None
 
 
 class AgentDeleted(BaseModel):
@@ -124,11 +142,23 @@ def _agent(rt: Any, agent_id: str) -> ObserveAgent:
     return found
 
 
-def _row(rt: Any, agent: ObserveAgent) -> AgentRow:
-    st = state.get(rt.db, agent.id)
-    live = len(tokens.list_tokens(rt.db, agent.id, include_revoked=False))
-    return AgentRow(agent=agent, live_count=live, first_push_at=st.first_push_at if st else None,
-                    last_push_at=st.last_push_at if st else None, last_error=st.last_error if st else None)  # fmt: skip
+def _rows(rt: Any, agents: list[ObserveAgent], *, with_facts: bool) -> list[AgentRow]:
+    """Build the rows; Prometheus is asked once for all of them, and only with ``with_facts``."""
+    view = fleet.statuses(rt, agents, with_facts=with_facts)
+    out = []
+    for agent in agents:
+        st = state.get(rt.db, agent.id)
+        live = len(tokens.list_tokens(rt.db, agent.id, include_revoked=False))
+        fs = view[agent.id]
+        out.append(AgentRow(agent=agent, live_count=live, first_push_at=st.first_push_at if st else None,
+                            last_push_at=st.last_push_at if st else None, last_error=st.last_error if st else None,
+                            status=fs.status, healthy=fs.healthy and with_facts,
+                            facts=SiteFacts(**vars(fs.facts)) if fs.facts is not None else None))  # fmt: skip
+    return out
+
+
+def _row(rt: Any, agent: ObserveAgent, *, with_facts: bool = False) -> AgentRow:
+    return _rows(rt, [agent], with_facts=with_facts)[0]
 
 
 def _invalid(exc: ValidationError) -> ApiError:
@@ -148,14 +178,14 @@ def push_status(rt: Runtime) -> PushStatus:
 
 @router.get("/observe/agents", response_model=list[AgentRow])
 def list_agents(rt: Runtime) -> list[AgentRow]:
-    """List the registered agents in settings order, each with its receipt state and live token count."""
-    return [_row(rt, a) for a in registry.agents(rt.settings)]
+    """List the registered agents in settings order, each with its receipt state, live tokens and fleet status."""
+    return _rows(rt, registry.agents(rt.settings), with_facts=True)
 
 
 @router.get("/observe/agents/{agent_id}", response_model=AgentRow)
 def show_agent(agent_id: str, rt: Runtime) -> AgentRow:
-    """Show one agent."""
-    return _row(rt, _agent(rt, agent_id))
+    """Show one agent, with its fleet status and (a site agent) its facts."""
+    return _row(rt, _agent(rt, agent_id), with_facts=True)
 
 
 @router.get("/observe/agents/{agent_id}/config", response_model=AgentConfig)
