@@ -205,3 +205,40 @@ def test_an_unparsable_ntfy_server_is_a_usable_422(api, server):
     assert c.post("/api/notifications/channels", json=body()).status_code == 201
     r = c.put("/api/notifications/channels/phone", json=body(config={"server": server}, secrets={}))
     assert r.status_code == 422 and r.json()["message"] == "server must be an http(s) URL"
+
+
+def test_ntfy_and_smtp_channel_changes_queue_the_grafana_sync_and_other_kinds_do_not(api, monkeypatch):
+    from stackhull.lifecycle import observe_sync
+
+    kinds = []
+    monkeypatch.setattr(observe_sync, "request_notify_sync", lambda rt, *k, actor: kinds.append(k))
+    c = api.client()
+    assert c.post("/api/notifications/channels", json=body()).status_code == 201
+    assert c.put("/api/notifications/channels/phone", json={k: v for k, v in body().items() if k != "id"}).status_code == 200
+    assert c.delete("/api/notifications/channels/phone").status_code == 204
+    assert kinds == [(None, "ntfy"), ("ntfy", "ntfy"), ("ntfy",)]
+
+
+@pytest.mark.parametrize(("installed", "kinds", "queued"), [
+    ({"grafana"}, ("ntfy",), 1), ({"grafana"}, (None, "smtp"), 1), ({"grafana"}, ("webhook",), 0),
+    (set(), ("ntfy",), 0)])  # fmt: skip
+def test_request_notify_sync_queues_only_with_grafana_and_an_ntfy_or_smtp_kind(monkeypatch, installed, kinds, queued):
+    from types import SimpleNamespace
+
+    from stackhull.lifecycle import observe_sync, records
+    from stackhull.links import reconcile
+
+    calls = []
+    monkeypatch.setattr(records, "installed_apps", lambda db: installed)
+    monkeypatch.setattr(reconcile, "request_sync", lambda rt, actor: calls.append(actor))
+    observe_sync.request_notify_sync(SimpleNamespace(db=None), *kinds, actor="operator")
+    assert calls == ["operator"] * queued
+
+
+def test_a_failed_queue_never_fails_the_channel_write(monkeypatch):
+    from types import SimpleNamespace
+
+    from stackhull.lifecycle import observe_sync, records
+
+    monkeypatch.setattr(records, "installed_apps", lambda db: (_ for _ in ()).throw(RuntimeError("db")))
+    observe_sync.request_notify_sync(SimpleNamespace(db=None), "ntfy")

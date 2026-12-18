@@ -237,6 +237,7 @@ Reviewed image: `13.3.2`.
 
 Set by StackHull, not tunable:
 
+- `GF_PATHS_CONFIG` — the grafana.ini StackHull renders, which carries the SMTP settings
 - `GF_PLUGINS_PREINSTALL_DISABLED` — no plugin downloads at start; the image runs offline
 - `GF_SECURITY_ADMIN_USER` — the login account StackHull provisions
 - `GF_SERVER_ROOT_URL` — the route's public URL, so links and redirects stay on it

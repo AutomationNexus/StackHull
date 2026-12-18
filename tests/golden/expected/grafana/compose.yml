@@ -15,6 +15,7 @@ services:
       GF_ANALYTICS_REPORTING_ENABLED: 'false'
       GF_DASHBOARDS_VERSIONS_TO_KEEP: '20'
       GF_DEFAULT_THEME: dark
+      GF_PATHS_CONFIG: /etc/grafana/provisioning/grafana.ini
       GF_PLUGINS_PREINSTALL_DISABLED: 'true'
       GF_SECURITY_ADMIN_PASSWORD: ${HULL_SECRET__ADMIN_PASSWORD:?missing}
       GF_SECURITY_ADMIN_USER: admin
@@ -26,7 +27,7 @@ services:
       io.stackhull.app: grafana
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:148efed470fa0a4d174dfb07ba732fd79af669d9d18c6f3fc73f290096df14d5
+      io.stackhull.render-hash: sha256:a6f21d3170af02ae58618e38aceaeb1a4362c66cca526684c22fdb4d20ae9a9e
       io.stackhull.rev: '1'
       io.stackhull.service: grafana
       io.stackhull.tag: 13.3.2

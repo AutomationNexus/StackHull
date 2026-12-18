@@ -74,6 +74,7 @@ def _remove(rt: Any, why: str, *, installed: bool = True) -> str:
     """Delete the row; say why in the activity log (once) when it went, or when the app is there and has none."""
     if channels.delete(rt.db, rt.secrets, CHANNEL):
         _note(rt, "removed", why=why)
+        _request_grafana_sync(rt)
         return f"{CHANNEL} removed ({why})"
     if installed:
         _note(rt, "none", why=why)
@@ -95,7 +96,15 @@ def _sync(rt: Any) -> str:
     channels.save(rt.db, rt.secrets, CHANNEL, "ntfy", {"server": server}, events,
                   enabled=old.enabled if old else True, secret_values={"topic": TOPIC, "token": token})  # fmt: skip
     _note(rt, "restored" if old else "created", server=server)
+    _request_grafana_sync(rt)
     return f"{CHANNEL} {'restored' if old else 'created'}"
+
+
+def _request_grafana_sync(rt: Any) -> None:
+    """Queue a links sync after the row changed, so Grafana's ntfy contact point follows."""
+    from stackhull.lifecycle import observe_sync  # the notify package imports the lifecycle
+
+    observe_sync.request_notify_sync(rt, "ntfy", actor="system")
 
 
 def sync_ntfy(rt: Any) -> str:

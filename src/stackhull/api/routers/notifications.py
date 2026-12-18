@@ -102,7 +102,15 @@ def _save(rt: Any, channel_id: str, body: ChannelPut, action: str, request: Requ
         raise ApiError(ErrorCode.VALIDATION_ERROR, str(exc)) from None
     activity.record(rt.db, actor="operator", action=action, target=channel_id,
                     detail={"kind": body.kind, "secrets_changed": sorted(body.secrets)})  # fmt: skip
+    _request_grafana_sync(rt, old.kind if old else None, body.kind)
     return _out(rt, ch)
+
+
+def _request_grafana_sync(rt: Any, *kinds: str | None) -> None:
+    """Queue the sync that writes Grafana's contact points and SMTP settings from the ntfy and SMTP channels."""
+    from stackhull.lifecycle import observe_sync  # inside: it imports the hook context
+
+    observe_sync.request_notify_sync(rt, *kinds, actor="operator")
 
 
 @router.get("/channels", response_model=list[ChannelOut])
@@ -138,9 +146,10 @@ def put_channel(channel_id: str, body: ChannelPut, rt: Runtime, request: Request
 @router.delete("/channels/{channel_id}", status_code=204)
 def delete_channel(channel_id: str, rt: Runtime) -> Response:
     """Remove a channel and its secrets."""
-    _must_get(rt, channel_id)
+    old = _must_get(rt, channel_id)
     channels.delete(rt.db, rt.secrets, channel_id)
     activity.record(rt.db, actor="operator", action="notify.channel_delete", target=channel_id)
+    _request_grafana_sync(rt, old.kind)
     return Response(status_code=204)
 
 

@@ -27,10 +27,17 @@ The 1.x pull model is gone: the Prometheus section removes any ``scrape/observe_
 The observe alert rules (``alerting/observe-rules.yml``, Grafana) are written while this hub has at least one
 observe agent and Grafana has the ``hull-prometheus`` datasource the rules query. The rules read the legacy labels
 the agents stamp (``hull_target``, ``hull_alert``). The 1.x dead-man rule counted scrape files; pushed series have no
-such count, so it is left out (and deleted by uid): a silent agent is the ``observe.agents`` doctor check's to report.
+such count, so it is left out (and deleted by uid): the agent-silent rule (the hub's receipt series joined on
+``hull_observe_agent_expected``) and the ``observe.agents`` doctor check report a silent agent instead.
 Without an agent or the datasource, a file that was written before becomes ``deleteRules`` for every observe uid
 (Grafana keeps a provisioned rule whose file changed or went, so the file is never just removed); a host that never
 had rules gets no file. Grafana reads the file at start only, so it restarts when the bytes changed, never otherwise.
+
+The same section provisions Grafana's notifications from the notification settings (``sync_notify``): the first
+enabled ntfy and SMTP channels become the ``StackHull ntfy`` and ``StackHull email`` contact points and the whole
+policy tree (``alerting/notify-policy.yml``, secret mode: it holds the ntfy topic and token), routed on each rule's
+``severity``. SMTP goes into ``grafana.ini`` (``GF_PATHS_CONFIG``), whose password is a ``$__file{}`` reference
+to ``secrets/smtp-password`` (secret mode): the password is in no config, environment or log.
 
 Pushing to the hub (``app:alloy``, last): a spoke with ``federation.hub_url`` and the secret ``observe-push-token``,
 or a hub with that secret (the hub is a site agent of itself and pushes over the bridge, never out and back in),
@@ -74,6 +81,7 @@ LOCK_WAIT_S = 5.0  # how long a section waits for its app lock; busy or out of o
 HOOK_BUDGET_S = 60.0  # the Prometheus section's hook clock: a restart and room for its grace period
 RESTART_MIN_S = 15.0  # less hook time than this left: no restart now (it would get a ~1 s grace); a retry does it
 STATE_FILE = ".observe-sync.json"  # in stacks/prometheus/, outside files/: never mounted, never rendered
+NOTIFY_STATE_FILE = ".notify-sync.json"  # in stacks/grafana/, outside files/: what the notification sync last did
 RETRY_S = 60.0  # a skipped section or a deferred restart asks for one more links sync about this much later
 RETRY_SCHEDULE = "observe.sync_retry"
 RETRY_TICK_S = 30
@@ -270,11 +278,252 @@ def rules_text(rt: Any, linked: bool) -> str | None:
         return None
     intervals = [s.interval_s if s.interval_s is not None else agent_config.DEFAULT_INTERVAL_S
                  for a in agents for s in a.scrape if s.enabled and s.alerts]  # fmt: skip
-    return obs.observe_rules(obs.target_down_for(intervals or [agent_config.DEFAULT_INTERVAL_S]), 0)
+    down_for = obs.target_down_for(intervals or [agent_config.DEFAULT_INTERVAL_S])
+    return obs.observe_rules(down_for, 0, agent_silent_s=rt.settings.observe.agent_silent_s)
+
+
+def notify_targets(rt: Any, skipped: dict[str, str] | None = None, missing: set[str] | None = None) -> tuple[Any, Any]:
+    """Return ``(Ntfy | None, Smtp | None)``: the first enabled ntfy and SMTP channels that Grafana can use.
+
+    A channel whose secrets are missing or whose values Grafana's files cannot hold is skipped: logged by kind and
+    error class only, and its id mapped to a reason in ``skipped`` (fixed texts, never a value). The kind of a
+    channel whose secret could not be read goes into ``missing``.
+    """
+    from stackhull.notify import channels
+
+    found: dict[str, Any] = {}
+    for ch in channels.all_channels(rt.db):
+        if not ch.enabled or ch.kind not in ("ntfy", "smtp") or ch.kind in found:
+            continue
+        try:
+            sec = channels.secret_values(rt.secrets, ch)
+            cfg = ch.config
+            if ch.kind == "ntfy":
+                found["ntfy"] = obs.Ntfy(cfg.get("server") or "", sec["topic"], sec.get("token"))
+                found["ntfy"].channel_id = ch.id
+            else:
+                if cfg.get("username") and not sec.get("password"):
+                    raise KeyError("password")  # an optional secret this channel needs: it is missing
+                found["smtp"] = obs.Smtp(cfg.get("host"), cfg.get("port"), cfg.get("security", "starttls"),
+                                         cfg.get("username"), cfg.get("from"), cfg.get("to"), sec.get("password"))
+        except (ValueError, KeyError, TypeError, SecretNotFound) as exc:  # ChannelError is a ValueError
+            log.warning("grafana notifications skip %s channel %s: %s", ch.kind, ch.id, type(exc).__name__)
+            if skipped is not None:
+                skipped[ch.id] = _skip_reason(exc)
+            if missing is not None and isinstance(exc, (KeyError, SecretNotFound, channels.ChannelError)):
+                missing.add(ch.kind)
+    return found.get("ntfy"), found.get("smtp")
+
+
+def _notify_state_path(rt: Any) -> Any:
+    return rt.paths.stacks / GRAFANA_APP / NOTIFY_STATE_FILE
+
+
+def _notify_state(rt: Any) -> dict[str, Any]:
+    """Return what the notification sync recorded last (an empty dict when nothing or unreadable)."""
+    try:
+        data = json.loads(_notify_state_path(rt).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        log.warning("grafana notification state not read (%s)", type(exc).__name__)
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_notify_state(rt: Any, state: dict[str, Any]) -> None:
+    """Write the state (0600, atomic), or remove the file when the state is empty."""
+    from stackhull.core.atomic import atomic_write
+
+    path = _notify_state_path(rt)
+    if not state:
+        if path.is_file() and not path.is_symlink():
+            path.unlink()
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write(path, (json.dumps(state, sort_keys=True) + "\n").encode(), 0o600)
+
+
+def _grafana_started(ctx: Any) -> str | None:
+    """Return the ``StartedAt`` of Grafana's running container, or ``None`` when none runs."""
+    for name in ctx.docker.containers():
+        state = (ctx.docker.inspect(name) or {}).get("State") or {}
+        if state.get("Running"):
+            return str(state.get("StartedAt") or "")
+    return None
+
+
+def _sync_reset(rt: Any, ctx: Any, state: dict[str, Any]) -> bool:
+    """With no channel left: reset the tree once, then drop the file after Grafana has applied it.
+
+    A reset left in place would wipe an operator's own tree on every start. The marker is durable: the ``StartedAt``
+    Grafana had when the reset was written (``None`` when it was stopped). A running Grafana with another
+    ``StartedAt`` has started since, read the file, reset the tree and deleted our contact points, so the file goes
+    (no restart: Grafana does nothing when a provisioning file disappears).
+    """
+    text = obs.notify_policy(None, None)
+    current = ctx.files.read("stack", obs.NOTIFY_FILE)
+    if current is None:
+        state.pop("reset", None)
+        return False
+    reset = state.get("reset")
+    started = _grafana_started(ctx)
+    if current == text.encode() and isinstance(reset, dict) and started is not None and started != reset.get("started"):
+        ctx.files.remove("stack", obs.NOTIFY_FILE)
+        state.pop("reset", None)
+        return False
+    wrote = ctx.files.write("stack", obs.NOTIFY_FILE, text, secret=True)
+    if wrote or not isinstance(reset, dict):
+        state["reset"] = {"started": started}
+    return wrote
+
+
+POLICY_ACTION = "notify.grafana_policy"  # the activity row of the first provisioned tree (it replaced Grafana's)
+
+
+def _ntfy_target(rt: Any, ctx: Any, ntfy: Any) -> Any:
+    """Prefer the linked in-network ntfy sink over ``ntfy-local``, the bundled ntfy reached through its domain.
+
+    The sink is what 1.10 alerted through (topic ``hull-grafana``, no hairpin through the edge). It stands in for an
+    enabled ``ntfy-local`` row, or for no ntfy channel when there is no such row; a disabled ``ntfy-local`` mutes it,
+    and an operator's own ntfy channel wins over it.
+    """
+    from stackhull.notify import channels, managed
+
+    if ntfy is not None and ntfy.channel_id != managed.CHANNEL:
+        return ntfy
+    local = channels.get(rt.db, managed.CHANNEL)
+    if local is not None and not local.enabled:
+        return ntfy
+    sink = obs.Ntfy.from_sink(ctx.files.read("stack", obs.contact_point_file("ntfy")))
+    return sink if sink is not None else ntfy
+
+
+def _first_smtp_id(rt: Any) -> str:
+    from stackhull.notify import channels
+
+    return next((c.id for c in channels.all_channels(rt.db) if c.enabled and c.kind == "smtp"), "smtp")
+
+
+def _skip_reason(exc: Exception) -> str:
+    """Say why a channel is skipped: the builders' and the channel table's fixed texts; anything else by class."""
+    from stackhull.notify.channels import ChannelError
+
+    if isinstance(exc, ChannelError):
+        return "a secret is missing"
+    if type(exc) is ValueError:  # obs.Ntfy and obs.Smtp raise only fixed texts that name no value
+        return str(exc)[:200]
+    return "a secret is missing" if isinstance(exc, (KeyError, SecretNotFound)) else type(exc).__name__
+
+
+SKIP_ACTION = "notify.grafana_skip"  # the activity row that says a channel does not reach Grafana, and why
+
+
+def _note_skips(rt: Any, state: dict[str, Any], skipped: dict[str, str]) -> None:
+    """Record an activity row when a channel starts being skipped (or for another reason); forget the ones that are not."""
+    from stackhull.core import activity
+
+    noted = state.get("skipped") if isinstance(state.get("skipped"), dict) else {}
+    for channel_id, reason in sorted(skipped.items()):
+        if noted.get(channel_id) != reason:
+            activity.record(rt.db, actor="system", action=SKIP_ACTION, target=channel_id,
+                            detail={"reason": reason, "app": GRAFANA_APP})  # fmt: skip
+    if skipped:
+        state["skipped"] = dict(sorted(skipped.items()))
+    else:
+        state.pop("skipped", None)
+
+
+def sync_notify(rt: Any, ctx: Any) -> bool:
+    """Write Grafana's SMTP password file, ``grafana.ini`` and the policy file, in that order; say what changed.
+
+    The password file comes first and goes last, so the ini never names a file that is missing. With no channel
+    the policy file is written only when one was before: it resets the tree and deletes our contact points once,
+    and goes when Grafana has applied it (``_sync_reset``).
+    """
+    skipped: dict[str, str] = {}
+    missing: set[str] = set()
+    try:
+        ntfy, smtp = notify_targets(rt, skipped, missing)
+    except Exception as exc:  # a broken channel table must not stop the rule sync
+        log.warning("grafana notifications not synced: %s", type(exc).__name__)
+        return False
+    state = _notify_state(rt)
+    before = dict(state)
+    used = set(state.get("used") or ())
+    lost = {k for k in missing & used if (ntfy if k == "ntfy" else smtp) is None}
+    if lost:  # a secret the last policy used could not be read (a passing store error): keep every file as it is
+        log.warning("grafana notifications kept as they are: a secret of the %s channel could not be read",
+                    " and ".join(sorted(lost)))  # fmt: skip
+        return False
+    changed = False
+    # the install ships the ini (and GF_PATHS_CONFIG with it): a render from before it gets neither ini nor password,
+    # so it has no SMTP and no email contact point until the next redeploy renders the ini
+    ini = ctx.files.read("stack", obs.GRAFANA_INI) is not None
+    if smtp is not None and not ini:
+        skipped.setdefault(_first_smtp_id(rt), "Grafana was rendered before its SMTP settings: redeploy Grafana")
+        smtp = None
+    _note_skips(rt, state, skipped)
+    ntfy = _ntfy_target(rt, ctx, ntfy)
+    password = smtp.password if smtp is not None else None
+    if password is not None:
+        changed = ctx.files.write("stack", obs.SMTP_PASSWORD_FILE, password, secret=True) or changed
+    if ini:
+        changed = ctx.files.write("stack", obs.GRAFANA_INI, obs.grafana_ini(smtp)) or changed
+    if password is None:
+        changed = ctx.files.remove("stack", obs.SMTP_PASSWORD_FILE) or changed
+    if ntfy is not None or smtp is not None:
+        first = ctx.files.read("stack", obs.NOTIFY_FILE) is None
+        if ctx.files.write("stack", obs.NOTIFY_FILE, obs.notify_policy(ntfy, smtp), secret=True):
+            changed = True
+            if first:  # Grafana's own tree (an operator's routes, too) is replaced and read-only from now on
+                from stackhull.core import activity
+
+                activity.record(rt.db, actor="system", action=POLICY_ACTION, target=GRAFANA_APP,
+                                detail={"receivers": [k for k, v in (("ntfy", ntfy), ("email", smtp)) if v]})  # fmt: skip
+        state.pop("reset", None)
+        # the channel kinds the policy uses (the sink is no channel: its file, not a secret, decides)
+        state["used"] = [k for k, v in (("ntfy", ntfy and ntfy.channel_id), ("smtp", smtp)) if v]
+    else:
+        state.pop("used", None)
+        changed = _sync_reset(rt, ctx, state) or changed
+    if state != before:
+        _save_notify_state(rt, state)
+    return changed
+
+
+NOTIFY_KINDS = ("ntfy", "smtp")  # the channel kinds Grafana's notification files are built from
+
+
+def request_notify_sync(rt: Any, *kinds: str | None, actor: str = "operator") -> None:
+    """Queue a links sync after an ntfy or SMTP channel changed, so Grafana's notification files follow; never raises.
+
+    Nothing is queued without Grafana, or when none of ``kinds`` (the channel's old and new kind) is one Grafana uses.
+    The sync then finds the channel as it is, and queues nothing more once it is current.
+    """
+    if not any(k in NOTIFY_KINDS for k in kinds):
+        return
+    try:
+        if GRAFANA_APP not in records.installed_apps(rt.db):
+            return
+        from stackhull.links import reconcile  # links imports lifecycle
+
+        reconcile.request_sync(rt, actor=actor)
+    except Exception as exc:  # the channel write already succeeded; the nightly sync catches up
+        log.warning("grafana notification sync not queued: %s", type(exc).__name__)
 
 
 def sync_grafana(rt: Any, ctx: Any) -> bool:
-    """Write the observe rules (or delete them by uid); restart Grafana only when the file's bytes changed."""
+    """Write the notification settings and the observe rules; restart Grafana only when some file's bytes changed."""
+    changed = sync_notify(rt, ctx)
+    changed = _sync_rules(rt, ctx) or changed
+    if changed:  # Grafana reads all three at start only: one restart for whatever changed
+        obs.restart_if_running(ctx)
+    return changed
+
+
+def _sync_rules(rt: Any, ctx: Any) -> bool:
+    """Write the observe rules (or delete them by uid); say whether the file's bytes changed."""
     try:
         text = rules_text(rt, _datasource_linked(ctx))
     except ValueError as exc:  # a stored interval the builder refuses: keep the old file
@@ -287,10 +536,7 @@ def sync_grafana(rt: Any, ctx: Any) -> bool:
     if not obs.observe_rules_ok(text):
         log.warning("observe alert rules not written: the file did not read back")
         return False
-    changed = ctx.files.write("stack", obs.RULES_FILE, text)
-    if changed:
-        obs.restart_if_running(ctx)
-    return changed
+    return ctx.files.write("stack", obs.RULES_FILE, text)
 
 
 def _retention_text(rt: Any, app_id: str) -> str | None:
@@ -481,7 +727,7 @@ def _run_prometheus(jctx: Any) -> bool:
 
 
 def _run_grafana(jctx: Any) -> bool:
-    """Sync the alert rules when Grafana is installed; nothing else (its stack, and the file, go with the app)."""
+    """Sync the notification settings and the alert rules when Grafana is installed (its stack and files go with it)."""
     from stackhull.lifecycle.hookctx import build_context  # hookctx imports the link tree
 
     rt = jctx.runtime

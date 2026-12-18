@@ -274,3 +274,15 @@ def test_a_new_domain_gives_the_channel_even_with_no_link_to_sync(rt, monkeypatc
     assert edge._apply_job(ctx, {}) == "applied" and channels.get(rt.db, CH) is None  # no domain change: no sync
     assert edge._apply_job(ctx, {"links": True}) == "applied"
     assert channels.get(rt.db, CH) is not None and f"{CH} created" in ctx.lines
+
+
+def test_a_changed_row_queues_the_grafana_sync_and_a_current_one_does_not(rt, monkeypatch):
+    from stackhull.lifecycle import observe_sync
+
+    queued = []
+    monkeypatch.setattr(observe_sync, "request_notify_sync", lambda rt, *kinds, actor: queued.append((kinds, actor)))
+    managed.sync_ntfy(rt)  # created
+    managed.sync_ntfy(rt)  # current
+    expose(rt, "lan")
+    managed.sync_ntfy(rt)  # removed
+    assert queued == [(("ntfy",), "system"), (("ntfy",), "system")]
