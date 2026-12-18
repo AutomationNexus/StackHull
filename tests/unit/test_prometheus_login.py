@@ -158,32 +158,34 @@ def test_the_seed_uses_the_manifest_being_rendered_not_the_registry_one(cli, mon
     assert rt.secrets.exists("prometheus.extra_key") and rt.secrets.exists(SECRET)
 
 
-def test_the_shared_render_step_seeds_with_its_own_manifest(monkeypatch):
-    """``_prepare`` is the step redeploy, update, create_only/create_stopped, rotation and cutover all render through."""
-    import inspect
+def test_an_update_seeds_a_back_fill_secret_from_the_new_generations_manifest(cli, monkeypatch):
+    """The shared render step (redeploy, update, create, rotation, cutover) seeds from the manifest it renders.
 
+    The registry still holds the installed generation; the update renders a new one that declares an extra
+    back-fill secret: that secret is generated before the render reads it, and nothing else is touched.
+    """
+    from stackhull.apps.manifest import SecretSpec
     from stackhull.lifecycle import redeploy
-    from stackhull.updates import apply
 
-    seen = []
-
-    class Stop(Exception):
+    class Rendering(Exception):
         pass
 
-    def seed(_ctx, m):
-        seen.append(m)
-        raise Stop
+    def stop_at_the_render(*_a, **_k):
+        raise Rendering
 
-    monkeypatch.setattr(redeploy, "_seed_new_secrets", seed)
-    m = BUNDLED.get("prometheus").model_copy()
-    ctx = SimpleNamespace(runtime=SimpleNamespace(settings=None, registry=BUNDLED))
-    with pytest.raises(Stop):
-        redeploy._prepare(ctx, m, SimpleNamespace(options={}), None, SimpleNamespace(attachments=()))
-    assert seen == [m] and seen[0] is m
-    for fn in (redeploy.redeploy_app, redeploy.create_stopped, apply):
-        assert "_prepare(" in inspect.getsource(fn)
-    assert "_seed_new_secrets" not in inspect.getsource(redeploy.redeploy_app)  # once, in the shared step
-
+    rt = cli.build()
+    installed = BUNDLED.get("prometheus")
+    extra = SecretSpec.model_validate({"name": "new_gen_key", "kind": "password", "harvest": "preseed", "backfill": True})
+    new_gen = installed.model_copy(update={"secrets": (*installed.secrets, extra)})
+    monkeypatch.setattr(prometheus_login, "request_edge", lambda _rt: None)
+    monkeypatch.setattr(redeploy, "write_docker_config", stop_at_the_render)  # the step right after the seed
+    runtime = SimpleNamespace(settings=None, registry=BUNDLED, secrets=rt.secrets, db=rt.db, paths=None)
+    ctx = SimpleNamespace(runtime=runtime, step=lambda _s: None, log=lambda _l: None)
+    assert not rt.secrets.exists("prometheus.new_gen_key")
+    with pytest.raises(Rendering):
+        redeploy._prepare(ctx, new_gen, SimpleNamespace(options={}), None, SimpleNamespace(attachments=()))
+    assert rt.secrets.exists("prometheus.new_gen_key")  # from the new generation, not the registry's manifest
+    assert "new_gen_key" not in {s.name for s in BUNDLED.get("prometheus").secrets}
 
 @pytest.mark.parametrize("spec", [
     {"name": "x", "kind": "password", "harvest": "readback", "backfill": True},

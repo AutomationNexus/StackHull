@@ -367,19 +367,20 @@ def test_a_bucket_holds_a_minute_and_refills_at_its_rate():
 
 
 @pytest.mark.parametrize(("limits", "path"), [
-    ({"quota_bytes_per_min": 64}, METRICS), ({"quota_samples_per_min": 1}, METRICS), ({"quota_lines_per_min": 1}, LOGS),
-])
+    ({"quota_bytes_per_min": len(_rw_body())}, METRICS), ({"quota_samples_per_min": 2}, METRICS),
+    ({"quota_lines_per_min": 1}, LOGS),
+])  # fmt: skip
 def test_an_agent_over_its_quota_gets_429_with_retry_after(hub, monkeypatch, limits, path):
+    """Each quota fits exactly one push: the second is refused, and another agent's own bucket still takes one."""
     monkeypatch.setattr(observe_ingest, "DEFAULT_LIMITS", Limits(**limits))
-    first = hub.push(path)
-    if first.status_code == 204:  # a quota the first push fits: the second one is over it
-        first = hub.push(path)
-    assert first.status_code == 429 and 1 <= int(first.headers["retry-after"]) <= 60
-    assert first.json()["code"] == "rate_limited" and observe_ingest._busy == {}
+    assert hub.push(path).status_code == 204
+    second = hub.push(path)
+    assert second.status_code == 429 and 1 <= int(second.headers["retry-after"]) <= 60
+    assert second.json()["code"] == "rate_limited" and observe_ingest._busy == {}
     registry.add(hub.rt.store, {**AGENT, "id": "pve-b"}, actor="operator")
     other = hub.push(path, token=tokens.mint(hub.rt.db, "pve-b").token)
-    assert other.status_code in (204, 429)  # its own bucket: never held by pve-a's
-    assert len(hub.sent["metrics" if path == METRICS else "logs"]) <= 2
+    assert other.status_code == 204  # its own bucket: never drawn down by pve-a's pushes
+    assert len(hub.sent["metrics" if path == METRICS else "logs"]) == 2
 
 
 def test_a_bucket_gives_back_a_refund_but_never_above_full():

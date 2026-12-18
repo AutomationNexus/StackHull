@@ -61,7 +61,7 @@ def rendered_with_login(paths: Any) -> bool | None:
     """Whether the rendered Prometheus starts with its login; ``None`` when no rendered compose file can be read."""
     try:
         text = (paths.stacks / APP / "compose.yml").read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeDecodeError):  # a damaged file reads as "cannot tell", never as a crash
         return None
     return WEB_CONFIG_FLAG in text
 
