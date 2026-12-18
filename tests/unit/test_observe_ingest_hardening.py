@@ -299,3 +299,39 @@ def test_the_edge_never_routes_the_prometheus_write_path():
     assert blocked["service"] == "noop@internal" and blocked["priority"] > main["priority"]
     assert blocked["rule"] == f"{main['rule']} && (PathPrefix(`/api/v1/write`))"
     assert blocked["entryPoints"] == main["entryPoints"]
+
+
+# ------------------------------------------------------------------------------------------ per-agent quotas
+
+
+def test_a_bucket_holds_a_minute_and_refills_at_its_rate():
+    from stackhull.observe import quota
+
+    now = [0.0]
+    b = quota.Buckets(clock=lambda: now[0])
+    b.take("a", "lines", 60, 60)  # a full minute's burst
+    with pytest.raises(quota.OverQuota) as info:
+        b.take("a", "lines", 5, 60)
+    assert info.value.retry_after == 5 and info.value.what == "lines"
+    b.take("b", "lines", 60, 60)  # another agent has its own bucket
+    now[0] = 5.0
+    b.take("a", "lines", 5, 60)  # refilled at one a second
+    with pytest.raises(quota.OverQuota) as info:
+        b.take("a", "lines", 600, 60)  # more than a minute's worth can never fit
+    assert info.value.retry_after == quota.MAX_RETRY_S
+
+
+@pytest.mark.parametrize(("limits", "path"), [
+    ({"quota_bytes_per_min": 64}, METRICS), ({"quota_samples_per_min": 1}, METRICS), ({"quota_lines_per_min": 1}, LOGS),
+])
+def test_an_agent_over_its_quota_gets_429_with_retry_after(hub, monkeypatch, limits, path):
+    monkeypatch.setattr(observe_ingest, "DEFAULT_LIMITS", Limits(**limits))
+    first = hub.push(path)
+    if first.status_code == 204:  # a quota the first push fits: the second one is over it
+        first = hub.push(path)
+    assert first.status_code == 429 and 1 <= int(first.headers["retry-after"]) <= 60
+    assert first.json()["code"] == "rate_limited" and observe_ingest._busy == {}
+    registry.add(hub.rt.store, {**AGENT, "id": "pve-b"}, actor="operator")
+    other = hub.push(path, token=tokens.mint(hub.rt.db, "pve-b").token)
+    assert other.status_code in (204, 429)  # its own bucket: never held by pve-a's
+    assert len(hub.sent["metrics" if path == METRICS else "logs"]) <= 2

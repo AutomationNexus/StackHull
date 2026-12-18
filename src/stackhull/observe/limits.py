@@ -52,6 +52,13 @@ class Limits:
     # older sample would only make it refuse the whole push, and the agent drop every newer sample with it.
     max_future_s: int = 600
     max_sample_age_s: int = 3_600
+    # Per-agent quotas (``observe.quota``), each a token bucket holding one minute's allowance: compressed body
+    # bytes, remote-write samples and histograms, and Loki lines. Generous for a Proxmox host agent (node and PVE
+    # exporters at a 15 s scrape send a few thousand samples a minute; a busy journal a few hundred lines a second):
+    # a hub that hits them is being flooded. Over quota: 429 with Retry-After.
+    quota_bytes_per_min: int = 64 * MIB
+    quota_samples_per_min: int = 600_000
+    quota_lines_per_min: int = 300_000
 
 
 RATIO_FLOOR = 64 * 1024  # a block this small may decompress to this many bytes whatever its own size

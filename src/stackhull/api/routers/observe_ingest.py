@@ -22,6 +22,8 @@ caller is known:
    each other).
 6. The body is read in chunks and refused with 413 as soon as it passes the cap, and with 408 when it has not
    all arrived within ``BODY_DEADLINE_S``; a client that hangs up mid-body gets a bare 400 and no log line.
+   429 (``Retry-After`` the seconds until it fits) when the body is over the agent's per-minute byte quota
+   (``observe.quota``); after the decode in step 8, the same when its samples or lines are over theirs.
 7. 429 (``Retry-After: 5``) when ``CONCURRENCY`` pushes are already being decoded and forwarded: the global slot
    is taken only now, with the whole (at most 4 MiB, authenticated) body in hand, so a slow sender holds no slot.
 8. Decoded and rewritten in a worker thread: 400 malformed, 413 over a cap. The rewritten push goes to the store
@@ -54,7 +56,7 @@ from stackhull.api.hosts import INGEST_LOGS_PATH, INGEST_METRICS_PATH
 from stackhull.core.db import now_iso
 from stackhull.core.logsetup import warn_limited
 from stackhull.core.redaction import redact
-from stackhull.observe import auth, registry, sinks, state, tokens, wire
+from stackhull.observe import auth, quota, registry, sinks, state, tokens, wire
 from stackhull.observe.limits import DEFAULT_LIMITS, TooLarge, WireError
 
 log = logging.getLogger(__name__)
@@ -75,6 +77,7 @@ _busy: dict[tuple[str, str], int] = {}  # (agent, route) -> pushes in progress
 _receipts: dict[str, state.Push] = {}  # accepted pushes not yet written, the latest per agent
 _flushed_at = 0.0  # monotonic time of the last receipt write (0: the first accepted push writes at once)
 _error_at: dict[str, float] = {}  # monotonic time of each agent's last written last_error
+_quota = quota.Buckets()  # per-agent bytes, samples and lines per minute (DEFAULT_LIMITS.quota_*)
 
 _UNAUTHORIZED = {"WWW-Authenticate": "Bearer"}
 
@@ -217,20 +220,26 @@ async def _read_body(request: Request) -> bytes:
 def _metrics(rt: Any, agent: _Agent, body: bytes) -> int:
     raw = wire.snappy_decode(body, max_output=DEFAULT_LIMITS.max_decompressed_bytes)
     rewritten, samples = wire.rewrite_write_request_counted(raw, agent=agent.id, site=agent.site)
+    _quota.take(agent.id, "samples", samples, DEFAULT_LIMITS.quota_samples_per_min)
     sinks.forward_metrics(rt, wire.snappy_encode(rewritten))
     return samples
 
 
 def _logs(rt: Any, agent: _Agent, body: bytes, content_type: str | None) -> int:
     payload = wire.rewrite_loki_push(body, content_type, agent=agent.id, site=agent.site)
+    lines = sum(len(s.get("values") or ()) for s in payload.get("streams") or ())
+    _quota.take(agent.id, "lines", lines, DEFAULT_LIMITS.quota_lines_per_min)
     sinks.forward_logs(rt, payload)
-    return sum(len(s.get("values") or ()) for s in payload.get("streams") or ())
+    return lines
 
 
 def _process(rt: Any, agent: _Agent, what: str, body: bytes, work: Callable[[], int]) -> None:
     """Decode, rewrite, forward and record (steps 8-9, in a worker thread); map every failure to its answer."""
     try:
         count = work()
+    except quota.OverQuota as exc:
+        _record_error(rt, agent.id, f"{what} push {exc}")
+        raise _over_quota(exc) from None
     except TooLarge as exc:
         _record_error(rt, agent.id, f"{what} push over a cap: {exc}")
         raise _too_large() from None
@@ -276,6 +285,11 @@ async def _ingest(request: Request, app_id: str, what: str, check_headers: Calla
             raise ApiError(ErrorCode.REQUEST_TIMEOUT, "the request body did not arrive in time") from None
         except ClientDisconnect:  # the agent hung up: nobody reads an answer, and it is not an error here
             return Response(status_code=400)
+        try:
+            _quota.take(agent.id, "bytes", len(body), DEFAULT_LIMITS.quota_bytes_per_min)
+        except quota.OverQuota as exc:
+            _record_error(rt, agent.id, f"{what} push {exc}")
+            raise _over_quota(exc) from None
         if not _slots.acquire(blocking=False):
             raise _busy_error()
         try:
@@ -291,6 +305,10 @@ async def _ingest(request: Request, app_id: str, what: str, check_headers: Calla
     return Response(status_code=204)
 
 
+def _over_quota(exc: quota.OverQuota) -> ApiError:
+    return ApiError(ErrorCode.RATE_LIMITED, "over quota, retry later", headers={"Retry-After": str(exc.retry_after)})
+
+
 def _busy_error() -> ApiError:
     return ApiError(ErrorCode.RATE_LIMITED, "busy, retry later", headers={"Retry-After": RETRY_AFTER_S})
 
@@ -298,7 +316,7 @@ def _busy_error() -> ApiError:
 _RESPONSES: dict[int | str, dict[str, Any]] = {
     code: {"description": text} for code, text in (
         (400, "malformed body"), (401, "missing or bad bearer token, or this host is not a hub"),
-        (408, "the body did not arrive in time"), (413, "body over a cap"), (415, "unsupported type, encoding or version"), (429, "busy, retry later"),
+        (408, "the body did not arrive in time"), (413, "body over a cap"), (415, "unsupported type, encoding or version"), (429, "busy or over the agent's quota, retry later"),
         (502, "the store failed"), (503, "the store is not available"),
     )
 }  # fmt: skip

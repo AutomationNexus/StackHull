@@ -17,7 +17,7 @@ from stackhull.api.deps import PUBLIC_ROUTES
 from stackhull.api.errors import ApiError
 from stackhull.api.hosts import INGEST_PATHS
 from stackhull.api.routers import observe_ingest
-from stackhull.observe import registry, sinks, state, tokens, wire
+from stackhull.observe import quota, registry, sinks, state, tokens, wire
 
 METRICS = "/api/observe/ingest/metrics"
 LOGS = "/api/observe/ingest/logs"
@@ -52,6 +52,7 @@ def make_hub(papi, monkeypatch):
     # receipts and errors written at once, and no state left over from another test
     monkeypatch.setattr(observe_ingest, "FLUSH_EVERY_S", 0.0)
     monkeypatch.setattr(observe_ingest, "ERROR_EVERY_S", 0.0)
+    monkeypatch.setattr(observe_ingest, "_quota", quota.Buckets())
     for name, fresh in (("_busy", {}), ("_receipts", {}), ("_error_at", {}), ("_flushed_at", 0.0)):
         monkeypatch.setattr(observe_ingest, name, fresh)
     monkeypatch.setattr(sinks, "forward_metrics", lambda _rt, body: sent["metrics"].append(body))
